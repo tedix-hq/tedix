@@ -37,6 +37,12 @@ vi.mock("@/lib/use-work-apps", async (original) => ({
 	useWorkApps,
 }));
 
+vi.mock("./activity-owner-overview", () => ({
+	ActivityOwnerOverview: () => <div data-testid="overview" />,
+}));
+vi.mock("./work-role-app", () => ({
+	WorkRoleApp: ({ role }: { role: string }) => <div data-testid={role} />,
+}));
 vi.mock("./work-view-controls", () => ({ WorkViewControls: () => null }));
 
 vi.mock("./work-approvals", () => ({
@@ -102,6 +108,28 @@ function rowTitles() {
 		(row) => row.querySelector("a")?.textContent,
 	);
 }
+
+it.each([
+	["Overview", "overview"],
+	["Updates", "feed"],
+])("opens %s independently of a filtered queue", async (label, surface) => {
+	client.setDefaultOptions({ queries: { enabled: false } });
+	const navigate = vi.fn();
+	await render(
+		<WorkPage
+			search={workHomeSearch({ tab: "in-progress", q: "release" })}
+			navigate={navigate}
+		/>,
+	);
+	expect(host.querySelector('[data-testid="feed"]')).toBeNull();
+	await act(async () =>
+		host.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(),
+	);
+	const next = workHomeSearch(navigate.mock.calls[0]![0]);
+	expect(next.q).toBe("release");
+	await render(<WorkPage search={next} navigate={navigate} />);
+	expect(host.querySelector(`[data-testid="${surface}"]`)).not.toBeNull();
+});
 
 it.each([
 	{ name: "the installed deck config is invalid", invalid: true },

@@ -1,3 +1,4 @@
+import { SegmentedControl } from "./kumo/segmented-control";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
@@ -59,6 +60,13 @@ function PendingRows({ label }: { label: string }) {
 }
 
 /** Uses canonical projections; a session ending is never evidence of a deployment. */
+const sections = [
+	"By area",
+	"Running by area",
+	"Live and held",
+	"Needs you",
+] as const;
+
 export function ActivityOwnerOverview({
 	projectIds,
 }: {
@@ -112,237 +120,255 @@ export function ActivityOwnerOverview({
 			(!projectIds || (card.projectId && projectIds.includes(card.projectId))),
 	);
 	const groups = [...new Set(running.map((card) => card.projectId))];
+	const [section, setSection] = useState<(typeof sections)[number]>("By area");
 	return (
 		<div className="min-w-0 break-words" aria-label="Owner overview">
-			<Section title="Needs you">
-				<p className="text-kumo-subtle">
-					Hard to undo, money, outside people, publication, or a choice of
-					direction.
-				</p>
-				{deck.isError && (
-					<WorkReadFailure
-						title="Owner questions unavailable"
-						error={deck.error}
-						onRetry={() => deck.refetch()}
-					/>
-				)}
-				{deck.isPending ? (
-					<PendingRows label="Loading owner questions" />
-				) : (
-					!deck.isError &&
-					!questions.length && (
-						<p>No owner questions in the loaded decisions.</p>
-					)
-				)}
-				{!deck.isError &&
-					questions.slice(0, shown).map((card) => (
-						<div
-							key={card.id}
-							className="grid min-w-0 gap-2 border-t border-kumo-line pt-3"
-						>
-							<p className="font-semibold">
-								{card.presentation?.title ?? card.label}
-							</p>
-							<p>
-								{card.presentation?.recommendation ??
-									card.decision?.recommendation ??
-									"No recommendation recorded."}
-							</p>
-							<Button
-								variant="outline"
-								size="sm"
-								className="justify-self-start"
-								aria-expanded={answering === card.id}
-								onClick={() =>
-									setAnswering(answering === card.id ? undefined : card.id)
-								}
+			<SegmentedControl
+				ariaLabel="Overview section"
+				value={section}
+				onValueChange={setSection}
+				options={sections.map((value) => ({
+					value,
+					label: value === "Running by area" ? "Running" : value,
+				}))}
+			/>
+			{section === "Needs you" && (
+				<Section title="Needs you">
+					<p className="text-kumo-subtle">
+						Hard to undo, money, outside people, publication, or a choice of
+						direction.
+					</p>
+					{deck.isError && (
+						<WorkReadFailure
+							title="Owner questions unavailable"
+							error={deck.error}
+							onRetry={() => deck.refetch()}
+						/>
+					)}
+					{deck.isPending ? (
+						<PendingRows label="Loading owner questions" />
+					) : (
+						!deck.isError &&
+						!questions.length && (
+							<p>No owner questions in the loaded decisions.</p>
+						)
+					)}
+					{!deck.isError &&
+						questions.slice(0, shown).map((card) => (
+							<div
+								key={card.id}
+								className="grid min-w-0 gap-2 border-t border-kumo-line pt-3"
 							>
-								{answering === card.id ? "Close answer" : "Answer"}
-							</Button>
-							{answering !== card.id ? null : !deck.data?.complete ? (
-								<Link href="/work?tab=needs-you&type=decisions">
-									{card.label}
-								</Link>
-							) : card.interaction ? (
-								<WorkInteractionDecisionCard
-									requestId={card.interaction.request.id}
-									preview={card.interaction}
-									onNext={() => void deck.refetch()}
-								/>
-							) : card.workApproval ? (
-								<WorkApprovalDecisionCard
-									row={card.workApproval}
-									onNext={() => void deck.refetch()}
-								/>
-							) : card.runtimeApproval ? (
-								<ApprovalDecisionCard
-									id={card.runtimeApproval.id}
-									onNext={() => void deck.refetch()}
-								/>
-							) : (
-								<Link href="/work?tab=needs-you&type=decisions">
-									{card.label}
-								</Link>
-							)}
+								<p className="font-semibold">
+									{card.presentation?.title ?? card.label}
+								</p>
+								<p>
+									{card.presentation?.recommendation ??
+										card.decision?.recommendation ??
+										"No recommendation recorded."}
+								</p>
+								<Button
+									variant="outline"
+									size="sm"
+									className="justify-self-start"
+									aria-expanded={answering === card.id}
+									onClick={() =>
+										setAnswering(answering === card.id ? undefined : card.id)
+									}
+								>
+									{answering === card.id ? "Close answer" : "Answer"}
+								</Button>
+								{answering !== card.id ? null : !deck.data?.complete ? (
+									<Link href="/work?tab=needs-you&type=decisions">
+										{card.label}
+									</Link>
+								) : card.interaction ? (
+									<WorkInteractionDecisionCard
+										requestId={card.interaction.request.id}
+										preview={card.interaction}
+										onNext={() => void deck.refetch()}
+									/>
+								) : card.workApproval ? (
+									<WorkApprovalDecisionCard
+										row={card.workApproval}
+										onNext={() => void deck.refetch()}
+									/>
+								) : card.runtimeApproval ? (
+									<ApprovalDecisionCard
+										id={card.runtimeApproval.id}
+										onNext={() => void deck.refetch()}
+									/>
+								) : (
+									<Link href="/work?tab=needs-you&type=decisions">
+										{card.label}
+									</Link>
+								)}
+							</div>
+						))}
+					{questions.length > shown && (
+						<Button variant="ghost" onClick={() => setShown(shown + 3)}>
+							More owner questions
+						</Button>
+					)}
+					{deck.data && !deck.data.complete && (
+						<p role="status">
+							Some decision sources could not be read. The list is incomplete.
+						</p>
+					)}
+					<Link href="/work?tab=needs-you&type=decisions">
+						All requests and decisions
+					</Link>
+				</Section>
+			)}
+			<DecidedForYou />
+			{section === "By area" && (
+				<Section title="By area">
+					{portfolio.isError && (
+						<WorkReadFailure
+							title="Areas unavailable"
+							error={portfolio.error}
+							onRetry={() => portfolio.refetch()}
+						/>
+					)}
+					{attention.isError && (
+						<WorkReadFailure
+							title="Area activity unavailable"
+							error={attention.error}
+							onRetry={() => attention.refetch()}
+						/>
+					)}
+					{portfolio.isPending && <PendingRows label="Loading areas" />}
+					<ul className="grid gap-3">
+						{areas.map((area) => {
+							const latest = area.cards
+								.filter(
+									(card) =>
+										card.column === "done" &&
+										attentionTimestamp(
+											card.finishedAt ?? card.heartbeatAt ?? "",
+										) >= today,
+								)
+								.sort(
+									(a, b) =>
+										attentionTimestamp(b.finishedAt ?? b.heartbeatAt ?? "") -
+										attentionTimestamp(a.finishedAt ?? a.heartbeatAt ?? ""),
+								)[0];
+							const reportToday =
+								area.report && Date.parse(area.report.observedAt) >= today;
+							return (
+								<li key={area.project.id} className="min-w-0">
+									<Link
+										variant="record"
+										href={`/work/projects/${area.project.id}`}
+									>
+										{area.project.name}
+									</Link>
+									{" · "}
+									{area.health
+										? PROJECT_HEALTH_LABELS[area.health]
+										: sentenceCase(area.project.status)}
+									{" · Today: "}
+									{reportToday
+										? plainFeedText(area.report!.changed)
+										: latest
+											? plainFeedText(latest.note || latest.title)
+											: attention.isPending || attention.isError
+												? "unknown"
+												: "no result reported"}
+									{" · Next: "}
+									{reportToday ? (
+										area.report!.next
+									) : area.next ? (
+										<Link href={`/work/items/${area.next.id}`}>
+											{plainFeedText(area.next.title)}
+										</Link>
+									) : (
+										"not recorded"
+									)}
+								</li>
+							);
+						})}
+					</ul>
+				</Section>
+			)}
+			{section === "Running by area" && (
+				<Section title="Running by area">
+					{attention.isPending && <PendingRows label="Loading running work" />}
+					{attention.isError ? (
+						<WorkReadFailure
+							title="Running work unavailable"
+							error={attention.error}
+							onRetry={() => attention.refetch()}
+						/>
+					) : (
+						!attention.isPending &&
+						!running.length && <p>No running work reported.</p>
+					)}
+					{groups.map((id) => (
+						<div key={id ?? "unfiled"} className="grid min-w-0 gap-2">
+							<h3 className="font-semibold">
+								{portfolio.data?.data.find((row) => row.project.id === id)
+									?.project.name ??
+									attention.data?.projects.find((project) => project.id === id)
+										?.name ??
+									"No area assigned"}
+							</h3>
+							<ul className="grid gap-2">
+								{running
+									.filter((card) => card.projectId === id)
+									.map((card) => (
+										<li key={card.id}>
+											<Link href={card.href}>{plainFeedText(card.title)}</Link>
+											{" · "}
+											{ATTENTION_SOURCES[attentionSource(card)].label}
+											{" · "}
+											{attentionStatus(card, now.getTime())}
+										</li>
+									))}
+							</ul>
 						</div>
 					))}
-				{questions.length > shown && (
-					<Button variant="ghost" onClick={() => setShown(shown + 3)}>
-						More owner questions
-					</Button>
-				)}
-				{deck.data && !deck.data.complete && (
-					<p role="status">
-						Some decision sources could not be read. The list is incomplete.
+				</Section>
+			)}
+			{section === "Live and held" && (
+				<Section title="Live and held">
+					<p className="text-kumo-subtle">
+						Dated reports from each area’s lead. A finished task alone does not
+						prove it is live.
 					</p>
-				)}
-				<Link href="/work?tab=needs-you&type=decisions">
-					All requests and decisions
-				</Link>
-			</Section>
-			<DecidedForYou />
-			<Section title="By area">
-				{portfolio.isError && (
-					<WorkReadFailure
-						title="Areas unavailable"
-						error={portfolio.error}
-						onRetry={() => portfolio.refetch()}
-					/>
-				)}
-				{attention.isError && (
-					<WorkReadFailure
-						title="Area activity unavailable"
-						error={attention.error}
-						onRetry={() => attention.refetch()}
-					/>
-				)}
-				{portfolio.isPending && <PendingRows label="Loading areas" />}
-				<ul className="grid gap-3">
-					{areas.map((area) => {
-						const latest = area.cards
-							.filter(
-								(card) =>
-									card.column === "done" &&
-									attentionTimestamp(
-										card.finishedAt ?? card.heartbeatAt ?? "",
-									) >= today,
-							)
-							.sort(
-								(a, b) =>
-									attentionTimestamp(b.finishedAt ?? b.heartbeatAt ?? "") -
-									attentionTimestamp(a.finishedAt ?? a.heartbeatAt ?? ""),
-							)[0];
-						const reportToday =
-							area.report && Date.parse(area.report.observedAt) >= today;
-						return (
-							<li key={area.project.id} className="min-w-0">
-								<Link
-									variant="record"
-									href={`/work/projects/${area.project.id}`}
-								>
-									{area.project.name}
-								</Link>
+					{portfolio.isError ? (
+						<WorkReadFailure
+							title="Release reports unavailable"
+							error={portfolio.error}
+							onRetry={() => portfolio.refetch()}
+						/>
+					) : portfolio.isPending ? (
+						<PendingRows label="Loading release reports" />
+					) : (
+						!releases.length && (
+							<p>
+								No live or held release report recorded. Deployment state is
+								unknown.
+							</p>
+						)
+					)}
+					<ul className="grid gap-2">
+						{releases.map((release, index) => (
+							<li key={`${release.area}:${index}`}>
+								<strong>{release.state === "live" ? "Live" : "Held"}</strong>
 								{" · "}
-								{area.health
-									? PROJECT_HEALTH_LABELS[area.health]
-									: sentenceCase(area.project.status)}
-								{" · Today: "}
-								{reportToday
-									? plainFeedText(area.report!.changed)
-									: latest
-										? plainFeedText(latest.note || latest.title)
-										: attention.isPending || attention.isError
-											? "unknown"
-											: "no result reported"}
-								{" · Next: "}
-								{reportToday ? (
-									area.report!.next
-								) : area.next ? (
-									<Link href={`/work/items/${area.next.id}`}>
-										{plainFeedText(area.next.title)}
-									</Link>
-								) : (
-									"not recorded"
-								)}
+								{release.area}
+								{" · "}
+								<Link href={release.href}>{release.label}</Link>
+								{" · "}
+								{release.detail}
+								{" · "}
+								<time dateTime={release.at}>{absoluteTime(release.at)}</time>
 							</li>
-						);
-					})}
-				</ul>
-			</Section>
-			<Section title="Running by area">
-				{attention.isPending && <PendingRows label="Loading running work" />}
-				{attention.isError ? (
-					<WorkReadFailure
-						title="Running work unavailable"
-						error={attention.error}
-						onRetry={() => attention.refetch()}
-					/>
-				) : (
-					!attention.isPending &&
-					!running.length && <p>No running work reported.</p>
-				)}
-				{groups.map((id) => (
-					<div key={id ?? "unfiled"} className="grid min-w-0 gap-2">
-						<h3 className="font-semibold">
-							{portfolio.data?.data.find((row) => row.project.id === id)
-								?.project.name ??
-								attention.data?.projects.find((project) => project.id === id)
-									?.name ??
-								"No area assigned"}
-						</h3>
-						<ul className="grid gap-2">
-							{running
-								.filter((card) => card.projectId === id)
-								.map((card) => (
-									<li key={card.id}>
-										<Link href={card.href}>{plainFeedText(card.title)}</Link>
-										{" · "}
-										{ATTENTION_SOURCES[attentionSource(card)].label}
-										{" · "}
-										{attentionStatus(card, now.getTime())}
-									</li>
-								))}
-						</ul>
-					</div>
-				))}
-			</Section>
-			<Section title="Live and held">
-				<p className="text-kumo-subtle">
-					Dated reports from each area’s lead. A finished task alone does not
-					prove it is live.
-				</p>
-				{portfolio.isError ? (
-					<WorkReadFailure
-						title="Release reports unavailable"
-						error={portfolio.error}
-						onRetry={() => portfolio.refetch()}
-					/>
-				) : portfolio.isPending ? (
-					<PendingRows label="Loading release reports" />
-				) : (
-					!releases.length && (
-						<p>
-							No live or held release report recorded. Deployment state is
-							unknown.
-						</p>
-					)
-				)}
-				<ul className="grid gap-2">
-					{releases.map((release, index) => (
-						<li key={`${release.area}:${index}`}>
-							<strong>{release.state === "live" ? "Live" : "Held"}</strong>
-							{" · "}
-							{release.area}
-							{" · "}
-							<Link href={release.href}>{release.label}</Link>
-							{" · "}
-							{release.detail}
-							{" · "}
-							<time dateTime={release.at}>{absoluteTime(release.at)}</time>
-						</li>
-					))}
-				</ul>
-			</Section>
+						))}
+					</ul>
+				</Section>
+			)}
 		</div>
 	);
 }

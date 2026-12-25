@@ -42,7 +42,6 @@ import {
 	type InProgressGroup,
 	type InProgressRow,
 } from "./work-in-progress-rows";
-import { WorkRoleApp } from "./work-role-app";
 
 export type {
 	InProgressGroup,
@@ -281,21 +280,6 @@ export function WorkInProgress({
 					Showing the newest work only. Open Planned to see all of it.
 				</Text>
 			) : null}
-			{scoped ? null : (
-				<PageSection aria-labelledby="in-progress-updates">
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle id="in-progress-updates">
-								Latest updates
-							</SectionTitle>
-							<SectionDescription>
-								What agents and people reported, newest first.
-							</SectionDescription>
-						</SectionHeading>
-					</SectionHeader>
-					<WorkRoleApp role="feed" />
-				</PageSection>
-			)}
 		</ListLayout>
 	);
 }

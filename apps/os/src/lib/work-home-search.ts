@@ -14,6 +14,8 @@ import {
 } from "@tedix/api-contract/schemas/work-readiness";
 
 export const WORK_TABS = [
+	"overview",
+	"updates",
 	"needs-you",
 	"in-progress",
 	"planned",

@@ -24,6 +24,8 @@ import { OS_COPY } from "@/shared/os-copy";
 import { ConfiguredApp } from "./configured-app";
 import { useInstalledApp } from "@/lib/use-work-apps";
 import { useInProgress, WorkInProgress } from "./work-in-progress";
+import { ActivityOwnerOverview } from "./activity-owner-overview";
+import { WorkRoleApp } from "./work-role-app";
 import { WorkContinuityPanel } from "./work-continuity-panel";
 import { WorkViewControls } from "./work-view-controls";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
@@ -41,6 +43,8 @@ const WorkCasesPage = lazy(() =>
 );
 
 const TAB_LABELS: Record<WorkTab, string> = {
+	overview: "Overview",
+	updates: "Updates",
 	"needs-you": "Needs you",
 	"in-progress": "In progress",
 	planned: "Planned",
@@ -96,12 +100,6 @@ function plannedViewSelect(
 	);
 }
 
-/**
- * Work: one page header and one list. The segmented filter switches between
- * Needs you (decisions, approvals, questions and proposed work), In progress
- * (what moves, waits and is stuck), Planned (the Work table, or projects,
- * goals and work groups) and Done (the finished part of the Work table).
- */
 export function WorkPage({
 	search,
 	navigate,
@@ -164,7 +162,7 @@ export function WorkPage({
 			}))}
 		/>
 	);
-	// One toolbar: the tabs, then the scope that every tab shares.
+	// Queue filters stay in the URL when visiting the organization overview or feed.
 	const viewControls = (
 		<WorkViewControls search={{ ...search, tab }} navigate={navigate} />
 	);
@@ -183,7 +181,17 @@ export function WorkPage({
 	);
 	return (
 		<PageShell width="full" className="max-sm:gap-4" title="Work">
-			{tab === "needs-you" ? (
+			{tab === "overview" || tab === "updates" ? (
+				<ListLayout filters={segments}>
+					{tab === "overview" ? (
+						<div className="mx-auto w-full max-w-[44rem]">
+							<ActivityOwnerOverview />
+						</div>
+					) : (
+						<WorkRoleApp role="feed" />
+					)}
+				</ListLayout>
+			) : tab === "needs-you" ? (
 				<WorkNeedsYou
 					list={needsYou}
 					search={search}
