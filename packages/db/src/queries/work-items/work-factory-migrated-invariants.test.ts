@@ -45,7 +45,7 @@ import {
 import { deliverCreditBudgetAlert } from "./credit-budget-alerts";
 import { releaseWorkAdmissionHolds } from "./resources";
 import { respondToWorkInteraction } from "./interaction-responses";
-import { createWorkInteraction } from "./interactions";
+import { createWorkInteraction } from "./interaction-creation";
 import {
 	reviewWorkInteraction,
 	recordWorkInteractionReviewWake,

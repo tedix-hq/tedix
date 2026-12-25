@@ -10,7 +10,7 @@ import { implement } from "@orpc/server";
 import { sourceInteractionDeadline } from "@tedix/api-contract/utils/deck-ask";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

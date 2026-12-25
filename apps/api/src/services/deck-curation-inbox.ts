@@ -15,7 +15,7 @@ import {
 import { reserveDeckRankingBudget } from "@tedix/db/queries/deck-curator-budget";
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { requestOutput } from "../rpc/routers/work-interactions-shared";
 import { cardOriginalBody } from "./card-revisions";

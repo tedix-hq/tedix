@@ -8,11 +8,8 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import { WorkControlError, requireActivePrincipal } from "./factory-validation";
 import { noteWorkItemChange } from "../../core-store/work-change";
-import {
-	getWorkInteraction,
-	validateActor,
-	type InteractionActor,
-} from "./interactions";
+import { validateActor, type InteractionActor } from "./interaction-creation";
+import { getWorkInteraction } from "./interaction-reads";
 
 /** One explicit handoff by the human currently asked to answer, never impersonation. */
 export async function delegateWorkInteraction(

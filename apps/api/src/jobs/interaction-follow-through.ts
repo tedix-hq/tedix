@@ -4,10 +4,8 @@ import {
 	latestCardChangeRequest,
 	listCardRevisions,
 } from "@tedix/db/queries/work-items/card-revisions";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	listDueWorkInteractionReviews,
 	listUnreviewableInteractionIds,

@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { base, type BaseContext } from "../orpc";
 
 const SAFE_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;

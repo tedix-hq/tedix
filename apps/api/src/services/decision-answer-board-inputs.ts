@@ -1,5 +1,5 @@
 import type { DeckNotUsefulReason } from "@tedix/api-contract/schemas/deck-pipeline";
-import type { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import type { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 
 export type DecisionCard = NonNullable<
 	Awaited<ReturnType<typeof getWorkInteraction>>

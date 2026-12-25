@@ -11,7 +11,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interactions";
+import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interaction-reads";
 import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";

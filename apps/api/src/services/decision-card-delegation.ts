@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";

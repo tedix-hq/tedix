@@ -3,10 +3,8 @@ import { consumeHomeToolApprovalCall } from "@tedix/db/queries/owner-tool-approv
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { createRouterClient } from "@orpc/server";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	independentApprovalActor,
 	preferredVerificationDelegate,

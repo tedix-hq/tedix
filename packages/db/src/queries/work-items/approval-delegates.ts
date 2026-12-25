@@ -8,7 +8,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { DelegatedApprovalsPolicySchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import type { DbQueryClient } from "../../query-client";
 import { independentApprovalActor } from "./approval-actors";
-import type { InteractionActor } from "./interactions";
+import type { InteractionActor } from "./interaction-creation";
 
 /** Identity and policy are read from canonical rows, never a card's actor claims. */
 export async function delegatedApprover(

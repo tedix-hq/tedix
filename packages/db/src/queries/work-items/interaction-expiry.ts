@@ -46,10 +46,10 @@ import {
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import {
-	getWorkInteraction,
 	type InteractionActor,
 	validateActor,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 
 /**
  * Expire an open question now: the lifecycle's non-destructive close. It

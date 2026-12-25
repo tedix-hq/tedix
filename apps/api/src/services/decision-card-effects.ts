@@ -5,7 +5,7 @@ import {
 import { requireOrgId } from "../rpc/org-scope";
 import { call } from "@orpc/server";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { recordDecisionCardDelegation } from "./decision-card-delegation";
 

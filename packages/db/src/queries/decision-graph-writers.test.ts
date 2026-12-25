@@ -27,7 +27,7 @@ import {
 	decideWorkApproval,
 	proposeWorkApproval,
 } from "./work-items/approvals";
-import { createWorkInteraction } from "./work-items/interactions";
+import { createWorkInteraction } from "./work-items/interaction-creation";
 import { respondToWorkInteraction } from "./work-items/interaction-responses";
 import { addWorkItemRelation } from "./work-items/relations";
 import { CARD_NAME_SCAN_LIMIT } from "./decision-graph-writers/card-involvement";

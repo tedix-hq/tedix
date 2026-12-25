@@ -5,10 +5,8 @@ import {
 import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-card-copy";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getDeadlineDecision } from "@tedix/db/queries/work-items/interaction-reviews";
 
 /** One owner-addressed decision per Work deadline, including resolved decisions. */

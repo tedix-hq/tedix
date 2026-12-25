@@ -5,7 +5,7 @@ import {
 	type CardAnchorResolution,
 } from "@tedix/api-contract/schemas/card-revisions";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	getCardRevision,
 	latestCardChangeRequest,

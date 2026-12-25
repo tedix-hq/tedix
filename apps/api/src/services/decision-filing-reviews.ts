@@ -3,10 +3,8 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
 import { listRequestFilings } from "@tedix/db/queries/request-filings/events";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 

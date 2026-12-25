@@ -19,10 +19,8 @@ import {
 	getWorkItemById,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import {

@@ -14,7 +14,7 @@
 import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import type { DbQueryClient } from "../query-client";
-import { createWorkInteraction } from "./work-items/interactions";
+import { createWorkInteraction } from "./work-items/interaction-creation";
 import { jsonRead } from "../core-store/pg-sql";
 import {
 	organizationMembers,

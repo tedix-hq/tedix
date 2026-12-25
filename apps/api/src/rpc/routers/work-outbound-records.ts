@@ -9,7 +9,7 @@ import {
 } from "@tedix/api-contract/schemas/outbound";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listRecentWorkItemComments } from "@tedix/db/queries/work-items/comments";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	saveOutbound,
 	outboundApprovalHistory,

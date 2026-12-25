@@ -22,7 +22,7 @@ import {
 	snoozeWorkInteraction,
 	delegateWorkInteraction,
 } from "./interaction-transitions";
-import { createWorkInteraction } from "./interactions";
+import { createWorkInteraction } from "./interaction-creation";
 import { respondToWorkInteraction } from "./interaction-responses";
 import {
 	createRepositoryCiAlert,

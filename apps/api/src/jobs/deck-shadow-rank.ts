@@ -23,7 +23,7 @@ import {
 import type { SweepCard } from "@tedix/api-contract/utils/deck-pipeline";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { reserveDeckRankingSlots } from "@tedix/db/queries/deck-curator-budget";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { runClef } from "../lib/clef";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { cardOriginalBody } from "../services/card-revisions";

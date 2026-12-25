@@ -17,7 +17,7 @@ import {
 } from "@tedix/api-contract/utils/deck-pipeline";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	readDeckRules,
 	setDeckRules,

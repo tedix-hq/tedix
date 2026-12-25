@@ -18,11 +18,8 @@ import {
 	listUnreviewableInteractionIds,
 	recordWorkInteractionReviewWake,
 } from "./interaction-review-wakes";
-import {
-	getWorkInteraction,
-	validateActor,
-	type InteractionActor,
-} from "./interactions";
+import { validateActor, type InteractionActor } from "./interaction-creation";
+import { getWorkInteraction } from "./interaction-reads";
 
 // Keep the existing interaction-reviews package subpath compatible.
 export {

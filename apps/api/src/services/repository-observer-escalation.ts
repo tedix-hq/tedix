@@ -1,5 +1,5 @@
 import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
-import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import {
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,
@@ -57,7 +57,7 @@ export async function escalateObserver(
 	} catch (error) {
 		// Never hide provider/DB failures; duplicate IDs alone are harmless.
 		const { getWorkInteraction } =
-			await import("@tedix/db/queries/work-items/interactions");
+			await import("@tedix/db/queries/work-items/interaction-reads");
 		if (!(await getWorkInteraction(context.db, { orgId, interactionId: id })))
 			throw error;
 	}

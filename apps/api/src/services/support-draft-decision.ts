@@ -11,10 +11,8 @@ import {
 } from "@tedix/api-contract/utils/support-report";
 import { getStaffSupportTicket } from "@tedix/db/queries/support/tickets";
 import { defaultDecisionExpiry } from "@tedix/api-contract/utils/decision-expiry";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { supersedeSupportDraftInteractions } from "@tedix/db/queries/work-items/interaction-support-drafts";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../rpc/orpc";

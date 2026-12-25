@@ -5,7 +5,7 @@ import {
 import {
 	getWorkInteraction,
 	getWorkInteractions,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-reads";
 import { recordAutoReplyDelivery } from "@tedix/db/queries/work-items/reply-draft-writes";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscription-events";
 import { recheckDecisionAction } from "../../services/decision-action-recheck";

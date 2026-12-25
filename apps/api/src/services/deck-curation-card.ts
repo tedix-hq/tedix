@@ -7,7 +7,7 @@ import { currentDeckCuration } from "@tedix/api-contract/utils/deck-curator";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
-import type { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import type { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { bindCardPresentationSource } from "./card-presentation-source";
 import { saveCardRevision } from "./card-revision-write";

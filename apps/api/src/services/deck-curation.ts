@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/deck-curation";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { cardOriginalBody } from "./card-revisions";
 import { deckCurationEditAccess } from "./deck-curation-access";

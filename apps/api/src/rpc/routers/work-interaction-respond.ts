@@ -1,7 +1,7 @@
 import type { RespondToWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import type * as z from "zod";
 import {
 	organizationInteractionPilot,

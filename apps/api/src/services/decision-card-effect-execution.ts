@@ -6,7 +6,7 @@ import {
 	respondToWorkInteraction,
 	type RespondWorkInteractionParams,
 } from "@tedix/db/queries/work-items/interaction-responses";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {

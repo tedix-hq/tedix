@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/organizations/records", () => ({
 vi.mock("@tedix/db/queries/organization-domains", () => ({
 	getOrganizationDomain: mocks.domain,
 }));
-vi.mock("@tedix/db/queries/work-items/interactions", () => ({
+vi.mock("@tedix/db/queries/work-items/interaction-reads", () => ({
 	getWorkInteraction: mocks.getInteraction,
 }));
 vi.mock("@tedix/db/queries/work-items/decision-review-retirement", () => ({

@@ -17,7 +17,7 @@ vi.mock("@orpc/server", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@orpc/server")>()),
 	createRouterClient: () => ({ enqueueMessage: deps.enqueue }),
 }));
-vi.mock("@tedix/db/queries/work-items/interactions", () => ({
+vi.mock("@tedix/db/queries/work-items/interaction-creation", () => ({
 	createWorkInteraction: deps.createAlert,
 }));
 vi.mock("@tedix/db/queries/work-items/interaction-ci-alerts", () => ({

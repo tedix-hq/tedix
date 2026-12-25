@@ -6,7 +6,7 @@ import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import { delegatedApprover } from "./approval-delegates";
 import { interactionColumns } from "./interaction-store";
-import type { InteractionActor } from "./interactions";
+import type { InteractionActor } from "./interaction-creation";
 
 /** Retargeting preserves the ordinary response trigger and the actual decider. */
 export async function claimDelegatedApproval(

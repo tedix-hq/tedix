@@ -14,10 +14,8 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema-pg/core";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "../work-items/interactions";
+import { createWorkInteraction } from "../work-items/interaction-creation";
+import { getWorkInteraction } from "../work-items/interaction-reads";
 import type { ClaimedCreditNoticeDelivery } from "./credit-notice-deliveries";
 
 /** `metadata.schema` of the credit notice Deck card. */

@@ -11,7 +11,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkInteraction } from "../../schema/work-interactions";
 import { getMemberByCanonicalUserId } from "../member-reads";
 import { getOrganizationById } from "../organizations/records";
-import type { InteractionActor } from "./interactions";
+import type { InteractionActor } from "./interaction-creation";
 
 /** Sessions on the same credential are one requester, regardless of session id. */
 export async function independentApprovalActor(

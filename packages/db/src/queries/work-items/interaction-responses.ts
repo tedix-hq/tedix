@@ -48,7 +48,7 @@ import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,
 } from "../../utils/d1-retry";
-import { validateActor } from "./interactions";
+import { validateActor } from "./interaction-creation";
 
 export interface RespondWorkInteractionParams {
 	id: string;

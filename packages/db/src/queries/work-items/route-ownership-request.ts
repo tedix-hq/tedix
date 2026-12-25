@@ -5,7 +5,8 @@ import { workInteractionStoredColumns } from "../../schema/work-interactions";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { selectedStoredColumns } from "./factory-state";
 import { requireWorkItem, WorkControlError } from "./factory-validation";
-import { getWorkInteraction, type InteractionActor } from "./interactions";
+import { type InteractionActor } from "./interaction-creation";
+import { getWorkInteraction } from "./interaction-reads";
 
 function ownershipRecipients(
 	db: DbQueryClient,

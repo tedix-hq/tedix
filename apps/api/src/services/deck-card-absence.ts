@@ -2,7 +2,7 @@ import { cardIsDue } from "@tedix/api-contract/utils/card-schedule";
 import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import type { DecisionLearningModel } from "@tedix/api-contract/schemas/decision-learning";
 import type { DeckRoutingPolicy } from "@tedix/api-contract/schemas/os-decision-deck";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";

@@ -14,7 +14,7 @@ import {
 	listKernelRuntimeRuns,
 	listPendingDelegationRuns,
 } from "@tedix/db/queries/kernel-run-reads";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { kernelRuntimeRuns } from "@tedix/db/schema-pg/core";
 import { workInteractions } from "@tedix/db/schema/work-interactions";

@@ -108,7 +108,7 @@ export const attentionContractRouter = os.router({
 				input.decision.responseKind === "answer"
 			) {
 				const { getWorkInteraction } =
-					await import("@tedix/db/queries/work-items/interactions");
+					await import("@tedix/db/queries/work-items/interaction-reads");
 				const orgId = requireOrgId(context);
 				const review = await getWorkInteraction(context.db, {
 					orgId,

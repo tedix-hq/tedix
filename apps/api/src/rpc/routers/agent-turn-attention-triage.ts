@@ -11,7 +11,7 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
-import type { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import type { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getPreviousSessionDraftTurnType } from "@tedix/db/queries/work-items/reply-draft-reads";
 import type { BaseContext } from "../orpc";
 import { attentionKindOf, steeringOf } from "./agent-turn-triage-scoring";

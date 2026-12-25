@@ -19,7 +19,7 @@ vi.mock("./decision-answer-board", () => ({
 vi.mock("../rpc/routers/work-items-principal", () => ({
 	verifiedActiveWorkActor: mocks.actor,
 }));
-vi.mock("@tedix/db/queries/work-items/interactions", () => ({
+vi.mock("@tedix/db/queries/work-items/interaction-reads", () => ({
 	getWorkInteraction: mocks.interaction,
 }));
 vi.mock("./deck-curation", () => ({ appendCuration: mocks.append }));

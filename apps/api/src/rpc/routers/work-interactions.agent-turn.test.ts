@@ -21,12 +21,15 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
 	>()),
 	getWorkItemById: mocks.work,
 }));
-vi.mock("@tedix/db/queries/work-items/interactions", async (original) => ({
-	...(await original<
-		typeof import("@tedix/db/queries/work-items/interactions")
-	>()),
-	createWorkInteraction: mocks.create,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/interaction-creation",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/work-items/interaction-creation")
+		>()),
+		createWorkInteraction: mocks.create,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/approval-actors", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/work-items/approval-actors")

@@ -46,7 +46,7 @@ import {
 	type WorkInteractionTargetType,
 } from "../../schema/work-interactions";
 import { prefixedColumns } from "../../utils/select";
-import { type InteractionActor } from "@tedix/db/queries/work-items/interactions";
+import { type InteractionActor } from "@tedix/db/queries/work-items/interaction-creation";
 import { type WorkInteractionAttentionRow } from "@tedix/db/queries/work-items/interaction-attention";
 import { staleLaneFailureDecision } from "./lane-failure-decisions";
 import { staleLaneReminder } from "@tedix/db/queries/work-items/interaction-expiry";

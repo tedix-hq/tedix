@@ -4,10 +4,8 @@ import {
 } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { DbClient } from "@tedix/db/client";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	PROPOSAL_DIGEST_SCHEMA,
 	PROPOSAL_TRIAGE_ACTOR,

@@ -2,7 +2,7 @@ import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
-import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import {
 	respondToWorkInteraction,
 	type RespondWorkInteractionParams,

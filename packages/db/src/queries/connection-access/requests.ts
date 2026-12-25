@@ -13,10 +13,8 @@ import {
 import type { DbQueryClient } from "../../query-client";
 import { createWorkItem } from "../work-items/work-item-create";
 import { getWorkItemById } from "../work-items/work-item-reads";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "../work-items/interactions";
+import { createWorkInteraction } from "../work-items/interaction-creation";
+import { getWorkInteraction } from "../work-items/interaction-reads";
 
 export async function getConnectionAccessOwner(
 	db: DbQueryClient,

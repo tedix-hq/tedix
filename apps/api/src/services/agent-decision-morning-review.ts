@@ -11,10 +11,8 @@ import {
 	listAgentDecisionRecorders,
 } from "@tedix/db/queries/agent-decisions";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { readJournalDecisions } from "./agent-decision-journal-reads";
 
 const DAY_MS = 86_400_000;

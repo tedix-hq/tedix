@@ -7,10 +7,8 @@ import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it } from "vite-plus/test";
 import { relaySpendLimitProblem } from "../services/attempt-gateway-spend";
 import { deliverProviderSpendNotices } from "./provider-spend-notices";
-import {
-	getWorkInteraction,
-	PROVIDER_SPEND_NOTICE_SCHEMA,
-} from "@tedix/db/queries/work-items/interactions";
+import { PROVIDER_SPEND_NOTICE_SCHEMA } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 
 async function setupSpendNotices() {
 	const { db, engine, close } = await createMigratedPostgres();

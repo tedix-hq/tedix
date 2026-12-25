@@ -6,7 +6,7 @@ import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import { PROVIDER_SPEND_NOTICE_SCHEMA } from "@tedix/db/queries/work-items/interactions";
+import { PROVIDER_SPEND_NOTICE_SCHEMA } from "@tedix/db/queries/work-items/interaction-creation";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
 import {

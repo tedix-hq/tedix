@@ -10,9 +10,9 @@ import {
 import { listCurrentProviderPolicies } from "@tedix/db/queries/runner-policy";
 import {
 	createWorkInteraction,
-	getWorkInteraction,
 	PROVIDER_SPEND_NOTICE_SCHEMA,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 /** Observe the enforced spend window after usage ingestion, even if nobody calls again. */

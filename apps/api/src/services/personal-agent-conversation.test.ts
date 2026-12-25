@@ -32,9 +32,11 @@ vi.mock("@tedix/db/queries/tedi-reads", () => ({
 vi.mock("./personal-agent-session", () => ({
 	verifySignedOutPersonalAgentSession: mocks.verify,
 }));
-vi.mock("@tedix/db/queries/work-items/interactions", () => ({
-	getWorkInteraction: mocks.get,
+vi.mock("@tedix/db/queries/work-items/interaction-creation", () => ({
 	createWorkInteraction: mocks.create,
+}));
+vi.mock("@tedix/db/queries/work-items/interaction-reads", () => ({
+	getWorkInteraction: mocks.get,
 }));
 vi.mock("@tedix/db/queries/work-items/interaction-response-reads", () => ({
 	listWorkInteractionResponses: mocks.responses,

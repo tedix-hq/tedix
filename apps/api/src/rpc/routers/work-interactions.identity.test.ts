@@ -11,7 +11,7 @@ import type { BaseContext } from "../orpc";
 import { workspaceWorkInbox } from "./work-interactions-delegation";
 import { workInteractionsContractRouter } from "./work-interactions";
 import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 

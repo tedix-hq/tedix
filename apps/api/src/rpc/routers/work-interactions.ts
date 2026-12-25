@@ -5,7 +5,7 @@ import { outboundRouter } from "./work-outbound";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { routeWorkOwnershipRequest } from "@tedix/db/queries/work-items/route-ownership-request";
 import { reviewWorkInteraction } from "@tedix/db/queries/work-items/interaction-reviews";
 import { requireOrgId } from "../org-scope";

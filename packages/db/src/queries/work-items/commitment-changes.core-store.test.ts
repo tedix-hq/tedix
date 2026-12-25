@@ -1,4 +1,4 @@
-import { getWorkInteraction } from "./interactions";
+import { getWorkInteraction } from "./interaction-reads";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";

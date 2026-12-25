@@ -9,10 +9,8 @@ import type { DbQueryClient } from "../../query-client";
 import { nextInteractionDigestAt } from "./interaction-digests";
 import { requireActivePrincipal, requireWorkItem } from "./factory-validation";
 import { observerFlag } from "../repository-observer";
-import {
-	getWorkInteraction,
-	validateActor,
-} from "@tedix/db/queries/work-items/interactions";
+import { validateActor } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	ciAlertReason,
 	closeClearedInteractions,

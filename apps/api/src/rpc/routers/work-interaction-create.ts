@@ -2,10 +2,8 @@ import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approv
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	LANE_DELEGATION_SOURCE,
 	settleLaneDelegationRequests,

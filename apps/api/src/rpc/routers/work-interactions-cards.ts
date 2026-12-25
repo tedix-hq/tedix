@@ -13,10 +13,8 @@ import { outboundRouter } from "./work-outbound";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { dismissCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";
 import { snoozeWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { sweepSupersededSupportDraftInteractions } from "@tedix/db/queries/work-items/interaction-support-drafts";
 import { requireOrgId } from "../org-scope";

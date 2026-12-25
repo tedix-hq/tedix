@@ -19,7 +19,7 @@ import {
 	getCaptureHealthAgent,
 	listCaptureHealth,
 } from "@tedix/db/queries/work-items/capture-health";
-import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 
 const DAY_MS = 86_400_000;
 const ACTIVE_DAYS = 14;

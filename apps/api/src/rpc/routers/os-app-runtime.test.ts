@@ -7,7 +7,7 @@ import { createOsOutput } from "../../services/workspace-output-revisions";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import * as gadgetRevisionQueries from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";
-import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";

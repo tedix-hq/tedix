@@ -10,7 +10,8 @@ import {
 	setWorkInteractionAttention,
 	getWorkInteractionAttention,
 } from "./interaction-attention";
-import { createWorkInteraction, getWorkInteraction } from "./interactions";
+import { createWorkInteraction } from "./interaction-creation";
+import { getWorkInteraction } from "./interaction-reads";
 import {
 	listDeckSourceObjectivesAndWorkFacts,
 	listCardStatuses,

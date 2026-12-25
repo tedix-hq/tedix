@@ -7,7 +7,7 @@ import {
 	latestCardChangeRequest,
 	listCardRevisions,
 } from "@tedix/db/queries/work-items/card-revisions";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";

@@ -19,7 +19,7 @@ import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/
 import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-liveness";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
-import { listWorkInteractionRecipientStates } from "@tedix/db/queries/work-items/interactions";
+import { listWorkInteractionRecipientStates } from "@tedix/db/queries/work-items/interaction-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { readInteractionInbox } from "../rpc/routers/work-interactions-inbox-projection";

@@ -6,7 +6,7 @@
  */
 import type { ProductionReportId } from "@tedix/api-contract/schemas/production-reports";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import * as z from "zod";
 import type { BaseContext } from "../rpc/context";
 

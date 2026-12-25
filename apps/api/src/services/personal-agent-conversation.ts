@@ -11,10 +11,8 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import {

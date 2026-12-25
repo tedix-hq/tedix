@@ -6,7 +6,7 @@ import {
 	chooseOutboundReviewer,
 	summarizeOutboundStyle,
 } from "@tedix/api-contract/schemas/outbound";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
 	listOutbound,
 	outboundApprovalHistory,

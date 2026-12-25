@@ -29,7 +29,8 @@ import {
 	getWorkBudgetEnvelopeById,
 	markCreditBudgetAlerted,
 } from "./budgets";
-import { createWorkInteraction, getWorkInteraction } from "./interactions";
+import { createWorkInteraction } from "./interaction-creation";
+import { getWorkInteraction } from "./interaction-reads";
 
 const CARD_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const MICROS_PER_CREDIT = 1_000_000;

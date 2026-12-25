@@ -1,4 +1,4 @@
-import type { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import type { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
 import { bindCardPresentationSource } from "./card-presentation-source";

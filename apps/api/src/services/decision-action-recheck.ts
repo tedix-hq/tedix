@@ -3,10 +3,8 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { decisionActionChangeDetail } from "@tedix/db/queries/work-items/decision-action-recheck";
 import { retireDecisionReviews } from "@tedix/db/queries/work-items/decision-review-retirement";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 
 type Request = NonNullable<Awaited<ReturnType<typeof getWorkInteraction>>>;
