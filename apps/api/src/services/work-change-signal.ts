@@ -7,7 +7,10 @@
 import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
-import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
+import type {
+	OrganizationWorkRecordRuntime,
+	WorkRecordMismatch,
+} from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { MachineConnectionDO } from "./machine-connection-do";
@@ -53,6 +56,16 @@ type WorkRecordPilotEnv = {
 	>;
 };
 
+/** Counts keyed `kind_reason`; row IDs and Work content stay out of the log. */
+function countMismatches(mismatches: WorkRecordMismatch[]) {
+	const counts: Record<string, number> = {};
+	for (const { kind, reason } of mismatches) {
+		const key = `${kind}_${reason}`;
+		counts[key] = (counts[key] ?? 0) + 1;
+	}
+	return counts;
+}
+
 async function syncWorkRecord(
 	runtime: NonNullable<WorkRecordPilotEnv["WORKSPACE_RUNTIME"]>,
 	organizationId: string,
@@ -70,6 +83,7 @@ async function syncWorkRecord(
 				workItemId,
 				found,
 				mismatchCount: mismatches.length,
+				mismatchCounts: countMismatches(mismatches),
 			}),
 		);
 	} catch (error) {

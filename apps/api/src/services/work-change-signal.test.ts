@@ -7,7 +7,14 @@ it("reports each sync once without logging Work details or propagating a sync fa
 	try {
 		const organizationWorkRecordSync = vi
 			.fn()
-			.mockResolvedValueOnce({ found: true, mismatches: [{ id: "private" }] })
+			.mockResolvedValueOnce({
+				found: true,
+				mismatches: [
+					{ kind: "wake", id: "private", reason: "extra" },
+					{ kind: "wake", id: "private-2", reason: "extra" },
+					{ kind: "comment", id: "private-3", reason: "changed" },
+				],
+			})
 			.mockRejectedValueOnce(new TypeError("private"));
 		const first = { orgId: "org", workItemId: "first" };
 		const second = { orgId: "org", workItemId: "second" };
@@ -24,7 +31,8 @@ it("reports each sync once without logging Work details or propagating a sync fa
 				organizationId: "org",
 				workItemId: "first",
 				found: true,
-				mismatchCount: 1,
+				mismatchCount: 3,
+				mismatchCounts: { wake_extra: 2, comment_changed: 1 },
 			},
 		]);
 		expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([

@@ -109,6 +109,13 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					exception: source.exception,
 				}
 			: {}),
+		...(source.event === "organization_work_record_synced"
+			? {
+					workItemId: source.workItemId,
+					mismatchCount: source.mismatchCount,
+					mismatchCounts: source.mismatchCounts,
+				}
+			: {}),
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
