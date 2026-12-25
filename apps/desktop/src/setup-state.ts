@@ -88,7 +88,7 @@ export interface SetupState {
 	organization: string;
 	organizationProfiles: { id: string; name: string }[];
 	/** This Mac's link to the organization, made with "Link this Mac". */
-	linkedMac?: { name: string; linkedAt: string };
+	linkedMac?: ReturnType<typeof linkedMacView>;
 	tools: ToolRow[];
 	t3Name: string;
 	/** What setup found on this Mac, in plain text, for "Copy setup details". */

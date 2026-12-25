@@ -332,7 +332,7 @@ else {
 		setInterval(refreshBackground, 25_000);
 		powerMonitor.on("resume", refreshBackground);
 		onSetupChange(() => void panel.publish());
-		onCliChange(() => void refreshBackground().then(panel.refresh));
+		onCliChange(() => void refreshBackground().then(() => panel.refresh()));
 		void refreshSetup(true, cloudWaits()).then(async () => {
 			// The second half of the click that restarted the app. It runs
 			// before the runners start, so they start on the new tool.

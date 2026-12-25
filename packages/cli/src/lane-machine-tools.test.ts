@@ -24,7 +24,10 @@ import { probeTediLane } from "./lane-executor-probe";
 import { createMachineWritePolicy } from "./lane-machine-tools";
 import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { machineWorkspaces } from "./lane-machine-workspaces";
-import { forgetLinkedMachineDevice } from "./machine-device";
+import {
+	forgetLinkedMachineDevice,
+	linkedMachineDevice,
+} from "./machine-device";
 import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
 import { machineToolCommands } from "./machine-tool-commands";
 import { machineDeploymentTools } from "./machine-tool-deployments";
@@ -247,31 +250,53 @@ test("failed policy reads keep writes allowed, retry quickly, and do not extend 
 	}
 });
 
-test("a linked Mac claims under its linked name until the link is forgotten", () => {
-	const root = tempRoot("machine-device");
-	const env = runnerConfig(root, { machineName: "Studio" });
-	const device = {
-		organizationId: "org_acme",
-		deviceId: "00000000-0000-4000-8000-0000000000d2",
-		key: `tdxdev_${"a".repeat(43)}`,
-		name: "Studio (2)",
-		linkedAt: "2026-12-14T08:00:00.000Z",
-	};
-	writeFileSync(
-		join(root, "machine-devices.json"),
-		JSON.stringify({
-			devices: [{ ...device, organizationId: "org_other" }, device],
-		}),
-	);
-	expect(machineToolsIdentity(env)).toMatchObject({
-		machineName: "Studio (2)",
-		deviceId: device.deviceId,
-	});
-	forgetLinkedMachineDevice(env, device.deviceId);
-	const identity = machineToolsIdentity(env);
-	expect(identity.machineName).toBe("Studio");
-	expect(identity.deviceId).toBeUndefined();
-});
+test.each(["org_acme", "00000000-0000-4000-8000-0000000000a1"])(
+	"a linked Mac stored as %s is found by id or verified alias until forgotten",
+	(organizationId) => {
+		const root = tempRoot("machine-device");
+		const env = runnerConfig(root, { machineName: "Studio" });
+		const canonicalId = "00000000-0000-4000-8000-0000000000a1";
+		const device = {
+			organizationId,
+			deviceId: "00000000-0000-4000-8000-0000000000d2",
+			key: `tdxdev_${"a".repeat(43)}`,
+			name: "Studio (2)",
+			linkedAt: "2026-12-14T08:00:00.000Z",
+		};
+		const other = {
+			...device,
+			organizationId: "org_other",
+			deviceId: "00000000-0000-4000-8000-0000000000d3",
+		};
+		writeFileSync(
+			join(root, "machine-devices.json"),
+			JSON.stringify({ devices: [other, device] }),
+		);
+		writeFileSync(
+			join(root, "machine-device-status.json"),
+			JSON.stringify([
+				{
+					deviceId: device.deviceId,
+					organizationId: canonicalId,
+					descopeTenantId: scope.organization,
+					lastSeenAt: null,
+				},
+			]),
+		);
+		expect(machineToolsIdentity(env)).toMatchObject({
+			machineName: "Studio (2)",
+			deviceId: device.deviceId,
+		});
+		expect(linkedMachineDevice(env, canonicalId)).toEqual(device);
+		expect(linkedMachineDevice(env, "org_other")).toEqual(other);
+		forgetLinkedMachineDevice(env, device.deviceId);
+		const identity = machineToolsIdentity(env);
+		expect(identity.machineName).toBe("Studio");
+		expect(identity.deviceId).toBeUndefined();
+		expect(linkedMachineDevice(env, canonicalId)).toBeUndefined();
+		expect(linkedMachineDevice(env, "org_other")).toEqual(other);
+	},
+);
 
 test("the organization policy withholds machine writes even when the local runner allows them", async () => {
 	const root = tempRoot("machine-policy");

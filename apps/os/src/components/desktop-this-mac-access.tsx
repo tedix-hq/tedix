@@ -1,6 +1,6 @@
 import { SettingsRow } from "@/components/kumo/settings-row";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
-import { absoluteDate } from "@/lib/time";
+import { absoluteDate, absoluteTime } from "@/lib/time";
 import {
 	PanelGroup,
 	PanelItem,
@@ -27,7 +27,7 @@ function LinkedMacItem({
 					{link?.working ??
 						link?.error ??
 						(linked
-							? `Linked on ${absoluteDate(linked.linkedAt)}. Revoke it under Computers in Tedix.`
+							? `Linked on ${absoluteDate(linked.linkedAt)}. ${linked.lastSeenAt ? `Last check-in: ${absoluteTime(linked.lastSeenAt)}.` : "No check-in recorded yet."} Revoke it under Computers in Tedix.`
 							: "Link this Mac to your organization so agents can use its tools. It appears under Computers, where you can revoke it.")}
 				</span>
 			}

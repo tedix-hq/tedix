@@ -276,16 +276,28 @@ describe("machines", () => {
 
 	it("links Macs as separate devices, claims only with the device key and refuses a revoked Mac", async () => {
 		const f = await fixture();
+		await f.query(
+			"UPDATE organizations SET descope_tenant_id = $1 WHERE id = $2",
+			["org_example", ORG],
+		);
 		const member = f.person("member-subject");
 		const second = f.person("second-subject");
 		const owner = f.person("owner-subject");
 		const first = await member.machines.linkDevice({ name: "Studio" });
 		const other = await second.machines.linkDevice({ name: "studio" });
+		const listed = await owner.machines.listDevices();
+		expect(listed.organization).toEqual({
+			id: ORG,
+			descopeTenantId: "org_example",
+		});
 		expect(
-			(await owner.machines.listDevices()).devices.map((device) => [
-				device.name,
-				device.canRevoke,
-			]),
+			await f.person("outsider-subject", OTHER_ORG).machines.listDevices(),
+		).toEqual({
+			organization: { id: OTHER_ORG, descopeTenantId: null },
+			devices: [],
+		});
+		expect(
+			listed.devices.map((device) => [device.name, device.canRevoke]),
 		).toEqual([
 			["Studio", true],
 			["studio (2)", true],
@@ -303,11 +315,19 @@ describe("machines", () => {
 		);
 		await refuses(second.machines.claimToolCalls({ ...claim, device }));
 		expect(await f.claims(member, { device })).toEqual([]);
+		expect(
+			(await owner.machines.listDevices()).devices.find(
+				(row) => row.deviceId === device.id,
+			)?.lastSeenAt,
+		).toEqual(expect.any(String));
 
 		await refuses(
 			member.machines.revokeDevice({ deviceId: other.device.deviceId }),
 		);
 		await owner.machines.revokeDevice({ deviceId: device.id });
+		expect(
+			(await owner.machines.listDevices()).devices.map((row) => row.deviceId),
+		).toEqual([other.device.deviceId]);
 		await refuses(
 			owner.machines.revokeDevice({ deviceId: device.id }),
 			"NOT_FOUND",

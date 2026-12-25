@@ -52,6 +52,13 @@ export const MachineDeviceSchema = MachineDeviceLinkSchema.extend({
 export type MachineDevice = z.infer<typeof MachineDeviceSchema>;
 
 export const ListMachineDevicesResultSchema = z.object({
+	/** Identifiers of the authenticated organization that owns these devices. */
+	organization: z
+		.object({
+			id: z.string().min(1).max(200),
+			descopeTenantId: z.string().min(1).max(200).nullable(),
+		})
+		.optional(),
 	devices: z.array(MachineDeviceSchema).max(500),
 });
 

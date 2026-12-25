@@ -14,6 +14,8 @@ import { localClaudeConnection } from "./local-agent";
 import { scanLocalModels } from "./local-model-scan";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
+import { refreshLinkedMac } from "./machine-link";
+import { isOsPage } from "./navigation";
 import { runnerReadiness } from "./runner-readiness";
 import {
 	runnersLastFailure,
@@ -25,7 +27,7 @@ import {
 } from "./runner-state";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { settings } from "./setup-runtime";
-import { setupState } from "./setup-state";
+import { appSignIn, setupState } from "./setup-state";
 import { loadStatus, type Status, summary } from "./status";
 import { showTaskNotice } from "./task-notice-view";
 import {
@@ -322,9 +324,37 @@ export function createDesktopPanel({
 		}
 	}
 
-	async function refresh(): Promise<void> {
+	let deviceRead: { origin: string; at: number } | undefined;
+	async function refresh(linkChanged = false): Promise<void> {
 		status = await loadStatus(cloudWaits());
 		noticeTaskEnds(status);
+		const contents = windowState.os?.webContents;
+		const url = contents && !contents.isDestroyed() ? contents.getURL() : "";
+		if (
+			contents &&
+			isOsPage(url) &&
+			(linkChanged || appSignIn.state === "in")
+		) {
+			const origin = new URL(url).origin;
+			const now = Date.now();
+			if (
+				linkChanged ||
+				origin !== deviceRead?.origin ||
+				now - deviceRead.at >= 60_000
+			) {
+				const read = { origin, at: now };
+				deviceRead = read;
+				await refreshLinkedMac(async (script) => {
+					const answer = await contents.executeJavaScript(script);
+					if (
+						read === deviceRead &&
+						!contents.isDestroyed() &&
+						URL.parse(contents.getURL())?.origin === origin
+					)
+						return answer;
+				}).catch(() => {});
+			}
+		}
 		await publish();
 	}
 

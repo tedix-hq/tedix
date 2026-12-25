@@ -124,7 +124,7 @@ export interface SetupState {
 	/** Absent in Desktop versions without organization selection. */
 	organizationProfiles?: { id: string; name: string }[];
 	/** This Mac's device link to the organization; absent until linked. */
-	linkedMac?: { name: string; linkedAt: string };
+	linkedMac?: { name: string; linkedAt: string; lastSeenAt?: string | null };
 	tools: ToolRow[];
 	t3Name?: string;
 	report: string;

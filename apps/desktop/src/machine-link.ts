@@ -1,54 +1,79 @@
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
-import { LinkMachineDeviceResultSchema } from "@tedix/api-contract/schemas/machines";
+import {
+	LinkMachineDeviceResultSchema,
+	ListMachineDevicesResultSchema,
+} from "@tedix/api-contract/schemas/machines";
+import {
+	findLocalMachineDevice,
+	type LinkedMachineDevice,
+	machineDevicesFile,
+	machineDeviceStatusFile,
+	readLinkedMachineDevices,
+	readMachineDeviceStatuses,
+} from "@tedix/api-contract/utils/local-machine-devices";
 import { servingRunner, readRunners } from "./runners-file";
 import { configDir } from "./shell";
 
-/**
- * This Mac's link to an organization: made here, by the person signed in to
- * Tedix in this app. The runner that serves machine tools reads the same file
- * and claims calls with the device key; Tedix OS lists the Mac under
- * Computers, where it can be revoked.
- */
-export interface LinkedMac {
-	organizationId: string;
-	deviceId: string;
-	key: string;
-	name: string;
-	linkedAt: string;
-}
-
-export const linkedMacsPath = () => join(configDir(), "machine-devices.json");
-
-export function readLinkedMacs(path = linkedMacsPath()): LinkedMac[] {
-	try {
-		const devices = (
-			JSON.parse(readFileSync(path, "utf8")) as { devices?: unknown }
-		).devices;
-		return Array.isArray(devices)
-			? devices.filter(
-					(entry): entry is LinkedMac =>
-						typeof entry?.organizationId === "string" &&
-						typeof entry.deviceId === "string" &&
-						typeof entry.key === "string" &&
-						typeof entry.name === "string" &&
-						typeof entry.linkedAt === "string",
-				)
-			: [];
-	} catch {
-		return [];
-	}
-}
-
 /** What Settings may show of the link: never the key. */
-export function linkedMacView(
-	organization: string,
-): { name: string; linkedAt: string } | undefined {
-	const entry = readLinkedMacs().find(
-		(device) => device.organizationId === organization,
+export function linkedMacView(organization: string) {
+	const linked = findLocalMachineDevice(configDir(), organization);
+	return (
+		linked && {
+			name: linked.device.name,
+			linkedAt: linked.device.linkedAt,
+			lastSeenAt: linked.status?.lastSeenAt ?? null,
+		}
 	);
-	return entry ? { name: entry.name, linkedAt: entry.linkedAt } : undefined;
+}
+
+/** Refresh only the local device verified by the signed-in organization's list. */
+export async function refreshLinkedMac(
+	request: (script: string) => Promise<unknown>,
+): Promise<void> {
+	const directory = configDir();
+	const path = machineDevicesFile(directory);
+	if (!readLinkedMachineDevices(path).length) return;
+	const answer = await request(
+		`fetch("/api/rpc/machines/listDevices", {
+			method: "POST",
+			credentials: "include",
+			headers: { "Content-Type": "application/json" },
+			body: '{"json":{}}',
+			signal: AbortSignal.timeout(5000),
+		}).then(async (response) => response.ok ? (await response.json()).json : null)`,
+	);
+	const parsed = ListMachineDevicesResultSchema.safeParse(answer);
+	if (!parsed.success || !parsed.data.organization) return;
+	const { organization, devices } = parsed.data;
+	const local = readLinkedMachineDevices(path);
+	const deviceFor = (selector: string | null) =>
+		devices.find((device) =>
+			local.some(
+				(entry) =>
+					entry.organizationId === selector &&
+					entry.deviceId === device.deviceId,
+			),
+		);
+	const device =
+		deviceFor(organization.id) ?? deviceFor(organization.descopeTenantId);
+	if (!device) return;
+	const statuses = readMachineDeviceStatuses(directory);
+	const status = {
+		deviceId: device.deviceId,
+		organizationId: organization.id,
+		descopeTenantId: organization.descopeTenantId,
+		lastSeenAt: device.lastSeenAt,
+	};
+	const kept = statuses.filter(
+		(entry) =>
+			entry.organizationId !== status.organizationId &&
+			(!status.descopeTenantId ||
+				entry.descopeTenantId !== status.descopeTenantId),
+	);
+	const next = [...kept, status];
+	if (JSON.stringify(statuses) !== JSON.stringify(next))
+		writePrivateJson(machineDeviceStatusFile(directory), next);
 }
 
 /** The name the runner reports for this Mac today. */
@@ -75,7 +100,7 @@ export async function linkThisMac(
 	request: (script: string) => Promise<unknown>,
 	name = thisMacName(),
 	timeoutMs = LINK_TIMEOUT_MS,
-): Promise<LinkedMac> {
+): Promise<LinkedMachineDevice> {
 	const answer = (await request(
 		`fetch("/api/rpc/machines/linkDevice", {
 			method: "POST",
@@ -111,24 +136,32 @@ export async function linkThisMac(
 			"Tedix answered in a way this app does not understand. Update the app and try again.",
 		);
 	const linked = parsed.data;
-	const entry: LinkedMac = {
+	const entry: LinkedMachineDevice = {
 		organizationId: linked.organizationId,
 		deviceId: linked.device.deviceId,
 		key: linked.key,
 		name: linked.device.name,
 		linkedAt: linked.device.linkedAt,
 	};
-	const path = linkedMacsPath();
+	const directory = configDir();
+	const path = machineDevicesFile(directory);
+	const previous = findLocalMachineDevice(directory, entry.organizationId);
 	const devices = [
-		...readLinkedMacs(path).filter(
-			(device) => device.organizationId !== entry.organizationId,
+		...readLinkedMachineDevices(path).filter(
+			(device) =>
+				device.organizationId !== entry.organizationId &&
+				device.deviceId !== previous?.device.deviceId,
 		),
 		entry,
 	];
-	writeFileSync(`${path}.tmp`, `${JSON.stringify({ devices }, null, "\t")}\n`, {
+	writePrivateJson(path, { devices });
+	return entry;
+}
+
+function writePrivateJson(path: string, value: unknown): void {
+	writeFileSync(`${path}.tmp`, `${JSON.stringify(value, null, "\t")}\n`, {
 		mode: 0o600,
 	});
 	chmodSync(`${path}.tmp`, 0o600);
 	renameSync(`${path}.tmp`, path);
-	return entry;
 }

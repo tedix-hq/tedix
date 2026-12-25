@@ -5,6 +5,7 @@ import {
 	revokeMachineDevice,
 } from "@tedix/db/queries/machine-devices";
 import { getMemberNameByUserId } from "@tedix/db/queries/member-reads";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import {
 	disconnectMachineDevice,
 	machineDeviceKeyHash,
@@ -58,6 +59,11 @@ export const listDevicesProcedure = machinesOs.listDevices
 		const person = await machineDevicePerson(context, orgId);
 		const rows = await listMachineDevices(context.db, { orgId });
 		return {
+			organization: {
+				id: orgId,
+				descopeTenantId:
+					(await getOrganizationDescopeTenantId(context.db, orgId)) ?? null,
+			},
 			devices: rows.map((row) =>
 				toMachineDevice(
 					row,

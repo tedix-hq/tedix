@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { toast, Toaster } from "@/components/kumo/toast";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { absoluteTime } from "@/lib/time";
 import { AgentsBody } from "./desktop-agents-body";
 import { CopyButton } from "./desktop-settings-panel-parts";
 import { SessionsPanel } from "./desktop-sessions-panel";
@@ -87,6 +88,33 @@ test("This Mac announces runner action failures", () => {
 	render(<ThisMacBody api={bridge()} state={{ ...macState, lastOutput }} />);
 
 	expect(host.querySelector('[role="status"]')?.textContent).toBe(lastOutput);
+});
+
+test("a linked Mac shows its linked name, last check-in and Computers control", () => {
+	const lastSeenAt = "2026-12-25T08:00:00.000Z";
+	render(
+		<ThisMacAccess
+			api={bridge()}
+			state={{
+				...macState,
+				setup: {
+					...macState.setup,
+					app: { ...macState.setup.app, state: "in" },
+					signedIn: true,
+					linkedMac: {
+						name: "Studio (2)",
+						linkedAt: "2026-12-24T08:00:00.000Z",
+						lastSeenAt,
+					},
+				},
+			}}
+		/>,
+	);
+	expect(host.textContent).toContain("Linked as Studio (2)");
+	expect(host.textContent).toContain(
+		`Last check-in: ${absoluteTime(lastSeenAt)}`,
+	);
+	expect(buttonNamed("Computers")).toBeDefined();
 });
 
 test("This Mac keeps the staged restart available after an update recheck fails", () => {

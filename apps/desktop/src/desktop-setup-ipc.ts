@@ -232,6 +232,6 @@ export function registerDesktopSetupIpc({
 				).response === 0,
 			tasksChanged: runners.matchOpenAtLogin,
 		});
-		await refresh();
+		await refresh(action === "link-mac");
 	});
 }
