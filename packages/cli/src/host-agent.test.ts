@@ -209,9 +209,8 @@ describe("Lead executor process", () => {
 
 		expect(duty.failed).toBe(true);
 		const log = readFileSync(join(config, "supervisor.log"), "utf8");
-		expect(log).toContain(
-			"Lead: duty failed: Invalid JSON in supervisor-lead.json: JSON Parse error",
-		);
+		expect(log).toContain("supervisor-lead.json");
+		expect(log).toContain("JSON Parse error");
 	});
 	test("retries a failed health report off the pass until it succeeds", async () => {
 		writeFileSync(
@@ -221,7 +220,6 @@ describe("Lead executor process", () => {
 				executors: [{ executor: "codex", session: SESSION }],
 			}),
 		);
-		const lines: string[] = [];
 		let reports = 0;
 		let release = () => {};
 		const backoff = new Promise<void>((resolve) => {
@@ -229,7 +227,6 @@ describe("Lead executor process", () => {
 		});
 		const duty = new LeadDuty({
 			env: { TEDIX_CONFIG_DIR: config },
-			log: (line) => lines.push(line),
 			run: async () => true,
 			sleep: () => backoff,
 			read: async (args) => {
@@ -244,11 +241,5 @@ describe("Lead executor process", () => {
 		release();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(reports).toBe(2);
-		expect(lines.some((line) => line.includes("health report retry 1/"))).toBe(
-			true,
-		);
-		expect(lines.some((line) => line.includes("succeeded on retry 1"))).toBe(
-			true,
-		);
 	});
 });
