@@ -58,6 +58,9 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 	const { needsYou, rows } = useNeedsYouRows();
 	const shown = rows.slice(0, limit);
 	const hidden = rows.length - shown.length;
+	// A pill on every row only helps when the rows differ.
+	const mixed =
+		new Set(shown.map((row) => ASK_STATUS[row.askKind].label)).size > 1;
 	return (
 		<LayerCard data-needs-you="">
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -72,7 +75,9 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 					) : null}
 				</div>
 				{needsYou.ready || (!needsYou.pending && !needsYou.failed) ? (
-					<Link href={DECISIONS_HREF}>Open Decisions</Link>
+					<Link href={DECISIONS_HREF} variant="navigation">
+						Open Decisions
+					</Link>
 				) : null}
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
@@ -113,9 +118,11 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 										<span className="min-w-0 flex-1 wrap-anywhere text-kumo-default type-tedix-control">
 											{sanitizeUntrustedText(row.label)}
 										</span>
-										<Badge className="shrink-0" variant={status.variant}>
-											{status.label}
-										</Badge>
+										{mixed ? (
+											<Badge className="shrink-0" variant={status.variant}>
+												{status.label}
+											</Badge>
+										) : null}
 									</Link>
 								</li>
 							);

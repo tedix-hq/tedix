@@ -135,7 +135,9 @@ function RecentCard() {
 				<Text as="h2" role="label" weight="semibold" tone="strong">
 					Recent
 				</Text>
-				<Link href="/workspaces">All workspaces</Link>
+				<Link href="/workspaces" variant="navigation">
+					All workspaces
+				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				{failed ? (
