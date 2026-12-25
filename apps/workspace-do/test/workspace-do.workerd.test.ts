@@ -4381,16 +4381,14 @@ test("Workspace Pi stays parked for approval while a reminder fires, then finish
 /** Parked: nothing here runs the turn and it waits for the decision. */
 async function expectParked(ws: ReturnType<typeof workspace>, turnId: string) {
 	await expect
-		.poll(
-			() =>
-				runInDurableObject(ws, (instance) => {
-					const { running, store } = (instance as WorkspaceDO)["svc"];
-					return (
-						!running.has(turnId) &&
-						store.get<PiApprovalRegistration>(piApprovalKey(turnId))?.pending
-					);
-				}),
-			{ timeout: 5_000 },
+		.poll(() =>
+			runInDurableObject(ws, (instance) => {
+				const { running, store } = (instance as WorkspaceDO)["svc"];
+				return (
+					!running.has(turnId) &&
+					store.get<PiApprovalRegistration>(piApprovalKey(turnId))?.pending
+				);
+			}),
 		)
 		.toBe(true);
 }

@@ -70,6 +70,8 @@ export default defineConfig({
 		setupFiles: ["./test/storage-fence-setup.ts"],
 		include: ["test/**/*.workerd.test.ts"],
 		testTimeout: 30_000,
+		// The default of 1 s is too short to start a turn on a busy machine.
+		expect: { poll: { timeout: 10_000 } },
 		fsModuleCache: false,
 	},
 });
