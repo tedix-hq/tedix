@@ -33,6 +33,7 @@ import {
 } from "./workspace";
 import { provisionMissingIdentityFiles } from "./identity-provisioning";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
+import { assertStoredOwner } from "./stored-owner";
 
 const GOVERNANCE_CACHE_TTL_MS = 30_000;
 
@@ -119,6 +120,7 @@ export const parentTurnIdentity = {
 		this: RuntimeParentTurnsHost,
 		hints?: ParentTurnIdentityHints,
 	): Promise<void> {
+		if (hints) assertStoredOwner(this.state, hints);
 		const configGeneration = this.runtimeConfigCache.generation;
 		const hintSlug = identityValue(hints?.slug);
 		const hintTediId = identityValue(hints?.tediId);
@@ -178,7 +180,8 @@ export const parentTurnIdentity = {
 		// The object name is a storage id, so a missing slug is looked up too.
 		if (!tediId || !knownSlug) {
 			const resolved = await this.resolveIdentityFromD1();
-			if (resolved && (!tediId || tediId === resolved.tediId)) {
+			if (resolved) {
+				assertStoredOwner(resolved, { tediId, orgId });
 				tediId = resolved.tediId;
 				orgId = orgId || resolved.orgId;
 				resolvedSlug = resolved.slug;

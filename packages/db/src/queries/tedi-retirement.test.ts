@@ -156,7 +156,7 @@ describe("retireTedi — identity handling", () => {
 		expect(await getTediByGlobalSlug(db, "cto")).toBeUndefined();
 		expect(await getTediByGlobalSlug(db, retired.slug)).toBeUndefined();
 
-		await db.insert(tedis).values({
+		await createTedi(db, {
 			id: "tedi-2",
 			organizationId: "org-1",
 			name: "CTO",

@@ -208,6 +208,32 @@ for (const start of ["cold", "warm"] as const) {
 	assert.equal(agent.state.slug, identity.slug);
 }
 
+// A saved owner is never replaced by the identity in a request.
+for (const other of [
+	{ ...identity, tediId: "22222222-2222-4222-8222-222222222222" },
+	{ ...identity, orgId: "33333333-3333-4333-8333-333333333333" },
+]) {
+	const saved = { ...warmIdentity };
+	const agent = tediDo({
+		runtimeConfigCache: new RuntimeConfigCache(async () => null),
+		state: saved,
+		setState() {
+			assert.fail("a refused request must not change saved state");
+		},
+	});
+	await assert.rejects(
+		agent.ensureIdentity({ ...other, authSubject: "someone" }),
+		{ name: "StoredOwnerMismatchError" },
+	);
+	const refused = await agent.fetch(
+		new Request("https://t.test/get-messages", {
+			headers: { "X-Tedi-Id": other.tediId, "X-Tedi-Org-Id": other.orgId },
+		}),
+	);
+	assert.equal(refused.status, 409);
+	assert.equal(agent.state, saved);
+}
+
 // Neither a stale API policy nor a stale storage fallback may survive refresh.
 for (const via of ["api", "storage", "storage-failure"] as const) {
 	const cache = new RuntimeConfigCache(async () => null);

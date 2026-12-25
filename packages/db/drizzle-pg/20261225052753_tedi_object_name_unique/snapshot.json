@@ -1,0 +1,45 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f9ff067e-059b-4fbc-8d70-e69b69bf470c",
+	"prevIds": ["c78884fb-000b-4789-bb38-dff21c722f0b"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": ["index", "public", "tedis", "uniq_tedi_object_name"],
+			"writes": [
+				"s|idx|public.uniq_tedi_object_name",
+				"n|idx|public.uniq_tedi_object_name",
+				"e|idx|public.uniq_tedi_object_name",
+				"n|rel|public.uniq_tedi_object_name"
+			],
+			"reads": ["n|tbl|public.tedis", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedis",
+				"name": "uniq_tedi_object_name",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "COALESCE(isolate_agent_id, slug)",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

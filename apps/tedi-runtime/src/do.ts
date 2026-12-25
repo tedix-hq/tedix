@@ -50,6 +50,7 @@ import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import { validateRuntimeStateChange } from "./runtime-state-validation";
+import { refuseOtherOwner } from "./stored-owner";
 import { NativeAcpChannel } from "./acp-channel";
 import {
 	type MaintenancePayload,
@@ -721,6 +722,10 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		return guardTurnEffectPort(port, () =>
 			this.runtimeAdmission()?.assertAcceptedTurn({ runId }),
 		);
+	}
+
+	override async fetch(request: Request): Promise<Response> {
+		return refuseOtherOwner(this.state, request) ?? super.fetch(request);
 	}
 
 	override async onRequest(request: Request): Promise<Response> {

@@ -175,4 +175,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261224144331_ship_lock_state",
 	"20261225022050_external-agent-exchange-limit",
 	"20261225023436_session_machine_name",
+	"20261225052753_tedi_object_name_unique",
 ];

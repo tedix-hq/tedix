@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "uniq_tedi_object_name" ON "tedis" (COALESCE(isolate_agent_id, slug));

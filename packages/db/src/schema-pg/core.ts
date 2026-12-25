@@ -13736,6 +13736,10 @@ export const tedis = pgTable(
 	(t) => [
 		uniqueIndex("uniq_tedi_org_slug").on(t.organizationId, t.slug),
 		uniqueIndex("uniq_tedi_slug").on(t.slug),
+		// The name of the tedi's stored runtime object, live or retired.
+		uniqueIndex("uniq_tedi_object_name").on(
+			sql`COALESCE(isolate_agent_id, slug)`,
+		),
 		index("idx_tedis_slug").on(t.slug),
 		index("tedis_descope_user_id_idx").on(t.descopeUserId),
 		uniqueIndex("tedis_body_generation_token_hash_idx").on(

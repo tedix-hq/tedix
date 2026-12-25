@@ -66,7 +66,7 @@ describe("runtime bootstrap", () => {
 		await close?.();
 	});
 
-	it("routes only eligible email bodies and rejects ambiguous canonical parent names in one snapshot", async () => {
+	it("routes only eligible email bodies and keeps each storage name with one tedi", async () => {
 		expect(await getTediRuntimeRouteBySlug(db, "cto")).toMatchObject({
 			id: "tedi",
 			organizationId: "org",
@@ -97,9 +97,15 @@ describe("runtime bootstrap", () => {
 		expect(await resolveTediRuntimeIdentity(db, "tedi", true)).toMatchObject({
 			id: "tedi",
 		});
-		await db.run(sql`INSERT INTO ${tedis}(id,organization_id,name,slug,isolate_agent_id)
-   VALUES ('duplicate','other','Duplicate','duplicate','body')`);
-		expect(await resolveCanonicalRuntimeParentIdentity(db, "body")).toBeNull();
+		// No second tedi can hold a storage name, set directly or taken from its slug.
+		await expect(
+			db.run(sql`INSERT INTO ${tedis}(id,organization_id,name,slug,isolate_agent_id)
+   VALUES ('duplicate','other','Duplicate','duplicate','body')`),
+		).rejects.toThrow();
+		await expect(
+			db.run(sql`INSERT INTO ${tedis}(id,organization_id,name,slug)
+   VALUES ('duplicate','other','Duplicate','body')`),
+		).rejects.toThrow();
 		expect(await getTediRuntimeCanonicalIsolateId(db, "retired")).toEqual({
 			exists: true,
 			isolateAgentId: null,
