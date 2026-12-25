@@ -257,7 +257,8 @@ const CENSUS_COUNTS = [
 	"liveSessionEntries",
 ] as const;
 /** Null until the deployed runtime reports them. */
-const CENSUS_OWNER_COUNTS = [
+const CENSUS_LATER_COUNTS = [
+	"liveTedisNeverUsedWithoutStore",
 	"liveOwnerMatches",
 	"liveOwnerMissing",
 	"liveOwnerOtherTedi",
@@ -294,6 +295,7 @@ export async function runTediSessionStoreCensus(
 			body: {
 				storedIds,
 				live: names.live,
+				neverUsed: names.neverUsed,
 				retired: names.retired,
 				former: names.former,
 				owners: names.owners,
@@ -345,7 +347,7 @@ export async function runTediSessionStoreCensus(
 			{
 				...row,
 				...Object.fromEntries(
-					CENSUS_OWNER_COUNTS.map((key) => [
+					CENSUS_LATER_COUNTS.map((key) => [
 						key,
 						typeof counts[key] === "number" ? counts[key] : null,
 					]),

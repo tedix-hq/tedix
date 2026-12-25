@@ -1,12 +1,96 @@
-import { inArray, sql } from "drizzle-orm";
+import { inArray, or, sql } from "drizzle-orm";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import {
 	auditEvents,
 	billingHistoricalExposures,
+	chatDispatchIdempotency,
+	kernelRuntimeRuns,
+	skillRuns,
+	tediCallCosts,
+	tediCronExecutions,
+	tediRuntimeEvents,
+	tediSessionStates,
 	tedis,
+	tediUsageEvents,
 } from "../schema-pg/core";
+import { D1_RETENTION_TABLES } from "./d1-retention-tables";
 
 const ROW_LIMIT = 5_000;
+/** Runtime events younger than this are still in the core store. */
+const NEVER_USED_MAX_AGE_MS =
+	D1_RETENTION_TABLES.tedi_runtime_events!.minKeepDays * 86_400_000;
+
+/**
+ * Which of these tedis the core store proves were never used, so that having
+ * no stored object is expected and not a lost or misplaced one. A tedi
+ * qualifies only while all of this holds: its object name is still the id it
+ * was created with (a rebind changes it), it is younger than the shortest
+ * event retention, no activity clock on its row is set, and no run, event,
+ * call, session or message names it. Anything unknown counts as used.
+ */
+async function readNeverUsedTedis(
+	db: DbQueryClient,
+	rows: Pick<
+		typeof tedis.$inferSelect,
+		| "id"
+		| "isolateAgentId"
+		| "createdAt"
+		| "lastActivityAt"
+		| "lastHeartbeatAt"
+		| "lastSeenAt"
+		| "lastSyncAt"
+		| "idleSince"
+		| "lastBackupHandles"
+		| "bodyGenerationId"
+	>[],
+	now: number,
+): Promise<Set<string>> {
+	const candidates = rows
+		.filter((row) => {
+			// Written by CURRENT_TIMESTAMP: UTC without a zone.
+			const createdAt = Date.parse(
+				`${row.createdAt?.replace(" ", "T").replace(/Z$/, "")}Z`,
+			);
+			return (
+				row.isolateAgentId === row.id &&
+				now - createdAt < NEVER_USED_MAX_AGE_MS &&
+				!row.lastActivityAt &&
+				!row.lastHeartbeatAt &&
+				!row.lastSeenAt &&
+				!row.lastSyncAt &&
+				!row.idleSince &&
+				!row.lastBackupHandles &&
+				!row.bodyGenerationId
+			);
+		})
+		.map((row) => row.id);
+	if (!candidates.length) return new Set();
+	// The first index entry at or after the id. A plain EXISTS on an id that no
+	// row has makes Postgres read each whole table.
+	const names = (table: PgTable, column: AnyPgColumn) =>
+		sql`(SELECT ${column} FROM ${table} WHERE ${column} >= ${tedis.id} ORDER BY ${column} LIMIT 1) = ${tedis.id}`;
+	const used = await db
+		.select({ id: tedis.id })
+		.from(tedis)
+		.where(
+			sql`${tedis.id} = ANY(${pgTextArray(candidates)}::text[]) AND ${or(
+				...[
+					tediRuntimeEvents,
+					tediCallCosts,
+					tediUsageEvents,
+					tediSessionStates,
+					tediCronExecutions,
+					chatDispatchIdempotency,
+					skillRuns,
+				].map((table) => names(table, table.tediId)),
+				names(kernelRuntimeRuns, kernelRuntimeRuns.delegatedTediId),
+			)}`,
+		);
+	const usedIds = new Set(used.map((row) => row.id));
+	return new Set(candidates.filter((id) => !usedIds.has(id)));
+}
 
 /**
  * Every runtime object name the core store records, across organizations, for
@@ -27,6 +111,14 @@ export async function readTediObjectNames(db: DbQueryClient) {
 				bodyGenerationExternalId: tedis.bodyGenerationExternalId,
 				status: tedis.status,
 				retiredAt: tedis.retiredAt,
+				createdAt: tedis.createdAt,
+				lastActivityAt: tedis.lastActivityAt,
+				lastHeartbeatAt: tedis.lastHeartbeatAt,
+				lastSeenAt: tedis.lastSeenAt,
+				lastSyncAt: tedis.lastSyncAt,
+				idleSince: tedis.idleSince,
+				lastBackupHandles: tedis.lastBackupHandles,
+				bodyGenerationId: tedis.bodyGenerationId,
 			})
 			.from(tedis)
 			.limit(ROW_LIMIT),
@@ -64,6 +156,7 @@ export async function readTediObjectNames(db: DbQueryClient) {
 	if ([rows, audited, exposed].some((read) => read.length === ROW_LIMIT))
 		throw new Error("Tedi object names exceed the census limit");
 	const live = rows.filter((row) => row.retiredAt === null);
+	const neverUsed = await readNeverUsedTedis(db, live, Date.now());
 	const current = (row: (typeof rows)[number]) =>
 		row.isolateAgentId ?? row.slug;
 	const currentOwners = new Map<string, number>();
@@ -105,6 +198,8 @@ export async function readTediObjectNames(db: DbQueryClient) {
 		/** Any live tedi's hostname; the census itself is not scoped to it. */
 		edgeSlug: live[0]?.slug ?? null,
 		live: live.map(current),
+		/** The live names whose tedi was never used, so may have no store yet. */
+		neverUsed: live.filter((row) => neverUsed.has(row.id)).map(current),
 		liveNotActive: live.filter((row) => row.status !== "active").length,
 		retired: rows.filter((row) => row.retiredAt !== null).map(current),
 		former: [

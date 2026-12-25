@@ -43,6 +43,11 @@ const CensusInput = z.object({
 	storedIds: z.array(z.string().min(1)).max(10_000),
 	/** Current object names of tedis that are not retired. */
 	live: z.array(z.string().min(1)).max(5_000),
+	/**
+	 * Live names the caller proved were never used, so may have no store yet.
+	 * Every other live name without a store stops an inspection or migration.
+	 */
+	neverUsed: z.array(z.string().min(1)).max(5_000).default([]),
 	/** Current object names of retired tedis. */
 	retired: z.array(z.string().min(1)).max(5_000),
 	/** Names a tedi used before a rebind, rename or purge. */
@@ -111,12 +116,16 @@ export function attributeStoredObjects(
 	const take = (names: string[]) => {
 		const unique = [...new Set(names)];
 		const stored = unique.filter((name) => left.delete(idOf(name)));
-		return { stored, withoutStore: unique.length - stored.length };
+		const found = new Set(stored);
+		return { stored, withoutStore: unique.filter((name) => !found.has(name)) };
 	};
 	const live = take(input.live);
 	const retired = take(input.retired);
 	const former = take(input.former);
+	const neverUsed = new Set(input.neverUsed);
+	const unusedNames = live.withoutStore.filter((name) => neverUsed.has(name));
 	return {
+		unusedNames,
 		liveNames: live.stored,
 		retiredNames: retired.stored,
 		unmatchedIds: [...left],
@@ -126,8 +135,9 @@ export function attributeStoredObjects(
 			retiredStores: retired.stored.length,
 			formerNameStores: former.stored.length,
 			unmatchedStores: left.size,
-			liveTedisWithoutStore: live.withoutStore,
-			retiredTedisWithoutStore: retired.withoutStore,
+			liveTedisWithoutStore: live.withoutStore.length,
+			liveTedisNeverUsedWithoutStore: unusedNames.length,
+			retiredTedisWithoutStore: retired.withoutStore.length,
 		},
 	};
 }
@@ -144,7 +154,7 @@ export async function handleSessionStoreCensus(
 			{ ok: false, error: "Invalid census input" },
 			{ status: 400 },
 		);
-	const { liveNames, retiredNames, unmatchedIds, counts } =
+	const { liveNames, unusedNames, retiredNames, unmatchedIds, counts } =
 		attributeStoredObjects(input.data, (name) =>
 			durableObjectIdFromName(env.TEDI_AGENT, env, name).toString(),
 		);
@@ -153,7 +163,7 @@ export async function handleSessionStoreCensus(
 		expected &&
 		(expected.retired !== retiredNames.length ||
 			expected.unmatched !== unmatchedIds.length ||
-			counts.liveTedisWithoutStore !== 0)
+			counts.liveTedisWithoutStore !== counts.liveTedisNeverUsedWithoutStore)
 	)
 		return Response.json(
 			{ ok: false, error: "Inventory changed" },
@@ -178,6 +188,11 @@ export async function handleSessionStoreCensus(
 	};
 	type Target = { name: string } | { id: string };
 	const older: { target: Target; entries: number }[] = [];
+	// A store saved under another name disproves that its tedi was never used.
+	const unusedIds = new Set(
+		unusedNames.map((name) => input.data.owners?.[name]?.tediId ?? name),
+	);
+	let unusedOwnStore = false;
 	const stubFor = (target: Target) =>
 		"name" in target
 			? durableObjectStubByName(env.TEDI_AGENT, env, target.name)
@@ -215,6 +230,8 @@ export async function handleSessionStoreCensus(
 				continue;
 			}
 			live.liveSessionEntries += store.entries;
+			if (store.owner && unusedIds.has(store.owner.tediId))
+				unusedOwnStore = true;
 			const expectedOwner =
 				"name" in target ? input.data.owners?.[target.name] : undefined;
 			if (!store.owner) live.liveOwnerMissing++;
@@ -230,6 +247,11 @@ export async function handleSessionStoreCensus(
 				older.push({ target, entries: store.entries });
 			}
 		}
+	if (expected && unusedOwnStore)
+		return Response.json(
+			{ ok: false, error: "A live agent's store has another name" },
+			{ status: 409 },
+		);
 	const migration = expected?.migration;
 	const entriesBefore = live.liveSessionEntries;
 	let upgraded = 0;

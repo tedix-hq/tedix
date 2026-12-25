@@ -8,6 +8,7 @@ function census(
 		unmatched: number;
 		migration?: { older: number; entries: number };
 	},
+	unused?: { proven: boolean; storedOwner?: string },
 ) {
 	const opened: string[] = [];
 	let old = !!inspection?.migration;
@@ -20,7 +21,13 @@ function census(
 				return {
 					readSessionStore: async () =>
 						old
-							? { state: "predates_chain", entries: 3 }
+							? {
+									state: "predates_chain",
+									entries: 3,
+									owner: unused?.storedOwner
+										? { tediId: unused.storedOwner, orgId: "org-a" }
+										: null,
+								}
 							: inspection?.migration
 								? { state: "current", entries: 3 }
 								: { state: "no_table", entries: 0 },
@@ -65,13 +72,15 @@ function census(
 					"reused",
 					"older",
 					"broken",
-					...(inspection ? [] : ["never-started"]),
+					...(inspection && !unused ? [] : ["never-started"]),
 				],
+				...(unused?.proven ? { neverUsed: ["never-started"] } : {}),
 				retired: ["reused", "gone"],
 				former: ["reused", "before-rebind", "never-stored"],
 				owners: {
 					reused: { tediId: "tedi-b", orgId: "org-a" },
 					older: { tediId: "tedi-a", orgId: "org-b" },
+					"never-started": { tediId: "tedi-new", orgId: "org-a" },
 				},
 			}),
 		},
@@ -94,6 +103,7 @@ it("puts every stored object in one group and opens only live tedis' stores", as
 			formerNameStores: 1,
 			unmatchedStores: 1,
 			liveTedisWithoutStore: 1,
+			liveTedisNeverUsedWithoutStore: 0,
 			retiredTedisWithoutStore: 1,
 			liveWithoutSessionTable: 0,
 			liveCurrent: 1,
@@ -159,4 +169,23 @@ it("refuses changed entry counts and upgrades only old non-live tables before re
 	expect(good.opened.filter((x) => x.startsWith("upgrade:"))).toEqual([
 		"upgrade:id:nobody",
 	]);
+});
+
+it("migrates past a live tedi without a store only when it is proven unused and owns no other store", async () => {
+	const run = (unused: { proven: boolean; storedOwner?: string }) =>
+		census(
+			{ "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" },
+			{ retired: 1, unmatched: 1, migration: { older: 1, entries: 5 } },
+			unused,
+		);
+	const unproven = run({ proven: false });
+	expect((await unproven.response).status).toBe(409);
+	expect(unproven.opened).toEqual([]);
+	const misplaced = run({ proven: true, storedOwner: "tedi-new" });
+	expect((await misplaced.response).status).toBe(409);
+	expect(misplaced.opened).toEqual(["gone", "id:nobody"]);
+	const good = run({ proven: true });
+	expect(await (await good.response).json()).toMatchObject({
+		counts: { upgraded: 1, predatingChain: 0, sessionEntries: 5 },
+	});
 });
