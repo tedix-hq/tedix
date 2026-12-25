@@ -25,10 +25,7 @@ import {
 	type RuntimeCredentialBoundHost,
 } from "./runtime-credential-bound.js";
 import {
-	buildGuidanceContext,
 	getSkillTool,
-	getSystemInstructions,
-	getToolSpecs,
 	listGuidanceResources,
 	readDirectory,
 	readDirectoryTool,
@@ -38,6 +35,11 @@ import {
 	type RuntimeGuidanceReadHost,
 	type RuntimeResourceToolHost,
 } from "./runtime-guidance.js";
+import {
+	buildGuidanceContext,
+	getSystemInstructions,
+	getToolSpecs,
+} from "./runtime-instructions.js";
 import {
 	DEFAULT_MAX_TOOL_RESULT_CHARS,
 	retentionFailureMessage,
