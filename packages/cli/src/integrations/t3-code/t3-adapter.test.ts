@@ -344,6 +344,40 @@ it("waits for background work and settles from the continuation or saved declara
 	expect(t3TurnResult(continued, sent)).toMatchObject({ exit: 1 });
 });
 
+it("settles a declared answer past a command nobody awaits, but not past an awaited push", () => {
+	const sent = "run:thread:thread-1:ordinal:1";
+	const declared = "Done.\nTEDIX_LANE_RESULT {}";
+	const lookup = threadState(
+		{
+			latestRunId: sent,
+			pendingBackgroundTasks: [{ taskId: "b84h0ly98", kind: "command" }],
+		},
+		[{ role: "assistant", runId: sent, text: declared }],
+	);
+	expect(t3TurnResult(lookup, sent)).toEqual({ exit: 0, message: declared });
+
+	const push = threadState(
+		{
+			latestRunId: sent,
+			pendingBackgroundTasks: [
+				{ taskId: "b84h0ly98", kind: "command" },
+				{ taskId: "push", kind: "command", awaited: true },
+			],
+		},
+		[{ role: "assistant", runId: sent, text: declared }],
+	);
+	expect(t3TurnResult(push, sent)).toBeUndefined();
+
+	const undeclared = threadState(
+		{
+			latestRunId: sent,
+			pendingBackgroundTasks: [{ taskId: "push", kind: "command" }],
+		},
+		[{ role: "assistant", runId: sent, text: "The push is still queued." }],
+	);
+	expect(t3TurnResult(undeclared, sent)).toBeUndefined();
+});
+
 it("requires a supported T3 version", () => {
 	expect(isCompatibleT3Version("t3 v0.1.13")).toBe(true);
 	expect(isCompatibleT3Version("1.0.0")).toBe(true);

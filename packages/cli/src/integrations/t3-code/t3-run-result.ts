@@ -188,16 +188,45 @@ function runFollows(later: string, runId: string) {
  * The thread's last run completed while a task it started in the background,
  * such as a queued push, still runs. T3 starts a new run on the thread when
  * the task ends, so the agent has not given its answer yet.
+ *
+ * Once the answer declares the lane result, only work the agent waits on
+ * holds it: a task marked awaited by t3_background_wait, a subagent, or a
+ * kind T3 does not name. T3 itself does not hold a run for a command or
+ * monitor nobody awaits, and such a command can sit until its time limit,
+ * like an abandoned lookup stuck waiting for input.
  */
-export function t3AwaitsBackground(thread: T3ThreadState["thread"]) {
+export function t3AwaitsBackground(
+	state: Pick<T3ThreadState, "thread" | "messages">,
+	runId?: string,
+) {
+	const { thread } = state;
+	const tasks = thread.pendingBackgroundTasks ?? [];
+	if (thread.status !== "completed" || thread.activeRunId || !tasks.length)
+		return false;
+	const declared =
+		runId !== undefined &&
+		runAnswers(state, runId).some((row) => declaresResult(row.text));
 	return (
-		thread.status === "completed" &&
-		!thread.activeRunId &&
-		!!thread.pendingBackgroundTasks?.length
+		!declared ||
+		tasks.some(
+			(task) =>
+				task.awaited === true ||
+				(task.kind !== "command" && task.kind !== "monitor"),
+		)
 	);
 }
 
 const declaresResult = (text: string) => /^TEDIX_LANE_RESULT/m.test(text);
+
+/** Answers of the run and of the runs that continue it. */
+function runAnswers(state: Pick<T3ThreadState, "messages">, runId: string) {
+	return state.messages.filter(
+		(row) =>
+			row.role === "assistant" &&
+			!!row.runId &&
+			(row.runId === runId || runFollows(row.runId, runId)),
+	);
+}
 
 const failedRunStatuses = ["failed", "interrupted", "cancelled", "rolled_back"];
 
@@ -272,12 +301,7 @@ function runResult(state: T3ThreadState, runId: string) {
 	// A later run continues this one after a background task ends. Its answer
 	// settles the turn, unless only an earlier answer declares a result (a
 	// note after a heartbeat ended does not replace the declaration).
-	const answers = state.messages.filter(
-		(row) =>
-			row.role === "assistant" &&
-			!!row.runId &&
-			(row.runId === runId || runFollows(row.runId, runId)),
-	);
+	const answers = runAnswers(state, runId);
 	const message =
 		answers.filter((row) => declaresResult(row.text)).at(-1) ?? answers.at(-1);
 	// Some providers finish after committing without a final message. The
@@ -298,7 +322,7 @@ export function t3TurnResult(
 ): { exit: number; message: string; failure?: AgentFailure } | undefined {
 	const { thread } = state;
 	if (t3RunNotRecorded(thread, runId)) return undefined;
-	if (awaitBackground && t3AwaitsBackground(thread)) return undefined;
+	if (awaitBackground && t3AwaitsBackground(state, runId)) return undefined;
 	if (t3LaterRun(thread, runId)) {
 		// Runs on a thread are sequential: once a later run has started, this
 		// one has ended. The turn settles after the later run stops changing
@@ -425,6 +449,8 @@ export function watchT3Turn(
 				void showT3Thread(threadId)
 					.then((state) =>
 						t3LaterRun(state.thread, runId) ||
+						// A declaration may be outside the short window.
+						t3AwaitsBackground(state) ||
 						t3ReconnectFailure(state, runId) ||
 						t3AppServerExited(state, runId)
 							? showT3Thread(threadId, resultMessages)
@@ -443,7 +469,7 @@ export function watchT3Turn(
 							throw new Error(
 								`T3 has not recorded run ${runId} on its thread after ${runRecordGrace / 1000} seconds`,
 							);
-						if (t3AwaitsBackground(state.thread)) {
+						if (t3AwaitsBackground(state, runId)) {
 							backgroundEndedAt = undefined;
 							if (backgroundSince === undefined) {
 								backgroundSince = Date.now();

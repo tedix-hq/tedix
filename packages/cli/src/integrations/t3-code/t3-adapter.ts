@@ -420,13 +420,14 @@ function t3Session(
 		},
 		async isTurnStopped() {
 			try {
-				const { thread: current } = await showT3Thread(snapshot.sessionId, 0);
+				const state = await showT3Thread(snapshot.sessionId, watching ? 40 : 0);
+				const current = state.thread;
 				if (!t3Idle(current)) return false;
 				// Let the watcher deliver any recorded terminal result for this
 				// turn. A run waiting on its background tasks has none yet.
 				if (
 					watching &&
-					!t3AwaitsBackground(current) &&
+					!t3AwaitsBackground(state, watching) &&
 					((current.latestRunId === watching && current.status !== "idle") ||
 						t3LaterRun(current, watching))
 				)

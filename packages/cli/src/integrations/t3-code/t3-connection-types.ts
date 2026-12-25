@@ -25,10 +25,17 @@ const runId = z.string().max(200);
 /**
  * Shells, monitors and other tasks the provider started in the background and
  * that have not ended yet. T3 starts a new run on the thread when one ends. A
- * row T3 changed shape for counts as none.
+ * row T3 changed shape for counts as none. `awaited` is set when the agent
+ * waits on the task with t3_background_wait.
  */
 export const pendingBackgroundTasksSchema = z
-	.array(z.object({ taskId: z.string().max(200) }))
+	.array(
+		z.object({
+			taskId: z.string().max(200),
+			kind: z.string().max(40).optional().catch(undefined),
+			awaited: z.boolean().optional().catch(undefined),
+		}),
+	)
 	.optional()
 	.catch(undefined);
 export const shellThreadSchema = z.object({
