@@ -8,17 +8,18 @@ const profile = z.strictObject({
 	expiresAt: z.iso.datetime(),
 	tenantId: z.guid(),
 	clientId: z.guid(),
-	clientSecret: z.string().min(1),
 	billingAccountId: segment,
 	billingProfileId: segment,
 });
-type Profile = z.infer<typeof profile>;
+type Profile = z.infer<typeof profile> & {
+	oidc: { getToken(): Promise<string> };
+};
 
 /** Only the operator can bind a billing profile. Policy authors cannot select credentials. */
-export function azureCreditProfiles(secret?: string) {
-	if (!secret) return [];
+export function azureCreditProfiles(config?: string, oidc?: Profile["oidc"]) {
+	if (!config) return [];
 	try {
-		const profiles = z.array(profile).parse(JSON.parse(secret));
+		const profiles = z.array(profile).parse(JSON.parse(config));
 		const pools = new Set<string>();
 		const scopes = new Set<string>();
 		for (const p of profiles) {
@@ -26,9 +27,13 @@ export function azureCreditProfiles(secret?: string) {
 			scopes.add(`${p.billingAccountId}/${p.billingProfileId}`.toLowerCase());
 		}
 		if (pools.size === profiles.length && scopes.size === profiles.length)
-			return profiles;
+			return oidc
+				? profiles.map((p) => ({ ...p, oidc }))
+				: profiles.length
+					? null
+					: [];
 	} catch {
-		// A parse error can contain the raw secret.
+		// A parse error can contain the billing identifiers.
 	}
 	return null;
 }
@@ -74,7 +79,12 @@ export async function readAzureCredits(p: Profile, from: string, to: string) {
 					grant_type: "client_credentials",
 					scope: "https://management.azure.com/.default",
 					client_id: p.clientId,
-					client_secret: p.clientSecret,
+					client_assertion_type:
+						"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+					client_assertion: z
+						.string()
+						.min(1)
+						.parse(await p.oidc.getToken()),
 				}),
 			},
 		),

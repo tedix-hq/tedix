@@ -191,9 +191,14 @@ and [Cost Management Query](https://learn.microsoft.com/rest/api/cost-management
 Verify both reads for the offer. A sponsorship portal alone or an inference
 key cannot supply these readings. Keep unsupported offers on manual updates.
 
-Set the API Worker secret `AZURE_CREDIT_PROFILES` to a JSON array. Each object
+Bind the production Worker to the Entra app using a federated credential.
+Use the account issuer and exact deployed Worker subject reported by Cloudflare,
+with audience `api://AzureADTokenExchange` and binding `AZURE_BILLING_OIDC`.
+The Worker exchanges a short-lived assertion for each refresh.
+
+Set the private deployment variable `AZURE_CREDIT_PROFILES` to a JSON array. Each object
 needs `organizationId`, `providerId` (for example `opencode/azure`), `originalUsd`
-and `expiresAt` matching the pool, plus `tenantId`, `clientId`, `clientSecret`,
+and `expiresAt` matching the pool, plus `tenantId`, `clientId`,
 `billingAccountId` and `billingProfileId`. Bind each profile and pool once.
 Remove the binding before replacing the provider or grant.
 

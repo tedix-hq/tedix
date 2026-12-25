@@ -268,6 +268,7 @@ export async function refreshProviderCreditBalances(
 	env: BedrockMeterCredentialsEnv & {
 		CORE_STORE?: string;
 		AZURE_CREDIT_PROFILES?: string;
+		AZURE_BILLING_OIDC?: { getToken(): Promise<string> };
 	},
 	now: Date,
 	options: { reader?: BedrockUsageReader | null } = {},
@@ -285,7 +286,10 @@ export async function refreshProviderCreditBalances(
 		const credentials = bedrockMeterCredentials(env);
 		reader = credentials ? createAwsBedrockUsageReader(credentials) : null;
 	}
-	const profiles = azureCreditProfiles(env.AZURE_CREDIT_PROFILES);
+	const profiles = azureCreditProfiles(
+		env.AZURE_CREDIT_PROFILES,
+		env.AZURE_BILLING_OIDC,
+	);
 	for (const { organizationId, providers } of await listCurrentProviderPolicies(
 		db,
 	)) {

@@ -472,6 +472,13 @@
 	},
 	"env": {
 		"production": {
+			"oidc_tokens": [
+				{
+					"binding": "AZURE_BILLING_OIDC",
+					"audience": "api://AzureADTokenExchange",
+					"alg": "RS256",
+				},
+			],
 			// Run fetch handlers next to the core Postgres database (Frankfurt).
 			"placement": {
 				"region": "aws:eu-central-1",
@@ -505,6 +512,7 @@
 			"vars": {
 				"CORE_STORE": "postgres",
 				"ENVIRONMENT": "production",
+				"AZURE_CREDIT_PROFILES": "[]",
 				"TEDI_R2_BUCKET_NAME": "configured-via-private-overlay",
 				"SKILL_ARTIFACTS_BUCKET_NAME": "configured-via-private-overlay",
 				"R2_BUCKET_NAME": "configured-via-private-overlay",

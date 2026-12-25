@@ -142,7 +142,6 @@ describe("refreshProviderCreditBalances", () => {
 				expiresAt: pool.expiresAt,
 				tenantId: "11111111-1111-4111-8111-111111111111",
 				clientId: "22222222-2222-4222-8222-222222222222",
-				clientSecret: "fixture",
 				billingAccountId: "1234:5678",
 				billingProfileId: "example",
 			};
@@ -161,8 +160,12 @@ describe("refreshProviderCreditBalances", () => {
 			let partial = true;
 			let measure = "PreTaxCost";
 			const request = vi.fn(async (url: string, init: RequestInit) => {
-				if (url.startsWith("https://login.microsoftonline.com/"))
+				if (url.startsWith("https://login.microsoftonline.com/")) {
+					const form = init.body as URLSearchParams;
+					expect(form.get("client_assertion")).toBe("worker-assertion");
+					expect(form.has("client_secret")).toBe(false);
 					return Response.json({ access_token: "fixture" });
+				}
 				expect(url).toContain(
 					"billingAccounts/1234:5678/billingProfiles/example/providers/",
 				);
@@ -199,6 +202,7 @@ describe("refreshProviderCreditBalances", () => {
 						db,
 						{
 							...env,
+							AZURE_BILLING_OIDC: { getToken: async () => "worker-assertion" },
 							AZURE_CREDIT_PROFILES: JSON.stringify([
 								{ ...binding, organizationId },
 							]),
