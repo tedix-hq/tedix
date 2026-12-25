@@ -39,6 +39,8 @@ async function fixture() {
 			('used', 'org-a', NULL, 'subject-2', 'used@example.test', '2026-11-01')`);
 	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, kind, custom_permissions)
 		VALUES ('settings-only', 'org-b', 'user-1', 'subject-3', 'settings@example.test', 'member', 'human', '["settings:manage","os:read"]'),
+			('settings-text', 'org-b', NULL, 'subject-7', 'text@example.test', 'viewer', 'tedi', '"[\\"settings:manage\\"]"'),
+			('no-settings', 'org-b', NULL, 'subject-8', 'plain@example.test', 'member', 'tedi', '["os:run"]'),
 			('settings-admin', 'org-b', NULL, 'subject-4', 'admin@example.test', 'admin', 'tedi', '["settings:manage"]')`);
 	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug, descope_user_id, retired_at)
 		VALUES ('tedi-1', 'org-a', 'One', 'one', 'subject-5', NULL), ('tedi-2', 'org-a', 'Two', 'two', 'subject-6', '2026-11-01')`);
@@ -154,9 +156,11 @@ describe("legacy clean-up preflight reports", () => {
 			{ retired: false, accessKeys: 1, beforeClaim: 0, withoutKeyId: 0 },
 			{ retired: true, accessKeys: 1, beforeClaim: 1, withoutKeyId: 1 },
 		]);
-		expect(byCheck(identity.rows, "members and viewers whose")).toMatchObject({
-			members: 1,
-			missingOsPermission: 1,
+		expect(byCheck(identity.rows, "members and viewers with")).toMatchObject({
+			members: 3,
+			storedAsText: 1,
+			settingsManage: 2,
+			missingOsPermission: 2,
 		});
 		expect(byCheck(identity.rows, "active api_key principals")).toMatchObject({
 			active: 2,

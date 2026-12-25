@@ -12,8 +12,9 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 		jsonb_each(CASE WHEN jsonb_typeof(a.metadata #> '{mcpConfig,toolScopes}') = 'object' THEN a.metadata #> '{mcpConfig,toolScopes}' ELSE '{}'::jsonb END) AS e(tool, value),
 		jsonb_array_elements_text(CASE WHEN jsonb_typeof(e.value) = 'array' THEN e.value ELSE '[]'::jsonb END) AS s(scope)`;
 	const noCeiling = sql`coalesce(jsonb_typeof(p.metadata -> 'allowedScopes'), '') <> 'array' AND coalesce(jsonb_typeof(p.metadata -> 'platform'), '') <> 'string'`;
+	// Text, not containment, so a value stored as an encoded JSON string counts.
 	const saves = (permission: string) =>
-		sql`m.custom_permissions @> ${JSON.stringify([permission])}::jsonb`;
+		sql`m.custom_permissions::text LIKE ${`%${permission}%`}`;
 	return [
 		{
 			check:
@@ -29,17 +30,20 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 		},
 		{
 			check:
-				"members and viewers whose saved permissions hold settings:manage, and those missing an os:* permission",
+				"members and viewers with saved permissions, those holding settings:manage, and of these the ones missing an os:* permission",
 			statement: sql`SELECT count(*)::int AS members,
-				count(*) FILTER (WHERE m.status = 'active')::int AS active,
-				count(*) FILTER (WHERE NOT (${sql.join(
+				count(*) FILTER (WHERE jsonb_typeof(m.custom_permissions) = 'string')::int AS "storedAsText",
+				count(*) FILTER (WHERE ${saves("settings:manage")})::int AS "settingsManage",
+				count(*) FILTER (WHERE ${saves("settings:manage")} AND NOT (${sql.join(
 					["read", "author", "run", "publish", "approve", "admin"].map((verb) =>
 						saves(`os:${verb}`),
 					),
 					sql` AND `,
 				)}))::int AS "missingOsPermission"
 				FROM organization_members AS m
-				WHERE m.role NOT IN ('owner', 'admin') AND ${saves("settings:manage")}`,
+				WHERE m.role NOT IN ('owner', 'admin')
+					AND jsonb_typeof(m.custom_permissions) <> 'null'
+					AND m.custom_permissions <> '[]'::jsonb`,
 		},
 		{
 			check:
