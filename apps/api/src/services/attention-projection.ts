@@ -91,8 +91,16 @@ export async function loadConfiguredDeckProjection(
 	basics: ReturnType<typeof deckReadBasics> = deckReadBasics(context),
 ) {
 	const readsStarted = performance.now();
-	const [preferences, { config: learningConfig, sweepReceipt }] = await basics;
+	const [
+		preferences,
+		{ config: learningConfig, sweepReceipt, delegatedApprovals },
+	] = await basics;
 	const orgId = requireOrgId(context);
+	// Every inbox page needs the lead agent; do not read the organization again.
+	const inboxContext: BaseContext = {
+		...context,
+		delegatedApprovals: { organizationId: orgId, policy: delegatedApprovals },
+	};
 	const timeZone = input.timeZone ?? preferences.preferences.timezone ?? "UTC";
 	const projectId = input.projectId ?? config.projectId;
 	const now = new Date();
@@ -107,7 +115,7 @@ export async function loadConfiguredDeckProjection(
 			call(
 				workInteractionsContractRouter.listInbox,
 				{ projectId, limit: inboxPage, states: ["open"] },
-				{ context },
+				{ context: inboxContext },
 			),
 			call(
 				workApprovalsContractRouter.listInbox,
@@ -131,7 +139,7 @@ export async function loadConfiguredDeckProjection(
 		const next = await call(
 			workInteractionsContractRouter.listInbox,
 			{ projectId, limit: inboxPage, states: ["open"], cursor },
-			{ context },
+			{ context: inboxContext },
 		);
 		requests.push(...next.data);
 		cursor = next.nextCursor;

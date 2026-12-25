@@ -6,6 +6,9 @@ export const DelegatedApprovalsPolicySchema = z.strictObject({
 	/** Owner user id -> designated external-agent principal id. */
 	leadAgents: z.record(z.string().min(1), z.uuid()).default({}),
 });
+export type DelegatedApprovalsPolicy = z.infer<
+	typeof DelegatedApprovalsPolicySchema
+>;
 
 export const DelegatedApprovalReceiptSchema = z.strictObject({
 	ownerId: z.string().min(1),

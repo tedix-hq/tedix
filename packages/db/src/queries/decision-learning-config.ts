@@ -7,6 +7,10 @@ import {
 	type DecisionLearningConfig,
 } from "@tedix/api-contract/schemas/decision-learning";
 import {
+	DelegatedApprovalsPolicySchema,
+	type DelegatedApprovalsPolicy,
+} from "@tedix/api-contract/schemas/delegated-approvals";
+import {
 	DeckSweepReceiptSchema,
 	type DeckSweepReceipt,
 } from "@tedix/api-contract/schemas/deck-pipeline";
@@ -20,18 +24,20 @@ export async function getDecisionLearningConfig(
 	return (await getDecisionLearningAndSweep(db, organizationId)).config;
 }
 
-/** Read decision-learning config and the latest deck sweep receipt in one org metadata read. */
+/** Read every org setting the Deck needs in one metadata read. */
 export async function getDecisionLearningAndSweep(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<{
 	config: DecisionLearningConfig;
 	sweepReceipt: DeckSweepReceipt | null;
+	delegatedApprovals: DelegatedApprovalsPolicy | null;
 }> {
 	const [row] = await db
 		.select({
 			config: sql<unknown>`${organizations.metadata} -> 'decisionLearning'`,
 			receipt: sql<unknown>`${organizations.metadata} -> 'deckSweep'`,
+			delegatedApprovals: sql<unknown>`${organizations.metadata} -> 'delegatedApprovals'`,
 		})
 		.from(organizations)
 		.where(eq(organizations.id, organizationId))
@@ -46,6 +52,9 @@ export async function getDecisionLearningAndSweep(
 	return {
 		config,
 		sweepReceipt: parsedReceipt?.success ? parsedReceipt.data : null,
+		delegatedApprovals:
+			DelegatedApprovalsPolicySchema.safeParse(row?.delegatedApprovals).data ??
+			null,
 	};
 }
 

@@ -51,7 +51,14 @@ export async function readInteractionInbox(
 	const orgId = requireOrgId(context);
 	const lead =
 		includeLead && recipient.type === "user"
-			? await ownerLeadAgentId(context.db, orgId, recipient.id)
+			? await ownerLeadAgentId(
+					context.db,
+					orgId,
+					recipient.id,
+					context.delegatedApprovals?.organizationId === orgId
+						? context.delegatedApprovals.policy
+						: undefined,
+				)
 			: null;
 	const page = await listWorkInteractionInbox(context.db, {
 		orgId,

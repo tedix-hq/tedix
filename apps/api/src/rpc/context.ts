@@ -100,6 +100,13 @@ export interface BaseContext {
 		id: string;
 		project: import("@tedix/db/schema/projects").Project | undefined;
 	};
+	/** Set in-process when a Deck read already loaded this organization's policy. */
+	delegatedApprovals?: {
+		organizationId: string;
+		policy:
+			| import("@tedix/api-contract/schemas/delegated-approvals").DelegatedApprovalsPolicy
+			| null;
+	};
 	/** Browser-login agent identity resolved from the current organization membership. */
 	browserAgentSeat?: import("@tedix/api-contract/schemas/browser-agent-seat").BrowserAgentSeat;
 	/** Bounded external-provider API scopes; absent on the default Descope path. */

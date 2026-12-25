@@ -5,7 +5,10 @@ import {
 	tedis,
 } from "../../schema-pg/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { DelegatedApprovalsPolicySchema } from "@tedix/api-contract/schemas/delegated-approvals";
+import {
+	DelegatedApprovalsPolicySchema,
+	type DelegatedApprovalsPolicy,
+} from "@tedix/api-contract/schemas/delegated-approvals";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkInteraction } from "../../schema/work-interactions";
@@ -86,20 +89,26 @@ export async function isOrganizationOwnerLeadAgent(
 /**
  * The owner's designated lead agent (`delegatedApprovals.leadAgents`) when its
  * principal is active. Routing does not need approval opt-in, so neither does this.
+ * Pass `loadedPolicy` when this request already read the organization's policy.
  */
 export async function ownerLeadAgentId(
 	db: DbQueryClient,
 	orgId: string,
 	ownerId: string,
+	loadedPolicy?: DelegatedApprovalsPolicy | null,
 ): Promise<string | null> {
-	const [organization] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, orgId))
-		.limit(1);
-	const lead = DelegatedApprovalsPolicySchema.safeParse(
-		organization?.metadata?.delegatedApprovals,
-	).data?.leadAgents[ownerId];
+	let policy = loadedPolicy;
+	if (policy === undefined) {
+		const [organization] = await db
+			.select({ metadata: organizations.metadata })
+			.from(organizations)
+			.where(eq(organizations.id, orgId))
+			.limit(1);
+		policy = DelegatedApprovalsPolicySchema.safeParse(
+			organization?.metadata?.delegatedApprovals,
+		).data;
+	}
+	const lead = policy?.leadAgents[ownerId];
 	if (!lead) return null;
 	const [agent] = await db
 		.select({ id: externalAgentPrincipals.id })

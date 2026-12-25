@@ -208,6 +208,31 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 			.map((card) => card.factory?.outputId)
 			.sort(),
 	).toEqual(factoryIds.sort());
+	// The Deck read passes on the lead policy it loaded; the owner must still see
+	// questions routed to that lead, for one more read of the lead's status.
+	const lead = "00000000-0000-4000-8000-000000000007";
+	await engine.query(
+		"UPDATE organizations SET metadata=$2::jsonb WHERE id=$1",
+		[
+			orgId,
+			JSON.stringify({
+				delegatedApprovals: { enabled: false, leadAgents: { reader: lead } },
+			}),
+		],
+	);
+	await engine.query(
+		"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ($1,$2,'lead','Lead','api_key','lead-key','user','reader')",
+		[lead, orgId],
+	);
+	const routedId = crypto.randomUUID();
+	await engine.query(
+		`INSERT INTO work_interactions(id,org_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,status,created_at,metadata) VALUES ($1,$2,'00000000-0000-4000-8000-000000000005','question','Choose a venue','Choose a venue','user','reader','external_agent',$3,'open','2026-01-02T00:00:00.000Z','{"leadQuestionOwner":"reader","riskLevel":"critical"}')`,
+		[routedId, orgId, lead],
+	);
+	statements.length = 0;
+	const routed = await read();
+	expect(routed.cards.map((card) => card.id)).toContain(routedId);
+	expect(statements.length).toBeLessThanOrEqual(singleReadCount + 1);
 	expect(refresh).not.toHaveBeenCalled();
 	expect(outputQuery).not.toHaveBeenCalled();
 	await engine.exec("UPDATE workspace_output_index SET access_envelope=NULL");
