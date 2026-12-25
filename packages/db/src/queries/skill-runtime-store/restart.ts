@@ -26,9 +26,7 @@ export async function reserveSkillRunExecutionEpoch(
 		.where(sql`id = ${runId}
 			   AND execution_epoch = ${expectedExecutionEpoch}
 			   AND restart_requested_at IS NULL
-			   AND workflow_retired_at IS NULL
-			   AND COALESCE(error, '') <> 'REVOKED'
-			   AND substr(COALESCE(error, ''), 1, 8) <> 'REVOKED:'`)
+			   AND workflow_retired_at IS NULL`)
 		.returning({ execution_epoch: skillRuns.executionEpoch });
 	if (!previous) return (await reserve)[0]?.execution_epoch ?? null;
 	const content = JSON.stringify(previous);

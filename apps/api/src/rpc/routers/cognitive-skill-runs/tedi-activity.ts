@@ -15,12 +15,7 @@ export const skillsGetWorkflowStepTediActivity =
 		.handler(async ({ input, context }) => {
 			const orgId = context.organizationId;
 			const run = await getSkillRunForEnvironment(context, input.runId, orgId);
-			if (
-				!run ||
-				run.workflowRetiredAt ||
-				run.error === "REVOKED" ||
-				run.error?.startsWith("REVOKED:")
-			)
+			if (!run || run.workflowRetiredAt)
 				throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 			requireWorkflowRunTedi(run, input.tediId);
 			if ((run.executionEpoch ?? 0) !== input.executionEpoch)
@@ -88,12 +83,7 @@ export const skillsGetWorkflowStepTediActivity =
 				input.runId,
 				orgId,
 			);
-			if (
-				!current ||
-				current.workflowRetiredAt ||
-				current.error === "REVOKED" ||
-				current.error?.startsWith("REVOKED:")
-			)
+			if (!current || current.workflowRetiredAt)
 				throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 			if ((current.executionEpoch ?? 0) !== input.executionEpoch)
 				throw createError(

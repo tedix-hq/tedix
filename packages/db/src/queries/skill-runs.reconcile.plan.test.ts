@@ -96,16 +96,6 @@ async function seedRuns(db: DbClient) {
 				restartRequestedAt: at(11),
 				workflowRetiredAt: at(12),
 			}),
-			run("revoked-running", 0, { error: "REVOKED" }),
-			run("revoked-reason", 0, {
-				status: "queued",
-				error: "REVOKED: by owner",
-			}),
-			run("revoked-restart", 0, {
-				status: "completed",
-				error: "REVOKED",
-				restartRequestedAt: at(11),
-			}),
 		].map((row) => db.insert(skillRuns).values(row)),
 	]);
 }

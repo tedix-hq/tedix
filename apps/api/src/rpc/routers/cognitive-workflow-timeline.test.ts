@@ -88,17 +88,16 @@ describe("skills.getWorkflowRunTimeline", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.listRunTimelineArtifacts).not.toHaveBeenCalled();
 	});
-	it.each([
-		{ error: "REVOKED" },
-		{ error: "REVOKED: by operator" },
-		{ workflowRetiredAt: "2026-01-01T00:00:00Z" },
-	])("hides revoked runs: %j", async (revoked) => {
-		mocks.getSkillRun.mockResolvedValue({ ...run, ...revoked });
-		await expect(
-			client().getWorkflowRunTimeline({ runId: "run-1" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(mocks.listRunTimelineArtifacts).not.toHaveBeenCalled();
-	});
+	it.each([{ workflowRetiredAt: "2026-01-01T00:00:00Z" }])(
+		"hides revoked runs: %j",
+		async (revoked) => {
+			mocks.getSkillRun.mockResolvedValue({ ...run, ...revoked });
+			await expect(
+				client().getWorkflowRunTimeline({ runId: "run-1" }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			expect(mocks.listRunTimelineArtifacts).not.toHaveBeenCalled();
+		},
+	);
 	it("requires read scope before accessing the run", async () => {
 		await expect(
 			client(context(["mcp:tedis.write"])).getWorkflowRunTimeline({

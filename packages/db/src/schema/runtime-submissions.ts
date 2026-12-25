@@ -140,8 +140,7 @@ export const runtimeSubmissions = sqliteTable(
 		// else. Additive column — apply the D1 ALTER below before deploying:
 		//   ALTER TABLE runtime_submissions ADD COLUMN timeout_at TEXT;
 		timeoutAt: text("timeout_at"),
-		// Turn-journal phase. Nullable: existing rows read NULL = "unknown/legacy"
-		// and the recovery path treats that as the coarse pre-journal behavior.
+		// Turn-journal phase, set to "admitted" at admission.
 		// Advanced monotonically server-side from the
 		// runtime's lifecycle events (advanceSubmissionPhase). Additive column —
 		// apply the D1 ALTER below before deploying (timeout_at is the precedent):

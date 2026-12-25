@@ -24,7 +24,6 @@ import {
 } from "./workflow-engine-error";
 import { mapWorkflowEngineStatus } from "./workflow-engine-status";
 import { hasWorkflowExecutionEpochStarted } from "./workflow-execution-epoch";
-import { isWorkflowRetirementError } from "./workflow-retirement";
 import {
 	ensureWorkflowSubmissionStarted,
 	settleWorkflowSubmissionBeforeTerminal,
@@ -98,14 +97,11 @@ export function workflowControlAdmissionConflict(run: {
 
 export function workflowControlRetiredConflict(run: {
 	workflowRetiredAt: string | null;
-	error: string | null;
 }): {
 	error: "workflow_instance_retired";
 	message: string;
 } | null {
-	if (run.workflowRetiredAt == null && !isWorkflowRetirementError(run.error)) {
-		return null;
-	}
+	if (run.workflowRetiredAt == null) return null;
 	return {
 		error: "workflow_instance_retired",
 		message:

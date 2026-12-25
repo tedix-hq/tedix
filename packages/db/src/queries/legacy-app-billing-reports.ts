@@ -1,7 +1,7 @@
-import { and, isNull, sql, type SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { pgTextArray } from "../core-store/pg-sql";
-import { appCatalogSyncLogs as logs, apps } from "../schema-pg/core";
+import { apps } from "../schema-pg/core";
 import { aggregateEntryMissingAppId } from "./app-reference-maintenance";
 import type { LegacyAppMetadataReport } from "./production-reports";
 
@@ -21,17 +21,9 @@ export async function readLegacyAppMetadataReport(
 	const [appCounts] = await db
 		.select({
 			apps: sql<number>`count(*)`.mapWith(Number).as("apps"),
-			metadataNotJson: sql<number>`0`.mapWith(Number).as("metadata_not_json"),
-			metadataJsonString:
-				sql<number>`coalesce(sum(CASE WHEN jsonb_typeof(${metadata}) = 'string' THEN 1 ELSE 0 END), 0)`
-					.mapWith(Number)
-					.as("metadata_json_string"),
 			scopeSyncLegacyKeys: count(
 				sql`(${present(["mcpConfig", "scopeSync", "registerPath"])} OR ${present(["mcpConfig", "scopeSync", "syncPathTemplate"])} OR ${present(["mcpConfig", "scopeSync", "syncMethod"])})`,
 			).as("scope_sync_legacy_keys"),
-			blogConfigLanguage: count(present(["blogConfig", "language"])).as(
-				"blog_config_language",
-			),
 			aggregateEntriesWithoutAppId: count(aggregateEntryMissingAppId()).as(
 				"aggregate_entries_without_app_id",
 			),
@@ -50,28 +42,9 @@ export async function readLegacyAppMetadataReport(
 			).as("apps_with_labelled_aggregate_entries"),
 		})
 		.from(apps);
-	const detailsText = sql`${logs.details}::text`;
-	const detailsSource = sql`${logs.details} ->> 'source'`;
-	const [logCounts] = await db
-		.select({
-			syncLogsWithLiveFileMarker: sql<number>`count(*)`
-				.mapWith(Number)
-				.as("sync_logs_with_live_file_marker"),
-		})
-		.from(logs)
-		.where(
-			and(
-				isNull(logs.source),
-				sql`${detailsSource} IS NULL`,
-				sql`translate(${detailsText}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${'%-live"%'}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`,
-			),
-		);
 	return {
 		apps: appCounts?.apps ?? 0,
-		metadataNotJson: appCounts?.metadataNotJson ?? 0,
-		metadataJsonString: appCounts?.metadataJsonString ?? 0,
 		scopeSyncLegacyKeys: appCounts?.scopeSyncLegacyKeys ?? 0,
-		blogConfigLanguage: appCounts?.blogConfigLanguage ?? 0,
 		aggregateEntriesWithoutAppId: appCounts?.aggregateEntriesWithoutAppId ?? 0,
 		catalogBaseAppsWithoutAutoSync:
 			appCounts?.catalogBaseAppsWithoutAutoSync ?? 0,
@@ -80,6 +53,5 @@ export async function readLegacyAppMetadataReport(
 		appsWithConnectionLabel: appCounts?.appsWithConnectionLabel ?? 0,
 		appsWithLabelledAggregateEntries:
 			appCounts?.appsWithLabelledAggregateEntries ?? 0,
-		syncLogsWithLiveFileMarker: logCounts?.syncLogsWithLiveFileMarker ?? 0,
 	};
 }

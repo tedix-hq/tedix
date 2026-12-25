@@ -8,7 +8,6 @@ import { readLegacyAppMetadataReport } from "./legacy-app-billing-reports";
 import { readLegacySkillRunFallbacksReport } from "./legacy-skill-display-reports";
 import {
 	appCatalog,
-	appCatalogSyncLogs,
 	apps,
 	organizations,
 	platformCronCheckpoints,
@@ -37,7 +36,7 @@ describe("legacy production reports", () => {
 		await close?.();
 	});
 
-	it("counts legacy app metadata and unlabelled live sync logs", async () => {
+	it("counts legacy app metadata", async () => {
 		await db.insert(appCatalog).values({
 			id: "catalog-1",
 			name: "Catalog",
@@ -59,11 +58,9 @@ describe("legacy production reports", () => {
 					aggregateApps: [{ slug: "a", appId: "app-a", connectionLabel: "L" }],
 				},
 			}),
-			app("string", JSON.stringify({ mcpConfig: {} })),
 			app("scope-sync", {
 				mcpConfig: { scopeSync: { syncMethod: "POST" } },
 			}),
-			app("blog", { blogConfig: { language: "de" } }),
 			app("slug-only", {
 				mcpConfig: { inactiveAggregateApps: [{ slug: "b" }] },
 			}),
@@ -79,37 +76,16 @@ describe("legacy production reports", () => {
 			app("site", { mcpConfig: { connectionLabel: "L" } }),
 			app("empty", null),
 		]);
-		const log = (id: string, source: string | null, details: unknown) => ({
-			id,
-			syncType: "full",
-			source: source as never,
-			startedAt: "2026-01-01T00:00:00Z",
-			details: details as Record<string, never>,
-		});
-		await db.insert(appCatalogSyncLogs).values([
-			log("log-legacy", null, { filesProcessed: ["smithery-live"] }),
-			log("log-labelled", null, {
-				source: "smithery",
-				filesProcessed: ["smithery-live"],
-			}),
-			log("log-source", "smithery", { filesProcessed: ["x-live"] }),
-			log("log-plain", null, { filesProcessed: ["smithery.json"] }),
-		]);
-
 		expect(
 			await readLegacyAppMetadataReport(db as unknown as DbQueryClient),
 		).toEqual({
-			apps: 10,
-			metadataNotJson: 0,
-			metadataJsonString: 1,
+			apps: 8,
 			scopeSyncLegacyKeys: 1,
-			blogConfigLanguage: 1,
 			aggregateEntriesWithoutAppId: 1,
 			catalogBaseAppsWithoutAutoSync: 1,
 			openApiAppsWithConnectionLabel: 1,
 			appsWithConnectionLabel: 2,
 			appsWithLabelledAggregateEntries: 1,
-			syncLogsWithLiveFileMarker: 1,
 		});
 	});
 
@@ -146,10 +122,7 @@ describe("legacy production reports", () => {
 			id: string,
 			skillId: string,
 			startedAt: string,
-			extra: Pick<
-				Partial<typeof skillRuns.$inferInsert>,
-				"error" | "workflowRetiredAt" | "skillRevision"
-			> = {},
+			extra: Pick<Partial<typeof skillRuns.$inferInsert>, "skillRevision"> = {},
 		) => ({
 			id,
 			organizationId: "org-1",
@@ -162,16 +135,6 @@ describe("legacy production reports", () => {
 			...extra,
 		});
 		await db.insert(skillRuns).values([
-			run("run-revoked", "skill-current", "2026-12-01T00:00:00Z", {
-				error: "REVOKED: owner",
-			}),
-			run("run-revoked-retired", "skill-current", "2026-12-01T00:01:00Z", {
-				error: "REVOKED",
-				workflowRetiredAt: "2026-12-01T00:02:00Z",
-			}),
-			run("run-revoked-lookalike", "skill-current", "2026-12-01T00:03:00Z", {
-				error: "REVOKEDX",
-			}),
 			run("run-old-null", "skill-current", "2026-12-01T00:04:00Z", {
 				skillRevision: null,
 			}),
@@ -197,8 +160,7 @@ describe("legacy production reports", () => {
 			...extra,
 		});
 		await db.insert(runtimeSubmissions).values([
-			submission("sub-open-null-phase", "running", { phase: null }),
-			submission("sub-settled", "settled", { phase: null, metadata: null }),
+			submission("sub-settled", "settled", { metadata: null }),
 			submission("sub-open-no-epoch", "admitted", { metadata: null }),
 			submission("sub-open-other-meta", "reserved", {
 				metadata: { workflowRestartId: "r" },
@@ -278,11 +240,8 @@ describe("legacy production reports", () => {
 			),
 		).toEqual({
 			factoryWorkflowsWithSlotGuard: 1,
-			revokedRunsWithoutRetirement: 1,
 			runsWithoutRevision: 2,
 			latestRunsWithoutRevision: 1,
-			submissionsWithoutPhase: 2,
-			openSubmissionsWithoutPhase: 1,
 			openWorkflowSubmissionsWithoutEpoch: 2,
 			ownerToolApprovalsWithoutDispatchHash: 1,
 			repoCommitApprovalsWithoutFingerprint: 1,

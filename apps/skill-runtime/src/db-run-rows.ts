@@ -1,7 +1,6 @@
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
 import type * as runtimeStore from "@tedix/db/queries/skill-runtime-store/runs";
 import type { listSkillRunsAwaitingReconcile } from "@tedix/db/queries/skill-runs/reports";
-import { isWorkflowRetirementError } from "./workflow-retirement";
 
 /**
  * The partition discriminator persisted on `skill_runs.runtime_environment`.
@@ -71,8 +70,7 @@ export function mapSkillRunSnapshot(
 	if (
 		!row?.workflow_source ||
 		!row.started_at ||
-		row.workflow_retired_at != null ||
-		isWorkflowRetirementError(row.error)
+		row.workflow_retired_at != null
 	) {
 		return null;
 	}

@@ -15,8 +15,8 @@ import {
  * crossing into the engine/artifact side effect.
  *
  * A run may already be retired by operator-abort recovery; revocation still
- * claims it by preserving the earlier tombstone with COALESCE. Legacy rows
- * already carrying a REVOKED marker are intentionally not claimed again.
+ * claims it by preserving the earlier tombstone with COALESCE. A run already
+ * carrying the REVOKED marker is not claimed again.
  */
 export async function retireSkillRunForRevocation(
 	db: DbClient,
@@ -87,13 +87,6 @@ export async function setSkillRunCostSummary(
 				inArray(skillRuns.status, ["completed", "failed"]),
 				isNull(skillRuns.restartRequestedAt),
 				isNull(skillRuns.workflowRetiredAt),
-				or(
-					isNull(skillRuns.error),
-					and(
-						sql`${skillRuns.error} <> 'REVOKED'`,
-						sql`left(${skillRuns.error}, 8) <> 'REVOKED:'`,
-					),
-				),
 				isNull(skillRuns.costSummary),
 			),
 		)

@@ -325,11 +325,10 @@ export const skillsRevokeSkillRun = authedSkills.revokeSkillRun
 			run.error === "REVOKED" || run.error?.startsWith("REVOKED:") === true;
 
 		const reasonText = input.reason?.trim() ?? "";
-		const durableClaimed = Boolean(alreadyRevoked && run.workflowRetiredAt);
-		let effectiveReasonText = durableClaimed
+		let effectiveReasonText = alreadyRevoked
 			? (revokedSkillRunReason(run.error) ?? "")
 			: reasonText;
-		if (durableClaimed) {
+		if (alreadyRevoked) {
 			if (reasonText && reasonText !== effectiveReasonText) {
 				throw createError(
 					ErrorCodes.CONFLICT,

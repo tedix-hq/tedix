@@ -48,19 +48,9 @@ async function projectLinkedOpenApiCatalogSnapshot(
 }
 
 function parseMetadata(raw: unknown): { mcpConfig?: Record<string, unknown> } {
-	if (!raw) return {};
-	if (typeof raw === "object" && !Array.isArray(raw)) {
-		return raw as { mcpConfig?: Record<string, unknown> };
-	}
-	if (typeof raw !== "string") return {};
-	try {
-		const parsed = JSON.parse(raw);
-		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-			? (parsed as { mcpConfig?: Record<string, unknown> })
-			: {};
-	} catch {
-		return {};
-	}
+	return raw && typeof raw === "object" && !Array.isArray(raw)
+		? (raw as { mcpConfig?: Record<string, unknown> })
+		: {};
 }
 
 export class OpenApiSyncWorkflow extends WorkflowEntrypoint<

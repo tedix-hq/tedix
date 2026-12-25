@@ -31,13 +31,8 @@ export interface RetentionBacklogReportRow {
  */
 export interface LegacyAppMetadataReport {
 	apps: number;
-	/** D1 text that is not JSON; Postgres jsonb cannot hold it. */
-	metadataNotJson: number;
-	/** The whole metadata value is a JSON string (double-encoded). */
-	metadataJsonString: number;
 	/** mcpConfig.scopeSync.registerPath, syncPathTemplate or syncMethod set. */
 	scopeSyncLegacyKeys: number;
-	blogConfigLanguage: number;
 	/** Apps with an aggregateApps or inactiveAggregateApps entry without appId. */
 	aggregateEntriesWithoutAppId: number;
 	/** Catalog base apps without a boolean mcpConfig.autoSync. */
@@ -47,8 +42,6 @@ export interface LegacyAppMetadataReport {
 	appsWithConnectionLabel: number;
 	/** Apps with an aggregateApps or inactiveAggregateApps entry that holds a connectionLabel. */
 	appsWithLabelledAggregateEntries: number;
-	/** Sync logs labelled only by a `*-live` filesProcessed entry. */
-	syncLogsWithLiveFileMarker: number;
 }
 
 /**
@@ -59,13 +52,9 @@ export interface LegacyAppMetadataReport {
 export interface LegacySkillRunFallbacksReport {
 	/** Factory workflow.ts still holding the template-v1 slot guard. */
 	factoryWorkflowsWithSlotGuard: number;
-	/** Runs fenced only by a REVOKED error marker, without workflow_retired_at. */
-	revokedRunsWithoutRetirement: number;
 	runsWithoutRevision: number;
 	/** Of those, runs that are still the latest run of their skill. */
 	latestRunsWithoutRevision: number;
-	submissionsWithoutPhase: number;
-	openSubmissionsWithoutPhase: number;
 	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
 	openWorkflowSubmissionsWithoutEpoch: number;
 	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */

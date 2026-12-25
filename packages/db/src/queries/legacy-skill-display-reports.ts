@@ -58,9 +58,6 @@ export async function readLegacySkillRunFallbacksReport(
 		.from(skills);
 	const [runCounts] = await db
 		.select({
-			revokedRunsWithoutRetirement: countWhere(
-				sql`${runs.workflowRetiredAt} IS NULL AND (${runs.error} = 'REVOKED' OR substr(${runs.error}, 1, 8) = 'REVOKED:')`,
-			).as("revoked_runs_without_retirement"),
 			runsWithoutRevision: countWhere(sql`${runs.skillRevision} IS NULL`).as(
 				"runs_without_revision",
 			),
@@ -71,12 +68,6 @@ export async function readLegacySkillRunFallbacksReport(
 		.from(runs);
 	const [submissionCounts] = await db
 		.select({
-			submissionsWithoutPhase: countWhere(sql`${submissions.phase} IS NULL`).as(
-				"submissions_without_phase",
-			),
-			openSubmissionsWithoutPhase: countWhere(
-				sql`${openSubmission} AND ${submissions.phase} IS NULL`,
-			).as("open_submissions_without_phase"),
 			openWorkflowSubmissionsWithoutEpoch: countWhere(
 				sql`${openSubmission} AND ${submissions.sourceKind} = 'skill_workflow' AND ${absent(submissions.metadata, ["workflowExecutionEpoch"])}`,
 			).as("open_workflow_submissions_without_epoch"),
@@ -113,12 +104,8 @@ export async function readLegacySkillRunFallbacksReport(
 	return {
 		factoryWorkflowsWithSlotGuard:
 			skillCounts?.factoryWorkflowsWithSlotGuard ?? 0,
-		revokedRunsWithoutRetirement: runCounts?.revokedRunsWithoutRetirement ?? 0,
 		runsWithoutRevision: runCounts?.runsWithoutRevision ?? 0,
 		latestRunsWithoutRevision: runCounts?.latestRunsWithoutRevision ?? 0,
-		submissionsWithoutPhase: submissionCounts?.submissionsWithoutPhase ?? 0,
-		openSubmissionsWithoutPhase:
-			submissionCounts?.openSubmissionsWithoutPhase ?? 0,
 		openWorkflowSubmissionsWithoutEpoch:
 			submissionCounts?.openWorkflowSubmissionsWithoutEpoch ?? 0,
 		ownerToolApprovalsWithoutDispatchHash:

@@ -33,11 +33,7 @@ export async function reconcileSkillRunWithEngine(
 	run: SkillRun,
 	logPrefix = "skills.runWorkflowStatus",
 ): Promise<{ run: SkillRun; engine: Record<string, unknown> | null }> {
-	if (
-		run.workflowRetiredAt ||
-		run.error === "REVOKED" ||
-		run.error?.startsWith("REVOKED:")
-	) {
+	if (run.workflowRetiredAt) {
 		return { run, engine: null };
 	}
 	const existingOutcome =
@@ -210,11 +206,7 @@ export async function reconcileSkillRunWithEngine(
 			context.env.ENVIRONMENT,
 		);
 		const currentRun = (refreshed ?? run) as SkillRun;
-		const retired = Boolean(
-			currentRun.workflowRetiredAt ||
-			currentRun.error === "REVOKED" ||
-			currentRun.error?.startsWith("REVOKED:"),
-		);
+		const retired = Boolean(currentRun.workflowRetiredAt);
 		return {
 			run: await captureSkillRunCostSummary(context, orgId, currentRun),
 			engine: retired ? null : (remote.engine ?? null),

@@ -510,7 +510,12 @@ describe("skill run terminal writes", () => {
 				...ended,
 				workflowRetiredAt: "2026-07-12T00:00:03.000Z",
 			},
-			{ id: "revoked", ...ended, error: "REVOKED: invalid evidence" },
+			{
+				id: "revoked",
+				...ended,
+				error: "REVOKED: invalid evidence",
+				workflowRetiredAt: "2026-07-12T00:00:04.000Z",
+			},
 			{
 				id: "admission",
 				...ended,

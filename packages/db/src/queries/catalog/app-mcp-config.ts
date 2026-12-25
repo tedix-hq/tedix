@@ -43,21 +43,10 @@ function readWriteCapabilityOverrides(
 export function readAppMcpConfig(app: {
 	metadata?: unknown;
 }): AppMcpConfigLike {
-	const metadata = (() => {
-		if (typeof app.metadata === "string") {
-			try {
-				const parsed = JSON.parse(app.metadata);
-				return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-					? (parsed as Record<string, unknown>)
-					: {};
-			} catch {
-				return {};
-			}
-		}
-		return typeof app.metadata === "object" && app.metadata !== null
+	const metadata =
+		typeof app.metadata === "object" && app.metadata !== null
 			? (app.metadata as Record<string, unknown>)
 			: {};
-	})();
 	const mcpConfig =
 		typeof metadata.mcpConfig === "object" && metadata.mcpConfig !== null
 			? (metadata.mcpConfig as Record<string, unknown>)

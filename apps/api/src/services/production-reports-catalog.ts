@@ -133,7 +133,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_app_metadata_shapes: {
 		title: "Legacy app metadata shapes",
 		description:
-			"Across every app: how many store metadata as a JSON string or non-JSON text, still hold old scopeSync keys (registerPath, syncPathTemplate, syncMethod) or blogConfig.language, have aggregate entries without appId, are catalog base apps without a boolean autoSync, or hold a connectionLabel (OpenAPI apps, all apps, and apps with a labelled aggregate entry); and how many catalog sync logs are labelled only by a *-live file marker. One counting read per table.",
+			"Across every app: how many still hold old scopeSync keys (registerPath, syncPathTemplate, syncMethod), have aggregate entries without appId, are catalog base apps without a boolean autoSync, or hold a connectionLabel (OpenAPI apps, all apps, and apps with a labelled aggregate entry). One counting read.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 20_000,
@@ -142,7 +142,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_skill_run_fallbacks: {
 		title: "Legacy skill run and approval fallbacks",
 		description:
-			"Across the installation: factory workflows still holding the template-v1 slot guard; skill runs fenced only by a REVOKED error marker or missing their skill revision (and how many of those are their skill's latest run); runtime submissions without a phase, and open skill-workflow submissions without a workflow epoch; harness versions without an organization; pending or approved owner tool approvals without a dispatch hash and repo commit approvals without a change fingerprint; whether the commitment-wake checkpoint row exists; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
+			"Across the installation: factory workflows still holding the template-v1 slot guard; skill runs missing their skill revision (and how many of those are their skill's latest run); open skill-workflow submissions without a workflow epoch; pending or approved owner tool approvals without a dispatch hash and repo commit approvals without a change fingerprint; whether the commitment-wake checkpoint row exists; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

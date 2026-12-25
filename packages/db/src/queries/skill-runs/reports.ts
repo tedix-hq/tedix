@@ -216,8 +216,6 @@ export async function listSkillRunsAwaitingReconcile(
 						),
 					),
 				),
-				sql`coalesce(${skillRuns.error}, '') <> 'REVOKED'`,
-				sql`left(coalesce(${skillRuns.error}, ''), 8) <> 'REVOKED:'`,
 			),
 		)
 		.orderBy(asc(skillRunReconcileOrder), asc(skillRuns.startedAt))

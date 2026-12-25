@@ -630,17 +630,8 @@ describe("skill runtime core store: PostgreSQL", () => {
 			null,
 		]);
 
-		// Only the exact legacy markers retire; near misses stay enterable.
-		for (const error of ["REVOKED_TOKEN_REFRESH_FAILED", "revoked: x"]) {
-			await setRun("epoch-run", { error });
-			expect(await retired("epoch-run")).toBe(false);
-		}
-		for (const error of ["REVOKED", "REVOKED: privacy cleanup"]) {
-			await setRun("epoch-run", { error });
-			await expectRetired("epoch-run");
-		}
+		expect(await retired("epoch-run")).toBe(false);
 		await setRun("epoch-run", {
-			error: null,
 			workflowRetiredAt: "2026-11-27T00:00:00.000Z",
 		});
 		await expectRetired("epoch-run");
@@ -807,7 +798,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 		await claimRejects({ approvalId: "approval 2" }, /epoch is not active/);
 		await setRun("approval-run", {
 			status: "running",
-			error: "REVOKED: cleanup",
+			workflowRetiredAt: "2026-11-27T00:00:00.000Z",
 		});
 		await claimRejects({ approvalId: "approval 3" }, /permanently retired/);
 	});

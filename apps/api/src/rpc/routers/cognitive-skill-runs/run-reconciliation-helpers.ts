@@ -27,11 +27,7 @@ export async function captureSkillRunCostSummary(
 	orgId: string,
 	run: SkillRun,
 ): Promise<SkillRun> {
-	if (
-		run.workflowRetiredAt ||
-		run.error === "REVOKED" ||
-		run.error?.startsWith("REVOKED:")
-	) {
+	if (run.workflowRetiredAt) {
 		return run;
 	}
 	if (run.costSummary != null) return run;

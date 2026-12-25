@@ -474,8 +474,6 @@ export interface AppMetadata {
 			maxPostsPerWeek?: number;
 			focusKeywords?: string[];
 		};
-		/** Blog language (BCP 47 tag, e.g. "de", "en", "es") */
-		language?: string;
 		/** Author URL for schema markup (e.g. LinkedIn profile) */
 		authorUrl?: string;
 		/** Custom public hostname for the CMS blog (e.g. "blog.tedix.dev").

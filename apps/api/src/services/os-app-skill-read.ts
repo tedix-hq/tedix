@@ -41,9 +41,7 @@ export async function readWorkspaceAppSkill(
 		!run ||
 		run.organizationId !== resource.organizationId ||
 		run.skillId !== resource.providerResourceId ||
-		run.workflowRetiredAt ||
-		run.error === "REVOKED" ||
-		run.error?.startsWith("REVOKED:")
+		run.workflowRetiredAt
 	) {
 		throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 	}

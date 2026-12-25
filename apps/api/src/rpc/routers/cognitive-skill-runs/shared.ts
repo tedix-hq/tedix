@@ -92,11 +92,7 @@ export function publicSkillRun(
 	run: SkillRun,
 	engine?: Record<string, unknown> | null,
 ): PublicSkillRun {
-	const retired = Boolean(
-		run.workflowRetiredAt ||
-		run.error === "REVOKED" ||
-		run.error?.startsWith("REVOKED:"),
-	);
+	const retired = Boolean(run.workflowRetiredAt);
 	return {
 		id: run.id,
 		organizationId: run.organizationId,

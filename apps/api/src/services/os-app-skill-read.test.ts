@@ -86,7 +86,6 @@ describe("workspace app skill reads", () => {
 		{ organizationId: "other-org" },
 		{ skillId: "other-skill" },
 		{ workflowRetiredAt: "2026-01-01" },
-		{ error: "REVOKED: removed" },
 	])("refuses a run outside the live grant: %j", async (patch) => {
 		mocks.run.mockResolvedValue({ ...run, ...patch });
 		await expect(

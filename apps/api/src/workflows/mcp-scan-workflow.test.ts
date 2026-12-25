@@ -104,10 +104,9 @@ describe("runMcpScanBatchConcurrently", () => {
 });
 
 describe("catalogBaseAppAutoSyncEnabled", () => {
-	it("preserves explicit manual sync in object and serialized settings", () => {
+	it("preserves explicit manual sync", () => {
 		const metadata = { mcpConfig: { autoSync: false } };
 		expect(catalogBaseAppAutoSyncEnabled(metadata)).toBe(false);
-		expect(catalogBaseAppAutoSyncEnabled(JSON.stringify(metadata))).toBe(false);
 	});
 });
 

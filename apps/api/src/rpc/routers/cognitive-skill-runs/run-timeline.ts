@@ -14,11 +14,7 @@ export const skillsGetWorkflowRunTimeline = authedSkills.getWorkflowRunTimeline
 		const run = await getSkillRunForEnvironment(context, input.runId, orgId);
 		if (!run) throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 		requireWorkflowRunTedi(run, input.tediId);
-		if (
-			run.workflowRetiredAt ||
-			run.error === "REVOKED" ||
-			run.error?.startsWith("REVOKED:")
-		) {
+		if (run.workflowRetiredAt) {
 			throw createError(ErrorCodes.NOT_FOUND, "Skill run not found");
 		}
 		const artifacts = await listRunTimelineArtifacts(

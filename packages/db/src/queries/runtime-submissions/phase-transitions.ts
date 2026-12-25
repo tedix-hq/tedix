@@ -14,10 +14,8 @@ import { runtimeSubmissions } from "../../schema-pg/core";
 export type { RuntimeSubmissionPhase };
 
 /**
- * Monotonic phase ordering for the turn journal. Higher = further along. A NULL
- * phase (legacy/pre-migration row) ranks as `admitted` (the lowest real phase)
- * so the recovery path treats it as the coarse pre-#1 behavior. Used by
- * advanceSubmissionPhase to refuse regressions.
+ * Monotonic phase ordering for the turn journal. Higher = further along. Used
+ * by advanceSubmissionPhase to refuse regressions.
  */
 const PHASE_RANK: Record<RuntimeSubmissionPhase, number> =
 	RUNTIME_SUBMISSION_PHASE_VALUES.reduce(
@@ -27,14 +25,6 @@ const PHASE_RANK: Record<RuntimeSubmissionPhase, number> =
 		},
 		{} as Record<RuntimeSubmissionPhase, number>,
 	);
-
-function submissionPhaseRank(
-	phase: RuntimeSubmissionPhase | null | undefined,
-): number {
-	// NULL/unknown ranks as the lowest real phase ("admitted").
-	if (!phase) return PHASE_RANK.admitted;
-	return PHASE_RANK[phase] ?? PHASE_RANK.admitted;
-}
 
 export interface AdvanceSubmissionPhaseArgs {
 	submissionId: string;
@@ -55,7 +45,7 @@ export interface AdvanceSubmissionPhaseResult {
  *
  * Monotonicity is enforced in the WHERE clause without a SQL rank function: the
  * UPDATE only matches when the current phase is strictly lower-ranked than the
- * target (the explicit `lowerPhases` whitelist) OR NULL (legacy/unset row). A
+ * target (the explicit `lowerPhases` whitelist). A
  * re-sent or out-of-order event therefore matches zero rows and is a no-op — the
  * phase never regresses. Also CAS-guarded on a non-terminal status so a late
  * event cannot resurrect or mutate an already-settled/reserved row.
@@ -72,25 +62,14 @@ export async function advanceSubmissionPhase(
 	db: DbClient,
 	args: AdvanceSubmissionPhaseArgs,
 ): Promise<AdvanceSubmissionPhaseResult> {
-	const targetRank = submissionPhaseRank(args.phase);
+	const targetRank = PHASE_RANK[args.phase];
 	// Strictly-lower phases the target is allowed to advance over. Empty for
-	// "admitted" (rank 0) → nothing to advance from, so the NULL branch alone
-	// applies (and admitted is the default, so this is effectively never called).
+	// "admitted" (rank 0): every row is admitted with that phase, so there is
+	// nothing to advance from.
 	const lowerPhases = RUNTIME_SUBMISSION_PHASE_VALUES.filter(
-		(p) => submissionPhaseRank(p) < targetRank,
+		(p) => PHASE_RANK[p] < targetRank,
 	);
-
-	// Monotonic guard: match rows whose phase is NULL (legacy/unset) or strictly
-	// lower-ranked than the target. SQLite `IN ()` (empty list) matches nothing,
-	// so when lowerPhases is empty only the `IS NULL` branch is reachable.
-	const phaseGuard =
-		lowerPhases.length > 0
-			? // bound-params: filtered subset of RUNTIME_SUBMISSION_PHASE_VALUES
-				sql`(${runtimeSubmissions.phase} IS NULL OR ${inArray(
-					runtimeSubmissions.phase,
-					lowerPhases,
-				)})`
-			: sql`${runtimeSubmissions.phase} IS NULL`;
+	if (lowerPhases.length === 0) return { advanced: false };
 
 	const [updated] = await db
 		.update(runtimeSubmissions)
@@ -103,7 +82,8 @@ export async function advanceSubmissionPhase(
 				eq(runtimeSubmissions.id, args.submissionId),
 				eq(runtimeSubmissions.organizationId, args.organizationId),
 				inArray(runtimeSubmissions.status, ["admitted", "running"]),
-				phaseGuard,
+				// bound-params: filtered subset of RUNTIME_SUBMISSION_PHASE_VALUES
+				inArray(runtimeSubmissions.phase, lowerPhases),
 			),
 		)
 		.returning();

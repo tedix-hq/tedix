@@ -9,7 +9,6 @@ import { getSkillRunRow } from "@tedix/db/queries/skill-runtime-store/runs";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { skillRuntimeDb } from "./db";
 import { encodeWorkflowArtifactPathSegment } from "./workflow-path";
-import { isWorkflowRetirementError } from "./workflow-retirement";
 
 export const WORKFLOW_APPROVAL_EVENT_TYPE = "approval";
 
@@ -114,10 +113,7 @@ export async function claimWorkflowApprovalDecision(input: {
 	}
 	const existing = await getRuntimeArtifactInlineContent(db, input.runId, path);
 	const runState = await getSkillRunRow(db, input.runId);
-	if (
-		runState?.workflow_retired_at != null ||
-		isWorkflowRetirementError(runState?.error)
-	) {
+	if (runState?.workflow_retired_at != null) {
 		throw new WorkflowApprovalDecisionConflictError(
 			"this Workflow instance is permanently retired; approval and rejection can no longer mutate it",
 		);

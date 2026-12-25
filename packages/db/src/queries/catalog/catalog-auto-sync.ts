@@ -1,14 +1,4 @@
 function parseMetadata(metadata: unknown): Record<string, unknown> | null {
-	if (typeof metadata === "string") {
-		try {
-			const parsed = JSON.parse(metadata);
-			return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-				? (parsed as Record<string, unknown>)
-				: null;
-		} catch {
-			return null;
-		}
-	}
 	return metadata && typeof metadata === "object" && !Array.isArray(metadata)
 		? (metadata as Record<string, unknown>)
 		: null;

@@ -60,8 +60,7 @@ export async function admitSubmission(
 		metadata: args.metadata ?? null,
 		timeoutAt: args.timeoutAt ?? null,
 		// Affirmative journal evidence recorded in the same write as admission: the
-		// requeue gate demands phase === "admitted" as POSITIVE proof (a NULL phase
-		// on a legacy/pre-migration row proves nothing and stays fail-conservative).
+		// requeue gate demands phase === "admitted" as POSITIVE proof.
 		// inputAppliedAt remains post-admit by definition — stamped exactly once on
 		// the runtime's first run.started. Omit maxRetry to fall through to the
 		// schema default (10) unless the caller overrides the durable requeue budget.

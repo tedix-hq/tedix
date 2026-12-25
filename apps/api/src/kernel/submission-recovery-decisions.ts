@@ -167,7 +167,7 @@ export type TediSubmissionPhase = (typeof TEDI_SUBMISSION_PHASE_VALUES)[number];
  */
 export function decideTediSubmissionRecovery(args: {
 	terminalEventKind: string | null;
-	/** Journal phase from the submission row; null on legacy/unknown rows. */
+	/** Journal phase from the submission row. */
 	phase?: TediSubmissionPhase | null;
 	/** ISO when the runtime first accepted the input (first run.started); null = never. */
 	inputAppliedAt?: string | null;
@@ -210,15 +210,12 @@ export function decideTediSubmissionRecovery(args: {
 
 	// 4. Crashed before any side effect — positive evidence only. The phase must
 	// affirmatively read `admitted` (journal proves admitted-but-never-advanced)
-	// and the input was never applied. A null phase (legacy / unjournaled row)
-	// proves nothing → it must not requeue; it falls through to step 5.
+	// and the input was never applied.
 	const neverAppliedInput = !args.inputAppliedAt;
 	const provablyPreProvider = args.phase === "admitted";
 	if (neverAppliedInput && provablyPreProvider) return "requeue";
 
-	// 5. Crashed mid-execution, or an unjournaled/legacy row that cannot prove the
-	// pre-provider state → fail, never requeue, to avoid double-execution. This is
-	// exactly today's coarse path for the null-phase case.
+	// 5. Crashed mid-execution → fail, never requeue, to avoid double-execution.
 	return "failed";
 }
 

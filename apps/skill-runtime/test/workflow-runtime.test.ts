@@ -340,7 +340,6 @@ const fences = [
 		retiredAt: "2026-09-01T00:02:00.000Z",
 		responseError: "workflow_instance_retired",
 	},
-	{ error: "REVOKED: key rotated", responseError: "workflow_instance_retired" },
 ];
 
 async function seedControlFence(
@@ -731,14 +730,13 @@ test("admission recovery never re-runs a step failure or an execution that alrea
 	);
 });
 
-test("retired or revoked runs load no snapshot, while a token-refresh failure is not mistaken for revocation", async () => {
+test("a retired run loads no snapshot", async () => {
 	await using fixture = await workflowCoreFixture();
 	const { db, engine } = fixture;
 	await engine.exec(`
 		WITH fixtures(id, retired_at, error) AS (VALUES
 			('run-retired-snapshot', '2026-07-11T10:01:00.000Z', NULL),
-			('run-legacy-revoked-snapshot', NULL, 'REVOKED: privacy cleanup'),
-			('run-revoked-token-snapshot', NULL, 'REVOKED_TOKEN_REFRESH_FAILED')
+			('run-live-snapshot', NULL, NULL)
 		)
 		INSERT INTO skill_runs (
 			id, workflow_instance_id, skill_id, tedi_id, organization_id, params,
@@ -750,10 +748,8 @@ test("retired or revoked runs load no snapshot, while a token-refresh failure is
 			'export default {}', '---', '{"network":false}'::jsonb
 		FROM fixtures;
 	`);
-	for (const runId of ["run-retired-snapshot", "run-legacy-revoked-snapshot"]) {
-		assert.equal(await loadSkillRunSnapshot(db, runId), null);
-	}
-	assert.ok(await loadSkillRunSnapshot(db, "run-revoked-token-snapshot"));
+	assert.equal(await loadSkillRunSnapshot(db, "run-retired-snapshot"), null);
+	assert.ok(await loadSkillRunSnapshot(db, "run-live-snapshot"));
 }, 120_000);
 
 const factoryContext = {
