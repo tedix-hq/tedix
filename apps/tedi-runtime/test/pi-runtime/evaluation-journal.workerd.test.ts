@@ -1,12 +1,9 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import { beforeAll, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { expect, it, vi } from "vite-plus/test";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItems } from "@tedix/db/schema/work-items";
+import { workAttempts, workItems } from "@tedix/db/schema-pg/core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { admittedTediDo } from "../tedi-do";
@@ -17,6 +14,7 @@ import {
 } from "../../src/evaluation-prompts";
 import type { ChatTurnParams } from "../../src/chat-turn-input";
 import { toolFreeParent, toolFreeStats } from "./tool-free-fixtures";
+import { coreSql } from "./model-catalog-setup";
 import type { PiSynthesisFixture } from "./worker";
 
 const owner = { tediId: "fixture-tedi", orgId: "fixture-org" };
@@ -54,28 +52,14 @@ vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
 	},
 }));
 
-const { DB, PI_SYNTHESIS } = env as unknown as {
-	DB: D1Database;
+const { PI_SYNTHESIS } = env as unknown as {
 	PI_SYNTHESIS: DurableObjectNamespace<PiSynthesisFixture>;
 };
-beforeAll(async () => {
-	for (const table of [workItems, workAttempts])
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await DB.prepare(
-				ddl
-					.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
-					.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ")
-					.replace(
-						"CREATE UNIQUE INDEX ",
-						"CREATE UNIQUE INDEX IF NOT EXISTS ",
-					),
-			).run();
-});
 
 for (const failure of [undefined, "artifact", "wrong-owner"] as const) {
 	it(`attests evaluation dispatch without runtime admission (${failure ?? "success"})`, async () => {
 		const id = crypto.randomUUID();
-		const db = createDbClient(DB);
+		const db = coreSql.seed;
 		const request = {
 			policy: "isolated-evaluation-v1" as const,
 			reviewedAgentsSha256: await sha256Hex(agents),
@@ -88,6 +72,7 @@ for (const failure of [undefined, "artifact", "wrong-owner"] as const) {
 			orgId: owner.orgId,
 			title: "Audit fixture",
 			disposition: "accepted",
+			admissionSpecRevision: "fixture",
 			createdAt: now,
 			updatedAt: now,
 		});
@@ -153,7 +138,6 @@ for (const failure of [undefined, "artifact", "wrong-owner"] as const) {
 			parent.state.slug = "fixture";
 			parent.env = {
 				...env,
-				DB,
 				ENVIRONMENT: "production",
 				GIT_SHA: "fixture-source",
 				ARTIFACTS: {} as Artifacts,

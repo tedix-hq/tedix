@@ -1,36 +1,36 @@
-import { vi } from "vite-plus/test";
+import { env } from "cloudflare:workers";
+import { beforeAll } from "vite-plus/test";
+import { policyPacks } from "@tedix/db/schema-pg/core";
+import { workerCorePostgres } from "@tedix/db/test/worker-postgres";
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
 
-// Isolated Worker fixtures use scripted adapters and have no Postgres core.
-// Native facets read this published catalog, no saved organization runner
-// policy and no approval rules.
-vi.mock("@tedix/db/queries/control-plane/system-policy", async (load) => {
-	const { modelCatalogConfig, modelCatalogEntry } =
-		await import("@tedix/api-contract/test/model-catalog");
-	const definition = {
-		modelCatalog: modelCatalogConfig([
-			modelCatalogEntry("workers-ai/@cf/example/scripted"),
-			modelCatalogEntry("azure-openai/gpt-5.6-terra"),
-		]),
-	};
-	return {
-		...(await load<
-			typeof import("@tedix/db/queries/control-plane/system-policy")
-		>()),
-		getActiveSystemPolicyDefinition: async (_db: unknown, slug: string) =>
-			slug === "model-catalog" ? definition : null,
-	};
+export const coreSql = workerCorePostgres(
+	(env as unknown as { CORE_DATABASE_URL: string }).CORE_DATABASE_URL,
+);
+
+// Isolated Worker fixtures use scripted adapters, but exercise the real
+// publication reader when configuring native facets. No deployed model roster.
+beforeAll(async () => {
+	// The files of one run share a database.
+	await coreSql.reset();
+	await coreSql.seed.insert(policyPacks).values({
+		id: "fixture-model-catalog",
+		name: "Fixture model catalog",
+		slug: "model-catalog",
+		scope: "system",
+		target: "shared",
+		status: "active",
+		version: 1,
+		publishedAt: "2026-01-01T00:00:00Z",
+		publishedBy: "fixture-admin",
+		definition: {
+			modelCatalog: modelCatalogConfig([
+				modelCatalogEntry("workers-ai/@cf/example/scripted"),
+				modelCatalogEntry("azure-openai/gpt-5.6-terra"),
+			]),
+		},
+	});
 });
-vi.mock("@tedix/db/queries/runner-policy", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/runner-policy")>()),
-	getOrganizationRunnerPolicy: async () => undefined,
-}));
-vi.mock("@tedix/db/queries/os-approval-rules", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/os-approval-rules")>()),
-	getOrganizationApprovalPolicy: vi.fn(
-		async (_db: unknown, organizationId: string) => ({
-			organizationId,
-			revision: 0,
-			rules: [],
-		}),
-	),
-}));

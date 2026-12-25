@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
@@ -6,8 +7,17 @@ import { wranglerCompatibilityDate } from "../../scripts/vite/task-config";
 // Deliberately isolated: never load the production Worker bindings; only the
 // compatibility date is read from wrangler.jsonc.
 export default defineConfig({
+	resolve: {
+		alias: {
+			// Only the global setup uses postgres.js, and it runs in Node; the Worker
+			// conditions of this config would pick the build for Cloudflare sockets.
+			postgres: createRequire(
+				path.resolve(import.meta.dirname, "../../packages/db/package.json"),
+			).resolve("postgres"),
+		},
+	},
 	plugins: [
-		cloudflareTest({
+		cloudflareTest(({ inject }) => ({
 			main: path.resolve(import.meta.dirname, "test/pi-runtime/worker.ts"),
 			// Imported facet classes need explicit test-wrapper inference, not DO bindings.
 			additionalExports: {
@@ -20,9 +30,12 @@ export default defineConfig({
 				),
 				compatibilityFlags: ["nodejs_compat"],
 				workerLoaders: { LOADER: {} },
-				bindings: { SECRETS_MASTER_KEY: "pi-native-fixture-token" },
+				bindings: {
+					SECRETS_MASTER_KEY: "pi-native-fixture-token",
+					CORE_STORE: "postgres",
+					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
+				},
 				r2Buckets: ["TEDI_STORAGE"],
-				d1Databases: ["DB"],
 				// test:workers runs this suite separately: recovery fixtures abort local Workflow state.
 				workflows: {
 					TURN_ADMISSION_WORKFLOW: {
@@ -69,14 +82,16 @@ export default defineConfig({
 					KERNEL_WAKE: { className: "KernelWakeFixture", useSQLite: true },
 				},
 			},
-		}),
+		})),
 	],
 	test: {
+		globalSetup: ["../../packages/db/src/test/worker-postgres-global-setup.ts"],
 		include: ["test/**/*.workerd.test.ts"],
 		setupFiles: ["./test/pi-runtime/model-catalog-setup.ts"],
 		exclude: ["test/app-runtime/**"],
 		testTimeout: 15_000,
-		// Recovery tests abort the shared workerd DO runtime and cannot overlap files.
+		// The files share one core database, and recovery tests abort the shared
+		// workerd DO runtime, so files cannot overlap.
 		fileParallelism: false,
 		// workerd cannot read Vitest's on-disk module cache (default since 5.0.4).
 		fsModuleCache: false,

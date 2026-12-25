@@ -6,9 +6,9 @@ import {
 	runDurableObjectAlarm,
 } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import type { SessionMessage } from "agents/sessions";
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type {
 	ConversationStats,
 	PiConversationFixture,
@@ -347,22 +347,28 @@ describe("Production ConversationFacet on native Pi", () => {
 				),
 			)
 			.toBe(true);
-		const policyRead = vi.mocked(getOrganizationApprovalPolicy);
-		policyRead.mockClear();
 		const reads = await runInDurableObject(agent, async (instance) => {
-			const db = (instance as unknown as { env: { DB: D1Database } }).env.DB;
-			const prepare = db.prepare.bind(db);
+			// Every wait pass opens its own core store from this connection string.
+			const { env } = instance as unknown as { env: CoreStoreEnv };
+			const url = env.CORE_DATABASE_URL;
 			let count = 0;
-			db.prepare = (query: string) => {
-				count++;
-				return prepare(query);
-			};
+			Object.defineProperty(env, "CORE_DATABASE_URL", {
+				configurable: true,
+				get: () => {
+					count++;
+					return url;
+				},
+			});
 			await new Promise((resolve) => setTimeout(resolve, 2500));
-			db.prepare = prepare;
+			Object.defineProperty(env, "CORE_DATABASE_URL", {
+				configurable: true,
+				enumerable: true,
+				writable: true,
+				value: url,
+			});
 			return count;
 		});
 		expect(reads).toBe(0);
-		expect(policyRead).not.toHaveBeenCalled();
 		await agent.resolveToolApproval({
 			userId: "fixture-user",
 			approvalId: approval.approvalId,
