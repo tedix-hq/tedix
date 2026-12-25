@@ -183,6 +183,43 @@ describe("structured lane results", () => {
 		}
 	});
 
+	it("offers Attempt evidence to Codex without oneOf and rejects malformed evidence", () => {
+		// Strict Structured Outputs refuses the whole request when oneOf appears.
+		expect(JSON.stringify(CodexLaneResultJsonSchema)).not.toContain('"oneOf"');
+		const schema = z.fromJSONSchema(CodexLaneResultJsonSchema);
+		const reply = (attemptEvidence: unknown) => ({
+			...Object.fromEntries(
+				CodexLaneResultJsonSchema.required.map((key) => [key, null]),
+			),
+			...base,
+			outcome: "completed",
+			attemptEvidence,
+		});
+		const uri = "tedix://example/evidence";
+		for (const evidence of [
+			{ claimKey: "delivery", kind: "skill_revision", uri },
+			{ claimKey: "verification", kind: "test_report", uri },
+		]) {
+			const output = reply(evidence);
+			expect(schema.safeParse(output).success).toBe(true);
+			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual({
+				...base,
+				outcome: "completed",
+				attemptEvidence: evidence,
+			} as LaneResult);
+		}
+		for (const evidence of [
+			{ claimKey: "verification", kind: "skill_revision", uri },
+			{ claimKey: "delivery", kind: "test_report" },
+			{ claimKey: "other", kind: "test_report", uri },
+			{ claimKey: "verification", kind: "test_report", uri, extra: true },
+		]) {
+			const output = reply(evidence);
+			expect(schema.safeParse(output).success).toBe(false);
+			expect(() => parseCodexLaneResult(JSON.stringify(output))).toThrow();
+		}
+	});
+
 	it("normalizes verdict casing and SHA lists in both reply formats", () => {
 		const result = {
 			...verdict,

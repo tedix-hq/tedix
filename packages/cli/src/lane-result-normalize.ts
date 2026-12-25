@@ -80,6 +80,20 @@ export const laneResultKeyInstruction = [
 	}),
 ].join("\n");
 
+// Strict Structured Outputs refuses oneOf at any depth. Zod writes oneOf for
+// discriminated unions, whose variants never overlap, so anyOf accepts the same
+// values. Only the schema sent to Codex changes.
+function replaceOneOf(schema: unknown): unknown {
+	if (Array.isArray(schema)) return schema.map(replaceOneOf);
+	if (typeof schema !== "object" || schema === null) return schema;
+	return Object.fromEntries(
+		Object.entries(schema).map(([key, value]) => [
+			key === "oneOf" && Array.isArray(value) ? "anyOf" : key,
+			replaceOneOf(value),
+		]),
+	);
+}
+
 export const CodexLaneResultJsonSchema = {
 	type: "object" as const,
 	additionalProperties: false,
@@ -87,7 +101,8 @@ export const CodexLaneResultJsonSchema = {
 		codexResultKeys.map((key) => {
 			const schemas = new Map(
 				codexResultVariants.flatMap((variant) => {
-					const schema = variant.properties![key];
+					const property = variant.properties![key];
+					const schema = replaceOneOf(property) as typeof property;
 					return typeof schema === "object"
 						? [[JSON.stringify(schema), schema] as const]
 						: [];
