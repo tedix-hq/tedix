@@ -372,7 +372,9 @@ export async function runTediSessionStoreCensus(
 				retiredTedis: names.retired.length,
 			},
 		],
-		complete: row.liveUnavailable === 0,
+		complete:
+			row.liveUnavailable === 0 &&
+			counts.liveShapesInspected === row.liveStores,
 		nextCursor: null,
 		store: null,
 	};
