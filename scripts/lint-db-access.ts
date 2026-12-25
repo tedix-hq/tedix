@@ -515,6 +515,7 @@ const SQLITE_QUERY_STORES: Record<string, string> = {
 	"audit-delivery/read.ts": "D1 log partitions",
 	"audit-delivery/tables.ts": "D1 log partitions",
 	"audit/compaction.ts": "D1 log partitions",
+	"billing-figure-stores-report.ts": "D1 log partitions",
 	"billing/active-agent-activity.ts": "D1 log partitions",
 	"billing/moved-call-costs.ts": "D1 log partitions",
 	"billing/provider-cost-evidence.ts": "D1 log partitions",
