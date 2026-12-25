@@ -581,9 +581,9 @@ it("reads run events, run files, costs and request history of disconnected sourc
 	]);
 	await seedUnchecked(
 		engine,
-		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
-		VALUES ('run-1', 'org-alpha', 'skill', 'tedi-1', 'workflow-1', 'production'),
-		       ('run-beta', 'org-beta', 'skill', 'tedi-1', 'workflow-2', 'production')`,
+		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, skill_revision)
+		VALUES ('run-1', 'org-alpha', 'skill', 'tedi-1', 'workflow-1', 'production', 1),
+		       ('run-beta', 'org-beta', 'skill', 'tedi-1', 'workflow-2', 'production', 1)`,
 	);
 	const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
 	const scope = { organizationId, tediId: "tedi-1" };
