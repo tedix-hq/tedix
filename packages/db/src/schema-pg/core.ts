@@ -51,9 +51,6 @@ import type { tediCronExecutions as d1TediCronExecutions } from "../schema/cron-
 import type { tediCustomDomains as d1TediCustomDomains } from "../schema/tedi-custom-domains";
 import type { tediEmailAddresses as d1TediEmailAddresses } from "../schema/tedi-email";
 import type { tediEmailEvents as d1TediEmailEvents } from "../schema/tedi-email";
-import type { tediPluginEvents as d1TediPluginEvents } from "../schema/plugins";
-import type { tediPluginInstalls as d1TediPluginInstalls } from "../schema/plugins";
-import type { tediPlugins as d1TediPlugins } from "../schema/plugins";
 import type { tediProvisionalOutcomes as d1TediProvisionalOutcomes } from "../schema/approvals";
 import type { tediRoleAssignments as d1TediRoleAssignments } from "../schema/earned-delegation-roles";
 import type { tediRuntimeSnapshots as d1TediRuntimeSnapshots } from "../schema/tedi-runtime";
@@ -302,12 +299,10 @@ import type {
  *
  * The following deployed objects stay owned by drizzle-pg migrations:
  * - every trigger and trigger function;
- * - the partitioned kernel_archive_pilot.kernel_runtime_events rehearsal table;
  * - memory_facts.recall_vector and its GIN index, so ordinary full-row reads
  *   and portable snapshots do not load the trigger-maintained search vector;
- * - the retired tables cutover_changes, tedi_tasks, work_approval_executions,
- *   work_case_dependencies and work_item_projections, kept until a reviewed
- *   drop migration removes them.
+ * - the retired table cutover_changes, kept until a reviewed drop migration
+ *   removes it.
  *
  * Core queries import these tables directly. Retention copies rows into the
  * SQLite log tables in `src/schema` by column name, so a table in
@@ -460,7 +455,6 @@ import type {
 	WorkItemKind,
 } from "../schema/work-item-enums";
 export const catalogSchema = pgSchema("catalog");
-export const kernelArchivePilotSchema = pgSchema("kernel_archive_pilot");
 export const archiveLakeSchema = pgSchema("archive_lake");
 /**
  * The EU archive reader's only grant. Some primaries created it by hand with
@@ -7111,26 +7105,6 @@ export const learningInteractionEvents = pgTable(
 			.where(sql`(scope_kind <> 'personal'::text)`),
 	],
 );
-export const learningInteractionOrgSummaries = pgTable(
-	"learning_interaction_org_summaries",
-	{
-		organizationId: text("organization_id").primaryKey(),
-		eventCount: bigint("event_count", { mode: "number" }).notNull(),
-		qualityCount: bigint("quality_count", { mode: "number" }).notNull(),
-		governanceCount: bigint("governance_count", { mode: "number" }).notNull(),
-		lifecycleCount: bigint("lifecycle_count", { mode: "number" }).notNull(),
-		personalCount: bigint("personal_count", { mode: "number" }).notNull(),
-	},
-	(t) => [
-		foreignKey({
-			name: "learning_interaction_org_summaries_organization_id_organization",
-			columns: [t.organizationId],
-			foreignColumns: [organizations.id],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
 export const machineDevices = pgTable(
 	"machine_devices",
 	{
@@ -10594,18 +10568,6 @@ export const readMarks = pgTable(
 			.onUpdate("no action"),
 	],
 );
-export const releaseLocks = pgTable(
-	"release_locks",
-	{
-		surface: text("surface").primaryKey(),
-		ownerToken: text("owner_token").notNull(),
-		targetSha: text("target_sha").notNull(),
-		startedAt: bigint("started_at", { mode: "number" }).notNull(),
-		githubRunId: text("github_run_id"),
-		githubJobId: text("github_job_id"),
-	},
-	(t) => [],
-);
 export const roleTemplates = pgTable(
 	"role_templates",
 	{
@@ -12988,160 +12950,6 @@ export const tediOwnerPermissions = pgTable(
 		check("chk_tedi_owner_permission_revision", sql`${t.revision} > 0`),
 	],
 );
-export const tediPluginEvents = pgTable(
-	"tedi_plugin_events",
-	{
-		id: text("id").primaryKey(),
-		orgId: text("org_id").notNull(),
-		pluginId: text("plugin_id").notNull(),
-		tediId: text("tedi_id"),
-		eventType: text("event_type").notNull(),
-		payload:
-			jsonb("payload").$type<
-				NonNullable<(typeof d1TediPluginEvents.$inferSelect)["payload"]>
-			>(),
-		status: text("status")
-			.$type<NonNullable<(typeof d1TediPluginEvents.$inferSelect)["status"]>>()
-			.default("pending"),
-		createdAt: text("created_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-		processedAt: text("processed_at"),
-	},
-	(t) => [
-		index("idx_plugin_events_org").on(t.orgId),
-		index("idx_plugin_events_plugin").on(t.pluginId),
-		index("idx_plugin_events_tedi").on(t.tediId),
-		index("idx_plugin_events_status").on(t.status),
-		index("idx_plugin_events_type").on(t.eventType),
-		foreignKey({
-			name: "tedi_plugin_events_org_id_organizations_id_fk",
-			columns: [t.orgId],
-			foreignColumns: [organizations.id],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_plugin_events_plugin_id_tedi_plugins_id_fk",
-			columns: [t.pluginId],
-			foreignColumns: [tediPlugins.id],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_plugin_events_tedi_id_tedis_id_fk",
-			columns: [t.tediId],
-			foreignColumns: [tedis.id],
-		})
-			.onDelete("set null")
-			.onUpdate("no action"),
-	],
-);
-export const tediPluginInstalls = pgTable(
-	"tedi_plugin_installs",
-	{
-		id: text("id").primaryKey(),
-		orgId: text("org_id").notNull(),
-		pluginId: text("plugin_id").notNull(),
-		tediId: text("tedi_id"),
-		config:
-			jsonb("config").$type<
-				NonNullable<(typeof d1TediPluginInstalls.$inferSelect)["config"]>
-			>(),
-		permissionsGranted: jsonb("permissions_granted").$type<
-			NonNullable<
-				(typeof d1TediPluginInstalls.$inferSelect)["permissionsGranted"]
-			>
-		>(),
-		status: text("status")
-			.$type<
-				NonNullable<(typeof d1TediPluginInstalls.$inferSelect)["status"]>
-			>()
-			.default("installed"),
-		installedAt: text("installed_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-		updatedAt: text("updated_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-	},
-	(t) => [
-		index("idx_plugin_installs_org").on(t.orgId),
-		index("idx_plugin_installs_plugin").on(t.pluginId),
-		index("idx_plugin_installs_tedi").on(t.tediId),
-		index("idx_plugin_installs_status").on(t.status),
-		foreignKey({
-			name: "tedi_plugin_installs_org_id_organizations_id_fk",
-			columns: [t.orgId],
-			foreignColumns: [organizations.id],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_plugin_installs_plugin_id_tedi_plugins_id_fk",
-			columns: [t.pluginId],
-			foreignColumns: [tediPlugins.id],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		foreignKey({
-			name: "tedi_plugin_installs_tedi_id_tedis_id_fk",
-			columns: [t.tediId],
-			foreignColumns: [tedis.id],
-		})
-			.onDelete("set null")
-			.onUpdate("no action"),
-	],
-);
-export const tediPlugins = pgTable(
-	"tedi_plugins",
-	{
-		id: text("id").primaryKey(),
-		slug: text("slug").notNull().unique(),
-		name: text("name").notNull(),
-		description: text("description"),
-		type: text("type")
-			.$type<NonNullable<(typeof d1TediPlugins.$inferSelect)["type"]>>()
-			.notNull(),
-		version: text("version").notNull(),
-		manifest:
-			jsonb("manifest").$type<
-				NonNullable<(typeof d1TediPlugins.$inferSelect)["manifest"]>
-			>(),
-		status: text("status")
-			.$type<NonNullable<(typeof d1TediPlugins.$inferSelect)["status"]>>()
-			.default("draft"),
-		authorOrgId: text("author_org_id"),
-		createdAt: text("created_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-		updatedAt: text("updated_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-	},
-	(t) => [
-		index("idx_plugins_type").on(t.type),
-		index("idx_plugins_status").on(t.status),
-		index("idx_plugins_author").on(t.authorOrgId),
-		foreignKey({
-			name: "tedi_plugins_author_org_id_organizations_id_fk",
-			columns: [t.authorOrgId],
-			foreignColumns: [organizations.id],
-		})
-			.onDelete("set null")
-			.onUpdate("no action"),
-	],
-);
 export const tediProvisionalOutcomes = pgTable(
 	"tedi_provisional_outcomes",
 	{
@@ -14394,31 +14202,6 @@ export const tenantToolPolicyResourceGenerations = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
-	],
-);
-export const tokenExchangeGrants = pgTable(
-	"token_exchange_grants",
-	{
-		jti: text("jti").primaryKey(),
-		parentJti: text("parent_jti"),
-		organizationId: text("organization_id").notNull(),
-		subject: text("subject").notNull(),
-		actorChain: jsonb("actor_chain").$type<string[]>().notNull(),
-		audience: text("audience").notNull(),
-		endpoint: text("endpoint").notNull(),
-		scopes: jsonb("scopes").$type<string[]>().notNull(),
-		issuedAt: bigint("issued_at", { mode: "number" }).notNull(),
-		expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
-		usedAt: text("used_at"),
-		revokedAt: text("revoked_at"),
-		revokedBy: text("revoked_by"),
-	},
-	(t) => [
-		index("token_exchange_grants_org_issued_idx").on(
-			t.organizationId,
-			t.issuedAt,
-		),
-		index("token_exchange_grants_parent_idx").on(t.parentJti),
 	],
 );
 export const traceBundles = pgTable(

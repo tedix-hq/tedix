@@ -1316,55 +1316,6 @@ const config = (r: PgRelationsBuilder) => ({
 	cmsSites: {},
 
 	// =========================================================================
-	// PLUGINS
-	// =========================================================================
-
-	tediPlugins: {
-		authorOrg: r.one.organizations({
-			from: r.tediPlugins.authorOrgId,
-			to: r.organizations.id,
-		}),
-		installs: r.many.tediPluginInstalls({
-			from: r.tediPlugins.id,
-			to: r.tediPluginInstalls.pluginId,
-		}),
-		events: r.many.tediPluginEvents({
-			from: r.tediPlugins.id,
-			to: r.tediPluginEvents.pluginId,
-		}),
-	},
-
-	tediPluginInstalls: {
-		organization: r.one.organizations({
-			from: r.tediPluginInstalls.orgId,
-			to: r.organizations.id,
-		}),
-		plugin: r.one.tediPlugins({
-			from: r.tediPluginInstalls.pluginId,
-			to: r.tediPlugins.id,
-		}),
-		tedi: r.one.tedis({
-			from: [r.tediPluginInstalls.orgId, r.tediPluginInstalls.tediId],
-			to: [r.tedis.organizationId, r.tedis.id],
-		}),
-	},
-
-	tediPluginEvents: {
-		organization: r.one.organizations({
-			from: r.tediPluginEvents.orgId,
-			to: r.organizations.id,
-		}),
-		plugin: r.one.tediPlugins({
-			from: r.tediPluginEvents.pluginId,
-			to: r.tediPlugins.id,
-		}),
-		tedi: r.one.tedis({
-			from: [r.tediPluginEvents.orgId, r.tediPluginEvents.tediId],
-			to: [r.tedis.organizationId, r.tedis.id],
-		}),
-	},
-
-	// =========================================================================
 	// CONTENT
 	// =========================================================================
 
@@ -1555,8 +1506,6 @@ const config = (r: PgRelationsBuilder) => ({
 		objectives: r.many.tediObjectives(),
 
 		ledProjects: r.many.projects({ alias: "projectLead" }),
-		pluginInstalls: r.many.tediPluginInstalls(),
-		pluginEvents: r.many.tediPluginEvents(),
 		memoryFacts: r.many.memoryFacts(),
 		billingServiceCreditReservations: r.many.billingServiceCreditReservations(),
 	},
@@ -1791,18 +1740,6 @@ const config = (r: PgRelationsBuilder) => ({
 			to: r.tediObjectives.orgId,
 		}),
 
-		tediPlugins: r.many.tediPlugins({
-			from: r.organizations.id,
-			to: r.tediPlugins.authorOrgId,
-		}),
-		tediPluginInstalls: r.many.tediPluginInstalls({
-			from: r.organizations.id,
-			to: r.tediPluginInstalls.orgId,
-		}),
-		tediPluginEvents: r.many.tediPluginEvents({
-			from: r.organizations.id,
-			to: r.tediPluginEvents.orgId,
-		}),
 		tediSessionStates: r.many.tediSessionStates({
 			from: r.organizations.id,
 			to: r.tediSessionStates.organizationId,

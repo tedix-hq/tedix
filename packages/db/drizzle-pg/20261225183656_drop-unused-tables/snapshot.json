@@ -1,0 +1,486 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "af1de906-55dc-4eac-85df-2a5c05550048",
+	"prevIds": ["2b6dcda0-9110-47fc-81ca-a65774a9cecf"],
+	"footprints": [
+		{
+			"statementType": "drop_fk",
+			"statementTarget": ["table", "public", "tedi_plugin_events"],
+			"writes": [
+				"s|fk|public.tedi_plugin_events.tedi_plugin_events_plugin_id_tedi_plugins_id_fk",
+				"n|fk|public.tedi_plugin_events.tedi_plugin_events_plugin_id_tedi_plugins_id_fk",
+				"e|fk|public.tedi_plugin_events.tedi_plugin_events_plugin_id_tedi_plugins_id_fk",
+				"n|con|public.tedi_plugin_events.tedi_plugin_events_plugin_id_tedi_plugins_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_plugin_events",
+				"n|sch|public",
+				"e|col|public.tedi_plugin_events.plugin_id"
+			]
+		},
+		{
+			"statementType": "drop_fk",
+			"statementTarget": ["table", "public", "tedi_plugin_installs"],
+			"writes": [
+				"s|fk|public.tedi_plugin_installs.tedi_plugin_installs_plugin_id_tedi_plugins_id_fk",
+				"n|fk|public.tedi_plugin_installs.tedi_plugin_installs_plugin_id_tedi_plugins_id_fk",
+				"e|fk|public.tedi_plugin_installs.tedi_plugin_installs_plugin_id_tedi_plugins_id_fk",
+				"n|con|public.tedi_plugin_installs.tedi_plugin_installs_plugin_id_tedi_plugins_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_plugin_installs",
+				"n|sch|public",
+				"e|col|public.tedi_plugin_installs.plugin_id"
+			]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "release_locks"],
+			"writes": [
+				"s|tbl|public.release_locks",
+				"n|tbl|public.release_locks",
+				"e|tbl|public.release_locks",
+				"n|rel|public.release_locks",
+				"n|type|public.release_locks"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "tedi_plugin_events"],
+			"writes": [
+				"s|tbl|public.tedi_plugin_events",
+				"n|tbl|public.tedi_plugin_events",
+				"e|tbl|public.tedi_plugin_events",
+				"n|rel|public.tedi_plugin_events",
+				"n|type|public.tedi_plugin_events"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "tedi_plugin_installs"],
+			"writes": [
+				"s|tbl|public.tedi_plugin_installs",
+				"n|tbl|public.tedi_plugin_installs",
+				"e|tbl|public.tedi_plugin_installs",
+				"n|rel|public.tedi_plugin_installs",
+				"n|type|public.tedi_plugin_installs"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "tedi_plugins"],
+			"writes": [
+				"s|tbl|public.tedi_plugins",
+				"n|tbl|public.tedi_plugins",
+				"e|tbl|public.tedi_plugins",
+				"n|rel|public.tedi_plugins",
+				"n|type|public.tedi_plugins"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "token_exchange_grants"],
+			"writes": [
+				"s|tbl|public.token_exchange_grants",
+				"n|tbl|public.token_exchange_grants",
+				"e|tbl|public.token_exchange_grants",
+				"n|rel|public.token_exchange_grants",
+				"n|type|public.token_exchange_grants"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": [
+				"table",
+				"public",
+				"learning_interaction_org_summaries"
+			],
+			"writes": [
+				"s|tbl|public.learning_interaction_org_summaries",
+				"n|tbl|public.learning_interaction_org_summaries",
+				"e|tbl|public.learning_interaction_org_summaries",
+				"n|rel|public.learning_interaction_org_summaries",
+				"n|type|public.learning_interaction_org_summaries"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_schema",
+			"statementTarget": ["schema", "kernel_archive_pilot"],
+			"writes": [
+				"s|sch|kernel_archive_pilot",
+				"n|sch|kernel_archive_pilot",
+				"e|sch|kernel_archive_pilot"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "schemas\u0000[\"kernel_archive_pilot\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"release_locks\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"tedi_plugin_events\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"tedi_plugin_installs\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"tedi_plugins\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"token_exchange_grants\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"learning_interaction_org_summaries\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"release_locks\",\"surface\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"release_locks\",\"owner_token\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"release_locks\",\"target_sha\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"release_locks\",\"started_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"release_locks\",\"github_run_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"release_locks\",\"github_job_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"org_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"plugin_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"tedi_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"event_type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"payload\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_events\",\"processed_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"org_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"plugin_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"tedi_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"config\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"permissions_granted\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"installed_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugin_installs\",\"updated_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"slug\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"name\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"description\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"version\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"manifest\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"author_org_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedi_plugins\",\"updated_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"jti\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"parent_jti\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"subject\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"actor_chain\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"audience\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"endpoint\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"scopes\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"issued_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"expires_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"used_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"revoked_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"token_exchange_grants\",\"revoked_by\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_interaction_org_summaries\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_interaction_org_summaries\",\"event_count\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_interaction_org_summaries\",\"quality_count\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_interaction_org_summaries\",\"governance_count\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_interaction_org_summaries\",\"lifecycle_count\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"learning_interaction_org_summaries\",\"personal_count\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_events_org\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_events_plugin\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_events_tedi\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_events_status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_events_type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_installs_org\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_installs_plugin\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_installs_tedi\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugin_installs_status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugins_type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugins_status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_plugins_author\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"token_exchange_grants_org_issued_idx\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"token_exchange_grants_parent_idx\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugin_events\",\"tedi_plugin_events_org_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugin_events\",\"tedi_plugin_events_plugin_id_tedi_plugins_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugin_events\",\"tedi_plugin_events_tedi_id_tedis_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugin_installs\",\"tedi_plugin_installs_org_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugin_installs\",\"tedi_plugin_installs_plugin_id_tedi_plugins_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugin_installs\",\"tedi_plugin_installs_tedi_id_tedis_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"tedi_plugins\",\"tedi_plugins_author_org_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"learning_interaction_org_summaries\",\"learning_interaction_org_summaries_organization_id_organization\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"release_locks\",\"release_locks_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"tedi_plugin_events\",\"tedi_plugin_events_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"tedi_plugin_installs\",\"tedi_plugin_installs_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"tedi_plugins\",\"tedi_plugins_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"token_exchange_grants\",\"token_exchange_grants_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"learning_interaction_org_summaries\",\"learning_interaction_org_summaries_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "uniques\u0000[\"public\",\"tedi_plugins\",\"tedi_plugins_slug_key\"]"
+		}
+	]
+}

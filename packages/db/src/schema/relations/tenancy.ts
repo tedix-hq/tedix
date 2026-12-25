@@ -97,18 +97,6 @@ export const tenancyRelations = (r: D1RelationsBuilder) => ({
 			to: r.tediObjectives.orgId,
 		}),
 
-		tediPlugins: r.many.tediPlugins({
-			from: r.organizations.id,
-			to: r.tediPlugins.authorOrgId,
-		}),
-		tediPluginInstalls: r.many.tediPluginInstalls({
-			from: r.organizations.id,
-			to: r.tediPluginInstalls.orgId,
-		}),
-		tediPluginEvents: r.many.tediPluginEvents({
-			from: r.organizations.id,
-			to: r.tediPluginEvents.orgId,
-		}),
 		tediSessionStates: r.many.tediSessionStates({
 			from: r.organizations.id,
 			to: r.tediSessionStates.organizationId,

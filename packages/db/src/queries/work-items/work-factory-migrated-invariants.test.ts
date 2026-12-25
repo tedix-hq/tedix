@@ -1389,39 +1389,6 @@ describe("Work lifecycle guards on migrated Postgres", () => {
 			),
 		).rejects.toMatchObject({ message: "invalid interaction transition" });
 	});
-
-	it("rejects transitive case cycles and freezes dependencies of closed cases", async () => {
-		const { engine } = await postgresFixture();
-		await engine.exec(`
-			INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
-			SELECT id,'org','project',id,'incident','investigating','system','tedix','${guardCreatedAt}','${guardCreatedAt}'
-			FROM (VALUES ('first'),('second'),('third'),('fourth')) AS cases(id)
-		`);
-		const depend = (id: string, prerequisite: string, dependent: string) =>
-			engine.query(
-				`INSERT INTO work_case_dependencies(id,org_id,prerequisite_case_id,dependent_case_id,created_at)
-				VALUES ($1,'org',$2,$3,$4)`,
-				[id, prerequisite, dependent, guardCreatedAt],
-			);
-		await depend("one", "first", "second");
-		await depend("two", "second", "third");
-		await expect(depend("cycle", "third", "first")).rejects.toMatchObject({
-			message: "case dependency cycle",
-		});
-		await engine.exec(`UPDATE work_cases SET stage='closed',closed_at='${guardStartedAt}',
-			updated_at='${guardStartedAt}',version=2 WHERE id='first'`);
-		await expect(depend("outgoing", "first", "fourth")).rejects.toMatchObject({
-			message: "closed case cannot accept dependencies",
-		});
-		await expect(depend("incoming", "fourth", "first")).rejects.toMatchObject({
-			message: "closed case cannot accept dependencies",
-		});
-		await expect(
-			engine.exec("DELETE FROM work_case_dependencies WHERE id='one'"),
-		).rejects.toMatchObject({
-			message: "closed case dependencies are retained",
-		});
-	});
 });
 
 describe("Work factory queries on migrated Postgres", () => {

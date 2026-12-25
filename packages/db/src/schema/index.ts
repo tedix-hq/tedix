@@ -74,15 +74,6 @@ export * from "./organization-purpose";
 export * from "./organization-secrets";
 // Multi-tenant architecture (organizations first due to FK dependencies)
 export * from "./organizations";
-export type {
-	NewTediPlugin,
-	NewTediPluginEvent,
-	NewTediPluginInstall,
-	TediPlugin,
-	TediPluginEvent,
-	TediPluginInstall,
-} from "./plugins";
-export * from "./plugins";
 export * from "./principal-identities";
 export * from "./provider-installations";
 // Projects: thin container that groups Work Items
@@ -195,7 +186,6 @@ export * from "./harness-trace-bundles";
 // write-proposal approval system; see schema file header for the boundary).
 export * from "./mcp-consent";
 // Internal RFC 8693 token exchange lineage (pilot)
-export * from "./token-exchange";
 // SEP-3415 webhook subscriptions for ledger-backed MCP events
 export * from "./mcp-event-subscriptions";
 export type {

@@ -2604,6 +2604,10 @@
 		{
 			"name": "20261225023450_session_machine_name/migration.sql",
 			"sha256": "6a7f6f4891bcf401a5c0a77eab4e05aceaae83c68a6abf8e5db158369e2e2c47"
+		},
+		{
+			"name": "20261225183703_drop-unused-tables/migration.sql",
+			"sha256": "4e69887f07fee01ad4ebfa9242ffefb9951c7ec2bbac9d10445749b5afd01780"
 		}
 	]
 }

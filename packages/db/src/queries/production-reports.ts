@@ -94,15 +94,6 @@ export interface WorkLegacyShapeReportRow {
 	error?: "read_failed" | "deadline";
 }
 
-/** One table and organization of the unused plugin tables; null organization for an empty table. */
-export interface RetiredPluginTableReportRow {
-	table: string;
-	organizationId: string | null;
-	rows: number;
-	/** SHA-256 over the organization's rows in id order; null when there are none. */
-	sha256: string | null;
-}
-
 /** One unused table, or the leftover rows of one that stays. */
 export type UnusedTableCountReportRow = {
 	/** Schema-qualified when the table is outside the default schema. */

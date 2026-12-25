@@ -63,7 +63,6 @@ const HISTORY = new Set([
 	"tedi_control_plane_binding_history",
 	"tedi_cron_executions",
 	"tedi_email_events",
-	"tedi_plugin_events",
 	"tedi_runtime_events",
 	"tedi_usage_events",
 	"widget_events",

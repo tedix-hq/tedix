@@ -63,8 +63,6 @@ export const tediRelations = (r: D1RelationsBuilder) => ({
 		objectives: r.many.tediObjectives(),
 
 		ledProjects: r.many.projects({ alias: "projectLead" }),
-		pluginInstalls: r.many.tediPluginInstalls(),
-		pluginEvents: r.many.tediPluginEvents(),
 		memoryFacts: r.many.memoryFacts(),
 		billingServiceCreditReservations: r.many.billingServiceCreditReservations(),
 	},

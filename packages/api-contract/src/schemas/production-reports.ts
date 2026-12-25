@@ -24,7 +24,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"unreserved_token_calls",
 	"legacy_display_states",
 	"work_item_legacy_shapes",
-	"retired_plugin_tables",
 	"legacy_settings_policy_preflight",
 	"legacy_column_fix_preflight",
 	"legacy_identity_preflight",

@@ -181,4 +181,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261225081805_lead_handoffs",
 	"20261225111240_skill_tool_consents",
 	"20261225175908_declare_docs_release_columns",
+	"20261225183656_drop-unused-tables",
 ];

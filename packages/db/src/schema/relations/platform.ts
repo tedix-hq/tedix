@@ -8,55 +8,6 @@ import type { D1RelationsBuilder } from "../relations";
 
 export const platformRelations = (r: D1RelationsBuilder) => ({
 	// =========================================================================
-	// PLUGINS
-	// =========================================================================
-
-	tediPlugins: {
-		authorOrg: r.one.organizations({
-			from: r.tediPlugins.authorOrgId,
-			to: r.organizations.id,
-		}),
-		installs: r.many.tediPluginInstalls({
-			from: r.tediPlugins.id,
-			to: r.tediPluginInstalls.pluginId,
-		}),
-		events: r.many.tediPluginEvents({
-			from: r.tediPlugins.id,
-			to: r.tediPluginEvents.pluginId,
-		}),
-	},
-
-	tediPluginInstalls: {
-		organization: r.one.organizations({
-			from: r.tediPluginInstalls.orgId,
-			to: r.organizations.id,
-		}),
-		plugin: r.one.tediPlugins({
-			from: r.tediPluginInstalls.pluginId,
-			to: r.tediPlugins.id,
-		}),
-		tedi: r.one.tedis({
-			from: [r.tediPluginInstalls.orgId, r.tediPluginInstalls.tediId],
-			to: [r.tedis.organizationId, r.tedis.id],
-		}),
-	},
-
-	tediPluginEvents: {
-		organization: r.one.organizations({
-			from: r.tediPluginEvents.orgId,
-			to: r.organizations.id,
-		}),
-		plugin: r.one.tediPlugins({
-			from: r.tediPluginEvents.pluginId,
-			to: r.tediPlugins.id,
-		}),
-		tedi: r.one.tedis({
-			from: [r.tediPluginEvents.orgId, r.tediPluginEvents.tediId],
-			to: [r.tedis.organizationId, r.tedis.id],
-		}),
-	},
-
-	// =========================================================================
 	// CONTENT
 	// =========================================================================
 

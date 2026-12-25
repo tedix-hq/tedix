@@ -13,7 +13,6 @@ import {
 	readLegacySkillRunFallbacksReport,
 } from "@tedix/db/queries/legacy-skill-display-reports";
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
-import { readRetiredPluginTablesReport } from "@tedix/db/queries/retired-plugin-tables-report";
 import { readUnusedTableCountsReport } from "@tedix/db/queries/unused-table-counts-report";
 import {
 	countTedisWithoutRuntimeProfile,
@@ -182,21 +181,6 @@ export async function runWorkLegacyShapes(
 ): Promise<ProductionReportRun> {
 	const db = input.context.db;
 	const report = await readWorkLegacyShapesReport(db, {
-		deadline: input.deadline,
-	});
-	return {
-		rows: report.rows.map((row) => ({ ...row })),
-		complete: report.complete,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
-export async function runRetiredPluginTables(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const db = input.context.db;
-	const report = await readRetiredPluginTablesReport(db, {
 		deadline: input.deadline,
 	});
 	return {

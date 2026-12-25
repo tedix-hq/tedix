@@ -185,15 +185,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 25_000,
 		pages: false,
 	},
-	retired_plugin_tables: {
-		title: "Unused plugin tables before their drop",
-		description:
-			"For tedi_plugins, tedi_plugin_installs and tedi_plugin_events: per organization, the row count and a SHA-256 over its rows in id order (keys sorted, JSON parsed), so the core store's copy can be compared with an archive export before the tables are dropped. An empty table reports one row with zero rows. Returns no stored value.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 20_000,
-		pages: false,
-	},
 	legacy_settings_policy_preflight: {
 		title: "Legacy settings and policy rows before their clean-up",
 		description:
