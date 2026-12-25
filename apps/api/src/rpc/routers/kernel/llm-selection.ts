@@ -10,14 +10,8 @@ import {
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import { fallbackPayerAllowed } from "@tedix/api-contract/schemas/model-fallback";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
-import type {
-	OrganizationRunnerPolicy,
-	RunnerProviders,
-} from "@tedix/api-contract/schemas/runner-policy";
-import {
-	effectiveProviders,
-	providerKeyFor,
-} from "@tedix/api-contract/utils/runner-provider-resolution";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import {
 	gatewayForModelRef,
 	organizationModelCatalog,
@@ -29,11 +23,9 @@ import {
 } from "@tedix/api-contract/utils/runner-provider-order";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { withModelFallback } from "@tedix/workers-ai/model-fallback";
-import {
-	isVendorKeyModelProvider,
-	VENDOR_KEY_MODEL_PROVIDERS,
-} from "@tedix/workers-ai/vendor-key";
+import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import { wrapLanguageModel } from "ai";
+import { organizationKeyVendors } from "../../../services/model-catalog-providers";
 import type { KernelGatewayContext } from "./gateway-attribution";
 import type { KernelEnv, SelectedKernelModel } from "./llm";
 import { kernelAzureModel } from "./llm-azure";
@@ -55,21 +47,6 @@ const KERNEL_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> = new Set([
 	"cloudflare",
 	"local-openai",
 ]);
-
-/**
- * The own-key vendors this organization has switched on. Admission still
- * decrypts the key and enforces the spend limit on every call; this only
- * decides which models Home may select.
- */
-export function organizationKeyVendors(
-	providers: RunnerProviders,
-): ReadonlySet<ModelProviderId> {
-	return new Set(
-		(["azure-openai", ...VENDOR_KEY_MODEL_PROVIDERS] as const).filter(
-			(vendor) => providerKeyFor(providers, vendor),
-		),
-	);
-}
 
 export function resolveKernelModel(
 	env: KernelEnv,

@@ -1,6 +1,7 @@
 import type { ModelProviderId } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
+import { ApiKeyVendorSchema } from "@tedix/api-contract/schemas/runner-providers";
 import {
 	modelsDevProviderFor,
 	modelsDevModelIdForApiKey,
@@ -19,18 +20,23 @@ export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
 	AZURE_CHAT_DEPLOYMENT?: string;
 }
 
-/**
- * Which providers the serving Worker can reach, derived from presence checks.
- * The organization's Azure key brings its own endpoint. Tedix-paid Azure
- * requires its resource, deployment and authenticated gateway. Workers AI
- * needs only the AI binding. Anthropic, OpenAI and Google use the gateway
- * with an organization's own key. Google Vertex is not wired.
- */
+/** Enabled own-key vendors. Admission still resolves credentials and spend limits. */
+export function organizationKeyVendors(
+	providers: RunnerProviders,
+): ReadonlySet<ModelProviderId> {
+	return new Set(
+		ApiKeyVendorSchema.options.filter((vendor) =>
+			providerKeyFor(providers, vendor),
+		),
+	);
+}
+
+/** Provider wiring from the installation and the organization's enabled sources. */
 export function wiredProviders(
 	env: ModelCatalogEnv,
-	providers?: RunnerProviders,
+	providers: RunnerProviders,
 ): ReadonlySet<ModelProviderId> {
-	const wired = new Set<ModelProviderId>();
+	const wired = new Set(organizationKeyVendors(providers));
 	const gatewayByok = Boolean(
 		env.AI_GATEWAY_ACCOUNT_ID?.trim() &&
 		env.AI_GATEWAY_LLM_ID?.trim() &&
@@ -39,22 +45,18 @@ export function wiredProviders(
 	const azureEndpoint = Boolean(
 		env.AZURE_OPENAI_RESOURCE?.trim() || env.AZURE_OPENAI_BASE_URL?.trim(),
 	);
-	if (
-		(gatewayByok &&
-			azureEndpoint &&
-			Boolean(env.AZURE_CHAT_DEPLOYMENT?.trim())) ||
-		(providers && providerKeyFor(providers, "azure-openai"))
-	) {
+	if (gatewayByok && azureEndpoint && env.AZURE_CHAT_DEPLOYMENT?.trim()) {
 		wired.add("azure-openai");
 	}
 	if (resolveBedrockGateway(env as BedrockEnv)) wired.add("aws-bedrock");
 	if (env.AI) wired.add("workers-ai");
-	if (gatewayByok) {
-		wired.add("cloudflare");
-		wired.add("anthropic");
-		wired.add("openai");
-		wired.add("google");
-	}
+	if (gatewayByok) wired.add("cloudflare");
+	if (
+		Object.values(providers).some(
+			(source) => source.enabled && source.kind === "gateway" && source.gateway,
+		)
+	)
+		wired.add("gateway");
 	return wired;
 }
 

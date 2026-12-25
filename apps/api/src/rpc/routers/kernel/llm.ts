@@ -14,9 +14,9 @@ import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import type { BedrockEnv } from "@tedix/workers-ai/gateway-transport";
 import type { LanguageModel } from "ai";
+import { organizationKeyVendors } from "../../../services/model-catalog-providers";
 import type { KernelGatewayContext } from "./gateway-attribution";
 import {
-	organizationKeyVendors,
 	providerKernelModels,
 	resolveKernelModel,
 	selectKernelModel,
@@ -84,15 +84,15 @@ export async function configuredKernelPlanningModel(
 		getPublishedModelCatalog(store),
 		getOrganizationRunnerPolicy(store, scoped?.organizationId ?? null),
 	]);
-	const providers = effectiveProviders(policy);
 	const ref = policy?.backgroundModelRef;
-	// Organization gateways here are adapted for buffered background calls.
-	if (ref && !ref.startsWith("gateway/")) {
+	if (ref) {
+		// A saved choice never falls through to a different provider.
+		if (ref.startsWith("gateway/"))
+			return resolveKernelModel(env, config, { modelRef: ref }, scoped, policy);
+		const providers = effectiveProviders(policy);
 		const catalog = organizationModelCatalog(config, providers, policy);
 		const entry = findCatalogEntry(ref, catalog.entries);
 		if (!entry || !servesBackgroundModel(policy, entry.provider)) return null;
-		// Admission still resolves the credential and enforces spend at dispatch.
-		// A saved choice never falls through to a different provider.
 		return selectKernelModel(
 			env,
 			{ modelRef: ref },

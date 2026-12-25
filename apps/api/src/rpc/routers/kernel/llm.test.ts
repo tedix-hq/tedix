@@ -28,7 +28,7 @@ import {
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
 import { kernelGatewayMetadata } from "./gateway-attribution";
-import { organizationKeyVendors } from "./llm-selection";
+import { organizationKeyVendors } from "../../../services/model-catalog-providers";
 import {
 	azureGatewayByokHeaders,
 	configuredKernelModel,

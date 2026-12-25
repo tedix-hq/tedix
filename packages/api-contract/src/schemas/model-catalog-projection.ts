@@ -329,8 +329,8 @@ export interface ModelCatalogEntitlementInput {
 
 export interface ModelCatalogEvaluationInput {
 	/**
-	 * Providers the SERVING Worker can actually reach. Callers build this from
-	 * `Boolean(env.X)` presence checks; a credential value must never reach here.
+	 * Providers the serving Worker can reach using installation bindings or
+	 * enabled organization sources. Credential values must never reach here.
 	 */
 	wiredProviders: ReadonlySet<ModelProviderId>;
 	entitlement: ModelCatalogEntitlementInput;
@@ -360,7 +360,8 @@ export interface ModelCatalogEvaluationInput {
 // =============================================================================
 
 export const MODEL_CATALOG_SOURCES = {
-	providerWired: "serving Worker env (presence booleans only)",
+	providerWired:
+		"serving Worker configuration + enabled organization providers",
 	providerHealth: "No durable provider-health signal configured",
 	providerSpendLimit:
 		"runner policy providers[].monthlySpendLimitUsd + provider key spend this month",
@@ -402,7 +403,7 @@ function providerWiredCheck(
 			filter: "provider_wired",
 			verdict: "allow",
 			reason: "provider_wired",
-			detail: `Provider \`${entry.provider}\` has credentials/bindings present in the serving Worker.`,
+			detail: `Provider \`${entry.provider}\` is configured for this organization or installation.`,
 			input,
 		};
 	}
@@ -412,8 +413,8 @@ function providerWiredCheck(
 		reason: "provider_not_wired",
 		detail:
 			expected.length > 0
-				? `Provider \`${entry.provider}\` is not wired in the serving Worker; wired providers are: ${expected.join(", ")}.`
-				: `Provider \`${entry.provider}\` is not wired: the serving Worker has no model provider credentials or bindings at all.`,
+				? `Provider \`${entry.provider}\` is not configured; available providers are: ${expected.join(", ")}.`
+				: `Provider \`${entry.provider}\` is not configured for this organization or installation.`,
 		input,
 	};
 }

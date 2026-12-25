@@ -1,4 +1,14 @@
+import { crc32 } from "node:zlib";
 import { eq, asc } from "drizzle-orm";
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { setProviderKey } from "@tedix/api-contract/utils/runner-providers";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
+import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
 import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import * as skillLookups from "@tedix/db/queries/cognitive/skill-lookups";
@@ -9,6 +19,7 @@ import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import { proposeRepoCommitImpl } from "./kernel-runtime/codemode-repo-proposals";
 import { resolveKernelWorkstationAttachWorkOrder } from "./kernel-runtime/workstation-attach";
 import { settleHomeToolWriteApproval } from "./kernel/write-approval-settlement";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 
 import {
 	ORG_ID,
@@ -50,6 +61,284 @@ afterEach(() => {
 	kernelRuntimeTestHooks.setKernelForTest(null);
 	kernelRuntimeTestHooks.setKernelWriteExecutorForTest(null);
 });
+
+// Bedrock ConverseStream frames each JSON event with typed headers and CRCs.
+function bedrockFrame(event: string, payload: object) {
+	const headers = Buffer.concat(
+		(
+			[
+				[":message-type", "event"],
+				[":event-type", event],
+			] as const
+		).flatMap(([key, value]) => [
+			Buffer.from([key.length]),
+			Buffer.from(key),
+			Buffer.from([7, 0, value.length]),
+			Buffer.from(value),
+		]),
+	);
+	const body = Buffer.from(JSON.stringify(payload));
+	const frame = Buffer.alloc(16 + headers.length + body.length);
+	frame.writeUInt32BE(frame.length, 0);
+	frame.writeUInt32BE(headers.length, 4);
+	frame.writeUInt32BE(crc32(frame.subarray(0, 8)), 8);
+	headers.copy(frame, 12);
+	body.copy(frame, 12 + headers.length);
+	frame.writeUInt32BE(crc32(frame.subarray(0, -4)), frame.length - 4);
+	return frame;
+}
+
+it.each([
+	{
+		providerId: "key/aws-bedrock",
+		modelRef: "aws-bedrock/us.anthropic.claude-haiku-5-5",
+		url: "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-haiku-5-5/converse-stream",
+	},
+	{
+		providerId: "key/workers-ai",
+		modelRef: "workers-ai/@cf/zai-org/glm-5.3",
+		url: "https://api.cloudflare.com/client/v4/accounts/00000000000000000000000000000001/ai/v1/chat/completions",
+	},
+	{
+		providerId: "gateway/acme",
+		modelRef: "gateway/acme/acme/small",
+		url: "https://gateway.example.test/v1/chat/completions",
+	},
+])(
+	"answers in Home on $providerId without Tedix's gateway, picked and as background",
+	async ({ providerId, modelRef, url }) => {
+		const core = await createApiPostgresFixture();
+		await core.seed(pgTables.organizations, [
+			{ id: ORG_ID, name: ORG_ID, slug: ORG_ID },
+		]);
+		await core.seed(pgTables.billingPlanVersions, [
+			{
+				id: "test-plan",
+				planKey: "growth",
+				name: "Test plan",
+				version: 1,
+				status: "active",
+				effectiveAt: "2026-01-01T00:00:00.000Z",
+				maxTedis: 5,
+				maxCronJobsPerTedi: 3,
+				maxIterationsPerTask: 25,
+			},
+		]);
+		await core.seed(pgTables.billingAccounts, [
+			{
+				organizationId: ORG_ID,
+				planVersionId: "test-plan",
+				status: "active",
+				billingMode: "stripe",
+				periodStart: "2026-01-01T00:00:00.000Z",
+				periodEnd: "2100-01-01T00:00:00.000Z",
+			},
+		]);
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			SECRETS_MASTER_KEY: btoa("a".repeat(32)),
+		};
+		const bedrock = providerId === "key/aws-bedrock";
+		const workersAi = providerId === "key/workers-ai";
+		const base = {
+			...platformRunnerPolicy,
+			tedixCredits: "off" as const,
+			providers: platformRunnerPolicy.providers,
+		};
+		const policy =
+			bedrock || workersAi
+				? setProviderKey(base, {
+						id: providerId,
+						name: providerId,
+						enabled: true,
+						apiKey: bedrock
+							? {
+									vendor: "aws-bedrock",
+									region: "us-east-1",
+									accountId: "111122223333",
+									secretRef: "TEST_KEY",
+								}
+							: {
+									vendor: "workers-ai",
+									accountId: "00000000000000000000000000000001",
+									secretRef: "TEST_KEY",
+								},
+					})
+				: {
+						...base,
+						providers: {
+							...base.providers,
+							"gateway/acme": {
+								kind: "gateway" as const,
+								name: "Acme",
+								billing: "Own gateway",
+								enabled: true,
+								gateway: {
+									type: "openai-compatible" as const,
+									baseUrl: "https://gateway.example.test/v1",
+									keySecretRef: "TEST_KEY",
+								},
+								models: { "acme/small": {} },
+							},
+						},
+					};
+		await appendRunnerPolicyRevision(core.db, {
+			organizationId: ORG_ID,
+			expectedRevision: 0,
+			policy: { ...policy, backgroundModelRef: modelRef },
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			updatedBy: "test",
+			newSecrets: [
+				{
+					name: "TEST_KEY",
+					hint: "test",
+					encryptedValue: await encryptSecret(
+						env.SECRETS_MASTER_KEY,
+						ORG_ID,
+						bedrock
+							? "AKIAFICTIONALKEY0:fictional-secret-value"
+							: "fictional-token",
+					),
+				},
+			],
+		});
+		await core.seed(pgTables.policyPacks, [
+			{
+				name: "Model catalog",
+				slug: "model-catalog",
+				scope: "system",
+				status: "active",
+				publishedAt: "2026-01-01T00:00:00.000Z",
+				publishedBy: "test",
+				definition: {
+					modelCatalog: modelCatalogConfig([
+						modelCatalogEntry("azure-openai/sample-unwired"),
+						...(bedrock || workersAi ? [modelCatalogEntry(modelRef)] : []),
+					]),
+				},
+			},
+		]);
+		const answer = "The answer is four.";
+		const content = JSON.stringify({
+			routeKind: "answer_in_home",
+			answer,
+			confidence: 1,
+			details: null,
+		});
+		const sent = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async (target, init) => {
+				if (String(target) !== url)
+					throw new Error(`Unexpected provider URL: ${target}`);
+				const headers = new Headers(init?.headers);
+				expect(headers.has("cf-aig-authorization")).toBe(false);
+				expect(headers.get("authorization")).toMatch(
+					bedrock ? /^AWS4-HMAC-SHA256 / : /^Bearer fictional-token$/,
+				);
+				const usage = { prompt_tokens: 5, completion_tokens: 3 };
+				if (bedrock)
+					return new Response(
+						Buffer.concat([
+							bedrockFrame("contentBlockDelta", {
+								contentBlockIndex: 0,
+								delta: { text: content },
+							}),
+							bedrockFrame("contentBlockStop", { contentBlockIndex: 0 }),
+							bedrockFrame("messageStop", { stopReason: "end_turn" }),
+							bedrockFrame("metadata", {
+								usage: { inputTokens: 5, outputTokens: 3, totalTokens: 8 },
+							}),
+						]),
+						{
+							headers: { "content-type": "application/vnd.amazon.eventstream" },
+						},
+					);
+				if (workersAi)
+					return Response.json({
+						choices: [{ message: { content }, finish_reason: "stop" }],
+						usage,
+					});
+				return new Response(
+					[
+						{ choices: [{ index: 0, delta: { content } }] },
+						{
+							choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+							usage,
+						},
+					]
+						.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+						.join("") + "data: [DONE]\n\n",
+					{
+						headers: { "content-type": "text/event-stream" },
+					},
+				);
+			});
+		const context = createContext(core.db, { env });
+		const client = createKernelRuntimeClient(context);
+		try {
+			await withCoreStore(env, async () => {
+				await expect(
+					client.enqueueMessage({
+						content: "What is two plus two?",
+						modelRef: "azure-openai/sample-unwired",
+					}),
+				).rejects.toMatchObject({
+					code: "FORBIDDEN",
+					message: "Selected model is not available for this organization",
+				});
+				expect(sent).not.toHaveBeenCalled();
+				for (const pick of [true, false]) {
+					const result = await client.enqueueMessage({
+						conversationId: "home:kernel-steering:own-providers",
+						content: "What is two plus two?",
+						...(pick ? { modelRef } : {}),
+					});
+					expect(result).toMatchObject({
+						status: "completed",
+						assistantMessage: { content: answer },
+					});
+					expect(
+						await core.read(pgTables.providerExecutionAttempts, {
+							where: eq(
+								pgTables.providerExecutionAttempts.runId,
+								result.run.id,
+							),
+						}),
+					).toEqual([
+						expect.objectContaining({
+							organizationId: ORG_ID,
+							providerKeyId: providerId,
+							settlementMode: "external",
+							billingReservationId: null,
+							gatewayId: null,
+						}),
+					]);
+				}
+				await Promise.all(context.waitUntilPromises);
+			});
+			expect(sent).toHaveBeenCalledTimes(2);
+			const usage = await core.read(pgTables.tediCallCosts);
+			const executions = await core.read(pgTables.providerExecutionAttempts);
+			expect(usage.map((row) => row.executionId).sort()).toEqual(
+				executions.map((execution) => execution.id).sort(),
+			);
+			for (const row of usage) {
+				expect(row).toMatchObject({
+					orgId: ORG_ID,
+					billingReservationId: null,
+					inputTokens: 5,
+					outputTokens: 3,
+					success: true,
+				});
+			}
+			expect(await core.read(pgTables.billingUsageReservations)).toEqual([]);
+		} finally {
+			sent.mockRestore();
+		}
+	},
+);
 
 describe("enqueueMessage routing composition (needs × capability)", () => {
 	it.each([
