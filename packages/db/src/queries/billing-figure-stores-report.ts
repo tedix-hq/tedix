@@ -31,31 +31,50 @@ export interface BillingFigureStoreRow {
 	kind?: string | null;
 	/** Rows that name a billing figure tool. */
 	rows?: number;
+	/** Of those, rows that hold code calling one. */
+	called?: number;
 	/** Of those, rows that also hold something that reads like a figure. */
 	withFigure?: number;
-	/** Distinct runs of those rows, for a table that records one. */
+	/** Distinct runs of those rows, summed over the counts a table took. */
 	runs?: number | null;
 	oldestDay?: string | null;
 	newestDay?: string | null;
 	error?: "read_failed" | "timeout";
+	/** Counts that failed this way. */
+	counts?: number;
 }
 
 export interface BillingFigureStorePage {
 	rows: BillingFigureStoreRow[];
-	/** Tables or day slices read to the end, matches or not. */
+	/** Counts that finished, matches or not. */
 	read: number;
 	nextCursor: string | null;
 }
 
 /** Longest one count may run. */
 const COUNT_BUDGET_MS = 6_000;
-/** Rows above which an event table is read one day at a time. */
-const DAILY_TABLE = "tedi_runtime_events";
-const DAILY_WINDOW_DAYS = 45;
+/** Stored bytes one count reads, side-stored values included. */
+const CHUNK_BYTES = 48 * 1024 * 1024;
 const DAY_MS = 86_400_000;
+
+/** Fixed-shape money and routing ledgers: large, and no column holds an answer. */
+const LEDGER_TABLES = [
+	"billing_credit_consumptions",
+	"billing_usage_charges",
+	"billing_usage_reservations",
+	"billing_usage_quarantines",
+	"tedi_call_costs",
+	"provider_execution_attempts",
+	"external_agent_attributions",
+	"external_agent_mcp_credentials",
+	"platform_cron_executions",
+];
 
 const FIGURE_PATTERN =
 	"[0-9] ?%|[$€£] ?[0-9]|[0-9] ?([KMB] ?)?(USD|EUR|credits?|tokens?)|(usd|credits|cents|amount|spend|cost)[a-z_]*[\"']* ?: ?[\"']*-?[0-9]";
+
+/** The tool's name followed by an argument list: a call, not a mention. */
+const CALL_PATTERN = `(${BILLING_FIGURE_TOOLS.join("|")})\\s*\\(`;
 
 const day = (value: number) => new Date(value).toISOString().slice(0, 10);
 
@@ -63,24 +82,44 @@ interface CoreTable {
 	schema: string;
 	table: string;
 	columns: string[];
+	/** Heap blocks one count reads, and the table's blocks. */
+	chunk: number;
+	blocks: number;
 }
 
 async function listCoreTables(db: DbQueryClient): Promise<CoreTable[]> {
 	const rows = (await db.all(sql`
 		SELECT n.nspname AS schema, c.relname AS "table",
-			string_agg(a.attname, ',') AS columns
+			(pg_relation_size(c.oid) / 8192)::int AS blocks,
+			pg_table_size(c.oid)::float8 AS bytes,
+			(SELECT string_agg(a.attname, ',') FROM pg_attribute AS a
+				WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns
 		FROM pg_class AS c
 		INNER JOIN pg_namespace AS n ON n.oid = c.relnamespace
-		INNER JOIN pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-		WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+		WHERE c.relkind = 'r'
 			AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
-		GROUP BY n.nspname, c.relname
 		ORDER BY n.nspname, c.relname`)) as Array<{
 		schema: string;
 		table: string;
+		blocks: number;
+		bytes: number;
 		columns: string;
 	}>;
-	return rows.map((row) => ({ ...row, columns: row.columns.split(",") }));
+	return rows
+		.filter(
+			({ table }) => !LEDGER_TABLES.some((ledger) => table.startsWith(ledger)),
+		)
+		.map(({ bytes, ...row }) => {
+			const blocks = Math.max(1, row.blocks);
+			const chunks = Math.max(1, bytes / CHUNK_BYTES);
+			return {
+				...row,
+				blocks,
+				// A power of two, so a table that grows a little keeps its cursors.
+				chunk: 2 ** Math.max(0, Math.ceil(Math.log2(blocks / chunks))),
+				columns: row.columns.split(","),
+			};
+		});
 }
 
 function corePatterns(): SQL {
@@ -94,7 +133,8 @@ async function countCoreTable(
 	db: DbQueryClient,
 	{ schema, table, columns }: CoreTable,
 	budgetMs: number,
-	range?: { from: string; to: string },
+	fromBlock: number,
+	toBlock: number | null,
 ): Promise<BillingFigureStoreRow[]> {
 	const kind = columns.includes("kind") ? sql`t.kind::text` : sql`NULL::text`;
 	const run = columns.includes("run_id") ? sql`t.run_id` : sql`NULL::text`;
@@ -107,6 +147,10 @@ async function countCoreTable(
 			.select({
 				kind: sql<string | null>`m.kind`,
 				rows: sql<number>`count(*)::int`.as("matched"),
+				called:
+					sql<number>`(count(*) FILTER (WHERE m.body ~ ${CALL_PATTERN}))::int`.as(
+						"called",
+					),
 				withFigure:
 					sql<number>`(count(*) FILTER (WHERE m.body ~* ${FIGURE_PATTERN}))::int`.as(
 						"with_figure",
@@ -119,8 +163,9 @@ async function countCoreTable(
 				sql`(SELECT s.body, ${kind} AS kind, ${run} AS run, ${created} AS day
 					FROM ${sql.identifier(schema)}.${sql.identifier(table)} AS t
 					CROSS JOIN LATERAL (SELECT t::text AS body OFFSET 0) AS s
-					WHERE ${range ? sql`t.created_at >= ${range.from} AND t.created_at < ${range.to} AND` : sql``}
-						s.body LIKE ANY (ARRAY[${corePatterns()}])) AS m`,
+					WHERE t.ctid >= ${`(${fromBlock},0)`}::tid
+						${toBlock === null ? sql`` : sql`AND t.ctid < ${`(${toBlock},0)`}::tid`}
+						AND s.body LIKE ANY (ARRAY[${corePatterns()}])) AS m`,
 			)
 			.groupBy(sql`m.kind`),
 		budgetMs,
@@ -213,22 +258,30 @@ function days(from: number, to: number) {
 async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 	const list: Step[] = [];
 	const today = Date.parse(day(now.getTime()));
-	for (const entry of await listCoreTables(db)) {
-		const daily = entry.schema === "public" && entry.table === DAILY_TABLE;
-		const ranges = daily
-			? days(today - DAILY_WINDOW_DAYS * DAY_MS, today)
-			: [undefined];
-		for (const range of ranges)
+	for (const entry of await listCoreTables(db))
+		for (let from = 0; from < entry.blocks; from += entry.chunk) {
+			const to = from + entry.chunk;
 			list.push({
-				key: `core:${entry.schema}.${entry.table}:${range?.from ?? ""}`,
+				key: `core:${entry.schema}.${entry.table}:${from}`,
 				store: "core",
 				table: entry.table,
-				run: (budgetMs) => countCoreTable(db, entry, budgetMs, range),
+				run: (budgetMs) =>
+					countCoreTable(
+						db,
+						entry,
+						budgetMs,
+						from,
+						to < entry.blocks ? to : null,
+					),
 			});
-	}
+		}
 	for (const { binding, db: partition } of getLogStores(db)?.partitions ?? []) {
 		const row = await readLogPartition(partition);
-		const from = Date.parse((row?.fromTs ?? day(today)).slice(0, 10));
+		// The first partition's directory row starts at the epoch, before any event.
+		const [first] = await partition
+			.select({ day: sql<string | null>`min(created_at)`.as("first_day") })
+			.from(tediRuntimeEvents);
+		const from = Date.parse((first?.day ?? day(today)).slice(0, 10));
 		const to = Date.parse((row?.toTs ?? day(today)).slice(0, 10));
 		for (const table of LOG_TABLES) {
 			const ranges = table === tediRuntimeEvents ? days(from, to) : [undefined];
@@ -237,11 +290,51 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 					key: `${binding}:${getTableName(table)}:${range?.from ?? ""}`,
 					store: binding,
 					table: getTableName(table),
-					run: () => countLogTable(partition, binding, table, range),
+					run: (budgetMs) =>
+						withinTime(
+							countLogTable(partition, binding, table, range),
+							budgetMs,
+						),
 				});
 		}
 	}
 	return list;
+}
+
+/** D1 has no statement timeout; a slow count is reported and left behind. */
+function withinTime<T>(work: Promise<T>, budgetMs: number): Promise<T> {
+	return Promise.race([
+		work,
+		new Promise<never>((_, reject) =>
+			setTimeout(
+				() =>
+					reject(new Error("Count timed out", { cause: { code: "57014" } })),
+				budgetMs,
+			),
+		),
+	]);
+}
+
+/** One row per store, table and kind, whatever number of counts it took. */
+function merged(rows: readonly BillingFigureStoreRow[]) {
+	const groups = new Map<string, BillingFigureStoreRow>();
+	for (const row of rows) {
+		const key = [row.store, row.table, row.kind, row.error].join("|");
+		const group = groups.get(key);
+		if (!group) {
+			groups.set(key, { ...row, ...(row.error ? { counts: 1 } : {}) });
+			continue;
+		}
+		if (row.error) group.counts = Number(group.counts) + 1;
+		for (const name of ["rows", "called", "withFigure", "runs"] as const)
+			if (typeof row[name] === "number")
+				group[name] = (group[name] ?? 0) + row[name];
+		if (row.oldestDay && row.oldestDay < (group.oldestDay ?? "~"))
+			group.oldestDay = row.oldestDay;
+		if (row.newestDay && row.newestDay > (group.newestDay ?? ""))
+			group.newestDay = row.newestDay;
+	}
+	return [...groups.values()];
 }
 
 const CONCURRENCY = 3;
@@ -282,7 +375,7 @@ export async function readBillingFigureStores(
 							store,
 							table,
 							error:
-								cause?.code === "57014"
+								cause?.code === "57014" || /timeout/i.test(String(cause))
 									? ("timeout" as const)
 									: ("read_failed" as const),
 						},
@@ -293,5 +386,5 @@ export async function readBillingFigureStores(
 		rows.push(...results.flat());
 		at += batch.length;
 	}
-	return { rows, read, nextCursor: all[at]?.key ?? null };
+	return { rows: merged(rows), read, nextCursor: all[at]?.key ?? null };
 }

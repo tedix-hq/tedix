@@ -64,6 +64,7 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			kind: "tool.completed",
 			rows: 2,
 			withFigure: 1,
+			called: 0,
 			runs: 1,
 		}),
 		expect.objectContaining({

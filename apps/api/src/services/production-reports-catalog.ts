@@ -290,11 +290,11 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:
-			"For Work 053c8403: per core store table, logs database table and archived event table, how many saved rows name one of the tools whose result is billing figures (packages/api-contract/src/utils/billing-figure-tools.ts), how many of those also hold something that reads like a figure, their distinct runs, event kind and first and last day. Tables without a match are left out; one that cannot be read is marked. The last row of each page counts what was read. Counts only; never returns an id or stored text. Pages by table and, for the largest event table, by day.",
+			"For Work 053c8403: per core store table, logs database table and archived event table, how many saved rows name one of the tools whose result is billing figures (packages/api-contract/src/utils/billing-figure-tools.ts), how many of those hold code that calls one, how many also hold something that reads like a figure, their distinct runs, event kind and first and last day. Tables without a match are left out; one that cannot be read is marked. The last row of each page counts what was read. Counts only; never returns an id or stored text. Leaves out fixed-shape money ledgers. Pages by table, in blocks of a large one.",
 		scope: "platform",
 		source: "core_store",
 		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 11_000,
+		timeLimitMs: 12_000,
 		pages: true,
 		postgresOnly: true,
 	},
