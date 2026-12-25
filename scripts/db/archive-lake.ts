@@ -218,26 +218,7 @@ async function main() {
 	}
 	log("Reconciling archive chunks and Parquet receipts");
 	const reconcileStarted = monotonicMs();
-	const previous = await loadSourceIndex(
-		lakeBucket,
-		log,
-		replayReader && expectedBindings
-			? async ({ manifestKey, manifestSha256 }) => {
-					const bytes = new Uint8Array(
-						await resend(() => replayReader(manifestKey).arrayBuffer()),
-					);
-					if (sha256(bytes) !== manifestSha256)
-						throw new Error(
-							"Legacy manifest digest does not match the pointer",
-						);
-					const { sourceCommit } = JSON.parse(new TextDecoder().decode(bytes));
-					await replayArchiveLake(
-						{ sourceCommit, manifestKey, manifestSha256, expectedBindings },
-						replayReader,
-					);
-				}
-			: undefined,
-	);
+	const previous = await loadSourceIndex(lakeBucket, log);
 	const receipts = new Map<string, ChunkReceipt[]>();
 	const tableStats: TableStats[] = [];
 	const tables = await exportArchiveLake(

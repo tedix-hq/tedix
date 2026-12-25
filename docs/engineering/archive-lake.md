@@ -61,10 +61,8 @@ under `lake/v1/_source_index/<run>/` and moves
 `lake/v1/_source_index/latest-verified.json` to them, with each object's
 SHA-256. The next run checks those digests and uses the indexed receipts to
 carry forward immutable files for the source keys it lists. It reads
-individual receipts for keys the verified index does not cover. When
-bootstrapping from the legacy `latest.json` pointer, the job replays its
-manifest before using it. A missing, mismatched or failed bootstrap falls
-back to reading individual receipts.
+individual receipts for keys the verified index does not cover. A missing
+or mismatched index falls back to reading individual receipts.
 
 The job resends a D1 read, an R2 request or the standby read that fails,
 for example on a dropped connection, a few times before it ends the run.

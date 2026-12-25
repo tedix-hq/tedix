@@ -290,25 +290,8 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 		manifestSha256: "0".repeat(64),
 		completedAt: "2026-01-03T02:30:00.000Z",
 	};
-	const verifiedPointer = "lake/v1/_source_index/latest-verified.json";
 	await publishSourceIndex(destination, { ...run, replay: "passed" }, receipts);
-	stored.set("lake/v1/_source_index/latest.json", stored.get(verifiedPointer)!);
-	stored.delete(verifiedPointer);
-	const log = () => {};
-	expect(await loadSourceIndex(destination, log)).toHaveProperty("size", 0);
-	expect(
-		await loadSourceIndex(destination, log, async () => {
-			throw new Error("DuckDB archive-lake replay failed");
-		}),
-	).toHaveProperty("size", 0);
-	const replayed: unknown[] = [];
-	const replayLegacy = async (candidate: unknown) => {
-		replayed.push(candidate);
-	};
-	await loadSourceIndex(destination, log, replayLegacy);
-	expect(replayed).toEqual([expect.objectContaining(run)]);
-	const previous = await loadSourceIndex(destination, log, replayLegacy);
-	expect(replayed).toHaveLength(1);
+	const previous = await loadSourceIndex(destination, () => {});
 
 	const newRow = { ...rows[0]!, id: "new", __rowid: 45 };
 	const newChunk = gzipSync(`${JSON.stringify(newRow)}\n`);

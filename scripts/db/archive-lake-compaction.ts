@@ -600,7 +600,6 @@ export async function exportArchiveLake(
 }
 
 const VERIFIED_SOURCE_INDEX_POINTER = `${LAKE}/_source_index/latest-verified.json`;
-const LEGACY_SOURCE_INDEX_POINTER = `${LAKE}/_source_index/latest.json`;
 
 interface SourceIndexRun {
 	manifestKey: string;
@@ -617,9 +616,8 @@ interface SourceIndexPointer extends SourceIndexRun {
  * mismatched part leaves that table to read per-object receipts instead.
  */
 export async function loadSourceIndex(
-	bucket: Pick<Destination, "get" | "put" | "readJson">,
+	bucket: Pick<Destination, "get" | "readJson">,
 	log: LakeLog,
-	replayLegacy?: (run: SourceIndexRun) => Promise<void>,
 ): Promise<SourceIndex> {
 	const index: SourceIndex = new Map();
 	let pointer: SourceIndexPointer | null;
@@ -627,17 +625,6 @@ export async function loadSourceIndex(
 		pointer = await bucket.readJson<SourceIndexPointer>(
 			VERIFIED_SOURCE_INDEX_POINTER,
 		);
-		if (!pointer && replayLegacy) {
-			const legacy = await bucket.readJson<SourceIndexPointer>(
-				LEGACY_SOURCE_INDEX_POINTER,
-			);
-			if (legacy) {
-				log(`Replaying legacy source index manifest ${legacy.manifestKey}`);
-				await replayLegacy(legacy);
-				await writeVerifiedSourceIndexPointer(bucket, legacy);
-				pointer = legacy;
-			}
-		}
 	} catch (error) {
 		log(`source index unreadable, reading receipts instead: ${error}`);
 		return index;
@@ -701,13 +688,6 @@ export async function publishSourceIndex(
 			throw new Error(`Source index read-back digest mismatch: ${key}`);
 		pointer.tables[table] = { key, sha256: digest, sources: list.length };
 	}
-	await writeVerifiedSourceIndexPointer(bucket, pointer);
-}
-
-async function writeVerifiedSourceIndexPointer(
-	bucket: Pick<HistoryBucket, "get" | "put">,
-	pointer: SourceIndexPointer,
-) {
 	const bytes = utf8.encode(JSON.stringify(pointer));
 	await bucket.put(VERIFIED_SOURCE_INDEX_POINTER, bytes);
 	if (sha256(await bucket.get(VERIFIED_SOURCE_INDEX_POINTER)) !== sha256(bytes))

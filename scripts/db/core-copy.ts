@@ -213,12 +213,6 @@ export async function copyPages(options: {
 	pauseMs?: number;
 	/** Stop after this many pages and return the checkpointed state. */
 	maxPages?: number;
-	/**
-	 * Hand each page receipt to the caller instead of keeping it in the state.
-	 * The caller stores and verifies receipts; resume then skips the full
-	 * re-verify, which would otherwise grow with every copied page.
-	 */
-	onReceipt?: (receipt: CopyReceipt) => Promise<void>;
 	/** Skip rows already in Postgres instead of overwriting them. */
 	insertOnly?: boolean;
 	wait?: (ms: number) => Promise<unknown>;
@@ -250,8 +244,7 @@ export async function copyPages(options: {
 	};
 	if (state.format !== "tedix-core-copy/v1" || state.plan !== plan)
 		throw new Error("Checkpoint belongs to a different copy plan");
-	if (options.state && !options.onReceipt)
-		await verifyCopy(table, query, state);
+	if (options.state) await verifyCopy(table, query, state);
 	let pages = 0;
 	let advancedSourceRowid = 0;
 	if (
@@ -298,11 +291,10 @@ export async function copyPages(options: {
 				sha256: pageHash(rows),
 				...(options.insertOnly ? { insertOnly: true as const } : {}),
 			};
-			if (options.onReceipt) await options.onReceipt(receipt);
 			state = {
 				...state,
 				cursor: page.next,
-				pages: options.onReceipt ? state.pages : [...state.pages, receipt],
+				pages: [...state.pages, receipt],
 			};
 		}
 		// Save only after the target accepted and checked the whole page.
