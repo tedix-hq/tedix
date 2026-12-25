@@ -1,4 +1,5 @@
 import { call, type ORPCErrorConstructorMap } from "@orpc/server";
+import { announceRevisionChange } from "@tedix/db/core-store/work-change";
 import type { attentionContract } from "@tedix/api-contract/contracts/attention";
 import type {
 	DeckCard,
@@ -126,6 +127,7 @@ export async function decideFactoryCard(
 				skillId: source.run.skillId,
 			},
 		});
+		announceRevisionChange(requireOrgId(context));
 		return { saved: true as const, cardId };
 	}
 	if (input.kind === "factory_restore") {

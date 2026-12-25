@@ -148,8 +148,13 @@ export function throttledNotices(
 	};
 }
 
-/** Runs and their steps move every few seconds; other reads are refreshed less often. */
+/** Runs, their steps and revisions someone waits for; other reads are refreshed less often. */
 const STEPS_GAP_MS = 3_000;
+const STEP_NOTICES: ReadonlySet<LiveChangeNotice> = new Set([
+	"steps",
+	"runs",
+	"revisions",
+]);
 const READS_GAP_MS = 10_000;
 /** A screen change removes and adds readers; do not reconnect for that. */
 const RELEASE_MS = 2_000;
@@ -164,6 +169,7 @@ function readsNamedBy(notice: LiveChangeNotice): QueryKey[] | undefined {
 		return [osQuery.workAgentSessions.key(), osQuery.agentTurnTriage.key()];
 	if (notice === "runs")
 		return [osQuery.kernelRuntime.key(), osQuery.skills.key()];
+	if (notice === "revisions") return [osQuery.osWorkspaces.outputs.key()];
 	return undefined;
 }
 
@@ -202,7 +208,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			release = undefined;
 			unsubscribe ??= subscribeLiveChanges({
 				onNotice: (notice) =>
-					(notice === "steps" || notice === "runs" ? steps : reads).add(notice),
+					(STEP_NOTICES.has(notice) ? steps : reads).add(notice),
 			});
 		} else if (unsubscribe && !release) {
 			release = setTimeout(() => {

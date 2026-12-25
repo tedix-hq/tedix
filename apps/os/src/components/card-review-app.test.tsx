@@ -16,8 +16,30 @@ import { CardFaceContext } from "./deck-presentation-context";
 import { CardReviewApp } from "./card-review-app";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { installLiveQueryUpdates } from "@/lib/live-changes";
 
+const { notices } = vi.hoisted(() => {
+	const queued: string[] = ["connected"];
+	let wake: (() => void) | undefined;
+	return {
+		notices: {
+			push(notice: string) {
+				queued.push(notice);
+				wake?.();
+			},
+			async *stream() {
+				for (;;) {
+					while (queued.length) yield queued.shift();
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
+				}
+			},
+		},
+	};
+});
 vi.mock("@/lib/api", () => ({
+	osSupervisorStream: async () => notices.stream(),
 	osApi: {
 		osWorkspaces: {
 			outputs: {
@@ -316,6 +338,45 @@ it("prevents another version history request while an older page loads", async (
 	olderPage.resolve({ revisions: [], pending: [], nextBeforeRevision: 1 });
 	await flush();
 	expect(button("Load older versions").disabled).toBe(false);
+});
+
+it("shows a finished revision on a pushed notice, without a timer", async () => {
+	const history = vi.mocked(osApi.osWorkspaces.outputs.history);
+	const page = (cardIds: string[]) =>
+		({
+			revisions: [],
+			pending: cardIds.map((cardId) => ({
+				cardId,
+				instruction: "Shorter",
+				sourceRevision: 1,
+			})),
+			nextBeforeRevision: null,
+		}) as never;
+	history.mockResolvedValue(page([`factory:${outputId}:0`]));
+	const uninstall = installLiveQueryUpdates(client);
+	try {
+		await mount();
+		// The read after "connected" settles before the clock is controlled.
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 700));
+		});
+		expect(host.textContent).toContain("Revising…");
+		const reads = history.mock.calls.length;
+
+		vi.useFakeTimers();
+		await act(async () => vi.advanceTimersByTimeAsync(60_000));
+		expect(history).toHaveBeenCalledTimes(reads);
+
+		history.mockResolvedValue(page([]));
+		revision = 2;
+		notices.push("revisions");
+		await act(async () => vi.advanceTimersByTimeAsync(3_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1));
+		expect(host.textContent).not.toContain("Revising…");
+		expect(host.textContent).toContain("Version 2");
+	} finally {
+		uninstall();
+	}
 });
 
 it("offers no re-score action when only a source without cards can replay", async () => {

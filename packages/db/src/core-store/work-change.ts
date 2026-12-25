@@ -83,6 +83,22 @@ export function announceRunChange(orgId: string | null | undefined): void {
 	if (orgId) announceCommittedSupervisorChange(orgId, "runs");
 }
 
+/**
+ * A run saved a new version of a file, or a revision it was asked for started
+ * or stopped: a screen waiting for that version reads again.
+ */
+export function announceRevisionChange(orgId: string | null | undefined): void {
+	if (orgId) announceCommittedSupervisorChange(orgId, "revisions");
+}
+
+/** A run's status changed, so a revision that waits on the run may have too. */
+export function announceRunStatusChange(
+	orgId: string | null | undefined,
+): void {
+	announceRunChange(orgId);
+	announceRevisionChange(orgId);
+}
+
 /** A tool approval request was written. */
 export function announceApprovalChange(orgId: string): void {
 	announceCommittedSupervisorChange(orgId, "approvals");

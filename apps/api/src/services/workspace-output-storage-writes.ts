@@ -1,3 +1,4 @@
+import { announceRevisionChange } from "@tedix/db/core-store/work-change";
 import type { CreateOsOutputRevisionParams as ObjectRevisionParams } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import type { UpdateOsOutputPatch } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import type { OutputTransferResult } from "@tedix/db/queries/durable-sqlite/output-rpc";
@@ -135,14 +136,12 @@ export async function createOsOutputRevision(
 		...(excerpt ? { excerpt } : {}),
 	});
 	lap?.("commitMs");
-	if (
-		result.ok &&
-		result.revision.id === params.id &&
-		!result.projectionQueued
-	) {
+	const saved = result.ok && result.revision.id === params.id;
+	if (saved && !result.projectionQueued) {
 		await refreshCommittedOutput(store, scope, params.outputId);
 		lap?.("refreshMs");
 	}
+	if (saved && params.skillRunId) announceRevisionChange(params.organizationId);
 	return result;
 }
 

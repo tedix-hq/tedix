@@ -1,4 +1,8 @@
 import {
+	type CoreChange,
+	installCoreChangeSink,
+} from "@tedix/db/core-store/work-change";
+import {
 	afterAll,
 	beforeAll,
 	describe,
@@ -461,6 +465,8 @@ describe("skill runtime core store: PostgreSQL", () => {
 			await clearSkillRunRestartIntent(db, "run", 0),
 			await clearSkillRunRestartIntent(db, "run", 1),
 		]).toEqual([false, true, false, true]);
+		const announced: CoreChange[] = [];
+		installCoreChangeSink((changes) => announced.push(...changes));
 		expect(
 			await reconcileSkillRun(db, "run", {
 				status: "paused",
@@ -468,6 +474,11 @@ describe("skill runtime core store: PostgreSQL", () => {
 				expectedExecutionEpoch: 1,
 			}),
 		).toBe(true);
+		installCoreChangeSink();
+		expect(announced).toContainEqual({
+			supervisorOrgId: "org",
+			topic: "revisions",
+		});
 		expect(await getSkillRun(db, "run", "development")).toMatchObject({
 			executionEpoch: 1,
 			status: "paused",

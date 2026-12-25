@@ -1,3 +1,4 @@
+import { announceRunStatusChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
@@ -107,6 +108,10 @@ export async function finalizeAbortedSkillRunRestart(
 			    AND execution_epoch = ${executionEpoch}
 			    AND restart_requested_at IS NOT NULL
 			    AND restart_command_id = ${restartCommandId}`)
-		.returning({ id: skillRuns.id });
+		.returning({
+			id: skillRuns.id,
+			organizationId: skillRuns.organizationId,
+		});
+	announceRunStatusChange(rows[0]?.organizationId);
 	return rows.length === 1;
 }

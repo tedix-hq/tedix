@@ -1,4 +1,4 @@
-import { announceRunChange } from "../../core-store/work-change";
+import { announceRunStatusChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { likeText } from "../../core-store/pg-sql";
@@ -66,7 +66,7 @@ export async function updateSkillRunAfterControl(
 			id: skillRuns.id,
 			organizationId: skillRuns.organizationId,
 		});
-	announceRunChange(rows[0]?.organizationId);
+	announceRunStatusChange(rows[0]?.organizationId);
 	return rows.length === 1;
 }
 
@@ -130,6 +130,6 @@ export async function reconcileSkillRunRow(
 		});
 	if (!row) return null;
 	const { organization_id, ...state } = row;
-	announceRunChange(organization_id);
+	announceRunStatusChange(organization_id);
 	return state;
 }

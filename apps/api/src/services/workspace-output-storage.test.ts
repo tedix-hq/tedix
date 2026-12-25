@@ -1,7 +1,18 @@
+import {
+	type CoreChange,
+	installCoreChangeSink,
+} from "@tedix/db/core-store/work-change";
 import { workspaceOutputIndex } from "@tedix/db/schema-pg/core";
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
@@ -258,7 +269,20 @@ describe("workspace output storage authority", () => {
 			contentSha256: "b".repeat(64),
 			expectedRevision: 1,
 		};
-		expect((await storage.createOsOutputRevision(core, next)).ok).toBe(true);
+		const announced: CoreChange[] = [];
+		installCoreChangeSink((changes) => announced.push(...changes));
+		onTestFinished(() => installCoreChangeSink());
+		expect(
+			(
+				await storage.createOsOutputRevision(core, {
+					...next,
+					skillRunId: "run-1",
+				})
+			).ok,
+		).toBe(true);
+		// Screens waiting for a run's new version read again on this notice.
+		const notice = { supervisorOrgId: "org-1", topic: "revisions" };
+		expect(announced).toContainEqual(notice);
 		expect(
 			await storage.createOsOutputRevision(core, {
 				...next,
