@@ -1,29 +1,16 @@
 import { afterAll, describe, expect, test } from "vite-plus/test";
-import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import {
 	copyPostgresServer,
 	type CopyPostgresFixture,
 } from "./postgres-fixture";
-import { copyStatus, startDelta } from "./copy.ts";
-import { deltaTable } from "./copy-delta-table.ts";
-import type { CopyPorts } from "./copy-source.ts";
-import { copyTable, verifyTable } from "./copy-table.ts";
 import { applySchema } from "./schema-apply.ts";
 import {
 	readRestoreUniquesReceipt,
 	recordRestoreUniquesNotice,
 } from "./migration-receipt.ts";
-import { manageCaptureTriggers } from "./capture.ts";
-import { replayChanges } from "./replay.ts";
-import { ProgressStore } from "./store.ts";
-import {
-	buildCoreCopyPlan,
-	coreCopyPlanSource,
-} from "../scripts/generate-plan.ts";
 import {
 	apiMigrationManifest,
 	apiMigrationSource,
@@ -87,84 +74,6 @@ function lockTimeout() {
 	});
 }
 
-/** organizations: 12 plan columns, two json kinds, one bigint. */
-function seedSource(rowCount: number) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE organizations (
-		id TEXT PRIMARY KEY, name TEXT, slug TEXT, type TEXT, descope_tenant_id TEXT,
-		logo_url TEXT, description TEXT, apps_count INTEGER, features TEXT,
-		metadata TEXT, created_at TEXT, updated_at TEXT
-	)`);
-	sqlite
-		.prepare(`INSERT INTO organizations
-			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-			SELECT 'org-' || i, 'Org ' || i, 'org-' || i, 'team', 'tenant-' || i, NULL,
-				'description ' || i, i, '{"plan":"pro","seat":' || (i % 7) || '}',
-				'{"source":"test"}', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z'
-			FROM n`)
-		.run(rowCount);
-	return sqlite;
-}
-
-async function withCopyDatabases(
-	rowCount: number,
-	run: (sqlite: DatabaseSync, engine: CopyPostgresFixture) => Promise<void>,
-) {
-	const sqlite = seedSource(rowCount);
-	try {
-		await withPg((engine) => run(sqlite, engine), "migrated");
-	} finally {
-		sqlite.close();
-	}
-}
-
-/** Copy ports from a seeded D1 source into a Postgres organizations table. */
-function copyPorts(
-	sqlite: DatabaseSync,
-	engine: CopyPostgresFixture,
-	failOnPrepare?: number,
-): CopyPorts & { store: ProgressStore } {
-	let prepares = 0;
-	const db = createD1Facade(sqlite, {
-		onPrepare: () => {
-			prepares += 1;
-			if (prepares === failOnPrepare)
-				throw new Error("D1_ERROR: D1 database is overloaded");
-		},
-	});
-	return {
-		readD1: async (sql, params) => {
-			const statement = db.prepare(sql).bind(...params);
-			return (await statement.all()).results as Record<string, unknown>[];
-		},
-		query: engine.query,
-		copyQuery: engine.copyQuery,
-		store: memoryStore(),
-		wait: noWait,
-	};
-}
-
-function memoryStore() {
-	const map = new Map<string, string>();
-	return new ProgressStore({
-		get: async (key) => map.get(key) ?? null,
-		put: async (key, value) => {
-			map.set(key, value);
-		},
-	});
-}
-
-async function organizationCount(engine: CopyPostgresFixture) {
-	return (await rows(engine, "SELECT count(*)::int AS n FROM organizations"))[0]
-		?.n;
-}
-
-async function organizationName(engine: CopyPostgresFixture, id: string) {
-	return (
-		await engine.query("SELECT name FROM organizations WHERE id = $1", [id])
-	).rows[0] as { name: string } | undefined;
-}
-
 const DELEGATION_ROOT_MIGRATION =
 	"20261129113000_work_items_delegation_root_index";
 const AUDIT_POLL_MIGRATION = "20261129095736_audit-delivery-outbox-poll-order";
@@ -195,12 +104,9 @@ async function rolloutTables(engine: CopyPostgresFixture) {
 }
 
 describe("core-copy worker", () => {
-	test("generated plan and migrations match the source schemas", async () => {
+	test("generated migrations match the source schemas", () => {
 		const read = (path: string | URL) =>
 			readFileSync(path instanceof URL ? fileURLToPath(path) : path, "utf8");
-		expect(coreCopyPlanSource(await buildCoreCopyPlan())).toBe(
-			read(new URL("./plan.generated.ts", import.meta.url)),
-		);
 		expect(coreCopyMigrationSource()).toBe(
 			read(new URL("./migrations.generated.ts", import.meta.url)),
 		);
@@ -779,219 +685,6 @@ describe("core-copy worker", () => {
 					matched,
 				});
 			}
-		});
-	});
-
-	test("copy resumes from its checkpoint after a D1 overload", async () => {
-		await withCopyDatabases(1100, async (sqlite, engine) => {
-			// Prepare #1 is the high-water probe, #2 the page-size probe, #3 the
-			// first page read; fail the second page read so exactly one page is
-			// checkpointed.
-			const ports = copyPorts(sqlite, engine, 4);
-			const first = await copyTable(ports, "organizations");
-			expect(first.status).toBe("paused");
-			expect(await organizationCount(engine)).toBe(500);
-			// The run stays on; the next tick resumes the paused table.
-			expect((await ports.store.runState()).mode).toBe("running");
-
-			// If the retry starts over, it will overwrite this already copied row.
-			sqlite.exec(
-				"UPDATE organizations SET name = 'changed in D1' WHERE id = 'org-1'",
-			);
-			expect((await copyTable(ports, "organizations")).done).toBe(true);
-			expect(await organizationName(engine, "org-1")).toEqual({
-				name: "Org 1",
-			});
-			expect(await organizationCount(engine)).toBe(1100);
-			expect(
-				await rows(
-					engine,
-					"SELECT features, metadata FROM organizations WHERE id = 'org-1'",
-				),
-			).toEqual([
-				{ features: { plan: "pro", seat: 1 }, metadata: { source: "test" } },
-			]);
-			await verifyTable(ports, "organizations");
-			const status = await copyStatus(ports);
-			expect(
-				status.tables.find((t) => t.table === "organizations")?.status,
-			).toBe("verified");
-		});
-	}, 30_000);
-
-	test("insert-only copy keeps rows changed in Postgres and adds missing ones", async () => {
-		await withCopyDatabases(600, async (sqlite, engine) => {
-			const ports = copyPorts(sqlite, engine);
-			// Postgres already holds one source row, changed after the switch.
-			await engine.exec(
-				"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'changed in postgres', 'org-1')",
-			);
-			await ports.store.setInsertOnly(["organizations"]);
-			await copyTable(ports, "organizations");
-			expect(await organizationName(engine, "org-1")).toEqual({
-				name: "changed in postgres",
-			});
-			expect(await organizationCount(engine)).toBe(600);
-			expect((await verifyTable(ports, "organizations")).verified).toBe(true);
-		});
-	});
-
-	test("delta copies rows added and rows updated after the first copy", async () => {
-		await withCopyDatabases(600, async (sqlite, engine) => {
-			const ports = copyPorts(sqlite, engine);
-			const window = {
-				since: "2026-11-27T05:00:00.000Z",
-				recentSince: "2026-11-20T00:00:00.000Z",
-			};
-			const addSourceRow = (id: string, at: string) =>
-				sqlite.exec(
-					`INSERT INTO organizations VALUES ('${id}','${id}','${id}','team','t-${id}',NULL,'d',1,'{}','{}','${at}','${at}')`,
-				);
-			expect((await copyTable(ports, "organizations")).done).toBe(true);
-			// After the copy: one row changes, one is added.
-			sqlite.exec(
-				`UPDATE organizations SET name = 'renamed', updated_at = '2026-11-27T13:00:00.000Z' WHERE id = 'org-7'`,
-			);
-			addSourceRow("org-new", "2026-11-27T13:00:00.000Z");
-			await startDelta(ports, window);
-			expect((await deltaTable(ports, "organizations")).status).toBe("done");
-			expect(await organizationName(engine, "org-7")).toEqual({
-				name: "renamed",
-			});
-			expect(await organizationCount(engine)).toBe(601);
-
-			// After the switch: the product changes org-7 in Postgres, D1 still
-			// gets a late row, and a second insert-only delta adds only that row.
-			await engine.query(
-				`UPDATE organizations SET name = 'changed in postgres' WHERE id = 'org-7'`,
-			);
-			sqlite.exec(
-				`UPDATE organizations SET name = 'stale d1', updated_at = '2026-11-27T14:00:00.000Z' WHERE id = 'org-7'`,
-			);
-			addSourceRow("org-late", "2026-11-27T14:00:00.000Z");
-			await ports.store.setInsertOnly("all");
-			await startDelta(ports, window);
-			expect((await deltaTable(ports, "organizations")).status).toBe("done");
-			expect(await organizationName(engine, "org-7")).toEqual({
-				name: "changed in postgres",
-			});
-			expect(await organizationCount(engine)).toBe(602);
-		});
-	});
-
-	test("rollback replay writes captured Postgres changes back into D1 in order", async () => {
-		await withCopyDatabases(3, async (sqlite, engine) => {
-			const row = (id: string, name: string) => ({
-				id,
-				name,
-				slug: id,
-				type: "team",
-				descope_tenant_id: `t-${id}`,
-				logo_url: null,
-				description: "d",
-				apps_count: 1,
-				features: { plan: "pro" },
-				metadata: { source: "pg" },
-				created_at: "2026-11-27T18:00:00.000Z",
-				updated_at: "2026-11-27T18:00:00.000Z",
-			});
-			await engine.query(
-				`INSERT INTO cutover_changes (table_name, operation, row) VALUES
-				 ('organizations','INSERT',$1::jsonb),
-				 ('organizations','UPDATE',$2::jsonb),
-				 ('organizations','DELETE',$3::jsonb),
-				 ('not_a_core_table','INSERT','{"id":"x"}'::jsonb)`,
-				[
-					row("org-new", "New"),
-					row("org-new", "renamed on pg"),
-					row("org-2", "gone"),
-				],
-			);
-			const d1 = createD1Facade(sqlite);
-			const ports: Parameters<typeof replayChanges>[0] = {
-				query: engine.query,
-				store: memoryStore(),
-				writeD1: async (statements) => {
-					await d1.batch(
-						statements.map((s) => d1.prepare(s.sql).bind(...s.params)),
-					);
-				},
-			};
-			const target = sqlite.prepare(
-				"SELECT id, name, features FROM organizations ORDER BY id",
-			);
-			const before = target.all();
-			await replayChanges(ports, { dryRun: true });
-			expect(target.all()).toEqual(before);
-
-			const result = await replayChanges(ports);
-			expect(result).toMatchObject({ applied: 3, done: true, cursor: 4 });
-			expect(result.skipped).toEqual([{ table: "not_a_core_table", count: 1 }]);
-			expect(target.all()).toEqual([
-				{ id: "org-1", name: "Org 1", features: '{"plan":"pro","seat":1}' },
-				{ id: "org-3", name: "Org 3", features: '{"plan":"pro","seat":3}' },
-				{ id: "org-new", name: "renamed on pg", features: '{"plan":"pro"}' },
-			]);
-			// Replaying again from the stored cursor does nothing.
-			expect((await replayChanges(ports)).applied).toBe(0);
-		});
-	});
-
-	test("manageCaptureTriggers updates one table per transaction in canonical order and retries lock timeouts", async () => {
-		await withPg(async (engine) => {
-			await engine.exec(`
-				CREATE TABLE work_items (id text PRIMARY KEY);
-				CREATE TABLE organizations (id text PRIMARY KEY);
-				CREATE FUNCTION cutover_capture() RETURNS trigger LANGUAGE plpgsql
-					AS $$ BEGIN RETURN COALESCE(NEW, OLD); END; $$;
-			`);
-			const baseQuery = engine.query;
-			const touchedTables: string[] = [];
-			let failWorkItemsOnce = true;
-			const query: PgQuery = async (sql, params) => {
-				const tables = [...sql.matchAll(/ ON "public"\."([^"]+)"/gi)];
-				if (tables.length) {
-					expect(tables).toHaveLength(1);
-					expect(sql).toMatch(
-						/^BEGIN;\s*SET LOCAL lock_timeout\s*=.*;\s*COMMIT;$/is,
-					);
-					const table = tables[0]![1]!;
-					touchedTables.push(table);
-					if (
-						failWorkItemsOnce &&
-						table === "work_items" &&
-						sql.includes("DROP TRIGGER")
-					) {
-						failWorkItemsOnce = false;
-						throw lockTimeout();
-					}
-				}
-				return baseQuery(sql, params);
-			};
-			const options = { lockTimeoutMs: 250, wait: noWait };
-			const triggerCount = () =>
-				rows(
-					engine,
-					"SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'cutover_capture' AND NOT tgisinternal",
-				);
-
-			await manageCaptureTriggers(query, "attach", options);
-			expect(touchedTables).toEqual(["organizations", "work_items"]);
-			expect(await triggerCount()).toEqual([{ n: 2 }]);
-
-			touchedTables.length = 0;
-			expect(
-				await manageCaptureTriggers(query, "detach", {
-					...options,
-					maxAttempts: 2,
-				}),
-			).toEqual({ action: "detach", updated: 2, retries: 1 });
-			expect(touchedTables).toEqual([
-				"organizations",
-				"work_items",
-				"work_items",
-			]);
-			expect(await triggerCount()).toEqual([{ n: 0 }]);
 		});
 	});
 });

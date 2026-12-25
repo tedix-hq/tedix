@@ -2,46 +2,19 @@
  * Request-scoped core store for Worker entrypoints.
  *
  * `withCoreStore(env, fn, schedule)` opens one `createCoreStore(env)` client
- * for the async scope of `fn` and closes it when `fn` settles. On D1 it
- * binds audit delivery while `coreDb`/`coreQueryDb` keep creating per-call
- * Drizzle wrappers.
- *
- * `coreDb(env)` / `coreQueryDb(env)` replace `createDbClient(env.DB)` /
- * `createDbQueryClient(env.DB)` at call sites. Inside a `withCoreStore`
- * scope they return the shared store client; on D1 outside a scope they
- * return a fresh client with audit delivery bound; on Postgres outside a
- * scope they throw, because an unscoped Postgres client has no owner to
- * close it. Every Worker entrypoint (fetch, scheduled, queue, Durable
- * Object methods, Workflow `run`, WorkerEntrypoint RPC) must therefore run
- * its work inside `withCoreStore`.
- *
- * This module does not import `client.ts` statically. It starts loading it
- * once evaluated, and a D1 scope waits for it before running `fn`; a Worker
- * that opts into `loadD1ClientOnDemand()` keeps the D1 schema off its Postgres
- * requests (see `d1-client-factory.ts`).
+ * for the async scope of `fn` and closes it when `fn` settles. Each Worker entrypoint owns a scope.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DbClient } from "../client";
-import {
-	d1ClientFactory,
-	loadD1ClientFactory,
-	loadedD1ClientFactory,
-	preloadD1ClientFactory,
-} from "../d1-client-factory";
 import { configureLogStore } from "../log-stores";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
+import { type DbQueryClient } from "../query-client";
 import {
 	createCoreStore,
 	postgresClientView,
 	type CoreStoreEnv,
 } from "./client";
-import {
-	configureAuditDelivery,
-	withAuditDelivery,
-} from "../queries/audit-delivery-context";
+import { configureAuditDelivery } from "../queries/audit-delivery-context";
 import { collectWorkItemChanges } from "./work-change";
-
-preloadD1ClientFactory();
 
 export interface CoreStoreScope {
 	db: DbClient;
@@ -52,8 +25,7 @@ export interface CoreStoreScope {
 
 /**
  * Register background work started inside a Postgres scope, so the scope's
- * client closes once it settles instead of after a fixed delay. A no-op on D1
- * and outside a scope.
+ * client closes once it settles instead of after a fixed delay. A no-op outside a scope.
  */
 export function trackCoreStoreWork(promise: Promise<unknown>): void {
 	storage.getStore()?.background?.push(promise);
@@ -81,10 +53,6 @@ export function trackedExecutionContext<
 
 const storage = new AsyncLocalStorage<CoreStoreScope>();
 
-export function isD1CoreStore(env: CoreStoreEnv): boolean {
-	return !env.CORE_STORE || env.CORE_STORE === "d1";
-}
-
 /**
  * Run `fn` with one core store client bound to the async context. Postgres
  * clients are per event; `schedule` (normally `ctx.waitUntil`) receives the
@@ -110,15 +78,6 @@ export async function withCoreStore<T>(
 	/** Per-acquisition bound for a request with a shorter upstream deadline. */
 	connectTimeoutMs?: number,
 ): Promise<T> {
-	if (isD1CoreStore(env)) {
-		if (!loadedD1ClientFactory()) await loadD1ClientFactory();
-		const notes = collectWorkItemChanges(() => withAuditDelivery(env, fn));
-		try {
-			return await notes.result;
-		} finally {
-			notes.flush();
-		}
-	}
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
 	if (!fresh && storage.getStore()) return await fn();
@@ -247,15 +206,10 @@ export const UNTRACKED_CLOSE_DELAY_MS = 3_000;
 /** Grace for entrypoints that track every waitUntil promise. */
 export const TRACKED_CLOSE_DELAY_MS = 250;
 
-/** The scoped core client, or a fresh D1 client outside a Postgres scope. */
-export function coreDb(env: CoreStoreEnv): DbClient {
+/** The request owns the client and closes it after background work settles. */
+export function coreDb(_env: CoreStoreEnv): DbClient {
 	const scope = storage.getStore();
 	if (scope) return scope.db;
-	if (isD1CoreStore(env))
-		return configureAuditDelivery(
-			d1ClientFactory().createDbClient(env.DB as D1Database),
-			env,
-		);
 	throw new Error(
 		"CORE_STORE=postgres database access requires a withCoreStore scope",
 	);
@@ -272,14 +226,5 @@ export function scopedCoreQueryDb(): DbQueryClient | undefined {
 
 /** `coreDb` narrowed to the relation-free query surface. */
 export function coreQueryDb(env: CoreStoreEnv): DbQueryClient {
-	const scope = storage.getStore();
-	if (scope) return scope.db as unknown as DbQueryClient;
-	if (isD1CoreStore(env))
-		return configureAuditDelivery(
-			createDbQueryClient(env.DB as D1Database),
-			env,
-		);
-	throw new Error(
-		"CORE_STORE=postgres database access requires a withCoreStore scope",
-	);
+	return coreDb(env) as unknown as DbQueryClient;
 }

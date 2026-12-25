@@ -1,4 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	mock,
+} from "bun:test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
 import type { OutboundProxyProps } from "../src/outbound-proxy";
 import { priceVertexFlashImage } from "../src/vertex-image-pricing";
 
@@ -22,6 +33,16 @@ const OWN_KEY = "own-google-key-fixture";
 const originalFetch = globalThis.fetch;
 let calls: Request[] = [];
 let pending: Promise<unknown>[] = [];
+let database: Awaited<ReturnType<typeof createMigratedPostgres>>;
+let stopPostgres: (() => void) | undefined;
+beforeAll(async () => {
+	stopPostgres = await setupTestPostgres();
+	database = await createMigratedPostgres();
+}, 120000);
+afterAll(async () => {
+	await database?.close();
+	await stopPostgres?.();
+});
 
 function installFetch(response: () => Response = () => new Response("ok")) {
 	calls = [];
@@ -37,7 +58,10 @@ function proxy(
 ) {
 	const instance = new OutboundProxy({} as never, {} as never);
 	const waitUntil = (promise: Promise<unknown>) => pending.push(promise);
-	Object.assign(instance, { ctx: { props, waitUntil }, env });
+	Object.assign(instance, {
+		ctx: { props, waitUntil },
+		env: { ...env, CORE_DATABASE_URL: database.url },
+	});
 	return instance;
 }
 

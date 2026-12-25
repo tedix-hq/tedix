@@ -1,6 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { createDbSession } from "@tedix/db/client";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { WorkspaceEnv } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -86,13 +85,9 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 			if (other === undefined || other === responder) continue;
 			const tedi = other
 				? // Display names only, so any replica will do.
-					await (async () =>
-						getTediById(
-							isD1CoreStore(host.env)
-								? createDbSession(host.env.DB, null, "first-unconstrained").db
-								: coreDb(host.env),
-							other,
-						))().catch(() => null)
+					await (async () => getTediById(coreDb(host.env), other))().catch(
+						() => null,
+					)
 				: null;
 			names.set(
 				other,

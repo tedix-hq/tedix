@@ -20,7 +20,7 @@ import {
 	policyRevisionAt,
 	type PolicyRevisionRow,
 } from "@tedix/api-contract/utils/routing-diagnostic";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
@@ -52,12 +52,6 @@ import { readRoutingProfile } from "./routing-profile-resolver";
 const os = implement(routingModeContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(ROUTING_MODE_AUDIT));
 
-function memberDb(context: BaseContext) {
-	return !isD1CoreStore(context.env) || context.env.DB
-		? coreDb(context.env)
-		: context.db;
-}
-
 async function isOwner(context: BaseContext, organizationId: string) {
 	if (
 		context.authType !== "user" ||
@@ -70,15 +64,11 @@ async function isOwner(context: BaseContext, organizationId: string) {
 		return false;
 	const member = context.userId
 		? await getMemberByCanonicalUserId(
-				memberDb(context),
+				context.db,
 				organizationId,
 				context.userId,
 			)
-		: await getMemberByUserId(
-				memberDb(context),
-				organizationId,
-				context.user.sub,
-			);
+		: await getMemberByUserId(context.db, organizationId, context.user.sub);
 	return member?.status === "active" && member.role === "owner";
 }
 
@@ -148,7 +138,7 @@ async function policyRevisionsFor(
 	organizationId: string,
 	rows: readonly { createdAt: string }[],
 ): Promise<PolicyRevisionRow[]> {
-	if (!rows.length || isD1CoreStore(context.env)) return [];
+	if (!rows.length) return [];
 	const times = rows.map((row) => row.createdAt).toSorted();
 	const revisions = await listRunnerPolicyRevisionsInEffect(
 		context.db,
@@ -331,7 +321,7 @@ async function scopeForProfile(
 					target.scopeId,
 				)
 			: await getMemberByCanonicalUserId(
-					memberDb(context),
+					context.db,
 					organizationId,
 					target.scopeId,
 				);

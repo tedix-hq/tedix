@@ -9,8 +9,7 @@ import {
 	DESCOPE_MANAGEMENT_BASE_URL,
 	extractJwtScopes,
 } from "@tedix/auth/types";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import { d1ClientFactory } from "@tedix/db/d1-client-factory";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getDescopeAuthServerUrl } from "@tedix/mcp-shared/well-known/oauth";
@@ -43,15 +42,9 @@ function refuse(status: number, code: string, apiUrl?: string) {
 	);
 }
 
-function inferenceDb(env: CloudflareEnv) {
-	return isD1CoreStore(env)
-		? d1ClientFactory().createDbSession(env.DB, null, "first-primary").db
-		: coreDb(env);
-}
-
 export async function memberInferenceMetadata(env: CloudflareEnv) {
 	const resourceUrl = new URL("/v1", env.API_URL).href;
-	const db = inferenceDb(env);
+	const db = coreDb(env);
 	const resource = await getMcpConsentResource(db, { resourceUrl });
 	const serverId = resource?.metadata?.mcpConfig?.descopeResourceId;
 	if (
@@ -119,7 +112,7 @@ export async function withAuthorizedMemberInference(
 	);
 	if (capabilities.length !== 1 || capabilities[0] !== scope)
 		return refuse(403, "inference_only_grant_required");
-	const db = inferenceDb(env);
+	const db = coreDb(env);
 	const resource = await getMcpConsentResource(db, { resourceUrl });
 	if (!resource) return refuse(503, "inference_resource_unavailable");
 	const grant = VerifySignedHumanMcpGrantInputSchema.safeParse({

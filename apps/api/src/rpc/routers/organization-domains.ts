@@ -4,7 +4,6 @@ import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { implement } from "@orpc/server";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
@@ -40,11 +39,6 @@ import {
 
 const os = implement(organizationsContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
-function primaryDb(context: BaseContext) {
-	return !isD1CoreStore(context.env) || context.env.DB
-		? coreDb(context.env)
-		: context.db;
-}
 async function owner(context: BaseContext) {
 	const organizationId = requireOrgId(context);
 	if (context.authType !== "user" || !context.user?.sub)
@@ -53,15 +47,11 @@ async function owner(context: BaseContext) {
 		});
 	const member = context.userId
 		? await getMemberByCanonicalUserId(
-				primaryDb(context),
+				context.db,
 				organizationId,
 				context.userId,
 			)
-		: await getMemberByUserId(
-				primaryDb(context),
-				organizationId,
-				context.user.sub,
-			);
+		: await getMemberByUserId(context.db, organizationId, context.user.sub);
 	if (member?.status !== "active" || !["owner", "admin"].includes(member.role))
 		throw baseErrorConstructors.FORBIDDEN({
 			message: "An active organization owner or administrator is required",
@@ -144,10 +134,7 @@ export const getCustomDomain = authed.getCustomDomain
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ context }) => {
 		const organizationId = await owner(context);
-		const claim = await getOrganizationDomain(
-			primaryDb(context),
-			organizationId,
-		);
+		const claim = await getOrganizationDomain(context.db, organizationId);
 		if (!claim) return null;
 		const env = providerEnv(context);
 		let provider: CmsCustomHostname | null = null;
@@ -175,7 +162,7 @@ export const beginCustomDomain = authed.beginCustomDomain
 				message: "Enter a hostname such as share.example.com",
 			});
 		}
-		const claim = await reserveOrganizationDomain(primaryDb(context), {
+		const claim = await reserveOrganizationDomain(context.db, {
 			id: crypto.randomUUID(),
 			organizationId,
 			hostname,
@@ -194,7 +181,7 @@ export const verifyCustomDomain = authed.verifyCustomDomain
 	.handler(async ({ input, context }) => {
 		const organizationId = await owner(context);
 		const env = providerEnv(context);
-		const db = primaryDb(context);
+		const db = context.db;
 		const claim = await lockOrganizationDomain(
 			db,
 			organizationId,
@@ -290,7 +277,7 @@ export const removeCustomDomain = authed.removeCustomDomain
 	.use(AUTHZ.settingsWrite)
 	.handler(async ({ input, context }) => {
 		const organizationId = await owner(context);
-		const db = primaryDb(context);
+		const db = context.db;
 		const claim = await lockOrganizationDomain(
 			db,
 			organizationId,

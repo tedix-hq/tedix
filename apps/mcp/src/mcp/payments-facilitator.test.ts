@@ -82,7 +82,7 @@ const tool = {
 } as unknown as AppTool;
 
 const agent = {
-	env: { DB: { mocked: true } },
+	env: { CORE_DATABASE_URL: "postgres://unused/tedix" },
 	appId: "07ed3daf-ce65-480d-846a-9e93e5843461",
 	appSlug: "paymesh-demo",
 	app: { organizationId: ORG_ID },

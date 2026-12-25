@@ -109,8 +109,10 @@ vi.mock("./kernel/kernel-voice-input-do", () => ({
 import worker, { InternalEntrypoint, McpEntrypoint } from "./index";
 import { REQUIRED_CORE_MIGRATIONS } from "./core-schema-migrations.generated";
 
-const env = {} as CloudflareEnv;
-const ctx = {} as ExecutionContext;
+const env = {
+	CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
+} as CloudflareEnv;
+const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
 const call = (url: string, init?: RequestInit) =>
 	worker.fetch(new Request(url, init), env, ctx);
 
@@ -130,6 +132,7 @@ describe("apps/api entrypoint liveness short-circuit", () => {
 		const res = await worker.fetch(
 			new Request("https://api.tedix.dev/health"),
 			{
+				...env,
 				GIT_SHA: "3cea01c4b3e07a325f08c9ccd6ca06fc5cb1b95a",
 			} as unknown as CloudflareEnv,
 			ctx,

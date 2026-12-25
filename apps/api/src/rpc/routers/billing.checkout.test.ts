@@ -63,6 +63,7 @@ function context(mode: "test" | "live"): BaseContext {
 			OS_URL: "https://os.example.test",
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 			TEDIX_STRIPE_MODE: mode,
 			DB: {},
 			STRIPE_SECRET_KEY: "sk_live_example",

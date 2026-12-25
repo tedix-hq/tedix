@@ -25,6 +25,7 @@ const context = {
 		AI_SEARCH: { get },
 		DB: {},
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+		CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 	},
 	headers: new Headers(),
 	organizationId: "org-1",

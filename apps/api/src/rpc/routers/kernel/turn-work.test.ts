@@ -2013,22 +2013,25 @@ describe("turn cost persists failed operation observations", () => {
 			]);
 			return null;
 		});
-		await runKernelTurnWork(
-			stubDeps({
-				db: capturingDbProxy(metadata),
-				env: {
-					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-					DB: {},
-				} as CloudflareEnv,
-				kernel,
-			}),
-			{
-				...turnInput(),
-				runtimeMetadata: {
-					source: "kernelRuntime.enqueueMessage",
-					workItemId: "work-item-1",
+		const env = {
+			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
+		} as CloudflareEnv;
+		await withCoreStore(env, () =>
+			runKernelTurnWork(
+				stubDeps({
+					db: capturingDbProxy(metadata),
+					env,
+					kernel,
+				}),
+				{
+					...turnInput(),
+					runtimeMetadata: {
+						source: "kernelRuntime.enqueueMessage",
+						workItemId: "work-item-1",
+					},
 				},
-			},
+			),
 		);
 		expect(kernel).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({

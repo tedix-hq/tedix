@@ -9,7 +9,7 @@ import {
 	servesBackgroundModel,
 } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import type { BedrockEnv } from "@tedix/workers-ai/gateway-transport";
@@ -32,7 +32,7 @@ export async function configuredKernelModel(
 	override?: ModelOverride | { modelRef?: unknown } | null,
 	context?: KernelGatewayContext | string,
 ) {
-	if (isD1CoreStore(env) && !env.DB) return null;
+	if (!scopedCoreQueryDb()) return null;
 	const store = coreDb(env);
 	const gatewayContext =
 		typeof context === "string" ? { organizationId: context } : context;
@@ -48,7 +48,7 @@ export async function configuredKernelRouteModel(
 	env: KernelEnv,
 	context: KernelGatewayContext,
 ): Promise<SelectedKernelModel | null> {
-	if (!context.organizationId || (isD1CoreStore(env) && !env.DB)) return null;
+	if (!context.organizationId || !scopedCoreQueryDb()) return null;
 	const store = coreDb(env);
 	const [config, policy] = await Promise.all([
 		getPublishedModelCatalog(store),
@@ -76,7 +76,7 @@ export async function configuredKernelPlanningModel(
 	context?: KernelGatewayContext | string,
 	defaultChatModelRef?: string,
 ) {
-	if (isD1CoreStore(env) && !env.DB) return null;
+	if (!scopedCoreQueryDb()) return null;
 	const store = coreDb(env);
 	const scoped =
 		typeof context === "string" ? { organizationId: context } : context;
@@ -143,7 +143,7 @@ export async function admitEvaluationModel(
 	context: KernelGatewayContext & { organizationId: string },
 	pinnedRef?: string,
 ): Promise<(SelectedKernelModel & { modelRef: string }) | null> {
-	if (isD1CoreStore(env) && !env.DB) return null;
+	if (!scopedCoreQueryDb()) return null;
 	const store = coreDb(env);
 	const [config, policy] = await Promise.all([
 		getPublishedModelCatalog(store),
@@ -180,7 +180,7 @@ export async function* structuredKernelModels(
 	context: KernelGatewayContext & { organizationId: string },
 	pinnedRef?: string,
 ): AsyncGenerator<{ model: LanguageModel; modelRef: string }> {
-	if (isD1CoreStore(env) && !env.DB) return;
+	if (!scopedCoreQueryDb()) return;
 	const store = coreDb(env);
 	const [config, policy] = await Promise.all([
 		getPublishedModelCatalog(store),

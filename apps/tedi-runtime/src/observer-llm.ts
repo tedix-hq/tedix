@@ -187,9 +187,7 @@ export async function observerCompletion(
 ): Promise<string> {
 	opts.signal?.throwIfAborted();
 	const scope = await import("@tedix/db/core-store/scope");
-	const hasCoreStore = scope.isD1CoreStore(opts.env)
-		? opts.env.DB
-		: (opts.env.CORE_HYPERDRIVE ?? opts.env.CORE_DATABASE_URL);
+	const hasCoreStore = opts.env.CORE_HYPERDRIVE ?? opts.env.CORE_DATABASE_URL;
 	const providers =
 		!opts.modelCatalog && hasCoreStore
 			? await scope.withCoreStore(opts.env, () =>

@@ -3,7 +3,7 @@ import { registerCoreStore } from "./client-kind";
 import type { CoreStoreStats } from "./postgres";
 
 export interface CoreStoreEnv {
-	/** "d1" (default) or "postgres"; a Worker var, so typed as string and checked here. */
+	/** Optional deployment marker. Only Postgres is supported. */
 	CORE_STORE?: string;
 	DB?: D1Database;
 	CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
@@ -58,15 +58,8 @@ export async function createCoreStore(
 	/** Statement count and optional request-relative timings, Postgres only. */
 	stats?: CoreStoreStats;
 }> {
-	if (!env.CORE_STORE || env.CORE_STORE === "d1") {
-		const { createDbClient } = await import("../client");
-		return {
-			// Preserve the D1 factory's first-use failure for a missing binding.
-			db: createDbClient(env.DB as D1Database),
-			close: async () => {},
-		};
-	}
-	if (env.CORE_STORE !== "postgres") throw new Error("Unknown CORE_STORE");
+	if (env.CORE_STORE !== undefined && env.CORE_STORE !== "postgres")
+		throw new Error("Unknown CORE_STORE");
 	const connectionString = coreConnectionString(env);
 	if (!connectionString)
 		throw new Error(

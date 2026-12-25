@@ -12,6 +12,7 @@ import * as runnerUsage from "@tedix/db/queries/work-items/runner-usage";
 import * as workCostVariance from "@tedix/db/queries/work-items/work-cost-variance";
 import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import * as scope from "@tedix/db/core-store/scope";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -153,6 +154,7 @@ function context(scopes: string[], human = false): BaseContext {
 			OS_URL: "https://os.tedix.test",
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 			DB: {},
 		},
 		headers: new Headers(),
@@ -264,6 +266,8 @@ const resetExpiresAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	const db = vi.spyOn(scope, "coreDb").mockReturnValue({} as BaseContext["db"]);
+	return () => db.mockRestore();
 });
 
 /** Every procedure that mints spending power or reads platform-wide data. */

@@ -23,6 +23,7 @@ function client(managementKey?: string) {
 			DESCOPE_PROJECT_ID: "test-project",
 			DESCOPE_MANAGEMENT_KEY: managementKey,
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 		} as CloudflareEnv,
 		headers: new Headers(),
 		url: new URL("https://api.tedix.test/rpc/tenantMembership"),

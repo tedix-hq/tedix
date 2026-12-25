@@ -4,7 +4,7 @@ import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 
 import { implement } from "@orpc/server";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+
 import {
 	getOrganizationResidencyPolicy,
 	setOrganizationResidencyPolicy,
@@ -21,12 +21,6 @@ import { type BaseContext } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { allowedResidencyProviders } from "../../services/data-residency";
 
-function primaryResidencyDb(context: BaseContext) {
-	return !isD1CoreStore(context.env) || context.env.DB
-		? coreDb(context.env)
-		: context.db;
-}
-
 const os = implement(organizationsContract)
 	.$context<BaseContext>()
 	.use(withAuth)
@@ -34,7 +28,7 @@ const os = implement(organizationsContract)
 export const getDataResidency = os.getDataResidency
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ input, context }) => {
-		const db = primaryResidencyDb(context);
+		const db = context.db;
 		const policy = (await getOrganizationResidencyPolicy(
 			db,
 			requireOrgId(context),
@@ -66,15 +60,11 @@ export const setDataResidency = os.setDataResidency
 			});
 		const member = context.userId
 			? await getMemberByCanonicalUserId(
-					primaryResidencyDb(context),
+					context.db,
 					organizationId,
 					context.userId,
 				)
-			: await getMemberByUserId(
-					primaryResidencyDb(context),
-					organizationId,
-					context.user.sub,
-				);
+			: await getMemberByUserId(context.db, organizationId, context.user.sub);
 		if (
 			member?.status !== "active" ||
 			!["owner", "admin"].includes(member.role)
@@ -103,9 +93,7 @@ export const setDataResidency = os.setDataResidency
 	});
 export const listResidencyProviderCatalog = os.listResidencyProviderCatalog
 	.use(AUTHZ.platformAdmin)
-	.handler(({ context }) =>
-		listResidencyProviders(primaryResidencyDb(context)),
-	);
+	.handler(({ context }) => listResidencyProviders(context.db));
 export const publishResidencyProviderVersion =
 	os.publishResidencyProviderVersion
 		.use(AUTHZ.platformAdmin)

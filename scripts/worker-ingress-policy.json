@@ -18,7 +18,7 @@
 		"kind": "application-authenticated",
 		"workersDev": true,
 		"previewUrls": false,
-		"reason": "Cutover copy Worker; admin routes require the CORE_COPY_ADMIN_TOKEN shared secret and only /healthz is public."
+		"reason": "Postgres administration Worker; admin routes require the CORE_COPY_ADMIN_TOKEN shared secret and only /healthz is public."
 	},
 	{
 		"app": "apps/cms",

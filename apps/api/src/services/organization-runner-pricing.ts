@@ -1,6 +1,5 @@
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { resolveFleetAuthorityDb } from "../lib/fleet-authority";
 import type { BaseContext } from "../rpc/orpc";
@@ -20,8 +19,7 @@ export async function readOrganizationRunnerPolicy(
 	context: BaseContext,
 	organizationId: string | null | undefined,
 ) {
-	if (!organizationId || !context.db || isD1CoreStore(context.env))
-		return undefined;
+	if (!organizationId || !context.db) return undefined;
 	try {
 		const [current] = await listRunnerPolicyRevisions(
 			context.db,

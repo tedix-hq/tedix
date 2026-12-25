@@ -17,6 +17,7 @@ const { admitCodeModeRun, executeMeteredCodeMode } =
 
 const env = {
 	DB: {} as D1Database,
+	CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 	MCP_SUBSCRIPTIONS: {} as DurableObjectNamespace,
 	TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 };

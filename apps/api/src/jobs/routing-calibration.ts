@@ -10,7 +10,6 @@ import {
 	type CalibrationReportRow,
 	type CurrentCalibration,
 } from "@tedix/api-contract/utils/routing-calibration";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import {
@@ -183,7 +182,7 @@ async function calibrationRows(
 
 export async function runRoutingCalibration(
 	db: DbQueryClient,
-	env: { CORE_STORE?: string },
+	_env: { CORE_STORE?: string },
 	now: Date,
 ): Promise<RoutingCalibrationCounts> {
 	const counts: RoutingCalibrationCounts = {
@@ -197,7 +196,7 @@ export async function runRoutingCalibration(
 		maxGapPoints: 0,
 		proposalsClosed: 0,
 	};
-	if (isD1CoreStore(env)) return counts;
+
 	const until = now.toISOString();
 	const since = new Date(now.getTime() - WINDOW_DAYS * DAY_MS).toISOString();
 

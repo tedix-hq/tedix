@@ -34,7 +34,7 @@ migration, and package gates.
 Key principles:
 
 - `apps/api` is the primary consumer. Application code calls direct query leaf
-  modules and does not build shared-D1 statements inline.
+  modules and does not build shared database statements inline.
 - Split domains use `@tedix/db/queries/<domain>/<capability>`; there are no
   query barrels or aggregation facades.
 - Query modules return persistence rows or computed database results. The
@@ -46,8 +46,8 @@ Key principles:
   govern statement and raw-D1 ownership.
 - Wrangler consumes Drizzle's timestamped migration directories directly; the
   append-only integrity manifest pins every applied path and SQL digest.
-- Core Postgres tables are authored in `src/schema-pg/`; the shared D1
-  tables in `src/schema/` keep their D1 consumers until they are retired.
+- Core Postgres tables are authored in `src/schema-pg/`. Keep `src/schema/`
+  for separate SQLite stores, row types and local upgrades.
 - Canonical Tedix principals map to external identity providers through exact
   issuer/subject tuples in `principal_identities`; provider subjects are never
   used as authority without that binding.
@@ -77,14 +77,13 @@ not establish actual provider billing or independent verification.
 
 ### Core store migration
 
-`createCoreStore(env)` from `@tedix/db/core-store/client` selects D1 unless
-`CORE_STORE` is explicitly `"postgres"`. Existing D1 factories and sessions
-keep their behavior. The Postgres branch requires `CORE_HYPERDRIVE`, or on a self-hosted
+`createCoreStore(env)` from `@tedix/db/core-store/client` opens Postgres.
+Set `CORE_STORE` to `postgres` or omit it. The client requires
+`CORE_HYPERDRIVE`, or on a self-hosted
 installation without Hyperdrive the secret `CORE_DATABASE_URL`, read only
 when `CORE_HYPERDRIVE` is absent (`CORE_DATABASE_CACHED_URL` optionally names a
 replica for stale-tolerant reads; unset reads use the primary), and creates
-one node-postgres pool per request (at most 3 connections, one round trip per
-query or atomic batch); call `close()` after the request's queries.
+one Postgres pool per request. Call `close()` after the request's queries.
 Provision that core Hyperdrive with query caching disabled
 (`caching.disabled: true`). Its connection string comes only from the binding.
 `withCachedCoreRead` sends a read to the cached binding or replica. Cache
@@ -97,7 +96,7 @@ This package does not provision bindings or deploy live config.
 ```typescript
 import { createCoreStore } from "@tedix/db/core-store/client";
 
-const core = createCoreStore(env);
+const core = await createCoreStore(env);
 try {
 	// Pass core.db to query owners whose Postgres port is complete.
 } finally {
@@ -211,9 +210,7 @@ digest no longer matches its file. Rows recorded before digests existed have
 no digest and are reported as `unverifiedHistorical`. The tool-metadata publication fence
 reads that ledger through `readMigrationPublicationRevision` in
 `src/queries/migration-inspection.ts`, which returns the
-`core_copy_migrations` head as a `{id, name}` revision. That never matches a
-D1 migration, so the D1 migration command publishes only when the production
-API serves from D1 (`scripts/mcp/publish-migrated-tool-metadata.ts`).
+`core_copy_migrations` head as a `{id, name}` revision.
 
 `pgTableDdl()` preserves the constraints declared by a pg-core table: partial
 and expression indexes, foreign key actions, checks and unique constraints.
@@ -452,15 +449,6 @@ bun run db:migrate:check
 # Custom generation follows the same review-before-record workflow
 bun run db:migrate:generate -- --custom --name custom_change
 bun scripts/migration-integrity.ts --write
-
-# Inspect the configured production database (read-only)
-bun run db:migrate:list
-
-# Compare the declared schema to live D1 without applying changes
-bun run db:drift:check
-
-# Open Drizzle Studio for visual database management
-bun run db:studio
 ```
 
 ### Recovering overwritten tool classes
@@ -500,31 +488,9 @@ dry-run found SQL changes and fails the gate. Drizzle commands run through the
 package-installed binary, never a download-on-demand `bunx` fallback.
 A destructive migration requires maintainer review plus a data-preservation
 and rollback plan; review is not a safety waiver.
-The managed release procedure captures a Time Travel bookmark before writes and
-targets the production database with the production environment's D1-scoped
-credential, runs `PRAGMA optimize` after changes, and requires the exact live
-ledger with no unreviewed schema drift. See the
-[live drift checker](scripts/check-live-drift.ts)
-for the accepted schema differences and verdicts.
-
-## Environment Variables
-
-Required for live D1 inspection, Studio, and authorized migration operations.
-Generation and schema checks run locally without credentials. The live scripts
-(`db:migrate`, `db:migrate:list`, `db:drift:check`, `db:studio`) read these
-from the shell environment; export them (or prefix the command) before running:
-
-```bash
-CLOUDFLARE_ACCOUNT_ID=your-account-id      # Wrangler-backed scripts
-CLOUDFLARE_API_TOKEN=your-d1-scoped-token  # Wrangler-backed scripts
-CLOUDFLARE_D1_DATABASE_ID=your-database-id # db:studio (drizzle-kit d1-http)
-CLOUDFLARE_D1_API_TOKEN=your-api-token     # db:studio; also accepted as the
-                                           # token for the Wrangler scripts
-```
-
-Use the `d1_databases[0].database_id` from this package's `wrangler.jsonc` and
-a token scoped to D1 on that account. Nothing here reads a secret manager;
-supply the values from whichever store your installation uses.
+Core migrations run through the Postgres release procedure. Keep the old
+shared D1 database disconnected. Local upgrades read only a private copy of
+local state and preserve the original files.
 
 ## Architecture
 

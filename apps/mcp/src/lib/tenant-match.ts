@@ -17,9 +17,8 @@
  * Per docs/engineering/platform/auth.md and Descope's own MCP Gateway pattern (one MCP server per
  * tenant), the resource server is the canonical enforcement point.
  */
-import { createDbSession } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "./core-store";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { getApiClient } from "./api-client";
@@ -36,8 +35,8 @@ interface CachedOrgTenant {
 
 /**
  * Outcome of an org-tenant lookup. `resolved: false` means the lookup itself
- * failed (D1 error + API fallback error) — not that the org has no tenant.
- * Failed lookups must never enter the cache: a single transient D1/service
+ * failed (core error + API fallback error) — not that the org has no tenant.
+ * Failed lookups must never enter the cache: a single transient core/service
  * hiccup would otherwise poison this isolate for the full TTL and hard-reject
  * every OAuth request to the app with a false "has no Descope tenant id".
  */
@@ -61,25 +60,13 @@ function normalizeDescopeTenantId(
 	return org?.descopeTenantId ?? org?.descope_tenant_id ?? null;
 }
 
-async function getOrgDescopeTenantIdFromD1(
+async function getOrgDescopeTenantIdFromCore(
 	orgId: string,
 	env: ApiClientFactoryEnv,
 ): Promise<string | null | undefined> {
 	if (!coreStoreReady(env)) return undefined;
 
 	try {
-		// On D1, a replica answers first so the lookup survives primary stalls.
-		// Only a found tenant id is taken from it: an empty or failed answer is
-		// re-read on the primary, because the caller caches it per isolate.
-		if (isD1CoreStore(env)) {
-			const d1 = env.DB as D1Database;
-			const replica = await (async () =>
-				getOrganizationDescopeTenantId(
-					createDbSession(d1, null, "first-unconstrained").db,
-					orgId,
-				))().catch(() => null);
-			if (replica) return replica;
-		}
 		return await getOrganizationDescopeTenantId(coreDb(env), orgId);
 	} catch (error) {
 		console.warn(
@@ -91,7 +78,7 @@ async function getOrgDescopeTenantIdFromD1(
 }
 
 /**
- * Look up an org's `descopeTenantId` by D1 org id. Successful lookups (with or
+ * Look up an org's `descopeTenantId` by org id. Successful lookups (with or
  * without a tenant id) are cached per-isolate; failed lookups are not cached so
  * the next request retries instead of inheriting a poisoned verdict.
  */
@@ -105,9 +92,9 @@ async function getOrgDescopeTenantId(
 	}
 
 	const lookup = await (async (): Promise<OrgTenantLookup> => {
-		const d1TenantId = await getOrgDescopeTenantIdFromD1(orgId, env);
-		if (d1TenantId !== undefined) {
-			return { resolved: true, descopeTenantId: d1TenantId };
+		const coreTenantId = await getOrgDescopeTenantIdFromCore(orgId, env);
+		if (coreTenantId !== undefined) {
+			return { resolved: true, descopeTenantId: coreTenantId };
 		}
 
 		try {

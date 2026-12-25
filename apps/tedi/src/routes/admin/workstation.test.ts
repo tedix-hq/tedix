@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import {
 	createWorkstationLease,
 	type WorkstationLease,
@@ -91,7 +92,6 @@ vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	canonicalCommit: async (_db: unknown, sha: string) => sha,
 	createCommitResolver: () => ({ canonicalCommit: async (sha: string) => sha }),
 }));
-import "@tedix/db/test/register-mocked-d1-client";
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => fakeDb }));
 vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	...(await importOriginal<
@@ -813,7 +813,7 @@ function createTestApp(
 	tediConfigOverrides: Partial<AppEnv["Variables"]["tediConfig"]> = {},
 ) {
 	const f = nativeFixture(tediConfigOverrides);
-	f.env.DB = {} as D1Database;
+	f.env.CORE_DATABASE_URL = "postgres://unused/tedix";
 	return f;
 }
 

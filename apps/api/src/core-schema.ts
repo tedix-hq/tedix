@@ -19,7 +19,6 @@ export async function postgresSchemaIssue(
 	env: CoreStoreEnv,
 	ctx: Pick<ExecutionContext, "waitUntil">,
 ): Promise<SchemaIssue | null> {
-	if (env.CORE_STORE !== "postgres") return null;
 	if (schemaCheck === undefined) {
 		schemaCheck = checkSchema(env, ctx).then((issue) => {
 			schemaCheck =

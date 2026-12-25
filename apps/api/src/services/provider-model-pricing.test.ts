@@ -7,6 +7,7 @@ vi.mock("@tedix/db/client", () => ({
 const tenant = { owner: "tenant" };
 const env = {
 	TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+	CORE_DATABASE_URL: "postgres://unused/tedix",
 	DB: tenant,
 } as never;
 vi.mock("@tedix/db/queries/billing/provider-usage-prices", () => ({

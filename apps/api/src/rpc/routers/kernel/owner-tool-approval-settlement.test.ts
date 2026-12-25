@@ -424,6 +424,7 @@ describe("owner tool approval settlement", () => {
 			env: {
 				...context.env,
 				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 				DB: {},
 				TOOL_SCHEMA_SYNC_WORKFLOW: { create: mocks.queueSync },
 			} as CloudflareEnv,

@@ -57,6 +57,7 @@ vi.mock("../../services/organization-runner-pricing", async (original) => {
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { DbClient } from "@tedix/db/client";
+import * as scope from "@tedix/db/core-store/scope";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode/profiles";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
@@ -90,6 +91,13 @@ type AiRun = (
 
 const coreDatabases = new WeakMap<CloudflareEnv, DbClient>();
 
+beforeEach(() => {
+	const db = vi
+		.spyOn(scope, "coreDb")
+		.mockImplementation((env) => coreDatabases.get(env as CloudflareEnv)!);
+	return () => db.mockRestore();
+});
+
 async function createEnv(run: AiRun = async () => noulAnswers({})): Promise<{
 	env: CloudflareEnv;
 	engine: PostgresTestEngine;
@@ -97,6 +105,7 @@ async function createEnv(run: AiRun = async () => noulAnswers({})): Promise<{
 	const core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG_1, ORG_2);
 	const env = {
+		CORE_DATABASE_URL: core.url,
 		ENVIRONMENT: "test",
 		AI: { run: vi.fn(run) },
 		AI_GATEWAY_LLM_ID: "",

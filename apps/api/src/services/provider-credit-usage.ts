@@ -7,7 +7,6 @@ import {
 import { routeCreditPoolId } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { readBedrockMeterSpend } from "@tedix/db/queries/billing/bedrock-usage";
 import { sumRoutingSpendSince } from "@tedix/db/queries/work-items/routing-outcome-summaries";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
 
@@ -24,8 +23,6 @@ export async function readProviderCreditUsage(
 	now: number,
 	budgetMs?: number,
 ) {
-	// Provider settings are only persisted in the Postgres runner policy.
-	if (isD1CoreStore(context.env)) return [];
 	const reads = new Map<string, ReturnType<typeof sumRoutingSpendSince>>();
 	const routingSpend = (since: string, windowStart: string) => {
 		const key = `${since}/${windowStart}`;

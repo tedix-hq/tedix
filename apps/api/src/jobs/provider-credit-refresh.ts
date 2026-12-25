@@ -35,7 +35,6 @@ import {
 	readAzureCredits,
 } from "../lib/azure-credit-usage";
 import type { DbClient } from "@tedix/db/client";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	appendRunnerPolicyRevision,
 	listCurrentProviderPolicies,
@@ -280,7 +279,7 @@ export async function refreshProviderCreditBalances(
 		unsupported: 0,
 	};
 	// Provider settings are only persisted in the Postgres runner policy.
-	if (isD1CoreStore(env)) return counts;
+
 	let reader = options.reader;
 	if (reader === undefined) {
 		const credentials = bedrockMeterCredentials(env);

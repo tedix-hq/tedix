@@ -75,8 +75,7 @@ export interface TediEnv {
 
 	TEDI_RUNTIME_SERVICE?: Fetcher;
 
-	// Core store bindings (Postgres lane): CORE_STORE=postgres swaps DB for
-	// CORE_HYPERDRIVE; all core access goes through coreDb(env).
+	// Postgres core access goes through coreDb(env).
 	CORE_STORE?: string;
 	CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
 	// Self-host connection string, read only when CORE_HYPERDRIVE is absent.

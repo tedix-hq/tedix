@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { checkLiveDrift, classifyLiveDrift } from "./check-live-drift";
+import { classifyLiveDrift } from "./check-live-drift";
 import { compareSchemaDescriptions } from "./schema-comparison";
 import { buildSchemaDescription } from "./schema-description";
 
@@ -171,23 +171,6 @@ describe("partial index normalization", () => {
 });
 
 describe("live drift verdicts", () => {
-	// Replay the migration chain at collection so shared-machine load does not
-	// run down the timed test for the failing live read.
-	const unreadableOutcome = checkLiveDrift({
-		run: () => {
-			throw new Error("credentials unavailable");
-		},
-	});
-
-	it("warns when the live schema cannot be read and explains how to retry", () => {
-		expect(unreadableOutcome).toMatchObject({
-			verdict: "unverified",
-			message: expect.stringMatching(
-				/credentials unavailable[\s\S]+--sql[\s\S]+CLOUDFLARE_API_TOKEN/,
-			),
-		});
-	});
-
 	it("blocks and names dropped columns, type changes and nullability changes", () => {
 		const id = { ...importId, table_name: "work_items", default_value: null };
 		const org = { ...id, cid: 1, column_name: "org_id", pk: 0 };

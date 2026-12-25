@@ -1,8 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { createCoreStore } from "./client";
 import { coreDb, coreQueryDb } from "./scope";
@@ -546,28 +544,29 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 	});
 });
 
-it("defers missing D1 bindings until a query uses them", async () => {
-	const store = await createCoreStore({});
-	try {
-		for (const db of [store.db, coreDb({}), coreQueryDb({})])
-			await expect((async () => db.all(sql`SELECT 1`))()).rejects.toThrow();
-	} finally {
-		await store.close();
-	}
+it("never falls back to a legacy binding when Postgres is missing", async () => {
+	const env = {
+		get DB(): D1Database {
+			throw new Error("backup accessed");
+		},
+	};
+	await expect(createCoreStore(env)).rejects.toThrow(
+		"requires CORE_HYPERDRIVE",
+	);
+	await expect(createCoreStore({ CORE_STORE: "d1" })).rejects.toThrow(
+		"Unknown CORE_STORE",
+	);
+	for (const read of [coreDb, coreQueryDb])
+		expect(() => read(env)).toThrow("withCoreStore");
 });
 
-it("defaults to D1 and refuses a Postgres selection without its binding", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	const env = { DB: createD1Facade(sqlite) };
-	const store = await createCoreStore(env);
+it("defaults to the self-hosted Postgres connection without a selector", async () => {
+	const store = await createCoreStore({
+		CORE_DATABASE_URL: "postgres://localhost/unused",
+	});
 	try {
-		expect(coreStore(store.db)).toBe("d1");
-		expect(await store.db.all(sql`SELECT 1 AS value`)).toEqual([{ value: 1 }]);
-		await expect(
-			createCoreStore({ ...env, CORE_STORE: "postgres" }),
-		).rejects.toThrow("requires CORE_HYPERDRIVE");
+		expect(coreStore(store.db)).toBe("postgres");
 	} finally {
 		await store.close();
-		sqlite.close();
 	}
 });

@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/billing/stripe-webhook-lease", () => ({
 vi.mock("../lib/stripe", () => ({ getStripe: vi.fn() }));
 
 const env = {
-	DB: {} as D1Database,
+	CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 	TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 	TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 	TEDIX_STRIPE_MODE: "test",

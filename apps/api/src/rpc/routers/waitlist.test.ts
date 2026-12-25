@@ -35,6 +35,7 @@ function waitlistClient(managementKey?: string) {
 			env: {
 				...context.env,
 				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 				DB: {} as D1Database,
 				DESCOPE_MANAGEMENT_KEY: managementKey,
 			},

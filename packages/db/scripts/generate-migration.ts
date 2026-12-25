@@ -338,11 +338,9 @@ export function generatePostgresMigration(argv: string[]): void {
 		["run", "generate:migrations"],
 		coreCopy,
 	);
-	runStep("core-copy plan", ["run", "generate:plan"], coreCopy);
 	const changed = [
 		"apps/api/src/core-schema-migrations.generated.ts",
 		"apps/core-copy/src/migrations.generated.ts",
-		"apps/core-copy/src/plan.generated.ts",
 		...(response.status === "ok" && response.migration_path
 			? [
 					path.relative(

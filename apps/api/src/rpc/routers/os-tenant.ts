@@ -1,4 +1,3 @@
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { resolveOrganizationHostname } from "@tedix/db/queries/organization-domains";
 import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { implement } from "@orpc/server";
@@ -64,12 +63,7 @@ const resolve = service.resolve.handler(async ({ input, context }) => {
 const resolveHostname = service.resolveHostname.handler(
 	async ({ input, context }) => {
 		const row = await readTenant("resolve_hostname", () =>
-			resolveOrganizationHostname(
-				!isD1CoreStore(context.env) || context.env.DB
-					? coreDb(context.env)
-					: context.db,
-				input.hostname,
-			),
+			resolveOrganizationHostname(context.db, input.hostname),
 		);
 		return {
 			provisioned: Boolean(row),

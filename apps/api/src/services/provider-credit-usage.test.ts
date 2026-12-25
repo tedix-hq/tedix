@@ -10,7 +10,6 @@ vi.mock("@tedix/db/queries/billing/bedrock-usage", () => ({
 vi.mock("@tedix/db/queries/work-items/routing-outcome-summaries", () => ({
 	sumRoutingSpendSince: mocks.routing,
 }));
-vi.mock("@tedix/db/core-store/scope", () => ({ isD1CoreStore: () => false }));
 vi.mock("@tedix/api-contract/utils/runner-provider-resolution", () => ({
 	routeCreditPoolId: (_: unknown, row: { provider: string }) => row.provider,
 }));

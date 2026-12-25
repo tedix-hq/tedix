@@ -56,6 +56,7 @@ beforeEach(async () => {
 		env: {
 			DB: {},
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 			GIT_SHA: "a".repeat(40),
 		},
 	} as unknown as BaseContext;

@@ -90,7 +90,9 @@ describe("billing wallet", () => {
 		// Keep "now" inside the snapshot's billing period whatever the real date.
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime("2026-11-15T00:00:00.000Z");
-		wallet = new BillingWallet(fakeStorage(), { DB: {} as D1Database });
+		wallet = new BillingWallet(fakeStorage(), {
+			CORE_DATABASE_URL: "postgres://unused/tedix",
+		});
 	});
 	afterEach(() => {
 		vi.useRealTimers();
@@ -222,7 +224,9 @@ describe("billing wallet", () => {
 	});
 	it("posts a settled model call to the pool within a minute, also when it settles during a flush", async () => {
 		const storage = fakeStorage();
-		wallet = new BillingWallet(storage, { DB: {} as D1Database });
+		wallet = new BillingWallet(storage, {
+			CORE_DATABASE_URL: "postgres://unused/tedix",
+		});
 		const alarmDelay = async () => (await storage.getAlarm())! - Date.now();
 		await holdForWork("first");
 		await holdForWork("second");
@@ -322,13 +326,13 @@ describe("billing wallet", () => {
 			VALUES ('old-run', 'member-1', 1, 1100000, '2026-11-01', '2026-12-01', ${Date.now()});
 			INSERT INTO wallet_budget_spend VALUES ('budget-1', 2000000);`);
 		const adopted = new BillingWallet(fakeStorage(db), {
-			DB: {} as D1Database,
+			CORE_DATABASE_URL: "postgres://unused/tedix",
 		});
 		expect(
 			adopted.settle({ eventId: "old-run", anonymousLoads: 1, namedLoads: 0 }),
 		).toEqual({ ok: true });
 		const reopened = new BillingWallet(fakeStorage(db), {
-			DB: {} as D1Database,
+			CORE_DATABASE_URL: "postgres://unused/tedix",
 		});
 		expect(reopened.budgetSpend({ budgetIds: ["budget-1"] })).toEqual({
 			"budget-1": 2000000,

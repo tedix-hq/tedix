@@ -10,6 +10,7 @@ const queued: unknown[] = [];
 const env = {
 	ENVIRONMENT: "test",
 	TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+	CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 	// Co-located fleet authority only checks that a database is bound.
 	DB: {},
 	TOOL_SCHEMA_SYNC_WORKFLOW: {

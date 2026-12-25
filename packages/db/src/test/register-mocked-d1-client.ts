@@ -1,17 +1,23 @@
-import { beforeAll } from "vite-plus/test";
+import { vi } from "vite-plus/test";
 import { createDbClient } from "../client";
-import {
-	loadedD1ClientFactory,
-	registerD1ClientFactory,
-} from "../d1-client-factory";
+import type { CoreStoreEnv } from "../core-store/client";
 
-beforeAll(() => {
-	// A full client mock replaces the module's normal factory registration.
-	if (loadedD1ClientFactory()) return;
-	registerD1ClientFactory({
-		createDbClient,
-		createDbSession() {
-			throw new Error("This test fixture does not provide a D1 session");
-		},
-	});
+// Route unit tests supply a client double and invoke handlers outside a Worker.
+vi.mock("../core-store/scope", async (original) => {
+	const scope = await original<typeof import("../core-store/scope")>();
+	const client = (env: CoreStoreEnv) => createDbClient(env.DB as D1Database);
+	return {
+		...scope,
+		coreDb: client,
+		coreQueryDb: client,
+		scopedCoreQueryDb: vi.fn(() => client({})),
+	};
 });
+
+vi.mock("../core-store/client", async (original) => ({
+	...(await original<typeof import("../core-store/client")>()),
+	createCoreStore: async (env: CoreStoreEnv) => ({
+		db: createDbClient(env.DB as D1Database),
+		close: async () => {},
+	}),
+}));

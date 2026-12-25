@@ -7,12 +7,9 @@
  * Archives go to the private tedi bucket under `d1-archive/v1/`; the
  * `move_to_logs_db` mode also needs the optional `LOGS_DB` binding.
  *
- * The same tick measures both databases and raises the size alert
+ * The same tick measures the logs database and raises the size alert
  * (`lib/d1-size-health.ts`), so the alert runs exactly as often as the job
  * that can relieve it.
- *
- * Table retention runs on either core store. With `CORE_STORE=postgres` only
- * the main D1 size probe is skipped.
  */
 
 import {
@@ -21,7 +18,7 @@ import {
 	safeExceptionTopology,
 } from "../lib/safe-log-metadata";
 
-import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { readD1SizeBytes } from "@tedix/db/queries/d1-size/size-probe";
 import { pruneExpiredConnectionConnectTickets } from "@tedix/db/queries/connection-connect-tickets";
 import { pruneExpiredMcpTasks } from "@tedix/db/queries/mcp-tasks";
@@ -209,21 +206,13 @@ function d1RetentionCounts(
 	};
 }
 
-/** Measure main and logs D1, reconcile the size alerts, report megabytes. */
+/** Measure logs D1, reconcile the size alerts, report megabytes. */
 export async function runD1SizeCheck(
 	env: Pick<CloudflareEnv, "DB" | "CORE_STORE"> & D1SizeAlertEnv,
 	nowIso: string,
 ): Promise<Record<string, number>> {
 	const logs = logsDatabase(env);
 	const probes: D1SizeProbe[] = [
-		...(isD1CoreStore(env)
-			? [
-					{
-						store: "main" as const,
-						bytes: await readD1SizeBytes(coreQueryDb(env)),
-					},
-				]
-			: []),
 		...(logs
 			? [
 					{

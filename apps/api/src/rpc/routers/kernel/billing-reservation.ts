@@ -7,7 +7,7 @@ import {
 	AuthorizeRuntimeInferenceResponseSchema,
 	RuntimeEntitlementDenialCodeSchema,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import type { z } from "zod";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { walletRpc } from "../../../lib/wallet-rpc";
@@ -144,7 +144,7 @@ export async function reserveKernelBilling(
 			message: "Kernel paid inference requires organization attribution",
 		});
 	}
-	if (isD1CoreStore(env) && !env.DB) {
+	if (!scopedCoreQueryDb()) {
 		throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 			message: "Kernel paid inference requires the selected core store",
 		});

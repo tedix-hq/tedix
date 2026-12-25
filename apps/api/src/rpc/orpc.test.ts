@@ -3,10 +3,9 @@ import { call, os, ValidationError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
-import { loadD1ClientFactory } from "@tedix/db/d1-client-factory";
+import * as coreScope from "@tedix/db/core-store/scope";
 import {
 	afterEach,
-	beforeAll,
 	beforeEach,
 	describe,
 	expect,
@@ -117,8 +116,6 @@ vi.mock(
 );
 
 describe("OS share recipient authorization", () => {
-	beforeAll(() => loadD1ClientFactory());
-
 	const source = {
 		workspaceResourceId: "00000000-0000-4000-8000-000000000001",
 		workspaceId: "00000000-0000-4000-8000-000000000002",
@@ -139,9 +136,8 @@ describe("OS share recipient authorization", () => {
 		requiredScopes: JSON.stringify(source.requiredScopes),
 	};
 
-	const session = { batch: vi.fn(), getBookmark: () => null, prepare: vi.fn() };
 	const env = {
-		DB: { withSession: () => session } as unknown as D1Database,
+		CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 		ENVIRONMENT: "development",
 		DESCOPE_PROJECT_ID: "local-development-disabled",
 		TEDIX_LOCAL_DEMO_ENABLED: "true",
@@ -158,6 +154,9 @@ describe("OS share recipient authorization", () => {
 	};
 
 	beforeEach(() => {
+		const client = vi
+			.spyOn(coreScope, "coreDb")
+			.mockReturnValue({} as BaseContext["db"]);
 		shareAuthMocks.getWorkspaceResource.mockReset().mockResolvedValue(resource);
 		shareAuthMocks.resolveAvailability.mockReset().mockResolvedValue({
 			status: "available",
@@ -167,6 +166,7 @@ describe("OS share recipient authorization", () => {
 		shareAuthMocks.resolveUserTenantIdentityContext
 			.mockReset()
 			.mockResolvedValue(member);
+		return () => client.mockRestore();
 	});
 
 	const share = { organizationId: "org-1", role: "use" } as const;

@@ -6,11 +6,6 @@
  * on the Postgres core store never build a relational D1 client, so they use
  * this module instead and leave `client.ts` unevaluated. `client.ts` registers
  * its factories here when it loads.
- *
- * `core-store/scope.ts` starts loading `client.ts` when it is evaluated, so a
- * synchronous `coreDb` outside a scope keeps working on D1. A Worker whose
- * every D1 access runs inside `withCoreStore`, which loads the client first,
- * calls `loadD1ClientOnDemand()` before importing the scope to skip that.
  */
 import type { createDbClient, createDbSession } from "./client";
 
@@ -36,19 +31,9 @@ export interface D1ClientFactory {
 }
 
 let factory: D1ClientFactory | undefined;
-let onDemand = false;
 
 export function registerD1ClientFactory(loaded: D1ClientFactory): void {
 	factory = loaded;
-}
-
-export function loadD1ClientOnDemand(): void {
-	onDemand = true;
-}
-
-/** Start loading `client.ts` unless this Worker loads it on demand. */
-export function preloadD1ClientFactory(): void {
-	if (!onDemand && !factory) void loadD1ClientFactory().catch(() => {});
 }
 
 export function loadedD1ClientFactory(): D1ClientFactory | undefined {
@@ -59,7 +44,7 @@ export function loadedD1ClientFactory(): D1ClientFactory | undefined {
 export function d1ClientFactory(): D1ClientFactory {
 	if (!factory)
 		throw new Error(
-			"@tedix/db/client is not loaded: run D1 work inside withCoreStore or await loadD1ClientFactory()",
+			"@tedix/db/client is not loaded: await loadD1ClientFactory()",
 		);
 	return factory;
 }

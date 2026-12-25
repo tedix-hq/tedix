@@ -15,13 +15,13 @@ belongs and the traps that are not visible from the code.
 
 ## Storage Roles
 
-| Store                 | Holds                                                                             |
-| --------------------- | --------------------------------------------------------------------------------- |
-| Shared D1             | Tenant facts, lifecycle, identity, governance, Work Items, decisions              |
-| R2 / Artifacts        | Large immutable payloads (source snapshots, traces, transcripts) referenced by D1 |
-| Durable Object SQLite | Private state of one DO/Agent instance; a separate consistency boundary           |
-| Agent Memory          | Per-tedi semantic recall over eligible D1 facts; bounded, untrusted               |
-| Neo4j                 | Rebuildable, organization-scoped relationship read model                          |
+| Store                 | Holds                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| Postgres              | Tenant facts, lifecycle, identity, governance, Work Items, decisions                    |
+| R2 / Artifacts        | Large immutable payloads (source snapshots, traces, transcripts) referenced by Postgres |
+| Durable Object SQLite | Private state of one DO/Agent instance; a separate consistency boundary                 |
+| Agent Memory          | Per-tedi semantic recall over eligible Postgres facts; bounded, untrusted               |
+| Neo4j                 | Rebuildable, organization-scoped relationship read model                                |
 
 Workstation checkouts and runtime-local files are scratch, not memory. External
 systems stay federated when their APIs can answer live. Semantic recall and
@@ -102,29 +102,29 @@ Principal ids never change on rename, so grants stay attached.
 platform jobs and admins write them. Per-organization `apps` rows execute by
 shape:
 
-| Condition                              | Execution                                     |
-| -------------------------------------- | --------------------------------------------- |
-| `app_tools` rows present               | One `ToolHandler` per row                     |
-| No rows, `mcpConfig.aggregateApps` set | Composes source apps with policy overlays     |
-| `upstreamMcpUrl` set, no rows          | Rejected until tools are forked into a D1 row |
+| Condition                              | Execution                                           |
+| -------------------------------------- | --------------------------------------------------- |
+| `app_tools` rows present               | One `ToolHandler` per row                           |
+| No rows, `mcpConfig.aggregateApps` set | Composes source apps with policy overlays           |
+| `upstreamMcpUrl` set, no rows          | Rejected until tools are forked into a Postgres row |
 
-The MCP runtime serves D1 rows and never delegates a whole app to an upstream
+The MCP runtime serves Postgres rows and never delegates a whole app to an upstream
 URL. `input_schema` is required and always a root object; schema provenance
 columns record where each schema came from. Change schemas through the sync
-workflow or app-tool API, not by editing D1. See [MCP runtime](../mcp/runtime.md).
+workflow or app-tool API. See [MCP runtime](../mcp/runtime.md).
 
 ## Graph Projection
 
-D1 is the source; Neo4j is rebuildable.
+Postgres is the source; Neo4j is rebuildable.
 
-- `graph_projection_outbox` is written in the same batch as the D1 change.
-  Upserts rehydrate current D1 state; deletes are tombstone hints.
+- `graph_projection_outbox` is written in the same batch as the Postgres change.
+  Upserts rehydrate current Postgres state; deletes are tombstone hints.
 - One per-organization cursor in `graph_projection_consumers`, advanced only by
   the lease holder. The consumer never skips past a predecessor waiting on
   retry; a poisoned event is skipped with a degraded reason, never reported as
   projected. Cron and manual triggers are hints; outbox and cursor define order.
 - `graph_projection_readiness` admits graph reads only after a full repair, an
-  empty backlog, and D1/Neo4j count parity (GDS reads also need a matching
+  empty backlog, and Postgres/Neo4j count parity (GDS reads also need a matching
   watermark).
 
 ## D1 Traps
@@ -146,7 +146,7 @@ D1 is the source; Neo4j is rebuildable.
   module.
 - `text(..., { enum })` is TypeScript-only, so enum changes need no migration.
   A TS `.default(sql...)` applies only when an insert omits the column; if live
-  DDL differs, raw inserts diverge (`db:drift:check` catches it).
+  DDL differs, raw inserts diverge.
 - Tests use `createD1Facade()` over `createMigratedSqlite()`, so new tables
   and triggers reach every suite; `bun run lint:d1` flags duplicate joined output names statically. A green
   `lint:repo` proves call sites are registered, not that tenant scope or
@@ -172,7 +172,6 @@ bun packages/db/scripts/migration-integrity.ts --write   # record after review
 bun run db:migrate:check   # schema, history, digests, gates, D1 chain rehearsal
                            # (pending delta on a verified snapshot, or full
                            # empty-D1 replay when no cache is configured)
-bun run db:drift:check     # read-only declared-vs-live comparison
 ```
 
 - `packages/db/migration-integrity.json` pins each path and SHA-256; history is
@@ -189,10 +188,5 @@ bun run db:drift:check     # read-only declared-vs-live comparison
   disablement always refuses.
 - These gates judge only migrations after `APPLIED_BASELINE`
   (`packages/db/scripts/check-migrations.ts`).
-- `db:drift:check` reports `current`, `acknowledged`, `drift` (fails), or
-  `unverified` (warns). Acknowledged differences live in
-  `packages/db/scripts/schema-acknowledgements.ts`; a stale entry fails.
 
-Production applies run before Worker deploys and record a D1 Time Travel
-bookmark first. Wrangler rolls back a failing migration; a migration that
-succeeded with wrong effects needs a manual Time Travel restore.
+Ship applies the Postgres schema before deploying Workers. Keep the old shared D1 database disconnected.

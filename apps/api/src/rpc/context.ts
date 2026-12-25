@@ -11,7 +11,7 @@
  * runs ~0.9 req/s, so isolates evict constantly and a large share of requests
  * pay that cost (cpu p50 2,200-2,800ms in low-traffic windows vs 10-17ms warm).
  *
- * `createContext` never needed any of it — a D1 session and the request, that
+ * `createContext` never needed any of it — a scoped client and the request, that
  * is all. Keeping it here also keeps it SYNCHRONOUS, which matters: the DO's
  * `turnContext()` is a sync method used in expression position at 11 call
  * sites, so making it async would ripple through the whole class.
@@ -34,7 +34,7 @@ import {
 } from "@tedix/db/identity-routing-cache";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { createR2ParquetLogArchiveSource } from "../services/r2-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
 
@@ -43,52 +43,10 @@ import type { ApiKeyPurpose } from "@tedix/api-contract/schemas/organization-api
 import type { JWTPayload } from "@tedix/auth/types";
 import type { createDbClient, DbSession } from "@tedix/db/client";
 import {
-	type D1SessionConstraint,
-	D1_BOOKMARK_HEADER,
-	d1ClientFactory,
-} from "@tedix/db/d1-client-factory";
-import {
 	configureLogArchives,
 	configureLogStore,
 	getLogStores,
 } from "@tedix/db/log-stores";
-
-/**
- * Read-only procedures on the per-agent-call path whose first query may go to
- * a D1 read replica. Each runs on every MCP call (grant check) or every MCP
- * surface rebuild (discovery), so when the primary is saturated by heavy
- * scans these are the reads that should not queue behind it.
- *
- * Replication state is an operator setting on the database. When disabled,
- * `first-unconstrained` still routes to the primary. When enabled, these
- * procedures may observe replica lag; session and tenant resolution retry a
- * negative answer on the primary. Writes always go to the primary, and the
- * session keeps them read-your-own-writes.
- */
-export const D1_REPLICA_READ_RPC_PATHS: ReadonlySet<string> = new Set([
-	"/rpc/externalAgentIdentity/resolveSessionAuth",
-	"/rpc/osTenant/resolve",
-	"/v1/external-agents/internal/session-auth",
-	"/v1/os-tenant/resolve",
-	"/rpc/organizations/verifyMultiOrgMcpGrant",
-	"/rpc/apps/getBySlugWithTools",
-	"/rpc/apps/getBySlugsWithTools",
-	"/rpc/apps/getByDomain",
-	"/rpc/tedis/listRuntimeMetaBySlugs",
-	"/rpc/skills/listByApp",
-	"/rpc/skills/listSummariesByApps",
-]);
-
-/** How a request's D1 session picks its first query's target. */
-export function d1SessionConstraintFor(request: Request): D1SessionConstraint {
-	try {
-		return D1_REPLICA_READ_RPC_PATHS.has(new URL(request.url).pathname)
-			? "first-unconstrained"
-			: "first-primary";
-	} catch {
-		return "first-primary";
-	}
-}
 
 /** Canonical request-auth discriminator after edge authentication succeeds. */
 export type ApiAuthType =
@@ -117,11 +75,7 @@ export interface BaseContext {
 		actor: import("@tedix/api-contract/schemas/workspace-connection-read").WorkspaceConnectionActor;
 		toolRowId: string;
 	};
-	/**
-	 * The D1 bookmark for this request's session, or null before any query ran.
-	 * Echo it on the response in `x-d1-bookmark` so a caller can chain sequential
-	 * consistency across requests once read replication is enabled.
-	 */
+	/** Postgres requests return null and never echo a legacy bookmark. */
 	dbBookmark?: () => string | null;
 	dbMetrics?: DbSession["metrics"];
 	/** `Server-Timing` entries a procedure adds, e.g. `app-runtime;dur=812`. */
@@ -141,7 +95,7 @@ export interface BaseContext {
 	userId?: string;
 	/** Active membership kind read during this request's JWT authentication. */
 	userMembershipKind?: "human" | "external_agent" | "browser_agent";
-	/** Live policy row fetched in the same D1 batch as this request's identity. */
+	/** Live policy row fetched in the same batch as this request's identity. */
 	agentReviewProject?: {
 		id: string;
 		project: import("@tedix/db/schema/projects").Project | undefined;
@@ -150,7 +104,7 @@ export interface BaseContext {
 	browserAgentSeat?: import("@tedix/api-contract/schemas/browser-agent-seat").BrowserAgentSeat;
 	/** Bounded external-provider API scopes; absent on the default Descope path. */
 	oidcScopes?: string[];
-	/** Organization ID (D1 UUID) resolved from Descope tenant id */
+	/** Organization ID resolved from Descope tenant id */
 	organizationId?: string;
 	/** Membership loaded by authentication, bound to this organization and subject. */
 	organizationMembership?: {
@@ -172,7 +126,7 @@ export interface BaseContext {
 	/** Gateway-verified approver, restricted to this exact tool dispatch. */
 	approvedToolUserId?: string;
 	/**
-	 * Additive permission grants stored on this member's D1 row, on top of what
+	 * Additive permission grants stored on this member's row, on top of what
 	 * `userRole` implies (`organization_members.custom_permissions`).
 	 *
 	 * Loaded from the SAME member row that resolves `userRole`, so it costs no
@@ -189,7 +143,7 @@ export interface BaseContext {
 	 * The token's `roles`/`permissions` claims are scoped to `dct`, so they are
 	 * NOT valid here: authorization must rely solely on the resolved-org
 	 * membership role (`userRole`). `assertUserPermissions` ignores token claims
-	 * when this is set. Org context is only granted at all when a real D1
+	 * when this is set. Org context is only granted when an active
 	 * membership in the resolved org was found.
 	 */
 	crossTenantOverrideActive?: boolean;
@@ -251,7 +205,7 @@ export interface BaseContext {
 	 * Present when authenticated via API key (X-API-Key header)
 	 */
 	apiKey?: {
-		/** API key ID (D1 UUID) */
+		/** API key ID */
 		id: string;
 		/** Organization ID owning this key */
 		organizationId: string;
@@ -279,27 +233,9 @@ export function createContext(
 	env: CloudflareEnv,
 	waitUntil?: (promise: Promise<unknown>) => void,
 ): BaseContext {
-	// Wait for the matched procedure's metadata before choosing the first query
-	// target. Non-HTTP callers retain the conservative path-based default.
-	let session: DbSession | undefined;
-	const getSession = () => {
-		if (!session) {
-			// The request's D1 core-store scope has loaded the D1 client.
-			session = d1ClientFactory().createDbSession(
-				env.DB,
-				request.headers.get(D1_BOOKMARK_HEADER),
-				context.dbReadOnly
-					? "first-unconstrained"
-					: d1SessionConstraintFor(request),
-			);
-			configureLogStore(session.db, env);
-		}
-		return session;
-	};
 	const context: BaseContext = {
 		env,
 		get db() {
-			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
 			// Runner policy already uses Postgres. Read its caller's identity there
 			// too: a KV hit can otherwise wait on the deletion ledger.
@@ -327,10 +263,7 @@ export function createContext(
 			}
 			return db;
 		},
-		dbBookmark: () => session?.getBookmark() ?? null,
-		get dbMetrics() {
-			return isD1CoreStore(env) ? getSession().metrics : undefined;
-		},
+		dbBookmark: () => null,
 		serverTiming: [],
 		headers: request.headers,
 		serviceBindingPrincipal: getServiceBindingPrincipal(request),

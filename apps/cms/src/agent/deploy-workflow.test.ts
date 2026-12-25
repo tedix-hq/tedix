@@ -1,6 +1,3 @@
-// Load the D1 client with the file: the first withCoreStore otherwise waits for
-// this import inside a test's own timeout.
-import "@tedix/db/test/register-mocked-d1-client";
 import * as candidates from "./theme-candidate";
 import * as publishing from "./deploy-publish";
 import { getCmsSiteById } from "@tedix/db/queries/cms-sites/records";
@@ -100,6 +97,7 @@ function workflowFixture(siteId?: string) {
 	const get = vi.fn(async () => null);
 	const put = vi.fn(async (_key: string, _body: unknown) => undefined);
 	const env = {
+		CORE_DATABASE_URL: "postgres://unused/tedix",
 		DB: {},
 		SITE_BUILDER_STORAGE: { get, put },
 		CMS_DISPATCH: {
@@ -109,6 +107,7 @@ function workflowFixture(siteId?: string) {
 	};
 	const workflow = Object.create(DeployWorkflow.prototype) as DeployWorkflow;
 	Object.defineProperty(workflow, "env", { value: env });
+	Object.defineProperty(workflow, "ctx", { value: { waitUntil: vi.fn() } });
 	const event = {
 		instanceId: "cms-deploy-acme-test",
 		payload: {
@@ -410,12 +409,12 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 	it("rejects slow preparation before launching the native Astro process", async () => {
 		const { workflow, event } = workflowFixture("site-original");
 		vi.mocked(runCmsSandboxBuildToCompletion).mockClear();
-		vi.mocked(getSiteBuilderSandbox).mockReturnValue(buildSandbox() as never);
 		trackPermits();
-		const clock = vi
-			.spyOn(Date, "now")
-			.mockImplementationOnce(() => 0)
-			.mockImplementation(() => CMS_BUILD_PREPARATION_BUDGET_MS + 1);
+		const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+		vi.mocked(getSiteBuilderSandbox).mockImplementationOnce(() => {
+			clock.mockReturnValue(CMS_BUILD_PREPARATION_BUDGET_MS + 1);
+			return buildSandbox() as never;
+		});
 		try {
 			await expect(
 				workflow.run(event as never, stepThrough("build-theme") as never),

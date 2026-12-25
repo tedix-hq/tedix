@@ -1,31 +1,13 @@
 import type { Env } from "./env.ts";
 import { hyperdriveQuery } from "./hyperdrive-query.ts";
 
-const actions = [
-	"acquire",
-	"activate",
-	"assert",
-	"deactivate",
-	"inspect",
-	"release",
-] as const;
+const actions = ["acquire", "assert", "inspect", "release"] as const;
 type Action = (typeof actions)[number];
 
 const state = "public.ship_lock_state";
 // Row locking requires a writable primary; the STABLE recovery check also
 // excludes these SELECTs from Hyperdrive's immutable-query cache.
 const primary = "singleton AND NOT pg_is_in_recovery()";
-
-// Temporary: turns grants on, or off again before the first grant. The values
-// name what the operator must have checked, because this Worker cannot see D1.
-const confirmations = {
-	activate: "d1-fence-verified",
-	deactivate: "before-first-grant",
-} as const;
-
-function isSwitch(action: Action): action is keyof typeof confirmations {
-	return Object.hasOwn(confirmations, action);
-}
 
 export function shipLockAction(path: string) {
 	return actions.find((action) => path === `/ship-lock/${action}`);
@@ -79,17 +61,6 @@ function tuple(value: unknown) {
 
 function statement(action: Action, body: unknown) {
 	if (!object(body)) return;
-	if (isSwitch(action)) {
-		if (!exactKeys(body, ["confirm"]) || body.confirm !== confirmations[action])
-			return;
-		const [to, from] =
-			action === "activate" ? ["true", "NOT active"] : ["false", "active"];
-		return {
-			sql: `UPDATE ${state} SET active = ${to} WHERE ${primary} AND ${from}
-				AND NOT ever_granted AND holders = '{}'::jsonb RETURNING active`,
-			params: [],
-		};
-	}
 	if (action === "inspect") {
 		if (!exactKeys(body, ["surface"]) || !surface(body.surface)) return;
 		return {
@@ -160,15 +131,6 @@ export async function handleShipLock(
 		try {
 			const { rows } = await query(command.sql, command.params);
 			if (rows.length === 1) return reply(200, rows[0]);
-			if (isSwitch(action) && !rows.length) {
-				const flags = await query(
-					`SELECT active, ever_granted FROM ${state} WHERE ${primary} FOR SHARE`,
-					[],
-				);
-				return flags.rows.length === 1
-					? reply(409, { error: "switch_refused", ...flags.rows[0] })
-					: reply(503, { error: "lock_unavailable" });
-			}
 			if (action !== "inspect" && !rows.length)
 				return reply(409, { error: "not_owned_or_disabled" });
 		} finally {

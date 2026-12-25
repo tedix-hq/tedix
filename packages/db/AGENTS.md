@@ -5,7 +5,7 @@ owning schema, query module and tests before changing persistence behavior.
 
 ## Ownership
 
-- This package owns the core Postgres schema, the shared platform D1 schema,
+- This package owns the core Postgres schema, SQLite store schemas,
   Drizzle client factories, relations, query statements, and persistence
   result types.
 - Applications own authentication, input validation, orchestration, and API
@@ -90,8 +90,9 @@ owning schema, query module and tests before changing persistence behavior.
   example or use a direct apply to bypass the release procedure.
 
 Use the existing database fixture to exercise queries whose behavior
-depends on tenant scope, write semantics, or result ordering. Use the D1
-facade for batch behavior.
+depends on tenant scope, write semantics, or result ordering. Exercise core
+batches on Postgres. Reserve the D1 facade for separate SQLite stores.
+Never point a migration, test or recovery command at the old shared D1 database.
 
 The core Postgres schema is authored in `src/schema-pg/core.ts`; edit it
 directly. For a schema change run

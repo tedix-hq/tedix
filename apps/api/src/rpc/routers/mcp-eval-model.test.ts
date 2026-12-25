@@ -15,6 +15,7 @@ const context = {
 	env: {
 		DB: {},
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+		CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 		MCP_EVAL_WORKFLOW: { create: mocks.workflow },
 	},
 	headers: new Headers(),

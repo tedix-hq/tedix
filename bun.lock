@@ -198,7 +198,6 @@
         "@tedix/db": "workspace:*",
         "@tedix/deploy-values": "workspace:*",
         "@tedix/worker-kit": "workspace:*",
-        "drizzle-orm": "catalog:",
         "postgres": "^4.3.0",
       },
       "devDependencies": {

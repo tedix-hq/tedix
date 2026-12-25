@@ -92,7 +92,7 @@ describe("GitHub credential authority", () => {
 			request(),
 			undefined,
 			{
-				DB: {} as D1Database,
+				CORE_DATABASE_URL: "postgres://unused/tedix",
 				ENVIRONMENT: "test",
 			} as never,
 		);
@@ -121,7 +121,7 @@ describe("GitHub credential authority", () => {
 			request(body),
 			undefined,
 			{
-				DB: {} as D1Database,
+				CORE_DATABASE_URL: "postgres://unused/tedix",
 				ENVIRONMENT: "test",
 			} as never,
 		);
@@ -136,7 +136,7 @@ describe("GitHub credential authority", () => {
 			request(),
 			undefined,
 			{
-				DB: {} as D1Database,
+				CORE_DATABASE_URL: "postgres://unused/tedix",
 				ENVIRONMENT: "test",
 			} as never,
 		);
@@ -189,7 +189,7 @@ describe("GitHub credential authority", () => {
 				request(),
 				undefined,
 				{
-					DB: {} as D1Database,
+					CORE_DATABASE_URL: "postgres://unused/tedix",
 					ENVIRONMENT: "test",
 				} as never,
 			);

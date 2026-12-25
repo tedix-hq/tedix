@@ -8,7 +8,6 @@ import {
 	platformRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
@@ -30,8 +29,6 @@ export const getRunnerPolicy = os.getRunnerPolicy
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
-		if (isD1CoreStore(context.env))
-			return { current: null, inherited: platformRunnerPolicy };
 		const current = await readCurrentRunnerPolicy(
 			context.db,
 			organizationId,
@@ -60,7 +57,6 @@ export const policyHistory = os.listRunnerPolicyRevisions
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
-		if (isD1CoreStore(context.env)) return { revisions: [] };
 		return {
 			revisions: await listRunnerPolicyRevisions(
 				context.db,
@@ -150,10 +146,6 @@ export const setRunnerPolicy = os.setRunnerPolicy
 			context,
 			true,
 		);
-		if (isD1CoreStore(context.env))
-			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-				message: "Runner policy requires the Postgres core store",
-			});
 		const policy = input.policy;
 		const conflict = () =>
 			baseErrorConstructors.CONFLICT({
@@ -196,10 +188,6 @@ export const restoreRunnerProviders = os.restoreRunnerProviders
 			context,
 			true,
 		);
-		if (isD1CoreStore(context.env))
-			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-				message: "Runner policy requires the Postgres core store",
-			});
 		const conflict = () =>
 			baseErrorConstructors.CONFLICT({
 				message:

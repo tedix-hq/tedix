@@ -19,7 +19,6 @@ import {
 import { GatewayVerificationGrantSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { requireOrgId } from "../org-scope";
 import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { withAuthorization } from "../orpc-authorization";
@@ -41,7 +40,7 @@ export const importOpenCodeGateways = os.importOpenCodeGateways
 			});
 		const { organizationId, updatedBy } = await requireOwner(context, true);
 		const masterKey = context.env.SECRETS_MASTER_KEY;
-		if (isD1CoreStore(context.env) || !masterKey)
+		if (!masterKey)
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Gateway import is unavailable for this organization.",
 			});

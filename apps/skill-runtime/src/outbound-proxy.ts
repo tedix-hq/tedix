@@ -34,7 +34,6 @@
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { SkillRuntimeEnv } from "./env";
-import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { isVertexHost } from "./vertex-host";
 import {
@@ -193,23 +192,17 @@ export class OutboundProxy extends WorkerEntrypoint<
 		}
 	}
 
-	/** The selected core store; null only for a D1 store with no binding. */
-	private async vertexLedgerDb(): Promise<DbQueryClient | null> {
-		const env = this.env as CoreStoreEnv;
-		const { coreQueryDb, isD1CoreStore } =
-			await import("@tedix/db/core-store/scope");
-		if (isD1CoreStore(env) && !env.DB) return null;
-		return coreQueryDb(env);
+	private async vertexLedgerDb(): Promise<DbQueryClient> {
+		const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+		return coreQueryDb(this.env);
 	}
 
 	/**
 	 * Daily platform Vertex budget gate, read from the `tedi_call_costs`
-	 * ledger. A missing DB binding (local dev, unit tests) degrades to no
-	 * budget read — the request-size cap and ledger writes still apply.
+	 * ledger in the request's Postgres scope.
 	 */
 	private async assertVertexDailyBudget(surface: string): Promise<void> {
 		const db = await this.vertexLedgerDb();
-		if (!db) return;
 		const totals = await getProviderSpendWindowTotals(db, {
 			provider: VERTEX_PROVIDER,
 			since: utcDayStartIso(),
@@ -238,7 +231,6 @@ export class OutboundProxy extends WorkerEntrypoint<
 		const props = this.ctx.props ?? {};
 		const write = (async () => {
 			const db = await this.vertexLedgerDb();
-			if (!db) return;
 			let priced = input.priced ?? null;
 			let costReason = input.costReason ?? null;
 			const tokens = input.tokens;

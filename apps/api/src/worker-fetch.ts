@@ -110,9 +110,7 @@ export async function serveFetch(
 				service: "api",
 				deployedSha: String(env.GIT_SHA || "unknown"),
 				timestamp: new Date().toISOString(),
-				...(env.CORE_STORE === "postgres" && {
-					requiredMigration: latestRequiredCoreMigration,
-				}),
+				requiredMigration: latestRequiredCoreMigration,
 				...issue,
 			},
 			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },

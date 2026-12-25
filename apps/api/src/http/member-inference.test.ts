@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/auth/jwt", () => ({ validateToken: mocks.validateToken }));
 vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: () => ({}),
-	isD1CoreStore: () => false,
 }));
 vi.mock("@tedix/db/queries/mcp-consent/verification", () => ({
 	getMcpConsentResource: async () => ({

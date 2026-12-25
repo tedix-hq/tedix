@@ -4,7 +4,6 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyOrgs,
@@ -375,7 +374,7 @@ export interface RetuneCounts extends Record<string, number> {
 /** One nightly pass over every organization holding a runner policy. */
 export async function retuneOrgRouting(
 	db: DbQueryClient,
-	env: { CORE_STORE?: string },
+	_env: { CORE_STORE?: string },
 	now: Date,
 ): Promise<RetuneCounts> {
 	const counts: RetuneCounts = {
@@ -388,7 +387,7 @@ export async function retuneOrgRouting(
 		invalid: 0,
 		failed: 0,
 	};
-	if (isD1CoreStore(env)) return counts;
+
 	for (const organizationId of await listRunnerPolicyOrgs(db)) {
 		counts.orgs++;
 		try {

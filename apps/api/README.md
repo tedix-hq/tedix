@@ -7,7 +7,7 @@ shared data access, and durable workflow orchestration.
 
 Tedix OS, the CLI, MCP apps, and internal Workers call contract-backed API
 procedures. The API owns authentication, authorization, orchestration, and
-response normalization; shared D1 queries live in `@tedix/db`. The embedded
+response normalization; shared Postgres queries live in `@tedix/db`. The embedded
 widget's conversational runtime is owned by `apps/tedi-runtime`.
 
 The implementation is organized around these boundaries:
@@ -64,13 +64,13 @@ Health routes are public and return only liveness and release metadata, with no
 tenant state. Each webhook is unauthenticated at the HTTP layer and verifies the
 caller in its handler:
 
-| Webhook                                              | Verification                                                                                                   |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `/webhooks/descope/audit`                            | HMAC-SHA256 signature in `x-descope-webhook-s256`                                                              |
-| `/webhooks/stripe`, `/webhooks/stripe/test`          | Stripe signature, for live and test mode respectively                                                          |
-| `/webhooks/repository-observer/:orgId/:projectId`    | GitHub OIDC signature, audience, repository, ref, workflow and payload SHA, checked against tenant D1 settings |
-| `/webhooks/provider-events/:adapter/:channelId`      | Per-channel hashed capability, provider resource identity and an active subscription                           |
-| `/webhooks/app-triggers/:orgId/:gadgetId/:triggerId` | Per-trigger HMAC signature and timestamp, then the app, workspace and trigger                                  |
+| Webhook                                              | Verification                                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `/webhooks/descope/audit`                            | HMAC-SHA256 signature in `x-descope-webhook-s256`                                                           |
+| `/webhooks/stripe`, `/webhooks/stripe/test`          | Stripe signature, for live and test mode respectively                                                       |
+| `/webhooks/repository-observer/:orgId/:projectId`    | GitHub OIDC signature, audience, repository, ref, workflow and payload SHA, checked against tenant settings |
+| `/webhooks/provider-events/:adapter/:channelId`      | Per-channel hashed capability, provider resource identity and an active subscription                        |
+| `/webhooks/app-triggers/:orgId/:gadgetId/:triggerId` | Per-trigger HMAC signature and timestamp, then the app, workspace and trigger                               |
 
 Media, artifact, export, sharing, and branding endpoints also live in
 `src/http`. The REST operation inventory is

@@ -12,7 +12,7 @@
 import type { JWTPayload } from "@tedix/auth/types";
 
 import type { BaseContext } from "./orpc";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 
 const DEFAULT_URL = "https://api.tedix.test/rpc";
 
@@ -55,9 +55,7 @@ function sharedFields(options: TestContextOptions): Partial<BaseContext> {
 	const env =
 		options.env ?? ({ ENVIRONMENT: "test" } as unknown as CloudflareEnv);
 	const context: Partial<BaseContext> = {
-		db:
-			options.db ??
-			(env.DB || !isD1CoreStore(env) ? coreDb(env) : ({} as BaseContext["db"])),
+		db: options.db ?? ((scopedCoreQueryDb() ?? {}) as BaseContext["db"]),
 		env,
 		headers:
 			options.headers instanceof Headers

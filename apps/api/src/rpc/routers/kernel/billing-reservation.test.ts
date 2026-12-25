@@ -10,6 +10,7 @@
  */
 
 import "@tedix/db/test/register-mocked-d1-client";
+import { scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	billingPolicyDenialCode,
@@ -126,7 +127,8 @@ describe("reserveKernelBilling", () => {
 		expect(authorizeRuntimeInference).not.toHaveBeenCalled();
 	});
 
-	it("fails closed without the selected D1 binding (non-policy shape)", async () => {
+	it("fails closed outside a Postgres scope (non-policy shape)", async () => {
+		vi.mocked(scopedCoreQueryDb).mockReturnValueOnce(undefined);
 		await expect(reserveKernelBilling({}, input())).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
 		});

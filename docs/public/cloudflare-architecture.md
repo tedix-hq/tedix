@@ -58,19 +58,11 @@ these services: simple Home answers need no delegation or MCP tool call.
 
 ## Where data lives
 
-- **Postgres (core store):** the shared core tables. The core store is
-  selected by the Worker variable `CORE_STORE`. It moves to Postgres only when
-  `CORE_STORE` is `postgres` and a Hyperdrive binding (or, on a self-hosted
-  installation, `CORE_DATABASE_URL`) is present. The example configuration in
-  `apps/api/wrangler.jsonc` still sets `CORE_STORE` to `d1`, so a deployment
-  moves to Postgres by setting that value.
-- **D1 (`DB`):** tables that their Workers write directly, outside the core
-  store. Today these are `mcp_tasks` (`apps/mcp`) and, when that Worker joins
-  the core set, `skill_run_admission_dedup` (`apps/skill-runtime`).
-- **Deletion ledger:** the organization deletion records, storage fence and
-  identity cache key directory. They live in the core Postgres store, whatever
-  `CORE_STORE` says. An installation that still has these rows in D1 must copy them to
-  Postgres before it upgrades.
+- **Postgres (core store):** the shared tables, including organization deletion
+  records, the storage fence and the identity cache key directory. Configure
+  `CORE_HYPERDRIVE` or, on a self-hosted installation, `CORE_DATABASE_URL`.
+  Override any older `CORE_STORE` setting with `postgres` before deployment.
+  The shared client rejects `d1` and never opens the old database.
 - **D1 (`LOGS_DB`):** append-only audit, telemetry, and runtime-event history,
   trimmed by retention jobs in `apps/api/src/jobs/d1-retention.ts`. See
   `docs/engineering/d1-log-storage.md`.

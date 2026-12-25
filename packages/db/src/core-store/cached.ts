@@ -20,8 +20,7 @@ export async function withCachedCoreRead<T>(
 	label: string,
 	read: (db: DbClient) => Promise<T>,
 ): Promise<T> {
-	if (env.CORE_STORE !== "postgres" || !coreConnectionString(env, true))
-		return read(primary);
+	if (!coreConnectionString(env, true)) return read(primary);
 	const store = await createCoreStore({
 		CORE_STORE: "postgres",
 		...(env.CORE_HYPERDRIVE_CACHED

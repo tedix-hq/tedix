@@ -2,16 +2,11 @@
 // implementations behind dynamic imports in the entrypoints below.
 import { env as workerEnv, waitUntil } from "cloudflare:workers";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
-import { loadD1ClientOnDemand } from "@tedix/db/d1-client-factory";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { runQueue, runScheduled } from "./placed-job-runner";
 import { runQueuePlaced, runScheduledPlaced } from "./placed-relay";
 import { announceCoreChanges } from "./services/work-change-signal";
 import { serveFetch } from "./worker-fetch";
-
-// Every D1 access here runs inside withCoreStore, which loads the D1 client,
-// so Postgres requests (the MCP grant check above all) skip the D1 schema.
-loadD1ClientOnDemand();
 
 // Writes throughout this Worker wake Work Item and workspace waiters.
 installCoreChangeSink((changes) =>

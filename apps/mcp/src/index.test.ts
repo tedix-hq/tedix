@@ -62,7 +62,10 @@ vi.mock("./aih-m2m-scope-context", async (importOriginal) => ({
 }));
 
 function createEnv(overrides: Record<string, unknown> = {}) {
-	return overrides as unknown as CloudflareEnv;
+	return {
+		CORE_DATABASE_URL: "postgres://unused/tedix",
+		...overrides,
+	} as unknown as CloudflareEnv;
 }
 
 function productionEnv(overrides: Record<string, unknown> = {}) {
@@ -172,7 +175,7 @@ it("logs the host and a content-free 503 reason while a rejected upload is still
 		};
 		const response = await worker.fetch(
 			new Request("https://mcp.example.test/mcp", init),
-			createEnv({ CORE_STORE: "postgres" }),
+			createEnv({ CORE_STORE: "postgres", CORE_DATABASE_URL: undefined }),
 			ctx,
 		);
 		expect(response.status).toBe(503);
@@ -238,7 +241,7 @@ it("logs unmatched paths at debug and keeps path IDs out of diagnostics", async 
 it("delivers an internal tool-list change while the core store is unavailable", async () => {
 	const env = createEnv();
 	const subscription = new McpSubscriptionDurableObject(
-		{} as DurableObjectState,
+		{ waitUntil: vi.fn() } as unknown as DurableObjectState,
 		env,
 	);
 	const stream = await subscription.fetch(
@@ -259,6 +262,7 @@ it("delivers an internal tool-list change while the core store is unavailable", 
 		await reader.read(); // Subscription acknowledgement
 		Object.assign(env, {
 			CORE_STORE: "postgres", // No connection configured after the stream opens.
+			CORE_DATABASE_URL: undefined,
 			MCP_SUBSCRIPTIONS: {
 				getByName: () => ({
 					fetch: (url: string, init: RequestInit) =>

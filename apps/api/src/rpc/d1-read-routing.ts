@@ -3,8 +3,7 @@ import { ORPCError, type AnyProcedure } from "@orpc/server";
 import type { BaseContext } from "./context";
 
 /**
- * Runs before logging and auth can open the request's lazy D1 session. It also
- * records which procedure matched, for checks that open only named reads.
+ * Records the matched procedure and its read policy before logging and auth.
  * While `CORE_WRITE_FREEZE` is "1", procedures that may write are refused with
  * the retryable unavailable error before any database access.
  */

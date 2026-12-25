@@ -36,7 +36,7 @@ globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
 }) as typeof setTimeout;
 
 try {
-	for (const CORE_STORE of ["d1", "postgres"]) {
+	for (const CORE_STORE of [undefined, "postgres"]) {
 		const env = {
 			CORE_STORE,
 			DB: {} as D1Database,
@@ -92,7 +92,7 @@ try {
 		await agent.onStart();
 		while (scheduled.length) await Promise.all(scheduled.splice(0));
 		assert.equal(reads.length, 3, "startup and its background work can read");
-		if (CORE_STORE === "postgres") {
+		{
 			assert.equal(
 				new Set(reads).size,
 				2,
@@ -112,7 +112,7 @@ try {
 		);
 		assert.equal(response.status, 200);
 		assert.equal(reads.length, 2, "request identity and history can read");
-		if (CORE_STORE === "postgres") {
+		{
 			assert.equal(new Set(reads).size, 1, "request shares one scoped client");
 			assert.equal(scheduled.length, 1, "request close uses waitUntil");
 			assert.throws(() => coreQueryDb(env), /requires a withCoreStore scope/);

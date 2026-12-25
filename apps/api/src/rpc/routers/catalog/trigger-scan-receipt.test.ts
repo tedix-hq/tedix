@@ -37,6 +37,7 @@ function client(create?: ReturnType<typeof vi.fn>) {
 				env: {
 					ENVIRONMENT: "test",
 					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+					CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 					DB: {},
 					...(create ? { MCP_SCAN_WORKFLOW: { create } } : {}),
 				},

@@ -104,6 +104,7 @@ function makeHarness() {
 		DB: {} as D1Database,
 		ENVIRONMENT: "test",
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+		CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 		MCP_SERVICE: {
 			fetch: async (req: Request) => {
 				const path = new URL(req.url).pathname;

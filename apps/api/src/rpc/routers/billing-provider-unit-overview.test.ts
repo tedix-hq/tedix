@@ -130,6 +130,7 @@ function context(): BaseContext {
 			TEDIX_STRIPE_MODE: "test",
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
 			DB: {},
 		},
 		headers: new Headers(),
