@@ -119,10 +119,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				nextRunAt: enabled
 					? nextSkillScheduleFireAt(trigger.cron, Date.now())
 					: null,
-				canManage:
-					actor !== null &&
-					(userHoldsPermission(context, "os:author") ||
-						userHoldsPermission(context, "settings:manage")),
+				canManage: actor !== null && userHoldsPermission(context, "os:author"),
 			});
 		}
 	}

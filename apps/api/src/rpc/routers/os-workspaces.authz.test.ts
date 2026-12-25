@@ -8,8 +8,8 @@ import blueprint from "../../../../os/dev/demo-pack/work-blueprint.json";
 /**
  * Role-matrix authorization for the Tedix OS workspace surface: every
  * procedure group rides its least-privilege os:* verb (os:read, os:author,
- * os:run, os:publish, os:admin), settings:manage remains sufficient for every
- * verb, API-key machine contexts keep the apps:read / apps:write planes, and
+ * os:run, os:publish, os:admin).
+ * API-key machine contexts keep the apps:read / apps:write planes, and
  * cross-tenant overrides stay fail-closed on token permission claims.
  */
 
@@ -22,6 +22,13 @@ import * as cfImages from "../../lib/cf-images";
 import { bindTestContexts, type UserContextOptions } from "../test-context";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
+const workspacePermissions = [
+	"os:read",
+	"os:author",
+	"os:run",
+	"os:publish",
+	"os:admin",
+];
 const WORKSPACE_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
 async function createEnv() {
@@ -95,7 +102,7 @@ async function seedBlueprint(client: WorkspaceClient) {
 }
 
 async function blueprintImportInput(env: TestEnv) {
-	const admin = userClient(env, ["settings:manage"]);
+	const admin = userClient(env, workspacePermissions);
 	const blueprintId = await seedBlueprint(admin);
 	await admin.blueprints.publish({ blueprintId });
 	return admin.blueprints.export({ blueprintId });
@@ -121,7 +128,7 @@ describe("os-workspaces verb matrix", () => {
 	it("finds and revises the installed Activity app after 100 other Work apps", async () => {
 		const env = await createEnv();
 		env.TEDI_SERVICE = { fetch: validateAppSourceFixture } as Fetcher;
-		const client = userClient(env, ["settings:manage"]);
+		const client = userClient(env, workspacePermissions);
 		const { workspace } = await client.workspaces.create({
 			name: "Other Work apps",
 			visibility: "org",
@@ -222,7 +229,7 @@ describe("os-workspaces verb matrix", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		// Dependency preflight is a read: it resolves rows, never mints authority.
 		const blueprintId = await seedBlueprint(
-			userClient(env, ["settings:manage"]),
+			userClient(env, workspacePermissions),
 		);
 		await reader.blueprints.preflight({ blueprintId });
 		const exportInput = await reader.blueprints.export({ blueprintId });
@@ -357,7 +364,7 @@ describe("os-workspaces verb matrix", () => {
 
 	it("os:run admits governed Gadget requests, nothing else", async () => {
 		const env = await createEnv();
-		const seeded = await seedGadget(userClient(env, ["settings:manage"]));
+		const seeded = await seedGadget(userClient(env, workspacePermissions));
 		const runner = userClient(env, ["os:run"], { sub: "runner-1" });
 
 		const { execution } = await runner.gadgets.run({
@@ -390,7 +397,7 @@ describe("os-workspaces verb matrix", () => {
 
 	it("os:publish publishes, gates visibility, and instantiates, nothing else", async () => {
 		const env = await createEnv();
-		const admin = userClient(env, ["settings:manage"]);
+		const admin = userClient(env, workspacePermissions);
 		const blueprintId = await seedBlueprint(admin);
 		const publisher = userClient(env, ["os:publish"]);
 
@@ -448,7 +455,7 @@ describe("os-workspaces verb matrix", () => {
 
 	it("os:admin can reach the delete guard but cannot author, read, or run", async () => {
 		const env = await createEnv();
-		const seeded = await seedGadget(userClient(env, ["settings:manage"]));
+		const seeded = await seedGadget(userClient(env, workspacePermissions));
 		const destroyer = userClient(env, ["os:admin"]);
 
 		await expect(
@@ -631,11 +638,18 @@ describe("os-workspaces API key scopes", () => {
 	});
 });
 
+it("rejects workspace reads with only settings access", async () => {
+	const client = userClient(await createEnv(), ["settings:manage"]);
+	await expect(client.workspaces.list({})).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+});
+
 it.each([
 	{
-		name: "settings:manage",
+		name: "explicit OS permissions",
 		clients: (env: TestEnv) => {
-			const admin = userClient(env, ["settings:manage"]);
+			const admin = userClient(env, workspacePermissions);
 			return { writer: admin, reader: admin };
 		},
 	},
@@ -778,7 +792,7 @@ describe("workspace icon", () => {
 
 	it("refuses readers and unsafe or mislabelled files without storing anything", async () => {
 		const { env, input } = await iconWorkspace();
-		const admin = userClient(env, ["settings:manage"]);
+		const admin = userClient(env, workspacePermissions);
 		const reader = userClient(env, ["os:read"]);
 		const { fetchSpy } = stubImages();
 		await expect(reader.workspaces.setIcon(input)).rejects.toMatchObject({
@@ -813,7 +827,7 @@ it("requires a verified machine agent for detached output archiving", async () =
 		executionIds: [WORKSPACE_ID],
 	};
 	for (const client of [
-		userClient(env, ["settings:manage"]),
+		userClient(env, workspacePermissions),
 		apiKeyClient(env, ["mcp:apps.admin"]),
 	]) {
 		await expect(

@@ -125,7 +125,15 @@ describe("Tedix OS audit emission", () => {
 			db: store.db,
 			headers: AUDIT_HEADERS,
 			url: "https://api.tedix.test/rpc/os-workspaces",
-			user: { permissions: ["settings:manage"] },
+			user: {
+				permissions: [
+					"os:read",
+					"os:admin",
+					"os:author",
+					"os:publish",
+					"os:run",
+				],
+			},
 			apiKey: { keyName: "ci", scopes: ["apps:read", "apps:write"] },
 		}));
 		os = osClient(userContext({ env, organizationId: "org-1" }));

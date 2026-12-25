@@ -60,8 +60,7 @@ export const listApprovalsProcedure = authedOs.list
 		const machineApprovalsOnly =
 			input?.decidableOnly &&
 			context.authType === "user" &&
-			!userHoldsPermission(context, "os:approve") &&
-			!userHoldsPermission(context, "settings:manage");
+			!userHoldsPermission(context, "os:approve");
 		if (
 			machineApprovalsOnly &&
 			input?.actionType &&

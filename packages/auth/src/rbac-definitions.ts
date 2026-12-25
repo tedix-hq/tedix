@@ -60,8 +60,7 @@ export type Permission =
 	| "analytics:read"
 	| "catalog:manage"
 	| "platform:admin"
-	// Tedix OS verbs (least privilege; every OS guard also accepts
-	// settings:manage, so admins keep working before roles carry these).
+	// Tedix OS verbs
 	| "os:read"
 	| "os:author"
 	| "os:run"
@@ -86,10 +85,7 @@ const READ_PERMISSIONS = [
 ] as const satisfies readonly Permission[];
 
 /**
- * The six least-privilege OS verbs. Admin-grade roles hold all of them
- * EXPLICITLY rather than relying on the `settings:manage` half of each guard's
- * `anyOf` pair — so removing that backward-compat pairing later cannot silently
- * strip OS access from a role Descope still grants.
+ * Admin roles explicitly hold all six OS permissions.
  */
 const OS_PERMISSIONS = [
 	"os:read",
@@ -122,7 +118,6 @@ export const ROLE_PERMISSION_GRANTS: Record<Role, readonly Permission[]> = {
 	admin: ADMIN_PERMISSIONS,
 	// OS verbs: members do daily OS work (read/author/run) without
 	// settings administration; approval/publish/destroy stay admin-tier
-	// (admins pass every OS guard via settings:manage in the anyOf pairs).
 	// This local mirror is LOAD-BEARING on tenant OS hosts: the host-binding
 	// proxy asserts a tenant override, under which token claims are
 	// distrusted and only the membership role authorizes.

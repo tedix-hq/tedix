@@ -43,7 +43,7 @@ export const listApprovalsRoute = authed.listApprovals
 		};
 	});
 
-// Same decision gate as tediApprovals.resolve: os:approve (or settings:manage)
+// Same decision gate as tediApprovals.resolve: os:approve
 // for humans, mcp:memory.admin for machines.
 export const approveRoute = authed.approve
 	.use(AUTHZ.osApprove)

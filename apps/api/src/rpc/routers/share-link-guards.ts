@@ -146,12 +146,10 @@ export async function requireAudienceLink(
 	shareId: string,
 ) {
 	const found = await requireLink(context, shareId);
-	const permissions = ["os:admin", "settings:manage"] as const;
+
 	let allowed = found.isPrivate;
 	if (context.authType === "user") {
-		allowed ||= permissions.some((permission) =>
-			userHoldsPermission(context, permission),
-		);
+		allowed ||= userHoldsPermission(context, "os:admin");
 	} else {
 		const callerId = await resolveOsWorkspaceOwnerCandidate(context);
 		allowed = false;
@@ -173,11 +171,8 @@ export async function requireAudienceLink(
 				);
 				allowed =
 					member?.status === "active" &&
-					permissions.some(
-						(permission) =>
-							roleImpliesPermission([member.role], permission) ||
-							member.customPermissions?.includes(permission),
-					);
+					(roleImpliesPermission([member.role], "os:admin") ||
+						member.customPermissions?.includes("os:admin") === true);
 			}
 		}
 	}

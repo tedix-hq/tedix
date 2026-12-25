@@ -56,13 +56,9 @@ const authed = rulesOs.use(withAuth).use(osAudit(OS_APPROVAL_RULES_AUDIT));
 // mutating rules and sweeping mirror `tediApprovals.resolve` — the sweep MUST
 // carry the exact resolve guard, because it invokes that procedure per match.
 // Both now share the interned `AUTHZ.osApprove` middleware, which keeps the
-// approval domain's mcp:memory.admin machine plane and accepts os:approve or
-// settings:manage on the human plane.
+// approval domain's mcp:memory.admin machine plane and requires os:approve on the human plane.
 const readRules = authed.use(
-	withAuthorization(
-		{ anyOf: ["os:read", "tedis:read", "settings:manage"] },
-		"mcp:memory.read",
-	),
+	withAuthorization({ anyOf: ["os:read", "tedis:read"] }, "mcp:memory.read"),
 );
 const manageRules = authed.use(AUTHZ.osApprove);
 const adminRules = authed.use(AUTHZ.osAdmin);

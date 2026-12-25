@@ -39,7 +39,7 @@ vi.mock("../../services/lesson-incremental-dispatch", () => ({
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/approvalRules",
-	user: { permissions: ["settings:manage", "tedis:read"] },
+	user: { permissions: ["os:read", "os:approve", "os:admin", "tedis:read"] },
 });
 
 const TEDI_ID = "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d";

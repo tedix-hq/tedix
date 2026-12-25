@@ -21,7 +21,7 @@ export const BROWSER_MCP_PERMISSION_POLICY = {
 	"mcp:apps.write": ["apps:update", "apps:create"],
 	"mcp:memory.read": ["tedis:read"],
 	"mcp:memory.write": ["tedis:update"],
-	"mcp:memory.admin": ["os:approve", "settings:manage"],
+	"mcp:memory.admin": ["os:approve"],
 	"mcp:skills.read": ["tedis:read"],
 	"mcp:skills.write": ["tedis:update"],
 	"mcp:content.read": ["apps:read"],
@@ -34,9 +34,9 @@ export const BROWSER_MCP_PERMISSION_POLICY = {
 	"mcp:settings.read": ["settings:manage"],
 	"mcp:settings.write": ["settings:manage"],
 	"mcp:settings.admin": ["settings:manage"],
-	"mcp:work.read": ["os:read", "settings:manage"],
-	"mcp:work.write": ["os:author", "os:run", "settings:manage"],
-	"mcp:work.admin": ["os:admin", "os:approve", "settings:manage"],
+	"mcp:work.read": ["os:read"],
+	"mcp:work.write": ["os:author", "os:run"],
+	"mcp:work.admin": ["os:admin", "os:approve"],
 } as const satisfies Partial<
 	Record<McpGranularCapabilityScopeName, readonly Permission[]>
 >;

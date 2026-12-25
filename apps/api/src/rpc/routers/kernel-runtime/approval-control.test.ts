@@ -881,16 +881,13 @@ describe("write approval guards reached through respondApproval", () => {
 		noEffects(f.writes);
 	});
 
-	it.each(["os:approve", "settings:manage"])(
-		"retains explicit approval authority for %s",
-		async (permission) => {
-			const f = await fixture([permission], "member");
-			await pendingWrite(f);
-			await f.client.respond({ runId: f.run.id, decision: "approve" });
-			expect(await approvalStatus(f)).toEqual({ status: "approved" });
-			expect(effects.settle).toHaveBeenCalledOnce();
-		},
-	);
+	it("retains explicit approval authority", async () => {
+		const f = await fixture(["os:approve"], "member");
+		await pendingWrite(f);
+		await f.client.respond({ runId: f.run.id, decision: "approve" });
+		expect(await approvalStatus(f)).toEqual({ status: "approved" });
+		expect(effects.settle).toHaveBeenCalledOnce();
+	});
 
 	it("refuses another organization's approval before the latch", async () => {
 		const f = await fixture();

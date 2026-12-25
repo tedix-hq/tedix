@@ -69,8 +69,7 @@ function StandardWorkApp({
 	const fallback = defaultWorkApps[role];
 	const permissions = useOsOperationalContext().data?.authority.permissions;
 	const canCustomize =
-		permissions?.includes("settings:manage") ||
-		(permissions?.includes("os:admin") && permissions.includes("os:author"));
+		permissions?.includes("os:admin") && permissions.includes("os:author");
 	return (
 		<>
 			{canCustomize &&

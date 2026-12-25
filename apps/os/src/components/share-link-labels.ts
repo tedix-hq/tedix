@@ -77,9 +77,7 @@ export function workspaceGuestLimitsText(limits: {
 export function useCanEditLinkSettings(): boolean {
 	const permissions: readonly string[] =
 		useOsOperationalContext().data?.authority.permissions ?? [];
-	return (
-		permissions.includes("os:admin") || permissions.includes("settings:manage")
-	);
+	return permissions.includes("os:admin");
 }
 
 export function accessLabel(

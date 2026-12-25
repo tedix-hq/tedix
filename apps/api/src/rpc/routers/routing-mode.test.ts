@@ -38,7 +38,7 @@ const createClient = () =>
 				sub: "person",
 				dct: "org-a",
 				roles: ["admin"],
-				permissions: ["settings:manage"],
+				permissions: ["os:read", "settings:manage"],
 			},
 		} as BaseContext,
 	});

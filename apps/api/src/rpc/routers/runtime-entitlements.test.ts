@@ -8,7 +8,7 @@ let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 
 function context(
 	organizationId: string | null,
-	permissions: string[] = ["settings:manage"],
+	permissions: string[] = ["os:read"],
 ): BaseContext {
 	return {
 		authType: "user",
@@ -172,7 +172,7 @@ describe("runtimeEntitlements.get", () => {
 		});
 	});
 
-	it("rejects a user with neither os:read nor settings:manage", async () => {
+	it("rejects a user with no os:read grant", async () => {
 		await seedOrganization("org-1");
 		await expect(client("org-1", []).get({})).rejects.toMatchObject({
 			code: "FORBIDDEN",

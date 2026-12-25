@@ -671,7 +671,7 @@ describe("owner-approved guest skill reads", () => {
 			organizationId: "org-1",
 			userId: "user-1",
 			sub: "provider-owner",
-			permissions: ["settings:manage", "tedis:read"],
+			permissions: ["os:author", "os:admin", "tedis:read"],
 			userRole: "owner",
 		});
 		const scope = {

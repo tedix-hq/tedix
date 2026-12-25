@@ -87,9 +87,7 @@ function limitAccessNotice(
 export function useCanLimitLinks(): boolean {
 	const permissions: readonly string[] =
 		useOsOperationalContext().data?.authority.permissions ?? [];
-	return (
-		permissions.includes("os:author") || permissions.includes("settings:manage")
-	);
+	return permissions.includes("os:author");
 }
 
 /** The ceiling and the reason it was set, on the link it applies to. */

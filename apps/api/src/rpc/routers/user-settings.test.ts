@@ -78,7 +78,7 @@ async function seedActiveCharter(
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/userSettings",
 	user: {
-		permissions: ["settings:manage"],
+		permissions: ["os:read", "settings:manage"],
 		sub: "descope-user-1",
 		userId: "tedix-user-1",
 	},
@@ -490,7 +490,7 @@ describe("operational context", () => {
 		expect(
 			await purposeOf({
 				organizationId: ORG_1,
-				permissions: ["settings:manage"],
+				permissions: ["os:read", "settings:manage"],
 			}),
 		).toMatchObject({
 			access: "granted",
@@ -511,7 +511,7 @@ describe("operational context", () => {
 		expect(
 			await purposeOf({
 				organizationId: ORG_2,
-				permissions: ["settings:manage"],
+				permissions: ["os:read", "settings:manage"],
 			}),
 		).toEqual({ access: "granted", charter: null });
 	});

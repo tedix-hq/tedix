@@ -180,7 +180,15 @@ async function storedDefinition(
 /** An org-1 member who may also create and update tedis. */
 function installer(
 	c: Awaited<ReturnType<typeof clients>>,
-	permissions = ["settings:manage", "tedis:create", "tedis:update"],
+	permissions = [
+		"os:read",
+		"os:author",
+		"os:run",
+		"os:publish",
+		"os:admin",
+		"tedis:create",
+		"tedis:update",
+	],
 ) {
 	return workspaceClient({
 		context: userContext({ env: c.env, organizationId: "org-1", permissions }),
@@ -1007,7 +1015,15 @@ describe("blueprint gallery", () => {
 		describe("a steward the installer chooses", () => {
 			const BOUND_ID = "2b7e4f10-9c3d-4e5a-8b6f-1a2c3d4e5f60";
 			// Binding creates no tedi, so tedi-create authority is not needed.
-			const builder = () => installer(c, ["settings:manage", "tedis:update"]);
+			const builder = () =>
+				installer(c, [
+					"os:read",
+					"os:author",
+					"os:run",
+					"os:publish",
+					"os:admin",
+					"tedis:update",
+				]);
 
 			function destinationTedi(row: Record<string, unknown>) {
 				mocks.getTediByIdForOrganization.mockImplementation(

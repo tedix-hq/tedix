@@ -123,7 +123,7 @@ describe("calendar setup boundary", () => {
 			}),
 			{
 				prefix: "/rpc",
-				context: ownerContext(["settings:manage"]),
+				context: ownerContext(["os:read", "os:author", "os:run"]),
 			},
 		);
 		expect(result.response?.status).toBe(400);

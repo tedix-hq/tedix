@@ -305,7 +305,7 @@ export function assertOsApprovalAuthorization(context: BaseContext): void {
 				"oidc_scope_missing",
 				"OIDC scope required",
 			);
-		assertUserAnyPermission(context, ["os:approve", "settings:manage"]);
+		assertUserPermissions(context, ["os:approve"]);
 	} else {
 		assertMachineScope(context, "mcp:memory.admin");
 	}
@@ -387,37 +387,16 @@ export const AUTHZ = {
 	messagingRead: withAuthorization("tedis:read", "mcp:messaging.read"),
 	objectiveRead: withAuthorization("tedis:read", "mcp:memory.read"),
 	objectiveWrite: withAuthorization("tedis:update", "mcp:memory.write"),
-	// Tedix OS verb taxonomy (least privilege). Every guard accepts EITHER the
-	// specific os:* permission OR settings:manage, so settings administrators
-	// keep working before Descope roles carry the os:* grants. Machine scopes
-	// stay on the surfaces' existing planes: apps:read/apps:write — except
-	// osApprove, which rides the approval domain's mcp:memory.admin because the
+	// Machine scopes stay on apps:read/apps:write except for approvals.
+	// osApprove uses the approval domain's mcp:memory.admin because the
 	// rules sweep invokes tediApprovals.resolve per match and MUST carry exactly
 	// the resolve guard.
-	osAdmin: withAuthorization(
-		{ anyOf: ["os:admin", "settings:manage"] },
-		"apps:write",
-	),
-	osApprove: withAuthorization(
-		{ anyOf: ["os:approve", "settings:manage"] },
-		"mcp:memory.admin",
-	),
-	osAuthor: withAuthorization(
-		{ anyOf: ["os:author", "settings:manage"] },
-		"apps:write",
-	),
-	osPublish: withAuthorization(
-		{ anyOf: ["os:publish", "settings:manage"] },
-		"apps:write",
-	),
-	osRead: withAuthorization(
-		{ anyOf: ["os:read", "settings:manage"] },
-		"apps:read",
-	),
-	osRun: withAuthorization(
-		{ anyOf: ["os:run", "settings:manage"] },
-		"apps:write",
-	),
+	osAdmin: withAuthorization("os:admin", "apps:write"),
+	osApprove: withAuthorization("os:approve", "mcp:memory.admin"),
+	osAuthor: withAuthorization("os:author", "apps:write"),
+	osPublish: withAuthorization("os:publish", "apps:write"),
+	osRead: withAuthorization("os:read", "apps:read"),
+	osRun: withAuthorization("os:run", "apps:write"),
 	homeUse: withAuthorization("os:run", "tedis:write"),
 	platformAdmin: withPlatformAdminAuthorization(),
 	secretsRead: withAuthorization("secrets:manage", "tools:read"),

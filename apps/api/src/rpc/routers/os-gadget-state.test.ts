@@ -76,7 +76,10 @@ async function fixture() {
 				authType: "user",
 				headers: new Headers(),
 				tediId: undefined,
-				user: { sub, permissions: ["settings:manage"] } as BaseContext["user"],
+				user: {
+					sub,
+					permissions: ["os:read", "os:run"],
+				} as BaseContext["user"],
 			}),
 		withHeader: (name: string, value: string) => {
 			const headers = new Headers(context.headers);

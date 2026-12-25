@@ -111,7 +111,7 @@ type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
 const { apiKeyContext, userContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/tediApprovals/retryExecution",
-	user: { permissions: ["settings:manage"], sub: "admin-2" },
+	user: { permissions: ["os:approve"], sub: "admin-2" },
 });
 
 async function seedCall(

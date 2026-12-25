@@ -123,7 +123,10 @@ function shares(
 	});
 }
 
-const ADMIN_ROLE = { permissions: ["settings:manage"], userRole: "admin" };
+const ADMIN_ROLE = {
+	permissions: ["os:read", "os:author", "os:run", "os:publish", "os:admin"],
+	userRole: "admin",
+};
 const AUTHOR = { permissions: ["os:read", "os:author"] };
 
 async function addViewer(env: TestEnv) {
@@ -198,7 +201,10 @@ describe("private OS workspaces", () => {
 		[
 			"an organization admin",
 			ADMIN,
-			{ permissions: ["settings:manage"], userRole: "owner" },
+			{
+				permissions: ADMIN_ROLE.permissions,
+				userRole: "owner",
+			},
 		],
 	] as const)(
 		"are invisible to %s: list, read, search, write, export and share",
@@ -260,7 +266,7 @@ describe("private OS workspaces", () => {
 				interceptors: [workspaceTestRequest, withD1ReadRouting],
 				context: () => {
 					const value = context(env, sub, {
-						permissions: ["settings:manage"],
+						permissions: ADMIN_ROLE.permissions,
 					});
 					if (inspecting)
 						value.headers.set(OS_WORKSPACE_INSPECTION_HEADER, workspace.id);
@@ -638,7 +644,7 @@ describe("private OS workspaces", () => {
 		const team = await createWorkspace(env, "org");
 		await expect(
 			member(env, OTHER, {
-				permissions: ["settings:manage"],
+				permissions: ADMIN_ROLE.permissions,
 				userRole: "owner",
 			}).workspaces.update({ workspaceId: team.id, visibility: "private" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });

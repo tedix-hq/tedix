@@ -96,8 +96,7 @@ import {
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
 // The OS workspace domain is tenant infrastructure, guarded per verb on
-// the least-privilege os:* taxonomy (settings:manage remains sufficient for
-// every verb) plus the apps:read / apps:write machine scopes.
+// the least-privilege os:* taxonomy plus the apps:read / apps:write machine scopes.
 const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
 

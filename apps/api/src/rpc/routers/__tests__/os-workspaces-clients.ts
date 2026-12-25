@@ -7,7 +7,9 @@ import { createEnv } from "./os-workspaces-env";
 
 const contexts = bindTestContexts({
 	url: "https://api.tedix.test/rpc/os-workspaces",
-	user: { permissions: ["settings:manage"] },
+	user: {
+		permissions: ["os:read", "os:author", "os:run", "os:publish", "os:admin"],
+	},
 	apiKey: { scopes: ["apps:read", "apps:write"] },
 });
 

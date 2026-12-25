@@ -4,12 +4,7 @@ import type { ApprovalCardData } from "./chat-approval-data";
 export function hasOsApprovalAuthority(
 	authority: { permissions: readonly string[] } | undefined,
 ): boolean {
-	return (
-		authority?.permissions.some(
-			(permission) =>
-				permission === "os:approve" || permission === "settings:manage",
-		) ?? false
-	);
+	return authority?.permissions.includes("os:approve") ?? false;
 }
 
 export function approvalsForAuthority(

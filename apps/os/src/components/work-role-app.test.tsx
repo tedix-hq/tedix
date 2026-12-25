@@ -146,7 +146,9 @@ it.each([
 			);
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		try {
-			mocks.authority.mockReturnValue({ permissions: ["settings:manage"] });
+			mocks.authority.mockReturnValue({
+				permissions: ["os:admin", "os:author"],
+			});
 			await act(async () =>
 				root.render(
 					<QueryClientProvider client={client}>

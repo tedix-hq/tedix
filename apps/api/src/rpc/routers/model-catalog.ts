@@ -22,7 +22,7 @@ const os = implement(modelCatalogContract).$context<BaseContext>();
  * semantics.
  *
  * Guarded on the same two planes as the rest of the tenant OS read surface:
- * Descope `os:read` (or `settings:manage`) for humans plus the `apps:read`
+ * Descope `os:read` for humans plus the `apps:read`
  * machine scope. The per-tedi scope adds a second, independent binding — the
  * tedi must resolve inside the caller's organization (or the caller must be a
  * platform admin), and the projection is then scoped to the TEDI's organization

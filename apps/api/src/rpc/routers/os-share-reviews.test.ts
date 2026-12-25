@@ -21,7 +21,7 @@ import { osSharesContractRouter } from "./os-shares";
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/os-shares",
-	user: { permissions: ["settings:manage"], userRole: "owner" },
+	user: { permissions: ["os:read", "os:author"], userRole: "owner" },
 	apiKey: { scopes: ["apps:read", "apps:write"] },
 });
 

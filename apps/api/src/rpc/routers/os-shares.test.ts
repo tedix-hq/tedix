@@ -32,7 +32,7 @@ import { osWorkspacesContractRouter } from "./os-workspaces";
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/os-shares",
-	user: { permissions: ["settings:manage"] },
+	user: { permissions: ["os:read", "os:author", "os:admin"] },
 	apiKey: { scopes: ["apps:read", "apps:write"] },
 });
 

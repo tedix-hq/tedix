@@ -18,14 +18,9 @@ export function personOnlyClasses(): string[] {
 	);
 }
 
-/** Mirrors the API gate on deleting a rule: `os:admin` or `settings:manage`. */
+/** Mirrors the API gate on deleting a rule: `os:admin`. */
 export function hasOsAdminAuthority(
 	authority: { permissions: readonly string[] } | undefined,
 ): boolean {
-	return (
-		authority?.permissions.some(
-			(permission) =>
-				permission === "os:admin" || permission === "settings:manage",
-		) ?? false
-	);
+	return authority?.permissions.includes("os:admin") ?? false;
 }

@@ -19,7 +19,7 @@ import {
 } from "./__tests__/os-workspaces-clients";
 import { osShareLinks, osWorkspaces } from "@tedix/db/schema-pg/core";
 
-const ADMIN = ["settings:manage", "tedis:update"];
+const ADMIN = ["os:read", "os:admin", "os:author", "tedis:update"];
 
 async function setup() {
 	const env = await createEnv({ uninitialized: true });

@@ -21,7 +21,7 @@ const authed = osSharesOs.use(withAuth).use(osAudit(OS_SHARES_AUDIT));
 // Share links govern read access to tenant OS outputs, so they sit on the
 // same two planes as the os-workspaces domain they expose: listing is os:read,
 // minting/revoking a link is authoring authority over the shared output
-// (os:author; settings:manage remains sufficient), plus the apps:read /
+// (os:author), plus the apps:read /
 // apps:write machine scopes.
 export const readOs = authed.use(AUTHZ.osRead);
 export const authorOs = authed.use(AUTHZ.osAuthor);
@@ -32,7 +32,7 @@ export const audienceOs = authed.use(
 	withAuthorization(
 		{
 			handlerOwnedUserAuthorization:
-				"requireAudienceLink: os:admin or settings:manage, or the owner or a build collaborator of the private workspace holding the link's file",
+				"requireAudienceLink: os:admin, or the owner or a build collaborator of the private workspace holding the link's file",
 		},
 		"apps:write",
 	),

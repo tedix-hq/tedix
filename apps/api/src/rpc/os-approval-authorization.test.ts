@@ -28,7 +28,7 @@ const cases: Array<{ name: string; context: BaseContext; allowed: boolean }> = [
 	{
 		name: "settings administrator",
 		context: userContext({ permissions: ["settings:manage"] }),
-		allowed: true,
+		allowed: false,
 	},
 	{
 		name: "approver missing OIDC scope",

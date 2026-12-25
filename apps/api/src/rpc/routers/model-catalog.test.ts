@@ -66,7 +66,7 @@ function client(
 			exp: 2,
 			iat: 1,
 			iss: "https://auth.tedix.test",
-			permissions: options.permissions ?? ["settings:manage"],
+			permissions: options.permissions ?? ["os:read"],
 			roles: options.roles ?? [],
 			sub: "user-1",
 		},
@@ -241,7 +241,7 @@ describe("modelCatalog.list — authz", () => {
 		});
 	});
 
-	it("rejects a user with neither os:read nor settings:manage", async () => {
+	it("rejects a user with no os:read grant", async () => {
 		await seedOrganization(ORG);
 		await expect(
 			client(ORG, { permissions: ["os:author"] }).list({ includeDenied: true }),

@@ -37,14 +37,8 @@ export async function authorizeOsShareRecipient(
 	) {
 		return false;
 	}
-	const permissions =
-		input.role === "build"
-			? (["os:author", "settings:manage"] as const)
-			: (["os:read", "settings:manage"] as const);
-	if (
-		!permissions.some((permission) => userHoldsPermission(context, permission))
-	)
-		return false;
+	const permission = input.role === "build" ? "os:author" : "os:read";
+	if (!userHoldsPermission(context, permission)) return false;
 	// Gadget and workspace shares have no derived-output envelope. Their
 	// existing recipient boundary is the authenticated tenant permission check
 	// above. Output callers parse and require an envelope before reaching here.
@@ -85,8 +79,8 @@ export async function identifyOsShareRecipient(
 
 /**
  * Whether the person opening a governed OS share may manage its links on the
- * shared page (the Share dialog): an `os:author`, `os:admin` or
- * `settings:manage` member of the link's organization. Identity and
+ * shared page (the Share dialog): an `os:author` or `os:admin`
+ * member of the link's organization. Identity and
  * membership only — it authorizes nothing by itself; the dialog's own calls
  * stay guarded by their procedures.
  */
@@ -105,8 +99,8 @@ export async function osShareCallerMayManage(
 	}
 	if (context.authType !== "user" || context.organizationId !== organizationId)
 		return false;
-	return (["os:author", "os:admin", "settings:manage"] as const).some(
-		(permission) => userHoldsPermission(context, permission),
+	return (["os:author", "os:admin"] as const).some((permission) =>
+		userHoldsPermission(context, permission),
 	);
 }
 

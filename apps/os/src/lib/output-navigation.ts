@@ -66,10 +66,7 @@ export function primaryOutputNavigationTarget(
 export function canEditOutputs(
 	permissions: readonly string[] | undefined,
 ): boolean {
-	return (permissions ?? []).some(
-		(permission) =>
-			permission === "os:author" || permission === "settings:manage",
-	);
+	return (permissions ?? []).includes("os:author");
 }
 
 /** `/outputs/<id>` search that shows the saved file without opening its editor. */
