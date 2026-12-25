@@ -2,7 +2,6 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim } from "./format-colors";
 import type { WorkContext } from "./work";
 import { listBoard, listWorkItems } from "./work-board-pages";
-import { dispositionPaint, truncate } from "./work-format";
 import {
 	type BoardResult,
 	identityBoundCallable,
@@ -17,8 +16,10 @@ import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";
 import {
 	renderReadinessCounts,
-	renderWorkItemsTable,
+	renderWorkHeading,
+	renderWorkItems,
 	terminalWidth,
+	wrapWorkText,
 } from "./work-render";
 import { waitingFor } from "./work-waiting";
 
@@ -65,25 +66,23 @@ export async function workFind(
 		ctx,
 		{ data: matches, ...(pagination ? { pagination } : {}) },
 		() => {
+			const width = terminalWidth();
 			if (matches.length === 0) {
-				console.log(dim(`No work item matches "${q}".`, ctx.color));
+				console.log(
+					dim(wrapWorkText(`No work item matches "${q}".`, width), ctx.color),
+				);
 				return;
 			}
-			// id (36) + two spaces + disposition (up to 11) + two spaces.
-			const width = terminalWidth();
-			const titleWidth =
-				width === undefined ? Infinity : Math.max(16, width - 51);
 			for (const m of matches) {
-				const rawDisposition = String(m.disposition ?? "—");
-				const disposition = dispositionPaint(rawDisposition, ctx.color);
-				console.log(
-					`${String(m.id)}  ${disposition}  ${truncate(String(m.title ?? ""), titleWidth)}`,
-				);
+				console.log(renderWorkHeading(String(m.id), m, ctx.color, width));
 			}
 			if (pagination?.hasMore === true && total !== undefined) {
 				console.log(
 					dim(
-						`Showing ${matches.length} of ${total} matches (use a higher --limit, up to 100, or a narrower query)`,
+						wrapWorkText(
+							`Showing ${matches.length} of ${total} matches (use a higher --limit, up to 100, or a narrower query)`,
+							width,
+						),
 						ctx.color,
 					),
 				);
@@ -153,15 +152,19 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			? call.value.readinessCounts
 			: undefined;
 	return ok(ctx, call.value, () => {
-		console.log(renderWorkItemsTable(items, ctx.color, terminalWidth()));
+		const width = terminalWidth();
+		console.log(renderWorkItems(items, ctx.color, width));
 		if (pagination?.hasMore === true && total !== undefined) {
 			console.log(
 				dim(
-					`Showing ${items.length} of ${total} (use --offset ${nextOffset} for the next page)`,
+					wrapWorkText(
+						`Showing ${items.length} of ${total} (use --offset ${nextOffset} for the next page)`,
+						width,
+					),
 					ctx.color,
 				),
 			);
 		}
-		if (counts) console.log(renderReadinessCounts(counts));
+		if (counts) console.log(wrapWorkText(renderReadinessCounts(counts), width));
 	});
 }

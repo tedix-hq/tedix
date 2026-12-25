@@ -815,8 +815,9 @@ existing ordering within that level. Priority changes preserve dispatch holds
 and do not supply admission, budget or risk approval. `work list`, `status`
 and runner health show priority alongside the queued Work.
 
-`work list` and `work find` fit their title column to the terminal width and
-print full titles when output is piped or redirected (`--json` is unchanged).
+`work list` and `work find` show full titles, using continuation lines when
+needed to fit the terminal. Piped, redirected, and `--json` output keep their
+existing formats.
 `work find <query>` looks up an ID or finds Work with all the search words in
 its title or description. Search ignores case, punctuation and word order.
 It accepts `--project <id>`, `--disposition <value>`,

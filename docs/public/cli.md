@@ -659,15 +659,16 @@ Run `tedix work portfolio` to see each area's health and counts from Tedix.
 Open counts include proposed and accepted Work Items. Ready counts show how
 many accepted items can start now. Add `--json` to use the result in a script.
 
-`tedix work list` and `tedix work find <query>` shorten titles to fit your
-terminal. When the output is piped or redirected, titles print in full.
+`tedix work list` and `tedix work find <query>` show full titles, using
+continuation lines when needed to fit your terminal. Piped or redirected output
+keeps each title on its row.
 `work find` accepts `--project <id>`, `--disposition <value>`, `--kind <kind>`
 and `--limit <n>` to narrow the search.
 
-For accepted Work, `tedix work list` adds a WAITING column. For Work that cannot
-start yet it names what it waits for: a capability, a person's answer, a start
-date, a Check, a failure limit, a run limit or a dependency id. `--json` returns the same
-text as `waiting` on each row. Try `tedix work list --readiness not-ready`.
+For accepted Work that cannot start yet, `tedix work list` shows what it is
+waiting for: a capability, a person's answer, a start date, a Check, a failure
+limit, a run limit or a dependency id. `--json` returns the same text as
+`waiting` on each row. Try `tedix work list --readiness not-ready`.
 
 A Work Item shares its run limit with the child Work created under it. When the
 limit is reached, `tedix work readiness <id>` shows how many runs were used. The

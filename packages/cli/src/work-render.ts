@@ -1,7 +1,7 @@
 import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-activity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { cyan, dim, green, red, yellow } from "./format-colors";
-import { type ColorMode, stripControlChars } from "./terminal";
+import { type ColorMode, stripControlChars, wrapDisplay } from "./terminal";
 import {
 	dispositionPaint,
 	principalLabel,
@@ -46,31 +46,84 @@ export function terminalWidth(): number | undefined {
 	return process.stdout.columns || 80;
 }
 
-const MIN_TITLE_WIDTH = 16;
-const READINESS_RESERVE = 24;
 const MAX_WAITING_WIDTH = 52;
 
-/** Title column width: the longest title when piped, else what the terminal leaves. */
-function titleColumnWidth(
-	titles: string[],
-	width: number | undefined,
-	fixed: number,
-): number {
-	const longest = Math.max(5, ...titles.map((t) => t.length));
-	if (width === undefined) return longest;
-	return Math.min(longest, Math.max(MIN_TITLE_WIDTH, width - fixed));
+export function wrapWorkText(
+	text: string,
+	width?: number,
+	indent = "",
+): string {
+	if (width === undefined) return text;
+	if (width < indent.length + 2) indent = "";
+	const clean = stripControlChars(text.replace(/\r/g, " "));
+	return wrapDisplay(clean, width - indent.length)
+		.map((line) => indent + line)
+		.join("\n");
 }
 
-/**
- * Titles print in full when `width` is undefined (piped output) and shrink to
- * fit when it is a terminal width.
- */
-export function renderWorkItemsTable(
+export function renderWorkHeading(
+	id: string,
+	item: Record<string, unknown>,
+	color: ColorMode,
+	width?: number,
+): string {
+	const disposition = String(item.disposition ?? "—");
+	const title = String(item.title ?? "");
+	const prefix = `${id}  ${disposition}`;
+	const painted = `${id}  ${dispositionPaint(disposition, color)}`;
+	if (width === undefined) return `${painted}  ${title}`;
+	const cleanTitle = stripControlChars(title.replace(/\r/g, " "))
+		.replace(/\s+/g, " ")
+		.trim();
+	if (Bun.stringWidth(`${prefix}  ${cleanTitle}`) <= width)
+		return cleanTitle ? `${painted}  ${cleanTitle}` : painted;
+	const heading =
+		Bun.stringWidth(prefix) <= width ? painted : wrapWorkText(prefix, width);
+	return cleanTitle
+		? `${heading}\n${wrapWorkText(cleanTitle, width, "  ")}`
+		: heading;
+}
+
+function renderWorkItemBlock(
+	item: Record<string, unknown>,
+	color: ColorMode,
+	width: number,
+): string {
+	const holder = workItemHolderLabel(item.activeAttempt);
+	const details = [
+		String(item.workKind ?? "—"),
+		`risk: ${String(item.riskLevel ?? "—")}`,
+		`priority: ${String(item.priority ?? "—")}`,
+	];
+	if (holder !== "—") details.push(`holder: ${holder}`);
+	const lines = [
+		renderWorkHeading(shortId(item.id), item, color, width),
+		dim(wrapWorkText(details.join(" · "), width, "  "), color),
+	];
+	if (typeof item.waiting === "string" && item.waiting)
+		lines.push(wrapWorkText(`Waiting: ${item.waiting}`, width, "  "));
+	if (isRecord(item.readiness)) {
+		const ready = item.readiness.ready === true;
+		const text = ready
+			? "ready"
+			: `${String(item.readiness.state ?? "not ready")}: ${readinessReason(item.readiness)}`;
+		lines.push(
+			(ready ? green : yellow)(wrapWorkText(text, width, "  "), color),
+		);
+	}
+	return lines.join("\n");
+}
+
+export function renderWorkItems(
 	items: Record<string, unknown>[],
 	color: ColorMode,
 	width?: number,
 ): string {
 	if (items.length === 0) return dim("No work items.", color);
+	if (width !== undefined)
+		return items
+			.map((item) => renderWorkItemBlock(item, color, width))
+			.join("\n");
 	// Servers from before list readiness send rows without it.
 	const withReadiness = items.some((item) => "readiness" in item);
 	const waitingWidth = withReadiness
@@ -82,21 +135,9 @@ export function renderWorkItemsTable(
 				),
 			)
 		: 0;
-	// id 8 + kind 13 + disposition 11 + risk 8 + priority 8 + holder 22, each
-	// followed by two spaces.
-	const fixed =
-		8 +
-		13 +
-		11 +
-		8 +
-		8 +
-		22 +
-		6 * 2 +
-		(withReadiness ? READINESS_RESERVE + 2 + waitingWidth + 2 : 0);
-	const titleWidth = titleColumnWidth(
-		items.map((item) => String(item.title ?? "")),
-		width,
-		fixed,
+	const titleWidth = Math.max(
+		5,
+		...items.map((item) => String(item.title ?? "").length),
 	);
 	const lines = [
 		dim(
@@ -116,7 +157,7 @@ export function renderWorkItemsTable(
 		const risk = String(item.riskLevel ?? "—").padEnd(8);
 		const priority = String(item.priority ?? "—").padEnd(8);
 		const holder = padEnd(workItemHolderLabel(item.activeAttempt), 22);
-		const title = truncate(String(item.title ?? ""), titleWidth);
+		const title = String(item.title ?? "");
 		lines.push(
 			withReadiness
 				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, titleWidth)}  ${padEnd(typeof item.waiting === "string" ? truncate(item.waiting, waitingWidth) : "", waitingWidth)}  ${readinessCell(item.readiness, color)}`
@@ -130,9 +171,13 @@ export function renderWorkItemsTable(
 function readinessCell(readiness: unknown, color: ColorMode): string {
 	if (!isRecord(readiness)) return "";
 	if (readiness.ready === true) return green("ready", color);
-	const reason =
-		typeof readiness.reason === "string" ? readiness.reason : "no reason given";
-	return `${yellow(String(readiness.state ?? "not ready"), color)}: ${truncate(reason, 110)}`;
+	return `${yellow(String(readiness.state ?? "not ready"), color)}: ${truncate(readinessReason(readiness), 110)}`;
+}
+
+function readinessReason(readiness: Record<string, unknown>): string {
+	return typeof readiness.reason === "string"
+		? readiness.reason
+		: "no reason given";
 }
 
 /** The count line under an accepted list, from the readiness check runners use. */

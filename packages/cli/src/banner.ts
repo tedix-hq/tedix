@@ -8,8 +8,7 @@
  * display columns rather than codepoints. Narrow terminals use a compact header.
  */
 
-import { graphemes } from "./composer-graphemes";
-import { stripControlChars, type ColorMode } from "./terminal";
+import { stripControlChars, wrapDisplay, type ColorMode } from "./terminal";
 import { accent, accentBold, faint, muted } from "./theme";
 
 /** Visible display columns, including wide glyphs and joined emoji. */
@@ -68,30 +67,6 @@ export const INTERACTIVE_KEY_HINTS = [
 	"PgUp/PgDn activity · Ctrl+G mode",
 	"Ctrl+D quit empty draft",
 ] as const;
-
-/** Wrap plain text at word boundaries, splitting long paths by grapheme width. */
-function wrapDisplay(text: string, width: number): string[] {
-	const lines: string[] = [];
-	let line = "";
-	for (const word of text.split(/\s+/)) {
-		if (!word) continue;
-		if (line && visibleWidth(`${line} ${word}`) <= width) {
-			line += ` ${word}`;
-			continue;
-		}
-		if (line) lines.push(line);
-		line = "";
-		for (const char of graphemes(word)) {
-			if (line && visibleWidth(line + char) > width) {
-				lines.push(line);
-				line = "";
-			}
-			line += char;
-		}
-	}
-	if (line || lines.length === 0) lines.push(line);
-	return lines;
-}
 
 export function renderBanner(ctx: BannerContext): string[] {
 	const c = ctx.color;

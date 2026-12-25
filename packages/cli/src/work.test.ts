@@ -17,6 +17,7 @@ import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
 import { latestLeaseAttempt } from "./lane-dispatch-calls";
 import { createLeaseWatch } from "./lane-leases";
 import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
+import { stripControlChars } from "./terminal";
 import { createRunStepLog } from "./lane-steps";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
@@ -1157,6 +1158,88 @@ test("work find reports when matches were cut at the limit", async () => {
 	const result = await capture("find orchard", ctx);
 	expect(result.out.join("\n")).toContain("Showing 2 of 5 matches");
 });
+
+test.each([40, 80, 120, 160, 200, 300, undefined])(
+	"work list and find preserve titles at stdout width %s",
+	async (width) => {
+		const title = `Publish the stable CLI with ${"界".repeat(55)} and keep the end of the title`;
+		const reason = `Missing capability ${"runner-".repeat(30)}last`;
+		const pagination = { limit: 1, total: 5, offset: 0, hasMore: true };
+		const { activeAttempt, ...match } = boardRow({ title });
+		const { ctx, nativeCalls } = makeContext(
+			{ project: TEST_ORG, disposition: "accepted", kind: "coding", limit: 1 },
+			undefined,
+			(source) =>
+				source.includes('"view":"resolve"')
+					? { view: "resolve", data: [match], pagination }
+					: {
+							view: "board",
+							data: [
+								{
+									...match,
+									activeAttempt: { agentSession: SESSION, executorId: "codex" },
+									readiness: {
+										state: "capability_blocked",
+										ready: false,
+										reason,
+									},
+								},
+							],
+							pagination,
+							readinessCounts: {
+								ready: 0,
+								notReady: 5,
+								notReadyByReason: { capability_blocked: 5 },
+								truncated: false,
+							},
+						},
+			{ json: false },
+		);
+		ctx.color = { enabled: true };
+		const stdout = process.stdout;
+		const oldTty = Object.getOwnPropertyDescriptor(stdout, "isTTY");
+		const oldColumns = Object.getOwnPropertyDescriptor(stdout, "columns");
+		Object.defineProperties(stdout, {
+			isTTY: { configurable: true, value: width !== undefined },
+			columns: { configurable: true, value: width },
+		});
+		try {
+			for (const command of ["list", "find stable CLI"]) {
+				const result = await capture(command, ctx);
+				expect(result.code, result.err.join("\n")).toBe(0);
+				const text = stripControlChars(result.out.join("\n"));
+				expect(text.replace(/\s/g, "")).toContain(title.replace(/\s/g, ""));
+				expect(text).toContain(command === "list" ? ITEM.slice(0, 8) : ITEM);
+				if (width !== undefined) {
+					expect(
+						Math.max(...text.split("\n").map((line) => Bun.stringWidth(line))),
+					).toBeLessThanOrEqual(width);
+					if (command === "list") {
+						expect(text).toContain("holder: codex:33333333");
+						expect(text).toContain("Waiting:");
+						expect(text.replace(/\s/g, "")).toContain(
+							reason.replace(/\s/g, ""),
+						);
+					}
+				} else {
+					expect(text).toContain(title);
+				}
+			}
+			expect(nativeCalls.at(-1)?.args).toMatchObject({
+				searchText: "stable CLI",
+				projectId: TEST_ORG,
+				disposition: "accepted",
+				workKind: "coding",
+				limit: 1,
+			});
+		} finally {
+			if (oldTty) Object.defineProperty(stdout, "isTTY", oldTty);
+			else Reflect.deleteProperty(stdout, "isTTY");
+			if (oldColumns) Object.defineProperty(stdout, "columns", oldColumns);
+			else Reflect.deleteProperty(stdout, "columns");
+		}
+	},
+);
 
 test("work help selects a verb and suggests a correction for a typo", async () => {
 	const { ctx } = makeContext();
