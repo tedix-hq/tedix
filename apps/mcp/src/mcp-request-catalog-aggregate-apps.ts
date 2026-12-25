@@ -78,7 +78,7 @@ export async function hydrateRequestAggregateApps({
 					| AggregateAppEntry[]
 					| undefined) ?? [],
 				resolvedApp.app.organizationId,
-				resolvedApp.app.cmsSite,
+				resolvedApp.app,
 			);
 	// Host-level connection overrides (connectionProviderId + label/scope/scopes)
 	// default into every aggregate entry so `-{tenant}` provider variants don't

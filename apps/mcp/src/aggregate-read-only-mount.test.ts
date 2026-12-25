@@ -36,6 +36,7 @@ vi.mock("./mcp/server-factory", async (importOriginal) => ({
 }));
 
 import worker from "./index";
+import { readToolSite } from "./mcp/tool-config-extensions";
 
 function createEnv() {
 	return {
@@ -107,7 +108,10 @@ function appResponse(
 	};
 }
 
-async function mountedTools(hostSlug: string) {
+async function mountedTools(
+	hostSlug: string,
+	bindings: Record<string, unknown> = {},
+) {
 	buildMcpServer.mockClear();
 	await worker.fetch(
 		new Request(`https://${hostSlug}.mcp.tedix.tech/mcp`, {
@@ -115,7 +119,7 @@ async function mountedTools(hostSlug: string) {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
 		}),
-		createEnv(),
+		{ ...createEnv(), ...bindings },
 		createExecutionContext(),
 	);
 	const mounted = buildMcpServer.mock.lastCall?.[0];
@@ -170,6 +174,60 @@ describe("CMS authoring mounts", () => {
 		});
 		expect(await sites("cms-short")).toEqual({
 			cms__content_list: "long-site-name",
+		});
+	});
+});
+
+describe("docs mounts", () => {
+	it("stamps the organization of the app that mounts docs, not a stored label or the gateway's organization", async () => {
+		const mount = (
+			slug: string,
+			...aggregateApps: Record<string, unknown>[]
+		) => ({
+			...appResponse(slug, { authMode: "public", aggregateApps }, []),
+			organizationSlug: `slug-${slug}`,
+		});
+		const docsTool = {
+			...tool("list_docs_sites", "read"),
+			config: {
+				transport: "mcp",
+				mcpServerUrl: "https://docs-admin.tedix.dev/mcp?org=tedix",
+				mcpToolName: "list_docs_sites",
+			},
+		};
+		getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) =>
+			slug === "shared-docs"
+				? appResponse(slug, undefined, [
+						docsTool,
+						tool("other_list_docs_sites", "read"),
+					])
+				: slug === "docs-acme"
+					? mount(slug, { slug: "shared-docs", connectionLabel: "stale" })
+					: mount(
+							slug,
+							{ slug: "docs-acme", prefix: "docs_acme" },
+							{
+								slug: "shared-docs",
+								prefix: "direct",
+								hostOrganizationSlug: "forged",
+							},
+							{
+								slug: "shared-docs",
+								prefix: "named",
+								forwardedQueryParams: { org: "named-org" },
+							},
+						),
+		);
+		const sites = Object.fromEntries(
+			(await mountedTools("docs-gateway", { DOCS: { fetch: vi.fn() } }))
+				.filter(({ toolId }) => toolId.endsWith("list_docs_sites"))
+				.map(({ toolId, config }) => [toolId, readToolSite(config, undefined)]),
+		);
+		expect(sites).toMatchObject({
+			docs_acme__list_docs_sites: "slug-docs-acme",
+			direct__list_docs_sites: "slug-docs-gateway",
+			named__list_docs_sites: "named-org",
+			direct__other_list_docs_sites: undefined,
 		});
 	});
 });

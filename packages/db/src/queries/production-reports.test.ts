@@ -56,7 +56,7 @@ describe("legacy production reports", () => {
 			app("current", {
 				mcpConfig: {
 					autoSync: true,
-					aggregateApps: [{ slug: "a", appId: "app-a" }],
+					aggregateApps: [{ slug: "a", appId: "app-a", connectionLabel: "L" }],
 				},
 			}),
 			app("string", JSON.stringify({ mcpConfig: {} })),
@@ -108,6 +108,7 @@ describe("legacy production reports", () => {
 			catalogBaseAppsWithoutAutoSync: 1,
 			openApiAppsWithConnectionLabel: 1,
 			appsWithConnectionLabel: 2,
+			appsWithLabelledAggregateEntries: 1,
 			syncLogsWithLiveFileMarker: 1,
 		});
 	});

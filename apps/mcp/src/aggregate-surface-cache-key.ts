@@ -38,6 +38,9 @@ export function aggregateSurfaceCacheKey(
 			// it must never share a snapshot with a slug-keyed entry of that name.
 			appId: entry.appId ?? null,
 			hostOrganizationId: entry.hostOrganizationId ?? null,
+			...(entry.hostOrganizationSlug
+				? { hostOrganizationSlug: entry.hostOrganizationSlug }
+				: {}),
 			organizationId: entry.organizationId ?? null,
 			prefix: entry.prefix ?? null,
 			organizationMount: entry.organizationMount ?? false,

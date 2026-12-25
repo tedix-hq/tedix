@@ -110,6 +110,7 @@ export function toInternalResolveResult(
 		appSlug: sourceAppSlug,
 		organizationId: resolvedApp.organizationId ?? null,
 		cmsSite: result.cmsSite ?? null,
+		organizationSlug: result.organizationSlug ?? null,
 		tenantMcpBinding: TenantMcpBindingSchema.safeParse(
 			mcpConfig?.tenantMcpBinding,
 		).data,

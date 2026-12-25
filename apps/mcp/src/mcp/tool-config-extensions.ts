@@ -8,9 +8,10 @@ export function readToolConfigExtension(
 }
 
 /**
- * The CMS or docs site a tool call targets: the authoring app's site from
- * `cms_sites`. Apps with a stored `connectionLabel` and no `cms_sites` row,
- * such as a docs mount, still select their site with that label.
+ * The CMS or docs site a tool call targets. In order: the site stamped on the
+ * mount (the authoring app's `cms_sites` row, or the organization that mounts
+ * docs), then the mount's own `org` query parameter. A stored
+ * `connectionLabel` is read last, only until the stored labels are cleared.
  */
 export function readToolSite(
 	config: object | null | undefined,
@@ -18,10 +19,12 @@ export function readToolSite(
 ): string | undefined {
 	const stamped = config as {
 		_aggregateCmsSite?: unknown;
+		_forwardedQueryParams?: { org?: unknown };
 		_aggregateConnectionLabel?: unknown;
 	} | null;
 	for (const site of [
 		stamped?._aggregateCmsSite,
+		stamped?._forwardedQueryParams?.org,
 		stamped?._aggregateConnectionLabel,
 	])
 		if (typeof site === "string") return site;

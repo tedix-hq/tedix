@@ -48,6 +48,7 @@ export async function prefixAggregateEntry({
 		appSlug: resolvedAppSlug,
 		organizationId: sourceOrganizationId,
 		cmsSite: appCmsSite,
+		organizationSlug: sourceOrganizationSlug,
 		upstreamMcpUrl,
 		aggregateApps: nestedAggregateApps,
 		tenantMcpBinding,
@@ -122,6 +123,9 @@ export async function prefixAggregateEntry({
 							? { hostOrganizationId: nestedHostOrganizationId }
 							: {}),
 					}
+				: {}),
+			...(sourceOrganizationSlug
+				? { hostOrganizationSlug: sourceOrganizationSlug }
 				: {}),
 			organizationId: entry.organizationId,
 			toolIds: sub.toolIds,
@@ -275,6 +279,7 @@ export async function prefixAggregateEntry({
 		const { tools: d1Tools, connection } = prefixAggregateTools({
 			entry,
 			resolved,
+			env,
 			mountable,
 			prefix,
 			sourceSlug,

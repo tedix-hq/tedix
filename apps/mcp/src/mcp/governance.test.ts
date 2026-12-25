@@ -447,8 +447,9 @@ describe("destructive tool approval — Work Item authorization", () => {
 		},
 	);
 
-	it.each<Record<string, string>>([
+	it.each<Record<string, unknown>>([
 		{ _aggregateCmsSite: "tedix" },
+		{ _forwardedQueryParams: { org: "tedix" } },
 		{ _aggregateCmsSite: "other", _aggregateConnectionLabel: "tedix" },
 	])("keeps an owned site's publish gated for %o", (stamped) => {
 		expect(

@@ -22,7 +22,7 @@ export function isTedixOwnedChannelPublishBoundary(
 	// Declared `connectionLabels` name the CMS sites this publisher owns. Test
 	// the site and any stored label: a match on either keeps the call gated.
 	const labels = [
-		config._aggregateCmsSite,
+		readToolSite(config, undefined),
 		config._aggregateConnectionLabel ?? agent.connectionLabel,
 	].flatMap((label) =>
 		typeof label === "string" ? [label.trim().toLowerCase()] : [],

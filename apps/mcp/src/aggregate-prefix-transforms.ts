@@ -4,10 +4,12 @@ import type {
 	InternalAppTool,
 	InternalResolveResult,
 } from "./aggregate-types";
+import { resolveServiceBinding } from "./mcp/service-binding";
 
 export function prefixAggregateTools({
 	entry,
 	resolved,
+	env,
 	mountable,
 	prefix,
 	sourceSlug,
@@ -16,6 +18,7 @@ export function prefixAggregateTools({
 }: {
 	entry: AggregateAppEntry;
 	resolved: InternalResolveResult;
+	env: CloudflareEnv;
 	mountable: InternalAppTool[];
 	prefix: string;
 	sourceSlug: string;
@@ -40,6 +43,11 @@ export function prefixAggregateTools({
 	const effectiveLabel =
 		entry.connectionLabel ?? routingLabel ?? appConnectionLabel ?? undefined;
 	const cmsSite = appCmsSite ?? entry.cmsSite;
+	// The shared docs app serves every tenant: a mount reads the docs of the
+	// organization whose app mounts it, unless the mount names one with `org`.
+	const docsSite = forwardedQueryParams?.org
+		? undefined
+		: entry.hostOrganizationSlug;
 	const effectiveConnectionProviderId =
 		entry.connectionProviderId ?? appConnectionProviderId ?? undefined;
 	const inheritedAccount =
@@ -67,6 +75,14 @@ export function prefixAggregateTools({
 			connectionScope: effectiveConnectionScope,
 			connectionScopes: effectiveConnectionScopes,
 		});
+		const { mcpServerUrl } = existingConfig;
+		const toolSite =
+			docsSite &&
+			env.DOCS &&
+			typeof mcpServerUrl === "string" &&
+			resolveServiceBinding(mcpServerUrl, env) === env.DOCS
+				? docsSite
+				: cmsSite;
 		const binding = entry.tenantMcpBinding;
 		if (
 			existingConfig.tenantMcpEndpointRequired === true &&
@@ -125,7 +141,7 @@ export function prefixAggregateTools({
 				// several tenant content proxies all use `content/*`
 				// endpoints).
 				...(entry.prefix ? { _aggregateNamespace: entry.prefix } : {}),
-				...(cmsSite ? { _aggregateCmsSite: cmsSite } : {}),
+				...(toolSite ? { _aggregateCmsSite: toolSite } : {}),
 				...(effectiveLabel !== undefined
 					? { _aggregateConnectionLabel: effectiveLabel }
 					: {}),

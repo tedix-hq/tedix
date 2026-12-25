@@ -45,6 +45,9 @@ export async function readLegacyAppMetadataReport(
 			appsWithConnectionLabel: count(
 				present(["mcpConfig", "connectionLabel"]),
 			).as("apps_with_connection_label"),
+			appsWithLabelledAggregateEntries: count(
+				sql`(jsonb_path_exists(${metadata}, '$.mcpConfig.aggregateApps[*].connectionLabel ? (@ != null)') OR jsonb_path_exists(${metadata}, '$.mcpConfig.inactiveAggregateApps[*].connectionLabel ? (@ != null)'))`,
+			).as("apps_with_labelled_aggregate_entries"),
 		})
 		.from(apps);
 	const detailsText = sql`${logs.details}::text`;
@@ -75,6 +78,8 @@ export async function readLegacyAppMetadataReport(
 		openApiAppsWithConnectionLabel:
 			appCounts?.openApiAppsWithConnectionLabel ?? 0,
 		appsWithConnectionLabel: appCounts?.appsWithConnectionLabel ?? 0,
+		appsWithLabelledAggregateEntries:
+			appCounts?.appsWithLabelledAggregateEntries ?? 0,
 		syncLogsWithLiveFileMarker: logCounts?.syncLogsWithLiveFileMarker ?? 0,
 	};
 }

@@ -183,6 +183,13 @@ export const AppWithToolsSchema = z.object({
 		.nullable()
 		.optional()
 		.describe("Slug of the CMS site this app authors; null for other apps."),
+	organizationSlug: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Slug of the organization that owns this app; null when the app mounts no other app.",
+		),
 	catalogMcp: AppCatalogMcpMetadataSchema.nullable().optional(),
 	catalogResources: z.array(CatalogMcpResourceSchema).optional(),
 	catalogResourceTemplates: z

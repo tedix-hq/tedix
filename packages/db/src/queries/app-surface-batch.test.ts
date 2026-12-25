@@ -142,7 +142,7 @@ describe("getAppsBySlugsWithTools", () => {
 		expect(statements.join("\n")).not.toMatch(/app_tools|app_tool_csp_domains/);
 	});
 
-	it("names the CMS site only for an authoring app of the site's organization", async () => {
+	it("names the owning organization of a mounting app, and its CMS site only within that organization", async () => {
 		const { client, engine } = await surfaceFixture();
 		await engine.exec(`
 			INSERT INTO organizations (id, name, slug) VALUES ('org-other', 'Other', 'other');
@@ -156,10 +156,12 @@ describe("getAppsBySlugsWithTools", () => {
 			{ slug: "beta" },
 			{ slug: "gamma" },
 		]);
-		expect(surfaces.map((surface) => surface?.cmsSite)).toEqual([
-			"long-site-name",
-			null,
-			null,
+		expect(
+			surfaces.map((surface) => [surface?.organizationSlug, surface?.cmsSite]),
+		).toEqual([
+			["surface", "long-site-name"],
+			["surface", null],
+			["surface", null],
 		]);
 	});
 

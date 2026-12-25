@@ -112,6 +112,7 @@ export const getBySlugWithToolsProcedure = mcpAppsOs.getBySlugWithTools.handler(
 			app,
 			tools,
 			cmsSite,
+			organizationSlug,
 			catalogMcp,
 			catalogResources,
 			catalogResourceTemplates,
@@ -123,6 +124,7 @@ export const getBySlugWithToolsProcedure = mcpAppsOs.getBySlugWithTools.handler(
 			app: toAppDto(app, { metadata: metadata ?? null }),
 			tools: tools.map(toAppToolDto),
 			cmsSite,
+			organizationSlug,
 			catalogMcp,
 			catalogResources: catalogResources.map(toCatalogMcpSurfaceDto),
 			catalogResourceTemplates: catalogResourceTemplates.map(
@@ -168,6 +170,7 @@ export const getBySlugsWithToolsProcedure =
 					app,
 					tools,
 					cmsSite,
+					organizationSlug,
 					catalogMcp,
 					catalogResources,
 					catalogResourceTemplates,
@@ -179,6 +182,7 @@ export const getBySlugsWithToolsProcedure =
 					app: toAppDto(app, { metadata: metadata ?? null }),
 					tools: tools.map(toAppToolDto),
 					cmsSite,
+					organizationSlug,
 					catalogMcp,
 					catalogResources: catalogResources.map(toCatalogMcpSurfaceDto),
 					catalogResourceTemplates: catalogResourceTemplates.map(

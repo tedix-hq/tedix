@@ -6,10 +6,10 @@ import type { appToolCspDomains as schemaAppToolCspDomains } from "../schema/con
 import type { appTools as schemaAppTools } from "../schema/tools";
 import { batchNonEmpty } from "../utils/batch";
 import {
+	buildAppSiteStatement,
 	buildAppSurfaceCspStatement,
 	buildAppSurfaceToolsStatement,
 	buildCatalogMcpSurfaceStatements,
-	buildCmsAuthoringSiteStatement,
 	type CatalogMcpSurface,
 	type CatalogMcpSurfaceRows,
 	emptyCatalogMcpSurface,
@@ -74,6 +74,8 @@ export type LoadedAppSurface = {
 	tools: AppSurfaceTool[];
 	/** Slug of the CMS site this app authors, from `cms_sites.authoring_app_id`. */
 	cmsSite: string | null;
+	/** Slug of the owning organization; null when the app mounts no other app. */
+	organizationSlug: string | null;
 } & CatalogMcpSurface;
 
 /** Groups tool reads that share one selection in the batched surface load. */
@@ -87,7 +89,7 @@ function toolSelectionKey(options: ToolSelectionOptions): string {
 /**
  * Hydrate resolved apps into tool surfaces with a constant number of round
  * trips, whatever the number of apps, selections or organizations: one batch
- * for tools (one statement per distinct selection), CSP, CMS sites and catalog, then at
+ * for tools (one statement per distinct selection), CSP, site slugs and catalog, then at
  * most one connection-resource batch. Postgres pays a network round trip per
  * statement outside a batch, so nothing here reads per app.
  *
@@ -148,8 +150,8 @@ export async function hydrateAppSurfaces(
 	const catalogReads = catalogAppIds.length
 		? buildCatalogMcpSurfaceStatements(db, catalogAppIds)
 		: [];
-	// A CMS authoring app only mounts the shared CMS app, so an app without
-	// aggregate entries never authors a site.
+	// Only a mounting app selects a CMS or docs site for the shared app it
+	// mounts, so an app without aggregate entries needs neither slug.
 	const proxyAppIds = [
 		...new Set(
 			entries.flatMap((entry) => {
@@ -162,7 +164,7 @@ export async function hydrateAppSurfaces(
 		),
 	];
 	const siteReads = proxyAppIds.length
-		? [buildCmsAuthoringSiteStatement(db, proxyAppIds)]
+		? [buildAppSiteStatement(db, proxyAppIds)]
 		: [];
 	const statements = [...toolReads, ...cspReads, ...siteReads, ...catalogReads];
 	// One round trip for every read above.
@@ -194,13 +196,11 @@ export async function hydrateAppSurfaces(
 			toolCspByToolId.set(row.appToolId, list);
 		}
 	}
-	const siteByAppId = new Map<string, string>();
+	type AppSiteRow = Awaited<ReturnType<typeof buildAppSiteStatement>>[number];
+	const siteByAppId = new Map<string, AppSiteRow>();
 	if (siteReads.length) {
-		for (const row of results[cursor++] as Array<{
-			appId: string;
-			siteSlug: string;
-		}>)
-			siteByAppId.set(row.appId, row.siteSlug);
+		for (const row of results[cursor++] as AppSiteRow[])
+			siteByAppId.set(row.appId, row);
 	}
 	const catalogSurfaces = catalogReads.length
 		? groupCatalogMcpSurfaces(
@@ -246,7 +246,8 @@ export async function hydrateAppSurfaces(
 		return {
 			app: entry.app,
 			tools,
-			cmsSite: siteByAppId.get(entry.app.id) ?? null,
+			cmsSite: siteByAppId.get(entry.app.id)?.siteSlug ?? null,
+			organizationSlug: siteByAppId.get(entry.app.id)?.organizationSlug ?? null,
 			...entry.catalog,
 		};
 	});

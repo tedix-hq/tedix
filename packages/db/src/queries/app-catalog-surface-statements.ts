@@ -17,6 +17,7 @@ import {
 	appTools,
 	apps,
 	cmsSites,
+	organizations,
 } from "../schema-pg/core";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
@@ -117,21 +118,29 @@ export function buildCatalogMcpSurfaceStatements(
 	] as const;
 }
 
-/** The CMS site each authoring app serves; both must belong to one organization. */
-export function buildCmsAuthoringSiteStatement(db: DbClient, appIds: string[]) {
+/**
+ * The organization slug of each app, and the CMS site it authors, if any. The
+ * site and its authoring app must belong to one organization.
+ */
+export function buildAppSiteStatement(db: DbClient, appIds: string[]) {
 	return db
-		.select({ appId: apps.id, siteSlug: cmsSites.slug })
-		.from(cmsSites)
-		.innerJoin(
-			apps,
+		.select({
+			appId: sql<string>`${apps.id}`.as("site_app_id"),
+			organizationSlug: sql<string>`${organizations.slug}`.as(
+				"site_organization_slug",
+			),
+			siteSlug: sql<string | null>`${cmsSites.slug}`.as("site_slug"),
+		})
+		.from(apps)
+		.innerJoin(organizations, eq(organizations.id, apps.organizationId))
+		.leftJoin(
+			cmsSites,
 			and(
-				eq(apps.id, cmsSites.authoringAppId),
-				eq(apps.organizationId, cmsSites.organizationId),
+				eq(cmsSites.authoringAppId, apps.id),
+				eq(cmsSites.organizationId, apps.organizationId),
 			),
 		)
-		.where(
-			sql`${cmsSites.authoringAppId} = ANY(${pgTextArray(appIds)}::text[])`,
-		);
+		.where(sql`${apps.id} = ANY(${pgTextArray(appIds)}::text[])`);
 }
 
 export type CatalogMcpSurfaceRows = readonly [

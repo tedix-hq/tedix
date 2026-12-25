@@ -45,6 +45,8 @@ export interface LegacyAppMetadataReport {
 	/** OpenAPI-synced apps that still hold a top-level mcpConfig.connectionLabel. */
 	openApiAppsWithConnectionLabel: number;
 	appsWithConnectionLabel: number;
+	/** Apps with an aggregateApps or inactiveAggregateApps entry that holds a connectionLabel. */
+	appsWithLabelledAggregateEntries: number;
 	/** Sync logs labelled only by a `*-live` filesProcessed entry. */
 	syncLogsWithLiveFileMarker: number;
 }

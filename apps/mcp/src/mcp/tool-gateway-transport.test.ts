@@ -198,8 +198,18 @@ describe("CMS and docs site header", () => {
 			site: "acme-site",
 		},
 		{
-			// A docs mount has no cms_sites row and still stores its label.
-			upstream: "docs",
+			// A mount that names its site in the `org` query parameter.
+			upstream: "CMS, from the mount's org parameter",
+			url: "https://builder.tedix.dev/mcp",
+			tool: {
+				_forwardedQueryParams: { org: "second-site" },
+				_aggregateConnectionLabel: "stale",
+			},
+			site: "second-site",
+		},
+		{
+			// Read until the stored labels are cleared.
+			upstream: "docs, from a stored label",
 			url: "https://docs-admin.tedix.dev/mcp",
 			tool: { _aggregateConnectionLabel: "acme" },
 			site: "acme",

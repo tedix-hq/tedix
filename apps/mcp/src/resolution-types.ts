@@ -27,6 +27,8 @@ export interface AppData {
 	metadata?: AppMetadata | null;
 	/** Slug of the CMS site this app authors. */
 	cmsSite?: string | null;
+	/** Slug of the owning organization, set when this app mounts other apps. */
+	organizationSlug?: string | null;
 }
 
 export interface ResolvedApp {

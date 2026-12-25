@@ -22,6 +22,8 @@ export type AggregateAppEntry = {
 	 * apps/api can apply the aggregate ownership rule to an id-linked entry.
 	 */
 	hostOrganizationId?: string;
+	/** Slug of that organization; stamped with it, never read from metadata. */
+	hostOrganizationSlug?: string;
 	tenantMcpBinding?: TenantMcpBinding;
 	connectionInstanceId?: string;
 	/** Runtime provenance for a saved app default inherited by this mount. */
@@ -80,6 +82,8 @@ export interface InternalResolveResult {
 	organizationId?: string | null;
 	/** Slug of the CMS site this app authors (`cms_sites.authoring_app_id`). */
 	cmsSite?: string | null;
+	/** Slug of the resolved app's organization, set when it mounts other apps. */
+	organizationSlug?: string | null;
 	upstreamMcpUrl: string | null;
 	connectionLabel: string | null;
 	connectionProviderId: string | null;

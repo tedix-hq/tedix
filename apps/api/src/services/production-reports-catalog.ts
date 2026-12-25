@@ -133,7 +133,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_app_metadata_shapes: {
 		title: "Legacy app metadata shapes",
 		description:
-			"Across every app: how many store metadata as a JSON string or non-JSON text, still hold old scopeSync keys (registerPath, syncPathTemplate, syncMethod) or blogConfig.language, have aggregate entries without appId, are catalog base apps without a boolean autoSync, or are OpenAPI apps with a top-level connectionLabel; and how many catalog sync logs are labelled only by a *-live file marker. One counting read per table.",
+			"Across every app: how many store metadata as a JSON string or non-JSON text, still hold old scopeSync keys (registerPath, syncPathTemplate, syncMethod) or blogConfig.language, have aggregate entries without appId, are catalog base apps without a boolean autoSync, or hold a connectionLabel (OpenAPI apps, all apps, and apps with a labelled aggregate entry); and how many catalog sync logs are labelled only by a *-live file marker. One counting read per table.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 20_000,
