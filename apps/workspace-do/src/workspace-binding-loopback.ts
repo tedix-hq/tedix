@@ -301,6 +301,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	memory(...args: unknown[]) {
 		return this.#call("memory", args);
 	}
+	/** `usage.limits`. */
+	limits(...args: unknown[]) {
+		return this.#call("limits", args);
+	}
 	/** `chat.handTo`. */
 	handTo(...args: unknown[]) {
 		return this.#call("handTo", args);

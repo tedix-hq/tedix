@@ -22,6 +22,7 @@ import type { ChatDestinationService } from "./chat";
 import type { CreatedApp } from "./data-port";
 import type { MachineService } from "./machine";
 import type { PersonService } from "./person";
+import type { UsageService } from "./usage-limits";
 import { WorkspaceDoPersonRpc } from "./workspace-do-person-rpc";
 
 /** Internal API service bindings used by workspace turns and tools. */
@@ -45,6 +46,10 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 
 	protected personService(): PersonService {
 		return this.env.API_SERVICE as unknown as PersonService;
+	}
+
+	protected usageService(): UsageService {
+		return this.env.API_SERVICE as unknown as UsageService;
 	}
 
 	protected chatDestinationService(): ChatDestinationService {

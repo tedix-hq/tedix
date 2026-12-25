@@ -5,6 +5,7 @@ import {
 	buildMachineBinding,
 	buildPersonBinding,
 	buildTediBinding,
+	buildUsageBinding,
 	buildWebBinding,
 	buildWorkBinding,
 } from "./work-and-runs-groups";
@@ -15,6 +16,7 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 	return {
 		web: buildWebBinding(deps, common),
 		machine: buildMachineBinding(deps, common),
+		usage: buildUsageBinding(deps, common),
 		person: buildPersonBinding(deps, common),
 		tedi: buildTediBinding(deps, common),
 		chat: buildChatBinding(deps, common),

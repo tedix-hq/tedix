@@ -1,5 +1,6 @@
 import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { agentHarnessName as providerName } from "@tedix/api-contract/utils/agent-harness-name";
+import { planLimitRows } from "@tedix/api-contract/utils/plan-limit-rows";
 import {
 	formatCount,
 	formatPercent,
@@ -8,31 +9,11 @@ import {
 	formatUsdMicros,
 } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
-import { creditsName } from "./data";
-
-const plans = [
-	["Codex", "codex"],
-	["Claude Max", "claude-code", "claude"],
-	["Antigravity", "antigravity"],
-	["OpenCode", "opencode"],
-	["Devin", "devin"],
-	["Azure credits", "azure-openai", "azure"],
-	["Google credits", "google", "vertex-ai"],
-	["Cloudflare credits", "cloudflare", "workers-ai"],
-	[creditsName, "tedix-credits"],
-];
 
 export function PlanLimits({ usage }: { usage: AgentUsage }) {
 	const cloudflare = usage.cloudflare;
 	const creditBalance = cloudflare?.balance;
 	const estimatedRemaining = creditBalance?.estimatedRemainingCents;
-	const knownKeys = new Set(plans.flatMap(([, ...keys]) => keys));
-	const displayedPlans = [
-		...plans,
-		...Object.entries(usage.limits)
-			.filter(([key]) => !knownKeys.has(key))
-			.map(([key, reading]) => [reading.label ?? providerName(key), key]),
-	];
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			<div className="grid gap-2 py-4">
@@ -181,15 +162,9 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 					</div>
 				</div>
 			))}
-			{displayedPlans.map(([name, ...keys]) => {
-				const reading = keys
-					.flatMap((key) => usage.limits[key] ?? [])
-					.sort((a, b) => b.observedAt - a.observedAt)[0];
+			{planLimitRows(usage.limits).map(({ key, name, reading }) => {
 				return (
-					<div
-						key={keys[0]}
-						className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]"
-					>
+					<div key={key} className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
 						<h2 className="type-tedix-section font-semibold">{name}</h2>
 						<div className="grid min-w-0 gap-3 type-tedix-body">
 							{reading ? (

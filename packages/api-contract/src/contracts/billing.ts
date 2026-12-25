@@ -37,6 +37,7 @@ import {
 	AgentUsageSchema,
 	AgentUsageUnpricedCursorSchema,
 } from "../schemas/billing-agent-usage";
+import { UsageLimitsSchema } from "../schemas/billing-usage-limits";
 import {
 	BillingInvoicePageSchema,
 	BillingPaymentDetailsSchema,
@@ -321,7 +322,7 @@ export const billingContract = oc
 				path: "/agent-usage",
 				summary: "Get agent run costs, tokens, plan readings and budget alerts",
 				description:
-					'Agent run costs and usage for period "24h", "7d", "30d" or "90d". Use _fields ["from", "to", "summary"] for totals by harness, model and UTC bucket (hourly for 24h). Tokens are input + output; cached tokens are part of input. costUsd is estimated USD from priced runs. unpriced gives up to 50 runs with a reason per run; pass unpricedNextCursor as unpricedCursor with the same period for the next page. groups gives reason counts across the whole period. metered_rate uses provider rates; subscription_share uses observed quota; subscription_estimate uses a recorded plan estimate; provider_receipt uses attributed provider calls; no_agent_turn costs zero because execution never started. credits are metered Tedix credits, creditsUsd their USD value, and estimatedUsd the combined usage estimate. For billed tedi rows, call billing.get_billing_overview and label credits.tedis with account.periodStart and account.periodEnd. Link Settings → Usage (/usage).',
+					'Agent run costs and usage for period "24h", "7d", "30d" or "90d". Use _fields ["from", "to", "summary"] for totals by harness, model and UTC bucket (hourly for 24h). Tokens are input + output; cached tokens are part of input. costUsd is estimated USD from priced runs. unpriced gives up to 50 runs with a reason per run; pass unpricedNextCursor as unpricedCursor with the same period for the next page. groups gives reason counts across the whole period. metered_rate uses provider rates; subscription_share uses observed quota; subscription_estimate uses a recorded plan estimate; provider_receipt uses attributed provider calls; no_agent_turn costs zero because execution never started. credits are metered Tedix credits, creditsUsd their USD value, and estimatedUsd the combined usage estimate. For billed tedi rows, call billing.get_billing_overview and label credits.tedis with account.periodStart and account.periodEnd. For how much of a plan or subscription limit is used and when it resets, call get_usage_limits instead. Link Settings → Usage (/usage).',
 				mcp: { endpointScope: true, scope: "mcp:billing.read" },
 			})
 			.input(
@@ -331,6 +332,17 @@ export const billingContract = oc
 				}),
 			)
 			.output(AgentUsageSchema),
+
+		getUsageLimits: oc
+			.route({
+				method: "GET",
+				path: "/usage-limits",
+				summary: "Get subscription and plan limits",
+				description:
+					"The plan rows of Usage > Limits: for each subscription or plan the organization's agents use (such as Codex or Claude) and for Tedix credits, the share of each allowance window used (usedPercent), when it resets (resetAt), any credits left, and when it was last read (observedAt; null means no reading). providerCredits lists prepaid provider credit balances. Takes no arguments and reads the latest readings only, so use it instead of get_agent_usage to answer how much of a limit is used or left. This is the only source for these figures: do not run commands on a computer for them. If billing access is missing, say so and stop.",
+				mcp: { endpointScope: true, scope: "mcp:billing.read", metered: false },
+			})
+			.output(UsageLimitsSchema),
 
 		listTopUpPurchases: oc
 			.route({

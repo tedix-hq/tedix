@@ -285,6 +285,19 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Usage > Limits, when the sender has billing access in the organization. */
+	async readUsageLimits(
+		input: import("@tedix/api-contract/schemas/billing-usage-limits").WorkspaceUsageLimitsInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/billing-usage-limits").WorkspaceUsageLimitsResult
+	> {
+		return this.withStore(async () => {
+			const { readWorkspaceUsageLimits } =
+				await import("./services/workspace-usage-limits");
+			return readWorkspaceUsageLimits(this.env, input);
+		});
+	}
+
 	/** The workspaces the sender may move this chat to. */
 	async listChatDestinations(
 		input: import("@tedix/api-contract/schemas/workspace-chat-destinations").WorkspaceChatDestinationsInput,

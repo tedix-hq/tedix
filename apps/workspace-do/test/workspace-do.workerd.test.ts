@@ -2415,6 +2415,59 @@ test("a machine file read reaches the original turn as its addressed tedi after 
 	]);
 });
 
+test("a fresh chat reads plan limits as its sender, and a refusal shows no figures", async () => {
+	const READ = `export default async ({usage}) => usage.limits().catch(e => e.message)`;
+	const ask = async (
+		own: WorkspaceScope,
+		actor: { actorKind: "user" | "tedi"; actorId: string; tediId?: string },
+	) => {
+		const ws = workspace(own);
+		await scriptTool(ws, own, READ, "Done");
+		const { turnId, conversationId } = await ws.sendTurn(own, {
+			...actor,
+			text: "How much of our plan is left?",
+		});
+		await expectFinished(ws, own, turnId);
+		return {
+			turnId,
+			events: JSON.stringify(await ws.readEvents(own, { conversationId })),
+			usage: await ws.readUsageCalls(own),
+			machine: await ws.readMachineCalls(own),
+		};
+	};
+	const shared = await newWorkspaceScope();
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const u1 = { actorKind: "user", actorId: "u1" } as const;
+	for (const [scope, actor] of [
+		[shared, u1],
+		[own, u1],
+		[await newWorkspaceScope(), { ...u1, tediId: "tedi1" }],
+	] as const) {
+		const read = await ask(scope, actor);
+		expect(read.events).toContain("Example plan");
+		expect(read.usage).toEqual([
+			{ ...scope, userId: "u1", turnId: read.turnId },
+		]);
+		expect(read.machine).toEqual([]);
+	}
+
+	const denied = await ask(await newWorkspaceScope(), {
+		actorKind: "user",
+		actorId: "u2",
+	});
+	expect(denied.events).toContain("No billing access (billing:read)");
+	expect(denied.events).not.toContain("Example plan");
+
+	// No signed-in person sent it: the API is not asked at all.
+	const unattended = await ask(await newWorkspaceScope(), {
+		actorKind: "tedi",
+		actorId: "tedi1",
+	});
+	expect(unattended.events).toContain("Plan limits can be read only");
+	expect(unattended.usage).toEqual([]);
+});
+
 test("personal memory is read only in a workspace nobody but the sender can open", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);

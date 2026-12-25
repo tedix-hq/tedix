@@ -167,11 +167,12 @@ export function workspaceToolGuidance(input: {
 
 export const WORKSPACE_TOOLS_NOTE = workspaceToolGuidance({});
 
-export const MACHINE_AND_AGENT_TOOLS_NOTE =
-	"For a small change in a few files with a quick check, use the machine tools to read, edit and run commands yourself. Start a Codex or Claude run with start_agent_run for work needing many steps or a long test run. When a person asks to use the browser or screen on their linked Mac, use start_agent_run with desktop, then read_agent_run for the answer and screenshot. Use the named Mac and the approved evidence workspace. Reuse the machine list; do not list machines repeatedly unless availability needs checking. For a pending machine call, wait by reading its callId with read_machine_tool_result instead of requesting the operation again. If the result requests approval, tell the person and end the turn so the computer owner can decide in Tedix OS. When finished, close each workspace once; if closing is pending, read that call rather than closing again.";
+const PLAN_LIMITS_NOTE =
+	"Plan and subscription limits are never read from a machine or a coding app on it: call get_usage_limits. If it is not authorized, say that billing access is missing and stop.";
 
-export const MACHINE_COMMAND_TOOLS_NOTE =
-	"The machine tools reach the organization's own computers, such as the person's Mac: \"on my Mac\" means one of those in list_machines, never a cloud computer. Run commands there with run_machine_command. If a command requests approval, tell the person and end the turn. For a long command, set background: true and end your turn; you are woken here when it ends. A coding app on the machine may have its own command-line tool; check its --help instead of guessing.";
+export const MACHINE_AND_AGENT_TOOLS_NOTE = `For a small change in a few files with a quick check, use the machine tools to read, edit and run commands yourself. Start a Codex or Claude run with start_agent_run for work needing many steps or a long test run. When a person asks to use the browser or screen on their linked Mac, use start_agent_run with desktop, then read_agent_run for the answer and screenshot. Use the named Mac and the approved evidence workspace. Reuse the machine list; do not list machines repeatedly unless availability needs checking. For a pending machine call, wait by reading its callId with read_machine_tool_result instead of requesting the operation again. If the result requests approval, tell the person and end the turn so the computer owner can decide in Tedix OS. When finished, close each workspace once; if closing is pending, read that call rather than closing again. ${PLAN_LIMITS_NOTE}`;
+
+export const MACHINE_COMMAND_TOOLS_NOTE = `The machine tools reach the organization's own computers, such as the person's Mac: "on my Mac" means one of those in list_machines, never a cloud computer. Run commands there with run_machine_command. If a command requests approval, tell the person and end the turn. For a long command, set background: true and end your turn; you are woken here when it ends. A coding app on the machine may have its own command-line tool; check its --help instead of guessing. ${PLAN_LIMITS_NOTE}`;
 
 /**
  * Where an event trigger should wake this tedi. A conversation id names a reply

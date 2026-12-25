@@ -11,6 +11,7 @@ export const BINDING_NAMES = [
 	"web",
 	"machine",
 	"memory",
+	"usage",
 	"person",
 	"tedi",
 	"chat",

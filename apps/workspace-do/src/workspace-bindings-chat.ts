@@ -11,6 +11,7 @@ import { workspaceChat } from "./chat";
 import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
 import { workspaceTedi } from "./tedi";
+import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
 import type {
 	WorkspaceBindingContext,
@@ -31,6 +32,7 @@ export function workspaceChatBindingDeps(
 	| "browserApprovalId"
 	| "workInboxSender"
 	| "workInbox"
+	| "usageLimits"
 	| "person"
 	| "tedi"
 	| "chat"
@@ -112,6 +114,15 @@ export function workspaceChatBindingDeps(
 					},
 				}
 			: {}),
+		usageLimits:
+			accountActor && policy.personSent
+				? () =>
+						readUsageLimits(host.usageService(), {
+							...scope,
+							userId: accountActor.id,
+							turnId: turn.turnId,
+						})
+				: undefined,
 		person:
 			accountActor &&
 			workspacePerson({

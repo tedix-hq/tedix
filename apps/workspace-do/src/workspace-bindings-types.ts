@@ -27,6 +27,7 @@ import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/w
 import type { AccountService } from "./accounts";
 import type { InvestigationBlock, MachineService } from "./machine";
 import type { PersonService } from "./person";
+import type { UsageService } from "./usage-limits";
 import type { ChatDestinationService } from "./chat";
 import type { TediGuestService } from "./tedi";
 import type {
@@ -139,6 +140,7 @@ export interface WorkspaceBindingHost {
 	accountService(): AccountService;
 	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
 	personService(): PersonService;
+	usageService(): UsageService;
 	guestTurn(
 		scope: WorkspaceScope,
 		turnId: string,

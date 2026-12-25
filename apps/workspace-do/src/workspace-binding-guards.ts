@@ -42,6 +42,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	web: ["fetch"],
 	machine: ["list", "read"],
 	memory: ["read", "list", "history"],
+	usage: ["limits"],
 	person: ["memory"],
 	tedi: ["list", "describe", "githubCommit"],
 	chat: ["listSchedules", "destinations"],

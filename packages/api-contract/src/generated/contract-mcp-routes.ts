@@ -209,6 +209,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"billing/getTediCredits": { endpointScope: true, scope: "mcp:tedis.read" },
 	"billing/getDailyUsage": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getAgentUsage": { endpointScope: true, scope: "mcp:billing.read" },
+	"billing/getUsageLimits": {
+		endpointScope: true,
+		scope: "mcp:billing.read",
+		metered: false,
+	},
 	"billing/listTopUpPurchases": {
 		endpointScope: true,
 		scope: "mcp:settings.admin",

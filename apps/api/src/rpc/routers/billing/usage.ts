@@ -8,7 +8,6 @@ import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attem
 import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { listWorkOverEstimate } from "@tedix/db/queries/work-items/work-cost-variance";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
-import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	getOrgCallCostProvenanceGroups,
 	getOrgVertexImageUsage,
@@ -17,6 +16,7 @@ import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricin
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { summarizeAgentUsage } from "../../../lib/agent-usage-summary";
+import { latestPlanReadings } from "../../../lib/plan-limits";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { readProviderCreditUsage } from "../../../services/provider-credit-usage";
@@ -259,50 +259,6 @@ export const getAgentUsageContract = os.getAgentUsage
 					(bedrock.estimatedCostUsd ?? 0) + group.costUsd;
 			else bedrock.unpricedCalls += group.rowCount;
 		}
-		const limits = new Map<string, RunnerPlanUsage>();
-		const addReading = (key: string, reading: RunnerPlanUsage) => {
-			const latest = limits.get(key);
-			if (
-				reading.observedAt <= now &&
-				(!latest || reading.observedAt > latest.observedAt)
-			)
-				limits.set(key, reading);
-		};
-		for (const report of reports) {
-			for (const [provider, reading] of Object.entries(
-				report.duty?.planUsage ?? {},
-			)) {
-				addReading(provider, reading);
-			}
-			for (const provider of report.duty?.providers ?? []) {
-				if (provider.planUsage)
-					addReading(`host:${report.reporterId}:${provider.id}`, {
-						...provider.planUsage,
-						label: provider.name,
-					});
-			}
-		}
-		if (pool) {
-			const allowance = monthlyAllowanceCredits(pool);
-			const durationMinutes =
-				(Date.parse(pool.periodEnd) - Date.parse(pool.periodStart)) / 60_000;
-			limits.set("tedix-credits", {
-				source: "billing",
-				observedAt: now,
-				windows: [
-					{
-						name: "Monthly allowance",
-						usedPercent:
-							allowance > 0
-								? Math.min(100, (pool.usedCredits * 100) / allowance)
-								: undefined,
-						resetAt: Date.parse(pool.periodEnd),
-						durationMinutes:
-							durationMinutes > 0 ? Math.round(durationMinutes) : undefined,
-					},
-				],
-			});
-		}
 		const projectCosts = new Map(
 			outcomes.projectCosts?.map((row) => [
 				row.projectId,
@@ -332,7 +288,7 @@ export const getAgentUsageContract = os.getAgentUsage
 			vertexImages,
 			bedrock: bedrock.calls > 0 ? bedrock : undefined,
 			cloudflare,
-			limits: Object.fromEntries(limits),
+			limits: latestPlanReadings(reports, pool, now),
 			providerCreditPools,
 		};
 	});

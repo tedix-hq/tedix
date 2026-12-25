@@ -112,6 +112,13 @@ used, when the window resets, and a dotted marker for an even pace through
 the window. **Plan usage not linked to recorded runs** lists plan use that
 recorded runs do not explain.
 
+You can also ask in any workspace chat, for example "How much of our Codex
+limit is left?". The agent reads the plan rows of this tab for the workspace's
+organization. It needs you to have billing access; without it, the agent says
+so and shows no figures. In a shared workspace, other people who can open the
+chat can read the answer. Agents connected through MCP can call
+`billing.get_usage_limits` when their connection may read billing.
+
 ## Budgets
 
 A budget is a spending limit for the whole organization, a project, a work

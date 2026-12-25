@@ -53,6 +53,20 @@ interface Chat {
   destinations(input?: { name?: string }): Promise<Array<{ id: string; name: string; description: string | null; updatedAt: string; visibilityNotice: string | null }>>;
   proposeMove(input: { workspaceId: string; reason: string }): Promise<{ proposed: true; message: string }>;
 }`.trim(),
+	usage: `
+/**
+ * Plan and subscription limits, read only: the plan rows of Usage > Limits for this workspace's organization.
+ * Works in any workspace and with any answerer, in a turn a signed-in person with billing access sent. Without
+ * that access it throws, says why and returns no figures.
+ */
+interface Usage {
+  /** usedPercent null: usage unavailable. observedAt null: no reading. resetAt before checkedAt: that window has reset since the reading. providerCredits null: could not be read. */
+  limits(): Promise<{
+    checkedAt: string;
+    plans: Array<{ name: string; plan: string | null; observedAt: string | null; windows: Array<{ name: string; usedPercent: number | null; resetAt: string | null }>; creditsRemaining: number | null }>;
+    providerCredits: Array<{ name: string; asOf: string | null; expiresAt: string; originalUsd: number; remainingUsd: number | null }> | null;
+  }>;
+}`.trim(),
 	person: `
 /**
  * The person who sent this turn, read only. Works only in a turn a signed-in person sent themself,

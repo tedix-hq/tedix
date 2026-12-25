@@ -34,6 +34,7 @@ import { MACHINE_UNAVAILABLE, type workspaceMachine } from "../machine";
 import { PERSON_UNAVAILABLE } from "../person";
 import { isReadOnlyCommand } from "../read-only-commands";
 import { TEDI_UNAVAILABLE } from "../tedi";
+import { USAGE_UNAVAILABLE } from "../usage-limits";
 import { readGithubCommit } from "../github-commit";
 import { approvalDomain, checkWebUrl } from "../web";
 import type { bindingCommon } from "./common";
@@ -394,6 +395,21 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 			call: { riskTier: "read", blastRadius: "none" },
 			read: { riskTier: "read", blastRadius: "none" },
 		},
+	});
+}
+
+export function buildUsageBinding(deps: BindingDeps, common: BindingCommon) {
+	const usage = {
+		limits: () => {
+			if (!deps.usageLimits) throw new CallNotApplied(USAGE_UNAVAILABLE);
+			return deps.usageLimits();
+		},
+	};
+
+	return wrapBinding(usage, {
+		...common,
+		resource: "usage",
+		methods: { limits: { riskTier: "read", blastRadius: "none" } },
 	});
 }
 

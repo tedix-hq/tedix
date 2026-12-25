@@ -316,6 +316,7 @@ const postgresTests = [
 	"src/services/workspace-output-storage.test.ts",
 	"src/services/workspace-person-memory.test.ts",
 	"src/services/workspace-resource-storage.test.ts",
+	"src/services/workspace-usage-limits.test.ts",
 	"src/webhooks/descope-audit.test.ts",
 	"src/webhooks/stripe-core-store.test.ts",
 	"src/workflows/memory-reflection-workflow.test.ts",

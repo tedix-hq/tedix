@@ -180,6 +180,7 @@ export function stepLabel(
 		},
 		views: { show: "Showing a view" },
 		web: { fetch: "Reading a web page" },
+		usage: { limits: "Reading plan limits" },
 		person: { memory: "Reading your personal memory" },
 		chat: {
 			remind: "Setting a chat reminder",

@@ -40,6 +40,8 @@ import { CONTINUE_AFTER_REVIEW_TOOL, RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
+import type { UsageService } from "../src/usage-limits";
+import type { WorkspaceUsageLimitsInput } from "@tedix/api-contract/schemas/billing-usage-limits";
 import type { WorkspacePersonMemoryInput } from "@tedix/api-contract/schemas/workspace-person-memory";
 import type {
 	WorkspaceMachineInput,
@@ -357,6 +359,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	}
 
 	#personCalls: WorkspacePersonMemoryInput[] = [];
+	#usageCalls: WorkspaceUsageLimitsInput[] = [];
 
 	// The Workers fixture has no API service. Land metadata in the real workspace store.
 	protected override async workspaceFileAction(
@@ -461,6 +464,40 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 						{ id: "f1", content: "Prefers short summaries.", updatedAt: null },
 					],
 				};
+			},
+		};
+	}
+
+	readUsageCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#usageCalls;
+	}
+
+	/** Only u1 has billing access in this fixture. */
+	protected override usageService(): UsageService {
+		return {
+			readUsageLimits: async (input) => {
+				this.#usageCalls.push(input);
+				return input.userId === "u1"
+					? {
+							status: "limits",
+							limits: {
+								checkedAt: "2026-12-25T12:00:00.000Z",
+								plans: [
+									{
+										name: "Example plan",
+										plan: null,
+										observedAt: "2026-12-25T11:59:00.000Z",
+										windows: [
+											{ name: "Weekly", usedPercent: 27, resetAt: null },
+										],
+										creditsRemaining: null,
+									},
+								],
+								providerCredits: [],
+							},
+						}
+					: { status: "refused", message: "No billing access (billing:read)" };
 			},
 		};
 	}

@@ -457,6 +457,7 @@
 		"./schemas/workspace-feed": "./src/schemas/workspace-feed.ts",
 		"./schemas/billing": "./src/schemas/billing.ts",
 		"./schemas/billing-agent-usage": "./src/schemas/billing-agent-usage.ts",
+		"./schemas/billing-usage-limits": "./src/schemas/billing-usage-limits.ts",
 		"./schemas/billing-credits": "./src/schemas/billing-credits.ts",
 		"./schemas/billing-historical-exposure": "./src/schemas/billing-historical-exposure.ts",
 		"./schemas/billing-provider-costs": "./src/schemas/billing-provider-costs.ts",
@@ -809,6 +810,7 @@
 		"./utils/app-ts-transpile": "./src/utils/app-ts-transpile.ts",
 		"./generated/tedix-delta-module": "./src/generated/tedix-delta-module.ts",
 		"./utils/agent-harness-name": "./src/utils/agent-harness-name.ts",
+		"./utils/plan-limit-rows": "./src/utils/plan-limit-rows.ts",
 		"./test/agent-turn-defaults": "./src/test/agent-turn-defaults.ts"
 	},
 	"scripts": {
