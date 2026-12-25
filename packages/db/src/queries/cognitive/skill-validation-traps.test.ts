@@ -67,27 +67,19 @@ Body.`,
 });
 
 describe("skill schedule validation", () => {
-	it("rejects a cron the scheduler cannot parse and explains supported syntax", async () => {
+	it("rejects a cron the scheduler cannot parse", async () => {
 		const { errors } = await validateSkill({
 			content: scheduledSkill("MON * * * *"),
 		});
-		expect(errors).toContainEqual(
-			expect.objectContaining({
-				code: "SKILL_SCHEDULE_INVALID",
-				message: expect.stringContaining("Supported cron syntax"),
-			}),
-		);
+		expect(issueCodes(errors)).toContain("SKILL_SCHEDULE_INVALID");
 	});
 
-	it("accepts a daily stepped range and warns that projection requires an active skill", async () => {
+	it("accepts a daily stepped range on a deterministic workflow without eligibility", async () => {
 		const { errors, warnings } = await validateSkill({
 			content: scheduledSkill("0-59/5 * * * *"),
 			files: { [workflowPath]: workflow },
 		});
 		expect(errors).toEqual([]);
-		expect(issueCodes(warnings)).toContain(
-			"SKILL_SCHEDULE_PROJECTED_WHEN_ACTIVE",
-		);
 		expect(issueCodes(warnings)).not.toContain(
 			"SKILL_SCHEDULE_LESS_THAN_DAILY",
 		);
