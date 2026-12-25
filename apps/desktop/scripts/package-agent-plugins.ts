@@ -41,8 +41,12 @@ for (const host of ["claude", "codex"] as const) {
 		for (const hook of entry.hooks)
 			if (hook.type === "command" && hook.command)
 				hook.command = 'export PATH="$PATH:$HOME/.local/bin"; ' + hook.command;
+	// Each app loads the hooks file its own manifest names.
+	const { hooks: hooksPath } = JSON.parse(
+		readFileSync(join(product, plugin, manifest, "plugin.json"), "utf8"),
+	) as { hooks: string };
 	write(
-		join(plugin, "config/host-hooks.json"),
+		join(plugin, hooksPath),
 		Buffer.from(JSON.stringify(hooks, null, "\t") + "\n"),
 	);
 }

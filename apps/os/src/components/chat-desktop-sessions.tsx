@@ -6,20 +6,20 @@ import {
 	AGENTS_ENTRY,
 	AgentsConfigSchema,
 } from "@tedix/api-contract/schemas/os-session-apps";
-import { useWorkApps } from "@/lib/use-work-apps";
+import { defaultSessionsApp, useWorkApps } from "@/lib/use-work-apps";
 
 export function DesktopChat() {
-	const { apps } = useWorkApps(false);
+	const { apps, pending } = useWorkApps(false);
 	const [showSessions, setShowSessions] = useState(false);
-	const sessions = apps.find(
+	const installed = apps.find(
 		(app) =>
 			app.manifest.entry === AGENTS_ENTRY &&
 			AgentsConfigSchema.safeParse(app.manifest.config).success,
 	);
-	const sessionsOpen = Boolean(showSessions && sessions);
+	const sessionsOpen = showSessions && !pending;
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
-			{sessions ? (
+			{!pending ? (
 				<div className="shrink-0 px-3">
 					<KumoTabs
 						aria-label="Chat views"
@@ -36,12 +36,12 @@ export function DesktopChat() {
 			<div className={sessionsOpen ? "hidden" : "flex min-h-0 flex-1"}>
 				<ChatConversations />
 			</div>
-			{sessionsOpen && sessions ? (
+			{sessionsOpen ? (
 				<div className="flex min-h-0 flex-1 flex-col">
 					<WorkspaceAppRenderer
-						key={sessions.gadget.id}
-						manifest={sessions.manifest}
-						workspaceId={sessions.gadget.workspaceId}
+						key={installed?.gadget.id}
+						manifest={installed?.manifest ?? defaultSessionsApp}
+						workspaceId={installed?.gadget.workspaceId}
 						sessionControls
 					/>
 				</div>

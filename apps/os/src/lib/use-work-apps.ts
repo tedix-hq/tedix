@@ -4,7 +4,10 @@ import {
 } from "@tedix/api-contract/assets/work-view-blueprint";
 import { useQuery } from "@tanstack/react-query";
 import { AGENT_USAGE_ENTRY } from "@tedix/api-contract/schemas/billing-agent-usage";
-import { COMPUTERS_ENTRY } from "@tedix/api-contract/schemas/os-session-apps";
+import {
+	AGENTS_ENTRY,
+	COMPUTERS_ENTRY,
+} from "@tedix/api-contract/schemas/os-session-apps";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type {
 	OsGadget,
@@ -44,6 +47,13 @@ export const defaultSidebarApps = {
 		config: { period: "7d" },
 	},
 } satisfies Record<OsSidebarPage, OsGadgetManifest>;
+
+/** What Chat's Sessions shows when the viewer has no Agents app of their own. */
+export const defaultSessionsApp: OsGadgetManifest = {
+	entry: AGENTS_ENTRY,
+	capabilities: [],
+	config: { version: 1 },
+};
 
 function workAppRole(manifest: OsGadgetManifest): "feed" | "deck" | null {
 	return manifest.navigation?.work ?? null;
