@@ -17,7 +17,6 @@ import { join, resolve } from "node:path";
 import { LOCAL_OS_BUILD_SENTINELS } from "../apps/os/dev/build-config";
 import { getApiClient } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
-import { REVENUE_OPS } from "./local-workspace-seed";
 import {
 	localModelConfig,
 	type LocalModelEnv,
@@ -485,12 +484,19 @@ export function waitForLocalWorkspaceStorage(
 	return waitUntilReady(
 		async (signal) => {
 			try {
-				// Use the seeded ID: names, status and list position can change
-				// between demo starts. An empty output list is also a valid read.
-				// Without workspaceId, outputs.list reads only the core index, not
-				// the workspace storage binding that the acceptance script needs.
+				// Read whichever workspace is listed first: any sample workspace
+				// can be renamed, archived or deleted between demo starts. With
+				// none left there is no storage to read.
+				const { items } = await client.osWorkspaces.workspaces.list(
+					{ limit: 1 },
+					{ signal },
+				);
+				if (!items[0]) return true;
+				// An empty output list is also a valid read. Without workspaceId,
+				// outputs.list reads only the core index, not the workspace
+				// storage binding that the acceptance script needs.
 				await client.osWorkspaces.outputs.list(
-					{ workspaceId: REVENUE_OPS, limit: 1 },
+					{ workspaceId: items[0].id, limit: 1 },
 					{ signal },
 				);
 				return true;

@@ -34,7 +34,7 @@ export abstract class WorkspaceDoOutputRpc extends TenantStore<WorkspaceEnv> {
 	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
-	): Promise<{ seeded: boolean }> {
+	): Promise<{ seeded: boolean; purged: boolean }> {
 		return this.svc.outputAdmin.seedLocalDemo(scope, tables);
 	}
 

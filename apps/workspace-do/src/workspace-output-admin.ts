@@ -77,16 +77,19 @@ export class WorkspaceOutputAdmin {
 	 * Local demo only: seed files and fill in missing resource bindings.
 	 * A restart keeps edits made in the demo, and gives files that an older
 	 * version stored inline the digest and key that reads now require.
+	 * A workspace whose documents were purged stays empty and reports it.
 	 */
 	async seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
-	): Promise<{ seeded: boolean }> {
+	): Promise<{ seeded: boolean; purged: boolean }> {
 		const { env, ctx, projection, db } = this.#d;
 		return withWorkspaceCoreStore(env, ctx, async () => {
 			if (env.ENVIRONMENT !== "development")
 				throw new Error("Demo seeding runs only in local development");
 			this.#d.bindScope(scope);
+			if (this.#d.store.get("output-purge-receipt"))
+				return { seeded: false, purged: true };
 			const seeded = !this.#ownsOutputs();
 			await this.initializeOutputs(scope);
 			const outputIds = (tables.os_outputs ?? []).map((row) => String(row.id));
@@ -141,7 +144,7 @@ export class WorkspaceOutputAdmin {
 				await projection.serializePublish(() =>
 					projection.flushOutputProjections(outputIds),
 				);
-			return { seeded };
+			return { seeded, purged: false };
 		});
 	}
 

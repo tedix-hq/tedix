@@ -165,7 +165,7 @@ export interface WorkspaceRpc
 	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
-	): Promise<{ seeded: boolean }>;
+	): Promise<{ seeded: boolean; purged: boolean }>;
 	sendTurn(
 		scope: WorkspaceScope,
 		input: TurnRequest,
