@@ -5,6 +5,7 @@ import {
 import {
 	liveReviewOpening,
 	liveReviewReceiptOf,
+	liveReviewRepository,
 	recordLiveReviewRevision,
 } from "@tedix/db/queries/work-items/deploy-blocks";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -29,14 +30,11 @@ export async function recordRevisionServedAtHandIn(
 	if (typeof surface !== "string" || typeof version !== "string") return;
 	const verdict = reviewVerdictOf(laneResult, version);
 	const sha = verdict && liveObservationSha(verdict);
-	const repository = liveReviewOpening(
-		check.metadata,
-		surface,
-		startedAt,
-	)?.repository;
+	const repository = liveReviewRepository(check.metadata, surface);
 	if (
 		!sha ||
 		!repository ||
+		!liveReviewOpening(check.metadata, surface, startedAt) ||
 		liveReviewReceiptOf(check.metadata, { surface, sha, startedAt })
 	)
 		return;

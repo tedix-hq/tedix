@@ -236,8 +236,17 @@ it("proves a revision at hand-in only when the surface serves it", async () => {
 				surface: "os",
 				sha: landed,
 				at: "2026-10-01T00:00:00.000Z",
-				repository: "example/repo",
 			},
+			// The opening receipt names no repository; a later report does.
+			liveReviewRevisions: [
+				{
+					surface: "os",
+					sha: "d".repeat(40),
+					at: "2026-10-01T00:02:00.000Z",
+					repository: "example/repo",
+					contains: false,
+				},
+			],
 		},
 	} as unknown as Parameters<typeof recordRevisionServedAtHandIn>[1];
 	const handIn = (sha: string) =>

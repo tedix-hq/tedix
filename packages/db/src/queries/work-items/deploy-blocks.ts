@@ -297,6 +297,25 @@ function isReceipt(
 	);
 }
 
+function recordedRevisions(metadata: WorkItem["metadata"], surface: string) {
+	const recorded: unknown = metadata?.liveReviewRevisions;
+	return (Array.isArray(recorded) ? recorded : []).filter((row) =>
+		isReceipt(row, surface),
+	);
+}
+
+/** The repository the release reports of a live Check name. */
+export function liveReviewRepository(
+	metadata: WorkItem["metadata"],
+	surface: string,
+) {
+	const opening = metadata?.liveReviewReceipt;
+	return [
+		...(isReceipt(opening, surface) ? [opening] : []),
+		...recordedRevisions(metadata, surface),
+	].find((row) => row.repository)?.repository;
+}
+
 /** The receipt that let a live Check start; the Attempt must begin after it. */
 export function liveReviewOpening(
 	metadata: WorkItem["metadata"],
@@ -322,12 +341,9 @@ export function liveReviewReceiptOf(
 	const { surface, sha, startedAt } = observed;
 	const opening = liveReviewOpening(metadata, surface, startedAt);
 	if (!opening) return;
-	const recorded: unknown = metadata?.liveReviewRevisions;
 	const served = [
 		{ ...opening, contains: true },
-		...(Array.isArray(recorded) ? recorded : []).filter((row) =>
-			isReceipt(row, surface),
-		),
+		...recordedRevisions(metadata, surface),
 	].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 	return served.find((row, index) => {
 		const next = served[index + 1];

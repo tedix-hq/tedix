@@ -28,6 +28,12 @@ import {
 import type { HandInReview } from "./review-level";
 import { reviewEvent } from "./review-event";
 
+/**
+ * An unproved live verdict waits for the next release report and runs again.
+ * Expired and failed runs count too. After this many, someone looks at it.
+ */
+const MAX_LIVE_PROOF_ATTEMPTS = 5;
+
 export async function buildHandInStatements(
 	db: DbQueryClient,
 	params: {
@@ -104,7 +110,7 @@ export async function buildHandInStatements(
 					? `No recorded ${surface} deployment proves that ${observed} was serving ${version} during this Check.`
 					: undefined;
 			verdict =
-				attempt.attemptNumber <= 2
+				attempt.attemptNumber <= MAX_LIVE_PROOF_ATTEMPTS
 					? {
 							verdict: "cannot_judge",
 							findings: [],

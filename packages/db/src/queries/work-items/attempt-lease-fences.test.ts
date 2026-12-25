@@ -769,9 +769,17 @@ describe("Work review on hand-in", () => {
 		expect((await original()).disposition).toBe("accepted");
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(landed);
 
+		// An expired first run must not turn a later unproved one into a question.
 		await release(at);
 		await startCheck(3);
-		await observe(3, newer);
+		await observe(3, unrecorded);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"Waiting for Ship",
+		);
+
+		await release(at);
+		await startCheck(4);
+		await observe(4, newer);
 		expect(await original()).toMatchObject({
 			disposition: "completed",
 			metadata: {
