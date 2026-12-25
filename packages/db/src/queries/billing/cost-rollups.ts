@@ -1,7 +1,9 @@
-import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import {
 	billingCostRollups as rollups,
+	billingProviderCostEvidenceVersions as evidence,
 	tediCallCosts,
 	tedis,
 } from "../../schema-pg/core";
@@ -12,6 +14,11 @@ import {
 	shiftUtcDay,
 } from "./cost-rollup-sql";
 import { effectiveCallCostsRelation } from "./effective-call-costs";
+import {
+	type CallRange,
+	type MovedCall,
+	readMovedCalls,
+} from "./moved-call-costs";
 
 /** The UTC day after `day`, as `YYYY-MM-DD`. */
 export function nextUtcDay(day: string): string {
@@ -146,8 +153,10 @@ export type CostRollupResult = Awaited<
 /**
  * Rollup-shaped rows folded at read time from raw calls for an inclusive UTC
  * day range, with the same grain and counters as a rebuilt day. Usage reads
- * use it for closed days without a fresh rollup: one grouped query instead
- * of paging every raw row of a busy window, which outran the request budget.
+ * use it for closed days without a fresh rollup: grouped queries instead of
+ * paging every raw row of a busy window, which outran the request budget.
+ * Calls that retention moved out of Postgres are folded too, so one grain can
+ * return several rows for a day; callers add them up.
  */
 export async function foldCostRollupDays(
 	db: DbQueryClient,
@@ -157,8 +166,30 @@ export async function foldCostRollupDays(
 ): Promise<CostRollupResult[]> {
 	requireDay(fromDay, "fromDay");
 	requireDay(toDay, "toDay");
+	const range = { organizationId, fromDay, endDay: nextUtcDay(toDay) };
+	const moved: CostRollupResult[] = [];
+	const [stored] = await Promise.all([
+		foldCalls(db, range),
+		readMovedCalls(db, range, async (calls) => {
+			moved.push(...(await foldCalls(db, range, calls)));
+		}),
+	]);
+	return [...stored, ...moved];
+}
+
+/**
+ * Fold the calls Postgres holds, or a page of `moved` ones. A moved call that
+ * Postgres still answers for, as its own row or as the retained snapshot of a
+ * reviewed cost, is left to the fold of stored calls.
+ */
+async function foldCalls(
+	db: DbQueryClient,
+	{ organizationId, fromDay, endDay }: CallRange,
+	moved?: MovedCall[],
+): Promise<CostRollupResult[]> {
 	// Snapshots are ISO timestamps, so the first ten characters are the UTC day.
 	const day = sql<string>`substr(${tediCallCosts.snapshotAt}, 1, 10)`;
+	const storedCall = alias(tediCallCosts, "stored_call");
 	const rows = await db
 		.select({
 			day: day.as("day"),
@@ -166,7 +197,7 @@ export async function foldCostRollupDays(
 			tediName: tedis.name,
 			tediSlug: tedis.slug,
 		})
-		.from(effectiveCallCostsRelation())
+		.from(effectiveCallCostsRelation(moved))
 		.leftJoin(
 			tedis,
 			and(
@@ -178,7 +209,28 @@ export async function foldCostRollupDays(
 			and(
 				eq(tediCallCosts.orgId, organizationId),
 				gte(tediCallCosts.snapshotAt, fromDay),
-				lt(tediCallCosts.snapshotAt, nextUtcDay(toDay)),
+				lt(tediCallCosts.snapshotAt, endDay),
+				...(moved
+					? [
+							notExists(
+								db
+									.select({ id: storedCall.id })
+									.from(storedCall)
+									.where(eq(storedCall.id, tediCallCosts.id)),
+							),
+							notExists(
+								db
+									.select({ id: evidence.id })
+									.from(evidence)
+									.where(
+										and(
+											eq(evidence.originalOrgId, organizationId),
+											eq(evidence.sourceCallId, tediCallCosts.id),
+										),
+									),
+							),
+						]
+					: []),
 			),
 		)
 		.groupBy(day, ...ROLLUP_GRAIN, tedis.name, tedis.slug);

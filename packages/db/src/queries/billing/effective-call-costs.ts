@@ -31,10 +31,11 @@ export function normalizeEffectiveCallCost<
 
 /**
  * One row per original call, including retained snapshots whose source was
- * deleted. `archivedRows` is a bounded page read from a log partition.
+ * deleted. `archivedRows` is a bounded page read from a log partition; a
+ * column its rows leave out reads as NULL.
  */
 export function effectiveCallCostsRelation(
-	archivedRows?: readonly (typeof archiveCallCosts.$inferSelect)[],
+	archivedRows?: readonly Partial<typeof archiveCallCosts.$inferSelect>[],
 	runScope?: { organizationId: string; runIds: SQL },
 ) {
 	const fields = getColumns(tediCallCosts);

@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import {
 	billingProviderCostEvidenceVersions as evidence,
 	organizations,
@@ -5,15 +6,31 @@ import {
 	tediCallCosts,
 } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
+import {
+	configureLogStore,
+	createLogPartitionClient,
+} from "@tedix/db/log-stores";
 import {
 	buildProviderExecutionInsertStatement,
 	getProviderExecutionsByIds,
 } from "@tedix/db/queries/provider-executions";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
+import { logPartition } from "@tedix/db/schema/logs-db";
 import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
-import { type NewTediCallCost } from "@tedix/db/schema/tedi-usage";
+import {
+	type NewTediCallCost,
+	tediCallCosts as partitionCosts,
+} from "@tedix/db/schema/tedi-usage";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { tableDdl } from "@tedix/db/test/schema-ddl";
+import type {
+	LogArchiveReadRequest,
+	LogArchiveSource,
+} from "@tedix/db/utils/log-archive";
 import {
 	afterEach,
 	beforeEach,
@@ -79,9 +96,9 @@ async function fixture() {
 		slug: "ledger",
 	});
 	let seq = 0;
-	async function call(patch: Partial<NewTediCallCost>) {
+	function callRow(patch: Partial<NewTediCallCost>) {
 		const id = patch.id ?? `call-${++seq}`;
-		await db.insert(tediCallCosts).values({
+		return {
 			id,
 			orgId: ORG,
 			gatewayLogId: `log-${id}`,
@@ -99,9 +116,11 @@ async function fixture() {
 			estimatedCostUsd: 0.125,
 			sessionCount: 1,
 			...patch,
-		});
+		} satisfies NewTediCallCost;
 	}
-	return { db, call, client: clientFor(db) };
+	const call = (patch: Partial<NewTediCallCost>) =>
+		db.insert(tediCallCosts).values(callRow(patch));
+	return { db, call, callRow, client: clientFor(db) };
 }
 
 describe("organization usage from daily rollups", () => {
@@ -195,6 +214,95 @@ describe("organization usage from daily rollups", () => {
 		expect(result.window).toEqual(window);
 		expect(result.totals.totalTokens).toBe(216);
 		expect(result.totals.estimatedCostUsd).toBeCloseTo(0.6, 12);
+	});
+
+	it("counts calls that left Postgres on every day of a past window", async () => {
+		const { db, call, callRow, client } = await fixture();
+		using logs = new DatabaseSync(":memory:");
+		logs.exec(
+			[partitionCosts, logPartition]
+				.flatMap((table) => tableDdl(table, { foreignKeys: false }))
+				.join("\n"),
+		);
+		logs.exec(
+			"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
+		);
+		const binding = createD1Facade(logs);
+		const moved = createLogPartitionClient(binding);
+		const at = (day: number) => `2026-06-${day}T09:00:00.000Z`;
+		// The archive alone holds the 21st.
+		let archived: (typeof partitionCosts.$inferSelect)[] = [];
+		const readPage = async ({ ownerId, from, to }: LogArchiveReadRequest) => ({
+			rows: archived.filter(
+				(row) =>
+					row.orgId === ownerId &&
+					row.snapshotAt >= from! &&
+					row.snapshotAt <= to!,
+			),
+			hasMore: false,
+		});
+		configureLogStore(
+			db,
+			{ LOGS_DB: binding },
+			[{ readPage } as Partial<LogArchiveSource> as LogArchiveSource],
+			postgresClientView(db),
+		);
+		for (const row of [
+			callRow({ snapshotAt: at(18) }),
+			callRow({ id: "busy", snapshotAt: at(19) }),
+			callRow({ snapshotAt: at(20), costBasis: "unknown" }),
+			callRow({ id: "archived", snapshotAt: at(21) }),
+			callRow({ id: "copied", snapshotAt: at(22) }),
+			callRow({ id: "retired-call", snapshotAt: at(22) }),
+			callRow({ orgId: OTHER_ORG, tediId: null, snapshotAt: at(20) }),
+		])
+			await moved.insert(partitionCosts).values(row);
+		archived = await moved
+			.delete(partitionCosts)
+			.where(eq(partitionCosts.id, "archived"))
+			.returning();
+		// More calls at one instant than a page holds.
+		const columns = logs
+			.prepare("SELECT name FROM pragma_table_info('tedi_call_costs')")
+			.all()
+			.map(({ name }) => String(name));
+		logs.exec(
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+			INSERT INTO tedi_call_costs (${columns.join()})
+			SELECT ${columns.map((name) => (name === "id" || name === "gateway_log_id" ? `${name} || '-' || i` : name)).join()}
+			FROM tedi_call_costs, n WHERE id = 'busy'`,
+		);
+		await call({ id: "copied", snapshotAt: at(22) });
+		await db.insert(evidence).values(evidenceRow("retired-call", at(22)));
+
+		const read = (from: number, to: number) =>
+			client.getOrgUsage({
+				...USAGE,
+				window: {
+					from: `2026-06-${from}T00:00:00.000Z`,
+					to: `2026-06-${to}T00:00:00.000Z`,
+				},
+			});
+		const whole = await read(18, 24);
+		const days = await Promise.all(
+			[18, 19, 20, 21, 22, 23].map((day) => read(day, day + 1)),
+		);
+		expect(whole.daily).toEqual(days.flatMap(({ daily }) => daily));
+		expect(
+			whole.daily.map(({ date, knownSubtotalUsd }) => [date, knownSubtotalUsd]),
+		).toEqual([
+			["2026-06-18", 0.125],
+			["2026-06-19", 5001 * 0.125],
+			["2026-06-20", 0],
+			["2026-06-21", 0.125],
+			["2026-06-22", 1.125],
+		]);
+		expect(whole.totals).toMatchObject({
+			totalTokens: 5006 * 72,
+			knownSubtotalUsd: 626.5,
+			unpricedRowCount: 1,
+			sourceRetiredRowCount: 1,
+		});
 	});
 
 	it("keeps a deployment-filtered ledger page separate from the full drilldown", async () => {
