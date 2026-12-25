@@ -29,6 +29,20 @@ export function workspacePiFacet(
 	>;
 }
 
+/**
+ * Restart one chat's object. Its storage stays, other chats and the workspace
+ * object keep running, and the workspace resumes the turn the chat had open.
+ */
+export function restartWorkspacePiFacet(
+	ctx: DurableObjectState,
+	conversationId: string,
+) {
+	ctx.facets.abort(
+		`pi:${conversationId}`,
+		new Error("Test chat restarted by its check"),
+	);
+}
+
 /** Wake a parked turn so it reads the decision, or a message sent meanwhile. */
 export function wakeParkedPiTurn(
 	ctx: DurableObjectState,

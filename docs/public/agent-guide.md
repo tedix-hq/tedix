@@ -896,6 +896,13 @@ answers after a deploy.
 `aws-bedrock/us.amazon.nova-micro-v1:0`, to run that test chat on a model your
 organization allows in Chat; a model it does not allow is refused. The read
 result names the chosen model in `model`.
+Set `interruptionCheck` to `true` to check that a chat recovers from a restart.
+The test chat then runs a fixed script that saves three reminders in itself, and
+only that chat is restarted while the second reminder has no answer. When the
+turn has finished, `interruptionCheck` in the read result shows for each action
+how often it was saved and whether its result is `finished` or `unknown`. A pass
+is every action saved once, the second one `unknown` and the turn `finished`.
+Deleting the test chat removes the reminders.
 
 ### Check a Home chat wait line
 

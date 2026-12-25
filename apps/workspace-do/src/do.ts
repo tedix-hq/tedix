@@ -9,6 +9,7 @@ import type {
 import { withWorkspaceCoreStore } from "./core-store";
 import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
 import { memberAgentDefaults } from "./member-agent-defaults";
+import { isInterruptionCheck } from "./test-chat-interruption";
 import { isAgentBrowserTurn } from "./workspace-turn-input";
 import { admittedBackgroundModel } from "./workspace-turn-models";
 import type {
@@ -231,7 +232,11 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 	): void {
 		this.bindScope(scope);
 		const turn = this.#turn(turnId);
-		if (turn && isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
+		if (
+			turn &&
+			isAgentBrowserTurn(turn.actor_kind, turn.actor_id) &&
+			!isInterruptionCheck(this.svc.store, turnId)
+		)
 			throw new Error("This test chat can only write a reply.");
 		// A run's report carries the run's own words: it may not act on them.
 		if (this.svc.runReports.reportsRun(turnId))

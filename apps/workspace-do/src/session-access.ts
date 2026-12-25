@@ -1,4 +1,6 @@
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
+import { getAgentTestChatWorkspaceId } from "@tedix/db/queries/organizations/policy";
+import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { hasActiveOsWorkspaceInspection } from "@tedix/db/queries/os-workspace-inspections";
@@ -114,4 +116,23 @@ export async function assertWorkspaceGuestTedi(
 		throw new WorkspaceGuestTediDeniedError(
 			"Your message was not sent: you cannot pick that tedi here. Pick an organization tedi or one of your own.",
 		);
+}
+
+/** Whether the organization's test chat grant still names this shared workspace. */
+export async function offersAgentTestChat(
+	env: CoreStoreEnv,
+	scope: WorkspaceScope,
+): Promise<boolean> {
+	return withCoreStore(env, async () => {
+		const db = coreQueryDb(env);
+		const [offeredId, workspace] = await Promise.all([
+			getAgentTestChatWorkspaceId(db, scope.organizationId),
+			getOsWorkspace(db, scope),
+		]);
+		return (
+			offeredId === scope.workspaceId &&
+			workspace?.status === "active" &&
+			workspace.visibility === "org"
+		);
+	});
 }

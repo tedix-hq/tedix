@@ -7,10 +7,16 @@ import {
 } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createBindingJournal } from "./workspace-binding-journal";
+import type { SqlEventLedger } from "./event-ledger";
+import type { WorkspaceStorage } from "./runtime";
+import { runInterruptionCheckCall } from "./test-chat-interruption";
+import { isAgentBrowserTurn } from "./workspace-turn-input";
 
 export interface WorkspaceSandboxCallHost {
 	readonly env: WorkspaceEnv;
 	readonly ctx: DurableObjectState;
+	readonly store: WorkspaceStorage;
+	readonly events: Pick<SqlEventLedger, "append">;
 	bindScope(scope: WorkspaceScope): void;
 	turn(turnId: string): TurnRow | undefined;
 	readonly codeRuns: ReadonlyMap<string, WorkspaceCodeRun>;
@@ -42,13 +48,26 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 			const run = host.codeRuns.get(input.turnId);
 			if (!run || run.id !== input.runId)
 				return { ok: false, error: ENDED_CODE_RUN_ERROR };
-			const send = () =>
-				host.invokeBinding(
+			const { callKey } = input;
+			if (!callKey)
+				return {
+					ok: false,
+					error: "Missing script call identity; nothing was sent.",
+				};
+			const send = () => {
+				if (isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
+					return runInterruptionCheckCall(host, {
+						...input,
+						callKey,
+						conversationId: turn.conversation_id,
+						actorId: turn.actor_id,
+					});
+				return host.invokeBinding(
 					scope,
 					{
 						turnId: input.turnId,
 						runId: input.runId,
-						callKey: input.callKey,
+						callKey,
 						conversationId: turn.conversation_id,
 						actor: {
 							id: turn.tedi_id ?? turn.actor_id,
@@ -60,15 +79,11 @@ export function createWorkspaceSandboxCall(host: WorkspaceSandboxCallHost) {
 					input.method,
 					input.args,
 				);
-			if (!input.callKey)
-				return {
-					ok: false,
-					error: "Missing script call identity; nothing was sent.",
-				};
+			};
 			return host.journal.dispatch(
 				{
 					...input,
-					callKey: input.callKey,
+					callKey,
 					conversationId: turn.conversation_id,
 				},
 				() =>

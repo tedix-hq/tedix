@@ -551,6 +551,72 @@ test("a verified browser session can read and remove only its own disposable cha
 	expect(await ws.agentBrowserChat(scope, sessionId, send)).toBeNull();
 });
 
+test("an agent test chat restarted during its script repeats no action and finishes its reply", async () => {
+	const own = {
+		organizationId: crypto.randomUUID(),
+		workspaceId: crypto.randomUUID(),
+	};
+	await seedWorkspaceRows([own]);
+	await fixtureSql(
+		"INSERT INTO organizations (id, name, slug, type, metadata) VALUES (?, 'Test organization', ?, 'organization', ?) ON CONFLICT (id) DO UPDATE SET metadata = excluded.metadata",
+		own.organizationId,
+		own.organizationId,
+		JSON.stringify({
+			agentBrowserChat: {
+				workspaceId: own.workspaceId,
+				principalIds: [crypto.randomUUID()],
+			},
+		}),
+	).run();
+	const ws = workspace(own);
+	const sessionId = crypto.randomUUID();
+	const turnId = crypto.randomUUID();
+	await ws.scriptModel(own, [
+		// Neither the sender nor the model chooses code: the fixed script runs.
+		{ code: "export default async (env) => env.outputs.list()" },
+		{ text: "Second is unknown." },
+	]);
+	await ws.agentBrowserChat(own, sessionId, {
+		type: "send",
+		turnId,
+		text: "Run the restart check.",
+		interruptionCheck: true,
+	});
+	const read = async () => {
+		const turn = await ws.agentBrowserChat(own, sessionId, {
+			type: "read",
+			turnId,
+		});
+		if (!turn || typeof turn !== "object") throw new Error("No test chat");
+		return turn;
+	};
+	await expect
+		.poll(async () => (await read()).status, { timeout: 25_000 })
+		.not.toBe("running");
+	expect(await read()).toMatchObject({
+		status: "finished",
+		reply: "Second is unknown.",
+		interruptionCheck: {
+			restartedAt: expect.any(String),
+			actions: [
+				{ name: "First", saved: 1, result: "finished" },
+				{ name: "Second", saved: 1, result: "unknown" },
+				{ name: "Third", saved: 1, result: "finished" },
+			],
+		},
+	});
+	expect(
+		await ws.agentBrowserChat(own, sessionId, { type: "delete", turnId }),
+	).toBe("deleted");
+	await runInDurableObject(ws, (_instance, { storage }) =>
+		expect(storage.sql.exec("SELECT id FROM chat_schedules").toArray()).toEqual(
+			[],
+		),
+	);
+	// The resume left an alarm. Resetting storage while it fires hangs workerd.
+	await runDurableObjectAlarm(ws);
+});
+
 test("agent reads browser revisions from the workspace owner and refuses unverified source content", async () => {
 	const ws = workspace();
 	const now = new Date().toISOString();

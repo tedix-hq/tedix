@@ -72,6 +72,15 @@ export async function getOrganizationAgentDefaults(
 	};
 }
 
+/** The workspace the organization offers for agent test chats, if any. */
+export async function getAgentTestChatWorkspaceId(
+	db: DbQueryClient,
+	id: string,
+): Promise<string | undefined> {
+	const metadata = await getOrganizationRoutingMetadata(db, id);
+	return metadata?.agentBrowserChat?.workspaceId;
+}
+
 export async function getOrganizationSessionProjectBindings(
 	db: DbQueryClient,
 	id: string,

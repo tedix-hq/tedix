@@ -40,6 +40,7 @@ import {
 } from "./prompt";
 import { runnerTurnModel } from "./runner-model";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
+import { INTERRUPTION_CHECK_SCRIPT } from "./test-chat-interruption";
 import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
 import { toTurnUsage, TURN_TOOLS, type TurnResult } from "./turn-result";
 import { turnContext } from "./turn-recovery";
@@ -530,7 +531,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 						await this.#project(plan);
 						return this.#code(
 							plan,
-							String(code),
+							plan.interruptionCheck ? INTERRUPTION_CHECK_SCRIPT : String(code),
 							api.callId,
 							String(api.taskId),
 						);

@@ -56,6 +56,8 @@ export interface TurnRequest {
 	runReport?: AgentRunRef;
 	/** Internal read-only reply to the original request and its background jobs. */
 	commandReport?: true;
+	/** Internal: an agent test chat that restarts itself during a fixed script. */
+	interruptionCheck?: true;
 	/** Internal continuation of a person's request after a checkout opens. */
 	checkoutContinuation?: true;
 	/** Internal, already scoped to the successful command and the original turn. */

@@ -17,6 +17,8 @@ export interface TurnPlan {
 	 * cap applies. Absent when a tedi, an agent or a service sent it.
 	 */
 	memberId?: string;
+	/** An agent test chat's restart check: its fixed script replaces the model's code. */
+	interruptionCheck?: true;
 	systemPrompt: string;
 	priorSummary?: string | null;
 	history: Message[];

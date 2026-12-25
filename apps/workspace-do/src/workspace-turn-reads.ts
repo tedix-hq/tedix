@@ -5,6 +5,11 @@ import type {
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
+import {
+	forgetInterruptionCheck,
+	readInterruptionCheck,
+	startInterruptionCheck,
+} from "./test-chat-interruption";
 import type { WireEvent } from "./wire-events";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
 import type { createWorkspaceConversations } from "./workspace-conversations";
@@ -109,13 +114,23 @@ export function createWorkspaceTurnReads(host: Host) {
 		if (!turn && operation.type === "send") {
 			// The same check a person's pick passes: only a model the
 			// organization offers in chat is accepted.
-			await host.sendTurn(scope, {
-				turnId,
-				actorId,
-				actorKind: "external_agent",
-				text: operation.text,
-				...(operation.modelId ? { modelId: operation.modelId } : {}),
-			});
+			if (operation.interruptionCheck)
+				startInterruptionCheck(host.store, turnId);
+			try {
+				await host.sendTurn(scope, {
+					turnId,
+					actorId,
+					actorKind: "external_agent",
+					text: operation.text,
+					...(operation.modelId ? { modelId: operation.modelId } : {}),
+					...(operation.interruptionCheck
+						? { interruptionCheck: true as const }
+						: {}),
+				});
+			} catch (error) {
+				if (!host.turn(turnId)) forgetInterruptionCheck(host.store, turnId);
+				throw error;
+			}
 			turn = host.turn(turnId);
 			if (operation.modelId && turn)
 				host.store.put(modelKey, operation.modelId);
@@ -134,6 +149,7 @@ export function createWorkspaceTurnReads(host: Host) {
 			host.conversations.removeConversation(turn.conversation_id, {
 				deletedKey,
 			});
+			forgetInterruptionCheck(host.store, turnId);
 			return "deleted";
 		}
 		return {
@@ -143,6 +159,7 @@ export function createWorkspaceTurnReads(host: Host) {
 			reply: turn.text?.slice(0, 4000) ?? null,
 			error: turn.error?.slice(0, 1000) ?? null,
 			model: host.store.get<string>(modelKey) ?? null,
+			interruptionCheck: readInterruptionCheck(host.store, turnId),
 		};
 	}
 

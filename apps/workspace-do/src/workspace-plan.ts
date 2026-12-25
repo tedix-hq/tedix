@@ -47,6 +47,7 @@ import { ownKeyWorkersAiEntry } from "./model-workers-ai";
 import { createWorkspacePlanApprovals } from "./workspace-plan-approvals";
 import type { TurnPlan } from "./workspace-plan-types";
 import { createWorkspaceTurnHistory } from "./workspace-turn-history";
+import { INTERRUPTION_CHECK_PROMPT } from "./test-chat-interruption";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 
 const WORKSPACE_MEMORY_CANDIDATE_LIMIT = 200;
@@ -254,8 +255,12 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				actorKind: input.actorKind,
 				modelId: input.modelId,
 				...route,
-				systemPrompt:
-					"Answer briefly in plain text. This test chat has no tools.",
+				...(input.interruptionCheck
+					? { interruptionCheck: true as const }
+					: {}),
+				systemPrompt: input.interruptionCheck
+					? INTERRUPTION_CHECK_PROMPT
+					: "Answer briefly in plain text. This test chat has no tools.",
 				history: [],
 				userText: input.text,
 			};

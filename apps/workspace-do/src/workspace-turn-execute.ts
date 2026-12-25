@@ -41,6 +41,7 @@ import type { WorkspaceSandbox, WorkspaceStorage } from "./runtime";
 import {
 	assertWorkspaceGuestTedi,
 	WorkspaceGuestTediDeniedError,
+	offersAgentTestChat,
 	workspaceSessionAccess,
 } from "./session-access";
 import { toTurnUsage, type TurnResult } from "./turn-result";
@@ -175,6 +176,25 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 	const resumeChecks = new Map<string, Promise<void>>();
 
 	async function verifyResume(scope: WorkspaceScope, input: TurnRequest) {
+		if (isAgentBrowserTurn(input.actorKind, input.actorId)) {
+			// An agent session has no workspace role. Its chat may go on while the
+			// organization still offers this workspace for agent test chats.
+			const offered = await offersAgentTestChat(host.env, scope).catch(
+				(error: unknown) => {
+					workspaceLog.warn("Test chat access check failed", {
+						event: "workspace.access_check_failed",
+						workspaceId: scope.workspaceId,
+						error,
+					});
+					throw new WorkspaceResumeAccessUnavailableError();
+				},
+			);
+			if (!offered)
+				throw new Error(
+					"Chat could not resume because workspace access was denied.",
+				);
+			return;
+		}
 		const session = {
 			scope,
 			actorId: input.actorId,
