@@ -13,6 +13,7 @@ import {
 	openOwnerToolRun,
 	ownerToolRunStatus,
 } from "../../schema/approvals";
+import { announceApprovalChange } from "../../core-store/work-change";
 import { selectedStoredColumns } from "../work-items/factory-state";
 import type { OwnerToolApprovalExecution } from "./execution";
 
@@ -73,7 +74,12 @@ export async function requeueStaleContinuableOwnerToolApprovals(
 				)`,
 			),
 		)
-		.returning({ id: tediApprovalRequests.id });
+		.returning({
+			id: tediApprovalRequests.id,
+			orgId: tediApprovalRequests.orgId,
+		});
+	for (const orgId of new Set(rows.map((row) => row.orgId)))
+		announceApprovalChange(orgId);
 	return rows.length;
 }
 
@@ -116,6 +122,8 @@ export async function failConsumedStaleOwnerToolRuns(
 			orgId: tediApprovalRequests.orgId,
 			workItemId: tediApprovalRequests.workItemId,
 		});
+	for (const orgId of new Set(rows.map((row) => row.orgId)))
+		announceApprovalChange(orgId);
 	return rows.map((row) => ({ ...row, error: execution.error! }));
 }
 

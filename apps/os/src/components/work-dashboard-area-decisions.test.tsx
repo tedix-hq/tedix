@@ -27,7 +27,7 @@ import { AreaDecisions } from "./work-dashboard-area-decisions";
 function areaDecisions(client: QueryClient) {
 	return (
 		<QueryClientProvider client={client}>
-			<AreaDecisions refreshMs={0} selected={undefined} onSelect={() => {}} />
+			<AreaDecisions selected={undefined} onSelect={() => {}} />
 		</QueryClientProvider>
 	);
 }

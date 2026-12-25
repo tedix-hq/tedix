@@ -3,10 +3,34 @@ import type { WorkspaceActivityItem } from "@tedix/api-contract/schemas/workspac
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
+import { installLiveQueryUpdates } from "@/lib/live-changes";
 import { WorkspaceActivity } from "./workspace-activity";
 
-const { activity } = vi.hoisted(() => ({ activity: vi.fn() }));
+const { activity, server } = vi.hoisted(() => {
+	const queued: string[] = [];
+	let wake: (() => void) | undefined;
+	return {
+		activity: vi.fn(),
+		server: {
+			push(notice: string) {
+				queued.push(notice);
+				wake?.();
+			},
+			async *stream() {
+				for (;;) {
+					while (queued.length) yield queued.shift();
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
+				}
+			},
+		},
+	};
+});
+const push = (notice: LiveChangeNotice) => server.push(notice);
 vi.mock("@/lib/api", () => ({
+	osSupervisorStream: async () => server.stream(),
 	osApi: {
 		osWorkspaces: {
 			workspaces: { activity },
@@ -47,7 +71,7 @@ function fileCreated(seq: number): WorkspaceActivityItem {
 	};
 }
 
-it("polls only the newest page and keeps older activity in order across ticks", async () => {
+it("reads only the newest page again on a pushed notice and keeps older activity in order", async () => {
 	const page = (items: number[], next: string | null) => ({
 		items: items.map(fileCreated),
 		next,
@@ -75,6 +99,7 @@ it("polls only the newest page and keeps older activity in order across ticks", 
 		activity.mock.calls.map(([input]) => input.before);
 
 	vi.useFakeTimers();
+	const uninstall = installLiveQueryUpdates(client);
 	try {
 		await act(async () =>
 			root.render(
@@ -89,8 +114,18 @@ it("polls only the newest page and keeps older activity in order across ticks", 
 		expect(requestedCursors()).toEqual([undefined, "before-3", "before-2"]);
 		expect(renderedFiles()).toEqual(["File 3", "File 2", "File 1"]);
 
+		// No polling: time alone reads nothing.
+		await act(async () => vi.advanceTimersByTimeAsync(60_000));
+		expect(requestedCursors()).toEqual([undefined, "before-3", "before-2"]);
+
+		// "connected" reads after the subscription, so nothing falls between.
 		newest = page([4, 3], "before-3");
-		await act(async () => vi.advanceTimersByTimeAsync(15_000));
+		await act(async () => {
+			push("connected");
+			await vi.advanceTimersByTimeAsync(600);
+		});
+		await act(async () => vi.advanceTimersByTimeAsync(1));
+		await act(async () => vi.advanceTimersByTimeAsync(1));
 		expect(requestedCursors()).toEqual([
 			undefined,
 			"before-3",
@@ -100,7 +135,12 @@ it("polls only the newest page and keeps older activity in order across ticks", 
 		expect(renderedFiles()).toEqual(["File 4", "File 3", "File 2", "File 1"]);
 
 		newest = page([5, 4], "before-4");
-		await act(async () => vi.advanceTimersByTimeAsync(15_000));
+		await act(async () => {
+			push("activity");
+			await vi.advanceTimersByTimeAsync(10_000);
+		});
+		await act(async () => vi.advanceTimersByTimeAsync(1));
+		await act(async () => vi.advanceTimersByTimeAsync(1));
 		expect(requestedCursors()).toEqual([
 			undefined,
 			"before-3",
@@ -116,6 +156,7 @@ it("polls only the newest page and keeps older activity in order across ticks", 
 			"File 1",
 		]);
 	} finally {
+		uninstall();
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();

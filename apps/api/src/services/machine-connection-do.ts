@@ -145,9 +145,9 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	}
 
 	/** A write to this object's Work Item committed: wake every waiter. */
-	async announceWorkChange(): Promise<void> {
+	async announceWorkChange(topic?: string): Promise<void> {
 		for (const socket of this.#state.getWebSockets(WORK_CHANGE_TAG)) {
-			sendIfOpen(socket, WORK_CHANGE_MESSAGE);
+			sendIfOpen(socket, topic ?? WORK_CHANGE_MESSAGE);
 		}
 		if (this.#state.storage.kv.get("work-chat-subscribers"))
 			await this.#state.storage.setAlarm(Date.now());

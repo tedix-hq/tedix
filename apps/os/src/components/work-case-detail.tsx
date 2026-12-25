@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
@@ -55,7 +56,7 @@ export function WorkCasePage({
 	const detailOptions = workCaseDetailQueryOptions(caseId, itemPaging.cursor);
 	const query = useQuery({
 		...detailOptions,
-		refetchInterval: 60_000,
+		meta: LIVE_QUERY_META,
 	});
 	const projects = useProjectNames();
 	const refresh = () =>

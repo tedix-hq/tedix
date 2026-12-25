@@ -116,7 +116,7 @@ export function useCardRevisions({
 		}),
 		...workRefreshOptions,
 		refetchInterval: (query) =>
-			!document.hidden && query.state.data?.pages[0]?.pending ? 2000 : 120000,
+			!document.hidden && query.state.data?.pages[0]?.pending ? 2000 : false,
 	});
 	useEffect(() => {
 		const card =

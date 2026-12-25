@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { WorkMapActor } from "@tedix/api-contract/schemas/work-map";
 import type { ReactNode } from "react";
@@ -51,10 +52,6 @@ export type {
 
 /** Work stops counting as moving after this many quiet hours. */
 export const STALLED_AFTER_HOURS = 12;
-/** In progress is a glance surface: refresh while it is open. */
-const REFRESH_MS = 15_000;
-/** Readiness reads every queued task, so it refreshes less often. */
-const READINESS_REFRESH_MS = 60_000;
 
 const GROUPS: readonly {
 	id: InProgressGroup;
@@ -103,8 +100,7 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 			...(titleContains ? { titleContains } : {}),
 			...(search.project ? { projectId: search.project } : {}),
 		}),
-		refetchInterval: REFRESH_MS,
-		refetchIntervalInBackground: false,
+		meta: LIVE_QUERY_META,
 	});
 	const viewer = useQuery(userProfileQueryOptions());
 	const queuedIds = query.data
@@ -119,8 +115,7 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 	const checks = useQueries({
 		queries: chunks.map((ids) => ({
 			...workItemsReadinessQueryOptions(ids),
-			refetchInterval: READINESS_REFRESH_MS,
-			refetchIntervalInBackground: false,
+			meta: LIVE_QUERY_META,
 		})),
 	});
 	// A failed check falls back to the Work map's own reason, never to "ready".

@@ -1,3 +1,4 @@
+import { announceCommittedSupervisorChange } from "../../core-store/work-change";
 import {
 	WorkspaceActionSchema,
 	type WorkspaceChangeInput,
@@ -66,6 +67,8 @@ export async function publishWorkspaceAction(
 				appliedAt: new Date().toISOString(),
 			})
 			.onConflictDoNothing({ target: workspaceActivity.id });
+	if (existing)
+		announceCommittedSupervisorChange(input.organizationId, "activity");
 }
 
 /** D1 binds at most 100 parameters; the fixed scope filters use four. */

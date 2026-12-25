@@ -131,7 +131,7 @@ const reportProcedure = os.report
 			reportedBy,
 			rulesSkillId: input.rulesSkillId ?? null,
 		});
-		announceCommittedSupervisorChange(orgId);
+		announceCommittedSupervisorChange(orgId, "runners");
 		const settings = await getDispatcherHealthSettings(context.db, orgId);
 		return toReport(row, now, settings.reportStaleAfterSeconds);
 	});

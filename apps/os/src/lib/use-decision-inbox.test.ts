@@ -100,7 +100,7 @@ it("reads at most four earlier pages of a large inbox, on mount and on refresh",
 		current: null as ReturnType<typeof useDecisionInbox> | null,
 	};
 	function Harness() {
-		result.current = useDecisionInbox({ limit: 5 } as never, "all", 3_600_000);
+		result.current = useDecisionInbox({ limit: 5 } as never, "all");
 		return null;
 	}
 	const root = createRoot(document.createElement("div"));

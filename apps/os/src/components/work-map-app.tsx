@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQuery } from "@tanstack/react-query";
 import type { WorkMapConfig } from "@tedix/api-contract/schemas/os-work-map";
 import type {
@@ -19,7 +20,6 @@ import {
 } from "./work-surface-primitives";
 
 /** Lanes must show a stop within a minute: poll at least every 10 s while open. */
-const REFRESH_MS = 10_000;
 
 function useActorName(organizationId: string | undefined) {
 	const names = useWorkPrincipalNames(organizationId);
@@ -68,8 +68,7 @@ function useSeen(organizationId: string | undefined, keys: string[]) {
 export function WorkMapApp({ config }: { config: WorkMapConfig }) {
 	const query = useQuery({
 		...workMapQueryOptions(config.stalledAfterHours),
-		refetchInterval: REFRESH_MS,
-		refetchIntervalInBackground: false,
+		meta: LIVE_QUERY_META,
 	});
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -135,18 +134,17 @@ function Freshness({
 	now: number;
 }) {
 	const age = Math.max(0, now - updatedAt);
-	const stale = failed || age > REFRESH_MS * 3;
 	return (
 		<div className="flex flex-wrap items-center gap-2" aria-live="polite">
-			{stale ? (
+			{failed ? (
 				<Badge variant="warning">Stale</Badge>
 			) : (
 				<Badge variant="success">Live</Badge>
 			)}
 			<Text tone="secondary">
-				{stale
+				{failed
 					? `The last refresh failed. Showing what was true ${formatDurationMs(age)} ago; do not read silence as quiet.`
-					: `Updated ${absoluteTime(map.readAt)}. Refreshes every ${REFRESH_MS / 1000} seconds.`}
+					: `Updated ${absoluteTime(map.readAt)}. Changes appear as work moves.`}
 				{map.truncated ? " Only the newest 500 open items are shown." : ""}
 			</Text>
 		</div>

@@ -12,6 +12,8 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { LiveChangeTopic } from "@tedix/api-contract/schemas/dispatcher-health";
+
 export interface WorkItemChange {
 	orgId: string;
 	workItemId: string;
@@ -20,7 +22,7 @@ export interface WorkItemChange {
 export type CoreChange =
 	| WorkItemChange
 	| { workspaceId: string }
-	| { supervisorOrgId: string };
+	| { supervisorOrgId: string; topic?: LiveChangeTopic };
 
 type CoreChangeSink = (changes: CoreChange[]) => void;
 
@@ -62,8 +64,20 @@ export function announceCommittedWorkspaceChange(workspaceId: string): void {
 	deliver([{ workspaceId }]);
 }
 
-export function announceCommittedSupervisorChange(orgId: string): void {
-	deliver([{ supervisorOrgId: orgId }]);
+/**
+ * Tell this organization's open screens something changed. Without a topic the
+ * change is a Work one; a topic lets a screen read again only what it names.
+ */
+export function announceCommittedSupervisorChange(
+	orgId: string,
+	topic?: LiveChangeTopic,
+): void {
+	deliver([{ supervisorOrgId: orgId, ...(topic ? { topic } : {}) }]);
+}
+
+/** A tool approval request was written. */
+export function announceApprovalChange(orgId: string): void {
+	announceCommittedSupervisorChange(orgId, "approvals");
 }
 
 function deliver(changes: CoreChange[]): void {

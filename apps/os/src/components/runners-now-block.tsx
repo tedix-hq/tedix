@@ -116,7 +116,6 @@ export function RunnersNowBlock() {
 	const health = useQuery({
 		...dispatcherHealthQueryOptions(),
 		...workRefreshOptions,
-		refetchInterval: 30_000,
 	});
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {

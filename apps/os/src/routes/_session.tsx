@@ -14,6 +14,12 @@ const InstalledAppSupport = lazy(() =>
 	})),
 );
 
+const LiveQueryUpdates = lazy(() =>
+	import("@/components/live-query-updates").then((module) => ({
+		default: module.LiveQueryUpdates,
+	})),
+);
+
 export const Route = createFileRoute("/_session")({
 	component: ProductSessionLayout,
 });
@@ -32,6 +38,7 @@ function ProductSessionLayout() {
 			    first paint. */}
 			<Suspense fallback={null}>
 				<InstalledAppSupport />
+				<LiveQueryUpdates />
 			</Suspense>
 		</SessionBoundary>
 	);

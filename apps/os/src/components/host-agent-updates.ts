@@ -5,7 +5,12 @@ import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempt
 import { RoutingScoreSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { z } from "zod";
-import { osSupervisorStream } from "@/lib/api";
+import {
+	type LiveState,
+	subscribeLiveChanges,
+	throttledNotices,
+} from "@/lib/live-changes";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -65,67 +70,20 @@ export function resetsIn(iso: string, now: number) {
 }
 
 export function useHostAgentUpdates(refresh: () => Promise<unknown>) {
-	const [state, setState] = useState<"connecting" | "live" | "reconnecting">(
-		"connecting",
-	);
+	const [state, setState] = useState<LiveState>("connecting");
 	const refreshQueries = useEffectEvent(refresh);
 	useEffect(() => {
-		const stop = new AbortController();
-		let refreshPending = false;
-		let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-		let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-		let refreshing = false;
-		function scheduleRefresh() {
-			refreshPending = true;
-			if (refreshTimer || refreshing || stop.signal.aborted) return;
-			refreshTimer = setTimeout(async () => {
-				refreshTimer = undefined;
-				refreshPending = false;
-				refreshing = true;
-				try {
-					await refreshQueries();
-				} finally {
-					refreshing = false;
-					if (refreshPending) scheduleRefresh();
-				}
-			}, 600);
-		}
-		void (async () => {
-			let retry = 1_000;
-			while (!stop.signal.aborted) {
-				try {
-					const stream = await osSupervisorStream(undefined, {
-						signal: AbortSignal.any([
-							stop.signal,
-							AbortSignal.timeout(140_000),
-						]),
-					});
-					for await (const event of stream) {
-						if (stop.signal.aborted) break;
-						retry = 1_000;
-						setState("live");
-						if (event !== "heartbeat") scheduleRefresh();
-					}
-				} catch {
-					// The last fetched data remains visible while reconnecting.
-				}
-				if (stop.signal.aborted) break;
-				setState("reconnecting");
-				await new Promise<void>((resolve) => {
-					const wake = () => {
-						stop.signal.removeEventListener("abort", wake);
-						resolve();
-					};
-					reconnectTimer = setTimeout(wake, retry);
-					stop.signal.addEventListener("abort", wake, { once: true });
-				});
-				retry = Math.min(20_000, retry * 2);
-			}
-		})();
+		const reads = throttledNotices(() => refreshQueries(), 0);
+		const unsubscribe = subscribeLiveChanges({
+			// Run steps and workspace files do not change what this view counts.
+			onNotice: (notice) => {
+				if (notice !== "steps" && notice !== "activity") reads.add(notice);
+			},
+			onState: setState,
+		});
 		return () => {
-			stop.abort();
-			clearTimeout(refreshTimer);
-			clearTimeout(reconnectTimer);
+			unsubscribe();
+			reads.stop();
 		};
 	}, []);
 	return state;
@@ -193,7 +151,7 @@ export function useNewestStep(workItemId: string, attemptId: string) {
 			input: { id: workItemId, attemptId, mode: "snapshot", limit: 1 },
 		}),
 		select: (run) => run.steps.at(-1) ?? null,
-		refetchInterval: 15_000,
+		meta: LIVE_QUERY_META,
 	});
 }
 

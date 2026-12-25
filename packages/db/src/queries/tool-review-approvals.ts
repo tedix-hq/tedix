@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../core-store/work-change";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import {
@@ -158,6 +159,7 @@ export async function reconcileToolReviewApproval(
 			.returning(storedColumns),
 	]);
 	if (created[0]) await recordApprovalCardCreation(db, created[0]);
+	announceApprovalChange(input.organizationId);
 	return created;
 }
 
@@ -287,6 +289,7 @@ export async function resolveToolCatalogApprovalRequest(
 			.returning({ id: appTools.id }),
 	]);
 	const resolved = resolvedRows[0];
+	if (resolved) announceApprovalChange(resolved.orgId);
 	if (resolved)
 		await recordDecisionResolutionEdges(db, {
 			orgId: resolved.orgId,

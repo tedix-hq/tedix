@@ -52,7 +52,6 @@ export function ActivityRunningNow({
 				},
 			}),
 			...workRefreshOptions,
-			refetchInterval: 30_000,
 		})),
 	});
 	const [scorecard, setScorecard] = useState(false);
@@ -60,7 +59,6 @@ export function ActivityRunningNow({
 		...dispatcherHealthQueryOptions(),
 		enabled: scorecard,
 		...workRefreshOptions,
-		refetchInterval: 30_000,
 	});
 	const [now, setNow] = useState(() => new Date());
 	useEffect(() => {

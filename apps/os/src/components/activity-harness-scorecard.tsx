@@ -54,7 +54,6 @@ export function ActivityHarnessScorecard({
 					},
 		}),
 		...workRefreshOptions,
-		refetchInterval: 30_000,
 	});
 	const history = query.data?.history;
 	if (query.isPending) {

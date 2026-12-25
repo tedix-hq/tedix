@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { ClockCounterClockwise } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -56,12 +57,13 @@ export function ActivityHistory({
 		...(attentionOnly
 			? approvalExecutionAttentionQueryOptions(offset)
 			: approvalHistoryQueryOptions(workspaceId ?? undefined)),
-		refetchInterval: 15_000,
+		meta: LIVE_QUERY_META,
 	});
 	// Tool activity needs analytics access; without it History still shows
 	// available approval decisions.
 	const actions = useQuery({
 		...recentToolActivityQueryOptions(),
+		meta: LIVE_QUERY_META,
 		retry: false,
 		staleTime: 15_000,
 		enabled: readActions,

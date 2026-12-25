@@ -1,7 +1,7 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { WorkMapReadInputSchema } from "@tedix/api-contract/schemas/work-map";
 import { queryOptions } from "@tanstack/react-query";
 import * as z from "zod";
-import { pollingBackoff } from "@/lib/polling-backoff";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	WORK_INTERACTIONS_LIMIT,
@@ -42,8 +42,7 @@ export const decisionWorkApprovalsOptions = (projectId?: string, limit = 50) =>
 export const workNeedsYouInteractionsQueryOptions = () =>
 	osQuery.workInteractions.listInbox.queryOptions({
 		input: { limit: 100, states: ["open"] },
-		refetchInterval: (query) =>
-			pollingBackoff(query, 30_000, 300_000, query.state.data?.data),
+		meta: LIVE_QUERY_META,
 	});
 
 const inboxUrgencyMetadata = z.object({
@@ -78,8 +77,7 @@ export const WORK_OFFICE_REFETCH_MS = 30_000;
 export const workOfficeKnocksQueryOptions = () =>
 	osQuery.workInteractions.listInbox.queryOptions({
 		input: { limit: 100 },
-		refetchInterval: (query) =>
-			pollingBackoff(query, 30_000, 300_000, query.state.data?.data),
+		meta: LIVE_QUERY_META,
 		refetchOnWindowFocus: true,
 	});
 

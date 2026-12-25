@@ -13,6 +13,7 @@
  *   that never closes on its own.
  */
 
+import { announceCommittedSupervisorChange } from "../../core-store/work-change";
 import type {
 	WorkspaceChangeEvent,
 	WorkspaceChangeSummary,
@@ -135,6 +136,7 @@ export async function applyWorkspaceChangeEvents(
 			}),
 	);
 	await db.batch(statements as [BatchStatement, ...BatchStatement[]]);
+	announceCommittedSupervisorChange(last.organizationId, "activity");
 	cursor = last.seq;
 	return { outcomes, applied: run.length, lastSeq: cursor };
 }

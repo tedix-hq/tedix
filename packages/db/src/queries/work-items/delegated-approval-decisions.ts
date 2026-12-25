@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import {
 	tediApprovalRequests,
@@ -271,6 +272,7 @@ export async function undoDelegatedApproval(
 			)
 			.onConflictDoNothing(),
 	]);
+	if (p.source !== "interaction") announceApprovalChange(p.orgId);
 	const record = await readAuditEventById(db, p.orgId, auditId);
 	return Boolean(record);
 }

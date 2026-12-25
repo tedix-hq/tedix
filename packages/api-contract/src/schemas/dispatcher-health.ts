@@ -497,3 +497,26 @@ export type ReportDispatcherHealthInput = z.infer<
 export type DispatcherHealthReport = z.infer<
 	typeof DispatcherHealthReportSchema
 >;
+
+/** What a live change notice can name besides a Work change. */
+export const LIVE_CHANGE_TOPICS = [
+	"runners",
+	"steps",
+	"approvals",
+	"activity",
+] as const;
+export type LiveChangeTopic = (typeof LIVE_CHANGE_TOPICS)[number];
+
+/**
+ * One notice on the live change stream. It names what changed and carries no
+ * data: the screen reads again through that read's own access check.
+ * "connected" means the subscription is open, so reads made from now on
+ * cannot miss a change. "changed" is a Work change.
+ */
+export const LiveChangeNoticeSchema = z.enum([
+	"connected",
+	"changed",
+	"heartbeat",
+	...LIVE_CHANGE_TOPICS,
+]);
+export type LiveChangeNotice = z.infer<typeof LiveChangeNoticeSchema>;

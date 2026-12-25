@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -71,8 +72,7 @@ export function WorkExecutorChoice({
 			input: { id: item.id, limit: 1 },
 		}),
 		enabled: localExecutor || canStart,
-		refetchInterval:
-			localExecutor && item.disposition === "accepted" ? 10_000 : false,
+		meta: LIVE_QUERY_META,
 	});
 	const latest = attempts.data?.data[0];
 	const queued =
@@ -84,7 +84,7 @@ export function WorkExecutorChoice({
 	const readiness = useQuery({
 		...workItemReadinessQueryOptions(item.id),
 		enabled: starting || Boolean(queued),
-		refetchInterval: queued ? 10_000 : false,
+		meta: LIVE_QUERY_META,
 	});
 	const active =
 		latest &&

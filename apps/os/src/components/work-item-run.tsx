@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import type {
 	ListWorkAttemptStepsResult,
 	WorkAttemptMessage,
@@ -23,7 +24,6 @@ import {
 	workItemAttemptsQueryOptions,
 	workItemRunStepsQueryOptions,
 } from "@/lib/query-options/work";
-import { pollingBackoff } from "@/lib/polling-backoff";
 import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
 import { STEP_LABEL } from "@/lib/work-step-label";
 
@@ -32,8 +32,6 @@ import { STEP_LABEL } from "@/lib/work-step-label";
  * is read and refreshed, how one step or message reads, the status line, and
  * the question asked before a run is stopped.
  */
-
-const RUN_REFRESH_MS = 3_000;
 
 const NO_OWN_MESSAGES: ReadonlySet<string> = new Set();
 
@@ -404,34 +402,22 @@ export function WorkRunStopConfirm({
 }
 
 /**
- * The newest run of a task, kept current. While the run is in progress it
- * asks every few seconds for the steps after the last one shown, and it reads
- * once more when the run ends. Also sends a follow-up and a request to stop.
+ * The newest run of a task, kept current. When the server says new steps
+ * arrived it asks for the steps after the last one shown, and it reads once
+ * more when the run ends. Also sends a follow-up and a request to stop.
  */
-export function useWorkItemRun(
-	itemId: string,
-	waitForStart = false,
-	attemptId?: string,
-) {
+export function useWorkItemRun(itemId: string, attemptId?: string) {
 	const client = useQueryClient();
 	const options = workItemRunStepsQueryOptions(itemId, attemptId);
 	const run = useQuery({
 		...options,
 		staleTime: 0,
-		refetchInterval: (query) =>
-			pollingBackoff(
-				query,
-				(waitForStart && query.state.data?.attemptId === null) ||
-					query.state.data?.live
-					? RUN_REFRESH_MS
-					: false,
-				30_000,
-			),
+		meta: LIVE_QUERY_META,
 	});
-	// Read again while the run is live, so a runner that stops reporting shows.
+	// Read with the run, so a runner that stops reporting shows.
 	const attempts = useQuery({
 		...workItemAttemptsQueryOptions(itemId),
-		refetchInterval: run.data?.live ? 60_000 : false,
+		meta: LIVE_QUERY_META,
 	});
 	// Already loaded by the shell; this adds a reader, not a request.
 	const viewer = useQuery(userProfileQueryOptions());

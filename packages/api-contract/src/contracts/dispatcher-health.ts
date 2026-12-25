@@ -4,6 +4,7 @@ import { eventIterator, oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
 	DispatcherHealthReportSchema,
+	LiveChangeNoticeSchema,
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
 	SupervisorActivityResultSchema,
@@ -71,11 +72,11 @@ export const dispatcherHealthContract = oc
 			.route({
 				method: "GET",
 				path: "/supervisor/changes",
-				summary: "Follow live supervisor updates",
-				// A live event stream for the Tedix OS Supervisor app; a tool call cannot hold it open. Agents read the same state with get_supervisor_activity.
+				summary: "Follow live Work and Activity change notices",
+				// A live event stream for open Tedix OS screens; a tool call cannot hold it open. Agents read the same state with get_supervisor_activity.
 				mcp: { hidden: true },
 			})
-			.output(eventIterator(z.enum(["connected", "changed", "heartbeat"]))),
+			.output(eventIterator(LiveChangeNoticeSchema)),
 		getSupervisorActivity: oc
 			.route({
 				mcp: {

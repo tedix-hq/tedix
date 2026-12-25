@@ -26,7 +26,7 @@ export function AgentRunCard({
 		ownMessageIds,
 		send,
 		stop,
-	} = useWorkItemRun(agentRun.workItemId, true);
+	} = useWorkItemRun(agentRun.workItemId);
 	const denied = isAuthorizationError(runError);
 	const showRun = !denied && !isNotFoundError(runError);
 	const targetChanged = Boolean(

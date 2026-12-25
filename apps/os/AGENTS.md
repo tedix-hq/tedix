@@ -76,6 +76,18 @@ not flagged outside the realtime domains.
 with `exact: true`. Those writers must move in the same commit as their
 readers.
 
+## Activity and Work reads are pushed, not polled
+
+Add `meta: LIVE_QUERY_META` (`src/lib/live-meta.ts`; `workRefreshOptions` has
+it) to a Work or Activity read instead of a `refetchInterval`.
+`src/lib/live-changes.ts` holds one change stream per tab and reads those
+queries again on a notice, and after every (re)connect. The server rechecks the
+caller's membership before each notice; a notice carries no data.
+
+A read updates this way only if its writer announces: Work Item records do
+already, and other writers call `announceCommittedSupervisorChange` from
+`@tedix/db/core-store/work-change` after their write commits.
+
 ## The Cap'n Web lane must terminate in the stateless Worker
 
 `/capn` is the default browser transport for OS Chat. It is mounted from

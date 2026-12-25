@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
@@ -80,5 +81,6 @@ export async function admitKernelAutoWrite(
 			)
 			.returning({ id: kernelRuntimeRuns.id }),
 	]);
+	announceApprovalChange(input.approval.orgId);
 	return runs.length > 0;
 }

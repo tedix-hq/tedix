@@ -41,6 +41,13 @@ vi.mock("@tedix/db/queries/data-residency", () => ({
 	listResidencyProviders: vi.fn(async () => []),
 }));
 vi.mock("../org-membership", () => membership);
+const memberReads = vi.hoisted(() => ({
+	getMemberByIdForOrganization: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
+	...memberReads,
+}));
 const gatewayMocks = vi.hoisted(() => ({
 	getOrgSecret: vi.fn(),
 	listOrgSecrets: vi.fn(),
@@ -391,8 +398,12 @@ describe("dispatcher health router", () => {
 				subscribers.set(name, socket);
 				return { status: 101, webSocket: socket };
 			},
-			announceWorkChange: async () => {
-				subscribers.get(name)?.dispatchEvent(new Event("message"));
+			announceWorkChange: async (topic?: string) => {
+				subscribers
+					.get(name)
+					?.dispatchEvent(
+						new MessageEvent("message", { data: topic ?? "changed" }),
+					);
 			},
 		}));
 		const env = {
@@ -400,10 +411,24 @@ describe("dispatcher health router", () => {
 			MACHINE_CONNECTIONS: { getByName },
 		} as unknown as CloudflareEnv;
 		const stop = new AbortController();
-		const primary = await client("org-1", { env }).watchSupervisor(undefined, {
-			signal: stop.signal,
-		});
-		const other = await client("org-2", { env }).watchSupervisor();
+		const member = { id: "member-1", status: "active", role: "member" };
+		memberReads.getMemberByIdForOrganization.mockImplementation(async () => ({
+			...member,
+		}));
+		const signedIn = { ...context("org-1").user!, exp: 4_000_000_000 };
+		const primary = await client("org-1", {
+			env,
+			user: signedIn,
+			organizationMembership: {
+				organizationId: "org-1",
+				subject: "user-1",
+				...member,
+			} as BaseContext["organizationMembership"],
+		}).watchSupervisor(undefined, { signal: stop.signal });
+		const other = await client("org-2", {
+			env,
+			user: signedIn,
+		}).watchSupervisor();
 		installCoreChangeSink((changes) =>
 			announceCoreChanges(env, changes, () => {}),
 		);
@@ -421,15 +446,27 @@ describe("dispatcher health router", () => {
 				{},
 				expect.objectContaining({ orgId: "org-1", reportedAt: NOW }),
 			);
-			expect((await primary.next()).value).toBe("changed");
+			expect((await primary.next()).value).toBe("runners");
 			announceCoreChanges(
 				env,
 				[{ orgId: "org-1", workItemId: "work-1" }],
 				() => {},
 			);
-			expect((await primary.next()).value).toBe("changed");
+			const second = primary.next();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect((await second).value).toBe("changed");
 			await vi.advanceTimersByTimeAsync(25_000);
 			expect(await otherNext).toBe("heartbeat");
+			// A member deactivated while the stream is open gets no further notice.
+			member.status = "deactivated";
+			announceCoreChanges(
+				env,
+				[{ orgId: "org-1", workItemId: "work-1" }],
+				() => {},
+			);
+			const afterRevoke = primary.next();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect((await afterRevoke).done).toBe(true);
 		} finally {
 			installCoreChangeSink();
 			stop.abort();

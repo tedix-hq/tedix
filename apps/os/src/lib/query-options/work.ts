@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { osApi, osWorkListReadApi } from "@/lib/api";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
@@ -150,7 +151,7 @@ export const projectActiveAttemptsQueryOptions = (projectId: string) =>
 			runtimeStates: ["queued", "running", "waiting", "retrying"],
 			limit: 100,
 		},
-		refetchInterval: 30_000,
+		meta: LIVE_QUERY_META,
 	});
 
 /** The dependency graph's scoped slice of the same list procedure. */

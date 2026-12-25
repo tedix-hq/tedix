@@ -1,5 +1,4 @@
 import { workRefreshOptions } from "@/lib/work-refresh";
-import { pollingBackoff } from "@/lib/polling-backoff";
 import { cardScheduleDates } from "@tedix/api-contract/utils/card-schedule";
 import { useCardSchedule } from "@/lib/use-card-schedule";
 import {
@@ -29,24 +28,13 @@ const EARLIER_PAGE_CAP = 4;
 export function useDecisionInbox(
 	config?: DecisionDeckConfig,
 	destination: "deck" | "all" = "deck",
-	refreshMs?: number,
 ) {
 	const { now, timeZone } = useCardSchedule();
-	// A surface that promises a fixed refresh (the Work dashboard) reads at that
-	// pace; elsewhere an unchanged queue backs off from 2 to 5 minutes.
-	const poll = (query: Parameters<typeof pollingBackoff>[0], data: unknown) =>
-		pollingBackoff(
-			query,
-			document.hidden ? false : (refreshMs ?? 120_000),
-			refreshMs ?? 300_000,
-			data,
-		);
 	const client = useQueryClient();
 	const inbox = useQuery({
 		...firstDecisionPageOptions(config?.projectId, config?.limit),
 		enabled: Boolean(config),
 		...workRefreshOptions,
-		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
 	// Let the first inbox read start before refreshing its producers.
 	const refreshSources =
@@ -82,11 +70,6 @@ export function useDecisionInbox(
 		}),
 		enabled: earlierEnabled,
 		...workRefreshOptions,
-		refetchInterval: (query) =>
-			poll(
-				query,
-				JSON.stringify(query.state.data?.pages.map((page) => page.data)),
-			),
 	});
 	// A refetch re-reads only the pages already loaded, so the cap also bounds
 	// every later refresh. The page count reruns the walk when a page lands
@@ -128,20 +111,17 @@ export function useDecisionInbox(
 		}),
 		enabled: approvalRequestsEnabled,
 		...workRefreshOptions,
-		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
 	const approvalRequests = approvalRequestsEnabled ? approvalQuery : undefined;
 	const approvals = useQuery({
 		...pendingApprovalsQueryOptions(),
 		enabled: Boolean(config) && !config?.projectId,
 		...workRefreshOptions,
-		...(refreshMs ? { refetchInterval: refreshMs } : {}),
 	});
 	const workApprovals = useQuery({
 		...decisionWorkApprovalsOptions(config?.projectId, config?.limit),
 		enabled: Boolean(config),
 		...workRefreshOptions,
-		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
 	// The queue is projected again only when one of its reads changes, not on
 	// every render of the screens that share it.

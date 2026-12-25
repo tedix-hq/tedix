@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
@@ -73,6 +74,7 @@ export async function dismissOwnerToolApprovalExecution(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -127,6 +129,7 @@ export async function reclaimOwnerToolApprovalExecution(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -167,6 +170,7 @@ export async function claimOwnerToolApprovalExecution(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -207,6 +211,7 @@ export async function queueOwnerToolApprovalExecution(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -250,6 +255,7 @@ export async function continueOwnerToolApprovalExecution(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -285,6 +291,7 @@ export async function recordOwnerToolApprovalExecution(
 			),
 		)
 		.returning({ payload: tediApprovalRequests.payload });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	const execution = rows[0]?.payload.execution;
 	return execution && typeof execution === "object" && !Array.isArray(execution)
 		? (execution as unknown as OwnerToolApprovalExecution)

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
-import { pollingBackoff } from "@/lib/polling-backoff";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import {
 	clearableExpiredApprovalsQueryOptions,
@@ -24,12 +23,6 @@ import {
 	hasOsApprovalAuthority,
 } from "./chat-approval-authority";
 import { approvalsFromRunSet } from "./chat-approvals-from-run-set";
-
-const inboxRefreshOptions = {
-	...workRefreshOptions,
-	refetchInterval: (query: Parameters<typeof pollingBackoff>[0]) =>
-		pollingBackoff(query, 120_000, 300_000),
-};
 
 function isActionableHomeApproval(approval: {
 	decisionMode?: "approve_or_reject" | "no_action";
@@ -72,20 +65,20 @@ export function useApprovalInboxQueries({
 	});
 	const runtime = useQuery({
 		...pendingApprovalsQueryOptions(),
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 	});
 	const clearableExpired = useQuery({
 		...clearableExpiredApprovalsQueryOptions(),
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 		enabled: showExpired,
 	});
 	const focused = useQuery({
 		...focusedApprovalQueryOptions(focusApprovalId),
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 		enabled: Boolean(focusApprovalId),
 	});
 	const workStart = useQuery({
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 		...workPendingApprovalsQueryOptions(),
 	});
 	const workStartPending = (workStart.data?.data ?? []).filter(
@@ -93,7 +86,7 @@ export function useApprovalInboxQueries({
 	);
 	const pendingHome = useQuery({
 		...pendingHomeDelegationsQueryOptions(),
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 	});
 	const homeApprovals = runSet.data?.runSet
 		? approvalsForAuthority(
@@ -103,12 +96,12 @@ export function useApprovalInboxQueries({
 		: [];
 	const scopedRuntime = useQuery({
 		...pendingApprovalsQueryOptions(workspaceId ?? undefined),
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 		enabled: workspaceId !== null,
 	});
 	const scopedHome = useQuery({
 		...pendingHomeDelegationsQueryOptions(workspaceId ?? undefined),
-		...inboxRefreshOptions,
+		...workRefreshOptions,
 		enabled: workspaceId !== null,
 	});
 	const canDecide = hasOsApprovalAuthority(authority);

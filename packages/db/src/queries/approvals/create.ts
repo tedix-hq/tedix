@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
 import { tediApprovalRequests } from "../../schema-pg/core";
@@ -52,6 +53,7 @@ export async function createApprovalRequest(
 	if (!created)
 		throw new Error(`Failed to create approval request: ${data.id}`);
 	await recordApprovalCardCreation(db, created);
+	announceApprovalChange(created.orgId);
 	return created;
 }
 
@@ -72,6 +74,7 @@ export async function createApprovalRequestWithAudit(
 	if (!created)
 		throw new Error(`Failed to create approval request: ${data.id}`);
 	await recordApprovalCardCreation(db, created);
+	announceApprovalChange(created.orgId);
 	return created;
 }
 
@@ -127,6 +130,7 @@ export async function ensurePaymentBudgetOverrideRequest(
 		);
 	if (created) {
 		await recordApprovalCardCreation(db, created);
+		announceApprovalChange(data.orgId);
 		return { request: created, created: true };
 	}
 	const existing = await getApprovalRequestById(db, data.id);
@@ -179,6 +183,7 @@ export async function ensureSkillDraftPromotionApprovalRequest(
 		);
 	if (rows[0]) {
 		await recordApprovalCardCreation(db, rows[0]);
+		announceApprovalChange(data.orgId);
 		return { request: rows[0], created: true };
 	}
 	const existing = await getApprovalRequestById(db, data.id);

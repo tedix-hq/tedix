@@ -22,15 +22,13 @@ const DECK_CONFIG = DecisionDeckConfigSchema.parse({
 
 /** How many open decisions wait in each area, most first. */
 export function AreaDecisions({
-	refreshMs,
 	selected,
 	onSelect,
 }: {
-	refreshMs: number;
 	selected: string | undefined;
 	onSelect: (projectId: string | undefined) => void;
 }) {
-	const decisions = useDeckInbox(DECK_CONFIG, "deck", refreshMs);
+	const decisions = useDeckInbox(DECK_CONFIG, "deck");
 	const { now, timeZone } = useCardSchedule();
 	const { requests, work, factoryCards, factoryWaiting, approvals } = decisions;
 	const runtime = approvals.data;

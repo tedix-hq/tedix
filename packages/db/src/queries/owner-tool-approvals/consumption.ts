@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
@@ -40,6 +41,7 @@ export async function consumeOwnerToolApproval(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -75,5 +77,6 @@ export async function consumeHomeToolApprovalCall(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }

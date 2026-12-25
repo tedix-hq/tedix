@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { type SQL, and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
@@ -23,6 +24,7 @@ export async function cancelPendingApprovalRequest(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }
 
@@ -62,5 +64,6 @@ export async function rebindPendingAgentToolApproval(
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });
+	if (rows.length) announceApprovalChange(input.organizationId);
 	return rows.length === 1;
 }

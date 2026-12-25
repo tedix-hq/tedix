@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../core-store/work-change";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordApprovalCardCreation } from "@tedix/db/queries/approval-internals";
 import { and, desc, eq } from "drizzle-orm";
@@ -106,6 +107,7 @@ export async function ensureProvisionalPromotionApprovalRequest(
 		);
 	if (rows[0]) {
 		await recordApprovalCardCreation(db, rows[0]);
+		announceApprovalChange(data.orgId);
 		return { request: rows[0], created: true };
 	}
 

@@ -53,7 +53,6 @@ export function AgentScorecardApp({
 			input: config.projectId ? { projectId: config.projectId } : {},
 		}),
 		...workRefreshOptions,
-		refetchInterval: 60_000,
 	});
 	const weekly = query.data?.weekly;
 	const missingModelCount =

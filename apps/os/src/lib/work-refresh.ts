@@ -1,4 +1,4 @@
-const WORK_REFRESH_MS = 120_000;
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 const WORK_READ_RETRIES = 2;
 // The API answers 503 when its database is briefly busy. Those spells last
 // several seconds, so one more, later try rides them out.
@@ -71,9 +71,7 @@ function canRefresh(): boolean {
 
 /** Retain TanStack's same-key cache on errors; never carry decisions across keys. */
 export const workRefreshOptions = {
-	refetchInterval: (): number | false =>
-		canRefresh() ? WORK_REFRESH_MS : false,
-	refetchIntervalInBackground: false,
+	meta: LIVE_QUERY_META,
 	refetchOnWindowFocus: canRefresh,
 	refetchOnReconnect: canRefresh,
 	retryOnMount: true,

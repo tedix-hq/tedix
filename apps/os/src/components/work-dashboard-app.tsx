@@ -45,7 +45,7 @@ import {
 	CapabilityBlockers,
 	DashboardSummary,
 } from "./work-dashboard-overview";
-import { LIST_LIMIT, REFRESH_MS } from "./work-dashboard-shared";
+import { LIST_LIMIT } from "./work-dashboard-shared";
 import { StuckWork } from "./work-dashboard-stuck-work";
 import { WorkGroups } from "./work-dashboard-work-groups";
 import { useWorkPrincipalNames } from "./work-operations-shared";
@@ -100,7 +100,7 @@ export function WorkDashboardApp({
 		const timer = setInterval(() => setNow(Date.now()), 15_000);
 		return () => clearInterval(timer);
 	}, []);
-	const poll = { ...workRefreshOptions, refetchInterval: REFRESH_MS };
+	const poll = workRefreshOptions;
 	const organizationScope = scope.kind === "organization";
 	const readyScope = {
 		projectId: scope.kind === "project" ? scope.projectId : undefined,
@@ -181,7 +181,6 @@ export function WorkDashboardApp({
 	const leadTime = useQuery({
 		...osQuery.workItems.getLeadTime.queryOptions({ input: scope }),
 		...poll,
-		refetchInterval: 300_000,
 	});
 
 	const epics = useMemo(() => {
@@ -398,7 +397,7 @@ export function WorkDashboardApp({
 			title={scopeName}
 			description={
 				<>
-					Live Work, updated every 30 seconds.
+					Live Work, updated as it changes.
 					{lastReadAt > 0
 						? ` Read at ${formatDateTime(new Date(lastReadAt), { hour: "2-digit", minute: "2-digit" })}.`
 						: ""}

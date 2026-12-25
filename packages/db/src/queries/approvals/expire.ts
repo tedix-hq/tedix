@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { anyIds } from "../../core-store/pg-sql";
@@ -44,6 +45,11 @@ export async function expireStaleApprovals(
 					: undefined,
 			),
 		)
-		.returning({ id: tediApprovalRequests.id });
+		.returning({
+			id: tediApprovalRequests.id,
+			orgId: tediApprovalRequests.orgId,
+		});
+	for (const orgId of new Set(result.map((row) => row.orgId)))
+		announceApprovalChange(orgId);
 	return result.length;
 }

@@ -4,7 +4,6 @@ import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { AreaDecisions } from "./work-dashboard-area-decisions";
-import { REFRESH_MS } from "./work-dashboard-shared";
 
 export function NeedsYou({
 	organizationScope,
@@ -27,11 +26,7 @@ export function NeedsYou({
 				filtered by agent.
 			</Text>
 			{organizationScope && (
-				<AreaDecisions
-					refreshMs={REFRESH_MS}
-					selected={area}
-					onSelect={setArea}
-				/>
+				<AreaDecisions selected={area} onSelect={setArea} />
 			)}
 			{area && (
 				<Text tone="secondary" role="caption">
@@ -49,7 +44,6 @@ export function NeedsYou({
 			<DecisionDeckApp
 				key={area ?? "all"}
 				workspaceId={workspaceId}
-				refreshMs={REFRESH_MS}
 				config={DecisionDeckConfigSchema.parse({
 					version: 1,
 					projectId: area ?? projectId,

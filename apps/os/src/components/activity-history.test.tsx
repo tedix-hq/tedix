@@ -115,7 +115,11 @@ it("keeps workspace decisions visible after a failed refresh and clears the noti
 		await act(async () => vi.advanceTimersByTimeAsync(1));
 		expect(historyText()).toContain("Create a draft");
 
-		await act(async () => vi.advanceTimersByTimeAsync(15_000));
+		// What a live change notice does: read the history again.
+		await act(async () => {
+			void client.invalidateQueries();
+			await vi.advanceTimersByTimeAsync(1);
+		});
 		expect(host.textContent).toContain(notice);
 		expect(historyText()).toContain("Create a draft");
 

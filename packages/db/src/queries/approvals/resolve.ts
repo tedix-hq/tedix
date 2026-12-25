@@ -1,3 +1,4 @@
+import { announceApprovalChange } from "../../core-store/work-change";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { eq, gt } from "drizzle-orm";
 import type { DbClient } from "../../client";
@@ -74,7 +75,7 @@ async function resolveApproval(
 		params.status !== "cancelled" && params.resolution == null
 			? await getApprovalRequestById(db, id)
 			: undefined;
-	return executeApprovalResolutionCas(
+	const resolved = await executeApprovalResolutionCas(
 		db,
 		params,
 		{
@@ -88,4 +89,6 @@ async function resolveApproval(
 		policyGate.policyRevision,
 		policyAudit,
 	);
+	if (resolved) announceApprovalChange(resolved.orgId);
+	return resolved;
 }

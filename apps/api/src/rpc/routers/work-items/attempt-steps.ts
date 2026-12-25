@@ -5,6 +5,7 @@
  */
 
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { getLogStores } from "@tedix/db/log-stores";
 import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import { appendWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-writes";
@@ -129,6 +130,9 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 				steps: input.steps,
 				appliedMessageIds: input.appliedMessageIds,
 			});
+			// Open run views read the new steps.
+			if (result.accepted > 0)
+				announceCommittedSupervisorChange(workItem.orgId, "steps");
 			if (
 				result.accepted > 0 &&
 				workItem.accountableOwnerType === "user" &&

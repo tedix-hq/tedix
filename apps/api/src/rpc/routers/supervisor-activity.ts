@@ -1,34 +1,96 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { LiveChangeNoticeSchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode/decisions";
 import { listLiveWorkDeployments } from "@tedix/db/queries/work-items/events";
+import { sleep } from "@tedix/worker-kit/sleep";
 import { subscribeToChangeSignal } from "../../services/work-change-signal";
+import { readMemberOverrides } from "../descope-rbac-role";
 import { requireOrgId } from "../org-scope";
-import { withAuthorization } from "../orpc-authorization";
+import type { BaseContext } from "../orpc";
+import { userHoldsPermission, withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
+
+/** Changes arriving closer together than this go out as one set of notices. */
+const NOTICE_GAP_MS = 1_000;
+const HEARTBEAT_MS = 25_000;
+/** A member is rechecked on every notice, so their stream can stay open. */
+const MEMBER_STREAM_MS = 10 * 60_000;
+/** Without a membership row to recheck, sign-in is verified again sooner. */
+const STREAM_MS = 120_000;
+
+/**
+ * May this signed-in caller still hear about the organization's changes?
+ * Sign-in was checked when the stream opened; this reads what can change while
+ * it stays open: the session's end and the caller's membership.
+ */
+async function mayStillFollow(
+	context: BaseContext,
+	organizationId: string,
+): Promise<boolean> {
+	const expiresAt = context.user?.exp;
+	if (expiresAt && expiresAt * 1000 <= Date.now()) return false;
+	const memberId = context.organizationMembership?.id;
+	if (!memberId) return true;
+	const member = await getMemberByIdForOrganization(context.db, {
+		organizationId,
+		memberId,
+	});
+	return (
+		member?.status === "active" &&
+		userHoldsPermission(
+			{
+				...context,
+				userRole: member.role,
+				userPermissionOverrides: readMemberOverrides(member),
+			},
+			"tedis:read",
+		)
+	);
+}
 
 export const watchSupervisor = os.watchSupervisor
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async function* ({ context, signal }) {
+		if (context.authType !== "user")
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Live updates are for signed-in people",
+			});
+		const organizationId = requireOrgId(context);
+		// Subscribe before "connected", so a screen that reads after it cannot
+		// miss a change made between its read and the subscription.
 		const subscription = await subscribeToChangeSignal(context.env, {
-			supervisorOrgId: requireOrgId(context),
+			supervisorOrgId: organizationId,
 		});
 		if (!subscription)
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-				message: "Live supervisor updates are unavailable",
+				message: "Live updates are unavailable",
 			});
 		try {
+			if (!(await mayStillFollow(context, organizationId))) return;
 			yield "connected" as const;
-			// Recheck session permissions periodically by letting the browser reconnect.
-			const deadline = Date.now() + 120_000;
+			const deadline =
+				Date.now() +
+				(context.organizationMembership?.id ? MEMBER_STREAM_MS : STREAM_MS);
+			let sentAt = 0;
 			while (Date.now() < deadline) {
 				const wake = await subscription.next(
-					Math.min(25_000, deadline - Date.now()),
+					Math.min(HEARTBEAT_MS, deadline - Date.now()),
 					signal,
 				);
 				if (wake === "closed") return;
-				yield wake === "changed"
-					? ("changed" as const)
-					: ("heartbeat" as const);
+				if (wake === "timeout") {
+					yield "heartbeat" as const;
+					continue;
+				}
+				const wait = sentAt + NOTICE_GAP_MS - Date.now();
+				if (wait > 0) await sleep(wait, signal);
+				sentAt = Date.now();
+				for (const topic of subscription.takeTopics()) {
+					const notice = LiveChangeNoticeSchema.safeParse(topic).data;
+					if (!(await mayStillFollow(context, organizationId))) return;
+					yield notice ?? ("changed" as const);
+				}
 			}
 		} finally {
 			subscription.close();

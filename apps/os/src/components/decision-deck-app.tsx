@@ -87,7 +87,6 @@ export function DecisionDeckApp(props: {
 	config: DecisionDeckConfig;
 	workspaceId?: string;
 	/** Read the queue at this fixed pace instead of backing off when unchanged. */
-	refreshMs?: number;
 }) {
 	return (
 		<DecisionContextRail surface="deck">
@@ -101,13 +100,11 @@ export function DecisionDeckApp(props: {
 function DecisionDeckContent({
 	config,
 	workspaceId,
-	refreshMs,
 }: {
 	config: DecisionDeckConfig;
 	workspaceId?: string;
-	refreshMs?: number;
 }) {
-	const deck = useDecisionDeck(config, workspaceId, refreshMs);
+	const deck = useDecisionDeck(config, workspaceId);
 	const {
 		deckRoot,
 		client,

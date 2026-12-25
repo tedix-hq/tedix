@@ -38,7 +38,6 @@ export function useDecisionDeckCard({
 		}),
 		enabled: mode === "decide" && !!selected,
 		staleTime: 60000,
-		refetchInterval: 30000,
 	});
 	const cardPreferences = useOsPreferences();
 	const [cardSettingsOpen, setCardSettingsOpen] = useState(false);

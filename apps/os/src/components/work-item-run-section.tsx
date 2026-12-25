@@ -62,11 +62,7 @@ export function WorkItemRunSection({
 		ownMessageIds,
 		send,
 		stop,
-	} = useWorkItemRun(
-		itemId,
-		false,
-		exactAttempt?.id ?? (selected || undefined),
-	);
+	} = useWorkItemRun(itemId, exactAttempt?.id ?? (selected || undefined));
 
 	useEffect(() => {
 		setSavedDrafts(readWorkRunDrafts(itemId));

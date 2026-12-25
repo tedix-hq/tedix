@@ -9,7 +9,10 @@ import type { CoreChange } from "@tedix/db/core-store/work-change";
 import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
-import { WORK_CHANGE_SUBSCRIBE_HEADER } from "./work-change-protocol";
+import {
+	WORK_CHANGE_MESSAGE,
+	WORK_CHANGE_SUBSCRIBE_HEADER,
+} from "./work-change-protocol";
 
 type SignalEnv = {
 	MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
@@ -89,11 +92,14 @@ export function announceCoreChanges(
 	);
 	for (const change of [
 		...changes,
-		...[...workOrganizations].map((supervisorOrgId) => ({ supervisorOrgId })),
+		...[...workOrganizations].map((supervisorOrgId): CoreChange => ({
+			supervisorOrgId,
+		})),
 	]) {
 		const stub = signalStub(env, change);
 		if (!stub) return;
-		waitUntil(stub.announceWorkChange().catch(() => undefined));
+		const topic = "supervisorOrgId" in change ? change.topic : undefined;
+		waitUntil(stub.announceWorkChange(topic).catch(() => undefined));
 	}
 }
 
@@ -102,13 +108,18 @@ export type WorkChangeWake = "changed" | "closed" | "timeout";
 /** The waiter's end of a hibernated socket to the signal object. */
 export class WorkChangeSubscription {
 	#announced = false;
+	#topics = new Set<string>();
 	#closed = false;
 	#wake?: () => void;
 	readonly #socket: WebSocket;
 
 	constructor(socket: WebSocket) {
 		this.#socket = socket;
-		socket.addEventListener("message", () => {
+		socket.addEventListener("message", (event) => {
+			const data: unknown = (event as MessageEvent).data;
+			this.#topics.add(
+				typeof data === "string" && data ? data : WORK_CHANGE_MESSAGE,
+			);
 			this.#announced = true;
 			this.#wake?.();
 		});
@@ -118,6 +129,13 @@ export class WorkChangeSubscription {
 		};
 		socket.addEventListener("close", lost);
 		socket.addEventListener("error", lost);
+	}
+
+	/** What the announcements since the previous call named. */
+	takeTopics(): string[] {
+		const topics = [...this.#topics];
+		this.#topics.clear();
+		return topics;
 	}
 
 	/**

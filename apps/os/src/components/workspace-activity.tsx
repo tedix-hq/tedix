@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	Archive,
 	ArrowCounterClockwise,
@@ -45,7 +46,7 @@ import { useTediNames } from "@/lib/use-tedi-names";
 const ACTIVITY_FIRST_VIEW = 8;
 /** The most pages read without the person asking for more. */
 const ACTIVITY_AUTO_PAGES = 8;
-const ACTIVITY_POLL_MS = 15_000;
+const FIRST_PAGE_STALE_MS = 15_000;
 
 /** Only file changes and agent actions are shown; chat steps stay in their conversation. */
 const WORKSPACE_ACTIVITY_KINDS = ["output", "run"] as const;
@@ -115,8 +116,8 @@ export function WorkspaceActivity({ workspaceId }: { workspaceId: string }) {
 		...endpoint.queryOptions({ input }),
 		enabled: firstPage !== undefined,
 		initialData: firstPage,
-		staleTime: ACTIVITY_POLL_MS,
-		refetchInterval: ACTIVITY_POLL_MS,
+		staleTime: FIRST_PAGE_STALE_MS,
+		meta: LIVE_QUERY_META,
 		refetchOnWindowFocus: false,
 		refetchOnReconnect: false,
 		retry: false,
