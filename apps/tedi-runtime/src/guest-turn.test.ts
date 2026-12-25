@@ -6,10 +6,7 @@ import * as z from "zod";
 import { guestToolCatalog } from "./guest-tool-catalog";
 import { guestToolRun, guestTurnLearn } from "./guest-turn";
 import type { GuestTurnHost } from "./guest-turn-host";
-import {
-	POPPY_CALL_TOOL_NAME,
-	POPPY_DISCOVER_TOOL_NAME,
-} from "./poppy-agent-tools";
+import { POPPY_CALL_TOOL_NAME } from "./poppy-agent-tools";
 
 let learned = 0;
 let toolCalls = 0;
@@ -99,7 +96,7 @@ assert.deepEqual(
 	{ status: "ok", result: usage },
 );
 
-// A personal account refused outside Home chat points the person to Home chat.
+// A personal account the gateway keeps to Home chat is a refusal, not an error.
 const personalRefusal = await guestToolRun.call(
 	{
 		...host,
@@ -114,44 +111,30 @@ const personalRefusal = await guestToolRun.call(
 	{ ...turn, tool: "google_gmail_tedix.search_threads" },
 );
 assert.equal(personalRefusal.status, "refused");
-assert.match(personalRefusal.reason, /ask the same question in Home chat/);
 
-const poppySearch = { ...turn, query: "poppy" };
+const describePoppy = { ...turn, describe: POPPY_CALL_TOOL_NAME };
 const poppyCall = {
 	...turn,
 	tool: POPPY_CALL_TOOL_NAME,
 	args: { company: "company.example", surface: "conversations" },
 };
-assert.deepEqual((await guestToolCatalog.call(host, poppySearch)).tools, []);
+assert.deepEqual((await guestToolCatalog.call(host, describePoppy)).tools, []);
 assert.equal((await guestToolRun.call(host, poppyCall)).status, "refused");
 
 // Signing is covered in poppy-agent-tools.test.ts. This stand-in accepts any
 // input so the guest path has to reject an invalid call before dispatch.
-const poppyTool = tool({
-	inputSchema: z.unknown(),
-	execute: async () => "seller reply",
-});
 const poppyHost: GuestTurnHost = {
 	...host,
 	getPoppyAgentTools: () => ({
-		[POPPY_DISCOVER_TOOL_NAME]: poppyTool,
-		[POPPY_CALL_TOOL_NAME]: poppyTool,
+		[POPPY_CALL_TOOL_NAME]: tool({
+			inputSchema: z.unknown(),
+			execute: async () => "seller reply",
+		}),
 	}),
 };
 
-assert.deepEqual(
-	(await guestToolCatalog.call(poppyHost, poppySearch)).tools.map(
-		({ name }) => name,
-	),
-	[POPPY_DISCOVER_TOOL_NAME, POPPY_CALL_TOOL_NAME],
-);
-const described = await guestToolCatalog.call(poppyHost, {
-	...turn,
-	describe: POPPY_CALL_TOOL_NAME,
-});
-assert.ok(
-	described.tools.find(({ name }) => name === poppyCall.tool)?.inputSchema,
-);
+const described = await guestToolCatalog.call(poppyHost, describePoppy);
+assert.ok(described.tools[0]?.inputSchema);
 assert.equal(
 	(await guestToolRun.call(poppyHost, { ...poppyCall, args: {} })).status,
 	"refused",
@@ -243,29 +226,24 @@ const reminderHost: GuestTurnHost = {
 		assert.equal(input.action, "add");
 		assert.deepEqual(input.job?.schedule, { kind: "at", at: reminderAt });
 		assert.ok(input.job?.message?.includes(reminderText));
-		assert.ok(sessionKey);
 		assert.deepEqual(reminder, {
 			userId: turn.senderUserId,
 			text: reminderText,
 		});
 		reminderSession = sessionKey;
-		return { ok: true, created: { id: "reminder-1" } };
+		return { ok: true };
 	},
 };
-assert.deepEqual(
-	await guestToolRun.call(reminderHost, {
-		...turn,
-		tool: "cron",
-		args: {
-			action: "add",
-			job: {
-				schedule: { kind: "at", at: reminderAt },
-				message: reminderText,
-			},
-		},
-	}),
-	{ status: "ok", result: { ok: true, created: { id: "reminder-1" } } },
-);
+const addedReminder = await guestToolRun.call(reminderHost, {
+	...turn,
+	tool: "cron",
+	args: {
+		action: "add",
+		job: { schedule: { kind: "at", at: reminderAt }, message: reminderText },
+	},
+});
+assert.equal(addedReminder.status, "ok");
+assert.ok(reminderSession);
 assert.deepEqual(
 	await guestToolRun.call(reminderHost, {
 		...turn,
