@@ -4,11 +4,13 @@ import { createDbClient } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
+import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import { workAttemptSteps } from "@tedix/db/schema/work-attempt-activity";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../../../test/organization-log-fixture";
+import { buildDecisionCommentInput } from "../../../services/decision-answer-board-inputs";
 import { deliverWorkAttemptStepPush } from "../../../services/work-coding-push";
 import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -351,6 +353,65 @@ describe("run log and steering", () => {
 			messages: [{ id: sent.id, appliedAt: null }],
 		});
 		expect(log.messages[0]?.deliveredAt).not.toBeNull();
+	});
+
+	it("hands a recorded decision answer to the runner and accepts its receipt", async () => {
+		const { sql, tedi } = await fixture();
+		await sql.query(
+			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'owner' WHERE id = $1",
+			[work],
+		);
+		const runner = tedi("runner");
+		// Through the router, so the contract checks the input and the reply.
+		const client = createRouterClient(
+			{ appendAttemptSteps: appendAttemptStepsProcedure },
+			{
+				context: {
+					...runner,
+					env: {} as CloudflareEnv,
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						"X-Tedix-Tedi-Id": "runner",
+					}),
+					tediScopes: ["mcp:work.write"],
+				},
+			},
+		);
+		const answerId = "55555555-5555-4555-8555-555555555555";
+		for (const questionId of [
+			"66666666-6666-4666-8666-666666666666",
+			`lane-failure-limit:${work}:3`,
+		]) {
+			const comment = await addWorkItemComment(
+				runner.db,
+				buildDecisionCommentInput(
+					questionId,
+					{
+						kind: "answer",
+						responseId: answerId,
+						responseKind: "answer",
+						body: "Run it again",
+						at: new Date().toISOString(),
+					},
+					{
+						orgId: org,
+						workItemId: work,
+						personId: "owner",
+						sentence: "Run it again",
+					},
+				),
+			);
+			const report = { id: work, attemptId: attempt, steps: [] };
+			await expect(client.appendAttemptSteps(report)).resolves.toMatchObject({
+				pending: [{ id: comment.id, kind: "follow_up" }],
+			});
+			await expect(
+				client.appendAttemptSteps({
+					...report,
+					appliedMessageIds: [comment.id],
+				}),
+			).resolves.toMatchObject({ pending: [] });
+		}
 	});
 
 	it("refuses question steps so asks use the canonical Interaction", async () => {

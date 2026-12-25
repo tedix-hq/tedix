@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { WorkAttemptOutcomeSchema } from "./work-attempts";
+import { WorkInteractionRequestIdSchema } from "./work-interactions";
 import { WorkItemIdOrPrefixSchema } from "./work-item-id";
 
 /**
@@ -75,7 +76,9 @@ export const WORK_ATTEMPT_MESSAGE_BODY_MAX = 4_000;
 
 /** A message as the runner receives it with its step report. */
 export const WorkAttemptPendingMessageSchema = z.object({
-	id: z.uuid(),
+	id: WorkInteractionRequestIdSchema.describe(
+		"An owner update carries the ID of its Work Interaction, which is not always a UUID.",
+	),
 	kind: WorkAttemptMessageKindSchema,
 	body: z.string().max(WORK_ATTEMPT_MESSAGE_BODY_MAX),
 	senderType: WorkAttemptMessageSenderTypeSchema,
@@ -113,7 +116,7 @@ export const AppendWorkAttemptStepsInputSchema = z.strictObject({
 			"New steps of this run, oldest first. May be empty to only collect waiting messages.",
 		),
 	appliedMessageIds: z
-		.array(z.uuid())
+		.array(WorkInteractionRequestIdSchema)
 		.max(50)
 		.optional()
 		.describe("Messages the runner has acted on since its last report."),

@@ -94,17 +94,10 @@ export const SnoozeWorkInteractionInputSchema = z.strictObject({
 		),
 });
 
-// Owner-update interactions reuse the comment ID, including decision answers.
 // System questions keyed per Work keep their stored composite IDs: a lane
 // failure-limit request per Work version, and the retired overdue-review card.
-const WorkInteractionRequestIdSchema = z.union([
+const QuestionIdSchema = z.union([
 	z.uuid(),
-	z.templateLiteral([
-		"decision-answer:",
-		z.uuid(),
-		":",
-		z.union([z.uuid(), z.literal("not-useful")]),
-	]),
 	z.templateLiteral([
 		z.union([
 			z.literal("lane-failure-limit:"),
@@ -115,6 +108,20 @@ const WorkInteractionRequestIdSchema = z.union([
 		z.number().int().positive(),
 	]),
 	z.templateLiteral(["review-overdue:", z.uuid(), ":", z.iso.datetime()]),
+]);
+
+/**
+ * Owner-update interactions, and the run messages that carry them, reuse the
+ * comment ID. A decision answer's comment ID names the question it answers.
+ */
+export const WorkInteractionRequestIdSchema = z.union([
+	QuestionIdSchema,
+	z.templateLiteral([
+		"decision-answer:",
+		QuestionIdSchema,
+		":",
+		z.union([z.uuid(), z.literal("not-useful")]),
+	]),
 ]);
 
 export const WorkInteractionRequestSchema = z.strictObject({
