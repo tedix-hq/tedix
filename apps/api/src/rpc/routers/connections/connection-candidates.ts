@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
 import { fetchConnectionToken } from "@tedix/auth/connections";
 import {
 	fetchPersonalConnectionToken,
@@ -283,7 +284,7 @@ async function fetchAdoptedDefaultConnection(
 		!token?.id ||
 		!instance.tokenIds.includes(token.id) ||
 		token.tokenSub !== instance.tokenSub ||
-		!(scopes ?? []).every((scope) => token.scopes?.includes(scope))
+		missingConnectionScopes(scopes ?? [], token.scopes ?? []).length > 0
 	)
 		return null;
 	return token;

@@ -1,12 +1,18 @@
 import { createRouterClient } from "@orpc/server";
 import * as adaptiveConnection from "@tedix/auth/connection-adaptive-connect";
+import * as providerQueries from "@tedix/db/queries/connection-providers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { adaptiveConnect } from "./connections/adaptive-connect";
 import { initiateConnection } from "./connections/connection-initiate";
-import { resolveAdaptiveConnectUserToken } from "./connections/connection-tenant-resolution";
+import {
+	resolveAdaptiveConnectUserToken,
+	resolveConnectionConsentScopes,
+} from "./connections/connection-tenant-resolution";
 import * as references from "./connections/provider-references";
 import * as registration from "./connections/provider-registration";
+
+const GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -92,6 +98,48 @@ it("keeps connection initiation diagnostics in the server log", async () => {
 		}),
 	);
 });
+
+it.each([
+	{ source: "caller", requestedScopes: [GMAIL_READ] },
+	{ source: "installed tools", requestedScopes: undefined },
+])(
+	"adds Google profile to consent scopes chosen by the $source",
+	async ({ requestedScopes }) => {
+		vi.spyOn(references, "collectReferencedProviders").mockResolvedValue({
+			references: new Map(),
+			complete: true,
+			personalAccountReferences: new Map(),
+			ids: new Set(["google-gmail"]),
+			credentialProfiles: new Map([
+				[
+					"google-gmail",
+					{
+						scopeGroups: [
+							{
+								id: "identity",
+								label: "Identity",
+								scopes: ["openid", "email", "profile"],
+							},
+						],
+					},
+				],
+			]),
+			connectionScopes: new Map([["google-gmail", [GMAIL_READ]]]),
+			toolCapabilities: new Map(),
+			toolCapabilitiesComplete: new Map(),
+		});
+		vi.spyOn(providerQueries, "listConnectionProviders").mockResolvedValue([]);
+
+		await expect(
+			resolveConnectionConsentScopes({
+				db: userContext({}).db,
+				orgId: "org-1",
+				providerId: "google-gmail",
+				requestedScopes,
+			}),
+		).resolves.toEqual(["openid", "email", "profile", GMAIL_READ]);
+	},
+);
 
 /**
  * Descope's Adaptive Connect is called as `Bearer {projectId}:{userToken}` and

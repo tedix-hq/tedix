@@ -195,6 +195,21 @@ describe("fetchConnectionTokenByScopes scope coverage", () => {
 		};
 	}
 
+	it("accepts Google's URL spelling of the profile scope and rejects a grant without it", async () => {
+		const profileUrl = "https://www.googleapis.com/auth/userinfo.profile";
+		const lookup = (granted: string[]) =>
+			fetchConnectionTokenByScopes(
+				clientWithFallbackScopes(granted).client,
+				"google-gmail",
+				"user_1",
+				["openid", "profile", profileUrl],
+			);
+
+		expect(await lookup(["openid", profileUrl])).toMatchObject({ id: "tok_1" });
+		expect(await lookup(["openid", "profile"])).toMatchObject({ id: "tok_1" });
+		expect(await lookup(["openid", "email"])).toBeNull();
+	});
+
 	it("does not accept a narrower .readonly grant for a required write scope", async () => {
 		const { client } = clientWithFallbackScopes([
 			"https://www.googleapis.com/auth/documents.readonly",

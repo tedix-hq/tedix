@@ -1,6 +1,7 @@
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
 import type { ConnectionCapability } from "@tedix/api-contract/schemas/connections";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
+import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface SetupConfig {
@@ -128,7 +129,7 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 				(a) =>
 					a.state === "present" &&
 					a.connected &&
-					scopes.every((s) => a.scopes.includes(s)),
+					missingConnectionScopes(scopes, a.scopes).length === 0,
 			);
 			const missing =
 				candidates.length === 0 ||
@@ -147,9 +148,7 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 					(account) =>
 						account.state === "present" &&
 						account.connected &&
-						scopes.every((requiredScope) =>
-							account.scopes.includes(requiredScope),
-						),
+						missingConnectionScopes(scopes, account.scopes).length === 0,
 				) ?? candidates[0];
 			const capabilities =
 				scope === "tenant"

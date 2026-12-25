@@ -1,5 +1,6 @@
 import type { ConnectionCapability } from "../schemas/connections";
 import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
+import { missingConnectionScopes } from "./connection-scopes";
 
 export function buildConnectionSetupUrl(input: {
 	providerId: string;
@@ -50,11 +51,9 @@ export function projectConnectionCapabilities(
 				  connection?.status === "revoked"
 				? "needs_reauth"
 				: accountState === "present" && connection?.status === "connected"
-					? group.scopes.every((required) =>
-							connection.scopes.includes(required),
-						)
-						? "connected"
-						: "not_configured"
+					? missingConnectionScopes(group.scopes, connection.scopes).length
+						? "not_configured"
+						: "connected"
 					: "not_configured";
 		return {
 			id: group.id,

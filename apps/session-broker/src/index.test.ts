@@ -639,11 +639,18 @@ describe("public Worker isolation", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("forwards the persisted named selector and tenant", async () => {
+	it("forwards the persisted named selector, tenant and exact scopes", async () => {
+		const outboundScopes = [
+			"openid",
+			"email",
+			"profile",
+			"https://www.googleapis.com/auth/gmail.readonly",
+		];
 		const { intentId } = await pendingIntent({
 			...namedAccount,
+			outboundAppId: "google-gmail",
 			tenantId: "org_tedix",
-			outboundScopes: ["Mail.Read"],
+			outboundScopes,
 		});
 		const fetchMock = stubFetch(async () =>
 			Response.json({ url: "https://provider.example/authorize" }),
@@ -652,13 +659,13 @@ describe("public Worker isolation", () => {
 			Cookie: `DSR=${jwt({ sub: "alice" })}`,
 		});
 		expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
-			appId: "microsoft",
+			appId: "google-gmail",
 			tenantId: "org_tedix",
 			tenantLevel: true,
 			options: {
 				redirectUrl: `https://auth.tedix.dev/tedix/session/outbound/callback?intent=${intentId}`,
 				externalIdentifier: namedAccount.outboundExternalIdentifier,
-				scopes: ["Mail.Read"],
+				scopes: outboundScopes,
 			},
 		});
 	});

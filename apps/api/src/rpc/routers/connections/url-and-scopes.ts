@@ -3,6 +3,7 @@ import {
 	type ConnectionCredentialProfile,
 	type ConnectionProviderTemplate,
 } from "@tedix/api-contract/schemas/connection-provider-templates";
+import { withGoogleIdentityScopes } from "@tedix/api-contract/utils/connection-scopes";
 import { validateUrl } from "@tedix/ssrf-guard";
 
 /**
@@ -96,39 +97,17 @@ export function namedConnectionConsentScopes(
 		credentialProfile?: ConnectionCredentialProfile;
 	},
 ): string[] {
-	const advertised = [
-		...provider.availableScopes,
-		...(provider.credentialProfile?.scopeGroups?.flatMap(
-			(group) => group.scopes,
-		) ?? []),
-	];
-	if (!advertised.includes("openid")) return scopes ?? [];
-
-	const selected = scopes ?? provider.availableScopes;
-	const identityScopes = ["openid"];
-	const googleIdentityScopes = [
-		"email",
-		"https://www.googleapis.com/auth/userinfo.email",
-		"profile",
-		"https://www.googleapis.com/auth/userinfo.profile",
-	];
-	// For Google, pair OpenID with email or profile. Prefer email when advertised.
-	const google = advertised.some(
-		(scope) =>
-			scope.startsWith("https://www.googleapis.com/auth/") ||
-			scope === "https://mail.google.com/",
-	);
-	if (
-		google &&
-		!selected.some((scope) => googleIdentityScopes.includes(scope))
-	) {
-		const identityScope = googleIdentityScopes.find((scope) =>
-			advertised.includes(scope),
+	const advertisesOpenId =
+		provider.availableScopes.includes("openid") ||
+		provider.credentialProfile?.scopeGroups?.some((group) =>
+			group.scopes.includes("openid"),
 		);
-		if (identityScope) identityScopes.push(identityScope);
-	}
-
-	return [...new Set([...identityScopes, ...selected])];
+	const selected =
+		scopes ?? (advertisesOpenId ? provider.availableScopes : undefined);
+	// No explicit scopes: Descope requests the provider's own configured set.
+	if (!selected) return [];
+	const complete = withGoogleIdentityScopes(selected, provider);
+	return advertisesOpenId ? [...new Set(["openid", ...complete])] : complete;
 }
 
 export function mapConnectionRecord(input: {

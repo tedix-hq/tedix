@@ -1,3 +1,5 @@
+import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
+
 /**
  * The line Google's consent screen shows for a scope, copied from Google's
  * OAuth 2.0 scope list (developers.google.com/identity/protocols/oauth2/scopes).
@@ -49,9 +51,7 @@ export function missingGoogleConsentLines(
 	requiredScopes: readonly string[],
 	grantedScopes: readonly string[],
 ): string[] {
-	const granted = new Set(grantedScopes);
-	const lines = requiredScopes
-		.filter((scope) => !granted.has(scope))
+	const lines = missingConnectionScopes(requiredScopes, grantedScopes)
 		.map((scope) => GOOGLE_CONSENT_WORDING[scope])
 		.filter((line): line is string => !!line);
 	return [...new Set(lines)];

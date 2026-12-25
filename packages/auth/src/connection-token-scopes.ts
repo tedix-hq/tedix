@@ -1,3 +1,4 @@
+import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
 import {
 	ConnectionTokenLookupError,
 	connectionRefreshState,
@@ -12,36 +13,14 @@ import {
 } from "./connections.ts";
 import type { DescopeClient } from "./descope.ts";
 
-/**
- * Does a granted scope satisfy a required one?
- *
- * Exact match, or the granted scope is the read/write parent of a required
- * `.readonly` scope. Google issues `.../auth/documents` for an app that asked
- * for `.../auth/documents.readonly`, and a set-membership test rejects the
- * strictly BROADER grant — every tool then fails "Connection credential not
- * found" while the dashboard shows the provider connected. Accepting the parent
- * grants no access the user has not already consented to; it only stops us
- * discarding a token that covers the requirement.
- */
-function scopeSatisfies(granted: string, required: string): boolean {
-	if (granted === required) return true;
-	const READONLY_SUFFIX = ".readonly";
-	return (
-		required.endsWith(READONLY_SUFFIX) &&
-		granted === required.slice(0, -READONLY_SUFFIX.length)
-	);
-}
-
 export function tokenCoversScopes(
 	token: ConnectionToken | null,
 	requiredScopes: string[],
 ): token is ConnectionToken {
 	if (!token || (!token.accessToken && !token.reconnectNeeded)) return false;
 	if (requiredScopes.length === 0) return true;
-	if (!token.scopes?.length) return false;
-	const granted = token.scopes;
-	return requiredScopes.every((required) =>
-		granted.some((scope) => scopeSatisfies(scope, required)),
+	return (
+		missingConnectionScopes(requiredScopes, token.scopes ?? []).length === 0
 	);
 }
 

@@ -111,40 +111,34 @@ describe("scope parsing", () => {
 		expect(chooseEffectiveConsentScopes({})).toBeUndefined();
 	});
 
-	it("keeps the advertised Google identity scopes when mail scopes are selected", () => {
+	it("requests every declared Google identity scope alongside selected mail scopes", () => {
 		const read = "https://www.googleapis.com/auth/gmail.readonly";
-		const write = "https://www.googleapis.com/auth/gmail.modify";
+		const profileUrl = "https://www.googleapis.com/auth/userinfo.profile";
 		const provider = {
-			availableScopes: [read, write],
+			availableScopes: [read],
 			credentialProfile: {
 				scopeGroups: [
 					{
 						id: "identity",
 						label: "Identity",
-						scopes: ["openid", "email", "profile"],
+						scopes: ["openid", "email", "profile", profileUrl],
 					},
 				],
 			},
 		};
-		expect(namedConnectionConsentScopes([read], provider)).toEqual([
-			"openid",
-			"email",
-			read,
-		]);
-		expect(namedConnectionConsentScopes(undefined, provider)).toEqual([
-			"openid",
-			"email",
-			read,
-			write,
-		]);
-		expect(namedConnectionConsentScopes([read, "profile"], provider)).toEqual([
-			"openid",
-			read,
-			"profile",
-		]);
+		const complete = ["openid", "email", "profile", read];
+		expect(namedConnectionConsentScopes([read], provider)).toEqual(complete);
+		expect(namedConnectionConsentScopes(undefined, provider)).toEqual(complete);
+		// Either spelling already asks Google for the profile permission.
+		expect(
+			namedConnectionConsentScopes(["email", profileUrl, read], provider),
+		).toEqual(["openid", "email", profileUrl, read]);
+	});
+
+	it("does not add email or profile to another provider's request", () => {
 		expect(
 			namedConnectionConsentScopes(["mail.read"], {
-				availableScopes: ["mail.read", "openid", "email"],
+				availableScopes: ["mail.read", "openid", "email", "profile"],
 			}),
 		).toEqual(["openid", "mail.read"]);
 		expect(

@@ -1,3 +1,7 @@
+import {
+	isGoogleApiScope,
+	withGoogleIdentityScopes,
+} from "@tedix/api-contract/utils/connection-scopes";
 import { DESCOPE_SESSION_COOKIE, readCookieHeader } from "@tedix/auth/web";
 import {
 	buildConnectionProviderMaps,
@@ -32,7 +36,9 @@ export async function resolveConnectionConsentScopes(input: {
 	requestedScopes?: string | string[];
 }): Promise<string[] | undefined> {
 	const requestedScopes = normalizeRequestedScopes(input.requestedScopes);
-	if (requestedScopes) return requestedScopes;
+	// Only a Google request may need the provider's identity scopes added.
+	if (requestedScopes && !requestedScopes.some(isGoogleApiScope))
+		return requestedScopes;
 
 	const [referenced, providers] = await Promise.all([
 		collectReferencedProviders(input.db, input.orgId, {
@@ -41,11 +47,20 @@ export async function resolveConnectionConsentScopes(input: {
 		listConnectionProviders(input.db),
 	]);
 	const { byDescopeAppId } = buildConnectionProviderMaps(providers);
-	return chooseEffectiveConsentScopes({
+	const provider = byDescopeAppId.get(input.providerId);
+	const referencedProfile = referenced.credentialProfiles.get(input.providerId);
+	const scopes = chooseEffectiveConsentScopes({
+		requestedScopes,
 		connectionScopes: referenced.connectionScopes.get(input.providerId),
-		credentialProfile: referenced.credentialProfiles.get(input.providerId),
-		provider: byDescopeAppId.get(input.providerId),
+		credentialProfile: referencedProfile,
+		provider,
 	});
+	return (
+		scopes &&
+		withGoogleIdentityScopes(scopes, {
+			credentialProfile: provider?.credentialProfile ?? referencedProfile,
+		})
+	);
 }
 
 /**

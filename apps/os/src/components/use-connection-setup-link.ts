@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import {
+	missingConnectionScopes,
+	withGoogleIdentityScopes,
+} from "@tedix/api-contract/utils/connection-scopes";
 import type { PendingConnect } from "@/components/connections-pending-connect-dialog";
 import type { AdminConnectionsSearch } from "@/lib/admin-connections-search";
 
@@ -50,7 +54,8 @@ export function useConnectionSetupLink({
 		if (
 			!search.capability &&
 			target.connection?.status === "connected" &&
-			requiredScopes.every((item) => target.connection?.scopes.includes(item))
+			missingConnectionScopes(requiredScopes, target.connection.scopes)
+				.length === 0
 		)
 			return;
 		autoConnectTriggered.current = key;
@@ -68,12 +73,10 @@ export function useConnectionSetupLink({
 			...target,
 			reconnect: target.accountState === "expired",
 			requestedScopes: requiredScopes.length
-				? [
-						...new Set([
-							...(target.connection?.scopes ?? []),
-							...requiredScopes,
-						]),
-					]
+				? withGoogleIdentityScopes(
+						[...(target.connection?.scopes ?? []), ...requiredScopes],
+						target.provider,
+					)
 				: undefined,
 		});
 	}, [
