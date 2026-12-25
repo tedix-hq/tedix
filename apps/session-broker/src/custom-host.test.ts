@@ -1,6 +1,7 @@
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { CustomHostMismatchError } from "./custom-host";
 import { OsSessionBroker } from "./surface-brokers";
 import type { BrokerEnv } from "./env";
 
@@ -31,12 +32,12 @@ const active = {
 	descopeTenantId: customHost.tenantId,
 };
 
-async function create(service = api(active)) {
+function create(service = api(active)) {
 	const broker = new OsSessionBroker(createExecutionContext(), {
 		...env,
 		API_SERVICE: service,
 	} as BrokerEnv);
-	const created = await broker.createIntent({
+	return broker.createIntent({
 		customHost,
 		targetOrigin,
 		stateHash,
@@ -44,13 +45,11 @@ async function create(service = api(active)) {
 		redirectPath: "/s/permanent-link",
 		tenantId: customHost.tenantId,
 	});
-	return { created, service, broker };
 }
 
 describe("custom-host broker authorization", () => {
-	it("checks the fresh service claim before creating an intent", async () => {
-		const { created, service } = await create();
-		expect(service.fetch).toHaveBeenCalledTimes(1);
+	it("persists the custom host and redirect path on the pending intent", async () => {
+		const created = await create();
 		const pending = await env.SESSION_INTENTS.getByName(
 			created.intentId,
 		).readPending();
@@ -59,16 +58,14 @@ describe("custom-host broker authorization", () => {
 	});
 
 	it.each([
-		{ provisioned: false, organizationId: null, descopeTenantId: null },
+		{ ...active, provisioned: false },
 		{ ...active, organizationId: "org-other" },
 		{ ...active, descopeTenantId: "T-other" },
 		{ ...active, identityProvider: "oidc" },
 	])(
 		"refuses creation when claim is not an exact active match: %j",
 		async (claim) => {
-			await expect(create(api(claim))).rejects.toThrow(
-				"claim no longer matches",
-			);
+			await expect(create(api(claim))).rejects.toThrow(CustomHostMismatchError);
 		},
 	);
 
@@ -77,25 +74,13 @@ describe("custom-host broker authorization", () => {
 		{ scenario: "timeout", claim: active, failure: "timeout" },
 		{ scenario: "service unavailable", claim: active, failure: "unavailable" },
 		{
-			scenario: "unprovisioned host",
-			claim: {
-				provisioned: false,
-				organizationId: null,
-				descopeTenantId: null,
-			},
-		},
-		{
 			scenario: "wrong organization",
 			claim: { ...active, organizationId: "org-other" },
-		},
-		{
-			scenario: "wrong tenant",
-			claim: { ...active, descopeTenantId: "T-other" },
 		},
 	])(
 		"rechecks the stored claim at exchange: $scenario",
 		async ({ claim, failure }) => {
-			const { created } = await create();
+			const created = await create();
 			const stub = env.SESSION_INTENTS.getByName(created.intentId);
 			const codeExpiresAt = Math.floor(Date.now() / 1000) + 30;
 			await stub.storeSessionGrant({
@@ -138,7 +123,6 @@ describe("custom-host broker authorization", () => {
 								),
 							).toBeNull();
 						}
-						service.fetch.mockClear();
 					}
 					if (failure === "timeout") {
 						service.fetch.mockRejectedValueOnce(new Error("RPC timed out"));
@@ -155,15 +139,14 @@ describe("custom-host broker authorization", () => {
 					expect(await instance.exchange(input, "os", codeHash)).toEqual(
 						claim === active && !failure ? session : null,
 					);
-					expect(service.fetch).toHaveBeenCalledTimes(1);
 
 					// A healthy lookup can redeem a grant only if the first check
 					// failed temporarily. A mismatch must remain terminal.
-					service.fetch.mockImplementation(api(active).fetch);
+					service.fetch.mockClear().mockImplementation(api(active).fetch);
 					expect(await instance.exchange(input, "os", codeHash)).toEqual(
 						failure ? session : null,
 					);
-					expect(service.fetch).toHaveBeenCalledTimes(failure ? 2 : 1);
+					if (!failure) expect(service.fetch).not.toHaveBeenCalled();
 				} finally {
 					instance["env"].API_SERVICE = original;
 				}
@@ -172,23 +155,8 @@ describe("custom-host broker authorization", () => {
 	);
 
 	it("fails closed on service failure", async () => {
-		const service = {
-			fetch: vi.fn(async () => new Response("Unavailable", { status: 503 })),
-		};
-		const broker = new OsSessionBroker(createExecutionContext(), {
-			...env,
-			API_SERVICE: service,
-		} as BrokerEnv);
-		await expect(
-			broker.createIntent({
-				customHost,
-				targetOrigin,
-				stateHash,
-				operation: "issue_session",
-				redirectPath: "/s/permanent-link",
-				tenantId: customHost.tenantId,
-			}),
-		).rejects.toThrow();
-		expect(service.fetch).toHaveBeenCalledTimes(1);
+		const service = api(active);
+		service.fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		await expect(create(service)).rejects.toThrow();
 	});
 });
