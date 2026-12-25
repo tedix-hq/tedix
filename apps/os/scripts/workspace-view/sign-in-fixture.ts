@@ -11,6 +11,7 @@ import { checkLaneTestSignInEnv } from "../../../../packages/cli/src/lane-test-s
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { checkSignedInApps } from "./apps-page";
 import { readGateway } from "./gateway";
+import { checkSignedInLink } from "./open-link";
 import { checkSignedInProviders } from "./providers-page";
 import { checkSignedInWork } from "./work-page";
 
@@ -116,6 +117,29 @@ export async function checkAppsWithTestSignIn(
 		start,
 	);
 	if ("failed" in view) throw new Error(`Apps check failed: ${view.failed}`);
+	return view;
+}
+
+/** Opens one link on the organization's OS host as the test account. */
+export async function checkLinkWithTestSignIn(
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	link: URL,
+	screenshotDir: string,
+) {
+	const view = await signInAsTestAccount(
+		"TEDIX_TEST_SIGNIN_EMAIL",
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+		(page) => keepFailure(checkSignedInLink(page, link, screenshotDir)),
+		// Not every link leads a signed-out browser to /login; Work does.
+		new URL("/work", osUrl),
+	);
+	if ("failed" in view) throw new Error(`Link check failed: ${view.failed}`);
 	return view;
 }
 

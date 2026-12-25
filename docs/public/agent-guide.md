@@ -614,6 +614,40 @@ with its left and right edge. `truncated` means the name ends in "…";
 `clipped` means it is cut off, and the total is printed too. A clipped name
 does not fail the command, so read the numbers and look at the screenshots.
 
+### Open one Tedix OS link as the signed-in test account
+
+A Check can open any single page of its organization's Tedix OS, such as an
+Output, or a cloud Computer preview link that a tedi shared in chat. Sign in
+the same way as above:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --open "<os-link>" [screenshot-dir]
+```
+
+The link must be on the organization's own OS host, for example
+`https://<slug>.os.tedix.dev/outputs/<output-id>?view=read`. A link on any
+other host is refused before sign-in, and so are sign-in and API addresses
+other than a Computer preview's `/api/computer-preview/open/...`.
+
+The command prints:
+
+- `finalHost` and `finalPath`: where the browser ended. A Computer preview ends
+  on the separate preview host.
+- `status`: the HTTP status of the page it ended on. Tedix OS pages answer 200
+  even when the item is missing or not shared with the account, so also read
+  `failedReads` and look at the screenshot.
+- `screenshot`: the path of `link.png`, with the account's address covered.
+- `blockedCalls`: what the page tried to do that was not a read.
+
+The check only reads. It blocks every call that the API does not mark as a
+read, and all live connections. Chat history, shared editing and apps that
+need them may therefore look unfinished; `blockedCalls` names what was held
+back. For an Output, `?view=read` shows the saved file without its editor.
+
+A Computer preview link works only while its server runs, so ask for a fresh
+one if the page says the preview is no longer available. The test account
+must be an owner or admin of the organization to open it.
+
 ### Check a Work request page in headless Playwright
 
 A runner can open one request page (the decision card) read-only under its own
