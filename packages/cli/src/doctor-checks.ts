@@ -113,11 +113,6 @@ function inspectAccess(
 			url,
 			externalAgent: Boolean(agent),
 			accessToken: token,
-			tenantOrganization: direct
-				? typeof identityClaims?.dct === "string"
-					? identityClaims.dct
-					: undefined
-				: stored?.org,
 		});
 		if (!route.organization)
 			return {

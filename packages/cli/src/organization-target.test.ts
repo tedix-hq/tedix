@@ -6,6 +6,7 @@ import {
 	organizationScopedAttemptStore,
 	resolveCliTarget as resolveTarget,
 } from "./organization-target";
+import { writeWorkspaceCredentials } from "./credential-store";
 import { createFileWorkAttemptStore } from "./work-attempt-store";
 
 const configDir = mkdtempSync(join(tmpdir(), "tedix-org-target-"));
@@ -49,5 +50,42 @@ describe("CLI organization target", () => {
 			}),
 		).toBeNull();
 		expect(store.get(key)).toBe("attempt");
+	});
+
+	test("a direct sign-in reads its own organization and refuses another", () => {
+		const jwt = (claims: object) =>
+			`x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x`;
+		const direct = {
+			url: "https://acme-unified.mcp.tedix.dev/mcp",
+			command: "work",
+			environmentOrganization: "",
+			workspace: "acme",
+		};
+		writeWorkspaceCredentials(
+			"acme",
+			{ loginId: "user-1", mcpUrl: direct.url, org: "org_acme" },
+			{ configDir },
+		);
+		// The token names the tenant; without one, the verified saved sign-in does.
+		for (const accessToken of [jwt({ dct: "org_acme" }), undefined]) {
+			const target = { ...direct, accessToken };
+			for (const organization of [undefined, "org_acme"])
+				expect(resolveCliTarget({ ...target, organization })).toEqual({
+					headers: {},
+					workspace: "acme",
+					organization: "org_acme",
+				});
+			expect(() =>
+				resolveCliTarget({ ...target, organization: "org_other" }),
+			).toThrow("signed in to org_acme");
+		}
+		// A sign-in saved for one gateway says nothing about another.
+		expect(() =>
+			resolveCliTarget({
+				...direct,
+				url: "https://other-unified.mcp.tedix.dev/mcp",
+				organization: "org_acme",
+			}),
+		).toThrow("does not match");
 	});
 });

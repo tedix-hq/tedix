@@ -734,6 +734,73 @@ describe("human MCP consent scope ceiling", () => {
 	});
 });
 
+it("gives a direct organization sign-in its native Work catalog and refuses another organization's grant", async () => {
+	resolveGateway.mockResolvedValue({
+		...authenticatedGateway,
+		metadata: {
+			mcpConfig: { ...authenticatedGateway.metadata.mcpConfig, codeMode: true },
+		},
+	});
+	const getInfo = async (organizationId: string) => {
+		vi.mocked(validateAuth).mockResolvedValueOnce({
+			type: "oauth",
+			userId: "fixture-user",
+			organizationId: "fixture-tenant",
+			scopes: ["mcp:catalog.read"],
+			payload: {
+				sub: "fixture-user",
+				dct: "fixture-tenant",
+				exp: 2000000000,
+				iss: "fixture-issuer",
+			},
+		});
+		vi.mocked(resolveHumanMcpSelection).mockResolvedValueOnce({
+			ok: true,
+			selection: {
+				organizations: [
+					{
+						organizationId,
+						descopeTenantId: "fixture-tenant",
+						gatewaySlug: "fixture",
+					},
+				],
+			},
+		});
+		return worker.fetch(
+			modernRequest(
+				"https://fixture.mcp.tedix.dev/mcp",
+				"tools/call",
+				{ name: "get_info", arguments: {} },
+				{ Authorization: "Bearer fixture" },
+			),
+			productionEnv({
+				API_SERVICE: {
+					fetch: async () =>
+						Response.json({
+							json: { skills: [], descopeTenantId: "fixture-tenant" },
+						}),
+				},
+			}),
+			executionContext().ctx,
+		);
+	};
+	const own = await getInfo("fixture-org");
+	expect(own.status, await own.clone().text()).toBe(200);
+	expect(await own.json()).toMatchObject({
+		result: {
+			structuredContent: {
+				nativeContext: { organizationId: "fixture-org" },
+				nativeCatalog: { status: "usable" },
+			},
+		},
+	});
+	const other = await getInfo("other-org");
+	expect(other.status).toBe(403);
+	expect(await other.json()).toMatchObject({
+		error: "human_mcp_tenant_mismatch",
+	});
+});
+
 it("keeps the Work request audit out of a tedi's MCP tool list", async () => {
 	const tools = (
 		[

@@ -124,15 +124,25 @@ export async function authenticateRequestOAuth({
 			);
 		}
 		if (config?.multiOrgConsent === true) multiOrgSelection = selection;
-		else if (
-			selection.organizations.length !== 1 ||
-			selection.organizations[0]?.organizationId !==
-				earlyResolvedApp?.app.organizationId
-		)
-			return recordAuthRefusal(
-				"human_mcp_tenant_mismatch",
-				Response.json({ error: "human_mcp_tenant_mismatch" }, { status: 403 }),
-			);
+		else {
+			const [granted, ...others] = selection.organizations;
+			if (
+				!granted ||
+				others.length > 0 ||
+				granted.organizationId !== earlyResolvedApp?.app.organizationId
+			)
+				return recordAuthRefusal(
+					"human_mcp_tenant_mismatch",
+					Response.json(
+						{ error: "human_mcp_tenant_mismatch" },
+						{ status: 403 },
+					),
+				);
+			// The token names the sign-in provider's tenant ("org_tedix"). Pass on
+			// the organization UUID the live grant just confirmed, as Connect does;
+			// otherwise the caller looks like a member of another organization.
+			headers.set("x-tedix-auth-org-id", granted.organizationId);
+		}
 	}
 	if (tediClaims) {
 		// First-class tedi identity: access key → JWT exchange.

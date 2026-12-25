@@ -63,6 +63,21 @@ export function selectedCliOrganizations(
 		: [];
 }
 
+/**
+ * The one organization a direct (non-Connect) sign-in belongs to: the tenant
+ * signed into the token being sent, else the tenant login verified and saved
+ * for this gateway. Never the organization the caller asked for.
+ */
+function directSignInOrganization(
+	input: { url: string; workspace: string; accessToken?: string },
+	options?: CredentialStoreOpts,
+): string | undefined {
+	const tenant = decodeJwtPayload(input.accessToken ?? "")?.dct;
+	if (typeof tenant === "string" && tenant) return tenant;
+	const saved = readWorkspaceCredentials(input.workspace, options);
+	return saved?.mcpUrl === input.url ? saved.org : undefined;
+}
+
 /** Apply the selected credential's routing rules after choosing the workspace. */
 export function resolveCliTarget(
 	input: {
@@ -76,7 +91,6 @@ export function resolveCliTarget(
 		externalAgent?: boolean;
 		/** Persistent local bindings need a selected tenant ID, or a server-verified slug. */
 		localBinding?: "selected" | "routing-hint";
-		tenantOrganization?: string;
 	},
 	options?: CredentialStoreOpts,
 ): {
@@ -97,16 +111,15 @@ export function resolveCliTarget(
 			...(organization ? { organization } : {}),
 		};
 	if (!isMultiOrganizationMcpUrl(input.url)) {
-		if (input.organization?.trim() && organization !== input.tenantOrganization)
+		const tenant = directSignInOrganization(input, options);
+		if (input.organization?.trim() && organization !== tenant)
 			throw cliTargetError(
-				"The requested organization does not match the direct tenant profile.",
+				`The requested organization does not match the direct tenant profile${tenant ? `, which is signed in to ${tenant}` : ""}.`,
 			);
 		return {
 			headers: {},
 			workspace: input.workspace,
-			...(input.tenantOrganization
-				? { organization: input.tenantOrganization }
-				: {}),
+			...(tenant ? { organization: tenant } : {}),
 		};
 	}
 	// Raw Code Mode and raw MCP requests keep the organization-qualified
@@ -164,7 +177,6 @@ export function resolveStoredCliTarget(input: {
 		workspace,
 		organization,
 		accessToken: profile.oauthTokens?.access_token,
-		tenantOrganization: profile.org,
 	});
 	if (!target.organization)
 		throw cliTargetError("The saved profile has no organization.");

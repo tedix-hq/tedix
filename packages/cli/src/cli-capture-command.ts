@@ -12,6 +12,7 @@ import {
 } from "./code-result";
 import { topLevelHelp } from "./command-help";
 import type { TedixHomeClient } from "./home-client";
+import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { type CliOptions } from "./shared";
 
 const MAX_CAPTURE_EVENT_PAGES = 50;
@@ -68,7 +69,10 @@ export async function runCaptureCommand(
 	}
 	const pending = readPendingEvents(process.env, {
 		workspace: workspaceName,
-		...(options.organization ? { organization: options.organization } : {}),
+		// Direct profiles keep their queue under the profile name alone.
+		...(options.organization && isMultiOrganizationMcpUrl(options.url)
+			? { organization: options.organization }
+			: {}),
 	});
 	console.log(
 		renderCaptureCheck(

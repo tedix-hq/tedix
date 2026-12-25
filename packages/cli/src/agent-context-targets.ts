@@ -85,7 +85,6 @@ export function contextTarget(
 			environmentOrganization: "",
 			accessToken: profile.oauthTokens?.access_token,
 			localBinding: routingHint ? "routing-hint" : "selected",
-			tenantOrganization: multi ? undefined : profile.org,
 		},
 		options,
 	);
