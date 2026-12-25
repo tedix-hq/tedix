@@ -1,3 +1,4 @@
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlanAssignmentApprovalResult } from "@tedix/api-contract/schemas/kernel-runtime";
@@ -10,7 +11,6 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { approverEditedPayload } from "../../../services/approval-edits";
 import {
 	isPilotTediApprovalProposal,
-	organizationInteractionPilotEnabled,
 	pilotTediApprovalProposals,
 } from "../../../services/organization-interactions";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
@@ -72,7 +72,7 @@ export async function respondKernelToolWriteApprovalCore(
 	assertKernelApprovalStillPending(approval);
 	const usesPilotProposal =
 		isPilotTediApprovalProposal(approval) &&
-		organizationInteractionPilotEnabled(context.env, organizationId);
+		usesOrganizationStore(context.env, organizationId);
 	const proposal = usesPilotProposal
 		? (
 				await pilotTediApprovalProposals(context.env, organizationId, [

@@ -2,6 +2,7 @@ import type {
 	PersonalHomeRows,
 	PersonalHomeRuntime,
 } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import { findPersonalHomeOwner } from "@tedix/db/queries/kernel-home-pilot";
 import type { BaseContext } from "../rpc/orpc";
 
@@ -14,11 +15,9 @@ export async function readPersonalHomePage<Kind extends keyof PersonalHomeRows>(
 	rows: PersonalHomeRows[Kind],
 ): Promise<PersonalHomeRows[Kind]> {
 	const bindings = context.env as unknown as {
-		ORGANIZATION_INTERACTION_PILOT?: string;
 		WORKSPACE_RUNTIME?: PersonalHomeRuntime;
 	};
-	if (bindings.ORGANIZATION_INTERACTION_PILOT !== scope.organizationId)
-		return rows;
+	if (!usesOrganizationStore(bindings, scope.organizationId)) return rows;
 	const owner = await findPersonalHomeOwner(context.db, scope);
 	if (!owner) return rows;
 	if (!bindings.WORKSPACE_RUNTIME)

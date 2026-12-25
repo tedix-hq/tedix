@@ -1,12 +1,10 @@
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { RespondToWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import type * as z from "zod";
-import {
-	organizationInteractionPilot,
-	organizationInteractionPilotEnabled,
-} from "../../services/organization-interactions";
+import { organizationInteractionPilot } from "../../services/organization-interactions";
 import { requireOrgId } from "../org-scope";
 import {
 	type BaseContext,
@@ -75,10 +73,7 @@ export async function saveInteractionResponse(
 		};
 	}
 	try {
-		const pilotCandidate = organizationInteractionPilotEnabled(
-			context.env,
-			orgId,
-		)
+		const pilotCandidate = usesOrganizationStore(context.env, orgId)
 			? await getWorkInteraction(context.db, {
 					orgId,
 					interactionId: input.requestId,

@@ -23,13 +23,10 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			WorkstationLeasePayloadStore["saveWorkstationLeaseRefs"]
 		>[0],
 	) {
-		if (this.env.ORGANIZATION_INTERACTION_PILOT !== input.orgId) return null;
 		const { organizationMachinePilot } =
 			await import("./services/organization-machine");
-		return organizationMachinePilot(
-			this.env,
-			input.orgId,
-		)!.saveWorkstationLeaseRefs(input);
+		const pilot = organizationMachinePilot(this.env, input.orgId);
+		return pilot ? pilot.saveWorkstationLeaseRefs(input) : null;
 	}
 
 	async readWorkstationLeaseRefs(
@@ -37,15 +34,12 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			WorkstationLeasePayloadStore["readWorkstationLeaseRefs"]
 		>[0],
 	) {
-		const { organizationMachinePilot } =
+		const { organizationMachineRuntime } =
 			await import("./services/organization-machine");
-		const pilot = organizationMachinePilot(this.env, input.orgId);
-		if (!pilot) throw new Error("Workstation lease payload store unavailable");
-		return pilot.readWorkstationLeaseRefs(input);
+		return organizationMachineRuntime(this.env).readWorkstationLeaseRefs(input);
 	}
 
 	async syncWorkstationLease(input: { orgId: string; leaseId: string }) {
-		if (this.env.ORGANIZATION_INTERACTION_PILOT !== input.orgId) return;
 		const { organizationMachinePilot } =
 			await import("./services/organization-machine");
 		await organizationMachinePilot(

@@ -274,7 +274,7 @@ test("keeps the original tedi proposal across retries and rejects changes or ano
 		).rejects.toThrow("proposal payload changed");
 		await expect(
 			runtime.pilotTediApprovalPayloads(otherOrg, [proposal]),
-		).rejects.toThrow("pilot is not enabled");
+		).rejects.toThrow("organization mismatch");
 	});
 });
 
@@ -546,13 +546,6 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 				all,
 			),
 		).rejects.toThrow("organization mismatch");
-		await expect(
-			(instance as unknown as StoreMethods).pilotRead(
-				otherOrg,
-				"live-request",
-				all,
-			),
-		).rejects.toThrow("pilot is not enabled");
 	});
 });
 

@@ -82,7 +82,6 @@ export async function pilotAttemptRelease(
 	host: InteractionStorePilotHost,
 	input: OrganizationAttemptReleaseInput,
 ) {
-	host.requirePilot(input.orgId);
 	const sql = host.store(input.orgId);
 	return host.serialized(async () => {
 		const released = releaseLease(sql, input);
@@ -255,7 +254,6 @@ export async function pilotAgentSessionRevoke(
 	host: InteractionStorePilotHost,
 	input: OrganizationAgentSessionIdentity & { now: string },
 ) {
-	host.requirePilot(input.orgId);
 	const sql = host.store(input.orgId);
 	return host.serialized(async () => {
 		revokeSession(sql, input);
@@ -267,7 +265,6 @@ export async function pilotAgentSessionEntry(
 	host: InteractionStorePilotHost,
 	input: OrganizationAgentSessionIdentity,
 ) {
-	host.requirePilot(input.orgId);
 	const sql = host.store(input.orgId);
 	return host.serialized(async () => {
 		const state = readSessionState(sql, input);

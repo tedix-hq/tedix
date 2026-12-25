@@ -353,12 +353,21 @@ WorkspaceDO version and supply the corresponding migration.
 
 ## Organization interaction pilot
 
-The internal service routes plain coordination updates to one organization's
-SQLite store when both API and workspace runtime set
-`ORGANIZATION_INTERACTION_PILOT` to that organization. This config declares the
-`ORGANIZATION_INTERACTIONS` binding to `OrganizationInteractionStore` and its
-v3 SQLite class migration; the selector is empty here. The production value and
-deployment belong to the private ops release.
+The API routes plain coordination updates to an organization's own SQLite store
+when its `ORGANIZATION_INTERACTION_PILOT` setting includes that organization:
+empty means none, otherwise comma-separated organization ids or `all`. Only the
+API reads the setting; this Worker serves whichever organization the API names.
+This config declares the `ORGANIZATION_INTERACTIONS` binding to
+`OrganizationInteractionStore` and its v3 SQLite class migration. The production
+value and deployment belong to the private ops release.
+
+Taking an organization out of the setting returns it to the shared store.
+Workstation leases whose details are only in this store stay readable, and the
+next write of such a lease puts its details back in the shared row. A computer
+call queued before the change can still be read by its id, but no computer
+claims it any more, so an unclaimed one expires. The list of earlier calls
+shows only shared calls until the organization is put back. Switch an
+organization while it has no open computer calls.
 
 The same selector also moves Work Attempt lease authority for that
 organization into this store. Starting an Attempt first claims one fence per

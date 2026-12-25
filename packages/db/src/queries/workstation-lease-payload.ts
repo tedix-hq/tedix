@@ -3,18 +3,23 @@ import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { WorkstationLeaseRow } from "../schema/workstations";
 import { auditDeliveryBindings } from "./audit-delivery-context";
+import { usesOrganizationStore } from "./durable-sqlite/organization-interaction-rpc";
 import type { WorkstationLeasePayloadStore } from "./durable-sqlite/organization-machine-rpc";
 import { workstationLeases } from "../schema-pg/core";
 
-export function leasePayloadStore(db: DbQueryClient, orgId: string) {
-	const env = auditDeliveryBindings(db) as
+function leaseBindings(db: DbQueryClient) {
+	return auditDeliveryBindings(db) as
 		| {
 				API_SERVICE?: WorkstationLeasePayloadStore;
 				WORKSPACE_RUNTIME?: WorkstationLeasePayloadStore;
-				ORGANIZATION_INTERACTION_PILOT?: string;
 		  }
 		| undefined;
-	if (env?.ORGANIZATION_INTERACTION_PILOT === orgId) {
+}
+
+/** Where a new lease body goes; undefined keeps it in the shared row. */
+export function leasePayloadStore(db: DbQueryClient, orgId: string) {
+	const env = leaseBindings(db);
+	if (env && usesOrganizationStore(env, orgId)) {
 		if (!env.WORKSPACE_RUNTIME)
 			throw new Error("Missing organization payload store");
 		return env.WORKSPACE_RUNTIME;
@@ -72,7 +77,10 @@ export async function readWorkstationLeasePayload(
 
 export async function resolveLeaseBody(db: DbClient, row: WorkstationLeaseRow) {
 	if (!row.payloadRevision) return row;
-	const store = row.orgId && leasePayloadStore(db, row.orgId);
+	// The revision proves the body is in the organization's store, also after
+	// the organization was switched back to the shared rows.
+	const env = leaseBindings(db);
+	const store = env?.API_SERVICE ?? env?.WORKSPACE_RUNTIME;
 	if (!row.orgId || !store)
 		throw new Error("Missing workstation lease payload store");
 	const body = await store.readWorkstationLeaseRefs({

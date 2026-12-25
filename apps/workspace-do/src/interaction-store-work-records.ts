@@ -17,7 +17,6 @@ async function workRecord(
 	input: { orgId: string; workItemId: string },
 	apply: boolean,
 ) {
-	host.requirePilot(input.orgId);
 	const sql = host.store(input.orgId);
 	const { readWorkRecordSource } =
 		await import("@tedix/db/queries/work-items/organization-records");
@@ -63,7 +62,6 @@ export function pilotWorkRecordRestore(
 		OrganizationWorkRecordRuntime["organizationWorkRecordRestore"]
 	>[0],
 ) {
-	host.requirePilot(input.orgId);
 	const sql = host.store(input.orgId);
 	// A refusal is returned, so it never breaks the object's input gate.
 	if (!input.authorizedBy)

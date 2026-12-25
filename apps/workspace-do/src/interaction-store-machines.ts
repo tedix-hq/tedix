@@ -17,13 +17,12 @@ import {
 import { exportState, restoreState } from "./organization-machine-state";
 import type { InteractionStorePilotHost } from "./organization-interaction-store";
 
-/** Run one machine-state step serialized, for the pilot organization only. */
+/** Run one machine-state step serialized. */
 export function withPilotTransaction<T>(
 	host: InteractionStorePilotHost,
 	orgId: string,
 	operation: (sql: SqlStorage) => T,
 ): Promise<T> {
-	host.requirePilot(orgId);
 	const sql = host.store(orgId);
 	return host.serialized(async () =>
 		host.transactionSync(() => operation(sql)),
@@ -147,7 +146,6 @@ export async function pilotWorkstationLeaseSync(
 	host: InteractionStorePilotHost,
 	input: { orgId: string; leaseId: string },
 ) {
-	host.requirePilot(input.orgId);
 	const sql = host.store(input.orgId);
 	const { readWorkstationLeasePayload } =
 		await import("@tedix/db/queries/workstation-lease-payload");

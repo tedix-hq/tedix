@@ -4,6 +4,7 @@
  * carry no data. Names under MACHINE_CONNECTIONS are separate from machines
  * and the Work Item names retain their original organization scope.
  */
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
 import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
@@ -45,7 +46,6 @@ export async function subscribeConversationToWork(
 }
 
 type WorkRecordPilotEnv = {
-	ORGANIZATION_INTERACTION_PILOT?: string;
 	WORKSPACE_RUNTIME?: Pick<
 		OrganizationWorkRecordRuntime,
 		"organizationWorkRecordSync"
@@ -53,7 +53,7 @@ type WorkRecordPilotEnv = {
 };
 
 /**
- * The pilot organization's Work copy follows each committed change. A failed
+ * A pilot organization's Work copy follows each committed change. A failed
  * sync leaves the shared store as the record; the next change or a parity
  * check brings the copy level.
  */
@@ -62,17 +62,17 @@ function syncPilotWorkRecords(
 	changes: CoreChange[],
 	waitUntil: (promise: Promise<unknown>) => void,
 ) {
-	const { ORGANIZATION_INTERACTION_PILOT: orgId, WORKSPACE_RUNTIME: runtime } =
-		env as WorkRecordPilotEnv;
-	if (!orgId || !runtime) return;
-	const workItemIds = new Set(
+	const { WORKSPACE_RUNTIME: runtime } = env as WorkRecordPilotEnv;
+	if (!runtime) return;
+	const workItems = new Map(
 		changes.flatMap((change) =>
-			"workItemId" in change && change.orgId === orgId
-				? [change.workItemId]
+			"workItemId" in change &&
+			usesOrganizationStore(env as object, change.orgId)
+				? [[change.workItemId, change.orgId] as const]
 				: [],
 		),
 	);
-	for (const workItemId of workItemIds)
+	for (const [workItemId, orgId] of workItems)
 		waitUntil(
 			runtime
 				.organizationWorkRecordSync({ orgId, workItemId })

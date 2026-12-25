@@ -305,8 +305,9 @@ export async function upsertWorkstationLeaseBundle(
 	if (existingWorkstation && existingWorkstation.orgId !== workstation.orgId)
 		throw new Error("workstation parent authority changed");
 
-	// Existing inline payloads stay in place until a separately authorized
-	// migration. For new pilot leases publish the immutable body before its pointer.
+	// Existing inline payloads stay in place. For new pilot leases publish the
+	// immutable body before its pointer. Without a store to save to, a lease
+	// whose body was there returns to the shared row with this write.
 	const {
 		orgId,
 		id: leaseId,
@@ -328,8 +329,6 @@ export async function upsertWorkstationLeaseBundle(
 		payloadRevision =
 			(await store?.saveWorkstationLeaseRefs?.({ orgId, leaseId, ...body })) ??
 			null;
-		if (existingLease?.payloadRevision && !payloadRevision)
-			throw new Error("Missing workstation lease payload store");
 	}
 	const refs = payloadRevision
 		? {
@@ -383,7 +382,7 @@ export async function upsertWorkstationLeaseBundle(
 			target: workstationLeases.id,
 			setWhere: and(
 				ownerPredicate,
-				payloadRevision
+				(payloadRevision ?? existingLease?.payloadRevision)
 					? isNotNull(workstationLeases.payloadRevision)
 					: isNull(workstationLeases.payloadRevision),
 			),

@@ -38,8 +38,6 @@
 		"AI_GATEWAY_LLM_ID": "configured-via-private-overlay",
 		"AI_GATEWAY_BINDING_PROVIDERS": "",
 		"AI_GATEWAY_AUTO_ALLOWED_MODELS": "",
-		// The one organization whose coordination requests use its own store. Empty = none.
-		"ORGANIZATION_INTERACTION_PILOT": "",
 	},
 	"secrets": {
 		"required": ["CF_AI_GATEWAY_TOKEN"],
@@ -71,8 +69,8 @@
 				"class_name": "OrganizationLogStore",
 				"name": "ORGANIZATION_LOG",
 			},
-			// One coordination request store per organization; used only for the
-			// organization named in ORGANIZATION_INTERACTION_PILOT.
+			// One Work store per organization; the API's
+			// ORGANIZATION_INTERACTION_PILOT names the organizations that use it.
 			{
 				"class_name": "OrganizationInteractionStore",
 				"name": "ORGANIZATION_INTERACTIONS",
@@ -150,7 +148,6 @@
 				"AI_GATEWAY_LLM_ID": "configured-via-private-overlay",
 				"AI_GATEWAY_BINDING_PROVIDERS": "",
 				"AI_GATEWAY_AUTO_ALLOWED_MODELS": "",
-				"ORGANIZATION_INTERACTION_PILOT": "",
 			},
 			"worker_loaders": [
 				{

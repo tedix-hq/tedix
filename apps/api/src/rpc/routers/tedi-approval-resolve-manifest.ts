@@ -1,3 +1,4 @@
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
@@ -16,10 +17,7 @@ import {
 	signalApprovalWorkflow,
 } from "./kernel/write-approval-settlement";
 import { requireOrgId } from "../org-scope";
-import {
-	isPilotTediApprovalProposal,
-	organizationInteractionPilotEnabled,
-} from "../../services/organization-interactions";
+import { isPilotTediApprovalProposal } from "../../services/organization-interactions";
 import {
 	approvalInputHash,
 	buildApprovalReviewManifest,
@@ -83,10 +81,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 		}
 		const principalByApprovalId = new Map<string, string>();
 		const pilotProposals = new Map<string, DbApprovalRequest>();
-		const usesPilot = organizationInteractionPilotEnabled(
-			context.env,
-			organizationId,
-		);
+		const usesPilot = usesOrganizationStore(context.env, organizationId);
 		const idsToValidate = new Set(
 			input.decisions.map((decision) => decision.approvalRequestId),
 		);

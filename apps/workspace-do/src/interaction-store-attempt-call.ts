@@ -17,7 +17,6 @@ export async function attemptCall<T>(
 	operation: (sql: SqlStorage, db: DbQueryClient) => Promise<T>,
 	precheck?: (sql: SqlStorage) => void,
 ): Promise<OrganizationAttemptResult<T>> {
-	host.requirePilot(orgId);
 	const sql = host.store(orgId);
 	const refusal = (error: unknown) => {
 		const detail = attemptErrorDetail(error);

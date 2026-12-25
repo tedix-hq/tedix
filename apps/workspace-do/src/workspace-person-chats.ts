@@ -62,8 +62,6 @@ export function createWorkspacePersonChats(host: Host) {
 		key: string,
 		rows: PersonalHomeRows[Kind],
 	): PersonalHomeRows[Kind] {
-		if (host.env.ORGANIZATION_INTERACTION_PILOT !== owner.organizationId)
-			throw new Error("Personal Home pilot is unavailable");
 		personChatsStore(owner);
 		return refreshHomePageInStore(host.ctx.storage, kind, key, rows);
 	}

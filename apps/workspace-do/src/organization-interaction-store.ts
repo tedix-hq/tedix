@@ -37,11 +37,9 @@ import {
 type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
 	DO_JURISDICTION?: string;
-	ORGANIZATION_INTERACTION_PILOT?: string;
 };
 
 export interface InteractionStorePilotHost {
-	requirePilot(orgId: string): void;
 	store(orgId: string): SqlStorage;
 	serialized<T>(operation: () => Promise<T>): Promise<T>;
 	withShared<T>(operation: (db: DbQueryClient) => Promise<T>): Promise<T>;
@@ -49,8 +47,8 @@ export interface InteractionStorePilotHost {
 }
 
 /**
- * The pilot organization's copy of its plain coordination requests, their
- * responses and delivery receipts. The shared store stays the published
+ * One organization's copy of its plain coordination requests, their responses
+ * and delivery receipts. The API decides which organizations use it. The shared store stays the published
  * record; this store owns the version check for plain updates and serves
  * history. The internal caller must verify the actor's organization
  * membership before forwarding a response.
@@ -59,17 +57,11 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	#initialized = false;
 
 	readonly #pilotHost: InteractionStorePilotHost = {
-		requirePilot: (orgId) => this.#requirePilot(orgId),
 		store: (orgId) => this.#store(orgId),
 		serialized: (operation) => this.#serialized(operation),
 		withShared: (operation) => this.#withShared(operation),
 		transactionSync: (operation) => this.ctx.storage.transactionSync(operation),
 	};
-
-	#requirePilot(orgId: string) {
-		if (this.env.ORGANIZATION_INTERACTION_PILOT !== orgId)
-			throw new Error("Organization interaction pilot is not enabled");
-	}
 
 	async #serialized<T>(operation: () => Promise<T>): Promise<T> {
 		const result = await this.ctx.blockConcurrencyWhile(async () => {
@@ -282,7 +274,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			OrganizationApprovalRuntime["organizationApprovalDecide"]
 		>[0],
 	): ReturnType<OrganizationApprovalRuntime["organizationApprovalDecide"]> {
-		this.#requirePilot(input.orgId);
 		const sql = this.#store(input.orgId);
 		const { decidePilotWorkApproval } =
 			await import("@tedix/db/queries/work-items/approvals");
@@ -312,7 +303,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			OrganizationApprovalRuntime["organizationApprovalInbox"]
 		>[0],
 	) {
-		this.#requirePilot(input.orgId);
 		const sql = this.#store(input.orgId);
 		const { listWorkApprovalInbox } =
 			await import("@tedix/db/queries/work-items/approval-reads");
@@ -331,7 +321,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		orgId: string,
 		proposals: TediApprovalProposalPayload[],
 	) {
-		this.#requirePilot(orgId);
 		const sql = this.#store(orgId);
 		return this.ctx.storage.transactionSync(() =>
 			saveTediApprovalPayloads(sql, orgId, proposals),
@@ -344,7 +333,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		interactionId: string,
 		page: InteractionHistoryPage,
 	): Promise<InteractionHistory> {
-		this.#requirePilot(orgId);
 		return this.#serialized(() =>
 			this.#withShared(async (db) => {
 				await sync.synchronize(this.#pilotHost, db, orgId, interactionId);
@@ -359,7 +347,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	 * with the same response ID returns the same response.
 	 */
 	async pilotRespond(orgId: string, input: CoordinationResponse) {
-		this.#requirePilot(orgId);
 		const { readWorkInteractionResponseReceipt, mirrorCoordinationResponse } =
 			await import("@tedix/db/queries/work-items/interaction-sync");
 		return this.#serialized(() =>

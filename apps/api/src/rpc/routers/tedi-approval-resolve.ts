@@ -1,3 +1,4 @@
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
@@ -19,7 +20,6 @@ import { isWorkPlatformApproval } from "./work-items/platform-approval";
 import { isWorkGmailDraftApproval } from "./work-items/gmail-draft-approval";
 import {
 	isPilotTediApprovalProposal,
-	organizationInteractionPilotEnabled,
 	pilotTediApprovalProposals,
 } from "../../services/organization-interactions";
 import {
@@ -77,7 +77,7 @@ export const resolveApprovalProcedure = authedOs.resolve
 		assertApprovalStillPending(observed);
 		const usesPilotProposal =
 			isPilotTediApprovalProposal(observed) &&
-			organizationInteractionPilotEnabled(context.env, observed.orgId);
+			usesOrganizationStore(context.env, observed.orgId);
 		const existing = usesPilotProposal
 			? (
 					await pilotTediApprovalProposals(context.env, observed.orgId, [

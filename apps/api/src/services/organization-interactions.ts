@@ -1,5 +1,6 @@
 import {
 	isCoordinationPilotRequest,
+	usesOrganizationStore,
 	type OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
@@ -21,26 +22,15 @@ import { createError, ErrorCodes } from "../rpc/orpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 
-export function organizationInteractionPilotEnabled(
-	bindings: object,
-	orgId: string,
-) {
-	return (
-		(bindings as { ORGANIZATION_INTERACTION_PILOT?: string })
-			.ORGANIZATION_INTERACTION_PILOT === orgId
-	);
-}
-
 export function organizationInteractionPilot(
 	bindings: object,
 	request: WorkInteraction,
 ) {
 	const env = bindings as {
-		ORGANIZATION_INTERACTION_PILOT?: string;
 		WORKSPACE_RUNTIME?: OrganizationInteractionRuntime;
 	};
 	if (
-		!organizationInteractionPilotEnabled(bindings, request.orgId) ||
+		!usesOrganizationStore(bindings, request.orgId) ||
 		!isCoordinationPilotRequest(request)
 	)
 		return undefined;
@@ -53,7 +43,7 @@ export function organizationInteractionPilot(
 }
 
 export function organizationApprovalPilot(bindings: object, orgId: string) {
-	if (!organizationInteractionPilotEnabled(bindings, orgId)) return undefined;
+	if (!usesOrganizationStore(bindings, orgId)) return undefined;
 	const { WORKSPACE_RUNTIME } = bindings as {
 		WORKSPACE_RUNTIME?: OrganizationApprovalRuntime;
 	};
@@ -66,7 +56,7 @@ export function organizationApprovalPilot(bindings: object, orgId: string) {
 }
 
 export function organizationAttemptPilot(bindings: object, orgId: string) {
-	if (!organizationInteractionPilotEnabled(bindings, orgId)) return undefined;
+	if (!usesOrganizationStore(bindings, orgId)) return undefined;
 	const { WORKSPACE_RUNTIME } = bindings as {
 		WORKSPACE_RUNTIME?: OrganizationAttemptRuntime;
 	};
@@ -79,7 +69,7 @@ export function organizationAttemptPilot(bindings: object, orgId: string) {
 }
 
 export function organizationWorkStatePilot(bindings: object, orgId: string) {
-	if (!organizationInteractionPilotEnabled(bindings, orgId)) return undefined;
+	if (!usesOrganizationStore(bindings, orgId)) return undefined;
 	const { WORKSPACE_RUNTIME } = bindings as {
 		WORKSPACE_RUNTIME?: OrganizationWorkStateRuntime;
 	};

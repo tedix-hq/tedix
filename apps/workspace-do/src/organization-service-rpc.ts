@@ -61,13 +61,10 @@ export abstract class OrganizationServiceRpc
 	#interactionStore(orgId: string, dispatchShadow = false) {
 		const bindings = this.env as WorkspaceEnv & {
 			ORGANIZATION_INTERACTIONS?: DurableObjectNamespace;
-			ORGANIZATION_INTERACTION_PILOT?: string;
 		};
 		if (
 			!bindings.ORGANIZATION_INTERACTIONS ||
-			(dispatchShadow
-				? !dispatchShadowOrganizations(bindings).includes(orgId)
-				: bindings.ORGANIZATION_INTERACTION_PILOT !== orgId)
+			(dispatchShadow && !dispatchShadowOrganizations(bindings).includes(orgId))
 		)
 			throw new Error("Organization interaction pilot is unavailable");
 		return durableObjectStubByName(

@@ -154,10 +154,33 @@ describe("workstation lease owner fence", () => {
 			artifactRefs: ["artifact"],
 			metadata: lease.metadata,
 		});
+		// The API's setting: this organization is one of several, then none.
+		configureAuditDelivery(db, {
+			ORGANIZATION_INTERACTION_PILOT: "org-2, org_tedix",
+			WORKSPACE_RUNTIME: runtime,
+		});
+		await upsertWorkstationLeaseBundle(db, bundle);
+		configureAuditDelivery(db, {
+			ORGANIZATION_INTERACTION_PILOT: "org-2",
+			WORKSPACE_RUNTIME: runtime,
+		});
+		const switchedOff = await getWorkstationLeaseBundle(db, lease.id);
+		expect(switchedOff?.workstationLease).toMatchObject({
+			payloadRevision: "version",
+			artifactRefs: ["artifact"],
+			metadata: lease.metadata,
+		});
+		// The next write brings the body back; the store is not needed again.
+		await upsertWorkstationLeaseBundle(db, switchedOff!);
 		configureAuditDelivery(db, {});
-		await expect(upsertWorkstationLeaseBundle(db, bundle)).rejects.toThrow(
-			"Missing workstation lease payload store",
-		);
+		expect(
+			(await getWorkstationLeaseBundle(db, lease.id))?.workstationLease,
+		).toMatchObject({
+			payloadRevision: null,
+			capabilities: lease.capabilities,
+			artifactRefs: ["artifact"],
+			metadata: lease.metadata,
+		});
 	});
 	it("creates the FK parent atomically and rejects owner tuple overwrite", async () => {
 		const { db, engine } = await fkFixture();

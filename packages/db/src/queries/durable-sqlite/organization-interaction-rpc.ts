@@ -4,6 +4,18 @@ import type {
 } from "../../schema/work-interactions";
 import type { WorkInteractionDeliveryRow } from "../work-items/interaction-deliveries";
 
+/**
+ * Whether an organization's Work state runs through its own store. The API's
+ * setting is empty (none), comma-separated organization ids, or "all".
+ */
+export function usesOrganizationStore(bindings: object, orgId: string) {
+	const value = (bindings as { ORGANIZATION_INTERACTION_PILOT?: string })
+		.ORGANIZATION_INTERACTION_PILOT;
+	if (!value || !orgId) return false;
+	const ids = value.split(",").map((id) => id.trim());
+	return ids.includes("all") || ids.includes(orgId);
+}
+
 export type InteractionSnapshot = {
 	interaction: WorkInteraction;
 	children: {

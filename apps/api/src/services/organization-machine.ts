@@ -1,10 +1,12 @@
 /**
  * The pilot organization's machine queue and connection lease live in its own
  * store. These helpers choose between that store and the shared one, so a
- * caller reads the same way for either. Without the pilot every function falls
- * through to the shared store's queries.
+ * caller reads the same way for either. Without the pilot every function uses
+ * the shared store's queries; a call missing there is looked up in the
+ * organization's store, in case it was queued before a switch back.
  */
 
+import { usesOrganizationStore } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type {
 	MachineCommandRecovery,
 	OrganizationMachineCall,
@@ -22,10 +24,18 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import { createError, ErrorCodes } from "../rpc/orpc";
-import { organizationInteractionPilotEnabled } from "./organization-interactions";
 
 export function organizationMachinePilot(bindings: object, orgId: string) {
-	if (!organizationInteractionPilotEnabled(bindings, orgId)) return undefined;
+	return usesOrganizationStore(bindings, orgId)
+		? organizationMachineRuntime(bindings)
+		: undefined;
+}
+
+/**
+ * The store itself, whatever the setting says. An organization that was
+ * switched off can still read what only its own store holds.
+ */
+export function organizationMachineRuntime(bindings: object) {
 	const { WORKSPACE_RUNTIME } = bindings as {
 		WORKSPACE_RUNTIME?: OrganizationMachineRuntime;
 	};
@@ -73,8 +83,16 @@ export async function readQueuedMachineCall(
 	params: { orgId: string; id: string },
 ): Promise<MachineToolCallRow | null> {
 	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
-	if (!pilot) return readMachineToolCall(deps.db, params);
-	const call = await pilot.organizationMachineCallRead(params);
+	if (!pilot) {
+		const shared = await readMachineToolCall(deps.db, params);
+		if (
+			shared ||
+			!(deps.env as { WORKSPACE_RUNTIME?: object }).WORKSPACE_RUNTIME
+		)
+			return shared;
+	}
+	const store = pilot ?? organizationMachineRuntime(deps.env as object);
+	const call = await store.organizationMachineCallRead(params);
 	return call ? pilotCallToRow(params.orgId, call) : null;
 }
 
