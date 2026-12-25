@@ -193,9 +193,26 @@ function buildInsightCards(
 export const listActivityProcedure = authOs.listActivity.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
+		const visibility = await workActivityVisibility(context, orgId, input);
+		if ("viewerReportOnly" in visibility) {
+			const viewerOrigin = await osOrigin(context, orgId);
+			const reportUrl = viewerOrigin && insightReportUrl(viewerOrigin, input);
+			if (!reportUrl)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"This tedi cannot read every project this person can, so it cannot count these totals. Ask for whole UTC days, not one Work Item, to get a link to the person's own report.",
+				);
+			return {
+				events: [],
+				truncated: false,
+				insightReportUrl: reportUrl,
+				insightReportNotice:
+					"No activity was read. This person can see projects that this tedi cannot, so its totals would not match their report. insightReportUrl opens the report with the person's own access.",
+			};
+		}
 		const result = await listWorkActivity(context.db, {
 			orgId,
-			...(await workActivityVisibility(context, orgId, input)),
+			...visibility,
 			insights: input.insights,
 			cursor: input.cursor,
 			afterSequence: input.afterSequence,

@@ -337,6 +337,10 @@ Pass `insights` with UTC timestamps `from` (inclusive) and `until` (exclusive),
 up to 32 days apart. Leave `eventTypes` out to get all six Desktop cards in
 `insightCards`, including zeros. For whole UTC days, use `insightReportUrl` to
 open the report in Desktop with the same dates, project, goal and actor.
+When a tedi answers someone who can see more projects than it can, an
+all-projects request returns `insightReportNotice` and `insightReportUrl` with no
+counts or events. Share the link: it opens the report with that person's access.
+The empty `events` list does not mean there was no activity.
 Link each example with the `workItemUrl` on its event, which opens the same page
 as Recent evidence in Desktop. Do not build the link from the Work Item ID.
 A `work.went_live` event also has `sourceRevision` when the deployment observer

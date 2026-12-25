@@ -11,11 +11,16 @@ import { getRequestOrganizationMembership } from "../../org-membership";
 import { createError, ErrorCodes } from "../../orpc";
 import { matchesPersistedHomeDelegation } from "../mcp-credential-delegation";
 
+type WorkActivityVisibility =
+	| { viewerUserId?: string; excludeProjectId?: string }
+	/** A verified viewer sees more than the answering tedi, so read nothing. */
+	| { viewerReportOnly: true };
+
 export async function workActivityVisibility(
 	context: BaseContext,
 	orgId: string,
 	input: ListWorkActivityInput,
-) {
+): Promise<WorkActivityVisibility> {
 	const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 	if (context.authType === "user" && context.userId)
 		return { viewerUserId: context.userId, excludeProjectId };
@@ -68,16 +73,13 @@ export async function workActivityVisibility(
 	if (viewerExcludedProjectId && viewerExcludedProjectId === input.projectId)
 		throw deny();
 	// An answering tedi must also be able to read the same scope itself. Totals
-	// that leave out a project the viewer can see would not match their report;
-	// a plain feed only drops that project's events.
-	if (
-		excludeProjectId &&
-		!viewerExcludedProjectId &&
-		(input.projectId
-			? input.projectId === excludeProjectId
-			: Boolean(input.insights))
-	)
-		throw deny();
+	// that leave out a project the viewer can see would not match their report,
+	// so the viewer gets a link to it instead; a plain feed only drops that
+	// project's events.
+	if (excludeProjectId && !viewerExcludedProjectId) {
+		if (input.projectId === excludeProjectId) throw deny();
+		if (input.insights && !input.projectId) return { viewerReportOnly: true };
+	}
 	return {
 		viewerUserId: member.userId,
 		excludeProjectId: viewerExcludedProjectId ?? excludeProjectId,

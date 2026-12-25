@@ -104,7 +104,7 @@ export function tedixMcpAITools(
 		}),
 		tedix_mcp_call_tool: tool({
 			description:
-				"Default for one known MCP tool call. Use the exact callable and JSON arguments from its parameter schema. For Work Insights or a progress recap, look for work.list_activity with insights {from, until} in UTC. For the six Desktop totals, omit eventTypes and report every insightCards label and count, including zeros. Use insightReportUrl as returned, and link each example with its event workItemUrl. For the source commit of Work marked live, use the event sourceRevision and its url; when missing, say it is not recorded. A limit of 1 still returns the exact totals.",
+				"Default for one known MCP tool call. Use the exact callable and JSON arguments from its parameter schema. For Work Insights or a progress recap, look for work.list_activity with insights {from, until} in UTC. For the six Desktop totals, omit eventTypes and report every insightCards label and count, including zeros. Use insightReportUrl as returned. If insightReportNotice is returned, explain it, include that link and state no counts. Link each example with its event workItemUrl. For the source commit of Work marked live, use the event sourceRevision and its url; when missing, say it is not recorded. A limit of 1 still returns the exact totals.",
 			inputSchema: z.object({
 				callable: z
 					.string()

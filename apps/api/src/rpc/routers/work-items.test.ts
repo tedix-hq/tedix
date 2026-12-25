@@ -1288,17 +1288,36 @@ describe("Work Item router collaboration ledgers", () => {
 		await expect(
 			ask(token, { ...input, projectId: REVIEW }),
 		).rejects.toMatchObject(refused);
-		// The owner can see the review project but this tedi cannot, so totals
-		// would not match the owner's report.
-		await expect(
-			ask(
-				await issueWorkspaceViewerToken(secret, {
-					...viewer,
-					viewerSubject: "owner-1",
-				}),
-				input,
-			),
-		).rejects.toMatchObject(refused);
+		// The owner can see the review project but this tedi cannot. The tedi gets
+		// only the owner's own report link, which the chat chart then reads as them.
+		const ownerToken = await issueWorkspaceViewerToken(secret, {
+			...viewer,
+			viewerSubject: "owner-1",
+		});
+		const owner: BaseContext = {
+			...context("owner"),
+			env,
+			userMembershipKind: "human",
+		};
+		const ownReport = await clientFor(owner).listActivity(input);
+		expect(ownReport.events).toHaveLength(2);
+		expect(await ask(ownerToken, input)).toEqual({
+			events: [],
+			truncated: false,
+			insightReportUrl: ownReport.insightReportUrl,
+			insightReportNotice: expect.any(String),
+		});
+		// Where both can read the project, the tedi may quote matching counts.
+		const shared = { ...input, projectId: PROJECT_ID };
+		expect(await ask(ownerToken, shared)).toEqual(
+			await clientFor(owner).listActivity(shared),
+		);
+		for (const request of [
+			{ ...input, projectId: REVIEW },
+			{ ...input, workItemId: PARENT },
+			{ insights: { ...input.insights, until: "2026-08-20T12:00:00.000Z" } },
+		])
+			await expect(ask(ownerToken, request)).rejects.toMatchObject(refused);
 
 		for (const untrusted of [
 			"member-sub",
