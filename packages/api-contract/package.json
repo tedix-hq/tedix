@@ -117,6 +117,7 @@
 		"./contracts/os-app-runtime": "./src/contracts/os-app-runtime.ts",
 		"./utils/app-source-validation": "./src/utils/app-source-validation.ts",
 		"./utils/app-draft-merge": "./src/utils/app-draft-merge.ts",
+		"./utils/app-runtime-browser-files": "./src/utils/app-runtime-browser-files.ts",
 		"./utils/output-merge": "./src/utils/output-merge.ts",
 		"./utils/output-merge-diff": "./src/utils/output-merge-diff.ts",
 		"./utils/output-merge-grid": "./src/utils/output-merge-grid.ts",

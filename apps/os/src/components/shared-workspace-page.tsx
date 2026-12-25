@@ -118,8 +118,11 @@ function SharedRuntimeApp({
 		[data, workspaceId, app.id, app.name, scope, callServer],
 	);
 	const html = useMemo(
-		() => (data ? buildAppRuntimeDocument({ "client.js": data.client }) : ""),
-		[data?.client],
+		() =>
+			data
+				? buildAppRuntimeDocument(data.files ?? { "client.js": data.client })
+				: "",
+		[data?.files, data?.client],
 	);
 	if (client.isPending) return <AppLoading />;
 	if (!data)

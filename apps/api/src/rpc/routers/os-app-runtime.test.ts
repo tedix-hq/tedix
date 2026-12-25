@@ -66,6 +66,7 @@ import {
 	type UserContextOptions,
 	type ApiKeyContextOptions,
 } from "../test-context";
+import * as runtimeCode from "../../services/os-app-runtime-code";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
 
@@ -277,26 +278,49 @@ it("returns NOT_FOUND when the app disappears while listing triggers", async () 
 	}
 });
 
-it("returns 404 when a workspace app revision has no client.js", async () => {
-	const { router, context, env } = await fixture({}, "org-1", {
-		"server.js": appFiles["server.js"],
-		"client.tsx": "",
-	});
-	const result = await withCoreStore(env, () =>
-		new RPCHandler(router).handle(
-			new Request("https://api.example.test/rpc/client", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ json: scope }),
-			}),
-			{ prefix: "/rpc", context },
-		),
-	);
-	expect(result.response?.status).toBe(404);
-	await expect(result.response?.json()).resolves.toMatchObject({
-		json: { code: "NOT_FOUND", message: "This app has no client code" },
-	});
+it("returns a clear error when loaded app code has no accepted client entry", async () => {
+	const f = await fixture();
+	const load = runtimeCode.loadAppRuntimeRevision;
+	const lookup = vi
+		.spyOn(runtimeCode, "loadAppRuntimeRevision")
+		.mockImplementation(async (...args) => {
+			const code = await load(...args);
+			const files = {
+				"server.js": appFiles["server.js"],
+				"data.js": "export const value = 1;",
+			};
+			return { ...code, files, digest: await appRuntimeCodeDigest(files) };
+		});
+	try {
+		await expect(f.client.client(scope)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "This app has no client code",
+		});
+	} finally {
+		lookup.mockRestore();
+	}
 });
+
+it.each(["client.js", "client.ts", "client.tsx"])(
+	"returns browser files for %s without server code or README",
+	async (entry) => {
+		const files = {
+			"server.js": appFiles["server.js"],
+			"server.ts": "export class App { privateValue = 42; }",
+			"README.md": "Private builder notes",
+			[entry]:
+				'import { value } from "./data.js"; document.body.textContent = value;',
+			"data.js": 'export const value = "Shared app opened";',
+		};
+		const { client } = await fixture({}, "org-1", files);
+		const opened = await client.client(scope);
+		expect(opened.client).toBe(files[entry]);
+		expect(opened.files).toEqual({
+			[entry]: files[entry],
+			"data.js": files["data.js"],
+		});
+	},
+);
 
 describe("workspace app operation discovery and invocation", () => {
 	const operation = {

@@ -1,3 +1,5 @@
+import { appRuntimeBrowserFiles } from "@tedix/api-contract/utils/app-runtime-browser-files";
+import { APP_RUNTIME_CLIENT_ENTRIES } from "@tedix/api-contract/schemas/os-app-runtime";
 import { call as callProcedure } from "@orpc/server";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { openWorkspaceAsCollaborator } from "../../services/workspace-collaborator-open";
@@ -80,12 +82,16 @@ const client = read.client.handler(async ({ context, input }) => {
 		...input,
 		session: opened.session,
 	});
-	const clientSource = code.files["client.js"];
+	const entry = APP_RUNTIME_CLIENT_ENTRIES.find((name) =>
+		Object.hasOwn(code.files, name),
+	);
+	const clientSource = entry === undefined ? undefined : code.files[entry];
 	if (clientSource === undefined)
 		throw createError(ErrorCodes.NOT_FOUND, "This app has no client code");
 	return {
 		...opened,
 		client: clientSource,
+		files: appRuntimeBrowserFiles(code.files),
 		revision: code.revision,
 		settings: code.config.settings ?? {},
 		grants: code.grants,

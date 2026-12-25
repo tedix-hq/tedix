@@ -1,3 +1,4 @@
+import { appRuntimeBrowserFiles } from "@tedix/api-contract/utils/app-runtime-browser-files";
 /**
  * A share-link guest using a runtime app without a Tedix account. The guest
  * holds only the share session token minted by `/os-shared/redeem`; every
@@ -10,8 +11,6 @@
  */
 import {
 	APP_RUNTIME_CLIENT_MODULE,
-	APP_RUNTIME_SERVER_MODULE,
-	APP_RUNTIME_SERVER_TS_MODULE,
 	AppRuntimeArgumentsSchema,
 	AppRuntimeConfigSchema,
 	AppRuntimeGuestNameSchema,
@@ -59,22 +58,6 @@ function guestAppFailed(
 		exception: safeExceptionTopology(error),
 	});
 	return notFound();
-}
-
-/**
- * The files the browser builds the app from: every file except the server
- * module and the README. A `client.tsx` entry and the modules it imports
- * (`./data.js`) need the whole set, not `client.js` alone.
- */
-function browserFiles(files: Record<string, string>): Record<string, string> {
-	return Object.fromEntries(
-		Object.entries(files).filter(
-			([name]) =>
-				name !== APP_RUNTIME_SERVER_MODULE &&
-				name !== APP_RUNTIME_SERVER_TS_MODULE &&
-				name !== "README.md",
-		),
-	);
 }
 
 /**
@@ -156,7 +139,7 @@ export async function handleGuestAppOpen(
 			...(scope.workspaceName ? { workspaceName: scope.workspaceName } : {}),
 			revision: code.revision,
 			client: code.files[APP_RUNTIME_CLIENT_MODULE] ?? "",
-			files: browserFiles(code.files),
+			files: appRuntimeBrowserFiles(code.files),
 			settings: code.config.settings ?? {},
 			recordsGuestInput: code.config.recordsGuestInput ?? false,
 			grants: code.grants,

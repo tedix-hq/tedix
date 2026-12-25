@@ -70,6 +70,7 @@ export const osAppRuntimeContract = oc
 			.output(
 				AppRuntimeSessionResultSchema.extend({
 					client: z.string(),
+					files: z.record(z.string(), z.string()).optional(),
 					revision: z.number().int().positive(),
 					settings: z.record(z.string(), JsonValueSchema),
 					grants: z.array(OsGadgetResourceGrantSchema),

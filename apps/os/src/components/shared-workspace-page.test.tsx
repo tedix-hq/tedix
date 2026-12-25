@@ -6,17 +6,24 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 const api = vi.hoisted(() => ({
 	open: vi.fn(),
 	access: vi.fn(),
+	client: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osCollaborators: { open: api.open, access: api.access },
 		osWorkspaces: { workspaces: {} },
-		osAppRuntime: {},
+		osAppRuntime: { client: api.client },
 	},
 	osAppRuntimeCall: vi.fn(),
 }));
 vi.mock("@/lib/workspace-presence", () => ({
 	useWorkspacePresence: () => [],
+}));
+
+vi.mock("@/components/app-runtime-frame", () => ({
+	AppRuntimeFrame: ({ html }: { html: string }) => (
+		<iframe title="Shared app" srcDoc={html} />
+	),
 }));
 
 import { SharedWorkspacePage } from "./shared-workspace-page";
@@ -28,11 +35,11 @@ import { SharedWorkspacePage } from "./shared-workspace-page";
 const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 let root: Root | undefined;
 
-async function renderPage() {
+async function renderPage(apps: Array<Record<string, unknown>> = []) {
 	api.open.mockResolvedValue({
 		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
 		role: "use",
-		apps: [],
+		apps,
 	});
 	api.access.mockResolvedValue({ role: "use" });
 	const container = document.createElement("div");
@@ -149,3 +156,48 @@ it("keeps the page mounted with a retryable warning when a later access read fai
 	);
 	expect(heading?.isConnected).toBe(true);
 });
+
+const browserFiles = {
+	"client.tsx":
+		'import { value } from "./data.js"; document.body.textContent = value;',
+	"data.js": 'export const value = "Shared app opened";',
+};
+
+it.each(["client.js", "client.ts", "client.tsx", "legacy"])(
+	"opens %s with the browser modules or the older API response",
+	async (entry) => {
+		const legacy = entry === "legacy";
+		const files = {
+			[legacy ? "client.js" : entry]: browserFiles["client.tsx"],
+			"data.js": browserFiles["data.js"],
+		};
+		api.client.mockResolvedValue({
+			session: "fictional-session",
+			expiresAt: 123,
+			role: "use",
+			revisionId: "fictional-revision",
+			revision: 1,
+			settings: {},
+			grants: [],
+			client: legacy
+				? 'document.body.textContent = "Legacy app opened";'
+				: files[entry],
+			...(!legacy ? { files } : {}),
+		});
+		const container = await renderPage([
+			{ id: "fictional-app", name: "Shared app", entry: "tedix:runtime/v1" },
+		]);
+		await act(() =>
+			vi.waitFor(() =>
+				expect(container.querySelector("iframe")).not.toBeNull(),
+			),
+		);
+		const html = container.querySelector("iframe")!.getAttribute("srcdoc")!;
+		expect(html).toContain(legacy ? "Legacy app opened" : "tedix-file:data.js");
+		if (!legacy)
+			expect(html).toContain(
+				btoa(browserFiles["data.js"] + "\n//# sourceURL=data.js"),
+			);
+		expect(container.textContent).not.toContain("This app is unavailable");
+	},
+);

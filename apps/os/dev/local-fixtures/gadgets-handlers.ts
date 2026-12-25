@@ -6,6 +6,7 @@ import {
 	hasAppConflictMarkers,
 } from "@tedix/api-contract/utils/app-draft-merge";
 import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import { appRuntimeBrowserFiles } from "@tedix/api-contract/utils/app-runtime-browser-files";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import { demoWorkOutcomesId } from "../demo-pack";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
@@ -310,6 +311,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			revisionId: revision.id,
 			client:
 				files["client.js"] ?? files["client.tsx"] ?? files["client.ts"] ?? "",
+			files: appRuntimeBrowserFiles(files),
 			revision: revision.revision,
 			settings: revision.manifest.config?.settings ?? {},
 			grants: revision.manifest.resourceGrants ?? [],
