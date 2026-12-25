@@ -50,7 +50,8 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 				SELECT 1 FROM ${interactions} request JOIN ${responses} reply
 					ON reply.org_id = request.org_id AND reply.interaction_id = request.id
 					AND reply.resolution_fence = request.resolution_fence
-				WHERE request.org_id = ${item.orgId} AND request.work_item_id = ${item.id}
+				WHERE request.org_id = ${item.orgId}
+					AND request.work_item_id IN (${item.id}, ${field("capabilityWorkItemId")})
 					AND request.id = ${field("interactionId")} AND request.status = 'resolved'
 					AND reply.resolves_request = ${booleanValue(true)}
 					AND ((reply.responder_type = request.target_type AND reply.responder_id = request.target_id)
@@ -67,6 +68,10 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND posted.attempt_id IS NULL AND posted.submitted_by_type = 'user'
 					AND posted.submitted_by_id = ${item.accountableOwnerId}
 					AND posted.submitted_at >= ${field("settledAt")}
+			) AND NOT EXISTS (
+				SELECT 1 FROM ${items} provider WHERE provider.org_id = ${item.orgId}
+					AND provider.id = ${field("capabilityWorkItemId")}
+					AND provider.disposition IN ('completed','cancelled')
 			) THEN ${field("detail")} END
 			WHEN 'deploy' THEN CASE WHEN ${field("liveAt")} IS NULL THEN ${field("detail")} END
 			WHEN 'capability' THEN CASE WHEN ${jsonRead(item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(false)}

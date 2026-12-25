@@ -43,6 +43,7 @@ export const PLATFORM_CRON_IDS = [
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
 	"unread-lead-question",
+	"closed-work-requests",
 	"always-on-keepalive",
 	"billing-and-gateway-cost",
 	"workstation-lease-reaper",
@@ -111,6 +112,7 @@ const everyTwoMinuteIds = [
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
 	"unread-lead-question",
+	"closed-work-requests",
 	"output-revision-thinning",
 	"routing-outcome-snapshots",
 ] as const;

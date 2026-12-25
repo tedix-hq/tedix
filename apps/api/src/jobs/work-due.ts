@@ -38,6 +38,13 @@ export async function dispatchWorkDue(
 						retire = true;
 						return { returned };
 					}
+					case "closed-work-requests": {
+						const { closeRequestsOfClosedWork } =
+							await import("@tedix/db/queries/work-items/closed-work-requests");
+						const result = await closeRequestsOfClosedWork(db, claimed, now);
+						retire = true;
+						return result;
+					}
 					case "lane-stale":
 					case "outbound-review":
 					case "stale-delegation":

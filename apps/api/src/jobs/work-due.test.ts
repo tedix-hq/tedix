@@ -43,6 +43,10 @@ vi.mock("./platform-tick", () => ({ sweepOrphanRunsTick: handlers.orphan }));
 vi.mock("./work-attempt-lease-sweeper", () => ({
 	runWorkAttemptLeaseSweeperTick: handlers.attempt,
 }));
+const closeRequests = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+vi.mock("@tedix/db/queries/work-items/closed-work-requests", () => ({
+	closeRequestsOfClosedWork: closeRequests,
+}));
 
 it("dispatches each kind at its due time from a single claim, with no early object reads", async () => {
 	const queries: string[] = [];
@@ -83,6 +87,11 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 					: [env, now, [kind]]),
 		);
 	}
+	expect(closeRequests).toHaveBeenCalledWith(
+		expect.anything(),
+		[expect.objectContaining({ objectId: "closed-work-requests" })],
+		new Date(now).toISOString(),
+	);
 	expect(maintenance).toHaveBeenCalledTimes(5);
 	for (const kind of [
 		"lane-stale",
@@ -119,6 +128,7 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 					"work-approval-redrive",
 					"interaction-review-dispatch",
 					"unread-lead-question",
+					"closed-work-requests",
 					"lane-stale",
 					"stale-delegation",
 				].includes(kind),

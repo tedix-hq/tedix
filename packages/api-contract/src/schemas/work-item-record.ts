@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { TaskContractTermsSchema } from "./task-contract-terms";
+import { runnerCapabilitySchema } from "./runner-routing";
 import { WorkItemReviewPolicySchema } from "./work-item-verification";
 import {
 	JsonRecordSchema,
@@ -80,6 +81,12 @@ export const WorkPlanningLabelsSchema = z.strictObject({
 		.nullable()
 		.optional()
 		.describe("Expected hands-on working hours, not calendar time."),
+	providesCapability: runnerCapabilitySchema
+		.nullable()
+		.optional()
+		.describe(
+			"The runner capability this Work will provide. Checks that miss it share one question on this Work instead of asking one each.",
+		),
 });
 export type WorkPlanningLabels = z.infer<typeof WorkPlanningLabelsSchema>;
 

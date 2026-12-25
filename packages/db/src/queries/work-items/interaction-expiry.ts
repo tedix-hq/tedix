@@ -5,11 +5,18 @@ import {
 	policyPacks,
 	workInteractionResponses,
 	workInteractions,
-	workItemComments,
 	workItems,
 } from "../../schema-pg/core";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { buildExpiredRunQuestionReview } from "./run-question-routing";
+import {
+	closedRequestNote,
+	closedWorkReason,
+	notesClosedRequest,
+	outlivesClosedWork,
+	protectedExpiryRequest,
+	requestReplied,
+} from "./closed-work-requests";
 import {
 	auditWriteTable,
 	auditReadColumns,
@@ -24,7 +31,6 @@ import {
 	interactionJsonType,
 } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
@@ -36,14 +42,7 @@ import {
 	REQUEST_TTL_MIN_HOURS,
 	REQUEST_TTL_MAX_HOURS,
 } from "@tedix/api-contract/utils/kernel-write-approval";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
-import { humanOnlyAskReasons } from "@tedix/api-contract/utils/human-only-ask";
 import { cardScheduleDates } from "@tedix/api-contract/utils/card-schedule";
-import {
-	DEFAULT_DECK_ROUTING,
-	DecisionEnvelopeSchema,
-	matchesDeckClass,
-} from "@tedix/api-contract/schemas/os-decision-deck";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import {
 	type InteractionActor,
@@ -119,11 +118,12 @@ const OBSOLETE_REQUEST_REASONS = {
 	expiry_passed: "Its expiry date passed.",
 	coordination_stale:
 		"It was a status update that nobody refreshed within the organization's coordination window.",
-	work_closed: "Its Work is completed or cancelled.",
 	triage_unavailable:
 		"Turn triage was unavailable; retained on the agent's Work.",
 } as const;
-type ObsoleteRequestCause = keyof typeof OBSOLETE_REQUEST_REASONS;
+type ObsoleteRequestCause =
+	| keyof typeof OBSOLETE_REQUEST_REASONS
+	| "work_closed";
 
 export function staleLaneReminder(db: DbQueryClient, now: string) {
 	return sql`(${interactionJsonType(db, workInteractions.metadata, ["laneNudge"])} ${sql`IS NOT DISTINCT FROM`} 'object' AND NOT EXISTS (
@@ -133,39 +133,6 @@ export function staleLaneReminder(db: DbQueryClient, now: string) {
 		AND original.target_type=${workInteractions.targetType} AND original.target_id=${workInteractions.targetId}
 		AND original.status='open' AND (original.expires_at IS NULL OR original.expires_at>${now})
 	))`;
-}
-
-const criticalQuestionPatterns =
-	DEFAULT_DECK_ROUTING.criticalQuestionPatterns.map(
-		(pattern) => new RegExp(pattern, "i"),
-	);
-
-/** Effects and owner-only topics remain human decisions, including malformed declarations. */
-function protectedExpiryRequest(row: WorkInteraction) {
-	const m = row.metadata;
-	const text = `${row.subject}\n${row.prompt}`;
-	const d = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
-	const classId = String(
-		(m.decisionDeck as Record<string, JsonValue> | undefined)?.classId ?? "",
-	);
-	return (
-		Boolean(m.protected) ||
-		m.schema === "tedix.outbound.v1" ||
-		m.approvalOperation !== undefined ||
-		Boolean(m.localImport) ||
-		["high", "critical"].includes(String(m.riskLevel)) ||
-		(m.protectedEffects !== undefined &&
-			(!Array.isArray(m.protectedEffects) || m.protectedEffects.length > 0)) ||
-		(m.decisionDeck !== undefined &&
-			(!d.success ||
-				d.data.protectedEffects.length > 0 ||
-				["approval", "outbound"].includes(d.data.kind))) ||
-		matchesDeckClass(classId, DEFAULT_DECK_ROUTING.criticalClasses) ||
-		criticalQuestionPatterns.some((pattern) => pattern.test(text)) ||
-		humanReservedActionClasses(text).length > 0 ||
-		humanOnlyAskReasons(row.subject).length > 0 ||
-		credentialCard(text, m)
-	);
 }
 
 const EXPIRY_SCAN = "interaction-expiry:v1";
@@ -270,7 +237,7 @@ export async function sweepObsoleteWorkInteractions(
 		candidates = 0,
 		dryRuns = 0;
 	let lastOrg = previous?.cursor?.key ?? "";
-	const unanswered = sql`NOT EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
+	const unanswered = sql`NOT ${requestReplied}`;
 	const passedExpiry = sql`(${workInteractions.expiresAt} IS NOT NULL AND ${workInteractions.expiresAt}<=${p.now})`;
 	const staleCoordination = sql`(${workInteractions.kind}='coordination' AND ${workInteractions.targetType}='user' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, sql`coalesce(${jsonRead(workInteractions.metadata, ["notification", "refreshedAt"])}, ${jsonRead(workInteractions.metadata, ["refreshedAt"])}, ${workInteractions.createdAt})`)} <= ${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db)} / 24.0)`;
 	const workHandoff = sql`(${workInteractions.kind}='handoff' AND ${workInteractions.workItemId} IS NOT NULL)`;
@@ -287,7 +254,7 @@ export async function sweepObsoleteWorkInteractions(
 	const staleHandoff = sql`(${workHandoff} AND ${usesRequestWindow} AND ${lastActivity} <= ${handoffCutoff})`;
 	const terminalWork = sql`(${workInteractions.kind} IN ('question','input','handoff') AND EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${workInteractions.orgId} AND ${workItems.id}=${workInteractions.workItemId} AND ${workItems.disposition} IN ('completed','cancelled')))`;
 	const triageUnavailable = sql`(${jsonRead(workInteractions.metadata, ["schema"])}='tedix.decision-capture.v1' AND ${jsonRead(workInteractions.metadata, ["triage", "status"])} ${sql`IS DISTINCT FROM`} 'ok')`;
-	const obsolete = sql`(${staleHandoff} OR (${workHandoff} AND ${passedExpiry}) OR (${unanswered} AND (${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${terminalWork} OR ${triageUnavailable})))`;
+	const obsolete = sql`(${terminalWork} OR ${staleHandoff} OR (${workHandoff} AND ${passedExpiry}) OR (${unanswered} AND (${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${triageUnavailable})))`;
 	for (const org of orgs) {
 		if (writes + 2 > budget) break;
 		const checkpointId = `${EXPIRY_SCAN}:${org.id}`;
@@ -298,11 +265,12 @@ export async function sweepObsoleteWorkInteractions(
 		const rows = await db
 			.select({
 				...interactionColumns(db),
+				replied: requestReplied.as("request_replied"),
 				cause: sql<ObsoleteRequestCause>`CASE
+                    WHEN ${terminalWork} THEN 'work_closed'
                     WHEN ${staleLaneReminder(db, p.now)} THEN 'original_request_closed'
                     WHEN ${passedExpiry} THEN 'expiry_passed'
                     WHEN ${triageUnavailable} THEN 'triage_unavailable'
-                    WHEN ${terminalWork} THEN 'work_closed'
                     WHEN ${staleCoordination} THEN 'coordination_stale'
                     WHEN ${workHandoff} THEN 'handoff_idle'
                     ELSE 'request_unanswered' END`.as("obsolete_cause"),
@@ -326,8 +294,7 @@ export async function sweepObsoleteWorkInteractions(
 		let last = cursor?.cursor ?? null;
 		writes += 2;
 		for (const row of rows) {
-			const note =
-				row.workItemId && row.metadata.schema !== "tedix.decision-capture.v1";
+			const note = notesClosedRequest(row);
 			const expiresRunQuestion =
 				row.workItemId &&
 				row.metadata.source === "work-run-block" &&
@@ -337,26 +304,30 @@ export async function sweepObsoleteWorkInteractions(
 			if (!dryRun && writes + cost > budget) break;
 			observed++;
 			last = { changedAt: row.createdAt, key: row.id, tediId: "" };
+			const workClosed = row.cause === "work_closed";
+			if (workClosed && outlivesClosedWork(row)) continue;
+			// A date set while the Work was open does not outlast it.
 			if (
-				protectedExpiryRequest(row) ||
-				row.dueAt !== null ||
-				Object.entries(row.metadata).some(
-					([key, value]) =>
-						value != null &&
-						["due", "dueat", "duedate", "deadline"].includes(
-							key.replace(/[\s_-]/g, "").toLowerCase(),
-						),
-				) ||
-				cardScheduleDates(row).some(
-					(date) => Date.parse(date) > Date.parse(p.now),
-				) ||
-				(typeof (
-					row.metadata.followThrough as Record<string, JsonValue> | undefined
-				)?.snoozedUntil === "string" &&
-					String(
-						(row.metadata.followThrough as Record<string, JsonValue>)
-							.snoozedUntil,
-					) > p.now)
+				!workClosed &&
+				(protectedExpiryRequest(row) ||
+					row.dueAt !== null ||
+					Object.entries(row.metadata).some(
+						([key, value]) =>
+							value != null &&
+							["due", "dueat", "duedate", "deadline"].includes(
+								key.replace(/[\s_-]/g, "").toLowerCase(),
+							),
+					) ||
+					cardScheduleDates(row).some(
+						(date) => Date.parse(date) > Date.parse(p.now),
+					) ||
+					(typeof (
+						row.metadata.followThrough as Record<string, JsonValue> | undefined
+					)?.snoozedUntil === "string" &&
+						String(
+							(row.metadata.followThrough as Record<string, JsonValue>)
+								.snoozedUntil,
+						) > p.now))
 			)
 				continue;
 			ids.push(row.id);
@@ -398,33 +369,20 @@ export async function sweepObsoleteWorkInteractions(
 			}
 			if (note)
 				statements.push(
-					db.insert(workItemComments).select(
-						db
-							.select({
-								id: sql<string>`${crypto.randomUUID()}`.as("id"),
-								workItemId: sql<string>`${row.workItemId}`.as("workItemId"),
-								orgId: sql<string>`${org.id}`.as("orgId"),
-								authorType: sql<string>`'system'`.as("authorType"),
-								authorId: sql<string>`'tedix'`.as("authorId"),
-								body: sql<string>`${`Closed obsolete request: ${row.subject}. ${OBSOLETE_REQUEST_REASONS[row.cause]}`}`.as(
-									"body",
-								),
-								metadata:
-									sql<string>`${jsonParameter({ source: "interaction-expiry", requestId: row.id, cause: row.cause, runId })}`.as(
-										"metadata",
-									),
-								createdAt: sql<string>`${p.now}`.as("createdAt"),
-							})
-							.from(workInteractions)
-							.where(
-								and(
-									gate,
-									eq(workInteractions.orgId, org.id),
-									eq(workInteractions.id, row.id),
-									eq(workInteractions.resolutionFence, fence),
-								),
-							),
-					),
+					closedRequestNote(db, {
+						row,
+						reason:
+							row.cause === "work_closed"
+								? closedWorkReason(row.replied)
+								: OBSOLETE_REQUEST_REASONS[row.cause],
+						metadata: {
+							cause: row.cause,
+							runId,
+							...(workClosed ? { answered: false } : {}),
+						},
+						now: p.now,
+						closed: and(gate, eq(workInteractions.resolutionFence, fence)),
+					}),
 				);
 		}
 		if (dryRun) dryRuns++;

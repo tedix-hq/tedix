@@ -37,6 +37,7 @@ import {
 	sweepObsoleteWorkInteractions,
 	restoreExpiredWorkInteraction,
 } from "@tedix/db/queries/work-items/interaction-expiry";
+import { closeRequestsOfClosedWork } from "@tedix/db/queries/work-items/closed-work-requests";
 import { auditEvents as logAuditEvents } from "../../schema/audit-events";
 import { workItems } from "../../schema-pg/core";
 
@@ -1004,15 +1005,108 @@ describe("obsolete Work interactions", () => {
 		expect(await statusOf(f.engine, "other-target")).toBe("expired");
 		expect(await statusOf(f.engine, "other-type")).toBe("resolved");
 	});
-	it("does not retire requests with non-resolving answers, even on terminal Work", async () => {
+	it("closes a request that only had non-final replies once its Work closes, and says so", async () => {
 		const f = await fixture();
 		await oldPerson(f);
 		await addMembers(f.engine, "human");
 		await f.engine.exec(
 			"UPDATE work_items SET disposition='completed'; INSERT INTO work_interaction_responses(id,org_id,interaction_id,responder_type,responder_id,response_kind,body,resolves_request,resolved_request_version,resolution_fence,responded_at) VALUES ('r','org','mine','user','human','answer','Already answered',false,2,'reply','2026-08-02T00:00:00.000Z')",
 		);
-		expect((await sweep(f)).expired).toBe(3);
-		expect(await statusOf(f.engine, "mine")).toBe("open");
+		expect((await sweep(f)).expired).toBe(4);
+		expect(
+			await count(
+				f.engine,
+				"work_item_comments WHERE metadata->>'requestId'='mine' AND body LIKE '%had replies but no final answer.'",
+			),
+		).toBe(1);
+	});
+	it("schedules Work that closes and expires only what was asked for that Work", async () => {
+		const f = await fixture();
+		const { engine, db } = f;
+		const ask = (id: string, columns: Record<string, unknown>) => {
+			const row = {
+				id,
+				org_id: "org",
+				work_item_id: "work",
+				kind: "question",
+				subject: "Answer needed for Work",
+				prompt: "?",
+				creator_type: "system",
+				creator_id: "tedix",
+				target_type: "external_agent",
+				target_id: "lead",
+				created_at: NOW,
+				metadata: { source: "work-run-block" },
+				...columns,
+			};
+			const names = Object.keys(row);
+			return engine.query(
+				`INSERT INTO work_interactions (${names.join(",")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(",")})`,
+				Object.values(row),
+			);
+		};
+		const gate = (answerer: string) => ({
+			source: "work-run-block",
+			triage: { gate: "work-question-gate.v1", answerer },
+		});
+		await ask("prerequisite", {
+			subject: "Verify a prerequisite for an independent Check",
+			prompt:
+				"The independent Check could not judge: rotate credentials, then sign in. Reply with evidence.",
+		});
+		await ask("delegate", {
+			prompt:
+				"Which build has the fix? If only the accountable person can settle this (approval, sign-in or consent, money), say so.",
+			metadata: gate("delegate"),
+		});
+		await ask("lead-dated", {
+			creator_type: "user",
+			creator_id: "human",
+			due_at: "2026-08-22T00:00:00.000Z",
+			metadata: { leadQuestionOwner: "human" },
+		});
+		await ask("money", {
+			prompt: "Should we pay the supplier invoice?",
+			target_type: "user",
+			target_id: "human",
+			metadata: gate("owner"),
+		});
+		await ask("credentials", {
+			creator_type: "user",
+			creator_id: "human",
+			subject: "Rotate credentials",
+			target_type: "user",
+			target_id: "human",
+			metadata: {},
+		});
+		await ask("update", { kind: "coordination", metadata: {} });
+		await armInteractionGuards(f);
+		const due = async () =>
+			(
+				await engine.query<{ orgId: string; objectId: string }>(
+					`SELECT org_id AS "orgId", object_id AS "objectId" FROM work_due WHERE kind='closed-work-requests'`,
+				)
+			).rows;
+		expect(await due()).toEqual([]);
+		await engine.exec(
+			"UPDATE work_items SET disposition='cancelled' WHERE id='work'",
+		);
+		expect(await due()).toEqual([{ orgId: "org", objectId: "work" }]);
+		await closeRequestsOfClosedWork(db, await due(), NOW);
+		for (const id of ["prerequisite", "delegate", "lead-dated"]) {
+			expect(await statusOf(engine, id)).toBe("expired");
+			expect(await noteFor(engine, id)).toMatchObject({ cause: "work_closed" });
+			expect(
+				await count(
+					engine,
+					`work_item_comments WHERE metadata->>'requestId'='${id}' AND body LIKE '%Nobody answered it.'`,
+				),
+			).toBe(1);
+		}
+		// The slower sweep keeps the same requests open.
+		await sweep(f);
+		for (const id of ["money", "credentials", "update"])
+			expect(await statusOf(engine, id)).toBe("open");
 	});
 	it("counts every write against one global budget and rotates past more than fifty organizations", async () => {
 		const f = await fixture();

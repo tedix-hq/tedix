@@ -342,6 +342,8 @@ export function buildBlockInteraction(
 		};
 		/** The owner's withdrawn copy this request replaces. */
 		reroutedFrom?: string;
+		/** The missing capability every Check sharing this request waits for. */
+		capability?: string;
 		fence: SQL | undefined;
 	},
 ) {
@@ -367,7 +369,7 @@ export function buildBlockInteraction(
 				expiresAt: sql<string | null>`${input.expiresAt}`.as("expires_at"),
 				createdAt: sql<string>`${input.at}`.as("created_at"),
 				metadata:
-					sql`${jsonParameter({ source: "work-run-block", ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
+					sql`${jsonParameter({ source: "work-run-block", ...(input.capability ? { capability: input.capability } : {}), ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
 						"metadata",
 					),
 			})

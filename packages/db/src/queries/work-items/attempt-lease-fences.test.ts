@@ -27,6 +27,10 @@ import {
 	rerouteOwnerRunQuestions,
 } from "./run-question-routing";
 import {
+	capabilityQuestion,
+	groupCapabilityPrerequisites,
+} from "./capability-questions";
+import {
 	completeLandedWork,
 	completeWorkWaitingOnUnrequiredChecks,
 } from "./production-verification-closeout";
@@ -801,6 +805,79 @@ describe("Work review on hand-in", () => {
 		);
 		await post("owner", later);
 		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toBeNull();
+	});
+
+	const provideComputerUse = (db: Db) =>
+		db.insert(workItems).values(
+			workRow("provider", {
+				projectId: "area",
+				...accountableOwner,
+				metadata: { providesCapability: "computer-use" },
+			}),
+		);
+
+	it("moves a parked Check onto the shared question of the Work that provides its capability", async () => {
+		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		await addTedi(engine, "verifier");
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "This host has no native controls",
+				missingCapability: "computer-use",
+			}),
+		);
+		const requests = () => db.select().from(workInteractions);
+		const [own] = await requests();
+		expect(own).toMatchObject({ workItemId: checkId, status: "open" });
+		// No Work provides it yet, so the Check keeps its own request.
+		expect(await groupCapabilityPrerequisites(db, "org", at)).toBe(0);
+		await provideComputerUse(db);
+		expect(await groupCapabilityPrerequisites(db, "org", at)).toBe(1);
+		expect(await groupCapabilityPrerequisites(db, "org", at)).toBe(0);
+		const rows = await requests();
+		expect(rows.find((row) => row.id === own!.id)?.status).toBe("cancelled");
+		const open = rows.filter((row) => row.status === "open");
+		expect(open).toHaveLength(1);
+		expect(open[0]).toMatchObject({
+			workItemId: "provider",
+			targetId: "verifier",
+		});
+		// The next Check that misses it joins the open question.
+		expect(await capabilityQuestion(db, "org", "computer-use")).toMatchObject({
+			interactionId: open[0]!.id,
+			prompt: null,
+		});
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"provider",
+		);
+		await db
+			.update(workItems)
+			.set({ disposition: "completed", completedAt: at })
+			.where(eq(workItems.id, "provider"));
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
+	});
+
+	it("asks a newly parked Check's missing capability on the shared question only", async () => {
+		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		await addTedi(engine, "verifier");
+		await provideComputerUse(db);
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "This host has no native controls",
+				missingCapability: "desktop-control",
+			}),
+		);
+		const [request, ...others] = await db.select().from(workInteractions);
+		expect(others).toEqual([]);
+		expect(request).toMatchObject({ workItemId: "provider", status: "open" });
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"computer-use",
+		);
+		await answer(db, request!, { type: "tedi", id: "verifier" });
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
 	});
 
 	function waitForDeploy(

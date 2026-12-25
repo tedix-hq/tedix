@@ -209,8 +209,18 @@ export async function triageHeldWorkQuestions(
 		},
 	);
 	if (Date.now() >= input.deadlineMs) return attached;
+	const { groupCapabilityPrerequisites } =
+		await import("@tedix/db/queries/work-items/capability-questions");
+	const grouped = await groupCapabilityPrerequisites(
+		context.db,
+		input.orgId,
+		input.at,
+		{ deadlineMs: input.deadlineMs, workItemId: input.workItemId },
+	);
+	if (Date.now() >= input.deadlineMs) return attached + grouped;
 	return (
 		attached +
+		grouped +
 		(await rerouteOwnerRunQuestions(context.db, input.orgId, input.at, {
 			deadlineMs: input.deadlineMs,
 			workItemId: input.workItemId,

@@ -14,6 +14,7 @@ export const WORK_DUE_KINDS = [
 	"uncontracted-child",
 	"repository-observer",
 	"unread-lead-question",
+	"closed-work-requests",
 ] as const;
 export type WorkDueKind = (typeof WORK_DUE_KINDS)[number];
 

@@ -12,6 +12,11 @@ import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { checkPrerequisiteSubject } from "./run-block";
 import { buildBlockInteraction } from "./run-block-statements";
 import { deployWaitDetail, workVerificationTarget } from "./run-block-waits";
+import {
+	askCapabilityQuestion,
+	capabilityQuestion,
+	type CapabilityQuestion,
+} from "./capability-questions";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkAttempt } from "../../schema/work-attempts";
 import { type WorkItem } from "../../schema/work-items";
@@ -243,6 +248,8 @@ type CheckWait =
 			kind: "person";
 			question: string;
 			target: { type: "external_agent" | "tedi"; id: string } | null;
+			/** Asked once for every Check missing the same capability. */
+			shared: CapabilityQuestion | null;
 	  };
 
 function waitCheckStatements(
@@ -258,12 +265,15 @@ function waitCheckStatements(
 	const { check, wait, startedAt, at, fence } = params;
 	const items = workItems;
 	const target = wait.kind === "person" ? wait.target : null;
-	const interactionId = target ? crypto.randomUUID() : null;
+	const shared = wait.kind === "person" ? wait.shared : null;
+	const interactionId =
+		shared?.interactionId ?? (target ? crypto.randomUUID() : null);
 	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
 	const detail =
 		wait.kind === "deploy"
 			? deployWaitDetail(wait.commitSha, wait.surface)
-			: `Waiting for the verification delegate to confirm the prerequisite: ${question}`;
+			: (shared?.detail ??
+				`Waiting for the verification delegate to confirm the prerequisite: ${question}`);
 	const update = db
 		.update(items)
 		.set({
@@ -274,6 +284,12 @@ function waitCheckStatements(
 					...(wait.kind === "deploy"
 						? wait
 						: { kind: "person", question, checkPrerequisite: true }),
+					...(shared
+						? {
+								capability: shared.capability,
+								capabilityWorkItemId: shared.workItemId,
+							}
+						: {}),
 					detail,
 					version: check.version + 1,
 					interactionId,
@@ -295,7 +311,15 @@ function waitCheckStatements(
 		);
 	return [
 		update,
-		...(interactionId && target
+		...(shared
+			? askCapabilityQuestion(db, {
+					orgId: check.orgId,
+					checkId: check.id,
+					question: shared,
+					at,
+				})
+			: []),
+		...(!shared && interactionId && target
 			? [
 					buildBlockInteraction(db, {
 						id: interactionId,
@@ -486,7 +510,12 @@ export async function cannotJudgeStatements(
 		(verdict.deploy
 			? `deployment evidence for ${verdict.deploy.commitSha}`
 			: "the evidence or access needed");
-	const target = deploy ? null : await workVerificationTarget(db, check);
+	const shared =
+		deploy || !capability
+			? null
+			: await capabilityQuestion(db, check.orgId, capability);
+	const target =
+		shared?.target ?? (deploy ? null : await workVerificationTarget(db, check));
 	const prerequisite = `The independent Check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}.`;
 	const statements = waitCheckStatements(db, {
 		check,
@@ -495,6 +524,7 @@ export async function cannotJudgeStatements(
 			: {
 					kind: "person",
 					target,
+					shared,
 					question: `${prerequisite} Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again. ${ownerEvidenceHint(parent)}`,
 				},
 		startedAt: attempt.startedAt,
@@ -503,7 +533,7 @@ export async function cannotJudgeStatements(
 	});
 	const note = deploy
 		? `The independent Check waits for Ship to deploy ${deploy.commitSha} and runs again then.${verdict.missing ? ` ${verdict.missing}` : ""}`
-		: `${prerequisite} ${target ? `Check ${check.id} is waiting for verification from ${target.type} ${target.id}.` : `Check ${check.id} is held because no verification delegate is configured.`} ${ownerEvidenceHint(parent)}`;
+		: `${prerequisite} ${shared ? `${shared.detail}.` : target ? `Check ${check.id} is waiting for verification from ${target.type} ${target.id}.` : `Check ${check.id} is held because no verification delegate is configured.`} ${ownerEvidenceHint(parent)}`;
 
 	return [
 		...statements,
