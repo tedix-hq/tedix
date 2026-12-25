@@ -14,6 +14,8 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LOCAL_OS_BUILD_SENTINELS } from "../apps/os/dev/build-config";
+import { getApiClient } from "@tedix/api-client/client";
+import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import {
 	localModelConfig,
 	type LocalModelEnv,
@@ -815,6 +817,30 @@ async function main(): Promise<void> {
 				true,
 				localEnvironment,
 			);
+			if (options.inference === "local") {
+				const client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`);
+				// Direct health and seeding can succeed before the API's workspace
+				// binding connects. Check it through the same proxy Chat uses.
+				await readyBeforeExit(
+					waitUntilReady(
+						async (signal) => {
+							try {
+								await client.workspaceUnread.recentChats({}, { signal });
+								const { workspace } =
+									await client.osWorkspaces.workspaces.personal(
+										{ create: true, defaultChats: true },
+										{ signal },
+									);
+								return workspace !== null;
+							} catch {
+								return false;
+							}
+						},
+						readyDeadline - Date.now(),
+						"The private workspace for local Chat",
+					),
+				);
+			}
 		}
 		console.log(`\n✓ Tedix OS: ${LOCAL_OS_URL}`);
 		console.log(`✓ API health: ${LOCAL_API_URL}/health`);
