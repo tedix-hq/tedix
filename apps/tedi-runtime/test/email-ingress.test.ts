@@ -29,7 +29,8 @@ vi.mock("@tedix/db/queries/tedi-runtime-bootstrap", () => ({
 import { handleInboundEmail } from "../src/email-ingress";
 import { INBOUND_TRUST_HEADER } from "../src/email-sender-policy";
 
-type EmailEnv = Parameters<typeof handleInboundEmail>[1];
+/** The mocked core store reads its database from `DB`. */
+type EmailEnv = Parameters<typeof handleInboundEmail>[1] & { DB: D1Database };
 
 function makeEnv() {
 	const bucket = {

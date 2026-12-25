@@ -1089,7 +1089,7 @@ describe("native daily-log settlement", () => {
 						},
 					};
 					parent.env = {
-						CORE_DATABASE_URL: env.CORE_DATABASE_URL,
+						CORE_DATABASE_URL: (env as CoreStoreEnv).CORE_DATABASE_URL,
 						CF_ACCOUNT_ID: "fixture",
 						ARTIFACTS: {
 							get: async () => ({

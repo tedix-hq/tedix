@@ -133,7 +133,7 @@ async function session({
 
 function hostEnv(
 	current = { output, revision },
-): Parameters<typeof readWorkspaceAppOutput>[0] {
+): Parameters<typeof readWorkspaceAppOutput>[0] & { DB: D1Database } {
 	const binding: WorkspaceOutputRead = {
 		readCurrentOutput: async (scope, id) =>
 			scope.organizationId === organizationId &&
