@@ -1,9 +1,12 @@
-import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, getColumns, gt, inArray, isNull, sql } from "drizzle-orm";
+import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	externalAgentSessions,
+	machineToolGrants,
 	tedis,
 	workAttempts,
+	workItems,
 } from "../../schema-pg/core";
 import { ACTIVE_ATTEMPT_STATES } from "../work-items/factory-state";
 
@@ -53,4 +56,87 @@ export async function listTediMachineAttempts(
 			),
 		);
 	return attempts.map((attempt) => attempt.id);
+}
+
+/** Resolve the grantee from the admitted session, never from a commit trailer. */
+export async function listPublishAttemptGrants(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		machineName: string;
+		at: string;
+		attemptId: string;
+		workItemId: string;
+		workVersion: number;
+		session: string;
+		ownerId: string;
+		tediId?: string;
+	},
+) {
+	const grants = machineToolGrants;
+	const rows = await db
+		.select(getColumns(grants))
+		.from(workAttempts)
+		.innerJoin(
+			workItems,
+			and(
+				eq(workItems.orgId, workAttempts.orgId),
+				eq(workItems.id, workAttempts.workItemId),
+			),
+		)
+		.innerJoin(
+			externalAgentSessions,
+			and(
+				eq(externalAgentSessions.organizationId, workAttempts.orgId),
+				eq(externalAgentSessions.id, workAttempts.executorSessionId),
+				eq(externalAgentSessions.principalId, workAttempts.executorId),
+			),
+		)
+		.innerJoin(
+			tedis,
+			and(
+				eq(tedis.organizationId, workAttempts.orgId),
+				eq(tedis.slug, externalAgentSessions.modelId),
+			),
+		)
+		.innerJoin(
+			grants,
+			and(
+				eq(grants.orgId, workAttempts.orgId),
+				eq(grants.granteeType, "tedi"),
+				eq(grants.granteeId, tedis.id),
+				eq(grants.grantedBy, params.ownerId),
+				sql`lower(${grants.machineName}) = ${params.machineName.toLowerCase()}`,
+				inArray(grants.tool, ["attempt_checkout", "attempt_publish"]),
+				isNull(grants.revokedAt),
+				gt(grants.expiresAt, params.at),
+			),
+		)
+		.where(
+			and(
+				eq(workAttempts.orgId, params.orgId),
+				eq(workAttempts.id, params.attemptId),
+				eq(workAttempts.externalSessionKey, params.session),
+				eq(workAttempts.executorType, "external_agent"),
+				eq(workAttempts.runtimeState, "running"),
+				isNull(workAttempts.finishedAt),
+				isNull(workAttempts.outcome),
+				gt(workAttempts.expiresAt, params.at),
+				eq(workItems.id, params.workItemId),
+				eq(workItems.version, params.workVersion),
+				eq(workItems.disposition, "accepted"),
+				inArray(workItems.riskLevel, ["low", "medium"]),
+				eq(externalAgentSessions.status, "active"),
+				eq(externalAgentSessions.externalSessionKey, params.session),
+				eq(externalAgentSessions.harness, "tedi"),
+				params.tediId ? eq(tedis.id, params.tediId) : undefined,
+				isNull(tedis.retiredAt),
+				sql`${jsonRead(workAttempts.metadata, ["dispatchVersion"], "number")} = ${workItems.version}`,
+				sql`lower(${workAttempts.metadata} ->> 'machineName') = ${params.machineName.toLowerCase()}`,
+			),
+		)
+		.orderBy(grants.tool, grants.id);
+	const checkout = rows.find((grant) => grant.tool === "attempt_checkout");
+	const publish = rows.find((grant) => grant.tool === "attempt_publish");
+	return checkout && publish ? [checkout, publish] : [];
 }

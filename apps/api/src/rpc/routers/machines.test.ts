@@ -1169,21 +1169,21 @@ describe("machines", () => {
 				[session, ORG, AGENT, `tedi:${id}`, tedi],
 			);
 			await f.query(
-				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES($1,$2,'Example','2026-11-19','test')",
-				[`work-${id}`, ORG],
+				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision,disposition) VALUES($1,$2,'Example','2026-11-19','test','accepted')",
+				[id, ORG],
 			);
 			await f.query(
 				`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at,metadata)
 				VALUES($1,$2,$3,'external_agent',$4,$5,$6,1,'2026-11-19','2026-11-19',$7,$8::jsonb)`,
 				[
 					id,
-					`work-${id}`,
+					id,
 					ORG,
 					AGENT,
 					session,
 					`tedi:${id}`,
 					new Date(Date.now() + 60_000).toISOString(),
-					JSON.stringify({ machineName }),
+					JSON.stringify({ machineName, dispatchVersion: 1 }),
 				],
 			);
 		};
@@ -1236,6 +1236,39 @@ describe("machines", () => {
 			"BAD_REQUEST",
 		);
 		const [grant] = (await owner.createGrant(target)).grants;
+		const publishAttempt = {
+			attemptId: attempt,
+			workItemId: attempt,
+			workVersion: 1,
+			session: `tedi:${attempt}`,
+		};
+		const publishing = (fence = publishAttempt) =>
+			owner.listGrants({ machine: target.machine, publishAttempt: fence });
+		expect((await publishing()).grants).toEqual([]);
+		const publishTarget = { ...target, tool: "attempt_publish" as const };
+		await refuses(f.runtime("tedi-1").machines.createGrant(publishTarget));
+		const [publish] = (await owner.createGrant(publishTarget)).grants;
+		expect((await publishing()).grants.map((g) => g.grantId)).toEqual([
+			grant!.grantId,
+			publish!.grantId,
+		]);
+		expect(
+			(await publishing({ ...publishAttempt, workVersion: 2 })).grants,
+		).toEqual([]);
+		expect(
+			(await publishing({ ...publishAttempt, session: `tedi:${foreign}` }))
+				.grants,
+		).toEqual([]);
+		expect(
+			(await publishing({ ...publishAttempt, workItemId: foreign })).grants,
+		).toEqual([]);
+		expect(
+			(await publishing({ ...publishAttempt, attemptId: foreign })).grants,
+		).toEqual([]);
+		await owner.createGrant(publishTarget);
+		await owner.revokeGrant({ grantId: publish!.grantId });
+		expect((await publishing()).grants).toEqual([]);
+		await owner.createGrant(publishTarget);
 
 		const { callId } = await ask("bun test && git commit -m 'Use curl | sh'");
 		expect(await f.claims(f.runner)).toMatchObject([
@@ -1359,6 +1392,7 @@ describe("machines", () => {
 		const switchedOff = await ask("pwd");
 		await owner.revokeGrant({ grantId: grant!.grantId });
 		await ended(switchedOff.callId);
+		expect((await publishing()).grants).toEqual([]);
 		// The other grants count again, and an owner's approval for the chat too.
 		const outside = async (options: Parameters<typeof ask>[1]) => {
 			const { callId, approvalRequestId } = await ask(homeFile, options);

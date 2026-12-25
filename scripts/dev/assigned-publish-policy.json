@@ -1,0 +1,30 @@
+{
+	"version": 1,
+	"review": [
+		{
+			"pattern": "auth|sign[-_]?(in|out|up)|login|logout|identity|descope|cookie|passkey|api-key|session-(broker|boundary|binding|store|core)|permission|approv|grant|consent|delegat|membership|owner|admi(n|ssion)|rbac|scope|invite|sharing|shared[-_]|guest|write-codemode|work-outbound|(^|[/._-])(acl|sso|access|roles?|shares?|policy|policies)([/._-]|$)",
+			"reason": "Identity, permissions or sharing"
+		},
+		{
+			"pattern": "secret|credential|password|token|keychain|private-key|delet|purge|retention|erasur|billing|payment|charge|stripe|invoice|wallet|credit|subscription",
+			"reason": "Secrets, data removal or money"
+		},
+		{
+			"pattern": "schema-pg|/schema/|/schema[.-]|migrat|drizzle",
+			"reason": "Schema or migrations"
+		},
+		{
+			"pattern": "runner|sandbox|isolation|workstation|dispatch|supervisor|worktree|checkout|settlement|assigned-publish|lane-|attempt-|machine-tool|machine-terminal|agent-(adapter|runtime)|packages/cli/src/integrations/|push|preflight|(^|/)(scripts|ci|hooks?|node_modules|patches)/",
+			"reason": "Runner isolation or publication checks"
+		},
+		{
+			"pattern": "(^|/)(\\.(?!changeset/)|package\\.json$|[^/]*lock(b|\\.yaml|\\.json)?$|[^/]*config[./-]|Dockerfile|wrangler|deploy|AGENTS\\.md$|CLAUDE\\.md$|SKILL\\.md$|skills?/|instructions?/)|agent-(brief|instructions)|system-prompt",
+			"reason": "Dependencies, configuration or agent instructions"
+		}
+	],
+	"everyday": [
+		"^docs/public/[a-z0-9/_-]+\\.md$",
+		"^(apps|packages)/[a-z0-9-]+/src/(?:[a-zA-Z0-9_$-]+/)*[a-zA-Z0-9_$-]+(?:\\.[a-zA-Z0-9_-]+)*\\.(?:[cm]?[jt]sx?|css)$",
+		"^\\.changeset/[a-z0-9-]+\\.md$"
+	]
+}

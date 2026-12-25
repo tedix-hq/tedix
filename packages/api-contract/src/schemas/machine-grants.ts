@@ -39,10 +39,13 @@ import { MachineNameSchema } from "./machines";
 export const MACHINE_GRANT_WRITE_TOOLS = "write_tools" as const;
 /** Work in the checkout of the tedi's own live Attempt, held in a sandbox. */
 export const MACHINE_GRANT_ATTEMPT_CHECKOUT = "attempt_checkout" as const;
+/** Lets the runner publish checked commits; never authorizes a machine tool. */
+export const MACHINE_GRANT_ATTEMPT_PUBLISH = "attempt_publish" as const;
 export const MACHINE_GRANT_TOOL_VALUES = [
 	...MACHINE_TOOL_NAMES,
 	MACHINE_GRANT_WRITE_TOOLS,
 	MACHINE_GRANT_ATTEMPT_CHECKOUT,
+	MACHINE_GRANT_ATTEMPT_PUBLISH,
 ] as const;
 export const MachineGrantToolSchema = z.enum(MACHINE_GRANT_TOOL_VALUES);
 export type MachineGrantTool = z.infer<typeof MachineGrantToolSchema>;
@@ -210,7 +213,11 @@ export function machineGrantCovers(
 ): boolean {
 	const control = isMachineCommandControl(tool);
 	// The switch depends on a live Attempt, which its caller checks.
-	if (grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT) return false;
+	if (
+		grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT ||
+		grant.tool === MACHINE_GRANT_ATTEMPT_PUBLISH
+	)
+		return false;
 	if (isMachineTerminalTool(tool))
 		return (
 			grant.tool === "terminal_open" &&
@@ -259,6 +266,15 @@ export const ListMachineToolGrantsInputSchema = z.strictObject({
 		"Only grants for this machine, named as `list_machines` returns it",
 	),
 	tediId: z.string().min(1).max(200).optional(),
+	/** Ask only for the two current owner's switches for this exact live run. */
+	publishAttempt: z
+		.strictObject({
+			attemptId: z.uuid(),
+			workItemId: z.uuid(),
+			workVersion: z.number().int().positive(),
+			session: z.string().min(1).max(300),
+		})
+		.optional(),
 	includeInactive: z
 		.boolean()
 		.default(false)
@@ -282,7 +298,7 @@ export const CreateMachineToolGrantInputSchema = z
 			.max(MACHINE_GRANT_MAX_COMMANDS)
 			.optional(),
 		tool: MachineGrantToolSchema.optional().describe(
-			"One machine tool, write_tools for every tool that changes files or runs commands (not live terminals), terminal_open to open live terminals and type into the tedi's own ones, or attempt_checkout to let the tedi's assigned tasks change files and run sandboxed commands only in the checkout prepared for each task",
+			"One machine tool, write_tools for file changes and commands, terminal_open for live terminals, attempt_checkout for sandboxed work on assigned tasks, or attempt_publish to also allow the runner to publish checked everyday commits",
 		),
 		command: MachineGrantCommandSchema.optional().describe(
 			"For run_command only: the command, such as `git status`, or `git status:*` to allow arguments after it",
@@ -333,10 +349,11 @@ export const CreateMachineToolGrantInputSchema = z
 	)
 	.refine(
 		(input) =>
-			input.tool !== MACHINE_GRANT_ATTEMPT_CHECKOUT ||
+			(input.tool !== MACHINE_GRANT_ATTEMPT_CHECKOUT &&
+				input.tool !== MACHINE_GRANT_ATTEMPT_PUBLISH) ||
 			input.folder === undefined,
 		{
-			message: "attempt_checkout always uses the task's own checkout",
+			message: "Assigned-task grants always use the task's own checkout",
 			path: ["folder"],
 		},
 	)

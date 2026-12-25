@@ -148,6 +148,10 @@ export async function revokeMachineToolGrant(
 		orgId: string;
 		id: string;
 		assignmentId?: string;
+		assignedTaskSwitch?: Pick<
+			MachineToolGrantRow,
+			"machineName" | "granteeType" | "granteeId" | "tool"
+		>;
 		revokedBy: string;
 		at: string;
 	},
@@ -158,9 +162,17 @@ export async function revokeMachineToolGrant(
 		.where(
 			and(
 				eq(grants.orgId, params.orgId),
-				params.assignmentId
-					? eq(grants.assignmentId, params.assignmentId)
-					: eq(grants.id, params.id),
+				params.assignedTaskSwitch
+					? and(
+							sql`lower(${grants.machineName}) = ${params.assignedTaskSwitch.machineName.toLowerCase()}`,
+							eq(grants.granteeType, params.assignedTaskSwitch.granteeType),
+							eq(grants.granteeId, params.assignedTaskSwitch.granteeId),
+							eq(grants.tool, params.assignedTaskSwitch.tool),
+							sql`exists (select 1 from ${grants} target where target.org_id = ${params.orgId} and target.id = ${params.id} and target.revoked_at is null)`,
+						)
+					: params.assignmentId
+						? eq(grants.assignmentId, params.assignmentId)
+						: eq(grants.id, params.id),
 				isNull(grants.revokedAt),
 			),
 		)

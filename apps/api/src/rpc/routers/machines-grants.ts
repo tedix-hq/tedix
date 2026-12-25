@@ -1,5 +1,7 @@
 import { MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS } from "@tedix/api-contract/schemas/machine-constants";
 import {
+	MACHINE_GRANT_ATTEMPT_CHECKOUT,
+	MACHINE_GRANT_ATTEMPT_PUBLISH,
 	MACHINE_ISOLATED_COMMAND_GRANT,
 	machinePermissionProfiles,
 } from "@tedix/api-contract/schemas/machine-grants";
@@ -11,6 +13,7 @@ import {
 	revokeMachineToolGrant,
 } from "@tedix/db/queries/machine-grants";
 import { listMachines } from "@tedix/db/queries/machines/reports";
+import { listPublishAttemptGrants } from "@tedix/db/queries/machines/attempt-checkout";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toMachineToolGrant } from "../../services/machine-grants";
 import { machineOwner } from "../../services/machine-owner";
@@ -81,6 +84,24 @@ export const listGrantsProcedure = machinesOs.listGrants
 			return { grants: [] };
 		const machine = enrolledMachine ?? wanted;
 		const at = new Date().toISOString();
+		if (input.publishAttempt) {
+			if (!machine || input.includeInactive) return { grants: [] };
+			const owner = await machineOwner(context, orgId, machine);
+			if (
+				!owner ||
+				(actor.type === "user" && owner.id !== actor.id && !actor.admin)
+			)
+				return { grants: [] };
+			const rows = await listPublishAttemptGrants(context.db, {
+				...input.publishAttempt,
+				orgId,
+				machineName: machine,
+				at,
+				ownerId: owner.id,
+				...(input.tediId ? { tediId: input.tediId } : {}),
+			});
+			return { grants: rows.map((grant) => toMachineToolGrant(grant, at)) };
+		}
 		const rows = await listMachineToolGrants(context.db, {
 			orgId,
 			at,
@@ -267,6 +288,10 @@ export const revokeGrantProcedure = machinesOs.revokeGrant
 		const revoked = await revokeMachineToolGrant(context.db, {
 			orgId,
 			id: existing.id,
+			...(existing.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT ||
+			existing.tool === MACHINE_GRANT_ATTEMPT_PUBLISH
+				? { assignedTaskSwitch: existing }
+				: {}),
 			...(input.entireAssignment && existing.assignmentId
 				? { assignmentId: existing.assignmentId }
 				: {}),

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
 	MACHINE_GRANT_ATTEMPT_CHECKOUT,
+	MACHINE_GRANT_ATTEMPT_PUBLISH,
 	type MachineToolGrant,
 } from "@tedix/api-contract/schemas/machine-grants";
 import { LoadError } from "@/components/kumo/alert";
@@ -41,7 +42,9 @@ export function MachineGrantsPanel({
 	);
 	const [ownCheckout, toolGrants] = [true, false].map((own) =>
 		(grants.data?.grants ?? []).filter(
-			(grant) => (grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT) === own,
+			(grant) =>
+				grant.tool !== MACHINE_GRANT_ATTEMPT_PUBLISH &&
+				(grant.tool === MACHINE_GRANT_ATTEMPT_CHECKOUT) === own,
 		),
 	) as [MachineToolGrant[], MachineToolGrant[]];
 	return (
