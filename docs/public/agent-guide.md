@@ -334,11 +334,12 @@ origin, not the truth of user-authored content or permission to execute work.
 
 For a recap, open **Work → Insights** or discover `work.list_activity`.
 Pass `insights` with UTC timestamps `from` (inclusive) and `until` (exclusive),
-up to 32 days apart. Select `eventTypes` such as `attempt.started`,
-`work.landed`, `work.went_live`, `work.completed`, `work.review_failed` and
-`work.reopened`. Set `limit: 1` for one supporting record. Read `insightTotals`
-for the full period and use `insights` for the twelve chart intervals.
-An item can appear several times. A closure alone does not prove a release.
+up to 32 days apart. Leave `eventTypes` out to get all six Desktop cards in
+`insightCards`, including zeros. For whole UTC days, use `insightReportUrl` to
+open the report in Desktop with the same dates, project, goal and actor.
+Set `limit: 1` for one supporting record; the totals still cover the full range.
+Pass `eventTypes` to count only selected events and use `insightTotals` for
+event types that have no Desktop card. An item can appear several times.
 Scope the report with `projectId`, `objectiveId` or `insights.actorId`.
 Each reader sees the records their account can access.
 

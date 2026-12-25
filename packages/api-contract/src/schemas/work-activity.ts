@@ -85,6 +85,15 @@ export const WorkActivityEventSchema = z.object({
 });
 export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
 
+export const WORK_INSIGHT_METRICS = {
+	"work.went_live": "Work marked live",
+	"work.landed": "Changes landed",
+	"work.completed": "Tasks closed",
+	"attempt.started": "Runs started",
+	"work.review_failed": "Reviews failed",
+	"work.reopened": "Tasks reopened",
+} as const;
+
 const InsightRangeSchema = z
 	.strictObject({
 		from: z.iso.datetime(),
@@ -99,7 +108,7 @@ const InsightRangeSchema = z
 export const ListWorkActivityInputSchema = z
 	.object({
 		insights: InsightRangeSchema.optional().describe(
-			"On-demand Work Insights. UTC from inclusive, until exclusive, up to 32 days. Use insightTotals for exact event counts before the evidence page limit, including zeroes for requested eventTypes. Use insights only for charting 12 equal time buckets. Filter by actorId, projectId, objectiveId or eventTypes. work.landed means committed, work.went_live means deployed, work.completed means closed. Counts are events, not unique items.",
+			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
 		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z
@@ -130,7 +139,13 @@ export const ListWorkActivityInputSchema = z
 			),
 		// Capped: passed straight into an unchunked inArray; keep well under D1's
 		// 100 bound-param limit.
-		eventTypes: z.array(z.string().max(100)).max(50).optional(),
+		eventTypes: z
+			.array(z.string().max(100))
+			.max(50)
+			.optional()
+			.describe(
+				"Optional event filter. Omit for all six Work Insights cards. A nonempty list limits the cards to matching types; insightTotals also includes any other requested types, with zeros.",
+			),
 		limit: z.number().int().min(1).max(300).optional(),
 	})
 	// Strict for the same reason the Work Item list is: a dropped filter is
@@ -147,6 +162,22 @@ export const ListWorkActivityInputSchema = z
 export type ListWorkActivityInput = z.infer<typeof ListWorkActivityInputSchema>;
 
 export const ListWorkActivityResultSchema = z.object({
+	insightCards: z
+		.array(
+			z.object({
+				eventType: z.string(),
+				label: z.string(),
+				count: z.number().int().nonnegative(),
+			}),
+		)
+		.optional()
+		.describe("The named Desktop Work Insights totals, including zeros."),
+	insightReportUrl: z
+		.url()
+		.optional()
+		.describe(
+			"Desktop Work Insights overview for the same whole UTC days, project, goal and actor. Omitted when Desktop cannot represent the range or Work Item scope. The overview shows all six cards.",
+		),
 	insightTotals: z
 		.array(
 			z.object({

@@ -17,7 +17,7 @@ import {
 } from "./kumo/select";
 import { WorkReadFailure } from "./work-surface-primitives";
 
-import { metrics } from "@/lib/work-insight-metrics";
+import { WORK_INSIGHT_METRICS as metrics } from "@tedix/api-contract/schemas/work-activity";
 import { useInsightDevice } from "./work-insight-watch";
 const periods = {
 	visit: "Since last visit",

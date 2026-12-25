@@ -104,7 +104,7 @@ export function tedixMcpAITools(
 		}),
 		tedix_mcp_call_tool: tool({
 			description:
-				"Default for one known MCP tool call. Use the exact callable and JSON arguments from its parameter schema. For Work Insights or a progress recap, look for work.list_activity with insights {from, until} in UTC. Read insightTotals, even with limit 1. Event types: attempt.started, work.landed, work.went_live, work.completed, work.review_failed, work.reopened. Link a UTC date range at /work?tab=insights&period=custom&from=YYYY-MM-DD&until=YYYY-MM-DD (inclusive dates in the link, exclusive until timestamp in the API).",
+				"Default for one known MCP tool call. Use the exact callable and JSON arguments from its parameter schema. For Work Insights or a progress recap, look for work.list_activity with insights {from, until} in UTC. For the six Desktop totals, omit eventTypes and report every insightCards label and count, including zeros. Use insightReportUrl as returned. A limit of 1 still returns the exact totals.",
 			inputSchema: z.object({
 				callable: z
 					.string()

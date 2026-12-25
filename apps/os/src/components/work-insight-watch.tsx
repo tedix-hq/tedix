@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
 import { workHomeSearch, type WorkHomeSearch } from "@/lib/work-home-search";
-import { metrics } from "@/lib/work-insight-metrics";
+import { WORK_INSIGHT_METRICS as metrics } from "@tedix/api-contract/schemas/work-activity";
 import { Button } from "./kumo/button";
 import { toast } from "./kumo/toast";
 

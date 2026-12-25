@@ -1,5 +1,10 @@
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import {
+	type ListWorkActivityInput,
+	WORK_INSIGHT_METRICS,
+} from "@tedix/api-contract/schemas/work-activity";
 import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health/report";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getWorkGraphHealth } from "@tedix/db/queries/work-graph-health";
 import { runWorkGraphSteward } from "@tedix/db/queries/work-graph-steward";
 import {
@@ -8,6 +13,9 @@ import {
 } from "@tedix/db/queries/work-item-sources/reads";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
+import { buildSurfaceUrl } from "@tedix/tenant-directory";
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
+import type { BaseContext } from "../../context";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
 import { hasRequiredScope } from "../../orpc-authorization";
@@ -130,6 +138,57 @@ export const listWorkItemSourcesProcedure = authOs.listWorkItemSources.handler(
 	},
 );
 
+async function insightReportUrl(
+	context: BaseContext,
+	orgId: string,
+	{ insights, projectId, objectiveId, workItemId }: ListWorkActivityInput,
+) {
+	if (!insights || workItemId || (insights.actorId?.length ?? 0) > 200)
+		return undefined;
+	const day = 86_400_000;
+	const from = Date.parse(insights.from);
+	const until = Date.parse(insights.until);
+	// Desktop's custom range accepts whole UTC dates, with an inclusive end.
+	if (from % day !== 0 || until % day !== 0) return undefined;
+
+	const organization = await getOrganizationById(context.db, orgId);
+	const origin = buildSurfaceUrl("os", organization?.slug, {
+		platformDomain: platformDomain(context.env),
+	});
+	if (!origin) return undefined;
+	const report = new URL("/work", origin);
+	report.searchParams.set("tab", "insights");
+	report.searchParams.set("period", "custom");
+	report.searchParams.set("from", new Date(from).toISOString().slice(0, 10));
+	report.searchParams.set(
+		"until",
+		new Date(until - day).toISOString().slice(0, 10),
+	);
+	if (projectId) report.searchParams.set("project", projectId);
+	if (objectiveId) report.searchParams.set("goal", objectiveId);
+	if (insights.actorId)
+		report.searchParams.set("actor", JSON.stringify(insights.actorId));
+	return report.href;
+}
+
+function buildInsightCards(
+	totals: { eventType: string; count: number }[],
+	eventTypes?: string[],
+) {
+	const counts = new Map(
+		totals.map(({ eventType, count }) => [eventType, count]),
+	);
+	return Object.entries(WORK_INSIGHT_METRICS)
+		.filter(
+			([eventType]) => !eventTypes?.length || eventTypes.includes(eventType),
+		)
+		.map(([eventType, label]) => ({
+			eventType,
+			label,
+			count: counts.get(eventType) ?? 0,
+		}));
+}
+
 export const listActivityProcedure = authOs.listActivity.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
@@ -148,6 +207,15 @@ export const listActivityProcedure = authOs.listActivity.handler(
 		});
 		return {
 			...result,
+			...(result.insightTotals
+				? {
+						insightCards: buildInsightCards(
+							result.insightTotals,
+							input.eventTypes,
+						),
+						insightReportUrl: await insightReportUrl(context, orgId, input),
+					}
+				: {}),
 			events: result.events.map(({ workItemStatus, ...event }) => ({
 				...event,
 				workItemDisposition: workItemStatus,
