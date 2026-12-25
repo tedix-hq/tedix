@@ -11,8 +11,10 @@
  * one catalog that says which chunks a read has to open.
  *
  * Readers use `createR2ParquetLogArchiveSource(bucket)` (always wrapped with
- * `createTenantLogArchiveReader`) so unverified or mismatched partitions are
- * never served and cross-tenant reads are rejected.
+ * `createTenantLogArchiveReader`) so cross-tenant reads are rejected. A
+ * manifest is written last and is the only record that its rows left the
+ * database, so a read that needs a missing or altered object fails instead of
+ * returning fewer rows.
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -27,6 +29,7 @@ import {
 	type D1RetentionTableSpec,
 	getD1RetentionTableSpec,
 } from "@tedix/db/queries/d1-retention-tables";
+import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { type D1RetentionRow } from "@tedix/db/queries/d1-retention-rows";
 import {
 	hydrateRetentionArchiveRow,
@@ -123,6 +126,15 @@ export async function writeR2ParquetArchivePartition(params: {
 		partition.month,
 		partition.name,
 	);
+	const receiptKey = pgArchiveReceiptKey(
+		spec.tableName,
+		ownerId,
+		partition.month,
+		partition.name,
+	);
+	// A repeated run may hold other rows than the attempt before it. Withdraw
+	// that receipt first, or readers fail on it if this run stops halfway.
+	await bucket.delete(receiptKey);
 	const written = await bucket.put(objectKey, bytes, {
 		sha256: digest,
 		httpMetadata: {
@@ -180,12 +192,6 @@ export async function writeR2ParquetArchivePartition(params: {
 		);
 	}
 
-	const receiptKey = pgArchiveReceiptKey(
-		spec.tableName,
-		ownerId,
-		partition.month,
-		partition.name,
-	);
 	const receiptBytes = new TextEncoder().encode(
 		JSON.stringify(archivePartition),
 	);
@@ -249,7 +255,7 @@ function normalizeBoundForCompare(
 	return bound;
 }
 
-/** One readable Parquet object, with its catalog position when it has one. */
+/** One published Parquet object, with its catalog position when it has one. */
 interface ArchiveEntry {
 	partition: LogArchivePartition;
 	catalog?: LogArchiveCatalog;
@@ -259,18 +265,17 @@ interface ArchiveEntry {
 	upper: string;
 }
 
+/** The archive holds rows this read needs but cannot return. */
+function unreadable(key: string, reason: string): Error {
+	return new Error(`Log archive object ${reason}: ${key}`);
+}
+
 function parseReceiptManifest(
 	key: string,
 	scope: LogArchiveScope,
 	text: string,
 ): ArchiveEntry[] {
-	let parsed: LogArchivePartition;
-	try {
-		parsed = JSON.parse(text) as LogArchivePartition;
-	} catch {
-		// Ignore corrupt manifests; logArchiveRemovalBlocker never admits them.
-		return [];
-	}
+	const parsed = JSON.parse(text) as LogArchivePartition;
 	if (
 		parsed?.table !== scope.table ||
 		parsed.ownerId !== scope.ownerId ||
@@ -285,13 +290,12 @@ function parseReceiptManifest(
 		parsed.objectKey !==
 			pgArchiveObjectKey(scope.table, scope.ownerId, parsed.month, parsed.id)
 	)
-		return [];
+		throw unreadable(key, "does not match its path");
 	return [
 		{ partition: parsed, position: 0, lower: parsed.from, upper: parsed.to },
 	];
 }
 
-/** A catalog stands for a whole month, so a bad one fails the read instead of hiding it. */
 function parseCatalog(
 	key: string,
 	scope: LogArchiveScope,
@@ -304,7 +308,7 @@ function parseCatalog(
 		catalog.ownerId !== scope.ownerId ||
 		logArchiveCatalogKey(catalog) !== key
 	)
-		throw new Error(`Invalid log archive catalog: ${key}`);
+		throw unreadable(key, "does not match its path");
 	return catalog.chunks.map(({ min, max }, position) => ({
 		partition: logArchiveChunkPartition(catalog, position),
 		catalog,
@@ -317,9 +321,14 @@ function parseCatalog(
 /**
  * Create a tenant-enforced `LogArchiveSource` backed by R2 Parquet partitions
  * written by `writeR2ParquetArchivePartition` or the sealed-database converter.
+ *
+ * `attachedPartitions` lists the logs databases the caller still reads. Their
+ * converted archives stay out of use until the binding is removed, so the same
+ * rows are not counted twice and an unfinished upload cannot fail a read.
  */
 export function createR2ParquetLogArchiveSource(
 	bucket: R2Bucket,
+	attachedPartitions: () => Promise<readonly string[]> = async () => [],
 	authorize: LogArchiveAuthorizer = () => {},
 ): LogArchiveSource {
 	// Every page lists the directory again, so new archives show at once. Only
@@ -335,11 +344,16 @@ export function createR2ParquetLogArchiveSource(
 		if (!entries) {
 			entries = (async () => {
 				const object = await bucket.get(key);
-				if (!object) return [];
+				if (!object) throw unreadable(key, "is missing");
 				const parse = key.endsWith(LOG_ARCHIVE_CATALOG_SUFFIX)
 					? parseCatalog
 					: parseReceiptManifest;
-				return parse(key, scope, await object.text());
+				const parsed = parse(key, scope, await object.text());
+				for (const { partition } of parsed) {
+					const blocker = logArchiveRemovalBlocker(partition);
+					if (blocker) throw unreadable(key, `is not valid (${blocker})`);
+				}
+				return parsed;
 			})();
 			manifests.set(version, entries);
 			entries.catch(() => manifests.delete(version));
@@ -350,21 +364,39 @@ export function createR2ParquetLogArchiveSource(
 	const listEntries = async (
 		scope: LogArchiveScope,
 		range: LogArchiveRange = {},
-	): Promise<ArchiveEntry[]> => {
+	): Promise<{ entries: ArchiveEntry[]; storedKeys: Set<string> }> => {
 		const prefix = `${PG_ARCHIVE_PREFIX}${scope.table}/${encodeURIComponent(scope.ownerId)}/`;
 		const entries: ArchiveEntry[] = [];
+		const storedKeys = new Set<string>();
+		let attached: readonly string[] | undefined;
 		let cursor: string | undefined;
 		do {
 			const listed = await bucket.list({ prefix, cursor });
-			const objects = listed.objects.filter(({ key }) => {
+			const objects: R2Object[] = [];
+			for (const object of listed.objects) {
+				const { key } = object;
+				storedKeys.add(key);
 				const month = key.slice(prefix.length, prefix.length + 7);
-				return (
-					(key.endsWith(".receipt.json") ||
-						key.endsWith(LOG_ARCHIVE_CATALOG_SUFFIX)) &&
-					(!range.from || month >= range.from.slice(0, 7)) &&
-					(!range.to || month <= range.to.slice(0, 7))
-				);
-			});
+				if (
+					(range.from && month < range.from.slice(0, 7)) ||
+					(range.to && month > range.to.slice(0, 7))
+				)
+					continue;
+				if (key.endsWith(LOG_ARCHIVE_CATALOG_SUFFIX)) {
+					attached ??= await attachedPartitions();
+					const inUse = attached.some(
+						(id) =>
+							key ===
+							logArchiveCatalogKey({
+								...scope,
+								month,
+								source: encodeURIComponent(id),
+							}),
+					);
+					if (inUse) continue;
+				} else if (!key.endsWith(".receipt.json")) continue;
+				objects.push(object);
+			}
 			for (let i = 0; i < objects.length; i += 16)
 				entries.push(
 					...(
@@ -377,11 +409,14 @@ export function createR2ParquetLogArchiveSource(
 				);
 			cursor = listed.truncated ? listed.cursor : undefined;
 		} while (cursor);
-		return entries.filter(
-			({ partition }) =>
-				!(range.to && partition.from >= range.to) &&
-				!(range.from && partition.to <= range.from),
-		);
+		return {
+			entries: entries.filter(
+				({ partition }) =>
+					!(range.to && partition.from >= range.to) &&
+					!(range.from && partition.to <= range.from),
+			),
+			storedKeys,
+		};
 	};
 
 	/** Chunks a catalog's key object records for the filtered IDs, or null when it has none to look up. */
@@ -454,14 +489,14 @@ export function createR2ParquetLogArchiveSource(
 
 	const rawSource: LogArchiveSource = {
 		async listPartitions(scope, range) {
-			return (await listEntries(scope, range))
+			return (await listEntries(scope, range)).entries
 				.map(({ partition }) => partition)
 				.sort(
 					(a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id),
 				);
 		},
 		async receipt(partition) {
-			const entry = (await listEntries(partition, partition)).find(
+			const entry = (await listEntries(partition, partition)).entries.find(
 				(candidate) => candidate.partition.id === partition.id,
 			);
 			return entry?.partition.receipt ?? null;
@@ -486,11 +521,12 @@ export function createR2ParquetLogArchiveSource(
 			const toBound = normalizeBoundForCompare(partSpec, request.to);
 			const requested =
 				request.partitionIds && new Set<string>(request.partitionIds);
-			const selected = (
-				await listEntries(request, { from: fromBound, to: toBound })
-			).filter(
+			const { entries, storedKeys } = await listEntries(request, {
+				from: fromBound,
+				to: toBound,
+			});
+			const selected = entries.filter(
 				({ partition, lower, upper }) =>
-					logArchiveRemovalBlocker(partition) === null &&
 					(!requested || requested.has(partition.id)) &&
 					!(toBound && lower > toBound) &&
 					!(fromBound && upper < fromBound),
@@ -543,26 +579,32 @@ export function createR2ParquetLogArchiveSource(
 					(desc
 						? lower > parsedCursor.timestamp
 						: upper < parsedCursor.timestamp);
-				const counted =
-					!request.withTotal ||
-					(matches !== undefined &&
-						(!fromBound || lower >= fromBound) &&
-						(!toBound || upper <= toBound));
-				if (counted && request.withTotal) total += matches!;
-				if (counted && (settled || beforeCursor)) {
-					if (settled && !request.withTotal) break;
+				if (!request.withTotal) {
+					if (settled) break;
+					if (beforeCursor) continue;
+				}
+				// From here on the answer includes this object's rows, opened or not.
+				if (!storedKeys.has(part.objectKey))
+					throw unreadable(part.objectKey, "is missing");
+				const expected =
+					(!fromBound || lower >= fromBound) && (!toBound || upper <= toBound)
+						? matches
+						: undefined;
+				if (expected !== undefined && (settled || beforeCursor)) {
+					total += expected;
 					continue;
 				}
 
 				const obj = await bucket.get(part.objectKey);
-				if (!obj) continue;
+				if (!obj) throw unreadable(part.objectKey, "is missing");
 				const bytes = new Uint8Array(await obj.arrayBuffer());
-				const actualDigest = `sha256:${await sha256Hex(bytes)}`;
-				if (part.receipt?.checksum !== actualDigest) continue;
+				if (part.receipt?.checksum !== `sha256:${await sha256Hex(bytes)}`)
+					throw unreadable(part.objectKey, "does not match its checksum");
 
 				const decoded = decodeParquet(bytes);
 				if (decoded.rows.length !== part.rowCount)
-					throw new Error("Archive row count does not match its receipt");
+					throw unreadable(part.objectKey, "does not match its row count");
+				let found = 0;
 				for (const raw of decoded.rows) {
 					if (
 						partSpec.tenantScope === "organization" &&
@@ -580,7 +622,7 @@ export function createR2ParquetLogArchiveSource(
 						)
 					)
 						continue;
-					if (!counted) total++;
+					found++;
 					if (parsedCursor) {
 						const cmp =
 							compareText(ts, parsedCursor.timestamp) ||
@@ -589,6 +631,9 @@ export function createR2ParquetLogArchiveSource(
 					}
 					matched.push({ ts, id, raw });
 				}
+				if (expected !== undefined && found !== expected)
+					throw unreadable(part.objectKey, "does not match its catalog");
+				total += found;
 				if (matched.length > limit) {
 					sortPage();
 					matched.length = limit + 1;
@@ -619,7 +664,17 @@ export function createR2ParquetLogArchiveSource(
 export function configureApiLogArchive(db: DbClient, env: CloudflareEnv): void {
 	const stores = getLogStores(db);
 	if (!env.TEDI_R2_BUCKET || stores?.archives?.length) return;
-	const archives = [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)];
+	const attachedPartitions = async () => {
+		const rows = await Promise.all(
+			(getLogStores(db)?.partitions ?? []).map((partition) =>
+				readLogPartition(partition.db),
+			),
+		);
+		return rows.flatMap((row) => (row ? [row.id] : []));
+	};
+	const archives = [
+		createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET, attachedPartitions),
+	];
 	if (stores) configureLogArchives(db, archives);
 	else configureLogStore(db, env, archives, postgresClientView(db));
 }

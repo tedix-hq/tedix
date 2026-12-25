@@ -42,6 +42,7 @@ import {
 	retentionPartitionMonth,
 	retentionPartitionOfStatement,
 } from "@tedix/db/schema-pg/retention-partitions";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
 import {
@@ -53,6 +54,7 @@ import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { runD1Retention } from "./d1-retention-archive";
 import {
+	configureApiLogArchive,
 	createR2ParquetLogArchiveSource,
 	pgArchiveObjectKey,
 	pgArchiveReceiptKey,
@@ -106,6 +108,9 @@ function createMemoryR2() {
 			};
 			const body = entry.body.slice(offset, offset + length);
 			return toR2Object(key, { ...entry, body });
+		},
+		async delete(key: string) {
+			store.delete(key);
 		},
 		async list({ prefix = "" } = {}) {
 			const objects = [...store.entries()]
@@ -254,7 +259,7 @@ async function archiveSealedSources(
 			).toString(),
 		);
 	convert("build");
-	const { bucket } = createMemoryR2();
+	const { bucket, store } = createMemoryR2();
 	const keys = readdirSync(output, { recursive: true, encoding: "utf8" });
 	for (const key of keys)
 		if (key.startsWith("pg-archive/") && /\.(json|keys|parquet)$/.test(key))
@@ -269,6 +274,7 @@ async function archiveSealedSources(
 	return {
 		db,
 		bucket,
+		store,
 		snapshots,
 		output,
 		keys,
@@ -279,8 +285,8 @@ async function archiveSealedSources(
 it("reads both disconnected sources for exact receipts, billing and paged daily exports", async () => {
 	const organizationId = "org-alpha";
 	const periodEnd = "2026-06-13T00:00:00.000Z";
-	const { db, output, keys, verify } = await archiveSealedSources(
-		(sqlite, source) => {
+	const { db, bucket, store, snapshots, output, keys, verify } =
+		await archiveSealedSources((sqlite, source) => {
 			const id = source === "source-one" ? "A" : "a";
 			sqlite
 				.prepare("INSERT INTO audit_metadata_refs VALUES (?, 'ref', 'app', ?)")
@@ -319,8 +325,7 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 				`end-${id}`,
 				periodEnd,
 			);
-		},
-	);
+		});
 	expect(verify().objects).toBe(14);
 	for (const extension of [".parquet", ".keys", ".catalog.json"]) {
 		const file = join(
@@ -391,12 +396,35 @@ it("reads both disconnected sources for exact receipts, billing and paged daily 
 			})
 		).map((row) => row.id),
 	).toEqual(["A"]);
+
+	// While a source is still bound, its uploaded archive must neither count its
+	// rows again nor fail its reads.
+	const sqlite = new DatabaseSync(snapshots[0]!, { readOnly: true });
+	onTestFinished(() => sqlite.close());
+	const env = { LOGS_DB_1: createD1Facade(sqlite), TEDI_R2_BUCKET: bucket };
+	configureLogStore(db, env, [], postgresClientView(db));
+	configureApiLogArchive(db, env as unknown as CloudflareEnv);
+	const damageCatalog = (source: string) =>
+		bucket.put(
+			[...store.keys()].find(
+				(key) =>
+					key.includes("/audit_events/") &&
+					key.endsWith(`${source}.catalog.json`),
+			)!,
+			"damaged",
+		);
+	await damageCatalog("source-one");
+	const overlapping = await searchAuditEvents(db, { ...request, limit: 10 });
+	expect(overlapping.total).toBe(2);
+	expect(overlapping.data.map(({ id }) => id).sort()).toEqual(["A", "a"]);
+	await damageCatalog("source-two");
+	await expect(searchAuditEvents(db, request)).rejects.toThrow();
 });
 
 it("opens only the chunks a page, filter, range or exact ID needs", async () => {
 	const organizationId = "org-alpha";
 	// Three chunks per source and month, with the two sources' times interleaved.
-	const { db, bucket, snapshots } = await archiveSealedSources(
+	const { db, bucket, store, snapshots } = await archiveSealedSources(
 		(sqlite, source) => {
 			const shift = source === "source-one" ? 0 : 1;
 			for (const month of ["2026-08", "2026-09"])
@@ -550,6 +578,65 @@ it("opens only the chunks a page, filter, range or exact ID needs", async () => 
 	// Two chunks for the busy agent, then the two that hold the single rows.
 	expect(opened()).toBeLessThanOrEqual(5);
 
+	// Losing or altering any published object fails each read that needs it,
+	// also when only the chunk's catalog count would have entered the answer.
+	const august = {
+		organizationId,
+		startDate: "2026-08-01T00:00:00.000Z",
+		endDate: "2026-08-31T23:59:59.000Z",
+		limit: 5,
+	};
+	const september = {
+		...august,
+		startDate: "2026-09-01T00:00:00.000Z",
+		endDate: "2026-09-30T23:59:59.000Z",
+	};
+	const chunk = [...store.keys()].find(
+		(key) =>
+			key.includes("/audit_events/") && key.endsWith("2026-08-0.parquet"),
+	)!;
+	const catalog = [...store.keys()].find(
+		(key) => key.includes("/2026-08/") && key.endsWith(".catalog.json"),
+	)!;
+	const oldest = original("1").at(-1)!;
+	for (const key of [chunk, catalog]) {
+		const intact = store.get(key)!;
+		const damages: (() => unknown)[] = [
+			() => bucket.put(key, "damaged"),
+			...(key === chunk
+				? [() => store.delete(key)]
+				: [
+						() =>
+							bucket.put(
+								key,
+								new TextDecoder()
+									.decode(intact.body)
+									.replace(/"verifiedAt":"[^"]*"/, '"verifiedAt":""'),
+							),
+					]),
+		];
+		for (const damage of damages) {
+			await damage();
+			await expect(
+				readAuditDailyExportPage(db, {
+					...august,
+					cursor: { timestamp: "2026-08-01T00:01:01.000Z", id: "~" },
+				}),
+			).rejects.toThrow();
+			await expect(
+				readAuditEventById(db, organizationId, oldest),
+			).rejects.toThrow();
+			expect((await searchAuditEvents(db, september)).total).toBe(22_000);
+			store.set(key, intact);
+		}
+	}
+	store.delete(chunk);
+	// The first page never opens the lost chunk, but its total includes it.
+	await expect(searchAuditEvents(db, august)).rejects.toThrow(
+		`Log archive object is missing: ${chunk}`,
+	);
+	expect(await readAuditDailyExportPage(db, august)).toHaveLength(5);
+
 	// A damaged ID index fails the lookup instead of reporting the row absent.
 	const { objects } = await bucket.list();
 	for (const { key } of objects)
@@ -620,7 +707,7 @@ async function createRetentionFixture() {
 }
 
 describe("Postgres retention to R2", () => {
-	it("drops archived partitions, keeps guarded rows, and serves only verified tenant archives", async () => {
+	it("drops archived partitions, keeps guarded rows, and fails reads of altered or lost archives", async () => {
 		const { pg, bucket, store, run } = await createRetentionFixture();
 		await run();
 
@@ -683,9 +770,14 @@ describe("Postgres retention to R2", () => {
 			parquetKey,
 			encodeParquet(columns, rows, { replaced: "true" }),
 		);
-		expect((await readAudit("org-alpha")).data.map(({ id }) => id)).toEqual([
-			"audit-live-alpha",
-		]);
+		await expect(readAudit("org-alpha")).rejects.toThrow(
+			`Log archive object does not match its checksum: ${parquetKey}`,
+		);
+		store.delete(parquetKey);
+		await expect(readAudit("org-alpha")).rejects.toThrow(
+			`Log archive object is missing: ${parquetKey}`,
+		);
+		expect((await readAudit("org-beta")).total).toBe(1);
 	});
 
 	it.each([

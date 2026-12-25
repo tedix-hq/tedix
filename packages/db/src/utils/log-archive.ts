@@ -100,6 +100,9 @@ export interface LogArchiveSource {
 	 * Read one page. Implementations MUST apply the same tenant scope, time
 	 * range, filters, cursor, and order as the Postgres readers, and MUST NOT
 	 * return rows for a partition whose receipt is missing or does not verify.
+	 * They MUST reject when a published partition the answer depends on, also
+	 * for `total`, is missing or altered: the archive is then the only copy, and
+	 * a shorter page would look complete.
 	 */
 	readPage<T = Record<string, unknown>>(
 		request: LogArchiveReadRequest,
