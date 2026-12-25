@@ -243,8 +243,11 @@ export async function resolveRpcToolTedi(
 	// Enforcement has already run with the injected value; org-scoped
 	// home-mirror tools on tedi-prefixed surfaces (cto.create_work_item and
 	// siblings) were 100% unreachable without this.
+	// Work comments derive their author from the verified caller in the RPC
+	// headers, even when an aggregate tool supplies a tediId in static params.
 	if (
 		omitAggregateTediId ||
+		(transport === "rpc" && endpoint === "workItems/addComment") ||
 		(!tediIdFromTrustedAggregate &&
 			!schemaAccepts(ctx.toolInputSchema, "tediId", endpoint))
 	) {

@@ -1,5 +1,9 @@
+import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { ZodType } from "zod";
+import { buildAggregateTediTools } from "./aggregate-tedis";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { ToolHandler } from "./handler";
 import type { ToolExecutionContext } from "./handler-types";
@@ -37,6 +41,34 @@ function ctx(
 		},
 	};
 }
+
+it("posts an aggregate Work comment with the author in the headers only", async () => {
+	const tool = buildAggregateTediTools(
+		[{ slug: "support", tediId: "selected_tedi", organizationId: "org_1" }],
+		{ MCP_URL: "https://mcp.example.test" } as CloudflareEnv,
+	).find(({ toolId }) => toolId === "support__add_work_item_comment");
+	expect(tool).toBeDefined();
+	const input = {
+		id: "e6b2feb1-18fa-4014-88a9-d031859e5b2c",
+		body: "Daily scorecard",
+		metadata: { factory: "support" },
+	};
+	const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+	const context = {
+		...ctx(tool!.config!, apiFetch),
+		toolId: tool!.toolId,
+		toolInputSchema: tool!.inputSchema!,
+	};
+
+	await new ToolHandler().execute(input, context);
+
+	const [request] = apiFetch.mock.calls[0]!;
+	expect(new URL(request.url).pathname).toBe("/rpc/workItems/addComment");
+	expect(request.headers.get("X-Tedix-Tedi-Id")).toBe("tedi_1");
+	const { json } = await request.json<{ json: unknown }>();
+	const schema = procedureInputSchema(workItemsContract.addComment) as ZodType;
+	expect(schema.parse(json)).toEqual(input);
+});
 
 it.each([
 	{
