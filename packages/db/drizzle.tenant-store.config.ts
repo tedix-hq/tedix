@@ -12,7 +12,6 @@ export default defineConfig({
 		"./src/tenant-store/schema.ts",
 		"./src/tenant-store/memory-schema/*.ts",
 		"./src/tenant-store/outputs-schema.ts",
-		"./src/tenant-store/skill-collaboration-schema.ts",
 	],
 	out: "./tenant-store-drizzle",
 	dialect: "sqlite",

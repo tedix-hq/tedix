@@ -4,6 +4,7 @@ import { migrateWorkspaceSchema } from "./workspace-schema";
 /** Adapt the object's synchronous SQLite and KV, then migrate atomically. */
 export function initializeWorkspaceStorage(
 	storage: DurableObjectStorage,
+	facets?: DurableObjectFacets,
 ): WorkspaceStorage {
 	const store: WorkspaceStorage = {
 		exec<T>(sql: string, ...params: unknown[]) {
@@ -25,6 +26,16 @@ export function initializeWorkspaceStorage(
 		},
 		deleteKeysWithPrefix(prefix: string) {
 			for (const [key] of storage.kv.list({ prefix })) storage.kv.delete(key);
+		},
+		listKeys(prefix: string, limit: number) {
+			return Array.from(storage.kv.list({ prefix, limit }), ([key]) => key);
+		},
+		deleteFacet(name: string) {
+			try {
+				facets?.delete(name);
+			} catch {
+				// The child store stays; clean-up never stops the object from starting.
+			}
 		},
 	};
 	storage.transactionSync(() => migrateWorkspaceSchema(store));

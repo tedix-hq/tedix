@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vite-plus/test";
+import { dropLeftoverTables } from "../../src/leftover-tables";
 import type { PiRuntimeFixture } from "./worker";
 
 const projection = (revision: number) => ({
@@ -79,4 +80,28 @@ it("checks an owner grant in scratch tables and leaves the tedi's store untouche
 			.map(({ name }) => name),
 	);
 	expect(tables).toEqual([]);
+});
+
+it("drops a removed trial's tables and keeps the rest of the store", async () => {
+	const { PI_TEST } = env as unknown as {
+		PI_TEST: DurableObjectNamespace<PiRuntimeFixture>;
+	};
+	const agent = PI_TEST.get(PI_TEST.idFromName(crypto.randomUUID()));
+	await runInDurableObject(agent, (_instance, state) => {
+		const { sql } = state.storage;
+		const tables = () =>
+			sql
+				.exec<{ name: string }>(
+					"SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
+				)
+				.toArray()
+				.map((row) => row.name);
+		const before = tables();
+		sql.exec(
+			"CREATE TABLE agent_telegram_secret (id TEXT); CREATE TABLE wave_4b1_fixture (id INTEGER)",
+		);
+		dropLeftoverTables(sql);
+		dropLeftoverTables(sql);
+		expect(tables()).toEqual(before);
+	});
 });

@@ -61,7 +61,7 @@ export function wireWorkspaceDo(
 	env: WorkspaceEnv,
 	host: WorkspaceDoHost,
 ) {
-	const store = initializeWorkspaceStorage(ctx.storage);
+	const store = initializeWorkspaceStorage(ctx.storage, ctx.facets);
 	const memory = new SqlMemoryAdapter(store);
 	const memoryCuration = createWorkspaceMemoryCuration(
 		memory,

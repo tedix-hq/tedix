@@ -47,6 +47,7 @@ import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import { ActionReceiptJournal } from "./action-receipts";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
+import { dropLeftoverTables } from "./leftover-tables";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import { validateRuntimeStateChange } from "./runtime-state-validation";
@@ -220,6 +221,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		if (requiresInertReceiver(ctx.storage, ctx.id.toString()))
 			return new InertRuntimeDO(ctx, env) as unknown as AgentTediDO;
 		super(ctx, env);
+		dropLeftoverTables(ctx.storage.sql);
 		this.lifecycle.use(this.tediBrowser);
 		new FacetWakeGate(() => this.facetTurnAdmission.activeCount).install(this);
 	}

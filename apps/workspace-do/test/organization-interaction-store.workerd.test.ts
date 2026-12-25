@@ -212,6 +212,27 @@ test("keeps the original tedi proposal across retries and rejects changes or ano
 	});
 });
 
+test("a store that still holds a removed trial's tables drops them when it starts", async () => {
+	const org = "leftover-tables";
+	const owner = store(org);
+	const leftovers = () =>
+		runInDurableObject(owner, (_instance, state) =>
+			state.storage.sql
+				.exec(
+					"SELECT name FROM sqlite_master WHERE name LIKE 'dispatch_shadow%'",
+				)
+				.toArray(),
+		);
+	await runInDurableObject(owner, (_instance, state) => {
+		state.storage.sql.exec(
+			"CREATE TABLE dispatch_shadow_due (kind TEXT, due_at TEXT); CREATE INDEX dispatch_shadow_due_time ON dispatch_shadow_due (due_at); CREATE TABLE dispatch_shadow_pool (id TEXT PRIMARY KEY)",
+		);
+	});
+	expect(await leftovers()).toHaveLength(3);
+	expect(await owner.readInteraction(org, "none")).toBeNull();
+	expect(await leftovers()).toEqual([]);
+});
+
 test("commits one response and delivery, replays it, and restores exact tenant history", async () => {
 	const owner = store(orgId);
 	const other = store(otherOrg);

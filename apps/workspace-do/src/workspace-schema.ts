@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-change-schema";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 9;
+export const WORKSPACE_SCHEMA_VERSION = 10;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -107,6 +107,50 @@ CREATE INDEX IF NOT EXISTS chat_schedules_due ON chat_schedules(due_at);
 CREATE INDEX IF NOT EXISTS chat_schedules_conversation ON chat_schedules(conversation_id, actor_id);
 `;
 
+// Leftovers of removed trials.
+const LEFTOVER_SCHEMA = `
+DROP TABLE IF EXISTS calendar_owner_configuration;
+DROP TABLE IF EXISTS calendar_owner_delegation;
+DROP TABLE IF EXISTS calendar_owner_delivery;
+DROP TABLE IF EXISTS feed_owner_cursor;
+DROP INDEX IF EXISTS feed_owner_output_index_current_idx;
+DROP TABLE IF EXISTS feed_owner_output_index;
+`;
+const LEFTOVER_FACET_KEY_PREFIX = "turn-facet-outbox:";
+const LEFTOVER_KEY_PREFIXES = [
+	"turn-checkpoint:",
+	LEFTOVER_FACET_KEY_PREFIX,
+	"workspace-skill-collaboration-owner",
+	"workspace-skill-collaboration-restored",
+];
+const LEFTOVER_COPY_PREFIX = "kernel-conversation-projection:";
+/** Leftover keys removed in one start, so a large store stays within its limits. */
+const LEFTOVER_KEY_PAGE = 1000;
+
+/** False when a full page was removed and more may remain for the next start. */
+function dropLeftoverKeys(storage: WorkspaceStorage): boolean {
+	if (!storage.listKeys) return true;
+	let budget = LEFTOVER_KEY_PAGE;
+	for (const prefix of LEFTOVER_KEY_PREFIXES) {
+		const keys = storage.listKeys(prefix, budget);
+		for (const key of keys) {
+			// Each of these keys names a child store that was left behind with it.
+			if (prefix === LEFTOVER_FACET_KEY_PREFIX)
+				storage.deleteFacet?.(`turn:${key.slice(prefix.length)}`);
+			storage.delete(key);
+		}
+		budget -= keys.length;
+		if (budget <= 0) return false;
+	}
+	const copies = storage.listKeys(LEFTOVER_COPY_PREFIX, budget);
+	for (const key of copies) {
+		storage.delete(`${key.length}:${key}:pins`);
+		storage.delete(`${key.length}:${key}:policy`);
+		storage.delete(key);
+	}
+	return copies.length < budget;
+}
+
 export function readWorkspaceSchemaVersion(storage: WorkspaceStorage): {
 	version: number;
 	appliedAt: string | null;
@@ -155,6 +199,9 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		)
 			storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	}
+	storage.run(LEFTOVER_SCHEMA);
+	// The version advances once every leftover key is gone.
+	if (!dropLeftoverKeys(storage)) return;
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",
 		WORKSPACE_SCHEMA_VERSION,

@@ -40,7 +40,16 @@ CREATE TABLE IF NOT EXISTS tedi_approval_proposals (
 ${ATTEMPT_LEASE_SCHEMA}
 ${WORK_STATE_SCHEMA}
 ${MACHINE_STATE_SCHEMA}
-${WORK_RECORD_SCHEMA}`;
+${WORK_RECORD_SCHEMA}
+-- Leftovers of a removed trial.
+DROP INDEX IF EXISTS dispatch_shadow_due_time;
+DROP INDEX IF EXISTS dispatch_shadow_reservation_pool;
+DROP TABLE IF EXISTS dispatch_shadow_snapshot;
+DROP TABLE IF EXISTS dispatch_shadow_work;
+DROP TABLE IF EXISTS dispatch_shadow_due;
+DROP TABLE IF EXISTS dispatch_shadow_pool;
+DROP TABLE IF EXISTS dispatch_shadow_reservation;
+`;
 
 export function mirrorApprovalReceipt(
 	sql: SqlStorage,
