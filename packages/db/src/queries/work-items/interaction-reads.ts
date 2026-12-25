@@ -1,8 +1,8 @@
 /** Read Work interaction requests. */
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema-pg/core";
+import { organizationMembers, workInteractions } from "../../schema-pg/core";
 import { interactionColumns } from "./interaction-store";
 
 export async function getWorkInteraction(
@@ -74,17 +74,35 @@ export async function readWorkChatQuestion(
 	input: {
 		orgId: string;
 		workItemId: string;
-		privateUserId: string | null;
+		privateSubject: string | null;
 		now: string;
 	},
 ) {
 	const interactions = workInteractions;
+	const member = organizationMembers;
+	// Older requests name the sign-in subject instead of the Tedix user id.
+	const recipient = input.privateSubject
+		? exists(
+				db
+					.select({ id: member.id })
+					.from(member)
+					.where(
+						and(
+							eq(member.organizationId, input.orgId),
+							eq(member.descopeUserId, input.privateSubject),
+							eq(member.status, "active"),
+							or(
+								eq(interactions.targetId, member.userId),
+								eq(interactions.targetId, member.descopeUserId),
+							),
+						),
+					),
+			)
+		: sql`false`;
 	const [request] = await db
 		.select({
 			id: interactions.id,
-			prompt: sql<
-				string | null
-			>`case when ${interactions.targetId} = ${input.privateUserId}
+			prompt: sql<string | null>`case when ${recipient}
 			then ${interactions.prompt} else null end`.as("chat_question"),
 		})
 		.from(interactions)

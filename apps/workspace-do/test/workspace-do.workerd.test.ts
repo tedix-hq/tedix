@@ -3328,6 +3328,59 @@ test("a requested Work comment produces just one notice in its originating chat"
 	expect(await notices(link.conversationId)).toHaveLength(1);
 });
 
+function seedQuestionRecipients() {
+	return coreSql.batch([
+		fixtureSql(
+			"UPDATE organization_members SET user_id = 'u1-id' WHERE organization_id = ? AND descope_user_id = 'u1'",
+			scope.organizationId,
+		),
+		fixtureSql(
+			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES (?, ?, 'colleague', 'colleague-id', 'colleague@example.test', 'member', 'active', 'human')",
+			crypto.randomUUID(),
+			scope.organizationId,
+		),
+	]);
+}
+
+test.each([
+	{ visibility: "private", target: "u1-id", expected: "Which page size?" },
+	{ visibility: "shared", target: "u1-id", expected: null },
+	{ visibility: "private", target: "colleague-id", expected: null },
+])(
+	"linked Work question in a $visibility chat for $target",
+	async ({ visibility, target, expected }) => {
+		if (visibility === "private") await privateTo(scope, "u1");
+		await seedQuestionRecipients();
+		const ws = workspace();
+		await runInDurableObject(ws, (_instance, ctx) =>
+			withWorkspaceCoreStore(testEnv, ctx, () =>
+				createWorkInteraction(coreQueryDb(testEnv), {
+					id: crypto.randomUUID(),
+					orgId: scope.organizationId,
+					workItemId: "w1",
+					kind: "question",
+					subject: "Paging",
+					prompt: "Which page size?",
+					creator: { type: "system", id: "tedix" },
+					targetType: "user",
+					targetId: target,
+					now: new Date().toISOString(),
+				}),
+			),
+		);
+		const { conversationId } = await runCode(
+			ws,
+			scope,
+			"Link Open one",
+			'export default async env => env.work.link("w1")',
+		);
+		const events = await ws.readEvents(scope, { conversationId });
+		expect(firstOfType(events, "work.card")?.card.waiting).toEqual({
+			prompt: expected,
+		});
+	},
+);
+
 test("following Work posts one update for a real finish, need, expiry or lost access", async () => {
 	const ws = workspace();
 	const ids = Object.fromEntries(
@@ -3349,17 +3402,7 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 			now,
 		).run();
 	// Requests name a person's Tedix user id; the chat knows their sign-in.
-	await coreSql.batch([
-		fixtureSql(
-			"UPDATE organization_members SET user_id = 'u1-id' WHERE organization_id = ? AND descope_user_id = 'u1'",
-			org,
-		),
-		fixtureSql(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES (?, ?, 'colleague', 'colleague-id', 'colleague@example.test', 'member', 'active', 'human')",
-			crypto.randomUUID(),
-			org,
-		),
-	]);
+	await seedQuestionRecipients();
 	const inStore = <T>(
 		run: (db: ReturnType<typeof coreQueryDb>) => Promise<T>,
 	) =>

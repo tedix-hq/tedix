@@ -38,7 +38,7 @@ function diagnosticUnavailable(error: unknown) {
 export async function readConversationWorkCard(
 	db: DbQueryClient,
 	item: WorkItem,
-	privateUserId: string | null,
+	privateSubject: string | null,
 	deliveryFor: (attemptId: string) => ConversationWorkStatus["delivery"],
 ): Promise<{
 	card: ConversationWorkCard;
@@ -53,14 +53,14 @@ export async function readConversationWorkCard(
 			readWorkChatQuestion(db, {
 				orgId,
 				workItemId: item.id,
-				privateUserId,
+				privateSubject,
 				now,
 			}),
 			item.reviewWorkItemId &&
 				readWorkChatQuestion(db, {
 					orgId,
 					workItemId: item.reviewWorkItemId,
-					privateUserId,
+					privateSubject,
 					now,
 				}),
 			item.reviewWorkItemId &&
