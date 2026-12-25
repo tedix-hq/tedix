@@ -5,6 +5,8 @@ import { createExecutionRefs } from "./codemode-credit-admission";
 import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
 import * as catalogHints from "./codemode-catalog-hints";
 import { withRetiredToolAliases } from "./with-retired-tool-aliases";
+import { withoutPlatformToolCopies } from "./without-platform-tool-copies";
+import { codeModeCollisionOwners } from "./codemode-catalog-entries";
 import { addPlatformAliasGroups } from "./codemode-namespace-aliases";
 import { platformCallableOwners } from "./codemode-connect-platform";
 import type { DiscoveryRanker } from "./jev-discovery-ranking";
@@ -328,6 +330,40 @@ it("hides retired Attempt names from broad search but resolves exact lookups", a
 	await expect(
 		discover.describe!("ceo.start_work_item_attempt"),
 	).rejects.toThrow("is not exposed");
+});
+
+it("keeps the mounted platform tool when a gateway also stores its own copy", () => {
+	const row = (toolId: string, endpoint: string, mounted = false) =>
+		tool({
+			toolId: mounted ? `tedix__${toolId}` : toolId,
+			config: { endpoint, ...(mounted && { _sourceAppSlug: "tedix" }) },
+		});
+	const own = withRetiredToolAliases([
+		row("create_os_review_batch", "osShares/reviews/create"),
+		// Same name, different endpoint: still a collision that hides both.
+		row("list_os_review_feedback", "osReports/listFeedback"),
+	]);
+	const mounted = withRetiredToolAliases([
+		row("create_os_review_batch", "osShares/reviews/create", true),
+		row("list_os_review_feedback", "osShares/reviews/listFeedback", true),
+	]);
+	const collisions = (rows: AppTool[]) => [
+		...codeModeCollisionOwners(
+			contextFor([...rows, ...mounted]),
+			undefined,
+		).keys(),
+	];
+	expect(collisions(own)).toEqual(
+		expect.arrayContaining(["os.create_os_review_batch", "os.reviews_create"]),
+	);
+	expect(collisions(withoutPlatformToolCopies(own, mounted, "code"))).toEqual([
+		"os.list_os_review_feedback",
+	]);
+	expect(
+		withoutPlatformToolCopies(own, mounted, "reviews_create").map(
+			(kept) => kept.toolId,
+		),
+	).toEqual(["list_os_review_feedback", "reviews_create"]);
 });
 
 it("loads schemas from a compact gateway row only when search requests them", async () => {

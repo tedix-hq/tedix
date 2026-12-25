@@ -25,6 +25,7 @@ import type { CachedAppData } from "./mcp/app-context-cache";
 import { isNativeCatalogTool } from "./mcp/native-catalog-tools";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
 import { withRetiredToolAliases } from "./mcp/with-retired-tool-aliases";
+import { withoutPlatformToolCopies } from "./mcp/without-platform-tool-copies";
 import type { ResolvedApp } from "./resolution-types";
 
 // A targeted Code Mode request hydrates only the namespace its program names.
@@ -286,6 +287,7 @@ export async function hydrateRequestAggregateApps({
 			const mountToolScopes = multiOrgResource
 				? aggregatedSurface.toolScopes
 				: undefined;
+			const mountedTools = withRetiredToolAliases(aggregatedSurface.tools);
 			cachedData = {
 				...cachedData,
 				...(mountToolScopes && Object.keys(mountToolScopes).length > 0
@@ -297,8 +299,12 @@ export async function hydrateRequestAggregateApps({
 						}
 					: {}),
 				tools: [
-					...cachedData.tools,
-					...withRetiredToolAliases(aggregatedSurface.tools),
+					...withoutPlatformToolCopies(
+						cachedData.tools,
+						mountedTools,
+						requestedToolName,
+					),
+					...mountedTools,
 				],
 				catalogResources: multiOrgResource
 					? []
