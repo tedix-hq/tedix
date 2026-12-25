@@ -26,7 +26,6 @@ export default defineConfig({
 			additionalExports: {
 				InternalEntrypoint: "WorkerEntrypoint",
 				WorkspacePiFacet: "DurableObject",
-				WorkspaceOutputReadEntrypoint: "WorkerEntrypoint",
 			},
 			miniflare: {
 				compatibilityDate: "2026-05-14",

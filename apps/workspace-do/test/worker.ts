@@ -57,10 +57,7 @@ export { WorkspaceBindingLoopback } from "../src/workspace-binding-loopback";
 export { WorkspaceSandboxRunner } from "../src/workspace-sandbox-runner";
 export { OrganizationLogStore } from "../src/organization-log";
 export { OrganizationInteractionStore } from "../src/organization-interaction-store";
-export {
-	InternalEntrypoint,
-	WorkspaceOutputReadEntrypoint,
-} from "../src/index";
+export { InternalEntrypoint } from "../src/index";
 
 export type ScriptStep =
 	| { code: string; tokensPerSecond?: number; pauseAfterToolStart?: boolean }

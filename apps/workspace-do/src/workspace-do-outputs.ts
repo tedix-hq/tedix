@@ -36,7 +36,6 @@ export function createWorkspaceOutputServices(deps: OutputDependencies) {
 		db,
 		importRowsSync: deps.importRowsSync,
 		projection,
-		outputQuery,
 	});
 	const workspaceSkillCollaboration = createWorkspaceSkillCollaboration({
 		...workspace,

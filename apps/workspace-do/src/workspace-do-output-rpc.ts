@@ -14,7 +14,6 @@ import type {
 	SkillCollaborationQuery,
 	SkillCollaborationResult,
 } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
-import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceServices } from "./workspace-do-wiring";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
@@ -89,18 +88,6 @@ export abstract class WorkspaceDoOutputRpc extends TenantStore<WorkspaceEnv> {
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>> {
 		return this.svc.outputQuery.outputQuery(scope, query);
-	}
-
-	/**
-	 * A workspace app capability's current-revision read with its stored body
-	 * verified and hydrated beside the object, so the app host does not relay
-	 * the same composition through the API. Read-only; the caller authorizes.
-	 */
-	readCurrentWorkspaceOutput(
-		scope: WorkspaceScope,
-		outputId: string,
-	): Promise<WorkspaceCurrentOutput | undefined> {
-		return this.svc.outputAdmin.readCurrentWorkspaceOutput(scope, outputId);
 	}
 
 	prepareDocumentTransfer(

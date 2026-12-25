@@ -9,8 +9,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
-import { osGadgetCode, osGadgetCodeBlobs } from "@tedix/db/schema/os-gadgets";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { osGadgetCode, osGadgetCodeBlobs } from "@tedix/db/schema-pg/core";
+import { workerCorePostgres } from "@tedix/db/test/worker-postgres";
 
 const gadgetId = "22222222-2222-4222-8222-222222222222";
 const revisionId = "33333333-3333-4333-8333-333333333333";
@@ -760,28 +760,31 @@ describe("proposal facet lifecycle", () => {
 		);
 	});
 	it("reads a published revision's stored code when a warm call carries none", async () => {
-		const DB = (env as unknown as { DB: D1Database }).DB;
-		for (const ddl of [osGadgetCode, osGadgetCodeBlobs].flatMap((table) =>
-			tableDdl(table, { foreignKeys: false }),
-		))
-			await DB.prepare(
-				ddl
-					.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ")
-					.replace(/CREATE INDEX /g, "CREATE INDEX IF NOT EXISTS "),
-			).run();
+		const coreSql = workerCorePostgres(
+			(env as unknown as { CORE_DATABASE_URL: string }).CORE_DATABASE_URL,
+		);
 		// Files are stored once per organization and content; the code row
 		// points at them by SHA-256, as revisions are written.
 		const store = async (revision: string, code: Record<string, string>) => {
 			const files = JSON.stringify(code);
 			const sha256 = await sha256Hex(files);
-			await DB.batch([
-				DB.prepare(
-					"INSERT OR IGNORE INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (?, ?, ?, ?, datetime('now'))",
-				).bind("fictional-org", sha256, files, files.length),
-				DB.prepare(
-					"INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, created_at, files_sha256) VALUES (?, ?, ?, '', ?, datetime('now'), ?)",
-				).bind(revision, "fictional-org", gadgetId, files.length, sha256),
-			]);
+			const createdAt = "2026-01-01T00:00:00Z";
+			await coreSql.seed.insert(osGadgetCodeBlobs).values({
+				organizationId: "fictional-org",
+				sha256,
+				files,
+				codeLength: files.length,
+				createdAt,
+			});
+			await coreSql.seed.insert(osGadgetCode).values({
+				revisionId: revision,
+				organizationId: "fictional-org",
+				gadgetId,
+				files: "",
+				codeLength: files.length,
+				createdAt,
+				filesSha256: sha256,
+			});
 		};
 		const stub = createHost();
 		const revision = crypto.randomUUID();

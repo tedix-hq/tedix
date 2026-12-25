@@ -9,7 +9,6 @@ import {
 } from "@tedix/api-client/internal";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { WorkspaceAppHostEnv } from "./workspace-app-host-env";
-import { readWorkspaceAppOutput } from "./workspace-app-output-read";
 
 type CapabilityProps = Awaited<ReturnType<typeof verifyWorkspaceAppSession>> & {
 	token: string;
@@ -139,19 +138,6 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 			!appRuntimePermission({ ...props, operation, slot }).allowed
 		)
 			throw new Error("App capability denied");
-		if (operation === "outputs.read") {
-			const local = await readWorkspaceAppOutput(this.env, props, slot).catch(
-				(error: unknown) => {
-					console.warn("workspace_app_output_read_fell_back", {
-						event: "workspace_app_output_read_fell_back",
-						slot,
-						error: error instanceof Error ? error.message : String(error),
-					});
-					return undefined;
-				},
-			);
-			if (local) return local;
-		}
 		try {
 			return await callRpc(
 				["osAppRuntime", "capability"],

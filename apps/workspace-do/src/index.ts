@@ -20,5 +20,4 @@ export { WorkspaceBindingLoopback } from "./workspace-binding-loopback";
 export { OrganizationLogStore } from "./organization-log";
 export { OrganizationInteractionStore } from "./organization-interaction-store";
 export { InternalEntrypoint } from "./internal-entrypoint";
-export { WorkspaceOutputReadEntrypoint } from "./workspace-output-read-entrypoint";
 export { default } from "./workspace-http";

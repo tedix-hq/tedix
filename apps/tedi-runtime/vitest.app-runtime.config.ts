@@ -1,17 +1,30 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+	resolve: {
+		alias: {
+			// Only the global setup uses postgres.js, and it runs in Node; the Worker
+			// conditions of this config would pick the build for Cloudflare sockets.
+			postgres: createRequire(
+				path.resolve(import.meta.dirname, "../../packages/db/package.json"),
+			).resolve("postgres"),
+		},
+	},
 	plugins: [
-		cloudflareTest({
+		cloudflareTest(({ inject }) => ({
 			main: path.resolve(import.meta.dirname, "test/app-runtime/worker.ts"),
 			miniflare: {
 				compatibilityDate: "2026-10-01",
 				compatibilityFlags: ["nodejs_compat"],
 				workerLoaders: { LOADER: {} },
-				d1Databases: ["DB"],
-				bindings: { SECRETS_MASTER_KEY: "fictional-app-test-key" },
+				bindings: {
+					SECRETS_MASTER_KEY: "fictional-app-test-key",
+					CORE_STORE: "postgres",
+					CORE_DATABASE_URL: inject("coreDatabaseUrl"),
+				},
 				serviceBindings: {
 					API_SERVICE: async (request) => {
 						const body = (await request.json()) as {
@@ -67,9 +80,10 @@ export default defineConfig({
 					},
 				},
 			},
-		}),
+		})),
 	],
 	test: {
+		globalSetup: ["../../packages/db/src/test/worker-postgres-global-setup.ts"],
 		include: ["test/app-runtime/*.workerd.test.ts"],
 		testTimeout: 15000,
 		fsModuleCache: false,

@@ -1,6 +1,5 @@
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { WorkspaceOutputRead } from "./workspace-app-output-read";
 
 export interface PendingAppTrace {
 	tailId: string;
@@ -22,6 +21,4 @@ export interface WorkspaceAppHostEnv extends CoreStoreEnv {
 			recordTail(trace: PendingAppTrace): Promise<void>;
 		}
 	>;
-	/** Canonical output read on the workspace object; unbound keeps the API capability path. */
-	WORKSPACE_OUTPUT_READ?: WorkspaceOutputRead;
 }

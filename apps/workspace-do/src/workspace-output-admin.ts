@@ -9,10 +9,6 @@ import {
 	workspaceRecoveryScope,
 	type WorkspaceRecoveryDrillPhase,
 } from "./workspace-recovery-scope";
-import {
-	readCurrentWorkspaceOutput,
-	type WorkspaceCurrentOutput,
-} from "./app-output-read";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import {
@@ -36,7 +32,6 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import type { SqlEventLedger } from "./event-ledger";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
-import type { createWorkspaceOutputQuery } from "./workspace-output-query";
 
 export interface WorkspaceOutputAdminDeps {
 	env: WorkspaceEnv;
@@ -50,7 +45,6 @@ export interface WorkspaceOutputAdminDeps {
 		batch: TenantStoreImportBatch,
 	): TenantStoreImportResult;
 	projection: ReturnType<typeof createWorkspaceOutputProjection>;
-	outputQuery: ReturnType<typeof createWorkspaceOutputQuery>;
 }
 
 /** Operator and rehearsal entry points over the workspace's output store. */
@@ -249,31 +243,5 @@ export class WorkspaceOutputAdmin {
 			executionId,
 			sha256,
 		);
-	}
-
-	/**
-	 * A workspace app capability's current-revision read with its stored body
-	 * verified and hydrated beside the object, so the app host does not relay
-	 * the same composition through the API. Read-only; the caller authorizes.
-	 */
-	async readCurrentWorkspaceOutput(
-		scope: WorkspaceScope,
-		outputId: string,
-	): Promise<WorkspaceCurrentOutput | undefined> {
-		const { env, ctx, db, outputQuery } = this.#d;
-		return withWorkspaceCoreStore(env, ctx, async () => {
-			this.#d.bindScope(scope);
-			await this.initializeOutputs(scope);
-			return readCurrentWorkspaceOutput(
-				{
-					tenant: db,
-					bucket: env.R2_BUCKET,
-					rebody: (input) =>
-						outputQuery.outputQuery(scope, { op: "rebody", ...input }),
-				},
-				scope,
-				outputId,
-			);
-		});
 	}
 }

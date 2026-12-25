@@ -12,10 +12,7 @@ import {
 	editWorkItemComment,
 } from "@tedix/db/queries/work-items/comments";
 import { listKvKeys } from "../src/workspace-do-storage";
-import worker, {
-	InternalEntrypoint,
-	type WorkspaceOutputReadEntrypoint,
-} from "../src/index";
+import worker, { InternalEntrypoint } from "../src/index";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	createExecutionContext,
@@ -9307,19 +9304,6 @@ test("first creation requires a directory row, initializes the store and survive
 	await ws.outputQuery(fresh, create);
 	await evictDurableObject(ws);
 	expect((await readOutput(ws, fresh, outputId))?.id).toBe(outputId);
-	const { WorkspaceOutputReadEntrypoint: outputReader } =
-		workerExports as unknown as {
-			WorkspaceOutputReadEntrypoint: Service<WorkspaceOutputReadEntrypoint>;
-		};
-	const current = await outputReader.readCurrentOutput(fresh, outputId);
-	expect(current).toMatchObject({
-		output: { id: outputId },
-		revision: { id: revisionId },
-	});
-	expect(JSON.parse(current?.revision.content ?? "null")).toMatchObject({
-		kind: "document",
-		blocks: [],
-	});
 	await ws.refreshOutputProjection(fresh, outputId);
 	expect(
 		await getWorkspaceOutputIndexCurrent(coreSql.db, {

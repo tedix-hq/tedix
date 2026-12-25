@@ -22,7 +22,6 @@ import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { runWorkspaceRecoveryDrill } from "./workspace-recovery-drill";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 import type { Message } from "@earendil-works/pi-ai";
-import type { WorkspaceCurrentOutput } from "./app-output-read";
 import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
 import type {
 	OutputQuery,
@@ -163,10 +162,6 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>>;
-	readCurrentWorkspaceOutput(
-		scope: WorkspaceScope,
-		outputId: string,
-	): Promise<WorkspaceCurrentOutput | undefined>;
 	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
