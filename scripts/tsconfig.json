@@ -75,6 +75,8 @@
 		"eval/memory-bench/**/*.ts",
 		"eval/decision-graph/*.mjs",
 		"eval/decision-graph/*.ts",
+		"skills/calendar-coordinator-options.ts",
+		"skills/calendar-coordinator-plan.ts",
 		"skills/install-calendar-coordinator.ts",
 		"skills/install-calendar-coordinator.test.ts",
 		"skills/render-planning-board-sync.ts",

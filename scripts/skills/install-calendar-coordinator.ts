@@ -1,212 +1,27 @@
 /** Canonical asset installation only. Default execution is local and read-only. */
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { getApiClient } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
-import type { z } from "zod";
-import type { OsBlueprintResourceRequirementSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
-type OsBlueprintResourceRequirement = z.infer<
-	typeof OsBlueprintResourceRequirementSchema
->;
 import { personalResourceScopesCover } from "@tedix/api-contract/utils/personal-resource-tool-binding";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import {
+	type InstallOptions,
+	parseOptions,
+} from "./calendar-coordinator-options";
+import {
+	type Assets,
+	installPlan,
+	METHOD,
+	type OsBlueprintResourceRequirement,
+	sourceHash,
+} from "./calendar-coordinator-plan";
 
 type ApiClient = ReturnType<typeof getApiClient<ApiContract>>;
 export type InstallerClient = Pick<
 	ApiClient,
 	"tedis" | "connections" | "apps" | "skills" | "osWorkspaces"
 >;
-export type Assets = { content: string; workflow: string };
-export type InstallOptions = {
-	apiUrl: string;
-	organizationId: string;
-	workerId: string;
-	slug: string;
-	apply: boolean;
-	reviewed: boolean;
-	reviewReason: string;
-	googleProvider?: string;
-	googleCalendars: number;
-	outlookProvider?: string;
-	outlookCalendars: number;
-};
-const UUID =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const GOOGLE_EVENTS = "https://www.googleapis.com/auth/calendar.events";
-const GOOGLE_LIST =
-	"https://www.googleapis.com/auth/calendar.calendarlist.readonly";
-const METHOD = "reconcile_calendar_subscription";
-const USAGE =
-	"bun scripts/skills/install-calendar-coordinator.ts --api-url https://api.tedix.dev --organization UUID --worker UUID --google-provider ID --google-calendars N [--outlook-provider ID --outlook-calendars N] [--apply --reviewed --review-reason TEXT]";
-export function parseOptions(argv: string[]): InstallOptions {
-	const values = new Map<string, string>();
-	const switches = new Set<string>();
-	const allowed = new Set([
-		"--api-url",
-		"--organization",
-		"--worker",
-		"--slug",
-		"--google-provider",
-		"--google-calendars",
-		"--outlook-provider",
-		"--outlook-calendars",
-		"--review-reason",
-	]);
-	for (let index = 0; index < argv.length; index++) {
-		const name = argv[index]!;
-		if (values.has(name) || switches.has(name))
-			throw new Error(`Duplicate argument: ${name}`);
-		if (name === "--apply" || name === "--reviewed") switches.add(name);
-		else {
-			if (!allowed.has(name))
-				throw new Error(`Unknown argument: ${name}. ${USAGE}`);
-			const value = argv[++index];
-			if (!value || value.startsWith("--"))
-				throw new Error(`Missing value for ${name}`);
-			values.set(name, value);
-		}
-	}
-	const required = (key: string) => {
-		const value = values.get(key);
-		if (!value) throw new Error(`Required: ${key}. ${USAGE}`);
-		return value;
-	};
-	const api = new URL(required("--api-url"));
-	if (
-		api.protocol !== "https:" ||
-		api.username ||
-		api.password ||
-		api.search ||
-		api.hash ||
-		api.pathname !== "/"
-	)
-		throw new Error(
-			"API URL must be an explicit HTTPS origin without credentials, query or path",
-		);
-	const organizationId = required("--organization");
-	const workerId = required("--worker");
-	if (!UUID.test(organizationId) || !UUID.test(workerId))
-		throw new Error("Organization and worker must be UUIDs");
-	const count = (key: string) => {
-		const value = values.get(key) ?? "0";
-		if (!/^\d+$/.test(value) || Number(value) > 20)
-			throw new Error(`${key} must be an integer from 0 to 20`);
-		return Number(value);
-	};
-	const googleCalendars = count("--google-calendars");
-	const outlookCalendars = count("--outlook-calendars");
-	const googleProvider = values.get("--google-provider");
-	const outlookProvider = values.get("--outlook-provider");
-	if (
-		Boolean(googleProvider) !== Boolean(googleCalendars) ||
-		Boolean(outlookProvider) !== Boolean(outlookCalendars)
-	)
-		throw new Error(
-			"Each provider needs its calendar count, and each nonzero count needs its provider ID",
-		);
-	if (
-		googleCalendars + outlookCalendars < 2 ||
-		googleCalendars + outlookCalendars > 20
-	)
-		throw new Error("Select between 2 and 20 calendar slots");
-	if (googleProvider && googleProvider === outlookProvider)
-		throw new Error("Google and Outlook must use distinct provider IDs");
-	for (const provider of [googleProvider, outlookProvider])
-		if (provider && (provider.length > 160 || !provider.trim()))
-			throw new Error(
-				"Provider ID must be nonempty and at most 160 characters",
-			);
-	const slug =
-		values.get("--slug") ?? `calendar-coordinator-${workerId.toLowerCase()}`;
-	if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 64)
-		throw new Error(
-			"Skill slug must be canonical lowercase text of at most 64 characters",
-		);
-	const apply = switches.has("--apply");
-	const reviewed = switches.has("--reviewed");
-	const reviewReason = values.get("--review-reason")?.trim() ?? "";
-	if (
-		apply &&
-		(!reviewed || reviewReason.length < 10 || reviewReason.length > 500)
-	)
-		throw new Error(
-			"Apply requires --reviewed and a review reason of 10 to 500 characters",
-		);
-	return {
-		apiUrl: api.origin,
-		organizationId,
-		workerId,
-		slug,
-		apply,
-		reviewed,
-		reviewReason,
-		googleProvider,
-		googleCalendars,
-		outlookProvider,
-		outlookCalendars,
-	};
-}
-export function sourceHash(source: string): string {
-	return createHash("sha256").update(source, "utf8").digest("hex");
-}
-export function installPlan(options: InstallOptions, assets: Assets) {
-	const manifest = parseCapabilityManifest(assets.content);
-	if (
-		manifest.network ||
-		manifest.mcp.os?.length !== 1 ||
-		manifest.mcp.os[0] !== METHOD ||
-		Object.keys(manifest.mcp).length !== 1
-	)
-		throw new Error(
-			"Asset must declare only the canonical reconciliation method and no direct network access",
-		);
-	if (!assets.workflow.trim()) throw new Error("Workflow source is required");
-	const resources: OsBlueprintResourceRequirement[] = [];
-	for (const [kind, provider, count, scopes] of [
-		[
-			"google",
-			options.googleProvider,
-			options.googleCalendars,
-			[GOOGLE_EVENTS, GOOGLE_LIST],
-		],
-		[
-			"outlook",
-			options.outlookProvider,
-			options.outlookCalendars,
-			["Calendars.ReadWrite"],
-		],
-	] as const) {
-		if (!provider) continue;
-		for (let index = 1; index <= count; index++)
-			resources.push({
-				slot: `${kind}_calendar_${index}`,
-				providerId: provider,
-				tokenScope: "user",
-				resourceType: "calendar",
-				label: `${kind === "google" ? "Google" : "Outlook"} calendar ${index}`,
-				scopes: [...scopes],
-			});
-	}
-	return {
-		mode: options.apply ? "apply" : "dry_run",
-		organizationId: options.organizationId,
-		workerId: options.workerId,
-		slug: options.slug,
-		blueprintName: `Calendar coordinator · ${options.slug}`,
-		workflowSha256: sourceHash(assets.workflow),
-		resources,
-		steps: [
-			"Verify worker, provider and tool catalog",
-			"Create a new worker-owned draft",
-			"Apply explicit operator lifecycle review",
-			"Read back exact owner, revision and source",
-			"Create, pin and publish an organization-local Blueprint",
-		],
-		next: "Instantiate the Blueprint, connect and select named calendars, grant finite consent, preview, then enable automation in the workspace",
-	};
-}
 function verifyProviders(
 	providers: Awaited<
 		ReturnType<InstallerClient["connections"]["listProviders"]>
