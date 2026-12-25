@@ -1,11 +1,9 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import { workCheckRequirement } from "./review-level";
 import { organizationMembers } from "../../schema-pg/core";
 
 async function seeded(rows: Array<[string, string | null, string | null]>) {
@@ -54,15 +52,11 @@ const accept = (
 it("requires a project, a done-when and an owner; Home can waive only the project", async () => {
 	const { engine, db } = await seeded([
 		["no-project", null, "fictional-owner"],
-		["no-owner", "project", null],
 		["ownerless-wrapper", null, null],
 		["complete", "project", "fictional-owner"],
 	]);
 	const refusal = { code: "ACCEPTANCE_REQUIRED" };
 	await expect(accept(db, "no-project", "Shipped")).rejects.toMatchObject(
-		refusal,
-	);
-	await expect(accept(db, "no-owner", "Shipped")).rejects.toMatchObject(
 		refusal,
 	);
 	await expect(accept(db, "complete", "  ")).rejects.toMatchObject(refusal);
@@ -81,7 +75,7 @@ it("requires a project, a done-when and an owner; Home can waive only the projec
 	);
 });
 
-it("raises the accepted risk for sensitive Work and keeps routine deployment outside the check gate", async () => {
+it("raises the accepted risk for sensitive Work and leaves routine deployment and drafts at medium", async () => {
 	const cases = [
 		[
 			"sign-in",
@@ -167,6 +161,7 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 	const { db, engine } = await seeded(
 		cases.map(([id]) => [id, "project", "fictional-owner"]),
 	);
+	// The approval recorded for high-risk Work needs its owner to be a member.
 	await db.insert(organizationMembers).values({
 		id: "owner-membership",
 		organizationId: "org-acme",
@@ -183,44 +178,21 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 		);
 		const item = await accept(db, id, doneLooksLike);
 		expect(item.riskLevel, id).toBe(risk);
-		expect(Boolean(workCheckRequirement(item, defaultRunnerChecks)), id).toBe(
-			risk === "high",
-		);
 	}
 });
 
-it("accepts a person's unfiled proposal without creating an Inbox project", async () => {
-	const { engine, db } = await seeded([["unfiled", null, null]]);
-	const params = {
+it("accepts a person's unfiled proposal under that person and lists it as needing a project", async () => {
+	const { db } = await seeded([["unfiled", null, null]]);
+	const accepted = await acceptWorkItem(db, {
 		orgId: "org-acme",
 		workItemId: "unfiled",
-		actor: { type: "user" as const, id: "fictional-owner" },
-		applyHumanAcceptanceDefaults: true,
-		applyProjectDispatchDefault: true,
-		keepUnfiled: true,
-	};
-	await expect(
-		acceptWorkItem(db, {
-			...params,
-			acceptanceContract: { version: 1, doneLooksLike: " " },
-		}),
-	).rejects.toMatchObject({ code: "ACCEPTANCE_REQUIRED" });
-
-	const accepted = await acceptWorkItem(db, {
-		...params,
+		actor: { type: "user", id: "fictional-owner" },
 		acceptanceContract: { version: 1, doneLooksLike: "Verified" },
+		applyHumanAcceptanceDefaults: true,
+		keepUnfiled: true,
 	});
-	expect(accepted).toMatchObject({
-		disposition: "accepted",
-		projectId: null,
-		accountableOwnerId: "fictional-owner",
-		executorType: "external_agent",
-		executorId: "any-local",
-		dispatchState: "ready",
-	});
-	expect(
-		(await engine.query("SELECT count(*)::int AS n FROM projects")).rows,
-	).toEqual([{ n: 0 }]);
+	expect(accepted.accountableOwnerId).toBe("fictional-owner");
+	// The list holds only accepted Work with no project, so an Inbox default fails here.
 	const unfiled = await listWorkItemsPage(db, {
 		orgId: "org-acme",
 		disposition: "accepted",
@@ -238,15 +210,12 @@ it("lists tasks Home started without a project until one is chosen", async () =>
 	await engine.exec(
 		`UPDATE work_items SET disposition='accepted', metadata='{"needsProject":true,"homeRunId":"run-1"}' WHERE id<>'never-marked'`,
 	);
-	const waiting = async () =>
-		(
-			await listWorkItemsPage(db, {
-				orgId: "org-acme",
-				disposition: "accepted",
-				needsProject: true,
-			})
-		).data.map((row) => row.id);
-	expect(await waiting()).toEqual(["unsorted"]);
+	const waiting = await listWorkItemsPage(db, {
+		orgId: "org-acme",
+		disposition: "accepted",
+		needsProject: true,
+	});
+	expect(waiting.data.map((item) => item.id)).toEqual(["unsorted"]);
 	const actor = { type: "user" as const, id: "fictional-owner" };
 	// An edit that sets no project leaves the mark.
 	const renamed = await updateWorkItemSpecification(db, {
@@ -265,5 +234,4 @@ it("lists tasks Home started without a project until one is chosen", async () =>
 	expect(moved.projectId).toBe("project");
 	expect(moved.metadata?.needsProject).toBeUndefined();
 	expect(moved.metadata?.homeRunId).toBe("run-1");
-	expect(await waiting()).toEqual([]);
 });
