@@ -1,5 +1,4 @@
 /** Composer attachment typing, image-input refusal and file reading. */
-import { File } from "@phosphor-icons/react";
 import { prepareChatAttachment } from "@/lib/chat-attachment-upload";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
@@ -10,7 +9,8 @@ import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalo
 
 export type ComposerAttachment = TediMessageAttachment & {
 	id: string;
-	previewUrl: string | null;
+	/** The bytes that are sent, for the preview in the message box. */
+	file: File;
 };
 
 export function attachmentType(file: File): TediMessageAttachment["type"] {
@@ -101,6 +101,6 @@ export async function readComposerAttachment(
 		mimeType: prepared.mimeType,
 		size: prepared.blob.size,
 		type: attachmentType(file),
-		previewUrl: file.type.startsWith("image/") ? content : null,
+		file: new File([prepared.blob], file.name, { type: prepared.mimeType }),
 	};
 }

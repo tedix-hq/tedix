@@ -32,6 +32,9 @@ import {
 import { useCanReadBilling, useCreditShare } from "@/lib/use-credit-share";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
+/** Below this share the ring stays hidden, so a sliver never reads as a spinner. */
+const MIN_PERCENT = 10;
+
 /** The usage words, exported for tests. */
 function conversationUsageText(usage: AllowanceUsage): string {
 	return `${usage.label} of this month's credits used in this conversation`;
@@ -42,19 +45,16 @@ function conversationUsageText(usage: AllowanceUsage): string {
  * used, as a share of the organization's credits this month. The popover says
  * it in words; exact credit counts stay on Billing. It needs billing read
  * access for the monthly total, stays hidden until something has settled (or
- * below `minPercent`), and never shows a guess while a read is pending or
+ * below `MIN_PERCENT`), and never shows a guess while a read is pending or
  * failed. Without billing read access, the toolbar shows the member's own
  * credit usage or remaining allowance and when it renews.
  */
 export function ConversationUsageRing({
 	conversationId,
-	minPercent = 0,
 	settledRunCount,
 	workspaceId,
 }: {
 	conversationId: string;
-	/** Below this share the ring stays hidden, so a sliver never reads as a spinner. */
-	minPercent?: number;
 	workspaceId?: string;
 	/** Runs that have finished; a change means new charges may have settled. */
 	settledRunCount: number;
@@ -118,7 +118,7 @@ export function ConversationUsageRing({
 		);
 	if (!canReadBilling)
 		return allowance ? <MemberAllowanceRing allowance={allowance} /> : null;
-	if (!usage || usage.percent < minPercent) return null;
+	if (!usage || usage.percent < MIN_PERCENT) return null;
 	return (
 		<PopoverRoot>
 			<Tooltip>

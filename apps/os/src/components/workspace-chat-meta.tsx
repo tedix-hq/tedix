@@ -47,7 +47,6 @@ export function WorkspaceModelPicker({
 			selectedRef={selectedId ?? null}
 			onSelect={onSelect}
 			disabled={disabled}
-			className="workspace-chat-meta-button"
 			formatLabel={shortModelName}
 		/>
 	);

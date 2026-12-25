@@ -29,7 +29,6 @@ export function useChatThreadSend({
 	conversationId,
 	workspaceId,
 	context,
-	includeContext,
 	organizationId,
 	onConversationCreated,
 	onSendStarted,
@@ -68,7 +67,6 @@ export function useChatThreadSend({
 	conversationId: string | null;
 	workspaceId: string | undefined;
 	context: ChatContext | undefined;
-	includeContext: boolean;
 	organizationId: string | undefined;
 	onConversationCreated:
 		| ((conversationId: string, workspaceId?: string) => void)
@@ -197,7 +195,7 @@ export function useChatThreadSend({
 					? parseDirectReadCommand(content)
 					: null;
 			const contextualContent =
-				context && includeContext && !offeredWorkflowSlug
+				context && !offeredWorkflowSlug
 					? encodeChatContext(context, content)
 					: content;
 			const targetConversationId = conversationIdForSend(
@@ -274,17 +272,12 @@ export function useChatThreadSend({
 				...(offeredWorkflowSlug
 					? { startOfferedWorkflow: offeredWorkflowSlug }
 					: {
-							attachments: attachments.map(
-								({ id, previewUrl, ...attachment }) => {
-									void id;
-									void previewUrl;
-									return attachment;
-								},
-							),
-							metadata:
-								context && includeContext
-									? { chatContext: context }
-									: undefined,
+							attachments: attachments.map(({ id, file, ...attachment }) => {
+								void id;
+								void file;
+								return attachment;
+							}),
+							metadata: context ? { chatContext: context } : undefined,
 							// A tedi that left the active roster falls back to Home.
 							delegateToTediId:
 								selectedTediId && selectedTediName ? selectedTediId : undefined,
@@ -302,7 +295,6 @@ export function useChatThreadSend({
 			context,
 			conversationId,
 			dispatchProvisional,
-			includeContext,
 			selectedModelRef,
 			selectedTediId,
 			selectedTediName,

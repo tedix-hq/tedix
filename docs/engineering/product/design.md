@@ -192,8 +192,9 @@ surface already exposes. New shared decisions map back to
   `section`. Pass `weight="normal"` to `Text` inside a `Button`, which is
   medium by default.
 - Message actions in chat appear on hover, keyboard focus or touch. The
-  message box has one look everywhere: 16px radius, hairline edge, raised
-  shadow, and a lift instead of an accent ring on focus.
+  message box is one component everywhere, `ChatMessageBox`: 16px radius,
+  hairline edge, raised shadow, and a lift instead of an accent ring on focus.
+  It owns the control order; a chat passes in only what it can do.
 
 ### Radii
 

@@ -23,7 +23,7 @@ import type {
 	PendingChatFile,
 	WorkspaceChatState,
 } from "@/lib/workspace-chat-state";
-import { WORKSPACE_AGENT } from "./composer-toolbar";
+import { WORKSPACE_AGENT } from "./composer-recipients";
 
 /**
  * Who a send names to answer: a tedi, the workspace agent, or nobody, when

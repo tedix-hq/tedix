@@ -66,11 +66,9 @@ export function ChatModelPicker({
 	onToggleFavorite,
 	catalog = [],
 	disabled = false,
-	className = "chat-composer-picker",
 	formatLabel,
 }: {
 	disabled?: boolean;
-	className?: string;
 	formatLabel?: (label: string) => string;
 	/** models.dev models; each row shows its context size and price when listed. */
 	catalog?: readonly ModelsDevModel[];
@@ -161,7 +159,7 @@ export function ChatModelPicker({
 			type="button"
 			size="sm"
 			variant="ghost"
-			className={className}
+			className="workspace-chat-meta-button"
 			disabled={inactive}
 			aria-label={`Model: ${label}`}
 			title={selected?.modelId ?? "Your organization picks the model"}

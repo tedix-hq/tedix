@@ -1,11 +1,12 @@
+import { MagnifyingGlass, Plus, Sparkle } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { composerReachableSkills } from "@/lib/chat-skill-picker";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	MagnifyingGlass,
-	Paperclip,
-	Plus,
-	Sparkle,
-} from "@phosphor-icons/react";
-import type { ComposerCommand } from "@tedix/api-contract/schemas/composer-command";
-import type { ComposerSkill } from "@/lib/chat-skill-picker";
+	SKILL_CATALOG_LIMIT,
+	skillCatalogQueryOptions,
+} from "@/lib/query-options/skills";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -21,30 +22,47 @@ import {
 	CHAT_FORMATS,
 	chatSlashCommands,
 } from "./chat-composer-options";
+import type { SetDraft } from "./composer-input-controls";
 
+/** Commands, skills and app reads that a Home conversation can start with. */
 export function ChatComposerMenu({
-	open,
-	onOpenChange,
-	draft,
-	updateDraft,
-	reachableSkills,
-	commands,
-	onOpenSkillSearch,
-	onAttachFiles,
+	fill,
 	onOpenDirectRead,
 }: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	draft: string;
-	updateDraft: (value: string) => void;
-	reachableSkills: readonly ComposerSkill[];
-	commands: readonly ComposerCommand[];
-	onOpenSkillSearch: () => void;
-	onAttachFiles: () => void;
+	/** Changes the message and puts the caret in it. */
+	fill: (next: Parameters<SetDraft>[0]) => void;
 	onOpenDirectRead: () => void;
 }) {
+	const [open, setOpen] = useState(false);
+	// A chosen item changes the message once the menu gives focus back, so the
+	// caret stays in the message instead of returning to this button.
+	const chosen = useRef<Parameters<SetDraft>[0] | null>(null);
+	const choose = (next: Parameters<SetDraft>[0]) => {
+		chosen.current = next;
+	};
+	const skillCatalog = useQuery({
+		...skillCatalogQueryOptions({
+			limit: SKILL_CATALOG_LIMIT,
+			excludeArchived: true,
+			excludeImprovements: true,
+		}),
+		enabled: open,
+		// Recheck on open so a cached failure or stale catalog does not hide skills.
+		staleTime: 0,
+		gcTime: 0,
+		retry: false,
+	});
+	const composerTools = useQuery({
+		...osQuery.apps.listComposerCommands.queryOptions({ input: {} }),
+		enabled: open,
+		staleTime: 0,
+		gcTime: 0,
+	});
+	const reachableSkills = composerReachableSkills(
+		skillCatalog.data?.entries ?? [],
+	);
 	return (
-		<DropdownMenu open={open} onOpenChange={onOpenChange}>
+		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
 				render={
 					<Button
@@ -52,6 +70,7 @@ export function ChatComposerMenu({
 						size="icon-sm"
 						variant="ghost"
 						aria-label="Composer options"
+						className="text-kumo-subtle"
 						icon={<Plus size={16} />}
 					/>
 				}
@@ -59,13 +78,16 @@ export function ChatComposerMenu({
 			<DropdownMenuContent
 				align="start"
 				className="w-[360px] max-w-[calc(100vw-16px)]"
+				finalFocus={() => {
+					const next = chosen.current;
+					chosen.current = null;
+					if (next === null) return true;
+					fill(next);
+					return false;
+				}}
 			>
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>Add</DropdownMenuLabel>
-					<DropdownMenuItem onClick={onAttachFiles}>
-						<Paperclip size={18} aria-hidden="true" />
-						<span className="min-w-0 whitespace-normal">Attach files</span>
-					</DropdownMenuItem>
 					<DropdownMenuItem onClick={onOpenDirectRead}>
 						<MagnifyingGlass size={18} aria-hidden="true" />
 						<span className="min-w-0 whitespace-normal">
@@ -77,16 +99,22 @@ export function ChatComposerMenu({
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>Commands</DropdownMenuLabel>
 					{reachableSkills.length > 0 ? (
-						<DropdownMenuItem onClick={onOpenSkillSearch}>
+						<DropdownMenuItem
+							// A slash on its own line opens the skill list at the caret.
+							onClick={() => choose((draft) => (draft ? `${draft}\n/` : "/"))}
+						>
 							<Sparkle size={18} aria-hidden="true" />
 							<span className="min-w-0 whitespace-normal">Use a skill…</span>
 						</DropdownMenuItem>
 					) : null}
-					{chatSlashCommands(reachableSkills, commands).map((item) => (
+					{chatSlashCommands(
+						reachableSkills,
+						composerTools.data?.commands ?? [],
+					).map((item) => (
 						<DropdownMenuItem
 							key={item.command}
 							onClick={() =>
-								updateDraft(`${item.instruction}\n\n${draft}`.trim())
+								choose((draft) => `${item.instruction}\n\n${draft}`.trim())
 							}
 						>
 							<item.icon size={18} aria-hidden="true" />
@@ -108,8 +136,9 @@ export function ChatComposerMenu({
 							<DropdownMenuItem
 								key={format}
 								onClick={() =>
-									updateDraft(
-										`${draft}${draft ? "\n\n" : ""}Create a ${format} output for this request.`,
+									choose(
+										(draft) =>
+											`${draft}${draft ? "\n\n" : ""}Create a ${format} output for this request.`,
 									)
 								}
 							>

@@ -5,12 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { chatComposerPlaceholder } from "@/components/chat-composer-options";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/kumo/dropdown-menu";
+import { ChatRecipientMenu } from "./chat-message-box";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
@@ -278,31 +273,13 @@ export function ChatTediThread({
 							onChooseWorkspace={onChooseWorkspace}
 							canChooseWorkspace={canChooseWorkspace}
 						/>
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										type="button"
-										size="sm"
-										variant="ghost"
-										className="workspace-chat-meta-button"
-										aria-label={loadingRecipient ? name : `Send to ${name}`}
-									>
-										<span className="truncate">{name}</span>
-									</Button>
-								}
-							/>
-							<DropdownMenuContent>
-								<DropdownMenuItem onClick={() => pick(null)}>
-									Workspace agent
-								</DropdownMenuItem>
-								{tedis.map((tedi) => (
-									<DropdownMenuItem key={tedi.id} onClick={() => pick(tedi.id)}>
-										{tedi.name}
-									</DropdownMenuItem>
-								))}
-							</DropdownMenuContent>
-						</DropdownMenu>
+						<ChatRecipientMenu
+							name={name}
+							loading={loadingRecipient}
+							defaultLabel="Workspace agent"
+							tedis={tedis}
+							onPick={pick}
+						/>
 					</>
 				)}
 			/>

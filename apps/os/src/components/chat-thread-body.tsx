@@ -64,7 +64,7 @@ import {
 	saveRecoverableChatSend,
 	type RecoverableChatSend,
 } from "./chat-send-recovery";
-import { ChatThreadComposer } from "./chat-thread-composer";
+import { HomeMessageBox } from "./home-message-box";
 import { ChatThreadTranscript } from "./chat-thread-transcript";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
@@ -517,7 +517,7 @@ export function ChatThreadBody({
 	composerOnly: boolean;
 	runSet: HomeRunSet | undefined;
 	transcriptProps: ComponentProps<typeof ChatThreadTranscript>;
-	composerProps: ComponentProps<typeof ChatThreadComposer>;
+	composerProps: ComponentProps<typeof HomeMessageBox>;
 	localAiUnavailable: boolean;
 	showDirectRead: boolean;
 	readOnlyCatalog: ComponentProps<typeof DirectReadPanel>["catalog"];
@@ -560,7 +560,7 @@ export function ChatThreadBody({
 					runActivity={`${runSet?.runs.length ?? 0}:${runSet?.activeRunIds.join(",") ?? ""}`}
 				/>
 			) : null}
-			<ChatThreadComposer {...composerProps} />
+			<HomeMessageBox {...composerProps} />
 		</>
 	);
 }

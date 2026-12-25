@@ -24,8 +24,7 @@
 	white-space: nowrap;
 }
 
-[data-chat-width] .chat-reading-column,
-[data-chat-width] [data-slot="chat-composer"] {
+[data-chat-width] .chat-reading-column {
 	max-width: min(
 		var(--chat-reading-width),
 		calc(100% - 2 * var(--chat-reading-inset))
@@ -61,7 +60,7 @@
 }
 
 .chat-tedi-thread .workspace-chat-thread > *,
-.chat-tedi-thread .workspace-chat-composer,
+[data-chat-width] .workspace-chat-composer,
 .chat-tedi-thread .workspace-chat-tray-notice,
 .chat-tedi-thread .workspace-chat-notice {
 	width: 100%;

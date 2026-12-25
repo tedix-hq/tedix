@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
 	appendVoiceTranscript,
-	dictationSupported,
 	useComposerDictation,
 } from "@/lib/use-composer-dictation";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
@@ -45,7 +44,6 @@ export function useComposerInputControls({
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [canFocus, draftConversationId, workspaceId]);
-	const [canDictate] = useState(dictationSupported);
 	const dictation = useComposerDictation((transcript) => {
 		setDraft((text) => appendVoiceTranscript(text, transcript));
 		textarea.current?.focus();
@@ -64,7 +62,7 @@ export function useComposerInputControls({
 			}),
 		[workspaceId, draftConversationId, textScope],
 	);
-	return { textarea, canDictate, dictation };
+	return { textarea, dictation };
 }
 
 /**

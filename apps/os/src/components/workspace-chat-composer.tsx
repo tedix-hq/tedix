@@ -1,5 +1,4 @@
 import {
-	type FormEvent,
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
@@ -21,16 +20,17 @@ import {
 	useComposerAttachments,
 	writeDraftAttachments,
 } from "./composer-attachments";
+import { ChatMessageBox } from "./chat-message-box";
+import { composerPromptHistory } from "./composer-history";
 import {
-	ComposerInput,
 	type FillComposer,
 	useComposerInputControls,
-} from "./composer-input";
+} from "./composer-input-controls";
 import {
-	ComposerToolbar,
 	resolveComposerAnswerer,
 	useComposerRecipients,
-} from "./composer-toolbar";
+} from "./composer-recipients";
+import { WorkspaceChatSettings } from "./workspace-chat-settings";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
@@ -137,8 +137,6 @@ export function Composer({
 	const [draft, setDraftText] = useState(() =>
 		readWorkspaceChatDraft(textScope, draftConversationId),
 	);
-	const historyPosition = useRef<{ id: string; text: string } | null>(null);
-	const historyCaret = useRef<number | null>(null);
 	const recipientPicker = useComposerRecipients({
 		workspaceId,
 		draftConversationId,
@@ -182,8 +180,6 @@ export function Composer({
 			previous.attachmentKey === attachmentKey
 		)
 			return;
-		historyPosition.current = null;
-		historyCaret.current = null;
 		// A new conversation gets its id with the first message. That is the
 		// same conversation, so what is typed and attached stays.
 		if (
@@ -245,7 +241,7 @@ export function Composer({
 		setSelected((files) => mergeReturnedAttachments(files, messages));
 	});
 	const workingTurnId = activeTurn(state)?.turnId ?? null;
-	const { textarea, canDictate, dictation } = useComposerInputControls({
+	const { textarea, dictation } = useComposerInputControls({
 		canFocus: autoFocus && disabledReason === null,
 		workspaceId,
 		draftConversationId,
@@ -293,12 +289,7 @@ export function Composer({
 	// Every change to the held messages also draws the composer again.
 	useEffect(() => setWaitingCount(waitingToSend.current.length));
 
-	const submit = (event?: FormEvent) => {
-		event?.preventDefault();
-		if (dictation.phase !== "idle") {
-			if (dictation.phase === "recording") dictation.stop();
-			return;
-		}
+	const submit = () => {
 		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
 			return;
 		const answerer = resolveComposerAnswerer(draft, recipientPicker);
@@ -313,7 +304,6 @@ export function Composer({
 		if (submitted) waitingToSend.current.push(submission);
 		else if (!sendSubmission(submission)) return;
 		appSelection.clear?.(focus);
-		historyPosition.current = null;
 		setDraft("");
 		setSelected(() => []);
 		uploads.setNotice(null);
@@ -326,70 +316,58 @@ export function Composer({
 	return (
 		<>
 			{renderFollowUps?.(waitingCount)}
-			<form className="workspace-chat-composer" onSubmit={submit}>
-				<div className="workspace-chat-composer-card">
-					<ComposerInput
-						draft={draft}
-						setDraft={setDraft}
-						draftConversationId={draftConversationId}
-						state={state}
-						historyPosition={historyPosition}
-						historyCaret={historyCaret}
-						textarea={textarea}
-						fillRef={fillRef}
-						recipientPicker={recipientPicker}
-						dictation={dictation}
-						disabledReason={disabledReason}
-						hasAttachments={selected.length > 0}
-						uploadsBusy={uploads.busy}
-						addFiles={uploads.addFiles}
-						submit={submit}
-						label={label}
-						busy={busy}
-						placeholder={placeholder}
-					>
-						<WorkspaceChatFocusChip
-							focus={disabledReason ? null : appSelection.focus}
-							onRemove={() => {
-								appSelection.clear?.(appSelection.focus);
-								textarea.current?.focus();
-							}}
-						/>
-						<ComposerAttachmentBar
-							workspaceId={workspaceId}
-							attachments={attachments}
-						/>
-					</ComposerInput>
-					<ComposerToolbar
+			<ChatMessageBox
+				draft={draft}
+				setDraft={setDraft}
+				promptHistory={() => composerPromptHistory(state, draftConversationId)}
+				textarea={textarea}
+				fillRef={fillRef}
+				mentions={{
+					tedis: recipientPicker.recipients,
+					label: recipientPicker.tediLabel,
+					people: true,
+					onPickTedi: setPickedTediId,
+				}}
+				dictation={dictation}
+				disabledReason={disabledReason}
+				hasAttachments={selected.length > 0}
+				uploadsBusy={uploads.busy}
+				addFiles={uploads.addFiles}
+				onSubmit={submit}
+				label={label}
+				busy={busy}
+				placeholder={placeholder}
+				recipient={slot?.(
+					!submitted &&
+						draftConversationId === null &&
+						!uploads.busy &&
+						selected.length === 0 &&
+						dictation.phase === "idle",
+				)}
+				settings={
+					<WorkspaceChatSettings
 						workspaceId={workspaceId}
 						modelControl={modelControl}
-						usage={usage}
-						slot={slot?.(
-							!submitted &&
-								draftConversationId === null &&
-								!uploads.busy &&
-								selected.length === 0 &&
-								dictation.phase === "idle",
-						)}
 						client={client}
 						state={state}
 						disabledReason={disabledReason}
 						pinnedTediId={pinnedTediId}
 						recipientPicker={recipientPicker}
-						canDictate={canDictate}
-						dictation={dictation}
-						onStop={
-							onStop &&
-							(() => {
-								if (workingTurnId) returnedMessages.stopped(workingTurnId);
-								onStop();
-							})
-						}
-						workingTurnId={workingTurnId}
-						draft={draft}
-						hasAttachments={selected.length > 0}
-						uploadsBusy={uploads.busy}
-					>
+					/>
+				}
+				usage={usage}
+				steering={onStop !== null}
+				stop={
+					onStop && {
+						runId: workingTurnId ?? "working",
+						onStop: () => {
+							if (workingTurnId) returnedMessages.stopped(workingTurnId);
+							onStop();
+						},
+					}
+				}
+				tools={
+					<>
 						<ComposerAttachmentPicker
 							workspaceId={workspaceId}
 							onBrowseResources={onBrowseResources}
@@ -422,9 +400,21 @@ export function Composer({
 								}}
 							/>
 						) : null}
-					</ComposerToolbar>
-				</div>
-			</form>
+					</>
+				}
+			>
+				<WorkspaceChatFocusChip
+					focus={disabledReason ? null : appSelection.focus}
+					onRemove={() => {
+						appSelection.clear?.(appSelection.focus);
+						textarea.current?.focus();
+					}}
+				/>
+				<ComposerAttachmentBar
+					workspaceId={workspaceId}
+					attachments={attachments}
+				/>
+			</ChatMessageBox>
 		</>
 	);
 }

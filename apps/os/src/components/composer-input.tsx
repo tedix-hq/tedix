@@ -8,6 +8,7 @@ import {
 	useId,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
@@ -21,9 +22,8 @@ import {
 	type SetDraft,
 	pastedFiles,
 } from "./composer-input-controls";
-import { composerPromptHistory } from "./composer-history";
+import type { ComposerPrompt } from "./composer-history";
 import { DictationCapture } from "./composer-dictation";
-import type { useComposerRecipients } from "./composer-toolbar";
 import {
 	composerReachableSkills,
 	filterComposerSkills,
@@ -41,27 +41,18 @@ import {
 	insertChatMention,
 	workspaceChatCommand,
 } from "./workspace-chat-command-menu";
-import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
-
-type Recipients = ReturnType<typeof useComposerRecipients>;
-export {
-	type FillComposer,
-	useComposerInputControls,
-} from "./composer-input-controls";
 
 export function ComposerInput({
 	children,
 	draft,
 	setDraft,
-	draftConversationId,
-	state,
-	historyPosition,
-	historyCaret,
+	promptHistory,
 	textarea,
 	fillRef,
-	recipientPicker: { recipients, tediLabel, setPickedTediId },
+	mentions,
 	dictation,
 	disabledReason,
+	readOnly = false,
 	hasAttachments,
 	uploadsBusy,
 	addFiles,
@@ -70,21 +61,25 @@ export function ComposerInput({
 	busy,
 	placeholder,
 }: {
-	children: ReactNode;
-	recipientPicker: Pick<
-		Recipients,
-		"recipients" | "tediLabel" | "setPickedTediId"
-	>;
+	/** Shown above the field: the files and what else goes with the message. */
+	children?: ReactNode;
+	/** Who `@` offers. Without `people` it lists tedis only. */
+	mentions: {
+		tedis: readonly { id: string; name: string }[];
+		label?: (tedi: { id: string; name: string }) => string;
+		people: boolean;
+		onPickTedi: (tediId: string) => void;
+	};
 	draft: string;
 	setDraft: SetDraft;
-	draftConversationId: string | null;
-	state: WorkspaceChatState;
-	historyPosition: RefObject<{ id: string; text: string } | null>;
-	historyCaret: RefObject<number | null>;
+	/** The person's earlier messages, oldest first, for Arrow Up. */
+	promptHistory: () => readonly ComposerPrompt[];
 	textarea: RefObject<HTMLTextAreaElement | null>;
 	fillRef?: { current: FillComposer | null };
 	dictation: ReturnType<typeof useComposerDictation>;
 	disabledReason: string | null;
+	/** The text cannot change while a message is on its way; focus stays. */
+	readOnly?: boolean;
 	hasAttachments: boolean;
 	uploadsBusy: boolean;
 	addFiles: (files: File[]) => void;
@@ -103,7 +98,11 @@ export function ComposerInput({
 	const [commandDismissed, setCommandDismissed] = useState(false);
 	const [commandIndex, setCommandIndex] = useState(-1);
 	const [composerScrollTop, setComposerScrollTop] = useState(0);
+	const historyPosition = useRef<ComposerPrompt | null>(null);
+	const historyCaret = useRef<number | null>(null);
 	useLayoutEffect(() => {
+		// Sending, or another conversation's draft, ends the walk through history.
+		if (historyPosition.current?.text !== draft) historyPosition.current = null;
 		const caret = historyCaret.current;
 		if (caret === null) return;
 		historyCaret.current = null;
@@ -157,18 +156,24 @@ export function ComposerInput({
 		[reachableSkills, skillTrigger],
 	);
 	const mentionPeople = useChatMentionPeople(
-		command?.kind === "mention" && !commandDismissed,
+		mentions.people && command?.kind === "mention" && !commandDismissed,
 	);
 	const mentionMatches =
 		command?.kind === "mention"
-			? chatMentionMatches(command.query, recipients, mentionPeople)
+			? chatMentionMatches(
+					command.query,
+					mentions.tedis,
+					mentions.people ? mentionPeople : [],
+				)
 			: [];
 	const commandItems =
 		command?.kind === "mention"
 			? mentionMatches.map((recipient) => ({
 					id: `${recipient.kind}:${recipient.id}`,
 					title:
-						recipient.kind === "tedi" ? tediLabel(recipient) : recipient.name,
+						recipient.kind === "tedi"
+							? (mentions.label?.(recipient) ?? recipient.name)
+							: recipient.name,
 					detail: recipient.kind === "person" ? "Person" : "Tedi",
 				}))
 			: skillMatches.map((skill) => ({ ...skill, detail: skill.slug }));
@@ -204,7 +209,7 @@ export function ComposerInput({
 			historyCaret.current = nextCaret;
 			setSelection({ draft: nextDraft, caret: nextCaret });
 			setDraft(nextDraft);
-			if (recipient.kind === "tedi") setPickedTediId(recipient.id);
+			if (recipient.kind === "tedi") mentions.onPickTedi(recipient.id);
 		} else {
 			const before = draft.slice(0, command.start);
 			const after = draft.slice(command.end);
@@ -266,14 +271,15 @@ export function ComposerInput({
 			!event.ctrlKey &&
 			!isImeComposing(event) &&
 			!hasAttachments &&
-			!uploadsBusy
+			!uploadsBusy &&
+			!readOnly
 		) {
 			const edge = backward ? 0 : draft.length;
 			const { selectionStart, selectionEnd } = event.currentTarget;
 			if (selectionStart === edge && selectionEnd === edge) {
 				const recalled = historyPosition.current;
 				if (draft === "" || recalled?.text === draft) {
-					const entries = composerPromptHistory(state, draftConversationId);
+					const entries = promptHistory();
 					let active = -1;
 					if (recalled?.text === draft) {
 						active = entries.findIndex(({ id }) => id === recalled.id);
@@ -356,6 +362,7 @@ export function ComposerInput({
 				}
 				className="workspace-chat-composer-input"
 				disabled={disabledReason !== null}
+				readOnly={readOnly}
 				onChange={(event) => {
 					historyPosition.current = null;
 					const input = event.currentTarget;

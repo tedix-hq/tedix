@@ -1,5 +1,7 @@
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 
+export type ComposerPrompt = { id: string; text: string };
+
 export function composerPromptHistory(
 	state: WorkspaceChatState,
 	conversationId: string | null,
@@ -19,7 +21,7 @@ export function composerPromptHistory(
 		for (const message of state.queued)
 			prompts.push({ ...message, id: message.messageId });
 	}
-	const entries: { id: string; text: string }[] = [];
+	const entries: ComposerPrompt[] = [];
 	for (const prompt of prompts.sort(
 		(a, b) => Date.parse(a.at) - Date.parse(b.at),
 	)) {

@@ -74,29 +74,31 @@ you're ready. Tedix doesn't collect conversation history from your device.
 - **Who answers:** Select the send-target button and choose **Home (picks for
   you)** or one of the tedis listed. Choose a tedi when you know which one
   should handle the job. Wait for the button to show a name before you send;
-  it reads **Loading…** until your organization's list is ready.
-- **Which model:** Open the model menu next to the send button. Starred models
-  are your favorites. Models that are unavailable are listed separately. Your organization's plan and
-  limits still apply; see [Check credits, plans and usage](./credits-and-billing.md).
+  it reads **Loading recipient…** until your organization's list is ready.
+- **Which model:** Open **Chat settings** (the gear in the message box) and
+  choose under **Model**. Starred models are your favorites. Models that are
+  unavailable are listed separately. Your organization's plan and limits still
+  apply; see [Check credits, plans and usage](./credits-and-billing.md).
 - **Who sees the chat:** The tedi's answers and any approvals appear in the
   same conversation, so you can review them in one place.
 
 ## Attach files
 
-Select **+** (Composer options) and choose **Attach files**. You can also
-drop files onto the message box. A message can include up to 5 attachments.
+Select **Attach files** in the message box. You can also paste
+files or drop them onto the chat. A message can include up to 5 attachments.
 Each file shows its name with an **×** button; select it to remove the file
 before you send.
 
-Inside a workspace, the file button uploads a file to that workspace and adds
-a link to your message. Some models cannot read images. If the send button is
-unavailable after you attach an image, choose another model or remove the
-image.
+In an older Home conversation that belongs to a workspace, **Upload to this
+workspace** saves a file there and adds a link to your message. Some models
+cannot read images. If the send button is unavailable after you attach an
+image, choose another model or remove the image.
 
-The **+** menu also lets you **Use a skill…**, **Read from connected app**, or
-ask for **Create Document**, **Create Spreadsheet** or **Create Presentation**.
-Each of these adds a sentence to your message so you can add your own details
-before you send.
+In any chat, type **/** on a new line to pick a skill. Older Home conversations
+also have a **+** menu for skills, commands, **Read from connected app**, and
+**Create Document**, **Create Spreadsheet** or **Create Presentation**. A
+command or a Create choice adds a sentence to your message, so you can add your
+own details before you send.
 
 ## Answer an approval card
 
@@ -146,8 +148,8 @@ While an agent is working, the send button becomes a **Stop** button. Select it
 to stop the run. It shows **Stopping** while the stop is in progress.
 
 To change direction, type a new message while the run is still going and send
-it. The box then reads **Queue steering message**, and your text is delivered
-to the agent as an update to the run. Use this to correct a detail, not to
+it. The empty box reads **Queue a follow-up in this chat…** during a run. Your
+text is delivered to the agent as an update to the run. Use this to correct a detail, not to
 start a new topic; for a new topic, wait for the run to end or stop it first.
 
 In workspace chats, follow-ups the agent has not read yet stay above the

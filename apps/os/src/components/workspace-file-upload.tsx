@@ -4,6 +4,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { UploadSimple } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
 import { errorMessage } from "@/lib/orpc-error";
@@ -221,8 +222,8 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 }
 
 /**
- * `compact` is the chat composer's footer control: one icon button whose label
- * the composer hides at narrow widths. Progress stays on the button.
+ * `compact` is the icon button in the chat message box. Its label and
+ * tooltip carry the progress.
  */
 export function WorkspaceFileUpload({
 	workspaceId,
@@ -307,19 +308,18 @@ export function WorkspaceFileUpload({
 		return (
 			<>
 				{picker}
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					className="chat-composer-upload"
-					aria-label={buttonLabel}
-					title={buttonLabel}
-					disabled={progress !== null}
-					onClick={() => input.current?.click()}
-					icon={<UploadSimple size={14} aria-hidden="true" />}
-				>
-					<span className="chat-composer-label">{buttonLabel}</span>
-				</Button>
+				<WithTooltip label={buttonLabel}>
+					<Button
+						type="button"
+						size="icon-sm"
+						variant="ghost"
+						className="text-kumo-subtle"
+						aria-label={buttonLabel}
+						disabled={progress !== null}
+						onClick={() => input.current?.click()}
+						icon={<UploadSimple size={16} aria-hidden="true" />}
+					/>
+				</WithTooltip>
 				<span className="sr-only" aria-live="polite">
 					{progress === 100
 						? "Saving file…"

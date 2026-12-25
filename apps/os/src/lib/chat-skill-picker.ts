@@ -99,12 +99,6 @@ export function skillPickerTrigger(line: string): string | null {
 	return match ? (match[1] ?? "") : null;
 }
 
-/** The trigger on the line the operator is typing, i.e. the draft's last. */
-export function draftPickerTrigger(draft: string): string | null {
-	const lines = draft.split("\n");
-	return skillPickerTrigger(lines[lines.length - 1] ?? "");
-}
-
 /** Slug/title substring match, bounded. Ranked slug-first so an exact slug
  *  the operator already knows never falls off the end of the list. */
 export function filterComposerSkills(

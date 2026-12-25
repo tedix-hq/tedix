@@ -107,8 +107,9 @@ const MENU_POPUP =
 
 const DropdownMenuContent = React.forwardRef<
 	React.ComponentRef<typeof KumoDropdownMenu.Content>,
-	React.ComponentPropsWithoutRef<typeof KumoDropdownMenu.Content>
->(function DropdownMenuContent({ className, ...props }, ref) {
+	React.ComponentPropsWithoutRef<typeof KumoDropdownMenu.Content> &
+		Pick<React.ComponentProps<typeof MenuPrimitive.Popup>, "finalFocus">
+>(function DropdownMenuContent({ className, finalFocus, ...props }, ref) {
 	const { children, container, sideOffset = 8, ...positionerProps } = props;
 	return (
 		<MenuPrimitive.Portal container={container}>
@@ -118,7 +119,10 @@ const DropdownMenuContent = React.forwardRef<
 				className="isolate z-(--tedix-layer-dropdown)"
 				{...positionerProps}
 			>
-				<MenuPrimitive.Popup className={cn(MENU_POPUP, className)}>
+				<MenuPrimitive.Popup
+					className={cn(MENU_POPUP, className)}
+					finalFocus={finalFocus}
+				>
 					{children}
 				</MenuPrimitive.Popup>
 			</MenuPrimitive.Positioner>

@@ -51,7 +51,6 @@ export function ComposerAttachmentPicker({
 	textarea: RefObject<HTMLTextAreaElement | null>;
 	disabledReason: string | null;
 }) {
-	const attachmentPicker = useRef<HTMLInputElement>(null);
 	return onBrowseResources ? (
 		<WorkspaceChatResources
 			workspaceId={workspaceId}
@@ -73,25 +72,41 @@ export function ComposerAttachmentPicker({
 			}
 		/>
 	) : (
+		<AttachFilesButton
+			disabled={disabledReason !== null}
+			onFiles={uploads.addFiles}
+		/>
+	);
+}
+
+export function AttachFilesButton({
+	disabled,
+	onFiles,
+}: {
+	disabled: boolean;
+	onFiles: (files: File[]) => void;
+}) {
+	const picker = useRef<HTMLInputElement>(null);
+	return (
 		<>
 			<input
-				ref={attachmentPicker}
+				ref={picker}
 				type="file"
 				multiple
 				hidden
-				disabled={disabledReason !== null}
+				disabled={disabled}
 				onChange={(event) => {
 					const files = Array.from(event.currentTarget.files ?? []);
 					event.currentTarget.value = "";
-					uploads.addFiles(files);
+					onFiles(files);
 				}}
 			/>
 			<WithTooltip label="Attach files">
 				<Button
 					aria-label="Attach files"
 					className="text-kumo-subtle"
-					disabled={disabledReason !== null}
-					onClick={() => attachmentPicker.current?.click()}
+					disabled={disabled}
+					onClick={() => picker.current?.click()}
 					size="icon-sm"
 					type="button"
 					variant="ghost"

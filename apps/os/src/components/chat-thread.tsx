@@ -37,7 +37,9 @@ import {
 	newHomeConversationId,
 	restoreChatDraft,
 } from "@/components/chat-transcript";
+import type { SetDraft } from "./composer-input-controls";
 import { useChatAttachments } from "./use-chat-attachments";
+import { WorkspaceChatDropZone } from "./workspace-chat-attach";
 import { useChatModelSelection } from "./use-chat-model-selection";
 import { useChatApprovals } from "./use-chat-approvals";
 import { useChatRunControls } from "./use-chat-run-controls";
@@ -218,7 +220,6 @@ export function ChatThread({
 	const [draft, setDraft] = useState(() =>
 		recoveredSend ? "" : restoreChatDraft(window.localStorage, conversationId),
 	);
-	const [includeContext, setIncludeContext] = useState(Boolean(context));
 	const [directReadOpen, setDirectReadOpen] = useState(false);
 	const operationalContext = useQuery(operationalContextQueryOptions());
 	const organizationId = operationalContext.data?.organization.id;
@@ -407,7 +408,6 @@ export function ChatThread({
 		conversationId,
 		workspaceId,
 		context,
-		includeContext,
 		organizationId,
 		onConversationCreated,
 		onSendStarted,
@@ -446,31 +446,30 @@ export function ChatThread({
 	const { send, directRead, startDirectRead, startSend, regenerate } =
 		sendControls;
 
-	const updateDraft = useCallback(
-		(value: string) => {
-			setDraft(value);
-			try {
-				if (value) {
-					window.localStorage.setItem(chatDraftKey(conversationId), value);
-				} else {
-					window.localStorage.removeItem(chatDraftKey(conversationId));
+	const updateDraft: SetDraft = useCallback(
+		(next) =>
+			setDraft((current) => {
+				const value = typeof next === "function" ? next(current) : next;
+				try {
+					if (value) {
+						window.localStorage.setItem(chatDraftKey(conversationId), value);
+					} else {
+						window.localStorage.removeItem(chatDraftKey(conversationId));
+					}
+				} catch {
+					// draft persistence is best-effort
 				}
-			} catch {
-				// draft persistence is best-effort
-			}
-		},
+				return value;
+			}),
 		[conversationId],
 	);
 	const submit = useCallback(() => {
 		void startSend(draft);
 	}, [draft, startSend]);
-	const draftValue = useRef(draft);
-	draftValue.current = draft;
 
 	return (
-		<div
+		<WorkspaceChatDropZone
 			ref={pushVisibilityRef}
-			{...attachmentDraft.dropHandlers}
 			className={
 				composerOnly
 					? "flex min-h-0 flex-col gap-4"
@@ -537,8 +536,7 @@ export function ChatThread({
 						? (text) =>
 								onStartSideChat(text, (conclusion) => {
 									if (!composerRef.current) return false;
-									const previous = draftValue.current;
-									updateDraft(
+									updateDraft((previous) =>
 										previous ? `${previous}\n\n${conclusion}` : conclusion,
 									);
 									return true;
@@ -556,7 +554,7 @@ export function ChatThread({
 					conversationId,
 					composerOnly,
 					workspaceId,
-					context,
+					messages: displayMessages,
 					hasContent,
 					draft,
 					updateDraft,
@@ -567,9 +565,7 @@ export function ChatThread({
 					runControls,
 					firstSendInFlight,
 					directRead,
-					setDirectReadOpen,
-					includeContext,
-					setIncludeContext,
+					openDirectRead: () => setDirectReadOpen(true),
 					activeTedis,
 					pickableTedis,
 					tediTargetKnown,
@@ -600,6 +596,6 @@ export function ChatThread({
 				/>
 				<ChatThreadApprovals approvals={approvals} />
 			</ChatThreadBody>
-		</div>
+		</WorkspaceChatDropZone>
 	);
 }

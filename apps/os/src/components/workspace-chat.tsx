@@ -26,8 +26,8 @@ import {
 	type ConversationNotifications,
 } from "@/components/workspace-chat-conversations";
 import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
-import { WORKSPACE_AGENT } from "./composer-toolbar";
-import type { FillComposer } from "./composer-input";
+import { WORKSPACE_AGENT } from "./composer-recipients";
+import type { FillComposer } from "./composer-input-controls";
 import { Composer } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
@@ -621,7 +621,6 @@ export function WorkspaceChat({
 							key={state.conversationId}
 							workspaceId={workspaceId}
 							conversationId={state.conversationId}
-							minPercent={USAGE_RING_MIN_PERCENT}
 							settledRunCount={
 								state.turns.filter((turn) => turn.status !== "running").length
 							}
@@ -632,6 +631,3 @@ export function WorkspaceChat({
 		</WorkspaceChatDropZone>
 	);
 }
-
-/** Below this share of the month's credits the usage ring stays hidden. */
-const USAGE_RING_MIN_PERCENT = 10;

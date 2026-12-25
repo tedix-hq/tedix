@@ -1,5 +1,4 @@
-import { useChatFileDrop } from "./use-chat-file-drop";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useRef, useState } from "react";
 import {
 	type ComposerAttachment,
 	attachmentType,
@@ -14,7 +13,6 @@ export function useChatAttachments(imageRefusal: string | null) {
 	// Why the last pick refused an image, if it did. Cleared by the next pick,
 	// by a model change, and on conversation switch.
 	const [attachmentError, setAttachmentError] = useState<string | null>(null);
-	const attachmentInputRef = useRef<HTMLInputElement | null>(null);
 	// An image already attached when the operator switches to a model that
 	// refuses it: the pick-time filter cannot have caught this one, so the send
 	// is blocked with the same named reason rather than wedging the turn.
@@ -24,9 +22,15 @@ export function useChatAttachments(imageRefusal: string | null) {
 	const composerAttachmentError = blockedByAttachedImage
 		? imageRefusal
 		: attachmentError;
-	const addComposerFiles = (selected: File[]) => {
+	const addFiles = (selected: File[]) => {
 		// Ref fence also covers a picker and drop arriving before React rerenders.
-		if (attachmentPreparationRef.current || selected.length === 0) return;
+		if (selected.length === 0) return;
+		if (attachmentPreparationRef.current) {
+			setAttachmentError(
+				"The last files are still being added. Add these again in a moment.",
+			);
+			return;
+		}
 		const capacity = Math.max(0, 5 - attachments.length);
 		if (capacity === 0) {
 			setAttachmentError("Messages are limited to 5 attachments.");
@@ -68,34 +72,24 @@ export function useChatAttachments(imageRefusal: string | null) {
 				}
 			});
 	};
-	const drop = useChatFileDrop(
-		() => true,
-		() => preparingAttachments || attachments.length >= 5,
-		addComposerFiles,
-	);
 	const resetAttachments = () => {
 		setAttachmentError(null);
 		attachmentPickGeneration.current += 1;
 		attachmentPreparationRef.current = false;
-		drop.reset();
 		setAttachments([]);
 		setPreparingAttachments(false);
 	};
-	const onPickFiles = (event: ChangeEvent<HTMLInputElement>) => {
-		addComposerFiles(Array.from(event.target.files ?? []));
-		event.target.value = "";
-	};
+	const removeAttachment = (id: string) =>
+		setAttachments((items) => items.filter((item) => item.id !== id));
 	return {
 		attachments,
 		setAttachments,
 		preparingAttachments,
-		attachmentDragActive: drop.active,
-		attachmentInputRef,
 		setAttachmentError,
 		blockedByAttachedImage,
 		composerAttachmentError,
 		resetAttachments,
-		dropHandlers: drop.dropHandlers,
-		onPickFiles,
+		addFiles,
+		removeAttachment,
 	};
 }
