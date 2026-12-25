@@ -1,7 +1,7 @@
-import { count, gt, isNull, sql } from "drizzle-orm";
+import { gt, sql } from "drizzle-orm";
 import { withinStatementBudget } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
-import { tediRuntimeEvents, tedis } from "../schema-pg/core";
+import { tediRuntimeEvents } from "../schema-pg/core";
 
 const LEDGER_PAGE_SIZE = 8_192;
 
@@ -60,20 +60,4 @@ export async function readLedgerTimestampCensusPage(
 		counts,
 		afterId: rows.length > LEDGER_PAGE_SIZE ? page.at(-1)!.id : null,
 	};
-}
-
-export async function countTedisWithoutRuntimeProfile(
-	db: DbQueryClient,
-	budgetMs: number,
-): Promise<number> {
-	const [row] = await withinStatementBudget(
-		db,
-		db
-			.select({ total: count() })
-			.from(tedis)
-			.where(isNull(tedis.runtimeProfileId)),
-		budgetMs,
-	);
-	if (!row) throw new Error("Runtime profile count missing");
-	return row.total;
 }

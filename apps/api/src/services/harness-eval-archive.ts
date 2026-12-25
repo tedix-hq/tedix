@@ -104,7 +104,6 @@ export async function readHarnessEvalResultBody(
 		return { gates: row.gates ?? {}, metadata: row.metadata };
 	}
 	if (
-		!orgId ||
 		!archiveBodySha256 ||
 		!digestPattern.test(archiveBodySha256) ||
 		!archiveBodyBytes

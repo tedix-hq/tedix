@@ -59,7 +59,6 @@ function jsonObject(
 function harnessVersionRowToContract(row: HarnessVersionRow): HarnessVersion {
 	return {
 		...row,
-		orgId: row.orgId ?? undefined,
 		runtimeKind: row.runtimeKind ?? undefined,
 		components: row.components ?? {},
 		metadata: jsonObject(row.metadata, "harness_versions.metadata"),
@@ -88,7 +87,6 @@ function harnessEvalResultRowToContract(
 	} = row;
 	return {
 		...result,
-		orgId: row.orgId ?? undefined,
 		gates: row.gates ?? {},
 		metadata: jsonObject(row.metadata, "harness_eval_results.metadata"),
 	};
@@ -97,7 +95,6 @@ function harnessEvalResultRowToContract(
 function harnessEvalRunRowToContract(row: HarnessEvalRunRow): HarnessEvalRun {
 	return {
 		...row,
-		orgId: row.orgId ?? undefined,
 		report:
 			row.report === null
 				? undefined
@@ -120,7 +117,6 @@ function traceBundleRowToContract(row: TraceBundleRow): TraceBundle {
 	const metadata = jsonObject(row.metadata, "trace_bundles.metadata");
 	return {
 		...trace,
-		orgId: row.orgId ?? undefined,
 		conversationId: row.conversationId ?? undefined,
 		outcome: row.outcome ?? undefined,
 		eventIds: row.eventIds ?? [],

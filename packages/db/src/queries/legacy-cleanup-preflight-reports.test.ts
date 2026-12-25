@@ -14,8 +14,8 @@ async function fixture() {
 	const pg = await createMigratedPGlite();
 	onTestFinished(pg.close);
 	const db = pg.db;
-	await db.run(sql`INSERT INTO organizations (id, name, slug, descope_tenant_id, features)
-		VALUES ('org-a', 'A', 'a', 'tenant-a', '{"os": true}'), ('org-b', 'B', 'b', 'tenant-b', '{}')`);
+	await db.run(sql`INSERT INTO organizations (id, name, slug, descope_tenant_id)
+		VALUES ('org-a', 'A', 'a', 'tenant-a'), ('org-b', 'B', 'b', 'tenant-b')`);
 	await db.run(sql`INSERT INTO mcp_payment_policies (id, organization_id, network, max_amount, max_transaction_amount)
 		VALUES ('mcp-payment-policy:org-a:solana-devnet', 'org-a', 'solana-devnet', '5', NULL),
 			('mcp-payment-policy:org-a:solana%3Adevnet', 'org-a', 'solana:devnet', '10', '1')`);
@@ -93,11 +93,6 @@ describe("legacy clean-up preflight reports", () => {
 	// renamed column would otherwise surface only as read_failed in production.
 	it("plans and counts every check on the migrated Postgres schema", async () => {
 		const db = await fixture();
-		await db.run(sql`INSERT INTO tenant_tool_policy_mount_revisions
-			(organization_id, root_app_id, mounted_tool_id, policy_id, subject_key, retired_unknown_sequence)
-			VALUES ('org-a', 'app', 'tool', 'p', NULL, 1),
-				('org-a', 'app', 'tool', 'p', 'a', 1),
-				('org-a', 'app', 'tool', 'p', 'b', NULL)`);
 		const deadline = Date.now() + 20_000;
 		const now = new Date("2026-12-18T12:00:00Z");
 		const reports = {
@@ -114,18 +109,6 @@ describe("legacy clean-up preflight reports", () => {
 
 		const { settings, columns, identity, memory, cmsDocs } = reports;
 		expect(
-			byCheck(
-				settings.rows,
-				"tenant_tool_policy_mount_revisions with subject_key IS NOT NULL",
-			),
-		).toMatchObject({ fences: 2, withRetiredSequence: 1 });
-		expect(
-			byCheck(
-				settings.rows,
-				"tenant_tool_policy_mount_revisions with subject_key IS NULL",
-			),
-		).toMatchObject({ fences: 1 });
-		expect(
 			settings.rows.find((row) => row.network === "solana:devnet"),
 		).toMatchObject({
 			enabledWithEnforcedWindowCap: 1,
@@ -133,22 +116,14 @@ describe("legacy clean-up preflight reports", () => {
 			unparsedTransactionCaps: 0,
 		});
 		expect(
-			byCheck(settings.rows, "short-name mcp_payment_policies with a CAIP-2"),
-		).toMatchObject({
-			legacyWithTwin: 1,
-			maxAmountLegacyStricter: 1,
-			maxAmountTwinStricter: 0,
-			perTransactionTwinStricter: 1,
-		});
+			settings.rows.find((row) => row.network === "solana-devnet"),
+		).toMatchObject({ shortName: true, policies: 1 });
 		expect(byCheck(settings.rows, "user_configs at revision 0")).toMatchObject({
 			rows: 1,
 		});
-		expect(
-			byCheck(columns.rows, "organizations without a boolean features.os"),
-		).toMatchObject({ rows: 1, staleFigure: 30 });
-		expect(
-			byCheck(columns.rows, "learning_improvement_proposals."),
-		).toMatchObject({ columnState: "dropped" });
+		expect(byCheck(columns.rows, "users.id that is not a UUID")).toMatchObject({
+			rows: 1,
+		});
 		expect(
 			identity.rows.filter((row) =>
 				String(row.check).startsWith("tedi access"),

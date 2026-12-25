@@ -155,7 +155,6 @@ export async function readTraceBundleBody(
 	if (plane === "shared") return row;
 	if (archiveBodySha256 === null && archiveBodyBytes === null) return row;
 	if (
-		!orgId ||
 		!archiveBodySha256 ||
 		!digestPattern.test(archiveBodySha256) ||
 		!archiveBodyBytes
@@ -185,11 +184,11 @@ export async function archiveTraceBundleAfterWrite(
 	bundle: {
 		id: string;
 		tediId: string;
-		orgId?: string | null;
+		orgId: string;
 		outcome?: string | null;
 	},
 ) {
-	if (!bundle.orgId || traceBundleBodyPlane(env, bundle.orgId) !== "r2") return;
+	if (traceBundleBodyPlane(env, bundle.orgId) !== "r2") return;
 	if (!bundle.outcome || bundle.outcome === "unknown") return;
 	try {
 		await archiveTraceBundleBody(db, bucket, {

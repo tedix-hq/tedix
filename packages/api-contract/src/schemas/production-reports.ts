@@ -16,7 +16,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"workspace_store_legacy_shapes",
 	"durable_object_inventory",
 	"legacy_ledger_timestamps",
-	"tedis_without_runtime_profile",
 	"agent_scorecard_query_plan",
 	"runner_usage_query_plan",
 	"legacy_app_metadata_shapes",

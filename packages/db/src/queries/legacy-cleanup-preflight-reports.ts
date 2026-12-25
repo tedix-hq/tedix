@@ -1,7 +1,7 @@
 /**
  * Read-only Postgres counts taken before the owner-approved legacy clean-up
- * writes run (Work efa065c0): settings and policy rows (5f4c9376), column
- * tightenings and data fixes (f77380ae, 01bc41ce), identity (07aeeb7a) and
+ * writes run (Work efa065c0): settings and policy rows (5f4c9376), data
+ * fixes (f77380ae, 01bc41ce), identity (07aeeb7a) and
  * memory rows (964409bb), and stored CMS bundles and docs builds (0c96c33e). Each check is one aggregate statement. Its plan is
  * read with EXPLAIN first and the statement runs only when the planner's
  * cost stays under a fixed bound. Returns counts only, never a stored value.
@@ -90,16 +90,11 @@ export function readSettingsPolicyPreflight(
 	return runChecks(db, settingsPolicyPreflightChecks(), input.deadline);
 }
 
-export async function readColumnFixPreflight(
+export function readColumnFixPreflight(
 	db: DbQueryClient,
 	input: { deadline: number },
 ) {
-	const { columns, checks } = await columnFixPreflightChecks(db);
-	const counted = await runChecks(db, checks, input.deadline);
-	return {
-		rows: [...columns, ...counted.rows],
-		complete: counted.complete,
-	};
+	return runChecks(db, columnFixPreflightChecks(), input.deadline);
 }
 
 export function readIdentityPreflight(

@@ -118,8 +118,6 @@ export type LegacyCleanupPreflightRow = Record<
 	staleFigure?: number;
 	/** The planner's total cost, read with EXPLAIN before the count ran. */
 	planCost?: number | null;
-	/** For tightened columns: dropped, not_null, nullable or present. */
-	columnState?: string;
 	/** Set when this count was not read; the other counts still report. */
 	error?: "read_failed" | "deadline" | "plan_cost";
 };

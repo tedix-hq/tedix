@@ -308,8 +308,6 @@ describe("production reports", () => {
 				UPDATE tedi_runtime_events SET kind = 'message.completed',
 					created_at = '2026-12-18 18:00:00'
 				WHERE id = 'source-08194';
-				CREATE TABLE tedis (runtime_profile_id text);
-				INSERT INTO tedis VALUES (NULL), ('profile');
 			`);
 			const input = {
 				context: {
@@ -358,12 +356,6 @@ describe("production reports", () => {
 						unparseableDeltaCandidateTimestamps: 1,
 					},
 				],
-			});
-			await expect(
-				runProductionReport("tedis_without_runtime_profile", input),
-			).resolves.toMatchObject({
-				complete: true,
-				rows: [{ tedisWithoutRuntimeProfile: 1 }],
 			});
 		} finally {
 			await pg.close();

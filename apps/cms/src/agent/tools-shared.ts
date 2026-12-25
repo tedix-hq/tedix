@@ -388,7 +388,7 @@ export interface SiteBuilderToolContext {
 		Array<{
 			version: number;
 			active: boolean;
-			deployedAt: string | null;
+			deployedAt: string;
 			promptSummary: string | null;
 			release?: import("./theme-release").ThemeRelease | null;
 			sourceRevision:

@@ -14,10 +14,7 @@ import {
 } from "@tedix/db/queries/legacy-skill-display-reports";
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
 import { readUnusedTableCountsReport } from "@tedix/db/queries/unused-table-counts-report";
-import {
-	countTedisWithoutRuntimeProfile,
-	readLedgerTimestampCensusPage,
-} from "@tedix/db/queries/tedi-storage-census";
+import { readLedgerTimestampCensusPage } from "@tedix/db/queries/tedi-storage-census";
 import {
 	decryptSecret,
 	encryptSecret,
@@ -241,22 +238,6 @@ export async function runLedgerTimestampCensus(
 		rows: [{ ...result.counts }],
 		complete: nextCursor === null,
 		nextCursor,
-		store: "postgres",
-	};
-}
-
-export async function runTedisWithoutRuntimeProfile(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const { db } = input.context;
-	const tedisWithoutRuntimeProfile = await countTedisWithoutRuntimeProfile(
-		db,
-		input.deadline - Date.now(),
-	);
-	return {
-		rows: [{ tedisWithoutRuntimeProfile }],
-		complete: true,
-		nextCursor: null,
 		store: "postgres",
 	};
 }

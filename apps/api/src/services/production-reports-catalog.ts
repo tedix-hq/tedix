@@ -112,16 +112,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
-	tedis_without_runtime_profile: {
-		title: "Tedis missing a runtime profile",
-		description:
-			"Counts tedi records in Postgres that have no saved runtime profile, including retired tedis.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 9_000,
-		pages: false,
-		postgresOnly: true,
-	},
 	agent_scorecard_query_plan: {
 		title: "Agent scorecard query plans",
 		description:
@@ -186,9 +176,9 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 	},
 	legacy_settings_policy_preflight: {
-		title: "Legacy settings and policy rows before their clean-up",
+		title: "Payment policies by network and revision-zero user configs",
 		description:
-			"Count payment policies, configured spending limits and accounts by network. Compare old and new network names to see which policy has the stricter limit. Count keyed policy markers with a retired sequence separately from markers without a subject key and their linked policies. Also checks missing policy sets or mount kinds, legacy autoApprove effects, revision-zero user configs, objectives without minComplexity, broad Home-write approvals and board flags. Uses a replica when available and skips counts above the query cost limit. Counts only.",
+			"Count payment policies and their configured spending limits by network, marking networks stored under an old short name, and count user configs still at revision zero. Uses a replica when available and skips counts above the query cost limit. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -196,9 +186,9 @@ export const PRODUCTION_REPORTS: Readonly<
 		postgresOnly: true,
 	},
 	legacy_column_fix_preflight: {
-		title: "Legacy columns and data fixes before their clean-up",
+		title: "Rows waiting for an approved data fix",
 		description:
-			"For Work f77380ae and 01bc41ce: per approved column tightening, whether the column is already NOT NULL or dropped, else the rows that would violate it; failed agent session events with inline bodies; organizations without features.os; unprefixed Attempt and session keys; non-UUID user ids; and CMS custom domains without a claim. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+			"For Work f77380ae and 01bc41ce: non-UUID user ids and CMS custom domains without a claim. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
