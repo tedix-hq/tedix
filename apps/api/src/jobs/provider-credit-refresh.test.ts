@@ -164,6 +164,8 @@ describe("refreshProviderCreditBalances", () => {
 			let partial = true;
 			let measure = "PreTaxCost";
 			const request = vi.fn(async (url: string, init: RequestInit) => {
+				// Workers rejects "error". Following a redirect could disclose credentials.
+				expect(init.redirect).toBe("manual");
 				if (url.startsWith("https://login.microsoftonline.com/")) {
 					const form = init.body as URLSearchParams;
 					expect(form.get("client_assertion")).toBe("worker-assertion");

@@ -61,7 +61,7 @@ const costs = z.object({
 async function read(url: string, init: RequestInit) {
 	const response = await fetch(url, {
 		...init,
-		redirect: "error",
+		redirect: "manual",
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (response.status !== 200) throw new Error("Azure billing read failed");
