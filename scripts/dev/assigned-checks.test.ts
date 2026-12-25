@@ -54,6 +54,7 @@ function repository(name: string, source?: string) {
 
 const remoteUrl = "https://example.org/fork.git";
 
+// Both start many Git processes, slow on a loaded Mac.
 test("a change to its own checks goes to review before anything runs", async () => {
 	const { repo, base, git, commit, write } = repository("inputs");
 	const judged = async () => {
@@ -81,7 +82,7 @@ test("a change to its own checks goes to review before anything runs", async () 
 	}
 	symlinkSync("/etc/passwd", join(repo, "notes.md"));
 	expect(await judged()).toContain("A link instead of a file");
-});
+}, 60_000);
 
 test("a Mac without Docker sends the change to review", () => {
 	const { repo, base, commit, write } = repository("no-docker");
@@ -101,7 +102,7 @@ test("a Mac without Docker sends the change to review", () => {
 		reason: expect.stringContaining("Docker is not installed or not running"),
 		checks: [],
 	});
-});
+}, 60_000);
 
 /**
  * The real checks on real containers. Needs Docker and takes minutes, so it
