@@ -235,6 +235,28 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	backup_inline_leases: {
+		title: "Back up inline lease bodies and destination revisions",
+		description:
+			"Saves the scoped before-images to private storage and returns their digests and the lease count. Does not change either lease store.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 60_000,
+		pages: false,
+		postgresOnly: true,
+		writes: true,
+	},
+	migrate_inline_leases: {
+		title: "Copy backed-up inline lease bodies (writes)",
+		description:
+			"Checks the granted count and backup digests, verifies immutable organization revisions, and conditionally publishes the references.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 60_000,
+		pages: false,
+		postgresOnly: true,
+		writes: true,
+	},
 	organization_store_counts: {
 		title: "Work rows per organization in the core store",
 		description:

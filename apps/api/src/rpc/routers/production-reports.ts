@@ -117,6 +117,7 @@ export const productionReportsContractRouter = {
 					context,
 					organizationId,
 					executorId: agent.executor.id,
+					workItemId: input.workItemId,
 				});
 				if (refused) throw createError(ErrorCodes.FORBIDDEN, refused);
 			}
@@ -141,7 +142,14 @@ export const productionReportsContractRouter = {
 						signal: "production_report.failed",
 						reportId: input.reportId,
 						organizationId,
-						message: error instanceof Error ? error.message : String(error),
+						// Driver errors can contain the bound lease bodies.
+						message:
+							input.reportId === "migrate_inline_leases" ||
+							input.reportId === "backup_inline_leases"
+								? "Lease report failed"
+								: error instanceof Error
+									? error.message
+									: String(error),
 					}),
 				);
 				throw createError(

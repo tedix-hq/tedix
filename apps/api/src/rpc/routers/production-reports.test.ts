@@ -13,6 +13,11 @@ import {
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import * as targets from "@tedix/db/queries/retention-backlog-report";
+import {
+	readInlineLeases,
+	swapLeaseBodies,
+	type InlineLease,
+} from "@tedix/db/queries/workstation-lease-migration";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -401,6 +406,91 @@ describe("production reports", () => {
 					withoutOrganization: 1,
 				},
 			]);
+		} finally {
+			await pg.close();
+		}
+	});
+
+	it("pins both backups, rejects drift, publishes only unchanged leases and restores the original bodies", async () => {
+		const pg = await createPGliteFacade();
+		try {
+			await pg.engine.exec(`
+				CREATE TABLE workstation_leases(id text PRIMARY KEY, org_id text, payload_revision text,
+					approval_ids jsonb, artifact_refs jsonb, capabilities jsonb, adapters jsonb, metadata jsonb);
+				INSERT INTO workstation_leases SELECT id, 'owner', NULL, '["approval"]', '["artifact"]',
+					'["shell"]', '[]', '{"childRunId":"run","nested":[1,2]}' FROM unnest(ARRAY['one','two']) AS id;
+			`);
+			const originals = await readInlineLeases(pg.db);
+			const objects = new Map<string, string>();
+			const bucket = {
+				put: async (key: string, value: string) => objects.set(key, value),
+				get: async (key: string) =>
+					objects.has(key) ? new Response(objects.get(key)) : null,
+			};
+			const copy = vi.fn(async (_owner: string, rows: { leaseId: string }[]) =>
+				rows.map((row) => ({ ...row, revision: `ref-${row.leaseId}` })),
+			);
+			const env = {
+				TEDI_R2_BUCKET: bucket,
+				PRODUCTION_WRITE_REPORT_GRANTS: "",
+				WORKSPACE_RUNTIME: {
+					leaseRevisionBackup: async () => [],
+					copyInlineLeaseBodies: copy,
+				},
+			};
+			const input = {
+				context: { db: pg.db, env } as unknown as BaseContext,
+				organizationId: ORG_ID,
+				now: new Date(),
+			};
+			const backup = await runProductionReport("backup_inline_leases", input);
+			const grant = {
+				approvalRequestId: WORK_ID,
+				executorId: "runner",
+				leases: backup.rows[0],
+			};
+			env.PRODUCTION_WRITE_REPORT_GRANTS = JSON.stringify({
+				migrate_inline_leases: grant,
+			});
+			await pg.engine.exec(
+				`UPDATE workstation_leases SET metadata='{}' WHERE id='two'`,
+			);
+			await expect(
+				runProductionReport("migrate_inline_leases", input),
+			).rejects.toThrow("differs");
+			expect(copy).not.toHaveBeenCalled();
+			const reset = () =>
+				pg.engine.exec(
+					`UPDATE workstation_leases SET metadata='{"childRunId":"run","nested":[1,2]}' WHERE id='two'`,
+				);
+			await reset();
+			copy.mockImplementationOnce(async (_owner, rows) => {
+				await pg.engine.exec(
+					`UPDATE workstation_leases SET metadata='{}' WHERE id='two'`,
+				);
+				return rows.map((row) => ({ ...row, revision: `ref-${row.leaseId}` }));
+			});
+			await expect(
+				runProductionReport("migrate_inline_leases", input),
+			).rejects.toThrow("changed");
+			expect(await readInlineLeases(pg.db)).toHaveLength(2);
+			await reset();
+			const result = await runProductionReport("migrate_inline_leases", input);
+			expect(result.rows[0]?.copied).toBe(2);
+			expect(await readInlineLeases(pg.db)).toEqual([]);
+			expect(
+				(
+					await pg.engine.query(
+						"SELECT metadata,approval_ids FROM workstation_leases WHERE id='one'",
+					)
+				).rows,
+			).toEqual([{ metadata: { childRunId: "run" }, approval_ids: [] }]);
+			const receipt = result.rows[0]!.restore;
+			const manifest = JSON.parse(
+				objects.get(`private/inline-lease-backups/v1/${receipt}.json`)!,
+			) as (InlineLease & { revision: string })[];
+			await swapLeaseBodies(pg.db, manifest, "restore");
+			expect(await readInlineLeases(pg.db)).toEqual(originals);
 		} finally {
 			await pg.close();
 		}

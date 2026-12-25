@@ -566,6 +566,7 @@
 		"./queries/workflow-runs": "./src/queries/workflow-runs.ts",
 		"./queries/workstation-lease-bundle": "./src/queries/workstation-lease-bundle.ts",
 		"./queries/workstation-lease-payload": "./src/queries/workstation-lease-payload.ts",
+		"./queries/workstation-lease-migration": "./src/queries/workstation-lease-migration.ts",
 		"./queries/workstation-participants": "./src/queries/workstation-participants.ts",
 		"./queries/workstation-readiness": "./src/queries/workstation-readiness.ts",
 		"./queries/workstation-release": "./src/queries/workstation-release.ts",

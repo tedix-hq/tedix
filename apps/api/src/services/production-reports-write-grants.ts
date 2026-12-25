@@ -15,6 +15,13 @@ const WriteGrantsSchema = z.record(
 	z.strictObject({
 		approvalRequestId: z.uuid(),
 		executorId: z.string().min(1),
+		leases: z
+			.strictObject({
+				count: z.int().positive().max(2000),
+				source: z.string().regex(/^[0-9a-f]{64}$/),
+				destination: z.string().regex(/^[0-9a-f]{64}$/),
+			})
+			.optional(),
 		migration: z
 			.strictObject({
 				retired: z.int().nonnegative(),
@@ -53,6 +60,7 @@ export async function productionWriteRefusal(input: {
 	context: BaseContext;
 	organizationId: string;
 	executorId: string;
+	workItemId: string;
 }): Promise<string | null> {
 	const grant = productionWriteGrant(input.id, input.context.env);
 	if (!grant || grant.executorId !== input.executorId)
@@ -62,6 +70,12 @@ export async function productionWriteRefusal(input: {
 		interactionId: grant.approvalRequestId,
 	};
 	const request = await getWorkInteraction(input.context.db, scope);
+	if (
+		(input.id === "migrate_inline_leases" ||
+			input.id === "backup_inline_leases") &&
+		request?.workItemId !== input.workItemId
+	)
+		return "Lease reports require approval on the Work Item running the report.";
 	const approved =
 		request?.status === "resolved" &&
 		(await listWorkInteractionResponses(input.context.db, scope)).some(

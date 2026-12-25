@@ -1,3 +1,11 @@
+export const LEASE_REVISION_SCHEMA = `
+CREATE TABLE IF NOT EXISTS workstation_lease_revisions (
+	revision TEXT PRIMARY KEY NOT NULL,
+	lease_id TEXT NOT NULL,
+	payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workstation_revisions_by_lease ON workstation_lease_revisions(lease_id);`;
+
 export const MACHINE_STATE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS machine_tool_calls (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -31,9 +39,4 @@ CREATE TABLE IF NOT EXISTS machine_state_restores (
 	result TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS machine_connection_epoch_by_name ON machine_connection_leases(machine_name COLLATE NOCASE, epoch DESC);
-CREATE TABLE IF NOT EXISTS workstation_lease_revisions (
-	revision TEXT PRIMARY KEY NOT NULL,
-	lease_id TEXT NOT NULL,
-	payload TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS workstation_revisions_by_lease ON workstation_lease_revisions(lease_id);`;
+${LEASE_REVISION_SCHEMA}`;

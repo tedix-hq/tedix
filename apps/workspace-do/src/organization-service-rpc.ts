@@ -13,6 +13,7 @@ import type {
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { organizationLog } from "./organization-log-stub";
 import { readOrganizationStoreCensus } from "./organization-store-census";
+import type { OrganizationInteractionStore } from "./organization-interaction-store";
 
 export abstract class OrganizationServiceRpc
 	extends WorkerEntrypoint<WorkspaceEnv>
@@ -32,6 +33,8 @@ export abstract class OrganizationServiceRpc
 			bindings,
 			`org:${orgId}`,
 		) as unknown as {
+			leaseRevisionBackup: OrganizationInteractionStore["leaseRevisionBackup"];
+			copyInlineLeaseBodies: OrganizationInteractionStore["copyInlineLeaseBodies"];
 			pilotMachineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
 			pilotMachineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
 			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
@@ -51,6 +54,18 @@ export abstract class OrganizationServiceRpc
 	/** Row counts of existing stores, by object ID; never creates one. */
 	organizationStoreCensus(objectIds: string[]) {
 		return readOrganizationStoreCensus(this.env, objectIds);
+	}
+
+	leaseRevisionBackup(
+		...args: Parameters<OrganizationInteractionStore["leaseRevisionBackup"]>
+	) {
+		return this.#interactionStore(args[0]).leaseRevisionBackup(...args);
+	}
+
+	copyInlineLeaseBodies(
+		...args: Parameters<OrganizationInteractionStore["copyInlineLeaseBodies"]>
+	) {
+		return this.#interactionStore(args[0]).copyInlineLeaseBodies(...args);
 	}
 
 	organizationMachineCallCreate(
