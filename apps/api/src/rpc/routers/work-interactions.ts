@@ -6,6 +6,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
+import { markLeadQuestionsRead } from "@tedix/db/queries/work-items/unread-lead-questions";
 import { routeWorkOwnershipRequest } from "@tedix/db/queries/work-items/route-ownership-request";
 import { reviewWorkInteraction } from "@tedix/db/queries/work-items/interaction-reviews";
 import { requireOrgId } from "../org-scope";
@@ -144,7 +145,7 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					"This request is outside your inbox and outbox. A Work event or wake does not grant access to the request. Use list_work_interactions or list_work_interaction_outbox for requests you can open. Reading another participant's Work request",
 				);
 		}
-		return await readWorkInteractionDetail(context, {
+		const detail = await readWorkInteractionDetail(context, {
 			orgId,
 			request,
 			actor,
@@ -154,6 +155,13 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 			responseLimit: input.responseLimit,
 			responseCursor: input.responseCursor,
 		});
+		if (
+			actor.type === "external_agent" &&
+			isTarget &&
+			request.status === "open"
+		)
+			await markLeadQuestionsRead(context.db, orgId, actor.id, [request.id]);
+		return detail;
 	} catch (error) {
 		rethrowInteractionError(error);
 	}

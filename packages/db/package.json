@@ -1017,6 +1017,7 @@
 		"./queries/work-items/work-item-cancel": "./src/queries/work-items/work-item-cancel.ts",
 		"./queries/work-items/work-item-list-filters": "./src/queries/work-items/work-item-list-filters.ts",
 		"./queries/work-items/work-item-lists": "./src/queries/work-items/work-item-lists.ts",
+		"./queries/work-items/unread-lead-questions": "./src/queries/work-items/unread-lead-questions.ts",
 		"./queries/work-items/work-item-reads": "./src/queries/work-items/work-item-reads.ts",
 		"./queries/work-items/work-item-short-ids": "./src/queries/work-items/work-item-short-ids.ts",
 		"./queries/work-items/work-item-specification": "./src/queries/work-items/work-item-specification.ts",

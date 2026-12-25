@@ -31,6 +31,13 @@ export async function dispatchWorkDue(
 			const retired = new Set<string>();
 			try {
 				switch (kind) {
+					case "unread-lead-question": {
+						const { returnUnreadLeadQuestions } =
+							await import("@tedix/db/queries/work-items/unread-lead-questions");
+						const returned = await returnUnreadLeadQuestions(db, claimed);
+						retire = true;
+						return { returned };
+					}
 					case "lane-stale":
 					case "outbound-review":
 					case "stale-delegation":

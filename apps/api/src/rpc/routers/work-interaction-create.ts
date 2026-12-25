@@ -52,19 +52,40 @@ export const createProcedure = writeOs.create.handler(
 			input.kind === "question" &&
 			input.metadata?.schema === "tedix.decision-capture.v1" &&
 			input.metadata.source === "agent-turn-end";
+		const {
+			needsHumanWorkAttention,
+			requiresOwnerApproval,
+			humanOnlyAskReasons,
+			reservedDataOrApproval,
+		} = await import("@tedix/api-contract/utils/human-only-ask");
+		const routingPrompt = capturedTurn
+			? input.prompt.replace(
+					/\b(?:the )?(?:earlier|previous) (?:[\w-]+ ){0,3}(?:task|request) (?:is|was) (?:complete|closed|done)\b/gi,
+					"",
+				)
+			: input.prompt;
+		const decisionText = `${input.subject}\n${routingPrompt}`;
+		const work =
+			input.requestedFrom.type === "user" && input.workItemId
+				? await getWorkItemById(context.db, input.workItemId, orgId)
+				: null;
+		const ownerRequired =
+			input.requestedFrom.type === "user" &&
+			(requiresOwnerApproval(work) ||
+				reservedDataOrApproval(decisionText) ||
+				humanOnlyAskReasons(decisionText).length > 0);
+		if (ownerRequired) creationMetadata.protected = true;
 		const { internalDecisionRouting } =
 			await import("../../services/internal-decision-routing");
 		const internalRoute =
-			input.requestedFrom.type === "user" && !capturedTurn
+			input.requestedFrom.type === "user" && !capturedTurn && !ownerRequired
 				? await internalDecisionRouting(context, orgId, actor, input)
 				: null;
 		const { blockerAttentionRouting } =
 			await import("../../services/blocker-attention-routing");
-		const { needsHumanWorkAttention } =
-			await import("@tedix/api-contract/utils/human-only-ask");
 		const blockerRoute =
-			input.requestedFrom.type === "user"
-				? await blockerAttentionRouting(context, orgId, actor, input)
+			input.requestedFrom.type === "user" && !ownerRequired
+				? await blockerAttentionRouting(context, orgId, actor, input, work)
 				: null;
 		if (blockerRoute && !input.dueAt) {
 			const now = Date.now();
@@ -77,24 +98,26 @@ export const createProcedure = writeOs.create.handler(
 			);
 			input = { ...input, dueAt: new Date(dueAt).toISOString() };
 		}
+		let toLeadAgent = blockerRoute?.toLeadAgent ?? false;
 		let target =
 			blockerRoute?.target ??
-			(capturedWithoutTriage || internalRoute ? actor : input.requestedFrom);
+			(!ownerRequired && (capturedWithoutTriage || internalRoute)
+				? actor
+				: input.requestedFrom);
 		if (
 			capturedTurn &&
+			!ownerRequired &&
 			!blockerRoute &&
 			!capturedWithoutTriage &&
 			input.requestedFrom.type === "user" &&
-			!needsHumanWorkAttention({ ...input, prompt: "" })
+			!needsHumanWorkAttention({ ...input, prompt: routingPrompt })
 		) {
-			const work = input.workItemId
-				? await getWorkItemById(context.db, input.workItemId, orgId)
-				: null;
 			const lead = await preferredVerificationDelegate(
 				context.db,
 				orgId,
 				input.requestedFrom.id,
 			);
+			toLeadAgent = lead?.type === "external_agent";
 			if (
 				actor.type === "user" &&
 				!lead &&
@@ -111,6 +134,7 @@ export const createProcedure = writeOs.create.handler(
 					: actor);
 		}
 		const delegated =
+			!ownerRequired &&
 			target.type === "user" &&
 			delegatedCardAllowed({
 				subject: input.subject,
@@ -225,6 +249,7 @@ export const createProcedure = writeOs.create.handler(
 				expiresAt: effectiveExpiresAt,
 				metadata: {
 					...creationMetadata,
+					...(toLeadAgent ? { leadQuestionOwner: input.requestedFrom.id } : {}),
 					...(delegated ? { delegatedApproval: delegated } : {}),
 					blockerRouting: blockerRoute
 						? {
@@ -262,6 +287,7 @@ export const createProcedure = writeOs.create.handler(
 			const { queueDeckCuration } =
 				await import("../../services/deck-curation-trigger");
 			if (
+				!ownerRequired &&
 				actor.type !== "user" &&
 				decision?.options.some(
 					(option) => option.effect?.kind === "create_owner_task",

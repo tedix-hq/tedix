@@ -122,7 +122,7 @@ export async function ownerLeadAgentId(
 export async function answersAsTarget(
 	db: DbQueryClient,
 	orgId: string,
-	request: Pick<WorkInteraction, "targetType" | "targetId">,
+	request: Pick<WorkInteraction, "targetType" | "targetId" | "metadata">,
 	actor: Pick<InteractionActor, "type" | "id">,
 ): Promise<boolean> {
 	if (request.targetType === actor.type && request.targetId === actor.id)
@@ -130,6 +130,8 @@ export async function answersAsTarget(
 	return (
 		actor.type === "user" &&
 		request.targetType === "external_agent" &&
+		(request.metadata.leadQuestionOwner === undefined ||
+			request.metadata.leadQuestionOwner === actor.id) &&
 		!!request.targetId &&
 		request.targetId === (await ownerLeadAgentId(db, orgId, actor.id))
 	);

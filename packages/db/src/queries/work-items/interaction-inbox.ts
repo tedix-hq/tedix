@@ -71,6 +71,8 @@ export async function listWorkInteractionInbox(
 		targetId?: string | null;
 		/** Also list requests addressed to this principal (the target user's lead agent). */
 		alsoTarget?: { type: WorkInteractionTargetType; id: string };
+		/** Limit a shared inbox projection to open questions routed for this owner. */
+		routedForOwner?: string;
 		/**
 		 * Triage urgency recorded at create time in `metadata.triage.urgency`.
 		 * "later" also covers every interaction without triage, and every one
@@ -175,6 +177,12 @@ export async function listWorkInteractionInbox(
 							? and(
 									eq(workInteractions.targetType, p.alsoTarget.type),
 									eq(workInteractions.targetId, p.alsoTarget.id),
+									p.routedForOwner
+										? and(
+												eq(effective, "open"),
+												sql`lead_question_owner(${workInteractions}) = ${p.routedForOwner}`,
+											)
+										: undefined,
 								)
 							: undefined,
 						and(

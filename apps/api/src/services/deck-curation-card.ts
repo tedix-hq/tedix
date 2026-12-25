@@ -21,6 +21,7 @@ export function criticalDeckRequest(request: Request) {
 	const d = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
 	return (
 		request.kind === "handoff" ||
+		m.protected === true ||
 		m.schema === "tedix.outbound.v1" ||
 		m.approvalOperation !== undefined ||
 		Boolean(m.localImport) ||

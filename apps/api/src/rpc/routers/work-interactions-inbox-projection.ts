@@ -7,6 +7,7 @@ import {
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { prefetchDecisionSources } from "@tedix/db/queries/work-items/decision-source-prefetch";
+import { ownerLeadAgentId } from "@tedix/db/queries/work-items/approval-actors";
 import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
 import {
 	listDeckSourceObjectives,
@@ -45,8 +46,13 @@ export async function readInteractionInbox(
 	recipient: { type: VerifiedActiveWorkActor["type"]; id: string },
 	observedAt: string,
 	interactionIds?: string[],
+	includeLead = false,
 ) {
 	const orgId = requireOrgId(context);
+	const lead =
+		includeLead && recipient.type === "user"
+			? await ownerLeadAgentId(context.db, orgId, recipient.id)
+			: null;
 	const page = await listWorkInteractionInbox(context.db, {
 		orgId,
 		interactionIds,
@@ -59,6 +65,8 @@ export async function readInteractionInbox(
 		projectId: input.projectId,
 		targetType: recipient.type,
 		targetId: recipient.id,
+		alsoTarget: lead ? { type: "external_agent", id: lead } : undefined,
+		routedForOwner: lead ? recipient.id : undefined,
 		cursor: input.cursor,
 		limit: input.limit,
 		observedAt,
@@ -250,7 +258,11 @@ export async function readInteractionInbox(
 					: {}),
 				lastRelatedDecision: lastRelatedDecision ?? null,
 				responseCount: row.responseCount,
-				askedBy: askedBy(request, recipient.id, tediNames, sessionHarnesses),
+				askedBy:
+					askedBy(request, recipient.id, tediNames, sessionHarnesses) +
+					(lead && request.requestedFromType === "external_agent"
+						? " · Routed to your lead agent"
+						: ""),
 				creatorHarness: creatorHarness(request, sessionHarnesses),
 				references: references.filter((ref) => quoted.has(ref.shortId)),
 				...(objectives.has(request.id)

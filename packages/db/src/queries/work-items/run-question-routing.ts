@@ -2,7 +2,10 @@ import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { workInteractions, workItems } from "../../schema-pg/core";
 import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { ownerOnlyAskClass } from "@tedix/api-contract/utils/human-only-ask";
+import {
+	ownerOnlyAskClass,
+	requiresOwnerApproval,
+} from "@tedix/api-contract/utils/human-only-ask";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { checkPrerequisiteSubject } from "./run-block";
@@ -52,6 +55,10 @@ export async function reconcileUnassignedRunQuestions(
 		const rows = await db
 			.select({
 				orgId: items.orgId,
+				title: items.title,
+				description: items.description,
+				reviewPolicy: items.reviewPolicy,
+				acceptanceContract: items.acceptanceContract,
 				id: items.id,
 				version: items.version,
 				accountableOwnerType: items.accountableOwnerType,
@@ -164,6 +171,10 @@ export async function rerouteOwnerRunQuestions(
 		const rows = await db
 			.select({
 				orgId: items.orgId,
+				title: items.title,
+				description: items.description,
+				reviewPolicy: items.reviewPolicy,
+				acceptanceContract: items.acceptanceContract,
 				id: items.id,
 				version: items.version,
 				accountableOwnerType: items.accountableOwnerType,
@@ -203,6 +214,7 @@ export async function rerouteOwnerRunQuestions(
 					eq(interactions.kind, "question"),
 					eq(interactions.creatorType, "system"),
 					eq(interactions.targetType, "user"),
+					isNull(jsonRead(interactions.metadata, ["returnedFromLead"])),
 					sql`${interactions.targetId} = ${items.accountableOwnerId}`,
 					sql`${jsonRead(interactions.metadata, ["source"])} = 'work-run-block'`,
 					sql`(${interactions.expiresAt} IS NULL OR ${interactions.expiresAt} > ${at})`,
@@ -221,7 +233,8 @@ export async function rerouteOwnerRunQuestions(
 			// Clef already judged it owner-only, or its words name an owner-only class.
 			if (
 				row.requestDisposition === "owner" ||
-				(!check && ownerOnlyAskClass({ subject: block.question }) !== null)
+				requiresOwnerApproval(row) ||
+				ownerOnlyAskClass({ subject: block.question }) !== null
 			)
 				continue;
 			const target = await workAnswerer(db, row);
@@ -322,6 +335,10 @@ export async function buildExpiredRunQuestionReview(
 	const [item] = await db
 		.select({
 			orgId: items.orgId,
+			title: items.title,
+			description: items.description,
+			reviewPolicy: items.reviewPolicy,
+			acceptanceContract: items.acceptanceContract,
 			accountableOwnerType: items.accountableOwnerType,
 			accountableOwnerId: items.accountableOwnerId,
 			stewardType: items.stewardType,
@@ -339,8 +356,9 @@ export async function buildExpiredRunQuestionReview(
 	// Owner-only questions stay with the accountable person; anything else goes
 	// to the named answerer, and to that person only when no answerer exists.
 	const ownerOnly =
-		typeof item.question === "string" &&
-		ownerOnlyAskClass({ subject: item.question }) !== null;
+		requiresOwnerApproval(item) ||
+		(typeof item.question === "string" &&
+			ownerOnlyAskClass({ subject: item.question }) !== null);
 	const target = ownerOnly
 		? await workAccountableHuman(db, item)
 		: ((await workAnswerer(db, item)) ??

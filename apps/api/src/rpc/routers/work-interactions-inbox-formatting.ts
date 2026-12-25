@@ -99,6 +99,7 @@ export function askedBy(
 
 export function projectCliInboxRow(
 	row: Awaited<ReturnType<typeof listWorkInteractionInbox>>["data"][number],
+	lead: string | null,
 ) {
 	const { metadata: _metadata, ...request } = requestOutput({
 		...row.request,
@@ -113,6 +114,11 @@ export function projectCliInboxRow(
 		effectiveState: row.effectiveState,
 		canRespond: row.effectiveState === "open",
 		canCancel: false,
+		...(lead &&
+		row.request.targetType === "external_agent" &&
+		row.request.targetId === lead
+			? { routedToLead: true }
+			: {}),
 		workItem: row.workItem?.id ? row.workItem : null,
 		responseCount: row.responseCount,
 	};

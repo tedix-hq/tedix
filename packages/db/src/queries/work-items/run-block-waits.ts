@@ -16,6 +16,7 @@ import {
 	isEvidenceCheckQuestion,
 	isRoutineWorkQuestion,
 	ownerOnlyAskClass,
+	requiresOwnerApproval,
 } from "@tedix/api-contract/utils/human-only-ask";
 
 /** Shared by the Work board, dispatcher selection and atomic Attempt start. */
@@ -52,7 +53,9 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 				WHERE request.org_id = ${item.orgId} AND request.work_item_id = ${item.id}
 					AND request.id = ${field("interactionId")} AND request.status = 'resolved'
 					AND reply.resolves_request = ${booleanValue(true)}
-					AND reply.responder_type = request.target_type AND reply.responder_id = request.target_id
+					AND ((reply.responder_type = request.target_type AND reply.responder_id = request.target_id)
+						OR (request.target_type = 'external_agent' AND reply.responder_type = 'user'
+							AND ${item.accountableOwnerType} = 'user' AND reply.responder_id = ${item.accountableOwnerId}))
 					AND reply.response_kind IN ('answer','input_provided','handoff_accepted')
 					AND lower(trim(reply.body)) <> 'stop'
 			) AND NOT EXISTS (
@@ -166,7 +169,13 @@ export async function workAccountableHuman(
 		: null;
 }
 
-type QuestionWork = Parameters<typeof workVerificationTarget>[1];
+type QuestionWork = Parameters<typeof workVerificationTarget>[1] &
+	Partial<
+		Pick<
+			WorkItem,
+			"title" | "description" | "acceptanceContract" | "reviewPolicy"
+		>
+	>;
 export type QuestionJudge = (input: {
 	orgId: string;
 	ownerId: string;
@@ -189,7 +198,9 @@ export async function routeRunQuestion(
 	judge?: QuestionJudge,
 ) {
 	const ask = { subject: question, prompt: "" };
-	const ownerClass = checkPrerequisite ? null : ownerOnlyAskClass(ask);
+	const ownerClass = requiresOwnerApproval(item)
+		? "approval"
+		: ownerOnlyAskClass(ask);
 	const investigation =
 		checkPrerequisite ||
 		(!ownerClass &&

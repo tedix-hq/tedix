@@ -42,6 +42,7 @@ export const PLATFORM_CRON_IDS = [
 	"orphan-workflow-cleanup",
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
+	"unread-lead-question",
 	"always-on-keepalive",
 	"billing-and-gateway-cost",
 	"workstation-lease-reaper",
@@ -109,6 +110,7 @@ const everyTwoMinuteIds = [
 	"orphan-workflow-cleanup",
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
+	"unread-lead-question",
 	"output-revision-thinning",
 	"routing-outcome-snapshots",
 ] as const;

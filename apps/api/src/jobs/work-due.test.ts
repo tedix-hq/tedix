@@ -84,7 +84,13 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 		);
 	}
 	expect(maintenance).toHaveBeenCalledTimes(5);
-	for (const kind of WORK_DUE_KINDS.slice(7)) {
+	for (const kind of [
+		"lane-stale",
+		"outbound-review",
+		"stale-delegation",
+		"uncontracted-child",
+		"repository-observer",
+	]) {
 		expect(maintenance).toHaveBeenCalledWith(env, kind, now, [
 			expect.objectContaining({ orgId: "org", objectId: kind }),
 		]);
@@ -112,6 +118,7 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 				![
 					"work-approval-redrive",
 					"interaction-review-dispatch",
+					"unread-lead-question",
 					"lane-stale",
 					"stale-delegation",
 				].includes(kind),

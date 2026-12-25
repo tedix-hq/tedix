@@ -8,6 +8,39 @@ import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation
 import { credentialCard } from "./card-secrets";
 import { DEFAULT_DECISION_AUTONOMY } from "./decision-autonomy";
 
+/** Work terms apply even when the question itself is just "May I proceed?". */
+export function requiresOwnerApproval(
+	work: {
+		title?: string;
+		description?: string | null;
+		reviewPolicy?: string;
+		acceptanceContract?: { doneLooksLike?: string } | null;
+	} | null,
+) {
+	if (!work) return false;
+	const terms = [
+		work.title,
+		work.description,
+		work.acceptanceContract?.doneLooksLike,
+	].join("\n");
+	return work.reviewPolicy === "approval" || reservedDataOrApproval(terms);
+}
+
+export function reservedDataOrApproval(text: string) {
+	const production = /\b(prod(?:uction)?|live database)\b/i;
+	const destructive =
+		/\b(clean[- ]?up|cleaning|delet\w*|purg\w*|eras\w*|clear\w*|drop\w*|truncat\w*|remov\w*)\b/i;
+	return (
+		(production.test(text) && destructive.test(text)) ||
+		/\b(?:owner|human|person)\s+(?:(?:must|shall|needs to|has to)\s+)?(?:approve|authori[sz]e|sign off)\b/i.test(
+			text,
+		) ||
+		/\b(?:data(?:base)? clean[- ]?up|clean[- ]?up (?:of |the )*(?:stored |production )?(?:data|records)|(?:owner|human|person)(?:['’]s)? (?:approval|sign[- ]off|consent)|(?:with|after|requires?|needs?|obtain|await) [\p{L}-]+['’]s (?:approval|sign[- ]off)|(?:approval|sign[- ]off) (?:from|by) (?:the )?(?:owner|human))\b/iu.test(
+			text,
+		)
+	);
+}
+
 /**
  * Why an ask must stay with its person: the human-reserved action classes and
  * owner-only topics its subject names. Empty means an agent may decide it.
@@ -47,6 +80,7 @@ export function needsHumanWorkAttention(input: {
 		(m.decisionDeck as { classId?: unknown } | undefined)?.classId,
 	];
 	return Boolean(
+		reservedDataOrApproval(text) ||
 		humanReservedActionClasses(text).length ||
 		humanOnlyAskReasons(text).length ||
 		declaredClasses.some((id) =>
@@ -138,6 +172,8 @@ export function ownerOnlyAskClass(input: {
 }): OwnerOnlyAskClass | null {
 	const m = input.metadata ?? {};
 	const subject = input.subject.trim();
+	if (reservedDataOrApproval(`${subject}\n${input.prompt ?? ""}`))
+		return "approval";
 	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck).data;
 	if (
 		m.approvalOperation !== undefined ||

@@ -266,3 +266,21 @@ it("prefers the configured lead over the steward for an engineering capture", as
 		requestedFromId: "lead",
 	});
 });
+
+it("keeps the owner's decision when only the linked Work names the approval", async () => {
+	mocks.work.mockResolvedValue({
+		...steward,
+		description: "With Avery's approval, clear the stored labels.",
+	});
+	mocks.delegate.mockResolvedValue({ type: "external_agent", id: "lead" });
+	const result = await client.create({
+		...repair,
+		subject: "Proceed with the next step?",
+		prompt: "Ready to continue.",
+	});
+	expect(result).toMatchObject({
+		requestedFromType: "user",
+		requestedFromId: owner.id,
+	});
+	expect(mocks.gate).toHaveBeenCalled();
+});

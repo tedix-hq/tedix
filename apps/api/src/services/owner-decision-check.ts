@@ -183,6 +183,7 @@ export async function verifyOwnerDecisionCards(
 			{ type: "user", id: ownerId },
 			observedAt,
 			cardIds,
+			true,
 		),
 	]);
 	if (inbox.hasMore)

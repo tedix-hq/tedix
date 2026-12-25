@@ -193,6 +193,7 @@ export const ListWorkInteractionCliInboxResultSchema =
 			.array(
 				WorkInteractionInboxRowSchema.extend({
 					request: WorkInteractionCliRequestSchema,
+					routedToLead: z.boolean().optional(),
 					workItem: WorkInteractionInboxRowSchema.shape.workItem
 						.unwrap()
 						.extend({ title: z.string().max(500) })

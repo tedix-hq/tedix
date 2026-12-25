@@ -11,6 +11,11 @@ import {
 } from "@tedix/db/queries/work-items/approval-actors";
 import { claimDelegatedApproval } from "@tedix/db/queries/work-items/delegated-approvals";
 import {
+	markLeadQuestionsRead,
+	returnUnreadLeadQuestions,
+} from "@tedix/db/queries/work-items/unread-lead-questions";
+import { claimWorkDue } from "@tedix/db/queries/work-due";
+import {
 	delegatedCardAllowed,
 	delegatedClassAllowed,
 	ownerToolCallDelegationRule,
@@ -396,7 +401,7 @@ describe("standing approval delegation", () => {
 	});
 
 	it("routes a new engineering question to the lead without enabling approval delegation", async () => {
-		const { sql, delegate } = await fixture(false);
+		const { db, sql, delegate, owner } = await fixture(false);
 		await sql("UPDATE work_items SET work_kind='coding' WHERE id=$1", work);
 		const result = await delegate.create({
 			workItemId: work,
@@ -409,6 +414,48 @@ describe("standing approval delegation", () => {
 		expect(result).toMatchObject({
 			requestedFromType: "external_agent",
 			requestedFromId: agent,
+		});
+		expect((await owner.listInbox({ states: ["open"] })).data).toContainEqual(
+			expect.objectContaining({
+				request: expect.objectContaining({ id: result.id }),
+				askedBy: expect.stringContaining("Routed to your lead agent"),
+				canRespond: true,
+			}),
+		);
+		const timer = () =>
+			sql(
+				"SELECT object_id FROM work_due WHERE kind='unread-lead-question' AND object_id=$1",
+				result.id,
+			);
+		expect((await timer()).rows).toHaveLength(1);
+		await markLeadQuestionsRead(db, org, agent, [result.id]);
+		expect((await timer()).rows).toHaveLength(0);
+	});
+
+	it("returns an unread question to its owner after an hour, keeping its ID and leaving it open", async () => {
+		const { db, owner } = await fixture(false);
+		const request = await ask(db, {
+			targetType: "external_agent",
+			targetId: agent,
+			metadata: { leadQuestionOwner: "owner" },
+			now: new Date(Date.now() - 3601000).toISOString(),
+		});
+		await markLeadQuestionsRead(db, org, agent, [request.id]);
+		const due = (
+			await claimWorkDue(db, now(), new Date(Date.now() + 300000).toISOString())
+		).filter((r) => r.kind === "unread-lead-question");
+		expect(await returnUnreadLeadQuestions(db, due)).toBe(1);
+		expect(await returnUnreadLeadQuestions(db, due)).toBe(0);
+		expect(await owner.get({ requestId: request.id })).toMatchObject({
+			effectiveState: "open",
+			canRespond: true,
+			request: {
+				requestedFromType: "user",
+				requestedFromId: "owner",
+				version: request.version + 1,
+				metadata: { returnedFromLead: agent },
+			},
+			responses: { data: [] },
 		});
 	});
 

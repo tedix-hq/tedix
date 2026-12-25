@@ -4,6 +4,7 @@ import {
 	isRoutineWorkQuestion,
 	needsHumanWorkAttention,
 	ownerOnlyAskClass,
+	requiresOwnerApproval,
 } from "@tedix/api-contract/utils/human-only-ask";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { queryWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
@@ -27,6 +28,7 @@ export async function blockerAttentionRouting(
 		metadata?: Record<string, unknown>;
 		requestedFrom?: { type: string; id: string };
 	},
+	linkedWork?: Awaited<ReturnType<typeof getWorkItemById>>,
 ) {
 	if (!["question", "input"].includes(input.kind)) return null;
 	const m = input.metadata ?? {};
@@ -39,10 +41,14 @@ export async function blockerAttentionRouting(
 		typeof attention === "object" &&
 		"kind" in attention &&
 		attention.kind === "fact_check";
-	let work = input.workItemId
-		? await getWorkItemById(context.db, input.workItemId, orgId)
-		: null;
+	let work =
+		linkedWork !== undefined
+			? linkedWork
+			: input.workItemId
+				? await getWorkItemById(context.db, input.workItemId, orgId)
+				: null;
 	if (input.workItemId && !work) return null;
+	if (requiresOwnerApproval(work ?? null)) return null;
 	const investigation =
 		asksForFacts ||
 		m.source === "commitment_followup" ||
@@ -66,7 +72,7 @@ export async function blockerAttentionRouting(
 		)
 			return null;
 		work = await getWorkItemById(context.db, m.blockerWorkItemId, orgId);
-		if (!work) return null;
+		if (!work || requiresOwnerApproval(work)) return null;
 	}
 	const ownerId =
 		input.requestedFrom?.type === "user"
@@ -92,6 +98,7 @@ export async function blockerAttentionRouting(
 	const target = answerer ?? actor;
 	return {
 		target,
+		toLeadAgent: lead?.type === "external_agent",
 		reason: gated
 			? "Not an owner-only ask (approval, sign-in or consent, money, outbound, legal or people); the named answerer answers from evidence or escalates."
 			: "Routine blocker investigation belongs to the machine owner; execution still requires admission.",

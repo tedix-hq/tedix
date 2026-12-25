@@ -173,6 +173,7 @@ export function isCriticalDeckCard(
 		card.kind === "outbound" ||
 		card.factory?.policyCritical === true ||
 		Boolean(decision?.protectedEffects.length) ||
+		request?.metadata.protected === true ||
 		request?.metadata.approvalOperation !== undefined ||
 		Boolean(request?.metadata.localImport) ||
 		(request?.metadata.protectedEffects !== undefined &&

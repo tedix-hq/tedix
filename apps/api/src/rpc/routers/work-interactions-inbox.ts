@@ -1,5 +1,6 @@
 import { ownerLeadAgentId } from "@tedix/db/queries/work-items/approval-actors";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
+import { markLeadQuestionsRead } from "@tedix/db/queries/work-items/unread-lead-questions";
 import { requireOrgId } from "../org-scope";
 import {
 	projectCliInboxRow,
@@ -14,12 +15,22 @@ export const listInboxProcedure = readOs.listInbox.handler(
 			context,
 			requireOrgId(context),
 		);
-		return readInteractionInbox(
+		const page = await readInteractionInbox(
 			context,
 			input,
 			caller,
 			new Date().toISOString(),
+			undefined,
+			true,
 		);
+		if (caller.type === "external_agent")
+			await markLeadQuestionsRead(
+				context.db,
+				requireOrgId(context),
+				caller.id,
+				page.data.map((row) => row.request.id),
+			);
+		return page;
 	},
 );
 
@@ -28,8 +39,6 @@ export const listCliInboxProjectionProcedure =
 		const orgId = requireOrgId(context);
 		const caller = await verifiedActiveWorkActor(context, orgId);
 		const observedAt = new Date().toISOString();
-		// The owner may answer what routing sent to their lead agent, so their
-		// CLI list shows it. The OS deck keeps it off their Needs-you list.
 		const lead =
 			caller.type === "user"
 				? await ownerLeadAgentId(context.db, orgId, caller.id)
@@ -45,12 +54,21 @@ export const listCliInboxProjectionProcedure =
 			targetType: caller.type,
 			targetId: caller.id,
 			alsoTarget: lead ? { type: "external_agent", id: lead } : undefined,
+			routedForOwner: lead ? caller.id : undefined,
 			cursor: input.cursor,
 			limit: input.limit,
 			observedAt,
 		});
+		const data = page.data.flatMap((row) => projectCliInboxRow(row, lead));
+		if (caller.type === "external_agent")
+			await markLeadQuestionsRead(
+				context.db,
+				orgId,
+				caller.id,
+				data.map((row) => row.request.id),
+			);
 		return {
-			data: page.data.flatMap(projectCliInboxRow),
+			data,
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,

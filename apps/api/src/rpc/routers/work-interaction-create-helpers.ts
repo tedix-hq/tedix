@@ -34,6 +34,8 @@ export function validateCreationMetadata(input: CreateInput) {
 		curation: _untrustedCuration,
 		internalRouting: _untrustedRouting,
 		blockerRouting: _untrustedBlockerRouting,
+		leadQuestionOwner: _untrustedLeadOwner,
+		returnedFromLead: _untrustedReturn,
 		createGate: _untrustedGate,
 		connectionAccess: _untrustedConnectionAccess,
 		...creationMetadata
