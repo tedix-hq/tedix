@@ -1,5 +1,7 @@
-import { workInteractions } from "@tedix/db/schema/work-interactions";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
+import {
+	workInteractions,
+	organizationMembers,
+} from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import { PersonalAgentReceiptSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import { withCoreStore } from "@tedix/db/core-store/scope";

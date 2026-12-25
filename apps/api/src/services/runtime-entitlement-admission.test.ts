@@ -1,3 +1,4 @@
+import { organizationMembers } from "@tedix/db/schema-pg/core";
 import { RPCHandler } from "@orpc/server/fetch";
 import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
@@ -592,7 +593,6 @@ describe("kernel authority and Tedix-account-only calls", () => {
 	);
 });
 
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import {
 	signRuntimeInferenceOrigin,

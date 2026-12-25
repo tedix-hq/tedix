@@ -1,7 +1,9 @@
+import {
+	tediApprovalRequests,
+	organizationMembers,
+} from "@tedix/db/schema-pg/core";
 import type { DbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit/search";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {

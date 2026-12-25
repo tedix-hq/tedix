@@ -1,7 +1,9 @@
+import {
+	workItems,
+	workInteractions,
+	organizationMembers,
+} from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { workItems } from "@tedix/db/schema/work-items";
-import { workInteractions } from "@tedix/db/schema/work-interactions";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { describe, expect, it } from "vite-plus/test";
 import { materializeDeadlineDecisions } from "./deadline-decisions";
 const orgId = "00000000-0000-4000-8000-000000000001";

@@ -1,13 +1,13 @@
+import {
+	kernelConversations,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	kernelToolResults,
+	runtimeSubmissions,
+} from "../schema-pg/core";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
-import {
-	type KernelConversationOrigin,
-	kernelConversations,
-} from "../schema/kernel-conversations";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { kernelToolResults } from "../schema/kernel-tool-results";
-import { runtimeSubmissions } from "../schema/runtime-submissions";
+import { type KernelConversationOrigin } from "../schema/kernel-conversations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { purgeKernelConversation } from "./kernel-conversations/purge";
 import {

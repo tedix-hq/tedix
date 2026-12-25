@@ -1,10 +1,10 @@
+import { tedis } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
 import { call } from "@orpc/server";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { tedis } from "@tedix/db/schema/tedis";
 import { describe, expect, test, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
 import {

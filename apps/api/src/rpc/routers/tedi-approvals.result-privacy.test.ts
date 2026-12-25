@@ -1,4 +1,8 @@
 import {
+	tediApprovalRequests,
+	tediApprovalExecutionReceipts,
+} from "@tedix/db/schema-pg/core";
+import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 	seedCoreTedi,
@@ -6,8 +10,6 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
 import { userContext, apiKeyContext } from "../test-context";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 const ID = "00000000-0000-4000-8000-000000000001";

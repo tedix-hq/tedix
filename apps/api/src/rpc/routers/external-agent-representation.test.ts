@@ -1,3 +1,4 @@
+import { apiKeys, organizationMembers } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -5,8 +6,6 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { resolveCanonicalWorkParties } from "@tedix/db/queries/external-agent-identity/canonical-party";

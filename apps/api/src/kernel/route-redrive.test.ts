@@ -1,7 +1,6 @@
+import { organizations, kernelRuntimeRuns } from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { organizations } from "@tedix/db/schema/organizations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 

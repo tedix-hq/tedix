@@ -1,12 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { skillRunArtifacts as partitionArtifacts } from "@tedix/db/schema/cognitive";
 import {
+	organizations,
 	skillEntries,
 	skillRunArtifacts,
 	skillRuns,
-} from "@tedix/db/schema/cognitive";
-import { organizations } from "@tedix/db/schema/organizations";
+} from "@tedix/db/schema-pg/core";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { Hono } from "hono";
@@ -67,7 +68,7 @@ describe("skill media from LOGS_DB", () => {
 			.mockResolvedValue({ sub: "user-1", dct: "tenant-1" });
 		core = await migratedCoreFixture();
 		logs = new DatabaseSync(":memory:");
-		logs.exec(tableDdl(skillRunArtifacts, { foreignKeys: false }).join("\n"));
+		logs.exec(tableDdl(partitionArtifacts, { foreignKeys: false }).join("\n"));
 		logsQueries = [];
 		getObject = vi.fn(
 			async (key: string) =>
@@ -124,7 +125,7 @@ describe("skill media from LOGS_DB", () => {
 	});
 
 	async function seedMovedArtifact(storage = storageCases[0]!) {
-		await createDbClient(env.LOGS_DB).insert(skillRunArtifacts).values({
+		await createDbClient(env.LOGS_DB).insert(partitionArtifacts).values({
 			id: "artifact-1",
 			runId: "run-1",
 			path: "outputs/image.json",

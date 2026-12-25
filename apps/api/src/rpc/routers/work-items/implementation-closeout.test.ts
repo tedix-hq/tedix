@@ -1,8 +1,8 @@
+import { gitCommitAliases } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
-import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";

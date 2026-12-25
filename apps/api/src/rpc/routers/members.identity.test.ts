@@ -1,8 +1,10 @@
+import {
+	organizationMembers,
+	organizations,
+	tedis,
+} from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";

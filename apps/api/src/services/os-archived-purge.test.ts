@@ -1,8 +1,7 @@
-import { workspaceOutputIndex } from "@tedix/db/schema-pg/core";
+import { workspaceOutputIndex, auditEvents } from "@tedix/db/schema-pg/core";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

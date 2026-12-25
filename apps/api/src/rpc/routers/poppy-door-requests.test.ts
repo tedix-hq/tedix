@@ -1,6 +1,6 @@
+import { auditEvents } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import type { PoppyDoorRequest } from "@tedix/api-contract/schemas/audit";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";

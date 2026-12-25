@@ -1,3 +1,4 @@
+import { tedis } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -6,7 +7,6 @@ import { call } from "@orpc/server";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { inferencePolicyQuery } from "@tedix/db/queries/billing/inference-policies";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { tedis } from "@tedix/db/schema/tedis";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
 import { agentUnreachableCapabilityFieldsTouched } from "./capability-fields";

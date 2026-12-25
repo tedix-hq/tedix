@@ -1,7 +1,9 @@
+import {
+	externalAgentPrincipals,
+	projects,
+	organizationMembers,
+} from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
-import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
-import { projects } from "@tedix/db/schema/projects";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { beforeEach, expect, it } from "vite-plus/test";
 import {
 	migratedCoreFixture,

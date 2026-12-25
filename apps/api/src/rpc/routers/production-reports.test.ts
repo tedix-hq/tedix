@@ -1,3 +1,10 @@
+import {
+	organizations,
+	workAttempts,
+	workItems,
+	workInteractionResponses,
+	workInteractions,
+} from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import {
 	type ProductionReportId,
@@ -6,13 +13,6 @@ import {
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import * as targets from "@tedix/db/queries/retention-backlog-report";
-import { organizations } from "@tedix/db/schema/organizations";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItems } from "@tedix/db/schema/work-items";
-import {
-	workInteractionResponses,
-	workInteractions,
-} from "@tedix/db/schema/work-interactions";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

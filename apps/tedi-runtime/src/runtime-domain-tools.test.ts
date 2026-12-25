@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import {
-	organizationStorageDeletions,
-	organizationStorageWrites,
-} from "@tedix/db/schema/deletion-inventory";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { runtimeCorePostgres } from "../test/core-postgres";
 import { tediDo } from "../test/tedi-do";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
 
@@ -13,15 +7,13 @@ const options = { toolCallId: "domain-test", messages: [] };
 
 // Exercise the parent tool entry points so extraction must preserve their wiring.
 {
-	const sqlite = new DatabaseSync(":memory:");
-	for (const table of [organizationStorageDeletions, organizationStorageWrites])
-		for (const ddl of tableDdl(table)) sqlite.exec(ddl);
+	await using postgres = await runtimeCorePostgres();
 	const calls: unknown[] = [];
 	const agent = tediDo({
 		state: { orgId: "org-example", tediId: "tedi-example", slug: "example" },
 		ensureIdentity: async () => {},
 		env: {
-			DB: createD1Facade(sqlite),
+			...postgres.env,
 			TEDI_STORAGE: {
 				async list(input: unknown) {
 					calls.push(input);
@@ -89,7 +81,6 @@ const options = { toolCallId: "domain-test", messages: [] };
 	const callsBeforeList = calls.length;
 	assert.equal((await tools.object_store_list.execute({}, options)).ok, false);
 	assert.equal(calls.length, callsBeforeList);
-	sqlite.close();
 }
 
 {

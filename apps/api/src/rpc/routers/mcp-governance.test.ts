@@ -1,11 +1,10 @@
+import { apps, skillEntries } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 	seedCoreTedi,
 } from "../../../test/core-postgres";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { apps } from "@tedix/db/schema/apps";
-import { skillEntries } from "@tedix/db/schema/cognitive";
 import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";

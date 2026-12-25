@@ -1,3 +1,4 @@
+import { organizations } from "@tedix/db/schema-pg/core";
 import {
 	afterEach,
 	describe,
@@ -7,7 +8,6 @@ import {
 	vi,
 } from "vite-plus/test";
 import * as connectionTokens from "@tedix/auth/connections";
-import { organizations } from "@tedix/db/schema/organizations";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { eq } from "drizzle-orm";
 import {

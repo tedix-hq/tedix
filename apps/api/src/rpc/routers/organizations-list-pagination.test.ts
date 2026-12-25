@@ -1,5 +1,5 @@
+import { organizations } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
-import { organizations } from "@tedix/db/schema/organizations";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";

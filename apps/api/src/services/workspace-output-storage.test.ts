@@ -2,7 +2,10 @@ import {
 	type CoreChange,
 	installCoreChangeSink,
 } from "@tedix/db/core-store/work-change";
-import { workspaceOutputIndex } from "@tedix/db/schema-pg/core";
+import {
+	osWorkspaces as coreWorkspaces,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/core";
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -88,7 +91,7 @@ async function fixture() {
 		createdByKind: "user" as const,
 		createdById: "user-1",
 	};
-	await core.insert(osWorkspaces).values(workspace);
+	await core.insert(coreWorkspaces).values(workspace);
 	tenant.insert(osWorkspaces).values(workspace).run();
 	config.env.WORKSPACE_RUNTIME = {
 		transferOutput: async () => ({ ok: false, reason: "not_found" }),

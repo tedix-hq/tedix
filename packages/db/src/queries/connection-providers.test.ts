@@ -1,8 +1,6 @@
+import { connectionProviders } from "../schema-pg/core";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import {
-	connectionProviders,
-	type NewConnectionProviderRow,
-} from "../schema/connection-providers";
+import { type NewConnectionProviderRow } from "../schema/connection-providers";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	applyConnectionCredentialTemplate,

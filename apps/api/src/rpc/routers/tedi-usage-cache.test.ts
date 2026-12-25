@@ -1,3 +1,4 @@
+import { tediCallCosts, tedis, organizations } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";
@@ -10,9 +11,6 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
-import { tedis } from "@tedix/db/schema/tedis";
-import { organizations } from "@tedix/db/schema/organizations";
 import type { BaseContext } from "../orpc";
 import { tediUsageContractRouter } from "./tedi-usage";
 

@@ -1,9 +1,9 @@
+import { apiKeys } from "@tedix/db/schema-pg/core";
 import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { recordExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as admissionSpecifications from "@tedix/db/queries/work-items/admission-specifications";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";

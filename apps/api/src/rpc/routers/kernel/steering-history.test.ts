@@ -1,9 +1,9 @@
+import { kernelRuntimeEvents } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
 import { describe, expect, it } from "vite-plus/test";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { steeringWithdrawalEventId } from "@tedix/db/queries/kernel-runtime-steering";
 import { fetchConversationHistory } from "./context-history";
 import { excludeWithdrawnSteering } from "./steering-history";

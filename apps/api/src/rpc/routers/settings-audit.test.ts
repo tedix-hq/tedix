@@ -1,10 +1,12 @@
+import {
+	apiKeys,
+	apps,
+	auditEvents,
+	organizations,
+} from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import type { DbClient } from "@tedix/db/client";
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import { apps } from "@tedix/db/schema/apps";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { organizations } from "@tedix/db/schema/organizations";
 import { expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { appSecretsContractRouter } from "./app-secrets";

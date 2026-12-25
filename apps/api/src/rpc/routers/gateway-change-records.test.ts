@@ -12,7 +12,7 @@ import {
 import type { GatewayChangeRecordBody } from "@tedix/api-contract/schemas/audit";
 import { createDbClient } from "@tedix/db/client";
 import type { OrganizationLogAppendInput } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { organizationMembers } from "@tedix/db/schema-pg/core";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";

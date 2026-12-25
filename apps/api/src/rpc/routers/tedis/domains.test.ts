@@ -1,8 +1,7 @@
+import { organizations, tedis } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../../orpc";
 
 vi.mock("./helpers", async (original) => ({

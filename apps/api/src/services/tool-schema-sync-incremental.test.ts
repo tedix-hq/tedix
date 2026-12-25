@@ -7,8 +7,8 @@
  * code-derived change or non-projection write brings it back.
  */
 
+import { apps } from "@tedix/db/schema-pg/core";
 import { upsertTool } from "@tedix/db/queries/tools/app-tools";
-import { apps } from "@tedix/db/schema/apps";
 import { describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { planIncrementalToolSchemaSyncProjection } from "./tool-schema-sync-plan";

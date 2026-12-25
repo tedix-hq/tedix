@@ -1,10 +1,10 @@
+import { externalAgentPrincipals } from "@tedix/db/schema-pg/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 	seedUnchecked,
 } from "../../../../test/core-postgres";
-import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import type { BaseContext } from "../../orpc";
 import { settleAttemptProcedure } from "./attempt-heartbeat-settle";

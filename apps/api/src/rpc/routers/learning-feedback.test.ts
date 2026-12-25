@@ -1,9 +1,8 @@
+import { learningInteractionEvents, tedis } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import { tedis } from "@tedix/db/schema/tedis";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { createRouterClient } from "@orpc/server";
 import { userContext, apiKeyContext } from "../test-context";

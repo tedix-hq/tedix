@@ -1,10 +1,10 @@
+import { memoryFacts } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
 import {

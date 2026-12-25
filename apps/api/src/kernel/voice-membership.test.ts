@@ -1,7 +1,6 @@
+import { organizationMembers, organizations } from "@tedix/db/schema-pg/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import {
 	hasActiveVoiceMembership,

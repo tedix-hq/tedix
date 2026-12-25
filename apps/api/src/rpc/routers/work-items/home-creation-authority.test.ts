@@ -1,9 +1,9 @@
+import { tedis } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
 import { type DbClient } from "@tedix/db/client";
-import { tedis } from "@tedix/db/schema/tedis";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";

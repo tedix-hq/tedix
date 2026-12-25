@@ -5,7 +5,8 @@ import {
 	kernelRuntimeEvents,
 	tediRuntimeEvents,
 } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelRuntimeRuns as sqliteRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelRuntimeRuns } from "../schema-pg/core";
 import {
 	policyPacks,
 	runtimeProfiles,
@@ -51,7 +52,7 @@ function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 			policyPacks,
 			workspaceTemplateSets,
 			tedis,
-			kernelRuntimeRuns,
+			sqliteRuntimeRuns,
 			kernelRuntimeEvents,
 			tediRuntimeEvents,
 		),

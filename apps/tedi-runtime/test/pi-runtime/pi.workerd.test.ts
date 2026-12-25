@@ -6,7 +6,8 @@ import {
 	runDurableObjectAlarm,
 } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vite-plus/test";
+import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { SessionMessage } from "agents/sessions";
 import type {
 	ConversationStats,
@@ -346,6 +347,8 @@ describe("Production ConversationFacet on native Pi", () => {
 				),
 			)
 			.toBe(true);
+		const policyRead = vi.mocked(getOrganizationApprovalPolicy);
+		policyRead.mockClear();
 		const reads = await runInDurableObject(agent, async (instance) => {
 			const db = (instance as unknown as { env: { DB: D1Database } }).env.DB;
 			const prepare = db.prepare.bind(db);
@@ -359,6 +362,7 @@ describe("Production ConversationFacet on native Pi", () => {
 			return count;
 		});
 		expect(reads).toBe(0);
+		expect(policyRead).not.toHaveBeenCalled();
 		await agent.resolveToolApproval({
 			userId: "fixture-user",
 			approvalId: approval.approvalId,

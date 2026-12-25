@@ -1,11 +1,11 @@
-import type { DbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
+	organizations,
+	organizationMembers,
 	workInteractionResponses,
 	workInteractions,
-} from "@tedix/db/schema/work-interactions";
-import { workItems } from "@tedix/db/schema/work-items";
+	workItems,
+} from "@tedix/db/schema-pg/core";
+import type { DbClient } from "@tedix/db/client";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";

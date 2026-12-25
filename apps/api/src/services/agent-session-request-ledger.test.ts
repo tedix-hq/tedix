@@ -1,3 +1,4 @@
+import { projects, agentSessionEvents } from "@tedix/db/schema-pg/core";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {
@@ -5,8 +6,6 @@ import {
 	listAgentSessionActivityCoverage,
 	listRecentAgentSessionTurns,
 } from "@tedix/db/queries/agent-session-turn-reads";
-import { projects } from "@tedix/db/schema/projects";
-import { agentSessionEvents } from "@tedix/db/schema/agent-session-requests";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { agentSessionEventBodies } from "./agent-session-event-bodies";

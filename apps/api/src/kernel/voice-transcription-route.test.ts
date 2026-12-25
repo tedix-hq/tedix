@@ -2,6 +2,7 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
+import { organizationMembers, organizations } from "@tedix/db/schema-pg/core";
 import {
 	afterEach,
 	beforeEach,
@@ -12,8 +13,6 @@ import {
 } from "vite-plus/test";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
 import { Hono } from "hono";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { registerKernelRoutes } from "../http/kernel-routes";

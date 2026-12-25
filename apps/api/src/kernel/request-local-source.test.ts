@@ -1,11 +1,13 @@
+import {
+	kernelRequests,
+	agentSessionRequests,
+	workItems,
+	organizationMembers,
+} from "@tedix/db/schema-pg/core";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { kernelRequests } from "@tedix/db/schema/kernel-requests";
-import { agentSessionRequests } from "@tedix/db/schema/agent-session-requests";
-import { workItems } from "@tedix/db/schema/work-items";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { recordAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import type { BaseContext } from "../rpc/orpc";

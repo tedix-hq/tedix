@@ -1,7 +1,7 @@
+import { auditEvents } from "@tedix/db/schema-pg/core";
 import "@orpc/openapi/extensions/route";
 import { createRouterClient, os } from "@orpc/server";
 import * as z from "zod";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";

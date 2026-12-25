@@ -1,8 +1,11 @@
 import { agentSessionEventBodies } from "../../services/agent-session-event-bodies";
-import { workInteractionDeliveries } from "@tedix/db/schema/work-interactions";
-import { projects } from "@tedix/db/schema/projects";
-import { workItems } from "@tedix/db/schema/work-items";
-import { agentSessionEvents } from "@tedix/db/schema/agent-session-requests";
+import {
+	agentSessionEvents,
+	projects,
+	workAgentSessions,
+	workInteractionDeliveries,
+	workItems,
+} from "@tedix/db/schema-pg/core";
 import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
 import { archivedAgentSessionEvents } from "@tedix/db/schema/logs-db";
 import { and, eq } from "drizzle-orm";
@@ -14,7 +17,6 @@ import { createDbClient } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { configureLogStore } from "@tedix/db/log-stores";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";

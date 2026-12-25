@@ -1,3 +1,9 @@
+import {
+	billingProviderCostEvidenceVersions as evidence,
+	organizations,
+	tedis,
+	tediCallCosts,
+} from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
@@ -6,14 +12,8 @@ import {
 	getProviderExecutionsByIds,
 } from "@tedix/db/queries/provider-executions";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
-import { billingProviderCostEvidenceVersions as evidence } from "@tedix/db/schema/billing-provider-costs";
-import { organizations } from "@tedix/db/schema/organizations";
 import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	tediCallCosts,
-	type NewTediCallCost,
-} from "@tedix/db/schema/tedi-usage";
+import { type NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import {
 	afterEach,
 	beforeEach,

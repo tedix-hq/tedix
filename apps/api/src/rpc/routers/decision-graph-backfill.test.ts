@@ -1,7 +1,6 @@
+import { organizations, workInteractions } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { organizations } from "@tedix/db/schema/organizations";
-import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { decisionGraphContractRouter } from "./decision-graph";

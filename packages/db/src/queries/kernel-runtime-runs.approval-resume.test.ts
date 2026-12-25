@@ -1,11 +1,13 @@
+import {
+	kernelRuntimeRuns,
+	kernelRuntimeEvents,
+	chatDispatchIdempotency,
+	workAttempts,
+	workItems,
+	runtimeSubmissions,
+} from "../schema-pg/core";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
-import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {

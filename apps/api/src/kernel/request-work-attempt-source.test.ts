@@ -1,4 +1,12 @@
 import {
+	policyPacks,
+	kernelRequests,
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "@tedix/db/schema-pg/core";
+import {
 	afterEach,
 	beforeEach,
 	describe,
@@ -12,11 +20,6 @@ import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
-import { policyPacks } from "@tedix/db/schema/control-plane";
-import { kernelRequests } from "@tedix/db/schema/kernel-requests";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workEvents } from "@tedix/db/schema/work-events";
-import { workItemComments, workItems } from "@tedix/db/schema/work-items";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import type { BaseContext } from "../rpc/orpc";
 import { captureDispatcherWorkAttempts } from "./request-work-attempt-capture";

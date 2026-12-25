@@ -1,9 +1,11 @@
+import {
+	projects,
+	workItems,
+	workAgentSessions,
+} from "@tedix/db/schema-pg/core";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { projects } from "@tedix/db/schema/projects";
-import { workItems } from "@tedix/db/schema/work-items";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import {
 	listAgentSessionRequests,
 	recordAgentSessionRequests,

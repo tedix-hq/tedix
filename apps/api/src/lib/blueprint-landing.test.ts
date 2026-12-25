@@ -1,7 +1,4 @@
-import {
-	osBlueprintRevisions,
-	osBlueprints,
-} from "@tedix/db/schema/os-blueprints";
+import { osBlueprintRevisions, osBlueprints } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import { handlePublicBlueprintPage } from "./blueprint-landing";

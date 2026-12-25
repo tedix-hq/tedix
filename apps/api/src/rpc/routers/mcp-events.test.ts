@@ -1,16 +1,19 @@
 import {
+	mcpEventSubscriptions,
+	workInteractions,
+	organizationMembers,
+	projects,
+	workItemComments,
+	workItems,
+} from "@tedix/db/schema-pg/core";
+import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { setConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
-import { mcpEventSubscriptions } from "@tedix/db/schema/mcp-event-subscriptions";
 import { upsertMcpEventSubscription } from "@tedix/db/queries/mcp-event-subscriptions";
 import { RecordMcpEventWebhookDeliveryInputSchema } from "@tedix/api-contract/schemas/mcp-events";
-import { workInteractions } from "@tedix/db/schema/work-interactions";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { projects } from "@tedix/db/schema/projects";
-import { workItemComments, workItems } from "@tedix/db/schema/work-items";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import * as consumerGrants from "./connections/consumer-grant-resolution";

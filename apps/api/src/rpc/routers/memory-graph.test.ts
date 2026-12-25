@@ -1,4 +1,12 @@
 import {
+	memoryFacts,
+	memoryDomains,
+	memoryEdges,
+	tediOptimizationSignals,
+	tedis,
+	learningInteractionEvents,
+} from "@tedix/db/schema-pg/core";
+import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 	seedCoreTedi,
@@ -6,10 +14,6 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { onTestFinished } from "vite-plus/test";
-import { memoryFacts, memoryDomains } from "@tedix/db/schema/memory-facts";
-import { memoryEdges } from "@tedix/db/schema/memory-edges";
-import { tediOptimizationSignals } from "@tedix/db/schema/tedi-optimization-signals";
-import { tedis } from "@tedix/db/schema/tedis";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import {
 	getChangeRecord,
@@ -17,7 +21,6 @@ import {
 } from "../../services/organization-log";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import type { BaseContext } from "../orpc";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { learningFeedbackContractRouter } from "./learning-feedback";
 import {
 	learn,

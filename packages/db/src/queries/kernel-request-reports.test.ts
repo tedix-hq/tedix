@@ -1,10 +1,12 @@
+import {
+	kernelRuntimeEvents,
+	workAttempts,
+	workItems,
+	organizationMembers,
+} from "../schema-pg/core";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
-import { organizationMembers } from "../schema/organization-members";
 import { publishKernelRequestReport } from "./kernel-requests/home";
 import { receiveKernelRequest } from "./kernel-requests/requests";
 const now = "2026-10-17T10:00:00.000Z";

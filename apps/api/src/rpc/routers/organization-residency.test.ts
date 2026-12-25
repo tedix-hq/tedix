@@ -1,4 +1,4 @@
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { auditEvents } from "@tedix/db/schema-pg/core";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { createRouterClient } from "@orpc/server";
 import { describe, it, expect, vi, beforeEach } from "vite-plus/test";

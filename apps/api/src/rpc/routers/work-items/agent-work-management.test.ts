@@ -1,3 +1,10 @@
+import {
+	externalAgentPrincipals,
+	gitCommitAliases,
+	workAttempts,
+	workEvidence,
+	workAdmissions,
+} from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -5,13 +12,8 @@ import {
 	seedCoreOrganizations,
 	seedUnchecked,
 } from "../../../../test/core-postgres";
-import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
-import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workEvidence } from "@tedix/db/schema/work-evidence";
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import { workAdmissions } from "@tedix/db/schema/work-factory";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";

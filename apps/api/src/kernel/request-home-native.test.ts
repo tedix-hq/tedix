@@ -1,13 +1,15 @@
+import {
+	kernelRuntimeRuns,
+	kernelRuntimeEvents,
+	kernelConversationGrants,
+	organizationMembers,
+} from "@tedix/db/schema-pg/core";
 import { describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
 import {
 	runtimeSubmissions,
 	runtimeSubmissionAttempts,
 } from "@tedix/db/schema";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import type { BaseContext } from "../rpc/orpc";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";

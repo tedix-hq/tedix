@@ -1,5 +1,5 @@
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
-import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { readSingleChildRunSummary } from "./child-run-summary";

@@ -1,3 +1,4 @@
+import { tediCallCosts } from "@tedix/db/schema-pg/core";
 import {
 	platformRunnerPolicy,
 	type RunnerProviders,
@@ -8,7 +9,6 @@ import {
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getProviderSpendWindowTotals } from "@tedix/db/queries/tedi-usage";
-import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,

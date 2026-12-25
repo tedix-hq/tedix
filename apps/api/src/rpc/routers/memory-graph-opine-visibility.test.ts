@@ -1,3 +1,4 @@
+import { tedis } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -15,7 +16,6 @@ import {
  * return MORE than the caller may see, proving the gate holds on its own.
  */
 import { createRouterClient } from "@orpc/server";
-import { tedis } from "@tedix/db/schema/tedis";
 import {
 	beforeAll,
 	beforeEach,

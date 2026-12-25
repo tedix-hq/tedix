@@ -1,3 +1,4 @@
+import { memoryFacts } from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
@@ -14,7 +15,6 @@ vi.mock("../services/organization-storage-write", () => ({
 
 import type { WorkflowStep } from "cloudflare:workers";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import {
 	recordUnchangedReflection,

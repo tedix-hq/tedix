@@ -1,3 +1,9 @@
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workItems,
+	routingDecisions,
+} from "@tedix/db/schema-pg/core";
 import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
 import testDefaults from "./agent-turn-triage.test-fixture";
 import { AgentTurnDefaultsSchema } from "@tedix/api-contract/schemas/agent-turn-defaults";
@@ -53,12 +59,6 @@ import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/age
 import type { DbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode/profiles";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-} from "@tedix/db/schema/work-attempts";
-import { workItems } from "@tedix/db/schema/work-items";
-import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { eq } from "drizzle-orm";

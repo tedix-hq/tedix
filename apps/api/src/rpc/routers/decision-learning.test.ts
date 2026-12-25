@@ -1,9 +1,8 @@
+import { auditEvents, memoryFacts } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import {
 	recordLearningInteraction,
 	listOwnerLearningInteractionsPage,

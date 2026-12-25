@@ -1,7 +1,6 @@
+import { organizations, apps } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { RPCHandler } from "@orpc/server/fetch";
-import { organizations } from "@tedix/db/schema/organizations";
-import { apps } from "@tedix/db/schema/apps";
 import { appTools } from "@tedix/db/schema";
 import { describe, expect, it } from "vite-plus/test";
 import { prepareTenantIdentityProfileMount } from "../../../../mcp/src/mcp/tenant-policy-mount";

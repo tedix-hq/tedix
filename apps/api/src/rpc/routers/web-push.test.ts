@@ -1,10 +1,9 @@
+import { userConfigs, osWorkspaces } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../test-context";
 import { webPushRouter } from "./web-push";

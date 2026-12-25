@@ -5,11 +5,11 @@
  * the side ledgers are stubbed.
  */
 
+import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
 import { createRouterClient } from "@orpc/server";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { eq } from "drizzle-orm";
 import {
 	afterEach,

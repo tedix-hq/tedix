@@ -1,11 +1,18 @@
+import {
+	tediApprovalRequests,
+	tedis,
+	organizations,
+	organizationMembers,
+	apps,
+	appTools,
+	tenantToolPolicyMountRevisions,
+} from "@tedix/db/schema-pg/core";
 import { fictionalPolicyProvider } from "../../../../mcp/src/mcp/fictional-policy-provider.test-helper";
 import { callUpstreamMcpTool } from "../../../../mcp/src/mcp/upstream-mcp-client";
 import { type CodeModeExecutionRefs } from "../../../../mcp/src/mcp/codemode-execution";
 import { buildNamespaceGroups } from "../../../../mcp/src/mcp/codemode-namespace-groups";
 import { ToolHandler } from "../../../../mcp/src/mcp/handler";
 import { IdenticalFailureBudget } from "../../../../../packages/tedi-codemode-core/src/failure-budget";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { tedis } from "@tedix/db/schema/tedis";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveHumanPolicyReplay } from "../../../../mcp/src/mcp/tenant-human-replay";
@@ -17,11 +24,6 @@ import { appsContractRouter } from "./apps";
 import { enforceMcpAccess } from "../../../../mcp/src/mcp-access";
 import { isTenantPolicyEdgeAdmission } from "../../../../mcp/src/mcp/tenant-edge-policy";
 import { resolveTenantProfileCandidate } from "../../../../mcp/src/mcp/tenant-profile-candidate";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { apps } from "@tedix/db/schema/apps";
-import { appTools } from "@tedix/db/schema/tools";
-import { tenantToolPolicyMountRevisions } from "@tedix/db/schema/tenant-tool-policy";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { probeReviewedProviderIdentity } from "../../../../mcp/src/mcp/tenant-profile-probe";
 import { migratedCoreFixture } from "../../../test/core-postgres";

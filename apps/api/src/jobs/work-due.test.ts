@@ -1,7 +1,8 @@
+import { workDue } from "@tedix/db/schema-pg/core";
 import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { workDue, WORK_DUE_KINDS } from "@tedix/db/schema/work-due";
+import { WORK_DUE_KINDS } from "@tedix/db/schema/work-due";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { dispatchWorkDue } from "./work-due";
 

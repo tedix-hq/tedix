@@ -1,10 +1,10 @@
+import { workItems } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
 import { type DbClient } from "@tedix/db/client";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
-import { workItems } from "@tedix/db/schema/work-items";
 import { eq } from "drizzle-orm";
 import {
 	findWorkItemsBlockedBy,

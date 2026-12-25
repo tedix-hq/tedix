@@ -1,9 +1,11 @@
+import {
+	organizationMembers,
+	organizations,
+	workItems,
+} from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { call, os } from "@orpc/server";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
-import { organizations } from "@tedix/db/schema/organizations";
-import { workItems } from "@tedix/db/schema/work-items";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { describe, expect, it, vi } from "vite-plus/test";

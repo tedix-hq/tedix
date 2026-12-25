@@ -1,3 +1,4 @@
+import { apiKeys } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -12,7 +13,6 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import {
 	disableExternalAgentPrincipal,

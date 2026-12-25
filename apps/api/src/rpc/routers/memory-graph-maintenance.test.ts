@@ -1,6 +1,6 @@
+import { auditEvents } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { type GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {

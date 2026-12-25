@@ -1,10 +1,10 @@
-import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import {
+	auditEvents,
+	tediApprovalRequests,
 	mcpPaymentEvents,
 	mcpPaymentPolicies,
-} from "@tedix/db/schema/mcp-payments";
+} from "@tedix/db/schema-pg/core";
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
