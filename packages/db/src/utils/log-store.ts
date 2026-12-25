@@ -77,10 +77,7 @@ export async function overlappingLogPartitions(
 				(options.searchWriter && binding === "LOGS_DB")
 					? getCachedLogPartition(db)
 					: await readLogPartition(db);
-			if (
-				row === undefined ||
-				(row === null && options.cachedRangesOnly === "no-refresh")
-			) {
+			if (row === undefined) {
 				// Learn the range beside this search, so later point lookups stop
 				// waking a sealed partition that cannot hold their rows.
 				if (options.cachedRangesOnly === true && binding !== "LOGS_DB")
