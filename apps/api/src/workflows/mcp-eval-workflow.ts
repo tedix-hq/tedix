@@ -23,7 +23,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 
 import { buildMcpHost, buildMcpUrl } from "../lib/mcp-client";
@@ -210,7 +210,10 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 		const organizationId = await step.do(
 			"resolve-app-organization",
 			async () => {
-				const evaluatedApp = await getAppBySlug(coreDb(this.env), appSlug);
+				const evaluatedApp = await getAppByUniqueSlug(
+					coreDb(this.env),
+					appSlug,
+				);
 				if (!evaluatedApp?.organizationId) {
 					throw new NonRetryableError(
 						`Cannot bill MCP evaluation for missing app: ${appSlug}`,

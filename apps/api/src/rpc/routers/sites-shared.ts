@@ -8,7 +8,7 @@ import {
 	aggregateAppLink,
 	getAggregateAppLinkTargets,
 } from "@tedix/db/queries/aggregate-app-links";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import {
 	getCmsSiteByAuthoringApp,
 	getCmsSiteByIdForOrganization,
@@ -47,7 +47,7 @@ export async function getPlatformCmsApp(db: BaseContext["db"]) {
 
 /** The app's owner, access settings and source must all match: a same-name app is not reusable by itself. */
 export function isCmsAuthoringProxy(
-	app: NonNullable<Awaited<ReturnType<typeof getAppBySlug>>>,
+	app: NonNullable<Awaited<ReturnType<typeof getAppBySlugForOrg>>>,
 	organizationId: string,
 	cmsApp: { id: string; slug: string } | null | undefined,
 ): boolean {
@@ -129,10 +129,10 @@ export async function linkCmsAuthoringGateway(
 		await getOrganizationAggregatorGateways(context.db, [organizationId])
 	).get(organizationId)?.slug;
 	const found = gatewaySlug
-		? await getAppBySlug(context.db, gatewaySlug)
+		? await getAppBySlugForOrg(context.db, gatewaySlug, organizationId)
 		: null;
 	let gateway = null;
-	if (found?.organizationId === organizationId) {
+	if (found) {
 		const [updated] = await upsertCmsGatewayMember(
 			context.db,
 			organizationId,

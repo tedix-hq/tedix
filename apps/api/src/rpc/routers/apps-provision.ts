@@ -8,8 +8,12 @@ import {
 } from "@tedix/auth/aih-audiences";
 import { registerDescopeMcpResource } from "@tedix/auth/aih-mcp-server";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { createApp, getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import {
+	createApp,
+	getAppById,
+	getAppMetadataJson,
+} from "@tedix/db/queries/app-records";
+import { isAppSlugTaken } from "@tedix/db/queries/app-reference-maintenance";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -101,8 +105,7 @@ export const provisionAppProcedure = authedAppsOs.provision
 		}
 
 		const slug = input.slug.toLowerCase();
-		const existing = await getAppBySlug(db, slug);
-		if (existing) {
+		if (await isAppSlugTaken(db, slug)) {
 			throw createError(
 				ErrorCodes.CONFLICT,
 				`App with slug "${slug}" already exists`,
@@ -196,9 +199,8 @@ export const provisionAppProcedure = authedAppsOs.provision
 			(inputMcpConfig?.aggregateApps?.length === 1
 				? inputMcpConfig.aggregateApps[0]
 				: undefined);
-		const inheritedLogoUrl = soleAggregate?.slug
-			? ((await getAppBySlug(db, soleAggregate.slug.toLowerCase()))?.logoUrl ??
-				null)
+		const inheritedLogoUrl = soleAggregate
+			? ((await getAppById(db, soleAggregate.appId))?.logoUrl ?? null)
 			: null;
 
 		const app = await createApp(db, {

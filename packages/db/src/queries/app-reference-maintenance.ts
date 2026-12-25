@@ -103,11 +103,10 @@ export type AppSlugCandidate = {
 };
 
 /**
- * Every app carrying each slug, matched exactly as the MCP gateway's aggregate
- * resolution matches it (`getAppsBySlugsWithTools` / `getAppBySlugWithTools`
- * in `app-records.ts`: a global `apps.slug = ?`, no organization scope, no
- * case folding). More than one candidate means the gateway's pick is
- * unspecified.
+ * Every app carrying each slug, in any organization, without case folding.
+ * With more than one candidate the MCP gateway refuses to resolve the slug
+ * unless the organization is known (`getAppByUniqueSlug`,
+ * `getAppsBySlugsWithTools`).
  */
 export async function listAppSlugCandidates(
 	db: DbClient,
@@ -130,6 +129,23 @@ export async function listAppSlugCandidates(
 		bySlug.set(row.slug, list);
 	}
 	return bySlug;
+}
+
+/**
+ * Whether any organization already has an app with this slug. An app's slug is
+ * also its `<slug>.mcp.tedix.dev` hostname, so a new slug must be free
+ * everywhere, not only inside its own organization.
+ */
+export async function isAppSlugTaken(
+	db: DbClient,
+	slug: string,
+	options: { exceptOrganizationId?: string } = {},
+): Promise<boolean> {
+	const normalized = slug.toLowerCase();
+	const candidates = await listAppSlugCandidates(db, [normalized]);
+	return (candidates.get(normalized) ?? []).some(
+		(app) => app.organizationId !== options.exceptOrganizationId,
+	);
 }
 
 export async function getAppSlugIdentity(

@@ -1,5 +1,5 @@
 import { getAppByDomain } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { getTediByGlobalSlug } from "@tedix/db/queries/tedi-slug-lookups";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import type { BaseContext } from "../orpc";
@@ -23,7 +23,7 @@ export async function resolveAppForServerUrl(
 	const localMatch = host.match(/^([^.]+)\.mcp\.localhost$/);
 	const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
 	const app = slug
-		? await getAppBySlug(context.db, slug)
+		? await getAppByUniqueSlug(context.db, slug)
 		: await getAppByDomain(context.db, host);
 	if (!app) return null;
 	return {

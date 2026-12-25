@@ -15,7 +15,7 @@ vi.mock("@tedix/db/queries/organizations/records", () => ({
 }));
 vi.mock("@tedix/db/queries/app-records", () => ({ getAppById: vi.fn() }));
 vi.mock("@tedix/db/queries/apps", () => ({
-	getAppBySlug: vi.fn(),
+	getAppBySlugForOrg: vi.fn(),
 	getAppsByOrganization: async () => [],
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({ getTediById: vi.fn() }));

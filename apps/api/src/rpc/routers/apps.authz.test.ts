@@ -25,7 +25,7 @@ const gatewayMocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/apps", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getAppsByOrganization: gatewayMocks.records,
-	getAppBySlug: gatewayMocks.appBySlug,
+	getAppBySlugForOrg: gatewayMocks.appBySlug,
 }));
 vi.mock("@tedix/db/queries/member-memberships", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -127,9 +127,6 @@ describe("apps authorization-plane composition", () => {
 			slug: "source",
 			organizationId: "org-other",
 		};
-		gatewayMocks.appBySlug
-			.mockResolvedValueOnce(null)
-			.mockResolvedValueOnce(null);
 		gatewayMocks.aggregateLinkTargets
 			.mockResolvedValueOnce([])
 			.mockResolvedValueOnce([foreignApp]);

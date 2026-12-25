@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 	workflow: vi.fn(),
 }));
 vi.mock("./kernel/llm", () => ({ admitEvaluationModel: mocks.admit }));
-vi.mock("@tedix/db/queries/apps", () => ({ getAppBySlug: mocks.app }));
+vi.mock("@tedix/db/queries/apps", () => ({ getAppByUniqueSlug: mocks.app }));
 import { mcpEvalContractRouter } from "./mcp-eval";
 const context = {
 	authType: "user",

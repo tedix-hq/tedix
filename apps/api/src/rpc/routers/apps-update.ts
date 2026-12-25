@@ -11,7 +11,7 @@ import {
 	getAppMetadataJson,
 	updateApp,
 } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { isAppSlugTaken } from "@tedix/db/queries/app-reference-maintenance";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { getDomain } from "../../utils/url-processing";
@@ -87,8 +87,7 @@ export const updateAppProcedure = authedAppsOs.update
 		if (slug !== undefined) {
 			// Check if new slug is available
 			if (slug !== existingApp.slug) {
-				const existingBySlug = await getAppBySlug(db, slug);
-				if (existingBySlug) {
+				if (await isAppSlugTaken(db, slug)) {
 					throw createError(
 						ErrorCodes.CONFLICT,
 						`App with slug "${slug}" already exists`,
@@ -241,8 +240,7 @@ export const updateByIdOrSlugProcedure = authedAppsOs.updateByIdOrSlug
 		if (name !== undefined) updatePayload.name = name;
 		if (slug !== undefined) {
 			if (slug !== existingApp.slug) {
-				const existingBySlug = await getAppBySlug(db, slug);
-				if (existingBySlug) {
+				if (await isAppSlugTaken(db, slug)) {
 					throw createError(
 						ErrorCodes.CONFLICT,
 						`App with slug "${slug}" already exists`,

@@ -6,17 +6,27 @@ import { apps, organizations } from "../schema-pg/core";
 
 type App = typeof apps.$inferSelect;
 
-/** Look up a routing slug without organization scope. */
-export async function getAppBySlug(
+/**
+ * Look up an app by slug when no organization is known: a platform app, or a
+ * slug taken from an MCP hostname. Slugs are unique only inside an
+ * organization, so this throws when more than one organization has the slug
+ * instead of picking one. Callers that know the organization use
+ * {@link getAppBySlugForOrg}.
+ */
+export async function getAppByUniqueSlug(
 	db: DbClient,
 	slug: string,
 ): Promise<App | null> {
-	return readIdentityRoutingValue(db, ["app-slug", slug], async () => {
-		const [row] = await db
+	return readIdentityRoutingValue(db, ["app-unique-slug", slug], async () => {
+		const [row, other] = await db
 			.select()
 			.from(apps)
 			.where(eq(apps.slug, slug.toLowerCase()))
-			.limit(1);
+			.limit(2);
+		if (other)
+			throw new Error(
+				`App slug "${slug}" exists in more than one organization`,
+			);
 		return row ?? null;
 	});
 }
@@ -25,11 +35,10 @@ export async function getAppBySlug(
  * Get app by slug scoped to an organization.
  *
  * Slugs are unique per `(organizationId, slug)` — NOT globally (see the
- * `uniq_app_org_slug` constraint) — so the bare {@link getAppBySlug} can resolve
- * a *different* org's app for a shared slug. Use this on any path where the
- * result must belong to a specific tenant, e.g. kernel direct-read provider
- * resolution: a bare lookup could otherwise apply another org's tenant
- * tool-param defaults (workspace ids / credentials) to this org's tool call.
+ * `uniq_app_org_slug` constraint). Use this on any path where the result must
+ * belong to a specific tenant, e.g. kernel direct-read provider resolution:
+ * another org's app would apply its tool-param defaults (workspace ids /
+ * credentials) to this org's tool call.
  */
 export async function getAppBySlugForOrg(
 	db: DbClient,

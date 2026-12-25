@@ -8,7 +8,7 @@
 
 import { implement } from "@orpc/server";
 import { mcpEvalContract } from "@tedix/api-contract/contracts/mcp-eval";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { AUTHZ } from "../orpc-authorization";
 import {
 	type BaseContext,
@@ -35,7 +35,7 @@ export const mcpEvalContractRouter = mcpEvalOs.router({
 				);
 			}
 
-			const app = await getAppBySlug(db, appSlug);
+			const app = await getAppByUniqueSlug(db, appSlug);
 			if (!app)
 				throw createError(ErrorCodes.NOT_FOUND, `App "${appSlug}" not found`);
 			if (

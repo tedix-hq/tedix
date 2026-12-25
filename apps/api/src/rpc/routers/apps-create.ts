@@ -5,7 +5,7 @@ import {
 	getAppByDomain,
 	getAppMetadataJson,
 } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { isAppSlugTaken } from "@tedix/db/queries/app-reference-maintenance";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { generateAppSlug, isReservedAppSlug } from "../../utils/app";
@@ -65,8 +65,7 @@ export const createAppProcedure = authedAppsOs.create
 				`Slug "${appSlug}" is reserved for platform routing`,
 			);
 		}
-		const existingBySlug = await getAppBySlug(db, appSlug);
-		if (existingBySlug) {
+		if (await isAppSlugTaken(db, appSlug)) {
 			throw createError(
 				ErrorCodes.CONFLICT,
 				`App with slug "${appSlug}" already exists`,

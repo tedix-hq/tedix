@@ -17,7 +17,7 @@ const log = createMcpLogger("mcp.router");
  *
  * A memory bound, not a bound-parameter one (the query chunks its own
  * `inArray`s): hydrating several app surfaces at once in one isolate is what
- * produced the `exceededMemory` kills on `getAppBySlugWithTools`. See
+ * produced the `exceededMemory` kills on `getAppByUniqueSlugWithTools`. See
  * `docs/engineering/mcp/runtime.md`.
  */
 const AGGREGATE_PREFETCH_CHUNK = 20;

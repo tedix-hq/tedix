@@ -2,7 +2,8 @@ import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getAppMetadataJson, updateApp } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { isAppSlugTaken } from "@tedix/db/queries/app-reference-maintenance";
+import { getAppBySlugForOrg, getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { scrapeBrandingFromUrl } from "../../integrations/browser-run/branding";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { requireAppForOrg } from "../app-scope";
@@ -23,22 +24,13 @@ export const getAppBySlugProcedure = authedAppsOs.getBySlug
 		const { db } = context;
 		const { slug } = input;
 
-		const app = await getAppBySlug(db, slug);
+		// Platform-admin principals can read apps in any org (offboarding scripts).
+		const app = isPlatformPrincipal(context)
+			? await getAppByUniqueSlug(db, slug)
+			: await getAppBySlugForOrg(db, slug, requireOrgId(context));
 
 		if (!app) {
 			throw createError(ErrorCodes.NOT_FOUND, "App not found");
-		}
-
-		// Platform-admin principals can read apps in any org (offboarding scripts).
-		// Scoped callers must match the app's org.
-		if (!isPlatformPrincipal(context)) {
-			const orgId = requireOrgId(context);
-			if (!app.organizationId || app.organizationId !== orgId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"You do not have access to this app",
-				);
-			}
 		}
 
 		const metadata = normalizeAppMetadata(getAppMetadataJson(app));
@@ -73,10 +65,8 @@ export const isSlugAvailableProcedure = authedAppsOs.isSlugAvailable
 		const { db } = context;
 		const { slug } = input;
 
-		const existingApp = await getAppBySlug(db, slug);
-
 		return {
-			available: !existingApp,
+			available: !(await isAppSlugTaken(db, slug)),
 		};
 	});
 

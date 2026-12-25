@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { getAppById } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { createError, ErrorCodes } from "../orpc";
 
 // UUID pattern used to distinguish ID from slug
@@ -18,7 +18,7 @@ export async function requireAppByIdOrSlug(
 ) {
 	const app = UUID_RE.test(appIdOrSlug)
 		? await getAppById(db, appIdOrSlug)
-		: await getAppBySlug(db, appIdOrSlug);
+		: await getAppBySlugForOrg(db, appIdOrSlug, orgId);
 
 	if (!app) {
 		throw createError(ErrorCodes.NOT_FOUND, "App not found");

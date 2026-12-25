@@ -7,7 +7,7 @@ import {
 import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppBySlugForOrg, getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { hasRequiredScope, withAuthorization } from "../orpc-authorization";
 import { requireAihEnv } from "./descope-aih-env";
@@ -63,13 +63,12 @@ async function resolveCiMcpCredentialTarget(
 		}
 	}
 
-	const app = await getAppBySlug(context.db, appSlug);
-	if (
-		!isPlatform &&
-		(!app ||
-			!context.organizationId ||
-			app.organizationId !== context.organizationId)
-	) {
+	const app = isPlatform
+		? await getAppByUniqueSlug(context.db, appSlug)
+		: context.organizationId
+			? await getAppBySlugForOrg(context.db, appSlug, context.organizationId)
+			: null;
+	if (!app && !isPlatform) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"CI MCP credential target must belong to the API key organization",

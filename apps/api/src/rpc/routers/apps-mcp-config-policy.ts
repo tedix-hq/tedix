@@ -2,7 +2,7 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { DbClient } from "@tedix/db/client";
 import { isAggregateSourceAllowed } from "@tedix/db/queries/app-aggregate-sources";
 import { getAppById } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppBySlugForOrg, getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { hasRequiredScope, userHoldsPermission } from "../orpc-authorization";
@@ -117,7 +117,8 @@ export async function assertTenantMcpConfigAllowed(
 		// that is the link the ownership rule must check.
 		const sourceApp = appId
 			? await getAppById(db, appId)
-			: await getAppBySlug(db, slug as string);
+			: ((await getAppBySlugForOrg(db, slug as string, callerOrgId)) ??
+				(await getAppByUniqueSlug(db, slug as string)));
 		if (sourceApp?.organizationId === callerOrgId) continue;
 		if (
 			!sourceApp ||

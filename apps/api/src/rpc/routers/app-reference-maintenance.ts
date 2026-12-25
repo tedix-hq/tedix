@@ -138,8 +138,8 @@ export const renameAppSlugProcedure = maintenanceOs.renameSlug
 		if (!target) throw createError(ErrorCodes.NOT_FOUND, "App not found");
 		const newSlug = input.newSlug;
 		// Same rules apps.create / apps.update enforce: the contract's slug
-		// pattern, no platform-routing slug, and global uniqueness
-		// (`getAppBySlug` is an unscoped lookup).
+		// pattern, no platform-routing slug, and global uniqueness (the slug is
+		// also the app's MCP hostname).
 		if (isReservedAppSlug(newSlug)) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

@@ -28,7 +28,8 @@ const mocks = vi.hoisted(() => ({
 	updateDescopeMcpServerClient: vi.fn(),
 	loadDescopeMcpServer: vi.fn(),
 	exchangeAihClientCredentials: vi.fn(),
-	getAppBySlug: vi.fn(),
+	getAppBySlugForOrg: vi.fn(),
+	getAppByUniqueSlug: vi.fn(),
 }));
 
 vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
@@ -51,7 +52,8 @@ vi.mock("@tedix/auth/aih-token", async (importOriginal) => ({
 
 vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
-	getAppBySlug: mocks.getAppBySlug,
+	getAppBySlugForOrg: mocks.getAppBySlugForOrg,
+	getAppByUniqueSlug: mocks.getAppByUniqueSlug,
 }));
 
 let store: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
@@ -151,7 +153,7 @@ describe("Descope helper failures surface as gateway errors", () => {
 	});
 
 	it("reports provider failures from CI credential issuance and deletion", async () => {
-		mocks.getAppBySlug.mockResolvedValue(ciApp);
+		mocks.getAppByUniqueSlug.mockResolvedValue(ciApp);
 		const client = makeClient();
 		await expectGatewayFailure(client.issueCiMcpCredential(ciTarget));
 		await expectGatewayFailure(
@@ -164,7 +166,7 @@ describe("Descope helper failures surface as gateway errors", () => {
 	});
 
 	it("preserves NOT_FOUND for a platform key targeting a missing app", async () => {
-		mocks.getAppBySlug.mockResolvedValue(null);
+		mocks.getAppByUniqueSlug.mockResolvedValue(null);
 		await expect(
 			makeClient().issueCiMcpCredential(ciTarget),
 		).rejects.toMatchObject({
@@ -181,24 +183,21 @@ describe("CI credential authorization", () => {
 				mcpServerUrl: "https://other-app.mcp.tedix.dev/mcp",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
+		expect(mocks.getAppBySlugForOrg).not.toHaveBeenCalled();
+		expect(mocks.getAppByUniqueSlug).not.toHaveBeenCalled();
 	});
 
-	it("returns the same denial for missing and out-of-org Unified apps", async () => {
-		const client = makeClient(["apps:write"]);
-		mocks.getAppBySlug
-			.mockResolvedValueOnce(null)
-			.mockResolvedValueOnce({ ...ciApp, organizationId: "org-2" });
-		const missing = await client
-			.issueCiMcpCredential(ciTarget)
-			.catch((error: { code: string; message: string }) => ({
-				code: error.code,
-				message: error.message,
-			}));
-		expect(missing).toMatchObject({ code: "FORBIDDEN" });
-		await expect(client.issueCiMcpCredential(ciTarget)).rejects.toMatchObject(
-			missing,
+	it("looks for the Unified app only in the API key's organization", async () => {
+		mocks.getAppBySlugForOrg.mockResolvedValue(null);
+		await expect(
+			makeClient(["apps:write"]).issueCiMcpCredential(ciTarget),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getAppBySlugForOrg).toHaveBeenCalledWith(
+			expect.anything(),
+			"tedix-unified",
+			"org-1",
 		);
+		expect(mocks.getAppByUniqueSlug).not.toHaveBeenCalled();
 		expect(mocks.createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 });

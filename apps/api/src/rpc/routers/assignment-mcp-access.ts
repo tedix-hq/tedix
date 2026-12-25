@@ -2,7 +2,10 @@ import { implement } from "@orpc/server";
 import { tediAppAssignmentsContract } from "@tedix/api-contract/contracts/tedi-app-assignments";
 import { getAssignedAppRoles } from "@tedix/auth/fga";
 import { getAppById } from "@tedix/db/queries/app-records";
-import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
+import {
+	getAppBySlugForOrg,
+	getAppsByOrganization,
+} from "@tedix/db/queries/apps";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { validateTediAihClientForApp } from "../../lib/tedi-aih-client-sync";
@@ -36,7 +39,7 @@ async function resolveMcpAccessApp(
 
 	const app = input.appId
 		? await getAppById(context.db, input.appId)
-		: await getAppBySlug(context.db, input.appSlug!.trim());
+		: await getAppBySlugForOrg(context.db, input.appSlug!.trim(), orgId);
 	if (!app || app.organizationId !== orgId) {
 		throw createError(ErrorCodes.NOT_FOUND, "App not found");
 	}

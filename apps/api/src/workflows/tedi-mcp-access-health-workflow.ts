@@ -17,7 +17,10 @@ import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 import { getAppById } from "@tedix/db/queries/app-records";
-import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
+import {
+	getAppBySlugForOrg,
+	getAppsByOrganization,
+} from "@tedix/db/queries/apps";
 import {
 	getOrganizationById,
 	listOrganizations,
@@ -110,13 +113,14 @@ export class TediMcpAccessHealthWorkflow extends WorkflowEntrypoint<
 						const app = payload.appId
 							? await getAppById(db, payload.appId)
 							: payload.appSlug
-								? await getAppBySlug(db, payload.appSlug.trim())
+								? await getAppBySlugForOrg(db, payload.appSlug.trim(), org.id)
 								: null;
-						const apps = app
-							? app.organizationId === org.id
-								? [app]
-								: []
-							: await getAppsByOrganization(db, org.id);
+						const apps =
+							payload.appId || payload.appSlug
+								? app?.organizationId === org.id
+									? [app]
+									: []
+								: await getAppsByOrganization(db, org.id);
 						const tedi = payload.tediId
 							? await getTediById(db, payload.tediId)
 							: null;

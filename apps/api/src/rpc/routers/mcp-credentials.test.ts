@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/tedi-slug-lookups", () => ({
 }));
 vi.mock("@tedix/db/queries/apps", () => ({
 	getAppsByOrganization: async () => [{ id: "app-a", slug: "calendar" }],
-	getAppBySlug: async () => {
+	getAppByUniqueSlug: async () => {
 		throw new Error("D1_ERROR: database unavailable");
 	},
 }));

@@ -3,7 +3,11 @@ import {
 	aggregateAppEntryMatches,
 	aggregateAppLink,
 } from "@tedix/db/queries/aggregate-app-links";
-import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
+import { isAppSlugTaken } from "@tedix/db/queries/app-reference-maintenance";
+import {
+	getAppBySlugForOrg,
+	getAppsByOrganization,
+} from "@tedix/db/queries/apps";
 import {
 	getCmsSiteByHostname,
 	getCmsSiteBySlug,
@@ -92,7 +96,11 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 					`CMS site limit reached (${maxCmsSites}). Deprovision a site or change the plan to create another.`,
 				);
 		}
-		let authoringApp = await getAppBySlug(context.db, appSlug);
+		let authoringApp = await getAppBySlugForOrg(
+			context.db,
+			appSlug,
+			organizationId,
+		);
 		// The authoring proxy links the platform CMS app by its stable id.
 		const cmsApp = await getPlatformCmsApp(context.db);
 		if (existing && !authoringApp)
@@ -101,6 +109,15 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 				"CMS site authoring app is missing; use recovery operations",
 			);
 		if (!authoringApp) {
+			if (
+				await isAppSlugTaken(context.db, appSlug, {
+					exceptOrganizationId: organizationId,
+				})
+			)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"CMS authoring app slug already belongs to another resource",
+				);
 			try {
 				authoringApp = await createCmsAuthoringApp(context.db, {
 					organizationId,
@@ -109,8 +126,12 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 					cmsApp,
 				});
 			} catch (error) {
-				// A concurrent request may have won the global app-slug constraint.
-				authoringApp = await getAppBySlug(context.db, appSlug);
+				// A concurrent request may have won the app-slug constraint.
+				authoringApp = await getAppBySlugForOrg(
+					context.db,
+					appSlug,
+					organizationId,
+				);
 				if (!authoringApp) throw error;
 			}
 		}

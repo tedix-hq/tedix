@@ -4,7 +4,7 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	getAppByDomain,
 	getAppByIdWithToolsForOrganization,
-	getAppBySlugWithTools,
+	getAppByUniqueSlugWithTools,
 	getAppMetadataJson,
 	getAppPolicyMountMetadataForOrganization,
 	getAppsBySlugsWithTools,
@@ -102,7 +102,10 @@ export const getBySlugWithToolsProcedure = mcpAppsOs.getBySlugWithTools.handler(
 							},
 						])
 					)[0]
-				: await getAppBySlugWithTools(db, slug, { endpointPrefixes, toolIds });
+				: await getAppByUniqueSlugWithTools(db, slug, {
+						endpointPrefixes,
+						toolIds,
+					});
 
 		if (!result) {
 			return { app: null, tools: [] };

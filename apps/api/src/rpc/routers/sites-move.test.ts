@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
 	listSites: vi.fn(),
 	moveSite: vi.fn(),
 	setAuthoringApp: vi.fn(),
-	getAppBySlug: vi.fn(),
+	getAppBySlugForOrg: vi.fn(),
+	listAppSlugCandidates: vi.fn(),
 	createApp: vi.fn(),
 	deleteApp: vi.fn(),
 	upsertCmsGatewayMember: vi.fn(),
@@ -45,7 +46,10 @@ vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => ({
 	getAggregateAppLinkTargets: vi.fn(async () => [CMS_APP]),
 }));
 vi.mock("@tedix/db/queries/apps", () => ({
-	getAppBySlug: mocks.getAppBySlug,
+	getAppBySlugForOrg: mocks.getAppBySlugForOrg,
+}));
+vi.mock("@tedix/db/queries/app-reference-maintenance", () => ({
+	listAppSlugCandidates: mocks.listAppSlugCandidates,
 }));
 vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
@@ -150,8 +154,12 @@ beforeEach(() => {
 	mocks.getGateways.mockResolvedValue(
 		new Map([[TARGET, { slug: targetGateway.slug, customMcpDomain: null }]]),
 	);
-	mocks.getAppBySlug.mockImplementation(async (_db: unknown, slug: string) =>
-		slug === targetGateway.slug ? targetGateway : oldApp,
+	mocks.getAppBySlugForOrg.mockImplementation(
+		async (_db: unknown, slug: string) =>
+			slug === targetGateway.slug ? targetGateway : null,
+	);
+	mocks.listAppSlugCandidates.mockResolvedValue(
+		new Map([["cms-acme", [oldApp]]]),
 	);
 });
 
@@ -204,7 +212,7 @@ describe("moveCms", () => {
 
 	it("finishes a move that stopped after the site row changed owner", async () => {
 		siteStartsIn(TARGET);
-		mocks.getAppBySlug.mockResolvedValue(null);
+		mocks.listAppSlugCandidates.mockResolvedValue(new Map());
 		mocks.getGateways.mockResolvedValue(new Map());
 		await expect(client().moveCms(input)).resolves.toMatchObject({
 			authoringAppId: newApp.id,
@@ -215,6 +223,20 @@ describe("moveCms", () => {
 		expect(mocks.deleteApp).not.toHaveBeenCalled();
 		expect(mocks.createApp).toHaveBeenCalledOnce();
 		expect(mocks.purgeAggregate).toHaveBeenCalled();
+	});
+
+	it("deletes nothing when another organization also has the authoring slug", async () => {
+		siteStartsIn(TARGET);
+		mocks.listAppSlugCandidates.mockResolvedValue(
+			new Map([
+				["cms-acme", [oldApp, { id: "foreign", organizationId: "other" }]],
+			]),
+		);
+		await expect(client().moveCms(input)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(mocks.deleteApp).not.toHaveBeenCalled();
+		expect(mocks.createApp).not.toHaveBeenCalled();
 	});
 
 	it("leaves everything in place when the site cannot move", async () => {

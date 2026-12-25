@@ -4,7 +4,8 @@ import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	getAppById: vi.fn(),
 	isAggregateSourceAllowed: vi.fn(),
-	getAppBySlug: vi.fn(),
+	getAppBySlugForOrg: vi.fn(),
+	getAppByUniqueSlug: vi.fn(),
 	getAggregateAppLinkTargets: vi.fn(),
 }));
 
@@ -26,7 +27,11 @@ vi.mock("@tedix/db/queries/app-aggregate-sources", async (importOriginal) => {
 
 vi.mock("@tedix/db/queries/apps", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
-	return { ...actual, getAppBySlug: mocks.getAppBySlug };
+	return {
+		...actual,
+		getAppBySlugForOrg: mocks.getAppBySlugForOrg,
+		getAppByUniqueSlug: mocks.getAppByUniqueSlug,
+	};
 });
 
 vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => {
@@ -65,7 +70,8 @@ const platformCtx = (): BaseContext =>
 beforeEach(() => {
 	mocks.getAppById.mockReset();
 	mocks.isAggregateSourceAllowed.mockReset().mockResolvedValue(false);
-	mocks.getAppBySlug.mockReset();
+	mocks.getAppBySlugForOrg.mockReset().mockResolvedValue(null);
+	mocks.getAppByUniqueSlug.mockReset().mockResolvedValue(null);
 	mocks.getAggregateAppLinkTargets.mockReset();
 });
 
@@ -151,7 +157,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 	});
 
 	it("allows aggregateApps that reference an app in the caller's own org", async () => {
-		mocks.getAppBySlug.mockResolvedValue({
+		mocks.getAppBySlugForOrg.mockResolvedValue({
 			id: "app-1",
 			slug: "mine",
 			organizationId: CALLER_ORG,
@@ -165,7 +171,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 
 	it("allows aggregateApps covered by an installation or provider grant", async () => {
 		mocks.isAggregateSourceAllowed.mockResolvedValue(true);
-		mocks.getAppBySlug.mockResolvedValue({
+		mocks.getAppByUniqueSlug.mockResolvedValue({
 			id: "app-fc",
 			slug: "firecrawl-tedix",
 			organizationId: TEDIX_ORG,
@@ -178,7 +184,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 	});
 
 	it("rejects aggregateApps that reference another tenant's app", async () => {
-		mocks.getAppBySlug.mockResolvedValue({
+		mocks.getAppByUniqueSlug.mockResolvedValue({
 			id: "app-x",
 			slug: "victim",
 			organizationId: OTHER_ORG,
@@ -192,7 +198,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 
 	it("checks an entry's appId, not its slug, because reads resolve by id", async () => {
 		// The slug names the caller's own app; the id names another tenant's.
-		mocks.getAppBySlug.mockResolvedValue({
+		mocks.getAppBySlugForOrg.mockResolvedValue({
 			id: "app-mine",
 			slug: "mine",
 			organizationId: CALLER_ORG,
@@ -212,7 +218,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 	});
 
 	it("rejects aggregateApps that reference an unknown slug", async () => {
-		mocks.getAppBySlug.mockResolvedValue(null);
 		await expect(
 			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
 				aggregateApps: [{ slug: "does-not-exist" }],

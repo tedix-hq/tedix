@@ -1,7 +1,7 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
-	getAppBySlug,
 	getAppBySlugForOrg,
+	getAppByUniqueSlug,
 	getAppsByOrganization,
 } from "@tedix/db/queries/apps";
 import {
@@ -44,11 +44,11 @@ export async function resolveHealthProbeApp(
 	context: BaseContext,
 	appSlug: string,
 	lookup: {
-		global: typeof getAppBySlug;
+		global: typeof getAppByUniqueSlug;
 		forOrganization: typeof getAppBySlugForOrg;
 		listForOrganization: typeof getAppsByOrganization;
 	} = {
-		global: getAppBySlug,
+		global: getAppByUniqueSlug,
 		forOrganization: getAppBySlugForOrg,
 		listForOrganization: getAppsByOrganization,
 	},

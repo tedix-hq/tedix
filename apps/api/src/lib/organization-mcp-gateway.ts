@@ -13,7 +13,8 @@ import {
 	getAppMetadataJson,
 	updateApp,
 } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { isAppSlugTaken } from "@tedix/db/queries/app-reference-maintenance";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { syncTediAihClientForAssignment } from "../services/tedi-mcp-access";
@@ -111,12 +112,15 @@ export async function renameOrganizationUnifiedGateway(
 		input.organizationId,
 	).toLowerCase();
 	if (!input.currentGatewaySlug) return null;
-	const current = await getAppBySlug(db, input.currentGatewaySlug);
-	if (!current || current.organizationId !== input.organizationId) return null;
+	const current = await getAppBySlugForOrg(
+		db,
+		input.currentGatewaySlug,
+		input.organizationId,
+	);
+	if (!current) return null;
 	if (current.slug !== nextGatewaySlug) {
-		// Refuse before any write when the destination belongs to someone else.
-		const occupant = await getAppBySlug(db, nextGatewaySlug);
-		if (occupant && occupant.id !== current.id)
+		// Refuse before any write when the destination is already in use.
+		if (await isAppSlugTaken(db, nextGatewaySlug))
 			throw new OrganizationGatewaySlugConflictError(nextGatewaySlug);
 		await updateApp(db, current.id, { slug: nextGatewaySlug });
 	}
@@ -154,12 +158,15 @@ export async function ensureOrganizationUnifiedGateway(
 		? env.MCP_URL
 		: `https://${gatewaySlug}.mcp.tedix.dev/mcp`;
 
-	let app = await getAppBySlug(db, gatewaySlug);
-	if (app && app.organizationId !== input.organizationId) {
-		throw new OrganizationGatewaySlugConflictError(gatewaySlug);
-	}
+	let app = await getAppBySlugForOrg(db, gatewaySlug, input.organizationId);
 
 	if (!app) {
+		if (
+			await isAppSlugTaken(db, gatewaySlug, {
+				exceptOrganizationId: input.organizationId,
+			})
+		)
+			throw new OrganizationGatewaySlugConflictError(gatewaySlug);
 		try {
 			app =
 				(await createApp(db, {
@@ -182,11 +189,11 @@ export async function ensureOrganizationUnifiedGateway(
 		} catch (error) {
 			// A concurrent retry may have won the unique slug insert. Reload and
 			// continue only when it created the same organization's gateway shell.
-			app = await getAppBySlug(db, gatewaySlug);
+			app = await getAppBySlugForOrg(db, gatewaySlug, input.organizationId);
 			if (!app) throw error;
 		}
 	}
-	if (!app || app.organizationId !== input.organizationId) {
+	if (!app) {
 		throw new OrganizationGatewaySlugConflictError(gatewaySlug);
 	}
 

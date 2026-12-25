@@ -50,7 +50,7 @@ const client = getInternalApiClient(env, {
 	caller: "mcp",
 });
 
-const app = await client.internal.getAppBySlug({ slug });
+const app = await client.apps.getBySlug({ slug });
 ```
 
 `getInternalApiClient` requires `API_SERVICE`, adapts Cloudflare's Request-only

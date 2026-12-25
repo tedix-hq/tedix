@@ -89,7 +89,10 @@ export const listReadOnlyToolsRoute = authed.listReadOnlyTools
 		const apps = await getAppsByOrganization(context.db, organizationId);
 		const surfaces = await getAppsBySlugsWithTools(
 			context.db,
-			apps.map((app) => ({ slug: app.slug })),
+			apps.map((app) => ({
+				slug: app.slug,
+				hostOrganizationId: organizationId,
+			})),
 		);
 		const resolvedApps = await Promise.all(
 			surfaces.map(async (surface) => {
@@ -266,7 +269,11 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				const actingUserId = context.descopeUserId ?? context.user?.sub;
 				const actor = auditActor(context);
 				const [storedSurface] = await getAppsBySlugsWithTools(context.db, [
-					{ slug: input.appSlug, toolIds: [input.toolName] },
+					{
+						slug: input.appSlug,
+						hostOrganizationId: organizationId,
+						toolIds: [input.toolName],
+					},
 				]);
 				if (
 					!storedSurface ||

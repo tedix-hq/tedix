@@ -4,7 +4,7 @@ import type {
 } from "@tedix/api-contract/contracts/tool-schema-sync";
 import type { ResolvedContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import type { DbClient } from "@tedix/db/client";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { upsertTool } from "@tedix/db/queries/tools/app-tools";
 import {
 	deleteRpcToolsByEndpoints,
@@ -64,7 +64,7 @@ export function pruneRetiredToolProjections(db: DbClient, appId: string) {
  * so callers resolve it once per operation instead of baking one in.
  */
 export async function resolveTedixAdminAppId(db: DbClient): Promise<string> {
-	const app = await getAppBySlug(db, TEDIX_ADMIN_APP_SLUG);
+	const app = await getAppByUniqueSlug(db, TEDIX_ADMIN_APP_SLUG);
 	if (!app) {
 		throw new Error(
 			`Tedix admin app "${TEDIX_ADMIN_APP_SLUG}" is not provisioned`,

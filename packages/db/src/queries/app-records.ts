@@ -17,6 +17,7 @@ import {
 	type ToolSelectionOptions,
 } from "./app-catalog-surface";
 import { aggregateSourceAllowed } from "./app-aggregate-sources";
+import { getAppByUniqueSlug } from "./app-reference-metadata";
 import {
 	aggregateArrayCollect,
 	aggregateArrayRead,
@@ -117,26 +118,16 @@ export async function getAppByIdWithToolsForOrganization(
 }
 
 /**
- * Get app by slug with enabled tools (and tool type metadata)
- * Used by MCP to load tools quickly in one pass.
+ * {@link getAppByUniqueSlug} with enabled tools (and tool type metadata).
+ * Used by MCP to load an app from its hostname in one pass, before any
+ * organization is known.
  */
-export async function getAppBySlugWithTools(
+export async function getAppByUniqueSlugWithTools(
 	db: DbClient,
 	slug: string,
 	options?: ToolSelectionOptions,
 ) {
-	const app = await readIdentityRoutingValue(
-		db,
-		["app-surface-slug", slug],
-		async () => {
-			const [row] = await db
-				.select()
-				.from(apps)
-				.where(eq(apps.slug, slug))
-				.limit(1);
-			return row;
-		},
-	);
+	const app = await getAppByUniqueSlug(db, slug);
 	if (!app) return null;
 	return hydrateAppSurface(db, app, options);
 }
@@ -148,7 +139,8 @@ export async function getAppBySlugWithTools(
  * its own app). `hostOrganizationId` names the organization of the app
  * whose `aggregateApps` holds the entry. Both id entries and slug lookups
  * must pass the aggregate ownership rule when a host is supplied (see
- * {@link aggregateSourceAllowed}).
+ * {@link aggregateSourceAllowed}). A slug resolves to the host's own app
+ * first, otherwise to the only app the host may use.
  */
 export type AppSurfaceRequest = {
 	slug: string;
@@ -156,11 +148,11 @@ export type AppSurfaceRequest = {
 	hostOrganizationId?: string;
 } & ToolSelectionOptions;
 
-/** Result element of {@link getAppsBySlugsWithTools}; `null` = slug not found. */
+/** Result element of {@link getAppsBySlugsWithTools}; `null` = not resolved. */
 export type AppSurfaceResult = LoadedAppSurface | null;
 
 /**
- * Batched {@link getAppBySlugWithTools} — one apps/api invocation for MANY apps.
+ * Batched {@link getAppByUniqueSlugWithTools} — one apps/api invocation for MANY apps.
  *
  * The MCP aggregate rebuild resolves ~40 apps and was issuing one
  * `apps.getBySlugWithTools` per app. Each apps/api invocation pays a cold-isolate
@@ -168,7 +160,8 @@ export type AppSurfaceResult = LoadedAppSurface | null;
  * degraded the surface.
  *
  * The results array is POSITIONALLY parallel to `requests`: index i is the
- * surface for `requests[i]`, and `null` means that slug does not exist. A caller
+ * surface for `requests[i]`, and `null` means that slug does not exist, is not
+ * allowed for the host, or names several organizations' apps. A caller
  * can therefore always tell "this app has no tools" (`tools: []`) from "this app
  * was never resolved" (absent / null) without a second lookup. Duplicate slugs
  * with different tool selections are legal and each gets its own entry.
@@ -205,28 +198,33 @@ export async function getAppsBySlugsWithTools(
 	const slugSet = new Set(slugs);
 	const idSet = new Set(ids);
 	const slugRows = rows.filter((app) => slugSet.has(app.slug));
-	const appBySlug = new Map(slugRows.map((app) => [app.slug, app]));
 	const appById = new Map(
 		rows.filter((app) => idSet.has(app.id)).map((app) => [app.id, app]),
 	);
 
-	const requestedApp = (request: AppSurfaceRequest) =>
-		request.appId
-			? appById.get(request.appId)
-			: (slugRows.find(
-					(app) =>
-						app.slug === request.slug &&
-						app.organizationId === request.hostOrganizationId,
-				) ?? appBySlug.get(request.slug));
+	// Slugs are unique only inside an organization: the host's own app wins,
+	// and without one every app carrying the slug is a candidate.
+	const candidatesByRequest = requests.map((request) => {
+		if (request.appId) {
+			const app = appById.get(request.appId);
+			return app ? [app] : [];
+		}
+		const matching = slugRows.filter((app) => app.slug === request.slug);
+		const own = matching.find(
+			(app) => app.organizationId === request.hostOrganizationId,
+		);
+		return own ? [own] : matching;
+	});
 
 	// Ownership facts for every source whose target sits outside its host.
 	const orgIds = new Set<string>();
-	for (const request of requests) {
-		const target = requestedApp(request);
-		if (!target || !request.hostOrganizationId) continue;
-		if (target.organizationId === request.hostOrganizationId) continue;
-		orgIds.add(target.organizationId);
-		orgIds.add(request.hostOrganizationId);
+	for (const [index, request] of requests.entries()) {
+		if (!request.hostOrganizationId) continue;
+		for (const target of candidatesByRequest[index] ?? []) {
+			if (target.organizationId === request.hostOrganizationId) continue;
+			orgIds.add(target.organizationId);
+			orgIds.add(request.hostOrganizationId);
+		}
 	}
 	const trust = orgIds.size ? await getInstallationTrustPolicy(db) : null;
 	const providerGrants = new Set<string>();
@@ -253,21 +251,23 @@ export async function getAppsBySlugsWithTools(
 
 	// Positionally parallel to `requests`. An id entry without a host, or
 	// whose target the ownership rule refuses, is unresolved (`null`) —
-	// never silently re-resolved by its slug.
+	// never silently re-resolved by its slug. So is a slug that still names
+	// several organizations' apps.
 	return hydrateAppSurfaces(
 		db,
-		requests.map((request) => {
-			const target = requestedApp(request);
-			if (!target) return null;
-			const allowed = request.hostOrganizationId
-				? aggregateSourceAllowed(
-						request.hostOrganizationId,
-						target.organizationId,
-						trust,
-						providerGrants,
-					)
-				: !request.appId;
-			if (!allowed) return null;
+		requests.map((request, index) => {
+			const { hostOrganizationId } = request;
+			const [target, other] = (candidatesByRequest[index] ?? []).filter((app) =>
+				hostOrganizationId
+					? aggregateSourceAllowed(
+							hostOrganizationId,
+							app.organizationId,
+							trust,
+							providerGrants,
+						)
+					: !request.appId,
+			);
+			if (!target || other) return null;
 			return {
 				app: target,
 				options: {

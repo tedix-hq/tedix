@@ -3,7 +3,7 @@ import type {
 	ToolSchemaSyncResult,
 } from "@tedix/api-contract/contracts/tool-schema-sync";
 import type { DbClient } from "@tedix/db/client";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets";
 import {
 	listToolsForSchemaSync,
@@ -55,7 +55,7 @@ export async function runToolSchemaSync(
 	// admin app: a fresh local database has none, and first-run onboarding
 	// projects workspace tools into the new tenant gateway.
 	const adminAppId = options.appId
-		? (await getAppBySlug(db, TEDIX_ADMIN_APP_SLUG))?.id
+		? (await getAppByUniqueSlug(db, TEDIX_ADMIN_APP_SLUG))?.id
 		: appId;
 	const effectiveOptions = resolveEffectiveToolSchemaSyncOptions(
 		options,

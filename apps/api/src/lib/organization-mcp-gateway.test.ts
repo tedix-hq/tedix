@@ -7,7 +7,8 @@ import { OrganizationGatewaySlugConflictError } from "./organization-mcp-gateway
 
 const mocks = vi.hoisted(() => ({
 	createApp: vi.fn(),
-	getAppBySlug: vi.fn(),
+	getAppBySlugForOrg: vi.fn(),
+	isAppSlugTaken: vi.fn(),
 	getTedisByOrganization: vi.fn(),
 	getManagementClient: vi.fn(),
 	getAssignedAppRoles: vi.fn(),
@@ -34,8 +35,18 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 
 vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/apps")>()),
-	getAppBySlug: mocks.getAppBySlug,
+	getAppBySlugForOrg: mocks.getAppBySlugForOrg,
 }));
+
+vi.mock(
+	"@tedix/db/queries/app-reference-maintenance",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/app-reference-maintenance")
+		>()),
+		isAppSlugTaken: mocks.isAppSlugTaken,
+	}),
+);
 
 vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-roster")>()),
@@ -94,7 +105,7 @@ const MCP_URL = "https://acme-unified.mcp.tedix.dev/mcp";
 describe("ensureOrganizationUnifiedGateway", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
-		mocks.getAppBySlug.mockResolvedValue(APP);
+		mocks.getAppBySlugForOrg.mockResolvedValue(APP);
 		mocks.createApp.mockResolvedValue(APP);
 		mocks.updateApp.mockResolvedValue(APP);
 		mocks.getTedisByOrganization.mockResolvedValue([
@@ -110,7 +121,7 @@ describe("ensureOrganizationUnifiedGateway", () => {
 	});
 
 	it("creates a non-discoverable shell, registers AIH, then makes the gateway ready", async () => {
-		mocks.getAppBySlug.mockResolvedValue(null);
+		mocks.getAppBySlugForOrg.mockResolvedValue(null);
 
 		await expect(
 			ensureOrganizationUnifiedGateway(DB, ENV, INPUT),
@@ -159,7 +170,7 @@ describe("ensureOrganizationUnifiedGateway", () => {
 	});
 
 	it("keeps the gateway pending after failed credential sync and reuses the grant on retry", async () => {
-		mocks.getAppBySlug.mockResolvedValueOnce(null);
+		mocks.getAppBySlugForOrg.mockResolvedValueOnce(null);
 		mocks.getAssignedAppRoles
 			.mockResolvedValueOnce({})
 			.mockResolvedValueOnce({ "app-1": "operator" });
@@ -186,7 +197,7 @@ describe("ensureOrganizationUnifiedGateway", () => {
 	});
 
 	it("preserves an explicit manual assignment policy", async () => {
-		mocks.getAppBySlug.mockResolvedValue({
+		mocks.getAppBySlugForOrg.mockResolvedValue({
 			...APP,
 			metadata: { mcpConfig: { assignmentConfig: { mode: "manual" } } },
 		});
@@ -220,14 +231,16 @@ describe("ensureOrganizationUnifiedGateway", () => {
 	);
 
 	it("refuses to reuse a globally colliding app slug", async () => {
-		mocks.getAppBySlug.mockResolvedValue({
-			...APP,
-			organizationId: "other-org",
-		});
+		mocks.getAppBySlugForOrg.mockResolvedValue(null);
+		mocks.isAppSlugTaken.mockResolvedValue(true);
 
 		await expect(
 			ensureOrganizationUnifiedGateway(DB, ENV, INPUT),
 		).rejects.toBeInstanceOf(OrganizationGatewaySlugConflictError);
+		expect(mocks.isAppSlugTaken).toHaveBeenCalledWith(DB, APP.slug, {
+			exceptOrganizationId: INPUT.organizationId,
+		});
+		expect(mocks.createApp).not.toHaveBeenCalled();
 		expect(mocks.loadAllDescopeMcpServers).not.toHaveBeenCalled();
 	});
 });
@@ -238,12 +251,8 @@ describe("renameOrganizationUnifiedGateway", () => {
 	});
 
 	it("refuses a destination handle owned by another organization before writing", async () => {
-		mocks.getAppBySlug.mockResolvedValueOnce(APP).mockResolvedValueOnce({
-			...APP,
-			id: "app-2",
-			organizationId: "other-org",
-			slug: "globex-unified",
-		});
+		mocks.getAppBySlugForOrg.mockResolvedValueOnce(APP);
+		mocks.isAppSlugTaken.mockResolvedValue(true);
 		await expect(
 			renameOrganizationUnifiedGateway(DB, ENV, {
 				organizationId: INPUT.organizationId,

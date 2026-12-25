@@ -32,7 +32,8 @@ const { mocks, partial } = vi.hoisted(() => {
 		registerCmsSiteIfAbsent: vi.fn(),
 		registerCmsSiteWithinQuota: vi.fn(),
 		activateCmsSiteAfterMedia: vi.fn(),
-		getAppBySlug: vi.fn(),
+		getAppBySlugForOrg: vi.fn(),
+		isAppSlugTaken: vi.fn(async () => false),
 		createApp: vi.fn(),
 		getOrganizationAggregatorGateways: vi.fn(),
 		purgeMcpDiscoveryCache: vi.fn(),
@@ -90,6 +91,7 @@ vi.mock("./app-discovery-cache", () => mocks);
 vi.mock("@tedix/auth/descope", partial);
 vi.mock("@tedix/db/queries/app-records", partial);
 vi.mock("@tedix/db/queries/apps", () => mocks);
+vi.mock("@tedix/db/queries/app-reference-maintenance", partial);
 vi.mock("@tedix/db/queries/cms-deprovision-operations", partial);
 vi.mock("@tedix/db/queries/cms-domain-claims/activation", () => mocks);
 vi.mock("@tedix/db/queries/cms-domain-claims/provisioning", () => mocks);
@@ -718,7 +720,7 @@ describe("CMS site creation", () => {
 
 	beforeEach(() => {
 		mocks.getCmsSiteBySlug.mockResolvedValue(null);
-		mocks.getAppBySlug.mockResolvedValue(authoringApp);
+		mocks.getAppBySlugForOrg.mockResolvedValue(authoringApp);
 		mocks.registerCmsSiteWithinQuota.mockResolvedValue(provisioning);
 	});
 
@@ -744,7 +746,7 @@ describe("CMS site creation", () => {
 		mocks.getCmsSiteBySlug.mockResolvedValueOnce(null).mockResolvedValue(site);
 		mocks.getOrganizationFeatures.mockResolvedValue(null);
 		mocks.listCmsSitesByOrganization.mockResolvedValueOnce([]);
-		mocks.getAppBySlug.mockResolvedValueOnce(null);
+		mocks.getAppBySlugForOrg.mockResolvedValueOnce(null);
 		mocks.createApp.mockResolvedValue(authoringApp);
 		mocks.activateCmsSiteAfterMedia.mockResolvedValue(site);
 		mocks.getTenantBundleSummary.mockResolvedValue({ activeVersion: null });
@@ -799,10 +801,8 @@ describe("CMS site creation", () => {
 		await expect(api.createCms(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		mocks.getAppBySlug.mockResolvedValueOnce({
-			...authoringApp,
-			organizationId: "foreign-org",
-		});
+		mocks.getAppBySlugForOrg.mockResolvedValueOnce(null);
+		mocks.isAppSlugTaken.mockResolvedValueOnce(true);
 		await expect(api.createCms(input)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});

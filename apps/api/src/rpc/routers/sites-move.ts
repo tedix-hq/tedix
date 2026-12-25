@@ -1,6 +1,7 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { deleteApp } from "@tedix/db/queries/app-records";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { listAppSlugCandidates } from "@tedix/db/queries/app-reference-maintenance";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import {
 	getCmsSiteByIdForOrganization,
 	listCmsSitesByOrganization,
@@ -95,17 +96,23 @@ export const moveCmsSiteProcedure = authedSitesOs.moveCms
 			throw createError(ErrorCodes.BAD_REQUEST, `Type ${site.slug} to confirm`);
 
 		const cmsApp = await getPlatformCmsApp(db);
-		let app = await getAppBySlug(db, `cms-${site.slug}`);
-		if (app && app.organizationId !== targetId) {
-			if (app.organizationId !== sourceId || app.id !== site.authoringAppId)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"CMS authoring app slug already belongs to another resource",
-				);
-			// deleteApp also removes the source organization's links to it.
-			await deleteApp(db, app.id);
-			app = null;
-		}
+		const appSlug = `cms-${site.slug}`;
+		const elsewhere = (
+			(await listAppSlugCandidates(db, [appSlug])).get(appSlug) ?? []
+		).filter((other) => other.organizationId !== targetId);
+		if (
+			elsewhere.some(
+				(other) =>
+					other.organizationId !== sourceId || other.id !== site.authoringAppId,
+			)
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"CMS authoring app slug already belongs to another resource",
+			);
+		// deleteApp also removes the source organization's links to it.
+		for (const previous of elsewhere) await deleteApp(db, previous.id);
+		let app = await getAppBySlugForOrg(db, appSlug, targetId);
 		app ??= await createCmsAuthoringApp(db, {
 			organizationId: targetId,
 			slug: site.slug,

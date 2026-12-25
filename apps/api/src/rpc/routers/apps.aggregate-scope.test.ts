@@ -8,7 +8,7 @@ const reads = vi.hoisted(() => ({ batch: vi.fn(), single: vi.fn() }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getAppsBySlugsWithTools: reads.batch,
-	getAppBySlugWithTools: reads.single,
+	getAppByUniqueSlugWithTools: reads.single,
 }));
 import {
 	getBySlugWithToolsProcedure,

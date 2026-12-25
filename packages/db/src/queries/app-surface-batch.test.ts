@@ -4,9 +4,11 @@ import { configureIdentityRoutingCache } from "../identity-routing-cache";
 import { getAggregateAllowedSourceOrganizationIds } from "./app-aggregate-sources";
 import {
 	type AppSurfaceRequest,
-	getAppBySlugWithTools,
+	getAppByUniqueSlugWithTools,
 	getAppsBySlugsWithTools,
 } from "./app-records";
+import { isAppSlugTaken } from "./app-reference-maintenance";
+import { getAppByUniqueSlug } from "./app-reference-metadata";
 
 async function fixture(observe?: (sql: string) => void) {
 	const { db: client, engine, close } = await createMigratedPostgres(observe);
@@ -174,7 +176,7 @@ describe("getAppsBySlugsWithTools", () => {
 		]);
 		expect(all?.tools).toHaveLength(1900);
 		expect(selected?.tools.map((tool) => tool.toolId)).toEqual(selectedIds);
-		const single = await getAppBySlugWithTools(client, "beta", {
+		const single = await getAppByUniqueSlugWithTools(client, "beta", {
 			toolIds: selectedIds,
 		});
 		expect(single?.tools.map((tool) => tool.toolId)).toEqual(selectedIds);
@@ -358,6 +360,40 @@ describe("aggregate app ownership", () => {
 				result ? [result.app.id, result.app.slug] : null,
 			),
 		).toEqual([[PROXY_ID, "crm-acme-renamed"], [BASE_ID, "crm"], null, null]);
+	});
+
+	it("never picks one of several organizations' apps for a shared slug", async () => {
+		const { client, engine } = await ownershipFixture();
+		await engine.exec(`
+			INSERT INTO apps (id, organization_id, slug, name) VALUES
+				('crm-sample', 'org-sample', 'crm', 'Sample CRM');
+		`);
+		const resolved = async (hostOrganizationId?: string) =>
+			(
+				await getAppsBySlugsWithTools(client, [
+					{ slug: "crm", hostOrganizationId },
+				])
+			)[0]?.app.id ?? null;
+		// The host's own app, else the only one its trust rules allow.
+		expect(await resolved("org-sample")).toBe("crm-sample");
+		expect(await resolved("org-acme")).toBe(BASE_ID);
+		expect(await resolved()).toBeNull();
+
+		await expect(getAppByUniqueSlug(client, "crm")).rejects.toThrow(
+			"more than one organization",
+		);
+		await expect(getAppByUniqueSlugWithTools(client, "crm")).rejects.toThrow(
+			"more than one organization",
+		);
+		expect((await getAppByUniqueSlug(client, "sample-private"))?.id).toBe(
+			FOREIGN_ID,
+		);
+		expect(await isAppSlugTaken(client, "CRM")).toBe(true);
+		expect(
+			await isAppSlugTaken(client, "sample-private", {
+				exceptOrganizationId: "org-sample",
+			}),
+		).toBe(false);
 	});
 
 	it("applies tenant scope to slug and ID requests as trust and provider grants change", async () => {

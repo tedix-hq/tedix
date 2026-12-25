@@ -1,7 +1,7 @@
 import { implement } from "@orpc/server";
 import { tediEmailContract } from "@tedix/api-contract/contracts/tedi-email";
 import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
-import { getAppBySlug } from "@tedix/db/queries/apps";
+import { getAppBySlugForOrg, getAppByUniqueSlug } from "@tedix/db/queries/apps";
 import { createOutboundTediEmailMessage } from "@tedix/db/queries/tedi-email/delivery";
 import { getTediEmailMessage } from "@tedix/db/queries/tedi-email/messages";
 import { getActiveTediSlugById } from "@tedix/db/queries/tedi-slug-lookups";
@@ -15,6 +15,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import {
 	assertOrganizationAccess,
+	hasEmailProvisioningAuthority,
 	requireTediEmailAccess,
 } from "./tedi-email-access";
 import {
@@ -72,7 +73,17 @@ async function resolveSenderIdentity(
 		};
 	}
 	if (input.appSlug) {
-		const app = await getAppBySlug(context.db, input.appSlug);
+		const app =
+			(context.organizationId
+				? await getAppBySlugForOrg(
+						context.db,
+						input.appSlug,
+						context.organizationId,
+					)
+				: null) ??
+			(hasEmailProvisioningAuthority(context)
+				? await getAppByUniqueSlug(context.db, input.appSlug)
+				: null);
 		if (!app) return null;
 		assertOrganizationAccess(context, app.organizationId);
 		return {

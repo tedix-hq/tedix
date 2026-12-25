@@ -147,8 +147,11 @@ export async function countAutoSyncBaseApps(db: DbClient): Promise<number> {
 export type AppReferenceMetadataRow = appReferences.AppReferenceMetadataRow;
 export type PreviewSourceAppRow = appReferences.PreviewSourceAppRow;
 
-export function getAppBySlug(db: DbClient, slug: string): Promise<App | null> {
-	return appReferences.getAppBySlug(db, slug);
+export function getAppByUniqueSlug(
+	db: DbClient,
+	slug: string,
+): Promise<App | null> {
+	return appReferences.getAppByUniqueSlug(db, slug);
 }
 
 export function getAppBySlugForOrg(
