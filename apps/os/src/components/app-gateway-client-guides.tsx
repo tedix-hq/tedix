@@ -1,6 +1,8 @@
 import type { App } from "@tedix/api-contract/schemas/app";
+import { isLoopbackUrl, LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
 import { type ReactNode, useState } from "react";
 import { mcpEndpointUrl } from "@/components/app-widget-preview";
+import { Alert } from "@/components/kumo/alert";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { CodeBlock } from "@/components/kumo/code";
 import { Link } from "@/components/kumo/link";
@@ -14,22 +16,60 @@ import {
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { isLocalSession } from "@/lib/local-inference";
 
-type GatewayClient = "claude" | "chatgpt" | "cursor" | "claude-code" | "codex";
+/** These connect from their provider's servers, not from this computer. */
+type HostedClient = "claude" | "chatgpt";
+type LocalClient = "cursor" | "claude-code" | "codex";
+type GatewayClient = HostedClient | LocalClient;
+type ClientOption = { value: GatewayClient; label: string };
 
-const GATEWAY_CLIENTS: readonly {
-	value: GatewayClient;
-	label: string;
-}[] = [
+const HOSTED_CLIENTS: readonly ClientOption[] = [
 	{ value: "claude", label: "Claude" },
 	{ value: "chatgpt", label: "ChatGPT" },
+];
+const LOCAL_CLIENTS: readonly ClientOption[] = [
 	{ value: "cursor", label: "Cursor" },
 	{ value: "claude-code", label: "Claude Code" },
 	{ value: "codex", label: "Codex" },
 ];
+const GATEWAY_CLIENTS = [...HOSTED_CLIENTS, ...LOCAL_CLIENTS];
+const LOCAL_GATEWAY_CLIENTS = [...LOCAL_CLIENTS, ...HOSTED_CLIENTS];
 
-function cursorConfigSnippet(name: string, url: string): string {
-	return JSON.stringify({ mcpServers: { [name]: { url } } }, null, 2);
+/** The tool to use on this computer when a hosted one cannot reach it. */
+const LOCAL_ALTERNATIVE: Record<
+	HostedClient,
+	{ client: LocalClient; title: string; reason: string; hosted: string }
+> = {
+	claude: {
+		client: "claude-code",
+		title: "Use Claude Code on this computer",
+		reason:
+			"Claude on the web, in the desktop app and in Cowork connects from Anthropic's servers, so it can't reach this address.",
+		hosted: "Claude",
+	},
+	chatgpt: {
+		client: "codex",
+		title: "Use Codex on this computer",
+		reason:
+			"ChatGPT connects from OpenAI's servers, so it can't reach this address.",
+		hosted: "ChatGPT",
+	},
+};
+
+function cursorConfigSnippet(
+	name: string,
+	url: string,
+	token: string | undefined,
+): string {
+	const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+	return JSON.stringify({ mcpServers: { [name]: { url, headers } } }, null, 2);
+}
+
+function codexConfigSnippet(name: string, url: string, token: string): string {
+	return `[mcp_servers.${name}]
+url = "${url}"
+http_headers = { Authorization = "Bearer ${token}" }`;
 }
 
 function Step({ number, children }: { number: number; children: ReactNode }) {
@@ -93,11 +133,14 @@ function GatewayClientSteps({
 	appName,
 	name,
 	url,
+	localToken,
 }: {
 	client: GatewayClient;
 	appName: string;
 	name: string;
 	url: string;
+	/** Local Tedix has no sign-in; tools send this fixed token instead. */
+	localToken: string | undefined;
 }) {
 	switch (client) {
 		case "claude":
@@ -180,14 +223,23 @@ function GatewayClientSteps({
 						</StepText>
 						<CodeBlock
 							className="w-full min-w-0 max-w-full overflow-auto"
-							code={cursorConfigSnippet(name, url)}
+							code={cursorConfigSnippet(name, url, localToken)}
 							lang="json"
 						/>
 					</Step>
 					<Step number={2}>
 						<StepText>
-							Restart Cursor. When it asks you to sign in to{" "}
-							<strong>{name}</strong>, sign in with your Tedix account.
+							{localToken ? (
+								<>
+									Restart Cursor and check that <strong>{name}</strong> lists
+									its tools.
+								</>
+							) : (
+								<>
+									Restart Cursor. When it asks you to sign in to{" "}
+									<strong>{name}</strong>, sign in with your Tedix account.
+								</>
+							)}
 						</StepText>
 					</Step>
 				</ol>
@@ -198,19 +250,43 @@ function GatewayClientSteps({
 					<Step number={1}>
 						<StepText>In a terminal, run:</StepText>
 						<CopyCommand
-							command={`claude mcp add --transport http ${name} ${url}`}
+							command={`claude mcp add --transport http ${name} ${url}${localToken ? ` --header "Authorization: Bearer ${localToken}"` : ""}`}
 						/>
 					</Step>
 					<Step number={2}>
 						<StepText>
 							In Claude Code, type <code>/mcp</code>, choose{" "}
-							<strong>{name}</strong> and sign in with your Tedix account.
+							<strong>{name}</strong> and{" "}
+							{localToken
+								? "check that it is connected"
+								: "sign in with your Tedix account"}
+							.
 						</StepText>
 					</Step>
 				</ol>
 			);
 		case "codex":
-			return (
+			return localToken ? (
+				<ol className="m-0 grid list-none gap-4 p-0">
+					<Step number={1}>
+						<StepText>
+							Open <code>~/.codex/config.toml</code> (create it if it is
+							missing) and add:
+						</StepText>
+						<CodeBlock
+							className="w-full min-w-0 max-w-full overflow-auto"
+							code={codexConfigSnippet(name, url, localToken)}
+							lang="bash"
+						/>
+					</Step>
+					<Step number={2}>
+						<StepText>
+							Restart Codex, type <code>/mcp</code> and check that{" "}
+							<strong>{name}</strong> lists its tools.
+						</StepText>
+					</Step>
+				</ol>
+			) : (
 				<ol className="m-0 grid list-none gap-4 p-0">
 					<Step number={1}>
 						<StepText>In a terminal, run:</StepText>
@@ -226,10 +302,15 @@ function GatewayClientSteps({
 }
 
 export function GatewayClientGuides({ app }: { app: App }) {
-	const [client, setClient] = useState<GatewayClient>("claude");
 	const url = mcpEndpointUrl(app);
-	// The slug is the stable short name for config files and commands.
-	const name = app.slug;
+	const localOnly = isLoopbackUrl(url);
+	const [client, setClient] = useState<GatewayClient>(
+		localOnly ? "claude-code" : "claude",
+	);
+	const alternative =
+		localOnly && (client === "claude" || client === "chatgpt")
+			? LOCAL_ALTERNATIVE[client]
+			: undefined;
 	return (
 		<PageSection aria-labelledby="gateway-connect-title">
 			<SectionHeader>
@@ -238,15 +319,17 @@ export function GatewayClientGuides({ app }: { app: App }) {
 						Connect your AI tool
 					</SectionTitle>
 					<SectionDescription>
-						Everyone in your organization uses the same address. Each person
-						signs in with their own Tedix account, so the AI tool only sees what
-						that person is allowed to see.
+						{localOnly
+							? "This gateway runs on this computer. Only AI tools on this computer can reach its address."
+							: "Everyone in your organization uses the same address. Each person signs in with their own Tedix account, so the AI tool only sees what that person is allowed to see."}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<div className="grid min-w-0 gap-2">
 				<Text as="span" role="label" tone="secondary">
-					Connection address
+					{localOnly
+						? "Connection address (this computer only)"
+						: "Connection address"}
 				</Text>
 				<ClipboardText
 					className="w-full max-w-xl"
@@ -261,15 +344,37 @@ export function GatewayClientGuides({ app }: { app: App }) {
 					ariaLabel="AI tool"
 					value={client}
 					onValueChange={setClient}
-					options={GATEWAY_CLIENTS}
+					options={localOnly ? LOCAL_GATEWAY_CLIENTS : GATEWAY_CLIENTS}
 				/>
 				<div className="grid min-w-0 gap-4">
+					{alternative ? (
+						<>
+							<Alert
+								variant="info"
+								title="This address only works on this computer"
+								description={alternative.reason}
+							/>
+							<Text as="h3" role="label" className="m-0">
+								{alternative.title}
+							</Text>
+						</>
+					) : null}
 					<GatewayClientSteps
-						client={client}
+						client={alternative?.client ?? client}
 						appName={app.name}
-						name={name}
+						// The slug is the stable short name for config files and commands.
+						name={app.slug}
 						url={url}
+						localToken={
+							localOnly && isLocalSession() ? LOCAL_DEMO_TOKEN : undefined
+						}
 					/>
+					{alternative ? (
+						<Note>
+							To use {alternative.hosted} itself, connect it to a gateway with a
+							public https address, such as one on Tedix Cloud.
+						</Note>
+					) : null}
 				</div>
 			</Surface>
 		</PageSection>
