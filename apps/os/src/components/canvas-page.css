@@ -896,9 +896,6 @@
 		display: none;
 	}
 
-	/* A phone keeps the open item to one row: its tabs, its actions, a view
-	   menu in place of the view tabs, and Close. The tabs give way first and
-	   scroll; nothing wraps onto a second line above the item. */
 	.canvas-workpiece-bar {
 		height: auto;
 		flex: none;
@@ -908,16 +905,29 @@
 		padding-inline: 12px;
 	}
 
+	/* Keep file titles and the rename input clear of the editor controls. */
+	.canvas-workpiece-bar[data-file-editor] {
+		flex-wrap: wrap;
+	}
+
+	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-tabs {
+		flex-basis: 100%;
+	}
+
+	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-controls {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
+		min-width: 0;
+	}
+
 	.canvas-workpiece-tabs {
-		min-width: 4rem;
+		min-width: 0;
 		min-height: 44px;
 		flex-basis: 0;
 		padding-block: 0;
-	}
-
-	.canvas-workpiece-tab {
-		min-width: 0;
-		flex: 0 1 auto;
 	}
 
 	/* The open file's Share keeps the row's 44px height. */
