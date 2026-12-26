@@ -6,7 +6,7 @@ import {
 	workItems,
 } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemDisposition } from "../../schema/work-item-enums";
 import { type WorkItem } from "../../schema/work-items";
@@ -40,6 +40,7 @@ export function lifecycleEventInsert(
 		specificationUpdateId?: string;
 		proposalDecisionId?: string;
 		requiresPreviousWrite?: boolean;
+		after?: SQL;
 		eventId?: string;
 		eventType: string;
 		actor: WorkActor;
@@ -86,6 +87,7 @@ export function lifecycleEventInsert(
 					eq(storeWorkItems.disposition, params.disposition),
 					eq(storeWorkItems.version, params.expectedVersion),
 					params.requiresPreviousWrite ? sql`changes() = 1` : undefined,
+					params.after,
 					params.proposalDecisionId === undefined
 						? undefined
 						: sql`${jsonRead(storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalDecisionId}`,

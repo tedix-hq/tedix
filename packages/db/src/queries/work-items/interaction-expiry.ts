@@ -8,10 +8,15 @@ import {
 	workItems,
 } from "../../schema-pg/core";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
-import { buildExpiredRunQuestionReview } from "./run-question-routing";
+import {
+	buildRunBlockExpiry,
+	expiredRunBlockRequests,
+	heldByRunRequest,
+} from "./run-block-expiry";
 import {
 	closedRequestNote,
 	closedWorkReason,
+	declaresProtection,
 	notesClosedRequest,
 	outlivesClosedWork,
 	protectedExpiryRequest,
@@ -31,7 +36,17 @@ import {
 	interactionJsonType,
 } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	exists,
+	inArray,
+	or,
+	sql,
+	type SQL,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import {
@@ -123,7 +138,8 @@ const OBSOLETE_REQUEST_REASONS = {
 } as const;
 type ObsoleteRequestCause =
 	| keyof typeof OBSOLETE_REQUEST_REASONS
-	| "work_closed";
+	| "work_closed"
+	| "expired_run_request";
 
 export function staleLaneReminder(db: DbQueryClient, now: string) {
 	return sql`(${interactionJsonType(db, workInteractions.metadata, ["laneNudge"])} ${sql`IS NOT DISTINCT FROM`} 'object' AND NOT EXISTS (
@@ -194,20 +210,36 @@ export async function sweepObsoleteWorkInteractions(
 	if (previous && previous.through >= p.now) return empty;
 	const runId = crypto.randomUUID();
 	const gate = sql`EXISTS (SELECT 1 FROM ${platformCronCheckpoints} WHERE ${platformCronCheckpoints.scheduleId}=${EXPIRY_SCAN} AND ${platformCronCheckpoints.through}=${p.now} AND ${jsonRead(platformCronCheckpoints.cursor, ["tediId"])}=${runId})`;
+	const runRequest = and(
+		eq(workInteractions.source, "work-run-block"),
+		eq(workInteractions.creatorType, "system"),
+		eq(workInteractions.creatorId, "tedix"),
+		sql`${workInteractions.kind} IN ('question', 'handoff')`,
+	)!;
+	const historical = (orgId: SQL | string) =>
+		expiredRunBlockRequests(db, orgId, p.now);
 	const orgs = await db
-		.select({ id: organizations.id })
+		.select({
+			id: organizations.id,
+			hasHistorical: exists(historical(sql`${organizations.id}`)).as(
+				"has_historical",
+			),
+		})
 		.from(organizations)
 		.where(
-			exists(
-				db
-					.select({ id: workInteractions.id })
-					.from(workInteractions)
-					.where(
-						and(
-							eq(workInteractions.orgId, organizations.id),
-							eq(workInteractions.status, "open"),
+			or(
+				exists(historical(sql`${organizations.id}`)),
+				exists(
+					db
+						.select({ id: workInteractions.id })
+						.from(workInteractions)
+						.where(
+							and(
+								eq(workInteractions.orgId, organizations.id),
+								eq(workInteractions.status, "open"),
+							),
 						),
-					),
+				),
 			),
 		)
 		.orderBy(
@@ -262,11 +294,20 @@ export async function sweepObsoleteWorkInteractions(
 		const dryRun = p.dryRun !== false && (!cursor || p.dryRun === true);
 		// Do not rotate past an organization without enough budget to serve it.
 		if (!dryRun && writes + 4 > budget) break;
-		const rows = await db
-			.select({
-				...interactionColumns(db),
-				replied: requestReplied.as("request_replied"),
-				cause: sql<ObsoleteRequestCause>`CASE
+		const selectRows = (eligible: SQL | undefined) =>
+			db
+				.select({
+					...interactionColumns(db),
+					replied: requestReplied.as("request_replied"),
+					runRequest:
+						sql<boolean>`${runRequest} AND ${heldByRunRequest(db, p.now)}`.as(
+							"current_run_request",
+						),
+					retryHours: interactionTtlHoursSql(db, true)
+						.mapWith(Number)
+						.as("retry_hours"),
+					cause: sql<ObsoleteRequestCause>`CASE
+                    WHEN ${workInteractions.status} = 'expired' THEN 'expired_run_request'
                     WHEN ${terminalWork} THEN 'work_closed'
                     WHEN ${staleLaneReminder(db, p.now)} THEN 'original_request_closed'
                     WHEN ${passedExpiry} THEN 'expiry_passed'
@@ -274,42 +315,44 @@ export async function sweepObsoleteWorkInteractions(
                     WHEN ${staleCoordination} THEN 'coordination_stale'
                     WHEN ${workHandoff} THEN 'handoff_idle'
                     ELSE 'request_unanswered' END`.as("obsolete_cause"),
-			})
-			.from(workInteractions)
-			.where(
-				and(
-					eq(workInteractions.orgId, org.id),
-					eq(workInteractions.status, "open"),
-					obsolete,
-				),
-			)
-			.orderBy(
-				sql`CASE WHEN (${workInteractions.createdAt},${workInteractions.id})>(${cursor?.cursor?.changedAt ?? ""},${cursor?.cursor?.key ?? ""}) THEN 0 ELSE 1 END`,
-				asc(workInteractions.createdAt),
-				asc(workInteractions.id),
-			)
-			.limit(100);
+				})
+				.from(workInteractions)
+				.where(and(eq(workInteractions.orgId, org.id), eligible))
+				.orderBy(
+					sql`CASE WHEN (${workInteractions.createdAt},${workInteractions.id})>(${cursor?.cursor?.changedAt ?? ""},${cursor?.cursor?.key ?? ""}) THEN 0 ELSE 1 END`,
+					asc(workInteractions.createdAt),
+					asc(workInteractions.id),
+				)
+				.limit(100);
+		const [open, backlog] = await Promise.all([
+			selectRows(and(eq(workInteractions.status, "open"), obsolete)),
+			org.hasHistorical
+				? // bound-params: the RHS is a SQL subquery with fixed predicates, not a bound list.
+					selectRows(inArray(workInteractions.id, historical(org.id)))
+				: [],
+		]);
+		const rows = [...backlog, ...open];
+
 		const fence = `${runId}:${org.id}`;
 		const ids: string[] = [];
 		let last = cursor?.cursor ?? null;
 		writes += 2;
 		for (const row of rows) {
-			const note = notesClosedRequest(row);
-			const expiresRunQuestion =
-				row.workItemId &&
-				row.metadata.source === "work-run-block" &&
-				row.kind === "question" &&
-				row.cause === "expiry_passed";
-			const cost = 1 + (note ? 1 : 0) + (expiresRunQuestion ? 1 : 0);
-			if (!dryRun && writes + cost > budget) break;
-			observed++;
-			last = { changedAt: row.createdAt, key: row.id, tediId: "" };
+			const historicalExpiry = row.cause === "expired_run_request";
+			const note = !historicalExpiry && notesClosedRequest(row);
+			const cursorAfter = { changedAt: row.createdAt, key: row.id, tediId: "" };
 			const workClosed = row.cause === "work_closed";
-			if (workClosed && outlivesClosedWork(row)) continue;
+			if (workClosed && outlivesClosedWork(row)) {
+				last = cursorAfter;
+				continue;
+			}
 			// A date set while the Work was open does not outlast it.
 			if (
 				!workClosed &&
-				(protectedExpiryRequest(row) ||
+				!historicalExpiry &&
+				((row.runRequest
+					? declaresProtection(row)
+					: protectedExpiryRequest(row)) ||
 					row.dueAt !== null ||
 					Object.entries(row.metadata).some(
 						([key, value]) =>
@@ -328,51 +371,71 @@ export async function sweepObsoleteWorkInteractions(
 							(row.metadata.followThrough as Record<string, JsonValue>)
 								.snoozedUntil,
 						) > p.now))
-			)
+			) {
+				last = cursorAfter;
 				continue;
-			ids.push(row.id);
+			}
+			const expired = sql`EXISTS (SELECT 1 FROM ${workInteractions} q
+				WHERE q.org_id = ${org.id} AND q.id = ${row.id} AND q.status = 'expired'
+				AND ${historicalExpiry ? sql`q.version = ${row.version}` : sql`q.resolution_fence = ${fence}`})`;
+			const followUp =
+				!dryRun &&
+				!workClosed &&
+				row.runRequest &&
+				row.workItemId &&
+				(row.kind === "question" || row.kind === "handoff")
+					? await buildRunBlockExpiry(
+							db,
+							{ ...row, kind: row.kind, workItemId: row.workItemId },
+							{
+								now: p.now,
+								expiresAt: new Date(
+									Date.parse(p.now) + row.retryHours * 3_600_000,
+								).toISOString(),
+								expired: and(gate, expired)!,
+							},
+						)
+					: [];
+			const cost =
+				(historicalExpiry ? 0 : 1) + (note ? 1 : 0) + followUp.length;
+			if (!dryRun && writes + cost > budget) break;
+			observed++;
+			if (!historicalExpiry) {
+				last = cursorAfter;
+				ids.push(row.id);
+			}
 			candidates++;
 			if (dryRun) continue;
 			writes += cost;
-			statements.push(
-				db
-					.update(workInteractions)
-					.set({
-						status: "expired",
-						expiredAt: p.now,
-						resolutionFence: fence,
-						version: sql`${workInteractions.version}+1`,
-					})
-					.where(
-						and(
-							gate,
-							eq(workInteractions.orgId, row.orgId),
-							eq(workInteractions.id, row.id),
-							eq(workInteractions.version, row.version),
-							eq(workInteractions.status, "open"),
-							sql`${workInteractions.metadata}=${jsonParameter(row.metadata)}`,
-							obsolete,
+			if (!historicalExpiry)
+				statements.push(
+					db
+						.update(workInteractions)
+						.set({
+							status: "expired",
+							expiredAt: p.now,
+							resolutionFence: fence,
+							version: sql`${workInteractions.version}+1`,
+						})
+						.where(
+							and(
+								gate,
+								eq(workInteractions.orgId, row.orgId),
+								eq(workInteractions.id, row.id),
+								eq(workInteractions.version, row.version),
+								eq(workInteractions.status, "open"),
+								sql`${workInteractions.metadata}=${jsonParameter(row.metadata)}`,
+								obsolete,
+							),
 						),
-					),
-			);
-			if (expiresRunQuestion && row.workItemId) {
-				const review = await buildExpiredRunQuestionReview(db, {
-					orgId: org.id,
-					workItemId: row.workItemId,
-					interactionId: row.id,
-					at: p.now,
-					fence: sql`EXISTS (SELECT 1 FROM ${workInteractions} expired
-						WHERE expired.org_id = ${org.id} AND expired.id = ${row.id}
-							AND expired.status = 'expired' AND expired.resolution_fence = ${fence})`,
-				});
-				if (review) statements.push(...review.statements);
-			}
+				);
+			statements.push(...followUp);
 			if (note)
 				statements.push(
 					closedRequestNote(db, {
 						row,
 						reason:
-							row.cause === "work_closed"
+							row.cause === "work_closed" || row.cause === "expired_run_request"
 								? closedWorkReason(row.replied)
 								: OBSOLETE_REQUEST_REASONS[row.cause],
 						metadata: {
@@ -546,6 +609,11 @@ export async function restoreExpiredWorkInteraction(
 		: null;
 	if (work && ["completed", "cancelled"].includes(work.disposition))
 		throw new WorkControlError("NOT_ELIGIBLE", "Restore requires active Work");
+	if (row.creatorType === "system" && row.metadata.source === "work-run-block")
+		throw new WorkControlError(
+			"NOT_ELIGIBLE",
+			"A run’s expired request is followed up on its Work",
+		);
 	const metadata: Record<string, JsonValue> = {
 		...row.metadata,
 		restoredFrom: { id: row.id, receiptId: p.receiptId },

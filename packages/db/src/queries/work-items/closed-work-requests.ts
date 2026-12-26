@@ -34,7 +34,7 @@ const criticalQuestionPatterns =
 	);
 
 /** The request itself declares an effect or owner-only class, even malformed. */
-function declaresProtection(row: WorkInteraction) {
+export function declaresProtection(row: WorkInteraction) {
 	const m = row.metadata;
 	const d = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
 	const classId = String(
