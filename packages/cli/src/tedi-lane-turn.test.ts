@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { createRuntimeStepPoller } from "./tedi-lane-turn";
+import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import {
+	createRuntimeStepPoller,
+	tediTurnObservationCode,
+	tediTurnTelemetry,
+} from "./tedi-lane-turn";
 
 test("throttles event bursts and flushes older pages before returning", async () => {
 	const events = Array.from({ length: 252 }, (_, index) => ({
@@ -45,4 +50,40 @@ test("throttles event bursts and flushes older pages before returning", async ()
 	expect(calls).toEqual([undefined, undefined, undefined, "152", "52"]);
 	expect(logged).toHaveLength(events.length);
 	expect(new Set(logged)).toEqual(new Set(events.map((event) => event.name)));
+});
+
+// The lane drops a receipt its schema refuses without a word, and the Attempt
+// then names the tedi instead of the model.
+test("the lane receipt names the model that served the tedi turn", async () => {
+	const runId = "tedi-id:mcp:run";
+	const conversationId = "cto:session";
+	const usage = { model: "gpt-6.1-sol", provider: "azure-openai" };
+	const events: Record<string, object> = {
+		"run.completed": { usage },
+		"message.completed": { payload: { role: "assistant", content: "Done" } },
+	};
+	const cognitive = {
+		list_cognitive_runtime_events: async ({ kind }: { kind: string }) => ({
+			events: events[kind]
+				? [{ kind, runId, conversationId, ...events[kind] }]
+				: [],
+		}),
+	};
+	const observe = new Function(
+		"cognitive",
+		`return (${tediTurnObservationCode("cognitive.list_cognitive_runtime_events", conversationId, runId)})()`,
+	);
+	const observed = await observe(cognitive);
+	const turn = {
+		startedAt: "2026-12-26T03:56:35.014Z",
+		finishedAt: "2026-12-26T03:57:25.398Z",
+		finalMessage: "Done",
+	};
+	expect(observed).toMatchObject({ status: "completed", text: "Done" });
+	expect(
+		LaneTelemetryInputSchema.parse(tediTurnTelemetry(observed, turn)),
+	).toMatchObject({ ...usage, finalMessage: "Done", usage: null });
+
+	events["run.completed"] = {};
+	expect(tediTurnTelemetry(await observe(cognitive), turn)).toBeUndefined();
 });

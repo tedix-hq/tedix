@@ -1,10 +1,12 @@
 import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
+import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { MAX_TEDI_TURN_MINUTES } from "@tedix/api-contract/schemas/tedi-turn-time-limit";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { z } from "zod";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
@@ -55,7 +57,7 @@ export function tediTurnObservationCode(
 			return e;
 		};
 		const [completed, failed, canceled] = await Promise.all([
-			read("run.completed", []), read("run.failed", ["events.payload.error"]), read("run.canceled", [])
+			read("run.completed", ["events.usage.model", "events.usage.provider"]), read("run.failed", ["events.payload.error"]), read("run.canceled", [])
 		]);
 		if (failed) return { runId: scope.runId, status: "failed", error: failed.payload?.error };
 		if (canceled) return { runId: scope.runId, status: "canceled" };
@@ -63,8 +65,38 @@ export function tediTurnObservationCode(
 		const reply = await read("message.completed", ["events.payload.role", "events.payload.content", "events.payload.text"]);
 		const text = reply?.payload?.content ?? reply?.payload?.text;
 		if (reply?.payload?.role !== "assistant" || typeof text !== "string") throw new Error("Completed Tedi run has no assistant answer");
-		return { runId: scope.runId, status: "completed", text };
+		return { runId: scope.runId, status: "completed", text, model: completed.usage?.model, provider: completed.usage?.provider };
 	}`;
+}
+
+/**
+ * The lane receipt naming the model that served the turn, so the Attempt
+ * records it instead of the tedi's name. Tokens stay out: Tedix already meters
+ * hosted tedi calls, and a runner report would price them a second time.
+ */
+export function tediTurnTelemetry(
+	observed: unknown,
+	turn: { startedAt: string; finishedAt: string; finalMessage: string },
+): z.input<typeof LaneTelemetryInputSchema> | undefined {
+	if (!isRecord(observed) || typeof observed.model !== "string") return;
+	const rateScope = process.env.TEDIX_LANE_RATE_SCOPE;
+	return {
+		...turn,
+		executor: "tedi",
+		model: observed.model,
+		provider: typeof observed.provider === "string" ? observed.provider : null,
+		reasoningEffort: null,
+		brief: "",
+		heartbeatAt: turn.finishedAt,
+		outcome: "succeeded",
+		tools: {},
+		usage: null,
+		shas: [],
+		workItems: [],
+		corrections: [],
+		source: "runtime",
+		...(rateScope ? { rateScope } : {}),
+	};
 }
 
 /**
@@ -269,6 +301,8 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	};
 	let session: Awaited<ReturnType<AgentRuntime["openSession"]>> | undefined;
 	let runId: string | undefined;
+	let observed: unknown;
+	const startedAt = new Date().toISOString();
 	try {
 		const eventsCallable = await run(
 			"discover_runtime_events",
@@ -289,12 +323,12 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			sessionKey,
 			deadline: signal,
 			wait: (ms, signal) => sleep(ms, undefined, { signal }),
-			readTurn: (turnId, signal) =>
-				run(
+			readTurn: async (turnId, signal) =>
+				(observed = await run(
 					"read_turn",
 					tediTurnObservationCode(eventsCallable, conversationId, turnId),
 					signal,
-				),
+				)),
 			call: (method, input, callSignal) =>
 				run(
 					method,
@@ -360,7 +394,19 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 				if (event.status === "failed") throw new Error(event.failure.message);
 				if (event.status !== "completed")
 					throw new Error(`Tedi turn ${runId} was interrupted`);
-				process.stdout.write(boundLaneResultMessage(answer));
+				const finalMessage = boundLaneResultMessage(answer);
+				const telemetry = tediTurnTelemetry(observed, {
+					startedAt,
+					finishedAt: new Date().toISOString(),
+					finalMessage,
+				});
+				if (telemetry && process.env.TEDIX_LANE_TELEMETRY_PATH)
+					writeFileSync(
+						process.env.TEDIX_LANE_TELEMETRY_PATH,
+						JSON.stringify(telemetry),
+						{ mode: 0o600 },
+					);
+				process.stdout.write(finalMessage);
 				return 0;
 			}
 		}
