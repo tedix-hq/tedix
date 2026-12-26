@@ -260,6 +260,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				repositoryLifecycle: input.repositoryLifecycle,
 				completion,
 				costMicros: resolvedCostMicros,
+				tediCommit: input.tediCommit,
 				settledAt,
 			};
 			const settled = await settleWorkItemAttempt(

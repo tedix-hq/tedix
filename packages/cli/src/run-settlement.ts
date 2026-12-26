@@ -19,7 +19,11 @@ import {
 	turnAwaitsAnswer,
 	MAX_TURN_END_READ_RETRIES,
 } from "./lane-receipt-schema";
-import { MAX_PUBLISH_FOLLOW_UPS, publishFollowUp } from "./assigned-publish";
+import {
+	MAX_PUBLISH_FOLLOW_UPS,
+	publishFollowUp,
+	workNeedsPublishReview,
+} from "./assigned-publish";
 import { MAX_PUSH_CONFLICT_FOLLOW_UPS, isPushConflict } from "./lane-landing";
 import type { runSettlementHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
@@ -262,6 +266,7 @@ export async function settleRun(
 					const publish = await runner.publishForTedi(receipt, path, {
 						machine: machineName,
 						risk: item.riskLevel,
+						reviewFirst: workNeedsPublishReview(item),
 						waiting: canStartTurn,
 						stopped: () => !!run.stop,
 					});

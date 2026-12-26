@@ -49,6 +49,7 @@ import {
 	isTransientD1ReadError,
 } from "../../utils/d1-retry";
 import { validateActor } from "./interaction-creation";
+import { closeAcceptedReviewStatements } from "./publish-review";
 
 export interface RespondWorkInteractionParams {
 	id: string;
@@ -187,6 +188,19 @@ export async function respondToWorkInteraction(
 					await import("../connection-access/grant-statements")
 				).buildConnectionAccessGrantStatements(db, request, p.id, p.responder)
 			: undefined;
+	const closesReview =
+		resolvesRequest &&
+		p.responseKind === "handoff_accepted" &&
+		request.workItemId &&
+		request.metadata.source === "work-run-block"
+			? await closeAcceptedReviewStatements(db, {
+					orgId: p.orgId,
+					workItemId: request.workItemId,
+					requestId: request.id,
+					at: p.now,
+					after: sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolves_request=${booleanValue(true)})`,
+				})
+			: [];
 	const resolutionFence = crypto.randomUUID();
 	const resolvedVersion = p.expectedVersion + 1;
 	const responseInsert = db
@@ -377,6 +391,7 @@ export async function respondToWorkInteraction(
 					]
 				: []),
 			...(accessGrants?.statements ?? []),
+			...closesReview,
 			...(p.metadata?.cardAction === "ask_changes"
 				? [
 						db

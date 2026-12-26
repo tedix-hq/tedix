@@ -6,7 +6,7 @@ import type { DeploymentSchema } from "./lane-deployment-schema";
 import { LaneCommitFetchError } from "./lane-landing";
 import { LaneLocalBranchProofReadError } from "./lane-local-branch-proof";
 import { runnerFailure } from "./lane-receipt-schema";
-import type { Receipt } from "./lane-receipts";
+import { type Receipt, sendsCommitBack } from "./lane-receipts";
 import { LaneOutcomeReadError } from "./lane-result";
 import {
 	LaneResultRefusedError,
@@ -246,6 +246,7 @@ export async function verifyPendingCommitProof(
 		if (
 			receipt.outcome === "succeeded" &&
 			receipt.expectsCode &&
+			!sendsCommitBack(receipt) &&
 			receipt.laneResult?.outcome !== "already_satisfied" &&
 			!receipt.commits?.length
 		) {

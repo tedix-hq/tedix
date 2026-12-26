@@ -1,6 +1,7 @@
 import { workItems } from "../../schema-pg/core";
 import { hasRunnerPlacement } from "./idle-reassignment";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
+import { tediReviewProblem } from "./publish-review";
 import { HUMAN_WAIT_DETAIL } from "./human-wait";
 import { workAttemptLimitReason } from "./attempt-limit";
 import { readSharedRunLimit } from "./shared-run-limit";
@@ -79,13 +80,15 @@ export async function checkSpecification(
 		sessionId: p.executorSessionId,
 		sessionKey: p.externalSessionKey,
 	});
-	if (reviewWait || excludedSession)
+	const wrongTedi = tediReviewProblem(item, session);
+	if (reviewWait || excludedSession || wrongTedi)
 		return {
 			...empty,
 			rejection: {
 				code: "evaluation_required",
 				reason:
 					reviewWait ??
+					wrongTedi ??
 					"The session that handed in the result cannot check it; start a fresh session",
 			},
 		};

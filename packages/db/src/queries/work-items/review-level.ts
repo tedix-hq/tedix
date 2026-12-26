@@ -10,11 +10,16 @@ import {
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { normalizeWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import type { DbQueryClient } from "../../query-client";
+import { publishedWithoutReview } from "./published-without-review";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
 } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
+
+/** Why Work whose commits a runner published gets a Check, whatever its risk. */
+const PUBLISHED_WITHOUT_REVIEW_REASON =
+	"The runner published this change without a review, so a different agent checks it.";
 
 export type HandInReview = {
 	policy: WorkItemReviewPolicy;
@@ -171,6 +176,8 @@ function decideHandInReview(input: {
 		return result("approval", "A person asked to approve this Work.");
 	if (requested === "approval")
 		return result("approval", "The maker asked for a person's approval.");
+	if (publishedWithoutReview(item))
+		return result("check", PUBLISHED_WITHOUT_REVIEW_REASON);
 	if (asked === "check")
 		return result("check", "This Work asks for an independent check.");
 	if (requested === "check")

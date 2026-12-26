@@ -4,6 +4,8 @@ import type { PublishReport } from "../../../scripts/dev/push-ticket";
 import {
 	followPublished,
 	forgetTicket,
+	keepForReview,
+	publishedCommits,
 	publishedNote,
 	publishSwitchesOn,
 	removePublishCheckout,
@@ -11,10 +13,11 @@ import {
 } from "./assigned-publish";
 import { isOwnCheckout } from "./attempt-mark";
 import { laneChildEnv } from "./lane-child-env";
+import { machineToolsIdentity } from "./machine-tools-identity";
 import { withdrawLanePush } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { gitOutput } from "./lane-git";
-import type { Receipt } from "./lane-receipts";
+import { type Receipt, sendsCommitBack } from "./lane-receipts";
 import {
 	LaneResultRefusedError,
 	LaneResultRevisionError,
@@ -108,11 +111,14 @@ export class SettlementPush {
 		{
 			machine,
 			risk,
+			reviewFirst,
 			waiting,
 			stopped,
 		}: {
 			machine: string;
 			risk: unknown;
+			/** Why this Work's commits are reviewed whatever they change. */
+			reviewFirst?: string;
 			waiting: () => boolean;
 			stopped: () => boolean;
 		},
@@ -155,7 +161,7 @@ export class SettlementPush {
 				if (
 					!(await publishSwitchesOn(
 						this.host.call,
-						attempt,
+						{ ...attempt, ...(reviewFirst ? { forReview: true } : {}) },
 						receipt.executorKey,
 					))
 				)
@@ -183,6 +189,11 @@ export class SettlementPush {
 							"failed",
 							`commit ${commit.slice(0, 12)} does not end with exactly this Work-Item and this Agent-Session trailer`,
 						);
+				if (reviewFirst)
+					return await this.holdForReview(receipt, path, repo, {
+						result: "review",
+						reason: `Another agent has to review this change first (${reviewFirst})`,
+					});
 				const credential = this.queuedPushCredential(receipt, true);
 				await credential?.renewal.ensure();
 				const env = this.pushEnv(receipt, credential?.storeDir);
@@ -223,12 +234,38 @@ export class SettlementPush {
 			await new Promise((done) => setTimeout(done, PUBLISH_POLL_MS));
 			push = await inspect();
 		}
+		if (push?.publish?.result === "review")
+			return this.holdForReview(receipt, path, repo, push.publish);
 		return (
 			push?.publish ?? {
 				result: "stopped",
 				reason: push?.refusal ?? "the push left no result",
 			}
 		);
+	}
+
+	/**
+	 * The commit stays here for another agent's review. The settlement asks
+	 * Tedix for that review, so a retry of it can never open a second one.
+	 */
+	private async holdForReview(
+		receipt: Receipt,
+		path: string,
+		repo: string,
+		report: PublishReport,
+	) {
+		const reason = report.reason?.trim() || "The change needs a review";
+		receipt.tediCommit = {
+			state: "needs_review",
+			...(await keepForReview(repo, receipt)),
+			machine: machineToolsIdentity(process.env).machineName,
+			reason: `${reason[0]!.toUpperCase()}${reason.slice(1)}`.slice(0, 2000),
+			checks: (report.checks ?? [])
+				.slice(0, 50)
+				.map((name) => name.slice(0, 300)),
+		};
+		this.host.save(path, receipt);
+		return report;
 	}
 
 	private async recordPublished(
@@ -239,6 +276,17 @@ export class SettlementPush {
 		publish: PublishReport,
 	) {
 		await followPublished(repo, landedSha);
+		receipt.tediCommit = {
+			state: "published",
+			commits: [
+				...new Set([
+					...(await publishedCommits(repo, landedSha, receipt)),
+					...(receipt.tediCommit?.state === "published"
+						? receipt.tediCommit.commits
+						: []),
+				]),
+			].slice(0, 50),
+		};
 		if (receipt.publishNoted) return;
 		const note = publishedNote(publish, landedSha);
 		receipt.note = `${note} ${receipt.note ?? ""}`.slice(0, 1800);
@@ -322,7 +370,10 @@ export class SettlementPush {
 	}
 
 	/** Returns no result while landing is still pending or a retry is deferred. */
-	async reconcile(receipt: Receipt, path: string) {
+	async reconcile(
+		receipt: Receipt,
+		path: string,
+	): Promise<{ pushRefusal?: string } | undefined> {
 		const { repo, session } = receipt;
 		let push: Awaited<ReturnType<SettlementHost["deps"]["inspectPush"]>>;
 		if (
@@ -332,6 +383,8 @@ export class SettlementPush {
 			!receipt.repoFree &&
 			!receipt.localBranchArtifact &&
 			!receipt.settlementRevisionConflict &&
+			// Already decided: this commit waits for a review and is never pushed.
+			receipt.tediCommit?.state !== "needs_review" &&
 			(receipt.outcome === "failed" || receipt.outcome === "succeeded")
 		) {
 			push = await this.host.deps.inspectPush(repo, receipt.itemId, session);
@@ -428,7 +481,8 @@ export class SettlementPush {
 		}
 		delete receipt.waitingForLanding;
 		if (receipt.attemptId) this.queuedPushCredentials.delete(receipt.attemptId);
-		if (push && repo)
+		const inReview = () => receipt.tediCommit?.state === "needs_review";
+		if ((push || inReview()) && repo)
 			await removePublishCheckout(repo, this.runDirectory(receipt));
 		if (push?.publish && push.landedSha && repo)
 			await this.recordPublished(
@@ -438,16 +492,30 @@ export class SettlementPush {
 				push.landedSha,
 				push.publish,
 			);
+		if (repo && push?.publish?.result === "review" && !inReview())
+			await this.holdForReview(receipt, path, repo, push.publish);
 		// A ticket already owns this delivery, even if its follower left no result.
-		if (push || receipt.missingResultPush === "attempted")
+		if (push || inReview() || receipt.missingResultPush === "attempted")
 			await this.host.recordUnpushedCommits(receipt);
 		if (receipt.missingResultPush === "pending")
 			delete receipt.missingResultPush;
+		if (receipt.tediCommit?.state === "needs_review") {
+			const { commitSha, reason } = receipt.tediCommit;
+			// The tedi's own result describes a landed change, which this is not yet.
+			delete receipt.laneResult;
+			delete receipt.pendingCommitProof;
+			delete receipt.missingResultPush;
+			delete receipt.missingResultPushRefusal;
+			receipt.outcome = "cancelled";
+			receipt.note = `Commit ${commitSha} is ready but not published. ${reason}. This Work continues by itself after the review.`;
+			return {};
+		}
 		const pushRefusal = push ? push.refusal : receipt.missingResultPushRefusal;
-		if (pushRefusal) {
+		// What a reviewer's own push said does not change its findings.
+		if (pushRefusal && !sendsCommitBack(receipt)) {
 			receipt.missingResultPushRefusal = pushRefusal;
 			receipt.outcome = "failed";
 		}
-		return { pushRefusal };
+		return { pushRefusal: sendsCommitBack(receipt) ? undefined : pushRefusal };
 	}
 }

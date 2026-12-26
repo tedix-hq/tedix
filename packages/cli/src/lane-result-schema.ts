@@ -169,6 +169,8 @@ export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 			// cannot_judge when the result is landed but not live: the check waits,
 			// without runs, for a Ship deploy containing this commit.
 			blocked: WorkRunBlockSchema.optional(),
+			// fail: people are affected by the fault now, so its Fix comes first.
+			urgent: z.boolean().optional(),
 			// The result version the brief names; a verdict on another version is none.
 			coversVersion: z.string().trim().min(1).max(1000).optional(),
 		})

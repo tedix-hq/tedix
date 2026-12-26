@@ -4,6 +4,7 @@ import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import { textOf } from "./review-verification";
 
@@ -12,14 +13,15 @@ import { textOf } from "./review-verification";
  * delivered it when the result is not code (a document, an operation).
  */
 export function resultVersionOf(attempt: WorkAttempt): string {
-	const commits = [...deliveredCommits(attempt)].sort();
+	const commits = [...deliveredCommits(attempt.metadata)].sort();
 	return commits.length
 		? `commits ${commits.join(", ")}`
 		: `attempt ${attempt.id}`;
 }
 
-function deliveredCommits(attempt: WorkAttempt): Set<string> {
-	const meta = attempt.metadata;
+export function deliveredCommits(
+	meta: Record<string, JsonValue> | undefined,
+): Set<string> {
 	const settlement = WorkAttemptSettlementSchema.safeParse(meta?.settlement);
 	const commits = new Set<string>(
 		settlement.success ? workSettlementCommits(settlement.data) : [],
@@ -36,7 +38,7 @@ function deliveredCommits(attempt: WorkAttempt): Set<string> {
 export function originalEvidence(attempt: WorkAttempt): string {
 	const meta = attempt.metadata;
 	const lines: string[] = [];
-	const commits = deliveredCommits(attempt);
+	const commits = deliveredCommits(meta);
 	const lane = isRecord(meta?.laneResult) ? meta.laneResult : {};
 	if (commits.size)
 		lines.push(`Commits: ${[...commits].slice(0, 10).join(", ")}`);
@@ -79,4 +81,13 @@ export function originalEvidence(attempt: WorkAttempt): string {
 export const sessionOf = (attempt: WorkAttempt) => ({
 	sessionId: attempt.executorSessionId,
 	sessionKey: attempt.externalSessionKey,
+	tedi: attemptTedi(attempt),
 });
+
+/** The slug of the tedi that ran this Attempt on a runner. */
+function attemptTedi(attempt: WorkAttempt): string | undefined {
+	const { routing } = attempt.metadata;
+	if (!attempt.externalSessionKey?.startsWith("tedi:") || !isRecord(routing))
+		return;
+	return textOf(routing.model ?? routing.configuredModel, 200);
+}

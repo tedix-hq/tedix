@@ -47,7 +47,11 @@ export function buildDetachedReviewFixStatement(
 		[...verdict.findings.map((finding) => `- ${finding}`), verdict.evidence]
 			.filter(Boolean)
 			.join("\n") || summary;
-	return buildDetachedReviewFixStepStatement(db, { ...step, failure });
+	return buildDetachedReviewFixStepStatement(db, {
+		...step,
+		failure,
+		urgent: verdict.urgent,
+	});
 }
 
 export function buildHandInReviewStatements(
@@ -354,6 +358,7 @@ export function buildHandInReviewStatements(
 				priorVersion: followUp === "check" ? lastVersion : undefined,
 				posted: followUp === "check" ? postedReviewFindings(parent) : undefined,
 				rethink,
+				urgent: verdict?.urgent,
 				hold: escalated,
 			}),
 		);

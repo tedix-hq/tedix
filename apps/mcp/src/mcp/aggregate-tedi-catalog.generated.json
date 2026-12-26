@@ -12239,6 +12239,76 @@
 							}
 						]
 					},
+					"tediCommit": {
+						"description": "From the runner that publishes a tedi's commits: this commit waits for a review by another agent, or these commits went to main without one.",
+						"oneOf": [
+							{
+								"type": "object",
+								"properties": {
+									"state": {
+										"type": "string",
+										"const": "needs_review"
+									},
+									"commitSha": {
+										"type": "string",
+										"pattern": "^[a-f0-9]{40}$"
+									},
+									"ref": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 300
+									},
+									"machine": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"reason": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									"checks": {
+										"maxItems": 50,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"maxLength": 300
+										}
+									}
+								},
+								"required": [
+									"state",
+									"commitSha",
+									"ref",
+									"machine",
+									"reason",
+									"checks"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"state": {
+										"type": "string",
+										"const": "published"
+									},
+									"commits": {
+										"minItems": 1,
+										"maxItems": 50,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"pattern": "^[a-f0-9]{40}$"
+										}
+									}
+								},
+								"required": ["state", "commits"],
+								"additionalProperties": false
+							}
+						]
+					},
 					"metadata": {
 						"type": "object",
 						"propertyNames": {

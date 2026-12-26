@@ -33,6 +33,8 @@ export async function buildWorkRunBlockStatements(
 		item: WorkItem;
 		attempt: WorkAttempt;
 		block: WorkRunBlock;
+		/** The blocking Work's title when the same batch creates that Work. */
+		dependencyTitle?: string;
 		settledAt: string;
 		winner: SQL;
 	},
@@ -55,15 +57,17 @@ export async function buildWorkRunBlockStatements(
 	let reroute = false;
 	switch (block.kind) {
 		case "work": {
-			const [dependency] = await db
-				.select({
-					title: items.title,
-					disposition: items.disposition,
-				})
-				.from(items)
-				.where(
-					and(eq(items.orgId, item.orgId), eq(items.id, block.workItemId)),
-				);
+			const [dependency] = input.dependencyTitle
+				? [{ title: input.dependencyTitle, disposition: "accepted" as const }]
+				: await db
+						.select({
+							title: items.title,
+							disposition: items.disposition,
+						})
+						.from(items)
+						.where(
+							and(eq(items.orgId, item.orgId), eq(items.id, block.workItemId)),
+						);
 			if (!dependency || block.workItemId === item.id)
 				throw new WorkFactoryError(
 					"NOT_READY",

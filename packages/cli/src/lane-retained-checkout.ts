@@ -4,7 +4,7 @@ import { join, resolve, sep } from "node:path";
 import { leaseMayBeLive } from "./lane-dispatch-attempts";
 import { alive } from "./lane-processes";
 import { readLaneReceipts } from "./lane-receipt-io";
-import type { Receipt } from "./lane-receipts";
+import { type Receipt, sendsCommitBack } from "./lane-receipts";
 import {
 	retainsInterruptedWork,
 	retryableCheckoutOutcome,
@@ -67,6 +67,12 @@ export function recordUnlandedCommits(receipt: Receipt): string {
 	}
 	const result = receipt.laneResult;
 	const reason =
+		(receipt.tediCommit?.state === "needs_review"
+			? receipt.tediCommit.reason
+			: undefined) ??
+		(sendsCommitBack(receipt)
+			? "The review sent the change back, so it was not published."
+			: undefined) ??
 		receipt.missingResultPushRefusal ??
 		(result?.outcome === "incomplete"
 			? result.remaining

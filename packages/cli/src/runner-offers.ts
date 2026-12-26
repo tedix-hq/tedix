@@ -74,6 +74,22 @@ interface RunnerOffersHost {
 	log: RunnerLog["log"];
 }
 
+/** Admission refuses these too; not offering them saves the try. */
+function tediReviewRefusal(
+	{ metadata }: Pick<DispatchItem, "metadata">,
+	tedi: string | undefined,
+) {
+	const { reviewStep, reviewExcludedTedis, onlyTedis } = metadata ?? {};
+	if (reviewStep === "publish")
+		return "a tedi cannot publish the commit under review";
+	if (!tedi) return;
+	if (Array.isArray(reviewExcludedTedis) && reviewExcludedTedis.includes(tedi))
+		return "the tedi that wrote the change does not review it";
+	if (Array.isArray(onlyTedis) && onlyTedis.length && !onlyTedis.includes(tedi))
+		return "the Work continues with the tedi that wrote its change";
+	return;
+}
+
 export class RunnerOffers {
 	constructor(private readonly host: RunnerOffersHost) {}
 
@@ -231,11 +247,14 @@ export class RunnerOffers {
 	}
 
 	routeBackoff(
-		item: Pick<DispatchItem, "id">,
+		item: Pick<DispatchItem, "id" | "metadata">,
 		executor: LocalExecutor,
 		model: string | undefined,
 		load?: Record<LocalExecutor, ToolLoad>,
 	) {
+		const refused =
+			agentTraits(executor).executorIdIsTedi && tediReviewRefusal(item, model);
+		if (refused) return refused;
 		const reason = offerBackoffReason(
 			this.host.directory,
 			executor,

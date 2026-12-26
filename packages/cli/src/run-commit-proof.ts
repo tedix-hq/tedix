@@ -31,6 +31,12 @@ export function queueRunCommitLanding(
 		!receipt.limitState?.reason &&
 		!providerFault &&
 		!receipt.routing?.capacityRefused &&
+		// A reviewer decides to publish; its local copy alone says nothing.
+		!(
+			receipt.reviewsTediCommit &&
+			result?.outcome !== "completed" &&
+			result?.outcome !== "landed_unverified"
+		) &&
 		(!result ||
 			(result.outcome === "incomplete" &&
 				!result.remaining.trimStart().startsWith("Push refused:")) ||

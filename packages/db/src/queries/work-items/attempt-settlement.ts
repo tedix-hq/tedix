@@ -32,6 +32,12 @@ import { retireDecisionReviews } from "./decision-review-retirement";
 import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
 import { buildHandInStatements } from "./hand-in-statements";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
+import {
+	assertTediCommit,
+	buildPublishReviewStatements,
+	recordPublishedWithoutReview,
+} from "./publish-review";
+import { markPublishedWithoutReview } from "./published-without-review";
 import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification-closeout";
 import { chooseHandInReview } from "./review-level";
 import { buildWorkRunBlockStatements } from "./run-block-statements";
@@ -163,9 +169,47 @@ export async function settleWorkItemAttempt(
 			currentWork.metadata?.reviewStep !== "check" &&
 			currentWork.disposition === "accepted";
 		const checks = await getRunnerChecks(db, params.orgId);
+		const { tediCommit } = params;
+		const tedi = tediCommit
+			? await assertTediCommit(db, {
+					commit: tediCommit,
+					outcome: params.outcome,
+					attempt: prior,
+				})
+			: undefined;
+		// A Fix step's commits belong to the Work it repairs.
+		const published =
+			tedi && tediCommit?.state === "published"
+				? {
+						workItemId: currentWork.reviewOfWorkItemId ?? currentWork.id,
+						marker: markPublishedWithoutReview(
+							currentWork.reviewOfWorkItemId
+								? await getScopedWorkItem(
+										db,
+										params.orgId,
+										currentWork.reviewOfWorkItemId,
+									)
+								: currentWork,
+							tediCommit.commits,
+							tedi,
+							settledAt,
+						),
+					}
+				: undefined;
+		if (tediCommit) settlementMetadata.tediCommit = tediCommit;
+		const settledItem =
+			published?.workItemId === currentWork.id
+				? {
+						...currentWork,
+						metadata: {
+							...currentWork.metadata,
+							publishedWithoutReview: published.marker,
+						},
+					}
+				: currentWork;
 		const review = handsIn
 			? await chooseHandInReview(db, {
-					item: currentWork,
+					item: settledItem,
 					checks,
 					attempt: prior,
 					outcome: params.outcome,
@@ -174,7 +218,7 @@ export async function settleWorkItemAttempt(
 				})
 			: undefined;
 		const handInItem = {
-			...currentWork,
+			...settledItem,
 			reviewPolicy:
 				review?.policy ?? params.reviewPolicy ?? currentWork.reviewPolicy,
 		};
@@ -235,7 +279,10 @@ export async function settleWorkItemAttempt(
 				? { kind: "approval", proposalId: activeBlock.proposalId }
 				: undefined;
 		let block: WorkRunBlock | undefined;
-		if (declaresBlock || failedApproval) {
+		if (
+			(declaresBlock || failedApproval) &&
+			tediCommit?.state !== "needs_review"
+		) {
 			const parsed = WorkRunBlockSchema.safeParse(
 				declaresBlock ? result.blocked : failedApproval,
 			);
@@ -245,15 +292,26 @@ export async function settleWorkItemAttempt(
 			if (declaresBlock && block.kind === "capability")
 				settlementMetadata.laneResult = { ...result, blocked: block };
 		}
-		const runBlock = block
-			? await buildWorkRunBlockStatements(db, {
-					item: currentWork,
-					attempt: prior,
-					block,
-					settledAt,
-					winner,
-				})
-			: [];
+		const runBlock =
+			tedi && tediCommit?.state === "needs_review"
+				? await buildPublishReviewStatements(db, {
+						item: currentWork,
+						attempt: prior,
+						commit: tediCommit,
+						tedi,
+						checks,
+						at: settledAt,
+						winner,
+					})
+				: block
+					? await buildWorkRunBlockStatements(db, {
+							item: currentWork,
+							attempt: prior,
+							block,
+							settledAt,
+							winner,
+						})
+					: [];
 		const { settleMutation, settleEvent } = buildAttemptSettlementCasStatements(
 			db,
 			params,
@@ -298,6 +356,16 @@ export async function settleWorkItemAttempt(
 			settleEvent,
 			...runBlock,
 			...handIn,
+			// Last write to the Work: the hand-in above replaces its metadata.
+			...(published
+				? [
+						recordPublishedWithoutReview(db, {
+							orgId: params.orgId,
+							...published,
+							winner,
+						}),
+					]
+				: []),
 			...recovered,
 			releaseResources,
 			consumeBudgets,

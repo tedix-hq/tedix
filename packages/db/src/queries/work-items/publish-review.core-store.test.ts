@@ -1,0 +1,422 @@
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+	organizationMembers,
+	organizations,
+	workAttempts,
+	workInteractions,
+	workItemRelations,
+	workItems,
+} from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
+import { previewWorkAdmission } from "./admission-record";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { respondToWorkInteraction } from "./interaction-responses";
+import { settleLapsedChecks } from "./lapsed-check-settlement";
+import { getWorkItemById } from "./work-item-reads";
+
+const sha = (digit: string) => digit.repeat(40);
+const at = (minutes: number) =>
+	new Date(Date.parse("2026-11-28T00:00:00.000Z") + minutes * 60_000)
+		.toISOString()
+		.replace(/\.\d+Z$/, ".000Z");
+/** Two tedis and one other agent, all on the same runner. */
+const sessions = {
+	ada: { harness: "tedi", modelId: "ada", key: "tedi:ada-run" },
+	ben: { harness: "tedi", modelId: "ben", key: "tedi:ben-run" },
+	reviewer: { harness: "claude-code", modelId: "model", key: "claude-code:1" },
+};
+type Session = keyof typeof sessions;
+
+describe("reviews of commits a runner publishes for a tedi", () => {
+	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+	let db: typeof fixture.db;
+	let clock = 0;
+	const now = () => at(++clock);
+
+	beforeAll(async () => {
+		fixture = await createMigratedPostgres();
+		db = fixture.db;
+		await fixture.engine.exec("SET session_replication_role = replica");
+		await db
+			.insert(organizations)
+			.values({ id: "org", name: "Org", slug: "org" });
+		await db.insert(organizationMembers).values({
+			id: "owner-member",
+			organizationId: "org",
+			userId: "owner",
+			descopeUserId: "owner",
+			email: "owner@example.test",
+		});
+		await db.insert(externalAgentPrincipals).values({
+			id: "runner",
+			organizationId: "org",
+			key: "runner",
+			displayName: "Runner",
+			credentialBindingType: "owner_user",
+			credentialBindingId: "owner",
+			createdByType: "user",
+			createdById: "owner",
+		});
+		await db.insert(externalAgentSessions).values(
+			Object.entries(sessions).map(([id, { harness, modelId, key }]) => ({
+				id,
+				organizationId: "org",
+				principalId: "runner",
+				externalSessionKey: key,
+				harness,
+				harnessVersion: "fixture",
+				modelProvider: "fixture",
+				modelId,
+				modelVersion: "fixture",
+				identitySource: "explicit" as const,
+				startedAt: at(0),
+				lastSeenAt: at(0),
+			})),
+		);
+		await fixture.engine.exec("SET session_replication_role = origin");
+	});
+	afterAll(() => fixture?.close());
+
+	const work = async (id: string) => (await getWorkItemById(db, id, "org"))!;
+	const seedTediWork = (
+		id: string,
+		overrides: Partial<typeof workItems.$inferInsert> = {},
+	) =>
+		db.insert(workItems).values({
+			id,
+			orgId: "org",
+			title: `Change ${id}`,
+			disposition: "accepted",
+			workKind: "coding",
+			riskLevel: "low",
+			reviewPolicy: "none",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			executorType: "external_agent",
+			executorId: "tedi",
+			dispatchState: "ready",
+			acceptanceContract: { version: 1, doneLooksLike: "The page works." },
+			metadata: {
+				onlyExecutor: true,
+				laneDispatch: { repository: "https://example.test/app" },
+			},
+			createdAt: at(0),
+			acceptedAt: at(0),
+			admissionSpecRevision: `${id}-spec`,
+			...overrides,
+		});
+
+	/** One finished run of this Work, settled the way a runner settles it. */
+	const run = async (
+		workItemId: string,
+		session: Session,
+		settlement: Pick<
+			Parameters<typeof settleWorkItemAttempt>[1],
+			"outcome" | "metadata" | "tediCommit"
+		>,
+	) => {
+		const attemptId = crypto.randomUUID();
+		const startedAt = now();
+		const previous = await db
+			.select({ id: workAttempts.id })
+			.from(workAttempts)
+			.where(eq(workAttempts.workItemId, workItemId));
+		await fixture.engine.exec("SET session_replication_role = replica");
+		await db.insert(workAttempts).values({
+			id: attemptId,
+			orgId: "org",
+			workItemId,
+			executorType: "external_agent",
+			executorId: "runner",
+			executorSessionId: session,
+			externalSessionKey: sessions[session].key,
+			attemptNumber: previous.length + 1,
+			runtimeState: "running",
+			startedAt,
+			heartbeatAt: startedAt,
+			expiresAt: at(clock + 60),
+			metadata: {
+				lane: true,
+				routing: { executor: "x", model: sessions[session].modelId },
+			},
+		});
+		await fixture.engine.exec("SET session_replication_role = origin");
+		const params = {
+			orgId: "org",
+			workItemId,
+			attemptId,
+			executor: { type: "external_agent" as const, id: "runner" },
+			sessionId: session,
+			externalSessionKey: sessions[session].key,
+			settledAt: now(),
+			...settlement,
+		};
+		return { params, ...(await settleWorkItemAttempt(db, params)) };
+	};
+
+	const needsReview = (commit: string) => ({
+		outcome: "cancelled" as const,
+		tediCommit: {
+			state: "needs_review" as const,
+			commitSha: commit,
+			ref: `refs/lane-evicted/example/review-${commit.slice(0, 12)}`,
+			machine: "Studio",
+			reason: "It changes sign-in",
+			checks: ["type check"],
+		},
+	});
+	const landed = (commit: string) => ({
+		outcome: "succeeded" as const,
+		metadata: {
+			laneResult: { outcome: "completed", commitSha: commit },
+			settlement: { mode: "commit", commitShas: [commit] },
+		},
+	});
+	const published = (commit: string) => ({
+		...landed(commit),
+		tediCommit: { state: "published" as const, commits: [commit] },
+	});
+	const verdict = (result: Record<string, string | boolean | string[]>) => ({
+		outcome: "succeeded" as const,
+		metadata: { laneResult: { outcome: "review_verdict", ...result } },
+	});
+
+	const steps = (parentId: string, reviewStep: string) =>
+		db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.reviewOfWorkItemId, parentId))
+			.then((rows) =>
+				rows.filter((row) => row.metadata?.reviewStep === reviewStep),
+			);
+	/** Why this session may not start the Work now; nothing when it may. */
+	const refusal = async (workItemId: string, session: Session) => {
+		const item = await work(workItemId);
+		const answer = await previewWorkAdmission(db, {
+			orgId: "org",
+			workItemId,
+			expectedWorkItemVersion: item.version,
+			expectedAdmissionSpecRevision: item.admissionSpecRevision,
+			executorType: "external_agent",
+			executorId: "runner",
+			executorSessionId: session,
+			externalSessionKey: sessions[session].key,
+			now: now(),
+		});
+		return answer.rejection?.reason;
+	};
+
+	it("holds the Work for one review, returns its findings, then continues after publication", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id, { riskLevel: "medium" });
+		const first = await run(id, "ada", needsReview(sha("a")));
+		// The same settlement sent again after a runner restart.
+		await settleWorkItemAttempt(db, first.params).catch(() => undefined);
+		const [review, ...others] = await steps(id, "publish");
+		expect(others).toEqual([]);
+		expect(review).toMatchObject({
+			disposition: "accepted",
+			executorId: "any-local",
+			reviewPolicy: "none",
+			metadata: {
+				reviewExcludedTedis: ["ada"],
+				runnerCapabilities: ["machine:Studio"],
+				laneDispatch: { repository: "https://example.test/app" },
+			},
+		});
+		expect(review!.description).toContain(sha("a"));
+		expect(
+			await db
+				.select({ type: workItemRelations.relationType })
+				.from(workItemRelations)
+				.where(
+					and(
+						eq(workItemRelations.fromWorkItemId, review!.id),
+						eq(workItemRelations.toWorkItemId, id),
+					),
+				),
+		).toEqual([{ type: "blocks" }]);
+		expect(await refusal(id, "ada")).toContain(`Work ${review!.id}`);
+		for (const tedi of ["ada", "ben"] as const)
+			expect(await refusal(review!.id, tedi)).toContain("cannot publish");
+		expect(await refusal(review!.id, "reviewer")).toBeUndefined();
+
+		// A run that neither published nor named a fault is no result.
+		const empty = await run(
+			review!.id,
+			"reviewer",
+			verdict({ verdict: "pass" }),
+		);
+		expect(empty.attempt.outcome).toBe("failed");
+		expect(empty.workItem.disposition).toBe("accepted");
+
+		const sentBack = await run(
+			review!.id,
+			"reviewer",
+			verdict({ verdict: "fail", findings: ["Anyone can sign in."] }),
+		);
+		expect(sentBack.workItem.disposition).toBe("completed");
+		const back = await work(id);
+		expect(back.disposition).toBe("accepted");
+		const { reason } = back.metadata!.handInFeedback as { reason: string };
+		expect(reason).toContain("Anyone can sign in.");
+		expect(reason).toContain(sha("a"));
+		expect(await refusal(id, "ada")).toBeUndefined();
+		expect(await refusal(id, "ben")).toContain("the tedi that wrote");
+
+		await run(id, "ada", needsReview(sha("b")));
+		const reviews = await steps(id, "publish");
+		expect(reviews).toHaveLength(2);
+		const [second] = reviews.filter((row) => row.disposition === "accepted");
+		expect(second!.description).toContain(sha("b"));
+		await run(second!.id, "reviewer", landed(sha("c")));
+		const ready = await work(id);
+		expect(ready.metadata).toMatchObject({
+			publishReview: { result: "published", commits: [sha("c")] },
+		});
+		expect(ready.metadata).not.toHaveProperty("handInFeedback");
+		expect(await refusal(id, "ada")).toBeUndefined();
+		// Reviewed before publication, so nothing asks for a second look.
+		const done = await run(id, "ada", landed(sha("c")));
+		expect(done.workItem.disposition).toBe("completed");
+	});
+
+	it("checks an unreviewed change afterwards and gives a fault back to its tedi", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		const { workItem } = await run(id, "ada", published(sha("d")));
+		expect(workItem).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "check",
+		});
+		const [check] = await steps(id, "check");
+		expect(check!.description).toContain("Nobody reviewed this change");
+		expect(check!.description).toContain(sha("d"));
+		expect(await refusal(check!.id, "ada")).toContain("cannot review it");
+		expect(await refusal(check!.id, "reviewer")).toBeUndefined();
+		// A late Check stays owed, unlike a Check that only policy asked for.
+		await settleLapsedChecks(db, "org", at(60 * 24 * 90));
+		expect((await work(id)).disposition).toBe("accepted");
+
+		await run(
+			check!.id,
+			"reviewer",
+			verdict({
+				verdict: "fail",
+				findings: ["The demo never starts again after a rename."],
+				urgent: true,
+			}),
+		);
+		const [fix] = await steps(id, "fix");
+		expect(fix).toMatchObject({
+			priority: "urgent",
+			executorId: "tedi",
+			metadata: {
+				onlyExecutor: true,
+				onlyTedis: ["ada"],
+				laneDispatch: { repository: "https://example.test/app" },
+			},
+		});
+		expect(await refusal(fix!.id, "ada")).toBeUndefined();
+		expect(await refusal(fix!.id, "ben")).toContain("the tedi that wrote");
+
+		await run(fix!.id, "ada", published(sha("e")));
+		expect((await work(id)).disposition).toBe("accepted");
+		const [again] = (await steps(id, "check")).filter(
+			(row) => row.disposition === "accepted",
+		);
+		await run(
+			again!.id,
+			"reviewer",
+			verdict({ verdict: "pass", evidence: "Renamed it and started twice." }),
+		);
+		expect(await work(id)).toMatchObject({
+			disposition: "completed",
+			metadata: {
+				publishedWithoutReview: { commits: [sha("d"), sha("e")] },
+			},
+		});
+	});
+
+	it("still checks a change whose own run failed after publishing it", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		await run(id, "ada", { ...published(sha("f")), outcome: "failed" });
+		const { workItem } = await run(id, "ada", landed(sha("f")));
+		expect(workItem.disposition).toBe("accepted");
+		expect(await steps(id, "check")).toHaveLength(1);
+	});
+
+	it("takes these reports only from a tedi's own run", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		await expect(
+			run(id, "reviewer", needsReview(sha("a"))),
+		).rejects.toMatchObject({ code: "NOT_READY" });
+		expect(await steps(id, "publish")).toEqual([]);
+	});
+
+	it("closes a hand-made review once its result is accepted", async () => {
+		const id = crypto.randomUUID();
+		const reviewId = crypto.randomUUID();
+		const requestId = crypto.randomUUID();
+		await seedTediWork(id);
+		await seedTediWork(reviewId, {
+			title: "Review and publish the change",
+			executorId: "any-local",
+			metadata: {
+				runBlock: {
+					kind: "done",
+					evidence: "The search box loses its text.",
+					version: 1,
+					interactionId: requestId,
+					startedAt: at(0),
+				},
+			},
+		});
+		await db.insert(workItemRelations).values({
+			id: crypto.randomUUID(),
+			orgId: "org",
+			fromWorkItemId: reviewId,
+			toWorkItemId: id,
+			relationType: "blocks",
+			createdAt: at(0),
+		});
+		await db.insert(workInteractions).values({
+			id: requestId,
+			orgId: "org",
+			workItemId: reviewId,
+			kind: "handoff",
+			subject: "Review a Work blocker",
+			prompt: "The search box loses its text.",
+			creatorType: "system",
+			creatorId: "tedix",
+			targetType: "user",
+			targetId: "owner",
+			createdAt: at(0),
+			metadata: { source: "work-run-block" },
+		});
+		expect(await refusal(id, "ada")).toBeDefined();
+		await respondToWorkInteraction(db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			interactionId: requestId,
+			expectedVersion: 1,
+			responder: { type: "user", id: "owner" },
+			responseKind: "handoff_accepted",
+			body: "Accepted.",
+			resolvesRequest: true,
+			now: now(),
+		});
+		expect((await work(reviewId)).disposition).toBe("completed");
+		expect((await work(id)).metadata).toMatchObject({
+			handInFeedback: {
+				reason: expect.stringContaining("The search box loses its text."),
+			},
+		});
+		expect(await refusal(id, "ada")).toBeUndefined();
+	});
+});

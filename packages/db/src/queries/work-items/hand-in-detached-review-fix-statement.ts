@@ -15,6 +15,7 @@ export function buildDetachedReviewFixStepStatement(
 		at: string;
 		winner: SQL;
 		failure?: string;
+		urgent?: boolean;
 	},
 ) {
 	const { item, parent, checks, at, winner, failure } = params;
@@ -29,5 +30,6 @@ export function buildDetachedReviewFixStepStatement(
 				AND (${items.disposition} = 'accepted' OR ${jsonRead(items.metadata, ["reviewCompletionId"])} IS NULL)
 				AND (${items.disposition} <> 'accepted' OR ${items.reviewWorkItemId} IS NULL OR ${items.reviewWorkItemId} <> ${item.id})`,
 		failure,
+		urgent: params.urgent,
 	});
 }

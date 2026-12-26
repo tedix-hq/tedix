@@ -192,6 +192,8 @@ export function mapRunOutcome(
 		receipt.outcome = "cancelled";
 		receipt.transportInterrupted = false;
 		receipt.held = true;
+		// Nobody reviews the commit of a run a person stopped.
+		if (receipt.tediCommit?.state === "needs_review") delete receipt.tediCommit;
 		receipt.note = "Stopped by a person";
 		delete receipt.pendingCommitProof;
 		runner.log("execution-held", item.id, receipt.note);

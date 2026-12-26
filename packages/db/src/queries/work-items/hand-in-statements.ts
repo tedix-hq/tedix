@@ -25,6 +25,7 @@ import {
 	buildDetachedReviewFixStatement,
 	buildHandInReviewStatements,
 } from "./hand-in-review-statements";
+import { publishReviewEndStatements } from "./publish-review";
 import type { HandInReview } from "./review-level";
 import { reviewEvent } from "./review-event";
 
@@ -63,6 +64,7 @@ export async function buildHandInStatements(
 		check && outcome === "succeeded"
 			? reviewVerdictOf(params.laneResult, item.metadata?.reviewVersion)
 			: undefined;
+	const publishes = item.metadata?.reviewStep === "publish";
 	const original =
 		check && reviewOf
 			? await getScopedWorkItem(db, item.orgId, reviewOf).catch(
@@ -149,6 +151,20 @@ export async function buildHandInStatements(
 		);
 	}
 
+	if (publishes) {
+		if (succeeded && reviewOf)
+			statements.push(
+				...publishReviewEndStatements(db, {
+					review: item,
+					parent: await getScopedWorkItem(db, item.orgId, reviewOf),
+					attempt,
+					verdict: reviewVerdictOf(params.laneResult),
+					at,
+					winner,
+				}),
+			);
+		return { statements };
+	}
 	if (check && !verdict) {
 		if (["failed", "rejected", "expired"].includes(outcome))
 			statements.push(

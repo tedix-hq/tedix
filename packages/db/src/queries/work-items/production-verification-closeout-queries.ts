@@ -20,6 +20,7 @@ import {
 	latestLandingRefuted,
 } from "./dependency-readiness";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
+import { publishedWithoutReview } from "./published-without-review";
 
 export type CloseoutParams = {
 	orgId: string;
@@ -96,8 +97,9 @@ export async function listPendingCheckCloseoutCandidates(
 
 export async function wasCheckExplicitlyRequested(
 	db: DbQueryClient,
-	item: Pick<typeof workItems.$inferSelect, "orgId" | "id">,
+	item: Pick<typeof workItems.$inferSelect, "orgId" | "id" | "metadata">,
 ) {
+	if (publishedWithoutReview(item)) return true;
 	const events = workEvents;
 	const [handIn] = await db
 		.select({ payload: events.payload })

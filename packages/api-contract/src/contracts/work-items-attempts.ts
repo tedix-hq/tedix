@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import {
+	TediCommitSchema,
 	WorkAttemptCompletionSchema,
 	WorkAttemptRepositoryLifecycleSchema,
 	WorkAttemptRepositoryRequestSchema,
@@ -100,6 +101,9 @@ export const workItemAttemptsProcedures = {
 				),
 				settlement: WorkAttemptSettlementSchema.optional().describe(
 					"Result delivered by the Attempt.",
+				),
+				tediCommit: TediCommitSchema.optional().describe(
+					"From the runner that publishes a tedi's commits: this commit waits for a review by another agent, or these commits went to main without one.",
 				),
 				metadata: JsonRecordSchema.optional(),
 				repositoryLifecycle:

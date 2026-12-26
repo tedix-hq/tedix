@@ -1,6 +1,9 @@
 import { workInteractions } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { WorkAttemptRepositoryLifecycle } from "@tedix/api-contract/schemas/work-attempts";
+import type {
+	TediCommit,
+	WorkAttemptRepositoryLifecycle,
+} from "@tedix/api-contract/schemas/work-attempts";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import { and, eq } from "drizzle-orm";
@@ -19,6 +22,7 @@ import {
 	type WorkActor,
 	type WorkExecutor,
 } from "./factory-state";
+import { publishReviewResultProblem } from "./publish-review";
 import { getAdmittedTaskContractSnapshot } from "./task-contract";
 
 export type SettleWorkItemAttemptParams = {
@@ -36,6 +40,8 @@ export type SettleWorkItemAttemptParams = {
 	completion?: { actor: WorkActor; expectedWorkItemVersion: number };
 	/** Spend committed by this Attempt, in micros; replaces any running total. */
 	costMicros?: number;
+	/** What a runner that publishes for a tedi did with its commits. */
+	tediCommit?: TediCommit;
 	settledAt?: string;
 };
 
@@ -121,6 +127,16 @@ export async function validateSettlementOutcome(
 							: `A check must return a verdict (pass, fail or cannot_judge); it returned a ${params.outcome} run result.`
 				} No verdict was recorded.${params.summary ? `\n\n${params.summary}` : ""}`,
 			};
+		if (reviewed.metadata?.reviewStep === "publish") {
+			const problem = publishReviewResultProblem(params.metadata);
+			if (problem)
+				params = {
+					...params,
+					outcome: "failed",
+					metadata: { ...params.metadata, requestedOutcome: params.outcome },
+					summary: `${problem}${params.summary ? `\n\n${params.summary}` : ""}`,
+				};
+		}
 	}
 	if (params.completion && params.outcome !== "succeeded")
 		throw new WorkFactoryError(

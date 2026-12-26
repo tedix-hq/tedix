@@ -4,9 +4,11 @@ import { workAcceptanceLabels } from "./acceptance-labels";
 import { and, desc, eq, getColumns, inArray, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
 import { type WorkItem } from "../../schema/work-items";
+import { publishedWithoutReview } from "./published-without-review";
 import { WorkFactoryError } from "./factory-state";
 import { deployWaitDetail } from "./run-block-waits";
 import { checkBrief, REVIEW_DESCRIPTION_LIMIT } from "./review-check-brief";
@@ -44,6 +46,8 @@ export function createReviewStep(
 		excludedSession?: {
 			sessionId?: string | null;
 			sessionKey?: string | null;
+			/** The tedi that ran it, which checks none of its own changes. */
+			tedi?: string;
 		};
 		/** Preferred away from, never required: a different model checks first. */
 		excludedLane?: string;
@@ -59,18 +63,23 @@ export function createReviewStep(
 		posted?: readonly ReviewFinding[];
 		/** The fix after the last allowed failed check: rethink, do not patch. */
 		rethink?: boolean;
+		/** People are affected by the fault now. */
+		urgent?: boolean;
 		/** A check of closed Work: its verdict is recorded and reopens nothing. */
 		observe?: boolean;
 		detachedFromCheck?: string;
 	},
 ) {
 	// A review step is never itself reviewed: its parent is always the original.
-	if (parent.reviewOfWorkItemId || parent.metadata?.reviewStep)
+	// A separate Fix that a runner published without a review is an original.
+	if (
+		parent.reviewOfWorkItemId ||
+		(parent.metadata?.reviewStep && !parent.metadata.publishedWithoutReview)
+	)
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"A review step cannot have its own review",
 		);
-	const items = workItems;
 	const { checks } = params;
 	const check = params.step === "check";
 	const surface = parent.metadata?.shipAndVerify;
@@ -94,9 +103,20 @@ export function createReviewStep(
 	const qaTags = Array.isArray(tags)
 		? tags.filter((tag) => tag === "qa:desktop" || tag === "qa:web")
 		: [];
+	const published = publishedWithoutReview(parent);
+	const excludedTedis = [
+		...new Set([
+			...(published?.tedis ?? []),
+			...(params.excludedSession?.tedi ? [params.excludedSession.tedi] : []),
+		]),
+	];
 	const verb = check ? "Check" : params.rethink ? "Rethink" : "Fix";
 	const description = check
-		? checkBrief(parent, { ...params, waitForDeploy: checks.waitForDeploy })
+		? checkBrief(parent, {
+				...params,
+				waitForDeploy: checks.waitForDeploy,
+				published,
+			})
 		: params.rethink
 			? `Rethink the approach for Work ${parent.id}. ${reviewRoundCap(parent)} independent checks failed, so another patch of the same approach is unlikely to pass. Re-read the accepted outcome, work out why the earlier fixes did not hold, and choose an approach that settles each finding below as a class, not one instance at a time. Then deliver it; it is checked once more.\n\n${params.failure ?? "See the findings posted on the original Work."}`
 			: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
@@ -110,6 +130,120 @@ export function createReviewStep(
 		{ title, description: check ? null : description, riskLevel },
 		doneLooksLike,
 	);
+	return insertReviewWork(db, parent, {
+		id: params.id,
+		title,
+		description,
+		doneLooksLike,
+		workKind: check ? "research" : parent.workKind,
+		riskLevel,
+		...(params.urgent ? { priority: "urgent" as const } : {}),
+		keepsAuthorities: !check,
+		executorType: check ? "external_agent" : parent.executorType,
+		executorId: check ? "any-local" : parent.executorId,
+		// A Check is always offered to a runner; only a Fix waiting on the
+		// owner's decision is held, and it says so.
+		dispatchState: params.hold && !check ? "held" : "ready",
+		detached: !!params.detachedFromCheck,
+		deadline: reviewDue(params.at, checks),
+		metadata: {
+			...labels,
+			...(deployment
+				? { runBlock: deployment, liveReviewVersion: params.version ?? null }
+				: {}),
+			...(surface ? { liveReviewSurface: surface } : {}),
+			...(surface && parent.metadata?.approvalMode
+				? { approvalMode: parent.metadata.approvalMode }
+				: {}),
+			...(check && {
+				// Carry routing requirements, without inheriting the delivery
+				// session's assignment, target bindings, or blockers.
+				...(requiredCapabilities !== undefined && {
+					requiredCapabilities,
+				}),
+				...(runnerCapabilities !== undefined && { runnerCapabilities }),
+				...(qaTags.length > 0 && { tags: qaTags }),
+			}),
+			...(check ? {} : tediAssignment(parent)),
+			reviewStep: params.step,
+			...(params.detachedFromCheck
+				? { sourceCheckWorkItemId: params.detachedFromCheck }
+				: {}),
+			...(params.observe ? { reviewMode: "observe" } : {}),
+			reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
+			reviewExcludedSessionKey: params.excludedSession?.sessionKey ?? null,
+			...(check && excludedTedis.length
+				? { reviewExcludedTedis: excludedTedis }
+				: {}),
+			reviewExcludedLane: checks.differentModel
+				? (params.excludedLane ?? null)
+				: null,
+			...(check && params.version ? { reviewVersion: params.version } : {}),
+			...(params.rethink ? { reviewRethink: true } : {}),
+			...(params.hold && !check
+				? {
+						laneDispatch: {
+							reason:
+								"Waits for the accountable owner to decide after the Check following a rethink failed.",
+						},
+					}
+				: {}),
+		},
+		at: params.at,
+		after: and(
+			params.after,
+			// One open check per original: a second hand-in, policy change or
+			// backfill racing the first adds nothing.
+			check ? noOpenCheck(db, parent) : undefined,
+		),
+	});
+}
+
+/** A Fix of a tedi's Work goes back to that tedi, on the same terms. */
+function tediAssignment(parent: WorkItem): Record<string, JsonValue> {
+	if (parent.executorId !== "tedi") return {};
+	const { onlyExecutor, laneDispatch } = parent.metadata ?? {};
+	const { repository, executor, model } = isRecord(laneDispatch)
+		? laneDispatch
+		: {};
+	const authors = publishedWithoutReview(parent)?.tedis;
+	return {
+		...(authors?.length ? { onlyTedis: authors } : {}),
+		...(onlyExecutor === undefined ? {} : { onlyExecutor }),
+		laneDispatch: {
+			...(repository === undefined ? {} : { repository }),
+			...(executor === undefined ? {} : { executor }),
+			...(model === undefined ? {} : { model }),
+		},
+	};
+}
+
+/** Insert Work that reviews or repairs `parent`, under the same people. */
+export function insertReviewWork(
+	db: DbQueryClient,
+	parent: WorkItem,
+	row: {
+		id: string;
+		title: string;
+		description: string;
+		doneLooksLike: string;
+		workKind: WorkItem["workKind"];
+		riskLevel: WorkItemRiskLevel;
+		/** The parent's when left out. */
+		priority?: WorkItem["priority"];
+		/** Whether it needs the parent's authorities as well. */
+		keepsAuthorities: boolean;
+		executorType: WorkItem["executorType"];
+		executorId: string | null;
+		dispatchState: "held" | "ready";
+		detached?: boolean;
+		deadline: string;
+		metadata: Record<string, JsonValue>;
+		at: string;
+		after: SQL | undefined;
+	},
+) {
+	const items = workItems;
 	return db
 		.insert(
 			items,
@@ -148,25 +282,20 @@ export function createReviewStep(
 		.select(
 			db
 				.select({
-					id: sql<string>`${params.id}`.as("id"),
+					id: sql<string>`${row.id}`.as("id"),
 					orgId: items.orgId,
-					title: sql<string>`${title}`.as("title"),
+					title: sql<string>`${row.title}`.as("title"),
 					description:
-						sql<string>`${description.slice(0, REVIEW_DESCRIPTION_LIMIT)}`.as(
+						sql<string>`${row.description.slice(0, REVIEW_DESCRIPTION_LIMIT)}`.as(
 							"description",
 						),
 					disposition: sql<"accepted">`'accepted'`.as("disposition"),
-					workKind: sql<
-						WorkItem["workKind"]
-					>`${check ? "research" : parent.workKind}`.as("work_kind"),
-					riskLevel:
-						sql<WorkItemRiskLevel>`${check ? "low" : parent.riskLevel}`.as(
-							"risk_level",
-						),
+					workKind: sql<WorkItem["workKind"]>`${row.workKind}`.as("work_kind"),
+					riskLevel: sql<WorkItemRiskLevel>`${row.riskLevel}`.as("risk_level"),
 					reviewPolicy: sql<"none">`'none'`.as("review_policy"),
 					acceptanceContract: sql<
 						WorkItem["acceptanceContract"]
-					>`${jsonParameter({ version: 1, doneLooksLike })}`.as(
+					>`${jsonParameter({ version: 1, doneLooksLike: row.doneLooksLike })}`.as(
 						"acceptance_contract",
 					),
 					requiredCapabilities: sql<
@@ -176,13 +305,15 @@ export function createReviewStep(
 					),
 					requiredAuthorities: sql<
 						string[]
-					>`${check ? jsonParameter([]) : items.requiredAuthorities}`.as(
+					>`${row.keepsAuthorities ? items.requiredAuthorities : jsonParameter([])}`.as(
 						"required_authorities",
 					),
-					admissionSpecRevision: sql<string>`${params.id}`.as(
+					admissionSpecRevision: sql<string>`${row.id}`.as(
 						"admission_spec_revision",
 					),
-					priority: items.priority,
+					priority: row.priority
+						? sql<WorkItem["priority"]>`${row.priority}`.as("priority_level")
+						: items.priority,
 					accountableOwnerType: items.accountableOwnerType,
 					accountableOwnerId: items.accountableOwnerId,
 					stewardType: items.stewardType,
@@ -192,78 +323,30 @@ export function createReviewStep(
 					purposeExceptionExpiresAt: items.purposeExceptionExpiresAt,
 					projectId: items.projectId,
 					parentWorkItemId: items.id,
-					executorType: sql<
-						WorkItem["executorType"]
-					>`${check ? "external_agent" : parent.executorType}`.as(
+					executorType: sql<WorkItem["executorType"]>`${row.executorType}`.as(
 						"executor_type",
 					),
-					executorId: sql<
-						string | null
-					>`${check ? "any-local" : parent.executorId}`.as("executor_id"),
-					// A Check is always offered to a runner; only a Fix waiting on the
-					// owner's decision is held, and it says so.
-					dispatchState: sql<
-						"held" | "ready"
-					>`${params.hold && !check ? "held" : "ready"}`.as("dispatch_state"),
-					reviewOfWorkItemId: params.detachedFromCheck
+					executorId: sql<string | null>`${row.executorId}`.as("executor_id"),
+					dispatchState: sql<"held" | "ready">`${row.dispatchState}`.as(
+						"dispatch_state",
+					),
+					reviewOfWorkItemId: row.detached
 						? sql<null>`NULL`.as("review_of_work_item_id")
 						: items.id,
-					deadline: sql<string>`${reviewDue(params.at, checks)}`.as("deadline"),
-					metadata: sql<Record<string, JsonValue>>`${jsonParameter({
-						...labels,
-						...(deployment
-							? { runBlock: deployment, liveReviewVersion: params.version }
-							: {}),
-						...(surface ? { liveReviewSurface: surface } : {}),
-						...(surface && parent.metadata?.approvalMode
-							? { approvalMode: parent.metadata.approvalMode }
-							: {}),
-						...(check && {
-							// Carry routing requirements, without inheriting the delivery
-							// session's assignment, target bindings, or blockers.
-							...(requiredCapabilities !== undefined && {
-								requiredCapabilities,
-							}),
-							...(runnerCapabilities !== undefined && { runnerCapabilities }),
-							...(qaTags.length > 0 && { tags: qaTags }),
-						}),
-						reviewStep: params.step,
-						...(params.detachedFromCheck
-							? { sourceCheckWorkItemId: params.detachedFromCheck }
-							: {}),
-						...(params.observe ? { reviewMode: "observe" } : {}),
-						reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
-						reviewExcludedSessionKey:
-							params.excludedSession?.sessionKey ?? null,
-						reviewExcludedLane: checks.differentModel
-							? (params.excludedLane ?? null)
-							: null,
-						...(check && params.version
-							? { reviewVersion: params.version }
-							: {}),
-						...(params.rethink ? { reviewRethink: true } : {}),
-						...(params.hold && !check
-							? {
-									laneDispatch: {
-										reason:
-											"Waits for the accountable owner to decide after the Check following a rethink failed.",
-									},
-								}
-							: {}),
-					})}`.as("metadata"),
-					createdAt: sql<string>`${params.at}`.as("created_at"),
-					updatedAt: sql<string>`${params.at}`.as("updated_at"),
-					acceptedAt: sql<string>`${params.at}`.as("accepted_at"),
+					deadline: sql<string>`${row.deadline}`.as("deadline"),
+					metadata: sql<
+						Record<string, JsonValue>
+					>`${jsonParameter(row.metadata)}`.as("metadata"),
+					createdAt: sql<string>`${row.at}`.as("created_at"),
+					updatedAt: sql<string>`${row.at}`.as("updated_at"),
+					acceptedAt: sql<string>`${row.at}`.as("accepted_at"),
 				})
 				.from(items)
 				.where(
 					and(
 						eq(items.orgId, parent.orgId),
 						eq(items.id, parent.id),
-						params.after,
-						// One open check per original: a second hand-in, policy change or
-						// backfill racing the first adds nothing.
-						check ? noOpenCheck(db, parent) : undefined,
+						row.after,
 					),
 				),
 		);

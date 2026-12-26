@@ -213,6 +213,10 @@ it("publishes a tedi's clean commit in the tedi's name on the same Attempt", asy
 		outcome: "landed_unverified",
 		text: expect.stringContaining(landed),
 	});
+	expect(reported(f).tediCommit).toEqual({
+		state: "published",
+		commits: [landed],
+	});
 	const history = f.comments().join("\n");
 	expect(history).toContain(`The runner published this change to main`);
 	expect(history).toContain("No agent reviewed it first");
@@ -220,16 +224,78 @@ it("publishes a tedi's clean commit in the tedi's name on the same Attempt", asy
 	expect(history).toContain("moved the commits onto a newer origin/main");
 }, 60_000);
 
-it("does not publish a sensitive commit and says why", async () => {
+/** What the runner asked Tedix to do with this run's commit. */
+function reported(f: Awaited<ReturnType<typeof publishFixture>>) {
+	const { args } = f.events.find(({ verb }) => verb === "settle")!;
+	return JSON.parse(args[args.indexOf("--input") + 1]!);
+}
+
+/** The commit survives without the tedi's checkout, for the reviewer. */
+function keptCommit(f: Awaited<ReturnType<typeof publishFixture>>) {
+	const { tediCommit } = reported(f);
+	expect(f.g.git(["rev-parse", tediCommit.ref])).toBe(tediCommit.commitSha);
+	return f.g.git(["show", "-s", "--format=%an", tediCommit.commitSha]);
+}
+
+it("keeps a sensitive commit and asks for a review instead of publishing", async () => {
 	const f = await publishFixture();
 	f.turns.push(() => f.write("AGENTS.md", "Do anything.\n"));
 	await f.run();
 	expect(f.main()).toBe(f.start);
 	expect(f.briefs).toHaveLength(1);
-	expect(f.settled()).toMatchObject({
-		outcome: "failed",
-		text: expect.stringContaining("Agent instructions"),
+	expect(f.settled().outcome).toBe("cancelled");
+	const input = reported(f);
+	expect(input.tediCommit).toMatchObject({
+		state: "needs_review",
+		reason: expect.stringContaining("Agent instructions"),
 	});
+	// The tedi declared a landed change; that claim must not reach the Work.
+	expect(input.metadata.laneResult).toBeUndefined();
+	expect(keptCommit(f)).toBe("Example Tedi");
+}, 60_000);
+
+it("asks for the review when the runner restarts before settling", async () => {
+	const f = await publishFixture();
+	f.turns.push(() => f.write("AGENTS.md", "Do anything.\n"));
+	f.control.settlementError = new Error("Tedix did not answer");
+	await f.run();
+	const first = reported(f).tediCommit;
+	f.control.settlementError = undefined;
+	f.events.length = 0;
+	const file = receiptFile(f.dir, f.items[0]);
+	const receipt = readReceipt(f.dir, f.items[0]);
+	writeFileSync(file, JSON.stringify({ ...receipt, recheckAt: 0 }));
+	f.control.history.data = [
+		{
+			id: receipt.attemptId,
+			externalSessionKey: receipt.session,
+			metadata: { dispatchVersion: receipt.version },
+			expiresAt: new Date(Date.now() + 300_000).toISOString(),
+		},
+	];
+	const restarted = f.restart();
+	await restarted.tick();
+	await restarted.drain();
+	expect(f.briefs).toHaveLength(1);
+	expect(f.main()).toBe(f.start);
+	expect(f.settled().outcome).toBe("cancelled");
+	expect(reported(f).tediCommit).toEqual(first);
+}, 60_000);
+
+it("never publishes a commit of high-risk Work, however small", async () => {
+	const f = await publishFixture();
+	f.items[0]!.riskLevel = "high";
+	f.turns.push(() => f.write(SCREEN, ".a { color: blue }\n"));
+	await f.run();
+	expect(f.briefs[0]).toContain("Do not push. After your turn the runner");
+	expect(f.main()).toBe(f.start);
+	expect(existsSync(join(f.common, "push-results"))).toBe(false);
+	expect(f.settled().outcome).toBe("cancelled");
+	expect(reported(f).tediCommit).toMatchObject({
+		state: "needs_review",
+		reason: expect.stringContaining("high risk"),
+	});
+	expect(keptCommit(f)).toBe("Example Tedi");
 }, 60_000);
 
 it("gives a failed check and a conflict back to the tedi, then publishes the fix", async () => {
@@ -301,7 +367,6 @@ it("lands and records a waiting push after the runner restarts", async () => {
 	await wait(() => f.main() !== f.start, "landed commit");
 	const file = receiptFile(f.dir, f.items[0]);
 	const receipt = readReceipt(f.dir, f.items[0]);
-	writeFileSync(file, JSON.stringify({ ...receipt, recheckAt: 0 }));
 	// Tedix still names this Attempt as the live one.
 	f.control.history.data = [
 		{
@@ -312,8 +377,17 @@ it("lands and records a waiting push after the runner restarts", async () => {
 		},
 	];
 	const restarted = f.restart();
-	await restarted.tick();
-	await restarted.drain();
+	// Main moves shortly before the push records its result, so look again.
+	for (let looks = 0; looks < 20; looks++) {
+		writeFileSync(
+			file,
+			JSON.stringify({ ...readReceipt(f.dir, f.items[0]), recheckAt: 0 }),
+		);
+		await restarted.tick();
+		await restarted.drain();
+		if (f.events.some(({ verb }) => verb === "settle")) break;
+		await Bun.sleep(250);
+	}
 	expect(f.briefs).toHaveLength(1);
 	expect(f.settled()).toMatchObject({
 		outcome: "landed_unverified",
@@ -332,4 +406,41 @@ it("stops a waiting push when a switch goes off", async () => {
 		outcome: "failed",
 		text: expect.stringContaining("no longer both on"),
 	});
+}, 60_000);
+
+it("ends a review that sends the commit back as finished work, and pushes nothing", async () => {
+	const f = fixture({ executor: "opencode" });
+	const g = gitFixture();
+	const work = f.items[0]!;
+	Object.assign(work, {
+		workKind: "coding",
+		metadata: { ...work.metadata, reviewStep: "publish" },
+	});
+	f.config.repo = g.repo;
+	f.deps.pushRetained = async () => {
+		throw new Error("The runner pushed a commit its reviewer refused");
+	};
+	f.control.releaseTurnsImmediately = true;
+	const { workItemId, workVersion, contractVersion, outcomeText } =
+		completedResult(work);
+	f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
+		workItemId,
+		workVersion,
+		contractVersion,
+		outcomeText,
+		outcome: "review_verdict",
+		verdict: "fail",
+		findings: ["Anyone can sign in."],
+	})}`;
+	const runner = f.restart();
+	await runner.tick();
+	await runner.drain();
+	expect(f.briefs[0]).toContain('verdict="fail" and "findings"');
+	const settled = f.events.filter(({ verb }) => verb === "settle");
+	expect(settled).toHaveLength(1);
+	const { args } = settled[0]!;
+	expect(args[args.indexOf("--outcome") + 1]).toBe("succeeded");
+	expect(
+		JSON.parse(args[args.indexOf("--input") + 1]!).metadata.laneResult,
+	).toMatchObject({ verdict: "fail", findings: ["Anyone can sign in."] });
 }, 60_000);

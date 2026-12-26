@@ -64,6 +64,8 @@ export type ReviewVerdict = {
 	suppliedBy?: CheckSupplier;
 	/** The result version the check judged; it must be the one it was opened for. */
 	coversVersion?: string;
+	/** fail only: people are affected by the fault now, so its Fix is urgent. */
+	urgent?: true;
 };
 
 const isoTime = (value: unknown) => {
@@ -117,6 +119,9 @@ export function reviewVerdictOf(
 				}
 			: {}),
 		...(coversVersion ? { coversVersion } : {}),
+		...(verdict === "fail" && laneResult.urgent === true
+			? { urgent: true as const }
+			: {}),
 	};
 }
 

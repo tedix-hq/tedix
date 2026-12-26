@@ -1282,7 +1282,13 @@ describe("machines", () => {
 			"BAD_REQUEST",
 		);
 		const [grant] = (await owner.createGrant(target)).grants;
-		const publishAttempt = {
+		const publishAttempt: {
+			attemptId: string;
+			workItemId: string;
+			workVersion: number;
+			session: string;
+			forReview?: boolean;
+		} = {
 			attemptId: attempt,
 			workItemId: attempt,
 			workVersion: 1,
@@ -1315,6 +1321,24 @@ describe("machines", () => {
 		await owner.revokeGrant({ grantId: publish!.grantId });
 		expect((await publishing()).grants).toEqual([]);
 		await owner.createGrant(publishTarget);
+		// The switches never publish risky Work, but still answer for its review.
+		for (const [risky, usual] of [
+			[
+				"risk_level='high',version=2,admission_spec_revision='risky'",
+				"risk_level='low',version=version+1,admission_spec_revision='usual'",
+			],
+			["review_policy='approval'", "review_policy='none'"],
+			["metadata='{\"destructive\":true}'", "metadata='{}'"],
+		]) {
+			await f.query(`UPDATE work_items SET ${risky} WHERE id=$1`, [attempt]);
+			await f.query("UPDATE work_items SET version=1 WHERE id=$1", [attempt]);
+			expect((await publishing()).grants).toEqual([]);
+			expect(
+				(await publishing({ ...publishAttempt, forReview: true })).grants,
+			).toHaveLength(2);
+			await f.query(`UPDATE work_items SET ${usual} WHERE id=$1`, [attempt]);
+			await f.query("UPDATE work_items SET version=1 WHERE id=$1", [attempt]);
+		}
 		// The runner's last question before a push signs in as the Attempt's own
 		// session. The principal is no enrolled runner here.
 		const session = async (id: string) =>

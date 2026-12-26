@@ -280,6 +280,11 @@ export const ListMachineToolGrantsInputSchema = z.strictObject({
 			workItemId: z.uuid(),
 			workVersion: z.number().int().positive(),
 			session: z.string().min(1).max(300),
+			/**
+			 * Also answer for high and critical risk Work, which the runner never
+			 * publishes: with both switches on, it opens a review instead.
+			 */
+			forReview: z.boolean().optional(),
 		})
 		.optional(),
 	includeInactive: z

@@ -29,7 +29,56 @@ export type PublishAttempt = {
 	workVersion: number;
 	session: string;
 	machine: string;
+	/** For Work the runner never publishes without a review. */
+	forReview?: boolean;
 };
+
+/** Why this Work's commits are always reviewed, whatever they change. */
+export function workNeedsPublishReview(item: {
+	riskLevel?: unknown;
+	reviewPolicy?: unknown;
+	metadata?: Record<string, unknown> | null;
+}): string | undefined {
+	if (item.riskLevel !== "low" && item.riskLevel !== "medium")
+		return `its Work has ${typeof item.riskLevel === "string" ? item.riskLevel : "unknown"} risk`;
+	if (item.reviewPolicy === "approval")
+		return "its Work needs a person's approval";
+	if (item.metadata?.destructive === true)
+		return "its Work deletes or overwrites data";
+	return;
+}
+
+/** Keeps the commit when the run's checkout is removed. */
+export async function keepForReview(
+	repo: string,
+	{ itemId, version }: { itemId: string; version: number },
+) {
+	const commitSha = await gitOutput(repo, ["rev-parse", "HEAD"]);
+	const ref = `refs/lane-evicted/${itemId}-${version}/review-${commitSha.slice(0, 12)}`;
+	await quietGit(repo, ["update-ref", ref, commitSha]);
+	return { commitSha, ref };
+}
+
+/** The published commits of this run; the last one when Git cannot say. */
+export async function publishedCommits(
+	repo: string,
+	landedSha: string,
+	{ session, baseCommit }: { session?: string; baseCommit?: string },
+) {
+	if (!session || !baseCommit) return [landedSha];
+	const listed = await gitOutput(repo, [
+		"rev-list",
+		"--max-count=50",
+		"--fixed-strings",
+		`--grep=Agent-Session: ${session}`,
+		landedSha,
+		`^${baseCommit}`,
+	]).catch(() => "");
+	return [...new Set([landedSha, ...listed.split("\n").filter(Boolean)])].slice(
+		0,
+		50,
+	);
+}
 
 /** Both switches, asked as the Attempt's own session. No answer means off. */
 export async function publishSwitchesOn(
@@ -58,7 +107,7 @@ export async function publishSwitchesOn(
 }
 
 /** What the tedi reads instead of the push instructions. */
-export const assignedLandingBrief = `To land a change in this repository: run the type-check and the focused tests of what you changed, commit, and end your turn. Do not push. After your turn the runner checks your commit in a sandbox, moves it onto the newest origin/main if that causes no conflict, and publishes it in your name. Leave no uncommitted or untracked files. If a check fails or the change conflicts, you get the reason and can fix it on this same Attempt. A change to a sensitive area is not published; the Work then stays open with the reason. When your commit is ready, declare your result as if it were on main: end with outcome=completed, or with outcome=landed_unverified if something can only be confirmed after it is live. If you are not finished, end with outcome=incomplete; the runner then publishes nothing.\n`;
+export const assignedLandingBrief = `To land a change in this repository: run the type-check and the focused tests of what you changed, commit, and end your turn. Do not push. After your turn the runner checks your commit in a sandbox, moves it onto the newest origin/main if that causes no conflict, and publishes it in your name. Leave no uncommitted or untracked files. If a check fails or the change conflicts, you get the reason and can fix it on this same Attempt. A change to a sensitive area, or on Work with high risk, is not published by the runner: another agent reviews it first and publishes it or sends it back with findings, and this Work then continues by itself. When your commit is ready, declare your result as if it were on main: end with outcome=completed, or with outcome=landed_unverified if something can only be confirmed after it is live. If you are not finished, end with outcome=incomplete; the runner then publishes nothing.\n`;
 
 /** The next turn's text after a check failed or the change conflicted. */
 export const publishFollowUp = ({ result, reason }: PublishReport) =>
@@ -165,7 +214,7 @@ export function publishedNote(
 	{ checks = [], rebased }: PublishReport,
 	landedSha: string,
 ) {
-	return `The runner published this change to main for the tedi as ${landedSha}. No agent reviewed it first. These checks passed in a sandbox: ${checks.join(", ")}. ${
+	return `The runner published this change to main for the tedi as ${landedSha}. No agent reviewed it first; a different agent checks it when this Work is handed in. These checks passed in a sandbox: ${checks.join(", ")}. ${
 		rebased
 			? "The runner moved the commits onto a newer origin/main without conflicts and changed nothing else."
 			: "The runner changed nothing in the commits."

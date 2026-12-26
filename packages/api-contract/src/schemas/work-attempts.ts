@@ -27,6 +27,31 @@ export const WorkAttemptCompletionSchema = z.strictObject({
 	expectedWorkItemVersion: z.number().int().positive(),
 });
 
+const CommitShaSchema = z.string().regex(/^[a-f0-9]{40}$/);
+
+/**
+ * What the runner did with the commits of a tedi it publishes for: kept them
+ * for a review by another agent, or pushed them to main without one.
+ */
+export const TediCommitSchema = z.discriminatedUnion("state", [
+	z.strictObject({
+		state: z.literal("needs_review"),
+		commitSha: CommitShaSchema,
+		/** The Git ref in the runner's repository that keeps the commit. */
+		ref: z.string().min(1).max(300),
+		/** The computer whose repository has it. */
+		machine: z.string().trim().min(1).max(200),
+		reason: z.string().trim().min(1).max(2000),
+		/** Checks that already passed on it in the sandbox. */
+		checks: z.array(z.string().max(300)).max(50),
+	}),
+	z.strictObject({
+		state: z.literal("published"),
+		commits: z.array(CommitShaSchema).min(1).max(50),
+	}),
+]);
+export type TediCommit = z.infer<typeof TediCommitSchema>;
+
 const ArtifactsRepositoryNameSchema = z
 	.string()
 	.trim()

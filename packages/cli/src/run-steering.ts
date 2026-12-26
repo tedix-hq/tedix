@@ -26,7 +26,11 @@ import {
 } from "./lane-provider-requests";
 import { RUN_STEP_FLUSH_MS } from "./lane-steps";
 import { routingLabels } from "./lane-dispatch-assignment";
-import { assignedLandingBrief, publishSwitchesOn } from "./assigned-publish";
+import {
+	assignedLandingBrief,
+	publishSwitchesOn,
+	workNeedsPublishReview,
+} from "./assigned-publish";
 import { laneLandingBrief, laneCommitTrailers } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { leaseWritesStopped } from "./runner-leases";
@@ -238,6 +242,7 @@ export async function steerRun(
 				workVersion: receipt.version,
 				session: receipt.session!,
 				machine: machineName,
+				...(workNeedsPublishReview(item) ? { forReview: true } : {}),
 			},
 			receipt.executorKey,
 		);
@@ -258,6 +263,9 @@ export async function steerRun(
 				item.metadata?.reviewVersion,
 				fence,
 			)
+		: undefined;
+	const publishReviewInstruction = receipt.reviewsTediCommit
+		? 'This Work reviews another agent\'s commit. When you published it, end with outcome=completed (or landed_unverified) and commitSha as above. When you send it back, do not push anything: end with outcome=review_verdict, verdict="fail" and "findings" (a list with one entry per problem). That closes this review by itself. Never use outcome=blocked with kind done here.'
 		: undefined;
 	const verificationInstruction =
 		"For a fault in this runner itself, report capability 'runner:expired-sign-in', 'runner:missing-checkout' or 'runner:credential-store-version' as applicable. A later success on this lane clears that handoff. Name the specific provider or project instead for missing external access. " +
@@ -288,6 +296,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		localResearch
 			? localResultInstruction
 			: (checkResultInstruction ?? standardResultInstruction),
+		...(publishReviewInstruction ? [publishReviewInstruction] : []),
 		...(taskContract
 			? [
 					taskOutputInstruction(

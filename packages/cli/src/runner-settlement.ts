@@ -160,6 +160,7 @@ export class RunnerSettlement {
 			["failed", "cancelled"].includes(receipt.outcome ?? "") &&
 			!receipt.settlementRevisionConflict &&
 			receipt.laneResult?.outcome !== "blocked" &&
+			receipt.tediCommit?.state !== "needs_review" &&
 			!receipt.repoFree
 		) {
 			if (!(await recoverLandedCommits(this.host, receipt, path, lease)))

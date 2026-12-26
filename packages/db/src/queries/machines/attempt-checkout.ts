@@ -1,4 +1,4 @@
-import { and, eq, getColumns, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, getColumns, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -95,6 +95,8 @@ export async function listPublishAttemptGrants(
 		/** Only an Attempt this session carries out. */
 		executorSessionId?: string;
 		tediId?: string;
+		/** Any risk: the switches then decide on a review, never on publishing. */
+		forReview?: boolean;
 	},
 ) {
 	const grants = machineToolGrants;
@@ -152,7 +154,14 @@ export async function listPublishAttemptGrants(
 				eq(workItems.id, params.workItemId),
 				eq(workItems.version, params.workVersion),
 				eq(workItems.disposition, "accepted"),
-				inArray(workItems.riskLevel, ["low", "medium"]),
+				// Anything else is reviewed by another agent before it is published.
+				params.forReview
+					? undefined
+					: and(
+							inArray(workItems.riskLevel, ["low", "medium"]),
+							ne(workItems.reviewPolicy, "approval"),
+							sql`${jsonRead(workItems.metadata, ["destructive"], "boolean")} IS NOT TRUE`,
+						),
 				eq(externalAgentSessions.status, "active"),
 				eq(externalAgentSessions.externalSessionKey, params.session),
 				eq(externalAgentSessions.harness, "tedi"),

@@ -114,6 +114,11 @@ export async function prepareAndRun(
 		nativeResumeCount: previous?.nativeResumeCount,
 		admissionState: previous?.admissionState ?? "not_sent",
 		liveCheckouts: previous?.liveCheckouts,
+		// A run that ended before its settlement was accepted still published.
+		...(previous?.itemId === candidate.id &&
+		previous.tediCommit?.state === "published"
+			? { tediCommit: previous.tediCommit }
+			: {}),
 		...retainedCheckout(
 			runner.directory,
 			candidate,
@@ -139,6 +144,7 @@ export async function prepareAndRun(
 					pushConflictFollowUps: adopted.pushConflictFollowUps,
 					runnerPublishes: adopted.runnerPublishes,
 					publishFollowUps: adopted.publishFollowUps,
+					tediCommit: adopted.tediCommit,
 					resultCorrectionRequested: adopted.resultCorrectionRequested,
 					taskOutputCorrectionRequested: adopted.taskOutputCorrectionRequested,
 					unfinishedTurnFollowUp: adopted.unfinishedTurnFollowUp,

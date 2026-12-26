@@ -40,6 +40,8 @@ export function checkBrief(
 		priorVersion?: string;
 		posted?: readonly ReviewFinding[];
 		evidence?: string;
+		/** Commits a runner put on main before any agent reviewed them. */
+		published?: { tedis: string[]; commits: string[] };
 	},
 ) {
 	const round = parent.reviewRound + 1;
@@ -49,6 +51,11 @@ export function checkBrief(
 			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"}. ${CHECK_DEPLOY_SURFACES} This check then waits, with no runs, until that surface carries the commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
 			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
 	];
+	if (params.published)
+		lines.push(`Nobody reviewed this change before it was published. The runner pushed ${params.published.commits.join(", ")}, written by the tedi ${params.published.tedis.join(", ")}, after automatic checks only. You are the first other agent to look at it, so do both:
+- Read the whole diff and compare it with the accepted outcome: what is missing, and what does it change that the Work did not ask for?
+- Use it the way a person would, not only through its tests. Start it, stop it and start it again; use data that already exists; rename or change something a person can change, then start it once more. Automatic checks passed on a change that never started again after someone renamed the sample workspace.
+If people are affected by a fault right now, add "urgent": true to your fail verdict.`);
 	if (parent.metadata?.shipAndVerify)
 		lines.push(`Live acceptance on ${parent.metadata.shipAndVerify}: ${parent.acceptanceContract?.doneLooksLike}
 On every round, verify the serving revision contains all delivered commits and exercise that behavior in production using authorized access. For pass or fail, include coversVersion and start evidence with "Live <full serving SHA>; Action: <what you did>; Observed: <what happened>", naming the full SHA the surface served while you exercised it. A release newer than the one that started this Check is fine when it contains the delivered commits. Deployment alone, CI, local tests and the maker's report cannot prove behavior. Return cannot_judge for missing access or proof. Fail only for a reproduced discrepancy in this outcome.`);

@@ -12,6 +12,7 @@ import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
 import { createWorkItem } from "./work-item-create";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
 import { awaitsEscalatedReviewDecision } from "./hand-in";
+import { publishedWithoutReview } from "./published-without-review";
 import { getWorkRunBlockWait } from "./run-block-waits";
 import {
 	ownerOnlyCompletionProblem,
@@ -137,6 +138,12 @@ export async function settleLapsedChecks(
 			openStep?.metadata?.reviewStep === "check" &&
 			!escalated &&
 			!overdue
+		)
+			continue;
+		// Nobody reviewed this published change, so its Check stays owed.
+		if (
+			publishedWithoutReview(item) &&
+			openStep?.metadata?.reviewStep === "check"
 		)
 			continue;
 		if (openStep) {

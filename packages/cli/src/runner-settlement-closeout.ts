@@ -93,6 +93,10 @@ export async function closeoutAttempt(
 		JSON.stringify({
 			...(settlement ? { settlement } : {}),
 			...(sentComplete ? { complete: sentComplete } : {}),
+			// Only a tedi has commits that the runner publishes.
+			...(receipt.tediCommit && receipt.session?.startsWith("tedi:")
+				? { tediCommit: receipt.tediCommit }
+				: {}),
 			metadata: {
 				...settlementMetadata(receipt, failureClass, runnerChanges),
 				...(task.taskResult ? { taskResult: task.taskResult } : {}),

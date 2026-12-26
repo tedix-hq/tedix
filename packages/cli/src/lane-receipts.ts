@@ -13,7 +13,10 @@ import type * as z from "zod";
 import type { verifyExistingLaneResult } from "./lane-result-ci-recovery";
 import type { verifyRepositoryLaneResult } from "./lane-result";
 import type { LaneResult } from "./lane-result-schema";
-import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
+import type {
+	TediCommit,
+	WorkAttemptSchema,
+} from "@tedix/api-contract/schemas/work-attempts";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { runnerPlanUsage } from "./lane-budget";
 import type { SubscriptionUsage } from "./lane-attempt-pricing";
@@ -29,6 +32,14 @@ import type {
 	RunnerFailure,
 	tediLaneTurnReceiptSchema,
 } from "./lane-receipt-schema";
+
+/** A review that sends the commit back is a finished run without a commit. */
+export const sendsCommitBack = (
+	receipt: Pick<Receipt, "reviewsTediCommit" | "laneResult">,
+) =>
+	!!receipt.reviewsTediCommit &&
+	receipt.laneResult?.outcome === "review_verdict" &&
+	receipt.laneResult.verdict === "fail";
 
 export type WorkAttempt = z.infer<typeof WorkAttemptSchema>;
 
@@ -194,6 +205,10 @@ export interface Receipt {
 	runnerPublishes?: boolean;
 	/** How often a commit the runner could not publish went back to the tedi. */
 	publishFollowUps?: number;
+	/** This run reviews a tedi's commit and publishes it or sends it back. */
+	reviewsTediCommit?: boolean;
+	/** What the runner did with the tedi's commits; the settlement reports it. */
+	tediCommit?: TediCommit;
 	/** The Work already says that the runner published this change. */
 	publishNoted?: boolean;
 	resultCorrectionRequested?: boolean;
