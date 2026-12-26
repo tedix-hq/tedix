@@ -416,38 +416,44 @@ export function ChatImportApp({
 								if (file) void chooseFile(file);
 							}}
 						/>
-						<Text role="caption" tone="secondary">
-							For ChatGPT or Claude, request a data export (
-							<Link
-								href={CHATGPT_EXPORT_HELP}
-								target="_blank"
-								rel="noreferrer noopener"
-							>
-								ChatGPT steps
-							</Link>
-							,{" "}
-							<Link
-								href={CLAUDE_EXPORT_HELP}
-								target="_blank"
-								rel="noreferrer noopener"
-							>
-								Claude steps
-							</Link>
-							) and choose the .zip you receive. The conversations .json file
-							inside it works too.
-						</Text>
-						<Text role="caption" tone="secondary">
-							For Claude Code or Codex, choose one .jsonl file. On Mac, press
-							⌘⇧G in the file picker and enter ~/.claude/projects or
-							~/.codex/sessions.
-						</Text>
-						<T3ChatImportHelp />
-						<Text role="caption" tone="secondary">
-							Files are read on this device. Choose a conversation you imported
-							before to open that chat, or to add the messages that are new in
-							the file. Tedix finds the chat by the ID the conversation has in
-							ChatGPT, Claude or {chatImportProviderName(T3_CHAT_PROVIDER)}.
-						</Text>
+						{/* Once the file is read, the list takes the place of the steps. */}
+						{!chatExport && (
+							<>
+								<Text role="caption" tone="secondary">
+									For ChatGPT or Claude, request a data export (
+									<Link
+										href={CHATGPT_EXPORT_HELP}
+										target="_blank"
+										rel="noreferrer noopener"
+									>
+										ChatGPT steps
+									</Link>
+									,{" "}
+									<Link
+										href={CLAUDE_EXPORT_HELP}
+										target="_blank"
+										rel="noreferrer noopener"
+									>
+										Claude steps
+									</Link>
+									) and choose the .zip you receive. The conversations .json
+									file inside it works too.
+								</Text>
+								<Text role="caption" tone="secondary">
+									For Claude Code or Codex, choose one .jsonl file. On Mac,
+									press ⌘⇧G in the file picker and enter ~/.claude/projects or
+									~/.codex/sessions.
+								</Text>
+								<T3ChatImportHelp />
+								<Text role="caption" tone="secondary">
+									Files are read on this device. Choose a conversation you
+									imported before to open that chat, or to add the messages that
+									are new in the file. Tedix finds the chat by the ID the
+									conversation has in ChatGPT, Claude or{" "}
+									{chatImportProviderName(T3_CHAT_PROVIDER)}.
+								</Text>
+							</>
+						)}
 						{readingFile ? (
 							<LoadingArea
 								className="h-16"
