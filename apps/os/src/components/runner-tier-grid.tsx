@@ -75,7 +75,12 @@ export function TierProviderGridSection({
 									    the Settings column at desktop widths. */}
 									<div className="grid min-w-40 gap-0.5 whitespace-normal py-2">
 										<span>{TIER_LABELS[tier]}</span>
-										<Text as="span" role="caption" tone="secondary">
+										<Text
+											as="span"
+											role="caption"
+											tone="secondary"
+											weight="normal"
+										>
 											{TIER_DESCRIPTIONS[tier]}
 										</Text>
 									</div>

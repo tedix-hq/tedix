@@ -21,14 +21,8 @@ import { useState } from "react";
 import { TypedConfirmDialog } from "@/components/typed-confirm-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardAction,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+import { SettingsSection } from "@/components/kumo/page";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { OS_LAUNCHER_ORIGIN } from "@/account/launcher-routing";
 import { getAuthenticatedOsApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -104,59 +98,63 @@ export function DangerZone({
 	};
 
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle className="text-kumo-danger">Danger zone</CardTitle>
-				<CardDescription>
-					Retire this organization while retaining its durable worker memory for
-					recovery or an explicitly authorized later purge.
-				</CardDescription>
-				<CardAction>
+		<SettingsSection heading="Danger zone">
+			<SettingsRows>
+				<SettingsRow
+					className="sm:items-start sm:py-4"
+					title="Retire this organization"
+					description={
+						<>
+							<p>
+								Tedis keep their saved memory, so it can be recovered or deleted
+								later with explicit approval.
+							</p>
+							<ul className="mt-2 ml-4 list-disc space-y-1">
+								<li>All apps will be disabled</li>
+								<li>All team members will lose access</li>
+								<li>All tedis will be retired and their memory retained</li>
+								<li>Active subscriptions will be cancelled</li>
+							</ul>
+						</>
+					}
+				>
 					<Button variant="destructive" onClick={handleDeleteWithStepUp}>
 						Retire organization
 					</Button>
-				</CardAction>
-			</CardHeader>
-			<CardContent className="space-y-4">
-				<ul className="ml-4 list-disc space-y-1 text-kumo-subtle">
-					<li>All apps will be disabled</li>
-					<li>All team members will lose access</li>
-					<li>All tedis will be retired and their memory retained</li>
-					<li>Active subscriptions will be cancelled</li>
-				</ul>
+				</SettingsRow>
+			</SettingsRows>
 
-				{failure && !isOpen ? (
-					<Alert variant="destructive">
-						<AlertTitle>The organization was not retired</AlertTitle>
-						<AlertDescription>{failure}</AlertDescription>
-					</Alert>
-				) : null}
+			{failure && !isOpen ? (
+				<Alert variant="destructive">
+					<AlertTitle>The organization was not retired</AlertTitle>
+					<AlertDescription>{failure}</AlertDescription>
+				</Alert>
+			) : null}
 
-				<StepUpDialog />
+			<StepUpDialog />
 
-				<TypedConfirmDialog
-					open={isOpen}
-					onOpenChange={handleOpenChange}
-					title="Retire organization?"
-					description="Everyone will lose access to this organization. Tedix will disable its apps and retire its tedis, but keep their saved memory."
-					expectedName={organizationName}
-					nameLabel="Organization name"
-					confirmLabel="Retire organization"
-					pendingLabel="Retiring…"
-					destructive
-					isPending={deleteMutation.isPending}
-					error={failure}
-					onConfirm={() => {
-						if (!steppedUpToken) {
-							setFailure("Re-authentication expired. Please start over.");
-							setIsOpen(false);
-							return;
-						}
-						setFailure(null);
-						deleteMutation.mutate({ steppedUpToken });
-					}}
-				/>
-			</CardContent>
-		</Card>
+			<TypedConfirmDialog
+				open={isOpen}
+				onOpenChange={handleOpenChange}
+				title="Retire organization?"
+				description="Everyone will lose access to this organization. Tedix will disable its apps and retire its tedis, but keep their saved memory."
+				expectedName={organizationName}
+				nameLabel="Organization name"
+				confirmLabel="Retire organization"
+				pendingLabel="Retiring…"
+				destructive
+				isPending={deleteMutation.isPending}
+				error={failure}
+				onConfirm={() => {
+					if (!steppedUpToken) {
+						setFailure("Re-authentication expired. Please start over.");
+						setIsOpen(false);
+						return;
+					}
+					setFailure(null);
+					deleteMutation.mutate({ steppedUpToken });
+				}}
+			/>
+		</SettingsSection>
 	);
 }

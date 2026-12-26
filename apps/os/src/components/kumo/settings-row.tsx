@@ -16,7 +16,7 @@ export function SettingsRows({
 	return (
 		<Card
 			className={cn(
-				"gap-0 divide-y divide-kumo-line overflow-visible p-0!",
+				"gap-0 divide-y divide-kumo-hairline overflow-visible p-0!",
 				className,
 			)}
 			{...props}
@@ -24,6 +24,10 @@ export function SettingsRows({
 	);
 }
 
+/**
+ * A lone switch stays beside its title on phones; other controls stack. The
+ * switch renders a hidden checkbox after itself, hence `nth-last-child(2)`.
+ */
 export function SettingsRow({
 	icon,
 	title,
@@ -52,8 +56,8 @@ export function SettingsRow({
 			className={cn(
 				"items-start px-4 py-4 sm:items-center sm:py-3",
 				icon
-					? "grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto]"
-					: "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]",
+					? "grid-cols-[2.25rem_minmax(0,1fr)] has-[>[data-slot=setting-row-control]>[role=switch]:first-child:nth-last-child(2)]:grid-cols-[2.25rem_minmax(0,1fr)_auto] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto]"
+					: "grid-cols-1 has-[>[data-slot=setting-row-control]>[role=switch]:first-child:nth-last-child(2)]:grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto]",
 				className,
 			)}
 			data-slot="setting-row"
@@ -78,8 +82,9 @@ export function SettingsRow({
 			{children ? (
 				<GridItem
 					className={cn(
-						"max-w-full justify-self-stretch sm:col-span-1 sm:shrink-0 sm:justify-self-end",
-						icon && "col-start-2 sm:col-start-3",
+						"max-w-full justify-self-stretch [&>[role=switch]]:align-middle sm:col-span-1 sm:shrink-0 sm:justify-self-end",
+						icon &&
+							"col-start-2 has-[>[role=switch]:first-child:nth-last-child(2)]:col-start-3 sm:col-start-3",
 					)}
 					data-slot="setting-row-control"
 				>

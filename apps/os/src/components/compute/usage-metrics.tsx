@@ -112,16 +112,17 @@ export function UsageMetrics({
 						label="Unpriced runs"
 						value={formatCount(unpriced)}
 						description={
-							summary.runs > 0 ? (
+							summary.runs === 0 ? undefined : unpriced === 0 ? (
+								`${formatPercent(0)} of runs unpriced`
+							) : (
 								<Button
 									variant="link"
 									className="h-auto p-0 type-tedix-label"
-									disabled={unpriced === 0}
 									onClick={() => openDetail("unpriced")}
 								>
 									{formatPercent(unpriced / summary.runs)} of runs unpriced
 								</Button>
-							) : undefined
+							)
 						}
 					/>
 					<MetricItem

@@ -8,10 +8,12 @@ import {
 import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
-import { LoadError } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Input } from "@/components/kumo/input";
-import { SectionTitle } from "@/components/kumo/page";
+import { SettingsSection } from "@/components/kumo/page";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Skeleton } from "@/components/kumo/skeleton";
+import { Switch } from "@/components/kumo/switch";
 import { formatNumber } from "@/lib/format";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -62,6 +64,8 @@ const numericFields = [
 	},
 ] as const;
 
+const FIELD_LABEL_CLASS = "font-medium text-kumo-default type-tedix-body";
+
 function SettingsFormSkeleton() {
 	return (
 		<div
@@ -72,24 +76,28 @@ function SettingsFormSkeleton() {
 		>
 			<Skeleton className="h-5 w-64" />
 			<div className="space-y-2">
-				<span>Risk levels eligible for automatic acceptance</span>
+				<span className={FIELD_LABEL_CLASS}>
+					Risk levels eligible for automatic acceptance
+				</span>
 				<div className="flex gap-4">
 					<Skeleton className="h-5 w-20" />
 					<Skeleton className="h-5 w-20" />
 				</div>
 			</div>
 			<div className="space-y-2">
-				<span>Work kinds eligible for automatic decisions</span>
+				<span className={FIELD_LABEL_CLASS}>
+					Work kinds eligible for automatic decisions
+				</span>
 				<div className="flex flex-wrap gap-4">
 					{WorkItemKindSchema.options.map((kind) => (
 						<Skeleton key={kind} className="h-5 w-20" />
 					))}
 				</div>
 			</div>
-			<div className="grid gap-3 sm:grid-cols-2">
+			<div className="grid gap-4 sm:grid-cols-2">
 				{numericFields.map(({ key, label }) => (
-					<div key={key} className="grid gap-1">
-						{label}
+					<div key={key} className="grid gap-2">
+						<span className={FIELD_LABEL_CLASS}>{label}</span>
 						<Skeleton className="h-9" />
 					</div>
 				))}
@@ -133,12 +141,11 @@ export function WorkProposalTriageSettingsApp({
 		valid.success ? [] : valid.error.issues.map((issue) => issue.path[0]),
 	);
 	return (
-		<section className="space-y-4" aria-label="Work proposal triage">
-			<SectionTitle>Work proposal triage</SectionTitle>
-			<p>
-				Tedix reviews proposals and accepts eligible work for runners. High and
-				critical risk proposals go to the owner for a decision.
-			</p>
+		<SettingsSection
+			aria-label="Work proposal triage"
+			heading="Work proposal triage"
+			description="Tedix reviews proposals and accepts eligible work for runners. High and critical risk proposals go to the owner for a decision."
+		>
 			{organization.isPending ? (
 				<SettingsFormSkeleton />
 			) : organization.isError ? (
@@ -157,60 +164,70 @@ export function WorkProposalTriageSettingsApp({
 					}}
 				>
 					<fieldset disabled={save.isPending} className="space-y-4">
-						<Checkbox
-							label="Judge proposals automatically"
-							disabled={save.isPending}
-							checked={policy.enabled}
-							onCheckedChange={(checked) => update({ enabled: checked })}
-						/>
-						<fieldset className="space-y-2">
-							<legend>Risk levels eligible for automatic acceptance</legend>
-							{(["low", "medium"] as const).map((risk) => (
-								<Checkbox
-									key={risk}
-									label={<span className="capitalize">{risk}</span>}
-									className="mr-4"
+						<SettingsRows>
+							<SettingsRow title="Judge proposals automatically">
+								<Switch
+									aria-label="Judge proposals automatically"
 									disabled={save.isPending}
-									checked={policy.autoStartRisks.includes(risk)}
-									onCheckedChange={(checked) =>
-										update({
-											autoStartRisks: checked
-												? [...policy.autoStartRisks, risk]
-												: policy.autoStartRisks.filter(
-														(level) => level !== risk,
-													),
-										})
-									}
+									checked={policy.enabled}
+									onCheckedChange={(checked) => update({ enabled: checked })}
 								/>
-							))}
+							</SettingsRow>
+						</SettingsRows>
+						<fieldset>
+							<legend className={`mb-2 ${FIELD_LABEL_CLASS}`}>
+								Risk levels eligible for automatic acceptance
+							</legend>
+							<div className="flex flex-wrap gap-x-4 gap-y-2">
+								{(["low", "medium"] as const).map((risk) => (
+									<Checkbox
+										key={risk}
+										label={<span className="capitalize">{risk}</span>}
+										disabled={save.isPending}
+										checked={policy.autoStartRisks.includes(risk)}
+										onCheckedChange={(checked) =>
+											update({
+												autoStartRisks: checked
+													? [...policy.autoStartRisks, risk]
+													: policy.autoStartRisks.filter(
+															(level) => level !== risk,
+														),
+											})
+										}
+									/>
+								))}
+							</div>
 						</fieldset>
-						<fieldset className="space-y-2">
-							<legend>Work kinds eligible for automatic decisions</legend>
-							{WorkItemKindSchema.options.map((kind) => (
-								<Checkbox
-									key={kind}
-									label={<span className="capitalize">{kind}</span>}
-									className="mr-4"
-									disabled={save.isPending}
-									checked={policy.workKinds.includes(kind)}
-									onCheckedChange={(checked) =>
-										update({
-											workKinds: checked
-												? [...policy.workKinds, kind]
-												: policy.workKinds.filter((value) => value !== kind),
-										})
-									}
-								/>
-							))}
+						<fieldset>
+							<legend className={`mb-2 ${FIELD_LABEL_CLASS}`}>
+								Work kinds eligible for automatic decisions
+							</legend>
+							<div className="flex flex-wrap gap-x-4 gap-y-2">
+								{WorkItemKindSchema.options.map((kind) => (
+									<Checkbox
+										key={kind}
+										label={<span className="capitalize">{kind}</span>}
+										disabled={save.isPending}
+										checked={policy.workKinds.includes(kind)}
+										onCheckedChange={(checked) =>
+											update({
+												workKinds: checked
+													? [...policy.workKinds, kind]
+													: policy.workKinds.filter((value) => value !== kind),
+											})
+										}
+									/>
+								))}
+							</div>
 						</fieldset>
-						<div className="grid gap-3 sm:grid-cols-2">
+						<div className="grid gap-4 sm:grid-cols-2">
 							{numericFields.map(({ key, label, min, max, step }) => {
 								const invalid = invalidKeys.has(key);
 								const errorId = `triage-${key}-error`;
 								const whole = step === 1;
 								return (
-									<label key={key} className="grid gap-1">
-										{label}
+									<label key={key} className="grid content-start gap-2">
+										<span className={FIELD_LABEL_CLASS}>{label}</span>
 										<Input
 											type="number"
 											min={min}
@@ -245,25 +262,31 @@ export function WorkProposalTriageSettingsApp({
 							})}
 						</div>
 					</fieldset>
-					<Button
-						type="submit"
-						disabled={!draft || !valid.success || save.isPending}
-					>
-						Save proposal settings
-					</Button>
 					{save.isError ? (
-						<p role="alert">
-							{errorMessage(
-								save.error,
-								"Proposal settings could not be saved.",
-							)}
-						</p>
+						<Alert variant="destructive">
+							<AlertDescription>
+								{errorMessage(
+									save.error,
+									"Proposal settings could not be saved.",
+								)}
+							</AlertDescription>
+						</Alert>
 					) : null}
-					{save.isSuccess ? (
-						<p role="status">Proposal settings saved.</p>
-					) : null}
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							type="submit"
+							disabled={!draft || !valid.success || save.isPending}
+						>
+							Save proposal settings
+						</Button>
+						{save.isSuccess ? (
+							<p role="status" className="text-kumo-subtle type-tedix-body">
+								Proposal settings saved.
+							</p>
+						) : null}
+					</div>
 				</form>
 			)}
-		</section>
+		</SettingsSection>
 	);
 }

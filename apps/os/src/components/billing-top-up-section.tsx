@@ -60,7 +60,7 @@ export function BillingTopUpSection({ isTest }: { isTest: boolean }) {
 						title="No credit packs are on sale right now."
 					/>
 				) : (
-					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 						{packsQuery.data.map((pack: CreditTopUpPack) => (
 							<Surface className="flex flex-col p-4" key={pack.packKey}>
 								<Text weight="medium">{formatCredits(pack.credits)}</Text>

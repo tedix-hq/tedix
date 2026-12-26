@@ -22,7 +22,9 @@ export function WidgetTediSelection({
 	];
 	return (
 		<fieldset className="grid gap-3" disabled={disabled}>
-			<legend className="type-tedix-label font-medium">Selectable tedis</legend>
+			<legend className="mb-1 font-medium type-tedix-body">
+				Selectable tedis
+			</legend>
 			<Text role="body" tone="secondary">
 				Choose which tedis appear in the widget. Switching starts a separate
 				conversation.

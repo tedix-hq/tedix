@@ -51,7 +51,7 @@ export function RoutingModeApp() {
 			<TabsContent value="rules">
 				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="rules" />
 			</TabsContent>
-			<TabsContent value="preferences" className="space-y-6">
+			<TabsContent value="preferences" className="space-y-8">
 				<ListState
 					query={state}
 					label="routing mode"
@@ -86,7 +86,7 @@ export function RoutingModeApp() {
 					)}
 				</ListState>
 			</TabsContent>
-			<TabsContent value="results" className="space-y-6">
+			<TabsContent value="results" className="space-y-8">
 				<ListState
 					query={state}
 					label="routing mode"

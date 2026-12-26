@@ -280,69 +280,71 @@ export function RunnerPolicyPanel({
 						<Link href={settingsPagePath("models")}>Providers</Link>.
 					</Text>
 
-					<TierProviderGridSection
-						policy={activePolicy}
-						providers={gridProviders}
-						canEdit={canEdit}
-						busy={saveMutation.isPending}
-						onEditCell={(provider, tier) => {
-							setEditorTarget({ provider, tier });
-							setEditorOpen(true);
-						}}
-					/>
+					<div className="mt-3 grid min-w-0 gap-tedix-section">
+						<TierProviderGridSection
+							policy={activePolicy}
+							providers={gridProviders}
+							canEdit={canEdit}
+							busy={saveMutation.isPending}
+							onEditCell={(provider, tier) => {
+								setEditorTarget({ provider, tier });
+								setEditorOpen(true);
+							}}
+						/>
 
-					<ClefAndFallbackSection
-						policy={activePolicy}
-						canEdit={canEdit}
-						busy={saveMutation.isPending}
-						onMoveRoute={(tier, fromIndex, toIndex) =>
-							commitPolicy(
-								moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),
-								{
-									summary: `Reordered ${TIER_LABELS[tier].toLowerCase()} fallback order`,
-								},
-							)
-						}
-					/>
+						<ClefAndFallbackSection
+							policy={activePolicy}
+							canEdit={canEdit}
+							busy={saveMutation.isPending}
+							onMoveRoute={(tier, fromIndex, toIndex) =>
+								commitPolicy(
+									moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),
+									{
+										summary: `Reordered ${TIER_LABELS[tier].toLowerCase()} fallback order`,
+									},
+								)
+							}
+						/>
 
-					<SupervisionDefaultsSection
-						policy={activePolicy}
-						canEdit={canEdit}
-						canEditMachineWrites={canEditMachineWrites}
-						busy={saveMutation.isPending}
-						onMachineWritesChange={(allow) =>
-							commitPolicy({
-								...activePolicy,
-								machineWriteMode: allow ? "allow" : "off",
-							})
-						}
-						onUpdate={(next, onSaved) =>
-							commitPolicy(
-								updateOrganizationSupervisionSettings(activePolicy, next),
-								undefined,
-								onSaved,
-							)
-						}
-					/>
+						<SupervisionDefaultsSection
+							policy={activePolicy}
+							canEdit={canEdit}
+							canEditMachineWrites={canEditMachineWrites}
+							busy={saveMutation.isPending}
+							onMachineWritesChange={(allow) =>
+								commitPolicy({
+									...activePolicy,
+									machineWriteMode: allow ? "allow" : "off",
+								})
+							}
+							onUpdate={(next, onSaved) =>
+								commitPolicy(
+									updateOrganizationSupervisionSettings(activePolicy, next),
+									undefined,
+									onSaved,
+								)
+							}
+						/>
 
-					<WorkModelPinsSection
-						policy={activePolicy}
-						workTitles={workTitles}
-						canEdit={canEdit}
-						busy={saveMutation.isPending}
-						onAddPin={(pin, onSaved) =>
-							commitPolicy(
-								addWorkModelPin(activePolicy, pin),
-								undefined,
-								onSaved,
-							)
-						}
-						onRemovePin={(workItemId, executor) =>
-							commitPolicy(
-								removeWorkModelPin(activePolicy, workItemId, executor),
-							)
-						}
-					/>
+						<WorkModelPinsSection
+							policy={activePolicy}
+							workTitles={workTitles}
+							canEdit={canEdit}
+							busy={saveMutation.isPending}
+							onAddPin={(pin, onSaved) =>
+								commitPolicy(
+									addWorkModelPin(activePolicy, pin),
+									undefined,
+									onSaved,
+								)
+							}
+							onRemovePin={(workItemId, executor) =>
+								commitPolicy(
+									removeWorkModelPin(activePolicy, workItemId, executor),
+								)
+							}
+						/>
+					</div>
 
 					<CellEditorDialog
 						open={editorOpen}

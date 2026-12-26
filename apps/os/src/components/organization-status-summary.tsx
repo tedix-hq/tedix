@@ -5,6 +5,7 @@ import { AdminScheduleHealth } from "@/components/admin-schedule-health";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
 import { Collection, SettingsSection } from "@/components/kumo/page";
+import { SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { ListState } from "@/components/list-state";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
@@ -29,7 +30,7 @@ function StatusRow({
 	return (
 		<Link
 			variant="collection"
-			className="flex w-full min-w-0 gap-3! px-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-2!"
+			className="flex w-full min-w-0 gap-3! rounded-none! px-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-2!"
 			href={to}
 		>
 			<div className="min-w-0 flex-1">
@@ -176,23 +177,25 @@ export function OrganizationStatusSummary() {
 					description="What needs attention in this organization."
 					aria-label="Status"
 				>
-					<Collection aria-label="Status">
-						{rows.map(({ title, to, status, query }) => (
-							<li key={to}>
-								<ListState
-									query={query}
-									label={title.toLowerCase()}
-									rows={1}
-									isEmpty={false}
-									empty={null}
-								>
-									{status ? (
-										<StatusRow title={title} to={to} status={status} />
-									) : null}
-								</ListState>
-							</li>
-						))}
-					</Collection>
+					<SettingsRows className="overflow-hidden">
+						<Collection appearance="inline" aria-label="Status">
+							{rows.map(({ title, to, status, query }) => (
+								<li key={to}>
+									<ListState
+										query={query}
+										label={title.toLowerCase()}
+										rows={1}
+										isEmpty={false}
+										empty={null}
+									>
+										{status ? (
+											<StatusRow title={title} to={to} status={status} />
+										) : null}
+									</ListState>
+								</li>
+							))}
+						</Collection>
+					</SettingsRows>
 				</SettingsSection>
 			) : null}
 			{authority?.permissions.includes("platform:admin") ? (

@@ -8,6 +8,7 @@ import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { cn } from "@/lib/utils";
 
 const ACCEPTED_TYPES = [
 	"image/png",
@@ -50,11 +51,14 @@ export function OrganizationLogoUpload({
 	organizationId,
 	currentImageUrl,
 	fallbackText,
+	title,
 	onChanged,
 }: {
 	organizationId: string;
 	currentImageUrl?: string | null;
 	fallbackText?: string;
+	/** Names the organization beside its logo when the control is a list row. */
+	title?: string;
 	onChanged: () => void;
 }) {
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -116,9 +120,11 @@ export function OrganizationLogoUpload({
 		<div className="space-y-2">
 			<div className="flex flex-wrap items-center gap-3">
 				<Avatar
-					className={
-						isPending ? "size-16 shrink-0 opacity-60" : "size-16 shrink-0"
-					}
+					className={cn(
+						title ? "size-10" : "size-16",
+						"shrink-0",
+						isPending && "opacity-60",
+					)}
 				>
 					{displayUrl ? (
 						<AvatarImage src={displayUrl} alt={fallbackText || "Logo"} />
@@ -133,6 +139,11 @@ export function OrganizationLogoUpload({
 						)}
 					</AvatarFallback>
 				</Avatar>
+				{title ? (
+					<Text as="p" className="min-w-32 flex-1 wrap-anywhere">
+						{title}
+					</Text>
+				) : null}
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
 					<Button
 						type="button"

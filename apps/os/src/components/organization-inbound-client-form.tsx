@@ -50,16 +50,18 @@ export function OrganizationInboundClientForm({
 
 	return (
 		<div className="space-y-3">
-			<Text as="h3" role="body" weight="medium">
-				Add an app by its ID
-			</Text>
-			<Text role="label" tone="secondary">
-				Apps that publish their identity at a web address can stay on the list.
-				Other apps register themselves on the fly, so they can only be allowed
-				until a date you choose.
-			</Text>
+			<div className="grid gap-1">
+				<Text as="h3" role="body" weight="medium">
+					Add an app by its ID
+				</Text>
+				<Text role="label" tone="secondary">
+					Apps that publish their identity at a web address can stay on the
+					list. Other apps register themselves on the fly, so they can only be
+					allowed until a date you choose.
+				</Text>
+			</div>
 			<div className="grid gap-3 sm:grid-cols-2">
-				<div className="space-y-1 sm:col-span-2">
+				<div className="grid gap-2 sm:col-span-2">
 					<Label htmlFor={`${id}-client`}>App ID or address</Label>
 					<Input
 						id={`${id}-client`}
@@ -72,7 +74,7 @@ export function OrganizationInboundClientForm({
 						}
 					/>
 				</div>
-				<div className="space-y-1">
+				<div className="grid min-w-0 content-start gap-2">
 					<Label htmlFor={`${id}-server`}>Connects through</Label>
 					{servers.length > 0 ? (
 						<Select
@@ -82,7 +84,11 @@ export function OrganizationInboundClientForm({
 								if (value) setDraft({ ...draft, mcpServerId: String(value) });
 							}}
 						>
-							<SelectTrigger id={`${id}-server`} aria-label="Connects through">
+							<SelectTrigger
+								id={`${id}-server`}
+								aria-label="Connects through"
+								className="w-full"
+							>
 								<SelectValue>
 									{servers.find(
 										([value]) => value === draft.mcpServerId,
@@ -110,7 +116,7 @@ export function OrganizationInboundClientForm({
 						/>
 					)}
 				</div>
-				<div className="space-y-1">
+				<div className="grid min-w-0 content-start gap-2">
 					<Label htmlFor={`${id}-expires`}>
 						{draftNeedsExpiry ? "Allow until" : "Allow until (optional)"}
 					</Label>
@@ -122,7 +128,7 @@ export function OrganizationInboundClientForm({
 						onChange={(expiresOn) => setDraft({ ...draft, expiresOn })}
 					/>
 				</div>
-				<div className="space-y-1 sm:col-span-2">
+				<div className="grid gap-2 sm:col-span-2">
 					<Label htmlFor={`${id}-note`}>Why (optional)</Label>
 					<Input
 						id={`${id}-note`}

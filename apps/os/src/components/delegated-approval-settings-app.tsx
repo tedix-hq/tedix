@@ -6,8 +6,7 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { Button } from "@/components/kumo/button";
-import { LoadError } from "@/components/kumo/alert";
-import { Label } from "@/components/kumo/label";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import {
 	Select,
 	SelectContent,
@@ -17,7 +16,8 @@ import {
 } from "@/components/kumo/select";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
-import { SectionTitle } from "@/components/kumo/page";
+import { SectionDescription, SettingsSection } from "@/components/kumo/page";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 
 export function DelegatedApprovalSettingsApp({
@@ -47,7 +47,11 @@ export function DelegatedApprovalSettingsApp({
 		context.data.organization.id !== organizationId ||
 		context.data.authority.role !== "owner"
 	)
-		return <p>Only the organization owner can manage delegated approvals.</p>;
+		return (
+			<SectionDescription>
+				Only the organization owner can manage delegated approvals.
+			</SectionDescription>
+		);
 	return (
 		<DelegatedApprovalSettings
 			key={organizationId}
@@ -99,13 +103,11 @@ function DelegatedApprovalSettings({
 		},
 	});
 	return (
-		<section className="space-y-4" aria-label="Delegated approvals">
-			<SectionTitle>Delegated approvals</SectionTitle>
-			<p>
-				Let a person’s own tedi or designated lead agent decide eligible,
-				reversible internal approvals. Human-only steps still need the person.
-				Turning this off restores the usual approval rules.
-			</p>
+		<SettingsSection
+			aria-label="Delegated approvals"
+			heading="Delegated approvals"
+			description="Let a person’s own tedi or designated lead agent decide eligible, reversible internal approvals. Human-only steps still need the person."
+		>
 			{organization.isPending ? (
 				<div aria-busy="true" data-testid="approval-settings-skeleton">
 					<Skeleton className="h-6 w-64" />
@@ -119,17 +121,29 @@ function DelegatedApprovalSettings({
 				/>
 			) : (
 				<>
-					<Switch
-						label="Allow delegated approvals"
-						checked={policy.enabled}
-						onCheckedChange={(enabled) => setDraft({ ...policy, enabled })}
-						disabled={save.isPending}
-					/>
-					<p>
-						Choose a lead agent for each person. A lead must have independent
-						credentials; an agent using that person’s own login cannot approve
-						on their behalf.
-					</p>
+					<SettingsRows>
+						<SettingsRow
+							title="Allow delegated approvals"
+							description="Turning this off restores the usual approval rules."
+						>
+							<Switch
+								aria-label="Allow delegated approvals"
+								checked={policy.enabled}
+								onCheckedChange={(enabled) => setDraft({ ...policy, enabled })}
+								disabled={save.isPending}
+							/>
+						</SettingsRow>
+					</SettingsRows>
+					<div className="grid gap-1">
+						<Text as="h3" role="body" weight="medium">
+							Lead agents
+						</Text>
+						<Text as="p" role="label" tone="secondary">
+							Choose a lead agent for each person. A lead must have independent
+							credentials; an agent using that person’s own login cannot approve
+							on their behalf.
+						</Text>
+					</div>
 					{members.isError || agents.isError ? (
 						<LoadError
 							title="People or agents could not be loaded"
@@ -158,87 +172,104 @@ function DelegatedApprovalSettings({
 							No people on this page.
 						</Text>
 					) : (
-						people.map((member) => {
-							const ownerId = member.userId!;
-							const selected = policy.leadAgents[ownerId] ?? "";
-							const eligible = agents.data.filter(
-								(agent) =>
-									agent.status === "active" &&
-									!(
-										agent.credentialBindingType === "owner_user" &&
-										agent.credentialBindingId === ownerId
-									),
-							);
-							return (
-								<div key={member.id} className="grid gap-1">
-									<Label htmlFor={`lead-agent-${member.id}`}>
-										{member.name || member.email}
-									</Label>
-									<Select
-										value={selected}
-										disabled={save.isPending}
-										onValueChange={(value) => {
-											const leadAgents = { ...policy.leadAgents };
-											if (value) leadAgents[ownerId] = value;
-											else delete leadAgents[ownerId];
-											setDraft({ ...policy, leadAgents });
-										}}
+						<SettingsRows>
+							{people.map((member) => {
+								const ownerId = member.userId!;
+								const selected = policy.leadAgents[ownerId] ?? "";
+								const eligible = agents.data.filter(
+									(agent) =>
+										agent.status === "active" &&
+										!(
+											agent.credentialBindingType === "owner_user" &&
+											agent.credentialBindingId === ownerId
+										),
+								);
+								return (
+									<SettingsRow
+										key={member.id}
+										title={member.name || member.email}
 									>
-										<SelectTrigger
-											id={`lead-agent-${member.id}`}
-											aria-label={`Lead agent for ${member.name || member.email}`}
-											className="w-full"
+										<Select
+											value={selected}
+											disabled={save.isPending}
+											onValueChange={(value) => {
+												const leadAgents = { ...policy.leadAgents };
+												if (value) leadAgents[ownerId] = value;
+												else delete leadAgents[ownerId];
+												setDraft({ ...policy, leadAgents });
+											}}
 										>
-											<SelectValue placeholder="No lead agent" />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="">No lead agent</SelectItem>
-											{selected &&
-												!eligible.some((agent) => agent.id === selected) && (
-													<SelectItem value={selected}>
-														Unavailable agent ({selected})
+											<SelectTrigger
+												aria-label={`Lead agent for ${member.name || member.email}`}
+												className="w-full sm:w-64"
+											>
+												<SelectValue placeholder="No lead agent" />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="">No lead agent</SelectItem>
+												{selected &&
+													!eligible.some((agent) => agent.id === selected) && (
+														<SelectItem value={selected}>
+															Unavailable agent ({selected})
+														</SelectItem>
+													)}
+												{eligible.map((agent) => (
+													<SelectItem key={agent.id} value={agent.id}>
+														{agent.displayName}
 													</SelectItem>
-												)}
-											{eligible.map((agent) => (
-												<SelectItem key={agent.id} value={agent.id}>
-													{agent.displayName}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</div>
-							);
-						})
+												))}
+											</SelectContent>
+										</Select>
+									</SettingsRow>
+								);
+							})}
+						</SettingsRows>
 					)}
-					<div className="flex gap-2">
-						{offset > 0 && (
-							<Button onClick={() => setOffset(offset - 100)}>
-								Previous people
-							</Button>
-						)}
-						{members.data?.data.length === 100 && (
-							<Button onClick={() => setOffset(offset + 100)}>
-								More people
-							</Button>
-						)}
-					</div>
-					<Button
-						disabled={!draft || save.isPending}
-						onClick={() => save.mutate()}
-					>
-						{save.isPending ? "Saving…" : "Save approval settings"}
-					</Button>
-					{save.isSuccess && !draft && (
-						<p role="status">Approval settings saved.</p>
+					{(offset > 0 || members.data?.data.length === 100) && (
+						<div className="flex gap-2">
+							{offset > 0 && (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => setOffset(offset - 100)}
+								>
+									Previous people
+								</Button>
+							)}
+							{members.data?.data.length === 100 && (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => setOffset(offset + 100)}
+								>
+									More people
+								</Button>
+							)}
+						</div>
 					)}
 					{save.isError && (
-						<p role="alert">
-							Approval settings could not be saved:{" "}
-							{errorMessage(save.error, "Try again.")}
-						</p>
+						<Alert variant="destructive">
+							<AlertDescription>
+								Approval settings could not be saved:{" "}
+								{errorMessage(save.error, "Try again.")}
+							</AlertDescription>
+						</Alert>
 					)}
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							disabled={!draft || save.isPending}
+							onClick={() => save.mutate()}
+						>
+							{save.isPending ? "Saving…" : "Save approval settings"}
+						</Button>
+						{save.isSuccess && !draft && (
+							<p role="status" className="text-kumo-subtle type-tedix-body">
+								Approval settings saved.
+							</p>
+						)}
+					</div>
 				</>
 			)}
-		</section>
+		</SettingsSection>
 	);
 }

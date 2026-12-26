@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
-import { Surface } from "@/components/kumo/surface";
+import { SettingsRows } from "@/components/kumo/settings-row";
 import {
 	SettingsSection,
 	SettingsSectionContent,
@@ -77,81 +77,95 @@ export function OrganizationPortfolioForm({
 					<SectionDescription>
 						Sections group projects on the Projects page. Renaming keeps their
 						projects. Removing a section keeps its projects in the list without
-						a section tag.
+						a section tag. Projects refer to a section by its key, so changing a
+						key takes the tag off them.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="space-y-3">
-				{buckets.map((bucket, index) => (
-					<Surface key={index} className="space-y-2 p-3">
-						<Label htmlFor={`${id}-${index}-label`}>
-							<span id={`${id}-${index}-label-label`}>Section name</span>
-						</Label>
-						<Input
-							id={`${id}-${index}-label`}
-							aria-labelledby={`${id}-${index}-label-label`}
-							value={bucket.label}
-							disabled={save.isPending}
-							onChange={(event) => patch(index, { label: event.target.value })}
-						/>
-						<Label htmlFor={`${id}-${index}-key`}>
-							<span id={`${id}-${index}-key-label`}>Section key</span>
-						</Label>
-						<Input
-							id={`${id}-${index}-key`}
-							aria-labelledby={`${id}-${index}-key-label`}
-							value={bucket.key}
-							disabled={save.isPending}
-							onChange={(event) => patch(index, { key: event.target.value })}
-						/>
-						<p className="type-tedix-caption text-kumo-subtle">
-							Keep this key when renaming. Projects refer to it; changing it
-							takes the section tag off them.
-						</p>
-						<Label htmlFor={`${id}-${index}-description`}>
-							<span id={`${id}-${index}-description-label`}>
-								Description (optional)
-							</span>
-						</Label>
-						<Input
-							id={`${id}-${index}-description`}
-							aria-labelledby={`${id}-${index}-description-label`}
-							value={bucket.description ?? ""}
-							disabled={save.isPending}
-							onChange={(event) =>
-								patch(index, { description: event.target.value })
-							}
-						/>
-						<div className="flex gap-2">
-							<Button
-								variant="secondary"
-								disabled={save.isPending || index === 0}
-								onClick={() => move(index, -1)}
-							>
-								Move up
-							</Button>
-							<Button
-								variant="secondary"
-								disabled={save.isPending || index === buckets.length - 1}
-								onClick={() => move(index, 1)}
-							>
-								Move down
-							</Button>
-							<Button
-								variant="ghost"
-								disabled={save.isPending}
-								onClick={() => {
-									save.reset();
-									setBuckets((current) =>
-										current.filter((_, i) => i !== index),
-									);
-								}}
-							>
-								Remove
-							</Button>
-						</div>
-					</Surface>
-				))}
+			<SettingsSectionContent className="space-y-4">
+				{buckets.length > 0 && (
+					<SettingsRows>
+						{buckets.map((bucket, index) => (
+							<div key={index} className="grid gap-4 p-4 sm:grid-cols-2">
+								<div className="grid min-w-0 gap-2">
+									<Label htmlFor={`${id}-${index}-label`}>
+										<span id={`${id}-${index}-label-label`}>Section name</span>
+									</Label>
+									<Input
+										id={`${id}-${index}-label`}
+										aria-labelledby={`${id}-${index}-label-label`}
+										value={bucket.label}
+										disabled={save.isPending}
+										onChange={(event) =>
+											patch(index, { label: event.target.value })
+										}
+									/>
+								</div>
+								<div className="grid min-w-0 gap-2">
+									<Label htmlFor={`${id}-${index}-key`}>
+										<span id={`${id}-${index}-key-label`}>Section key</span>
+									</Label>
+									<Input
+										id={`${id}-${index}-key`}
+										aria-labelledby={`${id}-${index}-key-label`}
+										value={bucket.key}
+										disabled={save.isPending}
+										onChange={(event) =>
+											patch(index, { key: event.target.value })
+										}
+									/>
+								</div>
+								<div className="grid min-w-0 gap-2 sm:col-span-2">
+									<Label htmlFor={`${id}-${index}-description`}>
+										<span id={`${id}-${index}-description-label`}>
+											Description (optional)
+										</span>
+									</Label>
+									<Input
+										id={`${id}-${index}-description`}
+										aria-labelledby={`${id}-${index}-description-label`}
+										value={bucket.description ?? ""}
+										disabled={save.isPending}
+										onChange={(event) =>
+											patch(index, { description: event.target.value })
+										}
+									/>
+								</div>
+								<div className="flex gap-2 sm:col-span-2">
+									<Button
+										size="sm"
+										variant="secondary"
+										disabled={save.isPending || index === 0}
+										onClick={() => move(index, -1)}
+									>
+										Move up
+									</Button>
+									<Button
+										size="sm"
+										variant="secondary"
+										disabled={save.isPending || index === buckets.length - 1}
+										onClick={() => move(index, 1)}
+									>
+										Move down
+									</Button>
+									<Button
+										size="sm"
+										variant="ghost"
+										disabled={save.isPending}
+										onClick={() => {
+											save.reset();
+											setBuckets((current) =>
+												current.filter((_, i) => i !== index),
+											);
+										}}
+									>
+										Remove
+									</Button>
+								</div>
+							</div>
+						))}
+					</SettingsRows>
+				)}
 				<div className="flex gap-2">
 					<Button
 						variant="secondary"

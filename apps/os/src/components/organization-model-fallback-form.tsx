@@ -134,25 +134,31 @@ export function OrganizationModelFallbackForm({
 				<Text role="label" tone="secondary">
 					{inherited ? "Using the platform default" : "Organization policy"}
 				</Text>
-				<Label htmlFor={`${id}-cap`}>
-					<span id={`${id}-cap-label`}>
-						Maximum switches per model operation
-					</span>
-				</Label>
-				<Input
-					id={`${id}-cap`}
-					aria-labelledby={`${id}-cap-label`}
-					aria-invalid={maximumIsEmpty}
-					aria-describedby={maximumIsEmpty ? `${id}-cap-required` : undefined}
-					type="number"
-					min={0}
-					max={5}
-					value={policy.maxTransitions}
-					disabled={save.isPending}
-					onChange={(event) =>
-						edit({ ...policy, maxTransitions: event.target.value })
-					}
-				/>
+				<div className="grid min-w-0 gap-2">
+					<Label htmlFor={`${id}-cap`}>
+						<span id={`${id}-cap-label`}>
+							Maximum switches per model operation
+						</span>
+					</Label>
+					<Input
+						id={`${id}-cap`}
+						aria-labelledby={`${id}-cap-label`}
+						aria-invalid={maximumIsEmpty}
+						aria-describedby={maximumIsEmpty ? `${id}-cap-required` : undefined}
+						type="number"
+						min={0}
+						max={5}
+						value={policy.maxTransitions}
+						disabled={save.isPending}
+						onChange={(event) =>
+							edit({ ...policy, maxTransitions: event.target.value })
+						}
+					/>
+					<Text role="label" tone="secondary">
+						Set to 0 to disable fallback. Provider errors after output begins
+						are never replayed.
+					</Text>
+				</div>
 				{maximumIsEmpty && (
 					<Alert variant="destructive">
 						<AlertDescription id={`${id}-cap-required`}>
@@ -160,10 +166,6 @@ export function OrganizationModelFallbackForm({
 						</AlertDescription>
 					</Alert>
 				)}
-				<Text role="label" tone="secondary">
-					Set to 0 to disable fallback. Provider errors after output begins are
-					never replayed.
-				</Text>
 				{catalog.isPending && (
 					<Skeleton
 						className="h-9 w-full"
@@ -180,7 +182,7 @@ export function OrganizationModelFallbackForm({
 				)}
 				{models.map((primary) => (
 					<div key={primary.ref} className="grid min-w-0 gap-2">
-						<Text as="strong" role="body">
+						<Text as="h3" role="body" weight="medium">
 							{primary.label}
 						</Text>
 						{(policy.ladder[primary.ref] ?? []).map((ref, index) => (

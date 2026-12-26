@@ -58,19 +58,14 @@ export function AccountOrganizationsApp() {
 				{data && data.data.length > 0 && (
 					<SettingsRows>
 						{data.data.map((organization) => (
-							<div
-								key={organization.organizationId}
-								className="grid gap-2 px-4 py-3"
-							>
-								<Text as="p" className="font-medium">
-									{organization.organizationName}
-								</Text>
+							<div key={organization.organizationId} className="px-4 py-3">
 								{organization.member.status === "active" &&
 								["owner", "admin"].includes(organization.member.role) ? (
 									<OrganizationLogoUpload
 										organizationId={organization.organizationId}
 										currentImageUrl={organization.organizationLogoUrl}
 										fallbackText={organization.organizationName}
+										title={organization.organizationName}
 										onChanged={refresh}
 									/>
 								) : (
@@ -81,9 +76,14 @@ export function AccountOrganizationsApp() {
 											image={organization.organizationLogoUrl}
 											kind="workspace"
 										/>
-										<Text as="p" tone="secondary">
-											An owner or admin can change this logo.
-										</Text>
+										<div className="min-w-0">
+											<Text as="p" className="wrap-anywhere">
+												{organization.organizationName}
+											</Text>
+											<Text as="p" role="label" tone="secondary">
+												An owner or admin can change this logo.
+											</Text>
+										</div>
 									</div>
 								)}
 							</div>

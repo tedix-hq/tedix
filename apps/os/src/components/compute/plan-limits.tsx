@@ -11,6 +11,8 @@ import {
 	formatUsd,
 	formatUsdMicros,
 } from "@/lib/format";
+import { SectionTitle } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import { formatDateTime } from "@/lib/time";
 import { CloudflarePart, type CloudflareRead } from "./cloudflare-part";
 
@@ -19,9 +21,9 @@ function StartupCredits({ usage }: { usage: CloudflareUsage }) {
 	const estimatedRemaining = creditBalance?.estimatedRemainingCents;
 	return (
 		<div className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
-			<h2 className="type-tedix-section font-semibold">
+			<Text as="h3" weight="medium">
 				Cloudflare startup credits
-			</h2>
+			</Text>
 			<div className="grid min-w-0 gap-1 type-tedix-body">
 				{creditBalance ? (
 					<>
@@ -63,9 +65,7 @@ export function PlanLimits({
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			<div className="grid gap-2 py-4">
-				<h2 className="type-tedix-section font-semibold">
-					Shared account usage
-				</h2>
+				<SectionTitle>Shared account usage</SectionTitle>
 				<p className="type-tedix-body text-kumo-subtle">
 					Allowance changes cover the whole account. Differences from Tedix run
 					estimates cannot be attributed to a person or a run.
@@ -113,9 +113,9 @@ export function PlanLimits({
 			</CloudflarePart>
 			{usage.providerCreditPools?.map((pool) => (
 				<div key={pool.id} className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
-					<h2 className="type-tedix-section font-semibold">
+					<Text as="h3" weight="medium">
 						{pool.name} credits
-					</h2>
+					</Text>
 					<div className="grid gap-1 type-tedix-body">
 						<span>
 							{pool.remainingUsd === null
@@ -177,7 +177,9 @@ export function PlanLimits({
 			{planLimitRows(usage.limits).map(({ key, name, reading }) => {
 				return (
 					<div key={key} className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
-						<h2 className="type-tedix-section font-semibold">{name}</h2>
+						<Text as="h3" weight="medium">
+							{name}
+						</Text>
 						<div className="grid min-w-0 gap-3 type-tedix-body">
 							{reading ? (
 								<>

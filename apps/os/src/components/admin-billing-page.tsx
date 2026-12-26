@@ -333,7 +333,7 @@ function AdminBillingBody({
 				}
 			>
 				{checkoutNotice && <CheckoutNotice state={checkoutNotice} />}
-				<TabsContent value="overview" className="space-y-4">
+				<TabsContent value="overview" className="space-y-8">
 					{creditUsage}
 					{creditOverview}
 					<CostDrilldownPanel />
@@ -351,7 +351,7 @@ function AdminBillingBody({
 						/>
 					</Suspense>
 				</TabsContent>
-				<TabsContent value="limits" className="space-y-6">
+				<TabsContent value="limits" className="space-y-8">
 					<Suspense fallback={<BillingPagePending title="Pay-as-you-go" />}>
 						<BillingPayAsYouGoSection
 							payAsYouGo={overview.data.credits.payAsYouGo}

@@ -358,10 +358,7 @@ function SettingsSection({
 		<PageSection
 			data-slot="settings-section"
 			aria-labelledby={headingId}
-			className={cn(
-				"gap-4 border-kumo-line border-b pb-6 last:border-b-0 last:pb-1",
-				className,
-			)}
+			className={cn("gap-4", className)}
 			{...props}
 		>
 			{heading && (

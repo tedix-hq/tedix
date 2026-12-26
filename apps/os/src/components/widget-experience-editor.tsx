@@ -171,7 +171,7 @@ export function ExperienceEditor({
 				<SectionHeader>
 					<SectionTitle>OS quick chat</SectionTitle>
 				</SectionHeader>
-				<SettingsSectionContent>
+				<SettingsSectionContent className="grid gap-4">
 					{tedis.isError ? (
 						<LoadError
 							title="Could not load tedis."

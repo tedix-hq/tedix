@@ -33,7 +33,6 @@ import {
 	SettingsSectionContent,
 } from "@/components/kumo/page";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
-import { Separator } from "@/components/kumo/separator";
 import { Text } from "@/components/kumo/text";
 import { OrganizationLogoUpload } from "@/components/organization-logo-upload";
 import { osApi } from "@/lib/api";
@@ -195,7 +194,7 @@ export function OrganizationProfileForm({
 	});
 
 	return (
-		<SettingsSection heading="Organization profile">
+		<SettingsSection heading="Profile">
 			<SettingsSectionContent>
 				<SettingsForm
 					className="w-full max-w-2xl"
@@ -248,8 +247,6 @@ export function OrganizationProfileForm({
 							onChanged={() => void invalidateOrganization()}
 						/>
 					</div>
-
-					<Separator />
 
 					<FormField
 						form={form}
@@ -306,7 +303,6 @@ export function OrganizationProfileForm({
 						)}
 					</FormField>
 
-					<Separator />
 					<Collapsible>
 						<CollapsibleDefaultTrigger>Runner alerts</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>

@@ -8,9 +8,8 @@ import {
 	SectionHeading,
 	SectionTitle,
 	SettingsSection,
-	SettingsSectionContent,
 } from "@/components/kumo/page";
-import { Surface } from "@/components/kumo/surface";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 
@@ -51,17 +50,11 @@ export function SupervisionDefaultsSection({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="grid gap-3">
-				<Surface className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-line p-3.5">
-					<div className="grid gap-0.5">
-						<Text as="h4" role="control" weight="medium" tone="strong">
-							Allow machine write tools
-						</Text>
-						<Text as="p" role="caption" tone="secondary">
-							Turn this off to block writes and commands on every connected
-							machine. When on, each machine uses its own setting.
-						</Text>
-					</div>
+			<SettingsRows>
+				<SettingsRow
+					title="Allow machine write tools"
+					description="Turn this off to block writes and commands on every connected machine. When on, each machine uses its own setting."
+				>
 					<Switch
 						aria-label="Allow machine write tools"
 						checked={policy.machineWriteMode !== "off"}
@@ -70,19 +63,11 @@ export function SupervisionDefaultsSection({
 							onMachineWritesChange(checked === true)
 						}
 					/>
-				</Surface>
-
-				<Surface className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-line p-3.5">
-					<div className="grid gap-0.5">
-						<Text as="h4" role="control" weight="medium" tone="strong">
-							Coordinate tasks across connected Macs
-						</Text>
-						<Text as="p" role="caption" tone="secondary">
-							Enrolled runners on teammates’ Macs share unassigned tasks. Each
-							task uses the same model choice and fallback order, with no extra
-							CLI flags.
-						</Text>
-					</div>
+				</SettingsRow>
+				<SettingsRow
+					title="Coordinate tasks across connected Macs"
+					description="Enrolled runners on teammates’ Macs share unassigned tasks. Each task uses the same model choice and fallback order, with no extra CLI flags."
+				>
 					<Switch
 						aria-label="Coordinate tasks across connected Macs"
 						checked={Boolean(policy.coordinated)}
@@ -91,18 +76,12 @@ export function SupervisionDefaultsSection({
 							onUpdate({ coordinated: checked === true })
 						}
 					/>
-				</Surface>
-
-				<Surface className="grid gap-2.5 rounded-lg border border-kumo-line p-3.5">
-					<div className="grid gap-0.5">
-						<Text as="h4" role="control" weight="medium" tone="strong">
-							Supervision rules skill
-						</Text>
-						<Text as="p" role="caption" tone="secondary">
-							Skill ID or slug loaded into every runner’s operating rules across
-							this organization unless a machine sets its own override.
-						</Text>
-					</div>
+				</SettingsRow>
+				<SettingsRow
+					className="sm:grid-cols-1 sm:[&>[data-slot=setting-row-control]]:justify-self-stretch"
+					title="Supervision rules skill"
+					description="Skill ID or slug loaded into every runner’s operating rules across this organization unless a machine sets its own override."
+				>
 					{canEdit ? (
 						<form
 							className="flex flex-wrap items-center gap-2"
@@ -143,12 +122,12 @@ export function SupervisionDefaultsSection({
 							) : null}
 						</form>
 					) : (
-						<Text as="p" role="caption" tone="secondary">
+						<Text as="p" role="label" tone="secondary">
 							{savedRules ? `Active skill: ${savedRules}` : "None configured"}
 						</Text>
 					)}
-				</Surface>
-			</SettingsSectionContent>
+				</SettingsRow>
+			</SettingsRows>
 		</SettingsSection>
 	);
 }

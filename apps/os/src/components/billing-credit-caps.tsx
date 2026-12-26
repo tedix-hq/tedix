@@ -39,7 +39,7 @@ export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
 			description="Set how many credits a tedi or member can use each month."
 			bodyClassName="p-0"
 		>
-			<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+			<div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center">
 				<Select
 					items={GROUPS}
 					value={group}

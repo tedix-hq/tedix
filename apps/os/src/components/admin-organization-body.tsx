@@ -217,17 +217,10 @@ export function AdminOrganizationBody({
 				</Suspense>
 			</div>
 
-			<div id="organization-billing" className="scroll-mt-24 space-y-8">
-				{canManageBilling && (
-					<Button
-						render={<a href="/admin/billing?tab=plan" />}
-						size="sm"
-						variant="secondary"
-					>
-						Change plan in Billing
-					</Button>
-				)}
-
+			<div
+				id="organization-billing"
+				className="grid scroll-mt-24 gap-4 [&>a]:justify-self-start"
+			>
 				{featuresQuery.isError ? (
 					<LoadError
 						title="Plan features could not be read"
@@ -244,9 +237,21 @@ export function AdminOrganizationBody({
 				) : (
 					<LoadingArea className="h-24" label="Loading plan features" />
 				)}
+				{canManageBilling && (
+					<Button
+						render={<a href="/admin/billing?tab=plan" />}
+						size="sm"
+						variant="secondary"
+					>
+						Change plan in Billing
+					</Button>
+				)}
 			</div>
 
-			<div id="organization-authentication" className="scroll-mt-24 space-y-8">
+			<div
+				id="organization-authentication"
+				className="grid scroll-mt-24 gap-tedix-section"
+			>
 				<Suspense fallback={<LoadingArea className="h-24" />}>
 					<AdminPortalSection
 						descopeTenantId={organization.descopeTenantId}

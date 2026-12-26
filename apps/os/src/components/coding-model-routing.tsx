@@ -29,7 +29,7 @@ export function CodingModelRouting({
 }) {
 	return (
 		<>
-			<PageSection aria-label="Billing" className="gap-2">
+			<PageSection aria-label="Billing" className="mt-5 gap-4">
 				<SectionTitle>Billing</SectionTitle>
 				<SettingsRows>
 					<TedixCreditsRow

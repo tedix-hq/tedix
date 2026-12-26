@@ -158,7 +158,7 @@ function AppSettings({ appId }: { appId: string }) {
 				<div id="app-settings-details" className="scroll-mt-24">
 					<AppDetailsForm app={app} canManage={canManage} />
 				</div>
-				<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
+				<div id="app-settings-mcp" className="scroll-mt-24 space-y-8">
 					<McpConfigDisplay app={app} />
 					<McpScopeSyncStatus appId={appId} canManage={canManage} />
 					<Suspense fallback={<LoadingArea className="h-24" />}>
@@ -171,7 +171,7 @@ function AppSettings({ appId }: { appId: string }) {
 						/>
 					</Suspense>
 				</div>
-				<div id="app-settings-tedis" className="scroll-mt-24 space-y-6">
+				<div id="app-settings-tedis" className="scroll-mt-24 space-y-8">
 					<Suspense fallback={<LoadingArea className="h-24" />}>
 						<AppTediAssignments appId={appId} />
 					</Suspense>

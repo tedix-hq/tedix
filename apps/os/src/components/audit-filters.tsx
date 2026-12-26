@@ -200,11 +200,11 @@ export function AuditFilterForm({
 						{(field, meta) => <FormInput field={field} {...meta} type="date" />}
 					</FormField>
 					<div className="flex gap-2">
-						<Button type="submit" size="sm" variant="secondary">
+						<Button type="submit" variant="secondary">
 							Apply
 						</Button>
 						{hasAuditFilters(applied) ? (
-							<Button type="button" size="sm" variant="ghost" onClick={onClear}>
+							<Button type="button" variant="ghost" onClick={onClear}>
 								Clear
 							</Button>
 						) : null}

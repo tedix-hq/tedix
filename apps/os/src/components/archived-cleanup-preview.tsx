@@ -48,7 +48,7 @@ function KindResult({
 	const reasons = Object.entries(result.skippedByReason);
 	return (
 		<li className="space-y-1" data-testid={`preview-${label}`}>
-			<Text role="label">{label}</Text>
+			<Text weight="medium">{label}</Text>
 			<p>
 				{result.eligible} eligible · {result.skipped} skipped ·{" "}
 				{result.examined} checked
@@ -91,7 +91,7 @@ function PurgeResult({
 }) {
 	return (
 		<div className="space-y-2" data-testid="purge-result">
-			<Text role="label">Deleted permanently</Text>
+			<Text weight="medium">Deleted permanently</Text>
 			<ul className="space-y-1">
 				{KINDS.map(({ kind, label }) => {
 					const entry = result[kind];
@@ -199,26 +199,28 @@ export function ArchivedCleanupPreview() {
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent className="space-y-4">
-				<fieldset className="flex flex-wrap gap-4">
-					<legend>Include</legend>
-					{KINDS.map(({ kind, label }) => (
-						<Checkbox
-							key={kind}
-							label={label}
-							checked={kinds.includes(kind)}
-							onCheckedChange={(checked) =>
-								setKinds((current) =>
-									checked
-										? [...current, kind]
-										: current.filter((entry) => entry !== kind),
-								)
-							}
-						/>
-					))}
+			<SettingsSectionContent className="space-y-4 text-kumo-default type-tedix-body">
+				<fieldset>
+					<legend className="mb-2 font-medium">Include</legend>
+					<div className="flex flex-wrap gap-x-4 gap-y-2">
+						{KINDS.map(({ kind, label }) => (
+							<Checkbox
+								key={kind}
+								label={label}
+								checked={kinds.includes(kind)}
+								onCheckedChange={(checked) =>
+									setKinds((current) =>
+										checked
+											? [...current, kind]
+											: current.filter((entry) => entry !== kind),
+									)
+								}
+							/>
+						))}
+					</div>
 				</fieldset>
-				<div className="flex items-center gap-2">
-					<span>Archived before</span>
+				<div className="grid justify-items-start gap-2">
+					<span className="font-medium">Archived before</span>
 					<DateOnlyPicker
 						aria-label="Archived before"
 						value={before}
@@ -319,7 +321,7 @@ export function ArchivedCleanupPreview() {
 						) : null,
 					)}
 				</ul>
-				<label className="flex flex-col gap-1">
+				<label className="flex flex-col gap-2 font-medium text-kumo-default type-tedix-body">
 					Type {CONFIRM_WORD} to confirm
 					<Input
 						value={typed}
