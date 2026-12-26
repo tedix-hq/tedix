@@ -1,11 +1,27 @@
 import { createRouterClient } from "@orpc/server";
 import * as authClient from "@tedix/auth/client";
+import * as appQueries from "@tedix/db/queries/apps";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as organizations from "@tedix/db/queries/organizations/records";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import * as toolQueries from "@tedix/db/queries/tools/discovery";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { userContext } from "../test-context";
 import { connectionsContractRouter } from "./connections";
+import { buildCredentialResolutionTargets } from "./connections/connection-candidates";
+import { lookupDefaultCredential } from "./connections/default-credential-resolution";
 
+beforeEach(() => {
+	vi.spyOn(
+		appQueries,
+		"listAppReferenceMetadataByOrganization",
+	).mockResolvedValue([]);
+	vi.spyOn(providers, "listConnectionProviderSettings").mockResolvedValue([]);
+	vi.spyOn(
+		providers,
+		"listConnectionProviderOwnershipAppIds",
+	).mockResolvedValue([]);
+});
 afterEach(() => vi.restoreAllMocks());
 
 it.each([
@@ -130,4 +146,136 @@ it("get_user_connections reports a failed check as unchecked, not absent, and bo
 		upstreamStatus: 503,
 		lookupKind: "tenant_latest",
 	});
+});
+
+it("stores and selects a member's personal key only in the organization where it was saved", async () => {
+	const providerId = "service-key";
+	const apiKey = "fictional-personal-key";
+	const env = {
+		DESCOPE_PROJECT_ID: "project",
+		DESCOPE_MANAGEMENT_KEY: "key",
+	} as CloudflareEnv;
+	const member = (organizationId: string) =>
+		userContext({ organizationId, env, permissions: ["apps:read"] });
+	const stored = new Map<string, string>();
+	const uploadUserApiKey = vi.fn(
+		async (_appId: string, userId: string, value: string, tenantId: string) => {
+			stored.set(`${tenantId}:${userId}`, value);
+			return { ok: true };
+		},
+	);
+	vi.spyOn(authClient, "getManagementClient").mockReturnValue({
+		management: {
+			outboundApplication: {
+				loadAllApplications: async () => ({
+					ok: true,
+					data: [{ id: providerId, name: "Service" }],
+				}),
+				listAppsWithUserToken: async () => ({ ok: true, data: [] }),
+				uploadUserApiKey,
+				fetchToken: async (
+					_appId: string,
+					userId: string,
+					tenantId?: string,
+				) => {
+					// Even a broad lookup returning a tenant-associated record
+					// must not make that key available in another organization.
+					const vaultTenantId = tenantId ?? "first-tenant";
+					const value = stored.get(`${vaultTenantId}:${userId}`);
+					return value
+						? {
+								ok: true,
+								data: { tenantId: vaultTenantId, accessToken: value },
+							}
+						: { ok: false, code: 404 };
+				},
+				fetchTenantToken: async () => ({
+					ok: true,
+					data: { accessToken: "fictional-organization-key" },
+				}),
+			},
+		},
+	} as never);
+	vi.spyOn(providers, "listConnectionProviders").mockResolvedValue([]);
+	vi.spyOn(providers, "getConnectionProviderByDescopeAppId").mockResolvedValue(
+		undefined,
+	);
+	vi.spyOn(organizations, "getOrganizationById").mockImplementation(
+		async (_db, id) =>
+			({
+				id,
+				descopeTenantId: `${id}-tenant`,
+			}) as never,
+	);
+	vi.spyOn(
+		appQueries,
+		"listAppReferenceMetadataByOrganization",
+	).mockImplementation(async (_db, id) => [
+		{
+			id: "installed-app",
+			slug: "installed",
+			name: "Installed",
+			metadata: {
+				mcpConfig: {
+					connectionProviderId: providerId,
+					connectionScope: id === "shared-only" ? "tenant" : "hybrid",
+				},
+			},
+		},
+	]);
+	vi.spyOn(appQueries, "listAppReferenceMetadataBySlugs").mockResolvedValue([]);
+	vi.spyOn(toolQueries, "listConnectionToolPoliciesByAppIds").mockResolvedValue(
+		[],
+	);
+	const input = { providerId, apiKey, tokenScope: "user" } as const;
+	const clientFor = (id: string) =>
+		createRouterClient(connectionsContractRouter, { context: member(id) });
+	await expect(
+		clientFor("shared-only").storeApiKey(input),
+	).rejects.toMatchObject({
+		code: "BAD_REQUEST",
+		message:
+			"This provider does not accept personal API keys in this organization",
+	});
+	expect(uploadUserApiKey).not.toHaveBeenCalled();
+	uploadUserApiKey.mockResolvedValueOnce({ ok: true });
+	await expect(clientFor("first").storeApiKey(input)).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+		message:
+			"Tedix could not confirm the personal API key in this organization. Try saving it again.",
+	});
+	await expect(clientFor("first").storeApiKey(input)).resolves.toMatchObject({
+		success: true,
+	});
+
+	for (const [organizationId, expectedScope] of [
+		["first", "user"],
+		["second", "tenant"],
+	] as const) {
+		const connections = await clientFor(organizationId).getUserConnections({});
+		expect(connections.data.map((entry) => entry.tokenScope)).toEqual(
+			expectedScope === "user" ? ["tenant", "user"] : ["tenant"],
+		);
+		const args = {
+			organizationId,
+			descopeTenantId: `${organizationId}-tenant`,
+			providerId,
+			scope: "hybrid",
+			preference: "user-first",
+			callerUserId: "user-1",
+		} as const;
+		const { selected } = await lookupDefaultCredential(
+			member(organizationId),
+			args,
+			buildCredentialResolutionTargets(args),
+			async () => {},
+		);
+		expect(selected?.selectedCredential).toMatchObject({
+			organizationId,
+			scope: expectedScope,
+		});
+		expect(selected?.token.accessToken).toBe(
+			expectedScope === "user" ? apiKey : "fictional-organization-key",
+		);
+	}
 });

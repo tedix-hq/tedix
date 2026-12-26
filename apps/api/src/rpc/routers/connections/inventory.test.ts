@@ -177,6 +177,43 @@ it("marks unused accounts and reports personal usage only for selected organizat
 	]);
 });
 
+it("lists a personal API key only for its vault tenant, even when the unscoped index is empty", async () => {
+	mocks.apiKeyProvider = true;
+	mocks.fetchToken.mockResolvedValue({
+		ok: true,
+		data: { tenantId: "tenant-1", accessToken: "fictional-personal-key" },
+	});
+	const context = userContext({
+		userId: "owner",
+		permissions: ["apps:read"],
+		claims: { tedixSelectedOrganizations: ["tenant-1", "tenant-2"] },
+	});
+	context.serviceBindingPrincipal = "mcp-edge";
+	const overview = await inventory(context, "personal", "present");
+	expect(overview.rows).toMatchObject([
+		{
+			accountState: "present",
+			connection: { tokenScope: "user", connectedByUserId: "user-1" },
+		},
+	]);
+	expect(mocks.fetchToken).toHaveBeenCalledWith(
+		"present",
+		"user-1",
+		"tenant-1",
+		{ forceRefresh: false },
+	);
+	const mine = await inventory(context, "my_accounts", "present");
+	expect(mine.rows[0]?.organizationUsage).toMatchObject([
+		{ organizationId: "org-1" },
+	]);
+	mocks.fetchToken.mockResolvedValue({
+		ok: true,
+		data: { tenantId: "another-tenant", accessToken: "fictional-foreign-key" },
+	});
+	const foreign = await inventory(context, "personal", "present");
+	expect(foreign.rows).toEqual([]);
+});
+
 it("refuses personal scope with 403 when no member is forwarded", async () => {
 	const context = userContext({ permissions: ["apps:read"] });
 	delete context.user;
@@ -353,6 +390,11 @@ describe("safe default API-key reference inventory", () => {
 			mocks.apiKeyProvider = kind !== "oauth";
 			if (kind === "unknown")
 				mocks.fetchToken.mockRejectedValue(new Error("upstream unavailable"));
+			else if (kind === "personal")
+				mocks.fetchToken.mockResolvedValue({
+					ok: true,
+					data: { tenantId: "tenant-1", accessToken: "fictional-personal-key" },
+				});
 			else if (kind === "missing-id")
 				mocks.fetchToken.mockResolvedValue({
 					ok: true,

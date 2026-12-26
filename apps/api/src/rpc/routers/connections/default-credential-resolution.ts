@@ -79,19 +79,16 @@ export async function lookupDefaultCredential(
 					const client = getDescopeManagement(context.env, true);
 					// An account that does not exist cannot grant access. Only a
 					// definite miss permits separately authorizing the tenant target.
-					const absent = await isPersonalConnectionAbsent(
-						client,
-						providerId,
-						target.userId,
-					);
+					const absent = async (id: string) =>
+						(await isPersonalConnectionAbsent(
+							client,
+							id,
+							target.userId,
+							args.descopeTenantId,
+						)) && (await isPersonalConnectionAbsent(client, id, target.userId));
 					if (
-						absent &&
-						(providerId === args.providerId ||
-							(await isPersonalConnectionAbsent(
-								client,
-								args.providerId,
-								target.userId,
-							)))
+						(await absent(providerId)) &&
+						(providerId === args.providerId || (await absent(args.providerId)))
 					)
 						continue;
 					throw error;
@@ -100,14 +97,26 @@ export async function lookupDefaultCredential(
 			try {
 				const client = getDescopeManagement(context.env, true);
 				if (target.kind === "user") {
-					token = args.scopes?.length
-						? await fetchConnectionTokenByScopes(
-								client,
-								providerId,
-								target.userId,
-								args.scopes,
-							)
-						: await fetchConnectionToken(client, providerId, target.userId);
+					const fetchPersonal = (tenantId?: string) =>
+						args.scopes?.length
+							? fetchConnectionTokenByScopes(
+									client,
+									providerId,
+									target.userId,
+									args.scopes,
+									tenantId,
+								)
+							: fetchConnectionToken(
+									client,
+									providerId,
+									target.userId,
+									tenantId,
+								);
+					// Prefer this organization's personal key. Plain personal
+					// OAuth grants remain usable after a tenant-specific miss.
+					token =
+						(await fetchPersonal(args.descopeTenantId)) ??
+						(await fetchPersonal());
 				} else {
 					token = args.scopes?.length
 						? await fetchTenantConnectionTokenByScopes(

@@ -11,6 +11,7 @@ export type CredentialResponse = {
 	error?: { errorCode?: string };
 	data?: {
 		id?: string;
+		tenantId?: string;
 		accessToken?: string;
 		accessTokenExpiry?: number | string;
 		scopes?: string[];

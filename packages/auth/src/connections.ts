@@ -65,6 +65,9 @@ export async function fetchConnectionToken(
 			});
 
 		const token = response.data;
+		// Personal credentials associated with a tenant cannot satisfy an
+		// unscoped lookup or a lookup for another tenant.
+		if ((token.tenantId || undefined) !== tenantId) return null;
 		// Latest-token selection is not an unlabeled-account selector. Never
 		// accidentally serve a newly named slot through the legacy default path.
 		if (

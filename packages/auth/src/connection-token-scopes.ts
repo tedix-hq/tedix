@@ -32,12 +32,13 @@ export async function isPersonalConnectionAbsent(
 	client: DescopeClient,
 	appId: string,
 	userId: string,
+	tenantId?: string,
 ): Promise<boolean> {
 	try {
 		const response = await client.management.outboundApplication.fetchToken(
 			appId,
 			userId,
-			undefined,
+			tenantId,
 			{ forceRefresh: false, withRefreshToken: false },
 		);
 		return (
@@ -100,6 +101,7 @@ export async function fetchConnectionTokenByScopes(
 
 		const token = response.data;
 		if (
+			(token.tenantId || undefined) !== tenantId ||
 			isNamedConnectionExternalIdentifier(
 				(token as unknown as Record<string, unknown>).externalIdentifier,
 			)

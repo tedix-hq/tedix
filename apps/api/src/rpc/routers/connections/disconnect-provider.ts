@@ -28,6 +28,7 @@ import {
 } from "../../orpc";
 import { connectionOwner } from "./connection-instances";
 import { requireUserId } from "./connection-tenant-resolution";
+import { readConnectionProviders } from "./provider-read";
 
 export async function disconnectProviderHandler({
 	input,
@@ -53,7 +54,7 @@ export async function disconnectProviderHandler({
 	const client = getDescopeManagement(context.env, true);
 	const owner = connectionOwner(context, input.tokenScope);
 	const org =
-		input.tokenScope === "tenant"
+		input.tokenScope === "tenant" || !input.connectionInstanceId
 			? await getOrganizationById(context.db, orgId)
 			: null;
 	if (
@@ -81,7 +82,40 @@ export async function disconnectProviderHandler({
 					})
 				: Promise.resolve(null);
 
-	if (input.connectionInstanceId) {
+	const personalApiKey =
+		input.tokenScope === "user" &&
+		!input.connectionInstanceId &&
+		(await readConnectionProviders(context)).data.some(
+			(provider) =>
+				provider.appId === input.appId && provider.connectionType === "api_key",
+		);
+	if (personalApiKey) {
+		if (!org?.descopeTenantId)
+			throw createUnavailableError(
+				"disconnect_tenant_id_missing",
+				"Personal API key verification is unavailable in this organization",
+			);
+		const token = await fetchConnectionToken(
+			client,
+			input.appId,
+			userId,
+			org.descopeTenantId,
+		);
+		if (token) {
+			if (!token.id)
+				throw createUnavailableError(
+					"disconnect_default_token_id_missing",
+					"Personal API key disconnect could not be verified",
+				);
+			const response =
+				await client.management.outboundApplication.deleteTokenById(token.id);
+			if (!response.ok && response.code !== 404)
+				throw createUnavailableError(
+					"disconnect_default_token_delete_failed",
+					"Personal API key disconnect failed",
+				);
+		}
+	} else if (input.connectionInstanceId) {
 		const instance = await getConnectionInstance(
 			context.db,
 			owner,

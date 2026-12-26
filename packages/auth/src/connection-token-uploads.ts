@@ -15,8 +15,8 @@ export interface UploadUserApiKeyTokenParams {
 	userId: string;
 	/** Static API key / PAT value to store in Descope's outbound app vault. */
 	apiKey: string;
-	/** Optional Descope tenant ID for tenant-aware user storage. */
-	tenantId?: string;
+	/** Descope tenant ID that bounds where the personal key can be used. */
+	tenantId: string;
 }
 
 export interface UploadTenantApiKeyTokenParams {
@@ -78,19 +78,13 @@ export async function uploadUserApiKeyToken(
 	client: DescopeClient,
 	params: UploadUserApiKeyTokenParams,
 ): Promise<void> {
-	try {
-		const response =
-			await client.management.outboundApplication.uploadUserApiKey(
-				params.appId,
-				params.userId,
-				params.apiKey,
-				params.tenantId,
-			);
-		assertDescopeOk(response, "Descope outbound app user API key upload");
-	} catch (error) {
-		console.error("[Auth] uploadUserApiKeyToken failed:", error);
-		throw error;
-	}
+	const response = await client.management.outboundApplication.uploadUserApiKey(
+		params.appId,
+		params.userId,
+		params.apiKey,
+		params.tenantId,
+	);
+	if (!response.ok) throw new Error("Descope personal API key upload failed");
 }
 
 /**

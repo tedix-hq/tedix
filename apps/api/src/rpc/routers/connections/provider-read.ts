@@ -94,11 +94,13 @@ export async function readConnectionProviders(
 					connectionType,
 				);
 				// OAuth keeps the provider template's user/tenant policy, whether the
-				// grant settles through Descope or the native CIMD callback; API keys
-				// default to shared org secrets.
-				const defaultScopes: ("tenant" | "user")[] = isOAuth
-					? ["tenant", "user"]
-					: ["tenant"];
+				// grant settles through Descope or the native CIMD callback. For
+				// custom API-key providers, an installed app can opt into a personal key.
+				const allowsPersonalKey = referencedProviders.personalAccountReferences
+					.get(app.id)
+					?.has(null);
+				const defaultScopes: ("tenant" | "user")[] =
+					isOAuth || allowsPersonalKey ? ["tenant", "user"] : ["tenant"];
 				const defaultRecommended: "tenant" | "user" = isOAuth
 					? "user"
 					: "tenant";

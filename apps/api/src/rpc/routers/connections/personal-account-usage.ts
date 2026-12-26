@@ -120,37 +120,38 @@ export async function addPersonalOrganizationUsage(
 	const now = Date.now();
 	return rows.map((row) => ({
 		...row,
-		organizationUsage: orgs.map(
-			({ organizationId, organizationSlug, references, consents }) => {
-				const providerId = row.provider.appId;
-				const resourceConsents = consents
-					.filter(
-						(grant) =>
-							grant.providerId === providerId &&
-							grant.connectionInstanceId === row.connectionInstanceId &&
-							!grant.revokedAt &&
-							(!grant.expiresAt || Date.parse(grant.expiresAt) > now),
-					)
-					.map(({ tediId, skillId, skillRevision }) => ({
-						tediId,
-						skillId,
-						skillRevision,
-					}));
-				return {
-					organizationId,
-					organizationSlug,
-					usage:
-						resourceConsents.length > 0
-							? "referenced"
-							: personalAccountUsage(row, references, ownedInstances),
-					providerGrant: policy(organizationId, providerId),
-					accountGrant: row.connectionInstanceId
-						? policy(organizationId, providerId, row.connectionInstanceId)
-						: null,
-					resourceConsents,
-					resourceConsentsComplete: consents.length < 100,
-				};
-			},
-		),
+		organizationUsage: (row.provider.connectionType === "api_key"
+			? orgs.filter(({ organizationId }) => organizationId === currentOrgId)
+			: orgs
+		).map(({ organizationId, organizationSlug, references, consents }) => {
+			const providerId = row.provider.appId;
+			const resourceConsents = consents
+				.filter(
+					(grant) =>
+						grant.providerId === providerId &&
+						grant.connectionInstanceId === row.connectionInstanceId &&
+						!grant.revokedAt &&
+						(!grant.expiresAt || Date.parse(grant.expiresAt) > now),
+				)
+				.map(({ tediId, skillId, skillRevision }) => ({
+					tediId,
+					skillId,
+					skillRevision,
+				}));
+			return {
+				organizationId,
+				organizationSlug,
+				usage:
+					resourceConsents.length > 0
+						? "referenced"
+						: personalAccountUsage(row, references, ownedInstances),
+				providerGrant: policy(organizationId, providerId),
+				accountGrant: row.connectionInstanceId
+					? policy(organizationId, providerId, row.connectionInstanceId)
+					: null,
+				resourceConsents,
+				resourceConsentsComplete: consents.length < 100,
+			};
+		}),
 	}));
 }

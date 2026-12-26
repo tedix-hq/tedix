@@ -2,17 +2,7 @@ import { getDescopeManagement } from "../../../lib/descope-management";
 import { decodeTokenUnsafe, isTokenExpired } from "@tedix/auth/jwt";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
-import {
-	type BaseContext,
-	ErrorCodes,
-	createError,
-	createUnavailableError,
-} from "../../orpc";
-import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	buildConnectionProviderMaps,
-	listConnectionProviders,
-} from "@tedix/db/queries/connection-providers";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
 	type ConnectionToken,
 	fetchConnectionToken,
@@ -32,6 +22,7 @@ import {
 } from "./connection-tenant-resolution";
 import { collectReferencedProviders } from "./provider-references";
 import { loadExistingStaticOAuthProvider } from "./provider-registration";
+import { readConnectionProviders } from "./provider-read";
 import { runTokenChecks } from "./token-checks";
 import { mapConnectionRecord } from "./url-and-scopes";
 
@@ -52,30 +43,10 @@ export const getUserConnections = authedOs.getUserConnections
 		// Without a sign-in provider (Tedix on this Mac) no account can be connected.
 		const client = getDescopeManagement(context.env);
 		if (!client) return { data: [] };
-		const [appsResponse, org, providers] = await Promise.all([
-			client.management.outboundApplication
-				.loadAllApplications()
-				.catch((error: unknown) => {
-					console.error("[Connections] Failed to load outbound applications", {
-						exception: safeExceptionTopology(error),
-					});
-					throw createUnavailableError(
-						"descope_applications_unavailable",
-						"Connections could not be verified; retry shortly",
-					);
-				}),
+		const [{ data: apps }, org] = await Promise.all([
+			readConnectionProviders(context),
 			getOrganizationById(context.db, orgId),
-			listConnectionProviders(context.db),
 		]);
-		const { byDescopeAppId: providerMap } =
-			buildConnectionProviderMaps(providers);
-		if (!appsResponse.ok || !appsResponse.data) {
-			throw createUnavailableError(
-				"descope_applications_unavailable",
-				"Connections could not be verified; retry shortly",
-			);
-		}
-		const apps = appsResponse.data;
 		const descopeTenantId = org?.descopeTenantId;
 		const connections: ReturnType<typeof mapConnectionRecord>[] = [];
 		const unchecked: {
@@ -84,51 +55,39 @@ export const getUserConnections = authedOs.getUserConnections
 			tokenScope: "tenant" | "user";
 		}[] = [];
 
-		// Check Descope tokens, a few at a time: tenant-scoped + user-scoped.
-		// User-scope checks ONLY run for providers that actually support user
-		// scope (OAuth, or registry-overridden) — otherwise we surface stale
-		// API-key tokens that snuck in before scope validation tightened, which
-		// then mislead Tedix OS into showing personal "connections" for
-		// providers that should be tenant-only. Descope's connection-status list
-		// lets us avoid probing every app for user tokens; when it cannot answer,
-		// fall back to per-app probes to preserve visibility.
+		// The unscoped Descope index can skip OAuth probes. Personal API keys
+		// need a separate lookup in the current organization's tenant.
 		if (apps.length > 0 && descopeTenantId) {
-			const supportsUserScope = (app: (typeof apps)[number]) => {
-				// Detect real OAuth by config (appType is unreliable — see comment
-				// in `listProviders`). Registry override always wins when known.
-				const a = app as typeof app & {
-					useDcr?: boolean;
-				};
-				const isOAuth = !!(
-					app.authorizationUrl ||
-					app.discoveryUrl ||
-					app.tokenUrl ||
-					app.clientId ||
-					a.useDcr
-				);
-				const known = providerMap.get(app.id);
-				return known ? known.supportedScopes.includes("user") : isOAuth;
-			};
 			const connectedUserAppIds = userId
 				? await listUserConnectedAppIds(client, userId)
 				: null;
 			const checks = apps.flatMap((app, index) => [
 				{
 					index,
-					appId: app.id,
+					appId: app.appId,
 					tokenScope: "tenant" as const,
 					fetch: () =>
-						fetchTenantConnectionToken(client, app.id, descopeTenantId),
+						fetchTenantConnectionToken(client, app.appId, descopeTenantId),
 				},
 				...(userId &&
-				supportsUserScope(app) &&
-				(connectedUserAppIds === null || connectedUserAppIds.has(app.id))
+				app.supportedScopes.includes("user") &&
+				(app.connectionType === "api_key" ||
+					connectedUserAppIds === null ||
+					connectedUserAppIds.has(app.appId))
 					? [
 							{
 								index,
-								appId: app.id,
+								appId: app.appId,
 								tokenScope: "user" as const,
-								fetch: () => fetchConnectionToken(client, app.id, userId),
+								fetch: () =>
+									fetchConnectionToken(
+										client,
+										app.appId,
+										userId,
+										app.connectionType === "api_key"
+											? descopeTenantId
+											: undefined,
+									),
 							},
 						]
 					: []),
@@ -167,7 +126,7 @@ export const getUserConnections = authedOs.getUserConnections
 					const isExpired = expiresAt != null && expiresAt < now;
 					connections.push(
 						mapConnectionRecord({
-							appId: app.id,
+							appId: app.appId,
 							providerName: app.name,
 							status: tenantToken.reconnectNeeded
 								? "reconnect_needed"
@@ -191,7 +150,7 @@ export const getUserConnections = authedOs.getUserConnections
 					const isExpired = expiresAt != null && expiresAt < now;
 					connections.push(
 						mapConnectionRecord({
-							appId: app.id,
+							appId: app.appId,
 							providerName: app.name,
 							status: userToken.reconnectNeeded
 								? "reconnect_needed"

@@ -77,6 +77,11 @@ export async function readDefaultInventoryAccounts(
 			for (;;) {
 				const provider = providers[cursor++];
 				if (!provider) return;
+				const personalApiKey =
+					scope === "user" && provider.connectionType === "api_key";
+				const personalTenantId = personalApiKey
+					? (tenantId ?? undefined)
+					: undefined;
 				let credential: ReturnType<typeof summarizeCredential> = {
 					state: "unknown",
 					expiresAt: null,
@@ -85,14 +90,19 @@ export async function readDefaultInventoryAccounts(
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				let token: CredentialResponse["data"];
 				try {
-					if (knownMissing(provider.appId)) {
+					if (!personalApiKey && knownMissing(provider.appId)) {
 						credential = { state: "missing", expiresAt: null, scopes: [] };
-					} else if (check && client && account) {
+					} else if (
+						check &&
+						client &&
+						account &&
+						(!personalApiKey || personalTenantId)
+					) {
 						const operation = userId
 							? client.management.outboundApplication.fetchToken(
 									provider.appId,
 									userId,
-									undefined,
+									personalTenantId,
 									{ forceRefresh: false },
 								)
 							: client.management.outboundApplication.fetchTenantToken(
@@ -109,13 +119,23 @@ export async function readDefaultInventoryAccounts(
 								);
 							}),
 						]);
+						if (
+							userId &&
+							response.data &&
+							(response.data.tenantId || undefined) !== personalTenantId
+						)
+							continue;
 						credential = summarizeCredential(
 							response,
 							Date.now(),
 							scope === "user",
 						);
 						if (credential.state === "present") token = response.data;
-						else if (credential.state === "missing" && !response.ok)
+						else if (
+							!personalApiKey &&
+							credential.state === "missing" &&
+							!response.ok
+						)
 							missing?.add(provider.appId);
 					}
 				} catch {
