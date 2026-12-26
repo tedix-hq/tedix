@@ -186,9 +186,58 @@ export function MemoryBrowser({
 	const hasNext = factView
 		? facts.data?.nextOffset != null
 		: (search.page + 1) * MEMORY_PAGE_SIZE < filtered.length;
+	// Nothing here: say which other section has the words, so nobody stops at an
+	// empty list while the answer is one tab away.
+	const lookElsewhere =
+		!!searched && !activeQuery.isPending && pageRows.length === 0;
+	const otherFacts = useQuery({
+		...osQuery.memoryGraph.browse.queryOptions({
+			input: {
+				view: "observations",
+				search: searched,
+				limit: MEMORY_PAGE_SIZE,
+				offset: 0,
+			},
+		}),
+		enabled: lookElsewhere && search.tab !== "observations",
+	});
+	const otherDecisions = useQuery({
+		...osQuery.rationaleRecords.list.queryOptions({
+			input: { limit: 1, search: searched },
+		}),
+		enabled: lookElsewhere && search.tab !== "decisions",
+	});
+	const factCount = otherFacts.data?.facts.length ?? 0;
+	const decisionCount = otherDecisions.data?.pagination.total ?? 0;
+	const elsewhere = [
+		...(lookElsewhere && search.tab !== "observations" && factCount
+			? [
+					{
+						tab: "observations" as const,
+						label: `${factCount}${otherFacts.data?.nextOffset == null ? "" : "+"} in What we know`,
+					},
+				]
+			: []),
+		...(lookElsewhere && search.tab !== "decisions" && decisionCount
+			? [
+					{
+						tab: "decisions" as const,
+						label: `${decisionCount} in Decisions`,
+					},
+				]
+			: []),
+	];
 	const label = MEMORY_TABS.find((tab) => tab.id === search.tab)!.label;
 	const change = (patch: Partial<MemorySearch>) =>
 		onSearch({ ...patch, page: 0, detail: "" });
+	const openTab = (tab: MemorySearch["tab"]) =>
+		change({
+			tab,
+			domain: "",
+			source: "",
+			confidence: "all",
+			sort: "updated",
+		});
 	const hasFilters = Boolean(
 		search.q || search.domain || search.source || search.confidence !== "all",
 	);
@@ -212,15 +261,7 @@ export function MemoryBrowser({
 				aria-label="Memory sections"
 				variant="underline"
 				value={search.tab}
-				onValueChange={(tab) =>
-					change({
-						tab: tab as MemorySearch["tab"],
-						domain: "",
-						source: "",
-						confidence: "all",
-						sort: "updated",
-					})
-				}
+				onValueChange={(tab) => openTab(tab as MemorySearch["tab"])}
 				tabs={MEMORY_TABS.map((tab) => ({
 					value: tab.id,
 					label: tab.label,
@@ -253,6 +294,8 @@ export function MemoryBrowser({
 						label={label}
 						onSearch={onSearch}
 						hasFilters={hasFilters}
+						elsewhere={elsewhere}
+						onOpenTab={openTab}
 						pageRows={pageRows}
 						totalCount={factView ? undefined : filtered.length}
 						hasNext={hasNext}

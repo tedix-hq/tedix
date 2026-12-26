@@ -73,8 +73,9 @@ export function useCommandPaletteSources({
 	const lookupReady = open && !!lookupText && lookupText === debouncedLookup;
 	const canSearchWork = !!lookupText && lookupText.length <= 200;
 	const canSearchTerms = canSearchWork && lookupText.split(" ").length <= 12;
-	// One or two letters occur in almost every message.
+	// One or two letters occur in almost every message and memory.
 	const canSearchChats = canSearchWork && lookupText.length >= 3;
+	const canSearchBrain = canSearchChats;
 	const searchingFiles = lookupReady && canSearchWork;
 	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	const workspaces = useInfiniteQuery({
@@ -141,6 +142,23 @@ export function useCommandPaletteSources({
 			},
 		}),
 		enabled: lookupReady && canSearchChats,
+	});
+	const facts = useQuery({
+		...osQuery.memoryGraph.browse.queryOptions({
+			input: {
+				view: "observations",
+				search: lookupText,
+				limit: PALETTE_LIST_LIMIT,
+				offset: 0,
+			},
+		}),
+		enabled: lookupReady && canSearchBrain,
+	});
+	const decisions = useQuery({
+		...osQuery.rationaleRecords.list.queryOptions({
+			input: { search: lookupText, limit: PALETTE_LIST_LIMIT },
+		}),
+		enabled: lookupReady && canSearchBrain,
 	});
 	const installedApps = useQuery({
 		...workspaceAppSearchQueryOptions(lookupText, PALETTE_LIST_LIMIT),
@@ -211,6 +229,12 @@ export function useCommandPaletteSources({
 		...(lookupReady && canSearchChats
 			? [{ label: "Chats", query: chats }]
 			: []),
+		...(lookupReady && canSearchBrain
+			? [
+					{ label: "Facts", query: facts },
+					{ label: "Decisions", query: decisions },
+				]
+			: []),
 		...(lookupReady && canSearchWork
 			? [
 					{ label: "Work Items", query: workTitles },
@@ -266,6 +290,9 @@ export function useCommandPaletteSources({
 		canSearchWork,
 		canSearchTerms,
 		canSearchChats,
+		canSearchBrain,
+		facts,
+		decisions,
 		chats,
 		recentChats,
 		isWorkId,

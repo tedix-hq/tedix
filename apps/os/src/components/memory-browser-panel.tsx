@@ -35,6 +35,8 @@ export function MemoryBrowserPanel({
 	label,
 	onSearch,
 	hasFilters,
+	elsewhere,
+	onOpenTab,
 	pageRows,
 	totalCount,
 	hasNext,
@@ -46,6 +48,9 @@ export function MemoryBrowserPanel({
 	label: string;
 	onSearch: (patch: Partial<MemorySearch>) => void;
 	hasFilters: boolean;
+	/** Other sections that have the searched words. */
+	elsewhere: { tab: MemorySearch["tab"]; label: string }[];
+	onOpenTab: (tab: MemorySearch["tab"]) => void;
 	pageRows: MemoryBrowserRow[];
 	totalCount?: number;
 	hasNext: boolean;
@@ -78,15 +83,32 @@ export function MemoryBrowserPanel({
 			  activeQuery.data === undefined ? null : pageRows.length === 0 ? (
 				<Empty appearance="quiet">
 					<EmptyHeader>
-						<EmptyTitle>No memories to show</EmptyTitle>
+						<EmptyTitle>
+							{search.q ? `Nothing found in ${label}` : "No memories to show"}
+						</EmptyTitle>
 						<EmptyDescription>
-							{hasFilters
-								? "Try another search or clear the filters."
-								: search.tab === "stale"
-									? "Every memory you can access was used in the last 60 days."
-									: "Memories appear here as your agents learn."}
+							{elsewhere.length
+								? `Found elsewhere for “${search.q}”:`
+								: hasFilters
+									? "Try another search or clear the filters."
+									: search.tab === "stale"
+										? "Every memory you can access was used in the last 60 days."
+										: "Memories appear here as your agents learn."}
 						</EmptyDescription>
 					</EmptyHeader>
+					{elsewhere.length > 0 && (
+						<div className="flex flex-wrap justify-center gap-2">
+							{elsewhere.map(({ tab, label }) => (
+								<Button
+									key={tab}
+									variant="outline"
+									onClick={() => onOpenTab(tab)}
+								>
+									{label}
+								</Button>
+							))}
+						</div>
+					)}
 				</Empty>
 			) : (
 				<Table className="w-full table-fixed" aria-label={label}>

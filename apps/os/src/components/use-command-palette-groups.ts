@@ -19,7 +19,7 @@ import {
 	conversationTitle,
 } from "@/components/chat-conversations";
 import { recentWorkspaceChatRows } from "@/lib/chat-tedi-conversations";
-import { memorySearchSchema } from "@/lib/memory-browser";
+import { memorySearchSchema, memoryText } from "@/lib/memory-browser";
 import { relativeTime } from "@/lib/time";
 import { useMemo } from "react";
 import {
@@ -66,11 +66,14 @@ export function useCommandPaletteGroups({
 	const navigate = useNavigate();
 	const {
 		apps,
+		canSearchBrain,
 		canSearchChats,
 		canSearchTerms,
 		canSearchWork,
 		chats,
 		commandsOnly,
+		decisions,
+		facts,
 		installedApps,
 		isWorkId,
 		lookupReady,
@@ -363,6 +366,32 @@ export function useCommandPaletteGroups({
 		);
 
 		const typed = searchQuery.trim();
+		const openBrain = (tab: "observations" | "decisions", detail = "") =>
+			void navigate({
+				to: "/brain",
+				search: memorySearchSchema.parse({ tab, q: typed, detail }),
+			});
+		const brainFound = lookupReady && canSearchBrain;
+		const factItems = brainFound ? (facts.data?.facts ?? []) : [];
+		const decisionItems = brainFound ? (decisions.data?.data ?? []) : [];
+		const memoryCommands: PaletteCommand[] = [
+			...decisionItems.map((decision) => ({
+				id: `decision-${decision.id}`,
+				title: decision.action,
+				description: `Decision · ${relativeTime(decision.createdAt)}`,
+				icon: SURFACE_ICONS.brain,
+				serverMatch: true, // The reason can match too.
+				run: () => openBrain("decisions", decision.id),
+			})),
+			...factItems.map((fact) => ({
+				id: `fact-${fact.id}`,
+				title: memoryText(fact.summary, fact.content).line,
+				description: "Fact",
+				icon: SURFACE_ICONS.brain,
+				serverMatch: true,
+				run: () => openBrain("observations", fact.id),
+			})),
+		];
 		const brainCommands: PaletteCommand[] = typed
 			? [
 					{
@@ -370,11 +399,7 @@ export function useCommandPaletteGroups({
 						title: `Search Brain for “${typed}”`,
 						description: "Facts, rules and decisions",
 						icon: SURFACE_ICONS.brain,
-						run: () =>
-							void navigate({
-								to: "/brain",
-								search: memorySearchSchema.parse({ q: typed }),
-							}),
+						run: () => openBrain("observations"),
 					},
 				]
 			: [];
@@ -457,16 +482,20 @@ export function useCommandPaletteGroups({
 			{ id: "tedis", label: "Tedis", items: tediCommands },
 			{ id: "skills", label: "Skills", items: skillCommands },
 			{ id: "runs", label: "Recent runs", items: runCommands },
+			{ id: "memories", label: "Facts and decisions", items: memoryCommands },
 			{ id: "brain", label: "Brain", items: brainCommands },
 		];
 	}, [
 		apps.data,
+		canSearchBrain,
 		canSearchChats,
 		canSearchTerms,
 		canSearchWork,
 		chats.data,
 		commandsOnly,
 		currentWorkspaceId,
+		decisions.data,
+		facts.data,
 		installedApps.data,
 		isWorkId,
 		lookupReady,
