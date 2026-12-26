@@ -28,6 +28,11 @@ import {
 } from "./review-findings";
 import { reviewEvent } from "./review-event";
 import type { HandInCheck } from "./publish-review";
+import { replacementCheck } from "./owed-published-checks";
+import {
+	coveredCommits,
+	type PublicationStep,
+} from "./published-without-review";
 import { createReviewStep } from "./review-steps";
 import { textOf } from "./review-verification";
 import { ownerOnlyCompletionProblem } from "./work-review-policy";
@@ -71,8 +76,12 @@ export function buildHandInReviewStatements(
 		liveReceipt?: ReturnType<typeof liveReviewReceiptOf>;
 		summary?: string;
 		handInCheck: HandInCheck;
-		/** What the parent still waits for after this Check passed. */
-		nextStepId?: string;
+		/** What the parent still waits for after this step. */
+		next?: {
+			id: string;
+			/** No open step answers for these commits, so this one is created. */
+			owed?: { commits: string[]; steps: PublicationStep[] };
+		};
 	},
 ): {
 	statements: BatchItem<"sqlite">[];
@@ -83,8 +92,12 @@ export function buildHandInReviewStatements(
 	const items = workItems;
 	const check = verdict !== undefined;
 	const reviewFailed = verdict?.verdict === "fail";
-	const passed = verdict?.verdict === "pass";
-	const { nextStepId } = params;
+	// A Fix whose delivery already passed its Check needs no second one.
+	const passed = check
+		? verdict.verdict === "pass"
+		: !!params.handInCheck.passedById;
+	const { next } = params;
+	const nextStepId = next?.id;
 	const finished = passed && !nextStepId;
 	const posted = check ? postedReviewFindings(parent) : [];
 	const sorted = verdict
@@ -344,7 +357,7 @@ export function buildHandInReviewStatements(
 							verification: {
 								method: "check",
 								evidenceRefs: [],
-								reviewWorkItemId: item.id,
+								reviewWorkItemId: params.handInCheck.passedById ?? item.id,
 							},
 						}
 					: {}),
@@ -363,6 +376,7 @@ export function buildHandInReviewStatements(
 				checks,
 				id: stepId,
 				step: followUp,
+				answers: coveredCommits(item),
 				at,
 				after: sql`review_work_item_id = ${stepId}`,
 				excludedSession: followUp === "check" ? sessionOf(attempt) : undefined,
@@ -392,9 +406,19 @@ export function buildHandInReviewStatements(
 				hold: escalated,
 			}),
 		);
+	if (next?.owed)
+		statements.push(
+			replacementCheck(db, parent, {
+				...next.owed,
+				id: next.id,
+				checks,
+				at,
+				after: sql`review_work_item_id = ${next.id}`,
+			}),
+		);
 	// D1 checks the parent fence before this batch writes. If the parent
 	// changes between statements on Postgres, leave a visible recovery note.
-	if (passed)
+	if (check && passed)
 		statements.push(
 			checkRunComment(db, {
 				check: item,

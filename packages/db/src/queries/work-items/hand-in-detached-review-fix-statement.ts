@@ -4,6 +4,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
+import { coveredCommits } from "./published-without-review";
 import { createReviewStep } from "./review-steps";
 
 export function buildDetachedReviewFixStepStatement(
@@ -31,6 +32,7 @@ export function buildDetachedReviewFixStepStatement(
 		step: "fix",
 		at,
 		sourceCheck: item.id,
+		answers: coveredCommits(item),
 		// Open Work closes only after this Fix too, so the Fix stays its step.
 		detached: !(params.publishedCheck && parent.disposition === "accepted"),
 		after: sql`${winner}

@@ -94,7 +94,7 @@ export function reviewVerdictOf(
 	if (
 		coversVersion &&
 		typeof expectedVersion === "string" &&
-		coversVersion !== expectedVersion
+		coversVersion !== textOf(expectedVersion, 1000)
 	)
 		return;
 	if (laneResult.outcome !== "review_verdict") return;

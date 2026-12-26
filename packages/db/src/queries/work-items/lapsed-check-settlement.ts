@@ -12,7 +12,11 @@ import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
 import { createWorkItem } from "./work-item-create";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
 import { awaitsEscalatedReviewDecision } from "./hand-in";
-import { publishedWithoutReview } from "./published-without-review";
+import { openOwedPublishedChecks } from "./owed-published-checks";
+import {
+	publicationIsUnsettled,
+	publishedWithoutReview,
+} from "./published-without-review";
 import { getWorkRunBlockWait } from "./run-block-waits";
 import {
 	ownerOnlyCompletionProblem,
@@ -79,6 +83,8 @@ export async function settleLapsedChecks(
 	const items = workItems;
 	const comments = workItemComments;
 	const attempts = workAttempts;
+	// First replace what ended without a verdict, so nothing below closes on it.
+	await openOwedPublishedChecks(db, { orgId, at });
 	const candidates = await db
 		.select()
 		.from(items)
@@ -140,12 +146,12 @@ export async function settleLapsedChecks(
 			!overdue
 		)
 			continue;
-		// Nobody reviewed this published change, so its Check stays owed, and so
-		// does the Fix of a fault that a Check found in it.
+		// Nobody reviewed this published change before it went out, so only a
+		// passing verdict for all of it, or the owner, closes the Work.
 		if (
 			publishedWithoutReview(item) &&
-			openStep &&
-			(openStep.metadata?.reviewStep === "check" || !escalated)
+			(openStep?.metadata?.reviewStep === "check" ||
+				(!escalated && (await publicationIsUnsettled(db, item))))
 		)
 			continue;
 		if (openStep) {

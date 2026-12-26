@@ -12,6 +12,10 @@ import {
 	wasCheckExplicitlyRequested,
 } from "./production-verification-closeout-queries";
 import { getProjectReviewRules } from "./project-review-rules";
+import {
+	publicationIsUnsettled,
+	publishedWithoutReview,
+} from "./published-without-review";
 import { workCheckRequirement } from "./review-level";
 import { reviewEvent } from "./review-event";
 import { ownerOnlyCompletionProblem } from "./work-review-policy";
@@ -162,6 +166,12 @@ export async function completeLandedWork(
 		if (
 			item.metadata?.destructive === true ||
 			ownerOnlyCompletionProblem(item, checks)
+		)
+			continue;
+		// A published change that nobody reviewed closes on its Checks alone.
+		if (
+			publishedWithoutReview(item) &&
+			(await publicationIsUnsettled(db, item))
 		)
 			continue;
 		if (!step && checks.required) {

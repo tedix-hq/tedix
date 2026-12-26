@@ -44,6 +44,8 @@ export function checkBrief(
 		published?: { tedis: string[]; commits: string[] };
 		/** How the run ended that published them without handing the Work in. */
 		publishedBy?: string;
+		/** An earlier Check of these commits ended without a verdict. */
+		replaces?: boolean;
 	},
 ) {
 	const round = parent.reviewRound + 1;
@@ -58,9 +60,9 @@ export function checkBrief(
 - Read the whole diff and compare it with the accepted outcome: what is missing, and what does it change that the Work did not ask for?
 - Use it the way a person would, not only through its tests. Start it, stop it and start it again; use data that already exists; rename or change something a person can change, then start it once more. Automatic checks passed on a change that never started again after someone renamed the sample workspace.
 If people are affected by a fault right now, add "urgent": true to your fail verdict.`);
-	if (params.publishedBy)
+	if (params.publishedBy || params.replaces)
 		lines.push(
-			`The run that published this change ended as ${params.publishedBy}, and its Work does not wait for this Check yet: that Work may continue and deliver more. Read Work ${parent.id} again right before your verdict. If it has been handed in by then, judge the whole accepted outcome. If not, a part that is only not delivered yet is no fault: fail for what the published change breaks, gets wrong or was not asked to do. A fault opens a Fix either way.`,
+			`${params.publishedBy ? `The run that published this change ended as ${params.publishedBy}, and its Work does not wait for this Check yet: that Work may continue and deliver more.` : "No verdict stands for these commits: the last Check of them, or the Fix it asked for, ended without an answer. This Check replaces it."} Read Work ${parent.id} again right before your verdict. If it has been handed in by then, judge the whole accepted outcome. If not, a part that is only not delivered yet is no fault: fail for what the published change breaks, gets wrong or was not asked to do. A fault opens a Fix either way.`,
 		);
 	if (parent.metadata?.shipAndVerify)
 		lines.push(`Live acceptance on ${parent.metadata.shipAndVerify}: ${parent.acceptanceContract?.doneLooksLike}

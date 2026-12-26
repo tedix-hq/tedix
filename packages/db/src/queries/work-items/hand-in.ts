@@ -32,6 +32,7 @@ import {
 	reviewRoundCap,
 	postedReviewFindings,
 } from "@tedix/db/queries/work-items/review-findings";
+import { coveredCommits } from "./published-without-review";
 import { reviewEvent } from "./review-event";
 import {
 	noOpenCheck,
@@ -202,6 +203,7 @@ export async function decideEscalatedWorkReview(
 								? (delivery.executorId ?? undefined)
 								: undefined,
 						version,
+						answers: heldFix ? coveredCommits(heldFix) : undefined,
 						priorVersion: priorVersion === version ? undefined : priorVersion,
 						posted: postedReviewFindings(item),
 						evidence: originalEvidence(delivery),

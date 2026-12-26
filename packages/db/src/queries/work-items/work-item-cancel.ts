@@ -13,6 +13,8 @@ import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
 import { settlementVerification } from "./review-verification";
 import { retireDecisionReviews } from "./decision-review-retirement";
+import { openOwedPublishedChecks } from "./owed-published-checks";
+import { coveredCommits } from "./published-without-review";
 import { buildRetireDecidedProposalDigestsStatement } from "./proposal-digests";
 import {
 	getScopedWorkItem,
@@ -189,5 +191,12 @@ export async function cancelWorkItem(
 		workItemId: item.id,
 		now: cancelledAt,
 	});
+	// A Check of a published change is owed until it has a verdict.
+	if (prior.reviewOfWorkItemId && coveredCommits(prior).length)
+		await openOwedPublishedChecks(db, {
+			orgId: params.orgId,
+			at: cancelledAt,
+			workItemId: prior.reviewOfWorkItemId,
+		});
 	return normalizeWorkItemRow(item);
 }

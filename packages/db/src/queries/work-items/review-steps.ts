@@ -11,6 +11,7 @@ import { type WorkItem } from "../../schema/work-items";
 import {
 	publishedWithoutReview,
 	type PublishedWithoutReview,
+	versionCommits,
 } from "./published-without-review";
 import { WorkFactoryError } from "./factory-state";
 import { deployWaitDetail } from "./run-block-waits";
@@ -36,7 +37,7 @@ export function noOpenCheck(
 		AND open_check.review_of_work_item_id = ${parent.id}
 		AND open_check.disposition = 'accepted'
 		AND ${jsonRead(sql`open_check.metadata`, ["reviewStep"])} = 'check'
-		AND (${jsonRead(sql`open_check.metadata`, ["publishedCheck"])} IS NULL
+		AND (${jsonRead(sql`open_check.metadata`, ["coversPublished"], "json")} IS NULL
 			OR EXISTS (SELECT 1 FROM work_items original
 				WHERE original.org_id = ${parent.orgId} AND original.id = ${parent.id}
 				AND original.review_work_item_id = open_check.id)))`;
@@ -79,6 +80,10 @@ export function createReviewStep(
 		observe?: boolean;
 		/** How the run ended that published this change without handing it in. */
 		publishedBy?: string;
+		/** It replaces a Check of published commits that ended without a verdict. */
+		replaces?: boolean;
+		/** Published commits whose fault this step answers, besides its own. */
+		answers?: readonly string[];
 		/** The parent's published commits, when this settlement adds to them. */
 		published?: PublishedWithoutReview;
 		/** The Check of this Fix, when the parent does not wait for that Check. */
@@ -118,11 +123,15 @@ export function createReviewStep(
 	const qaTags = Array.isArray(tags)
 		? tags.filter((tag) => tag === "qa:desktop" || tag === "qa:web")
 		: [];
-	const { version } = params;
+	const own = versionCommits(params.version);
 	// Other Checks cover the commits this one was not opened for.
-	const unreviewed = published?.commits.filter(
-		(sha) => !version?.startsWith("commits ") || version.includes(sha),
-	);
+	const unreviewed = check
+		? (published?.commits.filter((sha) => !own.length || own.includes(sha)) ??
+			[])
+		: [];
+	const covers = params.observe
+		? []
+		: [...new Set([...(params.answers ?? []), ...unreviewed])];
 	const excludedTedis = [
 		...new Set([
 			...(published?.tedis ?? []),
@@ -135,7 +144,7 @@ export function createReviewStep(
 				...params,
 				waitForDeploy: checks.waitForDeploy,
 				published:
-					published && unreviewed?.length
+					published && unreviewed.length
 						? { ...published, commits: unreviewed }
 						: undefined,
 			})
@@ -192,7 +201,7 @@ export function createReviewStep(
 				? { sourceCheckWorkItemId: params.sourceCheck }
 				: {}),
 			...(params.observe ? { reviewMode: "observe" } : {}),
-			...(params.publishedBy ? { publishedCheck: true } : {}),
+			...(covers.length ? { coversPublished: covers } : {}),
 			reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
 			reviewExcludedSessionKey: params.excludedSession?.sessionKey ?? null,
 			...(check && excludedTedis.length
@@ -217,7 +226,9 @@ export function createReviewStep(
 			params.after,
 			// One open check per original: a second hand-in, policy change or
 			// backfill racing the first adds nothing.
-			check && !params.publishedBy ? noOpenCheck(db, parent) : undefined,
+			check && !params.publishedBy && !params.replaces
+				? noOpenCheck(db, parent)
+				: undefined,
 		),
 	});
 }

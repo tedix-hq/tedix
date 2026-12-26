@@ -1,3 +1,4 @@
+import { jsonRead } from "../../core-store/pg-sql";
 import { workAttempts, workItems } from "../../schema-pg/core";
 import { and, eq, sql } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
@@ -245,6 +246,8 @@ export async function changePendingWorkReviewPolicy(
 								eq(items.orgId, item.orgId),
 								eq(items.id, item.reviewWorkItemId),
 								eq(items.disposition, "accepted"),
+								// A change that nobody reviewed keeps its own Check.
+								sql`${jsonRead(items.metadata, ["coversPublished"], "json")} IS NULL`,
 								sql`EXISTS (SELECT 1 FROM ${items} WHERE org_id = ${item.orgId} AND id = ${item.id} AND ${changed})`,
 							),
 						),

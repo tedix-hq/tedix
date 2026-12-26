@@ -268,7 +268,7 @@ export async function settleWorkItemAttempt(
 		const answersFault =
 			fix &&
 			!checkId &&
-			!handInCheck.covered &&
+			!handInCheck.passedById &&
 			(params.outcome === "succeeded" ||
 				params.outcome === "landed_unverified") &&
 			original.disposition === "accepted" &&
@@ -276,7 +276,7 @@ export async function settleWorkItemAttempt(
 		const publishedCheckId =
 			publication.marker &&
 			!checkId &&
-			(publication.fresh.length || answersFault)
+			(publication.owed.length || answersFault)
 				? crypto.randomUUID()
 				: undefined;
 		const published: BatchItem<"sqlite">[] = [];
@@ -287,7 +287,7 @@ export async function settleWorkItemAttempt(
 					original,
 					source: currentWork,
 					marker: publication.marker,
-					commits: answersFault ? handInCheck.commits : publication.fresh,
+					commits: answersFault ? handInCheck.commits : publication.owed,
 					attempt: { ...prior, metadata: settlementMetadata },
 					outcome: params.outcome,
 					checks,

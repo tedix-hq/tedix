@@ -28,7 +28,8 @@ import {
 } from "./hand-in-review-statements";
 import { type HandInCheck, publishReviewEndStatements } from "./publish-review";
 import {
-	publicationSteps,
+	coveredCommits,
+	publicationLedger,
 	publishedWithoutReview,
 	reviewStepIsOpen,
 } from "./published-without-review";
@@ -147,10 +148,10 @@ export async function buildHandInStatements(
 		!original ||
 		original.disposition !== "accepted" ||
 		original.reviewWorkItemId !== item.id;
-	// Opened when a runner published the change, not by a hand-in: until the
-	// original waits for it, it still owes its own verdict on that change.
+	// It answers for commits nobody reviewed before they were published, so it
+	// owes its own verdict on them even when the original does not wait for it.
 	const publishedCheck =
-		!!original && !observe && item.metadata?.publishedCheck === true;
+		check && !!original && !observe && coveredCommits(item).length > 0;
 	let checkId: string | null = null;
 	const statements: BatchItem<"sqlite">[] = [];
 	if (
@@ -267,26 +268,38 @@ export async function buildHandInStatements(
 		return { statements, fence };
 	}
 
-	// This verdict covers its own commits only. The parent closes once every
-	// other step that its published commits opened has ended too.
-	const next =
-		verdict?.verdict === "pass" && publishedWithoutReview(parent)
-			? (await publicationSteps(db, parent)).find(
-					(step) => step.open && step.id !== item.id,
-				)
+	// This verdict covers its own commits only. The parent closes once a verdict
+	// stands for each published commit: a commit without one gets a Check here,
+	// and every other step that is still open has its turn.
+	const passed = check
+		? verdict?.verdict === "pass"
+		: !!params.handInCheck.passedById;
+	const ledger =
+		passed && (publishedWithoutReview(parent) || coveredCommits(item).length)
+			? await publicationLedger(db, parent, {
+					id: item.id,
+					state: check ? "passed" : "ended",
+				})
 			: undefined;
+	const openStep = ledger?.owed.length ? undefined : ledger?.open[0];
+	const next = ledger?.owed.length
+		? {
+				id: crypto.randomUUID(),
+				owed: { commits: ledger.owed, steps: ledger.steps },
+			}
+		: openStep;
 	const review = buildHandInReviewStatements(db, {
 		...params,
 		parent,
 		verdict,
 		liveReceipt,
-		nextStepId: next?.id,
+		next,
 	});
 	statements.push(...review.statements);
 	return {
 		statements,
 		passParent: review.passParent,
 		checkId: review.checkId,
-		fence: next && reviewStepIsOpen(parent.orgId, next.id),
+		fence: openStep && reviewStepIsOpen(parent.orgId, openStep.id),
 	};
 }

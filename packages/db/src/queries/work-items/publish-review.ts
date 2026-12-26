@@ -28,8 +28,10 @@ import {
 	sessionOf,
 } from "./hand-in-delivery";
 import {
+	commitsWithoutAnswer,
+	coveredCommits,
 	markPublishedWithoutReview,
-	publicationSteps,
+	publicationLedger,
 	publishedWithoutReview,
 	type PublishedWithoutReview,
 	strings,
@@ -51,9 +53,10 @@ import { workReviewPolicy } from "./work-review-policy";
  * - `published`: nobody reviewed it, so it gets one independent Check, whatever
  *   the Work's risk. A hand-in opens that Check and waits for it. When the run
  *   hands nothing in, because it failed or stopped, the settlement opens the
- *   Check anyway. A later hand-in opens a Check only for commits that have
- *   none, and the Work closes once every Check of its commits, and every Fix
- *   those asked for, has ended.
+ *   Check anyway. The Work closes only when a passing verdict stands for every
+ *   published commit (`publicationLedger`), never because no Check is open. A
+ *   commit whose Check ended without a verdict gets another one
+ *   (`owed-published-checks.ts`).
  */
 
 /**
@@ -119,8 +122,8 @@ export type HandInCheck = {
 	openStepId?: string;
 	/** Everything handed in, when left out. */
 	commits?: readonly string[];
-	/** Checks opened after this Fix already cover all it delivers. */
-	covered?: boolean;
+	/** The Check opened after this Fix that already passed all it delivers. */
+	passedById?: string;
 	/** The published commits that no agent reviewed first. */
 	published?: PublishedWithoutReview;
 };
@@ -140,7 +143,6 @@ export async function publishedChangeReview(
 	},
 ) {
 	const { original, fix } = params;
-	const earlier = publishedWithoutReview(original);
 	const marker = params.published
 		? markPublishedWithoutReview(
 				original,
@@ -148,53 +150,53 @@ export async function publishedChangeReview(
 				params.published.tedi,
 				params.at,
 			)
-		: earlier;
-	const published = params.published?.commits ?? [];
-	// Every commit already on the marker had its Check when it was published.
-	const fresh = published.filter((sha) => !earlier?.commits.includes(sha));
-	const steps = marker ? await publicationSteps(db, original) : [];
-	const uncovered = (
-		commits: Iterable<string>,
-		by: readonly { commits: readonly string[] }[],
-	) => {
-		const covered = new Set(by.flatMap((step) => step.commits));
-		return [...new Set(commits)].filter((sha) => !covered.has(sha));
-	};
-	const delivered = [...deliveredCommits(params.metadata), ...published];
-	const open = steps.filter((step) => step.open);
-	const unchecked = uncovered(marker?.commits ?? [], steps);
+		: publishedWithoutReview(original);
+	const { steps, open, owed } = marker
+		? await publicationLedger(db, {
+				...original,
+				metadata: { ...original.metadata, publishedWithoutReview: marker },
+			})
+		: { steps: [], open: [], owed: [] };
+	const delivered = [
+		...deliveredCommits(params.metadata),
+		...(params.published?.commits ?? []),
+	];
 
-	/** A Fix answers a failed Check, so only a Check opened after it counts. */
-	const checkOfFix = (since: string): HandInCheck => {
-		const later = steps.filter((step) => step.createdAt >= since);
-		const left = uncovered(delivered, later);
-		const judge = later.find(
-			(step) =>
-				step.open && step.commits.some((sha) => delivered.includes(sha)),
+	/** A Fix answers a failed Check, so only what came after the Fix counts. */
+	const checkOfFix = (source: WorkItem): HandInCheck => {
+		const later = steps.filter(
+			(step) => step.id !== source.id && step.createdAt >= source.createdAt,
 		);
-		return left.length
-			? { commits: left }
-			: { openStepId: judge?.id, covered: delivered.length > 0 };
+		const left = commitsWithoutAnswer(delivered, later);
+		if (left.length || !delivered.length) return { commits: left };
+		const answers = later.filter((step) =>
+			step.commits.some((sha) => delivered.includes(sha)),
+		);
+		const judge = answers.find((step) => step.state === "open");
+		return judge
+			? { openStepId: judge.id }
+			: { passedById: answers.filter((s) => s.state === "passed").at(-1)?.id };
 	};
 	return {
 		marker,
-		fresh,
+		/** Published commits that need a Check now, whether or not it hands in. */
+		owed,
 		/** A hand-in needs a Check, whatever the Work's risk. */
-		needsCheck: open.length > 0 || unchecked.length > 0,
+		needsCheck: open.length > 0 || owed.length > 0,
 		/**
 		 * The Check of this hand-in. A verdict covers only the commits its Check
-		 * was opened for, so commits without a Check get one, and the Work then
-		 * waits for its other open steps in turn.
+		 * was opened for, so commits without a verdict get a Check, and the Work
+		 * then waits for its other open steps in turn.
 		 */
 		handInCheck(
 			/** The Work's own policy asks for a Check of all it hands in. */
 			asked: boolean,
 		): HandInCheck {
 			if (!marker) return {};
-			if (fix) return { ...checkOfFix(fix.createdAt), published: marker };
+			if (fix) return { ...checkOfFix(fix), published: marker };
 			const left = asked
-				? uncovered([...delivered, ...marker.commits], steps)
-				: unchecked;
+				? [...new Set([...commitsWithoutAnswer(delivered, steps), ...owed])]
+				: owed;
 			return {
 				...(left.length ? { commits: left } : { openStepId: open[0]?.id }),
 				published: marker,
@@ -230,6 +232,7 @@ export function openPublishedCheck(
 		after: params.winner,
 		published: params.marker,
 		publishedBy: params.outcome,
+		answers: coveredCommits(params.source),
 		version: resultVersionOf(attempt, params.commits),
 		evidence: `${originalEvidence(attempt)}${repairedFault(params.source)}`,
 		posted: postedReviewFindings(original),
