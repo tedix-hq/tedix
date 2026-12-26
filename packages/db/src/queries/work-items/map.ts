@@ -39,19 +39,19 @@ import { workGroupFilter } from "./work-group-filter";
 
 const WORK_MAP_ITEM_LIMIT = 500;
 
-export async function readWorkMapSnapshot(
-	db: DbQueryClient,
-	p: {
-		orgId: string;
-		now: string;
-		excludeProjectId?: string;
-		preferProjectId?: string;
-		epicId?: string;
-		withoutWorkGroup?: boolean;
-		titleContains?: string;
-		projectId?: string;
-	},
-) {
+interface WorkMapReadParams {
+	orgId: string;
+	now: string;
+	excludeProjectId?: string;
+	preferProjectId?: string;
+	epicId?: string;
+	withoutWorkGroup?: boolean;
+	titleContains?: string;
+	projectId?: string;
+}
+
+/** The statements of one Work Map read, in the order the snapshot takes them. */
+export function buildWorkMapReads(db: DbQueryClient, p: WorkMapReadParams) {
 	const e = alias(workEvents, "e");
 	const c = alias(workItemComments, "c");
 	const a = alias(workAttempts, "a");
@@ -63,19 +63,7 @@ export async function readWorkMapSnapshot(
 				ne(workItems.projectId, p.excludeProjectId),
 			)
 		: undefined;
-	const [
-		,
-		items,
-		epics,
-		projectRows,
-		objectiveRows,
-		interactions,
-		relations,
-		claims,
-		heartbeats,
-		excludedIdRows,
-	] = await db.batch([
-		withoutJit(db),
+	return [
 		db
 			.select({
 				id: workItems.id,
@@ -312,7 +300,25 @@ export async function readWorkMapSnapshot(
 						: sql`false`,
 				),
 			),
-	]);
+	] as const;
+}
+
+export async function readWorkMapSnapshot(
+	db: DbQueryClient,
+	p: WorkMapReadParams,
+) {
+	const [
+		,
+		items,
+		epics,
+		projectRows,
+		objectiveRows,
+		interactions,
+		relations,
+		claims,
+		heartbeats,
+		excludedIdRows,
+	] = await db.batch([withoutJit(db), ...buildWorkMapReads(db, p)]);
 	return {
 		items: items.slice(0, WORK_MAP_ITEM_LIMIT),
 		truncated: items.length > WORK_MAP_ITEM_LIMIT,

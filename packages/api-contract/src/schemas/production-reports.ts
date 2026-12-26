@@ -17,7 +17,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"workspace_store_legacy_shapes",
 	"durable_object_inventory",
 	"agent_scorecard_query_plan",
-	"runner_usage_query_plan",
+	"page_read_plans",
 	"legacy_app_metadata_shapes",
 	"legacy_skill_run_fallbacks",
 	"unreserved_token_calls",

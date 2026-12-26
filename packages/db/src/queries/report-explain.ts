@@ -1,7 +1,7 @@
 /**
  * Query plans for the reviewed production report catalog. Postgres plans use
- * plain `EXPLAIN`, which plans the statement without running it; the runner
- * usage report is also run, to show where its time goes.
+ * plain `EXPLAIN`, which plans the statement without running it; the page
+ * reads are also run, to show where their time goes.
  */
 
 import { sql, type SQL } from "drizzle-orm";
@@ -17,6 +17,7 @@ import {
 	buildScorecardHistoryAttemptsQuery,
 } from "./work-items/agent-scorecard-history-queries";
 import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
+import { buildWorkMapReads } from "./work-items/map";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 
 /** A plan line, indented by its depth in the plan tree. */
@@ -122,8 +123,11 @@ async function measureReportQuery(
 	return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
 }
 
-/** Measured plans of the 7-day runner usage report (Work 9cc6625e) for one organization. */
-export async function explainRunnerUsageReads(
+/**
+ * Measured plans of the two heaviest page reads for one organization: the
+ * 7-day runner usage report (Work 9cc6625e) and the Work page (Work 1b51d956).
+ */
+export async function explainPageReads(
 	db: DbQueryClient,
 	input: { orgId: string; now: Date },
 ): Promise<Array<{ name: string; plan: string[] }>> {
@@ -134,7 +138,18 @@ export async function explainRunnerUsageReads(
 		to: input.now.toISOString(),
 		hourly: false,
 	});
+	const workMap: Array<{ name: string; plan: string[] }> = [];
+	const reads = buildWorkMapReads(db, {
+		orgId: input.orgId,
+		now: input.now.toISOString(),
+	});
+	for (const [index, read] of reads.entries())
+		workMap.push({
+			name: `work_map_${index + 1}`,
+			plan: await measureReportQuery(db, read),
+		});
 	return [
+		...workMap,
 		{
 			name: "runner_usage_runs_7d",
 			plan: await measureReportQuery(db, queries.runs),

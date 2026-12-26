@@ -122,10 +122,10 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 15_000,
 		pages: false,
 	},
-	runner_usage_query_plan: {
-		title: "Runner usage query plans",
+	page_read_plans: {
+		title: "Page read plans",
 		description:
-			"EXPLAIN ANALYZE of the two statements of the 7-day runner usage report (runs no plan paid for, and plan runs) behind Usage and `tedix usage agents`, for the caller's organization. Runs both reads once, like opening Usage, and returns row counts, timings and buffers, never their rows.",
+			"EXPLAIN ANALYZE of each statement behind the Work page, and of the two statements of the 7-day runner usage report (runs no plan paid for, and plan runs) behind Usage, for the caller's organization. Runs the reads once, like opening both pages, and returns row counts, timings and buffers, never their rows.",
 		scope: "organization",
 		source: "core_store",
 		timeLimitMs: 15_000,

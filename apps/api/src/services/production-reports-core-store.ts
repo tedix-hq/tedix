@@ -1,7 +1,7 @@
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import {
 	explainAgentScorecardReads,
-	explainRunnerUsageReads,
+	explainPageReads,
 } from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
@@ -63,12 +63,12 @@ export async function runScorecardQueryPlan(
 	);
 }
 
-export async function runRunnerUsageQueryPlan(
+export async function runPageReadPlans(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
 	return planRows(
 		input,
-		await explainRunnerUsageReads(input.context.db, {
+		await explainPageReads(input.context.db, {
 			orgId: input.organizationId,
 			now: input.now,
 		}),
