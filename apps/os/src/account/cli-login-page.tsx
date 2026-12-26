@@ -308,6 +308,12 @@ export function CliLoginPage() {
 					<ConsentReviewPermissions
 						permissions={cliLoginSelectedPermissions(scopes)}
 					/>
+					{scopes.some((scope) => scope.startsWith("connections.")) ? (
+						<Text role="label" tone="secondary">
+							Not every organization offers the connected-app permissions. Where
+							one is not offered, the sign-in continues without it and names it.
+						</Text>
+					) : null}
 					<div className="flex flex-col gap-2 border-kumo-line border-t pt-3 sm:flex-row sm:justify-between">
 						<Button
 							variant="outline"

@@ -432,6 +432,17 @@ function classifySignIn(output: string): string {
 	return reason || "The sign-in did not finish.";
 }
 
+/**
+ * The command-line tool names chosen permissions the organization does not
+ * offer. Its lines pass by while the browser is open, so the result repeats it.
+ */
+function leftOutOfSignIn(output: string): string {
+	const notice = /^This organization does not offer [^\r\n]*?\)\./m.exec(
+		safe(output),
+	)?.[0];
+	return notice ? ` ${notice}` : "";
+}
+
 export async function signInOnMac(
 	key: string,
 	say: (line: string) => void,
@@ -467,7 +478,7 @@ export async function signInOnMac(
 		finishLoginRecovery(target.workspace, Boolean(recovering));
 		delete stops[key];
 		delete steps[key]!.address;
-		return "This Mac is signed in again.";
+		return `This Mac is signed in again.${leftOutOfSignIn(result.output)}`;
 	}
 	const workspace = / to workspace "([^"\r\n]+)" \(/.exec(result.output)?.[1];
 	if (!workspace)
@@ -492,7 +503,7 @@ export async function signInOnMac(
 	delete stops[key];
 	delete steps[key]!.address;
 	changed();
-	return `This Mac is authorized for ${profile.name}.`;
+	return `This Mac is authorized for ${profile.name}.${leftOutOfSignIn(result.output)}`;
 }
 
 /**
