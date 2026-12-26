@@ -2,7 +2,7 @@ import type { ChatImportTranscript } from "@tedix/api-contract/schemas/chat-impo
 import { chatExportEntry } from "@tedix/api-contract/utils/chat-import-file";
 
 type ExportRange = { start: number; end: number };
-export type ChatExportRow = ExportRange & { title: string };
+export type ChatExportRow = ExportRange & { title: string; updatedAt?: string };
 export type ChatExportRequest = { file: File; range?: ExportRange };
 export type ChatExportResult =
 	| { rows: ChatExportRow[] }
@@ -121,9 +121,16 @@ export async function inspectChatExport({
 	const rows: ChatExportRow[] = [];
 	for await (const { range: position, buffered } of conversationRanges(file)) {
 		const entry = await readEntry(file, position, buffered);
-		if (entry) rows.push({ ...position, title: entry.title });
+		if (entry)
+			rows.push({
+				...position,
+				title: entry.title,
+				updatedAt: entry.updatedAt,
+			});
 	}
 	if (!rows.length) throw new Error(UNSUPPORTED_JSON);
 	if (rows.length === 1) return inspectChatExport({ file, range: rows[0]! });
+	// Newest first; conversations without a date keep their file order below.
+	rows.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
 	return { rows };
 }

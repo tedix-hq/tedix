@@ -21,9 +21,17 @@ export function chatImportCandidate(value: unknown) {
 			: null;
 	if (!provider) return;
 	const name = provider === "claude" ? data.name : data.title;
+	// Claude writes ISO dates; ChatGPT writes seconds since 1970.
+	const changed =
+		provider === "claude"
+			? (data.updated_at ?? data.created_at)
+			: (data.update_time ?? data.create_time);
+	const time =
+		typeof changed === "number" ? changed * 1000 : Date.parse(String(changed));
 	return {
 		data,
 		provider,
+		updatedAt: Number.isFinite(time) ? new Date(time).toISOString() : undefined,
 		title:
 			(typeof name === "string" ? name.trim().slice(0, 80) : "") ||
 			`${chatImportProviderName(provider)} conversation`,

@@ -14,7 +14,9 @@ import { readLocalChat } from "./local-chat-import";
  */
 export function chatExportEntry(
 	value: unknown,
-): { title: string; read: () => ChatImportTranscript[] } | undefined {
+):
+	| { title: string; updatedAt?: string; read: () => ChatImportTranscript[] }
+	| undefined {
 	const thread = shownT3Thread(value);
 	if (thread)
 		return { title: thread.title, read: () => t3ChatTranscripts(thread) };
@@ -22,6 +24,7 @@ export function chatExportEntry(
 	return (
 		candidate && {
 			title: candidate.title,
+			updatedAt: candidate.updatedAt,
 			read: () => chatTranscriptParts(chatImportHistory(candidate)),
 		}
 	);

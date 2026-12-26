@@ -4,6 +4,7 @@ import { inspectChatExport } from "./chat-export-reader";
 it("indexes and previews by byte range across a chunk boundary inside an escaped string", async () => {
 	const chat = JSON.stringify({
 		name: "Crème ☕",
+		updated_at: "2026-01-02T00:00:00Z",
 		chat_messages: [{ sender: "human", text: 'What about [this], "Jane"?' }],
 	});
 	const escapeOffset = chat.indexOf('\\\"');
@@ -13,15 +14,16 @@ it("indexes and previews by byte range across a chunk boundary inside an escaped
 		prefix +
 		" ".repeat(1024 * 1024 - bytesBeforeChat - escapeOffset - 1) +
 		chat +
-		', {"title":"Second chat","mapping":{}}]';
+		', {"title":"Second chat","update_time":1798761600,"mapping":{}}]';
 	const file = new File([body], "conversations.json");
 	const result = await inspectChatExport({ file });
 	if (!("rows" in result)) throw new Error("Expected conversation titles");
+	// Newest first, whichever way the export writes its dates.
 	expect(result.rows.map((row) => row.title)).toEqual([
-		"Crème ☕",
 		"Second chat",
+		"Crème ☕",
 	]);
-	expect(await inspectChatExport({ file, range: result.rows[0]! })).toEqual({
+	expect(await inspectChatExport({ file, range: result.rows[1]! })).toEqual({
 		transcripts: [
 			{
 				provider: "claude",

@@ -13,6 +13,7 @@ import {
 import { readSessionFile } from "@tedix/api-contract/utils/chat-import-file";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Combobox } from "@/components/kumo/combobox";
 import {
 	Dialog,
 	DialogContent,
@@ -24,7 +25,6 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
-import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { T3ChatImportHelp } from "@/integrations/t3-code/chat-import-help";
@@ -37,6 +37,7 @@ import type {
 } from "@/lib/chat-export-reader";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
+import { absoluteDate } from "@/lib/time";
 import { osQuery } from "@/lib/os-query-options";
 
 const CHATGPT_EXPORT_HELP =
@@ -84,7 +85,7 @@ export function ChatImportApp() {
 		file: File;
 		rows: ChatExportRow[];
 	} | null>(null);
-	const [selected, setSelected] = useState("");
+	const [selected, setSelected] = useState<ChatExportRow | null>(null);
 	// One chat, or the linked parts of a conversation too long for one.
 	const [preview, setPreview] = useState<ChatImportConfirmInput[] | null>(null);
 	const [shownPart, setShownPart] = useState(0);
@@ -192,7 +193,7 @@ export function ChatImportApp() {
 
 	function chooseFile(file: File) {
 		setChatExport(null);
-		setSelected("");
+		setSelected(null);
 		return readFile(async (signal) => {
 			if (file.name.toLowerCase().endsWith(".jsonl")) {
 				if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
@@ -212,8 +213,7 @@ export function ChatImportApp() {
 
 	function previewSelected() {
 		if (!chatExport || !selected) return;
-		const range = chatExport.rows[Number(selected)];
-		if (!range) return;
+		const range = selected;
 		void readFile(async (signal) => {
 			const result = await readExport({ file: chatExport.file, range }, signal);
 			if (!signal.aborted && "transcripts" in result)
@@ -232,7 +232,7 @@ export function ChatImportApp() {
 			onOpenChangeComplete={(next) => {
 				if (next) return;
 				setChatExport(null);
-				setSelected("");
+				setSelected(null);
 				setPreview(null);
 				setFailure("");
 				confirm.reset();
@@ -393,18 +393,57 @@ export function ChatImportApp() {
 							/>
 						) : null}
 						{chatExport ? (
-							<div className="flex flex-col items-start gap-2">
-								<KumoSelect
+							<div className="flex w-full flex-col items-start gap-2">
+								<Combobox
 									label="Conversation to import"
-									value={selected || null}
-									placeholder="Choose one conversation"
-									items={chatExport.rows.map((row, index) => ({
-										value: String(index),
-										label: `${index + 1}. ${row.title}`,
-									}))}
+									items={chatExport.rows}
+									value={selected}
+									itemToStringLabel={(row) => row.title}
+									isItemEqualToValue={(a, b) => a.start === b.start}
+									filter={(row, query) =>
+										row.title.toLowerCase().includes(query.trim().toLowerCase())
+									}
 									disabled={busy}
-									onValueChange={(value) => setSelected(value ?? "")}
-								/>
+									onValueChange={setSelected}
+								>
+									<Combobox.Trigger
+										aria-label="Conversation to import"
+										render={
+											<Button
+												variant="outline"
+												className="w-full justify-between"
+											/>
+										}
+									>
+										<span className="truncate">
+											{selected?.title ??
+												`Choose one of ${chatExport.rows.length} conversations`}
+										</span>
+									</Combobox.Trigger>
+									<Combobox.Content className="relative z-(--tedix-layer-dropdown) w-[min(32rem,calc(100vw-2rem))]">
+										<Combobox.Input
+											aria-label="Search conversations by title"
+											placeholder="Search by title"
+										/>
+										<Combobox.Empty>
+											No conversation title matches your search.
+										</Combobox.Empty>
+										<Combobox.List>
+											{(row: ChatExportRow) => (
+												<Combobox.Item key={row.start} value={row}>
+													<span className="min-w-0 flex-1 truncate">
+														{row.title}
+													</span>
+													{row.updatedAt ? (
+														<Text role="caption" tone="secondary">
+															{absoluteDate(row.updatedAt)}
+														</Text>
+													) : null}
+												</Combobox.Item>
+											)}
+										</Combobox.List>
+									</Combobox.Content>
+								</Combobox>
 								<Button
 									variant="secondary"
 									disabled={busy || !selected}
