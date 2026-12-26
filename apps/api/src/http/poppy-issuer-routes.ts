@@ -12,7 +12,19 @@ import {
 const ISSUER_PATH = `${POPPY_ISSUER_PATH}/:organizationId`;
 const METADATA_PATH = `/.well-known/oauth-authorization-server${ISSUER_PATH}`;
 const AUTHORIZE_PATH = `${ISSUER_PATH}/authorize`;
+const DEVICE_PATH = `${ISSUER_PATH}/device`;
 const OAUTH_HEADERS = { "Cache-Control": "no-store", Pragma: "no-cache" };
+
+function redirectTo(location: string) {
+	return new Response(null, {
+		status: 302,
+		headers: {
+			...OAUTH_HEADERS,
+			Location: location,
+			"Referrer-Policy": "no-referrer",
+		},
+	});
+}
 
 function oauthError(error: string, status = 400) {
 	return Response.json({ error }, { status, headers: OAUTH_HEADERS });
@@ -53,14 +65,21 @@ export function registerPoppyIssuerRoutes(
 			url.searchParams,
 		);
 		if ("error" in result) return oauthError(result.error);
-		return new Response(null, {
-			status: 302,
-			headers: {
-				...OAUTH_HEADERS,
-				Location: result.location,
-				"Referrer-Policy": "no-referrer",
-			},
-		});
+		return redirectTo(result.location);
+	});
+	app.use(
+		DEVICE_PATH,
+		rateLimit((env) => env.API_RATE_LIMITER, byIp),
+	);
+	app.get(DEVICE_PATH, async (c) => {
+		if (new URL(c.req.url).origin !== new URL(c.env.API_URL).origin)
+			return c.notFound();
+		const { loadPoppyIssuer } = await import("../services/poppy-issuer");
+		const context = await loadPoppyIssuer(c.env, c.req.param("organizationId"));
+		if (!context?.policy.directSignIn) return c.notFound();
+		const { poppyDevicePage } =
+			await import("../services/poppy-device-sign-in");
+		return redirectTo(poppyDevicePage(c.env, context.organizationId));
 	});
 	for (const endpoint of ["device_authorization", "token", "revoke"] as const) {
 		app.post(

@@ -61,19 +61,26 @@ export async function beginPoppyDeviceSignIn(
 			now,
 		);
 		if (created) {
-			const verification = new URL("/oauth/consent", env.OS_URL);
-			verification.searchParams.set("poppy_org", context.organizationId);
-			verification.searchParams.set("poppy_device", "1");
 			return {
 				device_code: deviceCode,
 				user_code: `${userCode.slice(0, 4)}-${userCode.slice(4)}`,
-				verification_uri: verification.href,
+				// Agents show this link only on the issuer's host or the
+				// organization's domain, so it is not the Tedix OS address.
+				verification_uri: `${context.issuer.issuer}/device`,
 				expires_in: POPPY_CONSENT_LIFETIME,
 				interval: POLL_INTERVAL,
 			};
 		}
 	}
 	return { error: "temporarily_unavailable" } as const;
+}
+
+/** The Tedix OS page where a person enters the code their agent shows. */
+export function poppyDevicePage(env: CloudflareEnv, organizationId: string) {
+	const page = new URL("/oauth/consent", env.OS_URL);
+	page.searchParams.set("poppy_org", organizationId);
+	page.searchParams.set("poppy_device", "1");
+	return page.href;
 }
 
 export async function readPoppyDeviceConsent(

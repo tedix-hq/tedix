@@ -204,6 +204,10 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			grant_types_supported: ["refresh_token"],
 		});
 		expect((await get(`${metadata}/missing`)).status).toBe(404);
+		// Without Direct sign-in there is no device page.
+		expect((await get(`${origin}/poppy/issuer/org-other/device`)).status).toBe(
+			404,
+		);
 
 		const { d, ...publishedKey } = await generatePersonalAgentSigningKey();
 		const client = createPersonalAgentClient({
@@ -568,7 +572,11 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			user_code: string;
 			verification_uri: string;
 		}>();
-		const verification = new URL(device.verification_uri);
+		// Agents refuse a link that is not on the issuer's or company's host.
+		expect(device.verification_uri).toBe(`${issuer}/device`);
+		const devicePage = await get(device.verification_uri);
+		expect(devicePage.status).toBe(302);
+		const verification = new URL(devicePage.headers.get("location")!);
 		expect(verification.origin + verification.pathname).toBe(
 			`${osOrigin}/oauth/consent`,
 		);
