@@ -41,6 +41,10 @@ export default defineConfig({
 				},
 				durableObjects: {
 					WORKSPACE: { className: "WorkspaceDO", useSQLite: true },
+					SHIPPED_WORKSPACE: {
+						className: "ShippedWorkspaceDO",
+						useSQLite: true,
+					},
 					SANDBOX_RUNNER: {
 						className: "WorkspaceSandboxRunner",
 						useSQLite: true,

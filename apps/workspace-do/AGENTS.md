@@ -22,7 +22,11 @@ Read `README.md` first. Rules that are easy to break:
   to core Postgres. Core rows (apps, Work, tedis) are read from core Postgres
   through `CORE_HYPERDRIVE`. The object never
   reads another workspace's rows.
-- Worker startup is capped at 1 s of CPU (Cloudflare 10021). Load the OpenAI
+- Worker startup is capped at 1 s of CPU (Cloudflare 10021). Durable Object
+  classes load with their first object: export them from
+  `src/durable-objects.ts`, which names every method callers use, and keep
+  `src/index.ts` and `src/internal-entrypoint.ts` free of static imports that
+  reach `@tedix/db/schema` or zod schemas. Load the OpenAI
   SDK only through pi-ai's `*.lazy` providers (`src/model-*.ts`), and check
   import changes with `npx wrangler check startup`.
 - Use `test:unit` for pure behavior and `test:workers` for Durable Object

@@ -1,8 +1,6 @@
-import { sweepWorkspaceSchemaVersions } from "./schema-sweep";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
-import { archiveDetachedGadgetExecutionOutput } from "./gadget-execution-archive";
 import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
@@ -39,18 +37,17 @@ import type { PersonChatsOwner } from "./person-chats";
 import type { WorkspaceRpc } from "./workspace-rpc";
 import { OrganizationServiceRpc } from "./organization-service-rpc";
 import { fetchInternalWorkspace } from "./workspace-http";
-import {
-	moveTediMemory,
-	ownedMemory,
-	ownedTediMemory,
-} from "./workspace-memory-rpc";
 import { outputQuery } from "./workspace-output-rpc";
 import { rehearseStorageRecovery } from "./workspace-recovery-rpc";
 import { personChatsStub, workspaceStub } from "./workspace-service-stubs";
 
+/** Loaded with the first memory call: it brings the whole database schema. */
+const memoryRpc = () => import("./workspace-memory-rpc");
+
 export class InternalEntrypoint extends OrganizationServiceRpc {
 	/** Internal service binding only; the operator supplies every provider inventory page. */
-	sweepOwnSchemaVersions(objectIds: string[]) {
+	async sweepOwnSchemaVersions(objectIds: string[]) {
+		const { sweepWorkspaceSchemaVersions } = await import("./schema-sweep");
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);
 	}
 
@@ -90,12 +87,14 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 			output,
 		);
 	}
-	archiveDetachedGadgetExecutionOutput(
+	async archiveDetachedGadgetExecutionOutput(
 		scope: WorkspaceScope,
 		executionId: string,
 		output: string | null,
 		sha256: string,
 	) {
+		const { archiveDetachedGadgetExecutionOutput } =
+			await import("./gadget-execution-archive");
 		return archiveDetachedGadgetExecutionOutput(
 			this.env.R2_BUCKET,
 			scope,
@@ -168,22 +167,28 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 		return outputQuery(this.env, scope, query);
 	}
 	/** Storage port; the gateway retains operation and per-fact authorization. */
-	ownedMemory<K extends MemoryOperation>(
+	async ownedMemory<K extends MemoryOperation>(
 		owner: MemoryOwnerScope,
 		access: MemoryOwnerAccess,
 		query: MemoryQuery<K>,
 	): Promise<MemoryQueryResult<K>> {
-		return ownedMemory(this.env, owner, access, query);
+		return (await memoryRpc()).ownedMemory(this.env, owner, access, query);
 	}
 
 	/** Tedi memory port; the gateway authorizes the tedi before calling. */
-	ownedTediMemory(
+	async ownedTediMemory(
 		owner: OrganizationMemoryOwner,
 		access: MemoryOwnerAccess,
 		tediId: string,
 		query: TediMemoryQuery,
 	): Promise<unknown> {
-		return ownedTediMemory(this.env, owner, access, tediId, query);
+		return (await memoryRpc()).ownedTediMemory(
+			this.env,
+			owner,
+			access,
+			tediId,
+			query,
+		);
 	}
 
 	/**
@@ -191,12 +196,17 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 	 * unfinished import into its owner store, `restore` copies the rows back
 	 * to the shared store and switches.
 	 */
-	moveTediMemory(
+	async moveTediMemory(
 		organizationId: string,
 		action: "abort" | "restore",
 		operatorId: string,
 	) {
-		return moveTediMemory(this.env, organizationId, action, operatorId);
+		return (await memoryRpc()).moveTediMemory(
+			this.env,
+			organizationId,
+			action,
+			operatorId,
+		);
 	}
 
 	sendTurn(scope: WorkspaceScope, input: TurnRequest) {

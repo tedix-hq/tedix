@@ -100,6 +100,7 @@ import {
 } from "../src/gadget-definition-pilot";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import { withWorkspaceCoreStore } from "../src/core-store";
+import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import type { WorkspaceDO } from "../src/do";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import { type ScriptStep, workSubscriptionKey } from "./worker";
@@ -226,6 +227,38 @@ test("public health reports the Ship SHA under both release receipt keys", async
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ deployedSha: sha, sha });
 	}
+});
+
+test("the shipped workspace answers its first calls while its code loads", async () => {
+	const own = await newWorkspaceScope();
+	const ws = tenantStoreStub(
+		(testEnv as unknown as { SHIPPED_WORKSPACE: typeof testEnv.WORKSPACE })
+			.SHIPPED_WORKSPACE,
+		testEnv,
+		own,
+	) as unknown as Stub;
+	const [version, conversations, socket] = await Promise.all([
+		ws.readOwnSchemaVersion(),
+		ws.listConversations(own),
+		openWorkspaceSocket(ws, own),
+	]);
+	expect(version).toMatchObject({ objectId: ws.id.toString() });
+	expect(conversations).toEqual([]);
+	const { send, got } = collectFrames(socket);
+	await evictDurableObject(ws);
+	send({
+		type: "send_turn",
+		clientTurnId: "bad",
+		conversationId: null,
+		text: "",
+	});
+	await got({ type: "error" });
+	socket.close(1000, "test complete");
+	// Another organization's call is still refused by the loaded object.
+	await expectRpcFailure(
+		() => ws.listConversations({ ...own, organizationId: "org_other" }),
+		"scope",
+	);
 });
 
 test("the named internal binding exposes inherited organization RPC methods", async () => {

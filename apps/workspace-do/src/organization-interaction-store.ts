@@ -1,10 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
-import {
-	createCoreStore,
-	type CoreStoreEnv,
-} from "@tedix/db/core-store/client";
+import { createCoreStore } from "@tedix/db/core-store/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import type { WorkspaceEnv } from "./env";
 import * as machines from "./interaction-store-machines";
 import {
 	encodeLeaseBody,
@@ -18,11 +16,6 @@ import {
 import type { WorkstationLeaseRefs } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { storeCensus } from "./organization-store-census";
 
-type StoreEnv = CoreStoreEnv & {
-	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
-	DO_JURISDICTION?: string;
-};
-
 export interface InteractionStoreHost {
 	store(orgId: string): SqlStorage;
 	serialized<T>(operation: () => Promise<T>): Promise<T>;
@@ -34,7 +27,7 @@ export interface InteractionStoreHost {
  * One organization's computer calls, connection leases and workstation lease
  * details. Postgres keeps everything else about the organization's Work.
  */
-export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
+export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 	#initialized = false;
 
 	readonly #host: InteractionStoreHost = {

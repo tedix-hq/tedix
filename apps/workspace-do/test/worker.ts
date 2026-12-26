@@ -29,6 +29,7 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { Message, StopReason } from "@earendil-works/pi-ai";
 import { WorkspaceDO as ProductionWorkspaceDO } from "../src/do";
 import { WorkspacePiFacet as ProductionWorkspacePiFacet } from "../src/workspace-pi-facet";
+import { deferredObject } from "../src/deferred-object";
 import type { TurnPlan } from "../src/workspace-plan-types";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
@@ -57,10 +58,13 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-connection-read";
 
 export { WorkspaceBindingLoopback } from "../src/workspace-binding-loopback";
-export { WorkspaceSandboxRunner } from "../src/workspace-sandbox-runner";
 export { OrganizationLogStore } from "../src/organization-log";
 export { OrganizationInteractionStore } from "../src/organization-interaction-store";
-export { InternalEntrypoint } from "../src/index";
+export {
+	InternalEntrypoint,
+	WorkspaceDO as ShippedWorkspaceDO,
+	WorkspaceSandboxRunner,
+} from "../src/index";
 
 export type ScriptStep =
 	| { code: string; tokensPerSecond?: number; pauseAfterToolStart?: boolean }
@@ -571,7 +575,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	}
 }
 
-export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
+class ScriptedPiFacet extends ProductionWorkspacePiFacet {
 	/** The mark the chat's first turn left here; null in an empty store. */
 	readStoreMark(): string | null {
 		return this.ctx.storage.kv.get<string>("test:facetId") ?? null;
@@ -674,6 +678,18 @@ export class WorkspacePiFacet extends ProductionWorkspacePiFacet {
 		return result;
 	}
 }
+
+/** Behind the same deferred class as the shipped facet. */
+export class WorkspacePiFacet extends deferredObject<ScriptedPiFacet>(
+	async () => ScriptedPiFacet,
+	{
+		drive: true,
+		notifyApproval: true,
+		readStoreMark: true,
+		run: true,
+		stop: true,
+	},
+) {}
 
 function userTexts(messages: Message[]): string[] {
 	return messages.flatMap((message) =>

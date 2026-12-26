@@ -13,11 +13,13 @@ installCoreChangeSink((changes) =>
 	relayCoreChanges(workerEnv.API_SERVICE, changes, waitUntil),
 );
 
-export { WorkspaceDO } from "./do";
-export { WorkspaceSandboxRunner } from "./workspace-sandbox-runner";
-export { WorkspacePiFacet } from "./workspace-pi-facet";
+export {
+	OrganizationInteractionStore,
+	OrganizationLogStore,
+	WorkspaceDO,
+	WorkspacePiFacet,
+	WorkspaceSandboxRunner,
+} from "./durable-objects";
 export { WorkspaceBindingLoopback } from "./workspace-binding-loopback";
-export { OrganizationLogStore } from "./organization-log";
-export { OrganizationInteractionStore } from "./organization-interaction-store";
 export { InternalEntrypoint } from "./internal-entrypoint";
 export { default } from "./workspace-http";
