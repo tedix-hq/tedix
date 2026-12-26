@@ -367,31 +367,41 @@ export async function archiveT3Thread(
 				]),
 			),
 		).thread;
-	// The project list exposes pins, groups and background tasks that show omits.
-	const listedThreads = z
-		.array(z.object({ threadId: listedThreadId }).passthrough())
-		.parse(
-			JSON.parse(
-				await t3Cli(["thread", "list", "--json", "--project", state.projectId]),
-			),
-		);
-	const listed = z
+	// The live subscription omits older threads. Read this family once
+	// instead of listing the whole project for every archive candidate.
+	const family = z
 		.object({
-			status: z.string(),
+			threads: z.array(z.object({ id: listedThreadId }).passthrough()),
+		})
+		.parse(
+			await t3Rpc(endpoint, "orchestration.getThreadFamily", { threadId }),
+		);
+	const shell = listedThreadSchema
+		.extend({
+			projectId: id,
 			latestRunId: runIdSchema.nullable(),
-			pinned: z.boolean(),
 			group: z.unknown().nullish(),
-			waitingForInput: z.boolean(),
 			blockedOnThreadWait: z.boolean(),
 			pendingBackgroundTasks: z.array(z.unknown()),
 		})
-		.safeParse(listedThreads.find((row) => row.threadId === threadId));
+		.safeParse(family.threads.find((row) => row.id === threadId)).data;
 	if (
-		!listed.success ||
-		listed.data.latestRunId !== state.latestRunId ||
-		listed.data.status !== state.status ||
+		!shell ||
+		shell.projectId !== state.projectId ||
+		shell.archivedAt !== null ||
+		shell.activeRunId !== null ||
+		shell.latestRunId !== state.latestRunId ||
+		shell.status !== state.status ||
+		(shell.pinnedAt === undefined && shell.pinned === undefined) ||
 		!completedT3MachineThread(
-			{ ...state, ...listed.data },
+			{
+				...state,
+				pinned: !!(shell.pinned || shell.pinnedAt),
+				group: shell.group,
+				waitingForInput: shell.pendingRuntimeRequest !== null,
+				blockedOnThreadWait: shell.blockedOnThreadWait,
+				pendingBackgroundTasks: shell.pendingBackgroundTasks,
+			},
 			projection.messages,
 			turns,
 		) ||
