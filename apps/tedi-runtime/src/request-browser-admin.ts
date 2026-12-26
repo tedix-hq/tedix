@@ -42,6 +42,7 @@ export async function readBrowserTakeoverStatus(
 		await host.browserTakeoverStatus(
 			input.data.approvalRequestId,
 			host.state.budgets?.browserBudgetDaily ?? 50,
+			"operator",
 		),
 	);
 }

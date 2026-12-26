@@ -66,6 +66,7 @@ export interface RuntimeRequestHost {
 	browserTakeoverStatus: (
 		approvalRequestId: string,
 		limit: number,
+		viewer?: "operator",
 	) => Promise<unknown>;
 	browserLoginSession: (action: "status" | "end") => Promise<unknown>;
 	runtimeConfigCache: RuntimeConfigCache;

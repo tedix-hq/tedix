@@ -90,11 +90,13 @@ export abstract class AgentTediDOToolMethods extends AgentTediDORepositoryMethod
 	protected async browserTakeoverStatus(
 		approvalRequestId: string,
 		limit: number,
+		viewer?: "operator",
 	): Promise<unknown> {
 		return runtimeBrowserTakeover.browserTakeoverStatus.call(
 			this.toolAuthorityHost(),
 			approvalRequestId,
 			limit,
+			viewer,
 		);
 	}
 

@@ -150,6 +150,7 @@ export const runtimeBrowserTakeover = {
 		this: RuntimeToolAuthorityHost,
 		approvalRequestId: string,
 		limit: number,
+		viewer?: "operator",
 	): Promise<unknown> {
 		await this.ensureIdentity();
 		const tediId = identityValue(this.state.tediId);
@@ -203,6 +204,26 @@ export const runtimeBrowserTakeover = {
 		const liveView = await this.getBrowserSession().liveView();
 		const sameSession =
 			liveView !== undefined && liveView.sessionId === payload.sessionId;
+		// The model sees origins only. Only the authenticated operator route
+		// can receive a control URL while this exact gate is waiting.
+		if (viewer === "operator") {
+			if (!sameSession || !liveView || gateDecision.action !== "wait")
+				return { status: row.status, sameSession, targets: [] };
+			return {
+				status: row.status,
+				sameSession,
+				targets: liveView.targets.map(({ targetId, url }) => ({
+					targetId,
+					url,
+				})),
+				urlExpiresAt: new Date(
+					Math.min(
+						Date.parse(gate.expiresAt),
+						Date.now() + liveView.expiresInMs,
+					),
+				).toISOString(),
+			};
+		}
 		return {
 			approvalRequestId,
 			status: row.status,
