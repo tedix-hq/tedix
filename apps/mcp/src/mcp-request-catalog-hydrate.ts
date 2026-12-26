@@ -146,7 +146,11 @@ export async function hydrateMcpRequestCatalog({
 			hydratedTedis.length ===
 			(aggregateTedis?.length ?? 0) + defaultCallableTedis.length;
 		const { buildAggregateTediTools } = await import("./mcp/aggregate-tedis");
-		const tediTools = buildAggregateTediTools(hydratedTedis, env);
+		const tediTools = buildAggregateTediTools(
+			hydratedTedis,
+			env,
+			callerIdentity?.authType,
+		);
 		if (tediTools.length > 0) {
 			cachedData = {
 				...cachedData,

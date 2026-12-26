@@ -7,11 +7,20 @@ import { MEMORY_SEARCH_SCHEMA } from "./aggregate-tedis-memory";
 import { SKILL_WORKFLOW_TOOLS } from "./aggregate-tedis-skill-workflows";
 
 describe("aggregate tool access", () => {
-	const tools = buildAggregateTediTools(
-		[{ slug: "cto", namespace: "cto", runtimeKind: "agent", tediId: "cto-id" }],
-		{ MCP_URL: "https://mcp.tedix.dev" } as CloudflareEnv,
-	);
+	const entries = [{ slug: "cto", namespace: "cto", tediId: "cto-id" }];
+	const env = { MCP_URL: "https://mcp.tedix.dev" } as CloudflareEnv;
+	const tools = buildAggregateTediTools(entries, env, "service");
 	const byId = new Map(tools.map((tool) => [tool.toolId, tool]));
+
+	it("omits only the duplicate Work read from the external agent catalog", () => {
+		const duplicate = "cto__get_work_items_by_id";
+		expect(byId.has(duplicate)).toBe(true);
+		expect(
+			buildAggregateTediTools(entries, env, "external_agent").map(
+				(tool) => tool.toolId,
+			),
+		).toEqual([...byId.keys()].filter((id) => id !== duplicate));
+	});
 
 	function visible(id: string, ...scopes: string[]) {
 		return isMcpToolVisibleToCaller(byId.get(id)!, "cto", undefined, {

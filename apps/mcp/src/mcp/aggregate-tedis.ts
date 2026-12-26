@@ -7,6 +7,7 @@ import {
 	MAIN_SESSION_KEY,
 	type TediToolSpec,
 } from "./aggregate-tedis-shared";
+import type { CallerAuthType } from "./caller-identity";
 import type { AppTool } from "./server-context";
 import snapshot from "./aggregate-tedi-catalog.generated.json";
 
@@ -225,6 +226,7 @@ function buildTediTool(
 export function buildAggregateTediTools(
 	entries: AggregateTediEntry[],
 	env: CloudflareEnv,
+	authType?: CallerAuthType,
 ): AppTool[] {
 	return entries.flatMap((entry) => {
 		const runtimeKind = entry.runtimeKind ?? "agent";
@@ -251,6 +253,14 @@ export function buildAggregateTediTools(
 								spec.requiresHydratedTedi !== true)) &&
 						!spec.credentialDerivedTediActor,
 				);
-		return identitySafeSpecs.map((spec) => buildTediTool(entry, spec, env));
+		// External runners read Work through work.get_work_items_by_id. Tedi
+		// workflows still use the tedi-prefixed route.
+		const publishedSpecs =
+			authType === "external_agent"
+				? identitySafeSpecs.filter(
+						(spec) => spec.name !== "get_work_items_by_id",
+					)
+				: identitySafeSpecs;
+		return publishedSpecs.map((spec) => buildTediTool(entry, spec, env));
 	});
 }
