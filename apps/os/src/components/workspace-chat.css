@@ -33,9 +33,28 @@
 	}
 }
 
+.workspace-chat-header-actions {
+	display: contents;
+}
+
 @media (max-width: 767px) {
 	.workspace-chat-header {
+		height: auto;
+		flex-wrap: wrap;
 		gap: 4px;
+	}
+
+	.workspace-chat-header-actions {
+		display: flex;
+		flex: 0 0 100%;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 4px;
+	}
+
+	.workspace-chat-header-actions .workspace-chat-connection {
+		margin-inline-end: auto;
 	}
 
 	.workspace-chat-header .chat-header-context {

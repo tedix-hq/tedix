@@ -107,80 +107,82 @@ export function WorkspaceChatHeader({
 				}
 				title={title}
 			/>
-			<ConnectionChip client={client} connection={connection} />
-			{brief}
-			{embedded ? (
-				<>
-					{conversationId ? <ChatFindButton /> : null}
-					{conversationId ? <ChatDetailsButton /> : null}
-					<ChatActionsMenu>
-						{conversationId && !catchingUp && state.turns.length ? (
-							<DropdownMenuItem
-								onClick={() =>
-									downloadLoadedMessages(
-										title ?? "Conversation",
-										state.turns,
-										state.hasEarlier,
-									)
-								}
-							>
-								<DownloadSimple aria-hidden />
-								Download loaded messages (.md)
-							</DropdownMenuItem>
-						) : null}
-						{conversationId && changeConversation ? (
-							<DropdownMenuItem variant="destructive" onClick={onDelete}>
-								<Trash aria-hidden />
-								Delete conversation
-							</DropdownMenuItem>
-						) : null}
-					</ChatActionsMenu>
-				</>
-			) : conversationId && changeConversation ? (
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button
-								aria-label="Conversation actions"
-								size="icon-sm"
-								variant="ghost"
-							>
-								<DotsThree aria-hidden />
-							</Button>
-						}
-					/>
-					<DropdownMenuContent>
-						<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
-						{currentConversation ? (
-							<DropdownMenuItem
-								onClick={() =>
-									changeConversation({
-										type: "archive_conversation",
-										conversationId,
-										archived: !currentConversation.archivedAt,
-									})
-								}
-							>
-								{currentConversation.archivedAt
-									? "Restore conversation"
-									: "Archive conversation"}
-							</DropdownMenuItem>
-						) : null}
-					</DropdownMenuContent>
-				</DropdownMenu>
-			) : null}
-			{!embedded && conversationId && changeConversation ? (
-				<WithTooltip label="Delete conversation">
-					<Button
-						aria-label="Delete conversation"
-						onClick={onDelete}
-						size="icon-sm"
-						variant="ghost"
-					>
-						<Trash aria-hidden />
-					</Button>
-				</WithTooltip>
-			) : null}
+			<div className="workspace-chat-header-actions">
+				<ConnectionChip client={client} connection={connection} />
+				{brief}
+				{embedded ? (
+					<>
+						{conversationId ? <ChatFindButton /> : null}
+						{conversationId ? <ChatDetailsButton /> : null}
+						<ChatActionsMenu>
+							{conversationId && !catchingUp && state.turns.length ? (
+								<DropdownMenuItem
+									onClick={() =>
+										downloadLoadedMessages(
+											title ?? "Conversation",
+											state.turns,
+											state.hasEarlier,
+										)
+									}
+								>
+									<DownloadSimple aria-hidden />
+									Download loaded messages (.md)
+								</DropdownMenuItem>
+							) : null}
+							{conversationId && changeConversation ? (
+								<DropdownMenuItem variant="destructive" onClick={onDelete}>
+									<Trash aria-hidden />
+									Delete conversation
+								</DropdownMenuItem>
+							) : null}
+						</ChatActionsMenu>
+					</>
+				) : conversationId && changeConversation ? (
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									aria-label="Conversation actions"
+									size="icon-sm"
+									variant="ghost"
+								>
+									<DotsThree aria-hidden />
+								</Button>
+							}
+						/>
+						<DropdownMenuContent>
+							<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
+							{currentConversation ? (
+								<DropdownMenuItem
+									onClick={() =>
+										changeConversation({
+											type: "archive_conversation",
+											conversationId,
+											archived: !currentConversation.archivedAt,
+										})
+									}
+								>
+									{currentConversation.archivedAt
+										? "Restore conversation"
+										: "Archive conversation"}
+								</DropdownMenuItem>
+							) : null}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				) : null}
+				{!embedded && conversationId && changeConversation ? (
+					<WithTooltip label="Delete conversation">
+						<Button
+							aria-label="Delete conversation"
+							onClick={onDelete}
+							size="icon-sm"
+							variant="ghost"
+						>
+							<Trash aria-hidden />
+						</Button>
+					</WithTooltip>
+				) : null}
+			</div>
 		</div>
 	);
 }

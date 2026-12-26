@@ -68,6 +68,12 @@ let visitNumber = 0;
 async function visit(viewerId = "alex", workspaceId = "team", state = initial) {
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		id: `member-${viewerId}`,
+		email: `${viewerId}@example.test`,
+		name: viewerId,
+		avatarUrl: null,
+		welcomeCompleted: true,
+		revision: 1,
+		updatedAt: at,
 	});
 	await act(async () =>
 		root.render(
