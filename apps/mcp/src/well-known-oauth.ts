@@ -5,9 +5,13 @@ import {
 	getDescopeAuthServerUrl,
 	getDescopeDiscoveryUrl,
 } from "@tedix/mcp-shared/well-known/oauth";
+import { getApiClient } from "./lib/api-client";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import { mcpPlatformHosts } from "./platform-hosts";
-import { upstreamUnavailableResponse } from "./upstream";
+import {
+	isRetryableUpstreamError,
+	upstreamUnavailableResponse,
+} from "./upstream";
 import { resolveAppMcpConfig } from "./well-known-app";
 
 const log = createMcpLogger("mcp.well_known");
@@ -112,6 +116,38 @@ export async function handleOAuthMetadata(
 				},
 			},
 		);
+	}
+
+	// A public app has no Tedix sign-in, but its organization can still offer
+	// account access to personal agents through its own Poppy issuer.
+	if (app?.organizationId && mcpConfig?.authMode === "public") {
+		try {
+			const poppy = await getApiClient({
+				serviceFetch: env.API_SERVICE,
+				orgId: app.organizationId,
+			}).osTenant.personalAgentResource({
+				organizationId: app.organizationId,
+				appId: app.id,
+				hostname,
+			});
+			if (poppy)
+				return Response.json(
+					{
+						resource: poppy.resource,
+						authorization_servers: [poppy.authorizationServer],
+						bearer_methods_supported: ["header"],
+						scopes_supported: poppy.scopes,
+					},
+					{ headers: { "Cache-Control": "private, no-store" } },
+				);
+		} catch (error) {
+			log.warn("Failed to load Poppy sign-in metadata", {
+				event: "well_known.poppy_resource_failed",
+				outcome: "unavailable",
+				error: contentFreeMcpException(error),
+			});
+			if (isRetryableUpstreamError(error)) return upstreamUnavailableResponse();
+		}
 	}
 
 	const advertisedScopes = collectAdvertisedScopes({

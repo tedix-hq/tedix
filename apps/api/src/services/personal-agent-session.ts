@@ -97,12 +97,14 @@ function logRefusal(
 	);
 }
 
-/** Verifies the request before persisting continuity. */
-export async function verifySignedOutPersonalAgentSession(
+/**
+ * A public app listed by its organization is a signed-out protocol entry.
+ * An authenticated app keeps the existing OAuth gates and does not acquire a
+ * signed-out path merely because its organization publishes discovery.
+ */
+async function loadPublicPoppyEntry(
 	db: DbClient,
-	input: z.infer<typeof PersonalAgentSessionRequestSchema>,
-	env: IdentityHostEnv,
-	requiredScope: PoppyScope = POPPY_SCOPES.mcp,
+	input: { appId: string; organizationId: string },
 ) {
 	const app = await getAppByIdForOrganization(
 		db,
@@ -116,18 +118,47 @@ export async function verifySignedOutPersonalAgentSession(
 	if (
 		!app ||
 		app.visibility === "disabled" ||
+		app.metadata?.mcpConfig?.authMode !== "public" ||
 		!organization?.features?.os ||
 		isOrganizationOffboarding(organization.metadata) ||
 		!config.success
 	)
-		return { status: "not_configured" as const };
-	// A public app listed by this organization is its signed-out protocol entry.
-	// An authenticated app keeps the existing OAuth gates and does not acquire a
-	// signed-out path merely because its organization publishes discovery.
-	if (app.metadata?.mcpConfig?.authMode !== "public")
-		return { status: "not_configured" as const };
+		return null;
+	return config.data;
+}
+
+/** The sign-in metadata a public MCP server publishes for its exact address. */
+export async function personalAgentResource(
+	db: DbClient,
+	env: Pick<CloudflareEnv, "API_URL">,
+	input: { appId: string; organizationId: string; hostname: string },
+) {
+	const policy = await loadPublicPoppyEntry(db, input);
+	const authorizationServer = poppyIssuerUrl(env.API_URL, input.organizationId);
+	if (
+		!policy ||
+		!authorizationServer ||
+		new URL(policy.mcpUrl).hostname !== input.hostname.toLowerCase()
+	)
+		return null;
+	return {
+		resource: policy.mcpUrl,
+		authorizationServer,
+		scopes: [POPPY_SCOPES.mcp],
+	};
+}
+
+/** Verifies the request before persisting continuity. */
+export async function verifySignedOutPersonalAgentSession(
+	db: DbClient,
+	input: z.infer<typeof PersonalAgentSessionRequestSchema>,
+	env: IdentityHostEnv,
+	requiredScope: PoppyScope = POPPY_SCOPES.mcp,
+) {
+	const policy = await loadPublicPoppyEntry(db, input);
+	if (!policy) return { status: "not_configured" as const };
 	const target = new URL(input.url);
-	const endpoint = new URL(config.data.mcpUrl);
+	const endpoint = new URL(policy.mcpUrl);
 	if (
 		target.origin !== endpoint.origin ||
 		!(
@@ -142,19 +173,19 @@ export async function verifySignedOutPersonalAgentSession(
 		input.sessionToken === null &&
 		input.version === null &&
 		input.accessToken === undefined &&
-		config.data.unidentifiedVisitors === "allow"
+		policy.unidentifiedVisitors === "allow"
 	) {
 		const allowed = await consumePersonalAgentClientRate(db, {
 			organizationId: input.organizationId,
 			clientId: UNIDENTIFIED_RATE_BUCKET,
 			now: Date.now(),
-			limit: config.data.requestsPerMinute ?? 60,
+			limit: policy.requestsPerMinute ?? 60,
 		});
 		return allowed
 			? { status: "unidentified" as const }
 			: { status: "rate_limited" as const };
 	}
-	const domain = `https://${config.data.domain.toLowerCase()}`;
+	const domain = `https://${policy.domain.toLowerCase()}`;
 	const issuer = poppyIssuerUrl(env.API_URL, input.organizationId);
 	// Existing signed-out agents use the company domain as their audience.
 	const audiences = issuer ? [issuer, domain] : [domain];
@@ -163,11 +194,18 @@ export async function verifySignedOutPersonalAgentSession(
 	if (input.accessToken !== undefined) {
 		if (!issuer || !input.accessToken || !env.SECRETS_MASTER_KEY)
 			return { status: "invalid_token" as const };
+		// Poppy 1.0 section 7: a token for the MCP server works only at its exact
+		// address. Tasks, feedback and conversations take the default token.
+		const resource =
+			target.pathname.replace(/\/$/, "") ===
+			endpoint.pathname.replace(/\/$/, "")
+				? policy.mcpUrl
+				: domain;
 		try {
 			const token = await verifyPersonalAgentAccessToken(
 				env.SECRETS_MASTER_KEY,
-				{ issuer, resources: [config.data.mcpUrl] },
-				{ token: input.accessToken, resource: config.data.mcpUrl },
+				{ issuer, resources: [resource] },
+				{ token: input.accessToken, resource },
 			);
 			accessToken = { value: input.accessToken, clientId: token.clientId };
 			grantedScope = token.scope;
@@ -185,7 +223,7 @@ export async function verifySignedOutPersonalAgentSession(
 		const session = await verifierFor(env)({
 			request: new Request(input.url, { method: input.method, headers }),
 			audience: accessToken && issuer ? issuer : audiences,
-			policy: config.data,
+			policy,
 			...(accessToken ? { accessToken } : {}),
 		});
 		if (
@@ -202,7 +240,7 @@ export async function verifySignedOutPersonalAgentSession(
 				organizationId: input.organizationId,
 				clientId: session.clientId,
 				now,
-				limit: config.data.requestsPerMinute ?? 60,
+				limit: policy.requestsPerMinute ?? 60,
 			}))
 		)
 			return {

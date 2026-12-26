@@ -84,7 +84,11 @@ export async function authenticateRequest(
 		hasPoppyAccessToken &&
 		(hasApiKeyHeader || hasServiceBinding || !(poppyInterface || mcpEndpoint))
 	)
-		return poppyAccessError("invalid_token");
+		return poppyAccessError(
+			"invalid_token",
+			undefined,
+			mcpEndpoint ? hostname : undefined,
+		);
 	const hasAnyAuth =
 		!hasPoppyAccessToken &&
 		(hasAuthHeader || hasApiKeyHeader || hasServiceBinding);
@@ -154,7 +158,11 @@ export async function authenticateRequest(
 		hostnameInfo.type !== "subdomain" &&
 		hostnameInfo.type !== "custom"
 	)
-		return poppyAccessError("invalid_token");
+		return poppyAccessError(
+			"invalid_token",
+			undefined,
+			mcpEndpoint ? hostname : undefined,
+		);
 
 	// An expired token needs no app or tool catalog to refuse. Record the
 	// denial only for an app this isolate already holds; resolving it here

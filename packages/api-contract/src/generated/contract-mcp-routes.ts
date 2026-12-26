@@ -1913,6 +1913,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osTenant/personalAgentConversation": { audience: "service", hidden: true },
 	"osTenant/personalAgentInterfaces": { audience: "service", hidden: true },
 	"osTenant/personalAgentSession": { audience: "service", hidden: true },
+	"osTenant/personalAgentResource": { audience: "service", hidden: true },
 	"osTenant/resolveHostname": { audience: "service", hidden: true },
 	"osTenant/personalAgentDiscovery": { audience: "service", hidden: true },
 	"osTenant/resolve": { audience: "service", hidden: true },

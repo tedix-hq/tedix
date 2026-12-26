@@ -110,7 +110,11 @@ export async function routeAppHostname({
 		hasPoppyAccessToken &&
 		(!app.organizationId || app.metadata?.mcpConfig?.authMode !== "public")
 	)
-		return poppyAccessError("invalid_token");
+		return poppyAccessError(
+			"invalid_token",
+			undefined,
+			poppyInterface ? undefined : hostname,
+		);
 	if (
 		(mcpEndpoint || poppyInterface) &&
 		!hasAnyAuth &&

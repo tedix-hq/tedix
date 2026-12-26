@@ -14,6 +14,7 @@ import {
 	PersonalAgentSessionResultSchema,
 	PersonalAgentInterfacesRequestSchema,
 	PersonalAgentInterfacesResultSchema,
+	PersonalAgentResourceSchema,
 } from "../schemas/personal-agent-session";
 
 /**
@@ -47,6 +48,16 @@ export const osTenantContract = oc
 			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
 			.input(PersonalAgentSessionRequestSchema)
 			.output(PersonalAgentSessionResultSchema),
+		personalAgentResource: oc
+			.route({ method: "GET", mcp: { audience: "service", hidden: true } })
+			.input(
+				z.object({
+					organizationId: z.string().min(1),
+					appId: z.string().min(1),
+					hostname: z.string().min(1).max(253),
+				}),
+			)
+			.output(PersonalAgentResourceSchema.nullable()),
 		resolveHostname: oc
 			.route({ method: "GET", mcp: { audience: "service", hidden: true } })
 			.input(z.object({ hostname: z.string().min(1).max(253) }))

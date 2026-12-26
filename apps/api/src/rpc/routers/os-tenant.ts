@@ -10,7 +10,10 @@ import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/polic
 import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import { type BaseContext } from "../orpc";
 import { withServiceAuth } from "../service-auth";
-import { verifySignedOutPersonalAgentSession } from "../../services/personal-agent-session";
+import {
+	personalAgentResource,
+	verifySignedOutPersonalAgentSession,
+} from "../../services/personal-agent-session";
 import { personalAgentInterfaces } from "../../services/personal-agent-interfaces";
 import { personalAgentConversation } from "../../services/personal-agent-conversation";
 import {
@@ -150,6 +153,10 @@ export const osTenantContractRouter = osTenantOs.router({
 	personalAgentSession: service.personalAgentSession.handler(
 		({ input, context }) =>
 			verifySignedOutPersonalAgentSession(context.db, input, context.env),
+	),
+	personalAgentResource: service.personalAgentResource.handler(
+		({ input, context }) =>
+			personalAgentResource(context.db, context.env, input),
 	),
 	personalAgentDiscovery,
 	resolve,

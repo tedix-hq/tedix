@@ -60,10 +60,8 @@ export async function handlePersonalAgentInterfaces(input: {
 					{ error: "payload_too_large" },
 					{ status: 413, headers },
 				);
-			return Response.json(
-				{ error: "invalid_request" },
-				{ status: 400, headers },
-			);
+			// The API checks the Session first, then refuses a missing report.
+			report = undefined;
 		}
 	}
 	const sessionToken = request.headers.get("Poppy-Session");

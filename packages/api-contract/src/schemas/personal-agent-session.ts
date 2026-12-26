@@ -21,6 +21,13 @@ export const PersonalAgentSessionRequestSchema = z.object({
 	accessToken: z.string().max(16384).optional(),
 });
 
+/** RFC 9728 metadata for the MCP server an organization lists in Poppy. */
+export const PersonalAgentResourceSchema = z.object({
+	resource: z.url({ protocol: /^https$/ }),
+	authorizationServer: z.url({ protocol: /^https$/ }),
+	scopes: z.array(z.string()),
+});
+
 const sessionFailureStatus = z.enum([
 	"not_configured",
 	"invalid_session",

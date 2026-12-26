@@ -6,6 +6,7 @@ import {
 	type PoppyScope,
 } from "@tedix/api-contract/schemas/personal-agent-session";
 import { isPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
+import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { getApiClient } from "./lib/api-client";
 
 export function poppyAccessToken(headers: Headers): string | undefined {
@@ -20,8 +21,12 @@ export function poppyAccessToken(headers: Headers): string | undefined {
 export function poppyAccessError(
 	error: "invalid_token" | "insufficient_scope",
 	scope?: PoppyScope,
+	/** Set only for the MCP server itself, whose challenges name its metadata. */
+	mcpHostname?: string,
 ) {
-	const challenge = `Bearer error="${error}"${scope ? `, scope="${scope}"` : ""}`;
+	const challenge = mcpHostname
+		? buildWwwAuthenticate(mcpHostname, error, undefined, scope)
+		: `Bearer error="${error}"${scope ? `, scope="${scope}"` : ""}`;
 	return Response.json(
 		scope
 			? { error, required_scopes: [scope], missing_scopes: [scope] }
@@ -43,6 +48,7 @@ export async function checkSignedOutPersonalAgentSession(input: {
 	onVerifiedClientId?: (clientId: string) => void;
 }): Promise<Response | null> {
 	const { request, env, appId, organizationId } = input;
+	const { hostname } = new URL(request.url);
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,
 		orgId: organizationId,
@@ -71,12 +77,37 @@ export async function checkSignedOutPersonalAgentSession(input: {
 		return null;
 	}
 	if (result.status === "not_configured")
-		return accessToken === undefined ? null : poppyAccessError("invalid_token");
+		return accessToken === undefined
+			? null
+			: poppyAccessError("invalid_token", undefined, hostname);
 	if (result.verifiedClientId)
 		input.onVerifiedClientId?.(result.verifiedClientId);
-	if (result.status === "invalid_token") return poppyAccessError(result.status);
+	if (result.status === "invalid_token")
+		return poppyAccessError(result.status, undefined, hostname);
 	if (result.status === "insufficient_scope")
-		return poppyAccessError(result.status, POPPY_SCOPES.mcp);
+		return poppyAccessError(result.status, POPPY_SCOPES.mcp, hostname);
+	// Without a token or any Poppy header this is an ordinary MCP client, not an
+	// agent with a protocol error. RFC 6750 omits the error code in that case.
+	if (
+		result.status === "version_unsupported" &&
+		sessionToken === null &&
+		version === null &&
+		accessToken === undefined
+	)
+		return Response.json(
+			{
+				error: "unauthorized",
+				message:
+					"Send a Poppy Session, or sign in with the server named in the WWW-Authenticate header.",
+			},
+			{
+				status: 401,
+				headers: {
+					"Cache-Control": "no-store",
+					"WWW-Authenticate": buildWwwAuthenticate(hostname),
+				},
+			},
+		);
 	return Response.json(
 		{ error: result.status },
 		{

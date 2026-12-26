@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import { PersonalAgentSessionFailure } from "@tedix/auth/personal-agent-session";
-import { verifySignedOutPersonalAgentSession } from "./personal-agent-session";
+import { issueInitialPersonalAgentTokens } from "@tedix/auth/personal-agent-issuer";
+import {
+	personalAgentResource,
+	verifySignedOutPersonalAgentSession,
+} from "./personal-agent-session";
 
 const env = {
 	API_URL: "https://api.example.test",
@@ -213,5 +217,54 @@ describe("signed-out protocol resource boundary", () => {
 			verifiedClientId: session.clientId,
 		});
 		expect(mocks.session).not.toHaveBeenCalled();
+	});
+	it("accepts the MCP token only at the MCP address and the default token elsewhere", async () => {
+		const secret = "fictional-issuer-secret-with-enough-length";
+		const issuer = "https://api.example.test/poppy/issuer/org-example";
+		const domain = "https://company.example";
+		const token = async (resource: string) =>
+			(
+				await issueInitialPersonalAgentTokens(
+					secret,
+					{ issuer, resources: [domain, input.url] },
+					{
+						id: "grant-example",
+						subject: "user-example",
+						clientId: config.allowedClientIds[0]!,
+						resource,
+						scope: "poppy:mcp",
+						claim: async () => true,
+					},
+				)
+			).access_token;
+		const status = async (url: string, accessToken: string) =>
+			(
+				await verifySignedOutPersonalAgentSession(
+					db,
+					{ ...input, url, accessToken },
+					{ ...env, SECRETS_MASTER_KEY: secret } as CloudflareEnv,
+				)
+			).status;
+		const mcp = await token(input.url);
+		const standard = await token(domain);
+		const conversations = `${input.url}/poppy/conversations`;
+		expect(await status(input.url, mcp)).toBe("accepted");
+		expect(await status(input.url, standard)).toBe("invalid_token");
+		expect(await status(conversations, standard)).toBe("accepted");
+		expect(await status(conversations, mcp)).toBe("invalid_token");
+	});
+	it("publishes sign-in metadata only for the listed host of a public app", async () => {
+		const at = (hostname: string) =>
+			personalAgentResource(db, env, { ...input, hostname });
+		expect(await at("mcp.example")).toEqual({
+			resource: input.url,
+			authorizationServer: "https://api.example.test/poppy/issuer/org-example",
+			scopes: ["poppy:mcp"],
+		});
+		expect(await at("other.example")).toBeNull();
+		mocks.app.mockResolvedValue({
+			metadata: { mcpConfig: { authMode: "authenticated" } },
+		});
+		expect(await at("mcp.example")).toBeNull();
 	});
 });

@@ -7,18 +7,22 @@ import {
 	vi,
 } from "vite-plus/test";
 
-const { getApiClient, getBySlugWithTools, listByApp } = vi.hoisted(() => {
-	const getBySlugWithTools = vi.fn();
-	const listByApp = vi.fn();
-	return {
-		getBySlugWithTools,
-		listByApp,
-		getApiClient: vi.fn(() => ({
-			apps: { getBySlugWithTools },
-			skills: { listByApp },
-		})),
-	};
-});
+const { getApiClient, getBySlugWithTools, listByApp, poppyResource } =
+	vi.hoisted(() => {
+		const getBySlugWithTools = vi.fn();
+		const listByApp = vi.fn();
+		const poppyResource = vi.fn();
+		return {
+			poppyResource,
+			getBySlugWithTools,
+			listByApp,
+			getApiClient: vi.fn(() => ({
+				apps: { getBySlugWithTools },
+				skills: { listByApp },
+				osTenant: { personalAgentResource: poppyResource },
+			})),
+		};
+	});
 
 vi.mock("./lib/api-client", () => ({ getApiClient }));
 import { purgeAppResolutionCacheKeys } from "./resolution-cache";
@@ -223,5 +227,36 @@ describe("OAuth metadata scope advertisement", () => {
 		});
 		expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
 		expect(response?.headers.has("Cache-Tag")).toBe(false);
+	});
+
+	it("names the organization's Poppy issuer for its public app only", async () => {
+		const app = (authMode: string) => ({
+			app: {
+				id: "app_1",
+				slug: "acme",
+				organizationId: "org_acme",
+				metadata: { mcpConfig: { authMode } },
+			},
+			tools: [],
+		});
+		poppyResource.mockResolvedValue({
+			resource: "https://acme.mcp.tedix.tech/mcp",
+			authorizationServer: "https://api.tedix.tech/poppy/issuer/org_acme",
+			scopes: ["poppy:mcp"],
+		});
+		getBySlugWithTools.mockResolvedValue(app("public"));
+		const response = await handleWellKnown(oauthUrl, HOST, createEnv());
+		expect(await response?.json()).toMatchObject({
+			resource: "https://acme.mcp.tedix.tech/mcp",
+			authorization_servers: ["https://api.tedix.tech/poppy/issuer/org_acme"],
+		});
+		expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
+
+		purgeAppResolutionCacheKeys(createEnv(), ["mcp-subdomain:acme"]);
+		getBySlugWithTools.mockResolvedValue(app("authenticated"));
+		poppyResource.mockClear();
+		const other = await handleWellKnown(oauthUrl, HOST, createEnv());
+		expect(other?.status).toBe(404);
+		expect(poppyResource).not.toHaveBeenCalled();
 	});
 });

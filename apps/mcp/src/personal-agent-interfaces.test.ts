@@ -41,19 +41,20 @@ beforeEach(() => {
 	);
 });
 describe("public protocol interfaces", () => {
-	it.each([
-		{
-			body: `"${"a".repeat(40 * 1024 - 2)}"`,
-			status: 413,
-			error: "payload_too_large",
-		},
-		{ body: "{", status: 400, error: "invalid_request" },
-	])("rejects feedback with $error", async ({ body, status, error }) => {
-		const response = await call("feedback", body);
-		expect(response.status).toBe(status);
-		expect(await response.json()).toEqual({ error });
+	it("rejects oversized feedback before calling the API", async () => {
+		const response = await call("feedback", `"${"a".repeat(40 * 1024 - 2)}"`);
+		expect(response.status).toBe(413);
+		expect(await response.json()).toEqual({ error: "payload_too_large" });
 		expect(response.headers.get("Cache-Control")).toBe("private, no-store");
 		expect(mocks.interfaces).not.toHaveBeenCalled();
+	});
+
+	it("refuses a bad Session before a malformed report", async () => {
+		mocks.interfaces.mockResolvedValue({ status: "invalid_session" });
+		const response = await call("feedback", "{");
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: "invalid_session" });
+		expect(mocks.interfaces.mock.calls[0]![0]).not.toHaveProperty("report");
 	});
 
 	it("returns a private, non-cacheable 503 when the tenant API fails", async () => {

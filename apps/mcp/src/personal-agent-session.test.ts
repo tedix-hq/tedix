@@ -27,4 +27,24 @@ describe("signed-out MCP Session gate", () => {
 			"API unavailable",
 		);
 	});
+	it("tells only a client without any Poppy header where to sign in", async () => {
+		verify.mockResolvedValue({ status: "version_unsupported" });
+		const metadata =
+			'resource_metadata="https://mcp.example/.well-known/oauth-protected-resource"';
+		const bare = await checkSignedOutPersonalAgentSession({
+			...input(),
+			request: new Request("https://mcp.example/mcp"),
+		});
+		expect(bare?.status).toBe(401);
+		expect(bare?.headers.get("WWW-Authenticate")).toBe(`Bearer ${metadata}`);
+
+		const agent = await checkSignedOutPersonalAgentSession(input());
+		expect(agent?.status).toBe(400);
+		expect(await agent?.json()).toEqual({ error: "version_unsupported" });
+
+		verify.mockResolvedValue({ status: "invalid_token" });
+		const refused = await checkSignedOutPersonalAgentSession(input());
+		expect(refused?.status).toBe(401);
+		expect(refused?.headers.get("WWW-Authenticate")).toContain(metadata);
+	});
 });
