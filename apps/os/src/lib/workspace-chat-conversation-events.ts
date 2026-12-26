@@ -20,8 +20,11 @@ export function applyConversationUpdate(
 	const conversation: ConversationSummary = {
 		id: event.conversationId,
 		title: event.title === undefined ? (previous?.title ?? null) : event.title,
-		updatedAt: event.at,
-		lastTurnAt: previous?.lastTurnAt ?? null,
+		updatedAt: event.updatedAt ?? event.at,
+		lastTurnAt: previous?.lastTurnAt ?? event.lastTurnAt ?? null,
+		...(event.updatedAt !== undefined && (previous?.olderThanPage ?? !previous)
+			? { olderThanPage: true }
+			: {}),
 		...(previous?.running ? { running: true } : {}),
 		...(previous?.pendingApprovals
 			? { pendingApprovals: previous.pendingApprovals }

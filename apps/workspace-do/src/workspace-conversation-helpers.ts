@@ -183,19 +183,21 @@ export function createWorkspaceConversationHelpers(
 	}
 
 	function setTitle(conversationId: string, title: string) {
-		if (
-			!host.store.exec(
-				"SELECT 1 FROM conversations WHERE id = ?",
-				conversationId,
-			).length ||
-			host.store.get(`conversation-transfer:${conversationId}`)
-		)
+		const [row] = host.store.exec<{
+			updated_at: string;
+			last_turn_at: string | null;
+			archived_at: string | null;
+			pinned_at: string | null;
+		}>(
+			"SELECT updated_at, last_turn_at, archived_at, pinned_at FROM conversations WHERE id = ?",
+			conversationId,
+		);
+		if (!row || host.store.get(`conversation-transfer:${conversationId}`))
 			return;
-		// `updated_at` moves too, so a chat that replays an older name keeps this one.
+		// A new name is not activity: the chat keeps its place in the lists.
 		host.store.run(
-			"UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+			"UPDATE conversations SET title = ? WHERE id = ?",
 			title,
-			new Date().toISOString(),
 			conversationId,
 		);
 		announceConversation(
@@ -203,6 +205,11 @@ export function createWorkspaceConversationHelpers(
 				type: "conversation.updated",
 				conversationId,
 				title,
+				// For a list that does not hold this chat yet.
+				updatedAt: row.updated_at,
+				lastTurnAt: row.last_turn_at,
+				archivedAt: row.archived_at,
+				pinnedAt: row.pinned_at,
 				tediId: conversationTediId(conversationId),
 			}),
 		);

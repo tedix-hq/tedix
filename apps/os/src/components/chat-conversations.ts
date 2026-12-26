@@ -35,9 +35,10 @@ export function isPinned(conversation: HomeConversation): boolean {
 
 /** Most recent activity instant, used for ordering and the row timestamp. */
 export function conversationActivityAt(conversation: HomeConversation): string {
+	// A rename, pin or archive moves `updatedAt`, so the last message comes first.
 	return (
-		conversation.updatedAt ??
 		conversation.lastMessageAt ??
+		conversation.updatedAt ??
 		conversation.createdAt
 	);
 }

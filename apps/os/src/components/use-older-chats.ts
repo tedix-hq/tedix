@@ -68,7 +68,9 @@ export function useOlderConversations(
 	loaded: readonly ConversationSummary[],
 	archived: boolean,
 ) {
-	const list = loaded.filter((row) => Boolean(row.archivedAt) === archived);
+	const list = loaded.filter(
+		(row) => Boolean(row.archivedAt) === archived && !row.olderThanPage,
+	);
 	const edge = oldestCursor(
 		list.map((row) => ({
 			at: row.updatedAt,

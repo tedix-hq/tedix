@@ -122,3 +122,53 @@ it("keeps an app change's card under the last reply that worked on it", () => {
 		state.turns.map((item) => item.appDrafts?.map((shown) => shown.sequence)),
 	).toEqual([[], [1]]);
 });
+
+it("keeps a renamed chat in place, and moves it up on a new message", () => {
+	const chat = (id: string, seconds: number) => ({
+		id,
+		title: id,
+		updatedAt: at(seconds),
+		lastTurnAt: null,
+	});
+	const rename = (seq: number, id: string): WorkspaceChatLedgerEvent => ({
+		seq,
+		at: at(seq),
+		conversationId: id,
+		type: "conversation.updated",
+		title: "Renamed",
+		updatedAt: at(1),
+		lastTurnAt: null,
+	});
+	const renamed = applyWorkspaceChatEvents(
+		{
+			...initialWorkspaceChatState(null),
+			conversations: [chat("new", 5), chat("old", 1)],
+			conversationsLoaded: true,
+		},
+		[rename(10, "old"), rename(11, "beyond-the-page")],
+	);
+	expect(
+		renamed.conversations.map((row) => [
+			row.id,
+			row.updatedAt,
+			row.olderThanPage === true,
+		]),
+	).toEqual([
+		["new", at(5), false],
+		["old", at(1), false],
+		["beyond-the-page", at(1), true],
+	]);
+	const written = applyWorkspaceChatEvents(renamed, [
+		{
+			seq: 12,
+			at: at(12),
+			conversationId: "old",
+			type: "turn.started",
+			turnId: "t12",
+			text: "Again",
+			authorId: "person:aaron",
+			authorKind: "person",
+		},
+	]);
+	expect(written.conversations[0]?.id).toBe("old");
+});

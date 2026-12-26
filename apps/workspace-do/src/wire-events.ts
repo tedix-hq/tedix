@@ -364,6 +364,9 @@ export type WireEventBody =
 			title?: string;
 			archivedAt?: string | null;
 			pinnedAt?: string | null;
+			/** Set when the change is not activity: where the chat stays in lists. */
+			updatedAt?: string;
+			lastTurnAt?: string | null;
 			/** The conversation's recipient; null for the workspace agent. */
 			tediId?: string | null;
 	  };

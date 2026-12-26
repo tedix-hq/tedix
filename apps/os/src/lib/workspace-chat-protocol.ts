@@ -175,6 +175,11 @@ export type ConversationSummary = {
 	title: string | null;
 	updatedAt: string;
 	lastTurnAt: string | null;
+	/**
+	 * Added by a new name for a chat the newest page does not hold, so it is
+	 * not where older pages continue from.
+	 */
+	olderThanPage?: boolean;
 	/** A turn in this conversation is still working. */
 	running?: boolean;
 	/** How many changes in this conversation wait for a decision. */
@@ -571,6 +576,9 @@ export type WorkspaceChatLedgerEvent =
 			title?: string | null;
 			archivedAt?: string | null;
 			pinnedAt?: string | null;
+			/** Set when the change is not activity: where the chat stays in lists. */
+			updatedAt?: string;
+			lastTurnAt?: string | null;
 			/** The conversation's recipient; null for the workspace agent. */
 			tediId?: string | null;
 	  });

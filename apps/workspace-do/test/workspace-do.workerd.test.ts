@@ -7731,10 +7731,17 @@ test("a newer export adds only what is new and keeps replies, pin and files", as
 	});
 	await expectFinished(ws, own, reply.turnId, "Tedix reply.");
 	await runInDurableObject(ws, (instance: WorkspaceDO, state) => {
+		const updatedAt = () =>
+			state.storage.sql
+				.exec("SELECT updated_at FROM conversations WHERE id = ?", importId)
+				.one().updated_at;
+		const before = updatedAt();
 		instance.renameConversation(own, {
 			conversationId: importId,
 			title: "My garden",
 		});
+		// A new name is not activity, so the chat keeps its place.
+		expect(updatedAt()).toBe(before);
 		state.storage.sql.exec(
 			"UPDATE conversations SET pinned_at = '2026-01-01T00:00:00.000Z' WHERE id = ?",
 			importId,
