@@ -108,27 +108,23 @@ async function loadRequestedApproval(
 		stored.target && typeof stored.target === "object"
 			? (stored.target as Record<string, unknown>)
 			: {};
-	const useDispatchHash = typeof storedTarget.dispatchHash === "string";
-	const callIdentity = ownerToolCallIdentity(
-		{ ...input, userId: requestingUserId },
-		useDispatchHash,
-	);
-	const storedIdentity = ownerToolCallIdentity(
-		{
-			organizationId: approval.orgId,
-			userId:
-				typeof stored.initiatedByUserId === "string"
-					? stored.initiatedByUserId
-					: "",
-			toolId: typeof stored.toolId === "string" ? stored.toolId : "",
-			target: storedTarget,
-			args:
-				stored.args && typeof stored.args === "object"
-					? (stored.args as Record<string, unknown>)
-					: {},
-		},
-		useDispatchHash,
-	);
+	const callIdentity = ownerToolCallIdentity({
+		...input,
+		userId: requestingUserId,
+	});
+	const storedIdentity = ownerToolCallIdentity({
+		organizationId: approval.orgId,
+		userId:
+			typeof stored.initiatedByUserId === "string"
+				? stored.initiatedByUserId
+				: "",
+		toolId: typeof stored.toolId === "string" ? stored.toolId : "",
+		target: storedTarget,
+		args:
+			stored.args && typeof stored.args === "object"
+				? (stored.args as Record<string, unknown>)
+				: {},
+	});
 	if (
 		(input.requestingAgent &&
 			(stored.toolId !== input.toolId ||
@@ -137,7 +133,7 @@ async function loadRequestedApproval(
 					(await canonicalDigest(input.target)))) ||
 		(storedFingerprint !== fingerprint &&
 			(workspaceConnection ||
-				(!useDispatchHash && typeof storedTarget.configHash !== "string") ||
+				typeof storedTarget.dispatchHash !== "string" ||
 				canonicalJson(storedIdentity) !== canonicalJson(callIdentity)))
 	) {
 		const differences = ownerToolCallDifferences(storedIdentity, callIdentity);

@@ -1,4 +1,3 @@
-import { apiKeys } from "@tedix/db/schema-pg/core";
 import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { recordExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
@@ -281,21 +280,13 @@ describe("Work approval canonical principal identity", () => {
 async function externalRequester() {
 	const { context, engine } = await fixture();
 	const now = new Date().toISOString();
-	await context.db.insert(apiKeys).values({
-		id: "key-requester",
-		organizationId: ORG_ID,
-		name: "Fixture",
-		keyHash: "fictional-requester-hash",
-		keyPreview: "fixture",
-		status: "active",
-	});
 	const principal = await createExternalAgentPrincipal(context.db, {
 		id: "00000000-0000-4000-8000-000000000010",
 		organizationId: ORG_ID,
 		key: "requester",
 		displayName: "Requester",
-		credentialBindingType: "api_key",
-		credentialBindingId: "key-requester",
+		credentialBindingType: "aih_m2m",
+		credentialBindingId: "binding-requester",
 		createdByType: "user",
 		createdById: "canonical-user-id",
 		createdAt: now,

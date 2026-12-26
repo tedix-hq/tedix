@@ -2,10 +2,7 @@ import {
 	getExternalAgentContextualReputation,
 	listExternalAgentReputationContexts,
 } from "@tedix/db/queries/external-agent-identity/contextual-reputation";
-import {
-	getExternalAgentPrincipal,
-	getExternalAgentPrincipalByCredential,
-} from "@tedix/db/queries/external-agent-identity/principal-reads";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
 	recordExternalAgentReviewEvidence,
 	remediateExternalAgentReviewEvidence,
@@ -21,34 +18,12 @@ import {
 export const recordReview = authed.recordReview.handler(
 	async ({ input, context }) => {
 		const organizationId = requireOrganization(context, input.organizationId);
-		let reviewer:
-			| {
-					type: "external_agent";
-					id: string;
-					sessionId: string;
-			  }
-			| { type: "user" | "certification_service"; id: string };
+		let reviewer: { type: "user" | "certification_service"; id: string };
 		if (context.authType === "apikey" && context.apiKey?.id) {
-			const external = await getExternalAgentPrincipalByCredential(context.db, {
-				organizationId,
-				credentialBindingId: context.apiKey.id,
-			});
-			if (external) {
-				if (!input.reviewerSessionId) {
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"External-agent reviewers must supply their active reviewerSessionId",
-					);
-				}
-				reviewer = {
-					type: "external_agent",
-					id: external.id,
-					sessionId: input.reviewerSessionId,
-				};
-			} else {
-				const actor = requireGovernance(context);
-				reviewer = { type: "certification_service", id: actor.id };
-			}
+			reviewer = {
+				type: "certification_service",
+				id: requireGovernance(context).id,
+			};
 		} else if (
 			context.authType === "user" &&
 			typeof context.user?.sub === "string"
@@ -64,7 +39,7 @@ export const recordReview = authed.recordReview.handler(
 		} else {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"An accountable human, certification service, or external-agent principal is required",
+				"An accountable human or certification service is required",
 			);
 		}
 		try {
@@ -74,8 +49,6 @@ export const recordReview = authed.recordReview.handler(
 				executionAttributionId: input.executionAttributionId,
 				reviewerPrincipalType: reviewer.type,
 				reviewerPrincipalId: reviewer.id,
-				reviewerSessionId:
-					reviewer.type === "external_agent" ? reviewer.sessionId : undefined,
 				context: {
 					taskFamily: input.taskFamily,
 					repositoryKey: input.repositoryKey,

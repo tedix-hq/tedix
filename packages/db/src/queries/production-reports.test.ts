@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import type { AppMetadata } from "../schema/apps";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { readCutoverLossReport } from "./cutover-loss-report";
@@ -14,7 +13,6 @@ import {
 	runtimeSubmissions,
 	skillEntries,
 	skillRuns,
-	tediApprovalRequests,
 	tediCronExecutions,
 	tedis,
 } from "../schema-pg/core";
@@ -151,49 +149,6 @@ describe("legacy production reports", () => {
 				metadata: null,
 			}),
 		]);
-		const approval = (
-			id: string,
-			status: "pending" | "approved" | "rejected",
-			actionType: string,
-			payload: Record<string, JsonValue>,
-		) => ({
-			id,
-			tediId,
-			orgId: "org-1",
-			actionType,
-			description: id,
-			payload,
-			status,
-			createdAt: "2026-12-01T00:00:00Z",
-			expiresAt: "2027-01-01T00:00:00Z",
-		});
-		await db.insert(tediApprovalRequests).values([
-			approval("ap-legacy", "pending", "mcp.tool_call", {
-				target: { configHash: "c" },
-			}),
-			approval("ap-legacy-consumed", "approved", "mcp.tool_call", {
-				target: { configHash: "c" },
-				consumedAt: "2026-12-02T00:00:00Z",
-			}),
-			approval("ap-legacy-rejected", "rejected", "mcp.tool_call", {
-				target: { configHash: "c" },
-			}),
-			approval("ap-current", "approved", "mcp.tool_call", {
-				target: { configHash: "c", dispatchHash: "d" },
-			}),
-			approval("ap-no-target", "pending", "mcp.tool_call", {}),
-			approval("ap-repo-null", "pending", "kernel.write", {
-				kind: "repo_commit_write",
-				changeFingerprint: null,
-			}),
-			approval("ap-repo-current", "approved", "kernel.write", {
-				kind: "repo_commit_write",
-				changeFingerprint: "a".repeat(64),
-			}),
-			approval("ap-repo-rejected", "rejected", "kernel.write", {
-				kind: "repo_commit_write",
-			}),
-		]);
 		const cron = (id: string, startedAt: string) => ({
 			id,
 			tediId,
@@ -217,8 +172,6 @@ describe("legacy production reports", () => {
 			),
 		).toEqual({
 			openWorkflowSubmissionsWithoutEpoch: 2,
-			ownerToolApprovalsWithoutDispatchHash: 1,
-			repoCommitApprovalsWithoutFingerprint: 1,
 			cronLedgerRows: 2,
 			cronLedgerRowsLast24h: 1,
 		});

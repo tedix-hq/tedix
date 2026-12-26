@@ -80,11 +80,6 @@ async function fixture(observe?: (query: string) => void): Promise<DbClient> {
   INSERT INTO organizations (id, name, slug) VALUES ('${ORG}', 'Example', 'example'), ('${OTHER_ORG}', 'Other', 'other');
   INSERT INTO work_items (id, org_id, title, disposition, created_at, updated_at, admission_spec_revision) VALUES ('${WORK_ITEM}', '${ORG}', 'Example', 'proposed', '${NOW}', '${NOW}', 'fixture-revision');
  `);
-	for (const id of ["key-1", "key-derived-reviewer", "key-reviewer"])
-		await engine.query(
-			"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status) VALUES ($1, $2, $1, $1, $1, 'active')",
-			[id, ORG],
-		);
 	return db;
 }
 
@@ -97,7 +92,7 @@ function principal(
 		organizationId: ORG,
 		key: "codex-primary",
 		displayName: "Codex primary",
-		credentialBindingType: "api_key",
+		credentialBindingType: "aih_m2m",
 		credentialBindingId: "key-1",
 		createdByType: "user",
 		createdById: "owner-1",
@@ -106,7 +101,7 @@ function principal(
 	});
 }
 
-/** A second principal bound to one of the fixture's other API keys. */
+/** A second principal with its own binding. */
 function otherPrincipal(
 	db: DbClient,
 	id: string,

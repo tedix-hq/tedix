@@ -8,19 +8,16 @@ import { approvingUserId } from "./kernel/write-executor-owner-tool";
  * target and exact arguments. A `connect` session names `tedix_unified_tedix__x`;
  * on the organization gateway it is `tedix__x`, and a platform-side replay runs
  * there. The gateway dispatch hash covers the configuration that can affect
- * the call. An older receipt can prove continuity with its original config hash.
+ * the call; the per-mount config hash is left out.
  */
-export function ownerToolCallIdentity(
-	input: {
-		organizationId: string;
-		userId: string;
-		toolId: string;
-		target: Record<string, unknown>;
-		args: Record<string, unknown>;
-	},
-	useDispatchHash: boolean,
-) {
-	const { configHash, dispatchHash, ...bindings } = input.target;
+export function ownerToolCallIdentity(input: {
+	organizationId: string;
+	userId: string;
+	toolId: string;
+	target: Record<string, unknown>;
+	args: Record<string, unknown>;
+}) {
+	const { configHash: _configHash, dispatchHash, ...bindings } = input.target;
 	return {
 		organizationId: input.organizationId,
 		userId: input.userId,
@@ -29,10 +26,7 @@ export function ownerToolCallIdentity(
 			typeof input.target.endpoint === "string"
 				? input.target.endpoint
 				: (input.toolId.split("__").at(-1) ?? input.toolId),
-		target: {
-			...bindings,
-			configuration: useDispatchHash ? dispatchHash : configHash,
-		},
+		target: { ...bindings, configuration: dispatchHash },
 		args: input.args,
 	};
 }

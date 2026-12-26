@@ -1,4 +1,3 @@
-import { apiKeys } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -71,23 +70,13 @@ beforeEach(async () => {
 	await seedCoreOrganizations(core.db, ORG, OTHER_ORG);
 
 	db = core.db;
-	await db.insert(apiKeys).values({
-		id: "fixture-key",
-		organizationId: ORG,
-		name: "Fixture",
-		keyHash: "fictional-hash",
-		keyPreview: "fixture",
-		status: "active",
-		previousKeyHash: "old-fictional-hash",
-		previousKeyExpiresAt: "2030-01-02T00:00:00.000Z",
-	});
 	await db.insert(agentTables.externalAgentPrincipals).values({
 		id: PRINCIPAL,
 		organizationId: ORG,
 		key: "fixture",
 		displayName: "Fixture",
-		credentialBindingType: "api_key",
-		credentialBindingId: "fixture-key",
+		credentialBindingType: "aih_m2m",
+		credentialBindingId: "fixture-binding",
 		createdByType: "user",
 		createdById: "fixture-owner",
 		metadata: { platform: "codex-cloud", allowedScopes: ["mcp:work.read"] },
@@ -130,23 +119,15 @@ function client(role = "admin", organizationId = ORG) {
 	return createRouterClient(externalAgentIdentityContractRouter, { context });
 }
 describe("external-agent switch off", () => {
-	it.each([
-		["revoked", "UPDATE api_keys SET status='revoked'"],
-		["expired", `UPDATE api_keys SET expires_at='${NOW}'`],
-		["wrong tenant", `UPDATE api_keys SET organization_id='${OTHER_ORG}'`],
-		["missing", "DELETE FROM api_keys"],
-	])("denies the next MCP call when the bound key is %s", async (_, sql) => {
+	// A retired plain-key principal that someone sets active again must stay out.
+	it("denies an active principal of the retired api_key kind", async () => {
 		expect(await resolveSession()).not.toBeNull();
-		await core.engine.exec(sql);
+		await core.engine.exec(
+			"UPDATE external_agent_principals SET credential_binding_type='api_key'",
+		);
 		expect(await resolveSession()).toBeNull();
 	});
-	it("leaves owner-host credentials independent of API keys", async () => {
-		await core.engine.exec(
-			"UPDATE external_agent_principals SET credential_binding_type='owner_user'; DELETE FROM api_keys",
-		);
-		expect(await resolveSession()).not.toBeNull();
-	});
-	it("revokes the bound key and fences in-flight issuance even after resume", async () => {
+	it("fences in-flight issuance even after resume", async () => {
 		const lease = {
 			...params,
 			id: "lease",
@@ -158,13 +139,6 @@ describe("external-agent switch off", () => {
 		};
 		expect(await acquireExternalAgentMcpIssuanceLease(db, lease)).toBe(true);
 		await disableExternalAgentPrincipal(db, { ...disableInput, now: NOW });
-		expect(
-			(
-				await core.engine.query(
-					"SELECT status, previous_key_hash FROM api_keys",
-				)
-			).rows[0],
-		).toMatchObject({ status: "revoked", previous_key_hash: null });
 		await setExternalAgentPrincipalStatus(db, {
 			...params,
 			status: "active",
@@ -183,10 +157,10 @@ describe("external-agent switch off", () => {
 	});
 	it("keeps MCP access if local disable rolls back", async () => {
 		await core.engine.exec(`
-		CREATE FUNCTION fail_key_revoke() RETURNS trigger LANGUAGE plpgsql
+		CREATE FUNCTION fail_revoke() RETURNS trigger LANGUAGE plpgsql
 		AS $$ BEGIN RAISE EXCEPTION 'fixture failure'; END; $$;
-		CREATE TRIGGER fail_key_revoke BEFORE UPDATE ON api_keys
-		FOR EACH ROW EXECUTE FUNCTION fail_key_revoke();
+		CREATE TRIGGER fail_revoke BEFORE UPDATE ON external_agent_mcp_credentials
+		FOR EACH ROW EXECUTE FUNCTION fail_revoke();
 	`);
 		await expect(
 			disableExternalAgentPrincipal(db, { ...disableInput, now: NOW }),

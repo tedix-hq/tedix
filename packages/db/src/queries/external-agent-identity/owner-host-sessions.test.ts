@@ -9,7 +9,6 @@ import {
 	createExternalAgentPrincipal,
 	setExternalAgentPrincipalStatus,
 } from "./principals";
-import { getExternalAgentPrincipalByCredential } from "./principal-reads";
 import { endExternalAgentSession } from "./session-closeout";
 import { openExternalAgentSession } from "./sessions";
 
@@ -202,17 +201,6 @@ describe("owner-host session resolution", () => {
 				organizationId: ORG,
 				userId: OWNER,
 				sessionId: opened.id,
-			}),
-		).toBeNull();
-	});
-
-	it("keeps owner_user bindings out of machine-credential lookup", async () => {
-		const db = await fixture();
-		await ownerPrincipal(db);
-		expect(
-			await getExternalAgentPrincipalByCredential(db, {
-				organizationId: ORG,
-				credentialBindingId: OWNER,
 			}),
 		).toBeNull();
 	});

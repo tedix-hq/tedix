@@ -43,17 +43,13 @@ export interface LegacyAppMetadataReport {
 }
 
 /**
- * Counts of stored skill-run, scheduler, submission, harness and approval rows
+ * Counts of stored skill-run, scheduler, submission and harness rows
  * that a fallback still reads (Work 4158787a). Each count decides whether that
  * fallback can be deleted: zero means no stored row needs it.
  */
 export interface LegacySkillRunFallbacksReport {
 	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
 	openWorkflowSubmissionsWithoutEpoch: number;
-	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */
-	ownerToolApprovalsWithoutDispatchHash: number;
-	/** Pending or approved repo commit approvals without a changeFingerprint. */
-	repoCommitApprovalsWithoutFingerprint: number;
 	cronLedgerRows: number;
 	cronLedgerRowsLast24h: number;
 }

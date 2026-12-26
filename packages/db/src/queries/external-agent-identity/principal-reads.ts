@@ -6,7 +6,7 @@ import {
 } from "../../schema-pg/core";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import { ExternalAgentPlatformSchema } from "@tedix/api-contract/schemas/external-agent-identity";
-import { and, desc, eq, getColumns, gt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import { type ExternalAgentPrincipal } from "../../schema/external-agent-identity";
@@ -33,35 +33,7 @@ export async function getExternalAgentPrincipal(
 	return rows[0] ?? null;
 }
 
-/** Resolve a machine-credential-bound principal (API key or workload). An
- * owner_user binding id is a human user id, never a machine credential. */
-export async function getExternalAgentPrincipalByCredential(
-	db: DbClient,
-	params: { organizationId: string; credentialBindingId: string },
-): Promise<ExternalAgentPrincipal | null> {
-	const rows = await db
-		.select()
-		.from(externalAgentPrincipals)
-		.where(
-			and(
-				eq(externalAgentPrincipals.organizationId, params.organizationId),
-				eq(
-					externalAgentPrincipals.credentialBindingId,
-					params.credentialBindingId,
-				),
-				ne(externalAgentPrincipals.credentialBindingType, "owner_user"),
-			),
-		)
-		.limit(1);
-	return rows[0] ?? null;
-}
-
-/**
- * Principals that act for one person: an `owner_user` binding to their
- * canonical user id, or an `api_key` binding carrying
- * `metadata.representedUserId` — the same canonical-party mapping the
- * separation-of-duties ledger uses.
- */
+/** Principals that act for one person: an `owner_user` binding to their canonical user id. */
 export async function listExternalAgentPrincipalsRepresentingUser(
 	db: DbQueryClient,
 	params: { organizationId: string; userId: string; limit?: number },
@@ -72,19 +44,8 @@ export async function listExternalAgentPrincipalsRepresentingUser(
 		.where(
 			and(
 				eq(externalAgentPrincipals.organizationId, params.organizationId),
-				or(
-					and(
-						eq(externalAgentPrincipals.credentialBindingType, "owner_user"),
-						eq(externalAgentPrincipals.credentialBindingId, params.userId),
-					),
-					and(
-						eq(externalAgentPrincipals.credentialBindingType, "api_key"),
-						eq(
-							sql`${externalAgentPrincipals.metadata} ->> 'representedUserId' `,
-							params.userId,
-						),
-					),
-				),
+				eq(externalAgentPrincipals.credentialBindingType, "owner_user"),
+				eq(externalAgentPrincipals.credentialBindingId, params.userId),
 			),
 		)
 		.limit(Math.min(Math.max(params.limit ?? 50, 1), 50));

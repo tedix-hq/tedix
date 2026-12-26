@@ -956,19 +956,6 @@ describe("Work Item router collaboration ledgers", () => {
 			{ event_type: "comment", actor_type: "system", actor_id: "apikey:key-1" },
 		]);
 	});
-	it("rejects a bound external-agent API key without immutable gateway session identity", async () => {
-		await seed({ id: ITEM });
-		await exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
-			VALUES ('66666666-6666-4666-8666-666666666666','${ORG_ID}','codex','Codex','active','api_key','key-1','user','owner-1','{}','${AT}','${AT}')`);
-		await expect(
-			observe(client(), {
-				id: ITEM,
-				evidenceRef: "artifact://self-claim",
-				body: "Attempted direct corroboration",
-			}),
-		).rejects.toThrow(/active immutable MCP session/);
-		expect(await confirmations(ITEM)).toEqual([]);
-	});
 	it("treats an owner and their owner-host agent as one party for corroboration", async () => {
 		const ownerHost = "77777777-7777-4777-8777-777777777777";
 		const codex = "88888888-8888-4888-8888-888888888888";

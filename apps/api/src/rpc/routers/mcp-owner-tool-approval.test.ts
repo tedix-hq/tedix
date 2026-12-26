@@ -835,6 +835,19 @@ describe("owner gateway approvals", () => {
 			}),
 		).resolves.toMatchObject({ approved: true, status: "consumed" });
 	});
+	it("refuses a stored approval without a dispatch hash on another mount", async () => {
+		const created = await client().requestOwnerToolApproval(input);
+		await decide(created.approvalRequestId, "approved", "owner-1");
+		await expect(
+			client().requestOwnerToolApproval({
+				...input,
+				appSlug: "example-unified",
+				toolId: "mail__send",
+				approvalRequestId: created.approvalRequestId,
+			}),
+		).rejects.toThrow(/different call/);
+		expect(await consumedAt()).toBeUndefined();
+	});
 	it("requires the approver to remain an active owner/admin", async () => {
 		const retry = await seed();
 		mocks.member
@@ -898,6 +911,7 @@ describe("agent exact native approvals", () => {
 			transport: "rpc",
 			endpoint: "cmsLanding/menuSetItems",
 			configHash: "config-1",
+			dispatchHash: "dispatch-1",
 		},
 		args: { items: [{ label: "Home", url: "/" }] },
 	};
@@ -919,7 +933,7 @@ describe("agent exact native approvals", () => {
 	beforeEach(() => {
 		mocks.agent.mockResolvedValue({
 			principal: {
-				credentialBindingType: "api_key",
+				credentialBindingType: "aih_m2m",
 				credentialBindingId: "machine-client",
 			},
 			session: { externalSessionKey: "codex:example" },
@@ -931,7 +945,7 @@ describe("agent exact native approvals", () => {
 			disposition: "accepted",
 		});
 	});
-	it.each(["api_key", "aih_m2m", "owner_user"])(
+	it.each(["aih_m2m", "owner_user"])(
 		"parks a %s agent's exact call for its Work owner and reuses its pending card",
 		async (credentialBindingType) => {
 			mocks.agent.mockResolvedValue({
@@ -976,6 +990,7 @@ describe("agent exact native approvals", () => {
 				mcpToolName: "menu_set_items",
 				mcpServerUrl: "https://builder.example.test/mcp",
 				configHash: "config-1",
+				dispatchHash: "dispatch-1",
 			},
 		};
 		const first = await client().requestOwnerToolApproval(connected);

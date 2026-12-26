@@ -1,7 +1,6 @@
 import { auditWriteTable } from "../audit-delivery/tables";
 import {
 	organizationMembers,
-	apiKeys,
 	externalAgentBindingCleanup,
 	externalAgentPrincipals,
 	externalAgentSessions,
@@ -12,7 +11,7 @@ import {
 import * as z from "zod";
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, exists, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { type ExternalAgentPrincipal } from "../../schema/external-agent-identity";
@@ -31,31 +30,11 @@ export async function rebindExternalAgentM2mCredential(
 		principalId: string;
 		credentialBindingId: string;
 		expectedCredentialBindingId: string;
-		expectedCredentialBindingType?: "api_key" | "aih_m2m";
 		supersededMcpServerId?: string;
 		metadata: Record<string, JsonValue>;
 		updatedAt: string;
 	},
 ): Promise<ExternalAgentPrincipal | null> {
-	const activeLegacyKey =
-		params.expectedCredentialBindingType === "api_key"
-			? exists(
-					db
-						.select({ id: apiKeys.id })
-						.from(apiKeys)
-						.where(
-							and(
-								eq(apiKeys.id, params.expectedCredentialBindingId),
-								eq(apiKeys.organizationId, params.organizationId),
-								eq(apiKeys.status, "active"),
-								or(
-									isNull(apiKeys.expiresAt),
-									gt(apiKeys.expiresAt, params.updatedAt),
-								),
-							),
-						),
-				)
-			: undefined;
 	const scoped = and(
 		eq(externalAgentPrincipals.organizationId, params.organizationId),
 		eq(externalAgentPrincipals.id, params.principalId),
@@ -71,12 +50,8 @@ export async function rebindExternalAgentM2mCredential(
 		.where(
 			and(
 				scoped,
-				eq(
-					externalAgentPrincipals.credentialBindingType,
-					params.expectedCredentialBindingType ?? "aih_m2m",
-				),
+				eq(externalAgentPrincipals.credentialBindingType, "aih_m2m"),
 				eq(externalAgentPrincipals.status, "active"),
-				activeLegacyKey,
 				eq(
 					externalAgentPrincipals.credentialBindingId,
 					params.expectedCredentialBindingId,
@@ -421,22 +396,6 @@ export async function disableExternalAgentPrincipal(
 					eq(externalAgentMcpCredentials.organizationId, params.organizationId),
 					eq(externalAgentMcpCredentials.principalId, params.principalId),
 					eq(externalAgentMcpCredentials.status, "active"),
-				),
-			),
-		db
-			.update(apiKeys)
-			.set({
-				status: "revoked",
-				revokedAt: params.now,
-				revokeReason: params.reason,
-				updatedAt: params.now,
-				previousKeyHash: null,
-				previousKeyExpiresAt: null,
-			})
-			.where(
-				and(
-					eq(apiKeys.organizationId, params.organizationId),
-					sql`${apiKeys.id} IN (SELECT credential_binding_id FROM ${externalAgentPrincipals} WHERE organization_id = ${params.organizationId} AND id = ${params.principalId} AND credential_binding_type = 'api_key')`,
 				),
 			),
 		db

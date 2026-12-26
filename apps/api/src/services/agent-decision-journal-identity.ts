@@ -1,7 +1,6 @@
 import { getActiveMemberUserIdForSubject } from "@tedix/db/queries/agent-decisions";
 import {
 	getExternalAgentPrincipal,
-	getExternalAgentPrincipalByCredential,
 	listExternalAgentPrincipalsRepresentingUser,
 } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { listExternalAgentSessionKeys } from "@tedix/db/queries/external-agent-identity/session-reads";
@@ -55,11 +54,6 @@ export async function journalActor(
 		});
 		const represented = representedUserId(principal);
 		if (represented) return { actorType: "user", actorId: represented };
-		if (principal?.credentialBindingType === "api_key")
-			return {
-				actorType: "api_key",
-				actorId: principal.credentialBindingId,
-			};
 		if (principal) return { actorType: "service", actorId: principal.id };
 	}
 	throw createError(
@@ -71,9 +65,8 @@ export async function journalActor(
 /**
  * The identities whose recorded decisions this viewer may see: the caller's own
  * credential plus, for external agents and the people they act for, the
- * principal's bound credential and its sessions' Agent-Session keys (journaled
- * as `threadId`). A decision recorded by any of those counts as the viewer's
- * own agents' work.
+ * principal and its sessions' Agent-Session keys (journaled as `threadId`). A
+ * decision recorded by any of those counts as the viewer's own agents' work.
  */
 export async function viewerDecisionScopes(
 	context: JournalContext,
@@ -99,23 +92,7 @@ export async function viewerDecisionScopes(
 		});
 		const represented = representedUserId(principal);
 		if (represented) actors.push({ actorType: "user", actorId: represented });
-		if (principal?.credentialBindingType === "api_key")
-			actors.push({
-				actorType: "api_key",
-				actorId: principal.credentialBindingId,
-			});
 		if (principal) actors.push({ actorType: "service", actorId: principal.id });
-	}
-	if (context.apiKey?.id) {
-		const bound = await getExternalAgentPrincipalByCredential(context.db, {
-			organizationId: orgId,
-			credentialBindingId: context.apiKey.id,
-		});
-		if (bound) {
-			principalIds.add(bound.id);
-			const represented = representedUserId(bound);
-			if (represented) actors.push({ actorType: "user", actorId: represented });
-		}
 	}
 	if (viewer.actorType === "user" && viewer.actorId) {
 		const userId =
@@ -129,14 +106,8 @@ export async function viewerDecisionScopes(
 		for (const principal of await listExternalAgentPrincipalsRepresentingUser(
 			context.db,
 			{ organizationId: orgId, userId: userId ?? viewer.actorId },
-		)) {
+		))
 			principalIds.add(principal.id);
-			if (principal.credentialBindingType === "api_key")
-				actors.push({
-					actorType: "api_key",
-					actorId: principal.credentialBindingId,
-				});
-		}
 	}
 	const threadIds = principalIds.size
 		? await listExternalAgentSessionKeys(context.db, {

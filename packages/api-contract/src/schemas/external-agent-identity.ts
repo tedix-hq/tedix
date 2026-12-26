@@ -108,6 +108,8 @@ export const ExternalAgentPrincipalStatusSchema = z.enum([
 	"retired",
 ]);
 export const ExternalAgentCredentialBindingTypeSchema = z.enum([
+	// Retired: every such principal is suspended and none can be created or
+	// used. The value stays so stored rows still list.
 	"api_key",
 	"github_actions_oidc",
 	// Owner-asserted plugin-host identity: bound to the canonical user id of the

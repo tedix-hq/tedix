@@ -99,9 +99,9 @@ export function readColumnFixPreflight(
 
 export function readIdentityPreflight(
 	db: DbQueryClient,
-	input: { deadline: number; now: Date },
+	input: { deadline: number },
 ) {
-	return runChecks(db, identityPreflightChecks(input.now), input.deadline);
+	return runChecks(db, identityPreflightChecks(), input.deadline);
 }
 
 export function readMemoryPreflight(

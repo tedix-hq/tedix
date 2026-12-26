@@ -72,12 +72,10 @@ function identitySeed(): string {
 		[REVIEWER, "reviewer", REVIEWER_SESSION],
 	])
 		seed += `
-			INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status)
-			VALUES ('${key}-key', '${ORG}', '${key}', '${key}-key', '${key}', 'active');
 			INSERT INTO external_agent_principals (id, organization_id, key, display_name, status,
 			 credential_binding_type, credential_binding_id, created_by_type, created_by_id, metadata,
-			 created_at, updated_at) VALUES ('${id}', '${ORG}', '${key}', '${key}', 'active', 'api_key',
-			 '${key}-key', 'user', 'owner', '{}', '${T0}', '${T0}');
+			 created_at, updated_at) VALUES ('${id}', '${ORG}', '${key}', '${key}', 'active', 'aih_m2m',
+			 '${key}-binding', 'user', 'owner', '{}', '${T0}', '${T0}');
 			INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
 			 harness, harness_version, model_provider, model_id, model_version, identity_source, status,
 			 credit_eligible, started_at, last_seen_at, metadata) VALUES ('${session}', '${ORG}', '${id}',
@@ -253,23 +251,6 @@ describe("external-agent review API identity", () => {
 		await expect(
 			member.retireAbandonedSession({ ...reviewer, reason: "must fail" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("derives a bound external reviewer and rejects self-review", async () => {
-		await expect(
-			rpc(context({ type: "apikey", id: "reviewer-key" })).recordReview(
-				review(REVIEWER_SESSION),
-			),
-		).resolves.toMatchObject({
-			reviewerPrincipalType: "external_agent",
-			reviewerPrincipalId: REVIEWER,
-			reviewerSessionId: REVIEWER_SESSION,
-		});
-		await expect(
-			rpc(context({ type: "apikey", id: "subject-key" })).recordReview(
-				review(SUBJECT_SESSION),
-			),
-		).rejects.toThrow(/cannot review its own execution/);
 	});
 });
 

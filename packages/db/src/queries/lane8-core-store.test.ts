@@ -5,7 +5,6 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	tenantToolPolicies,
 	organizations,
-	apiKeys,
 	apps,
 	appTools,
 	auditEvents,
@@ -82,7 +81,7 @@ describe("external agent identity", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 	const createPrincipal = (
 		id: string,
-		credentialBindingType: "aih_m2m" | "api_key" | "owner_user",
+		credentialBindingType: "aih_m2m" | "owner_user",
 		credentialBindingId: string,
 	) =>
 		createExternalAgentPrincipal(db, {
@@ -122,14 +121,6 @@ describe("external agent identity", () => {
 			{ id: "org", name: "Org", slug: "org" },
 			{ id: "other", name: "Other", slug: "other" },
 		]);
-		await db.insert(apiKeys).values({
-			id: "key",
-			organizationId: "org",
-			name: "Key",
-			keyHash: "hash",
-			keyPreview: "test",
-			createdBy: "owner",
-		});
 		await db
 			.insert(apps)
 			.values({ id: "app", organizationId: "org", name: "App", slug: "app" });
@@ -147,7 +138,7 @@ describe("external agent identity", () => {
 	});
 
 	it("preserves immutable identities, replay fences, joined sessions, and JSON writes with audit in one batch", async () => {
-		await createPrincipal("principal", "api_key", "key");
+		await createPrincipal("principal", "aih_m2m", "key");
 		const input = sessionInput("session", "principal", "codex:test");
 		expect((await openExternalAgentSession(db, input)).creditEligible).toBe(
 			true,
@@ -267,7 +258,7 @@ describe("external agent identity", () => {
 			}),
 		).toBe(1);
 		expect(batches.mock.calls.map(([statements]) => statements.length)).toEqual(
-			[4, 3],
+			[3, 3],
 		);
 		batches.mockRestore();
 		const [row] = await db

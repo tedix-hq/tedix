@@ -1,10 +1,9 @@
 import {
-	apiKeys,
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../../schema-pg/core";
-import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import {
@@ -13,7 +12,7 @@ import {
 	type ExternalAgentSession,
 } from "../../schema/external-agent-identity";
 import {
-	activePrincipalKey,
+	supportedPrincipalBinding,
 	activeSessionScope,
 	joinActivePrincipal,
 } from "./mcp-credential-scope";
@@ -28,7 +27,7 @@ import {
 
 // Preserve the original credential query API for callers of this package subpath.
 export {
-	activePrincipalKey,
+	supportedPrincipalBinding,
 	activeSessionScope,
 	finishExternalAgentProviderCleanup,
 	joinActivePrincipal,
@@ -92,7 +91,7 @@ export async function recordExternalAgentMcpCredential(
 						and(
 							activeSessionScope(db, input),
 							eq(activePrincipal.status, "active"),
-							activePrincipalKey(db, sql`${input.issuedAt}`),
+							supportedPrincipalBinding(),
 						),
 					),
 			)
@@ -189,7 +188,6 @@ export async function resolveAuthorizedExternalAgentMcpSession(
 	const credential = alias(externalAgentMcpCredentials, "credential");
 	const agentSession = alias(externalAgentSessions, "agent_session");
 	const principal = alias(externalAgentPrincipals, "principal");
-	const boundKey = alias(apiKeys, "bound_key");
 	const [row] = await db
 		.select({
 			principal: prefixedColumns(principal, "principal"),
@@ -212,14 +210,6 @@ export async function resolveAuthorizedExternalAgentMcpSession(
 				eq(principal.id, agentSession.principalId),
 			),
 		)
-		.leftJoin(
-			boundKey,
-			and(
-				eq(principal.credentialBindingType, "api_key"),
-				eq(boundKey.id, principal.credentialBindingId),
-				eq(boundKey.organizationId, principal.organizationId),
-			),
-		)
 		.where(
 			and(
 				eq(credential.organizationId, params.organizationId),
@@ -230,13 +220,8 @@ export async function resolveAuthorizedExternalAgentMcpSession(
 				gt(credential.expiresAt, params.now),
 				eq(agentSession.status, "active"),
 				eq(principal.status, "active"),
-				or(
-					ne(principal.credentialBindingType, "api_key"),
-					and(
-						eq(boundKey.status, "active"),
-						or(isNull(boundKey.expiresAt), gt(boundKey.expiresAt, params.now)),
-					),
-				),
+				// The retired binding stays refused if such a principal is set active again.
+				ne(principal.credentialBindingType, "api_key"),
 			),
 		)
 		.limit(1);

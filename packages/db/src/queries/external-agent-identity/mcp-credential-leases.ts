@@ -9,7 +9,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { type ExternalAgentMcpCredential } from "../../schema/external-agent-identity";
 import {
-	activePrincipalKey,
+	supportedPrincipalBinding,
 	activeSessionScope,
 	joinActivePrincipal,
 } from "./mcp-credential-scope";
@@ -54,7 +54,7 @@ export async function acquireExternalAgentMcpIssuanceLease(
 					and(
 						activeSessionScope(db, input),
 						eq(activePrincipal.status, "active"),
-						activePrincipalKey(db, sql`${input.now}`),
+						supportedPrincipalBinding(),
 					),
 				),
 		)
@@ -159,7 +159,7 @@ export async function refreshExternalAgentMcpCredentialUnderLease(
 								eq(activePrincipal.status, "active"),
 								eq(activeSession.id, params.sessionId),
 								eq(activeSession.status, "active"),
-								activePrincipalKey(db, sql`${params.leaseNow}`),
+								supportedPrincipalBinding(),
 							),
 						),
 				),
@@ -246,7 +246,7 @@ export async function recordExternalAgentMcpCredentialUnderLease(
 					and(
 						activeSessionScope(db, input),
 						eq(activePrincipal.status, "active"),
-						activePrincipalKey(db, sql`${input.leaseNow}`),
+						supportedPrincipalBinding(),
 					),
 				),
 		)

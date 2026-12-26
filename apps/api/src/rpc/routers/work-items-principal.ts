@@ -1,4 +1,3 @@
-import { getExternalAgentPrincipalByCredential } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import {
 	type BaseContext,
@@ -119,21 +118,8 @@ export async function workObservationPrincipal(
 		);
 		return { type: "user", id: membership.userId };
 	}
-	if (context.authType === "apikey") {
-		const boundExternal = context.apiKey?.id
-			? await getExternalAgentPrincipalByCredential(context.db, {
-					organizationId: orgId,
-					credentialBindingId: context.apiKey.id,
-				})
-			: null;
-		if (boundExternal) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"An external-agent API key must corroborate through its active immutable MCP session",
-			);
-		}
+	if (context.authType === "apikey")
 		return { type: "organization", id: `organization:${orgId}` };
-	}
 	throw createError(
 		ErrorCodes.FORBIDDEN,
 		"An accountable user, organization, tedi, or external-agent principal is required",

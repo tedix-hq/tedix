@@ -1,5 +1,4 @@
 import {
-	apiKeys,
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../../schema-pg/core";
@@ -33,13 +32,11 @@ export function activeSessionScope(
 	);
 }
 
-/** References the `active_principal` alias of the enclosing statement. */
-export function activePrincipalKey(db: DbClient, now: ReturnType<typeof sql>) {
-	return sql`(active_principal.credential_binding_type != 'api_key' OR EXISTS (
-  SELECT 1 FROM ${apiKeys} AS issuance_key
-  WHERE issuance_key.id = active_principal.credential_binding_id
-   AND issuance_key.organization_id = active_principal.organization_id
-   AND issuance_key.status = 'active'
-   AND (issuance_key.expires_at IS NULL OR issuance_key.expires_at > ${now})
- ))`;
+/**
+ * References the `active_principal` alias of the enclosing statement. The
+ * retired `api_key` binding stays refused even if such a principal is set
+ * active again.
+ */
+export function supportedPrincipalBinding() {
+	return sql`active_principal.credential_binding_type != 'api_key'`;
 }

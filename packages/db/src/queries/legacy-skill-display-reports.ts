@@ -19,7 +19,6 @@ import {
 	billingCostRollups as rollups,
 	runtimeSubmissions as submissions,
 	skillEntries as skills,
-	tediApprovalRequests as approvals,
 	tediArtifacts as artifacts,
 	tediCallCosts as callCosts,
 	tediCronExecutions as cron,
@@ -42,7 +41,6 @@ export async function readLegacySkillRunFallbacksReport(
 	const absent = (column: SQLWrapper, path: readonly string[]) =>
 		sql`coalesce(${jsonType(column, path)}, 'null') = 'null'`;
 	const openSubmission = sql`${submissions.status} IN ('admitted', 'running', 'reserved')`;
-	const liveApproval = sql`${approvals.status} IN ('pending', 'approved')`;
 
 	const [submissionCounts] = await db
 		.select({
@@ -51,16 +49,6 @@ export async function readLegacySkillRunFallbacksReport(
 			).as("open_workflow_submissions_without_epoch"),
 		})
 		.from(submissions);
-	const [approvalCounts] = await db
-		.select({
-			ownerToolApprovalsWithoutDispatchHash: countWhere(
-				sql`${liveApproval} AND ${approvals.actionType} = 'mcp.tool_call' AND ${approvals.consumedAt} IS NULL AND NOT ${absent(approvals.payload, ["target"])} AND ${absent(approvals.payload, ["target", "dispatchHash"])}`,
-			).as("owner_tool_approvals_without_dispatch_hash"),
-			repoCommitApprovalsWithoutFingerprint: countWhere(
-				sql`${liveApproval} AND ${jsonRead(approvals.payload, ["kind"])} = 'repo_commit_write' AND ${absent(approvals.payload, ["changeFingerprint"])}`,
-			).as("repo_commit_approvals_without_fingerprint"),
-		})
-		.from(approvals);
 	const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 	const [cronCounts] = await db
 		.select({
@@ -75,10 +63,6 @@ export async function readLegacySkillRunFallbacksReport(
 	return {
 		openWorkflowSubmissionsWithoutEpoch:
 			submissionCounts?.openWorkflowSubmissionsWithoutEpoch ?? 0,
-		ownerToolApprovalsWithoutDispatchHash:
-			approvalCounts?.ownerToolApprovalsWithoutDispatchHash ?? 0,
-		repoCommitApprovalsWithoutFingerprint:
-			approvalCounts?.repoCommitApprovalsWithoutFingerprint ?? 0,
 		cronLedgerRows: cronCounts?.cronLedgerRows ?? 0,
 		cronLedgerRowsLast24h: cronCounts?.cronLedgerRowsLast24h ?? 0,
 	};

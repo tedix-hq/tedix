@@ -25,8 +25,6 @@ async function fixture() {
 		VALUES ('fact-1', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018', NULL),
 			('fact-2', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018:2', '2026-11-01'),
 			('fact-3', 'org-a', 'real', 'observation', 'fictional:orchard-memory-proof-2026101899', NULL)`);
-	await db.run(sql`INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, last_used_at)
-		VALUES ('key-1', 'org-a', 'k', 'hash-1', 'tdx_', '2026-12-10 08:00:00')`);
 	await db.run(sql`INSERT INTO external_agent_principals (id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
 		VALUES ('principal-1', 'org-a', 'p1', 'P1', 'api_key', 'key-1', 'user', 'user-1'),
 			('principal-2', 'org-a', 'p2', 'P2', 'api_key', 'key-missing', 'user', 'user-1')`);
@@ -48,9 +46,6 @@ async function fixture() {
 		VALUES ('secret-1', 'tedi-1', 'DESCOPE_ACCESS_KEY', 'x', '2026-09-01', '2026-12-25T03:20:01.000Z'),
 			('secret-2', 'tedi-1', 'DESCOPE_ACCESS_KEY_ID', 'x', '2026-09-01', '2026-12-25T03:20:01.000Z'),
 			('secret-3', 'tedi-2', 'DESCOPE_ACCESS_KEY', 'x', '2026-09-01', '2026-10-25T14:00:00.000Z')`);
-	await db.run(sql`UPDATE organizations SET metadata =
-		'{"delegatedApprovals":{"leadAgents":{"user-1":"principal-1"}},"decisionLearning":{"targets":["agent:principal-1"]}}'
-		WHERE id = 'org-a'`);
 	await db.run(sql`INSERT INTO external_agent_principals (id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
 		VALUES ('owner-host', 'org-a', 'owner-host', 'Host', 'owner_user', 'user-1', 'user', 'user-1')`);
 	await db.run(sql`INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
@@ -94,11 +89,10 @@ describe("legacy clean-up preflight reports", () => {
 	it("plans and counts every check on the migrated Postgres schema", async () => {
 		const db = await fixture();
 		const deadline = Date.now() + 20_000;
-		const now = new Date("2026-12-18T12:00:00Z");
 		const reports = {
 			settings: await readSettingsPolicyPreflight(db, { deadline }),
 			columns: await readColumnFixPreflight(db, { deadline }),
-			identity: await readIdentityPreflight(db, { deadline, now }),
+			identity: await readIdentityPreflight(db, { deadline }),
 			memory: await readMemoryPreflight(db, { deadline }),
 			cmsDocs: await readCmsDocsPreflight(db, { deadline }),
 		};
@@ -134,27 +128,6 @@ describe("legacy clean-up preflight reports", () => {
 			storedAsText: 1,
 			settingsManage: 2,
 			missingOsPermission: 2,
-		});
-		expect(byCheck(identity.rows, "active api_key principals")).toMatchObject({
-			active: 2,
-			noKeyRow: 1,
-			usedWithin30Days: 1,
-		});
-		expect(identity.rows.find((row) => row.keyState === "live")).toMatchObject({
-			bindings: 1,
-			mappedOwner: 1,
-			withAuthenticatedCandidate: 1,
-			leadAgentsReferences: 1,
-			decisionLearningReferences: 1,
-		});
-		expect(
-			identity.rows.find((row) => row.keyState === "missing"),
-		).toMatchObject({
-			bindings: 1,
-			usage: "unknown",
-			withAuthenticatedCandidate: 0,
-			leadAgentsReferences: 0,
-			decisionLearningReferences: 0,
 		});
 		expect(byCheck(identity.rows, "active human members")).toMatchObject({
 			withoutCanonicalUser: 2,
