@@ -42,6 +42,8 @@ export function checkBrief(
 		evidence?: string;
 		/** Commits a runner put on main before any agent reviewed them. */
 		published?: { tedis: string[]; commits: string[] };
+		/** How the run ended that published them without handing the Work in. */
+		publishedBy?: string;
 	},
 ) {
 	const round = parent.reviewRound + 1;
@@ -56,6 +58,10 @@ export function checkBrief(
 - Read the whole diff and compare it with the accepted outcome: what is missing, and what does it change that the Work did not ask for?
 - Use it the way a person would, not only through its tests. Start it, stop it and start it again; use data that already exists; rename or change something a person can change, then start it once more. Automatic checks passed on a change that never started again after someone renamed the sample workspace.
 If people are affected by a fault right now, add "urgent": true to your fail verdict.`);
+	if (params.publishedBy)
+		lines.push(
+			`The run that published this change ended as ${params.publishedBy}, so its Work was not handed in and may continue. Read Work ${parent.id} again right before your verdict. If it has been handed in by then, judge the whole accepted outcome. If not, a part that is only not delivered yet is no fault: fail for what the published change breaks, gets wrong or was not asked to do. A fault opens a Fix either way.`,
+		);
 	if (parent.metadata?.shipAndVerify)
 		lines.push(`Live acceptance on ${parent.metadata.shipAndVerify}: ${parent.acceptanceContract?.doneLooksLike}
 On every round, verify the serving revision contains all delivered commits and exercise that behavior in production using authorized access. For pass or fail, include coversVersion and start evidence with "Live <full serving SHA>; Action: <what you did>; Observed: <what happened>", naming the full SHA the surface served while you exercised it. A release newer than the one that started this Check is fine when it contains the delivered commits. Deployment alone, CI, local tests and the maker's report cannot prove behavior. Return cannot_judge for missing access or proof. Fail only for a reproduced discrepancy in this outcome.`);

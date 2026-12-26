@@ -6,6 +6,11 @@ export type PublishedWithoutReview = {
 	tedis: string[];
 	commits: string[];
 	at: string;
+	/**
+	 * The Check opened when the last of these commits was published, because no
+	 * hand-in opened one. A later hand-in of the same commits waits for it.
+	 */
+	checkId?: string;
 };
 
 export const strings = (value: unknown) =>
@@ -22,6 +27,7 @@ export function publishedWithoutReview(
 		tedis: strings(marker.tedis),
 		commits: strings(marker.commits),
 		at: marker.at,
+		...(typeof marker.checkId === "string" ? { checkId: marker.checkId } : {}),
 	};
 }
 
@@ -37,5 +43,6 @@ export function markPublishedWithoutReview(
 		tedis: [...new Set([...(earlier?.tedis ?? []), tedi])],
 		commits: [...new Set([...(earlier?.commits ?? []), ...commits])].slice(-50),
 		at,
+		...(earlier?.checkId ? { checkId: earlier.checkId } : {}),
 	};
 }

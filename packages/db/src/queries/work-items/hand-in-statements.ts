@@ -1,8 +1,9 @@
 import type { BatchItem } from "drizzle-orm/batch";
-import type { SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbQueryClient } from "../../query-client";
+import { workItems } from "../../schema-pg/core";
 import type {
 	WorkAttempt,
 	WorkAttemptOutcome,
@@ -49,8 +50,17 @@ export async function buildHandInStatements(
 		review?: HandInReview;
 		checks: RunnerChecks;
 		ownerCompletionAuthorized?: boolean;
+		/** The open Check that already covers what this hands in. */
+		openCheckId?: string;
 	},
-): Promise<{ statements: BatchItem<"sqlite">[]; passParent?: WorkItem }> {
+): Promise<{
+	statements: BatchItem<"sqlite">[];
+	passParent?: WorkItem;
+	/** The Check that judges what this handed in, if any does. */
+	checkId?: string | null;
+	/** Must still hold when the settlement is written. */
+	fence?: SQL;
+}> {
 	const { item, attempt, outcome, at, winner, checks } = params;
 	if (item.disposition !== "accepted" && item.metadata?.reviewCompletionId)
 		return { statements: [] };
@@ -132,23 +142,36 @@ export async function buildHandInStatements(
 		!original ||
 		original.disposition !== "accepted" ||
 		original.reviewWorkItemId !== item.id;
+	// Opened when a runner published the change, not by a hand-in: until the
+	// original waits for it, it still owes its own verdict on that change.
+	const publishedCheck =
+		!!original && !observe && item.metadata?.publishedCheck === true;
+	const fence =
+		publishedCheck && detached
+			? sql`NOT EXISTS (SELECT 1 FROM ${workItems}
+				WHERE id = ${original.id} AND org_id = ${original.orgId}
+					AND disposition = 'accepted' AND review_work_item_id = ${item.id})`
+			: undefined;
+	let checkId: string | null = null;
 	const statements: BatchItem<"sqlite">[] = [];
 	if (
 		succeeded &&
 		(!check ||
 			(verdict &&
-				(verdict.verdict !== "cannot_judge" || observe || detached))) &&
+				(verdict.verdict !== "cannot_judge" ||
+					observe ||
+					(detached && !publishedCheck)))) &&
 		!item.handedInAt &&
 		item.disposition === "accepted"
 	) {
-		statements.push(
-			...(await buildHandInItemStatements(db, {
-				...params,
-				check,
-				reviewOf,
-				verdict,
-			})),
-		);
+		const handIn = await buildHandInItemStatements(db, {
+			...params,
+			check,
+			reviewOf,
+			verdict,
+		});
+		statements.push(...handIn.statements);
+		checkId = handIn.checkId;
 	}
 
 	if (publishes) {
@@ -179,7 +202,7 @@ export async function buildHandInStatements(
 			);
 		return { statements };
 	}
-	if (!reviewOf) return { statements };
+	if (!reviewOf) return { statements, checkId };
 	if (observe) {
 		if (!verdict || !original) return { statements };
 		statements.push(
@@ -206,7 +229,7 @@ export async function buildHandInStatements(
 		? original
 		: await getScopedWorkItem(db, item.orgId, reviewOf);
 	if (!parent) return { statements };
-	if (verdict?.verdict === "fail" && !surface)
+	if (verdict?.verdict === "fail" && (!surface || publishedCheck))
 		statements.push(
 			buildDetachedReviewFixStatement(db, {
 				item,
@@ -216,10 +239,15 @@ export async function buildHandInStatements(
 				winner,
 				verdict,
 				summary: params.summary,
+				publishedCheck,
 			}),
 		);
-	if (parent.disposition !== "accepted" || parent.reviewWorkItemId !== item.id)
-		return { statements };
+	if (
+		(parent.disposition !== "accepted" ||
+			parent.reviewWorkItemId !== item.id) &&
+		!(publishedCheck && verdict?.verdict === "cannot_judge")
+	)
+		return { statements, fence };
 	if (verdict?.verdict === "cannot_judge") {
 		statements.push(
 			...(await cannotJudgeStatements(db, {
@@ -232,7 +260,7 @@ export async function buildHandInStatements(
 				checks,
 			})),
 		);
-		return { statements };
+		return { statements, fence };
 	}
 
 	const review = buildHandInReviewStatements(db, {
@@ -242,5 +270,9 @@ export async function buildHandInStatements(
 		liveReceipt,
 	});
 	statements.push(...review.statements);
-	return { statements, passParent: review.passParent };
+	return {
+		statements,
+		passParent: review.passParent,
+		checkId: review.checkId,
+	};
 }

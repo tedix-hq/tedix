@@ -10,7 +10,6 @@ import {
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { normalizeWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import type { DbQueryClient } from "../../query-client";
-import { publishedWithoutReview } from "./published-without-review";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
@@ -47,6 +46,8 @@ export async function chooseHandInReview(
 		/** The maker's own second judgement: a level raised at settle. */
 		requested?: WorkItemReviewPolicy;
 		laneResult?: JsonValue;
+		/** A runner published it unreviewed, and no other Check covers that. */
+		publishedUnchecked: boolean;
 	},
 ): Promise<HandInReview> {
 	const { item, attempt } = params;
@@ -105,6 +106,7 @@ export async function chooseHandInReview(
 		item,
 		checks: params.checks,
 		requested: params.requested,
+		publishedUnchecked: params.publishedUnchecked,
 		landedUnverified: params.outcome === "landed_unverified",
 		unverified:
 			lane && typeof lane === "object" && !Array.isArray(lane)
@@ -148,6 +150,7 @@ function decideHandInReview(input: {
 	item: Pick<WorkItem, "riskLevel" | "reviewPolicy" | "metadata">;
 	checks: RunnerChecks;
 	requested?: WorkItemReviewPolicy;
+	publishedUnchecked: boolean;
 	/** The maker landed the result but could not confirm it works. */
 	landedUnverified?: boolean;
 	unverified?: unknown;
@@ -176,7 +179,7 @@ function decideHandInReview(input: {
 		return result("approval", "A person asked to approve this Work.");
 	if (requested === "approval")
 		return result("approval", "The maker asked for a person's approval.");
-	if (publishedWithoutReview(item))
+	if (input.publishedUnchecked)
 		return result("check", PUBLISHED_WITHOUT_REVIEW_REASON);
 	if (asked === "check")
 		return result("check", "This Work asks for an independent check.");

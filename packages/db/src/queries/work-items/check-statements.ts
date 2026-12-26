@@ -372,14 +372,16 @@ async function supplierWait(
 		? `This was answered on ${prior.answeredAt}, but the Check still could not confirm it.`
 		: "";
 	const question = `The independent Check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}. Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again. ${ownerEvidenceHint(parent)}`;
-	const card = person
-		? ownerCheckDecision({
-				check,
-				parent,
-				missing: `${missing}. ${answered}`.trim(),
-				supplier,
-			})
-		: null;
+	// Accept and send back apply only to Work that waits for this Check.
+	const card =
+		person && parent.reviewWorkItemId === check.id
+			? ownerCheckDecision({
+					check,
+					parent,
+					missing: `${missing}. ${answered}`.trim(),
+					supplier,
+				})
+			: null;
 	return {
 		wait: {
 			kind: "person",
@@ -738,6 +740,9 @@ export async function cannotJudgeStatements(
 			attempt,
 			at,
 			event: "work.review_cannot_judge",
+			...(parent.reviewWorkItemId === check.id
+				? {}
+				: { changesItem: false as const }),
 			after: winner,
 			payload: {
 				reviewWorkItemId: check.id,

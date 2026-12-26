@@ -16,10 +16,15 @@ export function buildDetachedReviewFixStepStatement(
 		winner: SQL;
 		failure?: string;
 		urgent?: boolean;
+		/** Its fault is live even when someone closed the original without it. */
+		publishedCheck: boolean;
 	},
 ) {
 	const { item, parent, checks, at, winner, failure } = params;
 	const items = workItems;
+	const open = params.publishedCheck
+		? undefined
+		: sql`AND (${items.disposition} = 'accepted' OR ${jsonRead(items.metadata, ["reviewCompletionId"])} IS NULL)`;
 	return createReviewStep(db, parent, {
 		checks,
 		id: crypto.randomUUID(),
@@ -27,7 +32,7 @@ export function buildDetachedReviewFixStepStatement(
 		at,
 		detachedFromCheck: item.id,
 		after: sql`${winner}
-				AND (${items.disposition} = 'accepted' OR ${jsonRead(items.metadata, ["reviewCompletionId"])} IS NULL)
+				${open}
 				AND (${items.disposition} <> 'accepted' OR ${items.reviewWorkItemId} IS NULL OR ${items.reviewWorkItemId} <> ${item.id})`,
 		failure,
 		urgent: params.urgent,

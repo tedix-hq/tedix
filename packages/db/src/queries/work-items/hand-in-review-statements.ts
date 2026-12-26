@@ -40,6 +40,7 @@ export function buildDetachedReviewFixStatement(
 		winner: SQL;
 		verdict: ReviewVerdict;
 		summary?: string;
+		publishedCheck: boolean;
 	},
 ) {
 	const { verdict, summary, ...step } = params;
@@ -67,8 +68,13 @@ export function buildHandInReviewStatements(
 		/** The recorded deployment of the revision a live verdict observed. */
 		liveReceipt?: ReturnType<typeof liveReviewReceiptOf>;
 		summary?: string;
+		openCheckId?: string;
 	},
-): { statements: BatchItem<"sqlite">[]; passParent?: WorkItem } {
+): {
+	statements: BatchItem<"sqlite">[];
+	passParent?: WorkItem;
+	checkId?: string | null;
+} {
 	const { item, parent, attempt, checks, at, winner, verdict } = params;
 	const items = workItems;
 	const check = verdict !== undefined;
@@ -93,7 +99,11 @@ export function buildHandInReviewStatements(
 	const maxRounds = reviewRoundCap(parent);
 	const rethink = reviewFailed && round === maxRounds;
 	const escalated = round > maxRounds;
-	const stepId = finished || (!check && escalated) ? null : crypto.randomUUID();
+	const openCheckId = check ? undefined : params.openCheckId;
+	const stepId =
+		finished || (!check && escalated)
+			? null
+			: (openCheckId ?? crypto.randomUUID());
 	const followUp = check ? "fix" : "check";
 	const comments = workItemComments;
 	const checkRound = parent.reviewRound + 1;
@@ -335,7 +345,7 @@ export function buildHandInReviewStatements(
 			: undefined,
 		1000,
 	);
-	if (stepId)
+	if (stepId && !openCheckId)
 		statements.push(
 			createReviewStep(db, parent, {
 				checks,
@@ -379,5 +389,9 @@ export function buildHandInReviewStatements(
 				body: `Check ${item.id} passed. The checked Work changed during closeout and still needs review settlement.`,
 			}),
 		);
-	return { statements, passParent: finished ? parent : undefined };
+	return {
+		statements,
+		passParent: finished ? parent : undefined,
+		checkId: check ? null : stepId,
+	};
 }

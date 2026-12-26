@@ -85,8 +85,9 @@ export async function buildHandInItemStatements(
 		laneResult?: JsonValue;
 		review?: HandInReview;
 		ownerCompletionAuthorized?: boolean;
+		openCheckId?: string;
 	},
-): Promise<BatchItem<"sqlite">[]> {
+): Promise<{ statements: BatchItem<"sqlite">[]; checkId: string | null }> {
 	const {
 		item,
 		attempt,
@@ -117,7 +118,9 @@ export async function buildHandInItemStatements(
 				)
 			: settlementVerification(undefined);
 	const needsCheck = policy === "check";
-	const stepId = needsCheck ? crypto.randomUUID() : null;
+	const stepId = needsCheck
+		? (params.openCheckId ?? crypto.randomUUID())
+		: null;
 	const reviewerId =
 		policy === "approval"
 			? item.reviewerType === "user"
@@ -202,7 +205,7 @@ export async function buildHandInItemStatements(
 				body: `${policy === "approval" ? "Needs approval" : "Sent to an independent check"}: ${params.review.reason}`,
 			}),
 		);
-	if (stepId)
+	if (stepId && !params.openCheckId)
 		statements.push(
 			createReviewStep(db, item, {
 				checks,
@@ -222,5 +225,5 @@ export async function buildHandInItemStatements(
 						: undefined,
 			}),
 		);
-	return statements;
+	return { statements, checkId: stepId };
 }

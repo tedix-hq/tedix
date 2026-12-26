@@ -28,6 +28,8 @@ export function buildAttemptSettlementCasStatements(
 		pendingOwnerUpdate: SQL | undefined;
 		fenceWorkRevision: boolean;
 		passParent: Pick<WorkItem, "id" | "version"> | undefined;
+		/** What else the review statements of this settlement rely on. */
+		reviewFence: SQL | undefined;
 		closedWorkVersion: number | undefined;
 		runtimeState: WorkAttemptRuntimeState;
 		summary: string | undefined;
@@ -43,6 +45,7 @@ export function buildAttemptSettlementCasStatements(
 		pendingOwnerUpdate,
 		fenceWorkRevision,
 		passParent,
+		reviewFence,
 		closedWorkVersion,
 		runtimeState,
 		summary,
@@ -115,6 +118,7 @@ export function buildAttemptSettlementCasStatements(
 								AND version = ${passParent.version}
 								AND review_work_item_id = ${params.workItemId})`
 					: undefined,
+				reviewFence,
 				completionFence
 					? sql`EXISTS (
 						SELECT 1 FROM ${workItems}

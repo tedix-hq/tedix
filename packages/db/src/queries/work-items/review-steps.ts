@@ -20,7 +20,10 @@ import {
 
 type ReviewStep = "check" | "fix";
 
-/** True when the original has no open check step. */
+/**
+ * True when the original has no open check step. A Check of a published change
+ * that the original does not wait for judges that change by itself.
+ */
 export function noOpenCheck(
 	db: DbQueryClient,
 	parent: { orgId: string; id: string },
@@ -29,7 +32,11 @@ export function noOpenCheck(
 		WHERE open_check.org_id = ${parent.orgId}
 		AND open_check.review_of_work_item_id = ${parent.id}
 		AND open_check.disposition = 'accepted'
-		AND ${jsonRead(sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
+		AND ${jsonRead(sql`open_check.metadata`, ["reviewStep"])} = 'check'
+		AND (${jsonRead(sql`open_check.metadata`, ["publishedCheck"])} IS NULL
+			OR EXISTS (SELECT 1 FROM work_items original
+				WHERE original.org_id = ${parent.orgId} AND original.id = ${parent.id}
+				AND original.review_work_item_id = open_check.id)))`;
 }
 
 /** Add the next review or fix to the same transaction as its source settlement. */
@@ -67,6 +74,8 @@ export function createReviewStep(
 		urgent?: boolean;
 		/** A check of closed Work: its verdict is recorded and reopens nothing. */
 		observe?: boolean;
+		/** How the run ended that published this change without handing it in. */
+		publishedBy?: string;
 		detachedFromCheck?: string;
 	},
 ) {
@@ -170,6 +179,7 @@ export function createReviewStep(
 				? { sourceCheckWorkItemId: params.detachedFromCheck }
 				: {}),
 			...(params.observe ? { reviewMode: "observe" } : {}),
+			...(params.publishedBy ? { publishedCheck: true } : {}),
 			reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
 			reviewExcludedSessionKey: params.excludedSession?.sessionKey ?? null,
 			...(check && excludedTedis.length
@@ -194,7 +204,7 @@ export function createReviewStep(
 			params.after,
 			// One open check per original: a second hand-in, policy change or
 			// backfill racing the first adds nothing.
-			check ? noOpenCheck(db, parent) : undefined,
+			check && !params.publishedBy ? noOpenCheck(db, parent) : undefined,
 		),
 	});
 }

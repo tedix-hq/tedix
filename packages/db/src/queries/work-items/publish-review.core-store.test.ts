@@ -341,13 +341,115 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		});
 	});
 
-	it("still checks a change whose own run failed after publishing it", async () => {
+	it("checks a change whose run failed after publishing it, without a later hand-in", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		const failed = (commit: string) => ({
+			...published(commit),
+			outcome: "failed" as const,
+		});
+		await run(id, "ada", failed(sha("1")));
+		const [check] = await steps(id, "check");
+		expect(check!.description).toContain(sha("1"));
+		expect(check!.metadata).toMatchObject({
+			reviewVersion: `commits ${sha("1")}`,
+			reviewExcludedTedis: ["ada"],
+		});
+		expect(await refusal(check!.id, "ada")).toContain("cannot review it");
+		expect(await refusal(check!.id, "reviewer")).toBeUndefined();
+		// The Work itself is not held back, and its next run reports it again.
+		expect(await refusal(id, "ada")).toBeUndefined();
+		await run(id, "ada", failed(sha("1")));
+		expect(await steps(id, "check")).toHaveLength(1);
+
+		// Not live yet is no verdict: this Check stays and runs again.
+		await run(
+			check!.id,
+			"reviewer",
+			verdict({ verdict: "cannot_judge", missing: "The deploy" }),
+		);
+		expect(await work(check!.id)).toMatchObject({
+			disposition: "accepted",
+			metadata: { runBlock: { missing: "The deploy" } },
+		});
+		// Someone closes the Work without its Check; a fault still opens a Fix.
+		await db
+			.update(workItems)
+			.set({
+				disposition: "completed",
+				metadata: { ...(await work(id)).metadata, reviewCompletionId: "x" },
+			})
+			.where(eq(workItems.id, id));
+		await run(
+			check!.id,
+			"reviewer",
+			verdict({ verdict: "fail", findings: ["It loses data."], urgent: true }),
+		);
+		expect((await work(check!.id)).disposition).toBe("completed");
+		const fixes = (
+			await db
+				.select()
+				.from(workItems)
+				.where(eq(workItems.parentWorkItemId, id))
+		).filter((row) => row.metadata?.reviewStep === "fix");
+		expect(fixes).toMatchObject([
+			{
+				disposition: "accepted",
+				priority: "urgent",
+				metadata: { onlyTedis: ["ada"] },
+			},
+		]);
+		expect(fixes[0]!.description).toContain("It loses data.");
+	});
+
+	it("hands in to the Check a failed run already opened", async () => {
 		const id = crypto.randomUUID();
 		await seedTediWork(id);
 		await run(id, "ada", { ...published(sha("f")), outcome: "failed" });
+		const [check] = await steps(id, "check");
 		const { workItem } = await run(id, "ada", landed(sha("f")));
-		expect(workItem.disposition).toBe("accepted");
+		expect(workItem).toMatchObject({
+			disposition: "accepted",
+			reviewWorkItemId: check!.id,
+		});
 		expect(await steps(id, "check")).toHaveLength(1);
+
+		await run(
+			check!.id,
+			"reviewer",
+			verdict({ verdict: "fail", findings: ["It is slow."] }),
+		);
+		const [fix, ...others] = await steps(id, "fix");
+		expect(others).toEqual([]);
+		// The Fix also fails after publishing, then hands the same commit in.
+		await run(fix!.id, "ada", { ...published(sha("e")), outcome: "failed" });
+		const open = (await steps(id, "check")).filter(
+			(row) => row.disposition === "accepted",
+		);
+		expect(open).toMatchObject([
+			{ metadata: { reviewVersion: `commits ${sha("e")}` } },
+		]);
+		await run(fix!.id, "ada", landed(sha("e")));
+		expect((await work(id)).reviewWorkItemId).toBe(open[0]!.id);
+		expect(await steps(id, "check")).toHaveLength(2);
+		await run(open[0]!.id, "reviewer", verdict({ verdict: "pass" }));
+		expect((await work(id)).disposition).toBe("completed");
+	});
+
+	it("gives a later commit its own Check while the first is still open", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		await run(id, "ada", { ...published(sha("1")), outcome: "failed" });
+		const [first] = await steps(id, "check");
+		const { workItem } = await run(id, "ada", published(sha("2")));
+		expect(await steps(id, "check")).toHaveLength(2);
+		expect(workItem.reviewWorkItemId).not.toBe(first!.id);
+		const second = await work(workItem.reviewWorkItemId!);
+		expect(second.description).toContain(sha("2"));
+		await run(first!.id, "reviewer", verdict({ verdict: "pass" }));
+		expect((await work(id)).disposition).toBe("accepted");
+		await run(second.id, "reviewer", verdict({ verdict: "pass" }));
+		expect((await work(id)).disposition).toBe("completed");
 	});
 
 	it("takes these reports only from a tedi's own run", async () => {

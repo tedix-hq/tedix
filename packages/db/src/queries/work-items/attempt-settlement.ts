@@ -3,6 +3,7 @@ import {
 	type WorkRunBlock,
 } from "@tedix/api-contract/schemas/work-run-block";
 import { and, eq, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import {
 	announceCommittedWorkItemChange,
 	noteWorkItemChange,
@@ -35,9 +36,10 @@ import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import {
 	assertTediCommit,
 	buildPublishReviewStatements,
+	openPublishedCheck,
+	publishedChangeReview,
 	recordPublishedWithoutReview,
 } from "./publish-review";
-import { markPublishedWithoutReview } from "./published-without-review";
 import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification-closeout";
 import { chooseHandInReview } from "./review-level";
 import { buildWorkRunBlockStatements } from "./run-block-statements";
@@ -177,33 +179,37 @@ export async function settleWorkItemAttempt(
 					attempt: prior,
 				})
 			: undefined;
-		// A Fix step's commits belong to the Work it repairs.
-		const published =
+		const publishes =
 			tedi && tediCommit?.state === "published"
-				? {
-						workItemId: currentWork.reviewOfWorkItemId ?? currentWork.id,
-						marker: markPublishedWithoutReview(
-							currentWork.reviewOfWorkItemId
-								? await getScopedWorkItem(
-										db,
-										params.orgId,
-										currentWork.reviewOfWorkItemId,
-									)
-								: currentWork,
-							tediCommit.commits,
-							tedi,
-							settledAt,
-						),
-					}
+				? { commits: tediCommit.commits, tedi }
 				: undefined;
+		// A Fix step's commits belong to the Work it repairs.
+		const original =
+			currentWork.reviewOfWorkItemId &&
+			(publishes ||
+				(currentWork.metadata?.reviewStep === "fix" &&
+					(params.outcome === "succeeded" ||
+						params.outcome === "landed_unverified")))
+				? await getScopedWorkItem(
+						db,
+						params.orgId,
+						currentWork.reviewOfWorkItemId,
+					)
+				: currentWork;
+		const publication = await publishedChangeReview(db, {
+			original,
+			published: publishes,
+			metadata: settlementMetadata,
+			at: settledAt,
+		});
 		if (tediCommit) settlementMetadata.tediCommit = tediCommit;
 		const settledItem =
-			published?.workItemId === currentWork.id
+			publishes && original === currentWork
 				? {
 						...currentWork,
 						metadata: {
 							...currentWork.metadata,
-							publishedWithoutReview: published.marker,
+							publishedWithoutReview: publication.marker!,
 						},
 					}
 				: currentWork;
@@ -215,6 +221,7 @@ export async function settleWorkItemAttempt(
 					outcome: params.outcome,
 					requested: params.reviewPolicy,
 					laneResult: settlementMetadata.laneResult,
+					publishedUnchecked: publication.needsCheck,
 				})
 			: undefined;
 		const handInItem = {
@@ -230,7 +237,12 @@ export async function settleWorkItemAttempt(
 			workReviewPolicy(handInItem) === "none";
 		const settleEventId = crypto.randomUUID();
 		const winner = sql`EXISTS (SELECT 1 FROM ${workEvents} winner WHERE winner.id = ${settleEventId})`;
-		const { statements: handIn, passParent } = await buildHandInStatements(db, {
+		const {
+			statements: handIn,
+			passParent,
+			checkId,
+			fence,
+		} = await buildHandInStatements(db, {
 			item: handInItem,
 			// The check brief and result version read what this settlement reports.
 			attempt: { ...prior, metadata: settlementMetadata },
@@ -242,7 +254,51 @@ export async function settleWorkItemAttempt(
 			ownerCompletionAuthorized,
 			laneResult: settlementMetadata.laneResult,
 			winner,
+			openCheckId: publication.openCheckId,
 		});
+		// The commits are on main now, so their Check does not wait for a run
+		// that hands the Work in: there may never be one.
+		const publishedCheckId =
+			publication.fresh.length && !checkId ? crypto.randomUUID() : undefined;
+		const published: BatchItem<"sqlite">[] = [];
+		if (publishes && publication.marker) {
+			const { checkId: earlierCheckId, ...marker } = publication.marker;
+			const currentCheckId = publication.fresh.length
+				? publishedCheckId
+				: earlierCheckId;
+			if (publishedCheckId)
+				published.push(
+					openPublishedCheck(db, {
+						id: publishedCheckId,
+						original,
+						marker,
+						commits: publication.fresh,
+						attempt: { ...prior, metadata: settlementMetadata },
+						outcome: params.outcome,
+						checks,
+						at: settledAt,
+						winner,
+					}),
+				);
+			published.push(
+				recordPublishedWithoutReview(db, {
+					orgId: params.orgId,
+					workItemId: original.id,
+					marker: {
+						...marker,
+						...(currentCheckId ? { checkId: currentCheckId } : {}),
+					},
+					winner,
+				}),
+			);
+		}
+		// A Check that closes first cannot take this hand-in.
+		const reviewFence =
+			checkId && checkId === publication.openCheckId
+				? sql`EXISTS (SELECT 1 FROM ${workItems}
+					WHERE id = ${checkId} AND org_id = ${params.orgId}
+						AND disposition = 'accepted')`
+				: fence;
 		const declaresBlock =
 			result &&
 			typeof result === "object" &&
@@ -323,6 +379,7 @@ export async function settleWorkItemAttempt(
 				pendingOwnerUpdate,
 				fenceWorkRevision: handIn.length > 0 || runBlock.length > 0,
 				passParent,
+				reviewFence,
 				closedWorkVersion: closesWork
 					? completion.expectedWorkItemVersion
 					: undefined,
@@ -357,15 +414,7 @@ export async function settleWorkItemAttempt(
 			...runBlock,
 			...handIn,
 			// Last write to the Work: the hand-in above replaces its metadata.
-			...(published
-				? [
-						recordPublishedWithoutReview(db, {
-							orgId: params.orgId,
-							...published,
-							winner,
-						}),
-					]
-				: []),
+			...published,
 			...recovered,
 			releaseResources,
 			consumeBudgets,
@@ -413,6 +462,8 @@ export async function settleWorkItemAttempt(
 				params.orgId,
 				params.workItemId,
 			);
+			if (publishedCheckId)
+				announceCommittedWorkItemChange(params.orgId, publishedCheckId);
 			if (workItem.reviewOfWorkItemId)
 				announceCommittedWorkItemChange(
 					params.orgId,

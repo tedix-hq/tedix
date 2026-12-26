@@ -19,16 +19,21 @@ import {
 } from "../../schema-pg/core";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { reviewVerdictOf, type ReviewVerdict } from "./check-statements";
-import { WorkFactoryError } from "./factory-state";
-import { deliveredCommits } from "./hand-in-delivery";
+import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
 import {
+	deliveredCommits,
+	originalEvidence,
+	sessionOf,
+} from "./hand-in-delivery";
+import {
+	markPublishedWithoutReview,
 	publishedWithoutReview,
 	type PublishedWithoutReview,
 	strings,
 } from "./published-without-review";
 import { reviewEvent } from "./review-event";
-import { reviewDue } from "./review-findings";
-import { insertReviewWork } from "./review-steps";
+import { postedReviewFindings, reviewDue } from "./review-findings";
+import { createReviewStep, insertReviewWork } from "./review-steps";
 import { buildWorkRunBlockStatements } from "./run-block-statements";
 import { workReviewPolicy } from "./work-review-policy";
 
@@ -40,8 +45,10 @@ import { workReviewPolicy } from "./work-review-policy";
  *   and publish" Work for a different agent blocks the tedi's Work. That agent
  *   publishes the commit or sends it back; either way the review closes and the
  *   tedi's Work continues by itself.
- * - `published`: nobody reviewed it, so the Work gets an independent Check when
- *   it is handed in, whatever its risk.
+ * - `published`: nobody reviewed it, so it gets one independent Check, whatever
+ *   the Work's risk. A hand-in opens that Check and waits for it. When the run
+ *   hands nothing in, because it failed or stopped, the settlement opens the
+ *   Check anyway, and a later hand-in of the same commits waits for that one.
  */
 
 /**
@@ -100,6 +107,103 @@ export async function assertTediCommit(
 			"A run whose commit waits for a review ends as cancelled",
 		);
 	return session.tedi;
+}
+
+/** What the published commits of this Work still need when a run settles. */
+export async function publishedChangeReview(
+	db: DbQueryClient,
+	params: {
+		/** The Work itself, or the original of a Fix. */
+		original: WorkItem;
+		/** What this run published, if it did. */
+		published?: { commits: readonly string[]; tedi: string };
+		metadata: WorkAttempt["metadata"];
+		at: string;
+	},
+) {
+	const { original, published } = params;
+	const earlier = publishedWithoutReview(original);
+	const marker = published
+		? markPublishedWithoutReview(
+				original,
+				published.commits,
+				published.tedi,
+				params.at,
+			)
+		: earlier;
+	// Every commit already on the marker had its Check when it was published.
+	const fresh = (published?.commits ?? []).filter(
+		(sha) => !earlier?.commits.includes(sha),
+	);
+	const check =
+		marker?.checkId && !fresh.length
+			? await getScopedWorkItem(db, original.orgId, marker.checkId).catch(
+					(error: unknown) => {
+						if (error instanceof WorkFactoryError && error.code === "NOT_FOUND")
+							return undefined;
+						throw error;
+					},
+				)
+			: undefined;
+	const openCheckId =
+		check?.disposition === "accepted" &&
+		[...deliveredCommits(params.metadata)].every((sha) =>
+			marker?.commits.includes(sha),
+		)
+			? check.id
+			: undefined;
+	return {
+		marker,
+		fresh,
+		/** The open Check a hand-in of the same commits waits for. */
+		openCheckId,
+		/** A hand-in needs a Check, whatever the Work's risk. */
+		needsCheck:
+			!!openCheckId ||
+			(!!marker && (!check || check.disposition === "cancelled")),
+	};
+}
+
+/** Check commits that are on main although no hand-in asks for it. */
+export function openPublishedCheck(
+	db: DbQueryClient,
+	params: {
+		id: string;
+		original: WorkItem;
+		marker: PublishedWithoutReview;
+		commits: readonly string[];
+		attempt: WorkAttempt;
+		outcome: WorkAttemptOutcome;
+		checks: RunnerChecks;
+		at: string;
+		winner: SQL;
+	},
+) {
+	const { original, attempt } = params;
+	const commits = [...params.commits].sort();
+	return createReviewStep(
+		db,
+		{
+			...original,
+			metadata: {
+				...original.metadata,
+				publishedWithoutReview: { ...params.marker, commits },
+			},
+		},
+		{
+			id: params.id,
+			checks: params.checks,
+			step: "check",
+			at: params.at,
+			after: params.winner,
+			publishedBy: params.outcome,
+			version: `commits ${commits.join(", ")}`,
+			evidence: originalEvidence(attempt),
+			posted: postedReviewFindings(original),
+			excludedSession: sessionOf(attempt),
+			excludedLane: original.executorId ?? undefined,
+		},
+	);
 }
 
 /** The original keeps the marker, also when a Fix of it was published. */
