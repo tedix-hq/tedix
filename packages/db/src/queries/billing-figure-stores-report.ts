@@ -62,7 +62,6 @@ export interface QuotingEvents {
 
 export interface BillingFigureStorePage {
 	rows: BillingFigureStoreRow[];
-	events: QuotingEvents[];
 	/** Conversations to look up in the agents' own stores as well. */
 	chats: QuotingChat[];
 	/** Counts that finished, matches or not. */
@@ -236,9 +235,11 @@ const LOG_TABLES: readonly SQLiteTable[] = [
 ];
 
 /** Rows one read of a log table covers at first, at least and at most. */
-const LOG_ROWS = { first: 2_000, least: 1, most: 32_000 };
+const LOG_ROWS = { first: 2_000, least: 1, most: 8_000 };
 /** A read in this range is a good size: a longer one keeps others waiting. */
-const LOG_READ_MS = { short: 1_000, long: 3_000 };
+const LOG_READ_MS = { short: 400, long: 1_200 };
+/** After a read the database gets as long for its other readers, up to this. */
+const LOG_REST_MS = 1_000;
 
 /** The next rows of a log table in stored order, and which of them name a read. */
 async function namedLogRows(
@@ -487,7 +488,7 @@ const isLostConnection = (code: string | undefined) =>
 export async function readBillingFigureStores(
 	db: DbQueryClient,
 	input: { deadline: number; cursor?: string },
-): Promise<BillingFigureStorePage> {
+): Promise<BillingFigureStorePage & { events: QuotingEvents[] }> {
 	const all = await steps(db);
 	// `<step>` or, inside a block range, `<step>+<block>+<blocks per piece>`.
 	const [key, block, size] = (input.cursor ?? all[0]?.key ?? "").split("+");
@@ -575,12 +576,14 @@ export const listLogStoreNames = (db: DbQueryClient): string[] =>
 /**
  * Reads one log database in stored order, from `cursor` on until the deadline.
  * One read at a time, of a size it answers fast: it refuses every reader once
- * ten seconds of work pile up. The cursor is `<table>|<row>|<rows per read>`.
+ * ten seconds of work pile up. The cursor is `<table>|<row>|<rows per read>`,
+ * and passes a row only once `clean` has dealt with it.
  */
 export async function readBillingFigureLogs(
 	db: DbQueryClient,
 	binding: string,
 	input: { deadline: number; cursor?: string },
+	clean: (events: QuotingEvents) => Promise<void>,
 ): Promise<BillingFigureStorePage & { busy?: true }> {
 	const partition = getLogStores(db)?.partitions.find(
 		(entry) => entry.binding === binding,
@@ -602,13 +605,11 @@ export async function readBillingFigureLogs(
 	)
 		throw new Error("Invalid billing figure report cursor");
 	const chats: QuotingChat[] = [];
-	const events: QuotingEvents[] = [];
 	const totals = new Map<string, BillingFigureStoreRow>();
 	let read = 0;
 	const page = (nextCursor: string | null) => ({
 		rows: [...totals.values()],
 		chats,
-		events,
 		read,
 		nextCursor,
 	});
@@ -646,10 +647,10 @@ export async function readBillingFigureLogs(
 			for (let next = 0; next < found.named.length; next += JUDGED_ROWS) {
 				const named = found.named.slice(next, next + JUDGED_ROWS);
 				const quoting = await quotingLogRows(partition, table, named);
+				for (const found of eventsOf(tableName, quoting)) await clean(found);
 				total.rows = Number(total.rows) + named.length;
 				total.quoting = Number(total.quoting) + quoting.length;
 				if (table === tediRuntimeEvents) chats.push(...chatsOf(quoting));
-				events.push(...eventsOf(tableName, quoting));
 				from = named.at(-1)!;
 				if (input.deadline < Date.now()) return page(here());
 			}
@@ -657,18 +658,23 @@ export async function readBillingFigureLogs(
 			if (tookMs < LOG_READ_MS.short) size = Math.min(size * 2, LOG_ROWS.most);
 			if (tookMs > LOG_READ_MS.long)
 				size = Math.max(Math.ceil(size / 2), LOG_ROWS.least);
+			await new Promise((done) =>
+				setTimeout(done, Math.min(tookMs, LOG_REST_MS)),
+			);
 		} catch (error) {
+			const reason = String(
+				((error as Error).cause as Error | undefined)?.message ??
+					(error as Error).message,
+			).slice(0, 200);
 			console.warn("[production-report] billing figure count failed", {
 				store: binding,
 				table: tableName,
 				code: errorCode(error),
-				reason: String(
-					((error as Error).cause as Error | undefined)?.message ??
-						(error as Error).message,
-				).slice(0, 200),
+				reason,
 				rows: size,
 			});
-			if (size > LOG_ROWS.least) {
+			// An overloaded database says nothing about the row it was asked for.
+			if (size > LOG_ROWS.least || reason.includes("overloaded")) {
 				size = Math.max(Math.ceil(size / 4), LOG_ROWS.least);
 				return { ...page(here()), busy: true };
 			}

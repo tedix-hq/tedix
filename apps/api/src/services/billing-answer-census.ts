@@ -21,6 +21,8 @@ import {
 const PAGE_MS = 12_000;
 /** A store that was busy or asleep often answers after this. */
 const RETRY_MS = 5_000;
+/** After several failures in a row the wait is this many times as long. */
+const LONGEST_RETRY = 6;
 const pause = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Tracks read at the same time. */
@@ -53,7 +55,11 @@ export async function runCensus(
 				const answered = await readPage(context, state, name);
 				await saved();
 				if (state.tracks[name]!.done) continue;
-				if (!answered) await pause(Math.min(RETRY_MS, deadline - Date.now()));
+				if (!answered) {
+					const { failures } = state.tracks[name]!;
+					const wait = RETRY_MS * Math.min(failures, LONGEST_RETRY);
+					await pause(Math.max(0, Math.min(wait, deadline - Date.now())));
+				}
 				queue.push(name);
 			}
 		};

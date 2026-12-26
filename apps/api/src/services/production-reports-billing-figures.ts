@@ -5,6 +5,7 @@ import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-t
 import {
 	listLogStoreNames,
 	type QuotingChat,
+	type QuotingEvents,
 	readBillingFigureLogs,
 	readBillingFigureStores,
 } from "@tedix/db/queries/billing-figure-stores-report";
@@ -309,17 +310,23 @@ export async function countBillingReadsPage(
 	const store = track.startsWith(LOGS_TRACK)
 		? track.slice(LOGS_TRACK.length)
 		: "core";
-	const { events, ...page } =
-		store === "core"
-			? await readBillingFigureStores(db, input)
-			: await readBillingFigureLogs(db, store, input);
 	const cleaned: ProductionReportRow[] = [];
-	for (const { table, ids } of events)
+	const clean = async ({ table, ids }: QuotingEvents) => {
 		cleaned.push({
 			store,
 			table,
 			cleaned: await withholdQuotingEvents(db, store, table, ids, new Date()),
 		});
+	};
+	const readCore = async () => {
+		const { events, ...page } = await readBillingFigureStores(db, input);
+		for (const found of events) await clean(found);
+		return page;
+	};
+	const page =
+		store === "core"
+			? await readCore()
+			: await readBillingFigureLogs(db, store, input, clean);
 	return {
 		...page,
 		rows: [

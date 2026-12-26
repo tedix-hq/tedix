@@ -11,6 +11,7 @@ import { tableDdl } from "../test/schema-ddl";
 import { withholdQuotingEvents } from "./billing-figure-withholding";
 import {
 	listLogStoreNames,
+	type QuotingEvents,
 	readBillingFigureLogs,
 	readBillingFigureStores,
 } from "./billing-figure-stores-report";
@@ -69,11 +70,23 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		cursor = page.nextCursor ?? undefined;
 	} while (cursor);
 	expect(listLogStoreNames(db)).toEqual(["LOGS_DB"]);
+	const found: QuotingEvents[] = [];
+	const clean = async (events: QuotingEvents) => {
+		found.push(events);
+		await withholdQuotingEvents(db, "LOGS_DB", events.table, events.ids, now);
+	};
+	const readLogs = (
+		cursor?: string,
+		cleaned: (events: QuotingEvents) => Promise<void> = clean,
+	) =>
+		readBillingFigureLogs(
+			db,
+			"LOGS_DB",
+			{ deadline: Date.now() + 15_000, cursor },
+			cleaned,
+		);
 	const scan = (size: number) =>
-		readBillingFigureLogs(db, "LOGS_DB", {
-			deadline: Date.now() + 15000,
-			cursor: `kernel_runtime_events|0|${size}`,
-		});
+		readLogs(`kernel_runtime_events|0|${size}`, async () => {});
 	await expect(scan(-1)).rejects.toThrow(
 		"Invalid billing figure report cursor",
 	);
@@ -88,10 +101,8 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		bounded.rows.find((row) => row.table === "kernel_runtime_events")?.rows,
 	).toBe(2);
 	// One row at a time at first, so the pages have to join without a gap.
-	const logs = await readBillingFigureLogs(db, "LOGS_DB", {
-		deadline: Date.now() + 15_000,
-		cursor: "tedi_runtime_events|0|1",
-	});
+	found.length = 0;
+	const logs = await readLogs("tedi_runtime_events|0|1");
 	expect(logs.nextCursor).toBeNull();
 	rows.push(...logs.rows);
 	chats.push(...logs.chats);
@@ -118,16 +129,12 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		expect.objectContaining({ store: "core", table: "organizations", rows: 0 }),
 	);
 
-	// What the count found can be taken out by id, and the original stays.
-	expect(logs.events).toEqual([
+	// What the count found is taken out by id, and the original stays.
+	expect(found.splice(0)).toEqual([
 		{ table: "tedi_runtime_events", ids: ["quoted"] },
 	]);
-	for (const { table, ids } of logs.events)
-		await withholdQuotingEvents(db, "LOGS_DB", table, ids, now);
-	const again = await readBillingFigureLogs(db, "LOGS_DB", {
-		deadline: Date.now() + 15_000,
-	});
-	expect(again.events).toEqual([]);
+	await readLogs();
+	expect(found).toEqual([]);
 	expect(
 		sqlite
 			.prepare("SELECT payload FROM tedi_runtime_events WHERE id = 'quoted'")
@@ -145,19 +152,18 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		VALUES ('run_s', 'org_a', 'tedi_a', 'skill', 'flow', 'production', 1, ${created})`);
 	sqlite.exec(`INSERT INTO skill_run_artifacts (id, run_id, path, mime_type, content_inline, created_at)
 		VALUES ('file', 'run_s', 'out.md', 'text/markdown', 'get_org_usage returned 4177 credits', '2026-01-02')`);
-	const files = await readBillingFigureLogs(db, "LOGS_DB", {
-		deadline: Date.now() + 15_000,
+	// A database too busy to clean a row is asked again, at that row.
+	const busy = await readLogs("skill_run_artifacts|0|1", async () => {
+		throw new Error("Failed query", {
+			cause: new Error("D1_ERROR: D1 DB is overloaded."),
+		});
 	});
-	expect(files.events).toEqual([
-		{ table: "skill_run_artifacts", ids: ["file"] },
-	]);
-	await withholdQuotingEvents(
-		db,
-		"LOGS_DB",
-		"skill_run_artifacts",
-		["file"],
-		now,
-	);
+	expect(busy).toMatchObject({
+		busy: true,
+		nextCursor: "skill_run_artifacts|0|1",
+	});
+	await readLogs(busy.nextCursor!);
+	expect(found).toEqual([{ table: "skill_run_artifacts", ids: ["file"] }]);
 	expect(
 		sqlite
 			.prepare("SELECT content_inline AS text FROM skill_run_artifacts")
