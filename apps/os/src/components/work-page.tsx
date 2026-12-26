@@ -1,3 +1,5 @@
+import { Button } from "@/components/kumo/button";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -187,11 +189,36 @@ export function WorkPage({
 			{viewControls}
 		</div>
 	);
+	const map = progress.query.data;
+	const showFirstTask =
+		tab === "overview" &&
+		!progress.scoped &&
+		progress.query.isSuccess &&
+		!map?.truncated &&
+		map?.projects.length === 0 &&
+		map.items.length === 0 &&
+		progress.rows?.length === 0 &&
+		needsYou.ready &&
+		!needsYou.partial &&
+		!needsYou.failed &&
+		needsYou.total === 0;
 	return (
 		<PageShell
 			width="full"
 			className="max-sm:gap-4"
 			title="Work"
+			description={
+				showFirstTask
+					? "Ask Tedix to plan a task in chat. Track progress and review requests here."
+					: undefined
+			}
+			actions={
+				showFirstTask ? (
+					<Button render={<OsRouterLink to="/chat" search={{}} />}>
+						Open chat
+					</Button>
+				) : undefined
+			}
 			tabs={segments}
 		>
 			{compactInbox ? (
