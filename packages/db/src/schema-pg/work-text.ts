@@ -20,8 +20,4 @@ export const taskContract = customType<{
 	dataType: () => "jsonb",
 	toDriver: (value) =>
 		JSON.stringify(withoutQuotedAnswers(value as unknown as JsonValue, true)),
-	fromDriver: (value) =>
-		(typeof value === "string"
-			? JSON.parse(value)
-			: value) as WorkItemAcceptanceContract,
 });

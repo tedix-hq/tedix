@@ -1,7 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -56,13 +54,12 @@ const values = (row: InsertWork) => [
 function d1Fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	onTestFinished(() => sqlite.close());
-	const db = createDbQueryClient(createD1Facade(sqlite));
 	const insert = (row: InsertWork) => {
 		const args = values(row);
 		args[12] = JSON.stringify(args[12]);
 		sqlite.prepare(insertSql).run(...(args as (string | null)[]));
 	};
-	return { sqlite, db, insert };
+	return { sqlite, insert };
 }
 
 async function fixture() {
@@ -95,38 +92,30 @@ function readMigration(directory: string, suffix: string) {
 	return readFileSync(new URL(`${name}/migration.sql`, migrations), "utf8");
 }
 
-it("reads valid Work alongside legacy D1 rows with malformed or non-object contracts", async () => {
-	const { sqlite, db, insert } = d1Fixture();
-	const writeContract = sqlite.prepare(
-		"UPDATE work_items SET acceptance_contract = ? WHERE id = ?",
-	);
-	const invalidContracts = {
-		malformed: "{bad",
-		"encoded-malformed": JSON.stringify("{bad"),
-		scalar: "5",
-		array: "[1]",
-	};
-	for (const [id, contract] of Object.entries(invalidContracts)) {
-		insert({ id });
-		writeContract.run(contract, id);
-	}
+it("reads valid Work alongside rows whose stored contract is not an object", async () => {
+	const { db, engine, insert } = await fixture();
 	const validContract = { version: 1, doneLooksLike: "Keep valid contracts" };
-	insert({ id: "valid" });
-	writeContract.run(JSON.stringify({ ...validContract, claims: [] }), "valid");
+	const contracts = {
+		text: "{bad",
+		scalar: 5,
+		array: [1],
+		valid: { ...validContract, claims: [] },
+	};
+	for (const [id, contract] of Object.entries(contracts)) {
+		await insert({ id });
+		await engine.query(
+			"UPDATE work_items SET acceptance_contract = $1::text::jsonb WHERE id = $2",
+			[JSON.stringify(contract), id],
+		);
+	}
 
 	const page = await listWorkItemsPage(db, { orgId: ORG });
 	expect(
 		Object.fromEntries(
 			page.data.map(({ id, acceptanceContract }) => [id, acceptanceContract]),
 		),
-	).toEqual({
-		malformed: null,
-		"encoded-malformed": null,
-		scalar: null,
-		array: null,
-		valid: validContract,
-	});
-	expect(await getWorkItemById(db, "malformed", ORG)).toMatchObject({
+	).toEqual({ text: null, scalar: null, array: null, valid: validContract });
+	expect(await getWorkItemById(db, "text", ORG)).toMatchObject({
 		acceptanceContract: null,
 	});
 });
