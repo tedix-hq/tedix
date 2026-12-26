@@ -18992,6 +18992,13 @@ export const personalAgentRefreshGrants = pgTable(
 		generation: bigint("generation", { mode: "number" }).notNull().default(0),
 		expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
 		revokedAt: bigint("revoked_at", { mode: "number" }),
+		// Who approved which agent. Null only on a grant from before these
+		// columns, until its next refresh fills them.
+		userId: text("user_id"),
+		clientId: text("client_id"),
+		clientName: text("client_name"),
+		scope: text("scope"),
+		lastUsedAt: bigint("last_used_at", { mode: "number" }),
 	},
 	(t) => [
 		primaryKey({ columns: [t.organizationId, t.id] }),
@@ -18999,6 +19006,7 @@ export const personalAgentRefreshGrants = pgTable(
 			t.organizationId,
 			t.expiresAt,
 		),
+		index("personal_agent_refresh_grants_user").on(t.userId),
 		foreignKey({
 			name: "personal_agent_refresh_grants_organization_id_organizations_id_",
 			columns: [t.organizationId],

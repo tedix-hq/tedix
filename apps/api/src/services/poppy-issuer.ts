@@ -10,6 +10,7 @@ import {
 	PersonalAgentGrantError,
 	readPersonalAgentRefreshToken,
 	type PersonalAgentIssuer,
+	type PersonalAgentRefreshGrant,
 } from "@tedix/auth/personal-agent-issuer";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
@@ -204,18 +205,31 @@ export async function authenticatePoppyClient(
 	});
 }
 
+function grantDetails(grant: PersonalAgentRefreshGrant, clientName?: string) {
+	return {
+		userId: grant.subject,
+		clientId: grant.clientId,
+		clientName: clientName ?? null,
+		scope: grant.scope,
+	};
+}
+
 export async function claimPoppyProof(
 	{ issuer, db, organizationId }: PoppyIssuerContext,
 	proof: string[],
 	expiresAt: number,
-	refreshGrant?: { id: string; expiresAt: number },
+	issued?: { grant: PersonalAgentRefreshGrant; clientName?: string },
 ) {
 	return claimPersonalAgentOAuthProof(db, {
 		organizationId,
 		digest: await sha256Hex(JSON.stringify([issuer.issuer, ...proof])),
 		expiresAt: Math.ceil(expiresAt * 1000),
 		now: Date.now(),
-		refreshGrant,
+		refreshGrant: issued && {
+			id: issued.grant.id,
+			expiresAt: issued.grant.expiresAt * 1000,
+			...grantDetails(issued.grant, issued.clientName),
+		},
 	});
 }
 
@@ -230,17 +244,21 @@ export async function exchangePoppyCode(
 	},
 ) {
 	const { issuer } = context;
-	const { clientId } = await authenticatePoppyClient(env, context, input);
+	const { clientId, clientName } = await authenticatePoppyClient(
+		env,
+		context,
+		input,
+	);
 	return exchangePersonalAgentAuthorizationCode(
 		env.SECRETS_MASTER_KEY,
 		issuer,
 		{
 			...input,
 			clientId,
-			claimCode: (id, expiresAt, refreshExpiresAt) =>
-				claimPoppyProof(context, ["code", id], expiresAt, {
-					id,
-					expiresAt: refreshExpiresAt * 1000,
+			claimCode: (expiresAt, grant) =>
+				claimPoppyProof(context, ["code", grant.id], expiresAt, {
+					grant,
+					clientName,
 				}),
 		},
 	);
@@ -255,19 +273,24 @@ export async function refreshPoppyTokens(
 		scope?: string;
 	},
 ) {
-	const { clientId } = await authenticatePoppyClient(env, context, input);
+	const { clientId, clientName } = await authenticatePoppyClient(
+		env,
+		context,
+		input,
+	);
 	return exchangePersonalAgentRefreshToken(
 		env.SECRETS_MASTER_KEY,
 		context.issuer,
 		{
 			...input,
 			clientId,
-			rotate: (id, generation) =>
+			rotate: (grant) =>
 				rotatePersonalAgentRefreshGrant(context.db, {
 					organizationId: context.organizationId,
-					id,
-					generation,
+					id: grant.id,
+					generation: grant.generation,
 					now: Date.now(),
+					details: grantDetails(grant, clientName),
 				}),
 		},
 	);

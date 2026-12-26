@@ -119,7 +119,11 @@ export async function exchangePoppyDeviceCode(
 	context: PoppyIssuerContext,
 	input: ClientAssertion & { code: string; resources: string[] },
 ) {
-	const { clientId } = await authenticatePoppyClient(env, context, input);
+	const { clientId, clientName } = await authenticatePoppyClient(
+		env,
+		context,
+		input,
+	);
 	const key = {
 		organizationId: context.organizationId,
 		deviceDigest: await sha256Hex(input.code),
@@ -170,10 +174,10 @@ export async function exchangePoppyDeviceCode(
 			clientId,
 			resource,
 			scope: request.scopes.join(" "),
-			claim: (refreshExpiresAt) =>
+			claim: (grant) =>
 				claimPoppyProof(context, ["device", request.jti], request.exp, {
-					id: request.jti,
-					expiresAt: refreshExpiresAt * 1000,
+					grant,
+					clientName,
 				}),
 		},
 	);

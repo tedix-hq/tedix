@@ -90,6 +90,35 @@ export const PoppyConsentResultSchema = z.object({
 	redirect: z.string().nullable(),
 });
 
+/** One personal agent the signed-in person approved for one organization. */
+export const ConnectedPersonalAgentSchema = z.object({
+	organizationId: z.string(),
+	organizationName: z.string(),
+	clientId: z.string(),
+	clientName: z.string(),
+	domain: z.string(),
+	/** What it may do, in the words the organization publishes. */
+	permissions: z.array(z.string()),
+	lastUsedAt: z.iso.datetime(),
+});
+export type ConnectedPersonalAgent = z.infer<
+	typeof ConnectedPersonalAgentSchema
+>;
+
+export const ListConnectedPersonalAgentsResultSchema = z.object({
+	items: z.array(ConnectedPersonalAgentSchema),
+});
+
+export const DisconnectPersonalAgentInputSchema = z.object({
+	organizationId: z.string().min(1).max(128),
+	clientId: z.string().min(1).max(2048),
+});
+
+export const DisconnectPersonalAgentResultSchema = z.object({
+	/** False when the agent had no access left to end. */
+	disconnected: z.boolean(),
+});
+
 /**
  * Admin-facing view of one tedi's Poppy identity. Never carries key material.
  */

@@ -20,7 +20,11 @@ const organizations = vi.hoisted(() => ({
 	disableMcpAuthorization: vi.fn(),
 	revokeMcpSignIn: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { organizations } }));
+const poppyAgent = vi.hoisted(() => ({
+	listConnected: vi.fn(),
+	disconnect: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({ osApi: { organizations, poppyAgent } }));
 vi.mock("@/lib/use-os-identity", () => ({
 	useOsIdentity: () => ({ email: "person@example.com" }),
 }));
@@ -94,6 +98,8 @@ beforeEach(() => {
 	});
 	organizations.disableMcpAuthorization.mockResolvedValue({});
 	organizations.revokeMcpSignIn.mockResolvedValue({});
+	poppyAgent.listConnected.mockResolvedValue({ items: [] });
+	poppyAgent.disconnect.mockResolvedValue({ disconnected: true });
 	container = document.createElement("div");
 	document.body.append(container);
 	root = createRoot(container);
@@ -170,6 +176,34 @@ describe("McpAuthorizationsPage", () => {
 		expect(organizations.disableMcpAuthorization).not.toHaveBeenCalled();
 		expect(toasts.success).toHaveBeenCalledWith(
 			expect.stringContaining(signIn.clientName),
+		);
+	});
+
+	it("disconnects only the confirmed personal agent", async () => {
+		const agent = {
+			organizationId: "org-1",
+			organizationName: "Example Shop",
+			clientId: "https://agent.example/client.json",
+			clientName: "Helper",
+			domain: "agent.example",
+			permissions: ["Read your orders"],
+			lastUsedAt: "2026-12-01T00:00:00.000Z",
+		};
+		poppyAgent.listConnected.mockImplementation(async () => ({
+			items: poppyAgent.disconnect.mock.calls.length ? [] : [agent],
+		}));
+		await renderPage();
+		expect(container.textContent).toContain("agent.example · Example Shop");
+		expect(container.textContent).toContain("Read your orders");
+		await click("Disconnect Helper from Example Shop");
+		expect(poppyAgent.disconnect).not.toHaveBeenCalled();
+		await click("Disconnect agent");
+		expect(poppyAgent.disconnect).toHaveBeenCalledExactlyOnceWith({
+			organizationId: agent.organizationId,
+			clientId: agent.clientId,
+		});
+		expect(container.textContent).toContain(
+			"No personal agents are connected.",
 		);
 	});
 

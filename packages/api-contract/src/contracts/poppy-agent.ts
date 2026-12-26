@@ -3,6 +3,9 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
+	DisconnectPersonalAgentInputSchema,
+	DisconnectPersonalAgentResultSchema,
+	ListConnectedPersonalAgentsResultSchema,
 	PoppyAgentGetInputSchema,
 	PoppyAgentIdentityViewSchema,
 	PoppyAgentSetEnabledInputSchema,
@@ -30,6 +33,19 @@ export const poppyAgentContract = oc
 			})
 			.input(PoppyConsentDecisionSchema)
 			.output(PoppyConsentResultSchema),
+		listConnected: oc
+			.route({
+				// Only the person who approved an agent reviews or ends its access.
+				mcp: { hidden: true },
+			})
+			.output(ListConnectedPersonalAgentsResultSchema),
+		disconnect: oc
+			.route({
+				// Only the person who approved an agent reviews or ends its access.
+				mcp: { hidden: true },
+			})
+			.input(DisconnectPersonalAgentInputSchema)
+			.output(DisconnectPersonalAgentResultSchema),
 		get: oc
 			.route({
 				method: "POST",

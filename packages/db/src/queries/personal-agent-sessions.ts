@@ -1,6 +1,7 @@
-import { and, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import {
+	organizations,
 	personalAgentClientRates,
 	personalAgentDeviceGrants,
 	personalAgentOAuthClaims,
@@ -88,6 +89,14 @@ export async function continuePersonalAgentSession(
 	return created.length > 0 ? ("started" as const) : ("accepted" as const);
 }
 
+/** What account settings show about one approved sign-in. */
+interface PersonalAgentGrantDetails {
+	userId: string;
+	clientId: string;
+	clientName: string | null;
+	scope: string;
+}
+
 export async function claimPersonalAgentOAuthProof(
 	db: DbQueryClient,
 	input: {
@@ -95,7 +104,10 @@ export async function claimPersonalAgentOAuthProof(
 		digest: string;
 		expiresAt: number;
 		now: number;
-		refreshGrant?: { id: string; expiresAt: number };
+		refreshGrant?: {
+			id: string;
+			expiresAt: number;
+		} & PersonalAgentGrantDetails;
 	},
 ): Promise<boolean> {
 	if (input.expiresAt <= input.now) return false;
@@ -127,7 +139,11 @@ export async function claimPersonalAgentOAuthProof(
 			claim,
 			db
 				.insert(grants)
-				.values({ organizationId: input.organizationId, ...refresh })
+				.values({
+					organizationId: input.organizationId,
+					...refresh,
+					lastUsedAt: input.now,
+				})
 				.onConflictDoNothing()
 				.returning({ id: grants.id }),
 			db
@@ -145,11 +161,18 @@ export async function claimPersonalAgentOAuthProof(
 	return inserted.length === 1;
 }
 
-interface PersonalAgentRefreshPosition {
+interface PersonalAgentGrantKey {
 	organizationId: string;
 	id: string;
-	generation: number;
 	now: number;
+}
+
+interface PersonalAgentRefreshPosition extends PersonalAgentGrantKey {
+	generation: number;
+}
+
+function liveGrants(grants: typeof personalAgentRefreshGrants, now: number) {
+	return and(isNull(grants.revokedAt), gt(grants.expiresAt, now));
 }
 
 function activeRefreshGrant(
@@ -159,26 +182,107 @@ function activeRefreshGrant(
 	return and(
 		eq(grants.organizationId, input.organizationId),
 		eq(grants.id, input.id),
-		isNull(grants.revokedAt),
-		gt(grants.expiresAt, input.now),
+		liveGrants(grants, input.now),
 		gte(grants.generation, input.generation),
 	);
+}
+
+/** False once the grant is revoked or expired, so its access tokens stop too. */
+export async function recordPersonalAgentGrantUse(
+	db: DbQueryClient,
+	input: PersonalAgentGrantKey &
+		Pick<PersonalAgentGrantDetails, "userId" | "clientId">,
+) {
+	const grants = personalAgentRefreshGrants;
+	const [row] = await db
+		.update(grants)
+		.set({ lastUsedAt: input.now })
+		.where(
+			and(
+				eq(grants.organizationId, input.organizationId),
+				eq(grants.id, input.id),
+				eq(grants.userId, input.userId),
+				eq(grants.clientId, input.clientId),
+				liveGrants(grants, input.now),
+			),
+		)
+		.returning({ id: grants.id });
+	return row !== undefined;
+}
+
+/** Every live grant one person approved, in any organization, newest use first. */
+export async function listPersonalAgentGrants(
+	db: DbQueryClient,
+	input: { userId: string; now: number },
+) {
+	const grants = personalAgentRefreshGrants;
+	return db
+		.select({
+			organizationId: grants.organizationId,
+			organizationName: organizations.name,
+			organizationMetadata: organizations.metadata,
+			clientId: grants.clientId,
+			clientName: grants.clientName,
+			scope: grants.scope,
+			lastUsedAt: grants.lastUsedAt,
+		})
+		.from(grants)
+		.innerJoin(organizations, eq(organizations.id, grants.organizationId))
+		.where(and(eq(grants.userId, input.userId), liveGrants(grants, input.now)))
+		.orderBy(desc(grants.lastUsedAt), grants.id);
+}
+
+/** One agent can hold several grants for the same account; this ends them all. */
+export async function disconnectPersonalAgent(
+	db: DbQueryClient,
+	input: {
+		organizationId: string;
+		userId: string;
+		clientId: string;
+		now: number;
+	},
+) {
+	const grants = personalAgentRefreshGrants;
+	const revoked = await db
+		.update(grants)
+		.set({ revokedAt: input.now })
+		.where(
+			and(
+				eq(grants.organizationId, input.organizationId),
+				eq(grants.userId, input.userId),
+				eq(grants.clientId, input.clientId),
+				liveGrants(grants, input.now),
+			),
+		)
+		.returning({ id: grants.id });
+	return revoked.length > 0;
 }
 
 /** Presenting an older issued generation revokes the family in the same write. */
 export async function rotatePersonalAgentRefreshGrant(
 	db: DbQueryClient,
-	input: PersonalAgentRefreshPosition,
+	{
+		details,
+		...input
+	}: PersonalAgentRefreshPosition & { details: PersonalAgentGrantDetails },
 ) {
 	const grants = personalAgentRefreshGrants;
 	const [row] = await db
 		.update(grants)
 		.set({
+			clientName: details.clientName,
+			lastUsedAt: input.now,
 			generation: sql`case when ${grants.generation} = ${input.generation} then ${grants.generation} + 1 else ${grants.generation} end`,
 			// Postgres reads a bare parameter in CASE as text; the column is a bigint.
 			revokedAt: sql`case when ${grants.generation} > ${input.generation} then cast(${input.now} as bigint) else null end`,
 		})
-		.where(activeRefreshGrant(grants, input))
+		.where(
+			and(
+				activeRefreshGrant(grants, input),
+				eq(grants.userId, details.userId),
+				eq(grants.clientId, details.clientId),
+			),
+		)
 		.returning({ revokedAt: grants.revokedAt });
 	return row !== undefined && row.revokedAt === null;
 }

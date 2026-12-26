@@ -18,6 +18,7 @@ import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/polic
 import {
 	consumePersonalAgentClientRate,
 	continuePersonalAgentSession,
+	recordPersonalAgentGrantUse,
 } from "@tedix/db/queries/personal-agent-sessions";
 import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
 import { poppyIssuerUrl } from "./poppy-issuer-config";
@@ -191,9 +192,11 @@ export async function verifySignedOutPersonalAgentSession(
 	const issuer = poppyIssuerUrl(env.API_URL, input.organizationId);
 	// Existing signed-out agents use the company domain as their audience.
 	const audiences = issuer ? [issuer, domain] : [domain];
-	let accessToken: { value: string; clientId: string } | undefined;
-	let grantedScope: string | undefined;
-	let accountSubject: string | undefined;
+	let accessToken:
+		| (Awaited<ReturnType<typeof verifyPersonalAgentAccessToken>> & {
+				value: string;
+		  })
+		| undefined;
 	if (input.accessToken !== undefined) {
 		if (!issuer || !input.accessToken || !env.SECRETS_MASTER_KEY)
 			return { status: "invalid_token" as const };
@@ -210,9 +213,7 @@ export async function verifySignedOutPersonalAgentSession(
 				{ issuer, resources: [resource] },
 				{ token: input.accessToken, resource },
 			);
-			accessToken = { value: input.accessToken, clientId: token.clientId };
-			grantedScope = token.scope;
-			accountSubject = token.subject;
+			accessToken = { ...token, value: input.accessToken };
 		} catch {
 			return { status: "invalid_token" as const };
 		}
@@ -230,15 +231,27 @@ export async function verifySignedOutPersonalAgentSession(
 			policy,
 			...(accessToken ? { accessToken } : {}),
 		});
+		const now = Date.now();
+		// Disconnecting an agent ends its access tokens before they expire.
 		if (
-			grantedScope !== undefined &&
-			!grantedScope.split(" ").includes(requiredScope)
+			accessToken &&
+			!(await recordPersonalAgentGrantUse(db, {
+				organizationId: input.organizationId,
+				id: accessToken.grantId,
+				userId: accessToken.subject,
+				clientId: accessToken.clientId,
+				now,
+			}))
 		)
+			return {
+				status: "invalid_token" as const,
+				verifiedClientId: session.clientId,
+			};
+		if (accessToken && !accessToken.scope.split(" ").includes(requiredScope))
 			return {
 				status: "insufficient_scope" as const,
 				verifiedClientId: session.clientId,
 			};
-		const now = Date.now();
 		if (
 			!(await consumePersonalAgentClientRate(db, {
 				organizationId: input.organizationId,
@@ -265,7 +278,9 @@ export async function verifySignedOutPersonalAgentSession(
 			identity: session,
 			...(status === "started" ? { sessionCreated: true } : {}),
 			...listed,
-			...(operationTools.length && accountSubject ? { accountSubject } : {}),
+			...(operationTools.length && accessToken
+				? { accountSubject: accessToken.subject }
+				: {}),
 		};
 	} catch (error) {
 		if (error instanceof PersonalAgentSessionFailure) {

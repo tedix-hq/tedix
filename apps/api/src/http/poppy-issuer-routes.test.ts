@@ -492,7 +492,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				clientId,
 				resource,
 			}),
-		).resolves.toEqual({
+		).resolves.toMatchObject({
 			subject: "fictional-member",
 			clientId,
 			scope,
@@ -549,7 +549,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				clientId,
 				resource,
 			}),
-		).resolves.toEqual({
+		).resolves.toMatchObject({
 			subject: "fictional-member",
 			clientId,
 			scope,
@@ -694,7 +694,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				clientId,
 				resource,
 			}),
-		).resolves.toEqual({
+		).resolves.toMatchObject({
 			subject: "fictional-member",
 			clientId,
 			scope: "orders:read",
@@ -703,7 +703,15 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			deviceTokens.refresh_token,
 			"device-refresh",
 		);
-		expect(await deviceRefresh.json()).toMatchObject({ scope: "orders:read" });
+		expect(deviceRefresh.status).toBe(200);
+		const refreshedDevice = await deviceRefresh.json<{
+			refresh_token: string;
+			scope: string;
+		}>();
+		expect(refreshedDevice.scope).toBe("orders:read");
+		await expect(browser().listConnected()).resolves.toMatchObject({
+			items: [{ permissions: ["Read your orders"] }],
+		});
 
 		const declinedDevice = await (
 			await startDevice("device-start-denied")
@@ -744,11 +752,23 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 					JSON.stringify({ mcpConfig: { authMode: "public" } }),
 				],
 			);
+		const mcpApproval = await decideFreshConsent([POPPY_SCOPES.mcp]);
+		const mcpExchange = await tokenRequest(
+			resource,
+			"mcp-for-disconnect",
+			clientId,
+			new URL(mcpApproval.redirect!).searchParams.get("code")!,
+		);
+		expect(mcpExchange.status).toBe(200);
+		const mcpTokens = await mcpExchange.json<{
+			access_token: string;
+			refresh_token: string;
+		}>();
 		async function signedRequest(
 			path: string,
 			method: "GET" | "POST",
 			organization = "company",
-			accessToken = access_token,
+			accessToken = mcpTokens.access_token,
 		) {
 			const url = `${resource}${path}`;
 			const proof = await client.sessionHeaders({
@@ -782,6 +802,14 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				env,
 			),
 		).toEqual({ status: "invalid_token" });
+		// Reusing a refresh token ended the first grant, and its access token.
+		expect(
+			await verifySignedOutPersonalAgentSession(
+				db,
+				await signedRequest("", "POST", "company", access_token),
+				env,
+			),
+		).toMatchObject({ status: "invalid_token" });
 		// The MCP token belongs to the MCP address only. The other endpoints take
 		// the default token, then check its scopes.
 		const { access_token: defaultToken } =
@@ -793,8 +821,12 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				scope: "poppy:mcp",
 				claim: async () => true,
 			});
+		await sql(
+			"INSERT INTO personal_agent_refresh_grants (organization_id, id, expires_at, user_id, client_id, scope, last_used_at) VALUES ('org-company', 'default-grant', $1, 'fictional-member', $2, 'poppy:mcp', 0)",
+			[Date.now() + 60_000, clientId],
+		);
 		for (const [accessToken, error, httpStatus] of [
-			[access_token, "invalid_token", 401],
+			[deviceTokens.access_token, "invalid_token", 401],
 			[defaultToken, "insufficient_scope", 403],
 		] as const) {
 			const signed = (path: string, method: "GET" | "POST") =>
@@ -820,6 +852,93 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				),
 			).toEqual({ httpStatus, body: { error } });
 		}
+
+		// Account settings: one entry for all of the agent's active grants.
+		vi.setSystemTime(Date.now() + 1000);
+		const connected = {
+			organizationId: "org-company",
+			organizationName: "company",
+			clientId,
+			clientName: "Test Agent",
+			domain: "agent.example",
+			permissions: [
+				"Use the company's public MCP tools. A tool can send information or make a change.",
+				"Read your orders",
+			],
+			lastUsedAt: new Date().toISOString(),
+		};
+		const accountRequest = async (token: string) =>
+			(
+				await verifySignedOutPersonalAgentSession(
+					db,
+					await signedRequest("", "POST", "company", token),
+					env,
+				)
+			).status;
+		expect(await accountRequest(mcpTokens.access_token)).toBe("accepted");
+		await expect(browser().listConnected()).resolves.toEqual({
+			items: [connected],
+		});
+		const agent = { organizationId: "org-company", clientId };
+		await expect(machine.listConnected()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(machine.disconnect(agent)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const otherMember = browser("other-member", "subject-2");
+		await expect(otherMember.listConnected()).resolves.toEqual({ items: [] });
+		await expect(otherMember.disconnect(agent)).resolves.toEqual({
+			disconnected: false,
+		});
+		expect(await accountRequest(mcpTokens.access_token)).toBe("accepted");
+
+		await expect(browser().disconnect(agent)).resolves.toEqual({
+			disconnected: true,
+		});
+		await expect(browser().listConnected()).resolves.toEqual({ items: [] });
+		await expectOAuthError(
+			refresh(refreshedDevice.refresh_token, "device-after-disconnect"),
+			"invalid_grant",
+		);
+		await expectOAuthError(
+			refresh(mcpTokens.refresh_token, "mcp-after-disconnect"),
+			"invalid_grant",
+		);
+		expect(await accountRequest(mcpTokens.access_token)).toBe("invalid_token");
+		expect(
+			await personalAgentConversation(
+				db,
+				env,
+				await signedRequest(
+					"/poppy/conversations",
+					"POST",
+					"company",
+					defaultToken,
+				),
+			),
+		).toEqual({ httpStatus: 401, body: { error: "invalid_token" } });
+
+		// A pre-migration grant has no account or client ID to disconnect.
+		const legacy = await issueInitialPersonalAgentTokens(secret, config, {
+			id: "legacy-grant",
+			subject: "fictional-member",
+			clientId,
+			resource,
+			scope,
+			claim: async ({ expiresAt }) => {
+				await sql(
+					"INSERT INTO personal_agent_refresh_grants (organization_id, id, expires_at) VALUES ('org-company', 'legacy-grant', $1)",
+					[expiresAt * 1000],
+				);
+				return true;
+			},
+		});
+		await expectOAuthError(
+			refresh(legacy.refresh_token, "legacy-must-reconnect"),
+			"invalid_grant",
+		);
+		expect(await accountRequest(legacy.access_token)).toBe("invalid_token");
 	} finally {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();

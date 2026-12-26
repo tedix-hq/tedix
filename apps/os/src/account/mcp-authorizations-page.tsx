@@ -1,7 +1,12 @@
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useIsFetching,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { osApi } from "@/lib/api";
 import { allMyOrganizationsQueryOptions } from "./query-options";
@@ -24,6 +29,10 @@ import {
 	signInClientName,
 	type McpSignIn,
 } from "./mcp-sign-in-card";
+import {
+	PersonalAgentsSection,
+	personalAgentsQueryOptions,
+} from "./personal-agents-section";
 
 const accountQuery = createTanstackQueryUtils(osApi);
 const PAGE_SIZE = 20;
@@ -94,6 +103,8 @@ export function McpAuthorizationsPage() {
 			]);
 		},
 	});
+	const agentsKey = personalAgentsQueryOptions().queryKey;
+	const agentsFetching = useIsFetching({ queryKey: agentsKey }) > 0;
 	const emptyPage = query.data?.items.length === 0;
 	const shouldStepBack =
 		offset > 0 && emptyPage && query.isSuccess && query.fetchStatus === "idle";
@@ -107,16 +118,19 @@ export function McpAuthorizationsPage() {
 			email={identity.email}
 			signOut={!localEvaluation}
 			title="Connected applications"
-			description="Apps such as ChatGPT and the Tedix CLI that you allowed to use Tedix for you. Reconnect in the app to change what it can do; for the CLI, run tedix login."
+			description="Apps and personal agents that you allowed to act for you. Reconnect in the app to change what it can do; for the CLI, run tedix login."
 			actions={
 				<Button
 					size="sm"
 					variant="secondary"
 					icon={<ArrowClockwise size={15} aria-hidden="true" />}
-					loading={query.isFetching || signInsQuery.isFetching}
+					loading={
+						query.isFetching || signInsQuery.isFetching || agentsFetching
+					}
 					onClick={() => {
 						void query.refetch();
 						void signInsQuery.refetch();
+						void queryClient.invalidateQueries({ queryKey: agentsKey });
 					}}
 				>
 					Refresh
@@ -258,6 +272,7 @@ export function McpAuthorizationsPage() {
 					</nav>
 				) : null}
 			</SettingsSection>
+			<PersonalAgentsSection />
 			<ConfirmDialog
 				open={disableOpen}
 				onOpenChange={setDisableOpen}

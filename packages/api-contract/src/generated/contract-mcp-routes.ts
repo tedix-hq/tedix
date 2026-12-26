@@ -4741,6 +4741,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"webSearch/search": { audience: "platform" },
 	"poppyAgent/previewConsent": { hidden: true },
 	"poppyAgent/decideConsent": { hidden: true },
+	"poppyAgent/listConnected": { hidden: true },
+	"poppyAgent/disconnect": { hidden: true },
 	"poppyAgent/get": { scope: "mcp:tedis.read" },
 	"poppyAgent/setEnabled": { scope: "mcp:tedis.write" },
 	"workAgentSessions/recordOperation": {

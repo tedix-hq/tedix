@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 	verify: vi.fn(),
 	rate: vi.fn(),
 	session: vi.fn(),
+	grant: vi.fn(),
 }));
 vi.mock("@tedix/auth/personal-agent-session", async (original) => ({
 	...(await original<typeof import("@tedix/auth/personal-agent-session")>()),
@@ -35,6 +36,7 @@ vi.mock("@tedix/db/queries/organizations/policy", () => ({
 vi.mock("@tedix/db/queries/personal-agent-sessions", () => ({
 	consumePersonalAgentClientRate: mocks.rate,
 	continuePersonalAgentSession: mocks.session,
+	recordPersonalAgentGrantUse: mocks.grant,
 }));
 
 const db = {} as DbClient;
@@ -75,6 +77,7 @@ describe("signed-out protocol resource boundary", () => {
 		mocks.verify.mockResolvedValue(session);
 		mocks.rate.mockResolvedValue(true);
 		mocks.session.mockResolvedValue("accepted");
+		mocks.grant.mockResolvedValue(true);
 	});
 	it("binds the app to the organization and the Session to its protocol audience", async () => {
 		expect(await verifySignedOutPersonalAgentSession(db, input, env)).toEqual({

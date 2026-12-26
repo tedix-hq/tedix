@@ -177,9 +177,8 @@ export async function exchangePersonalAgentAuthorizationCode(
 		codeVerifier: string;
 		resources: string[];
 		claimCode: (
-			id: string,
 			expiresAt: number,
-			refreshExpiresAt: number,
+			grant: PersonalAgentRefreshGrant,
 		) => Promise<boolean>;
 	},
 ) {
@@ -233,7 +232,7 @@ export async function exchangePersonalAgentAuthorizationCode(
 		clientId: client_id,
 		resource: audience,
 		scope,
-		claim: (refreshExpiresAt) => input.claimCode(jti, exp, refreshExpiresAt),
+		claim: (issued) => input.claimCode(exp, issued),
 	});
 }
 
@@ -243,39 +242,38 @@ export async function issueInitialPersonalAgentTokens(
 	{
 		claim,
 		...grant
-	}: Omit<RefreshGrant, "generation" | "expiresAt"> & {
-		claim: (refreshExpiresAt: number) => Promise<boolean>;
+	}: Omit<PersonalAgentRefreshGrant, "generation" | "expiresAt"> & {
+		claim: (grant: PersonalAgentRefreshGrant) => Promise<boolean>;
 	},
 ) {
 	checkTargets(issuer, [grant.resource]);
 	const expiresAt = Math.floor(Date.now() / 1000) + REFRESH_LIFETIME;
-	const tokens = await issuePersonalAgentTokens(secret, issuer, {
-		...grant,
-		generation: 0,
-		expiresAt,
-	});
-	requireGrant(await claim(expiresAt));
+	const issued = { ...grant, generation: 0, expiresAt };
+	const tokens = await issuePersonalAgentTokens(secret, issuer, issued);
+	requireGrant(await claim(issued));
 	return tokens;
 }
 
-interface RefreshGrant {
+export interface PersonalAgentRefreshGrant {
 	id: string;
 	subject: string;
 	clientId: string;
 	resource: string;
 	scope: string;
 	generation: number;
+	/** Unix time in seconds. */
 	expiresAt: number;
 }
 
 async function issuePersonalAgentTokens(
 	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
-	grant: RefreshGrant,
+	grant: PersonalAgentRefreshGrant,
 ) {
 	const accessToken = await new SignJWT({
 		client_id: grant.clientId,
 		scope: grant.scope,
+		grant_id: grant.id,
 	})
 		.setProtectedHeader({ alg: "HS256", typ: ACCESS_TYPE })
 		.setIssuer(issuer.issuer)
@@ -312,7 +310,7 @@ export async function readPersonalAgentRefreshToken(
 	issuer: PersonalAgentIssuer,
 	token: string,
 	clientId: string,
-): Promise<RefreshGrant> {
+): Promise<PersonalAgentRefreshGrant> {
 	const { payload } = await openWithIssuerKeys(
 		secret,
 		issuer.issuer,
@@ -366,7 +364,7 @@ export async function exchangePersonalAgentRefreshToken(
 		clientId: string;
 		resources: string[];
 		scope?: string;
-		rotate: (id: string, generation: number) => Promise<boolean>;
+		rotate: (grant: PersonalAgentRefreshGrant) => Promise<boolean>;
 	},
 ) {
 	const grant = await readPersonalAgentRefreshToken(
@@ -389,10 +387,14 @@ export async function exchangePersonalAgentRefreshToken(
 		...grant,
 		generation: grant.generation + 1,
 	});
-	requireGrant(await input.rotate(grant.id, grant.generation));
+	requireGrant(await input.rotate(grant));
 	return tokens;
 }
 
+/**
+ * Proves the token only. An account request must also check that the grant it
+ * names is still connected.
+ */
 export async function verifyPersonalAgentAccessToken(
 	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
@@ -409,7 +411,7 @@ export async function verifyPersonalAgentAccessToken(
 				typ: ACCESS_TYPE,
 				issuer: issuer.issuer,
 				audience: expected.resource,
-				requiredClaims: ["exp", "sub", "client_id", "scope"],
+				requiredClaims: ["exp", "sub", "client_id", "scope", "grant_id"],
 			}),
 	);
 	requireGrant(
@@ -418,11 +420,13 @@ export async function verifyPersonalAgentAccessToken(
 			(expected.clientId === undefined ||
 				payload.client_id === expected.clientId) &&
 			typeof payload.sub === "string" &&
-			typeof payload.scope === "string",
+			typeof payload.scope === "string" &&
+			typeof payload.grant_id === "string",
 	);
 	return {
 		subject: payload.sub,
 		clientId: payload.client_id,
 		scope: payload.scope,
+		grantId: payload.grant_id,
 	};
 }

@@ -1,0 +1,209 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "74649d6b-f354-4dfc-b50e-c79e73f0d850",
+	"prevIds": ["4b460e49-4e97-484c-bcde-a296714b6412"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"personal_agent_refresh_grants",
+				"user_id"
+			],
+			"writes": [
+				"s|col|public.personal_agent_refresh_grants.user_id",
+				"n|col|public.personal_agent_refresh_grants.user_id",
+				"e|col|public.personal_agent_refresh_grants.user_id"
+			],
+			"reads": ["n|tbl|public.personal_agent_refresh_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"personal_agent_refresh_grants",
+				"client_id"
+			],
+			"writes": [
+				"s|col|public.personal_agent_refresh_grants.client_id",
+				"n|col|public.personal_agent_refresh_grants.client_id",
+				"e|col|public.personal_agent_refresh_grants.client_id"
+			],
+			"reads": ["n|tbl|public.personal_agent_refresh_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"personal_agent_refresh_grants",
+				"client_name"
+			],
+			"writes": [
+				"s|col|public.personal_agent_refresh_grants.client_name",
+				"n|col|public.personal_agent_refresh_grants.client_name",
+				"e|col|public.personal_agent_refresh_grants.client_name"
+			],
+			"reads": ["n|tbl|public.personal_agent_refresh_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"personal_agent_refresh_grants",
+				"scope"
+			],
+			"writes": [
+				"s|col|public.personal_agent_refresh_grants.scope",
+				"n|col|public.personal_agent_refresh_grants.scope",
+				"e|col|public.personal_agent_refresh_grants.scope"
+			],
+			"reads": ["n|tbl|public.personal_agent_refresh_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"personal_agent_refresh_grants",
+				"last_used_at"
+			],
+			"writes": [
+				"s|col|public.personal_agent_refresh_grants.last_used_at",
+				"n|col|public.personal_agent_refresh_grants.last_used_at",
+				"e|col|public.personal_agent_refresh_grants.last_used_at"
+			],
+			"reads": ["n|tbl|public.personal_agent_refresh_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"personal_agent_refresh_grants",
+				"personal_agent_refresh_grants_user"
+			],
+			"writes": [
+				"s|idx|public.personal_agent_refresh_grants_user",
+				"n|idx|public.personal_agent_refresh_grants_user",
+				"e|idx|public.personal_agent_refresh_grants_user",
+				"n|rel|public.personal_agent_refresh_grants_user"
+			],
+			"reads": [
+				"n|tbl|public.personal_agent_refresh_grants",
+				"n|sch|public",
+				"n|col|public.personal_agent_refresh_grants.user_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "personal_agent_refresh_grants",
+				"name": "user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "personal_agent_refresh_grants",
+				"name": "client_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "personal_agent_refresh_grants",
+				"name": "client_name",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "personal_agent_refresh_grants",
+				"name": "scope",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "personal_agent_refresh_grants",
+				"name": "last_used_at",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "personal_agent_refresh_grants",
+				"name": "personal_agent_refresh_grants_user",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "user_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

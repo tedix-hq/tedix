@@ -1,9 +1,11 @@
 import { implement } from "@orpc/server";
 import { poppyAgentContract } from "@tedix/api-contract/contracts/poppy-agent";
+import { disconnectPersonalAgent } from "@tedix/db/queries/personal-agent-sessions";
 import {
 	getPoppyAgentIdentityView,
 	setPoppyAgentIdentityEnabled,
 } from "../../services/poppy-agent-identity";
+import { listConnectedPersonalAgents } from "../../services/poppy-connections";
 import { openPoppyRequest } from "../../services/poppy-device-sign-in";
 import {
 	decidePoppyConsent,
@@ -76,6 +78,22 @@ const setEnabled = poppyAgentOs.setEnabled
 		return view;
 	});
 
+/** The signed-in person, never an agent or service acting for them. */
+function requirePerson(context: BaseContext) {
+	const { userId, user } = context;
+	if (
+		context.authType !== "user" ||
+		!user?.sub ||
+		!userId ||
+		context.externalAgentPrincipalId ||
+		context.ownerHostSessionId ||
+		context.browserAgentSeat ||
+		context.tediId
+	)
+		throw createError(ErrorCodes.FORBIDDEN, "Sign in as a person to continue.");
+	return { userId, sub: user.sub };
+}
+
 async function loadHumanConsent(
 	context: BaseContext,
 	input: { organizationId: string } & (
@@ -84,22 +102,13 @@ async function loadHumanConsent(
 	),
 ) {
 	const { organizationId } = input;
-	const subject = context.userId;
-	if (
-		context.authType !== "user" ||
-		!context.user?.sub ||
-		!subject ||
-		context.externalAgentPrincipalId ||
-		context.ownerHostSessionId ||
-		context.browserAgentSeat ||
-		context.tediId ||
-		context.headers.get("Origin") !== new URL(context.env.OS_URL).origin
-	)
+	const { userId: subject, sub } = requirePerson(context);
+	if (context.headers.get("Origin") !== new URL(context.env.OS_URL).origin)
 		throw createError(ErrorCodes.FORBIDDEN, "Sign in as a person to continue.");
 	const member = await getRequestOrganizationMembership(
 		context,
 		organizationId,
-		context.user.sub,
+		sub,
 		{ canonicalUserId: subject, fallbackToSubject: false },
 	);
 	if (member?.status !== "active" || member.kind !== "human") {
@@ -183,9 +192,63 @@ const decideConsent = poppyAgentOs.decideConsent
 		return result;
 	});
 
+const listConnected = poppyAgentOs.listConnected
+	.use(withAuth)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Lists only the personal agents the signed-in person approved.",
+			},
+			"apps:read",
+		),
+	)
+	.handler(async ({ context }) => {
+		const { userId } = requirePerson(context);
+		return { items: await listConnectedPersonalAgents(context.db, userId) };
+	});
+
+// Membership is not required: a person who left an organization can still end
+// the access they gave there.
+const disconnect = poppyAgentOs.disconnect
+	.use(withAuth)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Ends only access that the signed-in person approved.",
+			},
+			"apps:write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const { userId } = requirePerson(context);
+		const disconnected = await disconnectPersonalAgent(context.db, {
+			...input,
+			userId,
+			now: Date.now(),
+		});
+		if (disconnected) {
+			const actor = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: input.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "poppy_agent.access_disconnected",
+				resourceType: "personal_agent",
+				resourceId: input.clientId,
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
+		}
+		return { disconnected };
+	});
+
 export const poppyAgentContractRouter = poppyAgentOs.router({
 	get,
 	setEnabled,
+	listConnected,
+	disconnect,
 	previewConsent,
 	decideConsent,
 });

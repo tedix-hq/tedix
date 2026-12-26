@@ -200,4 +200,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226091238_rewrite-old-shape-rows",
 	"20261226091729_user-config-revision-default",
 	"20261226102657_expire-old-approvals-and-agent-keys",
+	"20261226111742_personal-agent-grant-details",
 ];
