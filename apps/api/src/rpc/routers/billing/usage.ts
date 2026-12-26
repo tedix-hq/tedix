@@ -128,6 +128,15 @@ export const getAgentUsageContract = os.getAgentUsage
 		const platformUsage =
 			managed && context.authType !== "tedi" && isPlatformPrincipal(context);
 		const shared = limitDbReads(SHARED_DB_READS);
+		/** When each part was ready, in ms after the request began. */
+		const readyMs: Record<string, number> = {};
+		const timed = async <T>(part: string, read: Promise<T>): Promise<T> => {
+			try {
+				return await read;
+			} finally {
+				readyMs[`${part}Ms`] = Date.now() - now;
+			}
+		};
 		const sideReadsBy = now + SIDE_READ_BUDGET_MS;
 		const cut: string[] = [];
 		const sideRead = async <T, F>(
@@ -138,7 +147,7 @@ export const getAgentUsageContract = os.getAgentUsage
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
 				return await Promise.race([
-					read,
+					timed(part, read),
 					new Promise<F>((resolve) => {
 						timer = setTimeout(() => {
 							cut.push(part);
@@ -158,46 +167,69 @@ export const getAgentUsageContract = os.getAgentUsage
 		};
 		// Started first, so they take the shared slots ahead of the side reads.
 		const required = Promise.all([
-			readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
-				readRunnerUsage(context.db, {
-					orgId,
-					from,
-					to,
-					hourly,
-					attemptPricing,
-					unpricedBefore: input.unpricedCursor,
-				}),
+			timed(
+				"runner",
+				readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
+					readRunnerUsage(context.db, {
+						orgId,
+						from,
+						to,
+						hourly,
+						attemptPricing,
+						unpricedBefore: input.unpricedCursor,
+					}),
+				),
 			),
-			shared(() => listDispatcherHealthReports(context.db, orgId)),
-			shared(() => listWorkOverEstimate(context.db, { orgId, from, to })),
+			timed(
+				"planReports",
+				shared(() => listDispatcherHealthReports(context.db, orgId)),
+			),
+			timed(
+				"overEstimate",
+				shared(async () =>
+					listWorkOverEstimate(context.db, { orgId, from, to }),
+				),
+			),
 			managed
-				? shared(() =>
-						listCreditUsageBuckets(context.db, {
-							organizationId: orgId,
-							from,
-							to,
-							hourly,
-						}),
+				? timed(
+						"credits",
+						shared(() =>
+							listCreditUsageBuckets(context.db, {
+								organizationId: orgId,
+								from,
+								to,
+								hourly,
+							}),
+						),
 					)
 				: [],
 			managed
-				? shared(() =>
-						getCreditPoolSnapshot(context.db, {
-							organizationId: orgId,
-							now: to,
-						}),
+				? timed(
+						"creditPool",
+						shared(() =>
+							getCreditPoolSnapshot(context.db, {
+								organizationId: orgId,
+								now: to,
+							}),
+						),
 					)
 				: null,
-			shared(() =>
-				summarizeWorkAttemptOutcomes(context.db, {
-					orgId,
-					since: from,
-					until: to,
-					limit: 1000,
-					includeProjectCosts: true,
-				}),
+			timed(
+				"outcomes",
+				shared(() =>
+					summarizeWorkAttemptOutcomes(context.db, {
+						orgId,
+						since: from,
+						until: to,
+						limit: 1000,
+						includeProjectCosts: true,
+					}),
+				),
 			),
-			shared(() => getOrgVertexImageUsage(context.db, orgId, { from, to })),
+			timed(
+				"vertexImages",
+				shared(() => getOrgVertexImageUsage(context.db, orgId, { from, to })),
+			),
 		]);
 		const [
 			[runner, reports, overEstimate, credits, pool, outcomes, vertexImages],
@@ -241,6 +273,14 @@ export const getAgentUsageContract = os.getAgentUsage
 		]);
 		if (cut.length > 0)
 			console.warn("Agent usage side reads cut", { parts: cut });
+		// Timings only: no figure from the report may reach the logs.
+		console.info({
+			event: "agent_usage_read",
+			period: input.period,
+			cut,
+			wallMs: Date.now() - now,
+			...readyMs,
+		});
 		const bedrock = {
 			calls: 0,
 			tokens: 0,

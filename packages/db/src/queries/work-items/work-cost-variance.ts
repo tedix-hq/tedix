@@ -2,16 +2,16 @@ import { workBudgetEnvelopes, workAttemptOutcomes } from "../../schema-pg/core";
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemKind } from "../../schema/work-item-enums";
-import { observedCostMicros } from "./observed-cost";
+import { calculatedOutcomeCosts, observedCostMicros } from "./observed-cost";
 import { visibleWorkItemReference } from "./personal-feed";
 
-export async function listWorkOverEstimate(
+export function listWorkOverEstimate(
 	db: DbQueryClient,
 	input: { orgId: string; from: string; to: string },
+	costs = calculatedOutcomeCosts(),
 ) {
 	const outcomes = workAttemptOutcomes;
-	const actual = observedCostMicros();
-	const expected = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{expectedCostUsd}') = 'number' THEN (${outcomes.metadata} #>> '{expectedCostUsd}')::numeric END`;
+	const { observedMicros: actual, expectedUsd: expected } = costs;
 	const actualUsd = sql<number>`SUM(${actual}) / 1000000.0`;
 	const expectedUsd = sql<number>`SUM(${expected})`;
 	return db

@@ -1,0 +1,166 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "5bdee17c-823e-4880-b278-0b3589265080",
+	"prevIds": ["92e3cbb9-04ce-47b0-95b7-6dae0af99aab"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_attempt_outcomes",
+				"reported_cost_micros"
+			],
+			"writes": [
+				"s|col|public.work_attempt_outcomes.reported_cost_micros",
+				"n|col|public.work_attempt_outcomes.reported_cost_micros",
+				"e|col|public.work_attempt_outcomes.reported_cost_micros"
+			],
+			"reads": ["n|tbl|public.work_attempt_outcomes", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_attempt_outcomes",
+				"observed_cost_micros"
+			],
+			"writes": [
+				"s|col|public.work_attempt_outcomes.observed_cost_micros",
+				"n|col|public.work_attempt_outcomes.observed_cost_micros",
+				"e|col|public.work_attempt_outcomes.observed_cost_micros"
+			],
+			"reads": ["n|tbl|public.work_attempt_outcomes", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_attempt_outcomes",
+				"expected_cost_usd"
+			],
+			"writes": [
+				"s|col|public.work_attempt_outcomes.expected_cost_usd",
+				"n|col|public.work_attempt_outcomes.expected_cost_usd",
+				"e|col|public.work_attempt_outcomes.expected_cost_usd"
+			],
+			"reads": ["n|tbl|public.work_attempt_outcomes", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_attempt_outcomes",
+				"cost_basis"
+			],
+			"writes": [
+				"s|col|public.work_attempt_outcomes.cost_basis",
+				"n|col|public.work_attempt_outcomes.cost_basis",
+				"e|col|public.work_attempt_outcomes.cost_basis"
+			],
+			"reads": ["n|tbl|public.work_attempt_outcomes", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_attempt_outcomes",
+				"provider_key"
+			],
+			"writes": [
+				"s|col|public.work_attempt_outcomes.provider_key",
+				"n|col|public.work_attempt_outcomes.provider_key",
+				"e|col|public.work_attempt_outcomes.provider_key"
+			],
+			"reads": ["n|tbl|public.work_attempt_outcomes", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "reported_cost_micros",
+				"type": "double precision",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "observed_cost_micros",
+				"type": "double precision",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "expected_cost_usd",
+				"type": "numeric",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "cost_basis",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "provider_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

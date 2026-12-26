@@ -18,7 +18,12 @@ import {
 } from "./work-items/agent-scorecard-history-queries";
 import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildWorkMapReads } from "./work-items/map";
+import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
+import { compareOutcomeCosts } from "./work-items/outcome-cost-check";
+import { savedOutcomeCosts } from "./work-items/observed-cost";
+import { buildRoutingSpendQuery } from "./work-items/routing-outcome-summaries";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
+import { listWorkOverEstimate } from "./work-items/work-cost-variance";
 
 /** A plan line, indented by its depth in the plan tree. */
 export async function explainReportQuery(
@@ -125,7 +130,7 @@ async function measureReportQuery(
 
 /**
  * Measured plans of the two heaviest page reads for one organization: the
- * 7-day runner usage report (Work 9cc6625e) and the Work page (Work 1b51d956).
+ * 7-day Usage page (Work 9cc6625e, 8435eabf) and the Work page (Work 1b51d956).
  */
 export async function explainPageReads(
 	db: DbQueryClient,
@@ -148,8 +153,49 @@ export async function explainPageReads(
 			name: `work_map_${index + 1}`,
 			plan: await measureReportQuery(db, read),
 		});
+	const to = input.now.toISOString();
+	const outcomes = buildAttemptOutcomeQueries(
+		db,
+		{
+			orgId: input.orgId,
+			since: from,
+			until: to,
+			limit: 1000,
+			includeProjectCosts: true,
+		},
+		savedOutcomeCosts,
+	);
+	const usage: Array<[string, { getSQL(): SQL } | undefined]> = [
+		["usage_outcomes_7d", outcomes.attemptSummary],
+		["usage_project_costs_7d", outcomes.projectCosts],
+		[
+			"usage_over_estimate_7d",
+			listWorkOverEstimate(
+				db,
+				{ orgId: input.orgId, from, to },
+				savedOutcomeCosts,
+			),
+		],
+		[
+			"usage_provider_spend_7d",
+			buildRoutingSpendQuery(
+				db,
+				{ orgId: input.orgId, since: from, until: to, windowStart: from },
+				savedOutcomeCosts,
+			),
+		],
+	];
+	const usagePlans: Array<{ name: string; plan: string[] }> = [];
+	for (const [name, query] of usage)
+		if (query)
+			usagePlans.push({ name, plan: await measureReportQuery(db, query) });
 	return [
+		{
+			name: "usage_saved_costs_check",
+			plan: await compareOutcomeCosts(db, { orgId: input.orgId, from, to }),
+		},
 		...workMap,
+		...usagePlans,
 		{
 			name: "runner_usage_runs_7d",
 			plan: await measureReportQuery(db, queries.runs),

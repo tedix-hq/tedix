@@ -125,10 +125,10 @@ export const PRODUCTION_REPORTS: Readonly<
 	page_read_plans: {
 		title: "Page read plans",
 		description:
-			"EXPLAIN ANALYZE of each statement behind the Work page, and of the two statements of the 7-day runner usage report (runs no plan paid for, and plan runs) behind Usage, for the caller's organization. Runs the reads once, like opening both pages, and returns row counts, timings and buffers, never their rows.",
+			"EXPLAIN ANALYZE of each statement behind the Work page and of the 7-day Usage page's reads over runs and their saved costs, for the caller's organization. Runs the reads once, like opening both pages, and returns row counts, timings and buffers, never their rows. Also counts the runs whose saved cost differs from the cost worked out from their details.",
 		scope: "organization",
 		source: "core_store",
-		timeLimitMs: 15_000,
+		timeLimitMs: 25_000,
 		pages: false,
 	},
 	legacy_app_metadata_shapes: {

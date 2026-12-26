@@ -426,6 +426,7 @@ import type {
 import type { ApprovalStatus } from "../schema/approvals";
 import type { z } from "zod";
 import {
+	numeric,
 	pgSchema,
 	pgSequence,
 	pgTable,
@@ -14833,6 +14834,13 @@ export const workAttemptOutcomes = pgTable(
 			>()
 			.notNull()
 			.default({}),
+		// Kept by the work_attempt_outcomes_costs trigger from the columns above, so
+		// a report never unpacks each run's metadata. Never write them directly.
+		reportedCostMicros: doublePrecision("reported_cost_micros"),
+		observedCostMicros: doublePrecision("observed_cost_micros"),
+		expectedCostUsd: numeric("expected_cost_usd", { mode: "number" }),
+		costBasis: text("cost_basis"),
+		providerKey: text("provider_key"),
 	},
 	(t) => [
 		uniqueIndex("uniq_work_attempt_outcome_attempt").on(t.attemptId),

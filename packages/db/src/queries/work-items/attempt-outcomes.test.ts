@@ -55,7 +55,9 @@ async function postgresFixture(
 ) {
 	const { db, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
+	// Detached rows skip foreign keys, not the trigger that saves their costs.
 	await engine.exec(`
+		ALTER TABLE work_attempt_outcomes ENABLE ALWAYS TRIGGER work_attempt_outcomes_costs;
 		INSERT INTO organizations (id,name,slug) VALUES ('org','Fixture','fixture'), ('other','Other','other');
 		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'), ('other-worker','other','Other worker','other-worker');
 		INSERT INTO projects (id,org_id,key,name,created_at)

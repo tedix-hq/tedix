@@ -24,7 +24,7 @@ import {
 	outcomeFailureAttribution,
 } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import { costBasis, observedCostMicros } from "./observed-cost";
+import { calculatedOutcomeCosts, observedCostMicros } from "./observed-cost";
 import {
 	compareNullable,
 	summarizeRoutingWindowOutcomes as summarizeWindows,
@@ -325,22 +325,34 @@ export async function summarizeRoutingOutcomes(
  * an attempt that crosses the observation is conservatively counted in full. */
 export async function sumRoutingSpendSince(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		since: string;
-		until: string;
-		windowStart: string;
-		budgetMs?: number;
-	},
+	params: RoutingSpendParams & { budgetMs?: number },
+) {
+	return withinStatementBudget(
+		db,
+		buildRoutingSpendQuery(db, params),
+		params.budgetMs,
+	);
+}
+
+interface RoutingSpendParams {
+	orgId: string;
+	since: string;
+	until: string;
+	windowStart: string;
+}
+
+export function buildRoutingSpendQuery(
+	db: DbQueryClient,
+	params: RoutingSpendParams,
+	costs = calculatedOutcomeCosts(),
 ) {
 	const outcomes = workAttemptOutcomes;
-	const provider = sql`${outcomes.metadata} #>> '{routing,providerKey}'`;
-	const cost = observedCostMicros();
-	const query = db
+	const cost = costs.observedMicros;
+	return db
 		.select({
 			tool: outcomes.tool,
 			model: outcomes.model,
-			provider: sql<string | null>`${provider}`.as("credit_provider"),
+			provider: sql<string | null>`${costs.providerKey}`.as("credit_provider"),
 			costUsd: sql<number>`coalesce(sum(${cost}), 0) / 1000000.0`
 				.mapWith(Number)
 				.as("credit_cost"),
@@ -355,7 +367,7 @@ export async function sumRoutingSpendSince(
 				eq(outcomes.orgId, params.orgId),
 				gt(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
-				sql`${costBasis} = 'metered_rate'`,
+				sql`${costs.basis} = 'metered_rate'`,
 			),
 		)
 		.groupBy(
@@ -363,5 +375,4 @@ export async function sumRoutingSpendSince(
 			outcomes.model,
 			sql`${sql.identifier("credit_provider")}`,
 		);
-	return withinStatementBudget(db, query, params.budgetMs);
 }

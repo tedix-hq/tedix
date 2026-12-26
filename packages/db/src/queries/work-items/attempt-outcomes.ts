@@ -29,7 +29,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkAttemptOutcomeRow } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import { outcomeFailureAttribution } from "./attempt-failure-attribution";
-import { reportedOutcomeCostMicros } from "./observed-cost";
+import { calculatedOutcomeCosts } from "./observed-cost";
 import { visibleWorkItemReference } from "./personal-feed";
 
 export interface WorkAttemptOutcomeSummaryRow {
@@ -93,41 +93,39 @@ export interface WorkAttemptOutcomeReportRow extends WorkAttemptOutcomeSummaryRo
 	averagePersonWaitSeconds: number | null;
 }
 
-/**
- * Win rate, cost per success and time per success per org x task kind x
- * (tool, model, effort). Cost prefers committed micros and falls back to the
- * runner-estimated USD figure; a bucket with no succeeded Attempt reports
- * null for its per-success rates rather than zero.
- */
-export async function summarizeWorkAttemptOutcomes(
+interface AttemptOutcomeSummaryParams {
+	orgId: string;
+	projectId?: string;
+	workKind?: WorkItemKind;
+	viewerUserId?: string;
+	riskLevel?: WorkAttemptOutcomeRow["riskLevel"];
+	size?: string;
+	tools?: readonly string[];
+	startedSince?: string;
+	policyRevision?: number;
+	headroomAbove?: number;
+	headroomAtMost?: number;
+	/** Omit lease expiries and failures the model is not known to own. */
+	excludeInfrastructure?: boolean;
+	since?: string;
+	until?: string;
+	/** Attempts finished since then count in full in the weighted columns. */
+	recentSince?: string;
+	/** Weight of Attempts finished before `recentSince`. Default 0.5. */
+	olderWeight?: number;
+	limit?: number;
+	includeReportMetrics?: boolean;
+	includeProjectCosts?: boolean;
+}
+
+/** The summary's two statements, for the read above and its query plan. */
+export function buildAttemptOutcomeQueries(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		projectId?: string;
-		workKind?: WorkItemKind;
-		viewerUserId?: string;
-		riskLevel?: WorkAttemptOutcomeRow["riskLevel"];
-		size?: string;
-		tools?: readonly string[];
-		startedSince?: string;
-		policyRevision?: number;
-		headroomAbove?: number;
-		headroomAtMost?: number;
-		/** Omit lease expiries and failures the model is not known to own. */
-		excludeInfrastructure?: boolean;
-		since?: string;
-		until?: string;
-		/** Attempts finished since then count in full in the weighted columns. */
-		recentSince?: string;
-		/** Weight of Attempts finished before `recentSince`. Default 0.5. */
-		olderWeight?: number;
-		limit?: number;
-		includeReportMetrics?: boolean;
-		includeProjectCosts?: boolean;
-	},
-): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
+	params: AttemptOutcomeSummaryParams,
+	costs = calculatedOutcomeCosts(),
+) {
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
-	const reportedCostMicros = reportedOutcomeCostMicros();
+	const reportedCostMicros = costs.reportedMicros;
 	const headroom = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{routing,headroom}') = 'number' THEN (${outcomes.metadata} #>> '{routing,headroom}')::numeric END`;
 	const weight = params.recentSince
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
@@ -350,9 +348,24 @@ export async function summarizeWorkAttemptOutcomes(
 					)
 					.groupBy(items.projectId)
 			: undefined;
+	return { attemptSummary, projectCosts };
+}
+
+/**
+ * Win rate, cost per success and time per success per org x task kind x
+ * (tool, model, effort). Cost prefers committed micros and falls back to the
+ * runner-estimated USD figure; a bucket with no succeeded Attempt reports
+ * null for its per-success rates rather than zero.
+ */
+export async function summarizeWorkAttemptOutcomes(
+	db: DbQueryClient,
+	params: AttemptOutcomeSummaryParams,
+	costs = calculatedOutcomeCosts(),
+): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
+	const queries = buildAttemptOutcomeQueries(db, params, costs);
 	const [rows, completedProjectCosts] = await Promise.all([
-		attemptSummary,
-		projectCosts,
+		queries.attemptSummary,
+		queries.projectCosts,
 	]);
 	return {
 		observedAt: new Date().toISOString(),

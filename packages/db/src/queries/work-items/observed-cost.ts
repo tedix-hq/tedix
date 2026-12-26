@@ -52,6 +52,34 @@ export function reportedOutcomeCostMicros() {
 	);
 }
 
+/** The five costs a report reads per run, either saved on the outcome row or worked out from its metadata. */
+export type OutcomeCosts = {
+	reportedMicros: SQL;
+	observedMicros: SQL;
+	expectedUsd: SQL;
+	basis: SQL;
+	providerKey: SQL;
+};
+
+export function calculatedOutcomeCosts(): OutcomeCosts {
+	return {
+		reportedMicros: reportedOutcomeCostMicros(),
+		observedMicros: observedCostMicros(),
+		expectedUsd: sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{expectedCostUsd}') = 'number' THEN (${outcomes.metadata} #>> '{expectedCostUsd}')::numeric END`,
+		basis: costBasis,
+		providerKey: sql`${outcomes.metadata} #>> '{routing,providerKey}'`,
+	};
+}
+
+/** Kept by the work_attempt_outcomes_costs trigger when a run settles or its price is corrected. */
+export const savedOutcomeCosts: OutcomeCosts = {
+	reportedMicros: sql`${outcomes.reportedCostMicros}`,
+	observedMicros: sql`${outcomes.observedCostMicros}`,
+	expectedUsd: sql`${outcomes.expectedCostUsd}`,
+	basis: sql`${outcomes.costBasis}`,
+	providerKey: sql`${outcomes.providerKey}`,
+};
+
 export function observedCostMicros() {
 	const actual = sql`CASE WHEN jsonb_typeof(${metrics} #> '{actualCostMicros}') = 'number' THEN (${metrics} #>> '{actualCostMicros}')::numeric END`;
 	return withExpirySpend(
