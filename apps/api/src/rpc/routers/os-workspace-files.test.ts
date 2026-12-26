@@ -237,9 +237,17 @@ async function fixture() {
 			params(resourceId),
 		);
 	}
+	const fileEvents = async () =>
+		(
+			await engine.query(
+				"SELECT seq FROM os_workspace_events WHERE workspace_id = $1 AND kind = 'files'",
+				[W],
+			)
+		).rows.length;
 	return {
 		env,
 		engine,
+		fileEvents,
 		...outputStore,
 		context,
 		request,
@@ -374,19 +382,12 @@ describe("workspace file uploads", () => {
 			parts: receipts,
 			document: true,
 		};
-		const fileEvents = async () =>
-			(
-				await f.engine.query(
-					"SELECT seq FROM os_workspace_events WHERE workspace_id = $1 AND kind = 'files'",
-					[W],
-				)
-			).rows.length;
 		const first = await f.confirm(input);
-		const eventsOnceSaved = await fileEvents();
+		const eventsOnceSaved = await f.fileEvents();
 		const second = await f.confirm(input);
 		// Open screens hear of the new file; a retry changes nothing to hear of.
 		expect(eventsOnceSaved).toBeGreaterThan(0);
-		expect(await fileEvents()).toBe(eventsOnceSaved);
+		expect(await f.fileEvents()).toBe(eventsOnceSaved);
 		expect(second.outputId).toBe(first.outputId);
 		const resources =
 			"SELECT id, metadata FROM os_workspace_resources ORDER BY id";
@@ -447,7 +448,7 @@ describe("workspace file uploads", () => {
 		await expect(
 			client.outputs.get({ outputId: ticket.resourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(await fileEvents()).toBe(eventsOnceSaved + 1);
+		expect(await f.fileEvents()).toBe(eventsOnceSaved + 1);
 	});
 
 	it("attaches, lists, reopens and removes a local file on the resource alone, with audit evidence", async () => {
@@ -461,6 +462,8 @@ describe("workspace file uploads", () => {
 		};
 		const first = await f.confirm(input);
 		expect(first.outputId).toBeUndefined();
+		// Other people's open screens hear of the file without a document too.
+		expect(await f.fileEvents()).toBe(1);
 		// A file uploaded here is Tedix's own: no connected account behind it.
 		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toMatchObject([
 			{
@@ -481,6 +484,7 @@ describe("workspace file uploads", () => {
 		// A retry keeps the retained resource without minting a document.
 		expect((await f.confirm(input)).outputId).toBeUndefined();
 		expect(count(f.objectSql, "os_outputs")).toBe(0);
+		expect(await f.fileEvents()).toBe(1);
 		const remove = createRouterClient(
 			{ resources: osWorkspaceResourceProcedures },
 			{ context: f.context(), interceptors: [workspaceTestRequest] },

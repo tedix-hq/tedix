@@ -108,10 +108,14 @@ export async function confirmWorkspaceFileResource(
 
 type ResourceRow = Parameters<typeof resources.projectOsWorkspaceResource>[1];
 
-/** Writes the shared copy; false when the main database refused it. */
+/**
+ * Writes the shared copy and tells open screens, which list files from it;
+ * false when the main database refused it.
+ */
 async function projectResource(db: DbQueryClient, row: ResourceRow) {
 	try {
 		await resources.projectOsWorkspaceResource(db, row);
+		await announceOsWorkspaceChange(db, row.workspaceId, "files");
 		return true;
 	} catch (error) {
 		console.warn("workspace_resource_projection_pending", {
