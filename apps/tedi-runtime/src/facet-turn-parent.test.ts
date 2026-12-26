@@ -318,6 +318,41 @@ for (const computerContinuation of [0, 1]) {
 	assert.equal(probe.facetInputs[0]?.freshHistory, computerContinuation === 0);
 }
 
+// A recovery wake drops the earlier transcript but keeps the last answer, whose
+// request IDs stop the tedi from asking a person the same question again.
+for (const computerContinuation of [0, 1]) {
+	const entry = (role: string, content: string, ts: number) => ({
+		type: "message",
+		role,
+		content,
+		ts,
+	});
+	const probe = facetWorkflowTurnProbe({
+		fields: {
+			sessionRepo: {
+				getBranch: () => [
+					entry("assistant", "Oldest answer", 10),
+					entry("assistant", "Reused open request req-7", 20),
+					entry("user", "Resume this project", 30),
+				],
+			},
+		},
+	});
+	await probe.run({
+		sessionKey: "continuity:project:one",
+		userText: "Resume this project",
+		userTs: 30,
+		computerContinuation,
+	});
+	const [turn] = probe.facetInputs;
+	assert.equal(turn?.freshHistory, computerContinuation === 0);
+	assert.equal(
+		String(turn?.guardedUserText).includes("Reused open request req-7"),
+		computerContinuation === 0,
+	);
+	assert.doesNotMatch(String(turn?.guardedUserText), /Oldest answer/);
+}
+
 // ── the durable workflow turn ────────────────────────────────────────────────
 {
 	// Settled fast-path: a re-driven step returns the committed row, no turn.

@@ -5,7 +5,10 @@ import {
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
-import { isStateChangeSession } from "./cognitive-addenda";
+import {
+	isStallRecoverySession,
+	isStateChangeSession,
+} from "./cognitive-addenda";
 import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
 import { canWaitWithoutAssistant } from "./computer-workflow-segment";
 import { cronFacetToolSurface } from "./cron-tool-surface";
@@ -51,6 +54,29 @@ function wakeTurnMaxSteps(policyMaxSteps: number | null): number {
  * that motivated the cron cap in the first place).
  */
 const WAKE_TURN_MAX_STEPS = 12;
+
+/**
+ * A recovery wake starts without the transcript of earlier wakes, which grew by
+ * thousands of tokens a day. The last answer stays: it names the requests and
+ * records already in use, so the tedi does not ask a person the same thing twice.
+ */
+function withPreviousRecovery(
+	host: Pick<RuntimeFacetTurnsHost, "sessionRepo">,
+	input: Pick<FacetWorkflowTurnInput, "sessionKey" | "userTs">,
+	text: string,
+): string {
+	const previous = host.sessionRepo
+		.getBranch(input.sessionKey)
+		.findLast(
+			(entry) =>
+				entry.type === "message" &&
+				entry.role === "assistant" &&
+				entry.ts < input.userTs,
+		);
+	return previous
+		? `${text}\n\nYour answer from the previous recovery of this scope. It may be out of date: read each item again before you rely on it, and reuse the requests it names.\n${previous.content}`
+		: text;
+}
 
 // Leave time for admission and settlement within the 10-minute Workflow step.
 const WORKFLOW_FACET_TIMEOUT_MS = 9 * 60_000;
@@ -160,9 +186,6 @@ export const facetWorkflowTurns = {
 			};
 		}
 
-		const modelUserText = completionText
-			? `${input.userText}\n\n${completionText}`
-			: input.userText;
 		const trust = mcpTurnSurfaceTrust(input);
 		const isCronTurn = input.trustedInstructionOrigin === "cron";
 		// Notifications rebuild from canonical state. A command continuation
@@ -170,6 +193,13 @@ export const facetWorkflowTurns = {
 		const freshHistory =
 			isCronTurn ||
 			(isStateChangeSession(input.sessionKey) && !input.computerContinuation);
+		const userText = completionText
+			? `${input.userText}\n\n${completionText}`
+			: input.userText;
+		const modelUserText =
+			freshHistory && isStallRecoverySession(input.sessionKey)
+				? withPreviousRecovery(this, input, userText)
+				: userText;
 		const setup = await this.prepareMcpFacetTurn({
 			freshHistory,
 			noFunds: input.noFunds,

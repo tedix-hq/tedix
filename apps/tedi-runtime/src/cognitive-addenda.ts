@@ -41,6 +41,13 @@ export interface CognitiveAddendaSources {
 	retrievedSkills: () => Promise<string>;
 }
 
+/** Recovery wakes for one idle project or objective; see `stall-recovery.ts` in the API. */
+export function isStallRecoverySession(
+	sessionKey: string | null | undefined,
+): boolean {
+	return Boolean(sessionKey?.startsWith("continuity:"));
+}
+
 /** These notifications carry a source record or exact canonical references. */
 export function isStateChangeSession(
 	sessionKey: string | null | undefined,
@@ -48,6 +55,7 @@ export function isStateChangeSession(
 	return Boolean(
 		sessionKey?.startsWith("commitments:") ||
 		sessionKey?.startsWith("interaction-review:") ||
+		isStallRecoverySession(sessionKey) ||
 		sessionKey?.startsWith("agent:main:repository-observer:") ||
 		sessionKey?.startsWith(TEDI_MEMORY_REFLECTION_SESSION_PREFIX),
 	);

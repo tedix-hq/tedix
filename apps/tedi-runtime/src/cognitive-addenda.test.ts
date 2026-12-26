@@ -185,6 +185,7 @@ Complete the task described in this work order now.`;
 	for (const [sessionKey, needsReceipt] of [
 		["commitments:worker", true],
 		["interaction-review:answer", true],
+		["continuity:project:one", false],
 		["agent:main:repository-observer:push", false],
 		["core-memory-reflection:worker", false],
 	] as const) {
