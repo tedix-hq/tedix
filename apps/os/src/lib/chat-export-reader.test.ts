@@ -77,7 +77,7 @@ it.each([",]", "] false", ""])(
 /** A .zip with one deflated entry per name, as an export tool writes it. */
 async function zipOf(files: Record<string, string>) {
 	const chunks: BlobPart[] = [];
-	const list: Uint8Array[] = [];
+	const list: Uint8Array<ArrayBuffer>[] = [];
 	let offset = 0;
 	for (const [path, text] of Object.entries(files)) {
 		const name = new TextEncoder().encode(path);
