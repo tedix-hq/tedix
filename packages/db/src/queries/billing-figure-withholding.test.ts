@@ -21,6 +21,7 @@ import {
 	withholdDerivedRows,
 	withholdHomeEvents,
 	withholdQuotedReads,
+	withholdSkillRuns,
 } from "./billing-figure-withholding";
 
 const NOW = new Date("2026-01-04T00:00:00.000Z");
@@ -101,6 +102,20 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"work",
 		"run_w",
 	);
+
+	for (const [run, source] of [
+		["skill_read", "return await tools.billing.get_org_usage({})"],
+		["skill_other", "return await tools.work.list({})"],
+	]) {
+		await pg.db.run(sql`INSERT INTO skill_runs
+			(id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, skill_revision, workflow_source, result, started_at)
+			VALUES (${run}, 'org_a', 'skill_a', 'tedi_a', ${run}, 'production', 'completed', 1, ${source},
+				${JSON.stringify({ total: 6399 })}::jsonb, '2026-01-02 11:00:00')`);
+		sqlite
+			.prepare(`INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, content_r2_key, created_at)
+				VALUES (?, ?, 'steps/read.json', NULL, ?, '2026-01-02 11:00:01')`)
+			.run(`${run}_file`, run!, `${run}/bodies/1`);
+	}
 
 	const recent = (id: string, kind: string, payload: object) =>
 		pg.db.run(sql`INSERT INTO tedi_runtime_events
@@ -198,6 +213,8 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 				await withholdHomeEvents(db, core!, group.runs, group.scope, options),
 			);
 		}
+		const skills = await withholdSkillRuns(db, "", options);
+		for (const [name, count] of Object.entries(skills.counts)) add(name, count);
 		for (const table of QUOTING_TABLES)
 			add(
 				`quoted ${table.table}`,
@@ -212,6 +229,8 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		kernel_runtime_runs: 1,
 		work_item_comments: 1,
 		home: 1,
+		"core:skill_runs": 1,
+		"LOGS_DB:skill_run_artifacts": 1,
 		"quoted work_item_comments": 1,
 	});
 	expect(await pass(true)).toEqual({});
@@ -240,6 +259,18 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 			sql`SELECT DISTINCT jsonb_typeof(payload) AS shape FROM tedi_runtime_events`,
 		),
 	).toEqual([{ shape: "object" }]);
+	expect(
+		await db.all(
+			sql`SELECT id FROM skill_runs WHERE result = '{"total": 6399}'::jsonb`,
+		),
+	).toEqual([{ id: "skill_other" }]);
+	expect(
+		sqlite
+			.prepare(
+				"SELECT id FROM skill_run_artifacts WHERE content_r2_key IS NOT NULL",
+			)
+			.all(),
+	).toEqual([{ id: "skill_other_file" }]);
 	const originals = JSON.stringify(
 		await db.all(sql`SELECT record FROM withheld_records`),
 	);
@@ -247,6 +278,8 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"4177",
 		"5288",
 		"52.88",
+		"6399",
+		"skill_read/bodies/1",
 		"Yes, 41.77%",
 		"Used 41.77%",
 		"briefing.md",

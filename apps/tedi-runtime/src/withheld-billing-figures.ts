@@ -20,7 +20,8 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 
 type Storage = Pick<DurableObjectStorage, "sql" | "kv" | "transactionSync">;
 
-const DONE = "billing-figures-withheld:v1";
+/** Raised when the text filter gets stricter; originals are kept once. */
+const DONE = "billing-figures-withheld:v2";
 const WITHHELD_SUMMARY =
 	"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.";
 /** Stored values that copy messages out of the entries table. */

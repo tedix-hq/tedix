@@ -21,6 +21,7 @@ import {
 	withholdDerivedRows,
 	withholdHomeEvents,
 	withholdQuotedReads,
+	withholdSkillRuns,
 	type BillingConversation,
 	type FileRevision,
 	type WithholdOptions,
@@ -58,6 +59,8 @@ const StepSchema = z.discriminatedUnion("phase", [
 	}),
 	/** Withhold what those runs wrote elsewhere. */
 	z.object({ phase: z.literal("runs"), after: z.string() }),
+	/** Withhold results of skill runs whose code used a billing read. */
+	z.object({ phase: z.literal("skills"), after: z.string() }),
 	/** Withhold the agent runtime's own copies. */
 	z.object({
 		phase: z.literal("runtime"),
@@ -72,8 +75,6 @@ const StepSchema = z.discriminatedUnion("phase", [
 	}),
 	/** Withhold lines of saved files that quote a read. */
 	z.object({ phase: z.literal("files"), after: z.string() }),
-	/** Where the job stopped before it covered notes and files. */
-	z.object({ phase: z.literal("done") }),
 	z.object({ phase: z.literal("end") }),
 ]);
 type StepState = z.infer<typeof StepSchema>;
@@ -88,7 +89,7 @@ const StateSchema = z.union([
 export type WithholdingState = z.infer<typeof StateSchema>;
 
 /** Where the clean-up job keeps its state. */
-export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pages";
+export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-2";
 const FIRST_PAGE = { createdAt: "", id: "" };
 export const FIRST_WITHHOLDING_STATE: WithholdingState = {
 	phase: "find",
@@ -213,9 +214,7 @@ async function runWithholdingStep(
 			const last = runs.at(-1);
 			if (!last)
 				return {
-					next: options.countOnly
-						? FIRST_QUOTES_STATE
-						: { phase: "runtime", conversation: "", after: "" },
+					next: { phase: "skills", after: "" },
 					counts: {},
 				};
 			const counts: Record<string, number> = {};
@@ -244,6 +243,21 @@ async function runWithholdingStep(
 			}
 			return { next: { phase: "runs", after: last.runId }, counts };
 		}
+		case "skills": {
+			const { counts, next } = await withholdSkillRuns(
+				db,
+				state.after,
+				options,
+			);
+			if (next !== null)
+				return { next: { phase: "skills", after: next }, counts };
+			return {
+				next: options.countOnly
+					? FIRST_QUOTES_STATE
+					: { phase: "runtime", conversation: "", after: "" },
+				counts,
+			};
+		}
 		case "runtime": {
 			const conversation = await nextBillingConversation(
 				db,
@@ -268,8 +282,6 @@ async function runWithholdingStep(
 				counts,
 			};
 		}
-		case "done":
-			return { next: FIRST_QUOTES_STATE, counts: {} };
 		case "quotes": {
 			const table = QUOTING_TABLES[state.table];
 			if (!table) return { next: { phase: "files", after: "" }, counts: {} };

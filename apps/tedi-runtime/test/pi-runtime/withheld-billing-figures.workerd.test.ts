@@ -10,7 +10,7 @@ const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
 };
 const fixture = (name: string) => getAgentByName(bindings.PI_STORAGE, name);
-const DONE = "billing-figures-withheld:v1";
+const DONE = "billing-figures-withheld:v2";
 
 interface Part {
 	type: string;

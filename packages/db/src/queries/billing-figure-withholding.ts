@@ -766,6 +766,119 @@ export async function withholdDerivedRows(
 	return changes.length;
 }
 
+const SKILL_RUN_ROWS = 200;
+/** Step files that readers parse; only lines with a figure go. */
+const SKILL_RUN_INDEXES = /(?:^|\/)(?:timeline|manifest)\.json$/;
+
+const withheldFile = (text: string | null, path: string) => {
+	if (text === null || !/\d/.test(text)) return text;
+	if (!SKILL_RUN_INDEXES.test(path))
+		return JSON.stringify({ withheld: WITHHELD_ANSWER });
+	try {
+		return JSON.stringify(withholdBillingFigures(JSON.parse(text)));
+	} catch {
+		return withholdBillingFigures(text);
+	}
+};
+
+/** One page of finished skill runs whose code used a billing read. */
+export async function withholdSkillRuns(
+	db: DbQueryClient,
+	after: string,
+	options: WithholdOptions,
+): Promise<{ counts: Record<string, number>; next: string | null }> {
+	const rows = (await db.all(
+		sql`SELECT t.id, CASE WHEN t.status IN ('completed', 'failed', 'canceled') AND (${sql.join(
+			BILLING_FIGURE_TOOLS.map(
+				(tool) => sql`strpos(t.workflow_source, ${tool}) > 0`,
+			),
+			sql` OR `,
+		)}) THEN to_jsonb(t) END AS record
+			FROM skill_runs AS t WHERE t.id > ${after}
+			ORDER BY t.id LIMIT ${SKILL_RUN_ROWS}`,
+	)) as Array<{ id: string; record: Row | null }>;
+	const runs = rows.flatMap(({ record }) =>
+		record && callsBillingRead({ arguments: record.workflow_source })
+			? [record]
+			: [],
+	);
+	const counts: Record<string, number> = {};
+	const apply = async (
+		store: EventStore,
+		table: string,
+		changes: Change[],
+	): Promise<void> => {
+		const name = `${store.name}:${table}`;
+		counts[name] = (counts[name] ?? 0) + changes.length;
+		if (!options.countOnly)
+			await applyChanges(db, store, table, changes, options.now);
+	};
+	const change = (run: Row, record: Row, set: Change["set"]): Change[] => {
+		const changed = Object.entries(set).filter(
+			([column, { value }]) =>
+				JSON.stringify(value) !== JSON.stringify(record[column] ?? null),
+		);
+		return changed.length
+			? [
+					{
+						key: String(record.id),
+						original: record,
+						createdAt: String(record.created_at ?? run.started_at),
+						organizationId: String(run.organization_id),
+						tediId: (run.tedi_id as string | null) ?? null,
+						conversationId: null,
+						runId: String(run.id),
+						set: Object.fromEntries(changed),
+					},
+				]
+			: [];
+	};
+	const [core] = eventStores(db);
+	for (const run of runs) {
+		const { result, error } = withoutAnswer({
+			result: run.result ?? null,
+			error: run.error ?? null,
+		});
+		await apply(
+			core!,
+			"skill_runs",
+			change(run, run, {
+				result: { value: result ?? null, json: true },
+				error: { value: error ?? null, json: false },
+			}),
+		);
+		for (const store of eventStores(db)) {
+			const files = (await store.db.all(
+				sql`SELECT id, run_id, path, mime_type, content_inline, content_r2_key, created_at
+					FROM skill_run_artifacts WHERE run_id = ${String(run.id)}`,
+			)) as Row[];
+			await apply(
+				store,
+				"skill_run_artifacts",
+				files.flatMap((file) => {
+					if (/^(?:image|audio|video)\//.test(String(file.mime_type)))
+						return [];
+					const inline = file.content_inline as string | null;
+					return change(run, file, {
+						content_inline: {
+							value: file.content_r2_key
+								? JSON.stringify({ withheld: WITHHELD_ANSWER })
+								: withheldFile(inline, String(file.path)),
+							json: false,
+						},
+						// Without its key no reader reaches the stored body.
+						content_r2_key: { value: null, json: false },
+					});
+				}),
+			);
+		}
+	}
+	return {
+		counts,
+		next: rows.length === SKILL_RUN_ROWS ? rows.at(-1)!.id : null,
+	};
+}
+
 /** Notes and file excerpts that may quote a read without a run to find them by. */
 export const QUOTING_TABLES: readonly TextTable[] = [
 	{
