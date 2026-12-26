@@ -209,7 +209,7 @@ export function TerminalSteps() {
 							</Step>
 							<Step number={4} title="Verify">
 								Start a new session and ask <code>/tedix:tedix-connect</code>{" "}
-								for one read-only Work Item call.
+								for one read-only task call.
 							</Step>
 							<p className="pt-4 text-kumo-subtle type-tedix-label">
 								<GuideLink href="https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/claude-code.md">
@@ -267,7 +267,7 @@ export function TerminalSteps() {
 					<SectionHeading>
 						<SectionTitle>Optional session hook</SectionTitle>
 						<SectionDescription>
-							The same bundled hook can show CLI identity and one Work Item at
+							The same bundled hook can show CLI identity and one task at
 							session start. It stays silent until you opt in locally.
 						</SectionDescription>
 					</SectionHeading>

@@ -88,8 +88,8 @@ export function nextWorkAction(
 		return {
 			label:
 				item.reviewPolicy === "approval"
-					? "Handed in · Awaiting approval"
-					: "Handed in · Awaiting review",
+					? "Waiting for approval"
+					: "Waiting for review",
 			who:
 				(item.reviewRound ?? 0) >
 					(typeof item.metadata?.reviewMaxRounds === "number"
@@ -149,7 +149,7 @@ export function nextWorkAction(
 			missing:
 				note ??
 				missing ??
-				(reason ? workStatusDetail(reason) : "Check the hold on the Work Item"),
+				(reason ? workStatusDetail(reason) : "Check the hold on the task"),
 		};
 	const feedback = item.metadata?.handInFeedback;
 	if (isRecord(feedback) && (!last || feedback.attemptId === last.attemptId))

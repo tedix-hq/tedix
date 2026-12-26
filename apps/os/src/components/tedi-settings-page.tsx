@@ -108,7 +108,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 
 			<TediConsoleAccess tediId={tediId} />
 			<TediProfileSettings {...editor} />
-			<SettingsSection heading="Model & runtime">
+			<SettingsSection heading="AI model and controls">
 				<TediModelSettings {...editor} tediId={tediId} />
 				<TediRuntimeActions
 					{...runtimeActions}

@@ -212,9 +212,9 @@ export function RunDetails({
 					? execution.grantedCapabilities.join(", ")
 					: null,
 			],
-			["Runtime run", lineage.runId],
+			["App run", lineage.runId],
 			["Automation", lineage.workflowInstanceId],
-			["Work Item", lineage.workItemId],
+			["Task", lineage.workItemId],
 			["Approval", lineage.approvalRequestId],
 			["Trace", lineage.traceBundleId],
 			["Billing", lineage.billingReservationId],

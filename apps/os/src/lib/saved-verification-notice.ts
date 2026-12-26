@@ -29,7 +29,7 @@ const SAVED: {
 	{
 		pattern: /^A reviewer must approve the delivery at /,
 		read: () => ({
-			text: "This change is ready and waits for a reviewer to approve it on the Work Item.",
+			text: "This change is ready and waits for a reviewer to approve it on the task.",
 		}),
 	},
 	{
@@ -78,7 +78,7 @@ const SAVED: {
 			/^Live verification on ([\w-]+) is still open\. Inspect the current run and its prerequisites at /,
 		step: "Open Check",
 		read: (surface) => ({
-			text: `This change has not been confirmed live in ${place(surface)} in the time set for it. The Work Item shows what it is waiting for.`,
+			text: `This change has not been confirmed live in ${place(surface)} in the time set for it. The task shows what it is waiting for.`,
 		}),
 	},
 ];

@@ -111,7 +111,7 @@ export function WorkCasesPage({ projectId }: { projectId?: string }) {
 								</Link>
 							</>
 						) : (
-							"Related Work Items grouped around a deliverable, investigation or incident. A group can span projects and has one owner and a target date."
+							"Related tasks grouped around a deliverable, investigation or incident. A group can span projects and has one owner and a target date."
 						)}
 					</Text>
 					<Button
@@ -154,7 +154,7 @@ export function WorkCasesPage({ projectId }: { projectId?: string }) {
 						rowKey="id"
 						isLoading={query.isPending}
 						emptyTitle="No work groups yet"
-						emptyMessage="Select New work group to start one when a piece of work will need several Work Items."
+						emptyMessage="Select New work group to start one when a piece of work will need several tasks."
 						loadingRows={3}
 						scrollLabel="Work groups"
 						tableClassName="table-fixed min-w-[36rem]"

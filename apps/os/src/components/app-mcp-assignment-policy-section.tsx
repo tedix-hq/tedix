@@ -87,7 +87,7 @@ export function McpAssignmentPolicySection({
 		<PageSection>
 			<AppTabHeader
 				title="Tedi assignment policy"
-				description="Control whether Tedix assigns this MCP app manually or materializes it automatically for matching tedi capability profiles and tags."
+				description="Choose which tedis get this app. Assign it yourself or let Tedix match agents by profile and tags."
 			/>
 			<div className="space-y-4">
 				<div className="grid gap-4 md:grid-cols-2">
@@ -103,7 +103,7 @@ export function McpAssignmentPolicySection({
 
 					<KumoSelect<AssignmentRole>
 						label="Granted role"
-						description="Operator grants are runtime-capable. Observer grants stay visible for review."
+						description="Operators can use the app. Observers can review access only."
 						className="w-full"
 						disabled={!canManage}
 						items={ASSIGNMENT_ROLE_ITEMS}

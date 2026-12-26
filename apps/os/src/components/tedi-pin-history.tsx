@@ -25,7 +25,7 @@ import { tediPinHistoryQueryOptions } from "@/lib/query-options/tedis";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 const KIND_LABELS: Record<TediControlPlaneBindingHistory["kind"], string> = {
-	runtime_profile: "Runtime profile",
+	runtime_profile: "Agent settings profile",
 	policy_pack: "Policy pack",
 	workspace_template_set: "Workspace template set",
 };
@@ -34,12 +34,12 @@ const KIND_LABELS: Record<TediControlPlaneBindingHistory["kind"], string> = {
 export function describePinChange(entry: TediControlPlaneBindingHistory) {
 	const label = KIND_LABELS[entry.kind];
 	return entry.previousRevisionId
-		? `${label} moved to a new revision`
-		: `${label} pinned`;
+		? `${label} updated to a new version`
+		: `${label} selected`;
 }
 
 /**
- * The tedi's control-plane pin history: each time a runtime profile, policy
+ * The tedi's control-plane pin history: each time an agent settings profile, policy
  * pack, or workspace template set was pinned to a new revision, newest first.
  */
 export function TediPinHistory({ tediId }: { tediId: string }) {
@@ -49,14 +49,14 @@ export function TediPinHistory({ tediId }: { tediId: string }) {
 	let body: ReactNode;
 	if (history.isPending) {
 		body = (
-			<div role="status" aria-label="Loading pin history">
+			<div role="status" aria-label="Loading settings history">
 				<ListSkeleton rows={2} />
 			</div>
 		);
 	} else if (history.isError) {
 		body = (
 			<LoadError
-				title="Pin history could not be loaded"
+				title="Settings history could not be loaded"
 				error={history.error}
 				onRetry={() => void history.refetch()}
 				retrying={history.isFetching}
@@ -69,9 +69,9 @@ export function TediPinHistory({ tediId }: { tediId: string }) {
 					<EmptyMedia variant="icon">
 						<ClockCounterClockwise size={20} />
 					</EmptyMedia>
-					<EmptyTitle>No pins recorded</EmptyTitle>
+					<EmptyTitle>No settings changes yet</EmptyTitle>
 					<EmptyDescription>
-						This tedi has not been pinned to a runtime profile, policy pack, or
+						This tedi doesn’t use an agent settings profile, policy pack, or
 						workspace template set yet.
 					</EmptyDescription>
 				</EmptyHeader>
@@ -109,10 +109,10 @@ export function TediPinHistory({ tediId }: { tediId: string }) {
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Pin history</SectionTitle>
+					<SectionTitle>Settings history</SectionTitle>
 					<SectionDescription>
-						When this tedi's runtime profile, policy pack, or workspace template
-						set was pinned to a revision.
+						See when this tedi started using each version of its settings,
+						policies and workspace templates.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

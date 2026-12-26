@@ -160,7 +160,7 @@ it("shows loading rows, then an empty state with a next action for each section"
 			<TediArtifacts tediId={TEDI_ID} />
 		</>,
 	);
-	const sections = ["Runs", "Sessions", "Artifacts"].map((label) => {
+	const sections = ["Runs", "Sessions", "Saved results"].map((label) => {
 		const section = host.querySelector(`section[aria-label="${label}"]`)!;
 		expect(
 			section.querySelector(

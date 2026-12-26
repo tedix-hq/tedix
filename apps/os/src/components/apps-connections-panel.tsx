@@ -291,8 +291,8 @@ function CheckedConnections() {
 			</ListState>
 			<Text as="p" role="body" tone="secondary" className="m-0">
 				<KumoLink href="/account/connections">Manage all connections</KumoLink>{" "}
-				— connect your accounts; organization admins can also manage shared
-				credentials and API keys.
+				— connect your accounts. Admins can also manage shared sign-in details
+				and API keys.
 			</Text>
 			<DisconnectConnectionDialog
 				target={disconnectTarget}

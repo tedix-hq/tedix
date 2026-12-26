@@ -31,7 +31,7 @@ export function WorkItemPending() {
 			}
 			summary={<Skeleton className="h-64 w-full rounded-lg" />}
 		>
-			<WorkListSkeleton rows={4} label="Loading Work Item" />
+			<WorkListSkeleton rows={4} label="Loading task" />
 		</DetailLayout>
 	);
 }

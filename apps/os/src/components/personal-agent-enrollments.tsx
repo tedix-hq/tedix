@@ -139,7 +139,7 @@ export function PersonalAgentEnrollments() {
 					<Empty
 						appearance="inline"
 						title="No eligible projects"
-						description="Link an active project to an objective to enroll an agent."
+						description="Link an active project to a goal before adding an agent."
 					/>
 				) : (
 					<KumoSelect<string>
@@ -167,7 +167,7 @@ export function PersonalAgentEnrollments() {
 						loading={enroll.isPending}
 						disabled={!canEnroll}
 					>
-						Enroll agent
+						Add agent
 					</Button>
 				</div>
 			</form>
@@ -196,8 +196,8 @@ export function PersonalAgentEnrollments() {
 			{list.data && list.data.length === 0 && (
 				<Empty
 					appearance="quiet"
-					title="No personal agents enrolled"
-					description="Enroll an agent to let it send findings to a project."
+					title="No personal agents yet"
+					description="Add an agent to share its findings with a project."
 				/>
 			)}
 			{list.data && list.data.length > 0 && (

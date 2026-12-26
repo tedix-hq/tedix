@@ -5,10 +5,13 @@ import { Button } from "@/components/kumo/button";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { rowInUseDependents } from "@/lib/orpc-error";
 
-type ArchiveNoun = "policy pack" | "runtime profile" | "workspace template set";
+type ArchiveNoun =
+	| "policy pack"
+	| "agent settings profile"
+	| "workspace template set";
 
 /**
- * Confirmation to archive a policy pack or runtime profile row. If tedis still
+ * Confirmation to archive a policy pack or agent settings profile row. If tedis still
  * use the row, the server refuses and names them; the dialog lists them and
  * confirming sends the refusal's keys back as `acknowledgeDependents`.
  */

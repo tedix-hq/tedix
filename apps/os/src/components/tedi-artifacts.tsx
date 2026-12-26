@@ -96,20 +96,20 @@ function ArtifactDetail({
 		<div className="grid min-w-0 gap-2 rounded-lg border border-kumo-hairline p-3">
 			<div className="flex items-center justify-between gap-2">
 				<Text role="body" weight="semibold">
-					{artifact?.name ?? "Artifact"}
+					{artifact?.name ?? "Saved result"}
 				</Text>
 				<Button size="xs" variant="outline" onClick={onClose}>
 					Close
 				</Button>
 			</div>
 			{query.isPending && (
-				<div role="status" aria-busy="true" aria-label="Loading artifact">
+				<div role="status" aria-busy="true" aria-label="Loading saved result">
 					<ListSkeleton rows={3} rowClassName="h-6" />
 				</div>
 			)}
 			{query.isError && (
 				<LoadError
-					title="Artifact could not be loaded"
+					title="Couldn’t load the saved result"
 					error={query.error}
 					onRetry={() => void query.refetch()}
 				/>
@@ -172,15 +172,15 @@ export function TediArtifacts({ tediId }: { tediId: string }) {
 		}),
 	);
 	return (
-		<section className="grid min-w-0 gap-3" aria-label="Artifacts">
-			<SectionTitle>Artifacts</SectionTitle>
+		<section className="grid min-w-0 gap-3" aria-label="Saved results">
+			<SectionTitle>Saved results</SectionTitle>
 			<ListState
 				query={list}
-				label="artifacts"
+				label="saved results"
 				isEmpty={list.data?.artifacts.length === 0}
 				empty={
 					<ListEmpty
-						title="No artifacts yet"
+						title="No saved results yet"
 						description="Files and reports this tedi produces are saved here. Ask it for one in a chat."
 						action={
 							<Button

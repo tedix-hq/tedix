@@ -81,13 +81,13 @@ export function WorkModelPinsSection({
 			<SettingsSectionContent className="grid gap-3">
 				{pins.length === 0 ? (
 					<Text as="p" tone="secondary">
-						No Work Item has a model pin.
+						No task has a model pin.
 					</Text>
 				) : (
 					<Table containerClassName="rounded-lg border border-kumo-line">
 						<TableHeader>
 							<TableRow>
-								<TableHead>Work Item</TableHead>
+								<TableHead>Task</TableHead>
 								<TableHead>Tool</TableHead>
 								<TableHead>Model</TableHead>
 								{canEdit && (
@@ -132,7 +132,7 @@ export function WorkModelPinsSection({
 
 				{canEdit && (
 					<form
-						aria-label="Pin a Work Item to a model"
+						aria-label="Pin a task to a model"
 						className="flex flex-wrap items-center gap-2"
 						onSubmit={(event) => {
 							event.preventDefault();
@@ -151,7 +151,7 @@ export function WorkModelPinsSection({
 						}}
 					>
 						<Input
-							aria-label="Work Item ID"
+							aria-label="Task ID"
 							aria-invalid={workItemIdInvalid || undefined}
 							aria-describedby={
 								workItemIdInvalid ? "work-model-pin-id-error" : undefined
@@ -160,7 +160,7 @@ export function WorkModelPinsSection({
 							size="sm"
 							value={workItemId}
 							onChange={(event) => setWorkItemId(event.target.value)}
-							placeholder="Work Item ID"
+							placeholder="Task ID"
 						/>
 						<Select
 							value={executor}
@@ -198,7 +198,7 @@ export function WorkModelPinsSection({
 								tone="error"
 								className="basis-full"
 							>
-								Enter the full Work Item ID, for example
+								Enter the full task ID, for example
 								3f2b8c1e-5a47-4d0b-9c6e-1a2b3c4d5e6f.
 							</Text>
 						)}

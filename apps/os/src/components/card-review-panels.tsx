@@ -199,7 +199,7 @@ export function LastResult({
 			{parts.workHref && (
 				<>
 					{" "}
-					<Link href={parts.workHref}>Open the Work Item</Link>
+					<Link href={parts.workHref}>Open the task</Link>
 				</>
 			)}
 		</Text>

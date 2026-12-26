@@ -152,7 +152,7 @@ export function RunnerPolicyPanel({
 
 	if (policyQuery.isPending) {
 		return (
-			<div role="status" aria-busy="true" aria-label="Loading runner policy">
+			<div role="status" aria-busy="true" aria-label="Loading agent settings">
 				<ListSkeleton />
 			</div>
 		);
@@ -161,7 +161,7 @@ export function RunnerPolicyPanel({
 	if (policyQuery.isError) {
 		return (
 			<LoadError
-				title="Runner routing policy could not be loaded"
+				title="Couldn’t load task assignment settings"
 				error={policyQuery.error}
 				onRetry={policyQuery.refetch}
 				retrying={policyQuery.isFetching}
@@ -172,9 +172,10 @@ export function RunnerPolicyPanel({
 	if (!activePolicy) {
 		return (
 			<Alert variant="destructive">
-				<AlertTitle>No runner policy available</AlertTitle>
+				<AlertTitle>No task assignment settings yet</AlertTitle>
 				<AlertDescription>
-					This organization does not have a runner policy or inherited default.
+					This organization has no settings of its own and hasn’t inherited any
+					defaults.
 				</AlertDescription>
 			</Alert>
 		);
@@ -225,7 +226,7 @@ export function RunnerPolicyPanel({
 					</div>
 					{!canEdit && (
 						<Text as="span" role="caption" tone="secondary">
-							Only an organization owner can edit runner routing.
+							Only an organization owner can change how Tedix assigns tasks.
 						</Text>
 					)}
 				</>
@@ -252,7 +253,7 @@ export function RunnerPolicyPanel({
 					<AlertTitle>
 						{isRevisionConflict(saveMutation.error)
 							? "Someone else saved a newer policy revision"
-							: "Runner policy was not saved"}
+							: "Couldn’t save agent settings"}
 					</AlertTitle>
 					<AlertDescription>
 						{isRevisionConflict(saveMutation.error)
@@ -269,7 +270,7 @@ export function RunnerPolicyPanel({
 				<>
 					{healthQuery.isError && (
 						<LoadError
-							title="Runner health could not be loaded"
+							title="Couldn’t check agent status"
 							error={healthQuery.error}
 							onRetry={healthQuery.refetch}
 							retrying={healthQuery.isFetching}

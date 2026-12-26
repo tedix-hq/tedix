@@ -120,7 +120,7 @@ function RoutingHistoryList({ workItemId }: { workItemId?: string }) {
 						});
 					}}
 				>
-					<Input label="Work Item ID" name="work" maxLength={128} />
+					<Input label="Task ID" name="work" maxLength={128} />
 					<KumoSelect<NonNullable<Decision["decider"]> | "all">
 						label="Decider"
 						value={decider}
@@ -224,7 +224,7 @@ function RoutingDecision({
 						to="/work/items/$workItemId"
 						params={{ workItemId: decision.workItemId }}
 					>
-						Open Work Item
+						Open task
 					</Link>
 				)}
 				<Text as="p" tone="secondary">
@@ -278,7 +278,7 @@ function RoutingDecision({
 				)}
 				{detail?.afterAttemptId && (
 					<Text as="p" tone="secondary">
-						Routed after Attempt {detail.afterAttemptId}
+						Assigned after run {detail.afterAttemptId}
 					</Text>
 				)}
 				{scoring && scoring.choices.length > 0 && (
@@ -339,7 +339,7 @@ function RoutingDecision({
 				{decision.attempts.length > 0 ? (
 					decision.attempts.map((attempt) => (
 						<Text key={attempt.id} as="p">
-							Attempt {attempt.attemptNumber} ·{" "}
+							Run {attempt.attemptNumber} ·{" "}
 							{sentenceCase(attempt.outcome ?? attempt.runtimeState)}
 						</Text>
 					))

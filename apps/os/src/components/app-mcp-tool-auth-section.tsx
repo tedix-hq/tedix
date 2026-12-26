@@ -97,7 +97,7 @@ export function McpToolAuthSection({
 						<TableRow>
 							<TableHead className="w-[200px]">Tool</TableHead>
 							<TableHead className="w-[120px]">Auth Required</TableHead>
-							<TableHead>Required Scopes</TableHead>
+							<TableHead>Required permissions</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>

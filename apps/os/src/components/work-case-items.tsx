@@ -109,7 +109,7 @@ export function useWorkCaseItems({
 	const rows: CaseItemRow[] = items.map((item) => ({
 		id: item.id,
 		workItemId: item.workItemId,
-		title: taskDetails.get(item.workItemId)?.title ?? "Work Item",
+		title: taskDetails.get(item.workItemId)?.title ?? "Task",
 		state: taskDetails.get(item.workItemId)?.state ?? null,
 		rationale: item.rationale,
 	}));
@@ -166,7 +166,7 @@ function CaseItemStatus({ state }: { state: WorkItemState }) {
 
 const itemColumns: TableColumn<CaseItemRow>[] = [
 	{
-		header: "Work Item",
+		header: "Task",
 		accessor: (row) => (
 			<Link
 				variant="record"
@@ -226,10 +226,10 @@ export function WorkCaseItems({
 	return (
 		<>
 			{visible && (
-				<PageSection aria-label="Work Items in this work group">
+				<PageSection aria-label="Tasks in this work group">
 					<SectionHeader>
 						<SectionHeading>
-							<SectionTitle>Work Items ({items.rows.length})</SectionTitle>
+							<SectionTitle>Tasks ({items.rows.length})</SectionTitle>
 						</SectionHeading>
 						<SectionActions>
 							<Button
@@ -237,7 +237,7 @@ export function WorkCaseItems({
 								aria-haspopup="dialog"
 								onClick={items.openAttach}
 							>
-								Add a Work Item
+								Add a task
 							</Button>
 						</SectionActions>
 					</SectionHeader>
@@ -245,13 +245,13 @@ export function WorkCaseItems({
 						data={items.rows}
 						columns={itemColumns}
 						rowKey="id"
-						emptyTitle="No Work Items yet"
-						emptyMessage="Use Add a Work Item above to link the first one."
-						scrollLabel="Work Items in this work group"
+						emptyTitle="No tasks yet"
+						emptyMessage="Use Add a task above to link the first one."
+						scrollLabel="Tasks in this work group"
 						tableClassName="table-fixed min-w-[36rem]"
 						rowActions={itemActions}
 						rowActionsLabel={(row) => `Actions for ${row.title}`}
-						collectionLabel="Work Items in this work group"
+						collectionLabel="Tasks in this work group"
 						collectionItem={(row) => (
 							<li className="flex min-w-0 items-start" data-case-task>
 								<Link
@@ -305,9 +305,9 @@ export function WorkCaseItems({
 			>
 				<DialogContent size="sm" finalFocus={attachTrigger}>
 					<DialogHeader>
-						<DialogTitle>Add a Work Item</DialogTitle>
+						<DialogTitle>Add a task</DialogTitle>
 						<DialogDescription>
-							Choose a Work Item from this project or search by title.
+							Choose a task from this project or search by title.
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -319,7 +319,7 @@ export function WorkCaseItems({
 						}}
 					>
 						<OperationPicker
-							label="Choose a Work Item"
+							label="Choose a task"
 							options={taskOptions.options}
 							status={
 								taskOptions.isPending
@@ -354,7 +354,7 @@ export function WorkCaseItems({
 								type="submit"
 								disabled={!items.taskId || attach.isPending}
 							>
-								{attach.isPending ? "Adding…" : "Add Work Item"}
+								{attach.isPending ? "Adding…" : "Add task"}
 							</Button>
 						</DialogFooter>
 					</form>
@@ -364,7 +364,7 @@ export function WorkCaseItems({
 				open={items.removeOpen}
 				onOpenChange={items.setRemoveOpen}
 				title="Remove from work group"
-				description={`Remove "${removeTarget?.title ?? "this Work Item"}" from this work group? The Work Item and its history stay.`}
+				description={`Remove "${removeTarget?.title ?? "this task"}" from this work group? The task and its history stay.`}
 				confirmLabel="Remove"
 				pendingLabel="Removing…"
 				destructive

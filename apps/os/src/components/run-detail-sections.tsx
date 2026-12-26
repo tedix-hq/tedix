@@ -58,7 +58,7 @@ export function RunSummary({
 				</DetailFact>
 			)}
 			{run.workItemId && (
-				<DetailFact label="Work Item">
+				<DetailFact label="Task">
 					<RunWorkItemLink workItemId={run.workItemId} />
 				</DetailFact>
 			)}

@@ -780,9 +780,7 @@ describe("WorkspaceChat", () => {
 		await act(async () => brief.click());
 		const work = document.querySelector('[aria-label="Work in this chat"]')!;
 		const recent = document.querySelector('[aria-label="Recent changes"]')!;
-		expect(
-			work.querySelectorAll('[aria-label="Linked Work Item"]'),
-		).toHaveLength(2);
+		expect(work.querySelectorAll('[aria-label="Linked task"]')).toHaveLength(2);
 		expect(
 			work.querySelector('[aria-label="In progress"]')?.textContent,
 		).toContain("Run status unknown");
@@ -814,9 +812,7 @@ describe("WorkspaceChat", () => {
 				},
 			]),
 		);
-		expect(
-			work.querySelectorAll('[aria-label="Linked Work Item"]'),
-		).toHaveLength(2);
+		expect(work.querySelectorAll('[aria-label="Linked task"]')).toHaveLength(2);
 		expect(
 			work.querySelector('[aria-label="Other linked work"]')?.textContent,
 		).toContain("Review desktop menus");
@@ -1459,8 +1455,8 @@ describe("WorkspaceChat", () => {
 			],
 		);
 		expect(notices).toEqual([
-			["The requested comment arrived. Open Work Item", "/work/items/w1"],
-			["The requested comment arrived. Open Work Item", "/work/items/w2"],
+			["The requested comment arrived. Open task", "/work/items/w1"],
+			["The requested comment arrived. Open task", "/work/items/w2"],
 			["Read [the plan](/work/items/w3).", undefined],
 		]);
 	});
@@ -1495,7 +1491,7 @@ describe("WorkspaceChat", () => {
 			]),
 		).toEqual([
 			["View evidence", "/work/items/check1"],
-			["Open Work Item", "/work/items/w1"],
+			["Open task", "/work/items/w1"],
 		]);
 		expect(prose.textContent).not.toContain(sha);
 		const details = [...prose.querySelectorAll("button")].find(
@@ -1536,7 +1532,7 @@ describe("WorkspaceChat", () => {
 
 		const prose = turn("reminder-4").querySelector(".workspace-chat-prose")!;
 		expect(prose.querySelector("p")!.textContent).toBe(
-			"This change is live in Tedix OS, and you can use it now. An independent Check tried it there and it passed. View evidence · Open Work Item",
+			"This change is live in Tedix OS, and you can use it now. An independent Check tried it there and it passed. View evidence · Open task",
 		);
 		expect(
 			[...prose.querySelectorAll("a")].map((link) => link.getAttribute("href")),
@@ -1659,7 +1655,7 @@ describe("WorkspaceChat", () => {
 		);
 		const done = shown("work-follow:f1");
 		expect(done.lead).toBe(
-			"“Paging” is live in Tedix OS. View evidence · Open Work Item",
+			"“Paging” is live in Tedix OS. View evidence · Open task",
 		);
 		expect(done.links).toEqual(["/work/items/check1", "/work/items/w1"]);
 		expect(done.text).toMatch(/Earlier update · .+ · “Paging” is waiting/);

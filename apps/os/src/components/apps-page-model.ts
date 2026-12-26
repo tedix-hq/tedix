@@ -114,7 +114,7 @@ export function grantedScopesLabel(connection: UserConnection): string {
 }
 
 export const CONNECTIONS_UNAVAILABLE_MESSAGE =
-	"Connection grants are unavailable right now. Apps still follow their grants; this view simply cannot display them.";
+	"Can’t show app permissions right now. Existing permissions still apply.";
 
 export type AppStatus = { label: string; tone: ChipTone };
 

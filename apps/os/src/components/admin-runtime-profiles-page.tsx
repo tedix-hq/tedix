@@ -1,7 +1,7 @@
 /**
- * Admin › Runtime profiles
+ * Admin › Agent settings profiles
  *
- * Lists the organization's runtime profiles and their saved revisions, shows
+ * Lists the organization's agent settings profiles and their saved revisions, shows
  * what changed between two revisions, and lets an owner or admin create a
  * profile, publish an edited revision, or restore an older revision.
  */
@@ -167,14 +167,14 @@ export function AdminRuntimeProfilesPage() {
 
 	return (
 		<PageShell
-			title="Runtime profiles"
+			title="Agent settings profiles"
 			description="The saved settings that decide how a tedi runs. Create a profile, publish a new version, compare two versions, or restore an older one."
 		>
 			<ListLayout
 				toolbar={
 					<>
 						<SearchInput
-							aria-label="Search runtime profiles"
+							aria-label="Search agent settings profiles"
 							placeholder="Search by name or description"
 							value={search}
 							onChange={(event) => setSearch(event.target.value)}
@@ -184,14 +184,14 @@ export function AdminRuntimeProfilesPage() {
 							className="self-start"
 							onClick={() => setRevision({ open: true, publishing: null })}
 						>
-							New runtime profile
+							New agent settings profile
 						</Button>
 					</>
 				}
 			>
 				{profiles.isError && !profiles.data ? (
 					<LoadError
-						title="The runtime profiles could not be loaded"
+						title="The agent settings profiles could not be loaded"
 						error={profiles.error}
 						onRetry={() => void profiles.refetch()}
 						retrying={profiles.isFetching}
@@ -201,21 +201,21 @@ export function AdminRuntimeProfilesPage() {
 						data={filtered}
 						columns={columns}
 						rowKey="id"
-						scrollLabel="Runtime profiles"
+						scrollLabel="Agent settings profiles"
 						isLoading={profiles.isPending}
 						emptyTitle={
 							list.length
-								? "No matching runtime profiles"
-								: "No runtime profiles yet"
+								? "No matching agent settings profiles"
+								: "No agent settings profiles yet"
 						}
 						emptyMessage={
 							list.length
 								? "Try another name or description."
-								: "Choose New runtime profile to create the first one."
+								: "Choose New agent settings profile to create the first one."
 						}
 						rowActions={actions}
 						rowActionsLabel={(profile) => `More actions for ${profile.name}`}
-						collectionLabel="Runtime profiles"
+						collectionLabel="Agent settings profiles"
 						collectionItem={(profile) => (
 							<li className="flex items-start gap-2 p-3">
 								<div className="grid min-w-0 flex-1 gap-2">
@@ -239,7 +239,7 @@ export function AdminRuntimeProfilesPage() {
 			</ListLayout>
 			<DefinitionRevisionDialog
 				open={revision.open}
-				noun="runtime profile"
+				noun="agent settings profile"
 				bodyLabel="Config"
 				current={
 					publishing
@@ -282,7 +282,7 @@ export function AdminRuntimeProfilesPage() {
 			{archiveTarget && (
 				<ArchiveDefinitionDialog
 					key={archiveTarget.id}
-					noun="runtime profile"
+					noun="agent settings profile"
 					name={archiveTarget.name}
 					open={archiveOpen}
 					onOpenChange={setArchiveOpen}
@@ -301,7 +301,7 @@ export function AdminRuntimeProfilesPage() {
 							{versions?.name ?? "Versions"}
 						</SheetTitle>
 						<SheetDescription>
-							Saved versions of this runtime profile.
+							Saved versions of this agent settings profile.
 						</SheetDescription>
 					</SheetHeader>
 					<div className="grid gap-3 px-4 py-4 sm:px-6 sm:py-5">

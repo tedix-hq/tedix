@@ -70,7 +70,7 @@ export function AgentScorecardApp({
 				empty={
 					<ListEmpty
 						title="No agent work in the last 7 days"
-						description="Scores appear here after agents start Work Items."
+						description="Scores appear here after agents start tasks."
 					/>
 				}
 				rows={2}

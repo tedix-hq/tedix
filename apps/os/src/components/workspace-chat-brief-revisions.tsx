@@ -83,7 +83,7 @@ export function WorkspaceChatBriefRevisions({
 							</p>
 							{workId && (
 								<Link href={`/work/items/${encodeURIComponent(workId)}`}>
-									Source Work Item
+									Source task
 								</Link>
 							)}
 							{onReview && (

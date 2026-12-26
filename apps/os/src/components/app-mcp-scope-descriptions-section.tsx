@@ -63,7 +63,7 @@ export function McpScopeDescriptionsSection({
 		<PageSection>
 			<AppTabHeader
 				title="Scope descriptions"
-				description="Human-readable descriptions for each scope, shown in the OAuth consent screen when users authorize access."
+				description="Explain what each permission allows. People see this when they connect their account."
 			/>
 			<div className="space-y-4">
 				{descriptions.length > 0 && (

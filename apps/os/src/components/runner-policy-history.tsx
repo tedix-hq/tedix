@@ -46,7 +46,7 @@ export function PolicyHistorySection({
 				<SectionHeading>
 					<SectionTitle>Policy history</SectionTitle>
 					<SectionDescription>
-						Recent runner policy revisions, what changed, and one-click revert.
+						See previous settings, review changes or restore an earlier version.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -169,6 +169,6 @@ function readableReason(
 				return match;
 			},
 		)
-		.replaceAll("Unknown Work Item", "a Work Item")
+		.replaceAll("Unknown Work Item", "a task")
 		.replace(/\bClef\b/g, "Tedix picks");
 }

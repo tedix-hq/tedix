@@ -51,7 +51,7 @@ export function MemoryRuleWriter() {
 		>
 			<Textarea
 				aria-label="Rule text"
-				placeholder="Write a rule in plain words, for example: Always include a link to the Work Item."
+				placeholder="Write a rule in plain words, for example: Always include a link to the task."
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 			/>

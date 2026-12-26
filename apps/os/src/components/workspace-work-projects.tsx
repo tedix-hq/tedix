@@ -287,8 +287,8 @@ export function WorkspaceWorkProjectManager({
 				title={`Remove ${removing?.name ?? "this project"} from this workspace?`}
 				description={
 					removingTotal === undefined
-						? "Its Work Items will stop showing in this workspace. The project and its Work Items are not changed, and you can link it again."
-						: `${removingTotal} Work ${removingTotal === 1 ? "Item" : "Items"} will stop showing in this workspace. The project and its Work Items are not changed, and you can link it again.`
+						? "Its tasks will stop showing in this workspace. The project and its tasks are not changed, and you can link it again."
+						: `${removingTotal} ${removingTotal === 1 ? "task" : "tasks"} will stop showing in this workspace. The project and its tasks are not changed, and you can link it again.`
 				}
 				confirmLabel="Remove from workspace"
 				pendingLabel="Removing…"

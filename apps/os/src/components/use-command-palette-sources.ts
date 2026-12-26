@@ -258,7 +258,7 @@ export function useCommandPaletteSources({
 			: []),
 		...(lookupReady && canSearchWork
 			? [
-					{ label: "Work Items", query: workTitles },
+					{ label: "Tasks", query: workTitles },
 					...(organizationId ? [{ label: "People", query: people }] : []),
 				]
 			: []),

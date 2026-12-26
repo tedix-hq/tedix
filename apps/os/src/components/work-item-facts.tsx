@@ -150,8 +150,8 @@ export function WorkItemFacts({
 					{reminders.join(" · ")}
 				</DetailFact>
 			) : null}
-			<DetailFact label="Work Item ID">
-				<CopyableId value={item.id} label="Work Item ID" />
+			<DetailFact label="Task ID">
+				<CopyableId value={item.id} label="Task ID" />
 			</DetailFact>
 			<DetailFact label="Latest run">
 				{latestAttempt ? (

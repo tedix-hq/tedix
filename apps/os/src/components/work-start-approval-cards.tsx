@@ -120,7 +120,7 @@ function WorkStartCard({
 							{workItem.title}
 						</Link>
 					) : (
-						"a Work Item"
+						"a task"
 					)}
 				</Text>
 				<Text as="p" className="m-0 break-words" role="label" tone="secondary">
@@ -129,7 +129,7 @@ function WorkStartCard({
 			</div>
 			<Text as="p" className="m-0" role="body">
 				<span className="text-kumo-subtle">If you approve: </span>
-				the Work Item may start with the scope it asked for.
+				the task may start with the scope it asked for.
 			</Text>
 			<SectionActions>
 				<Button
@@ -187,8 +187,8 @@ function WorkStartCard({
 				<div role="status">
 					<Text as="p" className="m-0" role="body">
 						{decide.variables?.decision === "approved"
-							? "Approved. The Work Item can start."
-							: "Rejected. The Work Item stays waiting."}
+							? "Approved. The task can start."
+							: "Rejected. The task stays waiting."}
 					</Text>
 				</div>
 			) : null}

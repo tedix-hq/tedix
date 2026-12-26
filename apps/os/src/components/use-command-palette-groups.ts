@@ -305,7 +305,7 @@ export function useCommandPaletteGroups({
 				id: `work-item-${item.id}`,
 				title: item.title,
 				searchName: item.id,
-				description: `Work Item · ${item.id.slice(0, 8)}`,
+				description: `Task · ${item.id.slice(0, 8)}`,
 				icon: SURFACE_ICONS.work,
 				run: () =>
 					void navigate({
@@ -497,7 +497,7 @@ export function useCommandPaletteGroups({
 				label: "Workspace apps",
 				items: installedAppCommands,
 			},
-			{ id: "work-items", label: "Work Items", items: workItemCommands },
+			{ id: "work-items", label: "Tasks", items: workItemCommands },
 			{ id: "chats", label: "Chats", items: chatCommands },
 			{ id: "people", label: "People", items: peopleCommands },
 			{ id: "tedis", label: "Tedis", items: tediCommands },

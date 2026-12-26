@@ -31,17 +31,17 @@ function TediRuntimeTools({ tediId }: { tediId: string }) {
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Runtime app tools</SectionTitle>
+					<SectionTitle>App tools</SectionTitle>
 				</SectionHeading>
 			</SectionHeader>
 			{tools.isPending && (
-				<div role="status" aria-label="Loading runtime app tools">
+				<div role="status" aria-label="Loading app tools">
 					<ListSkeleton rows={2} />
 				</div>
 			)}
 			{tools.isError && (
 				<LoadError
-					title="Runtime app tools could not be loaded"
+					title="Couldn’t load app tools"
 					error={tools.error}
 					onRetry={() => void tools.refetch()}
 					retrying={tools.isFetching}
@@ -49,9 +49,7 @@ function TediRuntimeTools({ tediId }: { tediId: string }) {
 			)}
 			{tools.isSuccess &&
 				(tools.data.length === 0 ? (
-					<Text tone="secondary">
-						No runtime app tools found for this tedi.
-					</Text>
+					<Text tone="secondary">No app tools are available to this tedi.</Text>
 				) : (
 					<Surface>
 						<ul className="m-0 list-none divide-y divide-kumo-line p-0">

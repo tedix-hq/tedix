@@ -144,11 +144,11 @@ export function WorkItemsTable({
 			data={items}
 			columns={columns}
 			rowKey="id"
-			scrollLabel="Project Work Items"
+			scrollLabel="Project tasks"
 			tableClassName="table-fixed min-w-[36rem]"
 			rowActions={actions}
 			rowActionsLabel={actionsLabel}
-			collectionLabel="Project Work Items"
+			collectionLabel="Project tasks"
 			collectionItem={(item) => (
 				<li className="flex min-w-0 items-start">
 					<Link
@@ -218,7 +218,7 @@ function projectProgressCopy(progress: ProjectProgress | undefined): {
 	if (!progress) return { value: "Unavailable" };
 	const count = (key: string) => progress.byDisposition[key] ?? 0;
 	const planned = progress.total - count("cancelled");
-	if (planned <= 0) return { value: "No Work Items yet" };
+	if (planned <= 0) return { value: "No tasks yet" };
 	const prefix = progress.truncated ? "At least " : "";
 	const open = count("accepted");
 	const proposed = count("proposed");
@@ -227,7 +227,7 @@ function projectProgressCopy(progress: ProjectProgress | undefined): {
 		proposed ? `${proposed} not yet accepted` : null,
 	].filter(Boolean);
 	return {
-		value: `${prefix}${count("completed")} of ${planned} Work Items done`,
+		value: `${prefix}${count("completed")} of ${planned} tasks done`,
 		...(rest.length ? { description: rest.join(" · ") } : {}),
 	};
 }
@@ -326,7 +326,7 @@ function WorkRowActions({
 					</DropdownMenuRadioGroup>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem variant="danger" onClick={() => onCancel(item)}>
-						Cancel Work Item…
+						Cancel task…
 					</DropdownMenuItem>
 				</>
 			) : null}
@@ -452,7 +452,7 @@ export function WorkTable({
 			osApi.workItems.cancel({ id: item.id, reason: "Cancelled from Work" }),
 		onSuccess: async () => {
 			setConfirmOpen(false);
-			toast.success("Work Item cancelled");
+			toast.success("Task cancelled");
 			await refresh();
 		},
 	});
@@ -512,25 +512,25 @@ export function WorkTable({
 				data={[...items]}
 				columns={workColumns(context)}
 				rowKey="id"
-				scrollLabel="Work Items"
+				scrollLabel="Tasks"
 				tableClassName="table-fixed min-w-[64rem]"
 				rowActions={actions}
 				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
 				collectionItem={(item) => (
 					<WorkRow item={item} context={context} actions={actions(item)} />
 				)}
-				collectionLabel="Work Items"
+				collectionLabel="Tasks"
 			/>
 			<ConfirmDialog
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}
-				title="Cancel this Work Item?"
+				title="Cancel this task?"
 				description={
 					cancelling
 						? `“${plainWorkText(cancelling.title)}” stops and leaves the open list. Its runs and history stay on the record.`
 						: ""
 				}
-				confirmLabel="Cancel Work Item"
+				confirmLabel="Cancel task"
 				pendingLabel="Cancelling…"
 				retryLabel="Try again"
 				cancelLabel="Keep it"

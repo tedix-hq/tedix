@@ -87,6 +87,7 @@ individual runs and runtime changes, while permissions stay limited per action.
 
 | Technical term | What you see in Tedix OS | Meaning                                                        |
 | -------------- | ------------------------ | -------------------------------------------------------------- |
+| Work Item      | Task                     | A piece of work with an owner and a result to check.           |
 | Attempt        | Run                      | One recorded try at a task.                                    |
 | Executor       | Who should do this task? | The person, agent, or tool chosen to do the task.              |
 | Dispatcher     | Runner                   | The process that picks up tasks on a connected machine.        |

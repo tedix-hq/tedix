@@ -238,7 +238,7 @@ export function AppCallLogs({
 			{(clipped || traces.data?.truncated) && (
 				<Text role="caption" tone="secondary">
 					{clipped
-						? "Some lines were cut short by the runtime."
+						? "Some lines were shortened."
 						: "Showing the latest lines only."}
 				</Text>
 			)}

@@ -118,7 +118,7 @@ export function AppDetailsForm({
 						)}
 					</FormField>
 
-					<FormField form={form} name="slug" label="Slug">
+					<FormField form={form} name="slug" label="Short name (slug)">
 						{(field, meta) => (
 							<FormInput
 								field={field}

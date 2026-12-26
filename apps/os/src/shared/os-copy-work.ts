@@ -69,7 +69,7 @@ export const WORK_COPY = {
 		owner: "Owner",
 		searchTitle: "Title contains",
 		searchTitlePlaceholder: "Search by title",
-		noMatch: "No Work Items match",
+		noMatch: "No tasks match",
 		unassigned: ATTENTION_COPY.unassigned,
 		ownerUnavailable: "Owner name unavailable",
 		proposed: "Proposed",

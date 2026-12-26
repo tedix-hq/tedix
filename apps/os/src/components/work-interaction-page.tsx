@@ -104,7 +104,7 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 							)}
 						</DetailFact>
 						{request.workItemId ? (
-							<DetailFact label="Work Item">
+							<DetailFact label="Task">
 								<Link
 									variant="record"
 									className="tap-target-y"

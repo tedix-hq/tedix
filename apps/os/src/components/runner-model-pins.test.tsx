@@ -135,7 +135,7 @@ it("keeps typed values when a save fails and explains a malformed Work Item ID",
 			),
 		);
 		const idInput = host.querySelector<HTMLInputElement>(
-			'input[aria-label="Work Item ID"]',
+			'input[aria-label="Task ID"]',
 		);
 		const modelInput = host.querySelector<HTMLInputElement>(
 			'input[aria-label="Model"]',

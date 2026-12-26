@@ -33,14 +33,14 @@ export function RunnerThroughputPanel({
 	return (
 		<Card className="min-w-0">
 			<CardHeader>
-				<CardTitle>Runner throughput</CardTitle>
+				<CardTitle>Task activity by computer</CardTitle>
 			</CardHeader>
 			<CardContent>
 				{machines.length ? (
 					<Table
-						aria-label="Runner throughput"
+						aria-label="Task activity by computer"
 						mobileLayout="stacked"
-						scrollLabel="Runner throughput"
+						scrollLabel="Task activity by computer"
 					>
 						<TableHeader>
 							<TableRow>
@@ -103,7 +103,7 @@ export function RunnerThroughputPanel({
 						</TableBody>
 					</Table>
 				) : (
-					<Text tone="secondary">No runner throughput reported.</Text>
+					<Text tone="secondary">No activity reported yet.</Text>
 				)}
 			</CardContent>
 		</Card>

@@ -91,13 +91,13 @@ export function NewTemplateSetForm({
 	const parsed = parseTemplatesText(text);
 	const nameError = name.trim() ? null : "Enter a name.";
 	const slugError = !effectiveSlug
-		? "Enter a slug."
+		? "Enter a short name."
 		: starters.some(
 					(set) =>
 						set.scope === "organization" &&
 						set.slug.toLowerCase() === effectiveSlug,
 			  )
-			? `A set with the slug “${effectiveSlug}” already exists.`
+			? `A set with the short name “${effectiveSlug}” already exists.`
 			: null;
 	const visibleSlugError = submitted || effectiveSlug ? slugError : null;
 	const starterItems = [
@@ -141,7 +141,7 @@ export function NewTemplateSetForm({
 				)}
 			</div>
 			<div className="grid gap-2">
-				<Label htmlFor={`${id}-slug`}>Slug</Label>
+				<Label htmlFor={`${id}-slug`}>Short name</Label>
 				<Input
 					id={`${id}-slug`}
 					value={slug ?? effectiveSlug}

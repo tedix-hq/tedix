@@ -69,7 +69,7 @@ export function ModeSection({
 					<SectionDescription>
 						Used only by the nightly retune, which reorders the agents in your
 						routing rules. It does not change which agent Tedix picks for a
-						task. Pins on a project or Work Item override it.
+						task. Pins on a project or task override it.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -154,7 +154,7 @@ export function PinsSection({
 				<SectionHeading>
 					<SectionTitle>Pins</SectionTitle>
 					<SectionDescription>
-						A Work Item pin wins over its project's pin, which wins over the
+						A task pin wins over its project's pin, which wins over the
 						organization's mode.
 					</SectionDescription>
 				</SectionHeading>
@@ -162,7 +162,7 @@ export function PinsSection({
 			<SettingsSectionContent className="grid gap-3">
 				{data.pins.length === 0 ? (
 					<Text as="p" tone="secondary">
-						No project or Work Item is pinned.
+						No project or task is pinned.
 					</Text>
 				) : (
 					<Table containerClassName="rounded-lg border border-kumo-line">
@@ -182,7 +182,7 @@ export function PinsSection({
 							{data.pins.map((pin) => (
 								<TableRow key={`${pin.scope}:${pin.scopeId}`}>
 									<TableCell>
-										{pin.scope === "project" ? "Project" : "Work Item"}{" "}
+										{pin.scope === "project" ? "Project" : "Task"}{" "}
 										<strong>{pin.label ?? pin.scopeId}</strong>
 									</TableCell>
 									<TableCell>{ROUTING_MODE_LABELS[pin.mode]}</TableCell>
@@ -234,13 +234,13 @@ export function PinsSection({
 							compact
 							options={[
 								{ value: "project", label: "Project" },
-								{ value: "work_item", label: "Work Item" },
+								{ value: "work_item", label: "Task" },
 							]}
 							value={scope}
 							onValueChange={setScope}
 						/>
 						<Input
-							aria-label={scope === "project" ? "Project ID" : "Work Item ID"}
+							aria-label={scope === "project" ? "Project ID" : "Task ID"}
 							className="min-w-48 flex-1"
 							size="sm"
 							value={scopeId}
@@ -248,7 +248,7 @@ export function PinsSection({
 							placeholder={
 								scope === "project"
 									? "Paste the project ID"
-									: "Paste the Work Item ID"
+									: "Paste the task ID"
 							}
 						/>
 						<SegmentedControl<RoutingMode>

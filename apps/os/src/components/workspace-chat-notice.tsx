@@ -75,7 +75,7 @@ export function WorkspaceChatNotice({ turn }: { turn: ChatTurn }) {
 		...(turn.noticeWorkItemId
 			? [
 					{
-						label: "Open Work Item",
+						label: "Open task",
 						href: `/work/items/${encodeURIComponent(turn.noticeWorkItemId)}`,
 					},
 				]

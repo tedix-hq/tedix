@@ -39,9 +39,9 @@ const LIMITS = [
 	{
 		mode: "mcpScopesMode",
 		list: "mcpScopes",
-		label: "Connected-app scopes",
-		any: "All scopes",
-		listLabel: "Allowed scopes",
+		label: "Connected app permissions",
+		any: "All permissions",
+		listLabel: "Allowed permissions",
 	},
 	{
 		mode: "mcpEndpointsMode",

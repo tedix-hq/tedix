@@ -42,7 +42,7 @@ const HEALTH_SENTENCES: Record<string, (who: string) => string> = {
 	repeated_synthesis_failures: () =>
 		"Home failed several times to write the final answer.",
 	repeated_redrive_failures: () =>
-		"Several attempts to retry the agent run failed.",
+		"The agent couldn’t restart after several tries.",
 };
 
 /**

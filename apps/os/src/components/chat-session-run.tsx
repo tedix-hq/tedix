@@ -214,12 +214,13 @@ function ChildDispatch({ id, parentId }: { id: string; parentId: string }) {
 				<span>
 					{readiness.data?.state === "already_running"
 						? "Running"
-						: "Queued for dispatch"}
+						: "Waiting to start"}
 				</span>
 			)}
 			{queue.isError && child.dispatchState === "held" ? (
 				<span role="alert">
-					Dispatch unconfirmed. Check the linked Work before retrying.
+					Tedix couldn’t confirm whether work started. Check the linked task
+					before trying again.
 				</span>
 			) : null}
 		</div>

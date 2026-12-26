@@ -19,11 +19,9 @@ type RunUsefulness = Awaited<ReturnType<typeof osApi.skills.getRunUsefulness>>;
 const NOT_ASSESSED_REASON: Record<RunUsefulness["reason"], string> = {
 	assessment:
 		"The recorded observations were not enough to say whether the run helped.",
-	unlinked:
-		"This run is not linked to a Work Item, so there is no goal to check.",
+	unlinked: "This run is not linked to a task, so there is no goal to check.",
 	not_terminal: "The run has not finished yet.",
-	no_accepted_outcome:
-		"The linked Work Item has no accepted outcome to compare.",
+	no_accepted_outcome: "The linked task has no accepted outcome to compare.",
 	no_observation:
 		"No one has recorded what this run changed yet, so there is nothing to judge.",
 	evidence_overflow:
@@ -43,12 +41,12 @@ const VERDICT: Record<
 	supports: {
 		label: "Supports the outcome",
 		tone: "done",
-		text: "The recorded observations match the Work Item's accepted outcome.",
+		text: "The recorded observations match the task's accepted outcome.",
 	},
 	contradicts: {
 		label: "Contradicts the outcome",
 		tone: "blocked",
-		text: "The recorded observations do not match the Work Item's accepted outcome.",
+		text: "The recorded observations do not match the task's accepted outcome.",
 	},
 };
 
@@ -118,7 +116,7 @@ export function SkillRunUsefulnessSection({ runId }: { runId: string }) {
 					</SectionTitle>
 					<SectionDescription>
 						An advisory check of what people observed this run change against
-						the Work Item's accepted outcome. It is not proof the run worked.
+						the task's accepted outcome. It is not proof the run worked.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

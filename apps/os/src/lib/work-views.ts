@@ -54,7 +54,7 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	{
 		id: "planned",
 		label: "All work",
-		description: "Every Work Item with status, owner and priority.",
+		description: "Every task with status, owner and priority.",
 		search: { tab: "planned" },
 	},
 	{
@@ -72,7 +72,7 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	{
 		id: "groups",
 		label: "Work groups",
-		description: "Bigger pieces of work that group several Work Items.",
+		description: "Bigger pieces of work that group several tasks.",
 		search: { tab: "planned", plan: "groups" },
 	},
 	{

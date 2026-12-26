@@ -48,7 +48,7 @@ export function PersonalAgentValue() {
 			{!query.isPending && !query.isError && query.data?.length === 0 && (
 				<Empty
 					appearance="quiet"
-					title="No personal agents enrolled"
+					title="No personal agents yet"
 					description="Contributions will appear here when an agent is connected."
 				/>
 			)}

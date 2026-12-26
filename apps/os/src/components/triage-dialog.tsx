@@ -143,7 +143,7 @@ export function TriageDialog({
 								: exit === "decline"
 									? "Declined work is cancelled. Say why, so the person who proposed it can see the reason."
 									: exit === "duplicate"
-										? "Tedix links this proposal to the Work Item that already covers it and cancels the proposal."
+										? "Tedix links this proposal to the task that already covers it and cancels the proposal."
 										: "A snoozed proposal leaves these lists and comes back on its own."}
 						</DialogDescription>
 					</DialogHeader>
@@ -213,7 +213,7 @@ export function TriageDialog({
 					) : null}
 					{exit === "duplicate" ? (
 						<>
-							<Field label="Find the Work Item that already covers this">
+							<Field label="Find the task that already covers this">
 								{(id) => (
 									<Input
 										id={id}
@@ -228,7 +228,7 @@ export function TriageDialog({
 								)}
 							</Field>
 							{needle.length >= 3 && matches.isSuccess && !originals.length ? (
-								<Text tone="secondary">No other Work Item matches.</Text>
+								<Text tone="secondary">No other task matches.</Text>
 							) : null}
 							{matches.isError ? (
 								<Text tone="error">

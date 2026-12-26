@@ -100,7 +100,7 @@ export function WorkItemPage({
 	const principalNames = useWorkPrincipalNames(item?.orgId);
 	const latestAttempts = useQuery(workItemAttemptsQueryOptions(itemId));
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
-	useDocumentTitle(item ? `${item.title} · Work` : "Work Item");
+	useDocumentTitle(item ? `${item.title} · Work` : "Task");
 	useWorkItemWebMcpTools(itemId);
 
 	// Ledger failures must not prevent the task itself from appearing.
@@ -109,7 +109,7 @@ export function WorkItemPage({
 		return (
 			<DetailLayout
 				back={<WorkItemBack />}
-				error={<DetailUnavailable resource="Work Item" error={detail.error} />}
+				error={<DetailUnavailable resource="Task" error={detail.error} />}
 			/>
 		);
 
@@ -209,7 +209,7 @@ export function WorkItemPage({
 				</>
 			}
 			actions={primaryAction}
-			menuLabel="More Work Item actions"
+			menuLabel="More task actions"
 			menu={
 				<>
 					<DropdownMenuItem
@@ -223,15 +223,15 @@ export function WorkItemPage({
 						{OS_COPY.work.copyLink}
 					</DropdownMenuItem>
 					<DropdownMenuItem
-						onClick={() => void copyWithToast(item.id, "Work Item ID copied")}
+						onClick={() => void copyWithToast(item.id, "Task ID copied")}
 					>
-						Copy Work Item ID
+						Copy task ID
 					</DropdownMenuItem>
 				</>
 			}
 			tabs={
 				<KumoTabs
-					aria-label="Work Item sections"
+					aria-label="Task sections"
 					variant="underline"
 					value={tab}
 					onValueChange={(value) => onTabChange?.(value as WorkItemTab)}
@@ -250,7 +250,7 @@ export function WorkItemPage({
 					latestAttempt={latestAttempt}
 				/>
 			}
-			summaryLabel="Work Item summary"
+			summaryLabel="Task summary"
 		>
 			{tab === "overview" ? (
 				<WorkItemOverview

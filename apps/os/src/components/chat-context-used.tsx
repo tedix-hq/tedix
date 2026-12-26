@@ -101,7 +101,7 @@ export function contextUsedItems(
 				}
 			: { label: "History compaction", value: "Not applied" },
 		nonEmptyString(metadata?.workItemId)
-			? { label: "Work Item", value: nonEmptyString(metadata?.workItemId)! }
+			? { label: "Task", value: nonEmptyString(metadata?.workItemId)! }
 			: null,
 	];
 	return items.filter((item): item is ContextUsedItem => item !== null);

@@ -17,14 +17,14 @@ const COPY: Record<
 		button: "Close",
 		title: "Close this Work?",
 		description:
-			"The Work is completed with the latest hand-in as it is. Your reason is saved in Work activity.",
+			"This completes the task with the result as submitted. Your reason appears in the activity log.",
 		pending: "Closing…",
 	},
 	recheck: {
 		button: "Request another Check",
 		title: "Request another Check?",
 		description:
-			"One more independent Check judges the latest hand-in. Your reason is saved in Work activity.",
+			"Another reviewer will check the latest result. Your reason appears in the activity log.",
 		pending: "Requesting…",
 	},
 };

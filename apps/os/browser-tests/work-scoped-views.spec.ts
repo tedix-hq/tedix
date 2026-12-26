@@ -199,7 +199,7 @@ try {
 			throw error;
 		}
 		await page.getByRole("option", { name: "Launch delivery" }).click();
-		await visible("7 Work Items");
+		await visible("7 tasks");
 		await visible("Launch — booking moved");
 		await absent("Private moved work");
 		await absent("Maintenance moved");
@@ -213,11 +213,11 @@ try {
 		await absent("Maintenance — proposed");
 		console.log("In progress and Needs you verified");
 		await tab(/^Done/).click();
-		await visible("3 Work Items");
+		await visible("3 tasks");
 		await visible("Launch — accessibility");
 		await absent("Private completed moved work");
 		await page.getByRole("searchbox", { name: "Title contains" }).fill("moved");
-		await visible("2 Work Items");
+		await visible("2 tasks");
 		await absent("Launch — accessibility");
 		await page
 			.getByText(/^Verified /)
@@ -279,12 +279,12 @@ try {
 		await open(`${server.origin}${startPath}`);
 		await page.getByRole("button", { name: "Views", exact: true }).click();
 		await savedView.click();
-		await visible("2 Work Items");
+		await visible("2 tasks");
 		await tab(/^In progress 1$/).click();
 		await visible("Launch — booking moved");
 		await absent("Launch — mobile blocked");
 		await open(sharedUrl);
-		await visible("2 Work Items");
+		await visible("2 tasks");
 		await absent("Private completed moved work");
 		if (process.env.WORK_VIEW_PROOF_PATH)
 			await page.screenshot({ path: process.env.WORK_VIEW_PROOF_PATH });

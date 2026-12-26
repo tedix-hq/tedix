@@ -31,10 +31,10 @@ import { ApprovalRequestError } from "./work-operations-shared";
 
 const approvalProposalSchema = z
 	.object({
-		workItemId: z.string().trim().min(1, "Choose a Work Item."),
+		workItemId: z.string().trim().min(1, "Choose a task."),
 		workItemVersion: z
 			.string()
-			.regex(/^\d+$/, "Enter a valid Work Item version.")
+			.regex(/^\d+$/, "Enter a valid task version.")
 			.transform(Number)
 			.refine((value) => value >= 1, "Version must be at least 1."),
 		proposalJson: z.string().refine((value) => {
@@ -139,7 +139,7 @@ export function WorkStartApprovalRequestForm({
 	return (
 		<ResponsiveFormSurface
 			collapse="always"
-			title="Ask someone to approve a Work Item"
+			title="Ask someone to approve a task"
 			description="Send a new approval request to another person or tedi."
 			mobileDescription="Send a new approval request to another person or tedi."
 			mobileOpen={mobileProposalOpen}
@@ -153,11 +153,11 @@ export function WorkStartApprovalRequestForm({
 					void form.handleSubmit();
 				}}
 			>
-				<FormField form={form} name="workItemId" label="Work Item">
+				<FormField form={form} name="workItemId" label="Task">
 					{(field) => (
 						<FormPicker
 							field={field}
-							label="Choose a Work Item"
+							label="Choose a task"
 							options={workItemPicker.options}
 							status={workItemPicker.status}
 							onRetry={workItemPicker.retry}
@@ -238,7 +238,7 @@ export function WorkStartApprovalRequestForm({
 							<FormField
 								form={form}
 								name="workItemVersion"
-								label="Work Item version"
+								label="Task version"
 							>
 								{(field, meta) => <FormInput field={field} {...meta} />}
 							</FormField>

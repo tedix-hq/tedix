@@ -115,7 +115,7 @@ export const ACTIVITY_COPY = {
 				`${target}: ${label}${times > 1 ? `, ${times} times` : ""}`,
 			stalledTimes: (times: number) => `${times} times`,
 			stalledLastReport: (report: string) => `Last report: ${report}`,
-			stalledOpenWork: "Open Work Item",
+			stalledOpenWork: "Open task",
 			stalledOpenSource: "Open",
 			stalledShow: (count: number) => `Show all ${count} records`,
 			stalledHide: "Hide the records",

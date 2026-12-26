@@ -81,7 +81,7 @@ export function WorkDashboardAreas({
 			)}
 			{readyTruncated && (
 				<Text role="caption" tone="secondary">
-					Ready counts cover the first 500 accepted Work Items.
+					Ready counts cover the first 500 accepted tasks.
 				</Text>
 			)}
 			<Table aria-labelledby="dash-areas" scrollLabel="Area counts">

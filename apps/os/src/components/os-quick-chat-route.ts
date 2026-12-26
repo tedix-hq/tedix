@@ -71,10 +71,10 @@ const routeDescriptions: Record<
 > = {
 	"workspace-detail": {
 		title: "Workspace",
-		description: "A workspace's chat and workpiece canvas.",
+		description: "Chat and open files in a workspace.",
 	},
 	"work-item-detail": {
-		title: "Work Item",
+		title: "Task",
 		description:
 			"A selected task’s outcome, runs, supporting records, and history.",
 	},

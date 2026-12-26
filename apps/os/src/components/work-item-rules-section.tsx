@@ -25,8 +25,7 @@ export function WorkItemRulesSection({ itemId }: { itemId: string }) {
 				<SectionHeading>
 					<SectionTitle>Incident rules</SectionTitle>
 					<SectionDescription>
-						Matches the Work Item title, description, accepted outcome, and
-						kind.
+						Matches the task title, description, accepted outcome, and kind.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -41,7 +40,7 @@ export function WorkItemRulesSection({ itemId }: { itemId: string }) {
 				/>
 			) : matches.data.rules.length === 0 ? (
 				<Text as="p" tone="secondary">
-					No incident rules match this Work Item.
+					No incident rules match this task.
 				</Text>
 			) : (
 				<Collection

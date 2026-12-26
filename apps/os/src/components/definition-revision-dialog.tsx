@@ -78,7 +78,7 @@ type Current = {
 };
 
 type DefinitionRevisionFormProps = {
-	noun: "policy pack" | "runtime profile";
+	noun: "policy pack" | "agent settings profile";
 	bodyLabel: string;
 	current?: Current;
 	submit: (draft: DefinitionDraft) => Promise<unknown>;

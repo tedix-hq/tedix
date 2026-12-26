@@ -133,8 +133,8 @@ export function CellEditorDialog({
 							: "Edit model"}
 					</DialogTitle>
 					<DialogDescription>
-						{TIER_DESCRIPTIONS[tier]}. Saving creates a new runner policy
-						revision.
+						{TIER_DESCRIPTIONS[tier]}. Saving creates a new version of these
+						settings.
 					</DialogDescription>
 				</DialogHeader>
 

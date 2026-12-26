@@ -20,20 +20,18 @@ try {
 			exact: true,
 		});
 		await progress.getByText("No Work linked yet").waitFor();
-		await page.getByRole("heading", { name: "Work Item timeline" }).waitFor();
+		await page.getByRole("heading", { name: "Task timeline" }).waitFor();
 
-		await sections.getByRole("tab", { name: /^Work Items/ }).click();
-		await page.getByRole("button", { name: "Add a Work Item" }).click();
-		const attach = page.getByRole("dialog", { name: "Add a Work Item" });
-		await attach.getByLabel("Choose a Work Item", { exact: true }).click();
+		await sections.getByRole("tab", { name: /^Tasks/ }).click();
+		await page.getByRole("button", { name: "Add a task" }).click();
+		const attach = page.getByRole("dialog", { name: "Add a task" });
+		await attach.getByLabel("Choose a task", { exact: true }).click();
 		await page.getByRole("option", { name: item.title, exact: true }).click();
 		const rationale = "Tracks the work group’s delivery";
 		await attach
 			.getByRole("textbox", { name: "Why it belongs here (optional)" })
 			.fill(rationale);
-		await attach
-			.getByRole("button", { name: "Add Work Item", exact: true })
-			.click();
+		await attach.getByRole("button", { name: "Add task", exact: true }).click();
 		await attach.waitFor({ state: "hidden" });
 		const table = page.getByRole("table");
 		const row = table.getByRole("row").filter({ hasText: rationale });
@@ -41,7 +39,7 @@ try {
 
 		await sections.getByRole("tab", { name: "Overview" }).click();
 		await progress.getByText(/of 1 finished/).waitFor();
-		await sections.getByRole("tab", { name: /^Work Items/ }).click();
+		await sections.getByRole("tab", { name: /^Tasks/ }).click();
 		await row
 			.getByRole("button", { name: `Actions for ${item.title}` })
 			.click();
@@ -54,7 +52,7 @@ try {
 		await remove.getByRole("button", { name: "Remove", exact: true }).click();
 		await remove.waitFor({ state: "hidden" });
 		await page
-			.getByText("No Work Items yet", { exact: true })
+			.getByText("No tasks yet", { exact: true })
 			.filter({ visible: true })
 			.waitFor();
 	} finally {

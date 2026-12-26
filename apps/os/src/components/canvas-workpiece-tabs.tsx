@@ -169,7 +169,7 @@ export function CanvasWorkpieceTabs({
 			className="canvas-workpiece-tabs data-[orientation=horizontal]:flex-row"
 		>
 			<TabsList
-				aria-label="Open workpieces"
+				aria-label="Open tabs"
 				variant="filter"
 				activateOnFocus
 				onKeyDown={onListKeyDown}
@@ -215,7 +215,7 @@ export function CanvasWorkpieceTabs({
 					const accessibleName =
 						doc.type === "repository"
 							? `${title} (tab ${index + 1})`
-							: `${title ?? "Workpiece"} (${kindLabel}, ${doc.id})`;
+							: `${title ?? "Untitled"} (${kindLabel}, ${doc.id})`;
 					const selected = key === selectedKey;
 					// An output shown inside a gadget answers to the gadget's key too.
 					const inFile = [
@@ -282,7 +282,7 @@ export function CanvasWorkpieceTabs({
 								<WithTooltip
 									label={
 										<span className="flex items-center gap-2">
-											{title ?? "Workpiece"}
+											{title ?? "Untitled"}
 											{index < 9 && (
 												<Kbd>{workspaceShortcutLabel(String(index + 1))}</Kbd>
 											)}
@@ -338,7 +338,7 @@ export function CanvasWorkpieceTabs({
 													renameItem ? () => setRenamingKey(key) : undefined
 												}
 											>
-												{title ?? "Workpiece"}
+												{title ?? "Untitled"}
 											</span>
 										)}
 										<FilePresenceAvatars

@@ -80,9 +80,7 @@ it("retries a failed duplicate search with the same input", async () => {
 			});
 		});
 		await vi.waitFor(() =>
-			expect(document.body.textContent).toContain(
-				"No other Work Item matches.",
-			),
+			expect(document.body.textContent).toContain("No other task matches."),
 		);
 		expect(retryButton()).toBeUndefined();
 	} finally {

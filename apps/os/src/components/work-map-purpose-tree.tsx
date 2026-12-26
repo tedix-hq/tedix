@@ -125,7 +125,7 @@ export function WorkMapPurposeTree({
 		<section aria-labelledby="work-map-purpose" className="grid gap-3">
 			<SectionTitle id="work-map-purpose">Purpose and progress</SectionTitle>
 			{graph.rootCount === 0 ? (
-				<Text tone="secondary">No open Work Items have subtasks.</Text>
+				<Text tone="secondary">No open tasks have subtasks.</Text>
 			) : (
 				purposes.map(({ key, label, epics }) => (
 					<div key={key} className="grid gap-2">

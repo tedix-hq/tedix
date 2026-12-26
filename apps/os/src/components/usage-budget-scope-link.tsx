@@ -22,7 +22,7 @@ export function BudgetScopeLink({
 	if (scopeType === "work_item")
 		return (
 			<Link variant="record" href={`/work/items/${scopeId}`}>
-				{work.data?.workItem.title || "Work Item"}
+				{work.data?.workItem.title || "Task"}
 			</Link>
 		);
 	const href =

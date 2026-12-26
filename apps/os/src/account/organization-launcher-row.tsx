@@ -194,7 +194,7 @@ export function OrganizationLauncherRow({
 			)}
 			{disabled ? (
 				<div className="flex items-center gap-0.5">
-					<Badge variant="secondary">Provisioning</Badge>
+					<Badge variant="secondary">Setting up</Badge>
 				</div>
 			) : secondarySurfaces.length > 0 ? (
 				<div className="flex items-center gap-0.5 transition-opacity motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/row:opacity-100 pointer-fine:group-hover/row:opacity-100">

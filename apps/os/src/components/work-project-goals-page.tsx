@@ -157,13 +157,13 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 				isEmpty={offset === 0 && items.data?.data.length === 0}
 				empty={
 					<WorkEmpty
-						title="No Work Items in this project"
-						description="Add a Work Item when an outcome is ready to be worked on."
+						title="No tasks in this project"
+						description="Add a task when an outcome is ready to be worked on."
 					/>
 				}
 			>
 				{items.isPending ? (
-					<WorkListSkeleton label="Loading project Work Items" />
+					<WorkListSkeleton label="Loading project tasks" />
 				) : items.data ? (
 					<WorkItemsTable
 						items={items.data.data}

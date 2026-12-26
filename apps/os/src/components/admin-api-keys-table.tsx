@@ -207,7 +207,7 @@ export function apiKeyColumns(
 			accessor: (row) => <ApiKeyStatusCell apiKey={row} />,
 		},
 		{
-			header: "Scopes",
+			header: "Permissions",
 			accessor: (row) => <ApiKeyScopesCell apiKey={row} />,
 		},
 		{

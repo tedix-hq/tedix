@@ -41,7 +41,7 @@ export function SkillRunPauseResume({
 }
 
 const STEP_KIND_LABELS: Record<SkillWorkflowStep["kind"], string> = {
-	attempt: "Attempt",
+	attempt: "Run",
 	rollback: "Rollback",
 	tool_call: "Tool call",
 	sleep: "Sleep",

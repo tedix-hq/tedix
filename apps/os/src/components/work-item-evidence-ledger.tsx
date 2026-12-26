@@ -114,8 +114,8 @@ function evidenceTrustLabel(reference: {
 	if (reference.status !== "available") return "Source access unavailable";
 	if (reference.kind === "output_revision") return "Exact output revision";
 	if (reference.bundleDigestKind === "manifest")
-		return "Saved artifact · manifest digest";
-	return "Saved artifact";
+		return "Saved result · verification hash";
+	return "Saved result";
 }
 
 function EvidenceTrustBadge({

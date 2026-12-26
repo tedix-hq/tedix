@@ -65,22 +65,22 @@ export function EpicTimeline({ waves }: { waves: readonly WorkWave[] }) {
 	);
 	const now = useNow(ongoing, 60_000);
 	return (
-		<PageSection aria-label="Work Item timeline">
+		<PageSection aria-label="Task timeline">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Work Item timeline</SectionTitle>
+					<SectionTitle>Task timeline</SectionTitle>
 				</SectionHeading>
 			</SectionHeader>
 			{waves.some((wave) => wave.startedAt) ? (
 				<WaveChart
 					waves={waves}
 					now={ongoing ? now : 0}
-					label="Work Item timelines"
+					label="Task timelines"
 					formatDate={formatDate}
 				/>
 			) : (
 				<Text tone="secondary">
-					The timeline shows linked Work Items once they start.
+					The timeline shows linked tasks once they start.
 				</Text>
 			)}
 		</PageSection>

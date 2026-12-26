@@ -53,7 +53,7 @@ it("opens the actions of an open task", async () => {
 				?.click(),
 		);
 		expect(document.body.textContent).toContain("Change priority");
-		expect(document.body.textContent).toContain("Cancel Work Item");
+		expect(document.body.textContent).toContain("Cancel task");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

@@ -42,13 +42,13 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 const HEALTH_FIELDS = [
 	[
 		"staleAfterMinutes",
-		"Runner quiet time (minutes)",
-		"Alert when Work is waiting and a runner pickup or Work tracker update is overdue. The default is 45 minutes.",
+		"Minutes before a delay alert",
+		"Alert me when work is waiting and no agent has picked it up or reported progress within this time. The default is 45 minutes.",
 	],
 	[
 		"reportStaleAfterSeconds",
-		"Runner heartbeat grace (seconds)",
-		"Show runner status as unknown after this long without a fresh report. Default: 300.",
+		"Seconds before status becomes unknown",
+		"If an agent hasn’t checked in within this time, Tedix shows its status as unknown. The default is 300 seconds.",
 	],
 	[
 		"alarmIntervalMinutes",
@@ -304,7 +304,9 @@ export function OrganizationProfileForm({
 					</FormField>
 
 					<Collapsible>
-						<CollapsibleDefaultTrigger>Runner alerts</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultTrigger>
+							Work delay alerts
+						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>
 							<div className="grid gap-4 py-2">
 								{HEALTH_FIELDS.map(([name, label, description]) => (

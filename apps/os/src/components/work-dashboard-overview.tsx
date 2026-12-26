@@ -89,7 +89,7 @@ export function CapabilityBlockers({
 	return (
 		<PageSection aria-labelledby="dash-capability-blockers">
 			<SectionTitle id="dash-capability-blockers">
-				Capabilities blocking coding Work
+				What’s blocking coding tasks
 			</SectionTitle>
 			{(agentChoice || truncated) && (
 				<Text role="caption" tone="secondary">

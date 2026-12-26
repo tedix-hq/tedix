@@ -272,8 +272,8 @@ export function WorkRecordedOutcome({
 }
 
 const ROUTING_MODE_SOURCE_COPY: Record<RoutingModeSource, string> = {
-	work_item: "pinned on this Work Item",
-	project: "pinned on this Work Item's project",
+	work_item: "pinned on this task",
+	project: "pinned on this task's project",
 	organization: "set for the organization",
 	default: "the default, because nothing is set",
 };
@@ -320,7 +320,7 @@ export function WorkItemRoutingMode({ itemId }: { itemId: string }) {
 			</div>
 			{pinned ? (
 				<Text as="p" tone="secondary">
-					This Work Item ignores its project's pin and the organization's mode.
+					This task ignores its project's pin and the organization's mode.
 				</Text>
 			) : null}
 		</section>

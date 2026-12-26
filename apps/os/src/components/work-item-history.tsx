@@ -53,7 +53,7 @@ export function WorkHistory({
 	return (
 		<SectionCollection
 			title="History"
-			description="Lifecycle changes recorded for this Work Item, newest first."
+			description="Lifecycle changes recorded for this task, newest first."
 			empty="No lifecycle events recorded."
 		>
 			{events.length

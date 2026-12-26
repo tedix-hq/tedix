@@ -16,7 +16,11 @@ import {
 	type WorkHomeSearch,
 	workTitleFilter,
 } from "@/lib/work-home-search";
-import { NEEDS_YOU_LABELS, type useNeedsYouList } from "./use-needs-you-list";
+import {
+	NEEDS_YOU_LABELS,
+	TYPE_LABELS,
+	type useNeedsYouList,
+} from "./use-needs-you-list";
 import type { useInProgress } from "./work-in-progress";
 import { progressViewRows } from "./work-in-progress-rows";
 import { WorkProjectFilter } from "./work-items-filters";
@@ -151,10 +155,19 @@ export function WorkRightNow({
 	const needsYouDetail =
 		// Kinds load one by one, so the split waits for the whole count.
 		NEEDS_YOU_TYPES.filter((type) => needsYouCount && needsYou.counts[type] > 0)
-			.map(
-				(type) =>
-					`${formatCount(needsYou.counts[type])} ${NEEDS_YOU_LABELS[type].toLowerCase()}`,
-			)
+			.map((type) => {
+				const count = needsYou.counts[type];
+				const label =
+					type === "proposed"
+						? count === 1
+							? "proposal"
+							: "proposals"
+						: (count === 1
+								? TYPE_LABELS[type]
+								: NEEDS_YOU_LABELS[type]
+							).toLowerCase();
+				return `${formatCount(count)} ${label}`;
+			})
 			.join(" · ") || "Decisions, approvals and questions";
 
 	const scope: WorkHomeSearch = {
@@ -256,7 +269,7 @@ export function WorkRightNow({
 				/>
 				<CountLink
 					label="Stuck"
-					detail="Stopped and need someone to act"
+					detail="Waiting for someone to step in"
 					count={count("stuck")}
 					color={SEGMENTS[1]!.color}
 					href={progressHref("stuck")}

@@ -117,7 +117,7 @@ function OwnerSettings({ organizationId }: { organizationId: string }) {
 			let setting = null;
 			if (action === "save") {
 				if (!selectedWork || !account?.connectionInstanceId || !tediId)
-					throw new Error("Choose a Work Item, tedi and account.");
+					throw new Error("Choose a task, tedi and account.");
 				setting = WorkGmailDraftSettingSchema.parse({
 					workItemId: selectedWork.id,
 					tediId,
@@ -216,7 +216,7 @@ function OwnerSettings({ organizationId }: { organizationId: string }) {
 				</Button>
 				<KumoSelect
 					className="type-tedix-body"
-					label="Work Item"
+					label="Task"
 					placeholder="Choose accepted Work"
 					value={workId || null}
 					items={items.map((item) => ({ value: item.id, label: item.title }))}
@@ -229,8 +229,7 @@ function OwnerSettings({ organizationId }: { organizationId: string }) {
 					(selectedWork.accountableOwnerType !== "user" ||
 						!selectedWork.accountableOwnerId) && (
 						<p>
-							This Work Item needs a human owner before its tedi can request a
-							draft.
+							This task needs a human owner before its tedi can request a draft.
 						</p>
 					)}
 				{work.hasNextPage && (
@@ -240,7 +239,7 @@ function OwnerSettings({ organizationId }: { organizationId: string }) {
 						disabled={work.isFetchingNextPage}
 						onClick={() => void work.fetchNextPage()}
 					>
-						More Work Items
+						More tasks
 					</Button>
 				)}
 				<KumoSelect

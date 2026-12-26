@@ -120,7 +120,7 @@ export function CanvasRepositoryWorkpiece({
 			>
 				<section
 					className="grid min-w-0 gap-3 p-4"
-					aria-label="Repository workpiece"
+					aria-label="Repository view"
 				>
 					<Text>{work.data.workItem.title}</Text>
 					<Link href={`/work/items/${workItemId}`}>Open Work</Link>

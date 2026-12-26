@@ -53,7 +53,9 @@ export const apiKeyFormSchema = z.object({
 	name: z.string().trim().min(1, "Enter a key name."),
 	description: z.string().trim(),
 	environment: z.enum(["test", "live"]),
-	scopes: z.array(z.custom<ApiKeyScope>()).min(1, "Select at least one scope."),
+	scopes: z
+		.array(z.custom<ApiKeyScope>())
+		.min(1, "Choose at least one permission."),
 	expirationDate: z.date().optional(),
 	ipAllowlist: z.array(z.string()),
 	rotationScheduleDays: z
@@ -250,14 +252,15 @@ function CreateKeyScopeFields({
 }) {
 	return (
 		<Checkbox.Group
-			legend="Scopes"
+			legend="Permissions"
 			className="gap-2"
 			controlFirst
 			value={scopes}
 			onValueChange={(values) => onChange(values as ApiKeyScope[])}
 		>
 			<Text role="label" tone="secondary">
-				Grant only what this key needs. A key with no scope can call nothing.
+				Choose only the permissions this key needs. Without them, the key can’t
+				do anything.
 			</Text>
 			<Surface className="max-h-64 space-y-3 overflow-y-auto p-3">
 				{scopeGroups.map(({ group, scopes }) => (

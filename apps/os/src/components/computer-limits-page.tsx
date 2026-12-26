@@ -128,18 +128,18 @@ function LimitHolders({
 			))}
 			{!details.holders.length && activeReserved > 0 ? (
 				<Text as="p" role="label" tone="secondary">
-					In use, but the Work Item using it could not be found.
+					In use, but the task using it could not be found.
 				</Text>
 			) : null}
 			{details.holdersTruncated ? (
 				<Text as="p" role="label" tone="secondary">
-					More Work Items are using this than are listed here.
+					More tasks are using this than are listed here.
 				</Text>
 			) : null}
 			{activeReserved ? (
 				<Text as="p" role="label" tone="secondary">
-					To use this too, open the Work Item above and coordinate, or wait
-					until it is free and start your work again.
+					To use this too, open the task above and coordinate, or wait until it
+					is free and start your work again.
 				</Text>
 			) : null}
 		</div>

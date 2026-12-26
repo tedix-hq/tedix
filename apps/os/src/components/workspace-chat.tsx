@@ -428,7 +428,7 @@ export function WorkspaceChat({
 						? (offerId, doneWhen, projectId) => {
 								if (!client.trackWork(offerId, doneWhen, projectId))
 									toast.error(
-										"Chat disconnected before the Work Item could be tracked.",
+										"Chat disconnected before the task could be tracked.",
 									);
 							}
 						: undefined

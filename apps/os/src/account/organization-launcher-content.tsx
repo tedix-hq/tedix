@@ -185,7 +185,9 @@ export function OrganizationLauncherContent({
 							<MagnifyingGlass />
 						</EmptyMedia>
 						<EmptyTitle>No matching organization</EmptyTitle>
-						<EmptyDescription>Try another name or slug.</EmptyDescription>
+						<EmptyDescription>
+							Try another name or web address.
+						</EmptyDescription>
 					</EmptyHeader>
 					<EmptyContent>
 						<Button size="sm" variant="secondary" onClick={() => setQuery("")}>

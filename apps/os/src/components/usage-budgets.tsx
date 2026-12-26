@@ -229,7 +229,7 @@ export function UsageBudgets() {
 									<SelectItem value="organization">Organization</SelectItem>
 									<SelectItem value="project">Project</SelectItem>
 									<SelectItem value="case">Work group</SelectItem>
-									<SelectItem value="work_item">Work Item</SelectItem>
+									<SelectItem value="work_item">Task</SelectItem>
 								</FormSelect>
 							)}
 						</FormField>
@@ -242,7 +242,7 @@ export function UsageBudgets() {
 										? "Project"
 										: scopeType === "case"
 											? "Work group"
-											: "Work Item"
+											: "Task"
 								}
 							>
 								{(field) =>

@@ -116,7 +116,7 @@ export function TediLifecycleSettings({
 	} = useStepUpAuth({
 		title: "Confirm access-key rotation",
 		description:
-			"Rotating replaces the tedi identity credential and requests a runtime configuration refresh.",
+			"This replaces the tedi’s access key and asks it to reload its settings.",
 		onFailure: (message) => toast.error(message),
 	});
 	const rotateAccessKey = useMutation({
@@ -156,7 +156,7 @@ export function TediLifecycleSettings({
 					requireRotateStepUp((token) => rotateAccessKey.mutate(token))
 				}
 			>
-				Rotate identity access key
+				Replace access key
 			</Button>
 			<Button
 				variant="outline"

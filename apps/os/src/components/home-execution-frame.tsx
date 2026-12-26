@@ -112,7 +112,7 @@ export function HomeExecutionFrame({
 						<DropdownMenuLinkItem
 							render={<Link href={`/work/items/${workItemId}`} />}
 						>
-							Open Work Item
+							Open task
 						</DropdownMenuLinkItem>
 					) : null}
 					<DropdownMenuItem

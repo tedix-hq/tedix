@@ -177,7 +177,7 @@ export function approvalHistoryEntries(
 						}
 					: workItemId
 						? {
-								label: "Open Work Item",
+								label: "Open task",
 								to: `/work/items/${encodeURIComponent(workItemId)}`,
 							}
 						: null,

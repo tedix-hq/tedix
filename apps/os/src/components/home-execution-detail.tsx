@@ -350,7 +350,7 @@ export function HomeExecutionDetailView({
 						/>
 					) : null}
 					{workItemId ? (
-						<EvidenceRow title="Work Item">
+						<EvidenceRow title="Task">
 							<CopyableId value={workItemId} />
 						</EvidenceRow>
 					) : null}
@@ -386,7 +386,7 @@ export function HomeExecutionDetailView({
 						<SectionHeading>
 							<SectionTitle>Work handed to other agents</SectionTitle>
 							<SectionDescription>
-								Select one to see its answer, tools, and artifacts.
+								Select a run to see its answer, tools and saved results.
 							</SectionDescription>
 						</SectionHeading>
 					</SectionHeader>
@@ -419,7 +419,7 @@ export function HomeExecutionDetailView({
 											href={`/work/items/${branch.workItemId}`}
 											className="type-tedix-control"
 										>
-											Work Item
+											Task
 										</Link>
 									) : null}
 									{onSelectBranch ? (
@@ -540,8 +540,8 @@ export function HomeExecutionDetailView({
 						<FactId value={run.id} label="run ID" />
 					</DetailFact>
 					{workItemId ? (
-						<DetailFact label="Work Item">
-							<Link href={`/work/items/${workItemId}`}>Open Work Item</Link>
+						<DetailFact label="Task">
+							<Link href={`/work/items/${workItemId}`}>Open task</Link>
 						</DetailFact>
 					) : null}
 					{facts.map((fact) => (

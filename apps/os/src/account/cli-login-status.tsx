@@ -32,7 +32,7 @@ export function CliLoginPreparing() {
 			kind="cli"
 			eyebrow="TEDIX CLI"
 			title="Preparing your organization"
-			description="Tedix Identity is checking your account and organization memberships."
+			description="Checking your account and the organizations you belong to."
 			loading
 		>
 			<LoadingArea className="h-24" label="Preparing your organization" />

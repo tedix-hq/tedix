@@ -134,7 +134,7 @@ export function WorkCaseStage({
 					<SectionHeading>
 						<SectionTitle>Stage</SectionTitle>
 						<SectionDescription>
-							Work Items keep their own status when a work group closes.
+							Tasks keep their own status when a work group closes.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>

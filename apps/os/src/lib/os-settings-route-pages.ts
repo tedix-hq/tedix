@@ -43,7 +43,7 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-runtime-profiles",
 		path: "/admin/runtime-profiles",
-		label: "Runtime profiles",
+		label: "Agent settings profiles",
 		parentId: "admin",
 		palette: true,
 		settings: true,

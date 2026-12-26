@@ -34,13 +34,13 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 	return (
 		<PageSection aria-labelledby="handed-in-title">
 			<SectionTitle id="handed-in-title">
-				Work handed in for your approval
+				Results awaiting your approval
 			</SectionTitle>
 			<Collection aria-labelledby="handed-in-title">
 				{rows.map((item) => (
 					<li className="grid gap-3 p-4" data-approval-card="" key={item.id}>
 						<SectionActions>
-							<Badge variant="secondary">Handed in · Awaiting approval</Badge>
+							<Badge variant="secondary">Waiting for approval</Badge>
 							{item.reviewDueAt ? (
 								<Badge
 									title={`Due ${absoluteTime(item.reviewDueAt)}`}

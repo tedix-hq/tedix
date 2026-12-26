@@ -102,7 +102,7 @@ function ApprovalHistoryRequests() {
 			) : (
 				<ol
 					className="m-0 grid list-none gap-2 p-0"
-					aria-label="Past runtime approval requests"
+					aria-label="Past requests for approval"
 				>
 					{query.data.data.map((approval) => (
 						<Surface

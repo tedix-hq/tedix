@@ -130,7 +130,7 @@ export function LinkedWorkCard({
 			}
 			status={state}
 			attention={Boolean(card.waiting || status?.state === "blocked")}
-			aria-label="Linked Work Item"
+			aria-label="Linked task"
 		>
 			<div className="grid gap-1">
 				{status || attemptId ? (
@@ -278,8 +278,8 @@ export function WorkOfferCard({
 				</Text>
 			) : projects.length === 0 ? (
 				<Text role="caption">
-					You don’t have permission to create Work Items in this workspace’s
-					linked projects.
+					You don’t have permission to create tasks in this workspace’s linked
+					projects.
 				</Text>
 			) : (
 				<form
@@ -309,7 +309,7 @@ export function WorkOfferCard({
 						size="sm"
 						disabled={!onTrack || !doneWhen.trim() || !projectId}
 					>
-						Create Work Item
+						Create task
 					</Button>
 				</form>
 			)}

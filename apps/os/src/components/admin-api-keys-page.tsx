@@ -139,7 +139,7 @@ export function AdminApiKeysPage({
 	return (
 		<PageShell
 			title="API keys"
-			description="Keys let your scripts and services use the Tedix API for this organization. Each key sees only what its scopes allow."
+			description="API keys let scripts and services use Tedix on behalf of this organization. You choose what each key can do."
 		>
 			{context.isPending ? (
 				<ApiKeysPanelPending />
@@ -266,8 +266,7 @@ function AdminApiKeysBody({
 		tenantId: descopeTenantId,
 		title: "Confirm your identity",
 		localTitle: "Rotate this API key?",
-		description:
-			"Rotating an API key issues a new live credential. Please re-authenticate to continue.",
+		description: "Sign in again to create a replacement API key.",
 		onFailure: (message) => setActionFailure(message),
 		// A step-up flow that redirects loses this component. The key id rides
 		// the round trip in sessionStorage so the rotation still happens.

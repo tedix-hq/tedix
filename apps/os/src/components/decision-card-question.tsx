@@ -112,7 +112,7 @@ export function DecisionCardQuestion({
 			{ownershipRoute &&
 				(canRespond && effectiveState === "open" && request.workItemId ? (
 					<Link href={`/work/items/${request.workItemId}`}>
-						Open Work Item to choose an owner
+						Open task to choose an owner
 					</Link>
 				) : (
 					<p role="status">

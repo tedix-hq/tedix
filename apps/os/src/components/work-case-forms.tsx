@@ -71,7 +71,7 @@ export function MoveEpicToProject({
 			open={open}
 			onOpenChange={onOpenChange}
 			title="Move to project"
-			description="The work group takes the new project's objective. Linked Work Items keep their own projects and history."
+			description="The work group will use the new project's goal. Linked tasks keep their own projects and history."
 			confirmLabel="Move"
 			pendingLabel="Moving…"
 			isPending={isPending}

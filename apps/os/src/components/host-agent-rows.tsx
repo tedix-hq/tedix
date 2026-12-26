@@ -328,7 +328,7 @@ export function recentEventRows(
 						{workItemIds.map((id, index) => (
 							<span key={id}>
 								{" · "}
-								<Link href={`/work/items/${id}`}>Work Item {index + 1}</Link>
+								<Link href={`/work/items/${id}`}>Task {index + 1}</Link>
 							</span>
 						))}
 					</>

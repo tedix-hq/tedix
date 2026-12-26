@@ -65,7 +65,7 @@ export function WorkMapLanes({
 							</div>
 							<Text role="label" tone="secondary">
 								{lane.reportedAt
-									? `Last heartbeat ${workMapElapsed(lane.reportedAt, now)} ago. `
+									? `Last update ${workMapElapsed(lane.reportedAt, now)} ago. `
 									: ""}
 								{lane.reason}
 							</Text>

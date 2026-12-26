@@ -44,9 +44,7 @@ it("labels each past decision badge Approved, Rejected, Cancelled or Expired", a
 		await act(async () => host.querySelector<HTMLElement>("button")!.click());
 		const badges = () =>
 			Array.from(
-				host.querySelectorAll(
-					'[aria-label="Past runtime approval requests"] li',
-				),
+				host.querySelectorAll('[aria-label="Past requests for approval"] li'),
 				(item) => item.querySelector("strong + *")?.textContent,
 			);
 		const labels = ["Approved", "Rejected", "Cancelled", "Expired"];

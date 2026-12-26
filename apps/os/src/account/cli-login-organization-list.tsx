@@ -101,7 +101,7 @@ export function CliLoginOrganizationList({
 									{isRedirecting
 										? IDENTITY_JOURNEY_COPY.workspaceSelection.preparingLabel
 										: !org.provisionComplete
-											? "Provisioning"
+											? "Setting up"
 											: org.descopeTenantId
 												? IDENTITY_JOURNEY_COPY.workspaceSelection.continueLabel
 												: "Sign-in not set up"}

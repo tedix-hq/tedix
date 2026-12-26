@@ -167,7 +167,7 @@ export function DelegationEvidence({
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Artifacts</SectionTitle>
+						<SectionTitle>Saved results</SectionTitle>
 						<SectionDescription>
 							Files and documents {tediName} saved.
 						</SectionDescription>
@@ -195,7 +195,7 @@ export function DelegationEvidence({
 					</Collection>
 				) : (
 					<Text role="body" tone="secondary">
-						No artifacts saved.
+						No results saved.
 					</Text>
 				)}
 			</PageSection>

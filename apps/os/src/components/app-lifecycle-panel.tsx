@@ -207,7 +207,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 									? "Upgrade the plan to use this app."
 									: governance &&
 										  (governance.badge !== "ready" || accountNeedsSetup)
-										? "Finish the required connections or scopes."
+										? "Connect the required accounts and check their permissions."
 										: null
 							}
 							className="border-kumo-hairline border-t"
@@ -248,12 +248,12 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 									accounts stay with the person who connected them.
 								</LifecycleExplanation>
 								<LifecycleExplanation label="Unified gateway">
-									Gateway membership controls discovery. It does not create
-									credentials or grant scopes.
+									The gateway controls which tools people can find. It doesn’t
+									sign them in or give them access.
 								</LifecycleExplanation>
 								<LifecycleExplanation label="Readiness">
-									Checks required connections, scopes, plan, entitlements and
-									tool policy.
+									Checks your connected accounts, permissions, plan and which
+									tools the app can use.
 								</LifecycleExplanation>
 								<LifecycleExplanation label="MCP health">
 									A service test checks the app&apos;s MCP endpoint.
@@ -307,7 +307,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 								<DropdownMenuLinkItem
 									href={`/admin/connections?q=${encodeURIComponent(providerQuery)}&status=used`}
 								>
-									Manage scopes
+									Manage permissions
 								</DropdownMenuLinkItem>
 								<DropdownMenuLinkItem href={`/apps/${app.id}/tools`}>
 									View tools

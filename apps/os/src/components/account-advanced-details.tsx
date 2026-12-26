@@ -136,7 +136,7 @@ export function MoreDetails({
 						</DetailRow>
 					)}
 					{scopes.length > 0 && (
-						<DetailRow term="Granted scopes">
+						<DetailRow term="Permissions granted">
 							<div className="flex flex-wrap gap-1">
 								{scopes.map(({ name }) => (
 									<Badge

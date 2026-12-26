@@ -135,7 +135,7 @@ export function InteractionRequestForm({
 					<FormField form={form} name="contextType" label="What is it about?">
 						{(field, meta) => (
 							<FormSelect field={field} {...meta}>
-								<SelectItem value="work_item">Work Item</SelectItem>
+								<SelectItem value="work_item">Task</SelectItem>
 								<SelectItem value="case">Work group</SelectItem>
 								<SelectItem value="project">Project</SelectItem>
 							</FormSelect>
@@ -168,7 +168,7 @@ export function InteractionRequestForm({
 						name="contextId"
 						label={
 							contextType === "work_item"
-								? "Work Item"
+								? "Task"
 								: contextType === "case"
 									? "Work group"
 									: "Project"
@@ -178,7 +178,7 @@ export function InteractionRequestForm({
 							<FormPicker
 								key={contextType}
 								field={field}
-								label={`Choose ${contextType === "work_item" ? "a Work Item" : contextType === "case" ? "a work group" : "a project"}`}
+								label={`Choose ${contextType === "work_item" ? "a task" : contextType === "case" ? "a work group" : "a project"}`}
 								options={contextPicker.options}
 								status={contextPicker.status}
 								onRetry={contextPicker.retry}

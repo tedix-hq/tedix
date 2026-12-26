@@ -27,7 +27,7 @@ export const hostAgentStarter: AppStarter = {
 	id: RUNNER_SUPERVISOR_ENTRY,
 	name: "Host agent",
 	description:
-		"See when runners pick up Work, where it goes, and how providers are doing.",
+		"See when agents start work, which tools they use and how providers are performing.",
 	app: {
 		name: "Host agent",
 		manifest: {

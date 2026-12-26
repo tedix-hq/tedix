@@ -62,7 +62,7 @@ export function WorkItemFilingUndo({
 					if (!next) setOpen(false);
 				}}
 				title="Undo this move?"
-				description="The Work Item goes back to the project it was in before this change."
+				description="The task goes back to the project it was in before this change."
 				confirmLabel="Undo move"
 				pendingLabel="Undoing…"
 				isPending={undo.isPending}

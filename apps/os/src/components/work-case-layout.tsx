@@ -27,7 +27,7 @@ type CaseDetail = output<typeof WorkCaseDetailSchema>;
 
 const WORK_CASE_TAB_LABELS = {
 	overview: "Overview",
-	items: "Work Items",
+	items: "Tasks",
 	comments: "Comments",
 } as const satisfies Record<WorkCaseTab, string>;
 

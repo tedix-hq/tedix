@@ -220,7 +220,7 @@ export function WorkItemsView({
 	const summary = [
 		pages.hasNextPage
 			? `Showing ${items.length} of ${total}`
-			: `${total} ${total === 1 ? "Work Item" : "Work Items"}`,
+			: `${total} ${total === 1 ? "task" : "tasks"}`,
 		readinessCounts ? readinessSummary(readinessCounts) : null,
 	]
 		.filter(Boolean)
@@ -262,7 +262,7 @@ export function WorkItemsView({
 						? pages.fetchNextPage
 						: pages.refetch,
 				}}
-				label="Work Items"
+				label="Tasks"
 				rows={8}
 				rowClassName="h-12"
 				isEmpty={!items.length}
@@ -280,11 +280,11 @@ export function WorkItemsView({
 						/>
 					) : (
 						<ListEmpty
-							title={done ? "No finished Work Items yet" : "No Work Items yet"}
+							title={done ? "No finished tasks yet" : "No tasks yet"}
 							description={
 								done
-									? "Work Items appear here once they are completed or cancelled."
-									: "Ask an agent in a workspace chat to plan work. Accepted Work Items appear here."
+									? "Tasks appear here once they are completed or cancelled."
+									: "Ask an agent in a workspace chat to plan work. Accepted tasks appear here."
 							}
 						/>
 					)

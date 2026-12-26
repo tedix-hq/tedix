@@ -304,7 +304,7 @@ it("keeps the latest run and next step when the Runs ledger pages back in time",
 		<WorkItemPage itemId={itemId} tab="runs" />,
 	);
 	const summary = () =>
-		host.querySelector('[aria-label="Work Item summary"]')?.textContent;
+		host.querySelector('[aria-label="Task summary"]')?.textContent;
 
 	try {
 		expect(summary()).toContain("Run 51");

@@ -103,7 +103,7 @@ export function WorkspaceSkillDraftPanel({
 						<div className="mt-2 grid gap-2">
 							<Input
 								aria-label="Find existing skill"
-								placeholder="Find a skill by name or slug"
+								placeholder="Search by name or short name"
 								value={search}
 								onChange={(event) => {
 									setSearch(event.target.value);

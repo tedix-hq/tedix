@@ -122,13 +122,13 @@ it("links create errors to their fields and submits only a unique normalized slu
 		await flush();
 		act(() => button(container, "New set").click());
 		const name = field(container, "Name");
-		const slug = field(container, "Slug");
+		const slug = field(container, "Short name");
 		expect(fieldError(name)).toBeNull();
 		expect(fieldError(slug)).toBeNull();
 
 		await act(async () => button(container, "Create set").click());
 		expect(fieldError(name)).toMatch(/name/i);
-		expect(fieldError(slug)).toMatch(/slug/i);
+		expect(fieldError(slug)).toMatch(/short name/i);
 
 		act(() => typeInto(name, "Example"));
 		expect(name.hasAttribute("aria-describedby")).toBe(false);

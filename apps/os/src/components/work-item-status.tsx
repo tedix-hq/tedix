@@ -107,7 +107,7 @@ export function WorkItemStatusSummary({
 		<Surface
 			render={<section />}
 			tier="panel"
-			aria-label="Work Item status"
+			aria-label="Task status"
 			// A finished item may have nothing left to say; never show an empty box.
 			className="grid gap-3 p-4 empty:hidden"
 		>
@@ -348,7 +348,7 @@ export function WorkItemLaneRetry({
 					expectedWorkItemVersion: retry.workItemVersion,
 					reason: canDecide
 						? "Allowed one more run from Needs you."
-						: "Allowed one more run from the Work Item page.",
+						: "Allowed one more run from the task page.",
 				}}
 			/>
 		</div>
@@ -382,7 +382,7 @@ export function WorkItemRunLimit({
 					id: itemId,
 					expectedWorkItemVersion: runLimit.workItemVersion,
 					reason:
-						"Allowed one more run past the shared limit from the Work Item page.",
+						"Allowed one more run past the shared limit from the task page.",
 				}}
 			/>
 		</div>
@@ -458,8 +458,8 @@ export function WorkItemApprovalRequest({ itemId }: { itemId: string }) {
 				decision,
 				rationale:
 					decision === "approved"
-						? "Approved on the Work Item page."
-						: "Rejected on the Work Item page.",
+						? "Approved on the task page."
+						: "Rejected on the task page.",
 			}),
 		onSuccess: () =>
 			Promise.all([
@@ -523,7 +523,7 @@ export function WorkItemCompletion({
 	requiresNote: boolean;
 }) {
 	const approval = handInVersion !== undefined;
-	const label = approval ? "Approve hand-in" : OS_COPY.work.complete;
+	const label = approval ? "Approve result" : OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
 	const client = useQueryClient();
