@@ -10,6 +10,11 @@ import {
 } from "@tedix/api-contract/schemas/chat-import";
 import { readSessionFile } from "@tedix/api-contract/utils/chat-import-file";
 import { useEffect, useRef, useState } from "react";
+import {
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
 import { Button } from "@/components/kumo/button";
 import { Combobox } from "@/components/kumo/combobox";
 import {
@@ -254,10 +259,9 @@ export function ChatImportApp({
 				<DialogHeader>
 					<DialogTitle>Import a conversation</DialogTitle>
 					<DialogDescription>
-						Preview a ChatGPT, Claude, Claude Code, Codex or{" "}
-						{chatImportProviderName(T3_CHAT_PROVIDER)} conversation. Only the
-						title, the messages shown here and the files you choose are saved to
-						your private Chats workspace when you confirm.
+						Preview your conversation before importing. Only the title, messages
+						shown and files you select go to your private Chats workspace when
+						you confirm.
 					</DialogDescription>
 				</DialogHeader>
 				{preview && provider ? (
@@ -416,42 +420,52 @@ export function ChatImportApp({
 								if (file) void chooseFile(file);
 							}}
 						/>
-						{/* Once the file is read, the list takes the place of the steps. */}
 						{!chatExport && (
 							<>
 								<Text role="caption" tone="secondary">
-									For ChatGPT or Claude, request a data export (
-									<Link
-										href={CHATGPT_EXPORT_HELP}
-										target="_blank"
-										rel="noreferrer noopener"
-									>
-										ChatGPT steps
-									</Link>
-									,{" "}
-									<Link
-										href={CLAUDE_EXPORT_HELP}
-										target="_blank"
-										rel="noreferrer noopener"
-									>
-										Claude steps
-									</Link>
-									) and choose the .zip you receive. The conversations .json
-									file inside it works too.
+									Choose a ChatGPT or Claude export, or a Claude Code, Codex or{" "}
+									{chatImportProviderName(T3_CHAT_PROVIDER)} session. Files are
+									read on this device.
 								</Text>
-								<Text role="caption" tone="secondary">
-									For Claude Code or Codex, choose one .jsonl file. On Mac,
-									press ⌘⇧G in the file picker and enter ~/.claude/projects or
-									~/.codex/sessions.
-								</Text>
-								<T3ChatImportHelp />
-								<Text role="caption" tone="secondary">
-									Files are read on this device. Choose a conversation you
-									imported before to open that chat, or to add the messages that
-									are new in the file. Tedix finds the chat by the ID the
-									conversation has in ChatGPT, Claude or{" "}
-									{chatImportProviderName(T3_CHAT_PROVIDER)}.
-								</Text>
+								<Collapsible>
+									<CollapsibleDefaultTrigger>
+										How to find your conversation file
+									</CollapsibleDefaultTrigger>
+									<CollapsibleDefaultContent>
+										<div className="grid gap-3">
+											<Text role="caption" tone="secondary">
+												For ChatGPT or Claude, request a data export (
+												<Link
+													href={CHATGPT_EXPORT_HELP}
+													target="_blank"
+													rel="noreferrer noopener"
+												>
+													ChatGPT steps
+												</Link>
+												,{" "}
+												<Link
+													href={CLAUDE_EXPORT_HELP}
+													target="_blank"
+													rel="noreferrer noopener"
+												>
+													Claude steps
+												</Link>
+												) and choose the .zip you receive. The conversations
+												.json file inside it works too.
+											</Text>
+											<Text role="caption" tone="secondary">
+												For Claude Code or Codex, choose one .jsonl file. On
+												Mac, press ⌘⇧G in the file picker and enter
+												~/.claude/projects or ~/.codex/sessions.
+											</Text>
+											<T3ChatImportHelp />
+											<Text role="caption" tone="secondary">
+												If you import the same conversation again, you can
+												reopen it or add just the new messages.
+											</Text>
+										</div>
+									</CollapsibleDefaultContent>
+								</Collapsible>
 							</>
 						)}
 						{readingFile ? (

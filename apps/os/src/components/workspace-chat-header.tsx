@@ -18,7 +18,6 @@ import type {
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { ChatActionsMenu } from "./chat-actions-menu";
-import { ChatDetailsButton } from "./chat-details";
 import { ChatFindButton } from "./chat-find";
 import { ChatSidebarToggle } from "./chat-sidebar-toggle";
 import { Button } from "./kumo/button";
@@ -28,7 +27,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "./kumo/dropdown-menu";
-import { WithTooltip } from "./kumo/tooltip";
+
 import { UnreadBadge } from "./unread-badge";
 import { ConversationTitle } from "./workspace-chat-conversations";
 import { ConnectionChip } from "./workspace-chat-meta";
@@ -76,7 +75,6 @@ export function WorkspaceChatHeader({
 			{embedded ? (
 				<>
 					<ChatSidebarToggle onClick={onOpenList} />
-					<span className="chat-header-context">Workspace /</span>
 				</>
 			) : (
 				<Button
@@ -113,8 +111,7 @@ export function WorkspaceChatHeader({
 				{embedded ? (
 					<>
 						{conversationId ? <ChatFindButton /> : null}
-						{conversationId ? <ChatDetailsButton /> : null}
-						<ChatActionsMenu>
+						<ChatActionsMenu showDetails={!!conversationId}>
 							{conversationId && !catchingUp && state.turns.length ? (
 								<DropdownMenuItem
 									onClick={() =>
@@ -167,20 +164,12 @@ export function WorkspaceChatHeader({
 										: "Archive conversation"}
 								</DropdownMenuItem>
 							) : null}
+							<DropdownMenuItem variant="destructive" onClick={onDelete}>
+								<Trash aria-hidden />
+								Delete conversation
+							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
-				) : null}
-				{!embedded && conversationId && changeConversation ? (
-					<WithTooltip label="Delete conversation">
-						<Button
-							aria-label="Delete conversation"
-							onClick={onDelete}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<Trash aria-hidden />
-						</Button>
-					</WithTooltip>
 				) : null}
 			</div>
 		</div>

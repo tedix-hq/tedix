@@ -1,4 +1,4 @@
-import { DotsThree } from "@phosphor-icons/react";
+import { DotsThree, Info } from "@phosphor-icons/react";
 import { type ReactNode, useContext } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -13,13 +13,20 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { ChatReadingContext } from "./chat-reading-context";
 
-export function ChatActionsMenu({ children }: { children?: ReactNode }) {
+export function ChatActionsMenu({
+	children,
+	showDetails,
+}: {
+	children?: ReactNode;
+	showDetails: boolean;
+}) {
 	const reading = useContext(ChatReadingContext);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				render={
 					<Button
+						ref={showDetails ? reading?.detailsTrigger : undefined}
 						aria-label="Conversation actions"
 						size="icon-sm"
 						variant="ghost"
@@ -31,6 +38,14 @@ export function ChatActionsMenu({ children }: { children?: ReactNode }) {
 			<DropdownMenuContent align="end">
 				{reading ? (
 					<>
+						{showDetails ? (
+							<DropdownMenuItem
+								onClick={() => reading.setDetailsOpen(!reading.detailsOpen)}
+							>
+								<Info aria-hidden />
+								{reading.detailsOpen ? "Close chat details" : "Chat details"}
+							</DropdownMenuItem>
+						) : null}
 						<DropdownMenuRadioGroup
 							value={reading.wide ? "wide" : "standard"}
 							onValueChange={(value) => reading.setWide(value === "wide")}

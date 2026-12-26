@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
 import {
 	WorkspaceRowMenu,
@@ -145,24 +146,25 @@ function SidebarWorkspaceOverflow({ remaining }: { remaining: number }) {
 
 /**
  * A collapsible list of workspace shortcuts. Pinned workspaces keep their
- * alphabetical order and are all listed; recent ones stop at a few.
+ * alphabetical order and expand in place.
  */
 function SidebarWorkspaceSection({
 	defaultOpen,
 	entries,
 	icon: Icon,
 	label,
-	limit,
+	expandInPlace = false,
 	pinFor,
 }: {
 	defaultOpen: boolean;
 	entries: WorkspaceLibraryEntry[];
 	icon: typeof PushPin;
 	label: string;
-	limit?: number;
+	expandInPlace?: boolean;
 	pinFor: (entry: WorkspaceLibraryEntry) => WorkspaceRowPin;
 }) {
-	const shown = limit ? entries.slice(0, limit) : entries;
+	const [expanded, setExpanded] = useState(false);
+	const shown = expanded ? entries : entries.slice(0, SIDEBAR_LIST_LIMIT);
 	return (
 		<SidebarMenuItem>
 			<SidebarCollapsible defaultOpen={defaultOpen}>
@@ -183,7 +185,16 @@ function SidebarWorkspaceSection({
 								pin={pinFor(entry)}
 							/>
 						))}
-						{entries.length > shown.length ? (
+						{expandInPlace && entries.length > SIDEBAR_LIST_LIMIT ? (
+							<SidebarMenuSubButton
+								aria-expanded={expanded}
+								onClick={() => setExpanded(!expanded)}
+							>
+								{expanded
+									? "Show fewer"
+									: `Show all pinned (${entries.length})`}
+							</SidebarMenuSubButton>
+						) : entries.length > shown.length ? (
 							<SidebarWorkspaceOverflow
 								remaining={entries.length - shown.length}
 							/>
@@ -261,10 +272,7 @@ export function OsSidebarWorkspaces() {
 					(candidate) => candidate.workspace.id === entry.workspace.id,
 				) === index,
 		);
-		const compact = shortcuts.slice(
-			0,
-			Math.max(groups.favorites.length, SIDEBAR_LIST_LIMIT),
-		);
+		const compact = shortcuts.slice(0, SIDEBAR_LIST_LIMIT);
 		const remaining = shortcuts.length - compact.length;
 		return (
 			<SidebarGroup>
@@ -320,7 +328,8 @@ export function OsSidebarWorkspaces() {
 						defaultOpen
 						entries={groups.favorites}
 						icon={PushPin}
-						label="Pinned workspaces"
+						label="Pinned"
+						expandInPlace
 						pinFor={pinFor}
 					/>
 				) : null}
@@ -329,8 +338,8 @@ export function OsSidebarWorkspaces() {
 						defaultOpen={false}
 						entries={recent}
 						icon={ClockCounterClockwise}
-						label="Recent workspaces"
-						limit={SIDEBAR_LIST_LIMIT}
+						label="Recent"
+
 						pinFor={pinFor}
 					/>
 				) : null}

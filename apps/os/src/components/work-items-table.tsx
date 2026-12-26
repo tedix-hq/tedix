@@ -362,7 +362,7 @@ function WorkRow({
 						>
 							{title}
 						</Text>
-						<span className="flex min-w-0 flex-wrap items-center gap-2">
+						<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 							<Badge variant={dispositionVariant(item.disposition)}>
 								{OS_COPY.work.dispositions[item.disposition]}
 							</Badge>
@@ -372,8 +372,14 @@ function WorkRow({
 								</Text>
 							) : null}
 						</span>
-						<Text as="span" role="label" tone="secondary" className="truncate">
-							{facts.owner} · {facts.project ?? OS_COPY.work.noProject} ·{" "}
+						<Text
+							as="span"
+							role="caption"
+							tone="secondary"
+							className="wrap-anywhere"
+						>
+							{facts.owner}
+							{facts.project ? ` · ${facts.project}` : ""} ·{" "}
 							<UpdatedTime item={item} />
 							{facts.cost.text !== "—" ? ` · ${facts.cost.text}` : ""}
 						</Text>
@@ -507,7 +513,7 @@ export function WorkTable({
 				columns={workColumns(context)}
 				rowKey="id"
 				scrollLabel="Work Items"
-				tableClassName={"table-fixed min-w-[72rem]"}
+				tableClassName="table-fixed min-w-[64rem]"
 				rowActions={actions}
 				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
 				collectionItem={(item) => (

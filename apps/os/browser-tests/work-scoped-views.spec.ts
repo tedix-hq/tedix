@@ -170,8 +170,8 @@ try {
 		);
 		const tab = (name: RegExp) =>
 			page
-				.getByRole("group", { name: "Show Work" })
-				.getByRole("button", { name });
+				.getByRole("tablist", { name: "Show Work" })
+				.getByRole("tab", { name });
 		const rendered = (text: string) =>
 			page.getByText(text, { exact: true }).filter({ visible: true });
 		const visible = (text: string) => rendered(text).waitFor();
@@ -204,7 +204,7 @@ try {
 		await absent("Private moved work");
 		await absent("Maintenance moved");
 		console.log("Planned group and count verified");
-		await tab(/^In progress, 3/).click();
+		await tab(/^In progress 3$/).click();
 		await visible("Waiting for inventory access.");
 		await visible("Launch — booking moved");
 		await absent("Launch — checkout moved");
@@ -232,6 +232,7 @@ try {
 				.getAttribute("href"),
 			`/work/items/${id(3)}?tab=evidence`,
 		);
+		await page.getByRole("button", { name: "Views", exact: true }).click();
 		await page.getByRole("button", { name: "Copy view link" }).click();
 		await visible("View link copied");
 		const sharedUrl = await page.evaluate(() => navigator.clipboard.readText());
@@ -241,7 +242,7 @@ try {
 		assert.equal(query.get("q"), "moved");
 		console.log("Done evidence and copied URL verified");
 
-		await page.getByRole("button", { name: "Saved views" }).click();
+		await page.getByRole("button", { name: "Views", exact: true }).click();
 		const viewName = `Launch receipts ${crypto.randomUUID().slice(-6)}`;
 		const savedView = page.getByRole("button", { name: viewName, exact: true });
 		await page.getByLabel("View name").fill(viewName);
@@ -276,10 +277,10 @@ try {
 		await savedView.waitFor();
 		await absent(saveError);
 		await open(`${server.origin}${startPath}`);
-		await page.getByRole("button", { name: "Saved views" }).click();
+		await page.getByRole("button", { name: "Views", exact: true }).click();
 		await savedView.click();
 		await visible("2 Work Items");
-		await tab(/^In progress, 1/).click();
+		await tab(/^In progress 1$/).click();
 		await visible("Launch — booking moved");
 		await absent("Launch — mobile blocked");
 		await open(sharedUrl);
@@ -287,7 +288,7 @@ try {
 		await absent("Private completed moved work");
 		if (process.env.WORK_VIEW_PROOF_PATH)
 			await page.screenshot({ path: process.env.WORK_VIEW_PROOF_PATH });
-		await page.getByRole("button", { name: "Saved views" }).click();
+		await page.getByRole("button", { name: "Views", exact: true }).click();
 		await page
 			.getByRole("button", {
 				name: `Remove saved view ${viewName}`,

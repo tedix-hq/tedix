@@ -160,9 +160,9 @@ export function PersonalPreferences({
 			{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
 			{draft && (
 				<>
-					<AgentDefaultsSection draft={draft} onChange={patch} />
 					<DisplayPreferencesSection draft={draft} onChange={patch} />
 					<RegionalPreferencesSection draft={draft} onChange={patch} />
+					<AgentDefaultsSection draft={draft} onChange={patch} />
 					<Text aria-live="polite" as="p" role="label" tone="secondary">
 						{state === "saving"
 							? "Saving…"

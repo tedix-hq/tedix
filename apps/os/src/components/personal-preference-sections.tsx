@@ -4,6 +4,11 @@ import {
 	PERSONAL_DEFAULT_KEYS,
 	type OsUserPreferences,
 } from "@tedix/api-contract/schemas/user-settings";
+import {
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
 import { SettingsSection } from "@/components/kumo/page";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
@@ -95,39 +100,52 @@ export function AgentDefaultsSection({
 	draft,
 	onChange,
 }: PreferenceSectionProps) {
+	const overrides = PERSONAL_DEFAULT_KEYS.filter(
+		(key) => draft.autonomy?.[key],
+	).length;
 	return (
 		<SettingsSection
 			heading="Agent defaults"
-			description="For your account in this organization. A chat choice or a stricter policy takes precedence."
+			description="A chat choice or a stricter policy takes precedence."
 		>
-			<SettingsRows>
-				{PERSONAL_DEFAULT_KEYS.map((key) => {
-					const { title, label, description } = PERSONAL_AGENT_DEFAULTS[key];
-					return (
-						<SettingsRow key={key} title={title} description={description}>
-							<SegmentedControl
-								ariaLabel={title}
-								compact
-								options={[
-									{ value: "inherit", label: "Inherit" },
-									{ value: "enabled", label },
-								]}
-								value={draft.autonomy?.[key] ? "enabled" : "inherit"}
-								onValueChange={(choice) => {
-									const autonomy = { ...draft.autonomy };
-									if (choice === "enabled") autonomy[key] = true;
-									else delete autonomy[key];
-									onChange({
-										autonomy: Object.keys(autonomy).length
-											? autonomy
-											: undefined,
-									});
-								}}
-							/>
-						</SettingsRow>
-					);
-				})}
-			</SettingsRows>
+			<Collapsible defaultOpen={overrides > 0}>
+				<CollapsibleDefaultTrigger>
+					{overrides
+						? `${overrides} custom ${overrides === 1 ? "setting" : "settings"}`
+						: "Customize organization defaults for your account"}
+				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<SettingsRows>
+						{PERSONAL_DEFAULT_KEYS.map((key) => {
+							const { title, label, description } =
+								PERSONAL_AGENT_DEFAULTS[key];
+							return (
+								<SettingsRow key={key} title={title} description={description}>
+									<SegmentedControl
+										ariaLabel={title}
+										compact
+										options={[
+											{ value: "inherit", label: "Inherit" },
+											{ value: "enabled", label },
+										]}
+										value={draft.autonomy?.[key] ? "enabled" : "inherit"}
+										onValueChange={(choice) => {
+											const autonomy = { ...draft.autonomy };
+											if (choice === "enabled") autonomy[key] = true;
+											else delete autonomy[key];
+											onChange({
+												autonomy: Object.keys(autonomy).length
+													? autonomy
+													: undefined,
+											});
+										}}
+									/>
+								</SettingsRow>
+							);
+						})}
+					</SettingsRows>
+				</CollapsibleDefaultContent>
+			</Collapsible>
 		</SettingsSection>
 	);
 }

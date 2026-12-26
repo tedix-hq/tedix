@@ -7,7 +7,6 @@ import {
 } from "@/components/chat-conversations";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ChatActionsMenu } from "@/components/chat-actions-menu";
-import { ChatDetailsButton } from "@/components/chat-details";
 import { ChatFindButton } from "@/components/chat-find";
 import { ChatSidebarToggle } from "@/components/chat-sidebar-toggle";
 import { Button } from "@/components/kumo/button";
@@ -171,8 +170,7 @@ export function ChatConversationHeader({
 				</>
 			)}
 			{conversationId ? <ChatFindButton /> : null}
-			{conversationId ? <ChatDetailsButton /> : null}
-			<ChatActionsMenu>
+			<ChatActionsMenu showDetails={!!conversationId}>
 				{conversationId ? (
 					<>
 						<DropdownMenuItem

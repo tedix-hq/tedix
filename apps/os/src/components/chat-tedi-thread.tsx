@@ -288,6 +288,9 @@ export function ChatTediThread({
 							canChooseWorkspace={canChooseWorkspace}
 						/>
 						<ChatRecipientMenu
+							compactName={
+								!displayedTediId && !loadingRecipient ? "Agent" : undefined
+							}
 							name={name}
 							loading={loadingRecipient}
 							defaultLabel="Workspace agent"

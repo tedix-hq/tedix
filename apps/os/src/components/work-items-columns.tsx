@@ -122,7 +122,8 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 				<StatusCell item={item} next={rowFacts(item, context).next?.label} />
 			),
 		},
-		...(context.planned
+		...(context.planned &&
+		context.items.some((item) => waitingForDetails(item, context))
 			? [
 					{
 						header: "Waiting for",
@@ -206,15 +207,19 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 					},
 				]
 			: []),
-		{
-			header: "Cost",
-			width: "5.5rem",
-			align: "right",
-			cellClassName: "text-kumo-subtle tabular-nums",
-			accessor: (item) => {
-				const cost = rowFacts(item, context).cost;
-				return <span title={cost.title}>{cost.text}</span>;
-			},
-		},
+		...(context.items.some((item) => rowFacts(item, context).cost.text !== "—")
+			? [
+					{
+						header: "Cost",
+						width: "5.5rem",
+						align: "right" as const,
+						cellClassName: "text-kumo-subtle tabular-nums",
+						accessor: (item: WorkItemRow) => {
+							const cost = rowFacts(item, context).cost;
+							return <span title={cost.title}>{cost.text}</span>;
+						},
+					},
+				]
+			: []),
 	];
 }

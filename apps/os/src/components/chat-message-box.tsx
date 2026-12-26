@@ -147,6 +147,7 @@ export function ChatMessageBox({
 
 /** The quiet button that names who answers and lets the person change it. */
 export function ChatRecipientMenu({
+	compactName,
 	name,
 	loading,
 	defaultLabel,
@@ -154,6 +155,7 @@ export function ChatRecipientMenu({
 	onPick,
 }: {
 	name: string;
+	compactName?: string;
 	loading: boolean;
 	/** The choice that names no tedi. */
 	defaultLabel: string;
@@ -169,9 +171,10 @@ export function ChatRecipientMenu({
 						size="sm"
 						variant="ghost"
 						className="workspace-chat-meta-button workspace-chat-meta-recipient"
+						title={loading ? name : `Send to ${name}`}
 						aria-label={loading ? name : `Send to ${name}`}
 					>
-						<span className="truncate">{name}</span>
+						<span className="truncate">{compactName ?? name}</span>
 					</Button>
 				}
 			/>

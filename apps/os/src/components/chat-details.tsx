@@ -1,4 +1,4 @@
-import { Info, X } from "@phosphor-icons/react";
+import { X } from "@phosphor-icons/react";
 import { type ReactNode, useContext } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/kumo/button";
@@ -11,24 +11,6 @@ import {
 import { Text } from "@/components/kumo/text";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ChatReadingContext, DETAILS_DESKTOP } from "./chat-reading-context";
-
-export function ChatDetailsButton() {
-	const reading = useContext(ChatReadingContext);
-	if (!reading) return null;
-	return (
-		<Button
-			ref={reading.detailsTrigger}
-			aria-controls="chat-details-panel"
-			aria-expanded={reading.detailsOpen}
-			aria-label="Chat details"
-			onClick={() => reading.setDetailsOpen(!reading.detailsOpen)}
-			size="icon-sm"
-			variant="ghost"
-		>
-			<Info aria-hidden />
-		</Button>
-	);
-}
 
 export function ChatDetails({ children }: { children: ReactNode }) {
 	const reading = useContext(ChatReadingContext);

@@ -115,7 +115,7 @@ function DialogSurface({
 						<LayerCard.Primary className="min-h-0 flex-1 gap-0 rounded-md p-0">
 							<Drawer.Content
 								data-slot="dialog-body"
-								className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable] [scroll-padding-block:8rem] sm:p-5"
+								className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable] [scroll-padding-block:8rem] sm:p-5"
 							>
 								{children}
 							</Drawer.Content>
@@ -261,9 +261,9 @@ function DialogContent({
 const stickyHeaderClasses =
 	"sticky -top-4 z-10 -mx-4 -mt-4 bg-kumo-base p-4 pr-12 pb-1 wrap-anywhere sm:-top-5 sm:-mx-5 sm:-mt-5 sm:p-5 sm:pr-14 sm:pb-1";
 const stickyFooterClasses =
-	"sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-kumo-hairline bg-kumo-base p-4 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5";
+	"sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-kumo-hairline bg-kumo-base px-4 py-3 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5";
 const dialogActionsClasses =
-	"flex flex-wrap items-center justify-end gap-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:max-w-full max-sm:[&>button]:justify-center";
+	"flex flex-wrap items-center justify-end gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11 max-sm:[&>button]:max-w-full max-sm:[&>button]:justify-center";
 
 /** Use between a direct DialogHeader and DialogFooter to keep both outside the scroll area. */
 function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
