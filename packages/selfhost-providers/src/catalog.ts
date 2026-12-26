@@ -137,9 +137,7 @@ export async function euFetch(
 			"EU_PROVIDER_ROUTE_REQUIRED",
 			"The request target is outside the approved EU origin. No request was sent.",
 		);
-	const response = await (context.fetch ?? fetch)(url, {
-		...init,
-		redirect: "error",
-	});
-	return response;
+	// Workers rejects `redirect: "error"` before sending; "manual" returns a
+	// redirect as a non-ok response, which every adapter refuses.
+	return (context.fetch ?? fetch)(url, { ...init, redirect: "manual" });
 }

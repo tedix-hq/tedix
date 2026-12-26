@@ -158,12 +158,21 @@ function optionalText(path: string): string | undefined {
 	return existsSync(path) ? readFileSync(path, "utf8") : undefined;
 }
 
-/** Write `config.capnp` and everything it embeds or serves into `out`. */
+/**
+ * Write `config.capnp` and everything it embeds or serves into `out`.
+ * workerd needs absolute paths for the directories it serves and stores in;
+ * they start with `installDir`, where the machine that runs workerd has `out`.
+ */
 function generate(
 	profile: SelfhostProfile,
-	options: { out: string; databaseUrl: string; build: boolean },
+	options: {
+		out: string;
+		installDir: string;
+		databaseUrl: string;
+		build: boolean;
+	},
 ): { config: string; ports: Record<string, number> } {
-	const { out } = options;
+	const { out, installDir } = options;
 	const url = new URL(options.databaseUrl);
 	const name = url.pathname.slice(1);
 	if (!url.hostname || !url.username || !url.password || !name)
@@ -171,6 +180,8 @@ function generate(
 			"the database URL needs a user, a password, a host and a database name",
 		);
 	write(join(out, PASSWORD_FILE), decodeURIComponent(url.password), 0o600);
+	for (const file of Object.values(SHIMS))
+		cpSync(join(here, "../selfhost/shims", file), join(out, "shims", file));
 
 	const input: Parameters<typeof renderWorkerdConfig>[0] = {
 		profile,
@@ -181,7 +192,7 @@ function generate(
 			user: decodeURIComponent(url.username),
 			passwordFile: PASSWORD_FILE,
 		},
-		stateDir: join(out, "state"),
+		stateDir: join(installDir, "state"),
 		assets: {},
 		ports: {},
 	};
@@ -197,12 +208,12 @@ function generate(
 			...Object.entries(SHIMS).map(([name, file]) => ({
 				name,
 				type: "esModule",
-				path: relative(out, join(here, "../selfhost/shims", file)),
+				path: join("shims", file),
 			})),
 		];
 		if (worker.assets)
 			input.assets[worker.name] = {
-				directory: assets,
+				directory: join(installDir, "assets", worker.id),
 				headers: optionalText(join(assets, "_headers")),
 				redirects: optionalText(join(assets, "_redirects")),
 				ignore: optionalText(join(assets, ".assetsignore")),
@@ -212,7 +223,7 @@ function generate(
 	}
 	const rendered = renderWorkerdConfig(input);
 	for (const directory of rendered.directories)
-		mkdirSync(directory, { recursive: true });
+		mkdirSync(join(out, relative(installDir, directory)), { recursive: true });
 	const config = join(out, "config.capnp");
 	write(config, rendered.config);
 	return { config, ports: input.ports };
@@ -339,6 +350,7 @@ async function run() {
 	const prefix = option(args, "--prefix");
 	const varsFile = option(args, "--vars-file");
 	const out = resolve(option(args, "--out") ?? defaultOut);
+	const installDir = resolve(option(args, "--install-dir") ?? out);
 	const databaseUrl =
 		option(args, "--database-url") ?? process.env.SELFHOST_DATABASE_URL;
 	const runtime = option(args, "--runtime") ?? process.env.SELFHOST_WORKERD_BIN;
@@ -378,6 +390,8 @@ async function run() {
 		throw new Error(
 			"pass --database-url <postgres URL> or set SELFHOST_DATABASE_URL",
 		);
+	if (health && installDir !== out)
+		throw new Error("--verify runs here, so it cannot take --install-dir");
 	if (health && !runtime)
 		throw new Error(
 			"--verify needs the pinned workerd: pass --runtime <path> or set SELFHOST_WORKERD_BIN",
@@ -388,6 +402,7 @@ async function run() {
 	const profile = buildSelfhostProfile({ ...options, vars });
 	const generated = generate(profile, {
 		out,
+		installDir,
 		databaseUrl,
 		build: !args.includes("--no-build"),
 	});

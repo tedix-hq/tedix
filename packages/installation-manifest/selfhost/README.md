@@ -46,17 +46,19 @@ bun run --cwd packages/installation-manifest selfhost:verify \
 /path/to/workerd serve --experimental packages/installation-manifest/selfhost/.out/config.capnp
 ```
 
-| Option           | Meaning                                                                           |
-| ---------------- | --------------------------------------------------------------------------------- |
-| `--database-url` | Also `SELFHOST_DATABASE_URL`. The password is written to `.out/postgres-password` |
-| `--vars-file`    | `KEY=VALUE` lines for vars the checked-in configs leave empty (`unsetVars`)       |
-| `--env`          | Wrangler environment, `production` by default                                     |
-| `--out`          | Output directory. `state/` inside it holds everything the installation stores     |
-| `--no-build`     | Reuse the bundles already in the output directory                                 |
+| Option           | Meaning                                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--database-url` | Also `SELFHOST_DATABASE_URL`. The password is written to `.out/postgres-password`                                                 |
+| `--vars-file`    | `KEY=VALUE` lines for vars the checked-in configs leave empty (`unsetVars`). A name no config declares goes to every core Worker  |
+| `--env`          | Wrangler environment, `production` by default                                                                                     |
+| `--out`          | Output directory. `state/` inside it holds [everything workerd stores](#where-data-is-stored)                                     |
+| `--install-dir`  | Where the output directory will be on the machine that runs workerd, when that is another machine. Copy the whole directory there |
+| `--no-build`     | Reuse the bundles already in the output directory                                                                                 |
 
 Secrets are not written anywhere: workerd reads each one from the environment
 variable of the same name when it starts (`requiredSecrets` in
-`profile-report.json`).
+`profile-report.json`). As a systemd service, put them in an
+`EnvironmentFile` that only root can read.
 
 | Worker         | Address          |
 | -------------- | ---------------- |
@@ -69,6 +71,50 @@ variable of the same name when it starts (`requiredSecrets` in
 Tedix OS answers only for the host in `TEDIX_BUILD_OS_URL`, and asks the API
 about any other. A proxy in front of it must pass that host through.
 
+## Connect to Postgres over TLS
+
+A `hyperdrive` binding cannot use TLS in this workerd release. The binding
+has no TLS option, and Postgres 17 refuses the direct TLS connection of an
+`external` service with `tlsOptions` because it names no protocol (ALPN).
+Two other ways check the certificate and the host name:
+
+- **PgBouncer (recommended).** Run it on the workerd machine, listen on
+  `127.0.0.1` only, and pass its address as `--database-url`. In
+  `pgbouncer.ini` set `server_tls_sslmode = verify-full` and
+  `server_tls_ca_file`. It also provides the connection pool.
+- **workerd's own TLS.** Replace the `hyperdrive` bindings in `config.capnp`
+  with a `CORE_DATABASE_URL` text binding that ends in `?sslmode=verify-full`,
+  and give the Workers a `globalOutbound` network whose
+  `tlsOptions.trustedCertificates` holds your CA. The generator does not write
+  this. That network must allow the address of Postgres, so all code in those
+  Workers can reach it too.
+
+Let `pg_hba.conf` accept only `hostssl` lines, so a wrong setting fails
+instead of sending data unencrypted.
+
+## Where data is stored
+
+Everything except Postgres is under `state/` in the installation directory.
+Back up Postgres and `state/` together, with workerd stopped.
+
+| Data                                                         | Place                                                     |
+| ------------------------------------------------------------ | --------------------------------------------------------- |
+| Organizations, Work Items, Attempts, evidence records        | Postgres (its own data directory)                         |
+| Workspace documents, chat, memory, organization logs, wallet | `state/durable-objects/<worker>-<class>/<id>.sqlite`      |
+| Uploaded files (R2)                                          | `state/r2/r2/`: contents in `blobs/`, names in `objects/` |
+| Audit and runtime-event history (D1)                         | `state/d1/D1Database/<id>.sqlite`                         |
+| KV                                                           | `state/kv/`                                               |
+| Queued messages                                              | `state/queues/`                                           |
+| Workflow runs                                                | `state/workflows/<worker>/`                               |
+| Cron schedule                                                | `state/cron/<worker>/Schedule/`                           |
+| HTTP cache, safe to delete                                   | `state/cache/`                                            |
+| Postgres password                                            | `postgres-password`, readable by its owner only           |
+| Other secrets                                                | not stored; read from the environment at start            |
+| Rate limit counts                                            | memory only                                               |
+
+SQLite keeps recent writes in `-wal` and `-shm` files next to each `.sqlite`
+file. They belong to the data while workerd runs.
+
 ## What the configuration does
 
 D1, KV, R2, Queues, Workflows, cron triggers and rate limits are Workers that
@@ -79,7 +125,8 @@ The core Workers share one of each, so two bindings to one bucket or database
 see the same data.
 
 - **Postgres:** each `hyperdrive` binding connects to the address you give.
-  There is no pooling or query cache; put a pooler such as PgBouncer there.
+  There is no pooling, query cache or TLS;
+  [put PgBouncer there](#connect-to-postgres-over-tls).
   workerd does not let other code reach that or any private address.
 - **Service bindings and Durable Objects:** bound across Workers as on
   Cloudflare. Durable Object migrations become one list of classes; a fresh
@@ -123,7 +170,7 @@ HTTPS `origin`, `jurisdiction: "eu"`, an `evidenceRef` for the reviewed
 processing terms, an `expiresAt`, `enabled: true`, and a `credentialRef`: the
 name of a secret on the Worker that holds the API key. Entries that are
 disabled, expired, plain HTTP, not `eu` or without evidence are ignored.
-Redirects are never followed.
+Redirects are never followed: the call fails with the redirect's HTTP status.
 
 | Capability   | Replaces                | Configure                                                                                | Notes                                                                                     |
 | ------------ | ----------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -199,4 +246,7 @@ outside it:
 
 Durable object stores create and migrate their own tables when the object
 starts, so the install step does not touch them. The D1 databases need their
-own migration step with a ledger; that is separate Work.
+own migration step with a ledger; that is separate Work. Until it exists they
+start empty: chat answers `500` and the audit jobs fail with `no such table`.
+For a local proof, stop workerd and apply `packages/db/logs-db/migrations` to
+each file in `state/d1/D1Database/` with `sqlite3`.

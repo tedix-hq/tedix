@@ -21,13 +21,19 @@ test("a redirect is not followed off the approved origin", async () => {
 		now: () => Date.parse("2026-12-08T00:00:00Z"),
 		fetch: (async (_url: URL | string, request?: RequestInit) => {
 			init.push(request ?? {});
-			return Response.json({ id: "1" });
+			return new Response(null, {
+				status: 307,
+				headers: { location: "https://elsewhere.example.net/v1/send" },
+			});
 		}) as typeof fetch,
 	};
-	await createEuEmailBinding(context).send({
-		from: "sender@example.invalid",
-		to: "rcpt@example.invalid",
-		subject: "s",
-	});
-	expect(init[0]?.redirect).toBe("error");
+	await expect(
+		createEuEmailBinding(context).send({
+			from: "sender@example.invalid",
+			to: "rcpt@example.invalid",
+			subject: "s",
+		}),
+	).rejects.toThrow("HTTP 307");
+	// Workers throws on "error" before sending, so only "manual" works there.
+	expect(init.map(({ redirect }) => redirect)).toEqual(["manual"]);
 });

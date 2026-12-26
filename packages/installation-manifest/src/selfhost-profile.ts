@@ -557,6 +557,20 @@ export function buildSelfhostProfile(
 		};
 	});
 
+	// A supplied var no config declares, such as an entitlement grant that is
+	// normally set by an overlay, goes to every core Worker.
+	const declared = new Set([
+		"EU_PROVIDER_CATALOG",
+		...workers.flatMap(({ bindings, unsetVars }) => [
+			...bindings.map(({ name }) => name),
+			...unsetVars,
+		]),
+	]);
+	for (const [name, value] of Object.entries(supplied))
+		if (!declared.has(name))
+			for (const { bindings } of workers)
+				bindings.push({ name, type: "text", value });
+
 	if (euProvidersUsed)
 		workers.push(
 			euProvidersWorker(
