@@ -9,7 +9,7 @@ export function installOsVersionChecks({
 	buildSha: string;
 	notify: (sha: string) => void;
 	fetchVersion?: typeof fetch;
-}): () => void {
+}): { check: () => Promise<void>; stop: () => void } {
 	let disposed = false;
 	let pending = false;
 	let notifiedSha = "";
@@ -48,9 +48,12 @@ export function installOsVersionChecks({
 	};
 	window.addEventListener("focus", check);
 	const interval = window.setInterval(check, OS_VERSION_POLL_MS);
-	return () => {
-		disposed = true;
-		window.removeEventListener("focus", check);
-		window.clearInterval(interval);
+	return {
+		check,
+		stop: () => {
+			disposed = true;
+			window.removeEventListener("focus", check);
+			window.clearInterval(interval);
+		},
 	};
 }

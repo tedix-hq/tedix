@@ -16,7 +16,8 @@ function setup() {
 		.mockResolvedValue(new Response(JSON.stringify({ sha: "b".repeat(40) })));
 	const notify = vi.fn();
 	dispose.push(
-		installOsVersionChecks({ buildSha: "a".repeat(40), fetchVersion, notify }),
+		installOsVersionChecks({ buildSha: "a".repeat(40), fetchVersion, notify })
+			.stop,
 	);
 	return { fetchVersion, notify };
 }
@@ -51,6 +52,17 @@ describe("reload input safety", () => {
 		field[flag] = true;
 		document.body.append(field);
 
+		expect(hasUnsavedOsInput(document)).toBe(false);
+	});
+
+	it("does not treat a typed search word as unsaved work", () => {
+		dispose.push(trackOsInput(document));
+		const search = document.createElement("input");
+		search.type = "search";
+		search.value = "invoice";
+		document.body.append(search);
+		search.dispatchEvent(new Event("input", { bubbles: true }));
+		search.remove();
 		expect(hasUnsavedOsInput(document)).toBe(false);
 	});
 

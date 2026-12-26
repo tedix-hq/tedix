@@ -1,5 +1,4 @@
 import { osToastManager } from "@/components/kumo/toast";
-import { reloadOnceForStaleChunk } from "@/components/os-route-boundaries";
 import { installOsVersionChecks } from "@/lib/os-version";
 import {
 	hasUnsavedOsInput,
@@ -13,7 +12,7 @@ export function installOsVersionNotice(): () => void {
 	const stopTrackingDeparture = trackOsDeparture(window);
 	// Reload confirmation stays in the toast: a native confirm() blocks the
 	// page, and automation driving the browser cannot see or answer it.
-	const confirmReload = (chunkFailure: boolean) => {
+	const confirmReload = () => {
 		osToastManager.close(NOTICE_ID);
 		osToastManager.add({
 			id: NOTICE_ID,
@@ -28,18 +27,16 @@ export function installOsVersionNotice(): () => void {
 				},
 				{
 					children: "Cancel",
-					onClick: () => notify(chunkFailure),
+					onClick: notify,
 				},
 			],
 		});
 	};
-	const notify = (chunkFailure = false) => {
+	const notify = () => {
 		osToastManager.close(NOTICE_ID);
 		osToastManager.add({
 			id: NOTICE_ID,
-			title: chunkFailure
-				? "Reload Tedix OS to recover this view"
-				: "New Tedix OS version available",
+			title: "New Tedix OS version available",
 			description: "Save your work, then reload to load the latest version.",
 			variant: "info",
 			timeout: 0,
@@ -47,16 +44,16 @@ export function installOsVersionNotice(): () => void {
 				{
 					children: "Reload",
 					onClick: () => {
-						if (hasUnsavedOsInput(document)) confirmReload(chunkFailure);
+						if (hasUnsavedOsInput(document)) confirmReload();
 						else window.location.reload();
 					},
 				},
 			],
 		});
 	};
-	const stopChecking = installOsVersionChecks({
+	const version = installOsVersionChecks({
 		buildSha: __OS_BUILD_SHA__,
-		notify: () => notify(),
+		notify,
 	});
 	const onPreloadError = (event: Event & { payload?: unknown }) => {
 		// Cancelling resolves Vite's failed import with undefined, which crashes
@@ -67,20 +64,16 @@ export function installOsVersionNotice(): () => void {
 			// but let only OS recovery own the reload.
 			event.payload.message = `OS asset preload failed: ${event.payload.message}`;
 		}
-		// Vite also emits this for CSS failures; use the same bounded recovery.
-		if (
-			!reloadOnceForStaleChunk(
-				window,
-				new Error("Failed to fetch dynamically imported module"),
-			)
-		)
-			notify(true);
+		// Do not reload here: pointing at a menu entry loads its page early, and
+		// a reload then returns to the current page and loses the click. The
+		// view that really needs the file recovers in OsRouteError.
+		void version.check();
 	};
 	window.addEventListener("vite:preloadError", onPreloadError);
 	return () => {
 		stopTracking();
 		stopTrackingDeparture();
-		stopChecking();
+		version.stop();
 		window.removeEventListener("vite:preloadError", onPreloadError);
 		osToastManager.close(NOTICE_ID);
 	};

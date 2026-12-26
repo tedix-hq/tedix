@@ -1,27 +1,29 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { osToastManager } from "@/components/kumo/toast";
-import { reloadOnceForStaleChunk } from "@/components/os-route-boundaries";
 import { installOsVersionNotice } from "./os-version-notice";
 
-vi.mock("@/components/os-route-boundaries", () => ({
-	reloadOnceForStaleChunk: vi.fn(),
-}));
 let cleanup: (() => void) | undefined;
 afterEach(() => {
 	cleanup?.();
 	document.body.replaceChildren();
 	window.sessionStorage.clear();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
-it("asks before the manual Reload action drops an unsaved draft", () => {
-	vi.mocked(reloadOnceForStaleChunk).mockReturnValue(false);
+it("leaves the page alone when an early load fails, and asks before Reload drops a draft", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => Response.json({ sha: "b".repeat(40) })),
+	);
 	const add = vi.spyOn(osToastManager, "add");
 	const reload = vi
 		.spyOn(window.location, "reload")
 		.mockImplementation(() => {});
 	cleanup = installOsVersionNotice();
 	window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+	await vi.waitFor(() => expect(add).toHaveBeenCalledOnce());
+	expect(reload).not.toHaveBeenCalled();
 	const input = document.createElement("textarea");
 	input.value = "draft";
 	document.body.append(input);
