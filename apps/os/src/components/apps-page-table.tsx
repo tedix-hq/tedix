@@ -204,6 +204,7 @@ export function AppsTable({
 				{
 					header: "Account",
 					width: "13rem",
+					cellClassName: "whitespace-normal",
 					accessor: ({ app, connection, recovery }) => (
 						<span className="flex flex-wrap items-center gap-2">
 							<AccountState connection={connection} recovery={recovery} />
