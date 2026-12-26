@@ -24,6 +24,7 @@ import { ConversationFacet } from "./conversation-facet";
 import type { AgentTediDO } from "./do";
 import { durableCodemodeRuntimeName } from "./durable-codemode-runtime-name";
 import { releaseOnExit } from "./rpc-lifetime";
+import { countRepositoryBillingReads } from "./repository-billing-reads";
 import { refuseFleetOperatorRequest } from "./session-store-upgrade";
 import { withholdQuotingChatRows } from "./withheld-billing-figures";
 
@@ -40,6 +41,10 @@ const Input = z.discriminatedUnion("store", [
 		store: z.enum(["computers", "apps", "calls"]),
 		objects: z.array(z.string().min(1)).max(100),
 		from: From.optional(),
+	}),
+	z.strictObject({
+		store: z.literal("repositories"),
+		cursor: z.string().optional(),
 	}),
 	z.strictObject({
 		store: z.literal("agents"),
@@ -136,7 +141,7 @@ export async function countChatBillingReads(
 }
 
 function countPage(
-	input: z.infer<typeof Input>,
+	input: Exclude<z.infer<typeof Input>, { store: "repositories" }>,
 	env: Cloudflare.Env,
 ): Promise<BillingReadPage> {
 	if (input.store === "chats")
@@ -196,5 +201,10 @@ export async function handleBillingReadCounts(
 			{ ok: false, error: "invalid_input" },
 			{ status: 400 },
 		);
-	return Response.json({ ok: true, ...(await countPage(input.data, env)) });
+	return Response.json({
+		ok: true,
+		...(await (input.data.store === "repositories"
+			? countRepositoryBillingReads(env, input.data.cursor)
+			: countPage(input.data, env))),
+	});
 }

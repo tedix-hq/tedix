@@ -22,6 +22,7 @@ import {
 } from "@tedix/db/queries/organization-store-census";
 import { listOrganizationIds } from "@tedix/db/queries/billing-figure-stores-report";
 import { readTediObjectNames } from "@tedix/db/queries/tedi-object-names";
+import * as z from "zod";
 import type { BaseContext } from "../rpc/context";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 import type {
@@ -703,6 +704,20 @@ export async function runOrganizationStoreCensus(
 	};
 }
 
+export const REPOSITORIES_TRACK = "agent repositories";
+const REPOSITORY_TIMEOUT_MS = 25_000;
+/** Time the next repository usually takes. */
+const REPOSITORY_RESERVE_MS = 4_000;
+const RepositoryPageSchema = z.object({
+	repositories: z.number(),
+	files: z.number(),
+	rows: z.number(),
+	quoting: z.number(),
+	cleaned: z.number(),
+	failed: z.number(),
+	next: z.string().nullable(),
+});
+
 type CountStores = (
 	context: BaseContext,
 	ids: string[],
@@ -729,6 +744,53 @@ export async function runtimeBillingReads(
 	if (!("ok" in response) || !response.ok || !isRecord(response.json))
 		throw new Error("Agent runtime could not count its stores");
 	return response.json as unknown as BillingReadPage;
+}
+
+/** The agents' repositories, one a call; reading a large one takes seconds. */
+export async function countRepositories(
+	input: ProductionReportRunInput,
+): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
+	const { context } = input;
+	const { edgeSlug } = await readTediObjectNames(context.db);
+	if (!edgeSlug) throw new Error("No live tedi to route the count by");
+	const total = {
+		storesRead: 0,
+		filesRead: 0,
+		rows: 0,
+		quoting: 0,
+		cleaned: 0,
+		notCleaned: 0,
+		failed: 0,
+	};
+	let cursor = input.cursor;
+	do {
+		const response = await agentAdminFetch(
+			context,
+			{ slug: edgeSlug },
+			"/__internal/billing-read-counts",
+			{
+				method: "POST",
+				body: { store: "repositories", ...(cursor && { cursor }) },
+				timeoutMs: REPOSITORY_TIMEOUT_MS,
+			},
+		);
+		if (!("ok" in response) || !response.ok)
+			throw new Error("Agent runtime could not count its repositories");
+		const page = RepositoryPageSchema.parse(response.json);
+		total.storesRead += page.repositories;
+		total.filesRead += page.files;
+		total.rows += page.rows;
+		total.quoting += page.quoting;
+		total.cleaned += page.cleaned;
+		total.notCleaned += page.quoting - page.cleaned;
+		total.failed += page.failed;
+		cursor = page.next ?? undefined;
+	} while (cursor && Date.now() + REPOSITORY_RESERVE_MS < input.deadline);
+	return {
+		rows: [{ store: REPOSITORIES_TRACK, ...total }],
+		complete: total.failed === 0,
+		nextCursor: cursor ?? null,
+	};
 }
 
 const workspaceStore =

@@ -32,7 +32,9 @@ import { countModelCalls, MODEL_LOG_TRACK } from "./billing-answer-model-log";
 import { countSites } from "./billing-answer-sites";
 import {
 	BILLING_READ_STORES,
+	countRepositories,
 	countStoredBillingReads,
+	REPOSITORIES_TRACK,
 	runtimeBillingReads,
 } from "./production-reports-cloudflare";
 import {
@@ -288,6 +290,7 @@ export const countTracks = (context: ProductionReportRunInput["context"]) => ({
 		...listLogStoreNames(context.db).map((name) => LOGS_TRACK + name),
 		"archive",
 		MODEL_LOG_TRACK,
+		REPOSITORIES_TRACK,
 		...FILE_RANGES.map((range) => FILES_TRACK + range),
 	],
 	last: ["chats"],
@@ -316,6 +319,7 @@ export async function countBillingReadsPage(
 	if (track === "graph") return countGraph(input);
 	if (track === "archive") return readArchives(input);
 	if (track === MODEL_LOG_TRACK) return countModelCalls(input);
+	if (track === REPOSITORIES_TRACK) return countRepositories(input);
 	if (track === "chats") return readChats(input, chats);
 	const store = track.startsWith(LOGS_TRACK)
 		? track.slice(LOGS_TRACK.length)
@@ -406,6 +410,15 @@ export async function runBillingFiguresWithheld({
 				...(state?.found ? { chatsWithSomethingLeft: state.found.length } : {}),
 				...(step && "conversation" in step
 					? await countBillingConversations(context.db, step.conversation)
+					: {}),
+				// How far a long chat is, in the store that is furthest behind.
+				...(step?.phase === "events" && step.stores
+					? {
+							eventsUntil:
+								Object.values(step.stores)
+									.map((at) => at?.createdAt ?? "")
+									.sort()[0] ?? null,
+						}
 					: {}),
 			},
 			{ source: "quoted answers", phase: answers?.phase ?? null },

@@ -169,6 +169,39 @@ export async function readFilesFromExistingRepoWithStatus(
 	return readFilesWithTokenWithStatus(token, paths);
 }
 
+/** Every file of the latest commit on `main` as text; none without a repo. */
+export async function readAllFilesFromExistingRepo(
+	artifacts: Artifacts,
+	accountId: string,
+	namespace: string,
+	tediId: string,
+): Promise<{ path: string; content: string }[]> {
+	const token = await getExistingRepoToken(
+		artifacts,
+		accountId,
+		namespace,
+		tediId,
+	);
+	if (!token) return [];
+	const fs = new MemoryFS();
+	const dir = "/workspace";
+	const onAuth = () => ({ username: "x", password: token.tokenSecret });
+	await cloneArtifactsRepo(
+		fs,
+		dir,
+		token.remote,
+		onAuth,
+		createArtifactsGitHttp(),
+	);
+	const files: { path: string; content: string }[] = [];
+	for (const path of await git.listFiles({ fs, dir }))
+		files.push({
+			path,
+			content: (await fs.promises.readFile(`${dir}/${path}`, "utf8")) as string,
+		});
+	return files;
+}
+
 export async function listFilesFromExistingRepoWithStatus(
 	artifacts: Artifacts,
 	accountId: string,
