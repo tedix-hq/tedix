@@ -164,6 +164,10 @@ export async function mustDocker(
 	timeoutMs: number,
 ) {
 	const result = await docker(args, timeoutMs);
+	if (result.status === TIMED_OUT)
+		throw new SandboxUnavailable(
+			`${what}: Docker timed out after ${(result.ms / 1000).toFixed(1)} s (limit ${timeoutMs / 1000} s)`,
+		);
 	if (result.status !== 0)
 		throw new SandboxUnavailable(
 			`${what}: ${
@@ -234,7 +238,7 @@ export async function dependencyImage(input: {
 			`--iidfile=${imageFile}`,
 			context,
 		],
-		15 * 60_000,
+		(target === "command" ? 25 : 15) * 60_000,
 	);
 	const image = readFileSync(imageFile, "utf8").trim();
 	if (previous.status === 0 && previous.output.trim() !== image)

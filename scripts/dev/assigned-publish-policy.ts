@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { assignedGit, PublishTimeout, PUSH_HOLD_MS } from "./push-timeout";
 import { detachedGitEnv } from "../oss/git-env";
 
 // The push queue runs this from a copy of origin/main's scripts, where no
@@ -71,21 +71,34 @@ export function assignedPublishReviewReason(input: {
 	risk: unknown;
 	workItemId: string;
 	session: string;
+	deadline?: number;
 }): string | undefined {
-	const { repo, base, head, risk, workItemId, session } = input;
+	const {
+		repo,
+		base,
+		head,
+		risk,
+		workItemId,
+		session,
+		deadline = Date.now() + PUSH_HOLD_MS,
+	} = input;
 	if (risk !== "low" && risk !== "medium")
 		return "High, critical or unknown Work risk";
 	if (!workItemId || !session) return "Missing Work or session identity";
 	if (![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)) || base === head)
 		return "No exact candidate range";
 	const git = (args: string[]) => {
-		const result = spawnSync("git", ["--no-replace-objects", ...args], {
-			cwd: repo,
-			env: detachedGitEnv(),
-			encoding: "utf8",
-			timeout: 30_000,
-			maxBuffer: 16 * 1024 * 1024,
-		});
+		const result = assignedGit(
+			["--no-replace-objects", ...args],
+			{
+				cwd: repo,
+				env: detachedGitEnv(),
+				encoding: "utf8",
+				maxBuffer: 16 * 1024 * 1024,
+			},
+			deadline,
+			true,
+		);
 		if (result.status !== 0) throw new Error(result.stderr);
 		return args.includes("-z") ? result.stdout : result.stdout.trim();
 	};
@@ -150,7 +163,8 @@ export function assignedPublishReviewReason(input: {
 		return parent === head
 			? undefined
 			: "The candidate history could not be verified";
-	} catch {
+	} catch (error) {
+		if (error instanceof PublishTimeout) throw error;
 		return "The trusted policy or candidate history could not be read";
 	}
 }

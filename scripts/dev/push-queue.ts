@@ -71,9 +71,11 @@ import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
 import { rebaseOntoMain } from "./push-rebase";
 import {
+	assignedGit,
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
 	PUSH_HOLD_MS,
+	PublishTimeout,
 	pushLoadBudget,
 	runBounded,
 	TIMED_OUT,
@@ -373,7 +375,24 @@ async function main() {
 		expectedIndex < 0 ? undefined : process.argv[expectedIndex + 1];
 	if (expectedIndex >= 0 && !/^[a-f0-9]{40}$/.test(expectedMain ?? ""))
 		throw new Error("--expect-main needs an exact SHA");
-	const commonDir = resolve(git(["rev-parse", "--git-common-dir"]).out);
+	const requestIndex = process.argv.indexOf("--assigned");
+	const startupDeadline = Date.now() + 3 * 60_000;
+	const readGit = (args: string[]) => {
+		if (requestIndex < 0) return git(args);
+		const result = assignedGit(
+			args,
+			{ encoding: "utf8" },
+			startupDeadline,
+			true,
+			5_000,
+		);
+		return {
+			ok: result.status === 0,
+			out: result.stdout.trim(),
+			err: result.stderr.trim(),
+		};
+	};
+	const commonDir = resolve(readGit(["rev-parse", "--git-common-dir"]).out);
 	const snapshot = resolve(import.meta.dir, "../..");
 	const bootstrapped =
 		dirname(snapshot) === join(commonDir, "push-code") &&
@@ -382,7 +401,6 @@ async function main() {
 		process.once("exit", () =>
 			rmSync(snapshot, { recursive: true, force: true }),
 		);
-	const requestIndex = process.argv.indexOf("--assigned");
 	const assigned =
 		requestIndex < 0
 			? undefined
@@ -392,9 +410,9 @@ async function main() {
 					requestFile: process.argv[requestIndex + 1]!,
 					acquire: tryAcquire,
 				});
-	const head = git(["rev-parse", assigned?.request.head ?? "HEAD"]);
+	const head = readGit(["rev-parse", assigned?.request.head ?? "HEAD"]);
 	if (!head.ok) throw new Error(head.err);
-	const branch = git(["symbolic-ref", "--quiet", "HEAD"]).out;
+	const branch = assigned ? "" : git(["symbolic-ref", "--quiet", "HEAD"]).out;
 	const queueDir = join(commonDir, "push-queue");
 	const lockFile = join(commonDir, "push-queue.lock");
 	mkdirSync(queueDir, { recursive: true });
@@ -478,8 +496,12 @@ async function main() {
 	if (!assigned) enqueue();
 	if (bootstrapped) {
 		const trailer = (key: string) =>
-			git(["log", "-1", `--format=%(trailers:key=${key},valueonly)`, head.out])
-				.out;
+			readGit([
+				"log",
+				"-1",
+				`--format=%(trailers:key=${key},valueonly)`,
+				head.out,
+			]).out;
 		const receipt: PushTicket = {
 			id: ticketName,
 			head: head.out,
@@ -498,7 +520,7 @@ async function main() {
 		if (file?.dev === output.dev && file.ino === output.ino)
 			linkSync(log, pushTicketLog(commonDir, ticketName));
 		atomicWrite(
-			resolve(git(["rev-parse", "--git-path", "tedix-push-ticket"]).out),
+			resolve(readGit(["rev-parse", "--git-path", "tedix-push-ticket"]).out),
 			ticketName,
 		);
 		writePushTicket(commonDir, receipt);
@@ -518,8 +540,12 @@ async function main() {
 
 	const notPublished = (report: PublishReport): never => {
 		publishReport = report;
-		refusal = `Push refused: ${report.reason?.split("\n")[0]}`.slice(0, 400);
-		console.error(refusal);
+		if (report.result === "deferred")
+			console.error(`push: ${report.reason}; deferring publication.`);
+		else {
+			refusal = `Push refused: ${report.reason?.split("\n")[0]}`.slice(0, 400);
+			console.error(refusal);
+		}
 		process.exit(1);
 	};
 	if (assigned) {
@@ -714,7 +740,7 @@ async function main() {
 		rmSync(ticket, { force: true });
 		heldLanes = 1;
 		if (assigned) {
-			const published = await assigned.publish();
+			const published = await assigned.publish(deadline);
 			if (published?.landedSha) {
 				({ landedSha, report: publishReport } = published);
 				console.log(`push: pushed to main; pushed SHA ${landedSha}.`);
@@ -862,12 +888,12 @@ function pushStatus(id?: string): number {
 if (import.meta.main) {
 	const status = process.argv.indexOf("--status");
 	if (status !== -1) process.exit(pushStatus(process.argv[status + 1]));
-	if (!process.env.TEDIX_PUSH_QUEUE_SNAPSHOT)
-		process.exit(await runCurrentQueue());
 	try {
+		if (!process.env.TEDIX_PUSH_QUEUE_SNAPSHOT)
+			process.exit(await runCurrentQueue());
 		await main();
 	} catch (error) {
-		console.error(error);
-		process.exit(1);
+		console.error(error instanceof PublishTimeout ? error.message : error);
+		process.exit(error instanceof PublishTimeout ? TIMED_OUT : 1);
 	}
 }

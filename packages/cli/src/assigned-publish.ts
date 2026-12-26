@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
 	atomicWrite,
+	isAlive,
+	validPushTicket,
 	type PublishReport,
 } from "../../../scripts/dev/push-ticket";
+import { PublishTimeout, TIMED_OUT } from "../../../scripts/dev/push-timeout";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
-import { gitOutput } from "./lane-git";
+import { gitOutput, publishTimeLeft } from "./lane-git";
 
 /**
  * Publishing a tedi's own commit, while the Mac's owner has both switches on.
@@ -130,8 +133,22 @@ export async function startAssignedPublish(options: {
 	env: NodeJS.ProcessEnv;
 }): Promise<boolean> {
 	const { repo, runDirectory, request, env } = options;
-	await removePublishCheckout(repo, runDirectory);
 	const checkout = publishCheckout(runDirectory);
+	if (existsSync(join(checkout, ".git"))) {
+		const pointer = await ticketPointer(checkout);
+		const id = existsSync(pointer) ? readFileSync(pointer, "utf8").trim() : "";
+		if (validPushTicket(id) && isAlive(Number(id.split("-")[1]))) {
+			atomicWrite(await ticketPointer(repo), id);
+			// It may still be starting and have no receipt to inspect.
+			const elapsed = Date.now() - Number(id.split("-")[0]);
+			throw new PublishTimeout(
+				"Waiting for the previous publish worker to report",
+				elapsed,
+				elapsed,
+			);
+		}
+	}
+	await removePublishCheckout(repo, runDirectory);
 	const main = "refs/remotes/origin/main";
 	await quietGit(repo, [
 		"worktree",
@@ -147,26 +164,54 @@ export async function startAssignedPublish(options: {
 		return false;
 	const requestFile = join(checkout, "request.json");
 	writeFileSync(requestFile, JSON.stringify(request), { mode: 0o600 });
-	await promisify(execFile)(
-		"bun",
-		[
-			join(checkout, "scripts/dev/push-queue.ts"),
-			"--detach",
-			"--assigned",
-			requestFile,
-		],
-		{
-			cwd: checkout,
-			env: detachedGitEnv(env),
-			maxBuffer: 16 * 1024 * 1024,
-			timeout: 5 * 60_000,
-		},
-	);
-	// The run's own pointer: a restarted runner finds the ticket through it.
-	atomicWrite(
-		await ticketPointer(repo),
-		readFileSync(await ticketPointer(checkout), "utf8"),
-	);
+	// Resolve both paths before launching. The detached worker can outlive
+	// the command that waits for its ticket.
+	const [sourcePointer, workerPointer] = await Promise.all([
+		ticketPointer(repo),
+		ticketPointer(checkout),
+	]);
+	const step = "Starting the publish queue";
+	const limit = publishTimeLeft(step, 5 * 60_000);
+	const started = performance.now();
+	try {
+		await promisify(execFile)(
+			"bun",
+			[
+				join(checkout, "scripts/dev/push-queue.ts"),
+				"--detach",
+				"--assigned",
+				requestFile,
+			],
+			{
+				cwd: checkout,
+				env: detachedGitEnv(env),
+				maxBuffer: 16 * 1024 * 1024,
+				timeout: limit,
+				killSignal: "SIGKILL",
+			},
+		);
+	} catch (error) {
+		const failure = error as {
+			signal?: string;
+			killed?: boolean;
+			code?: number;
+			stderr?: string;
+		};
+		if (failure.killed && failure.signal === "SIGKILL")
+			throw new PublishTimeout(step, performance.now() - started, limit);
+		if (failure.code === TIMED_OUT && failure.stderr)
+			throw new PublishTimeout(
+				step,
+				performance.now() - started,
+				limit,
+				failure.stderr.trim().split("\n").at(-1),
+			);
+		throw error;
+	} finally {
+		// Copy even if the follower timed out after the ticket was written.
+		if (existsSync(workerPointer))
+			atomicWrite(sourcePointer, readFileSync(workerPointer, "utf8"));
+	}
 	return true;
 }
 
@@ -193,7 +238,8 @@ export async function removePublishCheckout(
 	const checkout = publishCheckout(runDirectory);
 	if (!existsSync(checkout)) return;
 	await quietGit(repo, ["worktree", "remove", "--force", checkout]).catch(
-		async () => {
+		async (error) => {
+			if (error instanceof PublishTimeout) throw error;
 			rmSync(checkout, { recursive: true, force: true });
 			await quietGit(repo, ["worktree", "prune"]);
 		},

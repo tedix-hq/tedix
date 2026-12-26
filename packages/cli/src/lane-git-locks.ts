@@ -3,7 +3,11 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
 import { beginFileLock } from "./local-file-lock";
-import { gitCommonDir } from "./lane-git";
+import {
+	gitCommonDir,
+	publishTimeLeft,
+	waitWithinPublishBudget,
+} from "./lane-git";
 
 const LOCK_HOLDER_FILE = "holder";
 
@@ -67,14 +71,11 @@ async function withGitDirLock<T>(
 	// stayed unreaped for minutes, stretching lock waits past 50 minutes.
 	const previous = inProcessGitDirLocks.get(lockDir) ?? Promise.resolve();
 	let finished!: () => void;
-	const tail = previous.then(
-		() =>
-			new Promise<void>((resolve) => {
-				finished = resolve;
-			}),
-	);
+	const turn = new Promise<void>((resolve) => {
+		finished = resolve;
+	});
+	const tail = previous.then(() => turn);
 	inProcessGitDirLocks.set(lockDir, tail);
-	await previous;
 	let lock: ReturnType<typeof beginFileLock> | undefined;
 	let blocker: LockHolder | undefined;
 	let queuedAhead: number | undefined;
@@ -82,6 +83,7 @@ async function withGitDirLock<T>(
 	let record: string | undefined;
 	let acquired: number | undefined;
 	try {
+		await waitWithinPublishBudget(operationName, previous);
 		lock = beginFileLock(lockDir);
 		while (!lock.ready()) {
 			const holder = readLockHolder(lockDir);
@@ -95,7 +97,7 @@ async function withGitDirLock<T>(
 			// With no holder record, the turn belongs to a process whose event
 			// loop has not yet noticed it; name that process instead.
 			else if (!holder) queuedAhead ??= lock.blockingPids()[0];
-			await sleep(50);
+			await sleep(Math.min(50, publishTimeLeft(operationName)));
 		}
 		acquired = Date.now();
 		record = JSON.stringify({
@@ -129,8 +131,10 @@ async function withGitDirLock<T>(
 		}
 		lock?.release();
 		finished();
-		if (inProcessGitDirLocks.get(lockDir) === tail)
-			inProcessGitDirLocks.delete(lockDir);
+		void tail.then(() => {
+			if (inProcessGitDirLocks.get(lockDir) === tail)
+				inProcessGitDirLocks.delete(lockDir);
+		});
 	}
 }
 

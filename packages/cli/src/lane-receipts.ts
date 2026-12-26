@@ -203,6 +203,15 @@ export interface Receipt {
 	pushConflictFollowUps?: number;
 	/** The brief told the tedi that the runner publishes its commit. */
 	runnerPublishes?: boolean;
+	/** Publisher continuation, retained independently of the tedi's turn. */
+	assignedPublish?: {
+		machine: string;
+		risk: unknown;
+		reviewFirst?: string;
+		head?: string;
+		retryAt?: number;
+		problem?: string;
+	};
 	/** How often a commit the runner could not publish went back to the tedi. */
 	publishFollowUps?: number;
 	/** This run reviews a tedi's commit and publishes it or sends it back. */

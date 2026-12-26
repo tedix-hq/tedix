@@ -14,13 +14,16 @@ export type PublishReport = {
 	/**
 	 * "failed" and "conflict" are the change's own fault and go back to the
 	 * tedi. "review" needs another agent. "stopped" says nothing about the change.
+	 * "deferred" asks the runner to publish the same commit on a later pass.
 	 */
-	result: "landed" | "failed" | "conflict" | "review" | "stopped";
+	result: "landed" | "failed" | "conflict" | "review" | "stopped" | "deferred";
 	reason?: string;
 	/** The checks that ran in the sandbox. */
 	checks?: string[];
 	/** The runner moved the commits onto a newer origin/main. */
 	rebased?: boolean;
+	/** The checked SHA sent to the remote, when its answer was lost. */
+	attemptedSha?: string;
 };
 
 export type PushTicket = {

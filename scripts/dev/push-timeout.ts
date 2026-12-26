@@ -1,6 +1,8 @@
 import {
 	spawnSync,
 	type SpawnSyncOptionsWithStringEncoding,
+	type SpawnSyncOptionsWithBufferEncoding,
+	type SpawnSyncReturns,
 } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cpus, loadavg } from "node:os";
@@ -24,11 +26,18 @@ export function pushLoadBudget(
 	return Math.round(ms * Math.min(4, Math.max(1, load / Math.max(1, cores))));
 }
 
-export function runBounded(
+type BoundedOptions =
+	| SpawnSyncOptionsWithStringEncoding
+	| SpawnSyncOptionsWithBufferEncoding;
+type BoundedOutput<T> = T extends SpawnSyncOptionsWithStringEncoding
+	? string
+	: Buffer;
+
+export function runBounded<T extends BoundedOptions>(
 	command: string[],
 	timeoutMs: number,
-	options: SpawnSyncOptionsWithStringEncoding,
-) {
+	options: T,
+): SpawnSyncReturns<BoundedOutput<T>> {
 	return spawnSync(
 		"python3",
 		[
@@ -38,5 +47,56 @@ export function runBounded(
 			...command,
 		],
 		options,
+	) as SpawnSyncReturns<BoundedOutput<T>>;
+}
+
+/** A slow machine can try this operation again on a later publishing pass. */
+export class PublishTimeout extends Error {
+	constructor(
+		step: string,
+		elapsedMs: number,
+		limitMs: number,
+		detail?: string,
+	) {
+		super(
+			`${step} timed out after ${(elapsedMs / 1000).toFixed(1)} s (limit ${(limitMs / 1000).toFixed(1)} s)${detail ? `: ${detail}` : ""}`,
+		);
+	}
+}
+
+/** Per-command limits share the deadline for one assigned publishing pass. */
+export function assignedGit<T extends BoundedOptions>(
+	args: string[],
+	options: T,
+	deadline: number,
+	read: boolean,
+	limit = 30_000,
+) {
+	const started = performance.now();
+	const command = args.findIndex(
+		(arg) => !arg.startsWith("-") && !arg.startsWith("core.hooksPath="),
 	);
+	const flag = args[command + 1];
+	const step = `git ${args[command]}${flag?.startsWith("-") ? ` ${flag}` : ""}`;
+	const run = (wanted: number) => {
+		const ms = Math.min(wanted, deadline - Date.now());
+		if (ms <= 0)
+			throw new PublishTimeout(
+				`Publishing before ${step}`,
+				performance.now() - started,
+				wanted,
+			);
+		const result = runBounded(["git", ...args], ms, options);
+		return { result, ms };
+	};
+	let { result, ms } = run(limit);
+	if (result.status === TIMED_OUT && read) {
+		console.log(
+			`${new PublishTimeout(step, performance.now() - started, ms).message}; trying this read again`,
+		);
+		({ result, ms } = run(3 * limit));
+	}
+	if (result.status === TIMED_OUT)
+		throw new PublishTimeout(step, performance.now() - started, ms);
+	return result;
 }

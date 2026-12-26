@@ -10,6 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { PublishTimeout } from "../../../scripts/dev/push-timeout";
 import { markOwnCheckout } from "./attempt-mark";
 import { landedLaneCommits } from "./lane-landing";
 import { unpushedLaneCommits } from "./lane-unpushed";
@@ -394,6 +395,57 @@ it("lands and records a waiting push after the runner restarts", async () => {
 		text: expect.stringContaining(f.main()),
 	});
 	expect(f.comments().join("\n")).toContain("No agent reviewed it first");
+}, 60_000);
+
+it("publishes the retained commit on the next pass after a Git timeout", async () => {
+	const f = await publishFixture();
+	const work = f.items[0]!;
+	let slow = true;
+	f.deps.unpushedCommits = async (repo) => {
+		if (slow) throw new PublishTimeout("git rev-list", 30_005, 30_000);
+		return unpushedLaneCommits(repo);
+	};
+	f.turns.push(() => f.write(SCREEN, ".a { color: blue }\n"));
+	const runner = f.restart();
+	await runner.tick();
+	await runner.drain();
+	const held = readReceipt(f.dir, work);
+	const head = f.git("rev-parse", "HEAD");
+	expect(held.assignedPublish).toMatchObject({
+		head,
+		problem: expect.stringContaining("git rev-list timed out after 30.0 s"),
+	});
+	expect(f.comments().join("\n")).toContain(
+		"Publishing will try again with the same commit",
+	);
+	expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+	expect(f.main()).toBe(f.start);
+
+	slow = false;
+	f.control.history.data = [
+		{
+			id: held.attemptId,
+			externalSessionKey: held.session,
+			metadata: { dispatchVersion: held.version },
+			expiresAt: new Date(Date.now() + 300_000).toISOString(),
+		},
+	];
+	const resumed = f.restart();
+	for (let look = 0; look < 20; look++) {
+		const receipt = readReceipt(f.dir, work);
+		if (receipt.assignedPublish) receipt.assignedPublish.retryAt = 0;
+		writeFileSync(
+			receiptFile(f.dir, work),
+			JSON.stringify({ ...receipt, recheckAt: 0 }),
+		);
+		await resumed.tick();
+		await resumed.drain();
+		if (f.events.some(({ verb }) => verb === "settle")) break;
+		await Bun.sleep(200);
+	}
+	expect(f.briefs).toHaveLength(1);
+	expect(f.main()).toBe(head);
+	expect(f.settled()).toMatchObject({ outcome: "landed_unverified" });
 }, 60_000);
 
 it("stops a waiting push when a switch goes off", async () => {

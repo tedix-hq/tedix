@@ -169,7 +169,7 @@ export async function runInContainer(
 	Awaited<ReturnType<typeof runShellCommand>> & { changed: string[] }
 > {
 	const { checkout, base, isolation, run, signal } = options;
-	const until = Date.now() + options.timeoutMs;
+	let until = Date.now() + options.timeoutMs;
 	const left = () => Math.max(until - Date.now(), 1_000);
 	const name = `tedix-attempt-${crypto.randomUUID()}`;
 	const close = () => docker(["rm", "--force", name], 30_000);
@@ -194,28 +194,20 @@ export async function runInContainer(
 	];
 
 	const start = async () => {
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		stopped();
 		let onAbort = () => {};
 		const image = await Promise.race([
 			commandImage(checkout, base),
 			new Promise<never>((_, reject) => {
 				onAbort = () => reject(new Error("The command was stopped"));
 				signal?.addEventListener("abort", onAbort, { once: true });
-				timer = setTimeout(
-					() =>
-						reject(
-							new SandboxUnavailable(
-								"The packages for tests and formatting are still being installed, which takes about five minutes after main's packages change. Nothing was run; run the same command again in a few minutes",
-							),
-						),
-					left(),
-				);
 			}),
 		]).finally(() => {
-			clearTimeout(timer);
 			signal?.removeEventListener("abort", onAbort);
 		});
 		stopped();
+		// The image has its own build limit. Start the command budget after its packages are ready.
+		until = Date.now() + options.timeoutMs;
 		return mustDocker(
 			"The container could not start",
 			[

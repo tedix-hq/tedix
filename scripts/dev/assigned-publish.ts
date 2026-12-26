@@ -12,7 +12,6 @@
  * The runner changes one thing: it moves the commits onto a newer origin/main
  * when that causes no conflict. Author, message and dates stay.
  */
-import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
@@ -22,9 +21,12 @@ import { liveReader } from "./push-authorization";
 import { fetchPushMain } from "./push-fetch";
 import type { PublishReport } from "./push-ticket";
 import {
+	assignedGit,
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
 	pushLoadBudget,
+	PUSH_HOLD_MS,
+	PublishTimeout,
 	runBounded,
 	TIMED_OUT,
 } from "./push-timeout";
@@ -119,6 +121,8 @@ async function publishAllowed(
 }
 
 function problem(error: unknown): PublishReport {
+	if (error instanceof PublishTimeout)
+		return { result: "deferred", reason: error.message };
 	if (!(error instanceof NotPublished))
 		return { result: "stopped", reason: String(error) };
 	const { result, message, checks } = error;
@@ -143,20 +147,29 @@ async function mustBeAllowed(cwd: string, request: PublishRequest) {
 		);
 }
 
-function gitIn(cwd: string) {
-	const run = (args: string[], input?: string, env?: NodeJS.ProcessEnv) =>
-		spawnSync(
-			"git",
+function gitIn(cwd: string, deadline: () => number) {
+	const run = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
+		const read = [
+			"rev-list",
+			"merge-base",
+			"show",
+			"cat-file",
+			"rev-parse",
+			"remote",
+		].includes(args[0]!);
+		return assignedGit(
 			["--no-replace-objects", "-c", "core.hooksPath=/dev/null", ...args],
 			{
 				cwd,
 				input,
 				env: { ...detachedGitEnv(), ...env },
 				encoding: "utf8",
-				timeout: 60_000,
 				maxBuffer: 64 * 1024 * 1024,
 			},
+			deadline(),
+			read,
 		);
+	};
 	const read = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
 		const result = run(args, input, env);
 		if (result.status !== 0)
@@ -167,8 +180,11 @@ function gitIn(cwd: string) {
 }
 
 /** Replays the commits on `main` as Git objects; writes no file of theirs. */
-function carryOnto(cwd: string, head: string, main: string): string {
-	const git = gitIn(cwd);
+function carryOnto(
+	git: ReturnType<typeof gitIn>,
+	head: string,
+	main: string,
+): string {
 	const range = `${main}..${head}`;
 	if (git.read(["rev-list", "--min-parents=2", range]))
 		throw new NotPublished("review", "The commits hold a merge");
@@ -235,16 +251,28 @@ export function assignedPublish(options: {
 }) {
 	const { cwd, common, requestFile } = options;
 	const request = readPublishRequest(requestFile);
-	const git = gitIn(cwd);
+	let deadline = Date.now() + PUSH_HOLD_MS;
+	const git = gitIn(cwd, () => deadline);
 	let head = request.head;
 	/** The origin/main on which `head` was judged and checked. */
 	let base: string | undefined;
 	let checks: string[] = [];
+	let attemptedSha: string | undefined;
 
 	const check = async (main: string, commit: string) => {
 		// One run fills most of Docker's memory.
 		const lock = join(common, "assigned-checks.lock");
-		while (!options.acquire(lock)) await Bun.sleep(2000);
+		const started = performance.now();
+		const left = deadline - Date.now();
+		while (!options.acquire(lock)) {
+			if (Date.now() >= deadline)
+				throw new PublishTimeout(
+					"Waiting for the sandbox checks",
+					performance.now() - started,
+					left,
+				);
+			await Bun.sleep(2000);
+		}
 		const release = () => rmSync(lock, { force: true });
 		process.once("exit", release);
 		try {
@@ -260,12 +288,25 @@ export function assignedPublish(options: {
 		}
 	};
 
+	const fetchMain = () => {
+		const started = performance.now();
+		const limit = Math.min(GIT_TIMEOUT_MS, deadline - Date.now());
+		const fetched = fetchPushMain(cwd, detachedGitEnv(), Date.now() + limit);
+		if (fetched.status === TIMED_OUT)
+			throw new PublishTimeout(
+				"git fetch origin/main",
+				performance.now() - started,
+				limit,
+			);
+		return fetched.status === 0;
+	};
+
 	/** False when origin/main could not be read; the caller tries again. */
 	const prepare = async (): Promise<boolean> => {
-		if (fetchPushMain(cwd, detachedGitEnv()).status !== 0) return false;
+		if (!fetchMain()) return false;
 		const main = git.read(["rev-parse", "refs/remotes/origin/main"]);
 		if (main === base) return true;
-		const next = carryOnto(cwd, request.head, main);
+		const next = carryOnto(git, request.head, main);
 		const review = assignedPublishReviewReason({
 			repo: cwd,
 			base: main,
@@ -273,6 +314,7 @@ export function assignedPublish(options: {
 			risk: request.risk,
 			workItemId: request.workItemId,
 			session: request.session,
+			deadline,
 		});
 		if (review) throw new NotPublished("review", review);
 		// Names the new commits, so Git keeps them and the checks can fetch them.
@@ -315,6 +357,12 @@ export function assignedPublish(options: {
 		// Git skips a hook that is missing or not executable, and pushes.
 		if (!(statSync(join(HOOKS, "pre-push")).mode & 0o111))
 			throw new Error("The hook for assigned commits cannot run");
+		const pushStarted = performance.now();
+		const limit = Math.min(
+			pushLoadBudget(CANDIDATE_TIMEOUT_MS),
+			deadline - Date.now(),
+		);
+		attemptedSha = head;
 		const push = runBounded(
 			[
 				"git",
@@ -325,7 +373,7 @@ export function assignedPublish(options: {
 				"origin",
 				`${head}:refs/heads/main`,
 			],
-			pushLoadBudget(CANDIDATE_TIMEOUT_MS),
+			limit,
 			{
 				cwd,
 				encoding: "utf8",
@@ -339,13 +387,20 @@ export function assignedPublish(options: {
 		const output = `${push.stdout ?? ""}\n${push.stderr ?? ""}`.trim();
 		if (output) console.log(output);
 		if (push.status === 0) return "landed";
+		const timeout =
+			push.status === TIMED_OUT
+				? new PublishTimeout("git push", performance.now() - pushStarted, limit)
+				: undefined;
 		const stopped = output
 			.split("\n")
 			.find((line) => line.startsWith(HOOK_STOP))
 			?.slice(HOOK_STOP.length);
 		if (stopped) throw new NotPublished("stopped", stopped);
 		// A killed or refused push may still have arrived, or lost a race.
-		if (fetchPushMain(cwd, detachedGitEnv()).status !== 0) return "retry";
+		if (!fetchMain()) {
+			if (timeout) throw timeout;
+			return "retry";
+		}
 		const onMain = git.run([
 			"merge-base",
 			"--is-ancestor",
@@ -355,7 +410,7 @@ export function assignedPublish(options: {
 		if (onMain.status === 0) return "landed";
 		if (git.read(["rev-parse", "refs/remotes/origin/main"]) !== base)
 			return "moved";
-		if (push.status === TIMED_OUT) return "retry";
+		if (timeout) throw timeout;
 		throw new NotPublished("stopped", "the remote refused the push");
 	};
 
@@ -386,9 +441,10 @@ export function assignedPublish(options: {
 		 * Runs while holding the queue's lock and checks again only if main moved.
 		 * Nothing when origin/main did not answer: the ticket queues once more.
 		 */
-		async publish(): Promise<
-			{ landedSha?: string; report: PublishReport } | undefined
-		> {
+		async publish(
+			holdDeadline: number,
+		): Promise<{ landedSha?: string; report: PublishReport } | undefined> {
+			deadline = holdDeadline;
 			try {
 				for (let move = 0; move < MAX_MAIN_MOVES; move++) {
 					if (!(await prepare())) return;
@@ -409,7 +465,14 @@ export function assignedPublish(options: {
 					"origin/main moved every time this change was checked",
 				);
 			} catch (error) {
-				return { report: problem(error) };
+				const report = problem(error);
+				if (report.result === "deferred" && attemptedSha)
+					Object.assign(report, {
+						attemptedSha,
+						checks,
+						rebased: attemptedSha !== request.head,
+					});
+				return { report };
 			}
 		},
 	};

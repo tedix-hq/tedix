@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { PublishTimeout } from "../../../scripts/dev/push-timeout";
 import type { PublishReport } from "../../../scripts/dev/push-ticket";
 import {
 	followPublished,
@@ -16,7 +17,12 @@ import { laneChildEnv } from "./lane-child-env";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { withdrawLanePush } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
-import { gitOutput } from "./lane-git";
+import {
+	gitOutput,
+	isCommitObjectId,
+	LANE_MAIN_REF,
+	withPublishBudget,
+} from "./lane-git";
 import { type Receipt, sendsCommitBack } from "./lane-receipts";
 import {
 	LaneResultRefusedError,
@@ -124,8 +130,103 @@ export class SettlementPush {
 		},
 	): Promise<PublishReport | undefined> {
 		const { repo, session, attemptId, itemId } = receipt;
-		if (!repo || !session || !attemptId || !(await isOwnCheckout(repo))) return;
+		if (!repo || !session || !attemptId) return;
 		const inspect = () => this.host.deps.inspectPush(repo, itemId, session);
+		const log = (message: string) =>
+			this.host.log("publish-slow", itemId, message);
+		try {
+			const report = await withPublishBudget(async () => {
+				if (!(await isOwnCheckout(repo))) return;
+				// Persist before inspecting or launching: settlement can continue after a restart.
+				receipt.assignedPublish ??= { machine, risk, reviewFirst };
+				this.host.save(path, receipt);
+				return this.prepareAssignedPush(
+					receipt,
+					path,
+					repo,
+					session,
+					attemptId,
+					{ machine, risk, reviewFirst },
+				);
+			}, log);
+			if (report) return this.finishAssignedPass(receipt, path, report);
+			if (!receipt.assignedPublish) return;
+			let push = await withPublishBudget(inspect, log);
+			const followUntil = Date.now() + 8 * 60_000;
+			while (push?.state === "pending") {
+				if (stopped()) await withdrawLanePush(repo, itemId, session);
+				if (!waiting() || Date.now() >= followUntil) return;
+				void this.queuedPushCredential(receipt)?.renewal.tick();
+				await new Promise((done) => setTimeout(done, PUBLISH_POLL_MS));
+				push = await withPublishBudget(inspect, log);
+			}
+			const result =
+				push?.publish ??
+				(push && {
+					result: "stopped" as const,
+					reason: push.refusal ?? "the push left no result",
+				});
+			if (result?.result === "review")
+				await withPublishBudget(
+					() => this.holdForReview(receipt, path, repo, result),
+					log,
+				);
+			return this.finishAssignedPass(receipt, path, result);
+		} catch (error) {
+			if (!(error instanceof PublishTimeout)) throw error;
+			receipt.assignedPublish ??= { machine, risk, reviewFirst };
+			return this.finishAssignedPass(receipt, path, {
+				result: "deferred",
+				reason: error.message,
+			});
+		}
+	}
+
+	private async finishAssignedPass(
+		receipt: Receipt,
+		path: string,
+		report?: PublishReport,
+	) {
+		const pending = receipt.assignedPublish;
+		if (pending && report?.result === "deferred") {
+			const reason = report.reason ?? "The machine took too long to publish";
+			const note = `Publishing will try again with the same commit. ${reason}.`;
+			pending.retryAt = Date.now() + 60_000;
+			const changed =
+				!pending.problem ||
+				pending.problem.split(" timed out")[0] !==
+					reason.split(" timed out")[0];
+			pending.problem = reason;
+			receipt.recheckAt = pending.retryAt;
+			this.host.save(path, receipt);
+			this.host.log("publishing-deferred", receipt.itemId, note);
+			if (changed)
+				await this.host
+					.call(
+						["work", "comment", receipt.itemId, "--body", note],
+						receipt.session,
+						receipt.executorKey,
+					)
+					.catch((error) =>
+						this.host.log("publish-note-failed", receipt.itemId, String(error)),
+					);
+		} else if (pending) {
+			delete receipt.assignedPublish;
+			receipt.missingResultPush = "attempted";
+			this.host.save(path, receipt);
+		}
+		return report;
+	}
+
+	private async prepareAssignedPush(
+		receipt: Receipt,
+		path: string,
+		repo: string,
+		session: string,
+		attemptId: string,
+		{ machine, risk, reviewFirst }: NonNullable<Receipt["assignedPublish"]>,
+	): Promise<PublishReport | undefined> {
+		const { itemId } = receipt;
 		const refuse = (
 			result: "failed" | "stopped",
 			reason: string,
@@ -139,109 +240,123 @@ export class SettlementPush {
 			return { result, reason };
 		};
 		const head = await gitOutput(repo, ["rev-parse", "HEAD"]);
-		let push = await inspect();
-		// A restarted runner finds the ticket it left.
+		const pending = receipt.assignedPublish!;
+		if (pending.head && pending.head !== head)
+			return refuse(
+				"stopped",
+				"the retained checkout no longer holds the tedi's finished commit",
+			);
+		pending.head = head;
+		this.host.save(path, receipt);
+		const push = await this.host.deps.inspectPush(repo, itemId, session);
 		if (
-			push?.head !== head ||
-			(push.state !== "pending" && push.state !== "passed")
-		) {
-			delete receipt.missingResultPushRefusal;
-			try {
-				await forgetTicket(repo);
-				await fetchOriginMain(repo, ["--no-tags"]);
-				const commits = await this.host.deps.unpushedCommits(repo);
-				if (!commits.length) return;
-				const attempt = {
-					attemptId,
-					workItemId: itemId,
-					workVersion: receipt.version,
-					session,
-					machine,
-				};
+			push?.head === head &&
+			(push.state === "pending" || push.state === "passed")
+		)
+			return;
+		// If following a worker timed out, its eventual check result still stands.
+		if (
+			push?.head === head &&
+			push.publish &&
+			(push.publish.result !== "deferred" || !pending.retryAt)
+		)
+			return;
+		delete receipt.missingResultPushRefusal;
+		try {
+			await fetchOriginMain(repo, ["--no-tags"]);
+			// A timed-out push may have landed a rebased SHA. Prove that SHA
+			// against freshly fetched main before replacing its ticket.
+			const prior = push?.head === head ? push.publish : undefined;
+			const sent =
+				prior?.result === "deferred" ? prior.attemptedSha : undefined;
+			if (prior && sent && isCommitObjectId(sent)) {
+				const common = await gitOutput(repo, [
+					"merge-base",
+					sent,
+					LANE_MAIN_REF,
+				]);
+				if (common === sent) {
+					const landed = { ...prior, result: "landed" as const };
+					await this.recordPublished(receipt, path, repo, sent, landed);
+					await forgetTicket(repo);
+					await removePublishCheckout(repo, this.runDirectory(receipt));
+					return landed;
+				}
+			}
+			await forgetTicket(repo);
+			const commits = await this.host.deps.unpushedCommits(repo);
+			if (!commits.length) return;
+			const attempt = {
+				attemptId,
+				workItemId: itemId,
+				workVersion: receipt.version,
+				session,
+				machine,
+			};
+			if (
+				!(await publishSwitchesOn(
+					this.host.call,
+					{ ...attempt, ...(reviewFirst ? { forReview: true } : {}) },
+					receipt.executorKey,
+				))
+			)
+				return receipt.runnerPublishes
+					? refuse(
+							"stopped",
+							"the owner's switches for this task are not both on any more, or Tedix could not confirm them",
+						)
+					: undefined;
+			if (await gitOutput(repo, ["status", "--porcelain"]))
+				return refuse(
+					"failed",
+					"the checkout holds files that are not committed; commit or remove them",
+				);
+			for (const commit of commits)
 				if (
-					!(await publishSwitchesOn(
-						this.host.call,
-						{ ...attempt, ...(reviewFirst ? { forReview: true } : {}) },
-						receipt.executorKey,
-					))
+					(await gitOutput(repo, [
+						"show",
+						"-s",
+						"--format=%(trailers:key=Work-Item,valueonly)%(trailers:key=Agent-Session,valueonly)",
+						commit,
+					])) !== `${itemId}\n${session}`
 				)
-					return receipt.runnerPublishes
-						? refuse(
-								"stopped",
-								"the owner's switches for this task are not both on any more, or Tedix could not confirm them",
-							)
-						: undefined;
-				if (await gitOutput(repo, ["status", "--porcelain"]))
 					return refuse(
 						"failed",
-						"the checkout holds files that are not committed; commit or remove them",
+						`commit ${commit.slice(0, 12)} does not end with exactly this Work-Item and this Agent-Session trailer`,
 					);
-				for (const commit of commits)
-					if (
-						(await gitOutput(repo, [
-							"show",
-							"-s",
-							"--format=%(trailers:key=Work-Item,valueonly)%(trailers:key=Agent-Session,valueonly)",
-							commit,
-						])) !== `${itemId}\n${session}`
-					)
-						return refuse(
-							"failed",
-							`commit ${commit.slice(0, 12)} does not end with exactly this Work-Item and this Agent-Session trailer`,
-						);
-				if (reviewFirst)
-					return await this.holdForReview(receipt, path, repo, {
-						result: "review",
-						reason: `Another agent has to review this change first (${reviewFirst})`,
-					});
-				const credential = this.queuedPushCredential(receipt, true);
-				await credential?.renewal.ensure();
-				const env = this.pushEnv(receipt, credential?.storeDir);
-				if (
-					!(await startAssignedPublish({
-						repo,
-						runDirectory: this.runDirectory(receipt),
-						request: { ...attempt, head, risk },
-						env: {
-							...env,
-							TEDIX_PUSH_WORKSPACE: env.TEDIX_WORKSPACE,
-							TEDIX_PUSH_ORGANIZATION: env.TEDIX_ORGANIZATION,
-						},
-					}))
-				)
-					return refuse(
-						"stopped",
-						"origin/main cannot publish a tedi's commit yet",
-					);
-			} catch (error) {
-				this.host.log("publish-failed", itemId, String(error));
+			if (reviewFirst)
+				return await this.holdForReview(receipt, path, repo, {
+					result: "review",
+					reason: `Another agent has to review this change first (${reviewFirst})`,
+				});
+			const credential = this.queuedPushCredential(receipt, true);
+			await credential?.renewal.ensure();
+			const env = this.pushEnv(receipt, credential?.storeDir);
+			if (
+				!(await startAssignedPublish({
+					repo,
+					runDirectory: this.runDirectory(receipt),
+					request: { ...attempt, head, risk },
+					env: {
+						...env,
+						TEDIX_PUSH_WORKSPACE: env.TEDIX_WORKSPACE,
+						TEDIX_PUSH_ORGANIZATION: env.TEDIX_ORGANIZATION,
+					},
+				}))
+			)
 				return refuse(
 					"stopped",
-					`the runner could not start publishing (${String(error).slice(0, 200)})`,
+					"origin/main cannot publish a tedi's commit yet",
 				);
-			}
-			push = await inspect();
-			this.host.log(
-				"publishing",
-				itemId,
-				`Push ticket ${push?.id} for ${head}`,
+		} catch (error) {
+			if (error instanceof PublishTimeout) throw error;
+			this.host.log("publish-failed", itemId, String(error));
+			return refuse(
+				"stopped",
+				`the runner could not start publishing (${String(error).slice(0, 200)})`,
 			);
 		}
-		while (push?.state === "pending") {
-			if (stopped()) await withdrawLanePush(repo, itemId, session);
-			if (!waiting()) return;
-			void this.queuedPushCredential(receipt)?.renewal.tick();
-			await new Promise((done) => setTimeout(done, PUBLISH_POLL_MS));
-			push = await inspect();
-		}
-		if (push?.publish?.result === "review")
-			return this.holdForReview(receipt, path, repo, push.publish);
-		return (
-			push?.publish ?? {
-				result: "stopped",
-				reason: push?.refusal ?? "the push left no result",
-			}
-		);
+		this.host.log("publishing", itemId, `Started publishing ${head}`);
 	}
 
 	/**
@@ -387,7 +502,32 @@ export class SettlementPush {
 			receipt.tediCommit?.state !== "needs_review" &&
 			(receipt.outcome === "failed" || receipt.outcome === "succeeded")
 		) {
-			push = await this.host.deps.inspectPush(repo, receipt.itemId, session);
+			const assigned = receipt.assignedPublish;
+			if (assigned) {
+				if ((assigned.retryAt ?? 0) > Date.now()) {
+					receipt.recheckAt = assigned.retryAt;
+					this.host.save(path, receipt);
+					return;
+				}
+				await this.host.leases.renewRun(receipt);
+				const published = await this.publishForTedi(receipt, path, {
+					...assigned,
+					waiting: () => false,
+					stopped: () => leaseWritesStopped(receipt),
+				});
+				if (published?.result === "deferred") return;
+			}
+			try {
+				push = await withPublishBudget(
+					() => this.host.deps.inspectPush(repo, receipt.itemId, session),
+					(message) => this.host.log("publish-slow", receipt.itemId, message),
+				);
+			} catch (error) {
+				if (!(error instanceof PublishTimeout)) throw error;
+				this.host.log("landing-deferred", receipt.itemId, error.message);
+				this.host.save(path, receipt);
+				return;
+			}
 			const remaining =
 				receipt.laneResult?.outcome === "incomplete"
 					? receipt.laneResult.remaining
@@ -414,6 +554,7 @@ export class SettlementPush {
 				receipt.missingResultPush ??= "pending";
 			if (
 				(!push || interruptedPush) &&
+				!assigned &&
 				receipt.missingResultPush === "pending"
 			) {
 				const queued = await this.requeuePush(

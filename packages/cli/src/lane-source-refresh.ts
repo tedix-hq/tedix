@@ -2,11 +2,13 @@ import { spawn } from "node:child_process";
 import { statSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
+import { PublishTimeout } from "../../../scripts/dev/push-timeout";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
 	gitCommonDir,
 	gitOutput,
 	gitSucceeds,
+	publishTimeLeft,
 	LANE_MAIN_REF,
 	isCommitObjectId,
 } from "./lane-git";
@@ -27,6 +29,9 @@ const SOURCE_LOCK_GIT_TIMEOUT_MS = 60_000;
  * pipes, and the command would not return until that child exits.
  */
 function sourceLockGit(repo: string, args: string[]): Promise<string> {
+	const step = `git ${args[0]} under the source lock`;
+	const limit = publishTimeLeft(step, SOURCE_LOCK_GIT_TIMEOUT_MS);
+	const started = performance.now();
 	return new Promise((resolve, reject) => {
 		const child = spawn("git", ["-C", repo, ...NO_AUTO_MAINTENANCE, ...args], {
 			detached: true,
@@ -48,7 +53,7 @@ function sourceLockGit(repo: string, args: string[]): Promise<string> {
 			} catch {
 				child.kill("SIGKILL");
 			}
-		}, SOURCE_LOCK_GIT_TIMEOUT_MS);
+		}, limit);
 		child.on("error", (error) => {
 			clearTimeout(timer);
 			reject(error);
@@ -56,11 +61,7 @@ function sourceLockGit(repo: string, args: string[]): Promise<string> {
 		child.on("close", (code) => {
 			clearTimeout(timer);
 			if (timedOut)
-				reject(
-					new Error(
-						`git ${args[0]} timed out after ${SOURCE_LOCK_GIT_TIMEOUT_MS / 1000} s under the source lock`,
-					),
-				);
+				reject(new PublishTimeout(step, performance.now() - started, limit));
 			else if (code !== 0)
 				reject(
 					new Error(`Command failed: git ${args.join(" ")}\n${stderr.trim()}`),
