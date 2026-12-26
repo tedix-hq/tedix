@@ -55,22 +55,79 @@ async function tediOutput(
 	}
 }
 
-test("rejects an unselected worker before reading tokens or dispatching", async () => {
+test("lists tedi names, titles and states across roster pages", async () => {
+	const runCode = mock(async (source: string) => {
+		expect(source).toContain("tedis.list_tedis");
+		if (source.includes('"offset":0')) {
+			return {
+				result: {
+					data: [
+						{
+							slug: "atlas",
+							name: "Atlas",
+							displayName: "Support",
+							status: "active",
+						},
+					],
+					pagination: { hasMore: true },
+				},
+			};
+		}
+		expect(source).toContain('"offset":50');
+		return {
+			result: {
+				data: [
+					{ slug: "scout", name: "Scout", displayName: null, status: "paused" },
+				],
+				pagination: { hasMore: false },
+			},
+		};
+	});
+	const { options } = parseOptions(["tedi", "list"]);
+	const log = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		expect(
+			await runTediCommand(options.prompt, makeContext(runCode), options, auth),
+		).toBe(0);
+		expect(runCode).toHaveBeenCalledTimes(2);
+		expect(log.mock.calls[0]?.[0]).toMatch(
+			/^Name +Title +State\natlas +Support +active\nscout +Scout +paused$/,
+		);
+	} finally {
+		log.mockRestore();
+	}
+});
+
+test("suggests the closest tedi name without dispatching to it", async () => {
 	const tokens = mock(async () => undefined);
-	const workerAuth = {
+	const tediAuth = {
 		...auth,
 		oauthProvider: { tokens },
 	} as unknown as AuthResolution;
-	const runCode = mock(async () => ({ result: null }));
-	const { options } = parseOptions(["tedi", "customer-worker", "executions"]);
+	const runCode = mock(async (source: string) => {
+		expect(source).toContain("tedis.list_tedis");
+		if (source.includes("search: target")) {
+			expect(source).toContain("scuot");
+			return { result: null };
+		}
+		return {
+			result: {
+				data: [
+					{ slug: "atlas", name: "Atlas", displayName: null, status: "active" },
+					{ slug: "scout", name: "Scout", displayName: null, status: "active" },
+				],
+				pagination: { hasMore: false },
+			},
+		};
+	});
+	const { options } = parseOptions(["tedi", "scuot", "executions"]);
 
 	await expect(
-		runTediCommand(options.prompt, makeContext(runCode), options, workerAuth),
-	).rejects.toThrow("Tedi not found in the selected organization");
-	expect(runCode).toHaveBeenCalledTimes(1);
-	expect(runCode).toHaveBeenCalledWith(
-		expect.stringContaining("customer-worker"),
+		runTediCommand(options.prompt, makeContext(runCode), options, tediAuth),
+	).rejects.toThrow(
+		"Tedi not found in the selected organization: scuot. Did you mean scout? Run tedix tedi list to see available names.",
 	);
+	expect(runCode).toHaveBeenCalledTimes(2);
 	expect(tokens).not.toHaveBeenCalled();
 });
 

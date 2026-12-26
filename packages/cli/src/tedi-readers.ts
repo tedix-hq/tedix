@@ -4,6 +4,7 @@ import {
 	TediModelPolicyResponseSchema,
 	TediRuntimeStatusSchema,
 	TediScheduleListResponseSchema,
+	TediSchema,
 } from "@tedix/api-contract/schemas/tedi";
 import {
 	TediCoreMemorySchema,
@@ -17,30 +18,72 @@ import {
 	resolveCodeResult,
 	truncationErrorMessage,
 } from "./code-result";
+import { callGatewayTool } from "./gateway-projection";
 import type { TedixHomeClient } from "./home-client";
+import { parseServerResponse } from "./server-response";
 import { looksLikeUuid } from "./shared";
+import { editDistance } from "./unknown-option";
 import { timestampCell } from "./work-format";
+
+const TediRosterPageSchema = z.object({
+	data: TediSchema.pick({
+		slug: true,
+		name: true,
+		displayName: true,
+		status: true,
+	}).array(),
+	pagination: z.object({ hasMore: z.boolean() }),
+});
+
+export async function readTediRoster(client: TedixHomeClient) {
+	const roster: Array<{ name: string; title: string; state: string }> = [];
+	const limit = 50;
+	for (let offset = 0; ; offset += limit) {
+		const page = parseServerResponse(
+			TediRosterPageSchema,
+			await callGatewayTool(client, "tedis.list_tedis", {
+				limit,
+				offset,
+				_fields: [
+					"data.slug",
+					"data.name",
+					"data.displayName",
+					"data.status",
+					"pagination.hasMore",
+				],
+			}),
+			"The tedi list",
+		);
+		for (const { slug, name, displayName, status } of page.data) {
+			roster.push({
+				name: slug,
+				title: displayName || name,
+				state: status ?? "unknown",
+			});
+		}
+		if (!page.pagination.hasMore) return roster;
+	}
+}
 
 export async function resolveDelegationTediId(
 	target: string,
 	client: TedixHomeClient,
 ): Promise<string> {
-	if (
-		!looksLikeUuid(target) &&
-		!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(target)
-	) {
-		throw new Error(`Invalid tedi slug: ${target}`);
+	const listHint = "Run tedix tedi list to see available names.";
+	const isId = looksLikeUuid(target);
+	if (!isId && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(target)) {
+		throw new Error(`Invalid tedi name: ${target}. ${listHint}`);
 	}
-	const resolved = normalizeCodeResult(
+	const result = normalizeCodeResult(
 		await client.runCode(
-			looksLikeUuid(target)
+			isId
 				? `async () => (await tedis.get_tedi({ tediId: ${JSON.stringify(target)} })).id ?? null`
 				: `async () => {
   const target = ${JSON.stringify(target)};
   let offset = 0;
   while (true) {
-    const result = await tedis.list_tedis({ search: target, limit: 100, offset });
-    if (!Array.isArray(result.data)) throw new Error("Could not load workers in the selected organization");
+    const result = await tedis.list_tedis({ search: target, limit: 100, offset, _fields: ["data.slug", "data.id", "pagination.hasMore"] });
+    if (!Array.isArray(result.data)) throw new Error("Could not list tedis in the selected organization");
     const match = result.data.find(tedi => tedi.slug === target);
     if (match) return match.id;
     if (!result.pagination?.hasMore) return null;
@@ -48,11 +91,26 @@ export async function resolveDelegationTediId(
   }
 }`,
 		),
-	).value;
-	if (typeof resolved !== "string" || !looksLikeUuid(resolved)) {
-		throw new Error(`Tedi not found in the selected organization: ${target}`);
+	);
+	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	if (typeof result.value === "string" && looksLikeUuid(result.value)) {
+		return result.value;
 	}
-	return resolved;
+	let hint = "";
+	if (!isId) {
+		const name = target.toLowerCase();
+		const closest = (await readTediRoster(client))
+			.map((tedi) => ({
+				name: tedi.name,
+				distance: editDistance(name, tedi.name),
+			}))
+			.sort((a, b) => a.distance - b.distance)[0];
+		if (closest) hint = ` Did you mean ${closest.name}?`;
+	}
+	throw new Error(
+		`Tedi not found in the selected organization: ${target}.${hint} ${listHint}`,
+	);
 }
 
 export async function showTediNotes(

@@ -22,9 +22,9 @@ export const RUNNER_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "tedi",
-		argHint: "<target> <verb>",
+		argHint: "list | <target> <verb>",
 		surface: "mixed",
-		summary: "Delegate to or inspect one tedi agent",
+		summary: "List tedis, send a task or check status",
 		mutability: "mixed",
 		approval: "explicit",
 		output: HUMAN_JSON,

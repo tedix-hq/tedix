@@ -18,20 +18,25 @@ import {
 import { printUnknownPayload } from "./format-payloads";
 import { type AuthResolution, type CliOptions, firstWord } from "./shared";
 import {
+	readTediRoster,
 	resolveDelegationTediId,
 	showTediNotes,
 	showTediSchedules,
 	showTediStatus,
 } from "./tedi-readers";
+import { usageTable } from "./usage";
 
 export function tediUsage(): string {
 	return `Tedix tedi commands
 
-Use a worker slug or UUID in the selected organization:
-  tedix tedi <slug|id> ask "<message>"  Route a durable Home delegation
-  tedix tedi <slug|id> code "<js>"     Run durable code on that worker
-  tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
+  tedix tedi <slug|id> ask "<message>"  Send a task to a tedi
   tedix tedi <slug|id> status [--json]  Show state, model, what setup still needs and live runs
+  tedix tedi list [--json]             Show tedi names, titles and states
+
+Use the tedi name from the list (its slug) or its UUID. Commands use the
+selected organization (--organization <slug|id>).
+
+  tedix tedi <slug|id> runs [--json]   List recent agent runs (requires Work read)
   tedix tedi <slug|id> schedules [--json]  List schedules and next run times
   tedix tedi <slug|id> notes [<name>] [--json]  List notes or print one by name
   tedix tedi <slug|id> memory [--revisions] [--json]
@@ -45,11 +50,11 @@ the tedi runtime use its native mcp.* provider (for example mcp.search_tools()).
 For the org-wide gateway use tedix code with discover.search() and exact
 namespaced calls.
 
-All worker commands use the selected organization (--organization <slug|id>).
 Read executions: Tedis read. Run code: Tedis write. Approve, reject, or roll
 back: Tedis admin and a verified human operator. Machines cannot approve code.
 
 Durable Code Mode lifecycle:
+  tedix tedi <slug|id> code "<js>"     Run durable code on a tedi
   tedix tedi <slug|id> executions
   tedix tedi <slug|id> execution <executionId>
   tedix tedi <slug|id> approve-code <executionId>
@@ -67,6 +72,22 @@ export async function runTediCommand(
 ): Promise<number> {
 	const [target, rest] = firstWord(args ?? "");
 	const [subcommand, tail] = firstWord(rest);
+	if (target === "list" && !subcommand) {
+		const roster = await readTediRoster(ctx.client);
+		if (options.json) {
+			console.log(JSON.stringify(roster, null, 2));
+		} else if (roster.length === 0) {
+			console.log("No tedis in the selected organization.");
+		} else {
+			console.log(
+				usageTable(
+					["Name", "Title", "State"],
+					roster.map(({ name, title, state }) => [name, title, state]),
+				),
+			);
+		}
+		return 0;
+	}
 	if (!target || !subcommand) {
 		throw new Error(tediUsage());
 	}

@@ -824,12 +824,14 @@ after the pause. Add `--json` to either command for a script to read the result.
 
 ## Work with a tedi
 
-`tedix tedi` and `tedix tedis` act on one tedi in the selected organization
-(`--organization <slug|id>`). Name the tedi by its slug or ID. Add `--json`
-to a read command to use its result in a script.
+Run `tedix tedi list` to find the tedi you want in the selected organization
+(`--organization <slug|id>`). Use the name from the list (its slug) or the
+tedi's ID to ask it a question or check its status. Add `--json` to a read
+command to use its result in a script.
 
 | Command                                      | What it does                                                         |
 | -------------------------------------------- | -------------------------------------------------------------------- |
+| `tedix tedi list`                            | Lists tedi names, titles and states in the selected organization     |
 | `tedix tedi <slug\|id> ask "<message>"`      | Sends the tedi a task through Tedix Home and tracks it as Work       |
 | `tedix tedi <slug\|id> code "<js>"`          | Runs durable code on that tedi                                       |
 | `tedix tedi <slug\|id> runs`                 | Lists its recent agent runs (needs Work read access)                 |
