@@ -50,6 +50,8 @@ const closings = new WeakMap<
 	ComputerEnvironmentStore,
 	Map<string, Promise<unknown>>
 >();
+const OPEN_COMPUTER_WAIT_MS = 5 * 60_000;
+const OPERATION_READINESS_WAIT_MS = 20_000;
 const UNCONFIRMED_READINESS =
 	"Computer readiness and ownership are unconfirmed after the foreground deadline; reopen this same acquisition, do not reprovision";
 
@@ -101,9 +103,17 @@ export class ComputerEnvironmentController {
 			);
 		return environment;
 	}
-	async open(
+	open(
 		preparation?: ComputerEnvironment["preparation"],
 		callId?: string,
+	): Promise<unknown> {
+		return this.acquire(preparation, callId, OPEN_COMPUTER_WAIT_MS);
+	}
+
+	private async acquire(
+		preparation: ComputerEnvironment["preparation"] | undefined,
+		callId: string | undefined,
+		defaultBudgetMs: number,
 	): Promise<unknown> {
 		let pending = openings.get(this.store);
 		if (!pending) {
@@ -127,7 +137,7 @@ export class ComputerEnvironmentController {
 			this.key,
 			this.actions,
 		);
-		const budgetMs = this.acquisition.budgetMs ?? 20_000;
+		const budgetMs = this.acquisition.budgetMs ?? defaultBudgetMs;
 		const context: OpenContext = {
 			deadline: new AcquisitionDeadline(budgetMs, this.acquisition.now),
 		};
@@ -273,9 +283,22 @@ export class ComputerEnvironmentController {
 				if (this.ownerRunId) await this.store.put(ownerKey, this.ownerRunId);
 			});
 			let result = record(await leasePreparation.acquire(mode, context));
+			const startedAt = context.deadline.at - budgetMs;
+			let authorityCheckedAt = startedAt;
 			while (result.ok === true && result.ready === false) {
-				await this.wait(Math.min(1_000, context.deadline.remaining()));
-				context.deadline.check();
+				const remaining = context.deadline.remaining();
+				const interval =
+					budgetMs - remaining < OPERATION_READINESS_WAIT_MS ? 1_000 : 3_000;
+				await this.wait(Math.min(interval, remaining));
+				const now = context.deadline.at - context.deadline.remaining();
+				if (now - authorityCheckedAt >= OPERATION_READINESS_WAIT_MS) {
+					const current = (await this.acquisition.captureAuthority?.()) ?? null;
+					if (JSON.stringify(current) !== JSON.stringify(work))
+						throw new Error(
+							"Computer acquisition Work authority changed while waiting for readiness",
+						);
+					authorityCheckedAt = now;
+				}
 				result = record(await leasePreparation.acquire(mode, context));
 			}
 			return context.retained
@@ -311,7 +334,7 @@ export class ComputerEnvironmentController {
 							? { lastObservation: context.lastObservation }
 							: {}),
 						error: UNCONFIRMED_READINESS,
-						instruction: `Computer readiness is unknown after a ${Math.round(budgetMs / 1000)}s foreground wait. This timeout does not prove boot progress. Call open_computer again with the same arguments to observe this acquisition; use it only after ready:true, and resolve any returned dependency before retrying.`,
+						instruction: `Computer readiness could not be confirmed within ${Math.round(budgetMs / 1000)}s. Report the last observed provisioning state and resolve any reported dependency. The call retained the original acquisition.`,
 					};
 				}
 			})(),
@@ -473,7 +496,7 @@ export class ComputerEnvironmentController {
 			let work: AcquisitionWorkAuthority | null | undefined;
 			try {
 				work = await new AcquisitionDeadline(
-					this.acquisition.budgetMs ?? 20_000,
+					this.acquisition.budgetMs ?? OPERATION_READINESS_WAIT_MS,
 					this.acquisition.now,
 				).run(Promise.resolve(this.acquisition.captureAuthority?.()));
 			} catch (error) {
@@ -511,7 +534,13 @@ export class ComputerEnvironmentController {
 			return selected;
 		});
 		if (!environment.ready) {
-			let result = record(await this.open(environment.preparation));
+			const revalidate = () =>
+				this.acquire(
+					environment.preparation,
+					undefined,
+					OPERATION_READINESS_WAIT_MS,
+				);
+			let result = record(await revalidate());
 			// Native revalidation can outlast two foreground waits. Keep the same
 			// acquisition for at most three waits, before dispatching any effect.
 			for (
@@ -519,7 +548,7 @@ export class ComputerEnvironmentController {
 				resumed < 2 && result.error === UNCONFIRMED_READINESS;
 				resumed++
 			)
-				result = record(await this.open(environment.preparation));
+				result = record(await revalidate());
 			if (result.ready !== true)
 				return {
 					result: {

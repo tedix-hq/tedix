@@ -89,7 +89,7 @@ describe("hydrateGitHubCliCredentials", () => {
 				status: "missing",
 			},
 		);
-		expect(sandbox.nativeExec).toHaveBeenCalledTimes(2);
+		expect(sandbox.nativeExec).toHaveBeenCalledTimes(1);
 		expect(
 			sandbox.nativeExec.mock.calls
 				.map(([command]) => String(command))

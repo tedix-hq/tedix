@@ -130,15 +130,13 @@ export async function hydrateGitHubCliCredentials(
 	// only for the upstream request. Always remove artifacts written by older
 	// bodies, including shell-only and no-repository leases: container disk is
 	// not a credential boundary and can outlive the task that wrote it.
-	await checkedExec(sandbox, `mkdir -p ${shellSingleQuote(paths.configDir)}`, {
-		timeout: WORKSTATION_CREDENTIAL_HYDRATION_TIMEOUT_MS,
-	});
 	await checkedExec(
 		sandbox,
 		[
+			`mkdir -p ${shellSingleQuote(paths.configDir)}`,
 			`rm -f -- ${shellSingleQuote(paths.gitCredentialsPath)} ${shellSingleQuote(paths.ghHostsPath)}`,
-			"git config --global --unset-all credential.helper || true",
-			"git config --global --unset-all http.https://github.com/.proactiveAuth || true",
+			"(git config --global --unset-all credential.helper || true)",
+			"(git config --global --unset-all http.https://github.com/.proactiveAuth || true)",
 			"git config --global credential.interactive false",
 			"git config --global http.lowSpeedLimit 1",
 			"git config --global http.lowSpeedTime 30",

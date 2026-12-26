@@ -55,6 +55,7 @@ describe("native workstation execution", () => {
 			}),
 		);
 		expect(body.getProcess).toHaveBeenCalledWith("native");
+		expect(body.readExecutionAssociation).not.toHaveBeenCalled();
 		expect(process.output).toHaveBeenCalledWith({
 			encoding: "utf8",
 			maxBytes: 16 * 1024 * 1024,

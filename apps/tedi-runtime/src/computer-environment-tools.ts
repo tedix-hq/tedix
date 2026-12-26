@@ -108,7 +108,7 @@ export function createComputerEnvironmentTools(
 		...tools,
 		open_computer: tool({
 			description:
-				"Open or reuse this task's full Linux computer. File tools and exec then operate on that computer for all subsequent turns. Choose repository only to prepare the configured checkout; shell starts without cloning or installing anything. Scratch files are separate and are not copied. Open before writing coding files. Acquisition and readiness checks are automatic; a continuation cannot adopt or replace another Work Attempt's lease. Resolve a returned ownership or preparation dependency before retrying. If readiness is unknown, observe this same acquisition without creating another Home run. After a confirmed open, run relative exec commands with cwd omitted so the next call checks readiness and selects the checkout. Use returned repository cwd only when ready:true.",
+				"Open or reuse this task's full Linux computer. This call waits for readiness or reports what prevented it, with a five-minute limit. File tools and exec then operate on that computer for all subsequent turns. Choose repository only to prepare the configured checkout; shell starts without cloning or installing anything. Scratch files are separate and are not copied. Open before writing coding files. A continuation cannot adopt or replace another Work Attempt's lease. Resolve a returned ownership or preparation dependency before continuing. After ready:true, run relative exec commands with cwd omitted to use the prepared directory.",
 			inputSchema: z.object({
 				repository: z.boolean().optional(),
 			}),

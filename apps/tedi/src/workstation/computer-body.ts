@@ -200,12 +200,12 @@ export async function workstationExec(
 	} = {},
 ): Promise<WorkstationExecResult> {
 	const executionId = options.executionId ?? crypto.randomUUID();
-	await workstationStart(body, command, {
+	const started = await workstationStart(body, command, {
 		processId: executionId,
 		cwd: options.cwd,
 		timeout: options.timeout,
 	});
-	const process = await workstationProcess(body, executionId);
+	const process = await body.getProcess(started.nativeId);
 	if (!process) throw new WorkstationDispatchUnknownError(executionId);
 	return process.output({
 		encoding: "utf8",

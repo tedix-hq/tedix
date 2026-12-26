@@ -446,6 +446,33 @@ assert.equal(await workspace.readFile("src/a.ts"), null);
 	);
 }
 
+// A cold open must observe the original lease past the old 20-second cutoff.
+{
+	let time = 0;
+	let provisions = 0;
+	const controller = computer(
+		"single-cold-open",
+		{
+			open: async () => ({ ok: true, leaseId: `cold-${++provisions}` }),
+			status: async () =>
+				time >= 240_000
+					? actions.status()
+					: { ok: true, readiness: { toolsReady: false } },
+		},
+		{
+			pause: async (ms) => {
+				time += ms;
+			},
+			acquisition: { now: () => time },
+		},
+	);
+	expectReceipt(await rec(controller.open("shell", "single-cold-open-call")), {
+		ok: true,
+		ready: true,
+	});
+	assert.equal(provisions, 1);
+}
+
 async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	const result = await rec(opening);
 	expectReceipt(result, { ok: false, ready: false });
