@@ -614,6 +614,34 @@ normal sign-in first; if that fails too, ask an owner or admin for a new
 invitation. Never change the test member's role or give it extra permissions:
 other checks rely on it having neither.
 
+### Check how Tedix handles a computer's answers
+
+When a computer finishes a task for an agent, it sends its answer and repeats
+it until Tedix confirms it. An independent Check can prove on Tedix Cloud that
+Tedix confirms only what it stored. Name a test organization the test admin
+belongs to:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --machine-answers <test-organization>
+```
+
+The command signs in as the test admin and plays a computer named
+**answer-check**. No program runs on any real computer. It passes when Tedix:
+
+- confirms an answer, and confirms the same answer again when it is repeated
+- does not confirm a changed answer, and keeps the first one
+- does not confirm an answer that arrives after the call timed out
+
+It takes a little over two minutes, because Tedix waits two minutes before a
+call times out. It prints both call IDs, then switches **answer-check** off.
+Record the output on the Check. The command refuses the organization the agent
+works in, so no test calls appear among a team's real ones.
+
+It does not cover exporting or restoring machine state. Only a signed-in owner
+or admin can do that, and agents must not. The restore rules, such as
+restoring a saved computer reservation again unchanged, are tested in
+`apps/workspace-do/test/organization-machine-state.workerd.test.ts`.
+
 ### Check the Key row in Providers as a signed-in test account
 
 A runner can check what **Settings → Providers** shows for a provider's key:

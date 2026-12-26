@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import type { Page } from "playwright";
 import * as z from "zod";
 import {
@@ -17,6 +18,7 @@ import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { checkSignedInApps } from "./apps-page";
 import { askWorkspace } from "./ask-workspace";
 import { readGateway } from "./gateway";
+import { checkMachineAnswers } from "./machine-answers";
 import { checkSignedInLink } from "./open-link";
 import { checkSignedInProviders } from "./providers-page";
 import { checkSignedInWork } from "./work-page";
@@ -149,6 +151,49 @@ export async function checkLinkWithTestSignIn(
 		new URL("/work", osUrl),
 	);
 	if ("failed" in view) throw new Error(`Link check failed: ${view.failed}`);
+	return view;
+}
+
+/**
+ * Checks which computer answers Tedix confirms, as the test admin of a
+ * separate test organization. The agent's own organization is refused, so
+ * the check never adds computer calls to a real team's records.
+ */
+export async function checkMachineAnswersWithTestSignIn(
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	testSlug: string,
+) {
+	const testOsUrl = buildSurfaceUrl("os", testSlug);
+	if (!testOsUrl || testSlug === tenantSlug)
+		throw new Error(
+			"Name a separate test organization, not the one this agent works in.",
+		);
+	const view = await signInAsTestAccount(
+		"admin",
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+		(page) =>
+			keepFailure(
+				(async () => {
+					const session = await readBrowserSession(page, testOsUrl);
+					if (!session.authenticated)
+						throw new Error("The browser was not signed in on the OS host.");
+					return {
+						...(await checkMachineAnswers(page, testOsUrl)),
+						tenantId: session.tenantId,
+						signedInSubject: session.subject,
+					};
+				})(),
+			),
+		new URL("/work", testOsUrl),
+	);
+	if ("failed" in view)
+		throw new Error(`Computer answers check failed: ${view.failed}`);
 	return view;
 }
 
