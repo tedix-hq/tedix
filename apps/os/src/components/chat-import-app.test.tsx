@@ -8,6 +8,10 @@ import { chatImportDigest } from "@tedix/api-contract/utils/chat-import-refresh"
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import {
+	type ChatExportRequest,
+	inspectChatExport,
+} from "@/lib/chat-export-reader";
 import { ChatImportApp } from "./chat-import-app";
 
 const { save, find, refresh, upload, onSelect } = vi.hoisted(() => ({
@@ -68,6 +72,12 @@ it.each(["file", "recent"])(
 			);
 			await act(async () => host.querySelector("button")!.click());
 			if (source === "recent") {
+				expect(document.body.textContent).not.toContain("~/.codex/sessions");
+				await act(async () =>
+					Array.from(document.querySelectorAll("button"))
+						.find((b) => b.textContent?.startsWith("From Claude Code"))!
+						.click(),
+				);
 				expect(document.body.textContent).toContain("Recent conversations");
 				await act(async () => {
 					window.dispatchEvent(
@@ -343,6 +353,137 @@ it("shows new messages and missing files of a newer thread file, then saves only
 			],
 		});
 		expect(save).not.toHaveBeenCalled();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("imports several chosen conversations in one go and retries only the failed one with the same chat", async () => {
+	save.mockReset();
+	onSelect.mockClear();
+	const digest = await chatImportDigest("Prompt known");
+	find.mockImplementation((async ({ threadId }: { threadId: string }) => ({
+		workspaceId: "private",
+		imports:
+			threadId === "known"
+				? [
+						{
+							importId: "known",
+							chats: [
+								{
+									conversationId: "known-chat",
+									title: "known",
+									number: 1,
+									messages: [{ id: "m-known", role: "user", digest, size: 12 }],
+								},
+							],
+						},
+					]
+				: [],
+	})) as never);
+	vi.stubGlobal(
+		"Worker",
+		class {
+			onmessage?: (event: { data: unknown }) => void;
+			postMessage(request: ChatExportRequest) {
+				void inspectChatExport(request).then(
+					(data) => this.onmessage?.({ data }),
+					(error: Error) =>
+						this.onmessage?.({ data: { error: error.message } }),
+				);
+			}
+			terminate() {}
+		},
+	);
+	const conversation = (id: string, day: number, text = `Prompt ${id}`) => ({
+		uuid: id,
+		name: id,
+		updated_at: `2026-12-0${day}T10:00:00Z`,
+		chat_messages: text ? [{ uuid: `m-${id}`, sender: "human", text }] : [],
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const button = (name: string) =>
+		Array.from(document.querySelectorAll("button")).find(
+			(b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+		)!;
+	const tick = async (index: number) =>
+		act(async () =>
+			document
+				.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+				[index]!.click(),
+		);
+	const count = () => document.querySelector('[role="status"]')?.textContent;
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ChatImportApp onSelect={onSelect} />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => host.querySelector("button")!.click());
+		const input =
+			document.querySelector<HTMLInputElement>('input[type="file"]')!;
+		Object.defineProperty(input, "files", {
+			value: [
+				new File(
+					[
+						JSON.stringify([
+							conversation("oldest", 1),
+							conversation("known", 2),
+							conversation("flaky", 3),
+							conversation("empty", 4, ""),
+							conversation("unwanted", 5),
+						]),
+					],
+					"conversations.json",
+				),
+			],
+		});
+		await act(async () => {
+			input.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("Select all 5"),
+		);
+		// The list is newest first: take all, then leave the newest out.
+		await tick(0);
+		await tick(1);
+
+		save
+			.mockResolvedValueOnce({ workspaceId: "private", conversationId: "one" })
+			.mockRejectedValueOnce(new Error("offline"))
+			.mockResolvedValueOnce({ workspaceId: "private", conversationId: "two" });
+		await act(async () => button("Import 4 conversations").click());
+		await vi.waitFor(() =>
+			expect(count()).toContain("1 imported, 1 already there, 2 failed"),
+		);
+		expect(document.body.textContent).toContain("Failed: offline");
+		await act(async () => button("Try again").click());
+		await vi.waitFor(() =>
+			expect(count()).toContain("2 imported, 1 already there, 1 failed"),
+		);
+		const calls = save.mock.calls as unknown as [
+			{ importId: string; transcript: { title: string } },
+		][];
+		expect(calls.map(([call]) => call.transcript.title)).toEqual([
+			"oldest",
+			"flaky",
+			"flaky",
+		]);
+		expect(calls[2]![0].importId).toBe(calls[1]![0].importId);
+		expect(onSelect).not.toHaveBeenCalled();
+
+		// More can be chosen without picking the file again.
+		await act(async () => button("Import more").click());
+		expect(document.body.textContent).toContain("Select all 5");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

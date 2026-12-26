@@ -7548,7 +7548,14 @@ test("a long import fills one chat over several requests and gives the model onl
 	});
 	const earlier = request(1, 0, ["old question", "old answer"]);
 	const recent = request(2, 2, ["new question", "new answer"]);
+	// The import window opens over an empty chat, whose list must show the chat.
+	const socket = await openWorkspaceSocket(ws, scope);
+	onTestFinished(() => socket.close());
+	const { got, send } = collectFrames(socket);
+	send({ type: "subscribe", conversationId: null, cursor: null });
+	await got({ type: "caught_up" });
 	expect(await ws.importExternalConversation(scope, "u1", earlier)).toBe(true);
+	await got({ type: "conversation.updated", title: "Long chat" });
 	expect(await ws.readMessages(scope, importId)).toEqual([]);
 	expect(await ws.importExternalConversation(scope, "u1", recent)).toBe(true);
 	// A retry of either request adds nothing.

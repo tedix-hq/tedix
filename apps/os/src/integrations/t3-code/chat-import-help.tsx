@@ -10,7 +10,7 @@ export function T3ChatImportHelp() {
 					"t3 thread show <thread id> --messages 100000 --json > conversation.json"
 				}
 			</code>{" "}
-			and choose that file. <code>t3 thread list</code> shows the thread IDs.
+			then choose that file. <code>t3 thread list</code> shows the thread IDs.
 		</Text>
 	);
 }

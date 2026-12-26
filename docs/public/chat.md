@@ -59,19 +59,34 @@ it. Unsent text in your other chats doesn't change.
 
 First ask [ChatGPT](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)
 or [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data)
-for an export of your data, then download and unzip it. Tedix can't read
-ChatGPT or Claude share links.
+for an export of your data, then download the .zip file. You don't need to unzip
+it. Tedix can't read ChatGPT or Claude share links.
 
-Choose **Import conversation** beside **New** in the conversation list, then
-choose the conversations JSON file from the export. A large export can have
-several numbered conversation files; choose the one with your conversation.
-If the file contains several conversations, select the one you want to preview.
+1. Choose **Import** beside **New** in the conversation list, then **Choose
+   file**, and pick the .zip file. A conversations `.json` file from inside it
+   works too.
+2. Select the conversations you want, or use **Select all**. You can search by
+   title. To read one first, select only that one and choose **Preview**.
+3. Choose **Import**. Keep the window open until it's done. **Stop** ends the
+   import after the current conversation; what is already imported stays.
 
-Check the speakers and messages in the preview, then choose **Import and
-open chat**. Tedix saves that conversation in your private Chats workspace.
-Imported replies are labelled ChatGPT or Claude; attachments and tool activity
-aren't imported. Choose an organization model and send a follow-up when
-you're ready. Tedix doesn't collect conversation history from your device.
+You then see how many conversations were imported, were already there, or
+failed, with the reason for each failure. **Try again** repeats only the ones
+that failed or hadn't started. **Import more** goes back to the list without
+choosing the file again.
+
+You can import the same export, or a newer one, again. A conversation you
+already have isn't copied; its chat only gets the new messages. If Tedix can't
+match a conversation to the chat you have, it counts as failed. Choose
+**Preview** next to it to import it as a separate chat.
+
+If the file holds only one conversation, Tedix shows its preview right away.
+Choose **Import and open chat** to save it.
+
+Tedix saves the conversations in your private Chats workspace. Imported replies
+are labelled ChatGPT or Claude; attachments and tool activity aren't imported.
+Choose an organization model and send a follow-up when you're ready. The file is
+read on your device, and only the conversations you import are sent to Tedix.
 
 ## Continue a T3 thread
 
@@ -83,7 +98,8 @@ t3 thread show <thread id> --messages 100000 --json > conversation.json
 ```
 
 Keep `--messages`: without it, the file holds only the latest 10 messages.
-Choose **Import conversation** beside **New**, then choose `conversation.json`.
+Choose **Import** beside **New**, then **Choose file**, and pick
+`conversation.json`.
 A thread file (`.jsonl`) that the T3 app attached to a message works too.
 
 The preview names the T3 app as the source and shows who wrote each message: a
@@ -113,7 +129,7 @@ Only a thread file (`.jsonl`) names attached files. `conversation.json` doesn't.
 ### Update an imported thread
 
 1. Save the thread to a file again, the same way as the first time.
-2. Choose **Import conversation**, then choose the new file.
+2. Choose **Import**, then **Choose file**, and pick the new file.
 3. Check the preview. It names the chat to update and shows only the new
    messages and the files that are still missing.
 4. Select **Update and open chat**.

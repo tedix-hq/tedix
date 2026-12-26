@@ -37,7 +37,7 @@ export type ChatImportPreview =
 			plan: ChatRefreshPlan;
 	  };
 
-type Address = { workspaceId: string; conversationId: string };
+export type ChatImportAddress = { workspaceId: string; conversationId: string };
 
 /** Links the chats of one conversation, after `previous` when some exist. */
 function linkedInputs(
@@ -130,6 +130,38 @@ export async function previewChatImport(
 	};
 }
 
+/**
+ * Saves one of several chosen conversations without showing it first. It never
+ * makes a second copy: that stays a choice in the preview.
+ */
+export async function saveChosenConversation(
+	preview: ChatImportPreview,
+): Promise<{
+	status: "imported" | "existing" | "updated";
+	address: ChatImportAddress;
+}> {
+	if (preview.kind === "new") {
+		if (preview.separate)
+			throw new Error(
+				preview.notice ?? "This conversation was already imported.",
+			);
+		return {
+			status: "imported",
+			address: await saveChatImport(preview, new Map(), new Map()),
+		};
+	}
+	const { workspaceId, plan } = preview;
+	if (!chatImportPages(preview).length)
+		return {
+			status: "existing",
+			address: { workspaceId, conversationId: plan.last.conversationId },
+		};
+	return {
+		status: "updated",
+		address: await saveChatImport(preview, new Map(), new Map()),
+	};
+}
+
 /** The messages that would be added, one page for each chat they go to. */
 export function chatImportPages(
 	preview: ChatImportPreview,
@@ -183,7 +215,7 @@ export async function saveChatImport(
 	preview: ChatImportPreview,
 	chosen: ReadonlyMap<string, File>,
 	uploads: Map<File, string>,
-): Promise<Address> {
+): Promise<ChatImportAddress> {
 	const { workspaceId } = preview;
 	async function upload(messageId: string, file: ChatImportFile) {
 		const picked = chosen.get(fileKey(messageId, file));
@@ -210,7 +242,7 @@ export async function saveChatImport(
 		return ready;
 	}
 	async function saveChats(inputs: ChatImportConfirmInput[]) {
-		let saved: Address | undefined;
+		let saved: ChatImportAddress | undefined;
 		for (const [index, input] of inputs.entries()) {
 			try {
 				const { transcript } = input;

@@ -10,13 +10,12 @@ import {
 } from "@tedix/api-contract/schemas/chat-import";
 import { readSessionFile } from "@tedix/api-contract/utils/chat-import-file";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
-	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { Button } from "@/components/kumo/button";
-import { Combobox } from "@/components/kumo/combobox";
 import {
 	Dialog,
 	DialogContent,
@@ -26,10 +25,16 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/kumo/dialog";
-import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import {
+	type ChatImportBatch,
+	ChatImportChoice,
+	type ChatImportOutcome,
+	ChatImportResults,
+	conversationCount,
+} from "@/components/chat-import-batch";
 import { ChatImportFiles } from "@/components/chat-import-files";
 import { T3ChatImportHelp } from "@/integrations/t3-code/chat-import-help";
 import type {
@@ -39,22 +44,26 @@ import type {
 	ChatExportRow,
 } from "@/lib/chat-export-reader";
 import {
+	type ChatImportAddress,
 	type ChatImportPreview,
 	chatImportPages,
 	missingImportFiles,
 	previewChatImport,
 	saveChatImport,
+	saveChosenConversation,
 } from "@/lib/chat-import-save";
 import { OPEN_CHAT_IMPORT } from "@/lib/chat-import-open";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
-import { errorMessage } from "@/lib/orpc-error";
-import { absoluteDate } from "@/lib/time";
+import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 const CHATGPT_EXPORT_HELP =
 	"https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data";
 const CLAUDE_EXPORT_HELP =
 	"https://support.claude.com/en/articles/9450526-export-your-claude-data";
+
+/** Keeps the touch height of a link without pushing wrapped lines apart. */
+const INLINE_LINK = "max-sm:-my-3 coarse:-my-3";
 
 async function readExport(
 	request: ChatExportRequest,
@@ -105,7 +114,16 @@ export function ChatImportApp({
 		file: Blob;
 		rows: ChatExportRow[];
 	} | null>(null);
-	const [selected, setSelected] = useState<ChatExportRow | null>(null);
+	const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+	const [batch, setBatch] = useState<ChatImportBatch | null>(null);
+	// Every conversation handled since the file was chosen, by its place in it.
+	const [done, setDone] = useState<ReadonlyMap<number, ChatImportOutcome>>(
+		new Map(),
+	);
+	const stopBatch = useRef(false);
+	// A conversation that failed halfway continues with the same chat.
+	const unfinished = useRef(new Map<number, ChatImportPreview>());
+	const fileInput = useRef<HTMLInputElement>(null);
 	const [preview, setPreview] = useState<ChatImportPreview | null>(null);
 	const [chosen, setChosen] = useState<ReadonlyMap<string, File>>(new Map());
 	// A file that was sent before a failure is not sent again.
@@ -114,7 +132,13 @@ export function ChatImportApp({
 	const [failure, setFailure] = useState("");
 	const [readingFile, setReadingFile] = useState(false);
 	const reading = useRef<AbortController | null>(null);
-	useEffect(() => () => reading.current?.abort(), []);
+	useEffect(
+		() => () => {
+			reading.current?.abort();
+			stopBatch.current = true;
+		},
+		[],
+	);
 
 	const [omitted, setOmitted] = useState(false);
 	async function showPreview(
@@ -148,23 +172,30 @@ export function ChatImportApp({
 		window.addEventListener("tedix-recent-chat", receive);
 		return () => window.removeEventListener("tedix-recent-chat", receive);
 	}, [desktop, open, preview, readingFile]);
+	function refreshChats() {
+		void queryClient.invalidateQueries({
+			queryKey: osQuery.osWorkspaces.workspaces.personal.key(),
+		});
+	}
+	function openChat({ workspaceId, conversationId }: ChatImportAddress) {
+		setOpen(false);
+		onSelect(tediChatConversationId(workspaceId, conversationId));
+	}
 	const confirm = useMutation({
 		gcTime: 0,
 		mutationFn: (input: ChatImportPreview) =>
 			saveChatImport(input, chosen, uploads.current),
-		onSuccess: ({ conversationId, workspaceId }) => {
-			setOpen(false);
-			void queryClient.invalidateQueries({
-				queryKey: osQuery.osWorkspaces.workspaces.personal.key(),
-			});
-			onSelect(tediChatConversationId(workspaceId, conversationId));
+		onSuccess: (address) => {
+			refreshChats();
+			openChat(address);
 		},
 		onError: (error) =>
 			setFailure(
 				errorMessage(error, "The conversation could not be imported."),
 			),
 	});
-	const busy = readingFile || confirm.isPending;
+	const saving = confirm.isPending || batch?.running === true;
+	const busy = readingFile || saving;
 
 	async function readFile(operation: (signal: AbortSignal) => Promise<void>) {
 		setFailure("");
@@ -184,9 +215,22 @@ export function ChatImportApp({
 		}
 	}
 
-	function chooseFile(file: File) {
+	function stopReading() {
+		reading.current?.abort();
+		reading.current = null;
+		setReadingFile(false);
+	}
+
+	function forgetFile() {
 		setChatExport(null);
-		setSelected(null);
+		setPicked(new Set());
+		setBatch(null);
+		setDone(new Map());
+		unfinished.current.clear();
+	}
+
+	function chooseFile(file: File) {
+		forgetFile();
 		return readFile(async (signal) => {
 			if (file.name.toLowerCase().endsWith(".jsonl")) {
 				if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
@@ -205,14 +249,69 @@ export function ChatImportApp({
 		});
 	}
 
-	function previewSelected() {
-		if (!chatExport || !selected) return;
-		const range = selected;
+	function previewRow(range: ChatExportRow) {
+		if (!chatExport) return;
 		void readFile(async (signal) => {
 			const result = await readExport({ file: chatExport.file, range }, signal);
 			if (!signal.aborted && "transcripts" in result)
 				await showPreview(result.transcripts, false, signal, result.oneChat);
 		});
+	}
+
+	async function importRow(
+		file: Blob,
+		row: ChatExportRow,
+	): Promise<ChatImportOutcome> {
+		let next = unfinished.current.get(row.start);
+		try {
+			if (!next) {
+				const result = await readExport(
+					{ file, range: row },
+					new AbortController().signal,
+				);
+				if (!("transcripts" in result))
+					throw new Error("The conversation could not be read.");
+				next = await previewChatImport(result.transcripts, result.oneChat);
+			}
+			const saved = await saveChosenConversation(next);
+			unfinished.current.delete(row.start);
+			return saved;
+		} catch (error) {
+			// After a conflict the chat has to be compared with the file again.
+			if (next && !isConflictError(error))
+				unfinished.current.set(row.start, next);
+			else unfinished.current.delete(row.start);
+			return {
+				status: "failed",
+				reason: errorMessage(error, "The conversation could not be imported."),
+			};
+		}
+	}
+
+	/** Imports `rows` one by one; `kept` are results a second try leaves alone. */
+	async function importRows(
+		rows: ChatExportRow[],
+		kept: ChatImportBatch | null = null,
+	) {
+		if (!chatExport || !rows.length) return;
+		setFailure("");
+		stopBatch.current = false;
+		const all = kept?.rows ?? rows;
+		const outcomes = new Map(kept?.outcomes);
+		for (const { start } of rows) outcomes.delete(start);
+		const show = (running: boolean) =>
+			setBatch({ rows: all, outcomes: new Map(outcomes), running });
+		show(true);
+		// Oldest first, so the chat list ends up in the order of the export.
+		for (const row of rows.toReversed()) {
+			if (stopBatch.current) break;
+			outcomes.set(row.start, await importRow(chatExport.file, row));
+			show(true);
+		}
+		show(false);
+		setDone((before) => new Map([...before, ...outcomes]));
+		setPicked(new Set());
+		refreshChats();
 	}
 
 	const pages = preview ? chatImportPages(preview) : [];
@@ -224,17 +323,25 @@ export function ChatImportApp({
 	const upToDate = update !== null && !newCount && !chosen.size;
 	const thread = preview?.transcripts[0]?.thread;
 	const provider = preview?.transcripts[0]?.provider;
+	const chosenRows =
+		chatExport?.rows.filter(({ start }) => picked.has(start)) ?? [];
+	const unsaved =
+		batch?.rows.filter(({ start }) => {
+			const outcome = batch.outcomes.get(start);
+			return !outcome || outcome.status === "failed";
+		}) ?? [];
 
 	return (
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (!busy) setOpen(next);
+				if (saving) return;
+				if (!next) stopReading();
+				setOpen(next);
 			}}
 			onOpenChangeComplete={(next) => {
 				if (next) return;
-				setChatExport(null);
-				setSelected(null);
+				forgetFile();
 				setPreview(null);
 				setChosen(new Map());
 				uploads.current.clear();
@@ -257,11 +364,39 @@ export function ChatImportApp({
 			/>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Import a conversation</DialogTitle>
+					<DialogTitle>Import conversations</DialogTitle>
 					<DialogDescription>
-						Preview your conversation before importing. Only the title, messages
-						shown and files you select go to your private Chats workspace when
-						you confirm.
+						{preview ? (
+							"Only the title, the messages shown here and the files you choose are saved to your private Chats when you confirm."
+						) : batch ? (
+							"Imported conversations appear in your private Chats."
+						) : chatExport ? (
+							"Select what to save to your private Chats. A conversation you imported before only gets its new messages."
+						) : (
+							<>
+								Choose the .zip file from your{" "}
+								<Link
+									href={CHATGPT_EXPORT_HELP}
+									target="_blank"
+									rel="noreferrer noopener"
+									title="How to export from ChatGPT"
+									className={INLINE_LINK}
+								>
+									ChatGPT export
+								</Link>{" "}
+								or{" "}
+								<Link
+									href={CLAUDE_EXPORT_HELP}
+									target="_blank"
+									rel="noreferrer noopener"
+									title="How to export from Claude"
+									className={INLINE_LINK}
+								>
+									Claude export
+								</Link>
+								.
+							</>
+						)}
 					</DialogDescription>
 				</DialogHeader>
 				{preview && provider ? (
@@ -391,208 +526,192 @@ export function ChatImportApp({
 							))}
 						</ol>
 					</section>
+				) : batch ? (
+					<ChatImportResults
+						batch={batch}
+						disabled={busy}
+						onOpen={openChat}
+						onPreview={previewRow}
+					/>
+				) : chatExport ? (
+					<ChatImportChoice
+						rows={chatExport.rows}
+						picked={picked}
+						done={done}
+						disabled={busy}
+						onPick={setPicked}
+					/>
 				) : (
-					<div className="my-4 flex flex-col gap-4">
-						{desktop && (
-							<div className="flex flex-col items-start gap-2">
-								<Button
-									disabled={busy}
-									onClick={() =>
-										window.location.assign("/desktop/recent-chats")
-									}
-								>
-									Recent conversations
-								</Button>
-								<Text role="caption" tone="secondary">
-									Choose a Claude Code or Codex conversation on this Mac to
-									preview.
-								</Text>
-							</div>
-						)}
-						<Input
-							label="Conversation file"
+					<div className="flex flex-col items-start gap-4">
+						<input
+							ref={fileInput}
 							type="file"
+							hidden
+							aria-label="Conversation file"
 							accept=".zip,.json,.jsonl,application/zip,application/json"
-							disabled={busy}
 							onChange={(event) => {
 								const file = event.currentTarget.files?.[0];
 								event.currentTarget.value = "";
 								if (file) void chooseFile(file);
 							}}
 						/>
-						{!chatExport && (
-							<>
-								<Text role="caption" tone="secondary">
-									Choose a ChatGPT or Claude export, or a Claude Code, Codex or{" "}
-									{chatImportProviderName(T3_CHAT_PROVIDER)} session. Files are
-									read on this device.
-								</Text>
-								<Collapsible>
-									<CollapsibleDefaultTrigger>
-										How to find your conversation file
-									</CollapsibleDefaultTrigger>
-									<CollapsibleDefaultContent>
-										<div className="grid gap-3">
-											<Text role="caption" tone="secondary">
-												For ChatGPT or Claude, request a data export (
-												<Link
-													href={CHATGPT_EXPORT_HELP}
-													target="_blank"
-													rel="noreferrer noopener"
-												>
-													ChatGPT steps
-												</Link>
-												,{" "}
-												<Link
-													href={CLAUDE_EXPORT_HELP}
-													target="_blank"
-													rel="noreferrer noopener"
-												>
-													Claude steps
-												</Link>
-												) and choose the .zip you receive. The conversations
-												.json file inside it works too.
-											</Text>
-											<Text role="caption" tone="secondary">
-												For Claude Code or Codex, choose one .jsonl file. On
-												Mac, press ⌘⇧G in the file picker and enter
-												~/.claude/projects or ~/.codex/sessions.
-											</Text>
-											<T3ChatImportHelp />
-											<Text role="caption" tone="secondary">
-												If you import the same conversation again, you can
-												reopen it or add just the new messages.
-											</Text>
-										</div>
-									</CollapsibleDefaultContent>
-								</Collapsible>
-							</>
-						)}
-						{readingFile ? (
-							<LoadingArea
-								className="h-16"
-								label={chatExport ? "Reading conversation" : "Reading export"}
-								size="base"
-							/>
-						) : null}
-						{chatExport ? (
-							<div className="flex w-full flex-col items-start gap-2">
-								<Combobox
-									label="Conversation to import"
-									items={chatExport.rows}
-									value={selected}
-									itemToStringLabel={(row) => row.title}
-									isItemEqualToValue={(a, b) => a.start === b.start}
-									filter={(row, query) =>
-										row.title.toLowerCase().includes(query.trim().toLowerCase())
-									}
-									disabled={busy}
-									onValueChange={setSelected}
-								>
-									<Combobox.Trigger
-										aria-label="Conversation to import"
-										render={
-											<Button
-												variant="outline"
-												className="w-full justify-between"
-											/>
-										}
-									>
-										<span className="truncate">
-											{selected?.title ??
-												`Choose one of ${chatExport.rows.length} conversations`}
-										</span>
-									</Combobox.Trigger>
-									<Combobox.Content className="relative z-(--tedix-layer-dropdown) w-[min(32rem,calc(100vw-2rem))]">
-										<Combobox.Input
-											aria-label="Search conversations by title"
-											placeholder="Search by title"
-										/>
-										<Combobox.Empty>
-											No conversation title matches your search.
-										</Combobox.Empty>
-										<Combobox.List>
-											{(row: ChatExportRow) => (
-												<Combobox.Item key={row.start} value={row}>
-													<span className="min-w-0 flex-1 truncate">
-														{row.title}
-													</span>
-													{row.updatedAt ? (
-														<Text role="caption" tone="secondary">
-															{absoluteDate(row.updatedAt)}
-														</Text>
-													) : null}
-												</Combobox.Item>
-											)}
-										</Combobox.List>
-									</Combobox.Content>
-								</Combobox>
-								<Button
-									variant="secondary"
-									disabled={busy || !selected}
-									onClick={previewSelected}
-								>
-									Preview selected conversation
-								</Button>
-							</div>
-						) : null}
+						<Button
+							loading={readingFile}
+							disabled={busy}
+							onClick={() => fileInput.current?.click()}
+						>
+							{readingFile ? "Reading file…" : "Choose file"}
+						</Button>
+						<Collapsible className="w-full">
+							<CollapsibleDefaultTrigger>
+								From Claude Code, Codex or{" "}
+								{chatImportProviderName(T3_CHAT_PROVIDER)}
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<div className="flex flex-col items-start gap-3">
+									{desktop && (
+										<Button
+											variant="secondary"
+											disabled={busy}
+											onClick={() =>
+												window.location.assign("/desktop/recent-chats")
+											}
+										>
+											Recent conversations on this Mac
+										</Button>
+									)}
+									<Text role="caption" tone="secondary">
+										For Claude Code or Codex, choose one .jsonl file. On Mac,
+										press ⌘⇧G in the file picker and enter ~/.claude/projects or
+										~/.codex/sessions.
+									</Text>
+									<T3ChatImportHelp />
+								</div>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					</div>
 				)}
+				{readingFile && (chatExport || preview) ? (
+					<LoadingArea
+						className="h-16"
+						label="Reading conversation"
+						size="base"
+					/>
+				) : null}
 				{failure ? (
 					<p role="alert" className="mb-3 text-kumo-danger type-tedix-body">
 						{failure}
 					</p>
 				) : null}
-				<DialogFooter>
-					<Button
-						variant="ghost"
-						disabled={confirm.isPending}
-						onClick={() => {
-							reading.current?.abort();
-							reading.current = null;
-							setReadingFile(false);
-							setOpen(false);
-						}}
-					>
-						Cancel
-					</Button>
-					{preview ? (
-						<>
+				{(preview || chatExport) && (
+					<DialogFooter>
+						{!preview && batch ? (
+							batch.running ? (
+								<Button
+									variant="secondary"
+									onClick={() => {
+										stopBatch.current = true;
+									}}
+								>
+									Stop
+								</Button>
+							) : (
+								<>
+									<Button
+										variant="ghost"
+										disabled={busy}
+										onClick={() => {
+											setBatch(null);
+											setFailure("");
+										}}
+									>
+										Import more
+									</Button>
+									{unsaved.length > 0 && (
+										<Button
+											variant="secondary"
+											disabled={busy}
+											onClick={() => void importRows(unsaved, batch)}
+										>
+											Try again
+										</Button>
+									)}
+									<Button disabled={busy} onClick={() => setOpen(false)}>
+										Done
+									</Button>
+								</>
+							)
+						) : (
 							<Button
-								variant="secondary"
-								disabled={busy}
+								variant="ghost"
+								disabled={saving}
 								onClick={() => {
-									setPreview(null);
-									setChosen(new Map());
-									setFailure("");
+									stopReading();
+									setOpen(false);
 								}}
 							>
-								Back
+								Cancel
 							</Button>
-							<Button
-								disabled={busy}
-								onClick={() => {
-									setFailure("");
-									confirm.mutate(preview);
-								}}
-							>
-								{confirm.isPending
-									? update
-										? "Updating…"
-										: "Importing…"
-									: upToDate
-										? "Open chat"
-										: update
-											? "Update and open chat"
-											: preview.kind === "new" && preview.separate
-												? "Import as a separate chat"
-												: pages.length > 1 && !oneChat
-													? `Import ${pages.length} linked chats`
-													: "Import and open chat"}
-							</Button>
-						</>
-					) : null}
-				</DialogFooter>
+						)}
+						{!preview && !batch && (
+							<>
+								{chosenRows.length === 1 && (
+									<Button
+										variant="secondary"
+										disabled={busy}
+										onClick={() => previewRow(chosenRows[0]!)}
+									>
+										Preview
+									</Button>
+								)}
+								<Button
+									disabled={busy || !chosenRows.length}
+									onClick={() => void importRows(chosenRows)}
+								>
+									{chosenRows.length
+										? `Import ${conversationCount(chosenRows.length)}`
+										: "Import"}
+								</Button>
+							</>
+						)}
+						{preview ? (
+							<>
+								<Button
+									variant="secondary"
+									disabled={busy}
+									onClick={() => {
+										setPreview(null);
+										setChosen(new Map());
+										setFailure("");
+									}}
+								>
+									Back
+								</Button>
+								<Button
+									disabled={busy}
+									onClick={() => {
+										setFailure("");
+										confirm.mutate(preview);
+									}}
+								>
+									{confirm.isPending
+										? update
+											? "Updating…"
+											: "Importing…"
+										: upToDate
+											? "Open chat"
+											: update
+												? "Update and open chat"
+												: preview.kind === "new" && preview.separate
+													? "Import as a separate chat"
+													: pages.length > 1 && !oneChat
+														? `Import ${pages.length} linked chats`
+														: "Import and open chat"}
+								</Button>
+							</>
+						) : null}
+					</DialogFooter>
+				)}
 			</DialogContent>
 		</Dialog>
 	);

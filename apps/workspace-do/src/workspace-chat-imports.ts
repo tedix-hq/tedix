@@ -395,7 +395,9 @@ export function createWorkspaceChatImports(host: Host) {
 							title,
 							tediId: null,
 						},
-						{ broadcast: false, at },
+						// Reaches lists over an empty chat; the announcement below reaches
+						// the ones over another chat.
+						{ broadcast: true, at },
 					);
 				}
 				appendMessages(importId, userId, provider, prepared, {
