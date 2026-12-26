@@ -3,6 +3,7 @@ import {
 	organizations,
 	tedis,
 } from "@tedix/db/schema-pg/core";
+import { createTediEmailAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { createRouterClient } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -199,6 +200,29 @@ describe("member invitations", () => {
 			{ actor_id: "river", action: "member.invitation_created" },
 			{ actor_id: "river", action: "member.invite_requested" },
 		]);
+	});
+
+	it("refuses a tedi mail address that would reject the email, and accepts it once registered", async () => {
+		const { client, db, auditEvent } = await fixture();
+		const invitation = {
+			organizationId: org,
+			email: "Cmo+Guest@tedix.tech",
+			role: "member" as const,
+		};
+		await expect(client.inviteMember(invitation)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("No invitation was sent"),
+		});
+		expect(await auditEvent("member.invite_requested")).toBeUndefined();
+
+		await createTediEmailAddress(db, {
+			tediId,
+			organizationId: org,
+			address: invitation.email,
+			kind: "plus",
+			status: "active",
+		});
+		expect((await client.inviteMember(invitation)).data.status).toBe("invited");
 	});
 
 	it("returns CONFLICT with a readable message when inviting an active member", async () => {

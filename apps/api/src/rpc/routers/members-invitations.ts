@@ -1,3 +1,4 @@
+import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import { assertDescopeOk } from "@tedix/auth/descope";
 import {
 	AlreadyActiveMemberError,
@@ -5,6 +6,7 @@ import {
 	inviteMember as inviteMemberD1,
 } from "@tedix/db/queries/organization-members";
 import { getMemberById } from "@tedix/db/queries/member-reads";
+import { getActiveTediEmailAddressByAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { getDescopeManagement } from "../../lib/descope-management";
 import {
 	assertCanAssignRole,
@@ -58,6 +60,19 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 		// Prevent escalation: cannot invite at a role higher than the caller's
 		// (an admin must not be able to mint an owner).
 		assertCanAssignRole(context, role);
+
+		// Our own mail intake rejects every unregistered address on this domain.
+		// Descope still reports such an invitation as sent, and later emails to the
+		// rejected address did not arrive either, so refuse before sending one.
+		if (
+			email.trim().toLowerCase().endsWith(`@${SHARED_TEDI_EMAIL_DOMAIN}`) &&
+			!(await getActiveTediEmailAddressByAddress(db, email))
+		) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				`No invitation was sent: ${email} is not an active tedi email address, so it can't receive mail. Add the address to the tedi first.`,
+			);
+		}
 
 		const actor = auditActor(context);
 		// Retain the initiating principal before D1 or provider side effects.
