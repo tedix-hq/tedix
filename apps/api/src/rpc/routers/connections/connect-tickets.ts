@@ -1,6 +1,7 @@
 import { base64UrlEncode } from "@tedix/auth/utils";
 import {
 	type ConnectionToken,
+	fetchConnectionToken,
 	fetchTenantConnectionToken,
 } from "@tedix/auth/connections";
 import {
@@ -17,6 +18,7 @@ import {
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { updatePersonalConnections } from "@tedix/db/queries/personal-connection-records";
 import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { getDescopeManagement } from "../../../lib/descope-management";
@@ -94,36 +96,48 @@ function isUsable(token: ConnectionToken) {
 }
 
 /**
- * List a shared account that has no name once its consent returned. The
+ * List an account that has no name once its consent returned. The
  * sign-in provider already stores the grant, so nothing here may fail the
  * connection.
  */
-async function recordSharedAccount(
+async function recordUnnamedAccount(
 	context: BaseContext,
-	organizationId: string,
+	owner: { organizationId: string } | { userId: string },
 	appId: string,
 ) {
 	try {
 		const client = getDescopeManagement(context.env);
-		const organization = await getOrganizationById(context.db, organizationId);
-		if (!client || !organization?.descopeTenantId) return;
-		const token = await fetchTenantConnectionToken(
-			client,
-			appId,
-			organization.descopeTenantId,
-		).catch((error: unknown) => {
+		if (!client) return;
+		let read: Promise<ConnectionToken | null>;
+		if ("userId" in owner)
+			read = fetchConnectionToken(client, appId, owner.userId);
+		else {
+			const organization = await getOrganizationById(
+				context.db,
+				owner.organizationId,
+			);
+			if (!organization?.descopeTenantId) return;
+			read = fetchTenantConnectionToken(
+				client,
+				appId,
+				organization.descopeTenantId,
+			);
+		}
+		const token = await read.catch((error: unknown) => {
 			// The consent just returned, so list the account; picking it checks it.
-			console.warn("[connections] New shared account was not checked", {
+			console.warn("[connections] New account was not checked", {
 				exception: safeExceptionTopology(error),
 			});
 			return undefined;
 		});
 		if (token === null || (token && !isUsable(token))) return;
-		await updateSharedConnections(context.db, organizationId, {
-			connected: [appId],
-		});
+		const change = { connected: [appId] };
+		if ("userId" in owner)
+			await updatePersonalConnections(context.db, owner.userId, change);
+		else
+			await updateSharedConnections(context.db, owner.organizationId, change);
 	} catch (error) {
-		console.error("[connections] Shared account record was not saved", {
+		console.error("[connections] Account record was not saved", {
 			exception: safeExceptionTopology(error),
 		});
 	}
@@ -178,8 +192,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 			recorded: false,
 		};
 		if (!redeemed.connectionInstanceId) {
-			if (redeemed.scope === "tenant")
-				await recordSharedAccount(context, organizationId, redeemed.providerId);
+			await recordUnnamedAccount(context, owner, redeemed.providerId);
 			return result;
 		}
 		const instance = await getConnectionInstance(

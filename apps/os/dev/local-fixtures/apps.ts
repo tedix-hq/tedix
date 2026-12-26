@@ -431,6 +431,7 @@ function inventoryRow(
 		provider,
 		scope,
 		accountState,
+		hasStoredGrant: accountState === "present",
 		accountLabel: null,
 		connection,
 		references: apps.map(([appSlug, appName]) => ({

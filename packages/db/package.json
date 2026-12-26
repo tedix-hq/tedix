@@ -603,6 +603,7 @@
 		"./queries/runner-policy": "./src/queries/runner-policy.ts",
 		"./queries/provider-connection-checks": "./src/queries/provider-connection-checks.ts",
 		"./queries/shared-connection-records": "./src/queries/shared-connection-records.ts",
+		"./queries/personal-connection-records": "./src/queries/personal-connection-records.ts",
 		"./queries/runner-throughput": "./src/queries/runner-throughput.ts",
 		"./queries/routing-mode/decisions": "./src/queries/routing-mode/decisions.ts",
 		"./queries/routing-mode/profiles": "./src/queries/routing-mode/profiles.ts",

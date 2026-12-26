@@ -93,6 +93,7 @@ export async function readConnectionsOverview(
 			client,
 			providers,
 			references,
+			instances,
 			providerId: input.providerId,
 			providerIds,
 			check,
@@ -141,12 +142,21 @@ export async function readConnectionsOverview(
 				: [],
 		),
 	);
+	const connectedNamedProviders = new Set(
+		instances.flatMap((instance) =>
+			instance.tokenIds.length ? [instance.providerId] : [],
+		),
+	);
 	// A personal default sign-in can be adopted by a named account. Shared
 	// defaults are separate from named accounts even before a live check.
 	const listedDefaults =
 		check || scope === "tenant"
 			? defaultRows
-			: defaultRows.filter((row) => !namedProviders.has(row.provider.appId));
+			: defaultRows.filter(
+					({ provider, hasStoredGrant }) =>
+						!namedProviders.has(provider.appId) ||
+						(hasStoredGrant && !connectedNamedProviders.has(provider.appId)),
+				);
 	const accounts = foldDefaultAccounts([...listedDefaults, ...namedRows], {
 		instances,
 		defaultTokenIds,

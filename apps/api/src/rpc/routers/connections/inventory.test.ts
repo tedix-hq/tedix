@@ -27,6 +27,9 @@ const mocks = vi.hoisted(() => ({
 	recorded: vi.fn(),
 	createRecord: vi.fn(),
 	updateRecord: vi.fn(),
+	personalRecord: vi.fn(),
+	createPersonal: vi.fn(),
+	updatePersonal: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -72,6 +75,14 @@ vi.mock("@tedix/db/queries/shared-connection-records", () => ({
 	readSharedConnections: mocks.recorded,
 	createSharedConnections: mocks.createRecord,
 	updateSharedConnections: mocks.updateRecord,
+}));
+vi.mock("@tedix/db/queries/personal-connection-records", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/personal-connection-records")
+	>()),
+	readPersonalConnections: mocks.personalRecord,
+	createPersonalConnections: mocks.createPersonal,
+	updatePersonalConnections: mocks.updatePersonal,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/app-records")>()),
@@ -151,6 +162,7 @@ beforeEach(() => {
 	mocks.apiKeyProvider = false;
 	mocks.instances.mockResolvedValue([]);
 	mocks.recorded.mockResolvedValue(null);
+	mocks.personalRecord.mockResolvedValue(new Set());
 	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
@@ -355,6 +367,99 @@ it("reports stored grants without checking the sign-in provider", async () => {
 	]);
 	expect(mocks.fetchToken).not.toHaveBeenCalled();
 	expect(mocks.connectedApps).not.toHaveBeenCalled();
+});
+
+it("lists unnamed personal sign-ins from the record, asking once to start it", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	const listed = async () =>
+		(
+			await readConnectionsOverview(
+				context,
+				ConnectionInventoryInputSchema.parse({
+					scope: "personal",
+					accountChecks: "later",
+				}),
+			)
+		).rows.map((row) => [
+			row.provider.appId,
+			row.connectionInstanceId,
+			row.hasStoredGrant,
+		]);
+	const named = (tokenIds: string[]) => ({
+		id: "00000000-0000-4000-8000-000000000001",
+		providerId: "present",
+		label: "Work",
+		tokenIds,
+	});
+
+	// The sign-in list also names apps whose sign-in is a named account's.
+	mocks.personalRecord.mockResolvedValue(null);
+	mocks.instances.mockResolvedValue([named(["fictional-grant"])]);
+	mocks.connectedApps.mockResolvedValue({
+		ok: true,
+		data: ["present", "unused"],
+	});
+	expect(await listed()).toEqual([
+		["present", named([]).id, true],
+		["unused", undefined, true],
+	]);
+	expect(mocks.createPersonal).toHaveBeenCalledExactlyOnceWith(
+		context.db,
+		"user-1",
+		["unused"],
+	);
+
+	// An unfinished named account does not hide the sign-in beside it.
+	mocks.connectedApps.mockClear();
+	mocks.personalRecord.mockResolvedValue(new Set(["present"]));
+	mocks.instances.mockResolvedValue([named([])]);
+	expect(await listed()).toEqual([
+		["present", undefined, true],
+		["present", named([]).id, false],
+		["unused", undefined, false],
+	]);
+	expect(mocks.connectedApps).not.toHaveBeenCalled();
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+
+	// A failed list says nothing, so the next read asks again.
+	mocks.createPersonal.mockClear();
+	mocks.personalRecord.mockResolvedValue(null);
+	mocks.connectedApps.mockResolvedValue({ ok: false });
+	await listed();
+	expect(mocks.createPersonal).not.toHaveBeenCalled();
+});
+
+it("corrects the personal record after a check, per organization for API keys", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	mocks.personalRecord.mockResolvedValue(new Set(["present"]));
+	mocks.instances.mockResolvedValue([
+		{
+			id: "00000000-0000-4000-8000-000000000001",
+			providerId: "present",
+			label: "Work",
+			tokenIds: ["vault"],
+		},
+	]);
+	mocks.fetchToken.mockResolvedValue({
+		ok: true,
+		data: { id: "vault", accessToken: "fictional" },
+	});
+	await inventory(context, "personal", "present");
+	expect(mocks.updatePersonal).toHaveBeenLastCalledWith(context.db, "user-1", {
+		connected: [],
+		disconnected: ["present"],
+	});
+
+	mocks.apiKeyProvider = true;
+	mocks.fetchToken.mockResolvedValue({
+		ok: true,
+		data: { tenantId: "tenant-1", accessToken: "fictional-personal-key" },
+	});
+	await inventory(context, "personal", "unused");
+	expect(mocks.updatePersonal).toHaveBeenLastCalledWith(context.db, "user-1", {
+		connected: ["org-1:unused"],
+		disconnected: [],
+	});
 });
 
 it("lists shared accounts from the record and keeps it when a check fails", async () => {

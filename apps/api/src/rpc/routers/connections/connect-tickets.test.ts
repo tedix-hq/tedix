@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
 	record: vi.fn(),
 	sharedToken: vi.fn(),
 	updateShared: vi.fn(),
+	personalToken: vi.fn(),
+	updatePersonal: vi.fn(),
 }));
 vi.mock("../../../lib/descope-management", () => ({
 	getDescopeManagement: () => ({}),
@@ -22,9 +24,13 @@ vi.mock("../../../lib/descope-management", () => ({
 vi.mock("@tedix/auth/connections", async (load) => ({
 	...(await load<object>()),
 	fetchTenantConnectionToken: mocks.sharedToken,
+	fetchConnectionToken: mocks.personalToken,
 }));
 vi.mock("@tedix/db/queries/shared-connection-records", () => ({
 	updateSharedConnections: mocks.updateShared,
+}));
+vi.mock("@tedix/db/queries/personal-connection-records", () => ({
+	updatePersonalConnections: mocks.updatePersonal,
 }));
 vi.mock("@tedix/auth/named-connection-tokens", async (load) => ({
 	...(await load<object>()),
@@ -127,8 +133,9 @@ describe("staged connect tickets", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.stage).not.toHaveBeenCalled();
 	});
-	it("redeems an unnamed ticket without recording a named grant", async () => {
+	it("lists an unnamed personal sign-in without recording a named grant", async () => {
 		mockTicket({ connectionInstanceId: null });
+		mocks.personalToken.mockResolvedValue({ accessToken: "opaque" });
 		await expect(redeem()).resolves.toMatchObject({
 			appId,
 			scope: "user",
@@ -149,6 +156,12 @@ describe("staged connect tickets", () => {
 		);
 		expect(mocks.record).not.toHaveBeenCalled();
 		expect(mocks.updateShared).not.toHaveBeenCalled();
+		expect(mocks.personalToken).toHaveBeenCalledWith({}, appId, "user-1");
+		expect(mocks.updatePersonal).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			"user-1",
+			{ connected: [appId] },
+		);
 	});
 	it("lists an unnamed shared account unless the sign-in provider holds no usable grant", async () => {
 		mockTicket({ scope: "tenant", connectionInstanceId: null });

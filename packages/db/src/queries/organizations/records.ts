@@ -395,6 +395,8 @@ export async function createOrganization(
 			id,
 			slug: data.slug.toLowerCase(),
 			features,
+			// Nothing is connected yet, so the first connect can be recorded.
+			metadata: { sharedConnections: [], ...data.metadata },
 			createdAt: now,
 			updatedAt: now,
 		}),

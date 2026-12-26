@@ -16,6 +16,7 @@ import {
 } from "@tedix/auth/oauth-iss";
 import type { DbClient } from "@tedix/db/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
+import { updatePersonalConnections } from "@tedix/db/queries/personal-connection-records";
 import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { safeExceptionTopology } from "./lib/safe-log-metadata";
 
@@ -34,6 +35,7 @@ interface CallbackDependencies {
 	uploadToken: typeof uploadOAuthToken;
 	insertAudit: typeof insertAuditEvent;
 	updateShared: typeof updateSharedConnections;
+	updatePersonal: typeof updatePersonalConnections;
 }
 
 type CimdFailureStage = "issuer_validation" | "token_exchange" | "vault_upload";
@@ -41,7 +43,7 @@ type CimdDiagnosticStage =
 	| CimdFailureStage
 	| "failure_audit"
 	| "granted_audit"
-	| "shared_record";
+	| "account_record";
 
 function logCimdFailure(
 	stage: CimdDiagnosticStage,
@@ -64,6 +66,7 @@ const defaultDependencies: CallbackDependencies = {
 	uploadToken: uploadOAuthToken,
 	insertAudit: insertAuditEvent,
 	updateShared: updateSharedConnections,
+	updatePersonal: updatePersonalConnections,
 };
 
 async function recordCimdFailure(
@@ -283,15 +286,15 @@ export async function settleOutboundMcpOAuth(
 		return failed("vault_upload_failed");
 	}
 
-	if (!state.userId)
-		try {
-			await dependencies.updateShared(db, state.organizationId, {
-				connected: [state.appId],
-			});
-		} catch (error) {
-			// The grant is stored; the next full check lists the account.
-			logCimdFailure("shared_record", error);
-		}
+	const change = { connected: [state.appId] };
+	try {
+		if (state.userId)
+			await dependencies.updatePersonal(db, state.userId, change);
+		else await dependencies.updateShared(db, state.organizationId, change);
+	} catch (error) {
+		// The grant is stored; the next full check lists the account.
+		logCimdFailure("account_record", error);
+	}
 	await recordGrantedAudit(state, grantedScopes?.length ?? 0, db, dependencies);
 	return { status: "success", provider: state.appId };
 }

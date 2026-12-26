@@ -57,7 +57,7 @@ export const ConnectionInventoryInputSchema = z
 			.enum(["now", "later"])
 			.optional()
 			.describe(
-				"Accounts are checked now unless this says later. later: list the recorded accounts and those apps need without checking any sign-in, so each accountState is unknown. Use it to show a list while the full read runs.",
+				"Accounts are checked now unless this says later. later: list the recorded accounts and those apps need without checking any of them, so each accountState is unknown. Use it to show a list while the full read runs.",
 			),
 		limit: z.number().int().min(1).max(100).default(50),
 		offset: z.number().int().min(0).default(0),
@@ -96,7 +96,7 @@ export const ConnectionInventoryRowSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"Whether Tedix has this account recorded as connected: a stored grant ID for a named account, the last known state for a shared one. Its current validity has not been established by this field.",
+			"Whether Tedix has this account recorded as connected: a stored grant ID for a named account, the last known state for an unnamed one. Absent when nothing is recorded yet. Its current validity has not been established by this field.",
 		),
 	allowedResources: ConnectionAllowedResourcesSchema.nullable().optional(),
 	scope: z.enum(["tenant", "user"]),

@@ -31,6 +31,8 @@ function dependencies() {
 		}),
 		uploadToken: vi.fn(),
 		insertAudit: vi.fn(),
+		updateShared: vi.fn(),
+		updatePersonal: vi.fn(),
 	};
 }
 
@@ -89,6 +91,10 @@ describe("outbound MCP CIMD settlement", () => {
 		const upload = deps.uploadToken.mock.calls[0]![1];
 		expect(upload).toMatchObject({ userId: "user_1", grantedBy: "user_1" });
 		expect(upload).not.toHaveProperty("tenantId");
+		expect(deps.updatePersonal).toHaveBeenCalledWith({}, "user_1", {
+			connected: [state.appId],
+		});
+		expect(deps.updateShared).not.toHaveBeenCalled();
 		expect(deps.insertAudit).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({

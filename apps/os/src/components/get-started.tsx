@@ -15,7 +15,6 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { osQuery } from "@/lib/os-query-options";
-import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
 import {
 	MEMBERS_PAGE_SIZE,
 	membersListQueryOptions,
@@ -23,6 +22,7 @@ import {
 	userProfileQueryOptions,
 } from "@/lib/query-options/admin";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { storedAccountsQueryOptions } from "@/lib/stored-accounts";
 
 interface GetStartedStep {
 	id: string;
@@ -50,7 +50,14 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 		}),
 		...read,
 	});
-	const connections = useQuery({ ...userConnectionsQueryOptions(), ...read });
+	const personalAccounts = useQuery({
+		...storedAccountsQueryOptions("personal"),
+		...read,
+	});
+	const sharedAccounts = useQuery({
+		...storedAccountsQueryOptions("organization"),
+		...read,
+	});
 	const computers = useQuery({ ...dispatcherHealthQueryOptions(), ...read });
 	const workspaces = useQuery({ ...activeWorkspacesQueryOptions(), ...read });
 	const context = useQuery({ ...operationalContextQueryOptions(), ...read });
@@ -76,7 +83,8 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 	if (
 		!enabled ||
 		conversations.isPending ||
-		connections.isPending ||
+		personalAccounts.isPending ||
+		sharedAccounts.isPending ||
 		computers.isPending ||
 		workspaces.isPending ||
 		context.isPending ||
@@ -104,7 +112,9 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 			description:
 				"Add an app and connect your account so agents can work with it.",
 			to: "/explore/apps",
-			done: (connections.data?.data.length ?? 0) > 0,
+			done: [personalAccounts, sharedAccounts].some(({ data }) =>
+				data?.rows.some((row) => row.hasStoredGrant),
+			),
 		},
 		...(canInvite
 			? [

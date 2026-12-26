@@ -29,9 +29,9 @@ import {
 } from "@/components/settings-summaries";
 import { membersListQueryOptions } from "@/lib/query-options/admin";
 import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
-import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
 import { errorMessage } from "@/lib/orpc-error";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import { useStoredAccounts } from "@/lib/stored-accounts";
 import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -111,10 +111,9 @@ export function OperationalContextSection({
 		...runtimeEntitlementsQueryOptions(),
 		staleTime: 60_000,
 	});
-	const connections = useQuery({
-		...userConnectionsQueryOptions(),
-		staleTime: 60_000,
-	});
+	const { personal, shared } = useStoredAccounts();
+	const accountReads = [personal, shared];
+	const failedAccountRead = accountReads.find((read) => read.isError);
 
 	const organizationId = context.data?.organization.id ?? "";
 	const activeMembers = useQuery({
@@ -138,9 +137,9 @@ export function OperationalContextSection({
 			? "Invite people and manage roles on the Team page."
 			: `${formatCount(memberCount)} ${memberCount === 1 ? "member" : "members"} · ${formatCount(inviteCount)} ${inviteCount === 1 ? "invite" : "invites"} pending`;
 
-	const connected = connections.data?.data.filter(
-		(connection) => connection.status === "connected",
-	).length;
+	const connected = accountReads
+		.flatMap((read) => read.data?.rows ?? [])
+		.filter((row) => row.hasStoredGrant).length;
 
 	return (
 		<SettingsSection>
@@ -255,24 +254,20 @@ export function OperationalContextSection({
 					<SettingsRow
 						title="Connections"
 						description={
-							connections.isPending
-								? "Reading your connections…"
-								: connections.isError
-									? localEvaluation
-										? "Production OAuth connections and grants are intentionally not imported into the isolated local environment."
-										: `Connections could not be loaded. ${errorMessage(connections.error, "Try again.")}`
-									: connected === undefined
-										? "No connection state returned."
-										: `${formatCount(connected)} connected of ${formatCount(
-												connections.data?.data.length ?? 0,
-											)} known to this organization.`
+							failedAccountRead
+								? localEvaluation
+									? "Production OAuth connections and grants are intentionally not imported into the isolated local environment."
+									: `Connections could not be loaded. ${errorMessage(failedAccountRead.error, "Try again.")}`
+								: accountReads.some((read) => read.isPending)
+									? "Reading your connections…"
+									: `${formatCount(connected)} connected ${connected === 1 ? "account" : "accounts"}, yours and shared.`
 						}
 					>
-						{connections.isError && !localEvaluation && (
+						{failedAccountRead && !localEvaluation && (
 							<Button
 								size="sm"
 								variant="outline"
-								onClick={() => void connections.refetch()}
+								onClick={() => void failedAccountRead.refetch()}
 							>
 								Retry
 							</Button>

@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import * as authClient from "@tedix/auth/client";
 import * as appQueries from "@tedix/db/queries/apps";
 import * as providers from "@tedix/db/queries/connection-providers";
+import * as personalConnections from "@tedix/db/queries/personal-connection-records";
 import * as organizations from "@tedix/db/queries/organizations/records";
 import * as toolQueries from "@tedix/db/queries/tools/discovery";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -244,8 +245,14 @@ it("stores and selects a member's personal key only in the organization where it
 		message:
 			"Tedix could not confirm the personal API key in this organization. Try saving it again.",
 	});
+	const record = vi
+		.spyOn(personalConnections, "updatePersonalConnections")
+		.mockResolvedValue();
 	await expect(clientFor("first").storeApiKey(input)).resolves.toMatchObject({
 		success: true,
+	});
+	expect(record).toHaveBeenCalledExactlyOnceWith(expect.anything(), "user-1", {
+		connected: [`first:${providerId}`],
 	});
 
 	for (const [organizationId, expectedScope] of [

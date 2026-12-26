@@ -12,24 +12,23 @@ export type StoredAccount = {
 	instanceLabel?: string;
 };
 
+/** One owner's accounts as recorded, for pages that must not check them. */
+export const storedAccountsQueryOptions = (
+	scope: "organization" | "personal",
+) =>
+	connectionsOverviewQueryOptions({
+		...connectionsPageInput(scope),
+		accountChecks: "later",
+	});
+
 /**
  * The accounts Tedix has recorded as connected. Reading them asks no sign-in
  * provider, so an account may have stopped working since; the request that
  * uses a picked account checks it.
  */
 export function useStoredAccounts() {
-	const personal = useQuery(
-		connectionsOverviewQueryOptions({
-			...connectionsPageInput("personal"),
-			accountChecks: "later",
-		}),
-	);
-	const shared = useQuery(
-		connectionsOverviewQueryOptions({
-			...connectionsPageInput("organization"),
-			accountChecks: "later",
-		}),
-	);
+	const personal = useQuery(storedAccountsQueryOptions("personal"));
+	const shared = useQuery(storedAccountsQueryOptions("organization"));
 	const rows = [...(personal.data?.rows ?? []), ...(shared.data?.rows ?? [])];
 	const accounts = rows
 		.filter((row) =>

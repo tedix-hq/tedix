@@ -1,6 +1,12 @@
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import { listUserConnectedAppIds } from "@tedix/auth/stored-connection-tokens";
 import {
+	createPersonalConnections,
+	personalConnectionEntry,
+	readPersonalConnections,
+	updatePersonalConnections,
+} from "@tedix/db/queries/personal-connection-records";
+import {
 	createSharedConnections,
 	readSharedConnections,
 	updateSharedConnections,
@@ -30,10 +36,46 @@ import { mapConnectionRecord } from "./url-and-scopes";
  */
 const MISSING_SECONDS = { user: 3_600, tenant: 15 };
 
-/** Save what a check found, so later pages can list the accounts without one. */
-async function saveSharedChecks(
+type NamedAccounts = readonly {
+	providerId: string;
+	tokenIds: readonly string[];
+}[];
+
+/**
+ * The person's recorded unnamed sign-ins. Without a record, the sign-in
+ * provider is asked once which apps the person holds a sign-in for.
+ */
+async function readOrListPersonalConnections(
 	context: BaseContext,
-	organizationId: string,
+	client: NonNullable<ReturnType<typeof getDescopeManagement>>,
+	userId: string,
+	instances: NamedAccounts,
+) {
+	const recorded = await readPersonalConnections(context.db, userId);
+	if (recorded) return recorded;
+	const held = await listUserConnectedAppIds(client, userId);
+	if (!held) return null;
+	// The list does not say whether a sign-in belongs to a named account.
+	for (const { providerId, tokenIds } of instances)
+		if (tokenIds.length) held.delete(providerId);
+	try {
+		await createPersonalConnections(context.db, userId, [...held]);
+	} catch (error) {
+		logUnsavedRecord(error);
+	}
+	return held;
+}
+
+function logUnsavedRecord(error: unknown) {
+	console.error("[connections] Account record was not saved", {
+		exception: safeExceptionTopology(error),
+	});
+}
+
+/** Save what a check found, so later pages can list the accounts without one. */
+async function saveChecks(
+	context: BaseContext,
+	owner: { organizationId: string; userId: string | undefined },
 	recorded: ReadonlySet<string> | null,
 	checked: ReadonlyMap<string, InventoryAccount["accountState"]>,
 	everyProvider: boolean,
@@ -42,20 +84,26 @@ async function saveSharedChecks(
 		[...checked].flatMap(([id, state]) => (states.includes(state) ? [id] : []));
 	const connected = inState("present");
 	try {
-		if (recorded)
-			await updateSharedConnections(context.db, organizationId, {
+		if (recorded) {
+			const change = {
 				connected: connected.filter((id) => !recorded.has(id)),
 				// A failed check is no evidence, so those accounts stay as recorded.
 				disconnected: inState("missing", "expired").filter((id) =>
 					recorded.has(id),
 				),
-			});
-		else if (everyProvider && !inState("unknown").length)
-			await createSharedConnections(context.db, organizationId, connected);
+			};
+			if (owner.userId)
+				await updatePersonalConnections(context.db, owner.userId, change);
+			else
+				await updateSharedConnections(context.db, owner.organizationId, change);
+		} else if (!owner.userId && everyProvider && !inState("unknown").length)
+			await createSharedConnections(
+				context.db,
+				owner.organizationId,
+				connected,
+			);
 	} catch (error) {
-		console.error("[connections] Shared account record was not saved", {
-			exception: safeExceptionTopology(error),
-		});
+		logUnsavedRecord(error);
 	}
 }
 
@@ -68,6 +116,7 @@ export async function readDefaultInventoryAccounts(
 		client,
 		providers,
 		references,
+		instances,
 		providerId,
 		providerIds,
 		check,
@@ -79,6 +128,8 @@ export async function readDefaultInventoryAccounts(
 		client: ReturnType<typeof getDescopeManagement>;
 		providers: readonly ConnectionProvider[];
 		references: ReferencedProviders;
+		/** The owner's named accounts. */
+		instances: NamedAccounts;
 		providerId?: string;
 		providerIds?: ReadonlySet<string>;
 		/** False lists the accounts as unknown without asking Descope. */
@@ -89,10 +140,14 @@ export async function readDefaultInventoryAccounts(
 ) {
 	const scope = userId ? "user" : "tenant";
 	const account = userId || tenantId;
-	const recordedRead =
-		scope === "tenant" && client && tenantId
-			? readSharedConnections(context.db, organizationId)
-			: null;
+	const recordedRead = !client
+		? null
+		: userId
+			? readOrListPersonalConnections(context, client, userId, instances)
+			: tenantId
+				? readSharedConnections(context.db, organizationId)
+				: null;
+	const namedTokenIds = new Set(instances.flatMap((row) => row.tokenIds));
 	const [missing, connectedApps] =
 		check && client && account
 			? await Promise.all([
@@ -126,6 +181,10 @@ export async function readDefaultInventoryAccounts(
 				const personalTenantId = personalApiKey
 					? (tenantId ?? undefined)
 					: undefined;
+				const entry = personalConnectionEntry(
+					provider.appId,
+					personalApiKey ? organizationId : undefined,
+				);
 				let credential: ReturnType<typeof summarizeCredential> = {
 					state: "unknown",
 					expiresAt: null,
@@ -189,10 +248,15 @@ export async function readDefaultInventoryAccounts(
 					if (timer) clearTimeout(timer);
 				}
 				// A remembered miss can be older than a new connection's record.
-				if (!remembered) checked.set(provider.appId, credential.state);
-				const recordedConnected = check
-					? undefined
-					: recorded?.has(provider.appId);
+				if (!remembered)
+					checked.set(
+						entry,
+						// The sign-in of a named account is recorded with that account.
+						userId && token?.id && namedTokenIds.has(token.id)
+							? "missing"
+							: credential.state,
+					);
+				const recordedConnected = check ? undefined : recorded?.has(entry);
 				const appReferences = references.references.get(provider.appId) ?? [];
 				if (
 					!isInventoryProviderVisible(
@@ -267,9 +331,9 @@ export async function readDefaultInventoryAccounts(
 	);
 	missing?.save();
 	if (check && recordedRead)
-		await saveSharedChecks(
+		await saveChecks(
 			context,
-			organizationId,
+			{ organizationId, userId },
 			recorded,
 			checked,
 			everyProvider,

@@ -10,6 +10,10 @@ import {
 	uploadUserApiKeyToken,
 } from "@tedix/auth/connection-token-uploads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import {
+	personalConnectionEntry,
+	updatePersonalConnections,
+} from "@tedix/db/queries/personal-connection-records";
 import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { type OrgContext, withOrg } from "../../org-scope";
 import { composeApiKeyCredential } from "./api-key-credential";
@@ -121,6 +125,9 @@ export const storeApiKey = authedOs.storeApiKey
 						"Tedix could not confirm the personal API key in this organization. Try saving it again.",
 					);
 				}
+				await updatePersonalConnections(context.db, userId, {
+					connected: [personalConnectionEntry(input.providerId, orgId)],
+				});
 			} else {
 				await uploadTenantApiKeyToken(client, {
 					appId: input.providerId,
