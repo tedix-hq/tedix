@@ -153,6 +153,8 @@ export interface AgentSession {
 		link?: string;
 	};
 	isIdle?(): Promise<boolean>;
+	/** True only if this failed turn is still the latest and the session is idle. */
+	canContinueTurn?(turnId: string): Promise<boolean>;
 	/** Read once. True when the observed turn is no longer running or the session is gone. */
 	isTurnStopped?(): Promise<boolean>;
 	startTurn(turn: AgentTurn): Promise<void>;

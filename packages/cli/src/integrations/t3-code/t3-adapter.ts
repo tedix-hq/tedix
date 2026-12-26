@@ -427,6 +427,16 @@ function t3Session(
 		async isIdle() {
 			return t3Idle((await readT3Thread(snapshot.sessionId, 0)).thread);
 		},
+		async canContinueTurn(expectedTurnId) {
+			const current = (await readT3Thread(snapshot.sessionId, 0)).thread;
+			return (
+				current.status === "failed" &&
+				t3Idle(current) &&
+				current.latestRunId === expectedTurnId &&
+				current.pendingRequestCount === 0 &&
+				!current.pendingBackgroundTasks?.length
+			);
+		},
 		async isTurnStopped() {
 			try {
 				const state = await showT3Thread(snapshot.sessionId, watching ? 40 : 0);

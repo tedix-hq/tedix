@@ -227,6 +227,56 @@ test.each([true, false])(
 	},
 );
 
+test.each(["renewed", "lost", "superseded"])(
+	"DNS recovery on the original coding session with lease or turn %s",
+	async (outcome) => {
+		const { events, snapshot, open } = fixture();
+		const sends: string[] = [];
+		let expiry = Date.now() + 60_000;
+		const managed = await open({
+			async canContinueTurn(expected) {
+				expect(expected).toBe("first");
+				return outcome !== "superseded";
+			},
+			async startTurn({ marker, text }) {
+				sends.push(text);
+				const turnId = sends.length === 1 ? "first" : "continued";
+				snapshot.pending = { marker, turnId };
+				events.push({ type: "turn_started", turnId, marker });
+				if (turnId === "first") {
+					events.push({
+						type: "turn_terminal",
+						turnId,
+						status: "failed",
+						failure: {
+							kind: "fatal",
+							phase: "turn",
+							retryable: false,
+							message:
+								"Claude Code: API Error: Can't reach the API server (ENOTFOUND)",
+						},
+					});
+					setTimeout(() => {
+						expiry = outcome === "lost" ? 0 : expiry + 60_000;
+					}, 25);
+				} else {
+					expect(marker).toStartWith("[Tedix retry ");
+					events.push({ type: "turn_terminal", turnId, status: "completed" });
+				}
+			},
+		});
+		const result = await runSessionTurn(managed, "original brief", {
+			dnsRecoveryLease: () => expiry,
+		});
+		expect(result.exit).toBe(outcome === "renewed" ? 0 : 1);
+		expect(sends).toEqual(
+			outcome === "renewed"
+				? ["original brief", expect.stringContaining("continue")]
+				: ["original brief"],
+		);
+	},
+);
+
 const providerStartError = "The provider could not start this turn.";
 const storeFailure: AgentFailure = {
 	kind: "fatal",

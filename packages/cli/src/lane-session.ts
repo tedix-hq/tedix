@@ -40,6 +40,8 @@ export interface LaneSessionDelivery {
 	/** The turn text is the pending turn's own brief, so it may be sent again if it never arrived. */
 	resendAbsent?: boolean;
 	beforeSend?: () => Promise<void>;
+	/** Expiry from the existing Attempt heartbeat. Zero means no authority. */
+	dnsRecoveryLease?: () => number;
 	checkpoint?: (pending: NonNullable<AgentSessionSnapshot["pending"]>) => void;
 	onTurnStarted?: () => void;
 	shouldStop?: () => boolean;
@@ -323,20 +325,42 @@ export async function runSessionTurn(
 					(failure?.message ?? finalMessage ?? "").trim(),
 				);
 				const resultMessage = failure?.message ?? message;
-				const retryText = startupFailed
-					? providerStartRetry
-					: failure?.kind === "provider_process_exited"
-						? providerExitRetry
-						: storeFailure
-							? storeFailureRetry
-							: undefined;
+				const lease =
+					failure?.phase === "turn" &&
+					!finalMessage &&
+					session.canContinueTurn &&
+					/\bENOTFOUND\b/.test(failure.message)
+						? delivery.dnsRecoveryLease
+						: undefined;
+				const retryText = lease
+					? "DNS failed during the previous turn. Check the checkout and Work for completed actions, then continue the interrupted task without repeating them."
+					: startupFailed
+						? providerStartRetry
+						: failure?.kind === "provider_process_exited"
+							? providerExitRetry
+							: storeFailure
+								? storeFailureRetry
+								: undefined;
 				const finish = () =>
 					finishTurn(!failure && !startupFailed, resultMessage, failure);
 				if (!retryText || retried || stopped || checkStart()) return finish();
 
+				// Wait for proof of connectivity from this Attempt, without new
+				// network probes or extending the lease or the turn's own limits.
+				if (lease) {
+					const previous = lease();
+					const deadline = Date.now() + 10 * 60_000;
+					if (!previous) return finish();
+					while (lease() <= Math.max(previous, Date.now())) {
+						if (!lease() || stopped || checkStart() || Date.now() >= deadline)
+							return finish();
+						await sleep(1000);
+					}
+				}
+
 				// Let the terminal turn's observer finish before sending again.
 				await sleep(500);
-				const isIdle = session.isIdle;
+				const isIdle = lease ? undefined : session.isIdle;
 				let idle = !isIdle;
 				for (let wait = 0; isIdle && !idle && wait < 30; wait++) {
 					if (stopped || checkStart()) return finish();
@@ -345,6 +369,14 @@ export async function runSessionTurn(
 				}
 				if (!idle || stopped || checkStart()) return finish();
 				await delivery.beforeSend?.();
+				if (
+					lease &&
+					(!(await runtime.read(() =>
+						session.canContinueTurn!(event.turnId),
+					)) ||
+						lease() <= Date.now())
+				)
+					return finish();
 				if (stopped || checkStart()) return finish();
 				retried = true;
 				console.error(

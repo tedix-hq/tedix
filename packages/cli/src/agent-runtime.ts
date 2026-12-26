@@ -238,6 +238,9 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 			})(),
 			identity: session.identity,
 			...(session.isIdle && { isIdle: session.isIdle.bind(session) }),
+			...(session.canContinueTurn && {
+				canContinueTurn: session.canContinueTurn.bind(session),
+			}),
 			...(session.isTurnStopped && {
 				isTurnStopped: session.isTurnStopped.bind(session),
 			}),

@@ -218,6 +218,11 @@ export function createRunTurn(
 								},
 								resendAbsent: receipt.firstTurnPending,
 								beforeSend: renewAttemptCredential,
+								dnsRecoveryLease:
+									item.workKind === "coding"
+										? () =>
+												receipt.leaseRejected ? 0 : (laneState.leaseExpiry ?? 0)
+										: undefined,
 								checkpoint: (turn) => {
 									if (turn.turnId) delete receipt.firstTurnPending;
 									receipt.t3Turn = {
