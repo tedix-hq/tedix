@@ -142,6 +142,17 @@ export function BrainPage() {
 					}}
 				/>
 			)}
+			<MemoryBrowser
+				search={search}
+				onSearch={(patch) =>
+					void navigate({
+						search: { ...search, ...patch },
+						hash: "",
+						replace: patch.tab === undefined,
+						resetScroll: false,
+					})
+				}
+			/>
 			{health.isPending && (
 				<div role="status" aria-label="Loading memory overview">
 					<ListSkeleton rows={1} rowClassName="h-48" />
@@ -159,17 +170,6 @@ export function BrainPage() {
 			<FactLifecycleChart />
 			<MemoryProducerQuality />
 			<MemoryMaintenanceTasks />
-			<MemoryBrowser
-				search={search}
-				onSearch={(patch) =>
-					void navigate({
-						search: { ...search, ...patch },
-						hash: "",
-						replace: patch.tab === undefined,
-						resetScroll: false,
-					})
-				}
-			/>
 			<BrainSharedKnowledge />
 			<MemoryEntityList />
 			<MemoryEntityProposals />

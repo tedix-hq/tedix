@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { memoryFacts } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
@@ -19,7 +19,6 @@ export async function browseMemory(
 	db: DbQueryClient,
 	input: BrowseMemoryParams,
 ) {
-	const position = sql`instr`;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${memoryFacts.tediId} = ${input.tediId})`
@@ -60,12 +59,11 @@ export async function browseMemory(
 				sql`coalesce(json_extract(${memoryFacts.metadata}, '$.consolidation.isHistory'), 0) = 0`,
 			);
 	}
-	if (input.search?.trim())
+	// Every typed word, in any order. SQLite folds ASCII letters only, so it
+	// has to fold the text and the word alike.
+	for (const word of input.search?.split(/\s+/).filter(Boolean) ?? [])
 		filters.push(
-			or(
-				sql`${position}(lower(${memoryFacts.content}), lower(${input.search.trim()})) > 0`,
-				sql`${position}(lower(coalesce(${memoryFacts.summary}, '')), lower(${input.search.trim()})) > 0`,
-			)!,
+			sql`instr(lower(coalesce(${memoryFacts.summary}, '') || ' ' || ${memoryFacts.content}), lower(${word})) > 0`,
 		);
 	if (input.domainId) filters.push(eq(memoryFacts.domainId, input.domainId));
 	if (input.minConfidence !== undefined)

@@ -1,6 +1,7 @@
 import { memoryFacts } from "../../schema-pg/core";
 
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
@@ -20,7 +21,6 @@ export async function browseMemory(
 	db: DbQueryClient,
 	input: BrowseMemoryParams,
 ) {
-	const position = sql`strpos`;
 	input = { ...input, ...normalizeTenantScope(input) };
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${memoryFacts.tediId} = ${input.tediId})`
@@ -61,12 +61,12 @@ export async function browseMemory(
 				sql`coalesce(CASE WHEN jsonb_typeof(${memoryFacts.metadata} #> '{consolidation,isHistory}') = 'boolean' THEN (${memoryFacts.metadata} #>> '{consolidation,isHistory}')::boolean END, false) = false`,
 			);
 	}
-	if (input.search?.trim())
+	if (input.search)
 		filters.push(
-			or(
-				sql`${position}(lower(${memoryFacts.content}), lower(${input.search.trim()})) > 0`,
-				sql`${position}(lower(coalesce(${memoryFacts.summary}, '')), lower(${input.search.trim()})) > 0`,
-			)!,
+			...containsWords(
+				sql`lower(coalesce(${memoryFacts.summary}, '') || ' ' || ${memoryFacts.content})`,
+				input.search,
+			),
 		);
 	if (input.domainId) filters.push(eq(memoryFacts.domainId, input.domainId));
 	if (input.minConfidence !== undefined)

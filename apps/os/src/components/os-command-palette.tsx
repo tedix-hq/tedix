@@ -130,11 +130,17 @@ export function OsCommandPalette({
 				),
 			].filter((group) => group.items.length > 0);
 		}
-		const items = rankCommands(
-			groups.flatMap((group) => group.items),
-			searchQuery,
-			lastOpenedAt,
-		);
+		// Searching Brain is the next step when nothing above is right.
+		const items = [
+			...rankCommands(
+				groups.flatMap((group) => (group.id === "brain" ? [] : group.items)),
+				searchQuery,
+				lastOpenedAt,
+			),
+			...groups
+				.filter((group) => group.id === "brain")
+				.flatMap((group) => group.items),
+		];
 		return items.length ? [{ id: "matches", label: "Results", items }] : [];
 	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
 	const resultCount = filteredGroups.reduce(

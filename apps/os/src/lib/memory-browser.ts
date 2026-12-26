@@ -1,3 +1,4 @@
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import * as z from "zod";
 
 // The Run detail route reads `skill_runs`, whose production creation path uses
@@ -74,10 +75,7 @@ export function filterMemoryRows<T extends MemoryTableRow>(
 	return rows
 		.filter(
 			(row) =>
-				(!search.q ||
-					`${row.title ?? ""} ${row.body}`
-						.toLowerCase()
-						.includes(search.q.toLowerCase())) &&
+				hasWords(`${row.title ?? ""} ${row.body}`, search.q) &&
 				(!search.domain || row.domain === search.domain) &&
 				(!search.source || row.source === search.source) &&
 				(search.confidence === "all" ||

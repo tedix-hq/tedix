@@ -191,7 +191,7 @@ export function MemoryBrowser({
 				: search.tab === "gaps"
 					? "Questions Tedix could not answer yet because supporting records are missing. Only memories you can access are listed."
 					: factView
-						? "Facts you can access. The counts above include every fact in the organization."
+						? "Facts you can access. The counts below include every fact in the organization."
 						: search.tab === "rules"
 							? `Team and personal rules, including pending and retired ones. Search the latest ${MEMORY_RECENT_LIMIT} and open a rule to edit, approve or retire it.`
 							: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
@@ -204,7 +204,6 @@ export function MemoryBrowser({
 				onValueChange={(tab) =>
 					change({
 						tab: tab as MemorySearch["tab"],
-						q: "",
 						domain: "",
 						source: "",
 						confidence: "all",

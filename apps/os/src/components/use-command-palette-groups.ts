@@ -17,6 +17,7 @@ import {
 	conversationTitle,
 } from "@/components/chat-conversations";
 import { recentWorkspaceChatRows } from "@/lib/chat-tedi-conversations";
+import { memorySearchSchema } from "@/lib/memory-browser";
 import { relativeTime } from "@/lib/time";
 import { useMemo } from "react";
 import {
@@ -340,6 +341,23 @@ export function useCommandPaletteGroups({
 			}),
 		);
 
+		const typed = searchQuery.trim();
+		const brainCommands: PaletteCommand[] = typed
+			? [
+					{
+						id: "search-brain",
+						title: `Search Brain for “${typed}”`,
+						description: "Facts, rules and decisions",
+						icon: SURFACE_ICONS.brain,
+						run: () =>
+							void navigate({
+								to: "/brain",
+								search: memorySearchSchema.parse({ q: typed }),
+							}),
+					},
+				]
+			: [];
+
 		const workViewItems = workViewCommands(
 			(view) => void navigate({ to: "/work", search: view.search }),
 		);
@@ -417,6 +435,7 @@ export function useCommandPaletteGroups({
 			{ id: "tedis", label: "Tedis", items: tediCommands },
 			{ id: "skills", label: "Skills", items: skillCommands },
 			{ id: "runs", label: "Recent runs", items: runCommands },
+			{ id: "brain", label: "Brain", items: brainCommands },
 		];
 	}, [
 		apps.data,
