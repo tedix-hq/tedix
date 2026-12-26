@@ -140,7 +140,7 @@ export function WorkPage({
 	const segments = (
 		<SegmentedControl
 			ariaLabel={decisionText("Show Work")}
-			className="lg:shrink-0"
+			className="max-sm:w-full max-sm:flex-wrap max-sm:overflow-x-visible max-sm:[scrollbar-gutter:auto] lg:shrink-0"
 			value={tab ?? "needs-you"}
 			onValueChange={(value) =>
 				navigate({
