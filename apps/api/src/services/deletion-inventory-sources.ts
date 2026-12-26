@@ -14,6 +14,7 @@ import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../rpc/orpc";
+import { graphFactCopyPrefix } from "./graph-fact-copy-prefix";
 import { graphRetrievalEvidenceArchivePrefix } from "./graph-retrieval-evidence-archive";
 import {
 	tediTenantBehavioralEvalRunArchivePrefix,
@@ -296,6 +297,7 @@ export function organizationR2Inventory(
 				`os-gadget-executions/v1/${encodeURIComponent(organizationId)}/`,
 				gadgetCodeArchivePrefix(organizationId),
 				`audit-exports/v1/${organizationId}/`,
+				graphFactCopyPrefix(organizationId),
 			].map((prefix) => ({
 				kind: "r2-prefix" as const,
 				binding: "R2_BUCKET" as const,

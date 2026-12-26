@@ -38,6 +38,13 @@ export function graphRecordKey(record: GraphRecord): string {
 
 const text = (value: unknown) => (typeof value === "string" ? value : null);
 
+/** The id of a relationship written before edges carried one. */
+export const edgeIdWithoutOwn = (
+	source: string,
+	type: string,
+	target: string,
+) => `${source}-${type}-${target}`;
+
 /** One page of the graph's records, in a stable order of its own. */
 export async function listGraphRecords(
 	env: CloudflareEnv,
@@ -85,8 +92,13 @@ export async function listGraphRecords(
 		},
 	);
 	return rows.map((row) => ({
-		// A relationship written before edges carried an id has none.
-		id: text(row.id) ?? `${row.source}-${row.type}-${row.target}`,
+		id:
+			text(row.id) ??
+			edgeIdWithoutOwn(
+				String(row.source),
+				String(row.type),
+				String(row.target),
+			),
 		createdAt: text(row.createdAt),
 		edge: {
 			sourceFactId: String(row.source),
@@ -94,6 +106,43 @@ export async function listGraphRecords(
 			relationType: String(row.type).toLowerCase() as RelationType,
 		},
 	}));
+}
+
+/** A fact as the graph stores it, with every relationship it has. */
+export type GraphFactCopy = {
+	id: string;
+	properties: Record<string, unknown>;
+	relationships: {
+		graphId: string;
+		type: string;
+		direction: "outgoing" | "incoming";
+		properties: Record<string, unknown>;
+		other: { labels: string[]; id: string | null };
+	}[];
+};
+
+/** Full copies of the given facts, in id order. */
+export async function readGraphFactCopies(
+	env: CloudflareEnv,
+	input: { organizationId: string; ids: string[] },
+): Promise<GraphFactCopy[]> {
+	const rows = await runCypherWithParams(
+		env,
+		`UNWIND $ids AS id
+		 MATCH (f:Fact {orgId: $orgId, id: id})
+		 OPTIONAL MATCH (f)-[r]-(other)
+		 WITH f, collect(CASE WHEN r IS NULL THEN NULL ELSE {
+			graphId: elementId(r),
+			type: type(r),
+			direction: CASE WHEN startNode(r) = f THEN 'outgoing' ELSE 'incoming' END,
+			properties: properties(r),
+			other: {labels: labels(other), id: coalesce(other.id, other.key)}
+		 } END) AS relationships
+		 RETURN f.id AS id, properties(f) AS properties, relationships
+		 ORDER BY id`,
+		{ orgId: input.organizationId, ids: input.ids },
+	);
+	return rows as GraphFactCopy[];
 }
 
 /** The ids each edge between two facts carries in the graph, by record key. */

@@ -1694,6 +1694,12 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:memory.admin",
 	},
+	"memoryGraph/graph/recoverFacts": {
+		tool: "recover_memory_graph_facts",
+		endpointScope: true,
+		kind: "destructive",
+		scope: "mcp:memory.admin",
+	},
 	"memoryGraph/graph/maintenanceTaskStatus": {
 		hidden: true,
 		retired: true,

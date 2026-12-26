@@ -257,6 +257,7 @@
 		"./queries/cms-template-upstream": "./src/queries/cms-template-upstream.ts",
 		"./queries/graph-projection/backlog": "./src/queries/graph-projection/backlog.ts",
 		"./queries/graph-projection/hydration": "./src/queries/graph-projection/hydration.ts",
+		"./queries/graph-projection/fact-recovery": "./src/queries/graph-projection/fact-recovery.ts",
 		"./queries/graph-projection/lease-cursor": "./src/queries/graph-projection/lease-cursor.ts",
 		"./queries/graph-projection/prune": "./src/queries/graph-projection/prune.ts",
 		"./queries/graph-projection/readiness": "./src/queries/graph-projection/readiness.ts",

@@ -221,6 +221,29 @@ const GraphRecordSchema = z.object({
 		.describe("Set for edges only."),
 });
 
+const GraphFactRecoveryTotalsSchema = z
+	.object({
+		before: z.number().int().nonnegative(),
+		after: z.number().int().nonnegative(),
+	})
+	.describe("The organization's total in the main database.");
+
+const GraphFactLinkSchema = z.object({
+	id: z.string(),
+	sourceFactId: z.string(),
+	targetFactId: z.string(),
+	relationType: RelationTypeSchema,
+});
+
+const GRAPH_FACT_REFUSALS = [
+	"not_in_saved_copy",
+	"id_in_use",
+	"value_not_accepted",
+	"tedi_missing",
+	"domain_missing",
+	"link_mismatch",
+] as const;
+
 const GraphRecordCursorSchema = z.object({
 	side: z.enum(["canonical", "graph"]),
 	after: z.string().max(2_000).nullable(),
@@ -428,6 +451,107 @@ export const memoryGraphMaintenance = {
 					.describe(
 						"Ids left out because a normal graph update for them is still waiting.",
 					),
+			}),
+		),
+	/** Copy facts that only the graph holds to a private file, and insert them back. */
+	recoverFacts: oc
+		.route({
+			description:
+				"Save named facts from the memory graph with all their links to a private file, or put saved facts back in the main database. Save changes no database and returns the file's object key and SHA-256. Preview and restore take that key, its SHA-256 and the exact fact ids: preview runs every check and writes nothing, restore inserts the facts with their original id, date and owner and then the links between facts that both exist. Nothing existing is overwritten or removed, and each refused id is returned with its reason. Fact text is never returned.",
+			method: "POST",
+			path: "/memory/graph/facts/recover",
+			tags: ["memory-graph"],
+			mcp: {
+				tool: "recover_memory_graph_facts",
+				endpointScope: true,
+				kind: "destructive",
+				scope: "mcp:memory.admin",
+			},
+		})
+		.input(
+			z.object({
+				mode: z.enum(["save", "preview", "restore"]),
+				factIds: z
+					.array(z.string().min(1).max(500))
+					.min(1)
+					.max(GRAPH_RECORD_LIMIT),
+				objectKey: z
+					.string()
+					.max(1_000)
+					.optional()
+					.describe("Preview and restore only: the key returned by save."),
+				sha256: z
+					.string()
+					.regex(/^[0-9a-f]{64}$/)
+					.optional()
+					.describe("Preview and restore only: the SHA-256 returned by save."),
+			}),
+		)
+		.output(
+			z.object({
+				save: z
+					.object({
+						object: z
+							.object({
+								key: z.string(),
+								sha256: z.string(),
+								bytes: z.number().int().positive(),
+								created: z
+									.boolean()
+									.describe("False when the same copy was already saved."),
+							})
+							.nullable()
+							.describe("Null when the graph holds none of the ids."),
+						found: z.array(z.string()),
+						notFound: z.array(z.string()),
+						relationshipCounts: z.record(
+							z.string(),
+							z.number().int().nonnegative(),
+						),
+						emptyProperties: z
+							.record(z.string(), z.number().int().positive())
+							.describe(
+								"How many of the found facts have no value, by property.",
+							),
+					})
+					.nullable(),
+				restore: z
+					.object({
+						written: z
+							.boolean()
+							.describe(
+								"False for a preview: inserted and after then say what a restore would do.",
+							),
+						facts: GraphFactRecoveryTotalsSchema,
+						links: GraphFactRecoveryTotalsSchema,
+						inserted: z.array(z.string()),
+						alreadyPresent: z.array(z.string()),
+						refused: z.array(
+							z.object({
+								id: z.string(),
+								reason: z.enum(GRAPH_FACT_REFUSALS),
+								detail: z
+									.string()
+									.nullable()
+									.describe(
+										"The missing tedi or domain id, or the name of the property or link.",
+									),
+							}),
+						),
+						insertedLinks: z.array(GraphFactLinkSchema),
+						alreadyPresentLinks: z.array(GraphFactLinkSchema),
+						refusedLinks: z.array(
+							GraphFactLinkSchema.extend({
+								reason: z.enum(["fact_missing", "id_in_use"]),
+							}),
+						),
+						notSaved: z
+							.record(z.string(), z.string().nullable())
+							.describe(
+								"Fields the graph never stored, with the value each inserted fact gets.",
+							),
+					})
+					.nullable(),
 			}),
 		),
 	maintenanceTaskStatus: oc

@@ -1,3 +1,4 @@
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
@@ -7,6 +8,10 @@ import {
 	requestGraphProjectionMaintenanceCancel,
 } from "@tedix/db/queries/graph-projection-maintenance";
 import { requireOrgId } from "../../org-scope";
+import {
+	restoreGraphFacts,
+	saveGraphFacts,
+} from "../../../services/graph-fact-recovery";
 import {
 	compareGraphRecords,
 	repairGraphRecords,
@@ -218,6 +223,71 @@ export const graphRepairRecords = authed.graph.repairRecords
 			});
 		}
 		return { comparison: null, repair, pending };
+	});
+
+export const graphRecoverFacts = authed.graph.recoverFacts
+	.use(AUTHZ.tedisWrite)
+	.handler(async ({ input, context }) => {
+		requireGraphMaintenanceAuthority(context);
+		const { mode, factIds, objectKey, sha256 } = input;
+		const scope = {
+			env: context.env,
+			organizationId: requireOrgId(context),
+			factIds,
+		};
+		const audit = (action: string, metadata: Record<string, JsonValue>) => {
+			const { actorId, actorType } = auditActor(context);
+			return emitAuditEvent(context.db, {
+				organizationId: scope.organizationId,
+				actorId,
+				actorType,
+				action,
+				resourceType: "memory_graph",
+				metadata,
+			});
+		};
+		if (mode === "save") {
+			if (objectKey || sha256)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Save takes only fact ids. Use mode restore to read a saved copy.",
+				);
+			if (!getGraphClient(context.env))
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Graph DB is not configured",
+				);
+			const save = await saveGraphFacts(scope);
+			if (save.object?.created)
+				await audit("graph.facts_saved", {
+					...save.object,
+					factIds: save.found,
+				});
+			return { save, restore: null };
+		}
+		if (!objectKey || !sha256)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Name the saved copy with its objectKey and sha256",
+			);
+		const restore = await restoreGraphFacts({
+			...scope,
+			db: context.db,
+			objectKey,
+			sha256,
+			write: mode === "restore",
+		});
+		if (
+			restore.written &&
+			restore.inserted.length + restore.insertedLinks.length > 0
+		)
+			await audit("graph.facts_restored", {
+				objectKey,
+				sha256,
+				factIds: restore.inserted,
+				links: restore.insertedLinks.length,
+			});
+		return { save: null, restore };
 	});
 
 export const graphMaintenanceTaskStatus = authed.graph.maintenanceTaskStatus

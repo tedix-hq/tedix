@@ -11,6 +11,7 @@ import {
 	graphMaintenanceTaskCancel,
 	graphMaintenanceTaskList,
 	graphMaintenanceTaskStatus,
+	graphRecoverFacts,
 	graphRepairRecords,
 } from "./graph-maintenance";
 import { graphPath, graphSimilar, graphVisualization } from "./graph-queries";
@@ -52,6 +53,7 @@ export const graphRoute = {
 	sync: graphSync,
 	maintenance: graphMaintenance,
 	repairRecords: graphRepairRecords,
+	recoverFacts: graphRecoverFacts,
 	maintenanceTaskStatus: graphMaintenanceTaskStatus,
 	maintenanceTaskList: graphMaintenanceTaskList,
 	maintenanceTaskCancel: graphMaintenanceTaskCancel,

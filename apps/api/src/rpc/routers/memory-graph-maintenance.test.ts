@@ -6,10 +6,16 @@ import {
 	auditEvents,
 	graphProjectionConsumers,
 	graphProjectionOutbox,
+	memoryDomains,
+	memoryEdges,
 	memoryFacts,
 	organizations,
 } from "@tedix/db/schema-pg/core";
-import { migratedCoreFixture } from "../../../test/core-postgres";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { type GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
 import { eq } from "drizzle-orm";
@@ -19,6 +25,8 @@ import {
 	runCypherWithParams,
 } from "../../integrations/graph-db/client";
 import { repairGraphProjectionCore } from "../../services/graph-projection-repair";
+import type { GraphFactCopy } from "../../integrations/graph-record-reads";
+import { hydrateDirectDrainBatch } from "../../services/graph-projection-hydrate";
 import { compareGraphRecords } from "../../services/graph-record-repair";
 import type { BaseContext } from "../orpc";
 import {
@@ -28,6 +36,7 @@ import {
 } from "./memory-graph/graph-gds-tasks";
 import {
 	graphMaintenance,
+	graphRecoverFacts,
 	graphRepairRecords,
 } from "./memory-graph/graph-maintenance";
 import { graphSync } from "./memory-graph/graph-sync";
@@ -436,5 +445,287 @@ describe("single graph record repair", () => {
 			repair: { queued: { upserts: [], deletes: [] } },
 			pending: expect.arrayContaining(["missing", "ghost"]),
 		});
+	});
+});
+
+describe("graph fact recovery", () => {
+	const organizationId = "org";
+	const TEXT = "text only the graph holds";
+
+	/** A fact node as the graph update writes it. */
+	const graphFact = (
+		id: string,
+		values: Record<string, unknown> = {},
+		relationships: GraphFactCopy["relationships"] = [],
+	): GraphFactCopy => ({
+		id,
+		properties: {
+			id,
+			orgId: organizationId,
+			tediId: "tedi",
+			domainId: "domain",
+			content: TEXT,
+			summary: "summary",
+			factType: "technical",
+			confidence: 0.73,
+			priority: "core",
+			visibility: "private",
+			accessCount: 4,
+			usageCount: 2,
+			createdAt: "2026-10-02 08:00:00",
+			updatedAt: "2026-10-03 09:00:00",
+			projectionEpoch: "old",
+			...values,
+		},
+		relationships,
+	});
+	const link = (
+		id: string,
+		direction: "outgoing" | "incoming",
+		other: string,
+	): GraphFactCopy["relationships"][number] => ({
+		graphId: `graph:${id}`,
+		type: "SUPERSEDES",
+		direction,
+		properties: {
+			id,
+			orgId: organizationId,
+			relationType: "supersedes",
+			strength: 0.9,
+			updatedAt: "2026-10-03 09:30:00",
+			projectionEpoch: "old",
+		},
+		other: { labels: ["Fact"], id: other },
+	});
+
+	async function recoveryFixture(graph: GraphFactCopy[]) {
+		const { db } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, organizationId, "other");
+		await seedCoreTedi(db, organizationId, "tedi");
+		await db
+			.insert(memoryDomains)
+			.values({ id: "domain", organizationId, name: "Domain" });
+		await db.insert(memoryFacts).values([
+			{
+				id: "canonical",
+				organizationId,
+				content: "canonical text",
+				factType: "technical",
+			},
+			{
+				id: "foreign",
+				organizationId: "other",
+				content: "foreign text",
+				factType: "technical",
+			},
+		]);
+		vi.mocked(runCypherWithParams).mockImplementation(
+			async (_env, _query, params) =>
+				graph.filter((fact) => (params.ids as string[]).includes(fact.id)),
+		);
+		const objects = new Map<string, Uint8Array>();
+		const R2_BUCKET = {
+			async put(key: string, body: Uint8Array, options: R2PutOptions) {
+				const { etagDoesNotMatch } = options.onlyIf as R2Conditional;
+				if (etagDoesNotMatch === "*" && objects.has(key)) return null;
+				objects.set(key, body);
+				return {};
+			},
+			async get(key: string) {
+				const body = objects.get(key);
+				return body ? { arrayBuffer: async () => body.slice().buffer } : null;
+			},
+		};
+		const clientFor = (organization: string) =>
+			createRouterClient(
+				{ recoverFacts: graphRecoverFacts },
+				{
+					context: {
+						db,
+						organizationId: organization,
+						authType: "user",
+						userRole: "owner",
+						userId: "owner",
+						user: { sub: "owner", permissions: ["tedis:update"] },
+						headers: new Headers(),
+						env: { ENVIRONMENT: "test", R2_BUCKET } as unknown as CloudflareEnv,
+						url: new URL("https://api.tedix.test/memory/graph/facts/recover"),
+					} as BaseContext,
+				},
+			).recoverFacts;
+		const recover = clientFor(organizationId);
+		const save = async (...factIds: string[]) => {
+			const { save } = await recover({ mode: "save", factIds });
+			return { objectKey: save!.object!.key, sha256: save!.object!.sha256 };
+		};
+		const readAll = async () => ({
+			facts: await db.select().from(memoryFacts),
+			edges: await db.select().from(memoryEdges),
+			outbox: await db.select().from(graphProjectionOutbox),
+		});
+		return { db, objects, clientFor, recover, save, readAll };
+	}
+
+	it("saves facts with their links once and returns no text", async () => {
+		const { objects, recover, readAll } = await recoveryFixture([
+			graphFact("a", {}, [link("a-b", "outgoing", "b")]),
+			graphFact("b", { tediId: undefined }, [link("a-b", "incoming", "a")]),
+		]);
+		const before = await readAll();
+		const input = { mode: "save" as const, factIds: ["a", "b", "gone"] };
+		const first = await recover(input);
+		expect(first.save).toMatchObject({
+			object: { created: true },
+			found: ["a", "b"],
+			notFound: ["gone"],
+			relationshipCounts: { SUPERSEDES: 1 },
+			emptyProperties: { tediId: 1, validTo: 2, archivedAt: 2 },
+		});
+		expect(JSON.stringify(first)).not.toContain(TEXT);
+		const [stored] = objects.values();
+		expect(new TextDecoder().decode(stored)).toContain(TEXT);
+
+		const second = await recover(input);
+		expect(second.save?.object).toEqual({
+			...first.save!.object,
+			created: false,
+		});
+		expect(objects.size).toBe(1);
+		expect([...objects.values()][0]).toBe(stored);
+		expect(await readAll()).toEqual(before);
+	});
+
+	it("inserts what is missing, names what it refuses and changes nothing else", async () => {
+		const { db, recover, save, readAll } = await recoveryFixture([
+			graphFact("lost", {}, [
+				link("lost-canonical", "outgoing", "canonical"),
+				link("second-lost", "incoming", "second"),
+				link("lost-orphan", "outgoing", "orphan"),
+			]),
+			graphFact("second", { archivedAt: "2026-10-04 00:00:00" }),
+			graphFact("canonical", { content: "graph text" }),
+			graphFact("foreign"),
+			graphFact("orphan", { tediId: "deleted-tedi" }),
+			graphFact("homeless", { domainId: "deleted-domain" }),
+			graphFact("odd", { visibility: "everyone" }),
+			graphFact("detached", { tediId: undefined }, [
+				{
+					graphId: "graph:owner",
+					type: "OWNED_BY",
+					direction: "outgoing",
+					properties: {},
+					other: { labels: ["Tedi"], id: "tedi" },
+				},
+			]),
+		]);
+		const ids = [
+			"lost",
+			"second",
+			"canonical",
+			"foreign",
+			"orphan",
+			"homeless",
+			"odd",
+			"detached",
+		];
+		const copy = await save(...ids);
+		const before = await readAll();
+		const named = { ...copy, factIds: [...ids, "unsaved"] };
+		const preview = await recover({ mode: "preview", ...named });
+		expect(await readAll()).toEqual(before);
+		const { restore } = await recover({ mode: "restore", ...named });
+		expect(restore).toEqual({ ...preview.restore, written: true });
+		expect(restore).toMatchObject({
+			facts: { before: 1, after: 3 },
+			links: { before: 0, after: 2 },
+			inserted: ["lost", "second"],
+			alreadyPresent: ["canonical"],
+			refused: [
+				{ id: "foreign", reason: "id_in_use", detail: null },
+				{ id: "orphan", reason: "tedi_missing", detail: "deleted-tedi" },
+				{ id: "homeless", reason: "domain_missing", detail: "deleted-domain" },
+				{ id: "odd", reason: "value_not_accepted", detail: "visibility" },
+				{ id: "detached", reason: "link_mismatch", detail: "OWNED_BY" },
+				{ id: "unsaved", reason: "not_in_saved_copy", detail: null },
+			],
+			insertedLinks: [{ id: "lost-canonical" }, { id: "second-lost" }],
+			refusedLinks: [{ id: "lost-orphan", reason: "fact_missing" }],
+		});
+		expect(JSON.stringify(restore)).not.toContain(TEXT);
+
+		const after = await readAll();
+		const isNew = (row: { id: string }) => restore!.inserted.includes(row.id);
+		expect(after.facts.filter((row) => !isNew(row))).toEqual(before.facts);
+		expect(after.facts.find((row) => row.id === "lost")).toMatchObject({
+			organizationId,
+			tediId: "tedi",
+			domainId: "domain",
+			content: TEXT,
+			confidence: 0.73,
+			priority: "core",
+			visibility: "private",
+			accessCount: 4,
+			createdAt: "2026-10-02 08:00:00",
+			updatedAt: "2026-10-03 09:00:00",
+			archivedAt: null,
+			// Evidence for its own tedi, and no invented start date.
+			usePolicy: "can_use_as_evidence",
+			reviewStatus: "pending",
+			memoryScope: "tedi",
+			status: "active",
+			source: "memory-graph-recovery:2026-11-06",
+			validFrom: null,
+			metadata: null,
+		});
+
+		// A second restore finds everything in place.
+		const again = await recover({ mode: "restore", ...named });
+		expect(again.restore).toMatchObject({
+			facts: { before: 3, after: 3 },
+			inserted: [],
+			alreadyPresent: ["lost", "second", "canonical"],
+			insertedLinks: [],
+		});
+		expect(await readAll()).toEqual(after);
+
+		// The queued update writes the values the graph already holds.
+		const queued = await readGraphProjectionBatch(db, organizationId, 0);
+		const events = await hydrateDirectDrainBatch({
+			db,
+			organizationId,
+			events: queued.filter((event) =>
+				["lost", "lost-canonical"].includes(event.entityId),
+			),
+			projectionEpoch: "old",
+		});
+		const written = (id: string) =>
+			events.find((event) => event.id === id)?.payload;
+		expect(written("lost")).toEqual({
+			...graphFact("lost").properties,
+			validTo: null,
+			archivedAt: null,
+		});
+		expect(written("lost-canonical")).toEqual({
+			...link("lost-canonical", "outgoing", "canonical").properties,
+			sourceFactId: "lost",
+			targetFactId: "canonical",
+			context: null,
+		});
+	});
+
+	it("refuses a wrong hash and another organization's copy", async () => {
+		const { clientFor, recover, save, readAll } = await recoveryFixture([
+			graphFact("lost"),
+		]);
+		const copy = await save("lost");
+		const before = await readAll();
+		const input = { mode: "restore" as const, factIds: ["lost"], ...copy };
+		await expect(
+			recover({ ...input, sha256: "0".repeat(64) }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(clientFor("other")(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(await readAll()).toEqual(before);
 	});
 });
