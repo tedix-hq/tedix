@@ -61,7 +61,7 @@ export type ProgressView = (typeof PROGRESS_VIEWS)[number];
 export const PLANNED_WORK_ENTRY = "tedix:app/planned-work";
 
 export type WorkHomeSearch = {
-	/** Without a tab, Work opens Needs you when anything waits, else In progress. */
+	/** Without a tab, Work opens Overview. */
 	tab?: WorkTab;
 	period?: (typeof periods)[number];
 	from?: string;

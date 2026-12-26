@@ -66,17 +66,6 @@ const PLANNED_LABELS: Record<PlannedView | "work", string> = {
 	groups: "Work groups",
 };
 
-/** Which tab a bare /work opens: Needs you when anything waits for you. */
-function defaultWorkTab(needsYou: {
-	ready: boolean;
-	failed: boolean;
-	total: number;
-}): WorkTab | undefined {
-	if (needsYou.failed) return "in-progress";
-	if (!needsYou.ready) return undefined;
-	return needsYou.total > 0 ? "needs-you" : "in-progress";
-}
-
 function plannedViewSelect(
 	search: WorkHomeSearch,
 	navigate: (search: WorkHomeSearch) => void,
@@ -116,16 +105,16 @@ export function WorkPage({
 }) {
 	useOsLocale();
 	const needsYou = useNeedsYouList(search);
-	const tab = search.tab ?? defaultWorkTab(needsYou);
+	const tab = search.tab ?? "overview";
 	const progress = useInProgress({ ...search, tab });
 	const scoped = Boolean(search.group || workTitleFilter(search.q));
 	const plannedApp = useInstalledApp(
 		PLANNED_WORK_ENTRY,
 		tab === "planned" && !search.plan,
 	);
-	useDocumentTitle(tab ? `${TAB_LABELS[tab]} · Work` : "Work");
+	useDocumentTitle(`${TAB_LABELS[tab]} · Work`);
 	useEffect(() => {
-		if (tab) rememberWorkQueue({ ...search, tab });
+		rememberWorkQueue({ ...search, tab });
 	}, [search, tab]);
 	const counts: Partial<Record<WorkTab, string>> = {
 		...(needsYou.ready && (scoped || needsYou.total > 0)
@@ -141,7 +130,7 @@ export function WorkPage({
 		<SegmentedControl
 			ariaLabel={decisionText("Show Work")}
 			className="max-sm:w-full max-sm:flex-wrap max-sm:overflow-x-visible max-sm:[scrollbar-gutter:auto] lg:shrink-0"
-			value={tab ?? "needs-you"}
+			value={tab}
 			onValueChange={(value) =>
 				navigate({
 					tab: value,
@@ -188,8 +177,7 @@ export function WorkPage({
 	);
 	return (
 		<PageShell width="full" className="max-sm:gap-4" title="Work">
-			{(tab === undefined ||
-				tab === "overview" ||
+			{(tab === "overview" ||
 				(tab === "needs-you" && search.type !== "decisions") ||
 				tab === "in-progress") && (
 				<WorkRightNow
@@ -279,9 +267,7 @@ export function WorkPage({
 						onFiltersChange={(filters) => navigate({ tab: "done", ...filters })}
 					/>
 				</Suspense>
-			) : (
-				<ListLoading />
-			)}
+			) : null}
 		</PageShell>
 	);
 }

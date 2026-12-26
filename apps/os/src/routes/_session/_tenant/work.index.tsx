@@ -10,7 +10,7 @@ import { workHomeSearch } from "@/lib/work-home-search";
 
 export const Route = createFileRoute("/_session/_tenant/work/")({
 	validateSearch: workHomeSearch,
-	// Both the default tab and the header count read these; start them now.
+	// Start the reads shared by the Work summary and queues.
 	loader: ({ context }) => {
 		void context.queryClient.prefetchQuery(workAppsQueryOptions());
 		void context.queryClient.prefetchQuery(firstDecisionPageOptions());

@@ -136,7 +136,7 @@ it.each([
 it.each([
 	{ name: "the installed deck config is invalid", invalid: true },
 	{ name: "the deck queue fails to load", invalid: false },
-])("opens In progress on bare /work when $name", async ({ invalid }) => {
+])("opens Overview on bare /work when $name", async ({ invalid }) => {
 	if (invalid) {
 		useWorkApps.mockReturnValue({
 			apps: [{ role: "deck", manifest: { config: { version: 2 } } }],
@@ -150,9 +150,7 @@ it.each([
 	});
 	client.setDefaultOptions({ queries: { enabled: false } });
 	await render(<WorkPage search={workHomeSearch({})} navigate={() => {}} />);
-	expect(
-		host.querySelector('[aria-label="In progress"][aria-pressed="true"]'),
-	).not.toBeNull();
+	expect(host.querySelector('[data-testid="overview"]')).not.toBeNull();
 });
 
 it("shows the project name for Needs you rows outside the first 100 projects", async () => {
