@@ -234,16 +234,6 @@ export async function prefetchSkillsRoute(
 							catalogView: search.catalogView,
 						}),
 					),
-					queryClient.ensureQueryData(
-						skillCatalogQueryOptions({
-							limit: 0,
-							offset: 0,
-							query: search.q.trim() || undefined,
-							lifecycleState: "archived",
-							excludeImprovements: true,
-							catalogView: search.catalogView,
-						}),
-					),
 				]
 			: search.section === "triggers"
 				? [queryClient.ensureQueryData(skillSchedulesQueryOptions(input))]
