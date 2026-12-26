@@ -123,7 +123,8 @@ export async function enforceConnectionConsumerGrants(
 			)
 		: undefined;
 	const verifiedRun =
-		run?.tediId === context.tediId && run?.status === "running"
+		run?.tediId === context.tediId &&
+		(run?.status === "running" || run?.status === "queued")
 			? run
 			: undefined;
 	for (const policy of policies) {

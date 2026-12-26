@@ -34,25 +34,40 @@ const approval = () => ({
 		conversationId: "sample-chat",
 	},
 });
+const claimedRun = {
+	status: "running",
+	conversationId: "sample-chat",
+	metadata: { kernelWriteExecutedAt: "2026-10-16T10:00:00Z" },
+};
 beforeEach(() => {
 	mocks.get.mockResolvedValue(approval());
-	mocks.run.mockResolvedValue({
-		status: "running",
-		conversationId: "sample-chat",
-		metadata: { kernelWriteExecutedAt: "2026-10-16T10:00:00Z" },
-	});
+	mocks.run.mockResolvedValue(claimedRun);
 });
 describe("factory approval authority", () => {
-	it("earns local operator authority only for the exact approved call", async () => {
-		const original = context();
-		const admitted = await factoryApprovalContext(
-			original,
-			"projects.pause_factory",
-			input,
-		);
-		expect(isLifecycleOverrideAuthority(admitted)).toBe(true);
-		expect(isLifecycleOverrideAuthority(original)).toBe(false);
-		expect(admitted.authType).toBe("service-binding");
+	it.each(["running", "queued"])(
+		"earns local operator authority for the exact approved call in a %s run",
+		async (status) => {
+			mocks.run.mockResolvedValue({ ...claimedRun, status });
+			const original = context();
+			const admitted = await factoryApprovalContext(
+				original,
+				"projects.pause_factory",
+				input,
+			);
+			expect(isLifecycleOverrideAuthority(admitted)).toBe(true);
+			expect(isLifecycleOverrideAuthority(original)).toBe(false);
+			expect(admitted.authType).toBe("service-binding");
+		},
+	);
+	it("requires an execution claim even when the approved Home run is queued", async () => {
+		mocks.run.mockResolvedValue({
+			...claimedRun,
+			status: "queued",
+			metadata: {},
+		});
+		await expect(
+			factoryApprovalContext(context(), "projects.pause_factory", input),
+		).rejects.toThrow("not executing in its claimed Home run");
 	});
 	it.each(["pending", "rejected", "expired"])(
 		"refuses %s approval",

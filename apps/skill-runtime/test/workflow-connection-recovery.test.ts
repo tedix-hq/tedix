@@ -70,11 +70,13 @@ type Artifact = Record<string, unknown>;
 
 function workflowFixture({
 	call,
+	retryLimit = 0,
 	beforeRecord,
 	writeBlob,
 	waitForEvent,
 }: {
 	call?: (request: BridgeRequest) => Promise<unknown>;
+	retryLimit?: number;
 	beforeRecord?: (path: string) => void;
 	writeBlob?: (payload: Artifact) => Promise<{ ok: true }>;
 	waitForEvent?: (options: { type: string }) => Promise<unknown>;
@@ -99,13 +101,20 @@ function workflowFixture({
 				typeof configOrCallback === "function" ? configOrCallback : callback!;
 			insideStep = true;
 			try {
-				const value = await run({
-					step: { name, count },
-					attempt: 1,
-					config: {},
-				});
-				steps.set(key, structuredClone(value));
-				return value;
+				for (let attempt = 1; ; attempt++) {
+					try {
+						const value = await run({
+							step: { name, count },
+							attempt,
+							config: {},
+						});
+						steps.set(key, structuredClone(value));
+						return value;
+					} catch (error) {
+						// The dynamic Worker stub loses the thrown error's class.
+						if (attempt > retryLimit) throw error;
+					}
+				}
 			} finally {
 				insideStep = false;
 			}
@@ -363,6 +372,7 @@ const approvalId = "33333333-3333-8333-8333-333333333333";
 function approvalScenario(
 	options: {
 		decision?: "approved" | "rejected";
+		providerError?: string;
 		changed?: boolean;
 		swallowed?: boolean;
 		lostEvents?: boolean;
@@ -373,8 +383,9 @@ function approvalScenario(
 	let consumed = false;
 	let waits = 0;
 	const sent: string[] = [];
-	const hints: unknown[] = [];
+	const hints: [string, BridgeRequest["approval"]][] = [];
 	const fixture = workflowFixture({
+		retryLimit: options.providerError ? 1 : 0,
 		async call({ args, approval }) {
 			const { query } = args as { query: string };
 			hints.push([query, approval]);
@@ -386,11 +397,17 @@ function approvalScenario(
 						__tedixApprovalPending: true,
 						approval: { approvalRequestId: approvalId, url: "https://os.test" },
 					};
-				if (options.decision === "rejected" || consumed)
+				if (consumed)
+					throw new Error(
+						"write_cypher is forbidden: request was already used",
+					);
+				if (options.decision === "rejected")
 					throw new Error("write_cypher is forbidden: request was rejected");
 				consumed = true;
 			}
 			sent.push(query);
+			if (query.startsWith("DELETE") && options.providerError)
+				throw new Error(options.providerError);
 			return { __tedixMcpResult: true, value: { ran: query } };
 		},
 		async waitForEvent({ type }) {
@@ -454,6 +471,28 @@ test.each([{}, { swallowed: true }, { lostEvents: true }])(
 		);
 	},
 );
+
+test("keeps the approved provider failure without retrying or replaying the call", async () => {
+	const providerError = "MCP upstream returned 503: provider is unavailable";
+	const run = approvalScenario({ providerError });
+	for (let replay = 0; replay < 2; replay++) {
+		await assert.rejects(run.invoke(), { message: providerError });
+	}
+	assert.deepEqual(run.sent, ["MERGE cards", "DELETE links"]);
+	assert.equal(
+		run.hints.filter(([, approval]) => approval === "resume").length,
+		1,
+	);
+	assert.ok(
+		[...run.artifacts.values()].some(
+			(value) =>
+				value.status === "failed" &&
+				value.kind === "workflow_mcp_call" &&
+				value.retryable === false &&
+				(value.error as Error | undefined)?.message === providerError,
+		),
+	);
+});
 
 test.each([
 	["the reviewer rejected it", { decision: "rejected" }, /forbidden/, 1],

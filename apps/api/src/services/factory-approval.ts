@@ -50,7 +50,7 @@ export async function factoryApprovalContext(
 				})
 			: null;
 	if (
-		run?.status !== "running" ||
+		(run?.status !== "running" && run?.status !== "queued") ||
 		run.conversationId !== payload.conversationId ||
 		!run.metadata?.kernelWriteExecutedAt
 	)

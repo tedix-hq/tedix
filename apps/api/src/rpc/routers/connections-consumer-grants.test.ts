@@ -147,6 +147,7 @@ describe("organization connection consumer grants", () => {
 	});
 	it.each([
 		{ revision: 2, runTedi: tediId, status: "running", allowed: true },
+		{ revision: 2, runTedi: tediId, status: "queued", allowed: true },
 		{ revision: 3, runTedi: tediId, status: "running", allowed: false },
 		{ revision: 2, runTedi: "other", status: "running", allowed: false },
 		{ revision: 2, runTedi: tediId, status: "completed", allowed: false },
