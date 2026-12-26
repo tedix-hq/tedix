@@ -746,6 +746,14 @@ test("work list passes its parent and UTC change filters to the board", async ()
 	expect(sources[0]).toContain('"changedSince":"2026-12-01T00:00:00.000Z"');
 	expect(sources[0]).toContain('"changedUntil":"2026-12-01T09:00:00.000Z"');
 	expect(sources[0]).toContain(`"parentWorkItemId":"${ATTEMPT}"`);
+	expect(sources[0]).not.toContain('"disposition"');
+	delete ctx.work.parent;
+	delete ctx.work.changedSince;
+	delete ctx.work.changedUntil;
+	await capture("list", ctx);
+	expect(sources[1]).toContain('"disposition":"accepted"');
+	await capture("list", { ...ctx, work: { all: true } });
+	expect(sources[2]).not.toContain('"disposition"');
 });
 
 test("work comments pages full comment bodies with their ids and authors", async () => {
@@ -1215,11 +1223,7 @@ test.each([40, 80, 120, 160, 200, 300, undefined])(
 						Math.max(...text.split("\n").map((line) => Bun.stringWidth(line))),
 					).toBeLessThanOrEqual(width);
 					if (command === "list") {
-						expect(text).toContain("holder: codex:33333333");
-						expect(text).toContain("Waiting:");
-						expect(text.replace(/\s/g, "")).toContain(
-							reason.replace(/\s/g, ""),
-						);
+						expect(text.replace(/\s/g, "")).toContain("running:codex:33333333");
 					}
 				} else {
 					expect(text).toContain(title);

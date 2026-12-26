@@ -16,11 +16,6 @@ function padCell(rawText: string, painted: string, width: number): string {
 	return painted + " ".repeat(pad);
 }
 
-/** Pad that never truncates — callers shorten deliberately. */
-function padEnd(value: string, width: number): string {
-	return value.length >= width ? value : value.padEnd(width);
-}
-
 /**
  * Who is holding a Work Item right now, in one short cell.
  *
@@ -45,8 +40,6 @@ export function terminalWidth(): number | undefined {
 	if (process.stdout.isTTY !== true) return undefined;
 	return process.stdout.columns || 80;
 }
-
-const MAX_WAITING_WIDTH = 52;
 
 export function wrapWorkText(
 	text: string,
@@ -84,100 +77,72 @@ export function renderWorkHeading(
 		: heading;
 }
 
-function renderWorkItemBlock(
-	item: Record<string, unknown>,
-	color: ColorMode,
-	width: number,
-): string {
+const MAX_STATE_WIDTH = 40;
+
+/** Where one item stands, in a few words: who runs it, or what it waits for. */
+function workItemState(item: Record<string, unknown>): string {
 	const holder = workItemHolderLabel(item.activeAttempt);
-	const details = [
-		String(item.workKind ?? "—"),
-		`risk: ${String(item.riskLevel ?? "—")}`,
-		`priority: ${String(item.priority ?? "—")}`,
-	];
-	if (holder !== "—") details.push(`holder: ${holder}`);
-	const lines = [
-		renderWorkHeading(shortId(item.id), item, color, width),
-		dim(wrapWorkText(details.join(" · "), width, "  "), color),
-	];
+	if (holder !== "—") return `running: ${holder}`;
 	if (typeof item.waiting === "string" && item.waiting)
-		lines.push(wrapWorkText(`Waiting: ${item.waiting}`, width, "  "));
-	if (isRecord(item.readiness)) {
-		const ready = item.readiness.ready === true;
-		const text = ready
-			? "ready"
-			: `${String(item.readiness.state ?? "not ready")}: ${readinessReason(item.readiness)}`;
-		lines.push(
-			(ready ? green : yellow)(wrapWorkText(text, width, "  "), color),
-		);
-	}
-	return lines.join("\n");
+		return `waits for ${item.waiting
+			.replace(/\b([0-9a-f]{8})-[0-9a-f-]{27}\b/gi, "$1")
+			.replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d)\S*/, "$1 $2")}`;
+	if (isRecord(item.readiness) && item.readiness.ready === true) return "ready";
+	return String(item.disposition ?? "—");
 }
 
+function statePaint(state: string, color: ColorMode): string {
+	if (state === "ready") return green(state, color);
+	if (state.startsWith("waits for ")) return yellow(state, color);
+	if (state.startsWith("running")) return cyan(state, color);
+	return dispositionPaint(state, color);
+}
+
+/** Two lines per item in a terminal, one row per item when piped. */
 export function renderWorkItems(
 	items: Record<string, unknown>[],
 	color: ColorMode,
 	width?: number,
 ): string {
 	if (items.length === 0) return dim("No work items.", color);
+	const rows = items.map((item) => ({
+		id: shortId(item.id),
+		priority: String(item.priority ?? "—"),
+		state: truncate(
+			stripControlChars(workItemState(item)).replace(/\s+/g, " "),
+			MAX_STATE_WIDTH,
+		),
+		title: stripControlChars(String(item.title ?? "").replace(/\r/g, " "))
+			.replace(/\s+/g, " ")
+			.trim(),
+	}));
 	if (width !== undefined)
-		return items
-			.map((item) => renderWorkItemBlock(item, color, width))
+		return rows
+			.map(({ id, priority, state, title }) => {
+				const [first = "", ...rest] = wrapWorkText(
+					title,
+					Math.max(1, width - 10),
+				).split("\n");
+				return [
+					`${cyan(id, color)}  ${first}`,
+					...rest.map((line) => `          ${line}`),
+					...wrapWorkText(`${priority} · ${state}`, width - 10)
+						.split("\n")
+						.map((line) => `          ${dim(line, color)}`),
+				].join("\n");
+			})
 			.join("\n");
-	// Servers from before list readiness send rows without it.
-	const withReadiness = items.some((item) => "readiness" in item);
-	const waitingWidth = withReadiness
-		? Math.min(
-				MAX_WAITING_WIDTH,
-				Math.max(
-					"WAITING".length,
-					...items.map((item) => String(item.waiting ?? "").length),
-				),
-			)
-		: 0;
-	const titleWidth = Math.max(
-		5,
-		...items.map((item) => String(item.title ?? "").length),
-	);
-	const lines = [
+	const stateWidth = Math.max(5, ...rows.map(({ state }) => state.length));
+	return [
 		dim(
-			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  ${withReadiness ? `${"TITLE".padEnd(titleWidth)}  ${"WAITING".padEnd(waitingWidth)}  READINESS` : "TITLE"}`,
+			`${"ID".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"STATE".padEnd(stateWidth)}  TITLE`,
 			color,
 		),
-	];
-	for (const item of items) {
-		const id = shortId(item.id).padEnd(8);
-		const kind = String(item.workKind ?? "—").padEnd(13);
-		const rawDisposition = String(item.disposition ?? "—");
-		const disposition = padCell(
-			rawDisposition,
-			dispositionPaint(rawDisposition, color),
-			11,
-		);
-		const risk = String(item.riskLevel ?? "—").padEnd(8);
-		const priority = String(item.priority ?? "—").padEnd(8);
-		const holder = padEnd(workItemHolderLabel(item.activeAttempt), 22);
-		const title = String(item.title ?? "");
-		lines.push(
-			withReadiness
-				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, titleWidth)}  ${padEnd(typeof item.waiting === "string" ? truncate(item.waiting, waitingWidth) : "", waitingWidth)}  ${readinessCell(item.readiness, color)}`
-				: `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${title}`,
-		);
-	}
-	return lines.join("\n");
-}
-
-/** `ready`, or the readiness state and its one-line reason; blank when not accepted. */
-function readinessCell(readiness: unknown, color: ColorMode): string {
-	if (!isRecord(readiness)) return "";
-	if (readiness.ready === true) return green("ready", color);
-	return `${yellow(String(readiness.state ?? "not ready"), color)}: ${truncate(readinessReason(readiness), 110)}`;
-}
-
-function readinessReason(readiness: Record<string, unknown>): string {
-	return typeof readiness.reason === "string"
-		? readiness.reason
-		: "no reason given";
+		...rows.map(
+			({ id, priority, state, title }) =>
+				`${id.padEnd(8)}  ${priority.padEnd(8)}  ${padCell(state, statePaint(state, color), stateWidth)}  ${title}`,
+		),
+	].join("\n");
 }
 
 /** The count line under an accepted list, from the readiness check runners use. */

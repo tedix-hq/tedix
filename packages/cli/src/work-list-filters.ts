@@ -117,10 +117,29 @@ export function parseWorkFindFilters(ctx: WorkContext, query: string) {
 	return { query: term, filters };
 }
 
+/**
+ * A plain list is for choosing what to do next, so it leaves finished Work out.
+ * Asking for a set of items (a search, parent, epic or dates) shows all of it.
+ */
+export function listDisposition(ctx: WorkContext): string | undefined {
+	const { disposition, all, search, parent, epic, changedSince, changedUntil } =
+		ctx.work;
+	if (disposition !== undefined) {
+		if (all)
+			throw new Error("work list takes --all or --disposition, not both");
+		return disposition;
+	}
+	const asksForSet = [search, parent, epic, changedSince, changedUntil].some(
+		(value) => value !== undefined,
+	);
+	return all || asksForSet ? undefined : "accepted";
+}
+
 export async function parseWorkListFilters(
 	ctx: WorkContext,
 ): Promise<Record<string, unknown>> {
-	const { project, disposition, search } = ctx.work;
+	const { project, search } = ctx.work;
+	const disposition = listDisposition(ctx);
 	const limit = workLimit(ctx, "list", DEFAULT_LIST_LIMIT);
 	if (["epic", "case"].includes(ctx.work.kind?.trim() ?? ""))
 		throw new Error("Epics are listed with: tedix work epics");

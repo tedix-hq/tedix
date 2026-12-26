@@ -65,10 +65,12 @@ command.`;
 export const WORK_VERB_HELP: Record<string, string> = {
 	list: `Usage: tedix work list [filters] [--limit <n>] [--offset <n>] [--json]
 
-Lists Work Items, most urgent first. Accepted items show whether they are ready
-to start or what they wait for.
+Lists accepted Work, most urgent first, with who runs it, whether it is ready to
+start, or what it waits for. A search, parent, epic or date also lists proposed
+and finished Work; --all does so for everything.
 
 Filters:
+  --all                      Include proposed, completed and cancelled Work
   --search <term>            Words in the title (find also reads descriptions)
   --disposition proposed|accepted|completed|cancelled
   --readiness ready|not-ready

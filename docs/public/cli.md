@@ -659,9 +659,11 @@ Run `tedix work portfolio` to see each area's health and counts from Tedix.
 Open counts include proposed and accepted Work Items. Ready counts show how
 many accepted items can start now. Add `--json` to use the result in a script.
 
-`tedix work list` and `tedix work find <query>` show full titles, using
-continuation lines when needed to fit your terminal. Piped or redirected output
-keeps each title on its row.
+`tedix work list` shows accepted Work, most urgent first: who runs it, whether it
+is ready to start, or what it waits for. Add `--all` to include proposed and
+finished Work. A `--search`, `--parent`, `--epic` or date filter lists every
+match. Titles are shown in full; piped or redirected output keeps each title on
+its row.
 `work find` accepts `--project <id>`, `--disposition <value>`, `--kind <kind>`
 and `--limit <n>` to narrow the search.
 

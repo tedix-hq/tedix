@@ -9,6 +9,7 @@ import {
 } from "./work-identity";
 import { isResolvablePrefix } from "./work-item-id";
 import {
+	listDisposition,
 	parseWorkFindFilters,
 	parseWorkListFilters,
 } from "./work-list-filters";
@@ -166,5 +167,15 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			);
 		}
 		if (counts) console.log(wrapWorkText(renderReadinessCounts(counts), width));
+		if (ctx.work.disposition === undefined && listDisposition(ctx))
+			console.log(
+				dim(
+					wrapWorkText(
+						"Accepted Work only. Add --all for proposed and finished Work, or read one with tedix work show <id>.",
+						width,
+					),
+					ctx.color,
+				),
+			);
 	});
 }
