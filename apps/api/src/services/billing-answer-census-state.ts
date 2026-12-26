@@ -40,12 +40,15 @@ export const firstCensusState = (now: Date, closing: boolean): CensusState => ({
 });
 
 export const FILES_TRACK = "files ";
+/** Long Code Mode results; each opens for its own caller during 30 minutes. */
+export const SAVED_RESULTS_TRACK = "long tool results";
 
 /**
  * The count after a finished one. Every file was read then, which takes over
  * an hour, so only files saved since are read again; the others keep their
  * numbers. A cleaned file was saved again and is read again. A store with a
- * file that could not be read or cleaned starts over.
+ * file that could not be read or cleaned starts over. Long tool results never
+ * change and open for nobody after 30 minutes, so they are counted once.
  */
 export function nextCensusState(done: CensusState, now: Date): CensusState {
 	const next = firstCensusState(now, true);
@@ -68,6 +71,13 @@ export function nextCensusState(done: CensusState, now: Date): CensusState {
 			quoting: (rest.quoting ?? 0) - cleaned,
 		};
 		next.filesSince[storeOf(key)] = done.startedAt;
+	}
+	const results = done.tracks[SAVED_RESULTS_TRACK];
+	const resultsKey = `${SAVED_RESULTS_TRACK}|`;
+	const counted = done.totals[resultsKey];
+	if (results?.done && counted && !counted.failed) {
+		next.tracks[SAVED_RESULTS_TRACK] = results;
+		next.totals[resultsKey] = counted;
 	}
 	return next;
 }

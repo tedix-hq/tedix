@@ -39,6 +39,7 @@
  */
 import { withD1Ledger } from "@tedix/db/d1-ledger";
 import type { WalletRpc } from "@tedix/api-contract/schemas/billing-wallet";
+import type { SavedResultCounts } from "@tedix/api-contract/schemas/saved-result-counts";
 import {
 	PRE_TOOL_DEADLINE_MS,
 	requestPhaseTimings,
@@ -242,6 +243,13 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		);
 		if (!response.ok) throw new Error(`Wallet status ${response.status}`);
 		return response.json();
+	}
+
+	/** Saved Code Mode results that hold a billing answer: counts, no text. */
+	async countSavedResults(cursor?: string): Promise<SavedResultCounts> {
+		const { countSavedResults } =
+			await import("./mcp/codemode-result-billing-reads");
+		return countSavedResults(this.env.AGGREGATE_CACHE, cursor);
 	}
 }
 

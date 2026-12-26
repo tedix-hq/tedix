@@ -4,6 +4,7 @@ import {
 	type BillingReadPosition,
 	countInStores,
 } from "@tedix/api-contract/utils/billing-read-counts";
+import type { SavedResultsRpc } from "@tedix/api-contract/schemas/saved-result-counts";
 import { ROOM_BILLING_READ_COUNTS_PATH } from "@tedix/api-contract/utils/workspace-room";
 import {
 	durableObjectIdFromName,
@@ -24,6 +25,7 @@ import { listOrganizationIds } from "@tedix/db/queries/billing-figure-stores-rep
 import { readTediObjectNames } from "@tedix/db/queries/tedi-object-names";
 import * as z from "zod";
 import type { BaseContext } from "../rpc/context";
+import { SAVED_RESULTS_TRACK } from "./billing-answer-census-state";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 import type {
 	ProductionReportRun,
@@ -788,6 +790,32 @@ export async function countRepositories(
 	} while (cursor && Date.now() + REPOSITORY_RESERVE_MS < input.deadline);
 	return {
 		rows: [{ store: REPOSITORIES_TRACK, ...total }],
+		complete: total.failed === 0,
+		nextCursor: cursor ?? null,
+	};
+}
+
+/** Time one more page of saved results may take. */
+const SAVED_RESULTS_RESERVE_MS = 6_000;
+
+/** Long Code Mode results, which only the MCP Worker can open. */
+export async function countSavedToolResults(
+	input: ProductionReportRunInput,
+): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
+	const service = (
+		input.context.env as unknown as { MCP_SERVICE?: SavedResultsRpc }
+	).MCP_SERVICE;
+	if (!service) throw new Error("MCP Worker binding unavailable");
+	const total = { filesRead: 0, rows: 0, quoting: 0, skipped: 0, failed: 0 };
+	let cursor = input.cursor;
+	do {
+		const { next, ...page } = await service.countSavedResults(cursor);
+		for (const key of Object.keys(total) as (keyof typeof total)[])
+			total[key] += page[key];
+		cursor = next ?? undefined;
+	} while (cursor && Date.now() + SAVED_RESULTS_RESERVE_MS < input.deadline);
+	return {
+		rows: [{ store: SAVED_RESULTS_TRACK, ...total }],
 		complete: total.failed === 0,
 		nextCursor: cursor ?? null,
 	};

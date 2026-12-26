@@ -1,7 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/context";
 import { runCensus } from "./billing-answer-census";
-import { censusRows, firstCensusState } from "./billing-answer-census-state";
+import {
+	addRows,
+	censusRows,
+	firstCensusState,
+	nextCensusState,
+	SAVED_RESULTS_TRACK,
+} from "./billing-answer-census-state";
 import { countBillingReadsPage } from "./production-reports-billing-figures";
 
 vi.mock("./production-reports-billing-figures", () => ({
@@ -51,4 +57,27 @@ it("goes on with other stores while one fails, and only then ends", async () => 
 		rows: 1,
 		quoting: 1,
 	});
+});
+
+it("keeps the count of long tool results, unless one could not be read", () => {
+	const next = (failed: number) => {
+		const done = firstCensusState(new Date(), false);
+		done.tracks[SAVED_RESULTS_TRACK] = {
+			cursor: null,
+			failures: 0,
+			done: true,
+		};
+		const row = {
+			store: SAVED_RESULTS_TRACK,
+			filesRead: 9,
+			quoting: 2,
+			failed,
+		};
+		done.totals = addRows({}, [row]);
+		return nextCensusState(done, new Date());
+	};
+	expect(censusRows(next(0))).toContainEqual(
+		expect.objectContaining({ store: SAVED_RESULTS_TRACK, quoting: 2 }),
+	);
+	expect(next(1).tracks).toEqual({});
 });

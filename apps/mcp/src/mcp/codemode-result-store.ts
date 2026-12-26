@@ -13,7 +13,7 @@ import { type ServerContext } from "./server-context";
 
 export const CODEMODE_RESULT_HANDLE_TTL_MS = 30 * 60_000;
 const PUT_RETRY_DELAY_MS = 50;
-const KEY_PREFIX = "codemode-results/v1";
+export const CODEMODE_RESULT_PREFIX = "codemode-results/v1";
 const HANDLE_PATTERN =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,7 +62,7 @@ function resultBucket(env: unknown): ResultBucket | null {
 }
 
 function resultKey(owner: CodeModeResultOwner, handle: string): string {
-	return `${KEY_PREFIX}/${owner.organizationId}/${handle}`;
+	return `${CODEMODE_RESULT_PREFIX}/${owner.organizationId}/${handle}`;
 }
 
 /** `null` when no bucket is bound or the caller has no identity to bind to. */

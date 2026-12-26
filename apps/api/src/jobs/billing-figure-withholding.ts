@@ -12,6 +12,7 @@ import {
 } from "../services/billing-figure-withholding";
 import { createContext } from "../rpc/context";
 import { runCensus } from "../services/billing-answer-census";
+import { countTracks } from "../services/production-reports-billing-figures";
 import {
 	CENSUS_CHECKPOINT,
 	censusRows,
@@ -78,14 +79,21 @@ async function countSavedAnswers(
 		state.closing = false;
 		await save(state);
 	}
-	if (state.finishedAt) {
-		if (!cleaned || (state.closing && !hasCleaned(state))) return;
-		state = nextCensusState(state, new Date());
-	}
 	const context = createContext(
 		new Request("https://api.internal/billing-answer-census"),
 		env,
 	);
+	if (state.finishedAt) {
+		if (!cleaned) return;
+		if (!state.closing || hasCleaned(state))
+			state = nextCensusState(state, new Date());
+		else {
+			const { first } = countTracks(context);
+			if (first.every((name) => state.tracks[name]?.done)) return;
+			// A kind of store added since is counted on its own.
+			state.finishedAt = null;
+		}
+	}
 	await runCensus(context, state, deadline, save);
 	const rows = censusRows(state);
 	console.info(

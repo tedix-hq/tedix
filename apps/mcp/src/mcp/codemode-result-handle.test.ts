@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
+import { countSavedResults } from "./codemode-result-billing-reads";
 import {
 	codeModeResultOwner,
 	createCodeModeResultStore,
@@ -166,4 +167,41 @@ describe("Code Mode result handles", () => {
 		await expect(readResult(producer, {})).rejects.toThrow();
 		expect(get).not.toHaveBeenCalled();
 	});
+});
+
+it("counts saved results that quote a billing answer, over every page", async () => {
+	const org = "codemode-results/v1/org_example/";
+	const saved = new Map([
+		[`${org}1`, JSON.stringify({ rows: [{ title: "Weekly plan" }] })],
+		[`${org}2`, JSON.stringify({ tool: "get_org_usage" })],
+		[
+			`${org}3`,
+			JSON.stringify({
+				note: "x".repeat(70_000) + " get_org_usage returned 4177 credits.",
+			}),
+		],
+		["other/4", "get_org_usage returned 4177 credits."],
+	]);
+	const bucket = {
+		list: async ({ prefix, startAfter = "" }: R2ListOptions) => {
+			const [key, ...rest] = [...saved.keys()].filter(
+				(name) => name.startsWith(prefix!) && name > startAfter,
+			);
+			return {
+				objects: key ? [{ key, size: saved.get(key)!.length }] : [],
+				truncated: rest.length > 0,
+			};
+		},
+		get: async (key: string) => new Response(saved.get(key)),
+	} as unknown as R2Bucket;
+
+	const total = { rows: 0, quoting: 0, failed: 0, filesRead: 0 };
+	let cursor: string | undefined;
+	do {
+		const page = await countSavedResults(bucket, cursor);
+		for (const key of Object.keys(total) as (keyof typeof total)[])
+			total[key] += page[key];
+		cursor = page.next ?? undefined;
+	} while (cursor);
+	expect(total).toEqual({ filesRead: 3, rows: 2, quoting: 1, failed: 0 });
 });
