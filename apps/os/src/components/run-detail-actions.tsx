@@ -31,8 +31,8 @@ export function RunRetryDialog({
 						disabled={restartId === undefined || pending}
 						title={
 							restartId !== undefined
-								? "Retry in a new run"
-								: "No engine-verified retry candidate"
+								? "Run it again"
+								: "This run cannot be retried"
 						}
 					/>
 				}
@@ -43,8 +43,8 @@ export function RunRetryDialog({
 				<AlertDialogHeader>
 					<AlertDialogTitle>Retry this failed run?</AlertDialogTitle>
 					<AlertDialogDescription>
-						This uses the engine-verified retry token and starts a new run. It
-						does not generically restart an arbitrary run.
+						It starts again from the first step with the same values, so it can
+						repeat changes the failed run already made.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
@@ -75,8 +75,7 @@ export function RunCancelDialog({
 				<AlertDialogHeader>
 					<AlertDialogTitle>Cancel this run?</AlertDialogTitle>
 					<AlertDialogDescription>
-						The automation will be asked to stop. Its final terminal status may
-						take a moment to arrive.
+						It stops as soon as it can. Changes it already made stay.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
