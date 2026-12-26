@@ -724,18 +724,21 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		const ids = [...new Set(owned.flatMap(({ workId }) => workId ?? []))];
 		if (!ids.length) return events;
 		// One read for every item: a long chat names dozens, and it opens on this.
+		// The access check needs nothing from it, so neither waits for the other.
 		// A live update can arrive outside a database scope, so this opens one.
-		const [reach, isPrivate] = await withWorkspaceCoreStore(
+		const [[reach, isPrivate], access] = await withWorkspaceCoreStore(
 			host.env,
 			host.ctx,
 			() =>
 				Promise.all([
-					readWorkspaceWorkReach(coreQueryDb(host.env), session.scope, ids),
-					privateWorkViewer(session),
+					Promise.all([
+						readWorkspaceWorkReach(coreQueryDb(host.env), session.scope, ids),
+						privateWorkViewer(session),
+					]).catch(() => [[], false] as const),
+					workspaceSessionAccess(host.env, session),
 				]),
-		).catch(() => [[], false] as const);
-		if ((await workspaceSessionAccess(host.env, session)) !== "allowed")
-			return [];
+		).catch(() => [[[], false], "unknown"] as const);
+		if (access !== "allowed") return [];
 		const readable = new Set(
 			reach
 				.filter(({ inWorkspaceProject }) => isPrivate || inWorkspaceProject)
