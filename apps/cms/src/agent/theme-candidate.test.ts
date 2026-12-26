@@ -114,9 +114,13 @@ describe("CMS theme candidate staging", () => {
 		);
 		await staging.put(
 			`${prefix}static-manifest.json`,
-			JSON.stringify({ filenames: ["app.css"] }),
+			JSON.stringify({
+				filenames: ["app.css"],
+				previewImagePaths: ["tools/preview-only.svg"],
+			}),
 		);
 		await staging.put(`${prefix}static/app.css`, "body { color: green }");
+		await staging.put(`${prefix}images/tools/preview-only.svg`, "<svg/>");
 		const prepare = vi.fn(() => {
 			throw new Error("staging must not write active state");
 		});
@@ -176,6 +180,11 @@ describe("CMS theme candidate staging", () => {
 		expect(
 			new TextDecoder().decode(bundles.objects.get(`${prefix}static/app.css`)),
 		).toBe("body { color: green }");
+		expect(
+			new TextDecoder().decode(
+				bundles.objects.get(`${prefix}images/tools/preview-only.svg`),
+			),
+		).toBe("<svg/>");
 	});
 });
 

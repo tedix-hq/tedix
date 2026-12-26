@@ -43,13 +43,19 @@ export async function cleanupStagedBundle(
 		storage.get(manifestKey),
 		storage.get(staticManifestKey),
 	]);
-	const [files, filenames] = await Promise.all([
-		readManifestStrings(manifestObj, "files"),
-		readManifestStrings(staticManifestObj, "filenames"),
+	const [manifest, staticManifest] = await Promise.all([
+		readManifest(manifestObj),
+		readManifest(staticManifestObj),
 	]);
+	const files = manifestStrings(manifest.files);
+	const filenames = manifestStrings(staticManifest.filenames);
+	const previewImagePaths = manifestStrings(staticManifest.previewImagePaths);
 	const keys = [
 		...files.map((path) => stagingFileKey(orgSlug, jobId, path)),
 		...filenames.map((filename) => stagingStaticKey(orgSlug, jobId, filename)),
+		...previewImagePaths.map(
+			(path) => `${stagingPrefix(orgSlug, jobId)}/images/${path}`,
+		),
 	];
 	// R2 accepts at most 1,000 keys per delete. Keep manifests until every
 	// input is removed so a retry can still discover partially cleaned inputs.
@@ -62,21 +68,14 @@ export async function cleanupStagedBundle(
 
 // A corrupt manifest must not abort cleanup: keep only string entries and let
 // the caller still delete both manifest keys.
-async function readManifestStrings(
-	object: R2ObjectBody | null,
-	field: string,
-): Promise<string[]> {
-	if (!object) return [];
-	let parsed: unknown;
-	try {
-		parsed = await object.json();
-	} catch {
-		return [];
-	}
-	const value =
-		parsed && typeof parsed === "object"
-			? (parsed as Record<string, unknown>)[field]
-			: undefined;
+async function readManifest(object: R2ObjectBody | null) {
+	const parsed: unknown = await object?.json().catch(() => null);
+	return parsed && typeof parsed === "object"
+		? (parsed as Record<string, unknown>)
+		: {};
+}
+
+function manifestStrings(value: unknown): string[] {
 	return Array.isArray(value)
 		? value.filter((entry): entry is string => typeof entry === "string")
 		: [];

@@ -12,6 +12,22 @@ import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences"
 import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
 import { imageTransformResponse } from "./tenant-media";
 
+const PREVIEW_ASSET_TYPES: Record<string, string> = {
+	css: "text/css",
+	js: "application/javascript",
+	mjs: "application/javascript",
+	woff2: "font/woff2",
+	woff: "font/woff",
+	svg: "image/svg+xml",
+	png: "image/png",
+	jpg: "image/jpeg",
+	jpeg: "image/jpeg",
+	webp: "image/webp",
+	avif: "image/avif",
+	gif: "image/gif",
+	ico: "image/x-icon",
+};
+
 function privateThemePreview(response: Response) {
 	const result = new Response(
 		[204, 205, 304].includes(response.status) ? null : response.body,
@@ -83,49 +99,49 @@ export async function serveThemePreview(
 	});
 	try {
 		return await withSharedCmsRestorePermit(env, candidate, async () => {
-			let response: Response;
-			if (tenantUrl.pathname.startsWith("/_astro/")) {
-				const filename = tenantUrl.pathname.split("/").pop()!;
-				const asset = await env.TENANT_BUNDLES.get(
-					`${candidate.r2Prefix}static/${filename}`,
-				);
-				if (!asset) return reject();
-				const types: Record<string, string> = {
-					css: "text/css",
-					js: "application/javascript",
-					mjs: "application/javascript",
-					woff2: "font/woff2",
-					woff: "font/woff",
-					svg: "image/svg+xml",
-					png: "image/png",
-					jpg: "image/jpeg",
-					jpeg: "image/jpeg",
-					webp: "image/webp",
-					avif: "image/avif",
-					gif: "image/gif",
-					ico: "image/x-icon",
-				};
-				response = new Response(request.method === "HEAD" ? null : asset.body, {
-					headers: {
-						"Content-Type":
-							types[filename.split(".").pop()!] ?? "application/octet-stream",
-					},
-				});
-			} else {
-				response =
-					(await imageTransformResponse(
-						env,
-						org,
-						env.CF_ACCOUNT_ID,
-						env.CLOUDFLARE_R2_API_TOKEN,
-						tenantUrl,
-					)) ?? (await render(candidate, org, tenantRequest));
+			let response: Response | undefined;
+			const path = tenantUrl.pathname;
+			const isAstroAsset = path.startsWith("/_astro/");
+			let assetPath: string | undefined;
+			if (isAstroAsset) assetPath = `static/${path.split("/").pop()!}`;
+			else if (path.startsWith("/images/")) {
+				try {
+					assetPath = decodeURIComponent(path.slice(1));
+				} catch {
+					return reject();
+				}
 			}
+			const extension = assetPath?.split(".").pop()?.toLowerCase() ?? "";
+			const type = Object.hasOwn(PREVIEW_ASSET_TYPES, extension)
+				? PREVIEW_ASSET_TYPES[extension]
+				: undefined;
+			if (assetPath && (isAstroAsset || type?.startsWith("image/"))) {
+				const asset = await env.TENANT_BUNDLES.get(
+					`${candidate.r2Prefix}${assetPath}`,
+				);
+				if (asset)
+					response = new Response(
+						request.method === "HEAD" ? null : asset.body,
+						{
+							headers: { "Content-Type": type ?? "application/octet-stream" },
+						},
+					);
+				else if (isAstroAsset) return reject();
+			}
+			response ??=
+				(await imageTransformResponse(
+					env,
+					org,
+					env.CF_ACCOUNT_ID,
+					env.CLOUDFLARE_R2_API_TOKEN,
+					tenantUrl,
+				)) ?? (await render(candidate, org, tenantRequest));
 			const rewriteAssetLiterals = (text: string) =>
 				text
 					.replace(
-						/(["'`]|\burl\(\s*)\/_astro\//g,
-						(_match, prefix: string) => `${prefix}${url.origin}${base}/_astro/`,
+						/(["'`]|\burl\(\s*)(\/(?:_astro|images)\/)/g,
+						(_match, prefix: string, path: string) =>
+							`${prefix}${url.origin}${base}${path}`,
 					)
 					// Vite's dependency table omits the slash; its preload helper adds
 					// exactly one. Keep entries root-relative after that helper runs.
@@ -240,7 +256,7 @@ export async function serveThemePreview(
 								element.setAttribute(
 									"props",
 									props.replace(
-										/(&quot;|"|,\s+)(\/(?:_astro\/|_image\?|_emdash\/api\/media\/file\/))/g,
+										/(&quot;|"|,\s+)(\/(?:_astro\/|images\/|_image\?|_emdash\/api\/media\/file\/))/g,
 										(_match, separator: string, path: string) =>
 											`${separator}${url.origin}${base}${path}`,
 									),

@@ -283,11 +283,14 @@ describe("private built theme preview", () => {
 		}
 		expect(render.mock.calls[0]![2].redirect).toBe("manual");
 	});
-	test("keeps literal root Astro paths in served scripts and inline CSS private", async () => {
+	test("loads candidate-only images referenced by scripts and keeps Astro assets private", async () => {
 		const { candidate, objects, env, url } = fixture();
 		const previewUrl = await url();
 		const script =
-			'const deps=["/_astro/chunk.js"]; import("/_astro/"+name); const keep=["https://cdn.test/_astro/x.js","prefix/_astro/x.js","/_astrology/x.js"];';
+			'new Image().src="/images/tools/preview%20only.svg?v=2"; const deps=["/_astro/chunk.js"]; import("/_astro/"+name); const keep=["https://cdn.test/_astro/x.js","prefix/_astro/x.js","/_astrology/x.js","https://cdn.test/images/live.svg","//cdn.test/images/live.svg","/images-extra/live.svg"];';
+		const image =
+			'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+		objects.set(candidate.r2Prefix + "images/tools/preview only.svg", image);
 		objects.set(candidate.r2Prefix + "static/app.js", script);
 		const render = vi.fn(
 			async () =>
@@ -322,9 +325,27 @@ describe("private built theme preview", () => {
 				"https://cdn.test/_astro/x.js",
 				"prefix/_astro/x.js",
 				"/_astrology/x.js",
+				"https://cdn.test/images/live.svg",
+				"//cdn.test/images/live.svg",
+				"/images-extra/live.svg",
 			])
 				expect(text).toContain(keep);
 		}
+		const imageUrl = js.match(/new Image\(\)\.src="([^"]+)"/)![1]!;
+		expect(imageUrl).toBe(previewUrl + "images/tools/preview%20only.svg?v=2");
+		expect(html).toContain(`new Image().src="${imageUrl}"`);
+		const imageResponse = await serveThemePreview(
+			new Request(imageUrl),
+			env,
+			render,
+		);
+		expect(imageResponse.status).toBe(200);
+		expect(imageResponse.headers.get("Content-Type")).toBe("image/svg+xml");
+		expect(imageResponse.headers.get("Cache-Control")).toBe(
+			"private, no-store",
+		);
+		expect(await imageResponse.text()).toBe(image);
+		expect(render).toHaveBeenCalledTimes(1);
 		expect(html).toContain('url("' + previewUrl + '_astro/font.woff2")');
 		expect(html).toContain("url(" + previewUrl + "_astro/image.png)");
 		expect(response.headers.get("Set-Cookie")).toBeNull();
@@ -478,7 +499,7 @@ describe("private built theme preview", () => {
 				0,
 				{
 					src: [0, "/_astro/new.svg"],
-					srcset: [0, "/_astro/new.svg 1x, /_astro/new2.svg 2x"],
+					srcset: [0, "/_astro/new.svg 1x, /images/new2.svg 2x"],
 					caption: [0, "Unchanged text"],
 					external: [0, "https://cdn.test/logo.svg"],
 				},
@@ -511,7 +532,7 @@ describe("private built theme preview", () => {
 			expect(await asset.text()).toBe(`export default "${filename}"`);
 		}
 		expect(html).toContain(`${previewUrl}_astro/new.svg`);
-		expect(html).toContain(`${previewUrl}_astro/new2.svg`);
+		expect(html).toContain(`${previewUrl}images/new2.svg`);
 		expect(html).toContain("Unchanged text");
 		expect(html).toContain("https://cdn.test/logo.svg");
 		expect(render).toHaveBeenCalledOnce();

@@ -80,9 +80,14 @@ export async function stageThemeCandidate(
 	if (!staticObject) throw new Error("Candidate static manifest missing");
 	const staticManifest = await staticObject.json<{
 		filenames?: unknown;
+		previewImagePaths?: unknown;
 	} | null>();
 	const filenames = staticManifest?.filenames;
-	if (!isNonEmptyStringArray(filenames))
+	const previewImagePaths = staticManifest?.previewImagePaths ?? [];
+	if (
+		!isNonEmptyStringArray(filenames) ||
+		!isNonEmptyStringArray(previewImagePaths)
+	)
 		throw new Error("Candidate static manifest invalid");
 
 	const digests = new Map<string, string>();
@@ -123,6 +128,7 @@ export async function stageThemeCandidate(
 		staticKey,
 		...modulePaths.map((path) => `${prefix}files/${path}`),
 		...filenames.map((name) => `${prefix}static/${name}`),
+		...previewImagePaths.map((path) => `${prefix}images/${path}`),
 	];
 	for (const sourceKey of keys) {
 		const object = await env.SITE_BUILDER_STORAGE.get(sourceKey);

@@ -76,6 +76,7 @@ export async function stageDeploySnapshot({
 	built,
 	buildAttempt,
 	sourceRevision,
+	includePreviewImages,
 	record,
 }: {
 	sandbox: CmsSandbox;
@@ -84,6 +85,7 @@ export async function stageDeploySnapshot({
 	built: BuiltTheme;
 	buildAttempt: () => Promise<BuiltTheme>;
 	sourceRevision: TenantBundleSourceRevision | null;
+	includePreviewImages: boolean;
 	record: RecordDeployPhase;
 }) {
 	let currentBuild = built;
@@ -99,6 +101,7 @@ export async function stageDeploySnapshot({
 	}
 	const bundleDir = `${currentBuild.workspace}/dist/server`;
 	const staticDir = `${currentBuild.workspace}/dist/client/_astro`;
+	const imagesDir = `${currentBuild.workspace}/dist/client/images`;
 	const stagingAttemptId = `${currentBuild.stagingAttemptId}-s${crypto.randomUUID()}`;
 
 	// List all .mjs files under dist/server.
@@ -180,30 +183,36 @@ export async function stageDeploySnapshot({
 		JSON.stringify(manifest),
 	);
 
-	// List + stage static assets from dist/client/_astro/.
-	// Preserve relative paths from _astro/ root (e.g. "fonts/abc.woff2")
-	// so readFile gets the correct full path and R2 keys stay meaningful.
-	const staticExists = await sandbox.pathExists(staticDir);
-	const staticListing = staticExists
-		? await sandbox.listFiles(staticDir, { recursive: true })
-		: null;
-	const staticRelPaths = (staticListing ?? [])
-		.filter((file) => file.type === "file")
-		.map((file) => file.relativePath)
-		.sort();
-	// Pipe binary assets to R2 without buffering them in the Worker.
+	const listRelativeFiles = async (dir: string) =>
+		(await sandbox.pathExists(dir))
+			? (await sandbox.listFiles(dir, { recursive: true }))
+					.filter((file) => file.type === "file")
+					.map((file) => file.relativePath)
+					.sort()
+			: [];
+	const staticRelPaths = await listRelativeFiles(staticDir);
+	const previewImagePaths = includePreviewImages
+		? await listRelativeFiles(imagesDir)
+		: [];
+	// Astro filenames are content-hashed. Public image names can repeat in
+	// different directories, so preserve the entire path in the candidate.
+	const staticFilenames = staticRelPaths.map((path) => path.split("/").pop()!);
+	const assets = [
+		...staticRelPaths.map((path, index) => ({
+			path: `${staticDir}/${path}`,
+			key: stagingStaticKey(orgSlug, stagingAttemptId, staticFilenames[index]!),
+		})),
+		...previewImagePaths.map((path) => ({
+			path: `${imagesDir}/${path}`,
+			key: `${stagingPrefix(orgSlug, stagingAttemptId)}/images/${path}`,
+		})),
+	];
 
 	let staticSize = 0;
-	for (let i = 0; i < staticRelPaths.length; i += SNAPSHOT_IO_BATCH) {
+	for (let i = 0; i < assets.length; i += SNAPSHOT_IO_BATCH) {
 		const outcomes = await Promise.allSettled(
-			staticRelPaths.slice(i, i + SNAPSHOT_IO_BATCH).map(async (relPath) => {
-				const filename = relPath.split("/").pop()!;
-				staticSize += await stageSandboxBinaryFile(
-					sandbox,
-					bucket,
-					`${staticDir}/${relPath}`,
-					stagingStaticKey(orgSlug, stagingAttemptId, filename),
-				);
+			assets.slice(i, i + SNAPSHOT_IO_BATCH).map(async ({ path, key }) => {
+				staticSize += await stageSandboxBinaryFile(sandbox, bucket, path, key);
 			}),
 		);
 		const failed = outcomes.find(
@@ -213,9 +222,10 @@ export async function stageDeploySnapshot({
 		if (failed) throw failed.reason;
 	}
 
-	// Manifest uses basenames (content-hashed, globally unique per Astro).
-	const staticFilenames = staticRelPaths.map((p) => p.split("/").pop()!);
-	const staticManifest = { filenames: staticFilenames };
+	const staticManifest = {
+		filenames: staticFilenames,
+		...(previewImagePaths.length ? { previewImagePaths } : {}),
+	};
 	await bucket.put(
 		`${stagingPrefix(orgSlug, stagingAttemptId)}/static-manifest.json`,
 		JSON.stringify(staticManifest),
@@ -224,7 +234,7 @@ export async function stageDeploySnapshot({
 	await record("build-and-snapshot", "complete", "Bundle staged in R2", {
 		fileCount: filePaths.length,
 		totalSize,
-		staticCount: staticFilenames.length,
+		staticCount: assets.length,
 		staticSize,
 	});
 
@@ -233,7 +243,7 @@ export async function stageDeploySnapshot({
 		stagingAttemptId,
 		fileCount: filePaths.length,
 		totalSize,
-		staticCount: staticFilenames.length,
+		staticCount: assets.length,
 		staticSize,
 	};
 }

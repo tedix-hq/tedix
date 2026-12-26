@@ -398,6 +398,7 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 							built,
 							buildAttempt,
 							sourceRevision,
+							includePreviewImages: stageOnly === true,
 							record,
 						}),
 					{ retainPermitOnUnknownProcessOutcome: true },
