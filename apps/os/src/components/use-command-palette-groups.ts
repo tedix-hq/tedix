@@ -1,5 +1,6 @@
 import {
 	AppWindow,
+	ChatCircle,
 	GearSix,
 	Keyboard,
 	Lightning,
@@ -9,6 +10,14 @@ import {
 	Stack,
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
+import { searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	CONVERSATION_TITLE_FALLBACK,
+	conversationActivityAt,
+	conversationTitle,
+} from "@/components/chat-conversations";
+import { recentWorkspaceChatRows } from "@/lib/chat-tedi-conversations";
+import { relativeTime } from "@/lib/time";
 import { useMemo } from "react";
 import {
 	createCommands,
@@ -54,14 +63,18 @@ export function useCommandPaletteGroups({
 	const navigate = useNavigate();
 	const {
 		apps,
+		canSearchChats,
 		canSearchTerms,
 		canSearchWork,
+		chats,
 		commandsOnly,
 		installedApps,
 		isWorkId,
 		lookupReady,
 		outputs,
+		recentChats,
 		runs,
+		searchQuery,
 		skills,
 		tedis,
 		workIds,
@@ -219,6 +232,47 @@ export function useCommandPaletteGroups({
 				icon: AppWindow,
 				run: () => openWorkspaceItem(app.workspaceId, "gadget", app.id),
 			}));
+		const chatCommand = (
+			chat: { id: string; title?: string | null; match?: string },
+			at: string,
+			place: string,
+		): PaletteCommand => ({
+			id: `chat-${chat.id}`,
+			title: chat.title || CONVERSATION_TITLE_FALLBACK,
+			description: ["Chat", relativeTime(at), chat.match]
+				.filter(Boolean)
+				.join(" · "),
+			target: place,
+			icon: ChatCircle,
+			serverMatch: Boolean(chat.match),
+			run: () =>
+				void navigate({ to: "/chat", search: { conversation: chat.id } }),
+		});
+		const chatCommands: PaletteCommand[] = !searchWords(searchQuery).length
+			? []
+			: [
+					...recentWorkspaceChatRows(
+						recentChats.data?.chats ?? [],
+						"",
+						undefined,
+					).map((chat) =>
+						chatCommand(
+							chat,
+							conversationActivityAt(chat),
+							chat.workspaceName ?? "Chat",
+						),
+					),
+					...(lookupReady && canSearchChats
+						? (chats.data?.conversations ?? [])
+						: []
+					).map((chat) =>
+						chatCommand(
+							{ ...chat, title: conversationTitle(chat) },
+							conversationActivityAt(chat),
+							"Chat",
+						),
+					),
+				];
 		const workItems = new Map(
 			(lookupReady
 				? [
@@ -359,14 +413,17 @@ export function useCommandPaletteGroups({
 				items: installedAppCommands,
 			},
 			{ id: "work-items", label: "Work Items", items: workItemCommands },
+			{ id: "chats", label: "Chats", items: chatCommands },
 			{ id: "tedis", label: "Tedis", items: tediCommands },
 			{ id: "skills", label: "Skills", items: skillCommands },
 			{ id: "runs", label: "Recent runs", items: runCommands },
 		];
 	}, [
 		apps.data,
+		canSearchChats,
 		canSearchTerms,
 		canSearchWork,
+		chats.data,
 		commandsOnly,
 		currentWorkspaceId,
 		installedApps.data,
@@ -378,7 +435,9 @@ export function useCommandPaletteGroups({
 		locale,
 		startCreating,
 		outputs.data,
+		recentChats.data,
 		runs.data,
+		searchQuery,
 		skills.data,
 		tedis.data,
 		workIds.data,

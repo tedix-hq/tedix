@@ -22,6 +22,7 @@ import { workspaceChatSearchKey } from "@/lib/query-options/home";
 import { useTediProfiles } from "@/lib/use-tedi-names";
 import { ChatCircle } from "@phosphor-icons/react";
 import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-conversations";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -122,13 +123,9 @@ export function useConversationList({
 		}
 		if (activeAutomated) byId.set(activeAutomated.id, activeAutomated);
 		const extras = new Map<string, TediChatListRow>();
-		const query = normalizedSearch?.toLowerCase();
+		const query = normalizedSearch;
 		for (const conversation of extraConversations ?? []) {
-			if (
-				query &&
-				!conversationTitle(conversation).toLowerCase().includes(query)
-			)
-				continue;
+			if (query && !hasWords(conversationTitle(conversation), query)) continue;
 			extras.set(conversation.id, conversation);
 			byId.set(conversation.id, conversation);
 		}

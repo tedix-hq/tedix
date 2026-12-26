@@ -4,6 +4,8 @@ import type { ComponentType } from "react";
 // Other resource groups remain bounded; workspace search loads every page.
 export const PALETTE_LIST_LIMIT = 12;
 export const PALETTE_RUNS_LIMIT = 8;
+// The Chat page searches in pages of the same size.
+export const PALETTE_CHAT_LIMIT = 50;
 // How many recently opened workspaces lead the list before anything is typed.
 export const PALETTE_RECENT_LIMIT = 5;
 

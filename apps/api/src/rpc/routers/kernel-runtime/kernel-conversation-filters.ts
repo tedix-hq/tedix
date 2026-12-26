@@ -1,5 +1,6 @@
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { nonNullRecord } from "../kernel/runtime-shared";
 
@@ -35,12 +36,9 @@ export function kernelConversationMatchesInput(
 		return false;
 	if (input.channel && conversation.channel !== input.channel) return false;
 	if (input.search) {
-		const q = input.search.toLowerCase();
-		const title = conversation.title ?? "";
-		return (
-			conversation.id.toLowerCase().includes(q) ||
-			title.toLowerCase().includes(q) ||
-			(conversation.channel?.toLowerCase().includes(q) ?? false)
+		const typed = input.search;
+		return [conversation.id, conversation.title, conversation.channel].some(
+			(text) => hasWords(text ?? "", typed),
 		);
 	}
 	return true;

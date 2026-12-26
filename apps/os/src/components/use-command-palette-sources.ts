@@ -2,9 +2,11 @@ import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
+	PALETTE_CHAT_LIMIT,
 	PALETTE_LIST_LIMIT,
 	PALETTE_RUNS_LIMIT,
 } from "@/components/os-command-palette-search";
+import { osQuery } from "@/lib/os-query-options";
 import { appListQueryOptions } from "@/lib/query-options/apps";
 import {
 	skillCatalogQueryOptions,
@@ -68,6 +70,8 @@ export function useCommandPaletteSources({
 	const lookupReady = open && !!lookupText && lookupText === debouncedLookup;
 	const canSearchWork = !!lookupText && lookupText.length <= 200;
 	const canSearchTerms = canSearchWork && lookupText.split(" ").length <= 12;
+	// One or two letters occur in almost every message.
+	const canSearchChats = canSearchWork && lookupText.length >= 3;
 	const searchingFiles = lookupReady && canSearchWork;
 	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	const workspaces = useInfiniteQuery({
@@ -106,6 +110,25 @@ export function useCommandPaletteSources({
 	const tedis = useQuery({
 		...tediRosterQueryOptions(PALETTE_LIST_LIMIT, { search: lookupText }),
 		enabled: lookupReady && canSearchTerms,
+	});
+	// Chats in workspaces, by title.
+	const recentChats = useQuery({
+		...osQuery.workspaceUnread.recentChats.queryOptions({
+			input: { limit: 100 },
+		}),
+		enabled: open,
+		staleTime: 30_000,
+	});
+	// Other chats, by title and by what was said in them.
+	const chats = useQuery({
+		...osQuery.kernelRuntime.listConversations.queryOptions({
+			input: {
+				search: lookupText,
+				limit: PALETTE_CHAT_LIMIT,
+				excludeAutomated: true,
+			},
+		}),
+		enabled: lookupReady && canSearchChats,
 	});
 	const installedApps = useQuery({
 		...workspaceAppSearchQueryOptions(lookupText, PALETTE_LIST_LIMIT),
@@ -172,6 +195,10 @@ export function useCommandPaletteSources({
 			: []),
 		{ label: "Skills", query: skills },
 		{ label: "Recent runs", query: runs },
+		{ label: "Recent chats", query: recentChats },
+		...(lookupReady && canSearchChats
+			? [{ label: "Chats", query: chats }]
+			: []),
 		...(lookupReady && canSearchWork
 			? [{ label: "Work Items", query: workTitles }]
 			: []),
@@ -223,6 +250,9 @@ export function useCommandPaletteSources({
 		lookupReady,
 		canSearchWork,
 		canSearchTerms,
+		canSearchChats,
+		chats,
+		recentChats,
 		isWorkId,
 		workspaces,
 		outputs,
