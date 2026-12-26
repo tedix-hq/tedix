@@ -162,7 +162,20 @@ try {
 	const stage = packageScratch("local", output);
 	try {
 		const partial = join(stage.path, "local-workspace.tar.gz");
-		run("/usr/bin/tar", ["-czf", partial, "-C", runtime, "."]);
+		// Only type checkers and debuggers read these. They are a third of the
+		// files, and the first unpack on a customer's Mac takes about as long as
+		// there are files to create.
+		run("/usr/bin/tar", [
+			"-czf",
+			partial,
+			...["d.ts", "d.mts", "d.cts", "map"].flatMap((type) => [
+				"--exclude",
+				`*node_modules/*.${type}`,
+			]),
+			"-C",
+			runtime,
+			".",
+		]);
 		renameSync(partial, archive);
 	} finally {
 		stage.cleanup();
