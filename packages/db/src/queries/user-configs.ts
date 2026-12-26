@@ -78,6 +78,8 @@ export function buildUpsertUserConfigStatement(
 	valueOnConflict:
 		| Record<string, JsonValue>
 		| ReturnType<typeof sql> = input.value,
+	/** Leave an existing row alone unless this holds. */
+	updateWhen?: ReturnType<typeof sql>,
 ) {
 	const now = new Date().toISOString();
 	return db
@@ -99,6 +101,7 @@ export function buildUpsertUserConfigStatement(
 				revision: sql`${userConfigs.revision} + 1`,
 				updatedAt: now,
 			},
+			setWhere: updateWhen,
 		});
 }
 

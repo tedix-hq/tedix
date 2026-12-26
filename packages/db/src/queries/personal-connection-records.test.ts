@@ -1,10 +1,17 @@
 import { expect, it } from "vite-plus/test";
-import { userConfigs } from "../schema-pg/core";
+import {
+	connectionInstances,
+	organizationMembers,
+	userConfigs,
+} from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	createPersonalConnections,
+	listPeopleDueForAccountCheck,
+	readPersonalAccountProblems,
 	readPersonalConnections,
+	recordPersonalAccountChecks,
 	updatePersonalConnections,
 } from "./personal-connection-records";
 
@@ -30,6 +37,85 @@ it("keeps one person's unnamed sign-ins without a partial first record", async (
 		expect(await readPersonalConnections(db, "user-2")).toEqual(
 			new Set(["github"]),
 		);
+	} finally {
+		await close();
+	}
+});
+
+it("keeps each account's last problem until a check or a reconnect clears it", async () => {
+	const { db, engine, close } = await createPGliteFacade();
+	try {
+		await engine.exec(
+			"CREATE TABLE organizations (id text PRIMARY KEY); INSERT INTO organizations SELECT 'org-' || n FROM generate_series(1, 5) n",
+		);
+		for (const table of [userConfigs, organizationMembers, connectionInstances])
+			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
+		const problems = async (userId: string) =>
+			Object.fromEntries((await readPersonalAccountProblems(db, userId)) ?? []);
+		await recordPersonalAccountChecks(db, "user-1", new Map([["a", null]]));
+		expect(await readPersonalAccountProblems(db, "user-1")).toBeNull();
+
+		await recordPersonalAccountChecks(
+			db,
+			"user-1",
+			new Map([
+				["github", "expired"],
+				["work-account", "missing"],
+				["notion", null],
+			]),
+		);
+		// An account nobody could check keeps its state; others are independent.
+		await recordPersonalAccountChecks(
+			db,
+			"user-1",
+			new Map([
+				["work-account", null],
+				["notion", "expired"],
+			]),
+		);
+		expect(await problems("user-1")).toEqual({
+			github: "expired",
+			notion: "expired",
+		});
+		await updatePersonalConnections(db, "user-1", { connected: ["github"] });
+		expect(await problems("user-1")).toEqual({ notion: "expired" });
+		expect(await problems("user-2")).toEqual({});
+
+		for (const [id, userId, status] of [
+			["1", "user-1", "active"],
+			["2", "user-1", "active"],
+			["3", "user-2", "active"],
+			["4", "user-3", "active"],
+			["5", "pending:5", "invited"],
+		] as const)
+			await db.insert(organizationMembers).values({
+				id,
+				organizationId: `org-${id}`,
+				descopeUserId: userId,
+				email: `${id}@example.com`,
+				status,
+			});
+		const due = async (dueAt: string) =>
+			(await listPeopleDueForAccountCheck(db, dueAt, 10)).map((person) => [
+				person.userId,
+				person.checkedBefore,
+			]);
+		expect(await due("2026-01-02")).toEqual([
+			["user-1", false],
+			["user-2", false],
+			["user-3", false],
+		]);
+		await recordPersonalAccountChecks(db, "user-1", new Map(), "2026-01-01T06");
+		await recordPersonalAccountChecks(db, "user-2", new Map(), "2026-01-01T05");
+		await recordPersonalAccountChecks(db, "user-3", new Map(), "2026-01-01T04");
+		expect(await problems("user-1")).toEqual({ notion: "expired" });
+		await createPersonalConnections(db, "user-2", ["github"]);
+		// user-3 has no account left to check.
+		expect(await due("2026-01-02")).toEqual([
+			["user-2", true],
+			["user-1", true],
+		]);
+		expect(await due("2026-01-01T05")).toEqual([]);
 	} finally {
 		await close();
 	}

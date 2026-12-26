@@ -38,6 +38,7 @@ import {
 	assertNamedOrganizationAccount,
 	resolveNamedCredential,
 } from "./named-credential-resolution";
+import { noteExpiredPersonalAccount } from "./personal-account-problems";
 
 export const connectionsOs =
 	implement(connectionsContract).$context<BaseContext>();
@@ -176,12 +177,19 @@ export async function resolveCredentialChain(
 		);
 	}
 	const { token, selectedCredential } = selected;
-	if (token.reconnectNeeded || !token.accessToken)
+	if (token.reconnectNeeded || !token.accessToken) {
+		if (selectedCredential.scope === "user")
+			await noteExpiredPersonalAccount(context, {
+				userId: selectedCredential.userId,
+				providerId: selectedCredential.providerId,
+				tokenId: token.id,
+			});
 		throw createReasonedError(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
 			"reconnect_needed",
 			`Reconnect ${args.providerId} in ${selectedCredential.scope === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
 		);
+	}
 	const expiresAt =
 		typeof token.expiresAt === "number" && token.expiresAt > 0
 			? token.expiresAt

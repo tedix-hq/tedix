@@ -95,10 +95,13 @@ export function OsShell({
 	workspaceContent?: ReactNode;
 }) {
 	const profile = useQuery(userProfileQueryOptions());
+	// The problems recorded by earlier checks: asking the sign-in provider about
+	// every account here would do so on each page load and window focus.
 	const attentionQuery = useQuery({
 		...connectionsOverviewQueryOptions({
 			scope: "my_accounts",
 			status: "attention",
+			accountChecks: "later",
 			limit: 100,
 		}),
 		refetchOnWindowFocus: "always",
@@ -107,17 +110,12 @@ export function OsShell({
 	const personalAttention = attentionQuery.data;
 	const expiredAccounts = useRef<Set<string> | undefined>(undefined);
 	useEffect(() => {
-		// The first fresh snapshot establishes the baseline. An incomplete read
-		// must not turn an unverified account into a new expiry on the next focus.
-		if (
-			!attentionQuery.isFetchedAfterMount ||
-			!personalAttention?.verificationComplete
-		)
-			return;
+		// The first fresh snapshot establishes the baseline.
+		if (!attentionQuery.isFetchedAfterMount || !personalAttention) return;
 		const previous = expiredAccounts.current;
 		const next = new Set(
 			personalAttention.rows
-				.filter((row) => row.accountState === "expired")
+				.filter((row) => row.recordedState === "expired")
 				.map((row) =>
 					JSON.stringify([row.provider.appId, row.connectionInstanceId]),
 				),
@@ -144,7 +142,7 @@ export function OsShell({
 		}, []),
 	);
 	const attentionAccount =
-		personalAttention?.rows.find((row) => row.accountState === "expired") ??
+		personalAttention?.rows.find((row) => row.recordedState === "expired") ??
 		personalAttention?.rows[0];
 	const connectionsAttention =
 		personalAttention && attentionAccount

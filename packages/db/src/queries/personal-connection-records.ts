@@ -1,8 +1,16 @@
 import { and, eq, sql } from "drizzle-orm";
 import { jsonParameter, jsonRead, pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { userConfigs } from "../schema-pg/core";
-import { getUserConfig, putUserConfig } from "./user-configs";
+import {
+	connectionInstances,
+	organizationMembers,
+	userConfigs,
+} from "../schema-pg/core";
+import {
+	buildUpsertUserConfigStatement,
+	getUserConfig,
+	putUserConfig,
+} from "./user-configs";
 
 /**
  * Providers a person was signed in to without a named account when last seen.
@@ -47,7 +55,10 @@ export async function createPersonalConnections(
 	});
 }
 
-/** Apply changes to an existing record; a partial one would hide accounts. */
+/**
+ * Apply changes to an existing record; a partial one would hide accounts. A
+ * changed account also loses the problem its last check found.
+ */
 export async function updatePersonalConnections(
 	db: DbQueryClient,
 	userId: string,
@@ -74,4 +85,133 @@ export async function updatePersonalConnections(
 				eq(userConfigs.key, key),
 			),
 		);
+	await recordPersonalAccountChecks(
+		db,
+		userId,
+		new Map(changed.map((entry) => [entry, null])),
+	);
+}
+
+/** What the last check found wrong with an account that was connected. */
+export type PersonalAccountProblem = "missing" | "expired";
+
+/**
+ * Accounts that need the person's attention, so pages can say so without
+ * asking the sign-in provider. A named account is kept under its own ID, an
+ * unnamed one under its entry above.
+ */
+const problemsKey = (userId: string) => ({
+	userId,
+	namespace: "connections.problems",
+	key: "account",
+});
+
+/** Null until something was recorded for this person. */
+export async function readPersonalAccountProblems(
+	db: DbQueryClient,
+	userId: string,
+): Promise<Map<string, PersonalAccountProblem> | null> {
+	const row = await getUserConfig(db, problemsKey(userId));
+	return row
+		? new Map(
+				Object.entries(
+					row.value.accounts as Record<string, PersonalAccountProblem>,
+				),
+			)
+		: null;
+}
+
+/**
+ * Save the outcome of a check per account; null means no problem. Leave out an
+ * account whose check failed, so it keeps its last known state. `checkedAt`
+ * marks a check of all the person's accounts.
+ */
+export async function recordPersonalAccountChecks(
+	db: DbQueryClient,
+	userId: string,
+	checked: ReadonlyMap<string, PersonalAccountProblem | null>,
+	checkedAt?: string,
+) {
+	if (!checked.size && !checkedAt) return;
+	const problems = Object.fromEntries(
+		[...checked].flatMap(([account, problem]) =>
+			problem ? [[account, problem]] : [],
+		),
+	);
+	const stored = jsonRead(userConfigs.value, ["accounts"], "json");
+	const next = sql`((${stored}) - ${pgTextArray([...checked.keys()])}::text[]) || ${jsonParameter(problems)}`;
+	const value = sql`${userConfigs.value} || jsonb_build_object('accounts', ${next}) || ${jsonParameter(checkedAt ? { checkedAt } : {})}`;
+	const changed = checkedAt
+		? undefined
+		: sql`(${stored}) IS DISTINCT FROM (${next})`;
+	const key = problemsKey(userId);
+	if (!checkedAt && !Object.keys(problems).length) {
+		// Nothing to report, so a person without a record needs none.
+		await db
+			.update(userConfigs)
+			.set({
+				value,
+				revision: sql`${userConfigs.revision} + 1`,
+				updatedAt: new Date().toISOString(),
+			})
+			.where(
+				and(
+					eq(userConfigs.userId, userId),
+					eq(userConfigs.namespace, key.namespace),
+					eq(userConfigs.key, key.key),
+					changed,
+				),
+			);
+		return;
+	}
+	await buildUpsertUserConfigStatement(
+		db,
+		{
+			...key,
+			value: { accounts: problems, ...(checkedAt ? { checkedAt } : {}) },
+		},
+		value,
+		changed,
+	);
+}
+
+/**
+ * Members whose accounts were not all checked since `dueAt`: people never
+ * checked first, then the longest ago. Someone already checked who has no
+ * account is left out.
+ */
+export async function listPeopleDueForAccountCheck(
+	db: DbQueryClient,
+	dueAt: string,
+	limit: number,
+): Promise<{ userId: string; checkedBefore: boolean }[]> {
+	const rows = await db.all<{ userId: string; checkedAt: string | null }>(sql`
+		SELECT person.user_id AS "userId", problems.value ->> 'checkedAt' AS "checkedAt"
+		FROM (
+			SELECT DISTINCT ${organizationMembers.descopeUserId} AS user_id
+			FROM ${organizationMembers}
+			WHERE ${organizationMembers.status} = 'active' AND ${organizationMembers.kind} = 'human'
+		) person
+		LEFT JOIN user_configs problems ON problems.user_id = person.user_id
+			AND problems.namespace = ${problemsKey("").namespace} AND problems.key = ${problemsKey("").key}
+		LEFT JOIN user_configs unnamed ON unnamed.user_id = person.user_id
+			AND unnamed.namespace = ${recordKey("").namespace} AND unnamed.key = ${recordKey("").key}
+		WHERE problems.value ->> 'checkedAt' IS NULL
+			OR (problems.value ->> 'checkedAt' < ${dueAt} AND (
+				problems.value -> 'accounts' <> '{}'::jsonb
+				OR unnamed.value -> 'entries' <> '[]'::jsonb
+				OR EXISTS (
+					SELECT 1 FROM ${connectionInstances}
+					WHERE ${connectionInstances.ownerUserId} = person.user_id
+						AND ${connectionInstances.organizationId} IS NULL
+						AND ${connectionInstances.tokenIds} <> '[]'::jsonb
+				)
+			))
+		ORDER BY problems.value ->> 'checkedAt' NULLS FIRST, person.user_id
+		LIMIT ${limit}
+	`);
+	return rows.map(({ userId, checkedAt }) => ({
+		userId,
+		checkedBefore: checkedAt !== null,
+	}));
 }

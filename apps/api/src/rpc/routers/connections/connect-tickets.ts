@@ -33,6 +33,7 @@ import {
 import { requireOrgId } from "../../org-scope";
 import { authedOs } from "./policy-resolution";
 import { requireUserId } from "./connection-tenant-resolution";
+import { saveNamedChecks } from "./personal-account-problems";
 
 /** Long enough for a provider consent round trip, short enough to bound replay. */
 export const CONNECT_TICKET_TTL_MS = 10 * 60 * 1000;
@@ -243,6 +244,12 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 		});
 		if (!grants.length)
 			throw namedGrantConflict(result.scope, "grant_write_rejected");
+		if (redeemed.scope === "user")
+			await saveNamedChecks(
+				context,
+				userId,
+				new Map([[instance.id, "present"]]),
+			);
 		return { ...result, recorded: true };
 	});
 

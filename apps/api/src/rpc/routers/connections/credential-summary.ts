@@ -4,6 +4,7 @@ import {
 	isMissingToken,
 	isNamedConnectionExternalIdentifier,
 } from "@tedix/auth/connection-token-errors";
+import type { ConnectionToken } from "@tedix/auth/connections";
 
 export type CredentialResponse = {
 	ok: boolean;
@@ -76,4 +77,21 @@ export function summarizeCredential(
 		expiresAt,
 		scopes: response.data.scopes ?? [],
 	};
+}
+
+/** The same summary for a token that was already read; null means none is stored. */
+export function summarizeToken(
+	token: ConnectionToken | null,
+): ReturnType<typeof summarizeCredential> {
+	return token
+		? summarizeCredential({
+				ok: true,
+				data: {
+					accessToken: token.accessToken,
+					accessTokenExpiry: token.expiresAt,
+					reconnectNeeded: token.reconnectNeeded,
+					scopes: token.scopes,
+				},
+			})
+		: { state: "missing", expiresAt: null, scopes: [] };
 }

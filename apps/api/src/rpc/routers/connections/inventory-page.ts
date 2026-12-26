@@ -57,14 +57,21 @@ export async function assembleInventoryPage(
 		}))
 		.filter(
 			(row) =>
-				(!myAccounts || Boolean(row.connectionInstanceId || row.connection)) &&
+				(!myAccounts ||
+					Boolean(
+						row.connectionInstanceId ||
+						row.connection ||
+						row.hasStoredGrant ||
+						row.recordedState,
+					)) &&
 				`${row.provider.name} ${row.instanceLabel ?? ""}`
 					.toLowerCase()
 					.includes(input.q.toLowerCase()) &&
 				(input.status === "all" ||
 					(input.status === "attention" &&
 						(row.accountState === "missing" ||
-							row.accountState === "expired")) ||
+							row.accountState === "expired" ||
+							row.recordedState !== undefined)) ||
 					(input.status === "unchecked" &&
 						(row.accountState === "restricted" ||
 							row.accountState === "unknown")) ||

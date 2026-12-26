@@ -13,6 +13,7 @@ import {
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { readPersonalAccountProblems } from "@tedix/db/queries/personal-connection-records";
 import {
 	getDescopeManagement,
 	isLocalWithoutDescope,
@@ -50,24 +51,27 @@ export async function readConnectionsOverview(
 		input.scope === "organization" ? undefined : requireUserId(context);
 	const scope = userId ? "user" : "tenant";
 	const descope = !isLocalWithoutDescope(context.env);
+	const check = input.accountChecks !== "later";
 	const referencesRead = collectReferencedProviders(context.db, organizationId);
 	const templatesRead = listConnectionProviders(context.db);
-	const [catalog, references, org, templates, instances] = await Promise.all([
-		descope
-			? readConnectionProviders(context, {
-					forDisplay: input.accountChecks === "later",
-					references: referencesRead,
-					templates: templatesRead,
-				})
-			: { data: [] },
-		referencesRead,
-		getOrganizationById(context.db, organizationId),
-		templatesRead,
-		listConnectionInstances(
-			context.db,
-			userId ? { userId } : { organizationId },
-		),
-	]);
+	const [catalog, references, org, templates, instances, problems] =
+		await Promise.all([
+			descope
+				? readConnectionProviders(context, {
+						forDisplay: !check,
+						references: referencesRead,
+						templates: templatesRead,
+					})
+				: { data: [] },
+			referencesRead,
+			getOrganizationById(context.db, organizationId),
+			templatesRead,
+			listConnectionInstances(
+				context.db,
+				userId ? { userId } : { organizationId },
+			),
+			!check && userId ? readPersonalAccountProblems(context.db, userId) : null,
+		]);
 	const { byDescopeAppId: templateByAppId } =
 		buildConnectionProviderMaps(templates);
 	const client = descope ? getDescopeManagement(context.env, true) : null;
@@ -83,7 +87,6 @@ export async function readConnectionsOverview(
 				provider.supportedScopes.includes(scope),
 		);
 	const tenantId = org?.descopeTenantId;
-	const check = input.accountChecks !== "later";
 	const { defaultRows, defaultTokenIds } = await readDefaultInventoryAccounts(
 		context,
 		{
@@ -97,6 +100,9 @@ export async function readConnectionsOverview(
 			providerId: input.providerId,
 			providerIds,
 			check,
+			// Accounts with a recorded problem are enough for this list.
+			readRecord: check || input.status !== "attention",
+			problems,
 			everyProvider:
 				!input.providerId && !input.providerTemplateId && !providerIds,
 		},
@@ -131,6 +137,7 @@ export async function readConnectionsOverview(
 		templateByAppId,
 		appPin,
 		check,
+		problems,
 	});
 	const namedProviders = new Set(
 		instances.map((instance) => instance.providerId),
@@ -153,8 +160,9 @@ export async function readConnectionsOverview(
 		check || scope === "tenant"
 			? defaultRows
 			: defaultRows.filter(
-					({ provider, hasStoredGrant }) =>
+					({ provider, hasStoredGrant, recordedState }) =>
 						!namedProviders.has(provider.appId) ||
+						recordedState !== undefined ||
 						(hasStoredGrant && !connectedNamedProviders.has(provider.appId)),
 				);
 	const accounts = foldDefaultAccounts([...listedDefaults, ...namedRows], {

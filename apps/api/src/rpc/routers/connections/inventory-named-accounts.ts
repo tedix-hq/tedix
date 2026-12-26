@@ -2,11 +2,13 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import type { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import type { buildConnectionProviderMaps } from "@tedix/db/queries/connection-providers";
+import type { PersonalAccountProblem } from "@tedix/db/queries/personal-connection-records";
 import { resolveConnectionAccessCheck } from "../../../services/connection-access-check";
 import type { BaseContext } from "../../orpc";
 import { fetchNamedConnection } from "./connection-candidates";
-import { summarizeCredential } from "./credential-summary";
+import { summarizeToken } from "./credential-summary";
 import type { AppPin, InventoryAccount } from "./inventory-accounts";
+import { saveNamedChecks } from "./personal-account-problems";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import type { ReferencedProviders } from "./provider-credential-profiles";
 import { mapConnectionRecord } from "./url-and-scopes";
@@ -24,6 +26,7 @@ export async function readNamedInventoryAccounts(
 		templateByAppId,
 		appPin,
 		check,
+		problems,
 	}: {
 		organizationId: string;
 		userId: string | undefined;
@@ -38,10 +41,13 @@ export async function readNamedInventoryAccounts(
 		appPin: (appId: string) => Promise<AppPin>;
 		/** False lists the accounts as unknown without asking Descope. */
 		check: boolean;
+		/** What the last checks of the person's accounts found. */
+		problems: ReadonlyMap<string, PersonalAccountProblem> | null;
 	},
 ): Promise<InventoryAccount[]> {
 	const scope = userId ? "user" : "tenant";
 	const rows: InventoryAccount[] = [];
+	const checked = new Map<string, InventoryAccount["accountState"]>();
 	let instanceCursor = 0;
 	await Promise.all(
 		Array.from({ length: Math.min(6, instances.length) }, async () => {
@@ -52,7 +58,7 @@ export async function readNamedInventoryAccounts(
 					(provider) => provider.appId === instance.providerId,
 				);
 				if (!provider) continue;
-				let credential: ReturnType<typeof summarizeCredential> = {
+				let credential: ReturnType<typeof summarizeToken> = {
 					state: "unknown",
 					expiresAt: null,
 					scopes: [],
@@ -70,17 +76,7 @@ export async function readNamedInventoryAccounts(
 							undefined,
 							"inventory",
 						);
-						credential = token
-							? summarizeCredential({
-									ok: true,
-									data: {
-										accessToken: token.accessToken,
-										accessTokenExpiry: token.expiresAt,
-										reconnectNeeded: token.reconnectNeeded,
-										scopes: token.scopes,
-									},
-								})
-							: { state: "missing", expiresAt: null, scopes: [] };
+						credential = summarizeToken(token);
 						if (token && credential.state === "present")
 							accountEmail = await readGoogleAccountEmail(
 								token.accessToken,
@@ -89,6 +85,14 @@ export async function readNamedInventoryAccounts(
 					} catch {
 						// Leaves the row "unknown"; isInventoryVerified reports it.
 					}
+				checked.set(instance.id, credential.state);
+				// A personal account without a grant is missing without any check.
+				const recordedState =
+					check || !userId
+						? undefined
+						: instance.tokenIds.length
+							? problems?.get(instance.id)
+							: "missing";
 				const appReferences: ConnectionInventoryRow["references"] = [];
 				const bindingTargets: ConnectionInventoryRow["references"] = [];
 				for (const reference of references.references.get(provider.appId) ??
@@ -114,6 +118,7 @@ export async function readNamedInventoryAccounts(
 					accountEmail,
 					isDefault: false,
 					accountState: credential.state,
+					...(recordedState && { recordedState }),
 					connection:
 						credential.state === "present" || credential.state === "expired"
 							? mapConnectionRecord({
@@ -153,5 +158,6 @@ export async function readNamedInventoryAccounts(
 			}
 		}),
 	);
+	if (check && userId) await saveNamedChecks(context, userId, checked);
 	return rows;
 }

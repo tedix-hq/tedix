@@ -17,6 +17,7 @@ import { apiKeyContext, userContext } from "../../test-context";
 import { readConnectionProviders } from "./provider-read";
 import { getConnectionsOverview } from "./inventory";
 import { foldDefaultAccounts } from "./inventory-accounts";
+import { checkPersonalAccounts } from "./personal-account-problems";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import { readConnectionsOverview } from "./read-connections-overview";
 
@@ -30,6 +31,8 @@ const mocks = vi.hoisted(() => ({
 	personalRecord: vi.fn(),
 	createPersonal: vi.fn(),
 	updatePersonal: vi.fn(),
+	problems: vi.fn(),
+	recordChecks: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -83,6 +86,8 @@ vi.mock("@tedix/db/queries/personal-connection-records", async (original) => ({
 	readPersonalConnections: mocks.personalRecord,
 	createPersonalConnections: mocks.createPersonal,
 	updatePersonalConnections: mocks.updatePersonal,
+	readPersonalAccountProblems: mocks.problems,
+	recordPersonalAccountChecks: mocks.recordChecks,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/app-records")>()),
@@ -163,6 +168,7 @@ beforeEach(() => {
 	mocks.instances.mockResolvedValue([]);
 	mocks.recorded.mockResolvedValue(null);
 	mocks.personalRecord.mockResolvedValue(new Set());
+	mocks.problems.mockResolvedValue(null);
 	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
@@ -460,6 +466,72 @@ it("corrects the personal record after a check, per organization for API keys", 
 		connected: ["org-1:unused"],
 		disconnected: [],
 	});
+});
+
+it("lists an expired personal account beside a working one without a check", async () => {
+	const context = userContext({
+		userId: "user-1",
+		permissions: ["apps:read"],
+	});
+	const attention = async () => {
+		const page = await readConnectionsOverview(
+			context,
+			ConnectionInventoryInputSchema.parse({
+				scope: "my_accounts",
+				status: "attention",
+				accountChecks: "later",
+			}),
+		);
+		return page.rows.map((row) => [row.provider.appId, row.recordedState]);
+	};
+	mocks.personalRecord.mockResolvedValue(null);
+	expect(await attention()).toEqual([]);
+	mocks.problems.mockResolvedValue(new Map([["unused", "expired"]]));
+	expect(await attention()).toEqual([["unused", "expired"]]);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+	expect(mocks.connectedApps).not.toHaveBeenCalled();
+});
+
+it("records which personal accounts expired, on a page's check and on the hourly one", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	const expired = { id: "old", accessToken: "x", accessTokenExpiry: "1000" };
+	mocks.fetchToken.mockImplementation(async (appId: string) =>
+		appId === "present"
+			? { ok: true, data: { id: "vault", accessToken: "fictional" } }
+			: { ok: true, data: expired },
+	);
+	await inventory(context, "personal");
+	const outcome = new Map([
+		["present", null],
+		["unused", "expired"],
+	]);
+	expect(mocks.recordChecks).toHaveBeenCalledWith(
+		context.db,
+		"user-1",
+		outcome,
+	);
+
+	// The hourly check asks about the recorded accounts, and keeps the state of
+	// an account whose check failed.
+	mocks.recordChecks.mockClear();
+	mocks.fetchToken.mockClear();
+	mocks.personalRecord.mockResolvedValue(new Set(["present", "org-1:key"]));
+	mocks.problems.mockResolvedValue(new Map([["unused", "expired"]]));
+	await checkPersonalAccounts(context, "user-1", undefined, "2026-01-01");
+	expect(mocks.fetchToken).toHaveBeenCalledTimes(2);
+	expect(mocks.recordChecks.mock.calls.map(([, , checked]) => checked)).toEqual(
+		[outcome, new Map(), new Map()],
+	);
+	expect(mocks.recordChecks).toHaveBeenLastCalledWith(
+		context.db,
+		"user-1",
+		new Map(),
+		"2026-01-01",
+	);
+	mocks.recordChecks.mockClear();
+	mocks.fetchToken.mockResolvedValue({ ok: false, code: 500 });
+	await checkPersonalAccounts(context, "user-1", undefined, "2026-01-01");
+	expect(mocks.recordChecks.mock.calls[0]?.[2]).toEqual(new Map());
 });
 
 it("lists shared accounts from the record and keeps it when a check fails", async () => {

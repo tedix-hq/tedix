@@ -57,7 +57,7 @@ export const ConnectionInventoryInputSchema = z
 			.enum(["now", "later"])
 			.optional()
 			.describe(
-				"Accounts are checked now unless this says later. later: list the recorded accounts and those apps need without checking any of them, so each accountState is unknown. Use it to show a list while the full read runs.",
+				"Accounts are checked now unless this says later. later: list the recorded accounts and those apps need without checking any of them, so each accountState is unknown. Use it to show a list while the full read runs, or with status attention to list the personal accounts whose last check found a problem (recordedState).",
 			),
 		limit: z.number().int().min(1).max(100).default(50),
 		offset: z.number().int().min(0).default(0),
@@ -101,6 +101,12 @@ export const ConnectionInventoryRowSchema = z.object({
 	allowedResources: ConnectionAllowedResourcesSchema.nullable().optional(),
 	scope: z.enum(["tenant", "user"]),
 	accountState: ConnectionAccountStateSchema,
+	recordedState: z
+		.enum(["missing", "expired"])
+		.optional()
+		.describe(
+			"With accountChecks later, the problem Tedix last recorded for this personal account. It can be hours old; absent means no problem was recorded.",
+		),
 	accountLabel: z
 		.string()
 		.nullable()
