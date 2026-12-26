@@ -31,6 +31,7 @@ import { DEFAULT_OS_ORIGIN } from "./os-config";
 import {
 	isMultiOrganizationMcpUrl,
 	isTedixHostedMcpUrl,
+	leftOutPermissionsNotice,
 	minimalScopeProfileFor,
 	OAuthConsentRequiredError,
 	selectConnectConsentRequestScope,
@@ -127,17 +128,23 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 							options.fetchFn,
 						)
 					).scopes_supported;
+			const chosen =
+				!options.scope && this.#options.requestedScopes
+					? selectRequestedOAuthScope(
+							supportedScopes,
+							this.#options.requestedScopes,
+						)
+					: undefined;
+			if (chosen?.leftOut.length)
+				console.error(leftOutPermissionsNotice(chosen.leftOut));
 			const scope = options.scope
 				? selectInteractiveOAuthChallengeScope(
 						this.#tokens?.scope,
 						options.scope,
 						this.#scopeProfile,
 					)
-				: this.#options.requestedScopes
-					? selectRequestedOAuthScope(
-							supportedScopes,
-							this.#options.requestedScopes,
-						)
+				: chosen
+					? chosen.scope
 					: this.#options.offerConsentChoices &&
 						  isMultiOrganizationMcpUrl(this.#options.mcpUrl)
 						? selectConnectConsentRequestScope(

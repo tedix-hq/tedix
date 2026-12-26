@@ -14,6 +14,7 @@ import {
 	WorkspaceOAuthProvider,
 } from "./oauth-provider";
 import { TedixHomeClient } from "./home-client";
+import { selectRequestedOAuthScope } from "./oauth-scope-selection";
 import { refreshStoredSession } from "./stored-session-refresh";
 
 isolateRenewalTests();
@@ -236,5 +237,24 @@ describe("proactive session refresh", () => {
 		} finally {
 			lock.mockRestore();
 		}
+	});
+});
+
+describe("chosen sign-in permissions", () => {
+	test("leaves out what the organization does not offer and adds nothing", () => {
+		const offered = ["mcp:work.read", "mcp:work.write", "offline_access"];
+		expect(
+			selectRequestedOAuthScope(offered, [
+				"mcp:work.read",
+				"connections.read",
+				"connections.execute",
+			]),
+		).toEqual({
+			scope: "mcp:work.read offline_access",
+			leftOut: ["connections.read", "connections.execute"],
+		});
+		expect(() =>
+			selectRequestedOAuthScope(offered, ["connections.execute"]),
+		).toThrow("offers none of the permissions you chose");
 	});
 });

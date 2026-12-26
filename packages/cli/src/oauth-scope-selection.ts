@@ -91,34 +91,58 @@ export function selectInteractiveOAuthScope(
 	return scopes.join(" ");
 }
 
-/** Exact scope choices are made before Descope creates its consent transaction. */
+/** What a person reads for a permission the organization does not offer. */
+function permissionInWords(scope: string): string {
+	const named: Record<string, string> = {
+		"connections.read": "reading from connected apps",
+		"connections.execute": "running tasks in connected apps",
+		"connections.admin": "managing connected apps",
+		"platform:admin": "platform administration",
+	};
+	return `${named[scope] ?? scope.replace(/^mcp:/, "")} (${scope})`;
+}
+
+/** Tells the person which chosen permissions this sign-in goes on without. */
+export function leftOutPermissionsNotice(leftOut: readonly string[]): string {
+	return `This organization does not offer ${leftOut.map(permissionInWords).join(", ")}. The sign-in continues without ${leftOut.length === 1 ? "it" : "them"}.`;
+}
+
+/**
+ * Exact scope choices are made before Descope creates its consent transaction.
+ * A chosen permission the organization's gateway does not list is left out and
+ * returned in `leftOut`, so the person can be told. Nothing is ever added.
+ */
 export function selectRequestedOAuthScope(
 	supportedScopes: readonly string[] | undefined,
 	requestedScopes: readonly string[],
-): string {
+): { scope: string; leftOut: string[] } {
 	const supported = new Set(supportedScopes ?? []);
-	const requested = [...new Set(requestedScopes)];
-	if (requested.length === 0 || requested.length !== requestedScopes.length) {
+	const chosen = [...new Set(requestedScopes)];
+	if (chosen.length === 0 || chosen.length !== requestedScopes.length) {
 		throw new Error("Select at least one distinct OAuth permission.");
 	}
-	for (const scope of requested) {
+	for (const scope of chosen) {
 		if (
 			!/^(?:mcp:[a-z0-9_-]+\.(?:read|write|admin)|connections\.(?:read|execute|admin)|platform:admin)$/.test(
 				scope,
-			) ||
-			!supported.has(scope)
+			)
 		) {
-			throw new Error(
-				`The selected OAuth permission ${scope} is not supported by this MCP resource.`,
-			);
+			throw new Error(`${scope} is not a permission Tedix can ask for.`);
 		}
+	}
+	const requested = chosen.filter((scope) => supported.has(scope));
+	const leftOut = chosen.filter((scope) => !supported.has(scope));
+	if (requested.length === 0) {
+		throw new Error(
+			`This organization offers none of the permissions you chose: ${leftOut.map(permissionInWords).join(", ")}. Choose others and sign in again.`,
+		);
 	}
 	// Protocol scopes keep the refresh-backed CLI login usable. They grant no
 	// additional MCP tool authority and are included only when advertised.
 	for (const scope of CONSENT_PROTOCOL_SCOPES) {
 		if (supported.has(scope)) requested.push(scope);
 	}
-	return requested.join(" ");
+	return { scope: requested.join(" "), leftOut };
 }
 
 /**
@@ -135,7 +159,7 @@ export function selectConnectConsentRequestScope(
 		platformAdministration,
 	);
 	if (requested.length === 0) return CONNECT_CONSENT_PROTOCOL_SCOPES;
-	return selectRequestedOAuthScope(supportedScopes, requested);
+	return selectRequestedOAuthScope(supportedScopes, requested).scope;
 }
 
 /** Constrain an untrusted insufficient_scope challenge to the same consent
