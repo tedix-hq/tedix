@@ -27,7 +27,10 @@ vi.mock("@tedix/db/queries/tedi-runtime-bootstrap", () => ({
 }));
 
 import { handleInboundEmail } from "../src/email-ingress";
-import { INBOUND_TRUST_HEADER } from "../src/email-sender-policy";
+import {
+	INBOUND_TRUST_HEADER,
+	SIGN_IN_SENDER,
+} from "../src/email-sender-policy";
 
 /** The mocked core store reads its database from `DB`. */
 type EmailEnv = Parameters<typeof handleInboundEmail>[1] & { DB: D1Database };
@@ -255,7 +258,27 @@ describe("email() entrypoint", () => {
 		);
 	});
 
+	const sender = `${SIGN_IN_SENDER.localPart}@${SIGN_IN_SENDER.domain}`;
+	const verified = `Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=${SIGN_IN_SENDER.domain}`;
 	it.each([
+		{
+			name: "verified sign-in mail stays in the mailbox without waking the model",
+			raw: `${verified}\r\nFrom: Identity <${sender}>\r\n\r\nExample`,
+			arrange: () => {},
+			result: "skipped",
+		},
+		{
+			name: "the sign-in address lacks authentication",
+			raw: `From: ${sender}\r\nSubject: Authentication code\r\n\r\nExample`,
+			arrange: () => {},
+			result: "sdk_returned",
+		},
+		{
+			name: "another authenticated mailbox uses the same domain",
+			raw: `${verified}\r\nFrom: alerts@${SIGN_IN_SENDER.domain}\r\n\r\nExample`,
+			arrange: () => {},
+			result: "sdk_returned",
+		},
 		{
 			name: "auto-submitted mail never wakes the model",
 			raw: "Auto-Submitted: auto-replied\r\nFrom: ceo@tedix.tech\r\nSubject: Re: ping\r\n\r\npong",

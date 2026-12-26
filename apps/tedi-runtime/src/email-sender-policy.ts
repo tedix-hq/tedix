@@ -16,6 +16,28 @@ import type { EmailAuthResults } from "@tedix/api-contract/schemas/tedi-email";
 export const INBOUND_TRUST_HEADER = "x-tedix-inbound-trust";
 export type InboundTrust = "trusted" | "untrusted";
 
+// Platform identity provider configuration. Sign-in clients consume this
+// mailbox directly, even when the provider omits Auto-Submitted.
+export const SIGN_IN_SENDER = {
+	localPart: "noreply",
+	domain: "auth.descope.com",
+} as const;
+
+export function isSignInMail(
+	from: readonly string[] | undefined,
+	auth: EmailAuthResults | undefined,
+): boolean {
+	if (from?.length !== 1 || !auth) return false;
+	const { localPart, domain } = SIGN_IN_SENDER;
+	const value = from[0]!.trim().toLowerCase();
+	const address = /^[^<>,]*<([^<>]+)>$/.exec(value)?.[1] ?? value;
+	return (
+		address === `${localPart}@${domain}` &&
+		((auth.dmarc === "pass" && auth.dmarcDomain === domain) ||
+			(auth.dkim === "pass" && auth.dkimDomain === domain))
+	);
+}
+
 /** Only verdicts stamped by Cloudflare's own MX count. */
 const TRUSTED_AUTHSERV_ID = "mx.cloudflare.net";
 

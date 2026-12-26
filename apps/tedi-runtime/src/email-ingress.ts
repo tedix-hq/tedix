@@ -36,6 +36,7 @@ import {
 	stampInboundTrustOnHeaders,
 	stampInboundTrustOnRawBytes,
 	isAutoSubmittedEmail,
+	isSignInMail,
 } from "./email-sender-policy";
 
 interface Env extends CoreStoreEnv {
@@ -201,8 +202,9 @@ export async function handleInboundEmail(
 	// The slug names the R2 prefix and the DO route; delivery itself requires an
 	// active address row in apps/api (no implicit `{slug}@tedix.tech` fallback).
 	const slug = recipient.match(/^(.+)@tedix\.tech$/)?.[1];
+	const rawHeaders = parseRawPart(rawBody).headers;
 	const authResults = parseAuthenticationResults(
-		parseRawPart(rawBody).headers.get("authentication-results") ?? [],
+		rawHeaders.get("authentication-results") ?? [],
 	);
 	const storedObjects = await storeInboundEmailObjects(env.TEDI_STORAGE, {
 		slug: slug ?? recipient,
@@ -273,6 +275,7 @@ export async function handleInboundEmail(
 			slug &&
 			result.threadId &&
 			result.ingressDecision !== "quarantine" &&
+			!isSignInMail(rawHeaders.get("from"), authResults) &&
 			!isAutoSubmittedEmail(getMessageHeader)
 				? await maybeRouteToAgent(message, env, {
 						slug,
