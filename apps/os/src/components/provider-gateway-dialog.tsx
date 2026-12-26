@@ -208,7 +208,7 @@ export function ProviderGatewayDialog({
 										[
 											call.error ?? "The gateway refused the call.",
 											replacing ? "Your current key is unchanged." : null,
-											models.length
+											result.test.status !== "auth_failed" && models.length
 												? `The gateway lists ${models.slice(0, 3).join(", ")}${models.length > 3 ? ` and ${models.length - 3} more` : ""}.`
 												: null,
 											"Correct the details and try again.",

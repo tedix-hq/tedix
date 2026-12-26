@@ -5,6 +5,7 @@ export type GatewaySettings =
 
 /** What the gateway answered when Tedix listed its models and called one. */
 export type GatewayTest = {
+	status: string;
 	models: string[];
 	modelsError?: string;
 	call: { ok: boolean; model: string | null; error?: string };

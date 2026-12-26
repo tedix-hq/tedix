@@ -4,6 +4,7 @@ import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
 import type { ResidencyDestination } from "./data-residency";
+import { vendorMessage } from "./provider-key-test";
 import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
 
 export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
@@ -296,9 +297,11 @@ export async function probeGateway(input: {
 			};
 		const { response } = sent;
 		const latencyMs = Date.now() - started;
-		if (!response.ok)
+		if (!response.ok) {
+			const status = failedStatus(response.status);
+			const body = await readGatewayError(response);
 			return {
-				status: failedStatus(response.status),
+				status,
 				models,
 				...(modelsError ? { modelsError } : {}),
 				call: {
@@ -306,12 +309,13 @@ export async function probeGateway(input: {
 					model,
 					latencyMs,
 					error: scrub(
-						`HTTP ${response.status}: ${await readGatewayError(response)}`,
+						`${status === "auth_failed" ? "The gateway refused the key" : "The gateway refused the call"} (HTTP ${response.status}). ${vendorMessage(body) ?? body}`,
 						input.apiKey,
 						input.extraHeaders,
 					),
 				},
 			};
+		}
 		if (!response.bodyUsed) await response.body?.cancel();
 		return {
 			status: listed && models.length === 0 ? "no_models" : "ok",

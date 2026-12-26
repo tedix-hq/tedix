@@ -74,7 +74,7 @@ function failureSentence(
 }
 
 /** The message inside a vendor's JSON error body, or null for any other text. */
-function vendorMessage(body: string): string | null {
+export function vendorMessage(body: string): string | null {
 	try {
 		const parsed: unknown = JSON.parse(body);
 		const found = VendorErrorSchema.safeParse(
