@@ -71,22 +71,6 @@ export function identityPreflightChecks(): PreflightCheck[] {
 				WHERE m.kind = 'human' AND m.status = 'active' AND m.user_id IS NULL`,
 		},
 		{
-			check:
-				"active human members without a canonical user, by organization (no names or addresses)",
-			statement: sql`SELECT o.name AS organization, m.organization_id AS "organizationId", left(o.created_at, 10) AS "organizationCreated",
-				(SELECT count(*)::int FROM organization_members x WHERE x.organization_id = m.organization_id) AS members,
-				(SELECT count(*)::int FROM tedis t WHERE t.organization_id = m.organization_id AND t.retired_at IS NULL) AS tedis,
-				EXISTS (SELECT 1 FROM work_items w WHERE w.org_id = m.organization_id) AS "hasWork",
-				m.role AS role, left(m.invited_at, 10) AS invited,
-				m.invite_accepted_at IS NOT NULL AS accepted, m.last_active_at IS NOT NULL AS "everActive",
-				EXISTS (SELECT 1 FROM users u WHERE u.id = m.descope_user_id) AS "matchingUser",
-				EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_type = 'user'
-					AND i.subject = m.descope_user_id) AS "matchingIdentity"
-				FROM organization_members m LEFT JOIN organizations o ON o.id = m.organization_id
-				WHERE m.kind = 'human' AND m.status = 'active' AND m.user_id IS NULL
-				ORDER BY o.name, m.invited_at`,
-		},
-		{
 			check: "external_agent_principals by binding and status",
 			statement: sql`SELECT p.credential_binding_type AS binding, p.status AS status,
 				count(*)::int AS principals,

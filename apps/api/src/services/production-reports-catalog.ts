@@ -238,7 +238,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_identity_preflight: {
 		title: "Legacy identity scopes and bindings before their clean-up",
 		description:
-			"For Work 07aeeb7a: apps whose mcpConfig.toolScopes hold a bare mcp:<area> scope; tedi access keys last replaced before 26 October 2026; members and viewers whose saved permissions hold settings:manage without every os permission; and principals per binding and status without a scope ceiling. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only. Also lists members without a canonical user by organization (no names or addresses).",
+			"For Work 07aeeb7a: apps whose mcpConfig.toolScopes hold a bare mcp:<area> scope; tedi access keys last replaced before 26 October 2026; members and viewers whose saved permissions hold settings:manage without every os permission; and principals per binding and status without a scope ceiling. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
