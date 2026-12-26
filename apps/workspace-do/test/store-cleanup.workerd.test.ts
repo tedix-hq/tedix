@@ -171,7 +171,7 @@ test("counts an organization log store by its tables", async () => {
 	expect(invalid).toEqual({ error: "unavailable" });
 });
 
-test("counts rows that quote a billing read, except the kept originals", async () => {
+test("takes quoted billing answers out as it counts, and keeps the originals", async () => {
 	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",
 		workspaceId: crypto.randomUUID(),
@@ -193,22 +193,57 @@ test("counts rows that quote a billing read, except the kept originals", async (
 				text,
 			);
 		storage.kv.put("note", { text: quote });
+		storage.sql.exec(
+			"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES ('quote', 'turn', 'now', ?)",
+			JSON.stringify({
+				role: "assistant",
+				content: [{ type: "text", text: quote, textSignature: "signed" }],
+			}),
+		);
 	});
-	expect(
-		await readBillingReadCounts(testEnv, "WORKSPACE", [
-			ws.id.toString(),
-			"invalid",
-		]),
-	).toEqual({
+	const count = () =>
+		readBillingReadCounts(testEnv, "WORKSPACE", [ws.id.toString(), "invalid"]);
+	const found = { withFigure: 1, quoting: 1, cleaned: 1 };
+	const left = { withFigure: 0, quoting: 0 };
+	expect(await count()).toEqual({
 		stores: [
 			{
 				counts: [
-					{ table: "conversations", rows: 2, withFigure: 1, quoting: 1 },
-					{ table: "key-value records", rows: 1, withFigure: 1, quoting: 1 },
+					{ table: "workspace: conversations", rows: 2, ...found },
+					{ table: "workspace: messages", rows: 1, ...found },
+					{ table: "workspace: key-value records", rows: 1, ...found },
 				],
 			},
 			{ error: "unavailable" },
 		],
+	});
+	expect(await count()).toEqual({
+		stores: [
+			{
+				counts: [
+					{ table: "workspace: conversations", rows: 2, ...left },
+					{ table: "workspace: messages", rows: 1, ...left },
+					{ table: "workspace: key-value records", rows: 1, ...left },
+				],
+			},
+			{ error: "unavailable" },
+		],
+	});
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		expect(storage.sql.exec("SELECT message FROM messages").one().message).toBe(
+			'{"role":"assistant","content":[{"type":"text","text":"get_org_usage returned [see /usage]."}]}',
+		);
+		expect(
+			storage.sql
+				.exec(
+					"SELECT conversation_id AS chat, source FROM withheld_records WHERE source LIKE 'quoted:%' AND record LIKE '%4177 credits%' ORDER BY source",
+				)
+				.toArray(),
+		).toEqual([
+			{ chat: "quote", source: "quoted:conversations" },
+			{ chat: "", source: "quoted:key-value records" },
+			{ chat: "quote", source: "quoted:messages" },
+		]);
 	});
 	// A large store hands back control and goes on behind the last row read.
 	await runInDurableObject(ws, (_instance, { storage }) => {
@@ -227,7 +262,7 @@ test("counts rows that quote a billing read, except the kept originals", async (
 			next = slice.next;
 			slices++;
 		} while (next);
-		expect({ slices, rows }).toEqual({ slices: 2, rows: 6 });
+		expect({ slices, rows }).toEqual({ slices: 2, rows: 7 });
 	});
 });
 

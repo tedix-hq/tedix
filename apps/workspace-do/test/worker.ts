@@ -708,6 +708,7 @@ class ScriptedPiFacet extends ProductionWorkspacePiFacet {
 export class WorkspacePiFacet extends deferredObject<ScriptedPiFacet>(
 	async () => ScriptedPiFacet,
 	{
+		billingReadCounts: true,
 		drive: true,
 		notifyApproval: true,
 		readStoreMark: true,

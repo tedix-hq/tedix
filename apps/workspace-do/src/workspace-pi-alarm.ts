@@ -26,7 +26,7 @@ export function workspacePiFacet(
 		class: ctx.exports.WorkspacePiFacet,
 	})) as unknown as Pick<
 		WorkspacePiFacet,
-		"run" | "drive" | "stop" | "notifyApproval"
+		"billingReadCounts" | "run" | "drive" | "stop" | "notifyApproval"
 	>;
 }
 

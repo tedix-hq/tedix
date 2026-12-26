@@ -99,6 +99,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 export class WorkspacePiFacet extends deferredObject<PiFacet>(
 	async () => (await import("./workspace-pi-facet")).WorkspacePiFacet,
 	{
+		billingReadCounts: true,
 		drive: true,
 		notifyApproval: true,
 		run: true,

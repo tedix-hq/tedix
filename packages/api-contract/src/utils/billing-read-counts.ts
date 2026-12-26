@@ -35,6 +35,8 @@ export interface BillingReadCount {
 	withFigure: number;
 	/** Of those, rows where one text quotes the read's answer. */
 	quoting: number;
+	/** Of those, rows whose quoted answers this count took out. */
+	cleaned?: number;
 	/** Set when the table could not be read; its counts say nothing then. */
 	failed?: true;
 }
@@ -121,7 +123,7 @@ export function countBillingReads(
 	{ sql, kv }: CountedStorage,
 	from?: BillingReadPosition,
 	/** Gets the rows of a table that quote an answer, once it was read. */
-	withhold?: (table: string, keys: string[]) => void,
+	withhold?: (table: string, keys: string[]) => number,
 ): BillingReadSlice {
 	const tables = tableNames(sql).filter((name) => name !== "withheld_records");
 	tables.push(KEY_VALUE);
@@ -176,7 +178,7 @@ export function countBillingReads(
 		} catch {
 			total.failed = true;
 		}
-		if (quoting.length) withhold?.(table, quoting);
+		if (quoting.length && withhold) total.cleaned = withhold(table, quoting);
 		if (cut !== undefined) return slice({ table, after: cut });
 	}
 	return slice();

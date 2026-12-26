@@ -6,7 +6,7 @@ import { expect, it } from "vite-plus/test";
 import { countBillingReads } from "@tedix/api-contract/utils/billing-read-counts";
 import {
 	withholdParentCopies,
-	withholdQuotingRows,
+	withholdQuotingChatRows,
 } from "../../src/withheld-billing-figures";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 
@@ -321,7 +321,7 @@ it("takes an answer someone quoted out of a chat that read no figures", async ()
 				);
 			const before = quoting();
 			countBillingReads(storage, undefined, (table, keys) =>
-				withholdQuotingRows(storage, table, keys),
+				withholdQuotingChatRows(storage, table, keys),
 			);
 			return {
 				before,

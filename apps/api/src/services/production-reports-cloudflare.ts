@@ -960,6 +960,7 @@ export async function countStoredBillingReads(
 				rows,
 				withFigure = 0,
 				quoting,
+				cleaned = 0,
 				failed,
 			} of store.counts) {
 				const total = tables.get(table) ?? {
@@ -968,11 +969,13 @@ export async function countStoredBillingReads(
 					rows: 0,
 					withFigure: 0,
 					quoting: 0,
+					cleaned: 0,
 					failed: 0,
 				};
 				total.rows = Number(total.rows) + rows;
 				total.withFigure = Number(total.withFigure) + withFigure;
 				total.quoting = Number(total.quoting) + quoting;
+				total.cleaned = Number(total.cleaned) + cleaned;
 				total.failed = Number(total.failed) + (failed ? 1 : 0);
 				tables.set(table, total);
 			}

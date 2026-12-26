@@ -1,8 +1,6 @@
-import {
-	type BillingReadPosition,
-	countBillingReads,
-} from "@tedix/api-contract/utils/billing-read-counts";
+import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
+import { countWorkspaceBillingReads } from "./workspace-billing-reads";
 import { countWithheldTitles } from "./withheld-billing";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
@@ -115,9 +113,9 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		};
 	}
 
-	/** Counts only, for the inventory of saved billing answers. */
+	/** Takes quoted billing answers out as it counts; returns counts only. */
 	billingReadCounts(from?: BillingReadPosition) {
-		return countBillingReads(this.ctx.storage, from);
+		return countWorkspaceBillingReads(this.ctx, from);
 	}
 
 	exportChangeRecords(

@@ -3,6 +3,10 @@ import { Lifecycle } from "agents/lifecycle";
 import { PiHarness } from "agents/harness/pi";
 import { BACKGROUND_CONTEXT as background } from "@earendil-works/chord/context";
 import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import {
 	createRegistry,
 	defineSignal,
 	defineTool,
@@ -195,6 +199,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env);
 		this.#lifecycle.use(this.#pi);
+	}
+
+	/** Counts only; see `workspace-billing-reads.ts`. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
 	}
 
 	#turn() {

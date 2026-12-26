@@ -21,7 +21,7 @@ import {
 	type FigureScan,
 	scanConversationSlice,
 	withholdConversationFigures,
-	withholdQuotingRows,
+	withholdQuotingChatRows,
 } from "./withheld-billing-figures";
 class AdmittedPiHarness extends PiHarness {
 	constructor(
@@ -86,7 +86,7 @@ export abstract class PiAgent<
 			storage,
 			from,
 			withhold
-				? (table, keys) => withholdQuotingRows(storage, table, keys)
+				? (table, keys) => withholdQuotingChatRows(storage, table, keys)
 				: undefined,
 		);
 	}
