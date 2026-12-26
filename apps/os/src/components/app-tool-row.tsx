@@ -214,10 +214,17 @@ export function ToolRow({
 										{scope}
 									</Badge>
 								))}
-								{tool.requiredScopes?.length === 0 && (
-									<Badge variant="outline">No scope required</Badge>
-								)}
+								{!tool.scopeMappingMissing &&
+									tool.requiredScopes?.length === 0 && (
+										<Badge variant="outline">No scope required</Badge>
+									)}
 							</div>
+							{tool.scopeMappingMissing && (
+								<Text as="p" role="label" tone="warning" className="m-0">
+									Agents can’t call this tool through this app until an
+									administrator sets its required permissions.
+								</Text>
+							)}
 							{tool.description && (
 								<Text
 									as="p"

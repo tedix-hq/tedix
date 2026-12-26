@@ -330,3 +330,36 @@ it("announces pending validation and lets validation and secret lists recover se
 		expect.arrayContaining(["App token", "Org token (organization)"]),
 	);
 });
+
+it("distinguishes an unmapped tool from one that requires no scopes", async () => {
+	const data = [
+		{
+			id: "blocked",
+			title: "Blocked",
+			enabled: true,
+			scopeMappingMissing: true,
+		},
+		{ id: "open", title: "Open", enabled: true, requiredScopes: [] },
+	];
+	api.tools.mockResolvedValue({
+		data,
+		pagination: { total: 2 },
+		inventoryTotal: 2,
+	});
+	api.reviews.mockResolvedValue({ reviews: [] });
+	api.adapters.mockResolvedValue({ data: [] });
+	api.gateway.mockResolvedValue({
+		complete: true,
+		toolCount: 0,
+		toolScopes: {},
+	});
+	await render(<AppToolsPage />);
+	const row = (name: string) =>
+		buttonWith(host, "Show details for " + name)?.closest("tr")?.textContent;
+	await vi.waitFor(() =>
+		expect(row("Blocked")).toContain("can’t call this tool"),
+	);
+	expect(row("Blocked")).not.toContain("No scope required");
+	expect(row("Open")).toContain("No scope required");
+	expect(row("Open")).not.toContain("can’t call this tool");
+});

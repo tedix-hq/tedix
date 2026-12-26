@@ -208,7 +208,7 @@ export function AppOverviewPage() {
 					id="app-overview-tools-title"
 					title="Tools"
 					count={tools.length}
-					description="A preview of MCP capabilities exposed by this installed app."
+					description="Tools configured for this app. Open the full list to check permissions."
 					actions={
 						tools.length > 0 && (
 							<Button
@@ -232,8 +232,8 @@ export function AppOverviewPage() {
 							</EmptyMedia>
 							<EmptyTitle>No tools yet</EmptyTitle>
 							<EmptyDescription>
-								Tools you add through the Tedix CLI or the app's config appear
-								here and are available to MCP clients.
+								Tools you add through the Tedix CLI or the app’s settings appear
+								here.
 							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>
