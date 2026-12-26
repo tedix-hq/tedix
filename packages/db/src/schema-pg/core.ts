@@ -1808,7 +1808,6 @@ export const billingAccounts = pgTable(
 		defaultMemberCapCredits: bigint("default_member_cap_credits", {
 			mode: "number",
 		}),
-		graceEndsAt: text("grace_ends_at"),
 		entitlementVersion: bigint("entitlement_version", { mode: "number" })
 			.notNull()
 			.default(1),
@@ -3027,7 +3026,6 @@ export const billingServiceRateCards = pgTable(
 			.notNull()
 			.default("draft"),
 		provider: text("provider").notNull(),
-		providerEndpoint: text("provider_endpoint").notNull(),
 		creditCost: bigint("credit_cost", { mode: "number" }).notNull(),
 		customerValueMicros: bigint("customer_value_micros", {
 			mode: "number",
@@ -13561,7 +13559,6 @@ export const tedis = pgTable(
 		lastBackupHandles: jsonb("last_backup_handles").$type<
 			NonNullable<(typeof d1Tedis.$inferSelect)["lastBackupHandles"]>
 		>(),
-		placementId: text("placement_id"),
 		bodyGenerationId: text("body_generation_id"),
 		bodyGenerationKind: text("body_generation_kind").$type<
 			NonNullable<(typeof d1Tedis.$inferSelect)["bodyGenerationKind"]>
@@ -14134,9 +14131,6 @@ export const tenantToolPolicyMountRevisions = pgTable(
 		sourceToolRowId: text("source_tool_row_id"),
 		sourceToolId: text("source_tool_id"),
 		subjectKey: text("subject_key").notNull(),
-		retiredUnknownSequence: bigint("retired_unknown_sequence", {
-			mode: "number",
-		}),
 	},
 	(t) => [
 		index("tenant_tool_policy_mount_revision_lookup_idx").on(
@@ -16095,7 +16089,6 @@ export const workItems = pgTable(
 		repositoryObserver: bigint("repository_observer", { mode: "number" }),
 		report: text("report"),
 		observerWokenAt: text("observer_woken_at"),
-		metadataExecutor: text("metadata_executor"),
 		metadataSource: text("metadata_source"),
 		delegationRootId: text("delegation_root_id"),
 		metadata: jsonb("metadata").$type<Record<string, JsonValue>>().default({}),
@@ -16113,11 +16106,6 @@ export const workItems = pgTable(
 			sql`${t.admissionSpecRevision} !~* '^[[:space:]]*(legacy)?[[:space:]]*$'`,
 		),
 		uniqueIndex("uniq_work_items_org_id").on(t.orgId, t.id),
-		index("idx_work_items_metadata_executor").on(
-			t.orgId,
-			t.metadataExecutor,
-			t.createdAt,
-		),
 		index("idx_work_items_metadata_source").on(
 			t.orgId,
 			t.metadataSource,

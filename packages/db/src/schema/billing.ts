@@ -150,7 +150,6 @@ export const billingAccounts = sqliteTable(
 		 * explicit cap row; null leaves uncapped members uncapped.
 		 */
 		defaultMemberCapCredits: integer("default_member_cap_credits"),
-		graceEndsAt: text("grace_ends_at"),
 		entitlementVersion: integer("entitlement_version").notNull().default(1),
 		metadata: text("metadata", { mode: "json" })
 			.$type<Record<string, JsonValue>>()

@@ -60,7 +60,6 @@ export const billingServiceRateCards = sqliteTable(
 			.notNull()
 			.default("draft"),
 		provider: text("provider").notNull(),
-		providerEndpoint: text("provider_endpoint").notNull(),
 		creditCost: integer("credit_cost").notNull(),
 		/** Display/accounting value of one consumed credit in USD micros. */
 		customerValueMicros: integer("customer_value_micros").notNull(),

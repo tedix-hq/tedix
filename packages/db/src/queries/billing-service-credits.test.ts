@@ -25,11 +25,11 @@ async function setup() {
 		);
 		INSERT INTO billing_service_rate_cards (
 			id, service_key, operation_key, version, status, provider,
-			provider_endpoint, credit_cost, customer_value_micros,
+			credit_cost, customer_value_micros,
 			provider_cost_ceiling_micros, effective_at, metadata, created_at
 		) VALUES (
 			'seo-research-keywords-v1', 'seo', 'research_keywords', 1, 'active',
-			'dataforseo', '/v3/dataforseo_labs/google/keyword_suggestions/live',
+			'dataforseo',
 			4, 10000, 30000, '2026-07-30T04:00:00+02:00', '{}', '${NOW}'
 		);
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one');

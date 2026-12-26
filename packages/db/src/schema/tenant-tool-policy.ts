@@ -117,7 +117,6 @@ export const tenantToolPolicyMountRevisions = sqliteTable(
 		sourceToolRowId: text("source_tool_row_id"),
 		sourceToolId: text("source_tool_id"),
 		subjectKey: text("subject_key"),
-		retiredUnknownSequence: integer("retired_unknown_sequence"),
 	},
 	(table) => [
 		index("tenant_tool_policy_mount_revision_lookup_idx").on(

@@ -33,7 +33,6 @@ import {
 	runUsagePageTimings,
 	runSettingsPolicyPreflight,
 	runUnreservedTokenCalls,
-	runUnusedTableCounts,
 	runWorkLegacyShapes,
 } from "./production-reports-core-store";
 import {
@@ -155,7 +154,6 @@ const RUNNERS: Record<
 	migrate_inline_leases: migrateInlineLeases,
 	organization_store_counts: runOrganizationStoreCounts,
 	organization_store_census: runOrganizationStoreCensus,
-	unused_table_counts: runUnusedTableCounts,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,
 	gateway_tool_calls: runGatewayToolCalls,

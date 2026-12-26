@@ -191,10 +191,6 @@ export const workItems = sqliteTable(
 			sql`CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.observerWokenAt') END`,
 			{ mode: "virtual" },
 		),
-		metadataExecutor: text("metadata_executor").generatedAlwaysAs(
-			sql`CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.executor') END`,
-			{ mode: "virtual" },
-		),
 		metadataSource: text("metadata_source").generatedAlwaysAs(
 			sql`CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.source') END`,
 			{ mode: "virtual" },
@@ -221,11 +217,6 @@ export const workItems = sqliteTable(
 		// Supersedes the bare `idx_work_items_org` (a strict prefix of this and of
 		// several other org-leading indexes). The board list orders by created_at
 		// DESC; org_id alone meant a temp B-tree over every item in the org.
-		index("idx_work_items_metadata_executor").on(
-			table.orgId,
-			table.metadataExecutor,
-			table.createdAt,
-		),
 		index("idx_work_items_metadata_source").on(
 			table.orgId,
 			table.metadataSource,
@@ -405,7 +396,6 @@ export const {
 	repositoryObserver: _repositoryObserver,
 	report: _report,
 	observerWokenAt: _observerWokenAt,
-	metadataExecutor: _metadataExecutor,
 	metadataSource: _metadataSource,
 	delegationRootId: _delegationRootId,
 	resourceReadGrants: _resourceReadGrants,
@@ -419,7 +409,6 @@ export type WorkItem = Omit<
 	| "repositoryObserver"
 	| "report"
 	| "observerWokenAt"
-	| "metadataExecutor"
 	| "metadataSource"
 	| "delegationRootId"
 	| "resourceReadGrants"

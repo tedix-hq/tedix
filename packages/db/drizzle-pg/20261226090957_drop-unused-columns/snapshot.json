@@ -1,0 +1,131 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "7cc2e892-cd15-4785-9b4f-5537349f62b4",
+	"prevIds": ["246b40e8-978b-4842-ad84-ef36a6dea87f"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_items",
+				"idx_work_items_metadata_executor"
+			],
+			"writes": [
+				"s|idx|public.idx_work_items_metadata_executor",
+				"n|idx|public.idx_work_items_metadata_executor",
+				"e|idx|public.idx_work_items_metadata_executor",
+				"n|rel|public.idx_work_items_metadata_executor"
+			],
+			"reads": [
+				"e|tbl|public.work_items",
+				"n|sch|public",
+				"e|col|public.work_items.org_id",
+				"e|col|public.work_items.metadata_executor",
+				"e|col|public.work_items.created_at"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"billing_accounts",
+				"grace_ends_at"
+			],
+			"writes": [
+				"s|col|public.billing_accounts.grace_ends_at",
+				"n|col|public.billing_accounts.grace_ends_at",
+				"e|col|public.billing_accounts.grace_ends_at"
+			],
+			"reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"billing_service_rate_cards",
+				"provider_endpoint"
+			],
+			"writes": [
+				"s|col|public.billing_service_rate_cards.provider_endpoint",
+				"n|col|public.billing_service_rate_cards.provider_endpoint",
+				"e|col|public.billing_service_rate_cards.provider_endpoint"
+			],
+			"reads": ["n|tbl|public.billing_service_rate_cards", "n|sch|public"]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": ["column", "public", "tedis", "placement_id"],
+			"writes": [
+				"s|col|public.tedis.placement_id",
+				"n|col|public.tedis.placement_id",
+				"e|col|public.tedis.placement_id"
+			],
+			"reads": ["n|tbl|public.tedis", "n|sch|public"]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tenant_tool_policy_mount_revisions",
+				"retired_unknown_sequence"
+			],
+			"writes": [
+				"s|col|public.tenant_tool_policy_mount_revisions.retired_unknown_sequence",
+				"n|col|public.tenant_tool_policy_mount_revisions.retired_unknown_sequence",
+				"e|col|public.tenant_tool_policy_mount_revisions.retired_unknown_sequence"
+			],
+			"reads": [
+				"n|tbl|public.tenant_tool_policy_mount_revisions",
+				"n|sch|public"
+			]
+		},
+		{
+			"statementType": "drop_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_items",
+				"metadata_executor"
+			],
+			"writes": [
+				"s|col|public.work_items.metadata_executor",
+				"n|col|public.work_items.metadata_executor",
+				"e|col|public.work_items.metadata_executor"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"billing_accounts\",\"grace_ends_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"billing_service_rate_cards\",\"provider_endpoint\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedis\",\"placement_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tenant_tool_policy_mount_revisions\",\"retired_unknown_sequence\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"work_items\",\"metadata_executor\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_work_items_metadata_executor\"]"
+		}
+	]
+}

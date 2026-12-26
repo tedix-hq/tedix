@@ -286,16 +286,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 12_000,
 		pages: false,
 	},
-	unused_table_counts: {
-		title: "Rows that still hold a value in columns no code reads",
-		description:
-			"For seven core store columns that no code is believed to read: how many rows still hold a value, next to the table's total, so their owner can decide on dropping them. Counts tenant_tool_policy_mount_revisions with retired_unknown_sequence set; tenant_tool_policies whose predicate, and whose effect, differs from the first rule in policy_set (both columns are always filled, so a difference is what would be lost); billing_accounts with grace_ends_at set; billing_service_rate_cards with a non-empty provider_endpoint; tedis with placement_id set; and work_items with metadata_executor set (no total for work_items, which is large). Also the total rows of tedi_cron_executions. Each row names the table and the condition counted (null for the whole table); a table that does not exist reports a null count. Reads the core store replica when the installation has one. Each count runs under a statement timeout; one that fails or times out is marked and the others still report. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
-	},
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:

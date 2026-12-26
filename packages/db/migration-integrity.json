@@ -2608,6 +2608,10 @@
 		{
 			"name": "20261225183703_drop-unused-tables/migration.sql",
 			"sha256": "4e69887f07fee01ad4ebfa9242ffefb9951c7ec2bbac9d10445749b5afd01780"
+		},
+		{
+			"name": "20261226091145_drop-unused-columns/migration.sql",
+			"sha256": "e1ceb1501c4aae9b6858f451f43aaa587d53a3826583c37778a67f381474161f"
 		}
 	]
 }

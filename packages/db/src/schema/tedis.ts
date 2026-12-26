@@ -177,10 +177,6 @@ export const tedis = sqliteTable(
 			mode: "json",
 		}).$type<BackupHandles>(),
 
-		// Runtime placement ID (persisted across Worker isolate recycles).
-		// Physical column stays placement_id for the current production table.
-		placementId: text("placement_id"),
-
 		// Ephemeral runtime body generation. The tedi row is durable; the
 		// Cloudflare DO/Sandbox/container generation is replaceable and must prove
 		// possession of this short-lived credential before being considered ready.

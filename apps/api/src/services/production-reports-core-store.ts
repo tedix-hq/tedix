@@ -10,7 +10,6 @@ import {
 	readLegacySkillRunFallbacksReport,
 } from "@tedix/db/queries/legacy-skill-display-reports";
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
-import { readUnusedTableCountsReport } from "@tedix/db/queries/unused-table-counts-report";
 import {
 	readCmsDocsPreflight,
 	readColumnFixPreflight,
@@ -292,8 +291,4 @@ export async function runMachineHistoryPreflight(
 export const runOrganizationStoreCounts = preflightRunner(
 	"organization_store_counts",
 	readOrganizationStoreCounts,
-);
-export const runUnusedTableCounts = preflightRunner(
-	"unused_table_counts",
-	readUnusedTableCountsReport,
 );

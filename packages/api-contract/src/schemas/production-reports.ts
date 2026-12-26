@@ -34,7 +34,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"backup_inline_leases",
 	"migrate_inline_leases",
 	"organization_store_census",
-	"unused_table_counts",
 	"billing_figure_stores",
 	"billing_figures_withheld",
 	"gateway_tool_calls",

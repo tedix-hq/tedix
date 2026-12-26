@@ -17,7 +17,6 @@
 		"./queries/billing-figure-stores-report": "./src/queries/billing-figure-stores-report.ts",
 		"./queries/billing-figure-withholding": "./src/queries/billing-figure-withholding.ts",
 		"./queries/stored-tool-references-report": "./src/queries/stored-tool-references-report.ts",
-		"./queries/unused-table-counts-report": "./src/queries/unused-table-counts-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",
 		"./queries/organization-store-census": "./src/queries/organization-store-census.ts",
 		"./queries/routing-calibration": "./src/queries/routing-calibration.ts",

@@ -55,7 +55,6 @@ describe("billing receipt uniqueness", () => {
 			operationKey: "search",
 			version: 9001,
 			provider: "example",
-			providerEndpoint: "https://example.test/search",
 			creditCost: 1,
 			customerValueMicros: 1,
 			providerCostCeilingMicros: 1,

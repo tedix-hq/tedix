@@ -196,4 +196,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226045439_release_answered_run_blocks",
 	"20261226082128_attempt-outcome-costs",
 	"20261226082140_attempt-outcome-costs-backfill",
+	"20261226090957_drop-unused-columns",
 ];
