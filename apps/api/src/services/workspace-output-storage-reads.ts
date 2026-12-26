@@ -1,3 +1,4 @@
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import type { ListOsOutputsOptions } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import {
 	getOsWorkspace,
@@ -19,7 +20,6 @@ import {
 	getWorkspaceOutputRuntime,
 	type OutputScope,
 	readWorkspaceOutputLocation,
-	refreshCommittedOutput,
 } from "./workspace-output-storage-runtime";
 
 /** The caller already checked workspace access; read its current file in one RPC. */
@@ -66,7 +66,7 @@ export async function listOsOutputs(
 		db: DbQueryClient,
 		scope: TenantScope,
 		viewer: OsWorkspaceViewer,
-		options?: ListOsOutputsOptions & { repairProjections?: boolean },
+		options?: ListOsOutputsOptions,
 		workspace?: Pick<
 			OsWorkspaceRow,
 			"id" | "organizationId" | "visibility" | "ownerUserId"
@@ -74,7 +74,6 @@ export async function listOsOutputs(
 	]
 ) {
 	const [db, scope, viewer, options = {}, knownWorkspace] = args;
-	const { repairProjections = true, ...queryOptions } = options;
 	let objectRows;
 	if (scope.workspaceId) {
 		const workspace =
@@ -90,28 +89,15 @@ export async function listOsOutputs(
 			!isOsWorkspaceVisibleTo(workspace, viewer)
 		)
 			return [];
-		const store = getWorkspaceOutputRuntime();
-		objectRows = await store.outputQuery(
+		objectRows = await getWorkspaceOutputRuntime().outputQuery(
 			{ organizationId: scope.organizationId, workspaceId: scope.workspaceId },
-			{ op: "list", options: queryOptions },
+			{ op: "list", options },
 		);
-		if (repairProjections) {
-			// Repair projections a failed write may have left stale, after the
-			// response: awaiting one refresh per file made every list cost seconds.
-			const workspaceScope = {
-				organizationId: scope.organizationId,
-				workspaceId: scope.workspaceId,
-			};
-			const repairs = objectRows.map((row) =>
-				refreshCommittedOutput(store, workspaceScope, row.id),
-			);
-			if (repairs.length) waitUntil(Promise.all(repairs));
-		}
 	} else {
 		const indexed = await listWorkspaceOutputLibrary(
 			db,
 			{ organizationId: scope.organizationId, viewer },
-			queryOptions,
+			options,
 		);
 		objectRows = indexed.map((row) => outputLibraryRowsFromIndex(row).output);
 	}
@@ -123,12 +109,15 @@ export async function listOsOutputs(
 				b.id.localeCompare(a.id),
 		)
 		.slice(0, options.limit ?? 100);
-	await markRowsRead(
+	// The list does not wait for its read marks.
+	const marked = markRowsRead(
 		db,
 		scope.organizationId,
 		"output",
 		rows.map((row) => row.id),
 	);
+	trackCoreStoreWork(marked);
+	waitUntil(marked);
 	return rows;
 }
 
