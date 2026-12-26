@@ -172,7 +172,10 @@ export function WorkstationInspectionPanel({
 				setOpen(nextOpen);
 			}}
 		>
-			<CollapsibleTrigger render={<Button size="sm" variant="secondary" />}>
+			<CollapsibleTrigger
+				className="ms-0"
+				render={<Button size="sm" variant="secondary" />}
+			>
 				{open ? "Hide changes" : "Changes"}
 			</CollapsibleTrigger>
 			<CollapsibleContent>

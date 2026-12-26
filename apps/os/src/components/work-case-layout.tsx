@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { output } from "zod";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageBack } from "@/components/kumo/page";
 import {
 	CopyableId,
@@ -10,6 +11,7 @@ import {
 	DetailFacts,
 	DetailLayout,
 } from "@/components/kumo/page-shell";
+import { Text } from "@/components/kumo/text";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { DueDate, StageBadge } from "@/components/work-case-badges";
@@ -31,7 +33,7 @@ const WORK_CASE_TAB_LABELS = {
 
 function CaseBack() {
 	return (
-		<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
+		<PageBack render={<OsRouterLink href="/work?tab=planned&plan=groups" />}>
 			All work groups
 		</PageBack>
 	);
@@ -155,14 +157,24 @@ export function WorkCaseLayout({
 								{absoluteDate(record.targetResolutionAt)}
 							</time>
 						) : (
-							"No target date yet"
+							<Text as="span" tone="secondary">
+								No target date yet
+							</Text>
 						)}
 					</DetailFact>
 					<DetailFact label="Delivery evidence">
 						{!record.proofRef ? (
-							"No evidence yet"
+							<Text as="span" tone="secondary">
+								No evidence yet
+							</Text>
 						) : /^https?:\/\//i.test(record.proofRef) ? (
-							<Link href={record.proofRef}>{record.proofRef}</Link>
+							<Link
+								variant="record"
+								className="tap-target-y"
+								href={record.proofRef}
+							>
+								{record.proofRef}
+							</Link>
 						) : (
 							record.proofRef
 						)}
@@ -178,7 +190,21 @@ export function WorkCaseLayout({
 								` · ${formatCount(runCost.unreported)} ${runCost.unreported === 1 ? "run" : "runs"} reported no cost`}
 						</DetailFact>
 					)}
-					<DetailFact label="Project">{projectName ?? "No project"}</DetailFact>
+					<DetailFact label="Project">
+						{projectName && record.projectId ? (
+							<Link
+								variant="record"
+								className="tap-target-y"
+								href={`/work/projects/${record.projectId}`}
+							>
+								{projectName}
+							</Link>
+						) : (
+							<Text as="span" tone="secondary">
+								No project
+							</Text>
+						)}
+					</DetailFact>
 					<DetailFact label="Opened">
 						<time
 							dateTime={record.openedAt}

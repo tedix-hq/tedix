@@ -11,6 +11,7 @@ import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
+import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { useWorkItemOptions } from "@/components/work-form-pickers";
 import {
@@ -18,11 +19,12 @@ import {
 	OperationPicker,
 } from "@/components/work-operations-shared";
 import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+	Collection,
+	PageSection,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
 import {
 	WorkListSkeleton,
 	WorkReadFailure,
@@ -57,23 +59,35 @@ function RelatedGroup({
 	if (rows.length === 0) return null;
 	const removeLabel = OS_COPY.work.relations.removeLink;
 	return (
-		<div>
-			<h3 className="type-tedix-control m-0 mb-1">{label}</h3>
-			<ul className="m-0 grid list-none gap-1 p-0">
+		<div className="grid gap-2">
+			<Text as="h3" role="label" tone="secondary" weight="medium">
+				{label}
+			</Text>
+			<Collection aria-label={label}>
 				{rows.map((row) => (
-					<li key={row.id} className="flex flex-wrap gap-x-2">
-						<Link variant="record" href={`/work/items/${row.id}`}>
+					<li key={row.id} className="flex items-center gap-3 px-4 py-2">
+						<Link
+							variant="record"
+							href={`/work/items/${row.id}`}
+							className="inline-flex min-w-0 flex-1 items-center type-tedix-body wrap-anywhere"
+						>
 							{row.title}
 						</Link>
 						{row.disposition && (
-							<span className="text-kumo-subtle">
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="shrink-0"
+							>
 								{OS_COPY.work.dispositions[row.disposition]}
-							</span>
+							</Text>
 						)}
 						{onRemove && (
 							<Button
 								size="sm"
 								variant="ghost"
+								className="-me-2 shrink-0"
 								aria-label={`${removeLabel} ${row.title}`}
 								disabled={disabled}
 								onClick={() => onRemove(row)}
@@ -83,7 +97,7 @@ function RelatedGroup({
 						)}
 					</li>
 				))}
-			</ul>
+			</Collection>
 		</div>
 	);
 }
@@ -190,11 +204,13 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 		blockers.data?.data.find((row) => row.id === item.id)?.blockers ?? []
 	).map((row) => ({ id: row.id, title: row.title }));
 	return (
-		<Card render={<section />} aria-label={copy.title}>
-			<CardHeader>
-				<CardTitle>{copy.title}</CardTitle>
-			</CardHeader>
-			<CardContent className="grid gap-4">
+		<PageSection aria-label={copy.title}>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>{copy.title}</SectionTitle>
+				</SectionHeading>
+			</SectionHeader>
+			<div className="grid min-w-0 gap-4">
 				{failed ? (
 					<WorkReadFailure
 						title={copy.loadFailed}
@@ -258,7 +274,7 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 								<WorkListSkeleton rows={1} label={copy.related} />
 							)
 						)}
-						<div className="flex flex-wrap items-end gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<OperationPicker
 								label={copy.parentPicker}
 								options={targets}
@@ -269,7 +285,6 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 								onSearch={picker.onSearch}
 							/>
 							<Button
-								size="sm"
 								disabled={busy || !parentTarget}
 								onClick={() => setParent.mutate(parentTarget)}
 							>
@@ -277,7 +292,6 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 							</Button>
 							{parentId && (
 								<Button
-									size="sm"
 									variant="ghost"
 									disabled={busy}
 									onClick={() => setParent.mutate(null)}
@@ -286,7 +300,7 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 								</Button>
 							)}
 						</div>
-						<div className="flex flex-wrap items-end gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<KumoSelect<LinkKind>
 								aria-label={copy.linkKind}
 								className="w-auto"
@@ -316,7 +330,6 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 								/>
 							)}
 							<Button
-								size="sm"
 								disabled={busy || !linkTarget}
 								onClick={() => addRelation.mutate()}
 							>
@@ -330,7 +343,7 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 						/>
 					</>
 				)}
-			</CardContent>
-		</Card>
+			</div>
+		</PageSection>
 	);
 }

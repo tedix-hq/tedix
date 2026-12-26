@@ -13,6 +13,7 @@ import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { SectionCollection } from "@/components/kumo/page";
 import { CopyableId } from "@/components/kumo/page-shell";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
@@ -81,30 +82,22 @@ function RecordJudgment({ projectId }: { projectId: string }) {
 	return (
 		<form
 			aria-label="Record health judgment"
-			className="grid gap-3 border-kumo-hairline border-t py-3"
+			className="grid gap-3"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (summary.trim() && !record.isPending) record.mutate();
 			}}
 		>
-			<div
-				role="group"
-				aria-label="Health"
-				className="flex min-w-0 flex-wrap gap-2"
-			>
-				{HEALTH_OPTIONS.map((option) => (
-					<Button
-						key={option.value}
-						type="button"
-						size="sm"
-						variant={health === option.value ? "default" : "outline"}
-						aria-pressed={health === option.value}
-						onClick={() => setHealth(option.value)}
-					>
-						{PROJECT_HEALTH_LABELS[option.value]}
-					</Button>
-				))}
-			</div>
+			<SegmentedControl<Health>
+				ariaLabel="Health"
+				className="w-fit max-w-full"
+				value={health}
+				onValueChange={setHealth}
+				options={HEALTH_OPTIONS.map(({ value }) => ({
+					value,
+					label: PROJECT_HEALTH_LABELS[value],
+				}))}
+			/>
 			<div className="grid gap-1.5">
 				<Label htmlFor={`health-summary-${projectId}`}>Summary</Label>
 				<Textarea

@@ -52,7 +52,7 @@ export function WorkItemOwnerEditor({ item }: { item: WorkItem }) {
 	if (role !== "owner" && role !== "admin") return null;
 	return (
 		<Collapsible>
-			<CollapsibleDefaultTrigger>
+			<CollapsibleDefaultTrigger className="min-h-7 py-0.5">
 				{item.accountableOwnerId ? "Change owner" : "Set owner"}
 			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>

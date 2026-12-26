@@ -163,7 +163,10 @@ export function WorkRepositoryReview({
 		<div className="min-w-0 basis-full">
 			<Collapsible open={open} onOpenChange={setOpen}>
 				{canvasLink}
-				<CollapsibleTrigger render={<Button size="sm" variant="secondary" />}>
+				<CollapsibleTrigger
+					className="ms-0"
+					render={<Button size="sm" variant="secondary" />}
+				>
 					{open ? "Hide repository result" : "Review repository result"}
 				</CollapsibleTrigger>
 				<CollapsibleContent>

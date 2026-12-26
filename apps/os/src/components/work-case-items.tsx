@@ -171,7 +171,7 @@ const itemColumns: TableColumn<CaseItemRow>[] = [
 			<Link
 				variant="record"
 				href={`/work/items/${row.workItemId}`}
-				className="font-medium wrap-anywhere"
+				className="wrap-anywhere"
 				data-case-task
 			>
 				{row.title}
@@ -259,7 +259,9 @@ export function WorkCaseItems({
 									href={`/work/items/${row.workItemId}`}
 									className="min-w-0 flex-1 flex-col items-start! gap-1 py-3 ps-4 pe-2"
 								>
-									<span className="font-medium wrap-anywhere">{row.title}</span>
+									<Text as="span" className="wrap-anywhere">
+										{row.title}
+									</Text>
 									{row.state ? (
 										<span className="flex flex-wrap items-center gap-2">
 											<CaseItemStatus state={row.state} />

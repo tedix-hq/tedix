@@ -71,8 +71,8 @@ export function WorkEvidenceLedger({
 			) : evidence.length ? (
 				evidence.map((record) => (
 					<li className="grid min-w-0 gap-2" key={record.id}>
-						<div className="flex min-w-0 items-center justify-between gap-3">
-							<div className="min-w-0 flex-1">
+						<div className="flex min-w-0 items-start justify-between gap-3">
+							<div className="grid min-w-0 flex-1 justify-items-start gap-1">
 								<EvidenceReference
 									uri={record.uri}
 									label={record.label ?? sentenceCase(record.kind)}
@@ -142,7 +142,7 @@ function EvidencePreview({
 		enabled: false,
 	});
 	return (
-		<div className="grid gap-2">
+		<div className="grid justify-items-start gap-2 [&>:not(button)]:w-full">
 			<Button
 				size="sm"
 				variant="secondary"

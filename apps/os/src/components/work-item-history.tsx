@@ -58,38 +58,40 @@ export function WorkHistory({
 		>
 			{events.length
 				? events.map((event) => (
-						<li className="min-w-0" key={event.id}>
+						<li className="flex min-w-0 items-start gap-3" key={event.id}>
 							<WorkActorAvatar
 								actor={workActorReference(event.actorType, event.actorId)}
 								name={eventActorName(event.actorType, event.actorId)}
 							/>
-							<Text weight="medium">
-								{sentenceCase(event.eventType.replaceAll(".", "_"))}
-							</Text>
-							<WorkProposalVerdictEventDetails payload={event.payload} />
-							{filingUndoItem && move && event.id === undoEventId ? (
-								<WorkItemFilingUndo
-									item={filingUndoItem}
-									restoreProjectId={move.from}
-								/>
-							) : null}
-							{event.payload &&
-							isRecord(event.payload.priority) &&
-							typeof event.payload.priority.to === "string" ? (
+							<div className="grid min-w-0 flex-1 gap-0.5">
 								<Text>
-									Priority: {String(event.payload.priority.from ?? "unset")} →{" "}
-									{event.payload.priority.to}
+									{sentenceCase(event.eventType.replaceAll(".", "_"))}
 								</Text>
-							) : null}
-							<Text role="label" tone="secondary">
-								{eventActorName(event.actorType, event.actorId)} ·{" "}
-								<time
-									dateTime={event.occurredAt}
-									title={absoluteTime(event.occurredAt)}
-								>
-									{absoluteTime(event.occurredAt)}
-								</time>
-							</Text>
+								<WorkProposalVerdictEventDetails payload={event.payload} />
+								{filingUndoItem && move && event.id === undoEventId ? (
+									<WorkItemFilingUndo
+										item={filingUndoItem}
+										restoreProjectId={move.from}
+									/>
+								) : null}
+								{event.payload &&
+								isRecord(event.payload.priority) &&
+								typeof event.payload.priority.to === "string" ? (
+									<Text>
+										Priority: {String(event.payload.priority.from ?? "unset")} →{" "}
+										{event.payload.priority.to}
+									</Text>
+								) : null}
+								<Text role="label" tone="secondary">
+									{eventActorName(event.actorType, event.actorId)} ·{" "}
+									<time
+										dateTime={event.occurredAt}
+										title={absoluteTime(event.occurredAt)}
+									>
+										{absoluteTime(event.occurredAt)}
+									</time>
+								</Text>
+							</div>
 						</li>
 					))
 				: undefined}

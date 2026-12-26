@@ -1,6 +1,7 @@
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { cn } from "@/lib/utils";
 
 function safeEvidenceHref(uri: string): string | null {
 	try {
@@ -25,13 +26,17 @@ export function EvidenceReference({
 	const href = safeEvidenceHref(uri);
 	if (href)
 		return (
-			<Link href={href} className={className}>
+			<Link
+				variant="record"
+				href={href}
+				className={cn("tap-target-y type-tedix-body wrap-anywhere", className)}
+			>
 				{label}
 			</Link>
 		);
 	return (
 		<span
-			className={className ? `grid gap-0.5 ${className}` : "grid gap-0.5"}
+			className={cn("grid gap-0.5 type-tedix-body", className)}
 			title={compact ? uri : undefined}
 		>
 			<span>{label}</span>

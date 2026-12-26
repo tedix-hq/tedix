@@ -188,7 +188,7 @@ export function WorkCasePage({
 						>
 							{notes.map((note) => (
 								<li
-									className="min-w-0 space-y-1"
+									className="grid min-w-0 gap-2"
 									key={note.id}
 									data-epic-comment
 								>

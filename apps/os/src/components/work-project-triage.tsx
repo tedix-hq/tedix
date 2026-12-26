@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
+import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -42,9 +43,7 @@ export function WorkProjectTriage({
 			aria-label="Automatic triage"
 			className="grid justify-items-start gap-2"
 		>
-			<Text as="h2" role="label">
-				Automatic triage
-			</Text>
+			<SectionTitle>Automatic triage</SectionTitle>
 			<Text as="p" role="body" tone="secondary" className="m-0">
 				{hasGrant
 					? current.data.tediId === leadTediId
@@ -54,6 +53,7 @@ export function WorkProjectTriage({
 			</Text>
 			<Button
 				type="button"
+				size="sm"
 				variant="outline"
 				onClick={() => {
 					save.reset();

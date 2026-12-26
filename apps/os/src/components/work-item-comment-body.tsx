@@ -78,7 +78,13 @@ export function WorkItemCommentBody({
 					disabled={save.isPending}
 					onChange={(event) => setDraft(event.target.value)}
 				/>
-				{error ? <p role="alert">{errorMessage(error)}</p> : null}
+				{error ? (
+					<div role="alert">
+						<Text role="label" tone="error">
+							{errorMessage(error)}
+						</Text>
+					</div>
+				) : null}
 				<div className="flex gap-2">
 					<Button
 						type="submit"
@@ -117,9 +123,15 @@ export function WorkItemCommentBody({
 					(edited)
 				</Text>
 			) : null}
-			{error ? <p role="alert">{errorMessage(error)}</p> : null}
+			{error ? (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{errorMessage(error)}
+					</Text>
+				</div>
+			) : null}
 			{own ? (
-				<div className="flex gap-2">
+				<div className="-ms-1.5 flex gap-1">
 					{confirmingDelete ? (
 						<>
 							<Button

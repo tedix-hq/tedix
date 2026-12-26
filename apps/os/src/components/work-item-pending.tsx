@@ -1,4 +1,4 @@
-import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageBack } from "@/components/kumo/page";
 import { DetailLayout } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
@@ -7,7 +7,9 @@ import { WorkListSkeleton } from "./work-surface-primitives";
 
 export function WorkItemBack() {
 	return (
-		<PageBack render={<Link href="/work?tab=planned" />}>All work</PageBack>
+		<PageBack render={<OsRouterLink href="/work?tab=planned" />}>
+			All work
+		</PageBack>
 	);
 }
 

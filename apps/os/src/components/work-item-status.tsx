@@ -108,7 +108,8 @@ export function WorkItemStatusSummary({
 			render={<section />}
 			tier="panel"
 			aria-label="Work Item status"
-			className="grid gap-3 p-4"
+			// A finished item may have nothing left to say; never show an empty box.
+			className="grid gap-3 p-4 empty:hidden"
 		>
 			{showStatus ? (
 				<Text as="p" className="flex flex-wrap items-center gap-2">

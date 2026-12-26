@@ -7,6 +7,7 @@ import { interactionSubject } from "@/lib/work-interaction-display";
 import { useQuery } from "@tanstack/react-query";
 import { WorkInteractionDecisionCard } from "@/components/work-interaction-decision-card";
 import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	DetailFact,
 	DetailFacts,
@@ -38,7 +39,7 @@ function RequestBack() {
 	return (
 		<PageBack
 			render={
-				<Link
+				<OsRouterLink
 					href={queue.href}
 					onClick={(event) => {
 						if (
@@ -139,19 +140,31 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 						</DetailFact>
 						{request.workItemId ? (
 							<DetailFact label="Work Item">
-								<Link href={`/work/items/${request.workItemId}`}>
+								<Link
+									variant="record"
+									className="tap-target-y"
+									href={`/work/items/${request.workItemId}`}
+								>
 									Open linked Work
 								</Link>
 							</DetailFact>
 						) : request.caseId ? (
 							<DetailFact label="Work group">
-								<Link href={`/work/cases/${request.caseId}`}>
+								<Link
+									variant="record"
+									className="tap-target-y"
+									href={`/work/cases/${request.caseId}`}
+								>
 									Open work group
 								</Link>
 							</DetailFact>
 						) : request.projectId ? (
 							<DetailFact label="Project">
-								<Link href={`/work/projects/${request.projectId}`}>
+								<Link
+									variant="record"
+									className="tap-target-y"
+									href={`/work/projects/${request.projectId}`}
+								>
 									Open project
 								</Link>
 							</DetailFact>

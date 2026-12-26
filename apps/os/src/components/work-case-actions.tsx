@@ -162,12 +162,13 @@ export function WorkCaseStage({
 							<Button
 								key={stage}
 								size="sm"
-								variant={
+								variant={stage === currentStage ? "secondary" : "outline"}
+								aria-current={stage === currentStage ? "step" : undefined}
+								// The current stage is a fact, not an unavailable choice.
+								className={
 									stage === currentStage
-										? "secondary"
-										: stage === "closed"
-											? "destructive"
-											: "outline"
+										? "disabled:bg-kumo-fill! disabled:text-kumo-strong! disabled:opacity-100!"
+										: undefined
 								}
 								disabled={update.isPending || stage === currentStage}
 								onClick={() => update.mutate(stage)}

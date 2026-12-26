@@ -87,7 +87,10 @@ export function WorkItemActivity({
 										`${comment.authorType}:${comment.authorId}`,
 									) ?? "Team member";
 								return (
-									<li className="min-w-0" key={comment.id}>
+									<li
+										className="flex min-w-0 items-start gap-3"
+										key={comment.id}
+									>
 										<WorkActorAvatar
 											actor={workActorReference(
 												comment.authorType,
@@ -96,31 +99,37 @@ export function WorkItemActivity({
 											)}
 											name={authorName}
 										/>
-										<Text role="label" tone="secondary">
-											{authorName} ·{" "}
-											<time
-												dateTime={comment.createdAt}
-												title={absoluteTime(comment.createdAt)}
+										<div className="grid min-w-0 flex-1 gap-1">
+											<Text role="label" tone="secondary">
+												<Text as="span" role="label" weight="medium">
+													{authorName}
+												</Text>{" "}
+												·{" "}
+												<time
+													dateTime={comment.createdAt}
+													title={absoluteTime(comment.createdAt)}
+												>
+													{workDate(comment.createdAt, true)}
+												</time>
+											</Text>
+											<WorkItemCommentBody
+												itemId={item.id}
+												commentId={comment.id}
+												body={comment.body}
+												editedAt={commentEditedAt(comment.metadata)}
+												own={
+													commentPage.ownCommentIds?.includes(comment.id) ??
+													false
+												}
 											>
-												{workDate(comment.createdAt, true)}
-											</time>
-										</Text>
-										<WorkItemCommentBody
-											itemId={item.id}
-											commentId={comment.id}
-											body={comment.body}
-											editedAt={commentEditedAt(comment.metadata)}
-											own={
-												commentPage.ownCommentIds?.includes(comment.id) ?? false
-											}
-										>
-											<WorkItemDescription
-												item={item}
-												comments={[]}
-												content={comment.body}
-												interactive={false}
-											/>
-										</WorkItemCommentBody>
+												<WorkItemDescription
+													item={item}
+													comments={[]}
+													content={comment.body}
+													interactive={false}
+												/>
+											</WorkItemCommentBody>
+										</div>
 									</li>
 								);
 							})}

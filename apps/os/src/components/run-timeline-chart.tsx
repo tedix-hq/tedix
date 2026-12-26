@@ -158,7 +158,7 @@ export function RunTimelineChart({
 						{label}
 					</Text>
 				))}
-				<Text as="span" tone="secondary" className="type-tedix-caption">
+				<Text as="span" role="label" tone="secondary">
 					Each row has its own color.
 				</Text>
 			</div>
@@ -189,7 +189,7 @@ export function RunTimelineChart({
 						value={playhead ?? 100}
 						onValueChange={(value) => replay.seek(value)}
 					/>
-					<Text as="span" tone="secondary" className="type-tedix-caption">
+					<Text as="span" role="label" tone="secondary">
 						{formatDurationMs(((playhead ?? 100) / 100) * layout.span) ?? "0s"}{" "}
 						of {formatDurationMs(layout.span)}
 					</Text>

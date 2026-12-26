@@ -341,7 +341,7 @@ function DetailFact({
 	return (
 		<div
 			data-slot="detail-fact"
-			className="grid min-w-0 gap-0.5 py-2.5 max-lg:py-1.5"
+			className="grid min-w-0 content-start gap-0.5 py-2.5 max-lg:py-1.5"
 		>
 			<dt className="text-kumo-subtle type-tedix-label">{label}</dt>
 			<dd className="m-0 min-w-0 break-words text-kumo-default type-tedix-body">

@@ -289,7 +289,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 			: workRunResultText(step.text);
 		return (
 			<li
-				className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 ${step.kind === "error" ? "border-l-2 border-kumo-danger bg-kumo-danger-tint" : step.kind === "message" || step.kind === "question" ? "bg-kumo-fill" : ""}`}
+				className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 ${step.kind === "error" ? "border-l-2 border-kumo-danger bg-kumo-danger-tint" : step.kind === "message" || step.kind === "question" ? "bg-kumo-tint/50" : ""}`}
 				data-run-step={step.kind}
 			>
 				{time}

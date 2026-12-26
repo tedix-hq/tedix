@@ -66,7 +66,7 @@ export function RunWorkItemLink({ workItemId }: { workItemId: string }) {
 		retry: false,
 	});
 	return (
-		<Link href={`/work/items/${workItemId}`}>
+		<Link variant="record" href={`/work/items/${workItemId}`}>
 			{work.data?.workItem.title || "Work Item"}
 		</Link>
 	);

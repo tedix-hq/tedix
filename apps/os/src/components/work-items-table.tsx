@@ -25,6 +25,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import { plainWorkText } from "@/lib/work-detail";
 import { Link } from "@/components/kumo/link";
 import { Badge } from "@/components/kumo/badge";
+import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ProjectTargetDate } from "@/components/project-target-date";
 import { isProjectOverdue } from "@/lib/project-target-date";
@@ -117,25 +118,26 @@ export function WorkItemsTable({
 		{
 			header: "Outcome",
 			accessor: (item) => (
-				<Link
-					variant="record"
-					href={href(item)}
-					className="font-medium wrap-anywhere"
-				>
+				<Link variant="record" href={href(item)} className="wrap-anywhere">
 					{plainWorkText(item.title)}
 				</Link>
 			),
-			width: "40%",
+			width: "34%",
 			cellClassName: "whitespace-normal",
 		},
-		{ header: "Status", accessor: status },
-		{ header: "Kind", accessor: kind },
+		{ header: "Status", accessor: status, width: "13%" },
+		{
+			header: "Kind",
+			accessor: kind,
+			width: "17%",
+			cellClassName: "whitespace-normal",
+		},
 		{
 			header: OS_COPY.work.owner,
 			accessor: owner,
 			cellClassName: "whitespace-normal wrap-anywhere",
 		},
-		{ header: "Updated", accessor: updated },
+		{ header: "Updated", accessor: updated, width: "14%" },
 	];
 	return (
 		<DataTable
@@ -152,11 +154,11 @@ export function WorkItemsTable({
 					<Link
 						variant="collection"
 						href={href(item)}
-						className="grid min-w-0 flex-1 gap-1 py-3 ps-4 pe-2"
+						className="min-w-0 flex-1 flex-col items-start! gap-1 py-3 ps-4 pe-2"
 					>
-						<span className="font-medium wrap-anywhere">
+						<Text as="span" className="wrap-anywhere">
 							{plainWorkText(item.title)}
-						</span>
+						</Text>
 						<span className="flex flex-wrap items-center gap-2">
 							{status(item)}
 							<Text as="span" role="label" tone="secondary">
@@ -188,9 +190,7 @@ export function ProjectBrief({ description }: { description: string | null }) {
 	const brief = description?.trim();
 	return (
 		<section aria-label="Brief" className="grid gap-1">
-			<Text as="h2" role="label" tone="secondary">
-				Brief
-			</Text>
+			<SectionTitle>Brief</SectionTitle>
 			{brief ? (
 				<Text as="p" role="body" className="m-0 whitespace-pre-line">
 					{brief}

@@ -69,12 +69,12 @@ export function WorkRunsLedger({
 			) : attempts.length ? (
 				attempts.map((attempt) => (
 					<li
-						className="flex min-w-0 flex-wrap items-center justify-between gap-3"
+						className="flex min-w-0 flex-wrap items-start justify-between gap-3"
 						key={attempt.id}
 						id={`attempt-${attempt.id}`}
 					>
-						<div className="grid min-w-0 gap-0.5">
-							<Text weight="medium">Run {attempt.attemptNumber}</Text>
+						<div className="grid min-w-0 flex-[1_1_12rem] gap-0.5">
+							<Text>Run {attempt.attemptNumber}</Text>
 							<Text role="label" tone="secondary">
 								{workPrincipalTooltip(
 									attempt.executorType,

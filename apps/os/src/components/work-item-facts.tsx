@@ -53,7 +53,7 @@ export function WorkItemFacts({
 				item.executorId,
 				principalNames,
 			)
-		: OS_COPY.work.unassigned;
+		: null;
 	return (
 		<DetailFacts>
 			<DetailFact label="Done when">
@@ -75,19 +75,35 @@ export function WorkItemFacts({
 				)}
 				<WorkItemOwnerEditor key={`${item.id}:${item.version}`} item={item} />
 			</DetailFact>
-			<DetailFact label="Runs on">{executor}</DetailFact>
+			<DetailFact label="Runs on">
+				{executor ?? (
+					<Text as="span" tone="secondary">
+						{OS_COPY.work.unassigned}
+					</Text>
+				)}
+			</DetailFact>
 			<DetailFact label={OS_COPY.work.project}>
 				{detail.project ? (
-					<Link href={`/work/projects/${detail.project.id}`}>
+					<Link
+						variant="record"
+						className="tap-target-y"
+						href={`/work/projects/${detail.project.id}`}
+					>
 						{detail.project.name}
 					</Link>
 				) : (
-					OS_COPY.work.noProject
+					<Text as="span" tone="secondary">
+						{OS_COPY.work.noProject}
+					</Text>
 				)}
 			</DetailFact>
 			<DetailFact label="Parent">
 				{item.parentWorkItemId ? (
-					<Link href={`/work/items/${item.parentWorkItemId}`}>
+					<Link
+						variant="record"
+						className="tap-target-y"
+						href={`/work/items/${item.parentWorkItemId}`}
+					>
 						{parent ? plainWorkText(parent.title) : "Parent item"}
 					</Link>
 				) : (
@@ -100,7 +116,12 @@ export function WorkItemFacts({
 				<DetailFact label="Work groups">
 					<span className="flex flex-wrap gap-x-3 gap-y-1">
 						{detail.epics.map((epic) => (
-							<Link key={epic.id} href={`/work/cases/${epic.id}`}>
+							<Link
+								key={epic.id}
+								variant="record"
+								className="tap-target-y"
+								href={`/work/cases/${epic.id}`}
+							>
 								{epic.title}
 							</Link>
 						))}
@@ -113,7 +134,9 @@ export function WorkItemFacts({
 						{workDate(dueOn)} · {workDue(dueOn)}
 					</time>
 				) : (
-					OS_COPY.work.noDue
+					<Text as="span" tone="secondary">
+						{OS_COPY.work.noDue}
+					</Text>
 				)}
 			</DetailFact>
 			<DetailFact label={OS_COPY.work.nextStep}>

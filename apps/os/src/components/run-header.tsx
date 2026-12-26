@@ -4,6 +4,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { SectionDescription } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { formatRunTime, runOutcome } from "@/components/run-labels";
 import { type WorkRunAttempt, WorkRunResult } from "@/components/work-item-run";
@@ -140,10 +141,12 @@ export function RunHeader({
 							className="min-w-0"
 							tabIndex={tooltip ? 0 : undefined}
 						>
-							<dt className="text-kumo-subtle">{label}</dt>
+							<dt className="text-kumo-subtle type-tedix-label">{label}</dt>
 							<dd className="m-0 break-words tabular-nums">
 								{label === "Routing rule" && canReadRoutingRules ? (
-									<Link href={settingsPagePath("routing")}>{value}</Link>
+									<Link variant="record" href={settingsPagePath("routing")}>
+										{value}
+									</Link>
 								) : (
 									value
 								)}
@@ -160,7 +163,9 @@ export function RunHeader({
 				})}
 				{telemetry.routingReason ? (
 					<div className="col-span-full min-w-0">
-						<dt className="text-kumo-subtle">Why it was chosen</dt>
+						<dt className="text-kumo-subtle type-tedix-label">
+							Why it was chosen
+						</dt>
 						<dd className="m-0 break-words">{telemetry.routingReason}</dd>
 					</div>
 				) : null}
@@ -168,7 +173,7 @@ export function RunHeader({
 			{!run.live && attempt?.summary ? (
 				<WorkRunResult text={attempt.summary} />
 			) : null}
-			{next ? <p className="m-0 text-kumo-subtle">{next}</p> : null}
+			{next ? <Text tone="secondary">{next}</Text> : null}
 			{!run.live && attempt?.outcome === "waiting_on_user" ? (
 				<div>
 					<Button

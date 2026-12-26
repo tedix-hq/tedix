@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import { SectionTitle } from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";
-import { Text } from "@/components/kumo/text";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
@@ -32,9 +32,7 @@ export function ProjectTodayTotalsApp({ projectId }: { projectId: string }) {
 			aria-label="Today's Work"
 			aria-busy={query.isPending || undefined}
 		>
-			<Text as="h2" role="section">
-				Today
-			</Text>
+			<SectionTitle>Today</SectionTitle>
 			{counts ? (
 				<MetricGrid columns={3} appearance="bounded">
 					<MetricItem

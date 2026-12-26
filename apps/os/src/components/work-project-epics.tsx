@@ -74,19 +74,22 @@ export function ProjectEpics({ projectId }: { projectId: string }) {
 						key={epic.id}
 						className="flex min-w-0 flex-wrap items-center justify-between gap-3"
 					>
-						<Link variant="record" href={`/work/cases/${epic.id}`}>
+						<Link
+							variant="record"
+							href={`/work/cases/${epic.id}`}
+							className="tap-target-y type-tedix-body wrap-anywhere"
+						>
 							{epic.title}
 						</Link>
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
 							<Badge variant="outline">
 								{WORK_STREAM_STAGE_LABELS[epic.stage]}
 							</Badge>
-							<Text role="label" tone="secondary">
-								Target date:{" "}
-								{epic.targetResolutionAt
-									? absoluteDate(epic.targetResolutionAt)
-									: "Not set"}
-							</Text>
+							{epic.targetResolutionAt ? (
+								<Text role="label" tone="secondary">
+									Target date: {absoluteDate(epic.targetResolutionAt)}
+								</Text>
+							) : null}
 						</div>
 					</li>
 				))

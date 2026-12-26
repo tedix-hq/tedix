@@ -127,7 +127,7 @@ function ContributorRow({
 						<Link
 							variant="record"
 							href={`/work/items/${contributor.workItemId}`}
-							className="tap-target-y min-w-0 max-w-full truncate"
+							className="tap-target-y min-w-0 max-w-full truncate type-tedix-body"
 							title={contributor.workItemTitle ?? undefined}
 						>
 							{contributor.workItemTitle}

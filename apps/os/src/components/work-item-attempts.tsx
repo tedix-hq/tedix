@@ -57,6 +57,13 @@ export function WorkAttemptActivity({
 	const session = attempt.externalSessionKey || attempt.executorSessionId;
 	const timestamp = attempt.finishedAt ?? attempt.heartbeatAt;
 	const telemetry = readWorkAttemptTelemetry(attempt);
+	// Facts the run did not report are left out, as on the run's own page.
+	const routing = [
+		telemetry.runner && `Runner ${telemetry.runner}`,
+		telemetry.routingRule && `Routing rule ${telemetry.routingRule}`,
+	]
+		.filter(Boolean)
+		.join(" · ");
 	const overdue =
 		!attempt.finishedAt &&
 		attempt.expiresAt &&
@@ -68,22 +75,19 @@ export function WorkAttemptActivity({
 					Update overdue
 				</Text>
 			) : null}
-			<Text as="span" role="label" tone="secondary">
-				{timestamp ? (
-					<>
-						{attempt.finishedAt ? "Finished" : "Last update"}{" "}
-						<time dateTime={timestamp} title={absoluteTime(timestamp)}>
-							{absoluteTime(timestamp)}
-						</time>
-					</>
-				) : (
-					"Activity time not recorded"
-				)}
-			</Text>
-			<Text as="span" role="label" tone="secondary" className="break-words">
-				Runner {telemetry.runner ?? "not recorded"} · Routing rule{" "}
-				{telemetry.routingRule ?? "not recorded"}
-			</Text>
+			{timestamp ? (
+				<Text as="span" role="label" tone="secondary">
+					{attempt.finishedAt ? "Finished" : "Last update"}{" "}
+					<time dateTime={timestamp} title={absoluteTime(timestamp)}>
+						{absoluteTime(timestamp)}
+					</time>
+				</Text>
+			) : null}
+			{routing ? (
+				<Text as="span" role="label" tone="secondary" className="break-words">
+					{routing}
+				</Text>
+			) : null}
 			{telemetry.summaryLine ? (
 				<Text
 					as="span"
@@ -95,20 +99,21 @@ export function WorkAttemptActivity({
 					{telemetry.summaryLine}
 				</Text>
 			) : null}
-			{!telemetry.model ? (
-				<Text as="span" role="label" tone="secondary">
-					Model not recorded
+			{telemetry.routingReason ? (
+				<Text as="span" role="label" tone="secondary" className="break-words">
+					{telemetry.routingReason}
 				</Text>
 			) : null}
-			<Text as="span" role="label" tone="secondary" className="break-words">
-				{telemetry.routingReason ?? "No routing reason was recorded."}
-			</Text>
-			<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
-			<CollapsibleDefaultContent keepMounted>
-				<Text as="span" role="label" tone="secondary" className="break-all">
-					{session ? workAttemptSessionLabel(session) : "Session not recorded"}
-				</Text>
-			</CollapsibleDefaultContent>
+			{session ? (
+				<>
+					<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent keepMounted>
+						<Text as="span" role="label" tone="secondary" className="break-all">
+							{workAttemptSessionLabel(session)}
+						</Text>
+					</CollapsibleDefaultContent>
+				</>
+			) : null}
 		</Collapsible>
 	);
 }
@@ -249,17 +254,20 @@ export function WorkItemRoutingMode({ itemId }: { itemId: string }) {
 	const pinned = source === "work_item";
 	return (
 		<section aria-label="Routing mode" className="grid gap-1">
-			<Text as="p">
-				Routing mode: <strong>{ROUTING_MODE_LABELS[mode]}</strong>,{" "}
-				{ROUTING_MODE_SOURCE_COPY[source]}
-				{mode === "economy"
-					? `. Lowest success rate: ${formatPercent(economySuccessFloor)}`
-					: ""}
-				.{" "}
-				<Link href={settingsPagePath("routing")}>
+			<div className="flex flex-wrap items-center gap-x-2 type-tedix-body">
+				<Text as="p">
+					Routing mode:{" "}
+					<strong className="font-medium">{ROUTING_MODE_LABELS[mode]}</strong>,{" "}
+					{ROUTING_MODE_SOURCE_COPY[source]}
+					{mode === "economy"
+						? `. Lowest success rate: ${formatPercent(economySuccessFloor)}`
+						: ""}
+					.
+				</Text>
+				<Link variant="plain" href={settingsPagePath("routing")}>
 					{pinned ? "Change or remove the pin" : "Change routing mode"}
 				</Link>
-			</Text>
+			</div>
 			{pinned ? (
 				<Text as="p" tone="secondary">
 					This Work Item ignores its project's pin and the organization's mode.

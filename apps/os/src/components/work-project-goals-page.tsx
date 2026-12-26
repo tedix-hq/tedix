@@ -1,6 +1,6 @@
 import { OS_COPY } from "@/shared/os-copy";
 import { Badge } from "@/components/kumo/badge";
-import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageBack } from "@/components/kumo/page";
 import { DetailLayout, ListLayout } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
@@ -37,7 +37,7 @@ const PROJECT_WORK_PAGE_SIZE = 100;
 
 function ProjectBack() {
 	return (
-		<PageBack render={<Link href="/work?tab=planned&plan=projects" />}>
+		<PageBack render={<OsRouterLink href="/work?tab=planned&plan=projects" />}>
 			Projects
 		</PageBack>
 	);

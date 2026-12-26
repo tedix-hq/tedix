@@ -59,11 +59,15 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 	return (
 		<div className="grid min-w-0 gap-2">
 			{list.length ? (
-				<ul aria-label="Sources" className="grid gap-1">
+				<ul
+					aria-label="Sources"
+					className="m-0 grid list-none gap-1 p-0 type-tedix-body"
+				>
 					{list.map((source) => (
 						<li className="min-w-0 truncate" key={source.id}>
 							{source.externalUrl ? (
 								<Link
+									variant="record"
 									href={source.externalUrl}
 									target="_blank"
 									rel="noopener noreferrer"
@@ -88,7 +92,9 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 					<ListSkeleton rows={2} rowClassName="h-6" />
 				</div>
 			) : (
-				<Text>No sources yet. Use Attach source below to add a link.</Text>
+				<Text tone="secondary">
+					No sources yet. Use Attach source below to add a link.
+				</Text>
 			)}
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Attach source</CollapsibleDefaultTrigger>

@@ -4,6 +4,11 @@ import type { RoutingHistoryResult } from "@tedix/api-contract/schemas/routing-m
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import {
 	SectionHeader,
@@ -40,21 +45,15 @@ type Decision = RoutingHistoryResult["data"][number];
 type Cursor = NonNullable<RoutingHistoryResult["nextCursor"]> | undefined;
 
 export function WorkRoutingHistory({ workItemId }: { workItemId: string }) {
-	const [open, setOpen] = useState(false);
 	return (
-		<details
-			className="rounded-lg border border-kumo-line p-4"
-			onToggle={(event) => setOpen(event.currentTarget.open)}
-		>
-			<summary className="type-tedix-section cursor-pointer">
-				Routing history
-			</summary>
-			{open && (
-				<div className="mt-4">
+		<Collapsible>
+			<CollapsibleDefaultTrigger>Routing history</CollapsibleDefaultTrigger>
+			<CollapsibleContent>
+				<div className="pt-3">
 					<RoutingHistoryList workItemId={workItemId} />
 				</div>
-			)}
-		</details>
+			</CollapsibleContent>
+		</Collapsible>
 	);
 }
 
