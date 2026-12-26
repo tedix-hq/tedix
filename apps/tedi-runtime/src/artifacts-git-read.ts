@@ -1,5 +1,5 @@
 import { errorMessage } from "@tedix/worker-kit/error-message";
-import git from "isomorphic-git";
+import git, { type HttpClient } from "isomorphic-git";
 import {
 	artifactsRepoNameForTediId,
 	isArtifactsErrorCode,
@@ -169,12 +169,37 @@ export async function readFilesFromExistingRepoWithStatus(
 	return readFilesWithTokenWithStatus(token, paths);
 }
 
-/** Every file of the latest commit on `main` as text; none without a repo. */
+/** A repository whose newest version is too large to hold in memory. */
+export class RepositoryTooLargeError extends Error {
+	override name = "RepositoryTooLargeError";
+}
+
+/** Ends a download that would fill the memory all agents here share. */
+function limitedHttp(http: HttpClient, maxBytes: number): HttpClient {
+	return {
+		request: async (options) => {
+			const response = await http.request(options);
+			const { body } = response;
+			async function* received() {
+				let bytes = 0;
+				for await (const part of body ?? []) {
+					bytes += part.byteLength;
+					if (bytes > maxBytes) throw new RepositoryTooLargeError();
+					yield part;
+				}
+			}
+			return { ...response, body: received() };
+		},
+	};
+}
+
+/** Every file of the newest version; none when nothing was pushed yet. */
 export async function readAllFilesFromExistingRepo(
 	artifacts: Artifacts,
 	accountId: string,
 	namespace: string,
 	tediId: string,
+	maxBytes: number,
 ): Promise<{ path: string; content: string }[]> {
 	const token = await getExistingRepoToken(
 		artifacts,
@@ -185,14 +210,14 @@ export async function readAllFilesFromExistingRepo(
 	if (!token) return [];
 	const fs = new MemoryFS();
 	const dir = "/workspace";
-	const onAuth = () => ({ username: "x", password: token.tokenSecret });
-	await cloneArtifactsRepo(
+	const pushed = await cloneOrInitialize(
 		fs,
 		dir,
 		token.remote,
-		onAuth,
-		createArtifactsGitHttp(),
+		() => ({ username: "x", password: token.tokenSecret }),
+		limitedHttp(createArtifactsGitHttp(), maxBytes),
 	);
+	if (!pushed) return [];
 	const files: { path: string; content: string }[] = [];
 	for (const path of await git.listFiles({ fs, dir }))
 		files.push({

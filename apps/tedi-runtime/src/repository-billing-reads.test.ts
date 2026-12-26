@@ -11,7 +11,7 @@ const count = (
 	countRepositoryPage(
 		{
 			list: async () => ({
-				repos: [{ name: "r", description, readOnly: false, lastPushAt: "now" }],
+				repos: [{ name: "r", description, readOnly: false, lastPushAt: null }],
 				total: 2,
 				cursor: "2",
 			}),
@@ -31,7 +31,14 @@ const count = (
 	);
 
 const agent = "Tedix operating text state for a";
-const found = { repositories: 1, files: 3, rows: 2, quoting: 1, next: "2" };
+const found = {
+	repositories: 1,
+	files: 3,
+	rows: 2,
+	quoting: 1,
+	skipped: 0,
+	next: "2",
+};
 assert.deepEqual(await count(agent, quote), {
 	...found,
 	cleaned: 1,

@@ -706,7 +706,7 @@ export async function runOrganizationStoreCensus(
 	};
 }
 
-export const REPOSITORIES_TRACK = "agent repositories";
+export const REPOSITORIES_TRACK = "repositories";
 const REPOSITORY_TIMEOUT_MS = 25_000;
 /** Time the next repository usually takes. */
 const REPOSITORY_RESERVE_MS = 4_000;
@@ -716,6 +716,7 @@ const RepositoryPageSchema = z.object({
 	rows: z.number(),
 	quoting: z.number(),
 	cleaned: z.number(),
+	skipped: z.number(),
 	failed: z.number(),
 	next: z.string().nullable(),
 });
@@ -762,6 +763,7 @@ export async function countRepositories(
 		quoting: 0,
 		cleaned: 0,
 		notCleaned: 0,
+		skipped: 0,
 		failed: 0,
 	};
 	let cursor = input.cursor;
@@ -785,6 +787,7 @@ export async function countRepositories(
 		total.quoting += page.quoting;
 		total.cleaned += page.cleaned;
 		total.notCleaned += page.quoting - page.cleaned;
+		total.skipped += page.skipped;
 		total.failed += page.failed;
 		cursor = page.next ?? undefined;
 	} while (cursor && Date.now() + REPOSITORY_RESERVE_MS < input.deadline);

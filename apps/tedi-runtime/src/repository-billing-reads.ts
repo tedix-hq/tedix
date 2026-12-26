@@ -18,10 +18,15 @@ export interface RepositoryCounts {
 	rows: number;
 	quoting: number;
 	cleaned: number;
+	/** Repositories too large to read here. */
+	skipped: number;
 	/** Repositories that could not be read or saved. */
 	failed: number;
 	next: string | null;
 }
+
+/** As downloaded; unpacked, a repository takes several times as much. */
+const REPOSITORY_BYTES = 10 * 1024 * 1024;
 
 interface RepositoryFile {
 	path: string;
@@ -48,12 +53,12 @@ export async function countRepositoryPage(
 		rows: 0,
 		quoting: 0,
 		cleaned: 0,
+		skipped: 0,
 		failed: 0,
 		next: page.repos.length ? (page.cursor ?? null) : null,
 	};
 	for (const repo of page.repos) {
 		counts.repositories++;
-		if (!repo.lastPushAt) continue;
 		try {
 			const files = await git.read(repo.name);
 			counts.files += files.length;
@@ -70,6 +75,10 @@ export async function countRepositoryPage(
 			await git.save(repo.name, cleaned);
 			counts.cleaned += cleaned.length;
 		} catch (error) {
+			if (error instanceof Error && error.name === "RepositoryTooLargeError") {
+				counts.skipped++;
+				continue;
+			}
 			counts.failed++;
 			console.warn(
 				JSON.stringify({
@@ -103,6 +112,7 @@ export async function countRepositoryBillingReads(
 				scope.accountId,
 				scope.namespace,
 				name,
+				REPOSITORY_BYTES,
 			),
 		save: (name, files) =>
 			commitDailyLogs({
