@@ -1,5 +1,6 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { findRationaleRecordsForQuestion } from "./rationale-records/list";
 import {
 	getRationaleRecordById,
 	getRecentCompletedByCategory,
@@ -263,4 +264,30 @@ it("keeps the earliest replay receipt and orders call numbers numerically", () =
 		"run-1:step:0:0:home.read_home_run_set",
 		"run-1:step:1:0:home.list_home_runs",
 	]);
+});
+
+it("answers a question only from the organization's own decisions", async () => {
+	const { db } = await fixture();
+	await createRationaleRecord(db, {
+		...rationale,
+		id: "desks",
+		action: "Chose the oak desks over the walnut ones",
+		workItemId: "work-1",
+	});
+	await createRationaleRecord(db, {
+		...rationale,
+		id: "foreign",
+		orgId: "org",
+		tediId: "other",
+		action: "Chose steel desks",
+		workItemId: "work-2",
+	});
+	await createRationaleRecord(db, { ...rationale, workItemId: "work-3" });
+
+	const found = await findRationaleRecordsForQuestion(db, {
+		orgId: "owner-org",
+		question: "Which desk did we choose? (it's \\ & ! | :*)",
+		limit: 5,
+	});
+	expect(found.map((record) => record.id)).toEqual(["desks"]);
 });

@@ -1,4 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { MEMORY_QUESTION_MAX_LENGTH } from "@tedix/api-contract/schemas/memory-graph";
 import { useId, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -6,6 +7,7 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { memorySearchSchema } from "@/lib/memory-browser";
 import { errorMessage, orpcErrorReason } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -88,16 +90,29 @@ export function AskMemoryApp() {
 						{ask.data.citations.length > 0 && (
 							<div className="grid gap-1">
 								<Text as="h2" role="label" weight="medium" className="m-0">
-									Cited facts
+									Sources
 								</Text>
 								<ul className="m-0 grid list-disc gap-1 ps-5">
-									{ask.data.citations.map(({ factId, excerpt }) => (
-										<li key={factId}>
+									{ask.data.citations.map(({ kind, id, excerpt }) => (
+										<li key={id}>
 											<Text
 												tone="secondary"
 												className="m-0 whitespace-pre-wrap wrap-anywhere"
 											>
-												{excerpt}
+												{kind === "decision" ? "Decision: " : "Fact: "}
+												<Link
+													to="/brain"
+													search={memorySearchSchema.parse({
+														tab:
+															kind === "decision"
+																? "decisions"
+																: "observations",
+														detail: id,
+													})}
+													className="underline underline-offset-2"
+												>
+													{excerpt}
+												</Link>
 											</Text>
 										</li>
 									))}

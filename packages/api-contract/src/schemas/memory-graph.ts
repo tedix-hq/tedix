@@ -12,8 +12,13 @@ export const MemoryQuestionInputSchema = z.strictObject({
 
 export const MemoryQuestionOutputSchema = z.strictObject({
 	answer: z.string().nullable(),
+	/** The facts and recorded decisions the answer relies on. */
 	citations: z.array(
-		z.strictObject({ factId: z.string(), excerpt: z.string() }),
+		z.strictObject({
+			kind: z.enum(["fact", "decision"]),
+			id: z.string(),
+			excerpt: z.string(),
+		}),
 	),
 });
 

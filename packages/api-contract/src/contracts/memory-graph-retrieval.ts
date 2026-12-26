@@ -52,7 +52,8 @@ export const memoryGraphRetrieval = {
 
 	ask: oc
 		.route({
-			description: "Answer a question using evidence from the memory graph.",
+			description:
+				"Answer a question using facts from the memory graph and recorded decisions.",
 			mcp: { scope: "mcp:memory.read" },
 		})
 		.input(MemoryQuestionInputSchema)

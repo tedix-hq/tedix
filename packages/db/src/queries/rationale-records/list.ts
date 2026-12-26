@@ -1,6 +1,7 @@
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { containsWords } from "../../core-store/pg-sql";
+import { recallTerms } from "../memory-graph/lexical-recall-terms";
 import { tediRationaleRecords } from "../../schema-pg/core";
 
 type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
@@ -66,4 +67,36 @@ export async function listRationaleRecords(
 	]);
 
 	return { data, total };
+}
+
+/**
+ * The organization's decisions that share the most words with a question,
+ * best first. Any word may match, unlike the search box above: a question
+ * holds words the decision never used. English stemming drops "which" and
+ * "did" and matches "desk" to "desks". Only the decision itself is matched:
+ * adding the reason took 0.75-1.6 s over 50,000 records, this 90-180 ms.
+ */
+export async function findRationaleRecordsForQuestion(
+	db: DbClient,
+	options: { orgId: string; question: string; limit: number },
+): Promise<TediRationaleRecord[]> {
+	const terms = recallTerms(options.question);
+	if (!terms.length) return [];
+	const match = sql`to_tsquery('english', ${terms.map((term) => `'${term}'`).join(" | ")})`;
+	const words = sql`to_tsvector('english', ${tediRationaleRecords.action})`;
+	return db
+		.select()
+		.from(tediRationaleRecords)
+		.where(
+			and(
+				eq(tediRationaleRecords.orgId, options.orgId),
+				sql`${words} @@ ${match}`,
+			),
+		)
+		.orderBy(
+			desc(sql`ts_rank(${words}, ${match})`),
+			desc(tediRationaleRecords.createdAt),
+			desc(tediRationaleRecords.id),
+		)
+		.limit(options.limit);
 }

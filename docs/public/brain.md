@@ -71,16 +71,19 @@ Questions are limited to 2,000 characters.
 
 ## Read the citations
 
-Under the answer, **Cited facts** lists each fact the answer relies on, with
-the excerpt Brain used. Before you act on an answer:
+Brain also answers from recorded decisions, so you can ask _Which desks did we
+choose?_ It finds a decision by the words in the decision itself, not in its
+reason.
 
-1. Check that each excerpt says what the answer says.
-2. Open the fact in the tab that holds it (**What we know**, **Rules**, or
-   **Knowledge**) to see its text, history and revisions.
-3. If the excerpt is old or wrong, correct or remove the fact (see below)
-   before you rely on the answer again.
+Under the answer, **Sources** lists each fact and decision the answer relies
+on. Before you act on an answer:
 
-An answer with no cited facts is a plain reply, not a sourced one.
+1. Select a source to open it in **What we know** or **Decisions**.
+2. Check that it says what the answer says, and read its history or reason.
+3. If a fact is old or wrong, correct or remove it (see below) before you rely
+   on the answer again.
+
+An answer with no sources is a plain reply, not a sourced one.
 
 ## Browse and filter facts
 
