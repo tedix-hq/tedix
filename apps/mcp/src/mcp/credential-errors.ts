@@ -179,24 +179,29 @@ export function buildCredentialErrorData(
 	},
 ) {
 	const reconnectNeeded = !result.token && result.status === 422;
-	const error = reconnectNeeded
-		? `Reconnect ${selection.providerId} in My accounts (/account/connections), or ask an administrator to reconnect it in Admin > Connections.`
-		: buildCredentialErrorMessage(result, selection.scope);
-	if (result.retryable) return { error, retryable: true as const };
-	if (result.token || (result.status !== 404 && !reconnectNeeded))
-		return { error };
+	if (
+		result.retryable ||
+		result.token ||
+		(result.status !== 404 && !reconnectNeeded)
+	) {
+		const error = buildCredentialErrorMessage(result, selection.scope);
+		return result.retryable ? { error, retryable: true as const } : { error };
+	}
+	const personal =
+		selection.scope === "user" ||
+		(selection.scope === "hybrid" && selection.preference !== "tenant-first");
 	const scopes = selection.scopes ?? [];
 	const setupUrl = buildConnectionSetupUrl({
 		...selection,
-		scope:
-			selection.scope === "user" ||
-			(selection.scope === "hybrid" && selection.preference !== "tenant-first")
-				? "user"
-				: "tenant",
+		scope: personal ? "user" : "tenant",
 		scopes,
 	});
+	const reason = reconnectNeeded
+		? "This connection needs renewed permission."
+		: "No account or API key is connected.";
+	const action = personal ? "Open" : "Ask an administrator to open";
 	return {
-		error: `${error} Set up: ${setupUrl}`,
+		error: `${reason} ${action} ${setupUrl} to ${reconnectNeeded ? "reconnect" : "finish setup"}.`,
 		capability: {
 			id: selection.providerId,
 			label: "Required access",

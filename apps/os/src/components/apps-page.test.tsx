@@ -15,6 +15,7 @@ import {
 	accountToConnect,
 	appConnectionStatus,
 	appMcpHost,
+	appRecovery,
 	filterInstalledApps,
 } from "./apps-page-model";
 
@@ -46,6 +47,36 @@ vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
 	useCanManageConnections: () => false,
 	useCanManagePersonalConnections: () => true,
 }));
+
+it("routes recovery to the affected account unless the app itself is off", () => {
+	const row = {
+		scope: "user",
+		recordedState: "expired",
+		connectionInstanceId: "named",
+		provider: { appId: "example", connectionType: "oauth" },
+	} as ConnectionInventoryRow;
+	const app = { id: "app-id", visibility: "private" } as const;
+	expect(appRecovery(app, [row])).toMatchObject({
+		href: "/account/connections?connect=example&connectionInstanceId=named",
+		label: "Reconnect",
+	});
+	expect(
+		appRecovery(app, [
+			{
+				...row,
+				scope: "tenant",
+				recordedState: "missing",
+				provider: { ...row.provider, connectionType: "api_key" },
+			},
+		]),
+	).toMatchObject({
+		href: "/admin/connections?connect=example&connectionInstanceId=named",
+		label: "Add API key",
+	});
+	expect(appRecovery({ ...app, visibility: "disabled" }, [row])?.href).toBe(
+		"/apps/app-id/settings",
+	);
+});
 
 it.each([
 	[

@@ -137,7 +137,8 @@ export async function routeAppHostname({
 		return new Response(
 			JSON.stringify({
 				error: "App disabled",
-				message: "This MCP app is disabled.",
+				message:
+					"This app is turned off. Ask an administrator to open Apps in Tedix OS, select the app, set Visibility to Private in Settings and save changes.",
 			}),
 			{ status: 404, headers: { "Content-Type": "application/json" } },
 		);

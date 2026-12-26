@@ -3,11 +3,9 @@ import type {
 	EligibilityResult,
 } from "@tedix/api-contract/schemas/app-gating";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { AppChip } from "@/components/app-chip";
 import { AppLogo } from "@/components/app-logo";
 import {
-	appConnectHref,
 	appMcpHost,
 	BADGE_LABELS,
 	badgeTone,
@@ -88,12 +86,14 @@ function AppRowMain({
 
 function AccountState({
 	connection,
+	recovery,
 }: {
 	connection: InstalledAppRow["connection"];
+	recovery: InstalledAppRow["recovery"];
 }) {
-	return connection.tone === "neutral" ? (
+	return recovery || connection.tone === "neutral" ? (
 		<Text as="span" role="label" tone="secondary">
-			{connection.label}
+			{recovery?.message ?? connection.label}
 		</Text>
 	) : (
 		<AppChip tone={connection.tone}>{connection.label}</AppChip>
@@ -133,28 +133,28 @@ function AppRowActionItems({
 	);
 }
 
-function AppConnectButton({
+function AppRecoveryButton({
 	app,
-	connectAccount,
+	recovery,
 }: {
 	app: AppListItem;
-	connectAccount: ConnectionInventoryRow;
+	recovery: NonNullable<InstalledAppRow["recovery"]>;
 }) {
 	return (
 		<Button
 			size="sm"
 			variant="outline"
 			role="link"
-			aria-label={`Connect an account for ${app.name}`}
+			aria-label={`${recovery.label} for ${app.name}`}
 			render={
 				<KumoLink
 					variant="plain"
 					className="text-kumo-default!"
-					href={appConnectHref(connectAccount)}
+					href={recovery.href}
 				/>
 			}
 		>
-			Connect
+			{recovery.label}
 		</Button>
 	);
 }
@@ -204,11 +204,11 @@ export function AppsTable({
 				{
 					header: "Account",
 					width: "13rem",
-					accessor: ({ app, connection, connectAccount }) => (
+					accessor: ({ app, connection, recovery }) => (
 						<span className="flex flex-wrap items-center gap-2">
-							<AccountState connection={connection} />
-							{connectAccount != null ? (
-								<AppConnectButton app={app} connectAccount={connectAccount} />
+							<AccountState connection={connection} recovery={recovery} />
+							{recovery != null ? (
+								<AppRecoveryButton app={app} recovery={recovery} />
 							) : null}
 						</span>
 					),
@@ -232,17 +232,12 @@ export function AppsTable({
 				/>
 			)}
 			rowActionsLabel={({ app }) => `Actions for ${app.name}`}
-			collectionItem={({
-				app,
-				connection,
-				connectAccount,
-				providerLogoUrl,
-			}) => (
+			collectionItem={({ app, connection, recovery, providerLogoUrl }) => (
 				<li data-app-row="" className="flex min-w-0 items-center">
 					<KumoLink
 						variant="collection"
 						href={`/apps/${app.id}`}
-						aria-label={`${app.name}, ${connection.label}`}
+						aria-label={`${app.name}, ${recovery?.message ?? connection.label}`}
 						className="flex min-h-16 w-full min-w-0 flex-1 items-center gap-3! py-3 ps-4 pe-2"
 					>
 						<span className="shrink-0">
@@ -253,13 +248,13 @@ export function AppsTable({
 								{app.name}
 							</Text>
 							<span className="flex min-w-0 flex-wrap items-center gap-2">
-								<AccountState connection={connection} />
+								<AccountState connection={connection} recovery={recovery} />
 							</span>
 						</span>
 					</KumoLink>
 					<span className="flex shrink-0 items-center gap-1 pe-2">
-						{connectAccount != null ? (
-							<AppConnectButton app={app} connectAccount={connectAccount} />
+						{recovery != null ? (
+							<AppRecoveryButton app={app} recovery={recovery} />
 						) : null}
 						<RowActionsMenu label={`Actions for ${app.name}`}>
 							<AppRowActionItems

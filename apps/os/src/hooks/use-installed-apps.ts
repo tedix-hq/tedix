@@ -8,7 +8,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
 	accountsAppUses,
-	accountToConnect,
+	appRecovery,
 	appConnectionStatus,
 	appGatewayStatus,
 	appServiceStatus,
@@ -56,7 +56,7 @@ function buildAppRow({
 			connectionsLoading,
 		),
 		gateway: appGatewayStatus(gatewayState),
-		connectAccount: accountToConnect(accounts) ?? null,
+		recovery: appRecovery(app, accounts),
 		service: appServiceStatus(serviceCheck),
 		check: serviceCheck,
 		providerLogoUrl:

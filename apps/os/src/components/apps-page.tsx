@@ -24,7 +24,6 @@ import {
 import {
 	APP_FILTERS,
 	APPS_VISIBLE_PAGE_SIZE,
-	appConnectHref,
 	filterInstalledApps,
 	type AppFilter,
 } from "@/components/apps-page-model";
@@ -66,21 +65,20 @@ export function AppsPage({
 		gateway,
 		includedCount,
 	} = useInstalledApps();
-	const setupRows = appRows.filter((row) => row.connectAccount != null);
+	const setupRows = appRows.filter((row) => row.recovery != null);
 	const setupApp = setupRows[0];
 	const searchIds = new Set(
 		filterInstalledApps(installedApps, search.q).map((app) => app.id),
 	);
 	const matchingRows = appRows
 		.filter((row) => searchIds.has(row.app.id))
-		.sort(
-			(a, b) =>
-				Number(b.connectAccount != null) - Number(a.connectAccount != null),
-		);
+		.sort((a, b) => Number(b.recovery != null) - Number(a.recovery != null));
 	const rowsByFilter = {
 		all: matchingRows,
-		setup: matchingRows.filter((row) => row.connectAccount != null),
-		connected: matchingRows.filter((row) => row.connection.tone === "done"),
+		setup: matchingRows.filter((row) => row.recovery != null),
+		connected: matchingRows.filter(
+			(row) => !row.recovery && row.connection.tone === "done",
+		),
 	};
 	const filteredRows = rowsByFilter[filter];
 	const displayedRows = filteredRows.slice(0, visibleLimit);
@@ -109,22 +107,15 @@ export function AppsPage({
 				</Button>
 			}
 		>
-			{setupApp && setupApp.connectAccount != null && (
+			{setupApp && setupApp.recovery != null && (
 				<Banner
 					variant="alert"
 					icon={<Plugs aria-hidden />}
 					title={`${setupApp.app.name} needs setup`}
-					description={
-						setupRows.length > 1
-							? `${formatCount(setupRows.length)} apps need an account connection.`
-							: "Connect an account to finish setup."
-					}
+					description={setupApp.recovery.message}
 					action={
-						<BannerAction
-							variant="secondary"
-							href={appConnectHref(setupApp.connectAccount)}
-						>
-							Connect
+						<BannerAction variant="secondary" href={setupApp.recovery.href}>
+							{setupApp.recovery.label}
 						</BannerAction>
 					}
 				/>

@@ -229,6 +229,42 @@ export function appConnectHref(row: ConnectionInventoryRow) {
 	return `/${row.scope === "user" ? "account" : "admin"}/connections?${search}`;
 }
 
+export function appRecovery(
+	app: Pick<AppListItem, "id" | "visibility">,
+	rows: readonly ConnectionInventoryRow[],
+) {
+	if (app.visibility === "disabled")
+		return {
+			label: "App settings",
+			href: `/apps/${app.id}/settings`,
+			message:
+				"This app is turned off. An administrator can set Visibility to Private and save changes.",
+		};
+	const row = accountToConnect(rows);
+	if (!row) return null;
+	const href = appConnectHref(row);
+	if (row.provider.connectionType === "api_key")
+		return {
+			href,
+			label: "Add API key",
+			message:
+				row.recordedState === "expired"
+					? "The last check found an expired API key."
+					: "No API key is connected.",
+		};
+	if (row.recordedState === "expired")
+		return {
+			href,
+			label: "Reconnect",
+			message: "The last check found an expired sign-in.",
+		};
+	return {
+		href,
+		label: "Connect",
+		message: "Connect an account to finish setup.",
+	};
+}
+
 export const APP_FILTERS = [
 	{ value: "all", label: "All" },
 	{ value: "setup", label: "Needs setup" },
