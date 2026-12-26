@@ -117,12 +117,7 @@ export async function explainRunnerUsageReads(
 		to: input.now.toISOString(),
 		hourly: false,
 	});
-	const names = [
-		"runner_usage_groups_7d",
-		"runner_usage_unpriced_7d",
-		"runner_usage_plan_runs_7d",
-		"runner_usage_projects_7d",
-	];
+	const names = ["runner_usage_runs_7d", "runner_usage_plan_runs_7d"];
 	const plans: Array<{ name: string; plan: string[] }> = [];
 	for (const [index, query] of queries.entries())
 		plans.push({

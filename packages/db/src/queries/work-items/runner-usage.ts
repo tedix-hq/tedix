@@ -13,6 +13,7 @@ import {
 	desc,
 	eq,
 	gte,
+	isNotNull,
 	like,
 	lt,
 	lte,
@@ -46,7 +47,48 @@ type RunnerUsageInput = {
 
 const unpricedPageSize = 50;
 
-/** The report's usage group, unpriced run, plan run and project statements. */
+type UsageGroup = {
+	bucket: string;
+	harness: string;
+	model: string | null;
+	basis: string | null;
+	unpricedReason: string | null;
+	runs: number;
+	cacheRuns: number;
+	cacheReadUsd: number | null;
+	cacheWriteUsd: number | null;
+	costUsd: number | null;
+	creditBackedCostUsd: number | null;
+	input: number | null;
+	output: number | null;
+	cached: number | null;
+	cacheEligibleInput: number | null;
+};
+type UnpricedRun = {
+	attemptId: string;
+	workItemId: string;
+	startedAt: string;
+	harness: string;
+	model: string | null;
+	reason: string;
+};
+type ProjectUsage = {
+	projectId: string | null;
+	name: string | null;
+	runs: number;
+	unpricedRuns: number;
+	costUsd: number | null;
+};
+
+/**
+ * The report's two statements: usage groups, unpriced runs and projects of
+ * the runs no plan paid for, then the plan runs.
+ *
+ * Each statement unpacks a run's JSON once. The facts row and the outcome
+ * metadata are often stored compressed out of line, and Postgres unpacks the
+ * whole value again for every path read from it, over a hundred per run here.
+ * `offset(0)` keeps the planner from folding those reads back together.
+ */
 export function buildRunnerUsageQueries(
 	db: DbQueryClient,
 	input: Omit<RunnerUsageInput, "attemptPricing">,
@@ -60,7 +102,25 @@ export function buildRunnerUsageQueries(
 	// metadata path read below must also be copied by work_attempt_usage_facts()
 	// in a drizzle-pg migration, or Postgres reads it as missing.
 	const factsOf = sql`${workAttemptUsageFacts.attemptId} = ${attempts.id}`;
-	const usageMetadata = sql`coalesce(${workAttemptUsageFacts.facts}, work_attempt_usage_facts(${attempts.metadata}))`;
+	const usageMetadata = sql`coalesce(${workAttemptUsageFacts.facts}, work_attempt_usage_facts(${attempts.metadata})) - 'settlement'`;
+	const settledRuns = (where: SQL | undefined) =>
+		db
+			.select({
+				id: attempts.id,
+				orgId: attempts.orgId,
+				workItemId: attempts.workItemId,
+				executorType: attempts.executorType,
+				executorId: attempts.executorId,
+				runId: attempts.runId,
+				outcome: attempts.outcome,
+				startedAt: attempts.startedAt,
+				finishedAt: attempts.finishedAt,
+				metadata: usageMetadata.as("metadata"),
+			})
+			.from(attempts)
+			.leftJoin(workAttemptUsageFacts, factsOf)
+			.where(where)
+			.offset(0);
 	const settledScope = and(
 		eq(attempts.orgId, input.orgId),
 		lt(attempts.startedAt, input.to),
@@ -86,103 +146,82 @@ export function buildRunnerUsageQueries(
 		eq(projects.orgId, items.orgId),
 		eq(projects.id, items.projectId),
 	);
-	// Join exact native runs, never all calls on a Work Item (which can have retries).
-	const pricedCall = sql`${calls.dataQuality} = 'ok' AND
-		${calls.costBasis} IN ('gateway_reported', 'governed_estimate', 'legacy_estimate')
-		AND coalesce(${calls.costReason}, '') <> 'tenant_paid'
-		AND ${calls.estimatedCostUsd} >= 0`;
+	const report = db
+		.$with("runner_usage_attempts")
+		.as(settledRuns(startedInReport));
+	const planAttempts = db
+		.$with("plan_usage_attempts")
+		.as(
+			settledRuns(
+				and(settledScope, gte(attempts.finishedAt, quotaHistoryStart)),
+			),
+		);
 	// The planner cannot hash or index-search this comparison, only filter by it.
 	const filterOnly = (left: SQLWrapper, right: SQLWrapper) =>
 		sql`CASE WHEN ${left} = ${right} THEN 1 END = 1`;
 	// The ':' to ';' prefix range needs the same byte order as its index.
-	const relayBase = sql`${OWN_KEY_ATTEMPT_GATEWAY_ID} || ':' || ${attempts.id}`;
-	const relayLogId = sql`${calls.gatewayLogId} COLLATE "C"`;
-	const runnerRelay = sql`${attempts.executorType} = 'external_agent'
-		AND ${relayLogId} >= (${relayBase} || ':')
-		AND ${relayLogId} < (${relayBase} || ';')`;
-	// Each report Attempt appears once, carrying its receipt totals, so the
-	// report never joins Attempts to an aggregate it would have to rescan.
-	// The receipt keys are ranges and the other checks filters, so both stores
-	// look up each Attempt's receipts by key instead of scanning the org's calls.
-	const attemptsWithReceipts = (
-		executorType: "tedi" | "external_agent",
-		match: SQL,
-	) => {
-		return db
-			.select({
-				id: attempts.id,
-				orgId: attempts.orgId,
-				workItemId: attempts.workItemId,
-				executorType: attempts.executorType,
-				runId: attempts.runId,
-				outcome: attempts.outcome,
-				startedAt: attempts.startedAt,
-				metadata: usageMetadata.as("metadata"),
-				receiptAttemptId: sql<string | null>`CASE WHEN COUNT(${calls.id}) > 0
-					THEN ${attempts.id} END`.as("receipt_attempt_id"),
-				receiptCostUsd: sql<
-					number | null
-				>`CASE WHEN COUNT(${calls.id}) = COUNT(CASE WHEN ${pricedCall} THEN 1 END)
-					THEN SUM(${calls.estimatedCostUsd}) END`.as("receipt_cost_usd"),
-				receiptCreditBackedCostUsd: sql<
-					number | null
-				>`SUM(CASE WHEN ${calls.billingReservationId} IS NOT NULL
-					THEN ${calls.estimatedCostUsd} END)`.as("receipt_credit_backed_cost"),
-				receiptInput: sql<number>`SUM(${calls.inputTokens})`.as(
-					"receipt_input",
-				),
-				receiptOutput: sql<number>`SUM(${calls.outputTokens})`.as(
-					"receipt_output",
-				),
-				receiptCached: sql<number>`SUM(${calls.cacheReadTokens})`.as(
-					"receipt_cached",
-				),
-				receiptModel: sql<
-					string | null
-				>`CASE WHEN COUNT(DISTINCT ${calls.model}) = 1
-					THEN MIN(${calls.model}) END`.as("receipt_model"),
-			})
-			.from(attempts)
-			.leftJoin(workAttemptUsageFacts, factsOf)
-			.leftJoin(calls, and(filterOnly(calls.orgId, attempts.orgId), match))
-			.where(and(startedInReport, eq(attempts.executorType, executorType)))
-			.groupBy(attempts.id, workAttemptUsageFacts.attemptId);
+	const relayOf = (run: { id: SQLWrapper; executorType: SQLWrapper }) => {
+		const base = sql`${OWN_KEY_ATTEMPT_GATEWAY_ID} || ':' || ${run.id}`;
+		const logId = sql`${calls.gatewayLogId} COLLATE "C"`;
+		return sql`${run.executorType} = 'external_agent'
+			AND ${logId} >= (${base} || ':') AND ${logId} < (${base} || ';')`;
 	};
-	// The executor types are disjoint. Separate joins let each use its receipt key.
-	const report = db.$with("runner_usage_attempts").as(
-		attemptsWithReceipts(
-			"tedi",
-			sql`${calls.runId} >= ${attempts.runId} AND ${calls.runId} <= ${attempts.runId}
-			AND ${filterOnly(calls.tediId, attempts.executorId)}`,
-		).unionAll(attemptsWithReceipts("external_agent", runnerRelay)),
-	);
-	// Previous-window attempts still supply quota history. Only relay receipts
-	// for attempts in the report window take precedence over subscription usage.
-	const noReportRelay = notExists(
+	// Join exact native runs, never all calls on a Work Item (which can have retries).
+	const pricedCall = sql<boolean>`(${calls.dataQuality} = 'ok' AND
+		${calls.costBasis} IN ('gateway_reported', 'governed_estimate', 'legacy_estimate')
+		AND coalesce(${calls.costReason}, '') <> 'tenant_paid'
+		AND ${calls.estimatedCostUsd} >= 0)`;
+	// Look up each run's receipts by key: an executor type reads one index range.
+	const receiptCalls = (match: SQL) =>
 		db
-			.select({ present: sql`1` })
+			.select({
+				priced: pricedCall.as("priced"),
+				costUsd: calls.estimatedCostUsd,
+				billingReservationId: calls.billingReservationId,
+				input: calls.inputTokens,
+				output: calls.outputTokens,
+				cached: calls.cacheReadTokens,
+				model: calls.model,
+			})
 			.from(calls)
-			.where(
-				and(
-					filterOnly(calls.orgId, attempts.orgId),
-					startedInReport,
-					runnerRelay,
-				),
-			),
-	);
-	const usageOf = (
-		a: Record<
-			| "id"
-			| "orgId"
-			| "workItemId"
-			| "executorType"
-			| "runId"
-			| "outcome"
-			| "startedAt"
-			| "metadata",
-			SQLWrapper
-		>,
-	) => {
+			.where(and(filterOnly(calls.orgId, report.orgId), match));
+	const receiptCall = receiptCalls(
+		sql`${report.executorType} = 'tedi'
+			AND ${calls.runId} >= ${report.runId} AND ${calls.runId} <= ${report.runId}
+			AND ${filterOnly(calls.tediId, report.executorId)}`,
+	)
+		.unionAll(receiptCalls(relayOf(report)))
+		.as("receipt_call");
+	const receipts = db
+		.select({
+			calls: sql<number>`count(*)`.as("receipt_calls"),
+			costUsd:
+				sql`CASE WHEN count(*) = count(*) FILTER (WHERE ${receiptCall.priced})
+					THEN sum(${receiptCall.costUsd}) END`.as("receipt_cost_usd"),
+			creditBackedCostUsd:
+				sql`sum(CASE WHEN ${receiptCall.billingReservationId} IS NOT NULL
+					THEN ${receiptCall.costUsd} END)`.as("receipt_credit_backed_cost"),
+			input: sql`sum(${receiptCall.input})`.as("receipt_input"),
+			output: sql`sum(${receiptCall.output})`.as("receipt_output"),
+			cached: sql`sum(${receiptCall.cached})`.as("receipt_cached"),
+			model: sql<
+				string | null
+			>`CASE WHEN count(DISTINCT ${receiptCall.model}) = 1
+				THEN min(${receiptCall.model}) END`.as("receipt_model"),
+		})
+		.from(receiptCall)
+		.as("receipts");
+	const hasReceipt = sql`${receipts.calls} > 0`;
+	// One run's outcome under its own table name, with its metadata unpacked.
+	const outcomeOf = (run: typeof report | typeof planAttempts) =>
+		sql`LATERAL (SELECT ${outcomes.tool}, ${outcomes.model}, ${outcomes.tokensIn},
+			${outcomes.tokensOut}, ${outcomes.estimatedCostUsd},
+			${outcomes.metadata} || '{}'::jsonb AS metadata
+			FROM ${outcomes}
+			WHERE ${outcomes.orgId} = ${run.orgId} AND ${outcomes.attemptId} = ${run.id}
+				AND ${outcomes.workItemId} = ${run.workItemId}
+			OFFSET 0) AS ${outcomes}`;
+	const usageOf = (a: typeof report | typeof planAttempts) => {
 		const recoveredMetrics = sql`(${outcomes.metadata} -> 'recoveredRunnerMetrics')`;
 		const sample = sql`(${a.metadata} -> 'runnerMetrics')`;
 		const recovered = sql`jsonb_typeof(${recoveredMetrics}) = 'object'`;
@@ -264,11 +303,6 @@ export function buildRunnerUsageQueries(
 				nullif(${recoveredMetrics} -> ${key}::text, 'null'::jsonb),
 				nullif(${sample} -> ${key}::text, 'null'::jsonb),
 				${outcomes.metadata} -> ${key}::text)`,
-			outcomeOf: and(
-				eq(outcomes.orgId, a.orgId),
-				eq(outcomes.workItemId, a.workItemId),
-				eq(outcomes.attemptId, a.id),
-			),
 			workOf: and(eq(items.orgId, a.orgId), eq(items.id, a.workItemId)),
 		};
 	};
@@ -285,21 +319,17 @@ export function buildRunnerUsageQueries(
 		runnerInput,
 		runnerOutput,
 		cachedTokens,
-		outcomeOf,
 		workOf,
 	} = usageOf(report);
-	const other = sql`NOT coalesce(${subscription}, false)`;
-	const bucket = sql<string>`substr(${report.startedAt}, 1, ${bucketLength})`;
-	const useRelay = sql`${report.executorType} = 'external_agent' AND ${report.receiptAttemptId} IS NOT NULL`;
-	const reportedCached = sql`CASE WHEN ${useRelay} THEN ${report.receiptCached}
-		ELSE coalesce(${cachedTokens}, ${report.receiptCached}) END`;
+	const useRelay = sql`(${report.executorType} = 'external_agent' AND ${hasReceipt})`;
+	const reported = (measured: SQL, receipt: SQLWrapper) =>
+		sql`CASE WHEN ${useRelay} THEN ${receipt} ELSE coalesce(${measured}, ${receipt}) END`;
 	// Spend enforcement keeps the original charge until a replacement receipt
 	// exists. Analytics must not present an unverified tier as measured spend.
 	const estimate =
 		input.groupsDeadline === undefined
 			? checkedOutcomeCost(runnerEstimate)
 			: runnerEstimate;
-	const runnerCost = sql`CASE WHEN NOT (${useRelay}) THEN ${estimate} END`;
 	// Recovery replaces the entire split. Never borrow components from a prior estimate.
 	const segments = sql`(CASE WHEN jsonb_typeof(${outcomes.metadata}->'recoveredRunnerMetrics') = 'object'
 		THEN ${outcomes.metadata} #> '{recoveredRunnerMetrics,costTypeSegments}'
@@ -307,200 +337,303 @@ export function buildRunnerUsageQueries(
 	const component = (key: "cacheRead" | "cacheWrite") =>
 		sql`CASE WHEN jsonb_typeof(${segments}->${key}::text) = 'number'
 			THEN (${segments}->>${key}::text)::numeric END`;
-	const read = component("cacheRead");
-	const write = component("cacheWrite");
-	const hasSplit = sql`${runnerCost} IS NOT NULL AND ${read} >= 0 AND ${write} >= 0
-		AND ${read} + ${write} <= ${runnerCost} + 0.000001`;
-	const confirmedNoTurn = sql`${noTurn} AND ${report.receiptAttemptId} IS NULL
-		AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL`;
-	const cost = sql`coalesce(${runnerCost}, ${report.receiptCostUsd},
-		CASE WHEN ${confirmedNoTurn} THEN 0 END)`;
-	const inputTokens = sql`CASE WHEN ${useRelay} THEN ${report.receiptInput} ELSE coalesce(${runnerInput}, ${report.receiptInput}) END`;
-	const outputTokens = sql`CASE WHEN ${useRelay} THEN ${report.receiptOutput} ELSE coalesce(${runnerOutput}, ${report.receiptOutput}) END`;
+	const confirmedNoTurn = sql`(${noTurn} AND NOT (${hasReceipt})
+		AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL)`;
 	const model = sql<
 		string | null
-	>`coalesce(${report.receiptModel}, ${recordedModel})`;
+	>`coalesce(${receipts.model}, ${recordedModel})`;
 	const bedrockModel = input.bedrockWindow
 		? or(like(model, "amazon-bedrock/%"), like(model, "%/amazon-bedrock/%"))
 		: undefined;
-	const missingCostReason = sql<string>`CASE
-		WHEN ${report.receiptAttemptId} IS NOT NULL THEN 'provider_receipt_unpriced'
-		WHEN ${runnerEstimate} IS NOT NULL THEN 'missing_request_usage'
-		WHEN ${nativeRun} THEN 'missing_provider_receipt'
-		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL AND ${report.outcome} = 'expired' THEN 'expired_without_usage'
-		WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL THEN 'missing_usage'
-		WHEN ${model} IS NULL OR ${provider} IS NULL THEN 'missing_model_or_provider'
-		ELSE coalesce(${metric("costReason")}, ${outcomes.metadata} #>> '{costReason}', 'pricing_details_unavailable')
-	END`;
-	const unpricedReason = sql<
-		string | null
-	>`CASE WHEN ${cost} IS NULL THEN ${missingCostReason} END`;
-	const plan = usageOf({ ...attempts, metadata: usageMetadata });
-	const before = input.unpricedBefore;
-	const planRunsQuery = () => {
-		return db
+	// Every run no plan paid for, with each value the three results share
+	// worked out once.
+	const measured = db.$with("runner_usage_measured").as(
+		db
+			.with(report)
 			.select({
-				attemptId: attempts.id,
-				workItemId: attempts.workItemId,
-				startedAt: attempts.startedAt,
-				finishedAt: attempts.finishedAt,
-				turnFinishedAt:
-					sql`${usageMetadata} #>> '{runnerTelemetry,finishedAt}'`.as(
-						"subscription_turn_finished",
+				attemptId: sql<string>`${report.id}`.as("attempt_id"),
+				workItemId: sql<string>`${report.workItemId}`.as("work_item_id"),
+				startedAt: sql<string>`${report.startedAt}`.as("started_at"),
+				bucket: sql<string>`substr(${report.startedAt}, 1, ${bucketLength})`.as(
+					"bucket",
+				),
+				harness: harness.as("harness"),
+				model: model.as("model"),
+				runnerCost:
+					sql`CASE WHEN NOT coalesce(${useRelay}, false) THEN ${estimate} END`.as(
+						"runner_cost",
 					),
-				harness: plan.harness.as("subscription_harness"),
-				model: plan.recordedModel.as("subscription_model"),
-				provider: plan.provider.as("subscription_provider"),
-				input: sql<number | null>`${plan.runnerInput}`
-					.mapWith(Number)
-					.as("subscription_input"),
-				output: sql<number | null>`${plan.runnerOutput}`
-					.mapWith(Number)
-					.as("subscription_output"),
-				cached: sql<number | null>`${plan.cachedTokens}`
-					.mapWith(Number)
-					.as("subscription_cached"),
-				reading: plan.planReceipt("subscription").as("subscription_reading"),
-				launch: plan.planReceipt("planUsageAtStart").as("subscription_launch"),
-				settledCostUsd: plan.planEstimate
-					.mapWith(Number)
-					.as("subscription_settled_cost"),
-				projectId: sql<string | null>`${items.projectId}`.as(
-					"subscription_project_id",
+				receiptCost: receipts.costUsd,
+				creditBackedCost: receipts.creditBackedCostUsd,
+				confirmedNoTurn: sql<boolean>`${confirmedNoTurn}`.as(
+					"confirmed_no_turn",
 				),
-				projectName: sql<string | null>`${projects.name}`.as(
-					"subscription_project_name",
-				),
-			})
-			.from(attempts)
-			.leftJoin(workAttemptUsageFacts, factsOf)
-			.leftJoin(items, plan.workOf)
-			.leftJoin(projects, projectOf)
-			.leftJoin(outcomes, plan.outcomeOf)
-			.where(
-				and(
-					settledScope,
-					plan.subscription,
-					noReportRelay,
-					sql`NOT coalesce(${plan.noTurn} AND ${plan.runnerInput} IS NULL AND ${plan.runnerOutput} IS NULL, false)`,
-					gte(attempts.finishedAt, quotaHistoryStart),
-				),
-			);
-	};
-	return [
-		db
-			.with(report)
-			.select({
-				bucket: bucket.as("usage_bucket"),
-				harness: harness.as("usage_harness"),
-				model: model.as("usage_model"),
-				basis: sql<
-					string | null
-				>`CASE WHEN ${runnerCost} IS NOT NULL THEN 'metered_rate'
-					WHEN ${report.receiptCostUsd} IS NOT NULL THEN 'provider_receipt'
-					WHEN ${confirmedNoTurn} THEN 'no_agent_turn' END`.as("usage_basis"),
-				unpricedReason: unpricedReason.as("usage_unpriced_reason"),
-				runs: sql<number>`count(*)`.mapWith(Number).as("usage_runs"),
-				cacheRuns: sql<number>`count(*) FILTER (WHERE ${hasSplit})`
-					.mapWith(Number)
-					.as("usage_cache_runs"),
-				cacheReadUsd: sql<
-					number | null
-				>`sum(${read}) FILTER (WHERE ${hasSplit})`
-					.mapWith(Number)
-					.as("usage_cache_read_usd"),
-				cacheWriteUsd: sql<
-					number | null
-				>`sum(${write}) FILTER (WHERE ${hasSplit})`
-					.mapWith(Number)
-					.as("usage_cache_write_usd"),
-				costUsd: sql<number | null>`sum(${cost})`
-					.mapWith(Number)
-					.as("usage_cost_usd"),
-				creditBackedCostUsd: sql<
-					number | null
-				>`sum(CASE WHEN ${runnerCost} IS NULL
-					AND ${report.receiptCostUsd} IS NOT NULL THEN ${report.receiptCreditBackedCostUsd} END)`
-					.mapWith(Number)
-					.as("usage_credit_backed_cost_usd"),
-				input: sql<number | null>`sum(${inputTokens})`
-					.mapWith(Number)
-					.as("usage_input"),
-				output: sql<number | null>`sum(${outputTokens})`
-					.mapWith(Number)
-					.as("usage_output"),
-				cached: sql<number | null>`sum(${reportedCached})`
-					.mapWith(Number)
-					.as("usage_cached"),
-				cacheEligibleInput: sql<
-					number | null
-				>`sum(CASE WHEN ${reportedCached} IS NOT NULL THEN ${inputTokens} END)`
-					.mapWith(Number)
-					.as("usage_cache_eligible_input"),
+				cacheRead: component("cacheRead").as("cache_read"),
+				cacheWrite: component("cacheWrite").as("cache_write"),
+				input: reported(runnerInput, receipts.input).as("input"),
+				output: reported(runnerOutput, receipts.output).as("output"),
+				cached: reported(cachedTokens, receipts.cached).as("cached"),
+				missingCostReason: sql<string>`CASE
+					WHEN ${hasReceipt} THEN 'provider_receipt_unpriced'
+					WHEN ${runnerEstimate} IS NOT NULL THEN 'missing_request_usage'
+					WHEN ${nativeRun} THEN 'missing_provider_receipt'
+					WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL AND ${report.outcome} = 'expired' THEN 'expired_without_usage'
+					WHEN ${runnerInput} IS NULL AND ${runnerOutput} IS NULL THEN 'missing_usage'
+					WHEN ${model} IS NULL OR ${provider} IS NULL THEN 'missing_model_or_provider'
+					ELSE coalesce(${metric("costReason")}, ${outcomes.metadata} #>> '{costReason}', 'pricing_details_unavailable')
+				END`.as("missing_cost_reason"),
+				projectId: sql<string | null>`${items.projectId}`.as("project_id"),
+				projectName: sql<string | null>`${projects.name}`.as("project_name"),
 			})
 			.from(report)
-			.leftJoin(outcomes, outcomeOf)
-			.where(and(bedrockModel, or(other, sql`${confirmedNoTurn}`, useRelay)))
-			.groupBy(
-				sql.raw("usage_bucket"),
-				sql.raw("usage_harness"),
-				sql.raw("usage_model"),
-				sql.raw("usage_basis"),
-				sql.raw("usage_unpriced_reason"),
-			),
-		db
-			.with(report)
-			.select({
-				attemptId: report.id,
-				workItemId: report.workItemId,
-				startedAt: report.startedAt,
-				harness: harness.as("unpriced_harness"),
-				model: model.as("unpriced_model"),
-				reason: missingCostReason.as("unpriced_reason"),
-			})
-			.from(report)
-			.leftJoin(outcomes, outcomeOf)
-			.where(
-				and(
-					or(other, useRelay),
-					sql`${cost} IS NULL`,
-					before
-						? or(
-								lt(report.startedAt, before.startedAt),
-								and(
-									eq(report.startedAt, before.startedAt),
-									lt(report.id, before.attemptId),
-								),
-							)
-						: undefined,
-				),
-			)
-			.orderBy(desc(report.startedAt), desc(report.id))
-			.limit(unpricedPageSize + 1),
-		planRunsQuery(),
-		// One row per project, so the read stays bounded by the org's projects.
-		db
-			.with(report)
-			.select({
-				projectId: sql<string | null>`${items.projectId}`.as(
-					"project_usage_id",
-				),
-				name: sql<string | null>`${projects.name}`.as("project_usage_name"),
-				runs: sql<number>`count(*)`.mapWith(Number).as("project_usage_runs"),
-				unpricedRuns:
-					sql<number>`sum(CASE WHEN ${cost} IS NULL THEN 1 ELSE 0 END)`
-						.mapWith(Number)
-						.as("project_usage_unpriced"),
-				costUsd: sql<number | null>`sum(${cost})`
-					.mapWith(Number)
-					.as("project_usage_cost_usd"),
-			})
-			.from(report)
+			.leftJoin(sql`LATERAL ${receipts}`, sql`true`)
+			.leftJoin(outcomeOf(report), sql`true`)
 			.leftJoin(items, workOf)
 			.leftJoin(projects, projectOf)
-			.leftJoin(outcomes, outcomeOf)
-			.where(or(other, sql`${confirmedNoTurn}`, useRelay))
-			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
+			.where(
+				and(
+					bedrockModel,
+					or(
+						sql`NOT coalesce(${subscription}, false)`,
+						confirmedNoTurn,
+						useRelay,
+					),
+				),
+			)
+			.offset(0),
+	);
+	const cost = sql`coalesce(${measured.runnerCost}, ${measured.receiptCost},
+		CASE WHEN ${measured.confirmedNoTurn} THEN 0 END)`;
+	const runs = db.$with("runner_usage_runs").as(
+		db
+			.with(measured)
+			.select({
+				attemptId: measured.attemptId,
+				workItemId: measured.workItemId,
+				startedAt: measured.startedAt,
+				bucket: measured.bucket,
+				harness: measured.harness,
+				model: measured.model,
+				cost: cost.as("cost"),
+				basis: sql<
+					string | null
+				>`CASE WHEN ${measured.runnerCost} IS NOT NULL THEN 'metered_rate'
+					WHEN ${measured.receiptCost} IS NOT NULL THEN 'provider_receipt'
+					WHEN ${measured.confirmedNoTurn} THEN 'no_agent_turn' END`.as(
+					"basis",
+				),
+				unpricedReason: sql<
+					string | null
+				>`CASE WHEN ${cost} IS NULL THEN ${measured.missingCostReason} END`.as(
+					"unpriced_reason",
+				),
+				creditBackedCost: sql`CASE WHEN ${measured.runnerCost} IS NULL
+					AND ${measured.receiptCost} IS NOT NULL THEN ${measured.creditBackedCost} END`.as(
+					"credit_backed_cost",
+				),
+				hasSplit: sql<boolean>`(${measured.runnerCost} IS NOT NULL
+					AND ${measured.cacheRead} >= 0 AND ${measured.cacheWrite} >= 0
+					AND ${measured.cacheRead} + ${measured.cacheWrite} <= ${measured.runnerCost} + 0.000001)`.as(
+					"has_split",
+				),
+				cacheRead: measured.cacheRead,
+				cacheWrite: measured.cacheWrite,
+				input: measured.input,
+				output: measured.output,
+				cached: measured.cached,
+				projectId: measured.projectId,
+				projectName: measured.projectName,
+			})
+			.from(measured),
+	);
+	const before = input.unpricedBefore;
+	const groups = db
+		.select({
+			bucket: runs.bucket,
+			harness: runs.harness,
+			model: runs.model,
+			basis: runs.basis,
+			unpricedReason: runs.unpricedReason,
+			runs: sql`count(*)`.as("runs"),
+			cacheRuns: sql`count(*) FILTER (WHERE ${runs.hasSplit})`.as("cacheRuns"),
+			cacheReadUsd:
+				sql`sum(${runs.cacheRead}) FILTER (WHERE ${runs.hasSplit})`.as(
+					"cacheReadUsd",
+				),
+			cacheWriteUsd:
+				sql`sum(${runs.cacheWrite}) FILTER (WHERE ${runs.hasSplit})`.as(
+					"cacheWriteUsd",
+				),
+			costUsd: sql`sum(${runs.cost})`.as("costUsd"),
+			creditBackedCostUsd: sql`sum(${runs.creditBackedCost})`.as(
+				"creditBackedCostUsd",
+			),
+			input: sql`sum(${runs.input})`.as("input"),
+			output: sql`sum(${runs.output})`.as("output"),
+			cached: sql`sum(${runs.cached})`.as("cached"),
+			cacheEligibleInput:
+				sql`sum(${runs.input}) FILTER (WHERE ${runs.cached} IS NOT NULL)`.as(
+					"cacheEligibleInput",
+				),
+		})
+		.from(runs)
+		.groupBy(
+			runs.bucket,
+			runs.harness,
+			runs.model,
+			runs.basis,
+			runs.unpricedReason,
+		);
+	const unpriced = db
+		.select({
+			attemptId: runs.attemptId,
+			workItemId: runs.workItemId,
+			startedAt: runs.startedAt,
+			harness: runs.harness,
+			model: runs.model,
+			reason: runs.unpricedReason,
+		})
+		.from(runs)
+		.where(
+			and(
+				isNotNull(runs.unpricedReason),
+				before
+					? or(
+							lt(runs.startedAt, before.startedAt),
+							and(
+								eq(runs.startedAt, before.startedAt),
+								lt(runs.attemptId, before.attemptId),
+							),
+						)
+					: undefined,
+			),
+		)
+		.orderBy(desc(runs.startedAt), desc(runs.attemptId))
+		.limit(unpricedPageSize + 1);
+	// One row per project, so the read stays bounded by the org's projects.
+	const projectTotals = db
+		.select({
+			projectId: runs.projectId,
+			name: runs.projectName,
+			runs: sql`count(*)`.as("runs"),
+			unpricedRuns: sql`count(*) FILTER (WHERE ${runs.cost} IS NULL)`.as(
+				"unpricedRuns",
+			),
+			costUsd: sql`sum(${runs.cost})`.as("costUsd"),
+		})
+		.from(runs)
+		.groupBy(runs.projectId, runs.projectName);
+	const plan = usageOf(planAttempts);
+	// Earlier runs only supply quota history. Relay receipts take precedence
+	// over subscription usage for runs that started in the report, so only
+	// those look their receipts up.
+	const noReportRelay = sql`CASE WHEN ${planAttempts.executorType} = 'external_agent'
+		AND ${planAttempts.startedAt} >= ${input.bedrockWindow?.from ?? input.from}
+		${input.bedrockWindow ? sql`AND ${planAttempts.startedAt} < ${input.bedrockWindow.to}` : sql``}
+		THEN ${notExists(
+			db
+				.select({ present: sql`1` })
+				.from(calls)
+				.where(
+					and(
+						filterOnly(calls.orgId, planAttempts.orgId),
+						relayOf(planAttempts),
+					),
+				),
+		)} ELSE true END`;
+	const planRuns = db
+		.with(planAttempts)
+		.select({
+			attemptId: sql<string>`${planAttempts.id}`.as("attempt_id"),
+			workItemId: sql<string>`${planAttempts.workItemId}`.as("work_item_id"),
+			startedAt: sql<string>`${planAttempts.startedAt}`.as("started_at"),
+			finishedAt: sql<string | null>`${planAttempts.finishedAt}`.as(
+				"finished_at",
+			),
+			turnFinishedAt:
+				sql`${planAttempts.metadata} #>> '{runnerTelemetry,finishedAt}'`.as(
+					"subscription_turn_finished",
+				),
+			harness: plan.harness.as("subscription_harness"),
+			model: plan.recordedModel.as("subscription_model"),
+			provider: plan.provider.as("subscription_provider"),
+			input: sql<number | null>`${plan.runnerInput}`
+				.mapWith(Number)
+				.as("subscription_input"),
+			output: sql<number | null>`${plan.runnerOutput}`
+				.mapWith(Number)
+				.as("subscription_output"),
+			cached: sql<number | null>`${plan.cachedTokens}`
+				.mapWith(Number)
+				.as("subscription_cached"),
+			reading: plan.planReceipt("subscription").as("subscription_reading"),
+			launch: plan.planReceipt("planUsageAtStart").as("subscription_launch"),
+			settledCostUsd: plan.planEstimate
+				.mapWith(Number)
+				.as("subscription_settled_cost"),
+			projectId: sql<string | null>`${items.projectId}`.as(
+				"subscription_project_id",
+			),
+			projectName: sql<string | null>`${projects.name}`.as(
+				"subscription_project_name",
+			),
+		})
+		.from(planAttempts)
+		.leftJoin(outcomeOf(planAttempts), sql`true`)
+		.leftJoin(items, plan.workOf)
+		.leftJoin(projects, projectOf)
+		.where(
+			and(
+				plan.subscription,
+				sql`NOT coalesce(${plan.noTurn} AND ${plan.runnerInput} IS NULL AND ${plan.runnerOutput} IS NULL, false)`,
+				noReportRelay,
+			),
+		);
+	const rowsOf = <T>(query: SQLWrapper, columns: string[]) =>
+		sql<string>`(SELECT coalesce(json_agg(r), '[]'::json)::text
+			FROM (${query}) AS r(${sql.join(
+				columns.map((column) => sql.identifier(column)),
+				sql`, `,
+			)}))`.mapWith((rows: string) => JSON.parse(rows) as T[]);
+	return [
+		db
+			.with(runs)
+			.select({
+				groups: rowsOf<UsageGroup>(groups, [
+					"bucket",
+					"harness",
+					"model",
+					"basis",
+					"unpricedReason",
+					"runs",
+					"cacheRuns",
+					"cacheReadUsd",
+					"cacheWriteUsd",
+					"costUsd",
+					"creditBackedCostUsd",
+					"input",
+					"output",
+					"cached",
+					"cacheEligibleInput",
+				]).as("usage_groups"),
+				unpriced: rowsOf<UnpricedRun>(unpriced, [
+					"attemptId",
+					"workItemId",
+					"startedAt",
+					"harness",
+					"model",
+					"reason",
+				]).as("usage_unpriced"),
+				projects: rowsOf<ProjectUsage>(projectTotals, [
+					"projectId",
+					"name",
+					"runs",
+					"unpricedRuns",
+					"costUsd",
+				]).as("usage_projects"),
+			})
+			.from(sql`(SELECT 1) AS report`),
+		planRuns,
 	] as const;
 }
 
@@ -509,8 +642,7 @@ export async function readRunnerUsage(
 	db: DbQueryClient,
 	input: RunnerUsageInput,
 ) {
-	const [groupQuery, unpricedQuery, subscriptionQuery, projectQuery] =
-		buildRunnerUsageQueries(db, input);
+	const [runsQuery, planRunsQuery] = buildRunnerUsageQueries(db, input);
 	const reportStart = Date.parse(input.from);
 	const bucketLength = input.hourly ? 13 : 10;
 	const before = input.unpricedBefore;
@@ -524,37 +656,34 @@ export async function readRunnerUsage(
 			);
 		return ms;
 	};
-	const [groups, unpriced, subscriptionRuns, projectGroups] =
+	const [[report], subscriptionRuns] =
 		deadline === undefined
 			? await db
-					.batch([
-						withoutJit(db),
-						groupQuery,
-						unpricedQuery,
-						subscriptionQuery,
-						projectQuery,
-					])
+					.batch([withoutJit(db), runsQuery, planRunsQuery])
 					.then(([, ...rows]) => rows)
 			: ([
 					await withinStatementBudget(
 						db,
-						groupQuery,
+						runsQuery,
 						remainingBudget(deadline),
 						{ noJit: true },
 					),
-					[] as Awaited<typeof unpricedQuery>,
 					// Plan allocation scans the whole month and its quota history.
 					// Bedrock runs are metered, never plan-billed, so a Bedrock window skips it.
 					input.bedrockWindow
-						? ([] as Awaited<typeof subscriptionQuery>)
+						? ([] as Awaited<typeof planRunsQuery>)
 						: await withinStatementBudget(
 								db,
-								subscriptionQuery,
+								planRunsQuery,
 								remainingBudget(deadline),
 								{ noJit: true },
 							),
-					[],
 				] as const);
+	const {
+		groups = [],
+		unpriced = [],
+		projects: projectGroups = [],
+	} = report ?? {};
 	const { costs, planMovement } = allocateSubscriptionCosts(
 		subscriptionRuns,
 		input.from,
