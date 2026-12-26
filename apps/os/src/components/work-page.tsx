@@ -29,6 +29,7 @@ import { useInProgress, WorkInProgress } from "./work-in-progress";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
 import { WorkRoleApp } from "./work-role-app";
 import { WorkContinuityPanel } from "./work-continuity-panel";
+import { RecentlyFinishedWork } from "./recently-finished-work";
 import { WorkRightNow } from "./work-right-now";
 import { WorkViewControls } from "./work-view-controls";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
@@ -197,7 +198,12 @@ export function WorkPage({
 			) : tab === "overview" || tab === "updates" ? (
 				<ListLayout filters={segments}>
 					{tab === "overview" ? (
-						<div className="mx-auto w-full max-w-[44rem]">
+						<div className="mx-auto grid w-full min-w-0 max-w-[44rem] gap-4">
+							<RecentlyFinishedWork
+								project={search.project}
+								group={search.group}
+								q={search.q}
+							/>
 							<ActivityOwnerOverview
 								projectIds={search.project ? [search.project] : undefined}
 							/>

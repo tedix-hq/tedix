@@ -22,6 +22,7 @@ import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { NeedsYouCard } from "@/components/needs-you-card";
+import { RecentlyFinishedWork } from "@/components/recently-finished-work";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import {
@@ -269,7 +270,10 @@ export function OsHome() {
 			actions={openPalette ? <HomeSearch openPalette={openPalette} /> : null}
 		>
 			<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-				<NeedsYouCard limit={5} />
+				<div className="grid min-w-0 gap-4">
+					<NeedsYouCard limit={5} />
+					<RecentlyFinishedWork />
+				</div>
 				<div className="grid min-w-0 gap-4">
 					<RecentCard />
 					<InboxSummary />
