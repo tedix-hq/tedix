@@ -86,6 +86,26 @@ export function contentDiff(
 	};
 }
 
+/** At most this much of a new sheet is shown on the card. */
+const TABLE_ROWS = 6;
+const TABLE_COLUMNS = 8;
+
+/** The first rows of a new sheet, as they will read once it is saved. */
+export function sheetTable(
+	content: Extract<OsOutputContent, { kind: "sheet" }>,
+) {
+	const cell = (value: unknown) => String(value ?? "").slice(0, 60);
+	return {
+		columns: content.columns.slice(0, TABLE_COLUMNS).map(cell),
+		rows: content.rows
+			.slice(0, TABLE_ROWS)
+			.map((row) => row.slice(0, TABLE_COLUMNS).map(cell)),
+		...(content.rows.length > TABLE_ROWS
+			? { moreRows: content.rows.length - TABLE_ROWS }
+			: {}),
+	};
+}
+
 /** One line for the card and the agent: what the staged change does. */
 export function stagedTitle(
 	change:
@@ -103,7 +123,7 @@ export function stagedTitle(
 			? `New ${label} “${change.output.title}”`
 			: `Edit ${label} “${change.output.title}”${change.edits > 1 ? ` (${change.edits} edits)` : ""}`;
 	}
-	if (change.method === "create") return `File Work Item “${change.title}”`;
+	if (change.method === "create") return `New Work Item “${change.title}”`;
 	if (change.method === "comment")
 		return `Comment on “${change.title}”: ${String(change.input.body ?? "").slice(0, 120)}`;
 	return `Accept “${change.title}”: done when ${String(change.input.doneWhen ?? "").slice(0, 120)}`;

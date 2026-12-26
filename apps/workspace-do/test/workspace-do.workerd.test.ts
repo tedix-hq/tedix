@@ -3610,7 +3610,7 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 	)
 		throw new Error("not staged");
 	expect(create).toMatchObject({
-		title: "File Work Item “Make the Work tab live”",
+		title: "New Work Item “Make the Work tab live”",
 		input: { title: "Make the Work tab live" },
 		staged: { kind: "work" },
 	});

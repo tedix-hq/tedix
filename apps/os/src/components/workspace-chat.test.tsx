@@ -1463,9 +1463,10 @@ describe("WorkspaceChat", () => {
 				fake.feed([
 					started,
 					staged,
+					{ ...staged, seq: 3, stepId: "s3", approvalId: "a3" },
 					{
 						...staged,
-						seq: 3,
+						seq: 4,
 						conversationId: "c2",
 						turnId: "t2",
 						approvalId: "a2",
@@ -1480,12 +1481,16 @@ describe("WorkspaceChat", () => {
 			);
 			expect(acceptAll).toBeDefined();
 			act(() => acceptAll?.click());
-			expect(fake.calls).toContainEqual(["decideApprovals", ["a1"], "approve"]);
+			expect(fake.calls).toContainEqual([
+				"decideApprovals",
+				["a1", "a3"],
+				"approve",
+			]);
 			act(() =>
 				fake.feed([
 					{
 						type: "approval.decided",
-						seq: 4,
+						seq: 5,
 						at,
 						conversationId: "c1",
 						approvalId: "a1",
@@ -1493,8 +1498,17 @@ describe("WorkspaceChat", () => {
 						by: "p",
 					},
 					{
+						type: "approval.decided",
+						seq: 6,
+						at,
+						conversationId: "c1",
+						approvalId: "a3",
+						decision: "approve",
+						by: "p",
+					},
+					{
 						type: "approval.executed",
-						seq: 5,
+						seq: 7,
 						at,
 						conversationId: "c1",
 						approvalId: "a1",

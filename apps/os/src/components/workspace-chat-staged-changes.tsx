@@ -3,8 +3,17 @@ import { ListChecks } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import { objectValue } from "@/components/workspace-chat-approval-preview";
 import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
@@ -48,7 +57,58 @@ export function stagedStatus(approval: ChatApproval): {
 			: { label: "Rejected", variant: "secondary" };
 	if (approval.decision === "approve")
 		return { label: "Applying…", variant: "secondary" };
-	return { label: "Staged", variant: "warning" };
+	return { label: "Waiting", variant: "warning" };
+}
+
+/** What the person is about to accept: the sheet, the item's text, or the edit. */
+function StagedDetail({ approval }: { approval: ChatApproval }) {
+	const { diff, table, kind } = approval.staged ?? {};
+	if (table)
+		return (
+			<div className="grid gap-1">
+				<Table scrollLabel={approval.title}>
+					<TableHeader>
+						<TableRow>
+							{table.columns.map((column, index) => (
+								<TableHead key={index}>{column}</TableHead>
+							))}
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{table.rows.map((row, index) => (
+							<TableRow key={index}>
+								{row.map((cell, column) => (
+									<TableCell key={column}>{cell}</TableCell>
+								))}
+							</TableRow>
+						))}
+					</TableBody>
+				</Table>
+				{table.moreRows ? (
+					<Text role="caption" tone="secondary">
+						and {table.moreRows} more {table.moreRows === 1 ? "row" : "rows"}
+					</Text>
+				) : null}
+			</div>
+		);
+	const description = objectValue(approval.input)?.description;
+	if (kind === "work" && typeof description === "string")
+		return (
+			<p className="m-0 line-clamp-6 whitespace-pre-line type-tedix-body text-kumo-subtle">
+				{description}
+			</p>
+		);
+	if (!diff || !(diff.added.length || diff.removed.length)) return null;
+	return (
+		<pre className="workspace-chat-approval-preview m-0">
+			{[
+				...diff.removed.map((line) => `− ${line}`),
+				...(diff.moreRemoved ? [`− and ${diff.moreRemoved} more`] : []),
+				...diff.added.map((line) => `+ ${line}`),
+				...(diff.moreAdded ? [`+ and ${diff.moreAdded} more`] : []),
+			].join("\n")}
+		</pre>
+	);
 }
 
 /**
@@ -89,7 +149,7 @@ export function StagedChangesCard({
 			attention={open.length > 0}
 			data-testid="workspace-chat-staged-changes"
 			icon={<ListChecks />}
-			title="Staged changes for your review"
+			title="For your review"
 			status={
 				<Badge variant={open.length ? "warning" : "secondary"}>
 					{open.length ? `${open.length} waiting` : "All decided"}
@@ -97,11 +157,11 @@ export function StagedChangesCard({
 			}
 			meta={
 				open.length
-					? "Nothing here is applied until you accept it. Only this chat sees staged changes; they expire after 24 hours."
+					? "Nothing changes until you accept. Expires after 24 hours."
 					: undefined
 			}
 			actions={
-				open.length ? (
+				open.length > 1 ? (
 					<>
 						<Button
 							size="sm"
@@ -112,7 +172,7 @@ export function StagedChangesCard({
 								onDecideAll(ids, "deny");
 							}}
 						>
-							Discard all
+							Reject all
 						</Button>
 						<Button
 							size="sm"
@@ -139,7 +199,6 @@ export function StagedChangesCard({
 								(other) => other.approvalId === base && other.decision === null,
 							)
 						: false;
-					const diff = approval.staged?.diff;
 					return (
 						<li
 							key={approval.approvalId}
@@ -151,11 +210,13 @@ export function StagedChangesCard({
 								<Text as="strong" role="body">
 									{approval.title}
 								</Text>
-								<Badge variant={status.variant}>
-									{sent[approval.approvalId] && approval.decision === null
-										? "Recording your decision…"
-										: status.label}
-								</Badge>
+								{waiting ? null : (
+									<Badge variant={status.variant}>
+										{approval.decision === null
+											? "Recording your decision…"
+											: status.label}
+									</Badge>
+								)}
 							</div>
 							{base ? (
 								<Text role="caption" tone="secondary">
@@ -163,18 +224,7 @@ export function StagedChangesCard({
 									{baseOpen ? "; accept that one first." : "."}
 								</Text>
 							) : null}
-							{diff && (diff.added.length || diff.removed.length) ? (
-								<pre className="workspace-chat-approval-preview m-0">
-									{[
-										...diff.removed.map((line) => `− ${line}`),
-										...(diff.moreRemoved
-											? [`− and ${diff.moreRemoved} more`]
-											: []),
-										...diff.added.map((line) => `+ ${line}`),
-										...(diff.moreAdded ? [`+ and ${diff.moreAdded} more`] : []),
-									].join("\n")}
-								</pre>
-							) : null}
+							{waiting ? <StagedDetail approval={approval} /> : null}
 							{status.note ? (
 								<Text role="caption" tone="secondary">
 									{status.note}
@@ -207,6 +257,7 @@ export function StagedChangesCard({
 									</Button>
 									<Button
 										size="sm"
+										variant={open.length > 1 ? "secondary" : "default"}
 										aria-label={`Accept ${approval.title}`}
 										disabled={baseOpen}
 										onClick={() => {

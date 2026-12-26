@@ -11,7 +11,7 @@ import {
 } from "./file-actions";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { STAGED_REASON } from "./approval-modes";
-import { contentDiff, stagedTitle } from "./staged-change-review";
+import { contentDiff, sheetTable, stagedTitle } from "./staged-change-review";
 import { STAGED_TTL_MS, STAGED_WORK_PREFIX } from "./staged-change-schema";
 import type {
 	StagedChanges,
@@ -241,7 +241,9 @@ export function createWorkspaceStagedCalls(host: Host) {
 		const card = {
 			kind: "output" as const,
 			expiresAt,
-			diff: contentDiff(real?.content, write.output.content),
+			...(creates && write.output.content?.kind === "sheet"
+				? { table: sheetTable(write.output.content) }
+				: { diff: contentDiff(real?.content, write.output.content) }),
 		};
 		const input = boundedEventInput({
 			title: write.output.title,

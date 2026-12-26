@@ -27,6 +27,8 @@ export interface WorkspaceChatStagedCard {
 		moreAdded?: number;
 		moreRemoved?: number;
 	};
+	/** A new sheet's first rows, in place of `diff`. */
+	table?: { columns: string[]; rows: string[][]; moreRows?: number };
 	/** The staged change this one builds on. */
 	dependsOn?: string;
 }

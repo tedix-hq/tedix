@@ -98,19 +98,13 @@ export function TurnFooter({
 							: `${turn.runner.machine} is answering…`}
 					</Text>
 				</div>
-			) : waiting && !waiting.staged ? null : waiting ||
-			  turn.status === "waiting" ? (
+			) : waiting && !waiting.staged ? null : turn.status === "waiting" ? (
 				<footer
 					className="workspace-chat-turn-footer"
 					data-testid="workspace-chat-timer"
 				>
 					<Badge variant="warning">
-						<Link
-							variant="current"
-							href={
-								waiting ? `#approval-${waiting.approvalId}` : turn.approvalUrl
-							}
-						>
+						<Link variant="current" href={turn.approvalUrl}>
 							Waiting for approval
 						</Link>
 					</Badge>
@@ -124,7 +118,7 @@ export function TurnFooter({
 					}
 					startedAt={startedAt}
 					details={turnDetails(turn, modelLabel)}
-					onRetry={stopped ? null : onRetry}
+					onRetry={stopped || waiting ? null : onRetry}
 				/>
 			)}
 		</>

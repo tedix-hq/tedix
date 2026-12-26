@@ -47,13 +47,14 @@ const STEP_COUNT: Record<ChatStep["kind"], ((count: number) => string) | null> =
 function stepsSummary(
 	steps: readonly ChatStep[],
 	failed: boolean,
+	waiting: (step: ChatStep) => boolean,
 	approvalTitle?: string,
 ): string {
 	const failedStep = failed
 		? steps.findLast((step) => step.status === "error")
 		: undefined;
 	const done = steps.filter((step) => step.status === "ok");
-	const line = countSteps(done);
+	const line = countSteps(done, waiting);
 	if (failedStep)
 		return line ? `${line} · ${failedStep.label}` : failedStep.label;
 	if (!line)
@@ -65,16 +66,26 @@ function stepsSummary(
 }
 
 /** "Read 3 items, ran 1 script", or "" when no step counts. */
-function countSteps(steps: readonly ChatStep[]): string {
+function countSteps(
+	steps: readonly ChatStep[],
+	waiting: (step: ChatStep) => boolean,
+): string {
 	const counts = new Map<ChatStep["kind"], number>();
+	const prepared = steps.filter(waiting).length;
 	for (const step of steps) {
 		// Writing the next script is the agent thinking, not a step of its own.
 		if (step.kind === "code" && step.tool !== "run_code") continue;
+		if (waiting(step)) continue;
 		counts.set(step.kind, (counts.get(step.kind) ?? 0) + 1);
 	}
-	if (counts.has("read") || counts.has("write")) counts.delete("code");
-	const line = [...counts]
-		.map(([kind, count]) => STEP_COUNT[kind]?.(count))
+	if (counts.has("read") || counts.has("write") || prepared)
+		counts.delete("code");
+	const line = [
+		...[...counts].map(([kind, count]) => STEP_COUNT[kind]?.(count)),
+		prepared
+			? `prepared ${prepared} ${prepared === 1 ? "change" : "changes"}`
+			: "",
+	]
 		.filter(Boolean)
 		.join(", ");
 	return line.charAt(0).toUpperCase() + line.slice(1);
@@ -144,9 +155,14 @@ export function Activity({
 		(steps.length > 0 && errored(steps.at(-1)!));
 	const retried = failed ? 0 : steps.filter(errored).length;
 	const approval = approvals.at(-1);
+	// A staged change is on the review card; nothing was changed yet.
+	const waiting = (step: ChatStep) => {
+		const request = approvalByStep.get(step.stepId);
+		return Boolean(request?.staged) && request?.decision === null;
+	};
 	const summary = live
 		? (steps.findLast((step) => step.status === "running")?.label ?? "Working")
-		: stepsSummary(steps, failed, approval?.title);
+		: stepsSummary(steps, failed, waiting, approval?.title);
 	return (
 		<Collapsible className="workspace-chat-activity" data-live={live}>
 			<CollapsibleTrigger className="workspace-chat-activity-summary">
@@ -156,8 +172,7 @@ export function Activity({
 					<Badge variant="warning">Result unknown</Badge>
 				) : failed ? (
 					<Badge variant="secondary">Failed</Badge>
-				) : approval &&
-				  (approval.decision || approval.execution || approval.staged) ? (
+				) : approval && (approval.decision || approval.execution) ? (
 					<Badge variant={approvalBadge(approval)}>
 						{approvalStatus(approval)}
 					</Badge>
