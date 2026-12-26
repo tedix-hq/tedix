@@ -16,8 +16,12 @@ export const FILE_BUCKETS = [
 	"SKILL_ARTIFACTS",
 	"CONTENT_CMS_BUCKET",
 ] as const;
+type FileBucket = (typeof FILE_BUCKETS)[number];
 const LISTED_FILES = 500;
-const FILE_READS = 4;
+/** A listed page is read in parts of this size, each in a call of its own. */
+const PART_FILES = 50;
+/** One call opens six connections at a time, whatever it asks for. */
+const FILE_READS = 6;
 /** Larger text is not read; it is counted as skipped. */
 const FILE_BYTES = 4 * 1024 * 1024;
 const FILE_RESERVE_MS = 3_000;
@@ -34,66 +38,110 @@ const folder = (key: string) => {
 		: "by owner";
 };
 
+/** Counts per folder and column. No name or text of a file is in it. */
+export type FileCounts = Record<string, Record<string, number>>;
+
+function addCounts(total: FileCounts, more: FileCounts): void {
+	for (const [table, counts] of Object.entries(more)) {
+		const sum = (total[table] ??= {});
+		for (const [column, count] of Object.entries(counts))
+			sum[column] = (sum[column] ?? 0) + count;
+	}
+}
+
+/** What these files hold, for one part of a page. */
+export async function readFilePart(
+	bucket: Pick<R2Bucket, "get">,
+	keys: readonly string[],
+): Promise<FileCounts> {
+	const counts: FileCounts = {};
+	const queue = [...keys];
+	const reader = async () => {
+		for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
+			const table = folder(key);
+			const add = (column: string) =>
+				addCounts(counts, { [table]: { [column]: 1 } });
+			const text = await bucket
+				.get(key)
+				.then((file) => file?.text())
+				.catch(() => null);
+			if (text === null) {
+				add("failed");
+				continue;
+			}
+			add("filesRead");
+			if (!text || !namesBillingRead(text)) continue;
+			add("rows");
+			if (withoutQuotedAnswers(text) !== text) add("quoting");
+		}
+	};
+	await Promise.all(Array.from({ length: FILE_READS }, reader));
+	return counts;
+}
+
+type ReadPart = (name: FileBucket, keys: string[]) => Promise<FileCounts>;
+
+/** Every part is a call to this Worker, with connections of its own. */
+const readInOwnCall: ReadPart = async (name, keys) => {
+	const { exports } = await import("cloudflare:workers");
+	const { InternalEntrypoint } = exports as unknown as {
+		InternalEntrypoint: { countBillingFiles: ReadPart };
+	};
+	return InternalEntrypoint.countBillingFiles(name, keys);
+};
+
 export async function countFiles(
 	input: ProductionReportRunInput,
 	name: string,
+	readPart: ReadPart = readInOwnCall,
 ) {
-	const env = input.context.env as unknown as Record<
-		string,
-		R2Bucket | undefined
-	>;
-	const bucket = env[name];
+	const bucketName = FILE_BUCKETS.find((bucket) => bucket === name);
+	const bucket =
+		bucketName &&
+		(input.context.env as unknown as Record<string, R2Bucket | undefined>)[
+			bucketName
+		];
 	if (!bucket)
 		return {
 			rows: [{ store: `files ${name}`, failed: 1 }],
 			complete: false,
 			nextCursor: null,
 		};
-	const { objects, truncated } = await bucket.list({
-		limit: LISTED_FILES,
-		startAfter: input.cursor,
-		include: ["httpMetadata"],
-	});
-	const tables = new Map<string, Record<string, number>>();
-	const add = (key: string, column: string) => {
-		const table = folder(key);
-		const counts = tables.get(table) ?? {};
-		counts[column] = (counts[column] ?? 0) + 1;
-		tables.set(table, counts);
-	};
-	let at = 0;
-	while (at < objects.length && input.deadline - Date.now() > FILE_RESERVE_MS) {
-		const batch = objects.slice(at, at + FILE_READS);
-		await Promise.all(
-			batch.map(async ({ key, size, httpMetadata }) => {
-				if (
-					NOT_TEXT.test(key) ||
-					NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
-				)
-					return;
-				if (size > FILE_BYTES) return add(key, "skipped");
-				const text = await bucket
-					.get(key)
-					.then((file) => file?.text())
-					.catch(() => null);
-				if (text === null) return add(key, "failed");
-				add(key, "filesRead");
-				if (!text || !namesBillingRead(text)) return;
-				add(key, "rows");
-				if (withoutQuotedAnswers(text) !== text) add(key, "quoting");
-			}),
-		);
-		at += batch.length;
+	const total: FileCounts = {};
+	let cursor: string | null = input.cursor ?? "";
+	while (cursor !== null && input.deadline - Date.now() > FILE_RESERVE_MS) {
+		const { objects, truncated }: R2Objects = await bucket.list({
+			limit: LISTED_FILES,
+			startAfter: cursor,
+			include: ["httpMetadata"],
+		});
+		const keys: string[] = [];
+		for (const { key, size, httpMetadata } of objects) {
+			if (
+				NOT_TEXT.test(key) ||
+				NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
+			)
+				continue;
+			if (size > FILE_BYTES)
+				addCounts(total, { [folder(key)]: { skipped: 1 } });
+			else keys.push(key);
+		}
+		const parts: string[][] = [];
+		while (keys.length) parts.push(keys.splice(0, PART_FILES));
+		for (const counts of await Promise.all(
+			parts.map((part) => readPart(bucketName, part)),
+		))
+			addCounts(total, counts);
+		cursor = truncated ? (objects.at(-1)?.key ?? null) : null;
 	}
-	const more = at < objects.length || truncated;
 	return {
-		rows: [...tables].map(([table, counts]): ProductionReportRow => ({
+		rows: Object.entries(total).map(([table, counts]): ProductionReportRow => ({
 			store: `files ${name}`,
 			table,
 			...counts,
 		})),
 		complete: true,
-		nextCursor: more ? (objects[at - 1]?.key ?? input.cursor ?? "") : null,
+		nextCursor: cursor,
 	};
 }
 
