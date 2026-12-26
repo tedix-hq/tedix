@@ -2,6 +2,7 @@ import type { ProductionReportRow } from "@tedix/api-contract/schemas/production
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import { readBillingFigureStores } from "@tedix/db/queries/billing-figure-stores-report";
 import {
+	countBillingConversations,
 	countRuntimeRecords,
 	countWithheldRecords,
 } from "@tedix/db/queries/billing-figure-withholding";
@@ -209,6 +210,7 @@ export async function runBillingFiguresWithheld({
 	const state = saved ? parseWithholdingState(saved) : null;
 	const { left, kept } =
 		state && "left" in state ? state : { left: {}, kept: {} };
+	const step = state?.phase === "check" ? state.at : state;
 	const originals = new Map<string, ProductionReportRow>();
 	for (const [name, count] of Object.entries(kept)) {
 		const at = name.lastIndexOf(":");
@@ -220,7 +222,14 @@ export async function runBillingFiguresWithheld({
 	}
 	return {
 		rows: [
-			{ source: "job", phase: state?.phase ?? null },
+			{
+				source: "job",
+				phase: state?.phase ?? null,
+				...(state?.phase === "check" ? { checking: state.at.phase } : {}),
+				...(step && "conversation" in step
+					? await countBillingConversations(context.db, step.conversation)
+					: {}),
+			},
 			...(await countWithheldRecords(context.db)),
 			...(await countRuntimeRecords(context.db)),
 			...Object.entries(left).map(([source, count]) => ({

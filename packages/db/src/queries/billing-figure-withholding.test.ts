@@ -18,6 +18,7 @@ import {
 	DERIVED_TABLES,
 	eventStores,
 	listWithheldReplies,
+	countBillingConversations,
 	nextBillingConversation,
 	nextFigureRuns,
 	QUOTING_TABLES,
@@ -205,6 +206,11 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 			await recordBillingReads(db, store, kind, { createdAt: "", id: "" }, NOW);
 	const conversation = (await nextBillingConversation(db, ""))!;
 	const plainNote = (await nextBillingConversation(db, conversation.key))!;
+	const { conversations, conversationsLeft } = await countBillingConversations(
+		db,
+		conversation.key,
+	);
+	expect(conversations - conversationsLeft).toBe(1);
 	expect(plainNote).toMatchObject({ conversationId: "note", reads: {} });
 	const receipts = (await nextBillingConversation(db, plainNote.key))!;
 	expect(receipts).toMatchObject({

@@ -208,12 +208,34 @@ export interface BillingConversation {
 	reads: Record<string, string>;
 }
 
+// A run without a conversation is listed under an empty one.
+const CONVERSATION_KEY = sql<string>`${withheldRecords.tediId} || ' ' || coalesce(${withheldRecords.conversationId}, '')`;
+
+/** How many conversations the clean-up walks, and how many come after `after`. */
+export async function countBillingConversations(
+	db: DbQueryClient,
+	after: string,
+): Promise<{ conversations: number; conversationsLeft: number }> {
+	const [row] = await db
+		.select({
+			conversations: sql<number>`count(DISTINCT ${CONVERSATION_KEY})::int`.as(
+				"conversations",
+			),
+			conversationsLeft:
+				sql<number>`(count(DISTINCT ${CONVERSATION_KEY}) FILTER (WHERE ${CONVERSATION_KEY} > ${after}))::int`.as(
+					"conversations_left",
+				),
+		})
+		.from(withheldRecords)
+		.where(inArray(withheldRecords.source, [READ_SOURCE, RECEIPT_SOURCE]));
+	return row ?? { conversations: 0, conversationsLeft: 0 };
+}
+
 export async function nextBillingConversation(
 	db: DbQueryClient,
 	after: string,
 ): Promise<BillingConversation | null> {
-	// A run without a conversation is listed under an empty one.
-	const key = sql<string>`${withheldRecords.tediId} || ' ' || coalesce(${withheldRecords.conversationId}, '')`;
+	const key = CONVERSATION_KEY;
 	const isRead = eq(withheldRecords.source, READ_SOURCE);
 	const [row] = await db
 		.select({

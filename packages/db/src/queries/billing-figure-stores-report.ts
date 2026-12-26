@@ -437,6 +437,8 @@ function merged(rows: readonly BillingFigureStoreRow[]) {
 }
 
 const CONCURRENCY = 3;
+/** A log database refuses every reader once ten seconds of work pile up. */
+const LOG_CONCURRENCY = 1;
 
 /**
  * Reads tables from `cursor` on until the deadline; a table that cannot be
@@ -457,7 +459,10 @@ export async function readBillingFigureStores(
 	let read = 0;
 	let at = start;
 	while (at < all.length && input.deadline - Date.now() > COUNT_BUDGET_MS) {
-		const batch = all.slice(at, at + CONCURRENCY);
+		const batch = all.slice(
+			at,
+			at + (all[at]!.store === "core" ? CONCURRENCY : LOG_CONCURRENCY),
+		);
 		const from = resume;
 		const results = await Promise.all(
 			batch.map(async ({ store, table, run }, index): Promise<Counted> => {
