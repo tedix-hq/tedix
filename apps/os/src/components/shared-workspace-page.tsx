@@ -321,6 +321,8 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 	const queryClient = useQueryClient();
 	// The key is redeemed once; a reconnect must never silently re-redeem it.
 	const opening = useRef<Promise<Opened> | null>(null);
+	// Access checks refused before opening gave this person access.
+	const failuresBeforeOpening = useRef(0);
 	const participants = useWorkspacePresence({
 		workspaceId,
 		location: { surface: "canvas", selectionLabel: "Apps" },
@@ -369,6 +371,12 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 		opening.current.then(
 			(opened) => {
 				if (!alive) return;
+				failuresBeforeOpening.current =
+					queryClient.getQueryState(
+						osQuery.osCollaborators.access.queryOptions({
+							input: { workspaceId },
+						}).queryKey,
+					)?.errorUpdateCount ?? 0;
 				setState({ status: "ready", opened });
 				void queryClient.invalidateQueries({
 					queryKey: osQueryKeys.collaborators(),
@@ -456,7 +464,9 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 	}
 	if (
 		!access.data &&
-		(access.isError || (access.isPending && access.errorUpdateCount > 0))
+		(access.isError ||
+			(access.isPending &&
+				access.errorUpdateCount > failuresBeforeOpening.current))
 	) {
 		return (
 			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center px-4">

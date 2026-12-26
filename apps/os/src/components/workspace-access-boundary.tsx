@@ -1,5 +1,5 @@
 import { WarningCircle } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	lazy,
 	Suspense,
@@ -59,6 +59,23 @@ export function WorkspaceAccessBoundary({
 	// it answers only the agent's own reads, so the Workspace opens read-only.
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
 	const streamOpen = useWorkspaceEventStream(agent ? null : workspaceId);
+	const queryClient = useQueryClient();
+	// The route already asks for access at the click. If that early check fails,
+	// the page still asks for itself, so only failures beyond this count show
+	// the error card.
+	const earlyFailures = useRef({ workspaceId: "", count: 0 });
+	if (earlyFailures.current.workspaceId !== workspaceId) {
+		const early = queryClient.getQueryState(
+			osQuery.osCollaborators.access.queryOptions({ input: { workspaceId } })
+				.queryKey,
+		);
+		earlyFailures.current = {
+			workspaceId,
+			count:
+				(early?.errorUpdateCount ?? 0) +
+				(early && early.fetchStatus !== "idle" ? 1 : 0),
+		};
+	}
 	const access = useQuery(
 		osQuery.osCollaborators.access.queryOptions({
 			enabled: !agent,
@@ -88,6 +105,18 @@ export function WorkspaceAccessBoundary({
 		: access.isFetchedAfterMount &&
 			access.data !== undefined &&
 			access.data.role !== "build";
+	const failed = access.errorUpdateCount > earlyFailures.current.count;
+	// The page joined the early check while it was still running, and it failed.
+	const askAgain =
+		!agent &&
+		access.isError &&
+		access.fetchStatus === "idle" &&
+		!denied &&
+		!failed;
+	const { refetch } = access;
+	useEffect(() => {
+		if (askAgain) void refetch();
+	}, [askAgain, refetch]);
 	// A refused check with nothing loaded goes back to "pending" on every
 	// recheck. The refused page stays up through those rechecks, or it would
 	// blink and reopen every few seconds; only a verified check replaces it.
@@ -120,11 +149,7 @@ export function WorkspaceAccessBoundary({
 			</Suspense>
 		);
 	if (!verified && retainedWorkspace.current !== workspaceId) {
-		if (
-			access.isError ||
-			access.isPaused ||
-			(access.isPending && access.errorUpdateCount > 0)
-		) {
+		if (access.isPaused || failed) {
 			return (
 				<WorkspaceOpenError
 					retrying={access.isFetching}

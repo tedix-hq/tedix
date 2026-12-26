@@ -30,6 +30,7 @@ vi.mock("@/components/app-runtime-frame", () => ({
 	),
 }));
 
+import { osQuery } from "@/lib/os-query-options";
 import { SharedWorkspacePage } from "./shared-workspace-page";
 
 (
@@ -39,7 +40,10 @@ import { SharedWorkspacePage } from "./shared-workspace-page";
 const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 let root: Root | undefined;
 
-async function renderPage(apps: Array<Record<string, unknown>> = []) {
+async function renderPage(
+	apps: Array<Record<string, unknown>> = [],
+	beforeOpening?: (client: QueryClient) => Promise<void>,
+) {
 	api.open.mockResolvedValue({
 		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
 		role: "use",
@@ -52,6 +56,7 @@ async function renderPage(apps: Array<Record<string, unknown>> = []) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
+	await beforeOpening?.(client);
 	await act(async () => {
 		root!.render(
 			<QueryClientProvider client={client}>
@@ -99,6 +104,22 @@ it("shows readable errors and retries opening and checking workspace access", as
 	);
 	expect(api.open).toHaveBeenCalledTimes(2);
 	expect(api.access).toHaveBeenCalledTimes(2);
+});
+
+it("opens from a share link without an error from the check before it", async () => {
+	api.access.mockRejectedValueOnce({ code: "FORBIDDEN", status: 403 });
+	const container = await renderPage([], async (client) => {
+		await client.prefetchQuery(
+			osQuery.osCollaborators.access.queryOptions({
+				input: { workspaceId: WORKSPACE_ID },
+			}),
+		);
+		// The page's own check is still running.
+		api.access.mockReturnValue(new Promise(() => undefined));
+	});
+	expect(api.access).toHaveBeenCalledTimes(2);
+	expect(container.textContent).toContain("Launch plan");
+	expect(container.textContent).not.toContain("Could not verify");
 });
 
 it("pauses access reads while hidden and shows revoked access on return", async () => {

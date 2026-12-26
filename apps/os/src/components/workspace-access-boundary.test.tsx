@@ -96,6 +96,74 @@ describe("open workspace permission changes", () => {
 		}
 	});
 
+	it.each([
+		["had already failed", true],
+		["fails after the page is drawn", false],
+	])(
+		"waits for the page's own check when the check from the click %s",
+		async (_name, failsFirst) => {
+			const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+			const checks: PromiseWithResolvers<{ role: string }>[] = [];
+			mocks.access.mockImplementation(() => {
+				const check = Promise.withResolvers<{ role: string }>();
+				checks.push(check);
+				return check.promise;
+			});
+			const fail = (index: number) =>
+				act(async () => {
+					checks[index]!.reject({ code: "INTERNAL_SERVER_ERROR" });
+					await new Promise((resolve) => setTimeout(resolve, 5));
+				});
+			const client = new QueryClient({
+				defaultOptions: { queries: { retry: false } },
+			});
+			const container = document.createElement("div");
+			const root = createRoot(container);
+			const error = "We couldn't load this workspace";
+			try {
+				void client.prefetchQuery(
+					osQuery.osCollaborators.access.queryOptions({
+						input: { workspaceId: id },
+						staleTime: 0,
+						retry: false,
+					}),
+				);
+				await vi.waitFor(() => expect(checks).toHaveLength(1));
+				if (failsFirst) await fail(0);
+				await act(async () => {
+					root.render(
+						<QueryClientProvider client={client}>
+							<WorkspaceAccessBoundary workspaceId={id}>
+								<div>Live editor and chat</div>
+							</WorkspaceAccessBoundary>
+						</QueryClientProvider>,
+					);
+				});
+				if (!failsFirst) await fail(0);
+				expect(checks).toHaveLength(2);
+				expect(container.textContent).not.toContain(error);
+				expect(container.querySelector("[aria-busy]")).not.toBeNull();
+
+				await fail(1);
+				expect(container.textContent).toContain(error);
+				const retry = Array.from(container.querySelectorAll("button")).find(
+					(button) => button.textContent === "Try again",
+				);
+				await act(async () => retry!.click());
+				expect(checks).toHaveLength(3);
+				expect(container.textContent).toContain(error);
+				await act(async () => {
+					checks[2]!.resolve({ role: "build" });
+					await new Promise((resolve) => setTimeout(resolve, 5));
+				});
+				expect(container.textContent).toBe("Live editor and chat");
+			} finally {
+				act(() => root.unmount());
+				client.clear();
+			}
+		},
+	);
+
 	it.each(["use", "removed", "signed-out"])(
 		"retires the live view within one poll after access becomes %s",
 		async (role) => {
