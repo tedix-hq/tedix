@@ -13,9 +13,11 @@ import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { useUpdateSkillSchedule } from "@/components/skill-schedule-controls";
-import { osLocale } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { cronForLocalDays, scheduleInWords } from "@/lib/skill-schedule-words";
+import {
+	cronForLocalDays,
+	localScheduleText,
+} from "@/lib/skill-schedule-words";
 import { OS_COPY } from "@/shared/os-copy";
 
 const DAYS: { value: string; label: string; days: number[] | null }[] = [
@@ -40,15 +42,11 @@ export function AddSkillScheduleDialog({
 }) {
 	const [choice, setChoice] = useState("every");
 	const [time, setTime] = useState("09:00");
-	// One zone offset while the dialog is open, so the time shown is the time saved.
-	const [reference] = useState(() => new Date());
 	const add = useUpdateSkillSchedule(close);
-	const cron = cronForLocalDays(
-		DAYS.find((option) => option.value === choice)?.days ?? null,
-		time,
-		timeZone,
-		reference,
-	);
+	const days = DAYS.find((option) => option.value === choice)?.days ?? null;
+	const runsAt = { timeZone, times: [time], ...(days ? { days } : {}) };
+	// The manifest still has a UTC cron. The scheduler uses the local slots.
+	const cron = cronForLocalDays(days, time, timeZone);
 	return (
 		<Dialog
 			open
@@ -67,7 +65,8 @@ export function AddSkillScheduleDialog({
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (cron && !add.isPending) add.mutate({ id: skillId, cron });
+						if (cron && !add.isPending)
+							add.mutate({ id: skillId, cron, runsAt });
 					}}
 				>
 					<KumoSelect<string>
@@ -87,9 +86,7 @@ export function AddSkillScheduleDialog({
 						disabled={add.isPending}
 					/>
 					<Text role="label" tone="secondary">
-						{cron
-							? `${scheduleInWords(cron, timeZone, { reference, locale: osLocale() }).text}, in your time zone (${timeZone}).`
-							: "Enter a time."}
+						{cron ? `${localScheduleText(runsAt)}.` : "Enter a time."}
 					</Text>
 					{add.isError ? (
 						<Alert variant="destructive">

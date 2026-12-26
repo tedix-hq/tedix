@@ -41,6 +41,13 @@ function paramsReferenceExclusion(referenceId: string) {
 	];
 }
 
+/** The manifest, only when it holds local slots; other content stays unread. */
+const linkedSkillContent = sql<string | null>`(
+	select case when ${skillEntries.content} like '%runsAt%' then ${skillEntries.content} end from ${skillEntries}
+	where ${skillEntries.id} = ${skillSchedules.skillId}
+	and ${skillEntries.organizationId} = ${skillSchedules.organizationId}
+)`.as("linked_skill_content");
+
 export async function listSkillSchedules(
 	db: DbClient,
 	organizationId: string,
@@ -52,7 +59,7 @@ export async function listSkillSchedules(
 		/** Leave out schedules whose params reference this id (a private project or its Work). */
 		excludeParamsReferenceId?: string;
 	},
-): Promise<SkillSchedule[]> {
+): Promise<(SkillSchedule & { skillContent: string | null })[]> {
 	const conditions = [
 		eq(skillSchedules.organizationId, organizationId),
 		sql`not exists (select 1 from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId} and ${skillEntries.lifecycleState} = 'archived')`,
@@ -70,7 +77,7 @@ export async function listSkillSchedules(
 		conditions.push(eq(skillSchedules.enabled, options.enabled));
 	}
 	return db
-		.select()
+		.select({ ...getColumns(skillSchedules), skillContent: linkedSkillContent })
 		.from(skillSchedules)
 		.where(and(...conditions))
 		.orderBy(asc(skillSchedules.nextFireAt))
@@ -93,6 +100,7 @@ export async function listSkillSchedulesPage(
 ): Promise<{
 	schedules: (SkillSchedule & {
 		skillTitle: string | null;
+		skillContent: string | null;
 		lifecycleState: SkillEntry["lifecycleState"];
 	})[];
 	total: number;
@@ -137,6 +145,7 @@ export async function listSkillSchedulesPage(
 		db
 			.select({
 				...getColumns(skillSchedules),
+				skillContent: linkedSkillContent,
 				skillTitle: sql<
 					string | null
 				>`(select ${skillEntries.title} from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId})`,

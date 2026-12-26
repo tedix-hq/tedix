@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { setOsFormattingPreferences } from "@/lib/format";
 import { skillSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { SKILLS_PAGE_SIZE } from "@/lib/skills-search";
 import { TriggersPanel } from "./triggers-panel";
@@ -10,7 +11,10 @@ import { TriggersPanel } from "./triggers-panel";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const runWorkflow = vi.hoisted(() => vi.fn());
+const { runWorkflow, updateSchedule } = vi.hoisted(() => ({
+	runWorkflow: vi.fn(),
+	updateSchedule: vi.fn(),
+}));
 vi.mock("@/lib/api", async (load) => {
 	const original = await load<typeof import("@/lib/api")>();
 	const osApi = new Proxy(original.osApi, {
@@ -20,7 +24,9 @@ vi.mock("@/lib/api", async (load) => {
 						get: (skills, method) =>
 							method === "runWorkflow"
 								? runWorkflow
-								: Reflect.get(skills, method),
+								: method === "updateSchedule"
+									? updateSchedule
+									: Reflect.get(skills, method),
 					})
 				: Reflect.get(client, key),
 	});
@@ -33,9 +39,11 @@ afterEach(() => {
 	root = undefined;
 	document.body.replaceChildren();
 	runWorkflow.mockReset();
+	updateSchedule.mockReset();
+	setOsFormattingPreferences({ locale: null, timezone: null });
 });
 
-async function renderTriggers() {
+async function renderTriggers(cron = "0 9 * * *") {
 	const client = new QueryClient({
 		defaultOptions: { queries: { enabled: false } },
 	});
@@ -55,7 +63,7 @@ async function renderTriggers() {
 					lifecycleState: "active",
 					tediId: "tedi",
 					params: { source: "schedule" },
-					cron: "0 9 * * *",
+					cron,
 					enabled: true,
 					nextFireAt: "2099-01-01T09:00:00Z",
 				},
@@ -124,5 +132,24 @@ it("sends destructive confirmation only after acceptance, never after cancelling
 		...runWorkflow.mock.calls[1]?.[0],
 		confirmDestructive: true,
 		expectedSkillRevision: 7,
+	});
+});
+
+it("saves the displayed time and local weekdays when converting a UTC schedule", async () => {
+	setOsFormattingPreferences({ locale: "en-GB", timezone: "Europe/Berlin" });
+	updateSchedule.mockResolvedValue({ changed: true });
+	await renderTriggers("0 8 * * 1-5");
+	await click("Change time");
+	expect(
+		document.querySelector<HTMLInputElement>('input[type="time"]')?.value,
+	).toBe("09:00");
+	await click("Save");
+	expect(updateSchedule).toHaveBeenCalledExactlyOnceWith({
+		id: "skill",
+		runsAt: {
+			timeZone: "Europe/Berlin",
+			times: ["09:00"],
+			days: [1, 2, 3, 4, 5],
+		},
 	});
 });

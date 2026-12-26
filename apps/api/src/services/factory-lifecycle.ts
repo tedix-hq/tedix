@@ -1,4 +1,4 @@
-import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
+import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { parseDocument } from "yaml";
 
 const FRONTMATTER = /^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/;
@@ -48,24 +48,35 @@ export function removeFactorySchedule(content: string): string {
 	const doc = parseDocument(match[2]!);
 	if (doc.errors.length) throw new Error("Skill frontmatter is invalid");
 	if (!doc.deleteIn(["capabilities", "schedule"])) return content;
+	doc.delete("runsAt");
 	return replaceFrontmatter(content, match, doc);
 }
 
-/** Change only the cadence field of the schedule policy. Throws on a cron the scheduler could never fire. */
-export function setFactoryScheduleCron(content: string, cron: string): string {
-	nextSkillScheduleFireAt(cron, Date.now());
+/** Change the cadence while keeping the workflow and other schedule fields. */
+export function setFactoryScheduleCadence(
+	content: string,
+	cron: string | undefined,
+	runsAt: WorkspaceSkillRunsAt | undefined,
+): string {
 	return editFactorySchedule(content, (doc) => {
-		doc.setIn(["capabilities", "schedule", "cron"], cron);
+		if (cron !== undefined)
+			doc.setIn(["capabilities", "schedule", "cron"], cron);
+		if (runsAt !== undefined) doc.set("runsAt", runsAt);
 	});
 }
 
-/** Give a skill without a schedule one that is on. Throws when the frontmatter cannot take it. */
-export function addSkillSchedule(content: string, cron: string): string {
+/** Give a skill without a schedule one that is on. */
+export function addSkillSchedule(
+	content: string,
+	cron: string,
+	runsAt?: WorkspaceSkillRunsAt,
+): string {
 	const match = FRONTMATTER.exec(content);
 	if (!match) throw new Error("the skill has no frontmatter");
 	const doc = parseDocument(match[2]!);
 	if (doc.errors.length) throw new Error("the skill's frontmatter is invalid");
 	doc.setIn(["capabilities", "schedule", "cron"], cron);
 	doc.deleteIn(["capabilities", "schedule", "enabled"]);
+	if (runsAt !== undefined) doc.set("runsAt", runsAt);
 	return replaceFrontmatter(content, match, doc);
 }

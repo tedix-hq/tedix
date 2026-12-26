@@ -95,48 +95,77 @@ export function skillScheduleFiresDaily(
 	return true;
 }
 
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+function nextLocalFireAt(start: number, runsAt: WorkspaceSkillRunsAt): string {
+	if (!Number.isFinite(start)) throw new Error("invalid start time");
+	const formatter = new Intl.DateTimeFormat("en-GB", {
+		timeZone: runsAt.timeZone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+		hourCycle: "h23",
+	});
+	// Represent a wall clock as milliseconds on a UTC calendar for arithmetic.
+	const wallClock = (at: number) => {
+		const { year, month, day, hour, minute } = Object.fromEntries(
+			formatter
+				.formatToParts(at)
+				.map(({ type, value }) => [type, Number(value)]),
+		);
+		return Date.UTC(year!, month! - 1, day!, hour!, minute!);
+	};
+	const slots = runsAt.times.map((time) => {
+		const [hour, minute] = time.split(":").map(Number);
+		return (hour! * 60 + minute!) * MINUTE_MS;
+	});
+	const firstDay = Math.floor(wallClock(start) / DAY_MS) * DAY_MS;
+	// Look beyond one week so a weekly slot can survive a skipped civil date.
+	for (let day = firstDay; day <= firstDay + 14 * DAY_MS; day += DAY_MS) {
+		if (runsAt.days && !runsAt.days.includes(new Date(day).getUTCDay()))
+			continue;
+		// Sample on both sides of the local date to get the offsets at a transition.
+		const offsets = new Set(
+			[day - DAY_MS, day, day + DAY_MS, day + 2 * DAY_MS].map(
+				(at) => wallClock(at) - at,
+			),
+		);
+		let next = Infinity;
+		for (const slot of slots) {
+			const wall = day + slot;
+			const candidates = [...offsets]
+				.map((offset) => wall - offset)
+				.sort((a, b) => a - b);
+			// When time repeats, the earliest occurrence owns the slot.
+			let fire = candidates.find((candidate) => wallClock(candidate) === wall);
+			if (fire === undefined) {
+				// In a gap, find the first valid minute after the missing slot.
+				let low = candidates[0]!;
+				let high = candidates[candidates.length - 1]!;
+				while (high - low > MINUTE_MS) {
+					const mid = Math.floor((low + high) / (2 * MINUTE_MS)) * MINUTE_MS;
+					if (wallClock(mid) < wall) low = mid;
+					else high = mid;
+				}
+				const firstValid = wallClock(high);
+				if (firstValid >= wall && firstValid < day + DAY_MS) fire = high;
+			}
+			if (fire !== undefined && fire > start) next = Math.min(next, fire);
+		}
+		if (Number.isFinite(next)) return new Date(next).toISOString();
+	}
+	throw new Error("local schedule has no fire within two weeks");
+}
+
 export function nextSkillScheduleFireAt(
 	cron: string,
 	after: Date | string | number,
 	runsAt?: WorkspaceSkillRunsAt | null,
 ): string {
-	if (runsAt) {
-		const formatter = new Intl.DateTimeFormat("en-GB", {
-			timeZone: runsAt.timeZone,
-			year: "numeric",
-			month: "2-digit",
-			day: "2-digit",
-			hour: "2-digit",
-			minute: "2-digit",
-			hourCycle: "h23",
-		});
-		const local = (at: number) => formatter.format(new Date(at));
-		const start = new Date(after).getTime();
-		if (!Number.isFinite(start)) throw new Error("invalid start time");
-		// Daily local slots replace the UTC cron envelope, including across DST.
-		for (
-			let at = Math.floor(start / 60000) * 60000 + 60000;
-			at <= start + 3 * 86400000;
-			at += 60000
-		) {
-			const wallClock = local(at);
-			const previous = local(at - 60000);
-			// A spring-forward gap skips slots; fire them at the first valid minute.
-			const skipped = runsAt.times.some(
-				(time) =>
-					previous.slice(0, -5) === wallClock.slice(0, -5) &&
-					previous.slice(-5) < time &&
-					time < wallClock.slice(-5),
-			);
-			if (skipped) return new Date(at).toISOString();
-			if (!runsAt.times.includes(wallClock.slice(-5))) continue;
-			// A fall-back repeats the local time; fire only on its first occurrence.
-			if (wallClock === local(at - 30 * 60000)) continue;
-			if (wallClock === local(at - 60 * 60000)) continue;
-			return new Date(at).toISOString();
-		}
-		throw new Error("local schedule has no fire within three days");
-	}
+	if (runsAt) return nextLocalFireAt(new Date(after).getTime(), runsAt);
 	const parsed = parseCron(cron);
 	const start = new Date(after);
 	if (!Number.isFinite(start.getTime())) throw new Error("invalid start time");

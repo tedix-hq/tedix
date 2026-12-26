@@ -11,6 +11,7 @@ import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import type { ForcedSkillPromotionAuthority } from "@tedix/db/queries/skill-lifecycle-rules";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
+import { readRunsAt } from "../../services/workspace-schedules";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 
@@ -143,9 +144,14 @@ export function skillSchedulePolicyChanged(
 			return null;
 		}
 	};
+	const before = read(beforeDoc);
+	const after = read(afterDoc);
 	return (
-		canonicalSchedulePolicy(read(beforeDoc)) !==
-		canonicalSchedulePolicy(read(afterDoc))
+		canonicalSchedulePolicy(before) !== canonicalSchedulePolicy(after) ||
+		(before !== null &&
+			after !== null &&
+			JSON.stringify(readRunsAt({}, beforeDoc)) !==
+				JSON.stringify(readRunsAt({}, afterDoc)))
 	);
 }
 

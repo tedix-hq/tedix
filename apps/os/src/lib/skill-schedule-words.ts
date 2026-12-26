@@ -1,11 +1,9 @@
+import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { osLocale } from "@/lib/format";
 import { dateTimeParts, formatDateTime } from "@/lib/time";
 /*
- * A skill's schedule is stored as a five-field expression in UTC. People read
- * and set it in their own time zone, so this module turns the stored
- * expression into a sentence in local time and a local time back into the
- * stored expression. Shapes it does not fully understand are never
- * paraphrased: the caller shows the next run instead.
+ * Describe local slots in their saved zone. Older UTC schedules can be read
+ * in the viewer's zone and converted when the viewer saves a local time.
  */
 
 const DAY_MINUTES = 1440;
@@ -245,7 +243,9 @@ export function scheduleText(
 	cron: string,
 	nextRunAt: string | null | undefined,
 	timeZone: string,
+	runsAt?: WorkspaceSkillRunsAt,
 ): string {
+	if (runsAt) return localScheduleText(runsAt);
 	const now = Date.now();
 	const next = nextRunAt ? Date.parse(nextRunAt) : Number.NaN;
 	// The zone's offset on the day of the next run, not today's.
@@ -266,53 +266,41 @@ function localTimeToUtc(localTime: string, offset: number) {
 	return toLocal(hour * 60 + minute, -offset);
 }
 
-/**
- * The local "HH:MM" a schedule runs at, when its time can be changed as a
- * local time: one time of day, on every day or on named weekdays.
- */
-export function scheduleLocalTime(
+/** Convert a simple UTC schedule using the offset shown in the editor. */
+export function localSlotsFromCron(
 	cron: string,
 	timeZone: string,
-	reference: Date = new Date(),
-): string | null {
+	reference: Date,
+): WorkspaceSkillRunsAt | null {
 	const timed = timedCron(cron);
 	if (!timed || timed.dayOfMonth !== "*") return null;
-	if (timed.dayOfWeek !== "*" && !parseDays(timed.dayOfWeek)) return null;
+	const days = timed.dayOfWeek === "*" ? null : parseDays(timed.dayOfWeek);
+	if (timed.dayOfWeek !== "*" && !days) return null;
 	const local = toLocal(
 		timed.hour * 60 + timed.minute,
 		zoneOffsetMinutes(reference, timeZone),
 	);
-	return `${pad(Math.floor(local.minutes / 60))}:${pad(local.minutes % 60)}`;
+	return {
+		timeZone,
+		times: [
+			`${pad(Math.floor(local.minutes / 60))}:${pad(local.minutes % 60)}`,
+		],
+		...(days ? { days: shiftDays(days, local.dayShift) } : {}),
+	};
 }
 
-/**
- * The stored expression for the same days at a new local time. Weekdays keep
- * meaning the local weekdays: a local time that falls on the neighbouring UTC
- * day moves the stored days with it.
- */
-export function cronAtLocalTime(
-	cron: string,
-	localTime: string,
-	timeZone: string,
-	reference: Date = new Date(),
-): string | null {
-	const timed = timedCron(cron);
-	const offset = zoneOffsetMinutes(reference, timeZone);
-	const utc = localTimeToUtc(localTime, offset);
-	if (!timed || !utc || scheduleLocalTime(cron, timeZone, reference) === null)
-		return null;
-	let dayOfWeek = timed.dayOfWeek;
-	if (dayOfWeek !== "*") {
-		const stored = parseDays(dayOfWeek)!;
-		const localDays = shiftDays(
-			stored,
-			toLocal(timed.hour * 60 + timed.minute, offset).dayShift,
-		);
-		const next = shiftDays(localDays, utc.dayShift);
-		// An unchanged set keeps the way it was written, such as "1-5".
-		if (next.join() !== stored.join()) dayOfWeek = next.join(",");
-	}
-	return `${utc.minutes % 60} ${Math.floor(utc.minutes / 60)} * * ${dayOfWeek}`;
+export function localScheduleText(
+	runsAt: WorkspaceSkillRunsAt,
+	locale = osLocale(),
+): string {
+	const days = runsAt.days
+		? daysPhrase([...new Set(runsAt.days)])
+		: "Every day";
+	const times = runsAt.times.map((time) => {
+		const [hour, minute] = time.split(":").map(Number);
+		return clockLabel(hour! * 60 + minute!, locale);
+	});
+	return `${days} at ${times.join(", ")} (${runsAt.timeZone})`;
 }
 
 /** The stored expression for a local time on local weekdays, or on every day. */

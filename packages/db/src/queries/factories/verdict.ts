@@ -1,3 +1,4 @@
+import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 
 /** Silence limit when the schedule's cron cannot be read. */
@@ -90,6 +91,8 @@ export interface FactoryVerdictInput {
 	schedule: {
 		enabled: boolean;
 		cron: string;
+		/** Local slots the scheduler follows instead of the cron. */
+		runsAt?: WorkspaceSkillRunsAt | null;
 		nextFireAt: string;
 		lastError: string | null;
 	} | null;
@@ -102,10 +105,13 @@ export interface FactoryVerdictInput {
 	>;
 }
 
-/** The cron's next fire after `afterMs`, or null when the cron is unreadable. */
-function expectedFireAfter(cron: string, afterMs: number): string | null {
+/** The schedule's next fire after `afterMs`, or null when it is unreadable. */
+function expectedFireAfter(
+	schedule: NonNullable<FactoryVerdictInput["schedule"]>,
+	afterMs: number,
+): string | null {
 	try {
-		return nextSkillScheduleFireAt(cron, afterMs);
+		return nextSkillScheduleFireAt(schedule.cron, afterMs, schedule.runsAt);
 	} catch {
 		return null;
 	}
@@ -156,7 +162,7 @@ export function factoryVerdict(input: FactoryVerdictInput): {
 	}
 	const lastFired = factoryTimestampMs(latest.firedAt);
 	const expected = Number.isFinite(lastFired)
-		? expectedFireAfter(schedule.cron, lastFired)
+		? expectedFireAfter(schedule, lastFired)
 		: null;
 	if (expected && Date.parse(expected) < now - FACTORY_OVERDUE_GRACE_MS) {
 		return {

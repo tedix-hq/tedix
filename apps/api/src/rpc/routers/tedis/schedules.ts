@@ -24,6 +24,7 @@ import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { readAppMcpConfig } from "@tedix/db/queries/catalog/app-mcp-config";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules/reads";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import { scheduleWithLocalSlots } from "../../../services/workspace-schedules";
 import { eventArgumentsReadback } from "../../../services/provider-events/types";
 import { registerSubscription } from "../../../services/provider-events/subscriptions";
 import { createError, ErrorCodes } from "../../orpc";
@@ -159,7 +160,7 @@ export const listSchedulesProcedure = authedTedisOs.listSchedules
 		]);
 		return {
 			...schedulesFromAdminFetch(runtimeResult),
-			skillSchedules,
+			skillSchedules: skillSchedules.map(scheduleWithLocalSlots),
 			eventTriggers: subscriptions.map((row) => ({
 				id: row.id,
 				adapter: row.adapter,

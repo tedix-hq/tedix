@@ -8,6 +8,7 @@ import {
 	runTimelineArtifactFixture,
 } from "../run-timeline-fixture";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import {
 	memoryBrowseFixture,
@@ -301,6 +302,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	"skills/updateSchedule": (input: {
 		id: string;
 		cron?: string;
+		runsAt?: WorkspaceSkillRunsAt;
 		enabled?: boolean;
 	}) => {
 		const skill = SKILLS.find((entry) => entry.id === input.id);
@@ -325,8 +327,18 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		const cronChanged = input.cron !== undefined && input.cron !== row.cron;
 		const enabledChanged =
 			input.enabled !== undefined && input.enabled !== row.enabled;
-		const changed = cronChanged || enabledChanged;
+		const slotsChanged =
+			input.runsAt !== undefined &&
+			JSON.stringify(input.runsAt) !== JSON.stringify(row.runsAt);
+		const changed = cronChanged || slotsChanged || enabledChanged;
 		if (cronChanged) row.cron = input.cron!;
+		if (slotsChanged) row.runsAt = input.runsAt;
+		if (cronChanged || slotsChanged)
+			row.nextFireAt = nextSkillScheduleFireAt(
+				row.cron,
+				Date.now(),
+				row.runsAt,
+			);
 		if (enabledChanged) row.enabled = input.enabled!;
 		return {
 			skillId: row.skillId,
@@ -334,6 +346,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			action: "updated" as const,
 			changed,
 			cron: row.cron,
+			runsAt: row.runsAt,
 			scheduleEnabled: row.enabled,
 			nextFireAt: row.enabled ? row.nextFireAt : null,
 		};

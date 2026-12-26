@@ -9,6 +9,7 @@ import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads"
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { listTediRoster } from "@tedix/db/queries/tedi-roster";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
+import { readRunsAt } from "../../services/workspace-schedules";
 import { triggersOf } from "../../services/os-app-triggers";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
@@ -74,6 +75,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		source: "Skill",
 		enabled: skill.enabled,
 		cron: skill.cron,
+		runsAt: readRunsAt({}, skill.skillContent ?? "") ?? undefined,
 		nextRunAt: skill.enabled ? skill.nextFireAt : null,
 		canManage: actor !== null && userHoldsPermission(context, "tedis:update"),
 	}));

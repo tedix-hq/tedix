@@ -109,7 +109,12 @@ export function SchedulesTable({
 								{row.kind === "event"
 									? "When it happens"
 									: row.cron?.trim()
-										? scheduleText(row.cron, row.nextRunAt, timeZone)
+										? scheduleText(
+												row.cron,
+												row.nextRunAt,
+												timeZone,
+												row.kind === "skill" ? row.runsAt : undefined,
+											)
 										: "—"}
 							</TableCell>
 							<TableCell>

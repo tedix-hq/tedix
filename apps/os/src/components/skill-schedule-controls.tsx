@@ -1,3 +1,4 @@
+import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 /**
  * Console controls for a manifest-owned skill schedule: turn it off and on,
  * and change when it fires. Both write through `skills.updateSchedule`,
@@ -22,17 +23,18 @@ import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osLocale } from "@/lib/format";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import {
-	cronAtLocalTime,
+	localScheduleText,
+	localSlotsFromCron,
 	scheduleInWords,
-	scheduleLocalTime,
 	scheduleText,
 } from "@/lib/skill-schedule-words";
 import { absoluteTime } from "@/lib/time";
 
 export type SkillScheduleUpdateResult = {
+	runsAt?: WorkspaceSkillRunsAt;
 	skillId: string;
 	cron: string;
 	scheduleEnabled: boolean;
@@ -46,14 +48,24 @@ export function useUpdateSkillSchedule(
 ) {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (input: { id: string; cron?: string; enabled?: boolean }) =>
-			osApi.skills.updateSchedule(input),
+		mutationFn: (input: {
+			id: string;
+			cron?: string;
+			enabled?: boolean;
+			runsAt?: WorkspaceSkillRunsAt;
+		}) => osApi.skills.updateSchedule(input),
 		onSuccess: (result) => onSuccess?.(result),
 		onSettled: () => {
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.skillSchedules(),
 			});
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() });
+			void queryClient.invalidateQueries({
+				queryKey: osQuery.tedis.listSchedules.key(),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: osQuery.osWorkspaces.schedules.key(),
+			});
 		},
 	});
 }
@@ -90,15 +102,14 @@ export function scheduleUpdateConfirmation(
 	const next = result.nextFireAt
 		? ` Next run ${absoluteTime(result.nextFireAt)}.`
 		: "";
-	return `${result.changed ? "On" : "Already set"}. ${scheduleText(result.cron, result.nextFireAt, timezone)}.${next}`;
+	return `${result.changed ? "On" : "Already set"}. ${scheduleText(result.cron, result.nextFireAt, timezone, result.runsAt)}.${next}`;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /**
- * "Change time" dialog. Crons that pin one time of day get a time picker
- * that keeps the day pattern; every other shape edits the raw five-field
- * UTC expression, and the API remains the validator.
+ * Edit saved local slots or convert a simple UTC schedule. Custom UTC
+ * schedules still use the five-field editor.
  */
 export function SkillScheduleDialog({
 	schedule,
@@ -114,48 +125,40 @@ export function SkillScheduleDialog({
 	close: () => void;
 }) {
 	const fixed = cronFixedTime(schedule.cron);
-	// The zone's offset on the day of the next run, fixed while the dialog is
-	// open so the time typed and the time saved agree.
-	const [reference] = useState(() => {
+	const [local] = useState(() => {
+		if (schedule.runsAt) return schedule.runsAt;
 		const next = Date.parse(schedule.nextFireAt);
-		return new Date(
-			Number.isFinite(next) && next > Date.now() ? next : Date.now(),
+		return localSlotsFromCron(
+			schedule.cron,
+			timeZone,
+			new Date(Number.isFinite(next) && next > Date.now() ? next : Date.now()),
 		);
 	});
-	const localTime = scheduleLocalTime(schedule.cron, timeZone, reference);
-	// A shape without a local time is edited in UTC, so it is read in UTC too.
-	const inWords = (value: string) => {
-		const { text, zone } = scheduleInWords(
-			value,
-			localTime !== null ? timeZone : "UTC",
-			{ reference, locale: osLocale() },
-		);
-		if (!text) return "Custom schedule";
-		return localTime === null && zone === "local" ? `${text} UTC` : text;
-	};
-	const [time, setTime] = useState(
+	const [times, setTimes] = useState(
 		() =>
-			localTime ??
-			(fixed ? `${pad(fixed.hour)}:${pad(fixed.minute)}` : "09:00"),
+			local?.times ??
+			(fixed ? [`${pad(fixed.hour)}:${pad(fixed.minute)}`] : []),
 	);
 	const [cron, setCron] = useState(schedule.cron);
 	const update = useUpdateSkillSchedule(close);
-	const draft = (() => {
-		if (!fixed) return cron.trim();
-		if (localTime !== null)
-			return (
-				cronAtLocalTime(schedule.cron, time, timeZone, reference) ??
-				schedule.cron
-			);
-		const [hour, minute] = time.split(":").map(Number);
-		return retimedCron(schedule.cron, hour ?? 0, minute ?? 0);
-	})();
-	// A cleared time input parses as 00:00; require a value rather than
-	// silently retiming to midnight.
-	const timeMissing = fixed !== null && time.trim() === "";
+	const runsAt = local ? { ...local, times } : undefined;
+	const [hour, minute] = (times[0] ?? "").split(":").map(Number);
+	const draft = fixed
+		? retimedCron(schedule.cron, hour ?? 0, minute ?? 0)
+		: cron.trim();
+	const timeMissing = times.some((time) => !time);
+	const utcWords = (value: string) => {
+		const { text, zone } = scheduleInWords(value, "UTC", {
+			locale: osLocale(),
+		});
+		return text
+			? `${text}${zone === "local" ? " UTC" : ""}`
+			: "Custom schedule";
+	};
 	const submit = () => {
 		if (update.isPending || timeMissing) return;
-		if (draft === schedule.cron) close();
+		if (runsAt) update.mutate({ id: schedule.skillId, runsAt });
+		else if (draft === schedule.cron) close();
 		else update.mutate({ id: schedule.skillId, cron: draft });
 	};
 	return (
@@ -169,7 +172,9 @@ export function SkillScheduleDialog({
 				<DialogHeader>
 					<DialogTitle>Change schedule</DialogTitle>
 					<DialogDescription>
-						{`Now: ${inWords(schedule.cron)}${localTime !== null ? `, in your time zone (${timeZone})` : ""}. The change is saved as a new version of the skill.`}
+						{local && !schedule.runsAt
+							? `Save to keep the schedule at the same time in ${local.timeZone} when the clocks change.`
+							: "The change is saved as a new version of the skill."}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -179,21 +184,34 @@ export function SkillScheduleDialog({
 						submit();
 					}}
 				>
-					{fixed ? (
+					{local || fixed ? (
 						<div className="grid gap-2">
-							<Label htmlFor="schedule-time">
-								{localTime !== null ? "Time" : "Time (UTC)"}
-							</Label>
-							<Input
-								id="schedule-time"
-								type="time"
-								value={time}
-								onChange={(event) => setTime(event.target.value)}
-								disabled={update.isPending}
-								autoFocus
-							/>
+							{times.map((time, index) => (
+								<Input
+									key={index}
+									label={
+										times.length > 1
+											? `Time ${index + 1}`
+											: local
+												? "Time"
+												: "Time (UTC)"
+									}
+									type="time"
+									value={time}
+									onChange={(event) => {
+										const value = event.target.value;
+										setTimes(
+											times.map((item, i) => (i === index ? value : item)),
+										);
+									}}
+									disabled={update.isPending}
+									autoFocus={index === 0}
+								/>
+							))}
 							<Text role="label" tone="secondary">
-								{timeMissing ? "Enter a time." : `${inWords(draft)}.`}
+								{timeMissing
+									? "Enter a time."
+									: `${runsAt ? localScheduleText(runsAt) : utcWords(draft)}.`}
 							</Text>
 						</div>
 					) : (

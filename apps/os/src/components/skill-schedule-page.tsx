@@ -66,8 +66,7 @@ function scheduleBlocker(skill: SkillEntry, role?: string | null) {
 }
 
 /**
- * When the skill runs on its own. Times read in the person's time zone; the
- * stored expression, which is in UTC, stays behind Technical details.
+ * Show the saved recurrence and the next run in the viewer's time zone.
  */
 export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	useOsFormattingPreferences();
@@ -108,8 +107,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 				<SectionHeading>
 					<SectionTitle id="skill-schedules-title">Schedule</SectionTitle>
 					<SectionDescription>
-						When this skill runs on its own. Times are in your time zone,{" "}
-						{timezone}. Each change is saved as a new version.
+						Next runs are shown in your time zone ({timezone}).
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -143,7 +141,12 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 							>
 								<span className="flex flex-wrap items-center gap-2">
 									<Text as="strong" role="body" data-schedule-cadence>
-										{scheduleText(schedule.cron, schedule.nextFireAt, timezone)}
+										{scheduleText(
+											schedule.cron,
+											schedule.nextFireAt,
+											timezone,
+											schedule.runsAt,
+										)}
 									</Text>
 									<Badge variant={schedule.enabled ? "success" : "outline"}>
 										{schedule.enabled ? "On" : "Off"}
@@ -236,7 +239,9 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 									<CollapsibleDefaultContent keepMounted>
 										<ul className="m-0 grid min-w-0 list-none gap-0.5 px-2 pt-1 pb-2">
 											{[
-												`Stored schedule (UTC): ${schedule.cron}`,
+												...(schedule.runsAt
+													? []
+													: [`Stored schedule (UTC): ${schedule.cron}`]),
 												...(schedule.lastError
 													? [`Recorded error: ${schedule.lastError}`]
 													: []),

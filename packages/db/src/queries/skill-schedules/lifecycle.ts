@@ -1,5 +1,8 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
+import {
+	readSkillRunsAt,
+	validateSkillSchedulePolicy,
+} from "@tedix/api-contract/utils/skill-schedule";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { and, eq } from "drizzle-orm";
 import { parseDocument } from "yaml";
@@ -92,6 +95,11 @@ export async function insertActivatedSkillSchedule(
 	const { schedule, issues } = validateSkillSchedulePolicy(entry.content ?? "");
 	if (!schedule || issues.length > 0) return false;
 	const timestamp = new Date(now).toISOString();
+	const nextFireAt = nextSkillScheduleFireAt(
+		schedule.cron,
+		now,
+		readSkillRunsAt(entry.content ?? ""),
+	);
 	const inserted = await db
 		.insert(skillSchedules)
 		.values({
@@ -102,7 +110,7 @@ export async function insertActivatedSkillSchedule(
 			cron: schedule.cron,
 			params: toJsonRecord(schedule.params),
 			enabled: schedule.enabled,
-			nextFireAt: nextSkillScheduleFireAt(schedule.cron, now),
+			nextFireAt,
 			createdAt: timestamp,
 			updatedAt: timestamp,
 		})
@@ -110,7 +118,7 @@ export async function insertActivatedSkillSchedule(
 			target: skillSchedules.skillId,
 			set: {
 				enabled: schedule.enabled,
-				nextFireAt: nextSkillScheduleFireAt(schedule.cron, now),
+				nextFireAt,
 				updatedAt: timestamp,
 			},
 		})

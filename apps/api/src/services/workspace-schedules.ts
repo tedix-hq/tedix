@@ -7,10 +7,9 @@
 import {
 	type OsWorkspaceSchedule,
 	type WorkspaceSkillRunsAt,
-	WorkspaceSkillRunsAtSchema,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
+import { readSkillRunsAt } from "@tedix/api-contract/utils/skill-schedule";
 import type { ReportedSkillRunRow } from "@tedix/db/queries/skill-runs/reports";
 
 /** Result statuses of runs that did no work and are not shown as the last run. */
@@ -20,32 +19,18 @@ const DAY_MS = 86_400_000;
 /** Enough fires to cover eight days of an hourly cron. */
 const MAX_FIRES = 8 * 24 * 4;
 
-function localClock(at: Date, timeZone: string): string {
-	return new Intl.DateTimeFormat("en-GB", {
-		timeZone,
-		hour: "2-digit",
-		minute: "2-digit",
-		hourCycle: "h23",
-	}).format(at);
-}
-
 export function readRunsAt(
 	metadata: Record<string, unknown>,
 	skillContent?: string,
 ): WorkspaceSkillRunsAt | null {
-	const declared = skillContent
-		? parseSkillFrontmatter(skillContent)?.runsAt
-		: undefined;
-	const parsed = WorkspaceSkillRunsAtSchema.safeParse(
-		metadata.runsAt ?? declared,
-	);
-	if (!parsed.success) return null;
-	try {
-		localClock(new Date(0), parsed.data.timeZone);
-	} catch {
-		return null;
-	}
-	return parsed.data;
+	return readSkillRunsAt(skillContent ?? "", metadata.runsAt);
+}
+
+export function scheduleWithLocalSlots<
+	T extends { skillContent: string | null },
+>({ skillContent, ...schedule }: T) {
+	const runsAt = readRunsAt({}, skillContent ?? "");
+	return { ...schedule, ...(runsAt ? { runsAt } : {}) };
 }
 
 /**
@@ -57,8 +42,9 @@ export function scheduleRunTimes(
 	runsAt: WorkspaceSkillRunsAt | null,
 	now: Date,
 ): { dailyTimes: string[]; nextRunAt: string | null } {
-	const daily =
-		!!runsAt || cron.trim().split(/\s+/).slice(2).join(" ") === "* * *";
+	const daily = runsAt
+		? !runsAt.days || new Set(runsAt.days).size === 7
+		: cron.trim().split(/\s+/).slice(2).join(" ") === "* * *";
 	const horizon = now.getTime() + 8 * DAY_MS;
 	const dailyTimes: string[] = [];
 	let nextRunAt: string | null = null;

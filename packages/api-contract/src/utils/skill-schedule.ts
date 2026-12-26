@@ -1,3 +1,5 @@
+import { WorkspaceSkillRunsAtSchema } from "../schemas/os-workspace-schedules";
+import { parseSkillFrontmatter } from "./skill-frontmatter";
 import { parse as parseYaml } from "yaml";
 import { isRecord } from "./is-record";
 import { nextSkillScheduleFireAt } from "./cron-schedule";
@@ -16,6 +18,12 @@ export interface SkillScheduleIssue {
 }
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
+export function readSkillRunsAt(skillDoc: string, linkedSlots?: unknown) {
+	const declared = parseSkillFrontmatter(skillDoc)?.runsAt;
+	const parsed = WorkspaceSkillRunsAtSchema.safeParse(declared ?? linkedSlots);
+	return parsed.success ? parsed.data : null;
+}
 
 export function readSkillSchedulePolicy(
 	skillDoc: string,

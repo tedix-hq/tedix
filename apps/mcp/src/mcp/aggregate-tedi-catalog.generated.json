@@ -25255,6 +25255,37 @@
 							"cron": {
 								"type": "string"
 							},
+							"runsAt": {
+								"type": "object",
+								"properties": {
+									"timeZone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									},
+									"times": {
+										"minItems": 1,
+										"maxItems": 24,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+										}
+									},
+									"days": {
+										"minItems": 1,
+										"maxItems": 7,
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 6
+										}
+									}
+								},
+								"required": ["timeZone", "times"],
+								"additionalProperties": false
+							},
 							"params": {
 								"type": "object",
 								"propertyNames": {
@@ -25488,6 +25519,37 @@
 									"kind": {
 										"type": "string",
 										"const": "skill"
+									},
+									"runsAt": {
+										"type": "object",
+										"properties": {
+											"timeZone": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"times": {
+												"minItems": 1,
+												"maxItems": 24,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+												}
+											},
+											"days": {
+												"minItems": 1,
+												"maxItems": 7,
+												"type": "array",
+												"items": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 6
+												}
+											}
+										},
+										"required": ["timeZone", "times"],
+										"additionalProperties": false
 									}
 								},
 								"required": [

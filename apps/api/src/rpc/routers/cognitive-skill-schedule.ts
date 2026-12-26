@@ -22,9 +22,10 @@ import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import {
 	addSkillSchedule,
 	removeFactorySchedule,
-	setFactoryScheduleCron,
+	setFactoryScheduleCadence,
 	setFactoryScheduleEnabled,
 } from "../../services/factory-lifecycle";
+import { readRunsAt } from "../../services/workspace-schedules";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { requireOrgIdOrInput } from "../org-scope";
@@ -145,24 +146,38 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 				);
 			}
 		}
+		const currentSlots = readRunsAt({}, skill.content ?? "");
 		const result = (
 			changed: boolean,
 			row: { cron: string; enabled: boolean; nextFireAt: string },
+			runsAt = currentSlots,
 		) => ({
 			skillId: skill.id,
 			slug: skill.slug,
 			action: "updated" as const,
 			changed,
 			cron: row.cron,
+			runsAt: runsAt ?? undefined,
 			scheduleEnabled: row.enabled,
 			nextFireAt: row.enabled ? row.nextFireAt : null,
 		});
 		const cronChanged = cron !== undefined && cron !== before?.cron;
+		const localized = input.runsAt;
+		const slotsChanged =
+			localized !== undefined &&
+			JSON.stringify(localized) !== JSON.stringify(currentSlots);
+		// Local slots decide when the skill runs, so a cron alone changes nothing.
+		if (before && cronChanged && currentSlots && !localized)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				`This schedule runs at local times in ${currentSlots.timeZone}. Give runsAt to change them.`,
+				{ code: "SKILL_SCHEDULE_LOCAL_TIMES", skillId: skill.id },
+			);
 		const enabledChanged =
 			before !== undefined &&
 			input.enabled !== undefined &&
 			input.enabled !== before.enabled;
-		if (before && !cronChanged && !enabledChanged) {
+		if (before && !cronChanged && !slotsChanged && !enabledChanged) {
 			return result(false, before);
 		}
 		let content: string;
@@ -171,10 +186,10 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			if (enabledChanged) {
 				content = setFactoryScheduleEnabled(content, input.enabled === true);
 			}
-			if (cron !== undefined && cronChanged) {
-				content = before
-					? setFactoryScheduleCron(content, cron)
-					: addSkillSchedule(content, cron);
+			if (before && (cronChanged || slotsChanged)) {
+				content = setFactoryScheduleCadence(content, cron, localized);
+			} else if (!before && cron !== undefined) {
+				content = addSkillSchedule(content, cron, localized);
 			}
 		} catch (error) {
 			throw createError(
@@ -185,13 +200,14 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 		}
 		const changes = [
 			cronChanged ? `cron ${before?.cron ?? "none"} -> ${cron}` : null,
+			slotsChanged ? "local run times" : null,
 			enabledChanged ? (input.enabled ? "enabled" : "disabled") : null,
 		].filter(Boolean);
 		const client = createRouterClient({ improve: skillsImprove }, { context });
 		await client.improve({
 			id: skill.id,
 			content,
-			revisionReasoning: `Update the schedule of ${skill.slug}; only capabilities.schedule changed (${changes.join(", ")}).`,
+			revisionReasoning: `Update the schedule of ${skill.slug}; changed ${changes.join(", ")}.`,
 		});
 		const after =
 			(await getSkillSchedule(context.db, skill.id, orgId)) ?? before;
@@ -200,7 +216,7 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 				ErrorCodes.INTERNAL_SERVER_ERROR,
 				"The schedule was not saved. Try again.",
 			);
-		return result(true, after);
+		return result(true, after, localized ?? currentSlots);
 	});
 
 export const skillsRemoveSchedule = authedSkills.removeSchedule

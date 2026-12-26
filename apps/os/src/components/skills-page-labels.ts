@@ -8,7 +8,7 @@ import type {
 } from "@tedix/api-contract/contracts/workflows";
 import type { ChipTone } from "@/components/skill-chip";
 import { formatCount, humanize, sentenceCase } from "@/lib/format";
-import { scheduleInWords } from "@/lib/skill-schedule-words";
+import { localScheduleText, scheduleInWords } from "@/lib/skill-schedule-words";
 import type { SkillsSearch } from "@/lib/skills-search";
 
 export const CATALOG_VIEW_LABELS: Record<SkillsSearch["catalogView"], string> =
@@ -205,9 +205,11 @@ export function scheduleSummary(
 	const first = enabled[0];
 	// The stored expression stays out of the chip; the cadence reads in words.
 	const cadence = first
-		? scheduleInWords(first.cron, options.timeZone ?? "UTC", {
-				locale: options.locale ?? "en-US",
-			}).text
+		? first.runsAt
+			? localScheduleText(first.runsAt, options.locale ?? "en-US")
+			: scheduleInWords(first.cron, options.timeZone ?? "UTC", {
+					locale: options.locale ?? "en-US",
+				}).text
 		: null;
 	const label =
 		enabled.length === 1 && first

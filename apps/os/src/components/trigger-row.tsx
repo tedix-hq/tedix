@@ -89,7 +89,12 @@ export function TriggerRow({
 					tone="secondary"
 					className="tracking-[-0.1px]"
 				>
-					{scheduleText(schedule.cron, schedule.nextFireAt, timeZone)}
+					{scheduleText(
+						schedule.cron,
+						schedule.nextFireAt,
+						timeZone,
+						schedule.runsAt,
+					)}
 					{" · "}
 					{!schedule.enabled ? (
 						"no runs planned"

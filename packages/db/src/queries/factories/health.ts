@@ -10,6 +10,7 @@
  * not count as delivery: a run that only reports on itself delivered nothing.
  */
 import { summarizeRunError } from "@tedix/api-contract/utils/run-error";
+import { readSkillRunsAt } from "@tedix/api-contract/utils/skill-schedule";
 import {
 	and,
 	desc,
@@ -158,6 +159,12 @@ export async function listFactoryHealth(
 				title: skillEntries.title,
 				skillTediId: skillEntries.tediId,
 				lifecycleState: skillEntries.lifecycleState,
+				// Only manifests with local slots are read; the rest stay in the database.
+				localSlotContent: sql<
+					string | null
+				>`case when ${skillEntries.content} like '%runsAt%' then ${skillEntries.content} end`.as(
+					"local_slot_content",
+				),
 				scheduleTediId: sql<string | null>`${skillSchedules.tediId}`.as(
 					"schedule_tedi_id",
 				),
@@ -404,6 +411,7 @@ export async function listFactoryHealth(
 					? {
 							enabled: Boolean(lane.enabled),
 							cron: lane.cron,
+							runsAt: readSkillRunsAt(lane.localSlotContent ?? ""),
 							nextFireAt: lane.nextFireAt,
 							lastError: lane.lastError,
 						}

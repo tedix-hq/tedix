@@ -1,6 +1,42 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 
+/**
+ * Optional `runsAt` metadata on a skill resource mirrors the local slots
+ * in the skill frontmatter. The scheduler follows these slots across daylight
+ * saving changes instead of dispatching extra UTC cron fires.
+ */
+const localSlots = z
+	.object({
+		timeZone: z.string().trim().min(1).max(64),
+		times: z
+			.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM"))
+			.min(1)
+			.max(24),
+	})
+	.strict();
+
+function isNamedTimeZone(timeZone: string): boolean {
+	try {
+		new Intl.DateTimeFormat("en", { timeZone });
+		return !/^[+-]/.test(timeZone);
+	} catch {
+		return false;
+	}
+}
+
+const validZone = { path: ["timeZone"], message: "Use an IANA time zone" };
+export const FactoryRunsAtSchema = localSlots.refine(
+	({ timeZone }) => isNamedTimeZone(timeZone),
+	validZone,
+);
+export const WorkspaceSkillRunsAtSchema = localSlots
+	.extend({
+		days: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+	})
+	.refine(({ timeZone }) => isNamedTimeZone(timeZone), validZone);
+export type WorkspaceSkillRunsAt = z.infer<typeof WorkspaceSkillRunsAtSchema>;
+
 export const SCHEDULES_APP_ENTRY = "tedix:app/schedules";
 export const SchedulesAppConfigSchema = z.strictObject({
 	version: z.literal(1),
@@ -22,7 +58,11 @@ const scheduleRow = {
 
 export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 	z.strictObject({ ...scheduleRow, kind: z.literal("tedi"), tediId: z.uuid() }),
-	z.strictObject({ ...scheduleRow, kind: z.literal("skill") }),
+	z.strictObject({
+		...scheduleRow,
+		kind: z.literal("skill"),
+		runsAt: WorkspaceSkillRunsAtSchema.optional(),
+	}),
 	// A provider event trigger: runs when the event arrives, not on a clock.
 	// `filter` is what it watches (a repository, INBOX or a channel ID).
 	z.strictObject({
@@ -205,22 +245,6 @@ export function isWorkspaceLinkResource(resource: {
 			resource.resourceType === WORKSPACE_CONNECTION_RESOURCE.resourceType)
 	);
 }
-
-/**
- * Optional `runsAt` metadata on a skill resource mirrors the daily local slots
- * in the skill frontmatter. The scheduler follows these slots across daylight
- * saving changes instead of dispatching extra UTC cron fires.
- */
-export const WorkspaceSkillRunsAtSchema = z
-	.object({
-		timeZone: z.string().trim().min(1).max(64),
-		times: z
-			.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM"))
-			.min(1)
-			.max(24),
-	})
-	.strict();
-export type WorkspaceSkillRunsAt = z.infer<typeof WorkspaceSkillRunsAtSchema>;
 
 export const OsWorkspaceScheduleLastRunSchema = z
 	.object({

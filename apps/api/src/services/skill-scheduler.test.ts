@@ -22,13 +22,24 @@ async function schedulerFixture(owners: string[]) {
 		skillOwner: string,
 		scheduleOwner: string,
 		nextFireAt: string,
+		localSlots?: string,
 	) {
 		await engine.query(
 			`
 			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
 			VALUES ($1, 'org-1', $2, 'Scheduled skill', $3, $4, 'active')
 		`,
-			[id, skillOwner, manifest, files],
+			[
+				id,
+				skillOwner,
+				localSlots
+					? manifest.replace(
+							"capabilities:",
+							`runsAt: ${localSlots}\ncapabilities:`,
+						)
+					: manifest,
+				files,
+			],
 		);
 		await engine.query(
 			`
@@ -93,6 +104,43 @@ it("dispatches a healthy schedule after advancing a full batch of stale owners",
 		runs: [{ skillId: "healthy", runId: "healthy-run", status: "dispatched" }],
 	});
 	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("dispatches at 09:00 Berlin time on both sides of the spring clock change", async () => {
+	const { db, bindings, seedSchedule } = await schedulerFixture(["owner"]);
+	const friday = "2026-03-27T08:00:00.000Z";
+	const monday = "2026-03-30T07:00:00.000Z";
+	await seedSchedule(
+		"skill",
+		"owner",
+		"owner",
+		friday,
+		'{timeZone: Europe/Berlin, times: ["09:00"], days: [1,2,3,4,5]}',
+	);
+	const fetch = vi.fn(async () =>
+		Response.json({
+			runId: "scheduled-run",
+			workflowInstanceId: "scheduled-workflow",
+		}),
+	);
+	const env = {
+		...bindings,
+		SKILL_RUNTIME: { fetch },
+	} as unknown as CloudflareEnv;
+	const dispatch = (at: string) =>
+		withCoreStore(env, () => dispatchDueSkillSchedules(env, Date.parse(at)));
+
+	expect(await dispatch(friday)).toMatchObject({ dispatched: 1 });
+	expect(await getSkillSchedule(db, "skill", "org-1")).toMatchObject({
+		nextFireAt: monday,
+	});
+	expect(await dispatch("2026-03-29T07:00:00Z")).toMatchObject({
+		dispatched: 0,
+	});
+	expect(await dispatch(monday)).toMatchObject({ dispatched: 1 });
+	expect(await getSkillSchedule(db, "skill", "org-1")).toMatchObject({
+		nextFireAt: "2026-03-31T07:00:00.000Z",
+	});
 });
 
 it("dispatches a due schedule when the budget-status fetch times out", async () => {

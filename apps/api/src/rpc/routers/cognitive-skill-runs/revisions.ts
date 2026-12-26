@@ -5,6 +5,7 @@ import {
 } from "@tedix/db/queries/skill-runs/list";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import { scheduleWithLocalSlots } from "../../../services/workspace-schedules";
 import { parseSkillWorkflowRecordsByRun } from "../../../services/skill-workflow-inspection";
 import { aggregateSkillWorkflowReliability } from "../../../services/skill-workflow-metrics";
 import { AUTHZ } from "../../orpc-authorization";
@@ -280,6 +281,7 @@ export const skillsListWorkflowSchedules = authedSkills.listWorkflowSchedules
 		const nextOffset = input.offset + page.schedules.length;
 		return {
 			...page,
+			schedules: page.schedules.map(scheduleWithLocalSlots),
 			offset: input.offset,
 			limit: input.limit,
 			nextOffset: nextOffset < page.total ? nextOffset : null,

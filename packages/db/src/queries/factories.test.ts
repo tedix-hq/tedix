@@ -392,6 +392,22 @@ describe("factoryVerdict", () => {
 		).toBe("not_firing");
 	});
 
+	it("judges a local-time factory on its local slot after the clock change", () => {
+		expect(
+			factoryVerdict({
+				now: new Date("2026-07-15T12:00:00.000Z"),
+				lifecycleState: "active",
+				schedule: {
+					...schedule,
+					cron: "0 8 * * *",
+					runsAt: { timeZone: "Europe/Berlin", times: ["09:00"] },
+					nextFireAt: "2026-07-16T07:00:00.000Z",
+				},
+				runs: [run("completed", 2, "2026-07-15T07:00:00.000Z")],
+			}).verdict,
+		).toBe("healthy");
+	});
+
 	it("reports a turned-off schedule as paused, not broken", () => {
 		expect(
 			factoryVerdict({

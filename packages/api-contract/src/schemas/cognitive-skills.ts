@@ -1,3 +1,4 @@
+import { WorkspaceSkillRunsAtSchema } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import * as z from "zod";
 import {
 	skillInputSchemaField,
@@ -299,6 +300,7 @@ export const SkillScheduleUpdateInputSchema = z
 			.describe(
 				"New five-field UTC cron for capabilities.schedule.cron; omit to keep the current cadence",
 			),
+		runsAt: WorkspaceSkillRunsAtSchema.optional(),
 		enabled: z
 			.boolean()
 			.optional()
@@ -307,9 +309,15 @@ export const SkillScheduleUpdateInputSchema = z
 			),
 	})
 	.strict()
-	.refine((value) => value.cron !== undefined || value.enabled !== undefined, {
-		message: "Provide cron and/or enabled to update the schedule",
-	});
+	.refine(
+		(value) =>
+			value.cron !== undefined ||
+			value.enabled !== undefined ||
+			value.runsAt !== undefined,
+		{
+			message: "Provide cron, runsAt or enabled to update the schedule",
+		},
+	);
 
 export const SkillScheduleUpdateResultSchema = z.object({
 	skillId: z.string(),
@@ -318,6 +326,7 @@ export const SkillScheduleUpdateResultSchema = z.object({
 	/** False when the schedule already held the requested cron and state. */
 	changed: z.boolean(),
 	cron: z.string(),
+	runsAt: WorkspaceSkillRunsAtSchema.optional(),
 	scheduleEnabled: z.boolean(),
 	nextFireAt: z.string().nullable(),
 });

@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
+import { WorkspaceSkillRunsAtSchema } from "./os-workspace-schedules";
 import { SensitiveDataLatchSchema } from "./sensitive-data-latch";
 
 export const SkillRunStatusSchema = z.enum([
@@ -187,6 +188,7 @@ export const SkillScheduleSchema = z.object({
 	skillId: z.string(),
 	tediId: z.string(),
 	cron: z.string(),
+	runsAt: WorkspaceSkillRunsAtSchema.optional(),
 	params: z.record(z.string(), JsonValueSchema),
 	enabled: z.boolean(),
 	nextFireAt: z.string(),

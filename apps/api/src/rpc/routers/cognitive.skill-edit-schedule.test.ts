@@ -248,10 +248,13 @@ describe("skills.improve keeps a scheduled skill running", () => {
 			}),
 		);
 		mocks.getSkillSchedule.mockResolvedValue(undefined);
+		const runsAt = { timeZone: "Europe/Berlin", times: ["09:00"] };
+		vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-03-28T08:00:00Z"));
 		const add = (context: BaseContext) =>
 			skillsClient(context).updateSchedule({
 				id: "skill-1",
 				cron: "0 8 * * *",
+				runsAt,
 			});
 		await expect(
 			add((await humanContext("member")).context),
@@ -268,11 +271,13 @@ describe("skills.improve keeps a scheduled skill running", () => {
 			changed: true,
 			cron: "0 8 * * *",
 			scheduleEnabled: true,
+			runsAt,
 		});
 		expectScheduleSaved({
 			skillId: "skill-1",
 			cron: "0 8 * * *",
 			enabled: true,
+			nextFireAt: "2026-03-29T07:00:00.000Z",
 		});
 	});
 
@@ -485,6 +490,40 @@ async function useStoredSkill(scheduleEnabled = true) {
 		schedule: () => reads.getSkillSchedule(h.context.db, "skill-1", ORG_ID),
 	};
 }
+
+it("converts an existing schedule without changing its UTC cron and reads the saved local slots", async () => {
+	const { client, schedule } = await useStoredSkill();
+	vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-24T08:00:00Z"));
+	const runsAt = {
+		timeZone: "Europe/Berlin",
+		times: ["09:00"],
+		days: [1, 2, 3, 4, 5],
+	};
+	const nextFireAt = "2026-10-26T08:00:00.000Z";
+
+	await expect(
+		client.updateSchedule({ id: "skill-1", runsAt }),
+	).resolves.toMatchObject({
+		changed: true,
+		cron: STORED_SCHEDULE.cron,
+		runsAt,
+		nextFireAt,
+	});
+	expect(await schedule()).toMatchObject({ nextFireAt });
+	const listed = await client.listWorkflowSchedules({ skillId: "skill-1" });
+	expect(listed.schedules).toMatchObject([{ runsAt, nextFireAt }]);
+	await expect(
+		client.updateSchedule({ id: "skill-1", runsAt }),
+	).resolves.toMatchObject({
+		changed: false,
+		nextFireAt,
+	});
+	// A cron alone would be saved but never change when the skill runs.
+	await expect(
+		client.updateSchedule({ id: "skill-1", cron: "0 17 * * *" }),
+	).rejects.toThrow("Give runsAt");
+	expect(await schedule()).toMatchObject({ nextFireAt });
+});
 
 type StoredSkill = Awaited<ReturnType<typeof useStoredSkill>>;
 const acknowledgeUsedBy = [`schedule:${STORED_SCHEDULE.id}`];

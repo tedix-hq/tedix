@@ -166,14 +166,14 @@ describe("skill schedules", () => {
 				organizationId: "org-1",
 				tediId: "tedi-1",
 				content:
-					'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
+					'---\nrunsAt:\n  timeZone: Europe/Berlin\n  times: ["09:00"]\ncapabilities:\n  schedule:\n    cron: "0 8 * * *"\n    enabled: true\n---',
 			},
 			Date.parse("2026-07-25T04:01:00.000Z"),
 		);
 		expect(await getSkillSchedule(db, "skill-1")).toMatchObject({
 			id: "schedule-1",
 			enabled: true,
-			nextFireAt: "2026-07-25T05:00:00.000Z",
+			nextFireAt: "2026-07-25T07:00:00.000Z",
 		});
 	});
 
