@@ -22,7 +22,7 @@ import {
 	resumeTrain,
 	selectTrain,
 } from "./push-queue-history";
-import { GATE_TIMEOUT_MS, pushLoadBudget } from "./push-timeout";
+import { GATE_TIMEOUT_MS, pushLoadBudget, TIMED_OUT } from "./push-timeout";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
@@ -39,16 +39,28 @@ test.each([
 );
 
 test.each([
-	{ scenario: "a killed foreground caller", detach: false, refused: false },
-	{ scenario: "an explicitly detached push", detach: true, refused: true },
+	{
+		scenario: "a killed foreground caller leaves a readable ticket result",
+		outcome: "landed",
+	},
+	{
+		scenario: "an explicitly detached push leaves a readable refusal",
+		outcome: "refused",
+	},
+	{
+		scenario: "a detached worker forwards its final startup Git timeout",
+		outcome: "timeout",
+	},
 ])(
-	"$scenario leaves a readable ticket result",
-	async ({ detach, refused }) => {
+	"$scenario",
+	async ({ outcome }) => {
+		const refused = outcome === "refused";
 		const root = tmp();
 		const remote = join(root, "origin.git");
 		const cwd = join(root, "work");
 		const env = detachedGitEnv({ ...process.env, TEDIX_DEVIN_HEADLESS: "1" });
 		delete env.TEDIX_PUSH_QUEUE_SNAPSHOT;
+		delete env.TEDIX_PUSH_DEADLINE_MS;
 		const git = (...args: string[]) =>
 			execFileSync("git", args, {
 				cwd,
@@ -120,6 +132,49 @@ test.each([
 			git("commit", "-m", "Queue base");
 			git("remote", "add", "origin", remote);
 			git("push", "origin", "main");
+			if (outcome === "timeout") {
+				writeFileSync(
+					join(root, "git"),
+					`#!/bin/sh
+if [ -n "$TEDIX_PUSH_QUEUE_SNAPSHOT" ] && [ "$*" = "rev-parse --git-common-dir" ]; then
+	exit ${TIMED_OUT}
+fi
+exec "$TEST_REAL_GIT" "$@"
+`,
+					{ mode: 0o755 },
+				);
+				const result = spawnSync(
+					process.execPath,
+					[
+						"scripts/dev/push-queue.ts",
+						"--detach",
+						"--assigned",
+						"unused.json",
+					],
+					{
+						cwd,
+						env: {
+							...env,
+							PATH: `${root}:${env.PATH}`,
+							TEST_REAL_GIT: Bun.which("git")!,
+						},
+						encoding: "utf8",
+						timeout: 5000,
+					},
+				);
+				expect(result.status).toBe(TIMED_OUT);
+				expect(result.stdout).not.toContain("queued ticket");
+				const workerLog = readFileSync(log, "utf8");
+				expect(workerLog).toMatch(
+					/git rev-parse --git-common-dir timed out after [\d.]+ s \(limit 5\.0 s\); trying this read again/,
+				);
+				const finalDiagnostic = workerLog.trimEnd().split("\n").at(-1);
+				expect(finalDiagnostic).toMatch(
+					/^git rev-parse --git-common-dir timed out after [\d.]+ s \(limit 15\.0 s\)$/,
+				);
+				expect(result.stderr.trim()).toBe(finalDiagnostic!);
+				return;
+			}
 			const nextMain = git(
 				"commit-tree",
 				"HEAD^{tree}",
@@ -143,7 +198,7 @@ test.each([
 				lock,
 				JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
 			);
-			if (detach) {
+			if (refused) {
 				const detached = spawnSync(
 					process.execPath,
 					["run", "push", "--detach"],

@@ -6,8 +6,8 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	openSync,
-	readSync,
 	readFileSync,
+	readSync,
 	renameSync,
 	rmSync,
 } from "node:fs";
@@ -90,8 +90,11 @@ export async function runCurrentQueue(): Promise<number> {
 			? resolve(git("rev-parse", "--git-path", "tedix-push-ticket"))
 			: undefined;
 		const temporaryLog = join(snapshot, "push.log");
-		const fd = openSync(temporaryLog, "a+", 0o600);
+		const logWriter = openSync(temporaryLog, "a", 0o600);
+		let logReader: number | undefined;
 		try {
+			// Keep our own read offset and hold the file open if the worker removes its snapshot.
+			logReader = openSync(temporaryLog, "r");
 			// A later invocation gets its own file, even if this one is still writing.
 			const latestLog = join(snapshot, "latest.log");
 			linkSync(temporaryLog, latestLog);
@@ -102,7 +105,7 @@ export async function runCurrentQueue(): Promise<number> {
 				[join(snapshot, "scripts/dev/push-queue.ts"), ...process.argv.slice(2)],
 				{
 					detached: true,
-					stdio: ["ignore", fd, fd],
+					stdio: ["ignore", logWriter, logWriter],
 					env: {
 						...process.env,
 						TEDIX_PUSH_QUEUE_SNAPSHOT: sha,
@@ -134,7 +137,9 @@ export async function runCurrentQueue(): Promise<number> {
 				}
 			}
 			if (assigned && exitCode === TIMED_OUT) {
-				console.error(readFileSync(fd, "utf8").trim().split("\n").at(-1));
+				console.error(
+					readFileSync(logReader, "utf8").trim().split("\n").at(-1),
+				);
 				return TIMED_OUT;
 			}
 			console.log(
@@ -146,7 +151,7 @@ export async function runCurrentQueue(): Promise<number> {
 			const buffer = Buffer.alloc(64 * 1024);
 			let offset = 0;
 			for (;;) {
-				const count = readSync(fd, buffer, 0, buffer.length, offset);
+				const count = readSync(logReader, buffer, 0, buffer.length, offset);
 				if (count > 0) {
 					offset += count;
 					await new Promise<void>((done) =>
@@ -159,7 +164,8 @@ export async function runCurrentQueue(): Promise<number> {
 				}
 			}
 		} finally {
-			closeSync(fd);
+			if (logReader !== undefined) closeSync(logReader);
+			closeSync(logWriter);
 		}
 	} finally {
 		// After spawn only the worker owns its code snapshot, even if the
