@@ -112,7 +112,7 @@ function DialogSurface({
 								<div className="h-1 w-10 rounded-full bg-kumo-fill" />
 							</div>
 						)}
-						<LayerCard.Primary className="min-h-0 flex-1 gap-0 p-0">
+						<LayerCard.Primary className="min-h-0 flex-1 gap-0 rounded-md p-0">
 							<Drawer.Content
 								data-slot="dialog-body"
 								className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable] [scroll-padding-block:8rem] sm:p-5"
@@ -259,7 +259,7 @@ function DialogContent({
 
 /* Header and footer stay pinned while the body scrolls (phones and long forms). */
 const stickyHeaderClasses =
-	"sticky -top-4 z-10 -mx-4 -mt-4 bg-kumo-base p-4 pr-12 wrap-anywhere sm:-top-5 sm:-mx-5 sm:-mt-5 sm:p-5 sm:pr-14";
+	"sticky -top-4 z-10 -mx-4 -mt-4 bg-kumo-base p-4 pr-12 pb-1 wrap-anywhere sm:-top-5 sm:-mx-5 sm:-mt-5 sm:p-5 sm:pr-14 sm:pb-1";
 const stickyFooterClasses =
 	"sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-kumo-hairline bg-kumo-base p-4 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5";
 const dialogActionsClasses =

@@ -7,6 +7,11 @@ import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import {
+	overlayItemClasses,
+	overlayLabelClasses,
+	overlayMenuClasses,
+} from "./overlay-styles";
 
 type DropdownMenuProps = React.ComponentProps<typeof KumoDropdownMenu>;
 type DropdownMenuActions = NonNullable<
@@ -40,8 +45,6 @@ function DropdownMenu({
 }
 const DropdownMenuTrigger = KumoDropdownMenu.Trigger;
 const DropdownMenuGroup = KumoDropdownMenu.Group;
-const DropdownMenuLabel = KumoDropdownMenu.Label;
-const DropdownMenuSeparator = KumoDropdownMenu.Separator;
 // Base UI's filterable menu: wrap the root in the provider, then put the items
 // in `DropdownMenuList` beside a `DropdownMenuFilterInput`. DOM focus stays in
 // the input while the arrow keys move the highlight through the items.
@@ -98,12 +101,32 @@ const DropdownMenuFilterInput = React.forwardRef<
 	);
 });
 
-// The 44px floor is a pointer-capability question: a touch laptop above `sm`
-// still needs it, a narrow desktop window does not.
-const MENU_ITEM =
-	"min-h-8 gap-2 wrap-anywhere whitespace-normal type-tedix-control max-sm:min-h-11 coarse:min-h-11 [&>svg]:shrink-0";
-const MENU_POPUP =
-	"console-menu-panel min-w-[min(9rem,var(--available-width,100vw))]";
+const MENU_ITEM = `${overlayItemClasses} gap-2 wrap-anywhere whitespace-normal [&>svg]:shrink-0`;
+const MENU_POPUP = `${overlayMenuClasses} min-w-[min(9rem,var(--available-width,100vw))]`;
+
+function DropdownMenuLabel({
+	className,
+	...props
+}: React.ComponentProps<typeof KumoDropdownMenu.Label>) {
+	return (
+		<KumoDropdownMenu.Label
+			className={cn(overlayLabelClasses, className)}
+			{...props}
+		/>
+	);
+}
+
+function DropdownMenuSeparator({
+	className,
+	...props
+}: React.ComponentProps<typeof KumoDropdownMenu.Separator>) {
+	return (
+		<KumoDropdownMenu.Separator
+			className={cn("-mx-1.5 my-1.5", className)}
+			{...props}
+		/>
+	);
+}
 
 const DropdownMenuContent = React.forwardRef<
 	React.ComponentRef<typeof KumoDropdownMenu.Content>,

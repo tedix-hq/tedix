@@ -5,6 +5,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Tooltip as TooltipPrimitive } from "@cloudflare/kumo/primitives/tooltip";
 
 import { cn } from "@/lib/utils";
+import { overlayPanelClasses } from "./overlay-styles";
 
 function TooltipProvider({
 	delay = 0,
@@ -50,7 +51,8 @@ function TooltipContent({
 					role="tooltip"
 					data-kumo-component="Tooltip"
 					className={cn(
-						"flex w-max max-w-[min(20rem,calc(100vw-2rem),var(--available-width))] origin-[var(--transform-origin)] flex-col whitespace-normal rounded-md bg-kumo-base px-2.5 py-1.5 text-left text-kumo-default type-tedix-control shadow-tedix-floating outline outline-kumo-fill wrap-anywhere",
+						overlayPanelClasses,
+						"flex w-max max-w-[min(20rem,calc(100vw-2rem),var(--available-width))] origin-[var(--transform-origin)] flex-col whitespace-normal px-2.5 py-1.5 text-left type-tedix-control wrap-anywhere",
 						"transition-[transform,scale,opacity] duration-tedix-standard ease-tedix-standard motion-reduce:transition-none data-ending-style:scale-90 data-starting-style:scale-90 data-ending-style:opacity-0 data-starting-style:opacity-0 data-[instant]:duration-0",
 						className,
 					)}
@@ -58,7 +60,7 @@ function TooltipContent({
 				>
 					<TooltipPrimitive.Arrow
 						className={cn(
-							"flex text-kumo-base drop-shadow-sm",
+							"flex text-kumo-control drop-shadow-sm",
 							"data-[side=bottom]:top-[-8px] data-[side=left]:right-[-13px] data-[side=left]:rotate-90",
 							"data-[side=top]:bottom-[-8px] data-[side=right]:left-[-13px] data-[side=right]:-rotate-90 data-[side=top]:rotate-180",
 						)}

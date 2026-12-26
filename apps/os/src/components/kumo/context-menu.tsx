@@ -4,6 +4,7 @@ import { ContextMenu as ContextMenuPrimitive } from "@cloudflare/kumo/primitives
 import type * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { overlayItemClasses, overlayMenuClasses } from "./overlay-styles";
 
 /*
  * Right-click menu on Base UI's context-menu primitive, styled to match the
@@ -25,7 +26,8 @@ function ContextMenuContent({
 				<ContextMenuPrimitive.Popup
 					data-kumo-component="ContextMenu"
 					className={cn(
-						"console-menu-panel min-w-[min(11rem,var(--available-width,100vw))]",
+						overlayMenuClasses,
+						"min-w-[min(11rem,var(--available-width,100vw))]",
 						className,
 					)}
 				>
@@ -49,7 +51,8 @@ function ContextMenuItem({
 	return (
 		<ContextMenuPrimitive.Item
 			className={cn(
-				"relative flex cursor-default min-h-8 items-center gap-2 rounded-md px-2 py-1.5 wrap-anywhere type-tedix-control outline-hidden select-none max-sm:min-h-11 coarse:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-kumo-tint [&>svg]:shrink-0",
+				overlayItemClasses,
+				"relative flex cursor-default items-center gap-2 wrap-anywhere outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-kumo-tint [&>svg]:shrink-0",
 				variant === "danger" && "text-kumo-danger",
 				className,
 			)}
@@ -67,7 +70,7 @@ function ContextMenuItem({
 
 function ContextMenuSeparator() {
 	return (
-		<ContextMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-kumo-hairline" />
+		<ContextMenuPrimitive.Separator className="-mx-1.5 my-1.5 h-px bg-kumo-hairline" />
 	);
 }
 

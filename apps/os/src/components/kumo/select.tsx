@@ -11,6 +11,7 @@ import {
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { overlayItemClasses, overlayPanelClasses } from "./overlay-styles";
 import { Toolbar } from "./toolbar";
 
 // Use KumoSelect for form fields. The compound parts support existing custom
@@ -183,7 +184,8 @@ function SelectContent({
 					data-kumo-component="Select"
 					data-kumo-part="popup"
 					className={cn(
-						"flex max-h-[var(--available-height)] min-w-[calc(var(--anchor-width)+3px)] origin-[var(--transform-origin)] flex-col overflow-hidden rounded-lg bg-kumo-base py-1.5 text-kumo-default shadow-tedix-floating ring ring-kumo-line",
+						overlayPanelClasses,
+						"flex max-h-[var(--available-height)] min-w-[calc(var(--anchor-width)+3px)] origin-[var(--transform-origin)] flex-col overflow-hidden py-1.5",
 						"transition-[transform,scale,opacity] duration-tedix-standard ease-tedix-standard motion-reduce:transition-none data-ending-style:scale-95 data-starting-style:scale-95 data-ending-style:opacity-0 data-starting-style:opacity-0",
 						className,
 					)}
@@ -210,7 +212,8 @@ function SelectItem({
 			data-kumo-component="Select"
 			data-kumo-part="option"
 			className={cn(
-				"group mx-1.5 flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 type-tedix-control outline-none max-sm:min-h-11 coarse:min-h-11",
+				overlayItemClasses,
+				"group mx-1.5 flex cursor-pointer items-center justify-between gap-2 outline-none",
 				"focus-visible:z-50 focus-visible:ring-2 focus-visible:ring-kumo-focus focus-visible:ring-inset data-highlighted:bg-kumo-tint",
 				"data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
 				className,
@@ -232,7 +235,7 @@ function SelectScrollUpButton({
 	return (
 		<SelectPrimitive.ScrollUpArrow
 			className={cn(
-				"sticky top-0 z-10 flex w-full items-center justify-center bg-kumo-base py-1 text-kumo-subtle max-sm:min-h-11 coarse:min-h-11",
+				"sticky top-0 z-10 flex w-full items-center justify-center bg-kumo-control py-1 text-kumo-subtle max-sm:min-h-11 coarse:min-h-11",
 				className,
 			)}
 			{...props}
@@ -249,7 +252,7 @@ function SelectScrollDownButton({
 	return (
 		<SelectPrimitive.ScrollDownArrow
 			className={cn(
-				"sticky bottom-0 z-10 flex w-full items-center justify-center bg-kumo-base py-1 text-kumo-subtle max-sm:min-h-11 coarse:min-h-11",
+				"sticky bottom-0 z-10 flex w-full items-center justify-center bg-kumo-control py-1 text-kumo-subtle max-sm:min-h-11 coarse:min-h-11",
 				className,
 			)}
 			{...props}

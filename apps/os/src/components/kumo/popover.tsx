@@ -8,6 +8,7 @@ import {
 import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";
+import { overlayPanelClasses } from "./overlay-styles";
 
 type PopoverContentProps = Pick<
 	ComponentProps<typeof KumoPopover.Positioner>,
@@ -26,8 +27,27 @@ type PopoverContentProps = Pick<
 const Popover = KumoPopover;
 const PopoverRoot = KumoPopoverRoot;
 const PopoverTrigger = KumoPopoverTrigger;
-const PopoverTitle = KumoPopoverTitle;
-const PopoverDescription = KumoPopoverDescription;
+
+function PopoverTitle({
+	className,
+	...props
+}: ComponentProps<typeof KumoPopoverTitle>) {
+	return (
+		<KumoPopoverTitle className={cn("type-tedix-body", className)} {...props} />
+	);
+}
+
+function PopoverDescription({
+	className,
+	...props
+}: ComponentProps<typeof KumoPopoverDescription>) {
+	return (
+		<KumoPopoverDescription
+			className={cn("type-tedix-body", className)}
+			{...props}
+		/>
+	);
+}
 
 /*
  * Kumo's popup already scale-fades on `data-starting-style`/`data-ending-style`,
@@ -61,7 +81,8 @@ function PopoverContent({
 			>
 				<KumoPopover.Popup
 					className={cn(
-						"max-h-[var(--available-height)] max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] overflow-y-auto overflow-x-clip overscroll-contain rounded-lg bg-kumo-control type-tedix-body shadow-tedix-floating ring-kumo-line",
+						overlayPanelClasses,
+						"max-h-[var(--available-height)] max-w-[min(var(--available-width,100vw),calc(100vw-2rem))] overflow-y-auto overflow-x-clip overscroll-contain p-3 type-tedix-body",
 						"duration-tedix-standard ease-tedix-standard motion-reduce:transition-none data-[instant]:duration-0",
 						className,
 					)}
