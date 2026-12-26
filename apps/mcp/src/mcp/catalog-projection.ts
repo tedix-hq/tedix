@@ -1,4 +1,4 @@
-import { withWorkReadDetail } from "./work-read-detail";
+import { withReadDetail } from "./read-detail";
 import type { AppTool } from "./server-context";
 import type { CatalogToolEntry } from "./codemode-catalog-entries";
 
@@ -15,7 +15,7 @@ const projections = new WeakMap<AppTool, Projection[]>();
 
 export function copyCatalogTool(tool: AppTool): AppTool {
 	const copy = {
-		...withWorkReadDetail(tool),
+		...withReadDetail(tool),
 		config: tool.config ? { ...tool.config } : tool.config,
 	};
 	sources.set(copy, tool);

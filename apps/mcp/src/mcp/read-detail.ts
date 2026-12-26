@@ -21,7 +21,45 @@ const item = [
 const paths = (root: string, keys: string[]) =>
 	keys.map((key) => `${root}.${key}`);
 
-const workReads: Record<string, { fields: string[]; required: string[] }> = {
+type ReadProjection = {
+	fields: string[];
+	required: string[];
+	list?: { key: string; description: string };
+};
+
+const directoryFields = ["id", "name", "status"];
+const reads: Readonly<Record<string, ReadProjection | undefined>> = {
+	"osWorkspaces/workspaces/list": {
+		fields: [
+			...paths("items", [...directoryFields, "description"]),
+			"truncated",
+		],
+		required: ["items", "truncated"],
+		list: { key: "items", description: "description" },
+	},
+	"tedis/list": {
+		fields: [
+			...paths("data", [
+				...directoryFields,
+				"displayName",
+				"slug",
+				"retiredSlug",
+				"personality",
+				"primaryModel",
+			]),
+			"pagination",
+		],
+		required: ["data", "pagination"],
+		list: { key: "data", description: "personality" },
+	},
+	"projects/list": {
+		fields: [
+			...paths("data", [...directoryFields, "description"]),
+			"pagination",
+		],
+		required: ["data", "pagination"],
+		list: { key: "data", description: "description" },
+	},
 	"workItems/list": {
 		fields: [
 			...paths("data", item),
@@ -80,7 +118,7 @@ const workReads: Record<string, { fields: string[]; required: string[] }> = {
 	},
 };
 
-export function workReadProjection(tool: AppTool) {
+export function readProjection(tool: AppTool) {
 	const { endpoint, transport } = tool.config ?? {};
 	if (typeof endpoint !== "string") return undefined;
 	if (
@@ -88,16 +126,17 @@ export function workReadProjection(tool: AppTool) {
 		tool.id === "home:read_work_boundary" &&
 		endpoint === "hooks/readWorkBoundary"
 	)
-		return workReads[endpoint];
+		return reads[endpoint];
 	if (
 		(transport === "rpc" || transport === undefined) &&
-		endpoint.startsWith("workItems/")
+		endpoint !== "hooks/readWorkBoundary" &&
+		Object.hasOwn(reads, endpoint)
 	)
-		return workReads[endpoint];
+		return reads[endpoint];
 }
 
 /** A comments view exists to return comments, so the compact default keeps them. */
-export function workReadFields(
+export function compactReadFields(
 	projection: { fields: string[] },
 	endpoint: unknown,
 	args: Record<string, unknown>,
@@ -114,15 +153,41 @@ const LIST_DESCRIPTION_CHARS = 300;
  * than most assistants can read. The compact list keeps the start of each one;
  * a caller that names `data.description` in `_fields` still gets all of it.
  */
-export function shortenWorkList(
+export function shapeCompactList(
 	tool: AppTool,
 	fields: string[] | undefined,
 	content: unknown,
 ): unknown {
+	const projection = readProjection(tool);
+	if (!projection || projection.fields !== fields || !isRecord(content))
+		return content;
+
+	if (projection.list) {
+		const { key, description } = projection.list;
+		const rows = content[key];
+		if (!Array.isArray(rows)) return content;
+		const entries = rows.filter(isRecord);
+		// Reorder within the page so offsets still refer to the same records.
+		entries.sort(
+			(a, b) =>
+				Number(a.status === "archived") - Number(b.status === "archived"),
+		);
+		return {
+			...content,
+			[key]: entries.map((row) => {
+				const text = row[description];
+				return typeof text === "string"
+					? {
+							...row,
+							[description]: cutAtWord(text.replace(/\s+/g, " ").trim(), 120),
+						}
+					: row;
+			}),
+		};
+	}
+
 	if (
-		fields !== workReads["workItems/list"]!.fields ||
-		workReadProjection(tool)?.fields !== fields ||
-		!isRecord(content) ||
+		tool.config?.endpoint !== "workItems/list" ||
 		!Array.isArray(content.data)
 	)
 		return content;
@@ -151,27 +216,28 @@ const detailSchema = {
 		'Work reads default to "compact". Null uses the default. "summary" also selects compact. A compact list shortens long descriptions and marks them descriptionTruncated; read one item for the whole text. Pass "full" for the original response, including Work event payloads.',
 };
 
-export function workReadSourceOutputSchema(tool: AppTool) {
+const directoryDetailSchema = {
+	...detailSchema,
+	description:
+		'Defaults to "compact": ID, names, status, a one-line description and pagination. Archived rows appear after other rows on each page. Pass "full" for original records or use _fields to select exact fields from them.',
+};
+
+export function readSourceOutputSchema(tool: AppTool) {
 	const schema = tool.outputSchema;
 	return schema && (sourceOutputSchemas.get(schema) ?? schema);
 }
 
-export function readWorkDetail(
-	detail: unknown,
-): "compact" | "full" | undefined {
+export function readDetail(detail: unknown): "compact" | "full" | undefined {
 	if (detail == null) return undefined;
 	return detail === "full" ? "full" : "compact";
 }
 
 /** Advertise the gateway argument and both result shapes without editing stored tool rows. */
-export function withWorkReadDetail(tool: AppTool): AppTool {
-	const projection = workReadProjection(tool);
-	if (
-		!projection ||
-		tool.config?._discoveryShard === true ||
-		tool.inputSchema.properties.detail === detailSchema
-	)
-		return tool;
+export function withReadDetail(tool: AppTool): AppTool {
+	const projection = readProjection(tool);
+	if (!projection || tool.config?._discoveryShard === true) return tool;
+	const detail = projection.list ? directoryDetailSchema : detailSchema;
+	if (tool.inputSchema.properties.detail === detail) return tool;
 	const cached = projectedTools.get(tool);
 	if (cached) return cached;
 	const full = tool.outputSchema;
@@ -183,9 +249,9 @@ export function withWorkReadDetail(tool: AppTool): AppTool {
 				key,
 				full?.properties?.[key] && projection.fields.includes(key)
 					? full.properties[key]
-					: key === "events" || key === "data"
+					: key === "events" || key === "data" || key === "items"
 						? { type: "array", items: { type: "object" } }
-						: { type: "object" },
+						: { type: key === "truncated" ? "boolean" : "object" },
 			]),
 		),
 	};
@@ -195,7 +261,7 @@ export function withWorkReadDetail(tool: AppTool): AppTool {
 			...tool.inputSchema,
 			properties: {
 				...tool.inputSchema.properties,
-				detail: detailSchema,
+				detail,
 			},
 		},
 		outputSchema:

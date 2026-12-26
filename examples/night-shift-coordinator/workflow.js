@@ -181,7 +181,12 @@ export default {
 			`${slots[0].date}:${Math.floor(now.getTime() / 900000)}`;
 		const scope = await step.do("projects", async () => {
 			const page = checked(
-				await api.list_projects({ status: "active", limit: 100, offset: 0 }),
+				await api.list_projects({
+					status: "active",
+					limit: 100,
+					offset: 0,
+					_fields: ["data", "pagination"],
+				}),
 			);
 			if (page.pagination?.hasMore) throw new Error("Project list truncated");
 			return [

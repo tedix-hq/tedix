@@ -36,7 +36,7 @@ import {
 } from "./app-context-cache";
 import { ToolHandler } from "./handler";
 import { loadServerTools } from "./server-loaded-tools";
-import { withWorkReadDetail } from "./work-read-detail";
+import { withReadDetail } from "./read-detail";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { registerResourceTemplates } from "./registration/resource-templates";
 import type {
@@ -245,7 +245,7 @@ export function buildServerContext(
 
 	const context: ServerContext = {
 		loadDiscoveryTool: loadDiscoveryTool
-			? async (tool) => withWorkReadDetail(await loadDiscoveryTool(tool))
+			? async (tool) => withReadDetail(await loadDiscoveryTool(tool))
 			: undefined,
 		codeModeCatalogComplete,
 		catalogTransport: async (config, input) => {

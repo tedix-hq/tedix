@@ -71,7 +71,13 @@ export async function readBoard({ config, notion, work, step }) {
 	};
 	const [projects, links, remote, tasks, meetings] = await Promise.all([
 		step.do("snapshot-projects", { ...READ, timeout: "15 minutes" }, () =>
-			paged(config, (args) => work.list_projects(args), {}, "projects"),
+			paged(
+				config,
+				(args) =>
+					work.list_projects({ ...args, _fields: ["data", "pagination"] }),
+				{},
+				"projects",
+			),
 		),
 		step.do("snapshot-links", READ, () =>
 			paged(

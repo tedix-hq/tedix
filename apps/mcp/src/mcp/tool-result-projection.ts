@@ -14,7 +14,7 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,
 } from "./os-gadget-task-identity";
-import { shortenWorkList } from "./work-read-detail";
+import { shapeCompactList } from "./read-detail";
 import type { AppTool, ServerContext } from "./server-context";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { maskResultText, maskResultValue } from "./tool-result-masking";
@@ -216,7 +216,7 @@ export function projectToolResultContent(
 		const projected =
 			responseFields === undefined
 				? fullContent
-				: shortenWorkList(
+				: shapeCompactList(
 						tool,
 						responseFields,
 						selectResponseFields(fullContent, responseFields),

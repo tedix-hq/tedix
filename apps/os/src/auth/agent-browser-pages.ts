@@ -164,7 +164,8 @@ export async function handleAgentBrowserPage(
 				"FORBIDDEN",
 				"The organization must match this host.",
 			);
-		const call = `await ${read.tool}(${JSON.stringify(input)})`;
+		const args = read.fields ? { ...input, _fields: read.fields } : input;
+		const call = `await ${read.tool}(${JSON.stringify(args)})`;
 		const keep =
 			typeof read.keep === "function"
 				? read.keep(input as Record<string, unknown>)

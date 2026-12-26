@@ -7,6 +7,7 @@ import { buildNamespaceGroups } from "./codemode-namespace-groups";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import { ToolHandler } from "./handler";
 import type { RpcToolResult } from "./handler-types";
+import { withReadDetail } from "./read-detail";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";
 import { preflightSecretEgress } from "./tool-execution-preflight";
@@ -231,6 +232,98 @@ it("preserves an upstream MCP error outside the tool's success schema", async ()
 		structuredContent: { error: "File unavailable" },
 	});
 });
+
+it.each([
+	{
+		endpoint: "osWorkspaces/workspaces/list",
+		key: "items",
+		text: "description",
+		page: { truncated: true },
+	},
+	{
+		endpoint: "tedis/list",
+		key: "data",
+		text: "personality",
+		page: { pagination: { hasMore: true } },
+	},
+	{
+		endpoint: "projects/list",
+		key: "data",
+		text: "description",
+		page: { pagination: { hasMore: true } },
+	},
+])(
+	"compacts $endpoint and keeps exact field and full reads",
+	async ({ endpoint, key, text, page }) => {
+		const description = `First line
+${"more text ".repeat(100)}`;
+		const rows = [
+			{
+				id: "older",
+				name: "Older",
+				status: endpoint === "tedis/list" ? "paused" : "archived",
+				[text]: description,
+				metadata: { retained: true },
+			},
+			{
+				id: "current",
+				name: "Current",
+				status: "active",
+				[text]: null,
+				metadata: null,
+			},
+		];
+		const payload = { [key]: rows, ...page };
+		const agent = makeAgent({ status: 200, data: payload });
+		const tool = withReadDetail({
+			...makeTool("list_entries", endpoint),
+			outputSchema: {
+				type: "object",
+				required: [key, ...Object.keys(page)],
+				properties: {
+					[key]: {
+						type: "array",
+						items: { type: "object", required: ["metadata"] },
+					},
+					...(key === "items"
+						? { truncated: { type: "boolean" } }
+						: { pagination: { type: "object" } }),
+				},
+			},
+		});
+		const read = (args: Record<string, unknown>, executionId?: string) =>
+			executeTool(agent, tool, args, { ...primaryOptions, executionId });
+		const compactRows = rows.map(({ metadata, ...row }) => ({
+			...row,
+			[text]:
+				row[text] === null
+					? null
+					: expect.stringMatching(/^First line more text [^\n]{1,105}…$/),
+		}));
+		if (endpoint !== "tedis/list") compactRows.reverse();
+		const compact = { [key]: compactRows, ...page };
+
+		expect((await read({})).structuredContent).toEqual(compact);
+		expect((await read({}, "code-execution")).structuredContent).toEqual(
+			compact,
+		);
+		expect((await read({ detail: "full" })).structuredContent).toEqual(payload);
+		expect(agent.toolHandler.execute).toHaveBeenLastCalledWith(
+			{},
+			expect.anything(),
+		);
+		expect(
+			(
+				await read(
+					{ _fields: [`${key}.${text}`, `${key}.metadata`] },
+					"code-execution",
+				)
+			).structuredContent,
+		).toEqual({
+			[key]: rows.map((row) => ({ [text]: row[text], metadata: row.metadata })),
+		});
+	},
+);
 
 describe("Work tools in Code Mode", () => {
 	const options = {

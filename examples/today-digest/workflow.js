@@ -203,7 +203,12 @@ export default {
 			const rows = [];
 			for (let offset = 0; offset < 1000; offset += 100) {
 				const page = checked(
-					await api.list_projects({ status: "active", limit: 100, offset }),
+					await api.list_projects({
+						status: "active",
+						limit: 100,
+						offset,
+						_fields: ["data", "pagination"],
+					}),
 				);
 				rows.push(...page.data);
 				if (!page.pagination.hasMore) return rows;

@@ -276,7 +276,7 @@ export async function readSessionProjects(
 		const source = `async () => {
 			const listed = [];
 			for (let offset = 0; ; offset += 100) {
-				const r = await projects.list_projects({limit: 100, offset});
+				const r = await projects.list_projects({limit: 100, offset, _fields: ["data.id", "data.name", "data.status", "data.archivedAt", "data.updatedAt", "data.createdAt", "pagination.hasMore"]});
 				if (r?.ok === false || !Array.isArray(r?.data)) throw new Error("Could not list projects");
 				listed.push(...r.data.filter(p => !p.archivedAt && p.status !== "archived" && p.status !== "done").map(p => ({id: p.id, name: p.name, updatedAt: String(p.updatedAt ?? p.createdAt ?? "")})));
 				if (!r.pagination?.hasMore || !r.data.length) break;

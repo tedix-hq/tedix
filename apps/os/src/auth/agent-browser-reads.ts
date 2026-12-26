@@ -71,6 +71,7 @@ type Validate = (
 ) => ReturnType<z.ZodType["~standard"]["validate"]>;
 type Read = {
 	tool: string;
+	fields?: string[];
 	/** Absent for a procedure without input; its request body is ignored. */
 	input?: (raw: unknown) => Promise<object>;
 	output: Validate;
@@ -403,10 +404,13 @@ function workspaceReads(
 	return [
 		[
 			"/api/rpc/osWorkspaces/workspaces/list",
-			read(
-				"os.list_os_workspaces",
-				osWorkspacesContract.workspaces.list["~orpc"],
-			),
+			{
+				...read(
+					"os.list_os_workspaces",
+					osWorkspacesContract.workspaces.list["~orpc"],
+				),
+				fields: ["items", "truncated"],
+			},
 		],
 		[
 			"/api/rpc/osWorkspaces/workspaces/get",
@@ -421,11 +425,14 @@ function workspaceReads(
 		],
 		[
 			"/api/rpc/projects/list",
-			read(
-				"projects.list_projects",
-				projectsContract.list["~orpc"],
-				dropProjectListText,
-			),
+			{
+				...read(
+					"projects.list_projects",
+					projectsContract.list["~orpc"],
+					dropProjectListText,
+				),
+				fields: ["data", "pagination"],
+			},
 		],
 		[
 			"/api/rpc/projects/get",

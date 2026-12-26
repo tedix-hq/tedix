@@ -252,7 +252,7 @@ export function publishDocSource(input: {
 	if (!workspaceId) {
 		const limit = 200;
 		for (let page = 0; page < 10; page++) {
-			const list = await os.list_os_workspaces({ status: "active", search: marker, limit, offset: page * limit });
+			const list = await os.list_os_workspaces({ status: "active", search: marker, limit, offset: page * limit, _fields: ["items.id", "items.name", "items.description", "items.visibility", "truncated"] });
 			if (!list || list.ok === false || !Array.isArray(list.items) || list.items.length === 0) break;
 			space = list.items.find((w) => String(w.description || "").includes(marker));
 			if (space || !list.truncated) break;

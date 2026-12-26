@@ -40,11 +40,20 @@ export interface BoardMatches {
 
 /** Projects per catalog program, well under the gateway's result cap. */
 export const CATALOG_PAGE = 40;
+const PROJECT_CATALOG_FIELDS = JSON.stringify([
+	"data.id",
+	"data.key",
+	"data.name",
+	"data.status",
+	"data.archivedAt",
+	"data.description",
+	"pagination.hasMore",
+]);
 
 /** Code Mode program: one page of open projects, key, name and description. */
 export function projectCatalogSource(offset: number): string {
 	return `async () => {
-	const r = await projects.list_projects({ limit: ${CATALOG_PAGE}, offset: ${offset} });
+	const r = await projects.list_projects({ limit: ${CATALOG_PAGE}, offset: ${offset}, _fields: ${PROJECT_CATALOG_FIELDS} });
 	if (r?.ok === false || !Array.isArray(r?.data)) return { ok: false, error: "listing projects failed: " + String(r?.error ?? "no data") };
 	const clean = (text) => String(text || "").replace(/\\s+/g, " ").replace(/^BRIEF \\([^)]*\\)\\s*/, "").trim();
 	return {
@@ -128,7 +137,7 @@ export function boardMatchSource(input: {
 	const plist = [];
 	if (input.projects) {
 		for (let offset = 0; offset < 2000; offset += 100) {
-			const r = await projects.list_projects({ limit: 100, offset });
+			const r = await projects.list_projects({ limit: 100, offset, _fields: ${PROJECT_CATALOG_FIELDS} });
 			if (r?.ok === false || !Array.isArray(r?.data)) return { ok: false, error: "listing projects failed: " + String(r?.error ?? "no data") };
 			for (const p of r.data) if (p.status !== "archived" && p.status !== "done" && !p.archivedAt) plist.push({ id: p.id, key: p.key, name: p.name, ws: new Set(words(p.key.replace(/[-_]/g, " ") + " " + p.name)), ds: new Set(words((p.description || "").slice(0, 400))) });
 			if (!r.pagination?.hasMore) break;
@@ -264,7 +273,7 @@ export async function withProjectKeys(
 	const want = new Set(${asciiJson(missing)});
 	const keys = {};
 	for (let offset = 0; offset < 2000; offset += 100) {
-		const r = await projects.list_projects({ limit: 100, offset });
+		const r = await projects.list_projects({ limit: 100, offset, _fields: ["data.id", "data.key", "pagination.hasMore"] });
 		if (r?.ok === false || !Array.isArray(r?.data)) break;
 		for (const p of r.data) if (want.has(p.id)) keys[p.id] = p.key;
 		if (!r.pagination?.hasMore) break;

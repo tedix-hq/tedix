@@ -1,8 +1,5 @@
 import type { readResponseFields } from "./field-selection";
-import {
-	workReadProjection,
-	workReadSourceOutputSchema,
-} from "./work-read-detail";
+import { readProjection, readSourceOutputSchema } from "./read-detail";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
@@ -369,7 +366,7 @@ export async function shapeToolResult(input: {
 							input,
 						);
 						// Compact Work reads omit the comments needed to verify a write.
-						const readArgs = workReadProjection(reader)
+						const readArgs = readProjection(reader)
 							? { ...input, detail: "full" }
 							: input;
 						const read = await executeTool(agent, reader, readArgs, {
@@ -431,7 +428,7 @@ export async function shapeToolResult(input: {
 	if (!isErrorResult) {
 		if (!upstreamTaskMarker)
 			validateStructuredContentAgainstOutputSchema(
-				workReadSourceOutputSchema(tool),
+				readSourceOutputSchema(tool),
 				structuredContent,
 				tool.toolId,
 			);

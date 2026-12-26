@@ -6,11 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/hook-context";
 import { requestPhaseTimings } from "./phase-timings";
 import { readResponseFields, ResponseSelectionError } from "./field-selection";
-import {
-	readWorkDetail,
-	workReadFields,
-	workReadProjection,
-} from "./work-read-detail";
+import { readDetail, compactReadFields, readProjection } from "./read-detail";
 import type { ExpectedPolicyCredential } from "./tenant-policy-credential";
 import { hasNoFundsRestriction } from "./no-funds-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
@@ -289,11 +285,9 @@ function prepareHandlerArguments(
 		);
 	}
 
-	const workRead = workReadProjection(tool);
-	const workDetail = workRead
-		? readWorkDetail(effectiveArgs.detail)
-		: undefined;
-	if (workRead) delete effectiveArgs.detail;
+	const projection = readProjection(tool);
+	const detail = projection ? readDetail(effectiveArgs.detail) : undefined;
+	if (projection) delete effectiveArgs.detail;
 	// Released CLI operator views and the SessionStart hook consume full records.
 	const cliFullRead =
 		agent.callerIdentity?.cliVersion &&
@@ -305,12 +299,12 @@ function prepareHandlerArguments(
 		toolConfig.endpoint === "workItems/list" &&
 		typeof agent.requestMeta?.["tedix/embedded-session"] === "string";
 	const responseFields =
-		readResponseFields(effectiveArgs, workRead !== undefined) ??
-		(workDetail === "full" ||
-		(workDetail === undefined && (cliFullRead || embeddedWorkList))
+		readResponseFields(effectiveArgs, projection !== undefined) ??
+		(detail === "full" ||
+		(detail === undefined && (cliFullRead || embeddedWorkList))
 			? undefined
-			: workRead &&
-				workReadFields(workRead, toolConfig.endpoint, effectiveArgs));
+			: projection &&
+				compactReadFields(projection, toolConfig.endpoint, effectiveArgs));
 	return { effectiveArgs, responseFields, tediPolicy };
 }
 
@@ -353,9 +347,7 @@ function dispatchTool(
 		if (!reader || reader.annotations?.readOnlyHint !== true)
 			throw new Error("Hook source unavailable");
 		assertCodeModeInnerToolAuthorized(agent, reader, namespace!, input);
-		const args = workReadProjection(reader)
-			? { ...input, detail: "full" }
-			: input;
+		const args = readProjection(reader) ? { ...input, detail: "full" } : input;
 		const result = await executeTool(agent, reader, args, {
 			signal,
 			adapterScope: parseAdapterScope(reader.adapterScope),

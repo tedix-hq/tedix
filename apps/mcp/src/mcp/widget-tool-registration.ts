@@ -1,4 +1,4 @@
-import { withWorkReadDetail, workReadProjection } from "./work-read-detail";
+import { withReadDetail, readProjection } from "./read-detail";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { withConnectorAccountSchema } from "./connector-account";
 import { createMcpLogger } from "../log";
@@ -68,7 +68,7 @@ function buildToolInputSchema(tool: AppTool): ToolInputStandardSchema {
 		),
 		{
 			toolId: tool.toolId,
-			workReadDetail: workReadProjection(tool) !== undefined,
+			readDetail: readProjection(tool) !== undefined,
 			lenient: transport === "external" || transport === "mcp",
 			...(isExternalOpenApiTool(tool)
 				? {
@@ -89,7 +89,7 @@ export async function registerDynamicTool(
 	tool: AppTool,
 	registeredResourceUris?: Set<string>,
 ): Promise<void> {
-	tool = withWorkReadDetail(tool);
+	tool = withReadDetail(tool);
 	if (isToolDeniedForConnection(agent, tool)) {
 		// Retain identity for discovery diagnostics; registration and dispatch stay denied.
 		agent.loadedTools.set(tool.toolId, tool);

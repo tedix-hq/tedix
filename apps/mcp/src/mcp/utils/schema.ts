@@ -16,7 +16,7 @@
  *
  * @module @tedix/mcp/utils/schema
  */
-import { readWorkDetail } from "../work-read-detail";
+import { readDetail } from "../read-detail";
 import { readResponseFields } from "../field-selection";
 import { readRequestedConnectorAccount } from "../connector-account";
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
@@ -130,7 +130,7 @@ export type ToolInputStandardSchema = StandardSchemaWithJSON<
 >;
 
 export interface ToolInputValidationOptions {
-	workReadDetail?: boolean;
+	readDetail?: boolean;
 	toolId: string;
 	/** Upstream-validated tool (transport "external" | "mcp"): validation failures
 	 * warn + pass through instead of rejecting — the upstream is authoritative. */
@@ -169,9 +169,9 @@ export function jsonSchemaToInputSchema(
 		}
 		let responseFields: string[] | undefined;
 		let account: string | undefined;
-		let workDetail: ReturnType<typeof readWorkDetail>;
+		let detail: ReturnType<typeof readDetail>;
 		try {
-			if (options.workReadDetail) workDetail = readWorkDetail(data.detail);
+			if (options.readDetail) detail = readDetail(data.detail);
 			responseFields = readResponseFields(data);
 			account = readRequestedConnectorAccount(data);
 		} catch (error) {
@@ -179,7 +179,7 @@ export function jsonSchemaToInputSchema(
 		}
 		// Runtime arguments are not part of nested upstream schema branches.
 		const { _fields, _tedixAccount, ...upstreamArgs } = data;
-		if (options.workReadDetail) delete upstreamArgs.detail;
+		if (options.readDetail) delete upstreamArgs.detail;
 		let args = applyInputSchemaDefaults(upstreamArgs, effectiveSchema);
 		if (options.normalizeArgs) args = options.normalizeArgs(args);
 		args = stripUnknownTopLevelKeys(args, effectiveSchema);
@@ -207,7 +207,7 @@ export function jsonSchemaToInputSchema(
 		return {
 			value: {
 				...args,
-				...(workDetail === undefined ? {} : { detail: workDetail }),
+				...(detail === undefined ? {} : { detail: detail }),
 				...(responseFields === undefined ? {} : { _fields: responseFields }),
 				...(account === undefined ? {} : { _tedixAccount: account }),
 			},
