@@ -444,7 +444,13 @@ describe("resolveDelegationWorkItemId", () => {
 			where: () => chain,
 			orderBy: () => chain,
 			limit: () =>
-				Promise.resolve([{ id: "wi-by-child", sourceIntentId: "child-1" }]),
+				Promise.resolve([
+					{
+						id: "wi-by-child",
+						sourceIntentId: "child-1",
+						acceptanceContract: null,
+					},
+				]),
 		};
 		const context = {
 			db: { select: () => chain },
