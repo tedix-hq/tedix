@@ -71,7 +71,7 @@ export function LinkSection({
 }: ReturnType<typeof useWorkspaceAccess>["linkSection"]) {
 	return (
 		<section
-			className="grid gap-2 border-kumo-line border-t pt-4"
+			className="grid grid-cols-1 gap-2 border-kumo-line border-t pt-4"
 			aria-label="General access"
 			data-general-access
 		>
@@ -97,12 +97,17 @@ export function LinkSection({
 				>
 					<SelectTrigger
 						aria-label="General access"
-						className="min-w-0 flex-1"
+						className="h-auto min-w-0 flex-1 py-2 data-[size=default]:h-auto"
 						disabled={busy || !data || !canManage}
 					>
-						<SelectValue>{accessLabel[access]}</SelectValue>
+						<SelectValue className="overflow-visible text-clip wrap-anywhere whitespace-normal">
+							{accessLabel[access]}
+						</SelectValue>
 					</SelectTrigger>
-					<SelectContent>
+					<SelectContent
+						alignItemWithTrigger={false}
+						className="max-w-[var(--available-width)] wrap-anywhere"
+					>
 						<SelectItem value="restricted">{accessLabel.restricted}</SelectItem>
 						{roleOptions.map((role) => (
 							<SelectItem key={role} value={`link:${role}`}>
@@ -134,7 +139,7 @@ export function LinkSection({
 					as="p"
 					role="label"
 					tone="secondary"
-					className="m-0"
+					className="m-0 wrap-anywhere"
 					data-organization-access
 				>
 					Everyone in {organization} can build here without a link. Links and

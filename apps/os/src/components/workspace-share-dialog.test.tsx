@@ -40,12 +40,40 @@ import { ItemLinks } from "./workspace-item-access";
 import { inviteFailureText, workspaceAddress } from "./workspace-share-text";
 
 it.each([
-	{ isOwner: true, displayName: "Renamed user", expected: "Robin (you)" },
-	{ isOwner: true, displayName: undefined, expected: "Robin (you)" },
-	{ isOwner: false, displayName: "Robin", expected: "Robin" },
-])(
-	"labels the owner row for $isOwner ownership and $displayName presence",
-	({ isOwner, displayName, expected }) => {
+	{
+		visibility: "private",
+		isOwner: true,
+		displayName: "Renamed user",
+		expected: "Robin (you)",
+	},
+	{
+		visibility: "private",
+		isOwner: true,
+		displayName: undefined,
+		expected: "Robin (you)",
+	},
+	{
+		visibility: "private",
+		isOwner: false,
+		displayName: "Robin",
+		expected: "Robin",
+	},
+	{
+		visibility: "org",
+		isOwner: true,
+		displayName: "Renamed user",
+		expected: "Renamed user (you)",
+	},
+	{ visibility: "org", isOwner: true, displayName: undefined, expected: "You" },
+	{
+		visibility: "org",
+		isOwner: false,
+		displayName: "Guest",
+		expected: "Sample team",
+	},
+] as const)(
+	"labels the $visibility owner row for $isOwner ownership and $displayName presence",
+	({ visibility, isOwner, displayName, expected }) => {
 		const workspaceId = "11111111-1111-4111-8111-111111111111";
 		const client = new QueryClient();
 		client.setQueryData(
@@ -53,7 +81,7 @@ it.each([
 			{
 				role: "build",
 				isOwner,
-				ownerName: "Robin",
+				ownerName: visibility === "org" ? "Sample team" : "Robin",
 				collaborators: [],
 				links: [],
 			},
@@ -70,7 +98,7 @@ it.each([
 		container.innerHTML = renderToStaticMarkup(
 			<QueryClientProvider client={client}>
 				<TooltipProvider>
-					<WorkspaceAccess workspaceId={workspaceId} visibility="private" />
+					<WorkspaceAccess workspaceId={workspaceId} visibility={visibility} />
 				</TooltipProvider>
 			</QueryClientProvider>,
 		);

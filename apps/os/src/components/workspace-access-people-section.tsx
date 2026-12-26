@@ -29,13 +29,19 @@ export function PeopleSection({
 	preview,
 	accessNotice,
 }: ReturnType<typeof useWorkspaceAccess>["peopleSection"]) {
+	const isOwner = Boolean(data?.isOwner);
+	const showViewer = visibility === "org" && isOwner;
 	return (
 		<section className="grid gap-1" aria-label="People with access">
 			<SectionHeading>People with access</SectionHeading>
 			<ul className="m-0 grid list-none p-0">
 				<PersonRow
-					name={data?.ownerName ?? "Owner"}
-					you={Boolean(data?.isOwner)}
+					name={
+						showViewer
+							? (you?.displayName ?? "You")
+							: (data?.ownerName ?? "Owner")
+					}
+					you={isOwner && (!showViewer || Boolean(you))}
 					trailing={<Badge variant="secondary">Owner</Badge>}
 				/>
 				{visibility === "org" ? (
