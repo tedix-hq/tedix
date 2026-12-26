@@ -199,4 +199,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226090957_drop-unused-columns",
 	"20261226091238_rewrite-old-shape-rows",
 	"20261226091729_user-config-revision-default",
+	"20261226102657_expire-old-approvals-and-agent-keys",
 ];

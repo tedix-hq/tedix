@@ -192,13 +192,13 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 		},
 		{
 			check:
-				"retired tedis that still hold an access key (listed before the keys are deleted)",
+				"retired tedis with a sign-in identity, newest first (to switch off their keys at the identity provider)",
 			statement: sql`SELECT o.name AS organization, t.name AS tedi, left(t.retired_at, 10) AS retired,
-				left(k.updated_at, 10) AS "keyReplaced", t.descope_user_id IS NOT NULL AS "hasIdentity"
-				FROM tedi_secrets k JOIN tedis t ON t.id = k.tedi_id
-				LEFT JOIN organizations o ON o.id = t.organization_id
-				WHERE k.name = 'DESCOPE_ACCESS_KEY' AND t.retired_at IS NOT NULL
-				ORDER BY o.name, t.name`,
+				t.descope_user_id AS "identityId",
+				EXISTS (SELECT 1 FROM tedi_secrets k WHERE k.tedi_id = t.id AND k.name = 'DESCOPE_ACCESS_KEY') AS "storedKey"
+				FROM tedis t LEFT JOIN organizations o ON o.id = t.organization_id
+				WHERE t.retired_at IS NOT NULL AND t.descope_user_id IS NOT NULL
+				ORDER BY t.retired_at DESC, t.id`,
 		},
 		{
 			check:
