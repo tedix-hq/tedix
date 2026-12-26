@@ -10,7 +10,7 @@ const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
 };
 const fixture = (name: string) => getAgentByName(bindings.PI_STORAGE, name);
-const DONE = "billing-figures-withheld:v2";
+const DONE = "billing-figures-withheld:v3";
 
 interface Part {
 	type: string;
@@ -137,6 +137,59 @@ it("replays an old routing receipt and its echo without their figures", async ()
 	expect(replayed).not.toMatch(/4\.?177|41\.77/);
 	for (const kept of ["Import stock runs on codex", "3 of 8 rows"])
 		expect(replayed).toContain(kept);
+});
+
+it("withholds a plan reading that a Work note gives in plain words", async () => {
+	const name = crypto.randomUUID();
+	const agent = await fixture(name);
+	await agent.turn("read");
+	await agent.turn("echo");
+	await runInDurableObject(agent, (_agent, state) => {
+		saveTurns(state, {
+			tool: "tedix__get_work_item",
+			result: JSON.stringify({
+				workItemId: "work_a",
+				comments: [{ body: "Plan usage\n\nCodex\n41.77%" }],
+			}),
+			answer: "Import stock is open. Codex has used 41.77% of its plan.",
+			echo: "Coverage is 81%.",
+		});
+		// Cleaned before under the rule that needed a receipt.
+		state.storage.kv.put("billing-figures-withheld:v2", true);
+	});
+	await abortAllDurableObjects();
+	await runInDurableObject(await fixture(name), (actual, state) => {
+		expect(entries(state)).not.toContain("41.77");
+		expect(entries(state)).toContain("Import stock is open");
+		expect(entries(state)).toContain("Coverage is 81%");
+		expect(actual.checkBillingFigures(true)).toBe(0);
+		const kept = actual.keptBillingOriginals();
+		expect(kept["conversation:originals"]).toBeGreaterThan(1);
+		expect(Object.keys(kept)).toEqual(["conversation:originals"]);
+		// An original that is lost, and one that readers still see, are counted.
+		const [first, second] = state.storage.sql
+			.exec<{ source_key: string }>(
+				"SELECT source_key FROM withheld_records WHERE source = 'pi_entries' ORDER BY source_key",
+			)
+			.toArray();
+		state.storage.sql.exec(
+			"UPDATE pi_entries SET record = json_set(record, '$.model[0].timestamp', 1) WHERE id = ?",
+			Number(first!.source_key),
+		);
+		state.storage.sql.exec(
+			"DELETE FROM withheld_records WHERE source_key = ?",
+			first!.source_key,
+		);
+		state.storage.sql.exec(
+			"UPDATE pi_entries SET record = (SELECT record FROM withheld_records WHERE source_key = ?) WHERE id = ?",
+			second!.source_key,
+			Number(second!.source_key),
+		);
+		expect(actual.keptBillingOriginals()).toMatchObject({
+			"conversation:missing": 1,
+			"conversation:unchanged": 1,
+		});
+	});
 });
 
 it("leaves a conversation alone that never read figures", async () => {

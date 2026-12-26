@@ -12,10 +12,14 @@ import {
 	callsBillingRead,
 	holdsBillingFigure,
 	holdsRoutingFigures,
-	ROUTING_RECEIPT_MARKERS,
 	withholdBillingFigures,
 	withoutQuotedReads,
 	withoutRoutingFigures,
+	NOTICES_SINCE,
+	wasWithheld,
+	WITHHELD_NOTICES,
+	withoutWorkAnswerFigures,
+	WORK_ANSWER_MARKERS,
 	WITHHELD_ANSWER,
 } from "@tedix/api-contract/utils/withheld-billing";
 import { and, asc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
@@ -101,7 +105,7 @@ const afterEvent = (table: typeof tediRuntimeEvents, after: EventCursor) =>
 /** What a page of tool calls, and one of their results, is searched for. */
 const READ_NAMES = {
 	"tool.started": [...BILLING_FIGURE_TOOLS],
-	"tool.completed": ROUTING_RECEIPT_MARKERS,
+	"tool.completed": WORK_ANSWER_MARKERS,
 };
 export type ReadKind = keyof typeof READ_NAMES;
 
@@ -135,7 +139,7 @@ export async function recordBillingReads(
 			createdAt: table.createdAt,
 			payload: sql<
 				string | null
-			>`CASE WHEN ${names} THEN ${kind === "tool.started" ? sql`CAST(${table.payload} AS text)` : sql`'{}'`} END`.as(
+			>`CASE WHEN ${names} THEN CAST(${table.payload} AS text) END`.as(
 				"matched_payload",
 			),
 		})
@@ -165,8 +169,9 @@ export async function recordBillingReads(
 	};
 	for (const { payload, ...row } of page) {
 		if (payload === null) continue;
-		if (kind === "tool.completed") add(RECEIPT_SOURCE, row);
-		else if (callsBillingRead(JSON.parse(payload))) add(READ_SOURCE, row);
+		if (kind === "tool.completed") {
+			if (holdsRoutingFigures(payload)) add(RECEIPT_SOURCE, row);
+		} else if (callsBillingRead(JSON.parse(payload))) add(READ_SOURCE, row);
 	}
 	const rows = [...reads.values()];
 	for (let at = 0; at < rows.length; at += PAGE_ROWS)
@@ -298,13 +303,14 @@ export function eventWithoutFigures(
 	// What a person or a schedule asked is not an answer.
 	if (event.kind === "message.received") return null;
 	const { payload, delta, runtimeMetadata } = event;
-	// Of tool results, only those with a receipt: others may hold customer costs.
-	const receipt =
-		!event.kind.startsWith("tool.") ||
-		holdsRoutingFigures(JSON.stringify(payload));
+	// Of tool results, only those that read Work: others may hold customer costs.
+	const result = event.kind.startsWith("tool.");
+	const receipt = !result || holdsRoutingFigures(JSON.stringify(payload));
 	let next: EventAnswer = receipt
 		? {
-				payload: withoutRoutingFigures(payload),
+				payload: result
+					? withoutWorkAnswerFigures(payload)
+					: withoutRoutingFigures(payload),
 				delta: withoutRoutingFigures(delta),
 				runtimeMetadata,
 			}
@@ -475,6 +481,15 @@ export async function withholdConversationEvents(
 	const last = rows.at(-1);
 	return {
 		matched: changes.length,
+		missing: options.countOnly
+			? await countWithoutOriginal(
+					db,
+					`${store.name}:${TEDI_EVENTS}`,
+					rows.flatMap((row) =>
+						wasWithheld(JSON.stringify(row), row.createdAt) ? [row.id] : [],
+					),
+				)
+			: 0,
 		next:
 			last && rows.length === PAGE_ROWS
 				? { createdAt: last.createdAt, id: last.id }
@@ -705,10 +720,7 @@ export function cleanupGroups(runs: FigureRun[]): Array<{
 	];
 }
 
-type TextTable = Omit<DerivedTable, "where"> & {
-	/** Rows someone still has to answer: counted, and left as they are. */
-	open?: SQL;
-};
+type TextTable = Omit<DerivedTable, "where">;
 
 /** The row without figures, or nothing when it holds none. */
 function recordChange(
@@ -772,6 +784,10 @@ export async function withholdDerivedRows(
 }
 
 const SKILL_RUN_ROWS = 200;
+const SKILL_FILES = "skill_run_artifacts";
+const SKILL_FILE_COLUMNS = sql.raw(
+	"id, run_id, path, mime_type, content_inline, content_r2_key, created_at",
+);
 /** Step files that readers parse; only lines with a figure go. */
 const SKILL_RUN_INDEXES = /(?:^|\/)(?:timeline|manifest)\.json$/;
 
@@ -854,12 +870,11 @@ export async function withholdSkillRuns(
 		);
 		for (const store of eventStores(db)) {
 			const files = (await store.db.all(
-				sql`SELECT id, run_id, path, mime_type, content_inline, content_r2_key, created_at
-					FROM skill_run_artifacts WHERE run_id = ${String(run.id)}`,
+				sql`SELECT ${SKILL_FILE_COLUMNS} FROM skill_run_artifacts WHERE run_id = ${String(run.id)}`,
 			)) as Row[];
 			await apply(
 				store,
-				"skill_run_artifacts",
+				SKILL_FILES,
 				files.flatMap((file) => {
 					if (/^(?:image|audio|video)\//.test(String(file.mime_type)))
 						return [];
@@ -884,10 +899,11 @@ export async function withholdSkillRuns(
 	};
 }
 
-const requestIsOpen = (column: string) =>
-	sql`EXISTS (SELECT 1 FROM work_interactions AS i WHERE i.id = t.${sql.identifier(column)} AND i.status = 'open')`;
-
-/** Notes and file excerpts that may quote a read without a run to find them by. */
+/**
+ * Notes and file excerpts that may quote a read without a run to find them by.
+ * Work requests, their card versions and answers are not here: the store
+ * refuses to change them, and their reads leave quoted figures out.
+ */
 export const QUOTING_TABLES: readonly TextTable[] = [
 	{
 		table: "work_item_comments",
@@ -912,30 +928,6 @@ export const QUOTING_TABLES: readonly TextTable[] = [
 		organization: "organization_id",
 		created: "at",
 		text: ["summary"],
-	},
-	{
-		table: "work_interactions",
-		organization: "org_id",
-		created: "created_at",
-		text: ["subject", "prompt"],
-		json: ["metadata"],
-		open: sql`t.status = 'open'`,
-	},
-	{
-		table: "work_interaction_card_revisions",
-		organization: "org_id",
-		created: "created_at",
-		text: ["body", "summary", "instruction"],
-		json: ["proposal"],
-		open: requestIsOpen("request_id"),
-	},
-	{
-		table: "work_interaction_responses",
-		organization: "org_id",
-		created: "responded_at",
-		text: ["body"],
-		json: ["metadata"],
-		open: requestIsOpen("interaction_id"),
 	},
 	{
 		table: "decision_exposures",
@@ -964,7 +956,7 @@ export async function withholdQuotedReads(
 	table: TextTable,
 	after: string,
 	options: WithholdOptions,
-): Promise<{ matched: number; open: number; next: string | null }> {
+): Promise<{ matched: number; next: string | null }> {
 	const limit = table.json ? QUOTE_JSON_ROWS : QUOTE_ROWS;
 	const body = sql`concat_ws(' ', ${sql.join(
 		[...(table.text ?? []), ...(table.json ?? [])].map(
@@ -976,17 +968,12 @@ export async function withholdQuotedReads(
 		sql`SELECT t.id, CASE WHEN ${sql.join(
 			BILLING_FIGURE_TOOLS.map((tool) => sql`strpos(${body}, ${tool}) > 0`),
 			sql` OR `,
-		)} THEN to_jsonb(t) END AS record, ${table.open ?? sql`false`} AS is_open
+		)} THEN to_jsonb(t) END AS record
 			FROM ${sql.identifier(table.table)} AS t
 			WHERE t.id > ${after} ORDER BY t.id LIMIT ${limit}`,
-	)) as Array<{ id: string; record: Row | null; is_open: boolean }>;
-	const quoting = rows.flatMap(({ record, is_open }) =>
-		(record ? recordChange(table, record, withoutQuotedReads) : []).map(
-			(change) => ({ change, is_open }),
-		),
-	);
-	const changes = quoting.flatMap(({ change, is_open }) =>
-		is_open ? [] : [change],
+	)) as Array<{ id: string; record: Row | null }>;
+	const changes = rows.flatMap(({ record }) =>
+		record ? recordChange(table, record, withoutQuotedReads) : [],
 	);
 	if (!options.countOnly)
 		await applyChanges(
@@ -998,13 +985,17 @@ export async function withholdQuotedReads(
 		);
 	return {
 		matched: changes.length,
-		open: quoting.length - changes.length,
 		next: rows.length === limit ? rows.at(-1)!.id : null,
 	};
 }
 
 /** Saved file revisions whose body is in object storage, in row order. */
-export async function nextFileRevisions(db: DbQueryClient, after: string) {
+export async function nextFileRevisions(
+	db: DbQueryClient,
+	after: string,
+	/** Only these rows, for a comparison with their originals. */
+	ids?: string[],
+) {
 	return db
 		.select({
 			id: workspaceOutputIndex.id,
@@ -1018,9 +1009,13 @@ export async function nextFileRevisions(db: DbQueryClient, after: string) {
 			createdAt: workspaceOutputIndex.revisionCreatedAt,
 		})
 		.from(workspaceOutputIndex)
-		.where(sql`${workspaceOutputIndex.id} > ${after}`)
+		.where(
+			ids
+				? anyIds(workspaceOutputIndex.id, ids)
+				: sql`${workspaceOutputIndex.id} > ${after}`,
+		)
 		.orderBy(asc(workspaceOutputIndex.id))
-		.limit(FILE_ROWS);
+		.limit(ids?.length ?? FILE_ROWS);
 }
 
 export type FileRevision = Awaited<
@@ -1068,6 +1063,18 @@ export async function readdressFileRevision(
 		);
 }
 
+const KERNEL_COLUMNS = (table: typeof kernelRuntimeEvents) => ({
+	id: table.id,
+	kind: table.kind,
+	payload: table.payload,
+	delta: table.delta,
+	runtimeMetadata: table.runtimeMetadata,
+	createdAt: table.createdAt,
+	organizationId: table.organizationId,
+	conversationId: table.conversationId,
+	runId: table.runId,
+});
+
 /** Home's own record of a handoff to one of these runs, and its reply. */
 export async function withholdHomeEvents(
 	db: DbQueryClient,
@@ -1094,17 +1101,7 @@ export async function withholdHomeEvents(
 	const table = kernelEvents(store);
 	const ids = homeRuns.map(({ id }) => id);
 	const rows = await store.db
-		.select({
-			id: table.id,
-			kind: table.kind,
-			payload: table.payload,
-			delta: table.delta,
-			runtimeMetadata: table.runtimeMetadata,
-			createdAt: table.createdAt,
-			organizationId: table.organizationId,
-			conversationId: table.conversationId,
-			runId: table.runId,
-		})
+		.select(KERNEL_COLUMNS(table))
 		.from(table)
 		.where(
 			and(
@@ -1195,4 +1192,198 @@ export async function countRuntimeRecords(db: DbQueryClient) {
 		FROM platform_cron_executions AS e, jsonb_each_text(e.affected_row_counts) AS c
 		WHERE e.schedule_id = 'billing-figure-withholding' AND c.key LIKE 'agent_runtime:%' AND c.key <> 'agent_runtime:conversation_records'
 		GROUP BY c.key ORDER BY c.key`)) as Array<{ source: string; rows: number }>;
+}
+
+/** Rows whose figures were taken out, and whose original was not kept. */
+export async function countWithoutOriginal(
+	db: DbQueryClient,
+	source: string,
+	keys: string[],
+): Promise<number> {
+	if (!keys.length) return 0;
+	const kept = await db
+		.select({ id: withheldRecords.id })
+		.from(withheldRecords)
+		.where(
+			anyIds(
+				withheldRecords.id,
+				keys.map((key) => `${source}:${key}`),
+			),
+		);
+	return keys.length - kept.length;
+}
+
+/** Core tables this clean-up changes, apart from the agents' events. */
+export const CHANGED_TABLES: readonly { table: string; created: string }[] = [
+	...new Map(
+		[
+			...DERIVED_TABLES,
+			...QUOTING_TABLES,
+			{ table: "skill_runs", created: "started_at" },
+			{ table: SKILL_FILES, created: "created_at" },
+			{ table: KERNEL_EVENTS, created: "created_at" },
+		].map(({ table, created }) => [table, { table, created }]),
+	).values(),
+];
+const COMPARE_ROWS = 500;
+
+/** One page of a changed table: rows with a notice but without an original. */
+export async function countUnkeptRows(
+	db: DbQueryClient,
+	{ table, created }: (typeof CHANGED_TABLES)[number],
+	after: string,
+): Promise<{ missing: number; next: string | null }> {
+	const [page] = (await db.all(sql`SELECT count(*)::int AS rows,
+			max(p.id) AS last,
+			(count(*) FILTER (WHERE p.withheld AND NOT EXISTS (
+				SELECT 1 FROM withheld_records AS w WHERE w.id = ${`core:${table}:`} || p.id
+			)))::int AS missing
+		FROM (SELECT t.id, CASE WHEN replace(t.${sql.identifier(created)}::text, ' ', 'T') < ${NOTICES_SINCE}
+				THEN (${sql.join(
+					WITHHELD_NOTICES.map((notice) => sql`strpos(t::text, ${notice}) > 0`),
+					sql` OR `,
+				)}) ELSE false END AS withheld
+			FROM ${sql.identifier(table)} AS t
+			WHERE t.id > ${after} ORDER BY t.id LIMIT ${COMPARE_ROWS}) AS p`)) as Array<{
+		rows: number;
+		last: string | null;
+		missing: number;
+	}>;
+	return {
+		missing: page!.missing,
+		next: page!.rows === COMPARE_ROWS ? page!.last : null,
+	};
+}
+
+/** The same text for equal values, whatever order their fields are stored in. */
+function canonical(value: unknown): string {
+	return JSON.stringify(value ?? null, (_key, item: unknown) =>
+		item && typeof item === "object" && !Array.isArray(item)
+			? Object.fromEntries(
+					Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)),
+				)
+			: item,
+	);
+}
+
+/** The rows readers see now, in the shape their originals were kept in. */
+async function currentRows(
+	store: EventStore,
+	table: string,
+	ids: string[],
+): Promise<Row[]> {
+	if (table === TEDI_EVENTS) {
+		const events = tediEvents(store);
+		return (await store.db
+			.select()
+			.from(events)
+			.where(oneOf(store, events.id, ids))) as unknown as Row[];
+	}
+	if (table === KERNEL_EVENTS) {
+		const events = kernelEvents(store);
+		return (await store.db
+			.select(KERNEL_COLUMNS(events))
+			.from(events)
+			.where(oneOf(store, events.id, ids))) as unknown as Row[];
+	}
+	if (table === SKILL_FILES)
+		return (await store.db.all(
+			sql`SELECT ${SKILL_FILE_COLUMNS} FROM skill_run_artifacts
+				WHERE ${oneOf(store, sql.identifier("id") as unknown as PgColumn, ids)}`,
+		)) as Row[];
+	return (
+		(await store.db.all(
+			sql`SELECT to_jsonb(t) AS record FROM ${sql.identifier(table)} AS t WHERE ${anyOf("id", ids)}`,
+		)) as Array<{ record: Row }>
+	).map(({ record }) => record);
+}
+
+/**
+ * One page of kept originals, each compared with the row readers see now.
+ * `gone`: the row was deleted since, so only the original is left.
+ * `unchanged`: readers still see the original. `broken`: the original cannot
+ * restore the row, because it lacks a column, is another row, or was itself
+ * kept after its figures were gone.
+ */
+export async function compareOriginals(
+	db: DbQueryClient,
+	after: string,
+): Promise<{ counts: Record<string, number>; next: string | null }> {
+	const page = await db
+		.select({
+			id: withheldRecords.id,
+			source: withheldRecords.source,
+			key: withheldRecords.sourceKey,
+			record: withheldRecords.record,
+			createdAt: withheldRecords.sourceCreatedAt,
+		})
+		.from(withheldRecords)
+		.where(
+			and(
+				sql`${withheldRecords.id} > ${after}`,
+				sql`${withheldRecords.source} LIKE '%:%'`,
+			),
+		)
+		.orderBy(asc(withheldRecords.id))
+		.limit(PAGE_ROWS);
+	const counts: Record<string, number> = {};
+	const add = (name: string) => {
+		counts[name] = (counts[name] ?? 0) + 1;
+	};
+	const stores = eventStores(db);
+	for (const source of new Set(page.map((row) => row.source))) {
+		const originals = page.filter((row) => row.source === source);
+		const [name, table] = source.split(":") as [string, string];
+		const ids = originals.map(({ key }) => key);
+		const files = name === "files";
+		const store = files ? stores[0] : stores.find((one) => one.name === name);
+		if (!store) throw new Error("A store with kept originals is not bound");
+		const rows = new Map(
+			(files
+				? ((await nextFileRevisions(db, "", ids)) as unknown as Row[])
+				: await currentRows(store, table, ids)
+			).map((row) => [String(row.id), row]),
+		);
+		for (const { key, record, createdAt } of originals) {
+			add(`${source}:originals`);
+			const row = rows.get(key);
+			if (
+				wasWithheld(canonical(record), createdAt) ||
+				(files && !(await isWholeFile(record)))
+			)
+				add(`${source}:broken`);
+			else if (!row) add(`${source}:gone`);
+			else if (
+				Object.keys(row).some((column) => !(column in record)) ||
+				(row.createdAt ?? row.created_at) !==
+					(record.createdAt ?? record.created_at)
+			)
+				add(`${source}:broken`);
+			else if (
+				Object.keys(row).every(
+					(column) => canonical(row[column]) === canonical(record[column]),
+				)
+			)
+				add(`${source}:unchanged`);
+		}
+	}
+	return {
+		counts,
+		next: page.length === PAGE_ROWS ? page.at(-1)!.id : null,
+	};
+}
+
+/** Whether a kept file body is the one its revision was saved with. */
+async function isWholeFile(record: Row): Promise<boolean> {
+	const content = String(record.content ?? "");
+	// A sheet's digest covers the list of its parts, not its joined text.
+	if (/^\{"kind":"sheet"/.test(content)) return true;
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(content),
+	);
+	const hex = [...new Uint8Array(digest)]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return hex === record.contentSha256;
 }

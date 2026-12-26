@@ -12,9 +12,23 @@ import {
 	publicWorkField,
 	publicWorkList,
 	publicWorkText,
+	withoutWorkFigures,
 } from "./work-billing-notes";
 
 export const WITHHELD_ANSWER = `This answer used billing figures, so it is no longer shown in the chat. People with billing access can see them on [Usage](${BILLING_FIGURES_PATH}).`;
+
+/** Before this time nothing wrote the notices that stand in for a figure. */
+export const NOTICES_SINCE = "2026-12-25T21:49:13";
+export const WITHHELD_NOTICES = [
+	"so it is no longer shown",
+	`[see ${BILLING_FIGURES_PATH}]`,
+	"is withheld because it could contain billing figures",
+];
+
+/** Whether a saved text had figures taken out after it was first saved. */
+export const wasWithheld = (text: string, createdAt: string): boolean =>
+	createdAt.replace(" ", "T") < NOTICES_SINCE &&
+	WITHHELD_NOTICES.some((notice) => text.includes(notice));
 
 /** A share, an amount of money, or a count of credits or tokens. */
 export const BILLING_FIGURE =
@@ -156,9 +170,36 @@ export const ROUTING_RECEIPT_MARKERS = [
 	"settledCharge",
 ];
 
+/**
+ * What a Work or Home answer contains, under whatever tool name it was read. A
+ * note in it can quote a plan reading in plain words, without a receipt.
+ */
+export const WORK_ANSWER_MARKERS = [
+	...ROUTING_RECEIPT_MARKERS,
+	"workItemId",
+	"work_item",
+	"work_comment",
+	"attempt_report",
+	"dispatch_note",
+	"dispatch_reason",
+	"external_agent_run",
+	"/work/items/",
+];
+
+/** Whether a saved answer read Work or Home, and quotes a billing figure. */
 export function holdsRoutingFigures(text: string): boolean {
-	return ROUTING_RECEIPT_MARKERS.some((marker) => text.includes(marker));
+	if (ROUTING_RECEIPT_MARKERS.some((marker) => text.includes(marker)))
+		return true;
+	return (
+		WORK_ANSWER_MARKERS.some((marker) => text.includes(marker)) &&
+		withoutWorkFigures(text) !== text
+	);
 }
+
+/** A saved Work or Home answer, without the figures in its notes and fields. */
+export const withoutWorkAnswerFigures = <T extends JsonValue | undefined>(
+	value: T,
+): T => withoutWorkFigures(withoutRoutingFigures(value));
 
 /**
  * A saved Work or Home answer as those reads return it now: status kept,

@@ -1,6 +1,6 @@
 import { call, os } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { AUTHZ } from "./orpc-authorization";
+import { AUTHZ, withQuotedReadsWithheld } from "./orpc-authorization";
 import { type BaseContext } from "./orpc";
 
 const useHome = os
@@ -62,5 +62,38 @@ describe("conversation use without worker configuration", () => {
 				} as BaseContext,
 			}),
 		).resolves.toBe("ok");
+	});
+});
+
+describe("a Work request that quotes a billing read", () => {
+	const request = {
+		id: "request_a",
+		prompt: "Which plan?\nget_org_usage returned 4177 credits.",
+	};
+	const read = os
+		.$context<BaseContext>()
+		.use(withQuotedReadsWithheld)
+		.handler(() => request);
+	const person = (role: string) =>
+		({
+			authType: "user",
+			userRole: role,
+			user: { sub: role, roles: [role], permissions: [] },
+		}) as BaseContext;
+
+	it("shows the figures only to a signed-in person with billing access", async () => {
+		expect(await call(read, undefined, { context: person("admin") })).toEqual(
+			request,
+		);
+		const agents = {
+			authType: "service-binding",
+			tediScopes: ["billing:read", "tedis:read"],
+		} as BaseContext;
+		for (const context of [person("member"), person("viewer"), agents]) {
+			const answer = await call(read, undefined, { context });
+			expect(answer.prompt).toContain("Which plan?");
+			expect(answer.prompt).not.toContain("4177");
+		}
+		expect(request.prompt).toContain("4177");
 	});
 });

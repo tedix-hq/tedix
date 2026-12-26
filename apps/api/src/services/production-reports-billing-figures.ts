@@ -195,13 +195,27 @@ export async function runBillingFiguresWithheld({
 		WITHHOLDING_CHECKPOINT,
 	);
 	const state = saved ? parseWithholdingState(saved) : null;
-	const left = state && "left" in state ? Object.entries(state.left) : [];
+	const { left, kept } =
+		state && "left" in state ? state : { left: {}, kept: {} };
+	const originals = new Map<string, ProductionReportRow>();
+	for (const [name, count] of Object.entries(kept)) {
+		const at = name.lastIndexOf(":");
+		const source = name.slice(0, at);
+		originals.set(source, {
+			...(originals.get(source) ?? { source }),
+			[name.slice(at + 1)]: count,
+		});
+	}
 	return {
 		rows: [
 			{ source: "job", phase: state?.phase ?? null },
 			...(await countWithheldRecords(context.db)),
 			...(await countRuntimeRecords(context.db)),
-			...left.map(([source, count]) => ({ source, left: count })),
+			...Object.entries(left).map(([source, count]) => ({
+				source,
+				left: count,
+			})),
+			...originals.values(),
 		],
 		complete: state?.phase === "finished",
 		nextCursor: null,

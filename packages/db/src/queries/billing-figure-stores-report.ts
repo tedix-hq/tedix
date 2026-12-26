@@ -5,7 +5,9 @@
  * narrows that to rows that also hold a money amount, a share or a credit or
  * token count. Counts only: no id, name or value of a row is returned.
  */
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
+import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import { getColumns, getTableName, sql, type SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { withinStatementBudget } from "../core-store/statement-budget";
@@ -35,6 +37,8 @@ export interface BillingFigureStoreRow {
 	called?: number;
 	/** Of those, rows that also hold something that reads like a figure. */
 	withFigure?: number;
+	/** Of those, rows where one line names a read and quotes its figure. */
+	quoting?: number;
 	/** Distinct runs of those rows, summed over the counts a table took. */
 	runs?: number | null;
 	oldestDay?: string | null;
@@ -54,21 +58,8 @@ export interface BillingFigureStorePage {
 /** Longest one count may run. */
 const COUNT_BUDGET_MS = 6_000;
 /** Stored bytes one count reads, side-stored values included. */
-const CHUNK_BYTES = 48 * 1024 * 1024;
+const CHUNK_BYTES = 12 * 1024 * 1024;
 const DAY_MS = 86_400_000;
-
-/** Fixed-shape money and routing ledgers: large, and no column holds an answer. */
-const LEDGER_TABLES = [
-	"billing_credit_consumptions",
-	"billing_usage_charges",
-	"billing_usage_reservations",
-	"billing_usage_quarantines",
-	"tedi_call_costs",
-	"provider_execution_attempts",
-	"external_agent_attributions",
-	"external_agent_mcp_credentials",
-	"platform_cron_executions",
-];
 
 const FIGURE_PATTERN =
 	"[0-9] ?%|[$€£] ?[0-9]|[0-9] ?([KMB] ?)?(USD|EUR|credits?|tokens?)|(usd|credits|cents|amount|spend|cost)[a-z_]*[\"']* ?: ?[\"']*-?[0-9]";
@@ -105,21 +96,17 @@ async function listCoreTables(db: DbQueryClient): Promise<CoreTable[]> {
 		bytes: number;
 		columns: string;
 	}>;
-	return rows
-		.filter(
-			({ table }) => !LEDGER_TABLES.some((ledger) => table.startsWith(ledger)),
-		)
-		.map(({ bytes, ...row }) => {
-			const blocks = Math.max(1, row.blocks);
-			const chunks = Math.max(1, bytes / CHUNK_BYTES);
-			return {
-				...row,
-				blocks,
-				// A power of two, so a table that grows a little keeps its cursors.
-				chunk: 2 ** Math.max(0, Math.ceil(Math.log2(blocks / chunks))),
-				columns: row.columns.split(","),
-			};
-		});
+	return rows.map(({ bytes, ...row }) => {
+		const blocks = Math.max(1, row.blocks);
+		const chunks = Math.max(1, bytes / CHUNK_BYTES);
+		return {
+			...row,
+			blocks,
+			// A power of two, so a table that grows a little keeps its cursors.
+			chunk: 2 ** Math.max(0, Math.ceil(Math.log2(blocks / chunks))),
+			columns: row.columns.split(","),
+		};
+	});
 }
 
 function corePatterns(): SQL {
@@ -155,12 +142,18 @@ async function countCoreTable(
 					sql<number>`(count(*) FILTER (WHERE m.body ~* ${FIGURE_PATTERN}))::int`.as(
 						"with_figure",
 					),
+				// Judged here and dropped: no text of a row leaves this function.
+				figures: sql<
+					JsonValue[]
+				>`coalesce(jsonb_agg(m.record) FILTER (WHERE m.body ~* ${FIGURE_PATTERN}), '[]'::jsonb)`.as(
+					"figures",
+				),
 				runs: sql<number>`count(DISTINCT m.run)::int`.as("runs"),
 				oldestDay: sql<string | null>`min(m.day)`.as("oldest_day"),
 				newestDay: sql<string | null>`max(m.day)`.as("newest_day"),
 			})
 			.from(
-				sql`(SELECT s.body, ${kind} AS kind, ${run} AS run, ${created} AS day
+				sql`(SELECT s.body, to_jsonb(t) AS record, ${kind} AS kind, ${run} AS run, ${created} AS day
 					FROM ${sql.identifier(schema)}.${sql.identifier(table)} AS t
 					CROSS JOIN LATERAL (SELECT t::text AS body OFFSET 0) AS s
 					WHERE t.ctid >= ${`(${fromBlock},0)`}::tid
@@ -171,10 +164,12 @@ async function countCoreTable(
 		budgetMs,
 	);
 	const name = schema === "public" ? table : `${schema}.${table}`;
-	return matches.map((row) => ({
+	return matches.map(({ figures, ...row }) => ({
 		store: "core",
 		table: name,
 		...row,
+		quoting: figures.filter((record) => withoutQuotedReads(record) !== record)
+			.length,
 		runs: columns.includes("run_id") ? row.runs : null,
 	}));
 }
@@ -241,6 +236,50 @@ async function countLogTable(
 	}));
 }
 
+/** Codes of a statement that was cut off or refused for its size. */
+const TOO_LARGE = new Set(["57014", "54000", "53200"]);
+
+/** The Postgres code, however deep the drivers wrapped it. */
+function errorCode(error: unknown): string | undefined {
+	for (let at = error, depth = 0; at && depth < 6; depth++) {
+		const { code, cause } = at as { code?: unknown; cause?: unknown };
+		if (typeof code === "string") return code;
+		at = cause;
+	}
+	return undefined;
+}
+
+/** Halves a range that is too large to read at once, down to one block. */
+async function countBlocks(
+	db: DbQueryClient,
+	table: CoreTable,
+	deadline: number,
+	from: number,
+	to: number | null,
+): Promise<BillingFigureStoreRow[]> {
+	const blocks = (to ?? table.blocks) - from;
+	const left = deadline - Date.now();
+	if (left < 250)
+		throw new Error("Count timed out", { cause: { code: "57014" } });
+	try {
+		// Half the time, so that the two halves still have some.
+		return await countCoreTable(
+			db,
+			table,
+			blocks > 1 ? left / 2 : left,
+			from,
+			to,
+		);
+	} catch (error) {
+		if (blocks <= 1 || !TOO_LARGE.has(errorCode(error) ?? "")) throw error;
+		const middle = from + Math.ceil(blocks / 2);
+		return [
+			...(await countBlocks(db, table, deadline, from, middle)),
+			...(await countBlocks(db, table, deadline, middle, to)),
+		];
+	}
+}
+
 interface Step {
 	key: string;
 	store: string;
@@ -269,10 +308,10 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 						? entry.table
 						: `${entry.schema}.${entry.table}`,
 				run: (budgetMs) =>
-					countCoreTable(
+					countBlocks(
 						db,
 						entry,
-						budgetMs,
+						Date.now() + budgetMs,
 						from,
 						to < entry.blocks ? to : null,
 					),
@@ -329,7 +368,13 @@ function merged(rows: readonly BillingFigureStoreRow[]) {
 			continue;
 		}
 		if (row.error) group.counts = Number(group.counts) + 1;
-		for (const name of ["rows", "called", "withFigure", "runs"] as const)
+		for (const name of [
+			"rows",
+			"called",
+			"withFigure",
+			"quoting",
+			"runs",
+		] as const)
 			if (typeof row[name] === "number")
 				group[name] = (group[name] ?? 0) + row[name];
 		if (row.oldestDay && row.oldestDay < (group.oldestDay ?? "~"))
@@ -367,18 +412,18 @@ export async function readBillingFigureStores(
 					read++;
 					return matched.length ? matched : [{ store, table, rows: 0 }];
 				} catch (error) {
-					const cause = (error as { cause?: { code?: string } })?.cause;
+					const code = errorCode(error);
 					console.warn("[production-report] billing figure count failed", {
 						store,
 						table,
-						code: cause?.code,
+						code,
 					});
 					return [
 						{
 							store,
 							table,
 							error:
-								cause?.code === "57014" || /timeout/i.test(String(cause))
+								code === "57014"
 									? ("timeout" as const)
 									: ("read_failed" as const),
 						},

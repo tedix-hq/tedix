@@ -22,6 +22,7 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			VALUES (${id}, 'org_a', 'tedi_a', 'tool.completed', 'run_a',
 				${JSON.stringify(payload)}::jsonb, 'tedi-runtime', ${created})`);
 	await event("figure", { name: "tedix__get_billing_overview", result: "42%" });
+	await event("quote", { result: "get_org_usage: 42% used" });
 	await event("named", { name: "get_billing_overview" });
 	await event("other", { name: "list_projects", result: "42%" });
 
@@ -62,8 +63,9 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			store: "core",
 			table: "tedi_runtime_events",
 			kind: "tool.completed",
-			rows: 2,
-			withFigure: 1,
+			rows: 3,
+			withFigure: 2,
+			quoting: 1,
 			called: 0,
 			runs: 1,
 		}),

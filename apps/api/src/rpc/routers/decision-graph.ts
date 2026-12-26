@@ -9,7 +9,11 @@ import { explainChain } from "@tedix/db/queries/decision-chain-text";
 import { getDecisionContext } from "@tedix/db/queries/decision-graph";
 import { listDeckSourceObjectives } from "@tedix/db/queries/work-items/deck-sweep";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	AUTHZ,
+	withAuthorization,
+	withQuotedReadsWithheld,
+} from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { runDecisionGraphBackfillPage } from "../../services/decision-graph-backfill";
@@ -24,6 +28,7 @@ const decisionGraphOs = implement(
 
 const getContext = decisionGraphOs.getContext
 	.use(withAuth)
+	.use(withQuotedReadsWithheld)
 	.use(AUTHZ.messagingRead)
 	.handler(async ({ input, context }) => {
 		// Every edge read is predicated on the caller's organization.
@@ -59,6 +64,7 @@ const getContext = decisionGraphOs.getContext
 
 const backfillPreview = decisionGraphOs.backfillPreview
 	.use(withAuth)
+	.use(withQuotedReadsWithheld)
 	.use(withAuthorization("settings:manage", "mcp:memory.admin"))
 	.handler(async ({ input, context }) => {
 		const orgId = requireOrgId(context);
@@ -76,6 +82,7 @@ const backfillPreview = decisionGraphOs.backfillPreview
 
 const recordAgentDecision = decisionGraphOs.recordAgentDecision
 	.use(withAuth)
+	.use(withQuotedReadsWithheld)
 	.use(withAuthorization("tedis:read", "mcp:messaging.write"))
 	.handler(async ({ input, context }) => {
 		const { recordAgentDecision } =
@@ -85,6 +92,7 @@ const recordAgentDecision = decisionGraphOs.recordAgentDecision
 
 const recordAgentDecisionOutcome = decisionGraphOs.recordAgentDecisionOutcome
 	.use(withAuth)
+	.use(withQuotedReadsWithheld)
 	.use(withAuthorization("tedis:read", "mcp:messaging.write"))
 	.handler(async ({ input, context }) => {
 		const { recordAgentDecisionOutcome } =
@@ -94,6 +102,7 @@ const recordAgentDecisionOutcome = decisionGraphOs.recordAgentDecisionOutcome
 
 const listAgentDecisions = decisionGraphOs.listAgentDecisions
 	.use(withAuth)
+	.use(withQuotedReadsWithheld)
 	.use(AUTHZ.messagingRead)
 	.handler(async ({ input, context }) => {
 		const { listAgentDecisions } =

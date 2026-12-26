@@ -9,7 +9,10 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
+	CHANGED_TABLES,
 	cleanupGroups,
+	compareOriginals,
+	countUnkeptRows,
 	countRuntimeRecords,
 	countWithheldRecords,
 	DERIVED_TABLES,
@@ -105,6 +108,28 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"run_w",
 	);
 
+	old(
+		"6-plain",
+		"tool.completed",
+		{
+			name: "tedix__get_work_item",
+			result: {
+				workItemId: "work_a",
+				usedPercent: 73,
+				comments: [{ body: "Plan usage\n\nCodex\n73%" }],
+			},
+		},
+		"note",
+		"run_n",
+	);
+	old(
+		"7-status",
+		"tool.completed",
+		{ result: { workItemId: "work_b", note: "Coverage is 81%" } },
+		"status",
+		"run_t",
+	);
+
 	for (const [run, source] of [
 		["skill_read", "return await tools.billing.get_org_usage({})"],
 		["skill_other", "return await tools.work.list({})"],
@@ -149,7 +174,6 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 			(id, org_id, work_item_id, kind, status, subject, prompt, creator_type, creator_id, target_type, target_id, resolution_fence, created_at)
 			VALUES (${id}, 'org_a', 'work_a', 'question', ${status}, 'Which plan?', 'get_org_usage returned 4177 credits.', 'tedi', 'tedi_a', 'user', 'user_a', ${id}, '2026-01-03T16:00:00.000Z')`);
 	await request("closed_request", "resolved");
-	await request("open_request", "open");
 	const comment = (id: string, body: string, at: string) =>
 		pg.db.run(sql`INSERT INTO work_item_comments
 			(id, org_id, work_item_id, author_type, author_id, body, created_at)
@@ -171,11 +195,18 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	);
 	const stores = eventStores(db);
 	const [core] = stores;
+	await db.run(
+		sql`INSERT INTO organizations (id, name, slug) VALUES ('org_a', 'A', 'a')`,
+	);
+	// From here the store's own guards apply, as they do in production.
+	await db.run(sql`SET session_replication_role = origin`);
 	for (const store of stores)
 		for (const kind of ["tool.started", "tool.completed"] as const)
 			await recordBillingReads(db, store, kind, { createdAt: "", id: "" }, NOW);
 	const conversation = (await nextBillingConversation(db, ""))!;
-	const receipts = (await nextBillingConversation(db, conversation.key))!;
+	const plainNote = (await nextBillingConversation(db, conversation.key))!;
+	expect(plainNote).toMatchObject({ conversationId: "note", reads: {} });
+	const receipts = (await nextBillingConversation(db, plainNote.key))!;
 	expect(receipts).toMatchObject({
 		conversationId: "work",
 		figuresSince: null,
@@ -193,7 +224,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		const add = (name: string, count: number) => {
 			counts[name] = (counts[name] ?? 0) + count;
 		};
-		for (const read of [conversation, receipts])
+		for (const read of [conversation, plainNote, receipts])
 			for (const store of stores) {
 				const page = await withholdConversationEvents(
 					db,
@@ -232,7 +263,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	};
 	expect(await pass(false)).toEqual({
 		core: 1,
-		LOGS_DB: 4,
+		LOGS_DB: 5,
 		tedi_artifacts: 1,
 		kernel_runtime_runs: 1,
 		work_item_comments: 1,
@@ -240,13 +271,12 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"core:skill_runs": 1,
 		"LOGS_DB:skill_run_artifacts": 1,
 		"quoted work_item_comments": 1,
-		"quoted work_interactions": 1,
 	});
 	expect(
 		await db.all(
 			sql`SELECT id FROM work_interactions WHERE prompt LIKE '%4177%'`,
 		),
-	).toEqual([{ id: "open_request" }]);
+	).toEqual([{ id: "closed_request" }]);
 	expect(await pass(true)).toEqual({});
 
 	const readable = JSON.stringify([
@@ -256,10 +286,11 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		await db.all(sql`SELECT payload FROM kernel_runtime_events`),
 		await db.all(sql`SELECT body FROM work_item_comments`),
 	]);
-	expect(readable).not.toMatch(/4177|5288|52\.88|Yes, 41\.77|Used 41\.77/);
+	expect(readable).not.toMatch(/4177|5288|52\.88|73|Yes, 41\.77|Used 41\.77/);
 	for (const kept of [
 		"sprint",
 		"Up 12%",
+		"Coverage is 81%",
 		"Is it still",
 		"Closed 3 tasks",
 		"Coverage rose",
@@ -288,10 +319,30 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	expect(await countWithheldRecords(db)).toContainEqual(
 		expect.objectContaining({
 			source: "LOGS_DB:tedi_runtime_events",
-			rows: 4,
+			rows: 5,
 			days: ["2026-01-02"],
 		}),
 	);
+
+	const compared = await compareOriginals(db, "");
+	expect(compared).toMatchObject({
+		counts: {
+			"LOGS_DB:tedi_runtime_events:originals": 5,
+			"core:tedi_runtime_events:originals": 1,
+			"core:work_item_comments:originals": 2,
+		},
+		next: null,
+	});
+	expect(
+		Object.keys(compared.counts).filter((name) => !name.endsWith(":originals")),
+	).toEqual([]);
+	const unkept = async () => {
+		let missing = 0;
+		for (const table of CHANGED_TABLES)
+			missing += (await countUnkeptRows(db, table, "")).missing;
+		return missing;
+	};
+	expect(await unkept()).toBe(0);
 	for (const id of ["one", "two"])
 		await db.run(sql`INSERT INTO platform_cron_executions
 			(id, schedule_id, cron, scheduled_at, started_at, affected_row_counts)
@@ -317,4 +368,23 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		{ text: "You used 4177 so far.", day: "2026-01-02" },
 		{ text: "Yes, 41.77%.", day: "2026-01-03" },
 	]);
+	// Each way an original can fail its row is told apart.
+	await db.batch([
+		db.run(sql`DELETE FROM work_item_comments WHERE id = 'during'`),
+		db.run(
+			sql`UPDATE work_item_comments SET body = ${"Checked today.\nget_org_usage returned 4177 credits."} WHERE id = 'quoting'`,
+		),
+		db.run(
+			sql`UPDATE withheld_records SET record = record - 'payload' WHERE id = 'core:tedi_runtime_events:echo'`,
+		),
+		db.run(
+			sql`DELETE FROM withheld_records WHERE id = 'core:kernel_runtime_runs:home_run'`,
+		),
+	]);
+	expect(await unkept()).toBe(1);
+	expect((await compareOriginals(db, "")).counts).toMatchObject({
+		"core:work_item_comments:gone": 1,
+		"core:work_item_comments:unchanged": 1,
+		"core:tedi_runtime_events:broken": 1,
+	});
 }, 120_000);

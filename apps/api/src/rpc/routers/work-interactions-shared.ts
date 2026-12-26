@@ -14,7 +14,11 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-rea
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	AUTHZ,
+	withAuthorization,
+	withQuotedReadsWithheld,
+} from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { rethrowWorkControlError } from "./work-items/work-item-errors";
 import { logWorkInteractionRefusals } from "./work-interactions-refusals";
@@ -24,6 +28,7 @@ export const interactionsOs = implement(
 ).$context<BaseContext>();
 const authenticatedOs = interactionsOs
 	.use(withAuth)
+	.use(withQuotedReadsWithheld)
 	.use(logWorkInteractionRefusals);
 export const readOs = authenticatedOs.use(AUTHZ.messagingRead);
 export const writeOs = authenticatedOs.use(

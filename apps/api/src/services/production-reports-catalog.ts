@@ -290,7 +290,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:
-			"For Work 053c8403: per core store table, logs database table and archived event table, how many saved rows name a billing figure tool. Core rows also report how many hold code calling a billing read and how many contain figure-like text. Successful reads with no matches return zero. Failed reads have no match count and must be resolved before treating the inventory as complete. Counts only. Leaves out fixed-shape money ledgers. Pages by table, in blocks of a large one.",
+			"For Work 053c8403: per core store table, logs database table and archived event table, how many saved rows name a billing figure tool. Core rows also report how many hold code calling a billing read and how many contain figure-like text, and in how many one line quotes a read with its figure. Successful reads with no matches return zero. Failed reads have no match count and must be resolved before treating the inventory as complete. Counts only. Pages by table, in blocks of a large one.",
 		scope: "platform",
 		source: "core_store",
 		// Leave time for admission and the Work receipt within the 15s gateway call.
@@ -301,7 +301,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figures_withheld: {
 		title: "Saved billing figures withheld and left",
 		description:
-			"For Work 053c8403: counts of original rows retained during clean-up, then counts of matches and unreadable records from the closing check (`left`). The check can report nonzero counts while clean-up is still open. `complete` requires a finished check with all counts zero. Counts only.",
+			"For Work 053c8403: counts of original rows retained during clean-up, then counts of matches and unreadable records from the closing check (`left`), and each store's kept originals compared one by one with the rows readers see: how many rows were deleted since (`gone`), still show the original (`unchanged`), could not be restored (`broken`), or lost figures without an original (`missing`). The check can report nonzero counts while clean-up is still open. `complete` requires a finished check with all counts zero. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,

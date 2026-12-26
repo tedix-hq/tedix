@@ -11,7 +11,9 @@ import { workflowImageUri } from "./workflow-image-handoff";
 import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
 import {
+	compareConversationOriginals,
 	countWithheldRecords,
+	type KeptOriginals,
 	scanConversationFigures,
 	withholdConversationFigures,
 } from "./withheld-billing-figures";
@@ -118,6 +120,11 @@ export abstract class PiAgent<
 		withholdConversationFigures(ctx.storage);
 		// PiHarness's onStart supplies durable wake/recovery.
 		this.lifecycle.use(this.piHarness);
+	}
+
+	/** How this conversation's kept originals compare with what readers see. */
+	keptBillingOriginals(): KeptOriginals {
+		return compareConversationOriginals(this.ctx.storage);
 	}
 
 	/** Rows taken out of this conversation because they held billing figures. */

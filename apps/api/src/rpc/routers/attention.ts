@@ -1,7 +1,11 @@
 import { call, implement } from "@orpc/server";
 import { attentionContract } from "@tedix/api-contract/contracts/attention";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	AUTHZ,
+	withAuthorization,
+	withQuotedReadsWithheld,
+} from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { workInteractionsContractRouter } from "./work-interactions";
@@ -20,7 +24,7 @@ import {
 } from "./attention-sheet-decisions";
 
 const os = implement(attentionContract).$context<BaseContext>();
-const authenticated = os.use(withAuth);
+const authenticated = os.use(withAuth).use(withQuotedReadsWithheld);
 const read = authenticated.use(AUTHZ.messagingRead);
 const designate = authenticated.use(
 	withAuthorization(

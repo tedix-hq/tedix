@@ -47,7 +47,7 @@ import {
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgIdOrInput } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
-import { AUTHZ } from "../orpc-authorization";
+import { AUTHZ, withQuotedReadsWithheld } from "../orpc-authorization";
 import {
 	type BaseContext,
 	createError,
@@ -75,7 +75,7 @@ import { requireProposalTriageOwner } from "./work-items/triage-policy";
 export { judgmentTargetAt } from "./project-health";
 
 const projectsOs = implement(projectsContract).$context<BaseContext>();
-const authOs = projectsOs.use(withAuth);
+const authOs = projectsOs.use(withAuth).use(withQuotedReadsWithheld);
 
 /** Cross-org guard for an optional lead tedi reference. */
 async function assertLeadTediInOrg(

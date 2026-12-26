@@ -23,7 +23,11 @@ import {
 import { requireOwnerAdminWorkItemAuthor } from "./work-items/access-guards";
 import { requireOrgId } from "../org-scope";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	AUTHZ,
+	withAuthorization,
+	withQuotedReadsWithheld,
+} from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";
@@ -48,7 +52,10 @@ import {
 	save,
 } from "./work-outbound-records";
 
-const os = implement(outboundContract).$context<BaseContext>().use(withAuth);
+const os = implement(outboundContract)
+	.$context<BaseContext>()
+	.use(withAuth)
+	.use(withQuotedReadsWithheld);
 const read = os.use(AUTHZ.messagingRead);
 const write = os.use(
 	withAuthorization(

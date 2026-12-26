@@ -2,25 +2,37 @@ import { expect, it, vi } from "vite-plus/test";
 import {
 	FIRST_WITHHOLDING_STATE,
 	runWithholdingJobStep,
+	type WithholdingState,
 } from "./billing-figure-withholding";
 
 vi.mock("@tedix/db/queries/billing-figure-withholding", () => ({
 	eventStores: () => [],
 	QUOTING_TABLES: [],
+	CHANGED_TABLES: [],
+	nextBillingConversation: async () => null,
 	nextFileRevisions: async () => [],
+	compareOriginals: async () => ({
+		counts: { "core:trace_bundles:originals": 2 },
+		next: null,
+	}),
 }));
 vi.mock("../rpc/routers/tedis/runtime-admin", () => ({}));
 vi.mock("./os-output-revision-body-store", () => ({}));
 
-it("rechecks the event and file phases and leaves unresolved matches open", async () => {
-	const now = new Date();
+it("checks everything once more and leaves unresolved matches open", async () => {
 	const context = {} as Parameters<typeof runWithholdingJobStep>[0];
+	const step = async (state: WithholdingState) =>
+		(await runWithholdingJobStep(context, state, new Date())).next;
+	const files = {
+		phase: "check" as const,
+		at: { phase: "files" as const, after: "" },
+	};
 
-	const start = await runWithholdingJobStep(context, { phase: "end" }, now);
-	expect(FIRST_WITHHOLDING_STATE.phase).toBe("events");
-	expect(start.next).toEqual({
+	// A pass that changes rows ends in a check of the same rows.
+	expect(FIRST_WITHHOLDING_STATE.phase).toBe("find");
+	expect(await step({ phase: "end" })).toMatchObject({
 		phase: "check",
-		at: FIRST_WITHHOLDING_STATE,
+		at: { phase: "events" },
 		left: {},
 	});
 
@@ -28,35 +40,18 @@ it("rechecks the event and file phases and leaves unresolved matches open", asyn
 		"core:tedi_runtime_events": 4,
 		"files:os_output_revisions": 1,
 	};
-	const quotes = await runWithholdingJobStep(
-		context,
-		{
-			phase: "check",
-			at: { phase: "quotes", table: 0, after: "" },
-			left,
-		},
-		now,
-	);
-	expect(quotes.next).toEqual({
-		phase: "check",
-		at: { phase: "files", after: "" },
+	const finish = async (state: WithholdingState) => {
+		let next = state;
+		while (next.phase === "check") next = await step(next);
+		return next;
+	};
+	expect(await finish({ ...files, left, kept: {} })).toEqual({
+		phase: "retry",
 		left,
+		kept: { "core:trace_bundles:originals": 2 },
 	});
-	expect((await runWithholdingJobStep(context, quotes.next, now)).next).toEqual(
-		{
-			phase: "retry",
-			left,
-		},
-	);
-
-	const files = await runWithholdingJobStep(
-		context,
-		{
-			phase: "check",
-			at: { phase: "files", after: "" },
-			left: { "files:os_output_revisions": 0 },
-		},
-		now,
-	);
-	expect(files.next.phase).toBe("finished");
+	expect(
+		(await finish({ ...files, left: { "files:unreadable": 0 }, kept: {} }))
+			.phase,
+	).toBe("finished");
 });

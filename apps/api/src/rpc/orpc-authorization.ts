@@ -10,6 +10,7 @@ import {
 	publicWorkResponse,
 	workResponseWithFigures,
 } from "@tedix/api-contract/utils/work-billing-notes";
+import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import {
 	hasPermission,
 	isTenantGrantablePermission,
@@ -24,6 +25,7 @@ import {
 	isPlatformPrincipal,
 } from "@tedix/auth/types";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { BaseContext } from "./context";
 import { base, createError, createReasonedError, ErrorCodes } from "./orpc";
 import { resolveTedixRbacRoleFromDescopeRoles } from "./descope-rbac-role";
@@ -310,6 +312,23 @@ export const withBillingFiguresPerReader = base.middleware(
 				? workResponseWithFigures(result.output)
 				: publicWorkResponse(result.output),
 		};
+	},
+);
+
+/**
+ * For Work requests, their card versions and answers. The store refuses to
+ * change those rows, so a line that quotes a billing read is left out here for
+ * everyone who does not receive the figures themselves.
+ */
+export const withQuotedReadsWithheld = base.middleware(
+	async ({ context, next }) => {
+		const result = await next({ context });
+		return callerReceivesBillingFigures(context)
+			? result
+			: {
+					...result,
+					output: withoutQuotedReads(result.output as JsonValue) as never,
+				};
 	},
 );
 

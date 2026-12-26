@@ -4,6 +4,7 @@ import { ConversationFacet } from "./conversation-facet";
 import { releaseOnExit } from "./rpc-lifetime";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 import {
+	compareParentOriginals,
 	withholdParentCopies,
 	withheldReply,
 	withoutReplies,
@@ -58,6 +59,9 @@ export async function withholdBillingFigures(
 
 	const name = sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_");
 	let conversationRecords = 0;
+	let kept = countOnly
+		? compareParentOriginals(host.ctx.storage, sessionKey)
+		: {};
 	if (host.hasSubAgent("ConversationFacet", name)) {
 		const facet = await host.subAgent(ConversationFacet, name);
 		using _facet = releaseOnExit(facet);
@@ -65,6 +69,7 @@ export async function withholdBillingFigures(
 		conversationRecords = countOnly
 			? matched
 			: await facet.withheldRecordCount();
+		if (countOnly) kept = { ...kept, ...(await facet.keptBillingOriginals()) };
 	}
 	const parentRecords = withholdParentCopies(host.ctx.storage, {
 		sessionKey,
@@ -114,5 +119,6 @@ export async function withholdBillingFigures(
 		conversationRecords,
 		parentRecords,
 		dailyLogs,
+		kept,
 	});
 }

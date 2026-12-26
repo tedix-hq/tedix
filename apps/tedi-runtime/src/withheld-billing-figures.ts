@@ -11,17 +11,19 @@ import {
 	callsBillingRead,
 	holdsBillingFigure,
 	holdsRoutingFigures,
-	ROUTING_RECEIPT_MARKERS,
+	wasWithheld,
 	withholdBillingFigures,
 	withoutRoutingFigures,
+	withoutWorkAnswerFigures,
 	WITHHELD_ANSWER,
+	WORK_ANSWER_MARKERS,
 } from "@tedix/api-contract/utils/withheld-billing";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 
 type Storage = Pick<DurableObjectStorage, "sql" | "kv" | "transactionSync">;
 
 /** Raised when the text filter gets stricter; originals are kept once. */
-const DONE = "billing-figures-withheld:v2";
+const DONE = "billing-figures-withheld:v3";
 const WITHHELD_SUMMARY =
 	"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.";
 /** Stored values that copy messages out of the entries table. */
@@ -98,7 +100,7 @@ function withheldMessage(message: Message, state: ReadState): Message {
 	state.receipt ||= receipt;
 	if (!state.conversation && !receipt) return message;
 	const saved = receipt
-		? (withoutRoutingFigures(
+		? (withoutWorkAnswerFigures(
 				message as unknown as JsonValue,
 			) as unknown as typeof message)
 		: message;
@@ -185,8 +187,8 @@ export function countWithheldRecords(storage: Storage): number {
 		: 0;
 }
 
-/** What an entry that read figures must contain. */
-const READ_MARKERS = [...BILLING_FIGURE_TOOLS, ...ROUTING_RECEIPT_MARKERS];
+/** What an entry that read figures contains; each entry is then judged. */
+const READ_MARKERS = [...BILLING_FIGURE_TOOLS, ...WORK_ANSWER_MARKERS];
 
 /** Runs in a conversation facet's constructor, before its history opens. */
 export function withholdConversationFigures(storage: Storage): void {
@@ -402,4 +404,110 @@ export function withoutReplies(
 				.join(reply.shown.slice(0, DAILY_ENTRY_CHARS).trim());
 	}
 	return next;
+}
+
+/** Kept originals of one conversation compared with what readers see now. */
+export type KeptOriginals = Record<string, number>;
+
+/** When an entry's first message was saved, or now when it does not say. */
+function savedAt(record: string): string {
+	const { model } = JSON.parse(record) as StoredEntry;
+	const at = model?.find(({ timestamp }) => timestamp > 0)?.timestamp;
+	return new Date(at ?? Date.now()).toISOString();
+}
+
+/**
+ * One count per comparison, as `compareOriginals` does for the core store:
+ * `gone` rows were deleted since, `unchanged` ones still show the original,
+ * `broken` originals cannot restore theirs, and `missing` were not kept.
+ */
+export function compareConversationOriginals(storage: Storage): KeptOriginals {
+	const kept: KeptOriginals = {};
+	const add = (name: string) => {
+		kept[name] = (kept[name] ?? 0) + 1;
+	};
+	const known = new Set<string>();
+	if (tableExists(storage, "withheld_records"))
+		for (const { key, source } of storage.sql
+			.exec<{ key: string; source: string }>(
+				"SELECT source_key AS key, source FROM withheld_records",
+			)
+			.toArray()) {
+			known.add(`${source}:${key}`);
+			add("conversation:originals");
+			const { record } = storage.sql
+				.exec<{ record: string }>(
+					"SELECT record FROM withheld_records WHERE source = ? AND source_key = ?",
+					source,
+					key,
+				)
+				.one();
+			const value = source === "kv" ? storage.kv.get(key) : undefined;
+			const shown =
+				source === "kv"
+					? value === undefined
+						? undefined
+						: JSON.stringify(value)
+					: storage.sql
+							.exec<{ record: string }>(
+								"SELECT record FROM pi_entries WHERE id = ?",
+								Number(key),
+							)
+							.toArray()[0]?.record;
+			if (source !== "kv" && wasWithheld(record, savedAt(record)))
+				add("conversation:broken");
+			else if (shown === undefined) add("conversation:gone");
+			else if (shown === record) add("conversation:unchanged");
+		}
+	if (!tableExists(storage, "pi_entries")) return kept;
+	for (const { id } of storage.sql
+		.exec<{ id: number }>("SELECT id FROM pi_entries ORDER BY id")
+		.toArray()) {
+		if (known.has(`pi_entries:${id}`)) continue;
+		const { record } = storage.sql
+			.exec<{ record: string }>(
+				"SELECT record FROM pi_entries WHERE id = ?",
+				id,
+			)
+			.one();
+		if (wasWithheld(record, savedAt(record))) add("conversation:missing");
+	}
+	return kept;
+}
+
+/** The same for the parent's recent turns of one conversation. */
+export function compareParentOriginals(
+	storage: Storage,
+	sessionKey: string,
+): KeptOriginals {
+	const kept: KeptOriginals = {};
+	if (!tableExists(storage, "session_entries")) return kept;
+	const originals = tableExists(storage, "withheld_records");
+	const add = (name: string) => {
+		kept[name] = (kept[name] ?? 0) + 1;
+	};
+	for (const { id, content, ts } of storage.sql
+		.exec<{ id: string; content: string; ts: number }>(
+			"SELECT id, content, ts FROM session_entries WHERE session_key = ?",
+			sessionKey,
+		)
+		.toArray()) {
+		const at = new Date(ts).toISOString();
+		const [original] = originals
+			? storage.sql
+					.exec<{ record: string }>(
+						"SELECT record FROM withheld_records WHERE source = 'session_entries' AND source_key = ?",
+						id,
+					)
+					.toArray()
+			: [];
+		if (!original) {
+			if (wasWithheld(content, at)) add("recent_turns:missing");
+			continue;
+		}
+		add("recent_turns:originals");
+		if (wasWithheld(original.record, at)) add("recent_turns:broken");
+		else if (original.record === content) add("recent_turns:unchanged");
+	}
+	return kept;
 }
