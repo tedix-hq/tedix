@@ -135,8 +135,8 @@ before. The banner on its page says why it is a draft and what to do next.
 4. Choose **Run test**. Tedix opens the run so you can follow it.
 
 The test counts only when the run finishes and reports that it passed. The
-version then shows **Test passed** on the **Versions** tab, and **Turn on** is
-offered. If you choose **Turn on** before a version has passed, the page asks
+version then shows **Test passed** on the **Versions** tab, and the skill turns
+on. If you choose **Turn on** before a version has passed, the page asks
 you to run a test first.
 
 If the run finished but never reported that it passed, the run list says
@@ -162,7 +162,8 @@ Each change is saved as a new version of the skill. A skill with no schedule
 shows **No schedule**: it runs only when someone starts it. To run it every
 morning, choose **Add schedule**, then pick the days and the time. The skill
 has to be turned on and have an owner first; the page says which one is
-missing.
+missing. If every tedi shares the skill, choose **Choose an owner** in the same
+tab and pick the tedi that does the runs.
 
 To stop all scheduled runs and keep the skill, open **More skill actions** and
 choose **Turn off**. The skill becomes a draft until you turn it back on.

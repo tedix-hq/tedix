@@ -56,7 +56,7 @@ function scheduleBlocker(skill: SkillEntry, role?: string | null) {
 	)
 		return "Turn the skill on first, then add a schedule.";
 	if (!skill.tediId)
-		return "Give the skill an owner below first. That tedi does the runs.";
+		return "Choose an owner below first. That tedi does the runs.";
 	const needed = skillRunFields(skill.inputSchema)
 		.filter((field) => field.required && field.defaultValue == null)
 		.map((field) => inputLabel(field.name));

@@ -52,10 +52,13 @@ export function SkillOwnerSection({ skill }: { skill: SkillEntry }) {
 					/>
 				</div>
 			) : (
-				<Text role="body" tone="secondary" className="m-0">
-					No single tedi owns this skill; the organization shares it. Each run
-					uses the tedi chosen when it starts.
-				</Text>
+				<div className="grid justify-items-start gap-3">
+					<Text role="body" tone="secondary" className="m-0">
+						Every tedi shares this skill. To run it on a schedule, choose the
+						tedi that does the runs.
+					</Text>
+					<SkillMoveDialog key={skill.id} skillId={skill.id} ownerId={null} />
+				</div>
 			)}
 		</SettingsSection>
 	);

@@ -33,8 +33,32 @@ export function SkillMoveDialog({
 	ownerId,
 }: {
 	skillId: string;
-	ownerId: string;
+	/** The tedi that owns the skill now; null while every tedi shares it. */
+	ownerId: string | null;
 }) {
+	const words = ownerId
+		? {
+				title: "Move to another tedi",
+				description:
+					"Check whether the destination tedi can take over this skill. Any schedule for the skill moves with it.",
+				label: "Destination tedi",
+				none: "There are no other active tedis to move this skill to.",
+				ready: "Ready to move",
+				confirm: "Move skill",
+				pending: "Moving…",
+				done: "Skill moved",
+			}
+		: {
+				title: "Choose an owner",
+				description:
+					"The tedi you choose does this skill's scheduled runs. The skill then belongs to that tedi and is no longer shared with the others.",
+				label: "Owner",
+				none: "There are no active tedis yet. Create one under Team first.",
+				ready: "Ready",
+				confirm: "Set owner",
+				pending: "Setting owner…",
+				done: "Owner set. You can add a schedule now.",
+			};
 	const [open, setOpen] = useState(false);
 	const [targetTediId, setTargetTediId] = useState<string | null>(null);
 	const canManage = useCanManageTedis();
@@ -50,7 +74,7 @@ export function SkillMoveDialog({
 			await queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() });
 			setOpen(false);
 			toast.success(
-				result.schedule.after ? "Skill and schedule moved" : "Skill moved",
+				result.schedule.after ? "Skill and schedule moved" : words.done,
 			);
 		},
 	});
@@ -97,19 +121,16 @@ export function SkillMoveDialog({
 						: "Moving a skill requires the Update tedis permission."
 				}
 			>
-				Move to another tedi
+				{words.title}
 			</DialogTrigger>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Move to another tedi</DialogTitle>
-					<DialogDescription>
-						Check whether the destination tedi can take over this skill. Any
-						schedule for the skill moves with it.
-					</DialogDescription>
+					<DialogTitle>{words.title}</DialogTitle>
+					<DialogDescription>{words.description}</DialogDescription>
 				</DialogHeader>
 				<div className="grid gap-3">
 					<KumoSelect<string>
-						label="Destination tedi"
+						label={words.label}
 						placeholder={roster.isPending ? "Loading tedis…" : "Choose a tedi"}
 						value={targetTediId}
 						items={targets}
@@ -137,7 +158,7 @@ export function SkillMoveDialog({
 						</div>
 					) : roster.isSuccess && targets.length === 0 ? (
 						<Text role="body" tone="secondary">
-							There are no other active tedis to move this skill to.
+							{words.none}
 						</Text>
 					) : null}
 					{preview.isError || move.isError ? (
@@ -157,7 +178,7 @@ export function SkillMoveDialog({
 					{checks ? (
 						<div className="grid gap-2" aria-live="polite">
 							<Text as="strong" role="label">
-								{ready ? "Ready to move" : "Move checks"}
+								{ready ? words.ready : "Checks"}
 							</Text>
 							<ul className="m-0 grid list-none gap-2 p-0">
 								{checks.map((check) => {
@@ -201,7 +222,7 @@ export function SkillMoveDialog({
 								move.mutate({ ...input, dryRun: false });
 						}}
 					>
-						{move.isPending ? "Moving…" : "Move skill"}
+						{move.isPending ? words.pending : words.confirm}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

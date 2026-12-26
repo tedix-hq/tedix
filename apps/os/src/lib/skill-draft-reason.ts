@@ -211,15 +211,17 @@ export function skillDraftReason(input: {
 		} else if (kind === "test_unreported") {
 			next.push(
 				"Ask an agent in chat to make this skill check its own result during a test and report that it passed.",
-				"Run the test again, then turn it on.",
+				"Run the test again. The skill turns on once it passes.",
 			);
 		} else if (executable) {
 			next.push(
-				testFirst
-					? "Run a test. Tedix turns a skill on after a test of this version has passed."
-					: "Run a test if this version has not passed one yet.",
+				...(testFirst
+					? ["Run a test. The skill turns on once the test passes."]
+					: [
+							"Run a test if this version has not passed one yet.",
+							"Turn it on.",
+						]),
 			);
-			next.push("Turn it on.");
 		} else {
 			next.push("Turn it on when its instructions are ready.");
 		}
