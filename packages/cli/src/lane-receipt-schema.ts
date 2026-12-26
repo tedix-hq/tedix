@@ -32,6 +32,11 @@ export function turnAwaitsAnswer(input: {
 /** How many bounded recovery rounds a completed turn waits for a failed turn-end follow-up read. */
 export const MAX_TURN_END_READ_RETRIES = 4;
 /**
+ * How often a tedi's next turn waits for the machine-tools connection, which a
+ * CLI update restarts. The growing delays add up to about 18 minutes.
+ */
+export const MAX_CONNECTION_WAITS = 7;
+/**
  * How long a turn gets to end after it was asked to stop for an urgent
  * follow-up. Past it the runner says so in the run's log and goes on waiting:
  * it never escalates to a harder signal, which could cost the session.

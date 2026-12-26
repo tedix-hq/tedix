@@ -35,15 +35,17 @@ async function fixture({ risk = "low", hygiene = false } = {}) {
 			outcome = "failed",
 			finishedAt = old,
 			summary,
+			metadata,
 		}: {
 			outcome?: string;
 			finishedAt?: string;
 			summary?: string;
+			metadata?: Record<string, unknown>;
 		} = {},
 	) =>
 		engine.query(
 			`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,external_session_key,started_at,heartbeat_at,finished_at,summary,metadata)
-			VALUES($1, 'org-acme', 'work', $2, $3, $4, 'external_agent', 'agent', 'session', 'codex:session', $5, $5, $6, $7, '{"dispatchVersion":3,"failureSource":"agent"}')`,
+			VALUES($1, 'org-acme', 'work', $2, $3, $4, 'external_agent', 'agent', 'session', 'codex:session', $5, $5, $6, $7, $8)`,
 			[
 				`attempt-${n}`,
 				n,
@@ -52,6 +54,7 @@ async function fixture({ risk = "low", hygiene = false } = {}) {
 				old,
 				finishedAt,
 				summary ?? null,
+				{ dispatchVersion: 3, failureSource: "agent", ...metadata },
 			],
 		);
 	const recover = () => recoverStuckLaneWork(db, now);
@@ -176,11 +179,19 @@ it.each([
 	{ outcome: "failed", cap: 2, state: "ready" },
 	{ outcome: "rejected", cap: 1, state: "evaluation_required" },
 	{ outcome: "succeeded", cap: 2, state: "evaluation_required" },
+	// Its commit went to a review; a person's own cancellation stays final.
+	{
+		outcome: "cancelled",
+		cap: 2,
+		state: "ready",
+		metadata: { tediCommit: { state: "needs_review" } },
+	},
+	{ outcome: "cancelled", cap: 2, state: "evaluation_required" },
 ])(
-	"recovers the legacy $outcome hold only for failed or rejected results",
-	async ({ outcome, cap, state }) => {
+	"recovers the legacy $outcome hold only without a final result: $state",
+	async ({ outcome, cap, state, metadata }) => {
 		const { db, attempt, recover } = await fixture({ hygiene: true });
-		await attempt(1, { outcome });
+		await attempt(1, { outcome, metadata });
 		const reason =
 			"An earlier run already recorded a result for this version of the task, so no agent starts it again.";
 		await db.update(workItems).set({
@@ -196,7 +207,7 @@ it.each([
 			},
 		});
 		expect((await recover()).lanePlanHoldsReleased).toBe(
-			outcome === "succeeded" ? 0 : 1,
+			state === "ready" || outcome === "rejected" ? 1 : 0,
 		);
 		const { data } = await listWorkItemReadinessProjection(db, {
 			orgId: "org-acme",

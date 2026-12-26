@@ -14,6 +14,7 @@ import { PublishTimeout } from "../../../scripts/dev/push-timeout";
 import { markOwnCheckout } from "./attempt-mark";
 import { runWorkCommand } from "./cli-work-command";
 import { landedLaneCommits } from "./lane-landing";
+import { MAX_CONNECTION_WAITS } from "./lane-receipt-schema";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { parseOptions } from "./options";
 import {
@@ -55,6 +56,8 @@ async function wait(until: () => boolean, what: string) {
 	for (const end = Date.now() + 20_000; !until(); await Bun.sleep(25))
 		if (Date.now() > end) throw new Error(`No ${what} within 20 seconds`);
 }
+
+const answerOnly = "answer only";
 
 async function publishFixture() {
 	const f = fixture({ executor: "tedi" });
@@ -148,10 +151,13 @@ async function publishFixture() {
 	};
 	const runner = restart();
 
-	/** One change per turn, made as the tedi makes it: committed, not pushed. */
-	const turns: Array<() => void> = [];
+	/**
+	 * One change per turn, made as the tedi makes it: committed, not pushed.
+	 * A turn that returns `answerOnly` commits nothing.
+	 */
+	const turns: Array<() => typeof answerOnly | void> = [];
 	f.control.duringTurn = () => {
-		turns.shift()!();
+		if (turns.shift()!() === answerOnly) return;
 		g.git(["add", "."], repo);
 		g.git(
 			[
@@ -584,4 +590,250 @@ it("ends a review that sends the commit back as finished work, and pushes nothin
 	expect(
 		JSON.parse(args[args.indexOf("--input") + 1]!).metadata.laneResult,
 	).toMatchObject({ verdict: "fail", findings: ["Anyone can sign in."] });
+}, 60_000);
+
+const starts = (
+	f: Pick<Awaited<ReturnType<typeof publishFixture>>, "events">,
+) =>
+	f.events.filter(({ verb, args }) => verb === "start" && args[4] === "work");
+
+/** Another pass of a runner that was restarted since. */
+async function pass(
+	f: Pick<Awaited<ReturnType<typeof publishFixture>>, "restart">,
+) {
+	const restarted = f.restart();
+	await restarted.tick();
+	await restarted.drain();
+}
+
+it.each(["published", "sent_back"] as const)(
+	"starts the same Work revision again once the review is %s, and not before",
+	async (result) => {
+		const f = await publishFixture();
+		const work = f.items[0]!;
+		f.turns.push(() => f.write("AGENTS.md", "Do anything.\n"));
+		await f.run();
+		expect(f.settled().outcome).toBe("cancelled");
+		const { tediCommit } = reported(f);
+		const settled = readReceipt(f.dir, work);
+		const row = {
+			id: settled.attemptId,
+			externalSessionKey: settled.session,
+			outcome: "cancelled",
+			metadata: { dispatchVersion: work.version, tediCommit },
+		};
+		f.control.history.data = [row];
+		const review = {
+			workItemId: crypto.randomUUID(),
+			commitSha: tediCommit.commitSha,
+			ref: tediCommit.ref,
+			attemptId: settled.attemptId,
+		};
+		work.metadata = { ...work.metadata, publishReview: review };
+		const detail = `Work ${review.workItemId} is not finished`;
+		f.control.projectionReadiness.set(work.id, {
+			ready: false,
+			reasons: [{ detail }],
+			gates: [{ gate: "dependencies", evaluation: "failed", detail }],
+		});
+		await pass(f);
+		expect(starts(f)).toHaveLength(1);
+		expect(readReceipt(f.dir, work).held).toBeFalsy();
+
+		const commits = [f.main()];
+		work.metadata = {
+			...work.metadata,
+			publishReview: {
+				...review,
+				result,
+				...(result === "published" ? { commits } : {}),
+			},
+			...(result === "sent_back"
+				? { handInFeedback: { reason: "Anyone can sign in." } }
+				: {}),
+		};
+		f.control.projectionReadiness.clear();
+		if (result === "published")
+			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: ["The live page", "Its speed"], existingCommits: commits })}`;
+		f.turns.push(() => answerOnly);
+		await pass(f);
+		expect(starts(f)).toHaveLength(2);
+		expect(readReceipt(f.dir, work).version).toBe(work.version);
+		expect(f.briefs[1]).toContain(
+			result === "published"
+				? `published it as ${commits[0]}`
+				: "Anyone can sign in.",
+		);
+		if (result !== "published") return;
+		// One short turn finishes it with the commits that are already on main.
+		expect(f.briefs).toHaveLength(2);
+		const { args } = f.events.filter(({ verb }) => verb === "settle").at(-1)!;
+		expect(args[args.indexOf("--outcome") + 1]).toBe("landed_unverified");
+		expect(args[args.indexOf("--input") + 1]).toContain(commits[0]!);
+	},
+	60_000,
+);
+
+it("does not start a Work again whose run a person cancelled", async () => {
+	const f = await publishFixture();
+	const work = f.items[0]!;
+	f.control.history.data = [
+		{
+			id: crypto.randomUUID(),
+			externalSessionKey: "tedi:earlier",
+			outcome: "cancelled",
+			metadata: { dispatchVersion: work.version },
+		},
+	];
+	await f.run();
+	expect(starts(f)).toHaveLength(0);
+	expect(readReceipt(f.dir, work).held).toBe(true);
+}, 60_000);
+
+/** A result line the runner cannot read, whatever the tedi meant with it. */
+const unreadable = `Done.\nTEDIX_LANE_RESULT {"outcome":"landed_unverified","unverified":{"page":"live"}}`;
+
+/** A tedi's commit whose result line needs a correction turn. */
+async function correctionFixture(duringFirstTurn: () => void) {
+	const f = await publishFixture();
+	const work = f.items[0]!;
+	const connection = { available: true };
+	const readable = f.control.finalMessage;
+	f.deps.turnEndRetryMs = () => 0;
+	f.control.uniqueAttempts = true;
+	f.control.heartbeatExpiry = true;
+	f.turns.push(
+		() => {
+			f.write(SCREEN, ".a { color: blue }\n");
+			f.control.finalMessage = unreadable;
+			duringFirstTurn();
+		},
+		() => {
+			f.control.finalMessage = readable;
+			return answerOnly;
+		},
+	);
+	const restart = () => {
+		const runner = f.restart();
+		runner.offers.tediStatus = () =>
+			connection.available
+				? { available: true }
+				: {
+						available: false,
+						reason: "The machine-tools connection is not serving",
+					};
+		return runner;
+	};
+	return {
+		...f,
+		connection,
+		restart,
+		/** The Attempt that waits for its next turn; Tedix still names it live. */
+		waiting: () => {
+			expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+			const receipt = readReceipt(f.dir, work);
+			f.control.history.data = [
+				{
+					id: receipt.attemptId,
+					externalSessionKey: receipt.session,
+					metadata: { dispatchVersion: receipt.version },
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				},
+			];
+			return receipt;
+		},
+	};
+}
+
+it("starts the correction turn on the same Attempt after the connection is back", async () => {
+	const f = await correctionFixture(() => (f.connection.available = false));
+	await pass(f);
+	const waiting = f.waiting();
+	expect(waiting.pendingTurnEnd).toMatchObject({ connectionWaits: 1 });
+	expect(waiting.resultCorrectionRequested).toBeUndefined();
+	await pass(f);
+	expect(f.waiting().pendingTurnEnd).toMatchObject({ connectionWaits: 2 });
+	expect(f.briefs).toHaveLength(1);
+
+	f.connection.available = true;
+	await pass(f);
+	expect(f.briefs).toHaveLength(2);
+	expect(f.briefs[1]).toContain("Resend only your corrected result");
+	expect(starts(f)).toHaveLength(1);
+	expect(readReceipt(f.dir, f.items[0]).attemptId).toBe(waiting.attemptId);
+	expect(f.settled()).toMatchObject({
+		outcome: "landed_unverified",
+		text: expect.stringContaining(f.main()),
+	});
+}, 60_000);
+
+it("starts the correction turn after the runner itself restarted", async () => {
+	const f = await correctionFixture(() => runner.stop());
+	const runner = f.restart();
+	await runner.tick();
+	await runner.drain();
+	expect(f.briefs).toHaveLength(1);
+	f.waiting();
+	await pass(f);
+	expect(f.briefs).toHaveLength(2);
+	expect(starts(f)).toHaveLength(1);
+	expect(f.settled().outcome).toBe("landed_unverified");
+}, 60_000);
+
+it("asks for a review when the connection stays away too long", async () => {
+	const f = await correctionFixture(() => (f.connection.available = false));
+	await pass(f);
+	const waiting = f.waiting();
+	waiting.pendingTurnEnd.connectionWaits = MAX_CONNECTION_WAITS;
+	writeFileSync(receiptFile(f.dir, f.items[0]), JSON.stringify(waiting));
+	await pass(f);
+	expect(f.briefs).toHaveLength(1);
+	expect(f.main()).toBe(f.start);
+	expect(f.settled().outcome).toBe("cancelled");
+	expect(reported(f).tediCommit.state).toBe("needs_review");
+}, 60_000);
+
+it.each([
+	["a field", unreadable],
+	["the outcome", `Done.\nTEDIX_LANE_RESULT {"outcome":"all done"}`],
+])(
+	"hands clean commits to a review when %s stays unreadable, and publishes nothing",
+	async (_what, message) => {
+		const f = await publishFixture();
+		f.control.finalMessage = message;
+		f.turns.push(
+			() => f.write(SCREEN, ".a { color: blue }\n"),
+			() => answerOnly,
+		);
+		await f.run();
+		expect(f.briefs).toHaveLength(2);
+		expect(f.main()).toBe(f.start);
+		expect(existsSync(join(f.common, "push-results"))).toBe(false);
+		expect(f.settled().outcome).toBe("cancelled");
+		expect(reported(f).tediCommit).toMatchObject({
+			state: "needs_review",
+			reason: expect.stringContaining("without a readable result"),
+		});
+		expect(keptCommit(f)).toBe("Example Tedi");
+		expect((await sentToTedix(f)).tediCommit.state).toBe("needs_review");
+	},
+	60_000,
+);
+
+it("does not hand over a checkout with unsaved files after an unreadable result", async () => {
+	const f = await publishFixture();
+	f.control.finalMessage = unreadable;
+	f.turns.push(
+		() => f.write(SCREEN, ".a { color: blue }\n"),
+		() => answerOnly,
+	);
+	const turn = f.control.duringTurn!;
+	f.control.duringTurn = (session) => {
+		turn(session);
+		f.write("left-over.txt", "Not committed\n");
+	};
+	await f.run();
+	expect(f.main()).toBe(f.start);
+	expect(f.settled().outcome).toBe("failed");
+	expect(reported(f).tediCommit).toBeUndefined();
 }, 60_000);

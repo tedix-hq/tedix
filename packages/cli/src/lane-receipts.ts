@@ -256,7 +256,8 @@ export interface Receipt {
 		safeToRetry: true;
 	};
 	/**
-	 * A completed turn whose turn-end follow-up read failed on the step channel.
+	 * A completed turn whose turn-end follow-up read failed on the step channel,
+	 * or whose next turn waits for the machine-tools connection to restart.
 	 * The original Attempt, its result and unread follow-ups stay preserved under
 	 * the admitted Attempt fence until a fresh turn-end read succeeds or retries exhaust.
 	 */
@@ -271,6 +272,8 @@ export interface Receipt {
 		failedAt: string;
 		retryAt: number;
 		retries: number;
+		/** How often the next turn already waited for the connection. */
+		connectionWaits?: number;
 		lastError: string;
 	};
 }

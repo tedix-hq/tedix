@@ -650,7 +650,7 @@ function publishReviewBrief({ metadata }: DispatchItem): {
 	if (review.result === "published")
 		return {
 			published: true,
-			reviewedBrief: `Another agent reviewed commit ${String(commitSha)} of this Work in Work ${String(workItemId)} and published it as ${Array.isArray(commits) ? commits.join(", ") : "a commit on origin/main"}. Do not import or commit it again. Check what is left of the accepted outcome. If nothing is, finish with those commits in existingCommits.\n\n`,
+			reviewedBrief: `Another agent reviewed commit ${String(commitSha)} of this Work in Work ${String(workItemId)} and published it as ${Array.isArray(commits) ? commits.join(", ") : "a commit on origin/main"}. Do not import or commit it again. Compare the accepted outcome with what your earlier run and the review already proved, and do not repeat their tests or measurements. If nothing is left, change nothing and finish now with those commits in existingCommits: outcome=landed_unverified, naming what only the live result can confirm, or outcome=completed if that is already confirmed.\n\n`,
 		};
 	return {
 		published: false,

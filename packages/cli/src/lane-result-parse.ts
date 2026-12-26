@@ -17,6 +17,26 @@ export type AdmittedFence = Pick<
 	"workItemId" | "workVersion" | "outcomeText"
 >;
 
+/** Fields that hold plain text only; ids, outcomes and evidence stay strict. */
+const PLAIN_TEXT_FIELDS = new Set([
+	"note",
+	"summary",
+	"remaining",
+	"unverified",
+	"reason",
+	"missing",
+	"rootCause",
+]);
+
+/** Agents sometimes send several points as a list where one text is wanted. */
+const joinPlainText = (key: string, field: unknown) =>
+	PLAIN_TEXT_FIELDS.has(key) &&
+	Array.isArray(field) &&
+	field.length > 0 &&
+	field.every((entry) => typeof entry === "string")
+		? field.join("\n")
+		: field;
+
 function parseResult(
 	value: unknown,
 	flat: boolean,
@@ -93,7 +113,7 @@ function parseResult(
 		.map(([key, field]) => [
 			key,
 			normalizeResultField(
-				flat ? dropNestedNulls(field) : field,
+				joinPlainText(key, flat ? dropNestedNulls(field) : field),
 				own[key],
 				key,
 				ignored,

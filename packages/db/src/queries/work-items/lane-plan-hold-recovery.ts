@@ -142,6 +142,10 @@ export async function releaseOrphanedPlanHolds(
 	}));
 }
 
+/**
+ * An older runner held a Work whose earlier run left no final result: it
+ * failed, was rejected, or ended while its commit waits for a review.
+ */
 export async function releaseFailedResultHolds(
 	db: DbQueryClient,
 	now: string,
@@ -171,7 +175,13 @@ export async function releaseFailedResultHolds(
 					and(
 						eq(prior.orgId, items.orgId),
 						eq(prior.workItemId, items.id),
-						inArray(prior.outcome, ["failed", "rejected"]).inlineParams(),
+						or(
+							inArray(prior.outcome, ["failed", "rejected"]).inlineParams(),
+							and(
+								eq(prior.outcome, "cancelled").inlineParams(),
+								sql`${jsonRead(prior.metadata, ["tediCommit", "state"])} = 'needs_review'`,
+							),
+						),
 						eq(prior.attemptNumber, latestAttemptNumber),
 						sql`${jsonRead(prior.metadata, ["dispatchVersion"], "number")} = ${items.version} - 1`,
 						sql`${jsonRead(items.metadata, ["laneDispatch", "note"])} =
@@ -187,7 +197,7 @@ export async function releaseFailedResultHolds(
 		limit,
 		held,
 		() => ({
-			body: "Released the earlier-result hold because the Attempt failed or was rejected. The normal retry limit still applies.",
+			body: "Released the earlier-result hold because the Attempt failed, was rejected, or handed its commit to a review. The normal retry limit still applies.",
 		}),
 		{ carryRetryHistory: true },
 	);

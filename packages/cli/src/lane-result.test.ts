@@ -135,6 +135,27 @@ describe("structured lane results", () => {
 		expect(() => parseCodexLaneResult(reply)).toThrow("remaining");
 	});
 
+	it("joins a list of texts in a plain text field and keeps every other field strict", () => {
+		const parse = (fields: Record<string, unknown>) =>
+			parseLine(
+				JSON.stringify({ ...base, outcome: "landed_unverified", ...fields }),
+			);
+		expect(
+			parse({ unverified: ["The live page", "The speed"], note: ["One"] }),
+		).toMatchObject({
+			unverified: "The live page\nThe speed",
+			note: "One",
+		});
+		for (const fields of [
+			{ unverified: [] },
+			{ unverified: ["The live page", 3] },
+			{ unverified: "The live page", commitSha: [first] },
+			{ unverified: "The live page", outcomeText: [base.outcomeText] },
+			{ unverified: "The live page", outcome: ["landed_unverified"] },
+		])
+			expect(() => parse(fields)).toThrow();
+	});
+
 	it("round trips every outcome through the Codex output schema", () => {
 		const schema = z.fromJSONSchema(CodexLaneResultJsonSchema);
 		const results: LaneResult[] = [

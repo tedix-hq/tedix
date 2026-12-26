@@ -14,6 +14,7 @@ import { TurnEndFollowUpReadError } from "./lane-steps";
 import { readLaneReceipts } from "./lane-receipt-io";
 import {
 	MAX_FOLLOW_UP_TURNS,
+	MAX_CONNECTION_WAITS,
 	QUESTION_WAIT_MS,
 	QUESTION_WAIT_POLL_MS,
 	turnAwaitsAnswer,
@@ -92,6 +93,26 @@ export async function settleRun(
 	let exit: number;
 	let turnStopped: boolean;
 	let activePendingTurnEnd = pendingTurnEnd;
+	const connectionWaits = pendingTurnEnd?.connectionWaits ?? 0;
+	const deferTurnEnd = (
+		phase: "initial" | "follow_up",
+		delayMs: number,
+		wait: { retries: number; connectionWaits: number; lastError: string },
+	) => {
+		receipt.pendingTurnEnd = {
+			phase,
+			exit,
+			lastFile: last,
+			turnStopped,
+			followUpTurns: run.followUpTurns,
+			queuedSteps: steps.snapshot(),
+			...(run.stop ? { stop: run.stop } : {}),
+			failedAt: activePendingTurnEnd?.failedAt ?? new Date().toISOString(),
+			retryAt: Date.now() + delayMs,
+			...wait,
+		};
+		laneState.turnEndDeferred = true;
+	};
 	const finishTurnStepRead = async (
 		phase: "initial" | "follow_up",
 	): Promise<boolean> => {
@@ -108,25 +129,16 @@ export async function settleRun(
 			if (retries > MAX_TURN_END_READ_RETRIES) throw error;
 			const delayMs = runner.turnEndRetryDelayMs(retries);
 			const detail = error.message;
-			receipt.pendingTurnEnd = {
-				phase,
-				exit,
-				lastFile: last,
-				turnStopped,
-				followUpTurns: run.followUpTurns,
-				queuedSteps: steps.snapshot(),
-				...(run.stop ? { stop: run.stop } : {}),
-				failedAt: activePendingTurnEnd?.failedAt ?? new Date().toISOString(),
-				retryAt: Date.now() + delayMs,
+			deferTurnEnd(phase, delayMs, {
 				retries,
+				connectionWaits,
 				lastError: detail.slice(0, 600),
-			};
+			});
 			receipt.note =
 				`Turn completed; waiting to read follow-ups under Attempt ${receipt.attemptId} (retry ${retries}/${MAX_TURN_END_READ_RETRIES}): ${detail}`.slice(
 					0,
 					1800,
 				);
-			laneState.turnEndDeferred = true;
 			runner.log(
 				"turn-end-read-deferred",
 				item.id,
@@ -198,6 +210,37 @@ export async function settleRun(
 		message: turnMessage,
 	} = reader;
 	const landsSource = writesSource && !receipt.localBranchArtifact;
+	const turnSucceeded = () =>
+		exit === 0 &&
+		receipt.telemetry?.outcome === "succeeded" &&
+		!receipt.limitState?.reason;
+	const resultUnreadable = () => {
+		try {
+			return !readDeclaration(turnMessage(), () => {});
+		} catch {
+			return true;
+		}
+	};
+	// A CLI update restarts the connection a tedi works through, and often this
+	// runner too. The next turn then starts later, on this same Attempt.
+	const waitForConnection = (reason: string, waits: number) => {
+		const delayMs = runner.turnEndRetryDelayMs(waits);
+		deferTurnEnd("follow_up", delayMs, {
+			retries: 0,
+			connectionWaits: waits,
+			lastError: reason.slice(0, 600),
+		});
+		receipt.note =
+			`The next turn of Attempt ${receipt.attemptId} starts when the connection is back: ${reason}`.slice(
+				0,
+				1800,
+			);
+		runner.log(
+			"follow-up-waits",
+			item.id,
+			`${receipt.note} (wait ${waits}/${MAX_CONNECTION_WAITS}, next try in ${Math.round(delayMs / 1000)}s)`,
+		);
+	};
 	// Follow-ups run as further turns on this thread. A question in
 	// the final result ends this Attempt and waits for fresh admission.
 	while (
@@ -212,13 +255,10 @@ export async function settleRun(
 		let correction: string | undefined;
 		let conflictRecovery: string | undefined;
 		let publishRecovery: string | undefined;
+		// Saved only when the turn starts, so a turn that waits is asked for again.
+		let requested: Partial<typeof receipt> = {};
 		if (!batch.length) {
-			if (
-				exit !== 0 ||
-				receipt.telemetry?.outcome !== "succeeded" ||
-				receipt.limitState?.reason
-			)
-				break;
+			if (!turnSucceeded()) break;
 			let declaration: LaneResultDeclaration | undefined;
 			let validationError: string | undefined;
 			try {
@@ -240,23 +280,28 @@ export async function settleRun(
 					validationError ??
 					"The final answer is missing a TEDIX_LANE_RESULT line.";
 				correction = `${correctionReason} ${instruction} ${resultFormat}`;
-				receipt.resultCorrectionRequested = true;
-				if (localResearch)
-					receipt.answerBeforeResultCorrection = activityOutcomeText(
-						turnMessage(),
-					).slice(0, 1800);
-				runner.save(path, receipt);
+				requested = {
+					resultCorrectionRequested: true,
+					...(localResearch
+						? {
+								answerBeforeResultCorrection: activityOutcomeText(
+									turnMessage(),
+								).slice(0, 1800),
+							}
+						: {}),
+				};
 			} else {
 				const outputProblem = receipt.taskOutputCorrectionRequested
 					? undefined
 					: taskOutputProblem(taskContract, declaration);
 				if (outputProblem) {
 					correction = `${outputProblem} If the accepted outcome holds, send your result again with the correct taskOutput and do not repeat the work. If it does not hold, return outcome=incomplete with what remains. Never write a value that is not true to pass the check. ${resultFormat}`;
-					receipt.taskOutputCorrectionRequested = true;
-					receipt.answerBeforeResultCorrection ??= activityOutcomeText(
-						turnMessage(),
-					).slice(0, 1800);
-					runner.save(path, receipt);
+					requested = {
+						taskOutputCorrectionRequested: true,
+						answerBeforeResultCorrection:
+							receipt.answerBeforeResultCorrection ??
+							activityOutcomeText(turnMessage()).slice(0, 1800),
+					};
 				} else if (!landsSource || declaration.workItemId !== item.id) break;
 				else if (
 					executorTraits.machineWorkspace &&
@@ -286,12 +331,27 @@ export async function settleRun(
 						"The push was refused because this change conflicts with origin/main. Fetch origin/main, rebase your existing commits onto it, resolve the conflicts while preserving both changes, run the focused checks, and run bun run push again. If the push is refused, report its current one-sentence reason as remaining in your incomplete result.";
 			}
 		}
-		if (conflictRecovery) {
-			receipt.pushConflictFollowUps = (receipt.pushConflictFollowUps ?? 0) + 1;
-			runner.save(path, receipt);
+		if (conflictRecovery)
+			requested.pushConflictFollowUps =
+				(receipt.pushConflictFollowUps ?? 0) + 1;
+		if (publishRecovery)
+			requested.publishFollowUps = (receipt.publishFollowUps ?? 0) + 1;
+		const connection = executorTraits.remoteTurn
+			? runner.offers.tediStatus()
+			: undefined;
+		if (
+			connection?.available === false &&
+			connectionWaits < MAX_CONNECTION_WAITS
+		) {
+			// Tedix sends the messages of this batch again until they are applied.
+			waitForConnection(
+				connection.reason ?? "The connection is not serving",
+				connectionWaits + 1,
+			);
+			return;
 		}
-		if (publishRecovery) {
-			receipt.publishFollowUps = (receipt.publishFollowUps ?? 0) + 1;
+		if (Object.keys(requested).length) {
+			Object.assign(receipt, requested);
 			runner.save(path, receipt);
 		}
 		run.followUpTurns++;
@@ -338,6 +398,23 @@ export async function settleRun(
 		// A turn that never started leaves its follow-ups unapplied.
 		run.launching = undefined;
 		if (!(await finishTurnStepRead("follow_up"))) return;
+	}
+	const ended = () =>
+		!!run.stop || !!receipt.approvalWait || !!receipt.interrupted;
+	if (
+		executorTraits.remoteTurn &&
+		runner.stopping &&
+		!ended() &&
+		turnSucceeded() &&
+		!receipt.resultCorrectionRequested &&
+		run.followUpTurns < MAX_FOLLOW_UP_TURNS &&
+		resultUnreadable()
+	) {
+		waitForConnection(
+			"This runner is restarting",
+			Math.max(connectionWaits, 1),
+		);
+		return;
 	}
 	// Retain the terminal result through cleanup and accounting: either
 	// can save a receipt before the settlement continuation is durable.
@@ -414,5 +491,24 @@ export async function settleRun(
 		syncLeaseCost();
 		runner.save(path, receipt);
 	}
+	// Without a readable result nobody knows what the tedi meant to publish, but
+	// its finished commits are not lost: another agent reviews them first.
+	if (
+		landsSource &&
+		executorTraits.machineWorkspace &&
+		!receipt.reviewsTediCommit &&
+		!ended() &&
+		(turnSucceeded() || receipt.resultCorrectionRequested) &&
+		resultUnreadable()
+	)
+		await runner.publishForTedi(receipt, path, {
+			machine: machineName,
+			risk: item.riskLevel,
+			reviewFirst:
+				workNeedsPublishReview(item) ??
+				"its run ended without a readable result",
+			waiting: canStartTurn,
+			stopped: () => !!run.stop,
+		});
 	mapRunOutcome(runner, laneState, input, reader, { exit, last, landsSource });
 }

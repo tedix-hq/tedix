@@ -71,8 +71,9 @@ export function leaseMayBeLive(attempt: unknown): boolean {
 
 /**
  * A cancelled Attempt that carries no verdict on the Work: the agent declared
- * a wait, or the runner cancelled it before the agent turn started (a runner
- * stop, or a Work revision landing during start). Only the wait this receipt
+ * a wait, the runner cancelled it before the agent turn started (a runner
+ * stop, or a Work revision landing during start), or its commit went to a
+ * review, which holds the Work back itself until it ends. Only the wait this receipt
  * still holds open keeps the revision parked; a person's or the agent's own
  * cancellation carries neither marker and stays a recorded result.
  */
@@ -91,6 +92,8 @@ export function cancelledWithoutVerdict(
 	if (attempt.outcome === "waiting_on_user") return true;
 	if (attempt.outcome !== "cancelled") return false;
 	if (attempt.metadata?.agentTurnStarted === false) return true;
+	const commit = attempt.metadata?.tediCommit;
+	if (isRecord(commit) && commit.state === "needs_review") return true;
 	const result = attempt.metadata?.laneResult;
 	if (!isRecord(result)) return false;
 	if (result.outcome === "deferred" || result.outcome === "blocked")

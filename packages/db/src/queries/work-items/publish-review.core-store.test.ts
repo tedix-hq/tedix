@@ -19,6 +19,7 @@ import { completeCheckedWork } from "./landed-work-close";
 import { openOwedPublishedChecks } from "./owed-published-checks";
 import { completeLandedWork } from "./production-verification-closeout";
 import { cancelWorkItem } from "./work-item-cancel";
+import { listWorkItemsPage } from "./work-item-lists";
 import { getWorkItemById } from "./work-item-reads";
 
 const sha = (digit: string) => digit.repeat(40);
@@ -213,6 +214,19 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		return answer.rejection?.reason;
 	};
 
+	/** Whether the list a runner starts Work from holds this Work now. */
+	const offered = async (workItemId: string) => {
+		const page = await listWorkItemsPage(db, {
+			orgId: "org",
+			executorType: "external_agent",
+			executor: "tedi",
+			dispatchReadyOnly: true,
+			limit: 100,
+			now: now(),
+		});
+		return page.data.some((row) => row.id === workItemId);
+	};
+
 	it("holds the Work for one review, returns its findings, then continues after publication", async () => {
 		const id = crypto.randomUUID();
 		await seedTediWork(id, { riskLevel: "medium" });
@@ -244,6 +258,13 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 				),
 		).toEqual([{ type: "blocks" }]);
 		expect(await refusal(id, "ada")).toContain(`Work ${review!.id}`);
+		expect(await offered(id)).toBe(false);
+		// The runner tells by this that the cancelled run is no final result.
+		expect(first.attempt).toMatchObject({
+			outcome: "cancelled",
+			metadata: { tediCommit: { state: "needs_review" } },
+		});
+		const { version } = await work(id);
 		for (const tedi of ["ada", "ben"] as const)
 			expect(await refusal(review!.id, tedi)).toContain("cannot publish");
 		expect(await refusal(review!.id, "reviewer")).toBeUndefined();
@@ -270,8 +291,11 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		expect(reason).toContain(sha("a"));
 		expect(await refusal(id, "ada")).toBeUndefined();
 		expect(await refusal(id, "ben")).toContain("the tedi that wrote");
+		expect(back.version).toBe(version);
+		expect(await offered(id)).toBe(true);
 
 		await run(id, "ada", needsReview(sha("b")));
+		expect(await offered(id)).toBe(false);
 		const reviews = await steps(id, "publish");
 		expect(reviews).toHaveLength(2);
 		const [second] = reviews.filter((row) => row.disposition === "accepted");
@@ -283,6 +307,8 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		});
 		expect(ready.metadata).not.toHaveProperty("handInFeedback");
 		expect(await refusal(id, "ada")).toBeUndefined();
+		expect(ready.version).toBe(version);
+		expect(await offered(id)).toBe(true);
 		// Reviewed before publication, so nothing asks for a second look.
 		const done = await run(id, "ada", landed(sha("c")));
 		expect(done.workItem.disposition).toBe("completed");

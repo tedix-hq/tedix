@@ -3,7 +3,10 @@ import type { DispatchItem } from "./lane-dispatch-projection";
 import { requestedRun } from "./lane-dispatch-calls";
 import { reapLaneProcess } from "./lane-process-recovery";
 import { alive } from "./lane-processes";
-import { MAX_TURN_END_READ_RETRIES } from "./lane-receipt-schema";
+import {
+	MAX_CONNECTION_WAITS,
+	MAX_TURN_END_READ_RETRIES,
+} from "./lane-receipt-schema";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
 import type { LaneRecoveryHost } from "./lane-recovery-host";
 import { receiptSessionExecutor } from "./lane-retry-state";
@@ -144,7 +147,9 @@ export function recoverPendingTurnEnd(
 	host.log(
 		"turn-end-read-recovery",
 		row.itemId,
-		`Retrying turn-end follow-up read for ${row.session} under Attempt ${row.attemptId} (retry ${row.pendingTurnEnd?.retries ?? 1}/${MAX_TURN_END_READ_RETRIES})`,
+		row.pendingTurnEnd?.connectionWaits && !row.pendingTurnEnd.retries
+			? `Trying the next turn of ${row.session} again under Attempt ${row.attemptId} (wait ${row.pendingTurnEnd.connectionWaits}/${MAX_CONNECTION_WAITS})`
+			: `Retrying turn-end follow-up read for ${row.session} under Attempt ${row.attemptId} (retry ${row.pendingTurnEnd?.retries ?? 1}/${MAX_TURN_END_READ_RETRIES})`,
 	);
 	const task = host
 		.call<{ workItem?: DispatchItem }>([
