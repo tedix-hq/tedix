@@ -9,6 +9,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
+	findFileOrganization,
 	CHANGED_TABLES,
 	cleanupGroups,
 	compareOriginals,
@@ -222,6 +223,12 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	await db.run(
 		sql`INSERT INTO organizations (id, name, slug) VALUES ('org_a', 'A', 'a')`,
 	);
+	for (const [key, owner] of [
+		["skill_other/bodies/1", "org_a"],
+		["orgs/org_a/tedis/x/log.txt", "org_a"],
+		["nobody/log.txt", null],
+	] as const)
+		expect(await findFileOrganization(pg.db, key)).toBe(owner);
 	// From here the store's own guards apply, as they do in production.
 	await db.run(sql`SET session_replication_role = origin`);
 	for (const store of stores)

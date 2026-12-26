@@ -1,3 +1,4 @@
+import { cleanSavedText } from "@tedix/api-contract/utils/withhold-quoting-rows";
 import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
 import {
 	listOsGadgetExecutionBodiesToOffload,
@@ -33,16 +34,27 @@ export async function storeGadgetExecutionBody(
 	await bucket.put(key, compressed);
 	const pointer = { bodyR2Key: key, bodyBytes: bytes.byteLength };
 	// Verify stored bytes before the conditional D1 update clears either field.
-	const verified = await readGadgetExecutionBody(
-		{ ...row, ...pointer },
-		bucket,
-	);
+	const verified = await readStoredBody({ ...row, ...pointer }, bucket);
 	if (verified.input !== row.input || verified.output !== row.output)
 		throw new Error("Gadget body read-back mismatch");
 	return pointer;
 }
 
+/** The body for readers. The file stays as saved: its name is its checksum. */
 export async function readGadgetExecutionBody<T extends BodyRow>(
+	row: T,
+	bucket: OutputBodyBucket | undefined,
+): Promise<T> {
+	const stored = await readStoredBody(row, bucket);
+	const clean = (text: string | null) => text && cleanSavedText(text);
+	return {
+		...stored,
+		input: clean(stored.input),
+		output: clean(stored.output),
+	};
+}
+
+async function readStoredBody<T extends BodyRow>(
 	row: T,
 	bucket: OutputBodyBucket | undefined,
 ): Promise<T> {

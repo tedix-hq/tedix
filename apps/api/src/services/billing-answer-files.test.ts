@@ -1,6 +1,12 @@
-import { expect, it } from "vite-plus/test";
+import { keepOriginal } from "@tedix/db/queries/billing-figure-withholding";
+import { expect, it, vi } from "vite-plus/test";
 import { countFiles, readFilePart } from "./billing-answer-files";
 import type { ProductionReportRunInput } from "./production-reports-types";
+
+vi.mock("@tedix/db/queries/billing-figure-withholding", () => ({
+	keepOriginal: vi.fn(),
+	findFileOrganization: async () => "org_a",
+}));
 
 it("reads every saved text file once, over several pages and calls", async () => {
 	const files = new Map(
@@ -26,7 +32,7 @@ it("reads every saved text file once, over several pages and calls", async () =>
 		},
 		get: async (key: string) => {
 			read++;
-			return { text: async () => files.get(key) };
+			return { size: 10, text: async () => files.get(key) };
 		},
 	};
 	const totals: Record<string, number> = {};
@@ -75,5 +81,72 @@ it("reads every saved text file once, over several pages and calls", async () =>
 	);
 	expect(later.rows).toEqual([
 		{ store: "files R2_BUCKET", table: "evidence", filesRead: 1, rows: 1 },
+	]);
+});
+
+it("takes quoted answers out of files, but not out of those read by checksum", async () => {
+	const quote = "get_org_usage returned 4177 credits.";
+	const log = [{ text: "Hello" }, { text: quote, id: 7 }]
+		.map((line) => JSON.stringify(line))
+		.join("\n");
+	const zipped = new Uint8Array(
+		await new Response(
+			new Blob([JSON.stringify({ body: quote })])
+				.stream()
+				.pipeThrough(new CompressionStream("gzip")),
+		).arrayBuffer(),
+	);
+	const files = new Map<string, string | Uint8Array>([
+		["agent-session-events/v1/a.json.gz", zipped],
+		["tedi_a/harness/runs/1/events.jsonl", log],
+		["zz/other.md", quote],
+	]);
+	const bucket = {
+		list: async () => ({
+			objects: [...files.keys()].map((key) => ({ key, uploaded: new Date() })),
+			truncated: false,
+		}),
+		get: async (key: string) => {
+			const saved = files.get(key)!;
+			return {
+				size: saved.length,
+				uploaded: new Date(),
+				body: new Blob([saved as BlobPart]).stream(),
+				text: async () => saved,
+			};
+		},
+		put: async (key: string, text: string) => files.set(key, text),
+	};
+	const count = async (range: string) =>
+		(
+			await countFiles(
+				{
+					context: { env: { R2_BUCKET: bucket } },
+					deadline: Date.now() + 10_000,
+				} as unknown as ProductionReportRunInput,
+				range,
+				(_name, keys) => readFilePart(bucket as unknown as R2Bucket, keys),
+			)
+		).rows
+			.map(({ table, quoting, cleaned }) => ({ table, quoting, cleaned }))
+			.sort((a, b) => String(a.table).localeCompare(String(b.table)));
+	expect(await count("R2_BUCKET -t")).toEqual([
+		{ table: "agent-session-events", quoting: 1, cleaned: undefined },
+	]);
+	expect(await count("R2_BUCKET -")).toEqual([
+		{ table: "agent-session-events", quoting: 1, cleaned: undefined },
+		{ table: "by owner", quoting: 1, cleaned: undefined },
+		{ table: "recorded agent runs", quoting: 1, cleaned: 1 },
+	]);
+	expect(files.get("tedi_a/harness/runs/1/events.jsonl")).toBe(
+		'{"text":"Hello"}\n{"text":"get_org_usage returned [see /usage].","id":7}',
+	);
+	expect(files.get("agent-session-events/v1/a.json.gz")).toBe(zipped);
+	expect(vi.mocked(keepOriginal).mock.calls.map(([, kept]) => kept)).toEqual([
+		expect.objectContaining({
+			key: "tedi_a/harness/runs/1/events.jsonl",
+			organizationId: "org_a",
+			record: { text: log },
+		}),
 	]);
 });

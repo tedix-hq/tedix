@@ -11,6 +11,7 @@ import {
 	type EvictedKernelToolResult,
 } from "@tedix/db/queries/kernel-tool-results";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { cleanSavedText } from "@tedix/api-contract/utils/withhold-quoting-rows";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const KERNEL_TOOL_RESULT_PREFIX = "home-tool-results/";
@@ -229,11 +230,18 @@ export async function readKernelToolResult(input: {
 		(await sha256Hex(bytes)) !== row.sha256
 	)
 		throw new Error("Retained tool result integrity check failed");
+	const saved = new TextDecoder("utf-8", {
+		fatal: true,
+		ignoreBOM: false,
+	}).decode(bytes);
+	// The file stays as saved, because its checksum is compared.
+	const text = cleanSavedText(saved);
 	return {
-		text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
-			bytes,
-		),
-		byteSize: bytes.byteLength,
+		text,
+		byteSize:
+			text === saved
+				? bytes.byteLength
+				: new TextEncoder().encode(text).byteLength,
 	};
 }
 

@@ -12,6 +12,7 @@ import {
 	addRows,
 	type CensusState,
 	type CensusTrack,
+	FILES_TRACK,
 } from "./billing-answer-census-state";
 import {
 	countBillingReadsPage,
@@ -25,8 +26,11 @@ const RETRY_MS = 5_000;
 const LONGEST_RETRY = 6;
 const pause = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
-/** Tracks read at the same time. */
+/** Tracks read at the same time: databases and objects, and ranges of files. */
 const CONCURRENCY = 5;
+const FILE_CONCURRENCY = 10;
+/** `files <store>` of a track `files <store> <range>`. */
+const fileStoreOf = (track: string) => track.split(" ", 2).join(" ");
 
 const NEW_TRACK: CensusTrack = { cursor: null, failures: 0, done: false };
 
@@ -44,7 +48,7 @@ export async function runCensus(
 	const { first, last } = countTracks(context);
 	const open = (names: readonly string[]) =>
 		names.filter((name) => !state.tracks[name]?.done);
-	const readAll = async (names: readonly string[]) => {
+	const readAll = async (names: readonly string[], concurrency: number) => {
 		const queue = open(names);
 		const worker = async () => {
 			for (
@@ -63,10 +67,17 @@ export async function runCensus(
 				queue.push(name);
 			}
 		};
-		await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+		await Promise.all(Array.from({ length: concurrency }, worker));
 	};
-	await readAll(first);
-	if (!open(first).length) await readAll(last);
+	const ofFiles = (name: string) => name.startsWith(FILES_TRACK);
+	await Promise.all([
+		readAll(
+			first.filter((name) => !ofFiles(name)),
+			CONCURRENCY,
+		),
+		readAll(first.filter(ofFiles), FILE_CONCURRENCY),
+	]);
+	if (!open(first).length) await readAll(last, CONCURRENCY);
 	if (!open([...first, ...last]).length) {
 		state.finishedAt = new Date().toISOString();
 		await saved();
@@ -107,7 +118,7 @@ async function readPage(
 					conversationId: chat.slice(at + 1),
 				};
 			}),
-			state.filesSince[name],
+			state.filesSince[fileStoreOf(name)],
 		);
 		state.tracks[name] = {
 			cursor: page.nextCursor,

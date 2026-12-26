@@ -1,3 +1,5 @@
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 import type {
@@ -54,7 +56,10 @@ export function agentSessionEventBodies(
 				(body.activity !== null && typeof body.activity !== "string")
 			)
 				throw new Error("Invalid session event body");
-			return body;
+			// The file stays as saved; its name is the checksum of its text.
+			return withoutQuotedAnswers(
+				body as unknown as JsonValue,
+			) as unknown as AgentSessionEventBody;
 		},
 	};
 }

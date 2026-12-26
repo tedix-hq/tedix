@@ -44,6 +44,27 @@ function unsigned(before: JsonValue, after: JsonValue): JsonValue {
 const withoutQuotes = (value: JsonValue) =>
 	unsigned(value, withoutQuotedAnswers(value));
 
+const isJson = (text: string) => {
+	try {
+		JSON.parse(text);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/** A saved file without quoted answers: one text, one JSON value, or JSON lines. */
+export function cleanSavedText(saved: string): string {
+	const lines = saved.split("\n");
+	if (
+		!/^\s*[[{]/.test(saved) ||
+		isJson(saved) ||
+		!lines.every((line) => !line.trim() || isJson(line))
+	)
+		return cleanColumn(saved);
+	return lines.map(cleanColumn).join("\n");
+}
+
 /** A saved column without quoted answers, in the form it was saved in. */
 function cleanColumn(saved: string): string {
 	if (/^\s*[[{]/.test(saved))

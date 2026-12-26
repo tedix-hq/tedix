@@ -3,7 +3,7 @@ import type { ProductionReportRow } from "@tedix/api-contract/schemas/production
 import * as z from "zod";
 
 /** Raise the number to count again. */
-export const CENSUS_CHECKPOINT = "billing-answer-census:pass-2";
+export const CENSUS_CHECKPOINT = "billing-answer-census:pass-3";
 
 const TrackSchema = z.object({
 	cursor: z.string().nullable(),
@@ -44,7 +44,7 @@ export const FILES_TRACK = "files ";
 /**
  * The count after a finished one. Every file was read then, which takes over
  * an hour, so only files saved since are read again; the others keep their
- * numbers, and a file replaced since counts again. A store with a file that could not be read starts over.
+ * numbers. A cleaned file was saved again and is read again. A store with a file that could not be read starts over.
  */
 export function nextCensusState(done: CensusState, now: Date): CensusState {
 	const next = firstCensusState(now, true);
@@ -57,7 +57,13 @@ export function nextCensusState(done: CensusState, now: Date): CensusState {
 	);
 	for (const [key, counts] of files) {
 		if (failed.has(storeOf(key))) continue;
-		next.totals[key] = counts;
+		const { cleaned = 0, ...rest } = counts;
+		next.totals[key] = {
+			...rest,
+			filesRead: (rest.filesRead ?? 0) - cleaned,
+			rows: (rest.rows ?? 0) - cleaned,
+			quoting: (rest.quoting ?? 0) - cleaned,
+		};
 		next.filesSince[storeOf(key)] = done.startedAt;
 	}
 	return next;
@@ -75,6 +81,7 @@ const COUNTS = [
 	"failed",
 	"skipped",
 	"filesRead",
+	"packed",
 	"storesRead",
 	"storesRemoved",
 	"storesUnavailable",

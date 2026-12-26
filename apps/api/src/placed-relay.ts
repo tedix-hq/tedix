@@ -105,18 +105,13 @@ export function identityRoutingDirectoryWriter(
  */
 export const placedFileReader =
 	(env: CloudflareEnv): ReadPart =>
-	async (bucket, keys, at) => {
+	async (bucket, keys, slot) => {
 		const { exports } = await import("cloudflare:workers");
 		const namespace = exports.PlacedJobRunner;
 		return durableObjectNamespace(namespace, env)
-			.get(
-				durableObjectIdFromName(
-					namespace,
-					env,
-					`billing-files:${bucket}:${at}`,
-				),
-				{ locationHint: PLACED_JOB_LOCATION },
-			)
+			.get(durableObjectIdFromName(namespace, env, `billing-files:${slot}`), {
+				locationHint: PLACED_JOB_LOCATION,
+			})
 			.countBillingFiles(bucket, keys);
 	};
 

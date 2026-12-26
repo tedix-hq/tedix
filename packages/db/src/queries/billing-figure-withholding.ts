@@ -1196,6 +1196,20 @@ export async function keepOriginal(
 		.onConflictDoNothing({ target: withheldRecords.id });
 }
 
+/** Whose file this is: its name holds the organization, agent or skill run. */
+export async function findFileOrganization(
+	db: DbQueryClient,
+	key: string,
+): Promise<string | null> {
+	const names = key.split("/").slice(0, -1);
+	const [owner] = (await db.all(sql`
+		SELECT id AS organization_id FROM organizations WHERE ${anyOf("id", names)}
+		UNION ALL SELECT organization_id FROM tedis WHERE ${anyOf("id", names)}
+		UNION ALL SELECT organization_id FROM skill_runs WHERE ${anyOf("id", names)}
+		LIMIT 1`)) as Array<{ organization_id: string }>;
+	return owner?.organization_id ?? null;
+}
+
 /** Keeps a file revision's original body before its store points elsewhere. */
 export const keepFileRevision = (
 	db: DbQueryClient,

@@ -27,7 +27,7 @@ import {
 	FILES_TRACK,
 	parseCensusState,
 } from "./billing-answer-census-state";
-import { countFiles, countGraph, FILE_BUCKETS } from "./billing-answer-files";
+import { countFiles, countGraph, FILE_RANGES } from "./billing-answer-files";
 import { countSites } from "./billing-answer-sites";
 import {
 	BILLING_READ_STORES,
@@ -286,7 +286,7 @@ export const countTracks = (context: ProductionReportRunInput["context"]) => ({
 		"core",
 		...listLogStoreNames(context.db).map((name) => LOGS_TRACK + name),
 		"archive",
-		...FILE_BUCKETS.map((name) => FILES_TRACK + name),
+		...FILE_RANGES.map((range) => FILES_TRACK + range),
 	],
 	last: ["chats"],
 });

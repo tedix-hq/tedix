@@ -1,14 +1,20 @@
 /**
  * Counts saved files and knowledge graph records that name a billing read, for
- * the count of every store (Work bb615848). No name or text of one is reported.
+ * the count of every store (Work bb615848), and takes quoted answers out. No
+ * name or text of one is reported.
  */
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
+import { cleanSavedText } from "@tedix/api-contract/utils/withhold-quoting-rows";
 import { namesBillingRead } from "@tedix/api-contract/utils/withheld-billing";
-import { keepOriginal } from "@tedix/db/queries/billing-figure-withholding";
+import {
+	findFileOrganization,
+	keepOriginal,
+} from "@tedix/db/queries/billing-figure-withholding";
 import { runCypherWithParams } from "../integrations/graph-db/client";
 import { placedFileReader } from "../placed-relay";
+import type { BaseContext } from "../rpc/context";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
 export const FILE_BUCKETS = [
@@ -20,10 +26,10 @@ export const FILE_BUCKETS = [
 export type FileBucket = (typeof FILE_BUCKETS)[number];
 const LISTED_FILES = 1_000;
 /** A listed page is read in parts of this size, each by a job runner. */
-const PART_FILES = 50;
+const PART_FILES = 100;
 /** One job opens six connections at a time, whatever it asks for. */
 const FILE_READS = 6;
-/** Larger text is not read; it is counted as skipped. */
+/** Of a larger file only is known whether it names a read. */
 const FILE_BYTES = 4 * 1024 * 1024;
 const FILE_RESERVE_MS = 3_000;
 /** The archived event tables have their own count. */
@@ -31,8 +37,32 @@ const NOT_TEXT =
 	/\.(?:parquet|png|jpe?g|gif|webp|avif|ico|svg|mp[34]|m4a|wav|webm|mov|woff2?|ttf|wasm|onnx)$/i;
 const NOT_TEXT_TYPE = /^(?:image|audio|video|font)\//;
 
+/** Stores are read in these ranges of names, side by side. */
+const BOUNDS = ["", "2", "4", "6", "8", "a", "c", "e", "g", "p", ""];
+/** `<store> <from>-<to>` for each range. */
+export const FILE_RANGES = FILE_BUCKETS.flatMap((bucket) =>
+	bucket === "CONTENT_CMS_BUCKET"
+		? [`${bucket} -`]
+		: BOUNDS.slice(1).map((to, at) => `${bucket} ${BOUNDS[at]}-${to}`),
+);
+
+/**
+ * Files that readers open as saved, so quoted answers leave the file itself.
+ * Others are only read with a checksum of their bytes: there the reader takes
+ * the answers out (session logs, app results, Home results), or nobody is
+ * served the file.
+ */
+const CLEANED_KINDS: readonly (readonly [string, RegExp])[] = [
+	["agent files", /^[^/]+\/artifacts\//],
+	["recorded agent runs", /^(?:kernel\/)?[^/]+\/harness\//],
+	["skill run results", /^[^/]+\/bodies\//],
+	["workspace-files", /^workspace-files\//],
+];
+
 /** Folders the code names, never one that a person or agent named. */
 const folder = (key: string) => {
+	const kind = CLEANED_KINDS.find(([, pattern]) => pattern.test(key));
+	if (kind) return kind[0];
 	const [first = ""] = key.split("/");
 	return key.includes("/") && /^[a-z][a-z-]{2,30}$/.test(first)
 		? first
@@ -40,7 +70,13 @@ const folder = (key: string) => {
 };
 
 /** Counts per folder and column. No name or text of a file is in it. */
-export type FileCounts = Record<string, Record<string, number>>;
+type FileCounts = Record<string, Record<string, number>>;
+
+/** What part of a page holds, and which of its files quote an answer. */
+export interface FilePart {
+	counts: FileCounts;
+	quoting: string[];
+}
 
 function addCounts(total: FileCounts, more: FileCounts): void {
 	for (const [table, counts] of Object.entries(more)) {
@@ -50,50 +86,138 @@ function addCounts(total: FileCounts, more: FileCounts): void {
 	}
 }
 
+const isPacked = (text: string) => text.slice(0, 1_000).includes("\0");
+
+/** Whether a long text names a read; it is never held as a whole. */
+async function scan(
+	stream: ReadableStream<Uint8Array>,
+): Promise<"packed" | "named" | "read"> {
+	const decoder = new TextDecoder();
+	let tail = "";
+	let first = true;
+	// Leaving the loop early also ends the download.
+	for await (const chunk of stream) {
+		const text = tail + decoder.decode(chunk, { stream: true });
+		if (first && isPacked(text)) return "packed";
+		first = false;
+		if (namesBillingRead(text)) return "named";
+		tail = text.slice(-100);
+	}
+	return "read";
+}
+
+/** What a file is, with its text when it names a read. */
+async function readFile(
+	bucket: Pick<R2Bucket, "get">,
+	key: string,
+): Promise<{ is: "packed" | "read" | "named" | "large"; text?: string }> {
+	const file = await bucket.get(key);
+	// Deleted since it was listed.
+	if (!file) return { is: "read" };
+	const zipped =
+		key.endsWith(".gz") || file.httpMetadata?.contentEncoding === "gzip";
+	const large = file.size > FILE_BYTES;
+	if (!zipped && !large) {
+		const text = await file.text();
+		if (isPacked(text)) return { is: "packed" };
+		return namesBillingRead(text) ? { is: "named", text } : { is: "read" };
+	}
+	const plain = (body: R2ObjectBody["body"]) =>
+		zipped
+			? body.pipeThrough(new DecompressionStream("gzip"))
+			: (body as ReadableStream<Uint8Array>);
+	const is = await scan(plain(file.body));
+	if (is !== "named") return { is };
+	const again = large ? null : await bucket.get(key);
+	return again
+		? { is, text: await new Response(plain(again.body)).text() }
+		: { is: "large" };
+}
+
 /** What these files hold, for one part of a page. */
 export async function readFilePart(
 	bucket: Pick<R2Bucket, "get">,
 	keys: readonly string[],
-): Promise<FileCounts> {
-	const counts: FileCounts = {};
+): Promise<FilePart> {
+	const part: FilePart = { counts: {}, quoting: [] };
 	const queue = [...keys];
 	const reader = async () => {
 		for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
 			const table = folder(key);
 			const add = (column: string) =>
-				addCounts(counts, { [table]: { [column]: 1 } });
-			const text = await bucket
-				.get(key)
-				.then((file) => file?.text())
-				.catch(() => null);
-			if (text === null) {
+				addCounts(part.counts, { [table]: { [column]: 1 } });
+			const file = await readFile(bucket, key).catch(() => null);
+			if (!file) {
 				add("failed");
 				continue;
 			}
-			add("filesRead");
-			if (!text || !namesBillingRead(text)) continue;
-			add("rows");
-			if (withoutQuotedAnswers(text) !== text) add("quoting");
+			add(file.is === "packed" ? "packed" : "filesRead");
+			if (file.is === "large") add("skipped");
+			if (file.is === "large" || file.text !== undefined) add("rows");
+			if (file.text === undefined || cleanSavedText(file.text) === file.text)
+				continue;
+			add("quoting");
+			part.quoting.push(key);
 		}
 	};
 	await Promise.all(Array.from({ length: FILE_READS }, reader));
-	return counts;
+	return part;
 }
 
 export type ReadPart = (
 	name: FileBucket,
 	keys: string[],
-	/** Which part of the page this is. */
-	at: number,
-) => Promise<FileCounts>;
+	/** Which part of which range this is. */
+	slot: string,
+) => Promise<FilePart>;
+
+/** Takes the quoted answers out of a file; the main database keeps its text. */
+async function cleanFile(
+	db: BaseContext["db"],
+	name: FileBucket,
+	bucket: R2Bucket,
+	key: string,
+): Promise<boolean> {
+	if (!CLEANED_KINDS.some(([, pattern]) => pattern.test(key))) return false;
+	const [file, organizationId] = await Promise.all([
+		bucket.get(key),
+		findFileOrganization(db, key),
+	]);
+	if (!file || !organizationId) return false;
+	const text = await file.text();
+	const next = cleanSavedText(text);
+	if (next === text) return false;
+	const { httpMetadata, customMetadata, uploaded, etag } = file;
+	await keepOriginal(
+		db,
+		{
+			source: `saved files ${name}`,
+			key,
+			organizationId,
+			record: { text },
+			sourceCreatedAt: uploaded.toISOString(),
+		},
+		new Date(),
+	);
+	// Saved over in between: the next count reads it again.
+	return Boolean(
+		await bucket.put(key, next, {
+			httpMetadata,
+			customMetadata,
+			onlyIf: { etagMatches: etag },
+		}),
+	);
+}
 
 export async function countFiles(
 	input: ProductionReportRunInput,
-	name: string,
+	range: string,
 	readPart: ReadPart = placedFileReader(input.context.env),
 	/** Files saved before this day and time were read by an earlier count. */
 	since?: string,
 ) {
+	const [name = "", bounds = "-"] = range.split(" ");
+	const [start = "", end = ""] = bounds.split("-");
 	const bucketName = FILE_BUCKETS.find((bucket) => bucket === name);
 	const bucket =
 		bucketName &&
@@ -108,32 +232,35 @@ export async function countFiles(
 		};
 	const from = since ? Date.parse(since) : 0;
 	const total: FileCounts = {};
-	let cursor: string | null = input.cursor ?? "";
+	let cursor: string | null = input.cursor ?? start;
 	while (cursor !== null && input.deadline - Date.now() > FILE_RESERVE_MS) {
 		const { objects, truncated }: R2Objects = await bucket.list({
 			limit: LISTED_FILES,
 			startAfter: cursor,
 			include: ["httpMetadata"],
 		});
-		const keys: string[] = [];
-		for (const { key, size, uploaded, httpMetadata } of objects) {
-			if (
-				uploaded.getTime() < from ||
-				NOT_TEXT.test(key) ||
-				NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
-			)
-				continue;
-			if (size > FILE_BYTES)
-				addCounts(total, { [folder(key)]: { skipped: 1 } });
-			else keys.push(key);
-		}
+		const inRange = end ? objects.filter(({ key }) => key < end) : objects;
+		const keys = inRange.flatMap(({ key, uploaded, httpMetadata }) =>
+			uploaded.getTime() < from ||
+			NOT_TEXT.test(key) ||
+			NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
+				? []
+				: [key],
+		);
 		const parts: string[][] = [];
 		while (keys.length) parts.push(keys.splice(0, PART_FILES));
-		for (const counts of await Promise.all(
-			parts.map((part, at) => readPart(bucketName, part, at)),
-		))
+		for (const { counts, quoting } of await Promise.all(
+			parts.map((part, at) => readPart(bucketName, part, `${range}:${at}`)),
+		)) {
 			addCounts(total, counts);
-		cursor = truncated ? (objects.at(-1)?.key ?? null) : null;
+			for (const key of quoting)
+				if (await cleanFile(input.context.db, bucketName, bucket, key))
+					addCounts(total, { [folder(key)]: { cleaned: 1 } });
+		}
+		cursor =
+			truncated && inRange.length === objects.length
+				? (objects.at(-1)?.key ?? null)
+				: null;
 	}
 	return {
 		rows: Object.entries(total).map(([table, counts]): ProductionReportRow => ({
@@ -194,7 +321,7 @@ export async function countGraph({
 			await keepOriginal(
 				context.db,
 				{
-					source: `graph:${kind} ${label}`,
+					source: `graph ${kind} ${label}`,
 					key: record.id ?? String(id),
 					organizationId: record.orgId,
 					record,
