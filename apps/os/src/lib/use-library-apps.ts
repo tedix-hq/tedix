@@ -15,7 +15,7 @@ export function useLibraryApps() {
 	});
 	return {
 		items: lists.flatMap((list, index) =>
-			(list.data?.items ?? []).map((gadget) => ({
+			(list.isSuccess ? list.data.items : []).map((gadget) => ({
 				gadget,
 				workspace: (workspaces.data?.items ?? [])[index]!,
 				scope:
@@ -38,8 +38,8 @@ export function useLibraryApps() {
 		),
 		retry: () => {
 			void workspaces.refetch();
-			void profile.refetch();
-			for (const list of lists) void list.refetch();
+			if (profile.isError) void profile.refetch();
+			for (const list of lists) if (list.isError) void list.refetch();
 		},
 	};
 }

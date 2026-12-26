@@ -369,7 +369,14 @@ export function OutputsPage() {
 				}
 			>
 				{(kind === "all" || kind === "app") && apps.failed && (
-					<LoadError title="Apps are unavailable" onRetry={apps.retry} />
+					<LoadError
+						title={
+							apps.items.length
+								? "Some apps could not be loaded"
+								: "Apps are unavailable"
+						}
+						onRetry={apps.retry}
+					/>
 				)}
 				{(kind === "all" || kind === "app") && apps.truncated && (
 					<Text role="label" tone="secondary">
@@ -396,6 +403,7 @@ export function OutputsPage() {
 							visibleOutputs.length === 0 &&
 							visibleApps.length === 0 &&
 							!apps.pending &&
+							!((kind === "all" || kind === "app") && apps.failed) &&
 							!searchFailed
 						}
 						empty={

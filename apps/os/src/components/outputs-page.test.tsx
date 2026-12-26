@@ -5,10 +5,21 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { OutputsPage } from "./outputs-page";
 
-const library = vi.hoisted(() => vi.fn());
+const { library, workspaces, apps } = vi.hoisted(() => ({
+	library: vi.fn(),
+	workspaces: vi.fn().mockResolvedValue({ items: [] }),
+	apps: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
-	osApi: { osWorkspaces: { outputs: { library } } },
+	osApi: {
+		userProfile: { getMine: async () => ({ id: "me" }) },
+		osWorkspaces: {
+			outputs: { library },
+			workspaces: { list: workspaces },
+			gadgets: { list: apps },
+		},
+	},
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: vi.fn() }));
 vi.mock("@/components/create-document-dialog", () => ({
@@ -25,14 +36,16 @@ vi.mock("@/components/outputs-webmcp-tools", () => ({
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({}),
 }));
-vi.mock("@/lib/use-library-apps", () => ({
-	useLibraryApps: () => ({ items: [], pending: false }),
-}));
 vi.mock("@/lib/use-output-library-mutations", () => ({
 	useOutputLibraryMutations: () => ({
 		rename: { isPending: false },
 		remove: { isPending: false },
 	}),
+}));
+vi.mock("@/components/workspace-app-cards", () => ({
+	WorkspaceAppCard: ({ gadget }: { gadget: { name: string } }) => (
+		<span>{gadget.name}</span>
+	),
 }));
 vi.mock("@/components/output-card", () => ({
 	OutputCard: ({ item }: { item: OsOutputLibraryItem }) => (
@@ -123,5 +136,69 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 	} finally {
 		act(() => root.unmount());
 		client.clear();
+	}
+});
+
+it("drops a stale app after its workspace disappears and keeps other apps usable", async () => {
+	library.mockResolvedValue({ items: [] });
+	workspaces.mockResolvedValue({
+		items: [
+			{ id: "a", name: "One" },
+			{ id: "b", name: "Two" },
+		],
+	});
+	let missing = false;
+	apps.mockImplementation(async ({ workspaceId }) => {
+		if (missing && workspaceId === "a")
+			throw Object.assign(new Error("Missing"), { code: "NOT_FOUND" });
+		return {
+			items: [
+				{
+					id: workspaceId,
+					name: workspaceId === "a" ? "Old dashboard" : "Active dashboard",
+				},
+			],
+		};
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const wait = async (text: string) =>
+		vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((r) => setTimeout(r, 0));
+			});
+			expect(host.textContent).toContain(text);
+		});
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		await wait("Old dashboard");
+		missing = true;
+		await act(async () => {
+			await client.invalidateQueries();
+		});
+		await wait("Retry");
+		expect(host.textContent).toContain("Active dashboard");
+		expect(host.textContent).not.toContain("Old dashboard");
+		expect(host.textContent).not.toContain("Apps are unavailable");
+		missing = false;
+		act(() =>
+			host
+				.querySelector<HTMLButtonElement>('[data-slot="load-error"] button')!
+				.click(),
+		);
+		await wait("Old dashboard");
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+		workspaces.mockResolvedValue({ items: [] });
 	}
 });
