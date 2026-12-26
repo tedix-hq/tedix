@@ -186,6 +186,14 @@ export const gadgetsContract = oc.router({
 		.output(
 			z.object({
 				items: z.array(OsGadgetSchema),
+				defaultAppId: z
+					.string()
+					.uuid()
+					.nullable()
+					.optional()
+					.describe(
+						"Active app this workspace opens on when nothing else is selected; null when no app claims it",
+					),
 				/** True when more rows exist beyond `limit`. */
 				truncated: z.boolean(),
 				nextOffset: z.number().int().nonnegative().nullable().optional(),

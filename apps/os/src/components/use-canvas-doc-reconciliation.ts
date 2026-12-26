@@ -65,7 +65,6 @@ export function useCanvasDocReconciliation({
 	workspaceId,
 	canAuthorWorkspace,
 	preferredAppId,
-	appNavigationPending,
 	gadgets,
 	outputs,
 	tabDetailsPending,
@@ -114,7 +113,6 @@ export function useCanvasDocReconciliation({
 	workspaceId: string | null;
 	canAuthorWorkspace: boolean;
 	preferredAppId: string | undefined;
-	appNavigationPending: boolean;
 	gadgets: ReturnType<typeof useCanvasWorkspaceData>["gadgets"];
 	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"];
 	tabDetailsPending: boolean;
@@ -388,7 +386,6 @@ export function useCanvasDocReconciliation({
 	// Open the workspace default after URL reconciliation so its selection
 	// is not cleared in the same commit.
 	useCanvasWorkspaceEntry({
-		appNavigationPending,
 		gadgets: gadgets.data,
 		mountedRef,
 		narrow,

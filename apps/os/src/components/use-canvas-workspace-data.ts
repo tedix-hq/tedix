@@ -52,7 +52,6 @@ import {
 	deriveRepositoryTitles,
 	deriveSelectedAppCapabilities,
 	deriveSelectedOutput,
-	deriveWorkspaceDefaultApp,
 	excludeMediaFileEditors,
 	selectedWorkspaceAppId,
 } from "./canvas-workspace-data-derivations";
@@ -196,20 +195,7 @@ export function useCanvasWorkspaceData({
 		enabled: workspaceId !== null,
 		refetchInterval: itemListRefresh,
 	});
-	const appNavigation = useQueries({
-		queries:
-			(gadgetPage.data?.items.length ?? 0) > 0
-				? gadgetPage.data!.items.map((app) => ({
-						...canvasGadgetDetailQueryOptions(workspaceId ?? "", app.id),
-						enabled:
-							workspaceId !== null &&
-							!requestedDoc &&
-							requestedPane === undefined,
-					}))
-				: [],
-	});
-	const { preferredAppId, appNavigationPending } =
-		deriveWorkspaceDefaultApp(appNavigation);
+	const preferredAppId = gadgetPage.data?.defaultAppId ?? undefined;
 	const outputPage = useQuery({
 		...canvasOutputsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
@@ -386,7 +372,6 @@ export function useCanvasWorkspaceData({
 		canAuthorWorkspace,
 		selectWorkspace,
 		preferredAppId,
-		appNavigationPending,
 		outputLibrary,
 		resources,
 		gadgets,

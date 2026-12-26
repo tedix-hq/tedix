@@ -27,6 +27,7 @@ import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	type BlueprintUpdateCandidate,
 	blueprintUpdateChanges,
@@ -219,13 +220,20 @@ export function useBlueprintAppUpdate(
 	workspaceId: string,
 	gadget: OsGadget | undefined,
 ) {
+	const fromBlueprint = Boolean(gadget?.sourceBlueprintRevisionId);
+	const workspace = useQuery({
+		...workspaceDetailQueryOptions(workspaceId),
+		enabled: fromBlueprint,
+	});
 	const query = useQuery({
 		...osQuery.osWorkspaces.collaboration.previewBlueprintAppUpdate.queryOptions(
 			{
 				input: { workspaceId, gadgetId: gadget?.id ?? "" },
 			},
 		),
-		enabled: Boolean(gadget?.sourceBlueprintRevisionId),
+		// Only a workspace made from a blueprint can have an update for its apps.
+		enabled:
+			fromBlueprint && Boolean(workspace.data?.workspace.sourceBlueprintId),
 		retry: false,
 	});
 	return query.data?.status === "no_change" ? undefined : query.data;

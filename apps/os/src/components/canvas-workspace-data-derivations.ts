@@ -41,25 +41,6 @@ export function deriveRepositoryTitles(
 	return titles;
 }
 
-export function deriveWorkspaceDefaultApp(
-	appNavigation: readonly {
-		data?: {
-			gadget: Pick<OsGadget, "id">;
-			currentRevision?: Pick<OsGadgetRevision, "manifest"> | null;
-		};
-		isPending: boolean;
-		fetchStatus: string;
-	}[],
-) {
-	const preferredAppId = appNavigation.find(
-		(app) => app.data?.currentRevision?.manifest.navigation?.workspaceDefault,
-	)?.data?.gadget.id;
-	const appNavigationPending = appNavigation.some(
-		(app) => app.isPending && app.fetchStatus !== "idle",
-	);
-	return { preferredAppId, appNavigationPending };
-}
-
 export function excludeMediaFileEditors(
 	linkedOutputEditors: ReadonlyMap<string, string>,
 	mediaFiles: ReadonlyMap<string, unknown>,

@@ -878,7 +878,8 @@ it("replaces the document loader with restricted-source help and retries the rea
 		status: "connecting",
 	}));
 	const load = Promise.withResolvers<never>();
-	osWorkspacesApi.gadgets.get.mockReturnValueOnce(load.promise);
+	const readable = osWorkspacesApi.gadgets.get.getMockImplementation()!;
+	osWorkspacesApi.gadgets.get.mockReturnValue(load.promise);
 
 	const container = await openGadget();
 	const loaders = () =>
@@ -894,9 +895,10 @@ it("replaces the document loader with restricted-source help and retries the rea
 	expect(loaders()).toHaveLength(0);
 	const error = container.querySelector('[data-slot="load-error"]')!;
 	expect(error.textContent).toContain("restricted sources");
+	osWorkspacesApi.gadgets.get.mockReset().mockImplementation(readable);
 	click(findButton(error, "Retry"));
 	await flush();
-	expect(osWorkspacesApi.gadgets.get).toHaveBeenCalledTimes(2);
+	expect(osWorkspacesApi.gadgets.get).toHaveBeenCalledTimes(1);
 	expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
 });
 

@@ -1,7 +1,11 @@
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { containsText } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { osGadgets, osWorkspaces } from "../../schema-pg/core";
+import {
+	osGadgetRevisions,
+	osGadgets,
+	osWorkspaces,
+} from "../../schema-pg/core";
 import type { NewOsGadgetRow, OsGadgetRow } from "../../schema/os-gadgets";
 import {
 	osWorkspaceVisibleToPredicate,
@@ -73,6 +77,35 @@ export async function listOsGadgets(
 		.orderBy(asc(osGadgets.name), asc(osGadgets.id))
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
+}
+
+/** The active app whose current version opens by default in its workspace. */
+export async function getOsWorkspaceDefaultAppId(
+	db: DbQueryClient,
+	organizationId: string,
+	workspaceId: string,
+): Promise<string | null> {
+	const [row] = await db
+		.select({ id: osGadgets.id })
+		.from(osGadgets)
+		.innerJoin(
+			osGadgetRevisions,
+			and(
+				eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
+				eq(osGadgetRevisions.organizationId, osGadgets.organizationId),
+			),
+		)
+		.where(
+			and(
+				eq(osGadgets.organizationId, organizationId),
+				eq(osGadgets.workspaceId, workspaceId),
+				eq(osGadgets.status, "active"),
+				sql`${osGadgetRevisions.manifest}::jsonb #>> '{navigation,workspaceDefault}' = 'true'`,
+			),
+		)
+		.orderBy(asc(osGadgets.name), asc(osGadgets.id))
+		.limit(1);
+	return row?.id ?? null;
 }
 
 export function searchOsWorkspaceApps(

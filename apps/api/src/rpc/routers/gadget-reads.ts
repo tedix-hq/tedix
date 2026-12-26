@@ -5,6 +5,7 @@ import {
 	getOsGadgetRevision,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
+	getOsWorkspaceDefaultAppId,
 	listOsGadgets,
 	searchOsWorkspaceApps,
 } from "@tedix/db/queries/os-workspaces/gadgets";
@@ -35,18 +36,19 @@ export const gadgetsSearch = readOs.gadgets.search.handler(
 export const gadgetsList = readOs.gadgets.list.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		const rows = await listOsGadgets(
-			queryDb(context),
-			workspace.organizationId,
-			{
+		const db = queryDb(context);
+		const [rows, defaultAppId] = await Promise.all([
+			listOsGadgets(db, workspace.organizationId, {
 				workspaceId: workspace.id,
 				status: input.status,
 				limit: input.limit + 1,
 				offset: input.offset,
-			},
-		);
+			}),
+			getOsWorkspaceDefaultAppId(db, workspace.organizationId, workspace.id),
+		]);
 		return {
 			items: rows.slice(0, input.limit).map(mapGadget),
+			defaultAppId,
 			truncated: rows.length > input.limit,
 			nextOffset:
 				rows.length > input.limit ? (input.offset ?? 0) + input.limit : null,

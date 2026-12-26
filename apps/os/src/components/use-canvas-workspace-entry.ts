@@ -24,7 +24,6 @@ import {
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 
 export function useCanvasWorkspaceEntry({
-	appNavigationPending,
 	gadgets,
 	mountedRef,
 	narrow,
@@ -46,7 +45,6 @@ export function useCanvasWorkspaceEntry({
 	workspaceId,
 	writeCanvasSearch,
 }: {
-	appNavigationPending: boolean;
 	gadgets: ReturnType<typeof useCanvasWorkspaceData>["gadgets"]["data"];
 	mountedRef: RefObject<boolean>;
 	narrow: boolean;
@@ -99,7 +97,6 @@ export function useCanvasWorkspaceEntry({
 			workspaceId === null ||
 			!gadgets ||
 			!outputs ||
-			appNavigationPending ||
 			primaryWorkpieceWorkspaceRef.current === workspaceId
 		) {
 			return;
@@ -163,7 +160,6 @@ export function useCanvasWorkspaceEntry({
 				// The app's own view stays open; its detail query surfaces the failure.
 			});
 	}, [
-		appNavigationPending,
 		preferredAppId,
 		gadgets,
 		narrow,

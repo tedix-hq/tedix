@@ -208,6 +208,19 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		const truncated = end < rows.length;
 		return {
 			items: rows.slice(offset, end),
+			defaultAppId:
+				state.gadgets
+					.filter(
+						(row) =>
+							row.workspaceId === input.workspaceId && row.status === "active",
+					)
+					.sort((a, b) => a.name.localeCompare(b.name))
+					.find(
+						(row) =>
+							state.gadgetRevisions.find(
+								(revision) => revision.id === row.currentRevisionId,
+							)?.manifest.navigation?.workspaceDefault,
+					)?.id ?? null,
 			truncated,
 			nextOffset: truncated ? end : null,
 		};
