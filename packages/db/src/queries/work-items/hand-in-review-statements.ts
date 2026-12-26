@@ -15,6 +15,7 @@ import type { liveReviewReceiptOf } from "./deploy-blocks";
 import { buildDetachedReviewFixStepStatement } from "./hand-in-detached-review-fix-statement";
 import {
 	originalEvidence,
+	repairedFault,
 	resultVersionOf,
 	sessionOf,
 } from "./hand-in-delivery";
@@ -26,6 +27,7 @@ import {
 	reviewRoundCap,
 } from "./review-findings";
 import { reviewEvent } from "./review-event";
+import type { HandInCheck } from "./publish-review";
 import { createReviewStep } from "./review-steps";
 import { textOf } from "./review-verification";
 import { ownerOnlyCompletionProblem } from "./work-review-policy";
@@ -68,7 +70,9 @@ export function buildHandInReviewStatements(
 		/** The recorded deployment of the revision a live verdict observed. */
 		liveReceipt?: ReturnType<typeof liveReviewReceiptOf>;
 		summary?: string;
-		openCheckId?: string;
+		handInCheck: HandInCheck;
+		/** What the parent still waits for after this Check passed. */
+		nextStepId?: string;
 	},
 ): {
 	statements: BatchItem<"sqlite">[];
@@ -79,7 +83,9 @@ export function buildHandInReviewStatements(
 	const items = workItems;
 	const check = verdict !== undefined;
 	const reviewFailed = verdict?.verdict === "fail";
-	const finished = verdict?.verdict === "pass";
+	const passed = verdict?.verdict === "pass";
+	const { nextStepId } = params;
+	const finished = passed && !nextStepId;
 	const posted = check ? postedReviewFindings(parent) : [];
 	const sorted = verdict
 		? classifyReviewFindings(
@@ -99,11 +105,12 @@ export function buildHandInReviewStatements(
 	const maxRounds = reviewRoundCap(parent);
 	const rethink = reviewFailed && round === maxRounds;
 	const escalated = round > maxRounds;
-	const openCheckId = check ? undefined : params.openCheckId;
-	const stepId =
-		finished || (!check && escalated)
+	const openStepId = check ? undefined : params.handInCheck.openStepId;
+	const stepId = passed
+		? (nextStepId ?? null)
+		: !check && escalated
 			? null
-			: (openCheckId ?? crypto.randomUUID());
+			: (openStepId ?? crypto.randomUUID());
 	const followUp = check ? "fix" : "check";
 	const comments = workItemComments;
 	const checkRound = parent.reviewRound + 1;
@@ -118,14 +125,14 @@ export function buildHandInReviewStatements(
 		list.map((f) => `- ${f.id}: ${f.text}`).join("\n");
 	if (check) {
 		const note = [
-			finished
-				? `Check round ${checkRound} passed${checkedVersion ? ` on version ${checkedVersion}` : ""}. Rounds to pass: ${checkRound}.`
+			passed
+				? `Check round ${checkRound} passed${checkedVersion ? ` on version ${checkedVersion}` : ""}. ${nextStepId ? `This Work also waits for Work ${nextStepId}, which covers another published change of it.` : `Rounds to pass: ${checkRound}.`}`
 				: `Check round ${checkRound} failed${checkedVersion ? ` on version ${checkedVersion}` : ""}.`,
 			parent.metadata?.shipAndVerify ? verdict.evidence : "",
 			fresh.length
-				? `${finished ? "Noted, not blocking" : "New findings"}:\n${listed(fresh)}`
+				? `${passed ? "Noted, not blocking" : "New findings"}:\n${listed(fresh)}`
 				: "",
-			stillOpen.length && !finished
+			stillOpen.length && !passed
 				? `Still open: ${stillOpen.map((f) => f.id).join(", ")}.`
 				: "",
 			preExisting.length
@@ -163,7 +170,7 @@ export function buildHandInReviewStatements(
 							and(
 								eq(items.orgId, parent.orgId),
 								eq(items.id, parent.id),
-								finished ? eq(items.version, parent.version) : undefined,
+								passed ? eq(items.version, parent.version) : undefined,
 								winner,
 							),
 						),
@@ -278,6 +285,11 @@ export function buildHandInReviewStatements(
 								reviewMaxRounds: maxRounds,
 								reviewLastVerdict: lastVerdict,
 								...(finished ? { reviewRoundsToPass: checkRound } : {}),
+								// The owner's extra Check goes on with the next step.
+								...(nextStepId &&
+								parent.metadata?.reviewExtraCheckId === item.id
+									? { reviewExtraCheckId: nextStepId }
+									: {}),
 							},
 						}
 					: {}),
@@ -291,7 +303,7 @@ export function buildHandInReviewStatements(
 					eq(items.reviewWorkItemId, item.id),
 					eq(items.disposition, "accepted"),
 					// Completion permission was evaluated against this revision.
-					finished ? eq(items.version, parent.version) : undefined,
+					passed ? eq(items.version, parent.version) : undefined,
 					winner,
 				),
 			),
@@ -305,7 +317,7 @@ export function buildHandInReviewStatements(
 				? "work.completion_required"
 				: finished
 					? "work.completed"
-					: check
+					: reviewFailed
 						? "work.review_failed"
 						: "work.review_queued",
 			after: finished
@@ -345,7 +357,7 @@ export function buildHandInReviewStatements(
 			: undefined,
 		1000,
 	);
-	if (stepId && !openCheckId)
+	if (stepId && !openStepId && !passed)
 		statements.push(
 			createReviewStep(db, parent, {
 				checks,
@@ -363,8 +375,16 @@ export function buildHandInReviewStatements(
 					: blocking.length
 						? `The independent check found these unmet parts of the accepted outcome:\n${listed(blocking)}${verdict?.evidence ? `\n\nEvidence: ${verdict.evidence}` : ""}`
 						: (verdict?.evidence ?? params.summary),
-				evidence: followUp === "check" ? originalEvidence(attempt) : undefined,
-				version: followUp === "check" ? resultVersionOf(attempt) : undefined,
+				evidence:
+					followUp === "check"
+						? `${originalEvidence(attempt)}${repairedFault(item)}`
+						: undefined,
+				version:
+					followUp === "check"
+						? resultVersionOf(attempt, params.handInCheck.commits)
+						: undefined,
+				published:
+					followUp === "check" ? params.handInCheck.published : undefined,
 				priorVersion: followUp === "check" ? lastVersion : undefined,
 				posted: followUp === "check" ? postedReviewFindings(parent) : undefined,
 				rethink,
@@ -374,7 +394,7 @@ export function buildHandInReviewStatements(
 		);
 	// D1 checks the parent fence before this batch writes. If the parent
 	// changes between statements on Postgres, leave a visible recovery note.
-	if (finished)
+	if (passed)
 		statements.push(
 			checkRunComment(db, {
 				check: item,
@@ -391,7 +411,7 @@ export function buildHandInReviewStatements(
 		);
 	return {
 		statements,
-		passParent: finished ? parent : undefined,
+		passParent: passed ? parent : undefined,
 		checkId: check ? null : stepId,
 	};
 }

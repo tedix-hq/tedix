@@ -6,14 +6,19 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { WorkAttempt } from "../../schema/work-attempts";
+import type { WorkItem } from "../../schema/work-items";
 import { textOf } from "./review-verification";
 
 /**
  * The exact version of a delivered result: its commits, or the Attempt that
  * delivered it when the result is not code (a document, an operation).
  */
-export function resultVersionOf(attempt: WorkAttempt): string {
-	const commits = [...deliveredCommits(attempt.metadata)].sort();
+export function resultVersionOf(
+	attempt: WorkAttempt,
+	/** Only these commits, when other Checks cover the rest. */
+	only?: readonly string[],
+): string {
+	const commits = [...(only ?? deliveredCommits(attempt.metadata))].sort();
 	return commits.length
 		? `commits ${commits.join(", ")}`
 		: `attempt ${attempt.id}`;
@@ -75,6 +80,14 @@ export function originalEvidence(attempt: WorkAttempt): string {
 		lines.push(`Not confirmed by the original run: ${unverified}`);
 	return lines.length
 		? `\n\nRecorded evidence from the original run:\n${lines.join("\n")}`
+		: "";
+}
+
+/** What a Fix of a published change has to repair, for the Check after it. */
+export function repairedFault(item: WorkItem): string {
+	const source = item.metadata?.sourceCheckWorkItemId;
+	return typeof source === "string" && item.reviewOfWorkItemId
+		? `\n\nThis result comes from Fix ${item.id}, which Check ${source} asked for. Confirm that its fault is gone:\n${(item.description ?? "").slice(0, 2500)}`
 		: "";
 }
 

@@ -30,7 +30,9 @@ export function buildDetachedReviewFixStepStatement(
 		id: crypto.randomUUID(),
 		step: "fix",
 		at,
-		detachedFromCheck: item.id,
+		sourceCheck: item.id,
+		// Open Work closes only after this Fix too, so the Fix stays its step.
+		detached: !(params.publishedCheck && parent.disposition === "accepted"),
 		after: sql`${winner}
 				${open}
 				AND (${items.disposition} <> 'accepted' OR ${items.reviewWorkItemId} IS NULL OR ${items.reviewWorkItemId} <> ${item.id})`,

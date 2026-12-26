@@ -140,10 +140,12 @@ export async function settleLapsedChecks(
 			!overdue
 		)
 			continue;
-		// Nobody reviewed this published change, so its Check stays owed.
+		// Nobody reviewed this published change, so its Check stays owed, and so
+		// does the Fix of a fault that a Check found in it.
 		if (
 			publishedWithoutReview(item) &&
-			openStep?.metadata?.reviewStep === "check"
+			openStep &&
+			(openStep.metadata?.reviewStep === "check" || !escalated)
 		)
 			continue;
 		if (openStep) {

@@ -17,6 +17,7 @@ import {
 	sessionOf,
 } from "./hand-in-delivery";
 import { postedReviewFindings, reviewDue } from "./review-findings";
+import type { HandInCheck } from "./publish-review";
 import type { HandInReview } from "./review-level";
 import { reviewEvent } from "./review-event";
 import { createReviewStep } from "./review-steps";
@@ -85,7 +86,7 @@ export async function buildHandInItemStatements(
 		laneResult?: JsonValue;
 		review?: HandInReview;
 		ownerCompletionAuthorized?: boolean;
-		openCheckId?: string;
+		handInCheck: HandInCheck;
 	},
 ): Promise<{ statements: BatchItem<"sqlite">[]; checkId: string | null }> {
 	const {
@@ -119,7 +120,7 @@ export async function buildHandInItemStatements(
 			: settlementVerification(undefined);
 	const needsCheck = policy === "check";
 	const stepId = needsCheck
-		? (params.openCheckId ?? crypto.randomUUID())
+		? (params.handInCheck.openStepId ?? crypto.randomUUID())
 		: null;
 	const reviewerId =
 		policy === "approval"
@@ -205,7 +206,7 @@ export async function buildHandInItemStatements(
 				body: `${policy === "approval" ? "Needs approval" : "Sent to an independent check"}: ${params.review.reason}`,
 			}),
 		);
-	if (stepId && !params.openCheckId)
+	if (stepId && !params.handInCheck.openStepId)
 		statements.push(
 			createReviewStep(db, item, {
 				checks,
@@ -213,7 +214,8 @@ export async function buildHandInItemStatements(
 				step: "check",
 				at,
 				evidence: originalEvidence(attempt),
-				version: resultVersionOf(attempt),
+				version: resultVersionOf(attempt, params.handInCheck.commits),
+				published: params.handInCheck.published,
 				posted: postedReviewFindings(item),
 				after: sql`review_work_item_id = ${stepId}`,
 				excludedSession: sessionOf(attempt),

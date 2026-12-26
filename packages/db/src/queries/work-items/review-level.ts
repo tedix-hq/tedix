@@ -28,6 +28,8 @@ export type HandInReview = {
 	evidence: boolean;
 	/** Earlier and current hand-ins that did not pass self-verification. */
 	unverifiedRounds: number;
+	/** Only the unreviewed publication asks for this Check. */
+	publishedOnly?: true;
 };
 
 /**
@@ -102,11 +104,10 @@ export async function chooseHandInReview(
 	const project = area[0];
 	const rule = ProjectReviewRuleSchema.safeParse(project?.metadata?.reviewRule);
 	const lane = params.laneResult;
-	return decideHandInReview({
+	const review = decideHandInReview({
 		item,
 		checks: params.checks,
 		requested: params.requested,
-		publishedUnchecked: params.publishedUnchecked,
 		landedUnverified: params.outcome === "landed_unverified",
 		unverified:
 			lane && typeof lane === "object" && !Array.isArray(lane)
@@ -121,6 +122,14 @@ export async function chooseHandInReview(
 			project?.name,
 		),
 	});
+	return params.publishedUnchecked && review.policy === "none"
+		? {
+				...review,
+				policy: "check",
+				reason: PUBLISHED_WITHOUT_REVIEW_REASON,
+				publishedOnly: true,
+			}
+		: review;
 }
 
 /**
@@ -150,7 +159,6 @@ function decideHandInReview(input: {
 	item: Pick<WorkItem, "riskLevel" | "reviewPolicy" | "metadata">;
 	checks: RunnerChecks;
 	requested?: WorkItemReviewPolicy;
-	publishedUnchecked: boolean;
 	/** The maker landed the result but could not confirm it works. */
 	landedUnverified?: boolean;
 	unverified?: unknown;
@@ -179,8 +187,6 @@ function decideHandInReview(input: {
 		return result("approval", "A person asked to approve this Work.");
 	if (requested === "approval")
 		return result("approval", "The maker asked for a person's approval.");
-	if (input.publishedUnchecked)
-		return result("check", PUBLISHED_WITHOUT_REVIEW_REASON);
 	if (asked === "check")
 		return result("check", "This Work asks for an independent check.");
 	if (requested === "check")

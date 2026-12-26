@@ -60,7 +60,7 @@ export function checkBrief(
 If people are affected by a fault right now, add "urgent": true to your fail verdict.`);
 	if (params.publishedBy)
 		lines.push(
-			`The run that published this change ended as ${params.publishedBy}, so its Work was not handed in and may continue. Read Work ${parent.id} again right before your verdict. If it has been handed in by then, judge the whole accepted outcome. If not, a part that is only not delivered yet is no fault: fail for what the published change breaks, gets wrong or was not asked to do. A fault opens a Fix either way.`,
+			`The run that published this change ended as ${params.publishedBy}, and its Work does not wait for this Check yet: that Work may continue and deliver more. Read Work ${parent.id} again right before your verdict. If it has been handed in by then, judge the whole accepted outcome. If not, a part that is only not delivered yet is no fault: fail for what the published change breaks, gets wrong or was not asked to do. A fault opens a Fix either way.`,
 		);
 	if (parent.metadata?.shipAndVerify)
 		lines.push(`Live acceptance on ${parent.metadata.shipAndVerify}: ${parent.acceptanceContract?.doneLooksLike}

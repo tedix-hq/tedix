@@ -8,7 +8,10 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
 import { type WorkItem } from "../../schema/work-items";
-import { publishedWithoutReview } from "./published-without-review";
+import {
+	publishedWithoutReview,
+	type PublishedWithoutReview,
+} from "./published-without-review";
 import { WorkFactoryError } from "./factory-state";
 import { deployWaitDetail } from "./run-block-waits";
 import { checkBrief, REVIEW_DESCRIPTION_LIMIT } from "./review-check-brief";
@@ -76,15 +79,18 @@ export function createReviewStep(
 		observe?: boolean;
 		/** How the run ended that published this change without handing it in. */
 		publishedBy?: string;
-		detachedFromCheck?: string;
+		/** The parent's published commits, when this settlement adds to them. */
+		published?: PublishedWithoutReview;
+		/** The Check of this Fix, when the parent does not wait for that Check. */
+		sourceCheck?: string;
+		/** The parent is closed or moved on, so the Fix is separate Work. */
+		detached?: boolean;
 	},
 ) {
 	// A review step is never itself reviewed: its parent is always the original.
 	// A separate Fix that a runner published without a review is an original.
-	if (
-		parent.reviewOfWorkItemId ||
-		(parent.metadata?.reviewStep && !parent.metadata.publishedWithoutReview)
-	)
+	const published = params.published ?? publishedWithoutReview(parent);
+	if (parent.reviewOfWorkItemId || (parent.metadata?.reviewStep && !published))
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"A review step cannot have its own review",
@@ -112,7 +118,11 @@ export function createReviewStep(
 	const qaTags = Array.isArray(tags)
 		? tags.filter((tag) => tag === "qa:desktop" || tag === "qa:web")
 		: [];
-	const published = publishedWithoutReview(parent);
+	const { version } = params;
+	// Other Checks cover the commits this one was not opened for.
+	const unreviewed = published?.commits.filter(
+		(sha) => !version?.startsWith("commits ") || version.includes(sha),
+	);
 	const excludedTedis = [
 		...new Set([
 			...(published?.tedis ?? []),
@@ -124,7 +134,10 @@ export function createReviewStep(
 		? checkBrief(parent, {
 				...params,
 				waitForDeploy: checks.waitForDeploy,
-				published,
+				published:
+					published && unreviewed?.length
+						? { ...published, commits: unreviewed }
+						: undefined,
 			})
 		: params.rethink
 			? `Rethink the approach for Work ${parent.id}. ${reviewRoundCap(parent)} independent checks failed, so another patch of the same approach is unlikely to pass. Re-read the accepted outcome, work out why the earlier fixes did not hold, and choose an approach that settles each finding below as a class, not one instance at a time. Then deliver it; it is checked once more.\n\n${params.failure ?? "See the findings posted on the original Work."}`
@@ -153,7 +166,7 @@ export function createReviewStep(
 		// A Check is always offered to a runner; only a Fix waiting on the
 		// owner's decision is held, and it says so.
 		dispatchState: params.hold && !check ? "held" : "ready",
-		detached: !!params.detachedFromCheck,
+		detached: params.detached,
 		deadline: reviewDue(params.at, checks),
 		metadata: {
 			...labels,
@@ -175,8 +188,8 @@ export function createReviewStep(
 			}),
 			...(check ? {} : tediAssignment(parent)),
 			reviewStep: params.step,
-			...(params.detachedFromCheck
-				? { sourceCheckWorkItemId: params.detachedFromCheck }
+			...(params.sourceCheck
+				? { sourceCheckWorkItemId: params.sourceCheck }
 				: {}),
 			...(params.observe ? { reviewMode: "observe" } : {}),
 			...(params.publishedBy ? { publishedCheck: true } : {}),

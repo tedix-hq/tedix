@@ -168,11 +168,11 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 			checks: ["type check"],
 		},
 	});
-	const landed = (commit: string) => ({
+	const landed = (commit: string, ...more: string[]) => ({
 		outcome: "succeeded" as const,
 		metadata: {
 			laneResult: { outcome: "completed", commitSha: commit },
-			settlement: { mode: "commit", commitShas: [commit] },
+			settlement: { mode: "commit", commitShas: [commit, ...more] },
 		},
 	});
 	const published = (commit: string) => ({
@@ -449,6 +449,108 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		await run(first!.id, "reviewer", verdict({ verdict: "pass" }));
 		expect((await work(id)).disposition).toBe("accepted");
 		await run(second.id, "reviewer", verdict({ verdict: "pass" }));
+		expect((await work(id)).disposition).toBe("completed");
+	});
+
+	it.each([
+		["the older Check passes first", 0],
+		["the newer Check passes first", 1],
+	] as const)(
+		"closes a hand-in of two published commits only once both are checked: %s",
+		async (_, firstToPass) => {
+			const id = crypto.randomUUID();
+			await seedTediWork(id);
+			for (const commit of [sha("1"), sha("2")])
+				await run(id, "ada", { ...published(commit), outcome: "failed" });
+			const { workItem } = await run(id, "ada", landed(sha("1"), sha("2")));
+			expect(workItem.disposition).toBe("accepted");
+			const checks = (await steps(id, "check")).sort((a, b) =>
+				a.createdAt.localeCompare(b.createdAt),
+			);
+			expect(checks.map((row) => row.metadata?.reviewVersion)).toEqual([
+				`commits ${sha("1")}`,
+				`commits ${sha("2")}`,
+			]);
+			const first = checks[firstToPass]!;
+			const second = checks[1 - firstToPass]!;
+			await run(first.id, "reviewer", verdict({ verdict: "pass" }));
+			expect(await work(id)).toMatchObject({
+				disposition: "accepted",
+				reviewWorkItemId: second.id,
+			});
+			await run(second.id, "reviewer", verdict({ verdict: "pass" }));
+			expect((await work(id)).disposition).toBe("completed");
+			expect(await steps(id, "check")).toHaveLength(2);
+		},
+	);
+
+	it("keeps the Work open for the fault in one of its commits", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		await run(id, "ada", { ...published(sha("1")), outcome: "failed" });
+		const [first] = await steps(id, "check");
+		const { workItem } = await run(id, "ada", {
+			...landed(sha("1"), sha("2")),
+			tediCommit: { state: "published", commits: [sha("2")] },
+		});
+		// The first commit has its Check, so this one covers the second only.
+		const second = await work(workItem.reviewWorkItemId!);
+		expect(second.metadata).toMatchObject({
+			reviewVersion: `commits ${sha("2")}`,
+		});
+		expect(second.description).toContain(`The runner pushed ${sha("2")},`);
+		await run(
+			first!.id,
+			"reviewer",
+			verdict({ verdict: "fail", findings: ["It loses data."] }),
+		);
+		const [fix, ...others] = await steps(id, "fix");
+		expect(others).toEqual([]);
+		expect(await refusal(fix!.id, "ada")).toBeUndefined();
+		await run(second.id, "reviewer", verdict({ verdict: "pass" }));
+		expect(await work(id)).toMatchObject({
+			disposition: "accepted",
+			reviewWorkItemId: fix!.id,
+		});
+		// The hourly sweep leaves the Fix and its Work open.
+		await settleLapsedChecks(db, "org", at(60 * 24 * 90));
+		expect((await work(fix!.id)).disposition).toBe("accepted");
+
+		await run(fix!.id, "ada", published(sha("3")));
+		const [again] = (await steps(id, "check")).filter(
+			(row) => row.disposition === "accepted",
+		);
+		expect(again!.description).toContain("It loses data.");
+		expect(again!.description).toContain(`The runner pushed ${sha("3")},`);
+		await run(again!.id, "reviewer", verdict({ verdict: "pass" }));
+		expect((await work(id)).disposition).toBe("completed");
+	});
+
+	it("checks a Fix that lands before its Work is handed in", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id);
+		await run(id, "ada", { ...published(sha("1")), outcome: "failed" });
+		const [first] = await steps(id, "check");
+		await run(
+			first!.id,
+			"reviewer",
+			verdict({ verdict: "fail", findings: ["It loses data."] }),
+		);
+		const [fix] = await steps(id, "fix");
+		// The tedi says there is nothing to repair; a Check still judges that.
+		await run(fix!.id, "ada", landed(sha("1")));
+		expect((await work(fix!.id)).disposition).toBe("completed");
+		const [again, ...others] = (await steps(id, "check")).filter(
+			(row) => row.disposition === "accepted",
+		);
+		expect(others).toEqual([]);
+		expect(again!.description).toContain("It loses data.");
+		const { workItem } = await run(id, "ada", landed(sha("1")));
+		expect(workItem).toMatchObject({
+			disposition: "accepted",
+			reviewWorkItemId: again!.id,
+		});
+		await run(again!.id, "reviewer", verdict({ verdict: "pass" }));
 		expect((await work(id)).disposition).toBe("completed");
 	});
 

@@ -26,7 +26,12 @@ import {
 	buildDetachedReviewFixStatement,
 	buildHandInReviewStatements,
 } from "./hand-in-review-statements";
-import { publishReviewEndStatements } from "./publish-review";
+import { type HandInCheck, publishReviewEndStatements } from "./publish-review";
+import {
+	publicationSteps,
+	publishedWithoutReview,
+	reviewStepIsOpen,
+} from "./published-without-review";
 import type { HandInReview } from "./review-level";
 import { reviewEvent } from "./review-event";
 
@@ -50,8 +55,8 @@ export async function buildHandInStatements(
 		review?: HandInReview;
 		checks: RunnerChecks;
 		ownerCompletionAuthorized?: boolean;
-		/** The open Check that already covers what this hands in. */
-		openCheckId?: string;
+		/** The Check of what this hands in. */
+		handInCheck: HandInCheck;
 	},
 ): Promise<{
 	statements: BatchItem<"sqlite">[];
@@ -146,12 +151,6 @@ export async function buildHandInStatements(
 	// original waits for it, it still owes its own verdict on that change.
 	const publishedCheck =
 		!!original && !observe && item.metadata?.publishedCheck === true;
-	const fence =
-		publishedCheck && detached
-			? sql`NOT EXISTS (SELECT 1 FROM ${workItems}
-				WHERE id = ${original.id} AND org_id = ${original.orgId}
-					AND disposition = 'accepted' AND review_work_item_id = ${item.id})`
-			: undefined;
 	let checkId: string | null = null;
 	const statements: BatchItem<"sqlite">[] = [];
 	if (
@@ -229,6 +228,15 @@ export async function buildHandInStatements(
 		? original
 		: await getScopedWorkItem(db, item.orgId, reviewOf);
 	if (!parent) return { statements };
+	const awaited =
+		parent.disposition === "accepted" && parent.reviewWorkItemId === item.id;
+	// The parent may start to wait for this step while it settles.
+	const fence =
+		!awaited && (publishedCheck || !check)
+			? sql`NOT EXISTS (SELECT 1 FROM ${workItems}
+				WHERE id = ${parent.id} AND org_id = ${parent.orgId}
+					AND disposition = 'accepted' AND review_work_item_id = ${item.id})`
+			: undefined;
 	if (verdict?.verdict === "fail" && (!surface || publishedCheck))
 		statements.push(
 			buildDetachedReviewFixStatement(db, {
@@ -242,11 +250,7 @@ export async function buildHandInStatements(
 				publishedCheck,
 			}),
 		);
-	if (
-		(parent.disposition !== "accepted" ||
-			parent.reviewWorkItemId !== item.id) &&
-		!(publishedCheck && verdict?.verdict === "cannot_judge")
-	)
+	if (!awaited && !(publishedCheck && verdict?.verdict === "cannot_judge"))
 		return { statements, fence };
 	if (verdict?.verdict === "cannot_judge") {
 		statements.push(
@@ -263,16 +267,26 @@ export async function buildHandInStatements(
 		return { statements, fence };
 	}
 
+	// This verdict covers its own commits only. The parent closes once every
+	// other step that its published commits opened has ended too.
+	const next =
+		verdict?.verdict === "pass" && publishedWithoutReview(parent)
+			? (await publicationSteps(db, parent)).find(
+					(step) => step.open && step.id !== item.id,
+				)
+			: undefined;
 	const review = buildHandInReviewStatements(db, {
 		...params,
 		parent,
 		verdict,
 		liveReceipt,
+		nextStepId: next?.id,
 	});
 	statements.push(...review.statements);
 	return {
 		statements,
 		passParent: review.passParent,
 		checkId: review.checkId,
+		fence: next && reviewStepIsOpen(parent.orgId, next.id),
 	};
 }

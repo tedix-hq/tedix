@@ -40,6 +40,7 @@ import {
 	publishedChangeReview,
 	recordPublishedWithoutReview,
 } from "./publish-review";
+import { reviewStepIsOpen } from "./published-without-review";
 import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification-closeout";
 import { chooseHandInReview } from "./review-level";
 import { buildWorkRunBlockStatements } from "./run-block-statements";
@@ -196,8 +197,10 @@ export async function settleWorkItemAttempt(
 						currentWork.reviewOfWorkItemId,
 					)
 				: currentWork;
+		const fix = original === currentWork ? undefined : currentWork;
 		const publication = await publishedChangeReview(db, {
 			original,
+			fix,
 			published: publishes,
 			metadata: settlementMetadata,
 			at: settledAt,
@@ -224,6 +227,9 @@ export async function settleWorkItemAttempt(
 					publishedUnchecked: publication.needsCheck,
 				})
 			: undefined;
+		const handInCheck = publication.handInCheck(
+			review?.policy === "check" && !review.publishedOnly,
+		);
 		const handInItem = {
 			...settledItem,
 			reviewPolicy:
@@ -254,50 +260,54 @@ export async function settleWorkItemAttempt(
 			ownerCompletionAuthorized,
 			laneResult: settlementMetadata.laneResult,
 			winner,
-			openCheckId: publication.openCheckId,
+			handInCheck,
 		});
 		// The commits are on main now, so their Check does not wait for a run
-		// that hands the Work in: there may never be one.
+		// that hands the Work in: there may never be one. A Fix that its open
+		// original does not wait for yet gets the Check of its answer here too.
+		const answersFault =
+			fix &&
+			!checkId &&
+			!handInCheck.covered &&
+			(params.outcome === "succeeded" ||
+				params.outcome === "landed_unverified") &&
+			original.disposition === "accepted" &&
+			original.reviewWorkItemId !== fix.id;
 		const publishedCheckId =
-			publication.fresh.length && !checkId ? crypto.randomUUID() : undefined;
+			publication.marker &&
+			!checkId &&
+			(publication.fresh.length || answersFault)
+				? crypto.randomUUID()
+				: undefined;
 		const published: BatchItem<"sqlite">[] = [];
-		if (publishes && publication.marker) {
-			const { checkId: earlierCheckId, ...marker } = publication.marker;
-			const currentCheckId = publication.fresh.length
-				? publishedCheckId
-				: earlierCheckId;
-			if (publishedCheckId)
-				published.push(
-					openPublishedCheck(db, {
-						id: publishedCheckId,
-						original,
-						marker,
-						commits: publication.fresh,
-						attempt: { ...prior, metadata: settlementMetadata },
-						outcome: params.outcome,
-						checks,
-						at: settledAt,
-						winner,
-					}),
-				);
+		if (publishedCheckId && publication.marker)
+			published.push(
+				openPublishedCheck(db, {
+					id: publishedCheckId,
+					original,
+					source: currentWork,
+					marker: publication.marker,
+					commits: answersFault ? handInCheck.commits : publication.fresh,
+					attempt: { ...prior, metadata: settlementMetadata },
+					outcome: params.outcome,
+					checks,
+					at: settledAt,
+					winner,
+				}),
+			);
+		if (publishes && publication.marker)
 			published.push(
 				recordPublishedWithoutReview(db, {
 					orgId: params.orgId,
 					workItemId: original.id,
-					marker: {
-						...marker,
-						...(currentCheckId ? { checkId: currentCheckId } : {}),
-					},
+					marker: publication.marker,
 					winner,
 				}),
 			);
-		}
 		// A Check that closes first cannot take this hand-in.
 		const reviewFence =
-			checkId && checkId === publication.openCheckId
-				? sql`EXISTS (SELECT 1 FROM ${workItems}
-					WHERE id = ${checkId} AND org_id = ${params.orgId}
-						AND disposition = 'accepted')`
+			checkId && checkId === handInCheck.openStepId
+				? reviewStepIsOpen(params.orgId, checkId)
 				: fence;
 		const declaresBlock =
 			result &&

@@ -23,10 +23,13 @@ import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
 import {
 	deliveredCommits,
 	originalEvidence,
+	repairedFault,
+	resultVersionOf,
 	sessionOf,
 } from "./hand-in-delivery";
 import {
 	markPublishedWithoutReview,
+	publicationSteps,
 	publishedWithoutReview,
 	type PublishedWithoutReview,
 	strings,
@@ -48,7 +51,9 @@ import { workReviewPolicy } from "./work-review-policy";
  * - `published`: nobody reviewed it, so it gets one independent Check, whatever
  *   the Work's risk. A hand-in opens that Check and waits for it. When the run
  *   hands nothing in, because it failed or stopped, the settlement opens the
- *   Check anyway, and a later hand-in of the same commits waits for that one.
+ *   Check anyway. A later hand-in opens a Check only for commits that have
+ *   none, and the Work closes once every Check of its commits, and every Fix
+ *   those asked for, has ended.
  */
 
 /**
@@ -109,69 +114,106 @@ export async function assertTediCommit(
 	return session.tedi;
 }
 
+/** What a hand-in waits for: an open step, or a new Check of these commits. */
+export type HandInCheck = {
+	openStepId?: string;
+	/** Everything handed in, when left out. */
+	commits?: readonly string[];
+	/** Checks opened after this Fix already cover all it delivers. */
+	covered?: boolean;
+	/** The published commits that no agent reviewed first. */
+	published?: PublishedWithoutReview;
+};
+
 /** What the published commits of this Work still need when a run settles. */
 export async function publishedChangeReview(
 	db: DbQueryClient,
 	params: {
 		/** The Work itself, or the original of a Fix. */
 		original: WorkItem;
+		/** The Fix that ran, if this is not a run of the original. */
+		fix?: WorkItem;
 		/** What this run published, if it did. */
 		published?: { commits: readonly string[]; tedi: string };
 		metadata: WorkAttempt["metadata"];
 		at: string;
 	},
 ) {
-	const { original, published } = params;
+	const { original, fix } = params;
 	const earlier = publishedWithoutReview(original);
-	const marker = published
+	const marker = params.published
 		? markPublishedWithoutReview(
 				original,
-				published.commits,
-				published.tedi,
+				params.published.commits,
+				params.published.tedi,
 				params.at,
 			)
 		: earlier;
+	const published = params.published?.commits ?? [];
 	// Every commit already on the marker had its Check when it was published.
-	const fresh = (published?.commits ?? []).filter(
-		(sha) => !earlier?.commits.includes(sha),
-	);
-	const check =
-		marker?.checkId && !fresh.length
-			? await getScopedWorkItem(db, original.orgId, marker.checkId).catch(
-					(error: unknown) => {
-						if (error instanceof WorkFactoryError && error.code === "NOT_FOUND")
-							return undefined;
-						throw error;
-					},
-				)
-			: undefined;
-	const openCheckId =
-		check?.disposition === "accepted" &&
-		[...deliveredCommits(params.metadata)].every((sha) =>
-			marker?.commits.includes(sha),
-		)
-			? check.id
-			: undefined;
+	const fresh = published.filter((sha) => !earlier?.commits.includes(sha));
+	const steps = marker ? await publicationSteps(db, original) : [];
+	const uncovered = (
+		commits: Iterable<string>,
+		by: readonly { commits: readonly string[] }[],
+	) => {
+		const covered = new Set(by.flatMap((step) => step.commits));
+		return [...new Set(commits)].filter((sha) => !covered.has(sha));
+	};
+	const delivered = [...deliveredCommits(params.metadata), ...published];
+	const open = steps.filter((step) => step.open);
+	const unchecked = uncovered(marker?.commits ?? [], steps);
+
+	/** A Fix answers a failed Check, so only a Check opened after it counts. */
+	const checkOfFix = (since: string): HandInCheck => {
+		const later = steps.filter((step) => step.createdAt >= since);
+		const left = uncovered(delivered, later);
+		const judge = later.find(
+			(step) =>
+				step.open && step.commits.some((sha) => delivered.includes(sha)),
+		);
+		return left.length
+			? { commits: left }
+			: { openStepId: judge?.id, covered: delivered.length > 0 };
+	};
 	return {
 		marker,
 		fresh,
-		/** The open Check a hand-in of the same commits waits for. */
-		openCheckId,
 		/** A hand-in needs a Check, whatever the Work's risk. */
-		needsCheck:
-			!!openCheckId ||
-			(!!marker && (!check || check.disposition === "cancelled")),
+		needsCheck: open.length > 0 || unchecked.length > 0,
+		/**
+		 * The Check of this hand-in. A verdict covers only the commits its Check
+		 * was opened for, so commits without a Check get one, and the Work then
+		 * waits for its other open steps in turn.
+		 */
+		handInCheck(
+			/** The Work's own policy asks for a Check of all it hands in. */
+			asked: boolean,
+		): HandInCheck {
+			if (!marker) return {};
+			if (fix) return { ...checkOfFix(fix.createdAt), published: marker };
+			const left = asked
+				? uncovered([...delivered, ...marker.commits], steps)
+				: unchecked;
+			return {
+				...(left.length ? { commits: left } : { openStepId: open[0]?.id }),
+				published: marker,
+			};
+		},
 	};
 }
 
-/** Check commits that are on main although no hand-in asks for it. */
+/** Check a published change that its Work does not wait for yet. */
 export function openPublishedCheck(
 	db: DbQueryClient,
 	params: {
 		id: string;
 		original: WorkItem;
+		/** The Work whose run this was: the original or a Fix of it. */
+		source: WorkItem;
 		marker: PublishedWithoutReview;
-		commits: readonly string[];
+		/** Everything the run delivered, when left out. */
+		commits?: readonly string[];
 		attempt: WorkAttempt;
 		outcome: WorkAttemptOutcome;
 		checks: RunnerChecks;
@@ -180,30 +222,20 @@ export function openPublishedCheck(
 	},
 ) {
 	const { original, attempt } = params;
-	const commits = [...params.commits].sort();
-	return createReviewStep(
-		db,
-		{
-			...original,
-			metadata: {
-				...original.metadata,
-				publishedWithoutReview: { ...params.marker, commits },
-			},
-		},
-		{
-			id: params.id,
-			checks: params.checks,
-			step: "check",
-			at: params.at,
-			after: params.winner,
-			publishedBy: params.outcome,
-			version: `commits ${commits.join(", ")}`,
-			evidence: originalEvidence(attempt),
-			posted: postedReviewFindings(original),
-			excludedSession: sessionOf(attempt),
-			excludedLane: original.executorId ?? undefined,
-		},
-	);
+	return createReviewStep(db, original, {
+		id: params.id,
+		checks: params.checks,
+		step: "check",
+		at: params.at,
+		after: params.winner,
+		published: params.marker,
+		publishedBy: params.outcome,
+		version: resultVersionOf(attempt, params.commits),
+		evidence: `${originalEvidence(attempt)}${repairedFault(params.source)}`,
+		posted: postedReviewFindings(original),
+		excludedSession: sessionOf(attempt),
+		excludedLane: original.executorId ?? undefined,
+	});
 }
 
 /** The original keeps the marker, also when a Fix of it was published. */
