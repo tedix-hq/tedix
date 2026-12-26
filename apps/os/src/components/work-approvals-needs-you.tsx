@@ -79,21 +79,21 @@ export function NeedsYou({
 			(Boolean(focusApprovalId) &&
 				!hasFocusedApproval &&
 				!inbox.focusedExpired));
+	// The list can already contain the target while another inbox read
+	// still keeps the card behind the loading placeholder.
+	const focusedCardKey =
+		inbox.focusedExpired?.key ??
+		(inbox.loading || inbox.readError
+			? undefined
+			: (focusedProposal?.proposal.id ?? focusedApproval?.key));
 	useEffect(() => {
 		// On its own the card is already at the top, under the way back.
-		if (focusedOnly || (!focusProposalId && !focusApprovalId)) return;
+		if (focusedOnly || !focusedCardKey) return;
 		const element = document.querySelector('[data-focused-approval="true"]');
 		if (element && "scrollIntoView" in element) {
 			element.scrollIntoView({ block: "center" });
 		}
-	}, [
-		focusedOnly,
-		focusProposalId,
-		focusApprovalId,
-		hasFocusedProposal,
-		hasFocusedApproval,
-		inbox.focusedExpired?.key,
-	]);
+	}, [focusedOnly, focusedCardKey]);
 	// The card leaves the list once decided, so the result is a toast that
 	// shows wherever the person has scrolled to.
 	async function decide(
