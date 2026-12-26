@@ -223,9 +223,9 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 				usage_kind: "image_generation",
 				estimated_cost_usd: 0.01,
 			},
-			// The oversized reply is metered as a call with no reported usage.
-			{ ...textUsage, estimated_cost_usd: 0 },
 			{ ...textUsage, estimated_cost_usd: 0.01 },
+			// The oversized reply reported no usage, so its cost is unknown.
+			{ ...textUsage, estimated_cost_usd: null },
 		]);
 	} finally {
 		vi.unstubAllGlobals();

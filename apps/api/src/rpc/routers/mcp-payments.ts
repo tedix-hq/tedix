@@ -35,6 +35,7 @@ import {
 	userHoldsPermission,
 } from "../orpc-authorization";
 import {
+	base,
 	type BaseContext,
 	createError,
 	ErrorCodes,
@@ -74,6 +75,16 @@ const fixtureOs = authedOs.use(withFleetAuthority).use(
 		},
 		"mcp:settings.write",
 	),
+);
+
+/**
+ * Agents get no billing figures. The designated verified agent is let past that
+ * rule only to read back the isolated test budget it set itself.
+ */
+const billingReadUnlessTestBudget = base.middleware((options, input, output) =>
+	verificationBudgetTarget(options.context)
+		? options.next()
+		: AUTHZ.billingRead(options, input, output),
 );
 
 const listEventsProcedure = authedOs.listEvents
@@ -214,7 +225,16 @@ const spendSummaryProcedure = authedOs.spendSummary
 	});
 
 const listPoliciesProcedure = authedOs.listPolicies
-	.use(AUTHZ.billingRead)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Everyone but the designated verified agent also passes the billing:read guard below.",
+			},
+			"billing:read",
+		),
+	)
+	.use(billingReadUnlessTestBudget)
 	.handler(async ({ input, context }) => {
 		const target = verificationBudgetTarget(context);
 		if (target) {

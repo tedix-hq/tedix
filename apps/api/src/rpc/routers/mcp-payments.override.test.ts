@@ -218,6 +218,9 @@ it("lets only the designated session set and disable the isolated budget", async
 		await expect(denied.setVerificationBudget(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		await expect(denied.listPolicies({})).rejects.toMatchObject({
+			data: { reason: "billing_figures_private" },
+		});
 	}
 	await expect(
 		client.setVerificationBudget({
