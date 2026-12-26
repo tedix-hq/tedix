@@ -11,6 +11,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/kumo/button";
 import { Collection } from "@/components/kumo/page";
@@ -48,6 +49,7 @@ export function NeedsYou({
 	filter: ApprovalFilter;
 	onFilterChange: (filter: ApprovalFilter) => void;
 }) {
+	const phone = useMediaQuery("(max-width: 639px)");
 	const now = useNow(inbox.items.length > 0, 5_000);
 	const { filtered, filterLabel, urgent, routineGroups, recommended } =
 		getApprovalRows(inbox.items, filter, now, focusApprovalId);
@@ -247,7 +249,9 @@ export function NeedsYou({
 						</Collection>
 					) : null}
 					{routineGroups.length > 0 ? (
-						<Collapsible>
+						<Collapsible
+							defaultOpen={phone && urgent.length === 0 && !focusProposalId}
+						>
 							<CollapsibleDefaultTrigger>
 								Approval digest (
 								{routineGroups.reduce(

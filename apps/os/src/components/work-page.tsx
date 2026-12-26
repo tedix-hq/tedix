@@ -1,3 +1,10 @@
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { Text } from "@/components/kumo/text";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { lazy, Suspense, useEffect } from "react";
 import { WorkInsightWatch } from "./work-insight-watch";
@@ -163,6 +170,17 @@ export function WorkPage({
 	);
 	// The tabs keep one row under the title; each list's controls follow below.
 	const lead = viewControls;
+	const phone = useMediaQuery("(max-width: 639px)");
+	const showInboxSummary = tab === "needs-you" && search.type !== "decisions";
+	const compactInbox = phone && showInboxSummary;
+	const summary = (
+		<WorkRightNow
+			progress={progress}
+			needsYou={needsYou}
+			search={{ ...search, tab }}
+			navigate={navigate}
+		/>
+	);
 	const plannedLead = (
 		<div className="flex min-w-0 flex-wrap items-center gap-2">
 			{plannedViewSelect(search, navigate)}
@@ -176,16 +194,32 @@ export function WorkPage({
 			title="Work"
 			tabs={segments}
 		>
-			{(tab === "overview" ||
-				(tab === "needs-you" && search.type !== "decisions") ||
-				tab === "in-progress") && (
-				<WorkRightNow
-					progress={progress}
-					needsYou={needsYou}
-					search={{ ...search, tab }}
-					navigate={navigate}
-				/>
-			)}
+			{compactInbox ? (
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="peer w-full">
+						{scoped || search.project
+							? "Summary and active filters"
+							: "Summary and filters"}
+					</CollapsibleDefaultTrigger>
+					{(needsYou.failed || needsYou.partial) && (
+						<Text
+							className="block peer-aria-expanded:hidden"
+							role="caption"
+							tone="warning"
+						>
+							Some requests could not be read. Open the summary to refresh.
+						</Text>
+					)}
+					<CollapsibleContent keepMounted>
+						<div className="grid min-w-0 gap-3 py-2">
+							{summary}
+							{viewControls}
+						</div>
+					</CollapsibleContent>
+				</Collapsible>
+			) : tab === "overview" || showInboxSummary || tab === "in-progress" ? (
+				summary
+			) : null}
 			{tab !== "insights" && <WorkInsightWatch navigate={navigate} />}
 			{tab === "insights" ? (
 				<ListLayout>
@@ -216,7 +250,9 @@ export function WorkPage({
 					search={search}
 					navigate={navigate}
 					toolbarLead={
-						search.type === "decisions" && !needsYou.scoped ? undefined : lead
+						compactInbox || (search.type === "decisions" && !needsYou.scoped)
+							? undefined
+							: lead
 					}
 				/>
 			) : tab === "in-progress" ? (
