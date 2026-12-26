@@ -16,6 +16,7 @@ import {
 } from "./skill-runs/reports";
 import {
 	listLatestSkillRunsForSkills,
+	listSkillRunsByIds,
 	listSkillRunsForOrg,
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
@@ -321,6 +322,16 @@ describe("skill run history", () => {
 			["staging"],
 			["production"],
 		]);
+		expect(
+			ids(
+				await listSkillRunsByIds(
+					db,
+					"org-1",
+					["dev-a", "staging", "other-org"],
+					"development",
+				),
+			),
+		).toEqual(["dev-a"]);
 		expect(ids(await fleet({ status: "failed" }))).toEqual(["dev-b"]);
 		expect(ids(await fleet({ limit: -10 }))).toEqual(["dev-b"]);
 		await insert(

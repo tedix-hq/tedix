@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 	validateSkillInput: vi.fn(),
 	syncSkillScheduleProjection: vi.fn(),
 	getSkillRun: vi.fn(),
+	listSkillRunsByIds: vi.fn(),
 	listSkillRunsForOrg: vi.fn(),
 	listSkillRunsForSkill: vi.fn(),
 	listWorkflowRunEpochEvidence: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 	listSkillRunSnapshotsForSkill: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/skill-runs/list", () => ({
+	listSkillRunsByIds: mocks.listSkillRunsByIds,
 	listSkillRunsForOrg: mocks.listSkillRunsForOrg,
 	listSkillRunsForSkill: mocks.listSkillRunsForSkill,
 	listSkillRunsForTedi: vi.fn(),
@@ -186,6 +188,7 @@ const RUN: SkillRun = {
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.getSkillRun.mockResolvedValue(RUN);
+	mocks.listSkillRunsByIds.mockResolvedValue([]);
 	mocks.listRunArtifacts.mockResolvedValue([]);
 	mocks.listWorkflowRunEpochEvidence.mockResolvedValue(new Map());
 });
@@ -861,6 +864,9 @@ describe("skill workflow history repair", () => {
 		mocks.listSkillRunsForOrg.mockResolvedValue([
 			{ ...stale, hasResult: true, hasError: false },
 		]);
+		mocks.listSkillRunsByIds.mockResolvedValue([
+			{ ...repaired, hasResult: 0, hasError: 0 },
+		]);
 		const failedEpoch = {
 			executionEpoch: 7,
 			status: "failed",
@@ -909,6 +915,31 @@ describe("skill workflow history repair", () => {
 			expect.anything(),
 			expect.objectContaining({ restartId: "restart-8", executionEpoch: 8 }),
 		);
+	});
+
+	it("returns the result's own fields when it is the first to see a run finish", async () => {
+		const listed = { ...RUN, hasResult: 0, hasError: 0, testPassed: null };
+		mocks.listSkillRunsForSkill.mockResolvedValue([listed]);
+		mocks.listSkillRunsByIds.mockResolvedValue([
+			{
+				...listed,
+				status: "completed",
+				hasResult: 1,
+				testPassed: false,
+				resultSummary: "Checked 3 files",
+			},
+		]);
+		const { runs } = await workflowClient({
+			fetch: runtimeFetch({ status: "completed" }),
+		}).runWorkflowHistory({ skillId: RUN.skillId });
+		expect(runs).toMatchObject([
+			{
+				status: "completed",
+				hasResult: true,
+				testPassed: false,
+				resultSummary: "Checked 3 files",
+			},
+		]);
 	});
 
 	it("keeps internal columns out of the filtered run log", async () => {

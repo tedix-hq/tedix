@@ -1,5 +1,6 @@
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import {
+	listSkillRunsByIds,
 	listSkillRunsForOrg,
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
@@ -113,24 +114,12 @@ export const skillsRunWorkflowHistory = authedSkills.runWorkflowHistory
 						context.env.ENVIRONMENT,
 					);
 					if (!full) return;
-					const { run: refreshed } = await reconcileSkillRunWithEngine(
+					await reconcileSkillRunWithEngine(
 						context,
 						orgId,
 						full as SkillRun,
 						"skills.runWorkflowHistory",
 					);
-					row.status = refreshed.status;
-					row.executionEpoch = refreshed.executionEpoch ?? row.executionEpoch;
-					row.restartRequestedAt = refreshed.restartRequestedAt ?? null;
-					row.workflowRetiredAt = refreshed.workflowRetiredAt ?? null;
-					row.completedAt = refreshed.completedAt ?? null;
-					row.pausedAt = refreshed.pausedAt ?? null;
-					row.startedAt = refreshed.startedAt ?? null;
-					row.lastReconciledAt = refreshed.lastReconciledAt ?? null;
-					row.errorPreview = refreshed.error?.slice(0, 400) ?? null;
-					row.hasResult =
-						!refreshed.workflowRetiredAt && refreshed.result != null;
-					row.hasError = refreshed.error != null;
 				} catch (error) {
 					console.warn(
 						`[skills.runWorkflowHistory] reconcile failed for ${row.id}`,
@@ -139,6 +128,19 @@ export const skillsRunWorkflowHistory = authedSkills.runWorkflowHistory
 				}
 			}),
 		);
+		// Read the repaired rows with the list's own projection, so every field,
+		// including those taken from the run's result, matches the new status.
+		const repaired = new Map(
+			(
+				await listSkillRunsByIds(
+					context.db,
+					orgId,
+					repairable.map((row) => row.id),
+					context.env.ENVIRONMENT,
+				)
+			).map((row) => [row.id, row]),
+		);
+		runs = runs.map((row) => repaired.get(row.id) ?? row);
 
 		const evidence = await listWorkflowRunEpochEvidence(
 			context.db,

@@ -1,5 +1,16 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, gt, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	ne,
+	notExists,
+	or,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { skillEntries, skillRuns } from "../../schema-pg/core";
@@ -139,6 +150,27 @@ export async function listSkillRunsForOrg(
 		.orderBy(desc(skillRuns.startedAt), desc(skillRuns.id))
 		.limit(boundedRunLimit(options?.limit, 50))
 		.offset(Math.max(options?.offset ?? 0, 0));
+}
+
+/** The summary rows of runs a list already returned, read again after a change. */
+export async function listSkillRunsByIds(
+	db: DbClient,
+	organizationId: string,
+	runIds: string[],
+	runtimeEnvironment: SkillRunRuntimeEnvironment,
+): Promise<SkillRunSummaryRow[]> {
+	if (runIds.length === 0) return [];
+	return db
+		.select(skillRunSummarySelect())
+		.from(skillRuns)
+		.where(
+			and(
+				eq(skillRuns.organizationId, organizationId),
+				eq(skillRuns.runtimeEnvironment, runtimeEnvironment),
+				// bound-params: at most the five runs one list request reconciles
+				inArray(skillRuns.id, runIds),
+			),
+		);
 }
 
 /**
