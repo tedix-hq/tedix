@@ -67,6 +67,7 @@ describe("author edits and deletes", () => {
 				metadata: { audit: [{ expectedCostUsd: 98765, status: "ok" }] },
 			},
 			{ ...note, id: "written", body: "The runner has $98765 left." },
+			{ ...note, id: "two-lines", body: "Plan usage\n\nCodex\n98765%" },
 		]);
 		const page = await listWorkItemCommentPage(db, { ...scope, limit: 10 });
 		const recent = await listRecentWorkItemComments(db, {

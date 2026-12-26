@@ -2290,11 +2290,14 @@ it("withholds figures quoted in Work notes from everyone and leaves the stored r
 		status: "kept",
 		runnerMetrics: { modelId: "example", estimatedCostUsd: 98765 },
 		routing: { executor: "codex", clef: { reason: note } },
-		nested: [{ note: "The runner has $98765 left" }],
+		nested: [
+			{ note: "The runner has $98765 left" },
+			{ label: "Plan usage", value: "98765%" },
+		],
 	});
 	await sql("UPDATE work_items SET metadata=$1 WHERE id=$2", [metadata, ITEM]);
 	await sql(
-		`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES ('99999999-9999-4999-8999-999999999999',$1,$2,'tedi','tedi-nova','finished','succeeded',1,$3,$3,$3,'Done. This run cost $98765.',$4)`,
+		`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES ('99999999-9999-4999-8999-999999999999',$1,$2,'tedi','tedi-nova','finished','succeeded',1,$3,$3,$3,E'Done. This run cost $98765.\\n\\nPlan usage\\n98765%',$4)`,
 		[ITEM, ORG_ID, AT, metadata],
 	);
 	await sql(

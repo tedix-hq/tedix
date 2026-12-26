@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { JsonValue } from "../schemas/common";
+import { holdsPlanShare, holdsSplitReading } from "./split-billing-readings";
+import { withoutRoutingFigures } from "./withheld-billing";
 import {
 	publicRoutingNote,
 	publicWorkMetadata,
@@ -179,5 +182,109 @@ describe("billing figures in Work notes", () => {
 		expect(
 			withoutWorkFigures({ planUsage: { used: 61 }, state: "ok" }),
 		).toEqual({ state: "ok" });
+	});
+
+	const SPLIT = [
+		"Plan usage\n61%",
+		"Plan usage:\r\n61%",
+		"## Weekly plan\n\n- Codex: 61%\n- Other tool: 43.21%",
+		"**Codex weekly limit**\n\nCodex\n61% used",
+		"Plan usage:\n\nCodex stands at 61% while the other tool rests.",
+		"Plan\n61 %",
+		"planUsage\n---\n61 / 100 %",
+		"1. _Plan usage_\n```\nCodex: 61%\n```",
+		"How much of the plan is used?\n\n[61%]",
+		"61%\nPlan usage",
+		"The lane has used 61%\nof its weekly plan.",
+		"The weekly plan is now\nat 61% and resets soon.",
+		"I checked the weekly plan. 61%.",
+		"Credits left\n98765",
+		"Plan usage\nCodex: 61",
+		"Costs of this attempt:\n$43.21",
+		"## Run costs\n\n- Codex: $43.21",
+		"| Tool | Plan used |\n| --- | --- |\n| Codex | 61 |",
+		"| Reading | Now |\n| --- | --- |\n| Plan usage | 61% |",
+	];
+	it.each(SPLIT)("judges a label and its value together: %j", (note) => {
+		const shown = publicWorkText(note);
+		expect(shown).not.toMatch(FIGURE);
+		expect(shown).toContain("/usage");
+		expect(publicWorkText(shown)).toBe(shown);
+		const answer = {
+			comments: [
+				{
+					body: `<<<external_work_comment>>>\n${note}\n<<<end_external_work_comment>>>`,
+				},
+			],
+		};
+		const text = JSON.stringify(answer);
+		const plain = JSON.stringify({ report: note, at: "x" });
+		for (const saved of [
+			note,
+			answer,
+			text,
+			text.slice(0, -4),
+			plain.slice(0, -2),
+			plain.slice(0, -10),
+		]) {
+			const kept = withoutWorkFigures(saved);
+			expect(kept).not.toBe(saved);
+			expect(JSON.stringify(kept)).not.toMatch(FIGURE);
+			expect(withoutWorkFigures(kept)).toBe(kept);
+		}
+	});
+
+	it.each([
+		{ label: "Plan usage", value: "61%" },
+		{ name: "Weekly plan", percent: 61 },
+		["Plan usage", "61%"],
+		{
+			rows: [
+				["Tool", "Plan used"],
+				["Codex", 61],
+			],
+		},
+		{ rows: [["Plan usage", "61%"]] },
+	])("judges separate entries together: %j", (nested) => {
+		const input = { report: { parts: [nested] } };
+		for (const shown of [
+			publicWorkMetadata(input),
+			withoutWorkFigures(input),
+			withoutRoutingFigures(input as JsonValue),
+		])
+			expect(JSON.stringify(shown)).not.toMatch(FIGURE);
+	});
+
+	it.each([
+		"Plan:\n1. Raise coverage to 61%\n2. Remove 12 files",
+		"Tests:\n61%",
+		"Memory usage:\n61%",
+		"Plan usage: see /usage\n\n## Tests\n61% of tests pass",
+		"Plan usage is on another page.\n\nThe build is 61% smaller now.",
+		"Token usage\nInput tokens: 98765",
+		"Usage:\nPort: 98765",
+		"Rate limits:\nBurst: 98765",
+		"Run costs:\n61% of tests pass",
+		"| Suite | Passed |\n| --- | --- |\n| Database | 61% |",
+	])("keeps a number whose label is about something else: %j", (note) => {
+		expect(publicWorkText(note)).toBe(note);
+		const saved = { comments: [{ body: note }] };
+		expect(withoutWorkFigures(saved)).toBe(saved);
+	});
+
+	it("reads the answers of one turn together", () => {
+		expect(holdsSplitReading(["Weekly plan", "Codex\n61%"])).toBe(true);
+		expect(holdsPlanShare("It has used 61% of the plan.")).toBe(true);
+		expect(holdsPlanShare("Plan usage:\n61%")).toBe(true);
+		const receipt = publicWorkText(NOTE);
+		expect(holdsSplitReading([receipt, "Weekly plan", "Tests\n61%"])).toBe(
+			false,
+		);
+		for (const reply of [
+			"The ads spend is $43.21, 61% of the budget.",
+			"Allowance pacing chose Codex.\nThe draft is 61% done.",
+			"61% of tests pass.",
+		])
+			expect(holdsPlanShare(reply)).toBe(false);
 	});
 });

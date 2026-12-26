@@ -3,12 +3,17 @@ import {
 	WIDER_SCOPE_FIGURE_TOOLS,
 } from "@tedix/api-contract/utils/billing-figure-tools";
 import {
+	holdsPlanShare,
+	holdsSplitReading,
+} from "@tedix/api-contract/utils/split-billing-readings";
+import {
 	BILLING_FIGURE as FIGURE,
 	ROUTING_RECEIPT_MARKERS,
 	WITHHELD_ANSWER,
 } from "@tedix/api-contract/utils/withheld-billing";
 import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import type { WorkspaceStorage } from "./runtime";
+import { firstMessageTitle } from "./workspace-conversation-title";
 
 /**
  * Chats used to keep the billing figures an answer read, and everyone who can
@@ -41,6 +46,12 @@ const FIRST_WITHHELD_VERSION = 11;
  * words. Version 14 reads what each Work answer says instead.
  */
 const RECEIPT_WORDS_VERSION = 13;
+/**
+ * Version 14 judged each line alone, so it put back, or never withheld, answers
+ * with a plan heading on one line and the share on another. Version 15 judges
+ * every Work answer again, with its lines and the rest of the turn together.
+ */
+const SINGLE_LINE_VERSION = 14;
 /** One upgrade stamps its records and its version within this time. */
 const UPGRADE_MS = 60_000;
 
@@ -121,6 +132,31 @@ function withoutFigures(body: Json, notice: () => string): Json | null {
 
 const holdsWorkFigure = (value: unknown) => withoutWorkFigures(value) !== value;
 
+/** Every text in a saved value, also inside JSON that was saved as text. */
+function textsIn(value: unknown): string[] {
+	if (typeof value === "string") {
+		if (/^\s*[[{]/.test(value))
+			try {
+				return textsIn(JSON.parse(value));
+			} catch {
+				// Text, or JSON that was cut.
+			}
+		return [value];
+	}
+	return value && typeof value === "object"
+		? Object.values(value).flatMap(textsIn)
+		: [];
+}
+
+/** Any share, amount or count of credits, also written in words. */
+const SAID_FIGURE = new RegExp(
+	`${FIGURE.source}|\\d\\s?(?:percent|(?:percentage )?points)\\b`,
+	"i",
+);
+/** An exact number, such as a share with decimals: not a version or a name. */
+const EXACT_NUMBER =
+	/(?<![\w./-])(?:\d{2,}[.,]\d+|\d[.,]\d{2,})(?![\w-]|[.,]\d)/g;
+
 function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
 	const mentions = (column: string) =>
 		`(${reads.map(() => `instr(${column}, ?) > 0`).join(" OR ")})`;
@@ -160,6 +196,7 @@ function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
  */
 function savesWorkFigures(storage: WorkspaceStorage, turnId: string): boolean {
 	const journaled = new Set<string>();
+	const read: string[] = [];
 	for (const call of storage.exec<{
 		call_key: string;
 		tool: string;
@@ -170,6 +207,7 @@ function savesWorkFigures(storage: WorkspaceStorage, turnId: string): boolean {
 	)) {
 		if (!WORK_TOOL.test(call.tool) && !WORK_RESULT.test(call.result)) continue;
 		if (holdsWorkFigure(call.result)) return true;
+		read.push(...textsIn(call.result));
 		journaled.add(call.call_key);
 	}
 
@@ -205,24 +243,39 @@ function savesWorkFigures(storage: WorkspaceStorage, turnId: string): boolean {
 			saved.some((text) => typeof text === "string" && WORK_RESULT.test(text))
 		) {
 			if (holdsWorkFigure(saved)) return true;
+			read.push(...textsIn(saved));
 			answers++;
 			missing ||=
 				!journaled.has(String(event.stepId)) &&
 				(event.status === "unknown" || CUT_RESULT.test(String(event.result)));
 		}
 	}
-	if (answers && !missing) return false;
-	readsWork ||= missing;
-
+	const replies: string[] = [];
 	for (const { message } of storage.exec<{ message: string }>(
 		`SELECT message FROM messages WHERE turn_id = ? AND json_extract(message, '$.role') != 'user'
 		 UNION ALL SELECT json_object('role', 'assistant', 'content', text) FROM turns WHERE turn_id = ? AND text IS NOT NULL`,
 		turnId,
 		turnId,
 	)) {
-		readsWork ||= WORK_IN_CODE.test(message) || WORK_RESULT.test(message);
-		mixed.push((JSON.parse(message) as Json).content);
+		const { role, content } = JSON.parse(message) as Json;
+		mixed.push(content);
+		if (role === "assistant")
+			for (const part of Array.isArray(content) ? content : [content])
+				if (typeof part === "string") replies.push(part);
+				else if (typeof part?.text === "string") replies.push(part.text);
+		if (!answers || missing)
+			readsWork ||= WORK_IN_CODE.test(message) || WORK_RESULT.test(message);
 	}
+	// A turn that read Work can give a reading only when its answers and its
+	// reply are read together.
+	if (
+		answers &&
+		(holdsSplitReading([...read, ...replies]) ||
+			[...replies, ...textsIn(mixed)].some(holdsPlanShare))
+	)
+		return true;
+	if (answers && !missing) return false;
+	readsWork ||= missing;
 	return (
 		(readsWork ||
 			mixed.some((value) => WORK_RESULT.test(JSON.stringify(value) ?? ""))) &&
@@ -327,7 +380,7 @@ export function withholdStoredBillingFigures(
 	fromVersion: number,
 	appliedAt: string | null,
 ): void {
-	if (fromVersion > RECEIPT_WORDS_VERSION) return;
+	if (fromVersion > SINGLE_LINE_VERSION) return;
 	const restored =
 		fromVersion === RECEIPT_WORDS_VERSION && appliedAt
 			? restoreReceiptTurns(storage, appliedAt)
@@ -382,7 +435,8 @@ export function withholdStoredBillingFigures(
 			turnId,
 		);
 
-	function repeatsFigures(turnId: string, text: string | null) {
+	/** What a turn's answers said, as readers and the model saw it. */
+	function saidIn(turnId: string, text: string | null) {
 		const said = events(turnId).map(({ body }) => {
 			const event = JSON.parse(body) as Json;
 			if (event.type === "assistant.delta") return String(event.text ?? "");
@@ -390,7 +444,7 @@ export function withholdStoredBillingFigures(
 				return ` ${JSON.stringify([event.result, event.summary, event.detail, event.toolResult])} `;
 			return "";
 		});
-		return FIGURE.test(`${text ?? ""} ${said.join("")}`);
+		return `${text ?? ""} ${said.join("")}`;
 	}
 
 	function withhold(conversationId: string, turnId: string) {
@@ -466,6 +520,47 @@ export function withholdStoredBillingFigures(
 		}
 	}
 
+	/** A chat is named after its first reply, so its name can quote a figure. */
+	function withholdTitle(conversationId: string, exact: Set<string>) {
+		const [first] = storage.exec<{ body: string }>(
+			"SELECT body FROM events WHERE conversation_id = ? AND type = 'turn.started' ORDER BY seq LIMIT 1",
+			conversationId,
+		);
+		const asked = first && (JSON.parse(first.body) as Json).text;
+		// The person's own words stay as they wrote them.
+		const own =
+			firstMessageTitle(typeof asked === "string" ? asked : "") || "Chat";
+		const quotes = (title: unknown) =>
+			typeof title === "string" &&
+			title !== own &&
+			(SAID_FIGURE.test(title) ||
+				(title.match(EXACT_NUMBER) ?? []).some((number) => exact.has(number)));
+		for (const row of storage.exec<EventRow>(
+			"SELECT seq, type, body FROM events WHERE conversation_id = ? AND type = 'conversation.updated'",
+			conversationId,
+		)) {
+			const body = JSON.parse(row.body) as Json;
+			if (!quotes(body.title)) continue;
+			keep(conversationId, null, "events", row.seq, row.body);
+			storage.run(
+				"UPDATE events SET body = ? WHERE seq = ?",
+				JSON.stringify({ ...body, title: own }),
+				row.seq,
+			);
+		}
+		const [chat] = storage.exec<{ title: string | null }>(
+			"SELECT title FROM conversations WHERE id = ?",
+			conversationId,
+		);
+		if (!quotes(chat?.title)) return;
+		keep(conversationId, null, "title", conversationId, chat!.title!);
+		storage.run(
+			"UPDATE conversations SET title = ? WHERE id = ?",
+			own,
+			conversationId,
+		);
+	}
+
 	// Reports and notices the chat got about Work: their words stay, without
 	// the figures. A reply to such a report can repeat them.
 	for (const row of storage.exec<{
@@ -516,23 +611,40 @@ export function withholdStoredBillingFigures(
 
 	for (const [conversationId, seeds] of seeded) {
 		let read = false;
+		const exact = new Set<string>();
 		for (const turn of storage.exec<{ turn_id: string; text: string | null }>(
 			"SELECT turn_id, text FROM turns WHERE conversation_id = ? ORDER BY started_at, rowid",
 			conversationId,
 		)) {
 			const seeded = seeds.delete(turn.turn_id);
 			read ||= seeded;
+			if (!read) continue;
+			const said = saidIn(turn.turn_id, turn.text);
+			const numbers = said.match(EXACT_NUMBER) ?? [];
 			// A later answer in the chat may repeat what the model had read.
-			if (seeded || (read && repeatsFigures(turn.turn_id, turn.text)))
-				withhold(conversationId, turn.turn_id);
+			if (
+				!seeded &&
+				!SAID_FIGURE.test(said) &&
+				!numbers.some((number) => exact.has(number))
+			)
+				continue;
+			for (const number of numbers) exact.add(number);
+			withhold(conversationId, turn.turn_id);
 		}
 		for (const turnId of seeds) withhold(conversationId, turnId);
 
 		const key = `compaction:${conversationId}`;
 		const summary = storage.get<string>(key);
-		if (summary !== undefined) {
+		if (summary !== undefined && summary !== WITHHELD_SUMMARY) {
 			keep(conversationId, null, "compaction", key, summary);
 			storage.put(key, WITHHELD_SUMMARY);
 		}
+		withholdTitle(conversationId, exact);
 	}
+
+	// Earlier versions withheld a chat's answers but not its name.
+	for (const { id } of storage.exec<{ id: string }>(
+		"SELECT id FROM conversations WHERE id IN (SELECT conversation_id FROM withheld_records)",
+	))
+		if (!seeded.has(id)) withholdTitle(id, new Set());
 }

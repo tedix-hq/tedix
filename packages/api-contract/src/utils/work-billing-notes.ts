@@ -1,6 +1,12 @@
 import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
 import type { JsonValue } from "../schemas/common";
 import {
+	CUT_TEXT,
+	plainLabel,
+	withoutSplitEntries,
+	withoutSplitReadings,
+} from "./split-billing-readings";
+import {
 	isPlainRecord,
 	withoutBillingFigureText,
 	withoutFigure,
@@ -78,7 +84,7 @@ function isFigureKey(key: string): boolean {
 
 function withoutFigures(sentence: string): string {
 	// A note that was already projected must read the same again.
-	const said = sentence.replaceAll(WITHHELD, "");
+	const said = plainLabel(sentence.replaceAll(WITHHELD, ""));
 	let text = sentence
 		.replace(JSON_NUMBER, (match, key: string) =>
 			isFigureKey(key) || /^(?:used|left|remaining)/i.test(key)
@@ -92,6 +98,22 @@ function withoutFigures(sentence: string): string {
 		.replace(LABELLED, `$1$2${WITHHELD}`)
 		.replace(LABELLED_COST, `$1$2${WITHHELD}`);
 }
+
+/** One text, with figures whose label is on another line taken out first. */
+const splitText = (text: string) =>
+	withoutSplitReadings(text, withoutFigures, WITHHELD);
+/** The same for JSON that was cut: a label counts only inside its own text. */
+const splitCutText = (json: string) =>
+	splitText(
+		json
+			.replace(/":\s*"/g, (start) => `${start}${CUT_TEXT}\n`)
+			.replace(/"(?=\s*[,}\]])/g, `\n${CUT_TEXT}"`),
+	)
+		.replaceAll(`${CUT_TEXT}\n`, "")
+		.replaceAll(`\n${CUT_TEXT}`, "");
+/** One list or record, with figures whose label is a separate entry taken out. */
+export const withoutSplitWorkFigures = <T>(value: T, numbers = true): T =>
+	withoutSplitEntries(value, withoutFigures, WITHHELD, numbers);
 
 /** The parts of a routing receipt that say what was picked, not what it costs. */
 function publicReceipt(json: string): string | null {
@@ -162,7 +184,7 @@ export function publicWorkText(text: string): string {
 	const routing = publicRoutingNote(text);
 	if (routing !== null) return routing;
 	const result = withoutBillingFigureText(
-		text
+		splitText(text)
 			.split(/(\n|(?<=[.;!?])\s+)/)
 			.map((part) => (/\d/.test(part) ? withoutFigures(part) : part))
 			.join(""),
@@ -196,7 +218,8 @@ const DECISION_KEYS = new Set(["scoring", "clef"]);
 
 function publicValue(value: unknown): unknown {
 	if (typeof value === "string") return publicWorkText(value);
-	if (Array.isArray(value)) return value.map(publicValue);
+	if (Array.isArray(value))
+		return withoutSplitWorkFigures(value).map(publicValue);
 	return isPlainRecord(value) ? publicWorkMetadata(value) : value;
 }
 
@@ -211,7 +234,7 @@ export function publicWorkMetadata(
 	input: Record<string, unknown>,
 ): Record<string, unknown> {
 	return Object.fromEntries(
-		Object.entries(input).flatMap(([key, value]) => {
+		Object.entries(withoutSplitWorkFigures(input)).flatMap(([key, value]) => {
 			if (METADATA_REQUEST_KEYS.has(key)) return [[key, value]];
 			if (DECISION_KEYS.has(key)) return [];
 			// A yes or no, such as usageReported, is not a figure.
@@ -232,16 +255,20 @@ export function publicWorkResponse<T>(value: T): T;
 export function publicWorkResponse(value: unknown): unknown {
 	if (typeof value === "string") return publicWorkText(value);
 	if (Array.isArray(value))
-		return value.map((entry) => publicWorkResponse(entry));
+		return withoutSplitWorkFigures(value, false).map((entry) =>
+			publicWorkResponse(entry),
+		);
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
-		Object.entries(value).flatMap(([key, entry]) => {
-			if (RESPONSE_REQUEST_KEYS.has(key)) return [[key, entry]];
-			if (OPEN_JSON_KEYS.has(key) && isPlainRecord(entry))
-				return [[key, publicWorkMetadata(entry)]];
-			const kept = withoutFigure(key, entry, publicWorkResponse);
-			return kept === undefined ? [] : [[key, kept]];
-		}),
+		Object.entries(withoutSplitWorkFigures(value, false)).flatMap(
+			([key, entry]) => {
+				if (RESPONSE_REQUEST_KEYS.has(key)) return [[key, entry]];
+				if (OPEN_JSON_KEYS.has(key) && isPlainRecord(entry))
+					return [[key, publicWorkMetadata(entry)]];
+				const kept = withoutFigure(key, entry, publicWorkResponse);
+				return kept === undefined ? [] : [[key, kept]];
+			},
+		),
 	);
 }
 
@@ -254,17 +281,21 @@ export function workResponseWithFigures<T>(value: T): T;
 export function workResponseWithFigures(value: unknown): unknown {
 	if (typeof value === "string") return publicWorkText(value);
 	if (Array.isArray(value))
-		return value.map((entry) => workResponseWithFigures(entry));
+		return withoutSplitWorkFigures(value, false).map((entry) =>
+			workResponseWithFigures(entry),
+		);
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
-		Object.entries(value).map(([key, entry]) => [
-			key,
-			RESPONSE_REQUEST_KEYS.has(key) ||
-			DECISION_KEYS.has(key) ||
-			isFigureKey(key)
-				? entry
-				: workResponseWithFigures(entry),
-		]),
+		Object.entries(withoutSplitWorkFigures(value, false)).map(
+			([key, entry]) => [
+				key,
+				RESPONSE_REQUEST_KEYS.has(key) ||
+				DECISION_KEYS.has(key) ||
+				isFigureKey(key)
+					? entry
+					: workResponseWithFigures(entry),
+			],
+		),
 	);
 }
 
@@ -330,8 +361,9 @@ function savedText(text: string): string {
 			// Several lines, or JSON that was cut to a length.
 		}
 	}
+	const cut = /^\s*(?:\{\s*"|\[\s*["[{])/.test(text);
 	const project = (value: string) =>
-		value
+		(cut ? splitCutText(value) : splitText(value))
 			.split("\n")
 			.map((line, at, lines) => savedLine(line, lines[at + 1]))
 			.join("\n");
@@ -356,13 +388,16 @@ export function withoutWorkFigures<T>(value: T): T;
 export function withoutWorkFigures(value: unknown): unknown {
 	if (typeof value === "string") return savedText(value);
 	if (Array.isArray(value)) {
-		const next = value.map((entry) => withoutWorkFigures(entry));
+		const next = withoutSplitWorkFigures(value).map((entry) =>
+			withoutWorkFigures(entry),
+		);
 		return next.some((entry, at) => entry !== value[at]) ? next : value;
 	}
 	if (!isPlainRecord(value)) return value;
-	let changed = false;
+	const joined = withoutSplitWorkFigures(value);
+	let changed = joined !== value;
 	const next: Record<string, unknown> = {};
-	for (const [key, entry] of Object.entries(value)) {
+	for (const [key, entry] of Object.entries(joined)) {
 		const request =
 			METADATA_REQUEST_KEYS.has(key) ||
 			key === "title" ||

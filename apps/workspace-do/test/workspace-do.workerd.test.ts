@@ -2679,6 +2679,239 @@ test.each([
 	},
 );
 
+/** Leaves one turn and its chat's summary as the version 13 upgrade did. */
+function withheldByVersion13(
+	storage: DurableObjectStorage,
+	{ conversationId, turnId }: { conversationId: string; turnId: string },
+	summary: string,
+) {
+	const { sql } = storage;
+	const at = new Date().toISOString();
+	const keep = (source: string, key: string, record: string, turn = true) =>
+		sql.exec(
+			"INSERT INTO withheld_records (conversation_id, turn_id, source, source_key, record, withheld_at) VALUES (?, ?, ?, ?, ?, ?)",
+			conversationId,
+			turn ? turnId : null,
+			source,
+			key,
+			record,
+			at,
+		);
+	for (const { seq, body } of sql
+		.exec<{ seq: number; body: string }>(
+			"SELECT seq, body FROM events WHERE turn_id = ? AND type IN ('step.finished', 'assistant.delta', 'assistant.done')",
+			turnId,
+		)
+		.toArray()) {
+		keep("events", String(seq), body);
+		sql.exec(
+			"UPDATE events SET body = json_remove(json_set(body, '$.text', 'gone'), '$.result') WHERE seq = ?",
+			seq,
+		);
+	}
+	const messages = sql
+		.exec<{ seq: number; message: string }>(
+			"SELECT seq, message FROM messages WHERE turn_id = ? AND json_extract(message, '$.role') != 'user'",
+			turnId,
+		)
+		.toArray();
+	expect(messages.length).toBeGreaterThan(1);
+	for (const [index, { seq, message }] of messages.entries()) {
+		keep("messages", String(seq), message);
+		if (index) sql.exec("DELETE FROM messages WHERE seq = ?", seq);
+		else
+			sql.exec(
+				"UPDATE messages SET message = json_set(message, '$.content', 'gone') WHERE seq = ?",
+				seq,
+			);
+	}
+	const { text } = sql
+		.exec<{ text: string }>("SELECT text FROM turns WHERE turn_id = ?", turnId)
+		.one();
+	keep("turns", turnId, text);
+	sql.exec("UPDATE turns SET text = 'gone' WHERE turn_id = ?", turnId);
+	for (const call of sql
+		.exec<{ call_key: string; result: string }>(
+			"SELECT call_key, result FROM binding_calls WHERE turn_id = ?",
+			turnId,
+		)
+		.toArray()) {
+		keep("binding_calls", call.call_key, call.result);
+		sql.exec(
+			"UPDATE binding_calls SET result = NULL WHERE turn_id = ? AND call_key = ?",
+			turnId,
+			call.call_key,
+		);
+	}
+	const key = `compaction:${conversationId}`;
+	keep("compaction", key, summary, false);
+	storage.kv.put(
+		key,
+		"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.",
+	);
+	sql.exec(
+		"UPDATE workspace_schema_version SET version = 13, applied_at = ?",
+		at,
+	);
+}
+
+test.each([
+	["never withheld", 12],
+	["withheld by version 13", 13],
+	["put back by version 14", 14],
+] as const)(
+	"a Work note with a plan heading above its share, %s, stays out of replay, history and tool results",
+	async (_state, version) => {
+		const own = await newWorkspaceScope();
+		await privateTo(own, "u1");
+		const ws = workspace(own);
+		const ask = (
+			text: string,
+			steps: ScriptStep[],
+			turn?: { conversationId: string },
+		) =>
+			runFinishedTurn(
+				ws,
+				own,
+				text,
+				steps,
+				turn ? { conversationId: turn.conversationId } : {},
+			);
+		const work = (answer: string): ScriptStep[] => [
+			{ code: "export default async ({work}) => work.list()" },
+			{ text: answer },
+		];
+		const dirty = await ask("What does the note say?", work("It says 27.31%."));
+		// The model could still read the figure, so this answer repeats it.
+		const later = await ask("Again?", [{ text: "It was 27.31." }], dirty);
+		const notice = await ask("Draft it.", [{ text: "It is drafted." }], dirty);
+		const clean = await ask(
+			"Which route?",
+			work("Codex. The ads spend is $412.77."),
+		);
+		const receipt =
+			'Clef chose Codex on example-5.2 at high effort.\nRunner choice: {"workVersion":3,"selected":{"executor":"codex","reason":"Allowance pacing chose codex."}}';
+		const turnIds = [dirty.turnId, later.turnId, notice.turnId];
+		await runInDurableObject(ws, (_instance, { storage }) => {
+			for (const [turn, body] of [
+				[dirty, "Plan usage\n\nCodex\n27.31%"],
+				[clean, `${receipt}\n\nTests\n98%`],
+			] as const) {
+				const value = JSON.stringify({
+					workItemId: "w1",
+					comments: [
+						{
+							body: `<<<external_work_comment>>>\n${body}\n<<<end_external_work_comment>>>`,
+						},
+					],
+				});
+				storage.sql.exec(
+					"UPDATE binding_calls SET result = ? WHERE turn_id = ?",
+					`{"ok":true,"value":${value}}`,
+					turn.turnId,
+				);
+				storage.sql.exec(
+					"UPDATE events SET body = json_set(body, '$.result', ?) WHERE turn_id = ? AND type = 'step.finished'",
+					value,
+					turn.turnId,
+				);
+				storage.sql.exec(
+					"UPDATE messages SET message = json_set(message, '$.content', json(?)) WHERE turn_id = ? AND json_extract(message, '$.role') = 'toolResult'",
+					JSON.stringify([{ type: "text", text: value }]),
+					turn.turnId,
+				);
+			}
+			storage.sql.exec(
+				"UPDATE conversations SET title = 'Codex at 27.31%' WHERE id = ?",
+				dirty.conversationId,
+			);
+			storage.sql.exec(
+				"INSERT INTO events (conversation_id, at, type, body) VALUES (?, 'now', 'conversation.updated', ?)",
+				dirty.conversationId,
+				JSON.stringify({
+					type: "conversation.updated",
+					conversationId: dirty.conversationId,
+					title: "Codex at 27.31%",
+				}),
+			);
+			const summary = "The note says 27.31%.";
+			storage.kv.put(`compaction:${dirty.conversationId}`, summary);
+			storage.sql.exec(
+				"UPDATE workspace_schema_version SET version = ?",
+				version,
+			);
+			if (version === 13) withheldByVersion13(storage, dirty, summary);
+		});
+		const rows = (conversationId: string, tables: string[]) =>
+			runInDurableObject(ws, (_instance, { storage }) =>
+				tables.map((table) =>
+					storage.sql
+						.exec(
+							`SELECT * FROM ${table} WHERE conversation_id = ? ORDER BY rowid`,
+							conversationId,
+						)
+						.toArray(),
+				),
+			);
+		const CHAT = ["events", "messages", "turns", "binding_calls"];
+		const cleanRows = await rows(clean.conversationId, CHAT);
+		expect(JSON.stringify(cleanRows)).toContain("Tests");
+		await evictDurableObject(ws);
+		// The private chat is shared, and a member without billing access reads it.
+		await fixtureSql(
+			"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+			own.workspaceId,
+		).run();
+
+		const read = () => chatText(ws, own, dirty.conversationId, turnIds);
+		const text = (await read()).replaceAll("$412.77", "");
+		expect(text).not.toMatch(FIGURES);
+		expect(text).toContain("no longer shown in the chat");
+		expect(text).toContain("It is drafted.");
+		expect(await rows(clean.conversationId, CHAT)).toEqual(cleanRows);
+
+		await ws.scriptModel(own, [{ text: "I cannot see it." }]);
+		const next = await ws.sendTurn(own, {
+			actorKind: "user",
+			actorId: "u2",
+			conversationId: dirty.conversationId,
+			text: "Quote the number from the note.",
+		});
+		await expectFinished(ws, own, next.turnId);
+		const context = (await ws.readModelContexts(own)).at(-1);
+		expect(context).toContain("Quote the number from the note.");
+		expect(context).toContain("It is drafted.");
+		expect(context).not.toMatch(FIGURES);
+
+		// Every original is kept once, where nothing serves it.
+		const kept = await rows(dirty.conversationId, ["withheld_records"]);
+		for (const source of [...CHAT, "compaction", "title"])
+			expect(
+				kept[0]!.some(
+					(row) => row.source === source && FIGURES.test(String(row.record)),
+				),
+				source,
+			).toBe(true);
+		await evictDurableObject(ws);
+		expect((await read()).replaceAll("$412.77", "")).not.toMatch(FIGURES);
+		expect(await rows(dirty.conversationId, ["withheld_records"])).toEqual(
+			kept,
+		);
+
+		// An earlier version withheld the answers and left the chat's name.
+		await runInDurableObject(ws, (_instance, { storage }) => {
+			storage.sql.exec(
+				"UPDATE conversations SET title = 'Codex at 27.31%' WHERE id = ?",
+				dirty.conversationId,
+			);
+			storage.sql.exec("UPDATE workspace_schema_version SET version = 14");
+		});
+		await evictDurableObject(ws);
+		expect((await read()).replaceAll("$412.77", "")).not.toMatch(FIGURES);
+	},
+	60_000,
+);
+
 test("answers that read a clean routing receipt stay, come back after version 13, and saved run reports lose their figures", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);
@@ -2787,82 +3020,9 @@ test("answers that read a clean routing receipt stay, come back after version 13
 	expect(hidden).toContain("no longer shown in the chat");
 
 	// As version 13 left the store: it took out every answer with a receipt.
-	await runInDurableObject(ws, (_instance, { storage }) => {
-		const at = new Date().toISOString();
-		const keep = (source: string, key: string, record: string, turn = true) =>
-			storage.sql.exec(
-				"INSERT INTO withheld_records (conversation_id, turn_id, source, source_key, record, withheld_at) VALUES (?, ?, ?, ?, ?, ?)",
-				clean.conversationId,
-				turn ? clean.turnId : null,
-				source,
-				key,
-				record,
-				at,
-			);
-		const events = storage.sql
-			.exec<{ seq: number; body: string }>(
-				"SELECT seq, body FROM events WHERE turn_id = ? AND type IN ('step.finished', 'assistant.delta', 'assistant.done')",
-				clean.turnId,
-			)
-			.toArray();
-		for (const { seq, body } of events) {
-			keep("events", String(seq), body);
-			storage.sql.exec(
-				"UPDATE events SET body = json_remove(json_set(body, '$.text', 'gone'), '$.result') WHERE seq = ?",
-				seq,
-			);
-		}
-		const messages = storage.sql
-			.exec<{ seq: number; message: string }>(
-				"SELECT seq, message FROM messages WHERE turn_id = ? AND json_extract(message, '$.role') != 'user'",
-				clean.turnId,
-			)
-			.toArray();
-		expect(messages.length).toBeGreaterThan(1);
-		for (const [at, { seq, message }] of messages.entries()) {
-			keep("messages", String(seq), message);
-			if (at) storage.sql.exec("DELETE FROM messages WHERE seq = ?", seq);
-			else
-				storage.sql.exec(
-					"UPDATE messages SET message = json_set(message, '$.content', 'gone') WHERE seq = ?",
-					seq,
-				);
-		}
-		const [turn] = storage.sql
-			.exec<{ text: string }>(
-				"SELECT text FROM turns WHERE turn_id = ?",
-				clean.turnId,
-			)
-			.toArray();
-		keep("turns", clean.turnId, turn!.text);
-		storage.sql.exec(
-			"UPDATE turns SET text = 'gone' WHERE turn_id = ?",
-			clean.turnId,
-		);
-		for (const call of storage.sql
-			.exec<{ call_key: string; result: string }>(
-				"SELECT call_key, result FROM binding_calls WHERE turn_id = ?",
-				clean.turnId,
-			)
-			.toArray()) {
-			keep("binding_calls", call.call_key, call.result);
-			storage.sql.exec(
-				"UPDATE binding_calls SET result = NULL WHERE turn_id = ? AND call_key = ?",
-				clean.turnId,
-				call.call_key,
-			);
-		}
-		const key = `compaction:${clean.conversationId}`;
-		keep("compaction", key, "They use Codex.", false);
-		storage.kv.put(
-			key,
-			"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.",
-		);
-		storage.sql.exec(
-			"UPDATE workspace_schema_version SET version = 13, applied_at = ?",
-			at,
-		);
-	});
+	await runInDurableObject(ws, (_instance, { storage }) =>
+		withheldByVersion13(storage, clean, "They use Codex."),
+	);
 	expect(await read(clean)).toContain("gone");
 	await evictDurableObject(ws);
 	expect(await read(clean)).toContain("$412.77");
