@@ -27,6 +27,8 @@ function SelectField<Value, Multiple extends boolean | undefined = false>({
 				props.size && props.size !== "base" && props.size !== "lg"
 					? "type-tedix-control"
 					: "type-tedix-body",
+				props.size === "sm" && "!h-7",
+				props.size === "xs" && "!h-6",
 				className,
 			)}
 			{...props}

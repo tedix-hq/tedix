@@ -306,7 +306,7 @@ export function WorkNeedsYou({
 								className="ms-auto w-28 shrink-0 sm:w-36"
 							/>
 							<PopoverRoot>
-								<PopoverTrigger render={<Button variant="outline" size="sm" />}>
+								<PopoverTrigger render={<Button variant="outline" />}>
 									{decisionText("Filter")}
 								</PopoverTrigger>
 								<PopoverContent align="end" className="grid w-64 gap-2 p-3">

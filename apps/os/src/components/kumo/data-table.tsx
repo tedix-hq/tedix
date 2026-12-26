@@ -214,20 +214,18 @@ function Header<T>({
 export function RowActionsMenu({
 	label,
 	children,
+	size = "icon-sm",
 }: {
 	label: string;
 	children: React.ReactNode;
+	/** `icon` beside standard page actions; rows keep the compact default. */
+	size?: "icon" | "icon-sm";
 }) {
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				render={
-					<Button
-						aria-label={label}
-						title={label}
-						size="icon-sm"
-						variant="ghost"
-					>
+					<Button aria-label={label} title={label} size={size} variant="ghost">
 						<DotsThree size={16} weight="bold" />
 					</Button>
 				}

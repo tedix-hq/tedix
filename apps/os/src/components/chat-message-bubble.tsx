@@ -98,98 +98,113 @@ export function ChatMessageBubble({
 		>
 			<div
 				className={cn(
-					"flex min-w-0 flex-col gap-1",
-					isUser ? "chat-user-bubble bg-kumo-fill" : "max-w-full py-0.5",
+					"flex min-w-0 max-w-full flex-col gap-1",
+					isUser ? "w-full items-end" : "py-0.5",
 				)}
 			>
-				{isUser && seat.success ? (
-					<Text role="label" tone="secondary">
-						{`${seat.data.displayName} (agent for ${seat.data.representedUserName})`}
-					</Text>
-				) : null}
-				{decoded.context &&
-				!(
-					(decoded.context.kind === "workspace" &&
-						decoded.context.id === workspaceId) ||
-					(decoded.context.kind === context?.kind &&
-						decoded.context.id === context.id)
-				) ? (
-					<Badge variant="outline" className="w-fit gap-1.5">
-						<FolderSimple size={13} aria-hidden />
-						{decoded.context.kind}: {decoded.context.label}
-					</Badge>
-				) : null}
-				{decoded.content ? (
-					isUser ? (
-						<ChatMarkdown content={decoded.content} preserveLineBreaks />
-					) : latest &&
-					  message.role === "assistant" &&
-					  message.status === "completed" &&
-					  decoded.content.includes("/work?") ? (
-						<ChatInsightReply key={decoded.content}>
-							<StructuredChatContent content={decoded.content} />
-						</ChatInsightReply>
-					) : (
-						<StructuredChatContent content={decoded.content} />
-					)
-				) : (
-					<Text role="label" tone="secondary" className="m-0">
-						{emptyLabel}
-					</Text>
-				)}
-				{structuredResult !== null ? (
-					<Surface className="mt-2 p-3">
-						<StructuredReadResult value={structuredResult} />
-					</Surface>
-				) : null}
-				<HomeToolResult
-					conversationId={message.conversationId}
-					reference={
-						message.metadata?.directReadResultReference ??
-						asRecord(message.metadata?.metadata)?.directReadResultReference
+				{/* The time sits under a person's bubble, not inside it. */}
+				<div
+					className={
+						isUser
+							? "chat-user-bubble flex flex-col gap-1 bg-kumo-fill"
+							: "contents"
 					}
-				/>
-				{readFailure ? (
-					<Alert
-						variant="destructive"
-						className="mt-2"
-						title={
-							readFailure.kind === "connection_required"
-								? "Connection required"
-								: "Connected app read failed"
-						}
-						description={
-							readFailure.retryable
-								? "This failure is safe to retry with the same request."
-								: "Review the connection or tool policy before trying again."
-						}
-						action={
-							readFailure.connectProviderId && (
-								<Button
-									size="sm"
-									variant="outline"
-									render={
-										<Link
-											href={`/admin/connections?status=used&connect=${encodeURIComponent(readFailure.connectProviderId)}`}
-										/>
-									}
-								>
-									Connect app
-								</Button>
-							)
+				>
+					{isUser && seat.success ? (
+						<Text role="label" tone="secondary">
+							{`${seat.data.displayName} (agent for ${seat.data.representedUserName})`}
+						</Text>
+					) : null}
+					{decoded.context &&
+					!(
+						(decoded.context.kind === "workspace" &&
+							decoded.context.id === workspaceId) ||
+						(decoded.context.kind === context?.kind &&
+							decoded.context.id === context.id)
+					) ? (
+						<Badge variant="outline" className="w-fit gap-1.5">
+							<FolderSimple size={13} aria-hidden />
+							{decoded.context.kind}: {decoded.context.label}
+						</Badge>
+					) : null}
+					{decoded.content ? (
+						isUser ? (
+							<ChatMarkdown content={decoded.content} preserveLineBreaks />
+						) : latest &&
+						  message.role === "assistant" &&
+						  message.status === "completed" &&
+						  decoded.content.includes("/work?") ? (
+							<ChatInsightReply key={decoded.content}>
+								<StructuredChatContent content={decoded.content} />
+							</ChatInsightReply>
+						) : (
+							<StructuredChatContent content={decoded.content} />
+						)
+					) : (
+						<Text role="label" tone="secondary" className="m-0">
+							{emptyLabel}
+						</Text>
+					)}
+					{structuredResult !== null ? (
+						<Surface className="mt-2 p-3">
+							<StructuredReadResult value={structuredResult} />
+						</Surface>
+					) : null}
+					<HomeToolResult
+						conversationId={message.conversationId}
+						reference={
+							message.metadata?.directReadResultReference ??
+							asRecord(message.metadata?.metadata)?.directReadResultReference
 						}
 					/>
-				) : null}
-				{ownKeyFallback ? (
-					<OwnKeyFallbackNotice fallback={ownKeyFallback} />
-				) : null}
+					{readFailure ? (
+						<Alert
+							variant="destructive"
+							className="mt-2"
+							title={
+								readFailure.kind === "connection_required"
+									? "Connection required"
+									: "Connected app read failed"
+							}
+							description={
+								readFailure.retryable
+									? "This failure is safe to retry with the same request."
+									: "Review the connection or tool policy before trying again."
+							}
+							action={
+								readFailure.connectProviderId && (
+									<Button
+										size="sm"
+										variant="outline"
+										render={
+											<Link
+												href={`/admin/connections?status=used&connect=${encodeURIComponent(readFailure.connectProviderId)}`}
+											/>
+										}
+									>
+										Connect app
+									</Button>
+								)
+							}
+						/>
+					) : null}
+					{ownKeyFallback ? (
+						<OwnKeyFallbackNotice fallback={ownKeyFallback} />
+					) : null}
+				</div>
 				<Text
 					as="span"
 					role="label"
 					tone="secondary"
 					className={cn(
 						"flex flex-wrap items-center gap-2 tabular-nums",
-						isUser && "justify-end",
+						isUser && "justify-end pe-1",
+						// A sent message shows its time on hover or keyboard focus;
+						// touch screens and failed or canceled messages always show it.
+						isUser &&
+							message.status !== "failed" &&
+							message.status !== "canceled" &&
+							"opacity-0 transition-opacity group-focus-within/message:opacity-100 group-hover/message:opacity-100 motion-reduce:transition-none coarse:opacity-100",
 					)}
 				>
 					<time

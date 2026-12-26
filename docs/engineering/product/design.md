@@ -212,8 +212,15 @@ OS uses two tiers so a card reads as a layer above its controls:
 
 ### Control density
 
-- Heights: 24px extra-small, 28px compact, 32px compact icon-only, 36px
-  standard, 40px large. Feature pages choose `size`, never restyle height.
+- Heights: 24px extra-small, 28px compact, 36px standard, 40px large. An
+  icon-only button is a square of the same height as the text button with the
+  same size name (`icon-sm` is 28px, `icon` is 36px). Feature pages choose
+  `size`, never restyle height.
+- Controls that sit side by side share one height. Page actions, toolbars and
+  filter rows use the standard size, including the search field, selects, the
+  segmented control and the "more" button. Compact sizes are for controls
+  inside a table row, card, banner or panel header, and then every control in
+  that row is compact.
 - Touch targets key off pointer capability: the `coarse:` variant
   (`@media (pointer: coarse)`) in `apps/os/src/styles.css` sets 44px floors;
   `sm:`/`md:` are for layout only. Under coarse pointers text inputs are floored

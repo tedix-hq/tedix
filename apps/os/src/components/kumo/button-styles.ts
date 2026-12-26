@@ -63,7 +63,7 @@ const PRODUCT_SIZE_CLASS: Partial<Record<ButtonSize, string>> = {
 	sm: "!h-7",
 	icon: "!size-9",
 	"icon-xs": "!size-6",
-	"icon-sm": "!size-8",
+	"icon-sm": "!size-7",
 	"icon-lg": "!size-10",
 };
 

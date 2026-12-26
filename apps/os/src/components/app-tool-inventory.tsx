@@ -121,7 +121,6 @@ export function AppToolInventory({
 								/>
 							)}
 							<Button
-								size="sm"
 								variant="outline"
 								icon={<Plus size={14} />}
 								title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}

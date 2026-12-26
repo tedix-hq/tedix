@@ -57,7 +57,7 @@ export function TeamMemberFilters({
 					})
 				}
 			>
-				<SelectTrigger aria-label="Filter by role" className="w-32" size="sm">
+				<SelectTrigger aria-label="Filter by role" className="w-32">
 					<SelectValue>
 						{filters.role ? roleLabel(filters.role) : "All roles"}
 					</SelectValue>
@@ -81,7 +81,7 @@ export function TeamMemberFilters({
 					})
 				}
 			>
-				<SelectTrigger aria-label="Filter by status" className="w-36" size="sm">
+				<SelectTrigger aria-label="Filter by status" className="w-36">
 					<SelectValue>
 						{filters.status
 							? STATUS_FILTER_LABELS[filters.status]

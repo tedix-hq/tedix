@@ -88,7 +88,6 @@ export function CatalogInstallButton({
 		<>
 			{mutation.isSuccess && account ? (
 				<Button
-					size="sm"
 					role="link"
 					render={<KumoLink variant="plain" href={appConnectHref(account)} />}
 				>
@@ -100,7 +99,6 @@ export function CatalogInstallButton({
 				</Button>
 			) : (
 				<Button
-					size="sm"
 					className="gap-1.5"
 					disabled={mutation.isPending}
 					onClick={() => setReviewOpen(true)}

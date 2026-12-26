@@ -279,7 +279,9 @@ function DetailLayout({
 							<PageActions className="max-sm:ms-0">
 								{actions}
 								{menu ? (
-									<RowActionsMenu label={menuLabel}>{menu}</RowActionsMenu>
+									<RowActionsMenu label={menuLabel} size="icon">
+										{menu}
+									</RowActionsMenu>
 								) : null}
 							</PageActions>
 						) : null}
