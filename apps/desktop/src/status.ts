@@ -33,6 +33,7 @@ import {
 export {
 	currentRunnerHealth,
 	type DispatcherHealthReport,
+	problemsSince,
 	readActiveRuns,
 	readRunnerHealth,
 	resolveRunnerOnlineStatus,
@@ -54,6 +55,8 @@ export interface RunnerRow {
 	problem?: string;
 	/** Why the process this runner replaced ended, kept while the new one starts. */
 	previousProblem?: string;
+	/** When the run with that problem was last seen, started or ended, in epoch ms. */
+	problemAt?: number;
 	/** When this runner last picked up a task, in epoch ms. */
 	lastAdmissionAt?: number;
 	lastSuccessfulAdmissionPassAt?: number;
@@ -190,6 +193,7 @@ async function dispatcherHealthReports(
 }
 
 export async function loadStatus(localOnly: boolean): Promise<Status> {
+	const observedAt = Date.now();
 	const { entries, problem: runnerFileProblem } = readRunnerFile();
 	const serving = servingRunner(entries);
 	const status: Status = {
@@ -275,7 +279,8 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 			runnerProblems(
 				duties.find((duty) => duty.id === item.runner),
 				health,
-				row,
+				{ ...row, running: row.running && item.state !== "stopping" },
+				observedAt,
 			),
 		);
 		for (const task of await readActiveRuns(folder))

@@ -127,25 +127,75 @@ export function currentRunnerHealth(
  * kept from the process it replaced. The supervisor keeps an exit reason
  * until the replacement has run a while, so a problem it recorded before the
  * current process started describes the earlier process, not this one.
+ * `problemAt` dates the run the problem belongs to, for `problemsSince`.
  */
 export function runnerProblems(
-	duty: { lastProblem?: unknown; problemSince?: unknown } | undefined,
-	health: Pick<RunnerHealthSnapshot, "problem">,
+	duty:
+		| {
+				state?: unknown;
+				observedAt?: unknown;
+				lastRunAt?: unknown;
+				lastExitAt?: unknown;
+				lastProblem?: unknown;
+				problemSince?: unknown;
+		  }
+		| undefined,
+	health: Pick<RunnerHealthSnapshot, "problem" | "startedAt">,
 	row: Pick<RunnerRow, "running" | "startedAt">,
-): Pick<RunnerRow, "problem" | "previousProblem"> {
+	observedAt: number,
+): Pick<RunnerRow, "problem" | "previousProblem" | "problemAt"> {
 	const dutyProblem =
 		typeof duty?.lastProblem === "string" ? duty.lastProblem.trim() : "";
-	if (health.problem) return { problem: health.problem };
-	if (!dutyProblem) return {};
-	const since = parseTimestamp(duty?.problemSince);
-	if (
-		row.running &&
-		row.startedAt !== undefined &&
-		since !== undefined &&
-		since <= row.startedAt
-	)
-		return { previousProblem: dutyProblem };
-	return { problem: dutyProblem };
+	const lastRunAt = parseTimestamp(duty?.lastRunAt) ?? 0;
+	const lastExitAt = parseTimestamp(duty?.lastExitAt) ?? 0;
+	if (row.running && (duty?.state ?? "running") === "running") {
+		if (health.problem)
+			return { problem: health.problem, problemAt: observedAt };
+		if (!dutyProblem) return {};
+		const since = parseTimestamp(duty?.problemSince);
+		return row.startedAt !== undefined &&
+			since !== undefined &&
+			since <= row.startedAt
+			? { previousProblem: dutyProblem, problemAt: lastExitAt }
+			: { problem: dutyProblem, problemAt: observedAt };
+	}
+	// The supervisor keeps this runner stopped and says why at every check.
+	if (duty?.state === "stopped" && dutyProblem)
+		return {
+			problem: dutyProblem,
+			problemAt: parseTimestamp(duty.observedAt) ?? 0,
+		};
+	// A run that ended before it wrote its health left an older run's file.
+	const ownProblem =
+		(health.startedAt ?? lastRunAt) >= lastRunAt ? health.problem : undefined;
+	const problem = ownProblem || dutyProblem;
+	return problem
+		? {
+				problem,
+				problemAt: Math.max(lastRunAt, lastExitAt) || health.startedAt || 0,
+			}
+		: {};
+}
+
+/**
+ * The runners without problems of runs from before the supervisor started at
+ * `startedAt`: Retry and reopening the app begin again, and only a failure of
+ * the new run counts.
+ */
+export function problemsSince(
+	runners: readonly RunnerRow[],
+	startedAt: number,
+): RunnerRow[] {
+	return runners.map((runner) =>
+		(runner.problemAt ?? startedAt) < startedAt
+			? {
+					...runner,
+					problem: undefined,
+					previousProblem: undefined,
+					problemAt: undefined,
+				}
+			: runner,
+	);
 }
 
 // The panel polls every five seconds. Keep only file identities for inactive

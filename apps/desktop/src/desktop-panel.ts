@@ -24,11 +24,12 @@ import {
 	runnersRetrying,
 	runnersRunning,
 	runnersStartedAt,
+	runnersStarting,
 } from "./runner-state";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { settings } from "./setup-runtime";
 import { appSignIn, setupState } from "./setup-state";
-import { loadStatus, type Status, summary } from "./status";
+import { loadStatus, problemsSince, type Status, summary } from "./status";
 import { showTaskNotice } from "./task-notice-view";
 import {
 	type TaskNotice,
@@ -119,9 +120,19 @@ export function createDesktopPanel({
 		const current = status ?? loaded;
 		const paused = runnersPaused();
 		const running = runnersRunning();
+		const starting = runnersStarting();
+		// A stopped supervisor keeps the last run's problem: it says why.
+		const runners =
+			starting || running
+				? problemsSince(
+						current.runners,
+						starting ? Number.POSITIVE_INFINITY : runnersStartedAt(),
+					)
+				: current.runners;
 		const readiness = runnerReadiness({
-			runners: current.runners,
+			runners,
 			paused,
+			starting,
 			running,
 			retrying: runnersRetrying(),
 			supervisorStartedAt: runnersStartedAt(),
@@ -133,7 +144,7 @@ export function createDesktopPanel({
 		updates.recordPanelUpdate(update);
 		const taskPreference = settings().taskNotifications;
 		return {
-			status: current,
+			status: { ...current, runners },
 			setup: setupState(),
 			summary: summary(current),
 			lastOutput: notes.lastOutput,

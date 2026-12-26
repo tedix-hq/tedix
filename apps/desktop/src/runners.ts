@@ -25,6 +25,7 @@ import {
 	runnerState,
 	runnersPaused,
 	runnersRunning,
+	whileStarting,
 } from "./runner-state";
 import { configDir, findTedix, personEnv, type RunResult, run } from "./shell";
 
@@ -189,6 +190,7 @@ function supervisorEnv(): NodeJS.ProcessEnv {
 }
 
 function fail(reason: string): RunResult {
+	runnerState.starting = false;
 	runnerState.problem = reason;
 	log(`runners: ${reason}`);
 	notifyRunnersChange();
@@ -247,6 +249,7 @@ export async function startRunners({
 		closeSync(output);
 	}
 	runnerState.child = started;
+	runnerState.starting = false;
 	runnerState.startedAt = Date.now();
 	runnerState.problem = undefined;
 	log(`runners: started tedix supervise (pid ${started.pid})`);
@@ -355,7 +358,9 @@ export async function pauseRunners(): Promise<void> {
 }
 
 /** Stops the runners and starts them again: after a new command-line tool or a changed runner. */
-export async function restartRunners(): Promise<RunResult> {
-	await stopRunners();
-	return startRunners();
+export function restartRunners(): Promise<RunResult> {
+	return whileStarting(async () => {
+		await stopRunners();
+		return startRunners();
+	});
 }

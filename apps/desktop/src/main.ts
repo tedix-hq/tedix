@@ -19,7 +19,7 @@ import { createDesktopWindows } from "./desktop-windows";
 import { openLocalTedix } from "./local-mode";
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
-import { onRunnersChange } from "./runner-state";
+import { onRunnersChange, whileStarting } from "./runner-state";
 import { onSetupChange, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import { resumeTaskEnrollments } from "./setup-tasks";
@@ -333,13 +333,19 @@ else {
 		powerMonitor.on("resume", refreshBackground);
 		onSetupChange(() => void panel.publish());
 		onCliChange(() => void refreshBackground().then(() => panel.refresh()));
-		void refreshSetup(true, cloudWaits()).then(async () => {
+		const startThisMac = async () => {
+			await refreshSetup(true, cloudWaits());
 			// The second half of the click that restarted the app. It runs
 			// before the runners start, so they start on the new tool.
 			if (clicked) await desktopUpdates.finishClickedUpdate(clicked);
 			if (!isolatedDesktop) await runners.takeOverRunners();
-			if (!cloudWaits()) await resumeTaskEnrollments(runners.startTaskRunners);
-		});
+		};
+		void (isolatedDesktop ? startThisMac() : whileStarting(startThisMac)).then(
+			async () => {
+				if (!cloudWaits())
+					await resumeTaskEnrollments(runners.startTaskRunners);
+			},
+		);
 		desktopUpdates.scheduleUpdateChecks();
 		void panel.refresh();
 	});

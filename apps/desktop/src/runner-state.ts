@@ -14,6 +14,8 @@ import { configDir } from "./shell";
 /** Status written by the supervisor controls and read by the desktop. */
 export const runnerState: {
 	child?: ChildProcess;
+	/** A start was asked for and its supervisor does not run yet. */
+	starting?: boolean;
 	startedAt: number;
 	restartTimer?: ReturnType<typeof setTimeout>;
 	problem?: string;
@@ -57,6 +59,24 @@ export function runnersPaused(): boolean {
 export function runnersRunning(): boolean {
 	const { child } = runnerState;
 	return Boolean(child && child.exitCode === null && child.signalCode === null);
+}
+
+export function runnersStarting(): boolean {
+	return runnerState.starting === true;
+}
+
+/** Runs `start`, which leads to a supervisor start, or to none. */
+export async function whileStarting<T>(start: () => Promise<T>): Promise<T> {
+	runnerState.starting = true;
+	try {
+		return await start();
+	} finally {
+		// The spawn clears it too; this covers a start that did not happen.
+		if (runnerState.starting) {
+			runnerState.starting = false;
+			notifyRunnersChange();
+		}
+	}
 }
 
 /** Older supervisors need the app to restart them after a CLI upgrade. */

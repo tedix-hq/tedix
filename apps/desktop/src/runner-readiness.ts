@@ -32,6 +32,7 @@ function currentRunnerReady(runner: Status["runners"][number]): boolean {
 export function runnerReadiness({
 	runners,
 	paused,
+	starting,
 	running,
 	retrying,
 	supervisorStartedAt,
@@ -41,6 +42,8 @@ export function runnerReadiness({
 }: {
 	runners: Status["runners"];
 	paused: boolean;
+	/** The app is about to start the supervisor, or to replace it. */
+	starting: boolean;
 	running: boolean;
 	retrying: boolean;
 	supervisorStartedAt: number;
@@ -51,6 +54,7 @@ export function runnerReadiness({
 	now: number;
 }): { state: RunnerState; problem?: string } {
 	if (paused) return { state: "paused" };
+	if (starting) return { state: "starting" };
 	if (retrying) return { state: "retrying", problem: supervisorProblem };
 	if (!running)
 		return {

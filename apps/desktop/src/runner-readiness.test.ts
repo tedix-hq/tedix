@@ -16,6 +16,7 @@ const runner = (row: Partial<RunnerRow> = {}): RunnerRow => ({
 });
 const base = {
 	paused: false,
+	starting: false,
 	running: true,
 	retrying: false,
 	supervisorStartedAt: now - 2_000,
@@ -81,6 +82,9 @@ test("a stopped supervisor needs action unless retrying, and its cause survives 
 	assert.deepEqual(runnerReadiness({ ...stopped, retrying: true }), {
 		state: "retrying",
 		problem: cause,
+	});
+	assert.deepEqual(runnerReadiness({ ...stopped, starting: true }), {
+		state: "starting",
 	});
 	const restart = runnerReadiness({
 		...base,

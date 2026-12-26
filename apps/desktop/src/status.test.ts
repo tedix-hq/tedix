@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { runnerReadiness } from "./runner-readiness";
 import { readRunnerFile, setRunnerField } from "./runners-file";
 import * as shell from "./shell";
 import {
@@ -13,6 +14,7 @@ import {
 	type DispatcherHealthReport,
 	loadStatus,
 	localReporterId,
+	problemsSince,
 	readActiveRuns,
 	readRunnerHealth,
 	resolveRunnerOnlineStatus,
@@ -230,32 +232,116 @@ test("a replacement shows an earlier exit only as the previous cause", () => {
 	const exited = {
 		lastProblem: "Runner exited with code 1",
 		problemSince: "2026-11-28T10:04:58Z",
+		lastExitAt: "2026-11-28T10:04:58Z",
 	};
+	const exitedAt = Date.parse(exited.lastExitAt);
 	const replacement = {
 		running: true,
 		startedAt: Date.parse("2026-11-28T10:05:00Z"),
 	};
-	assert.deepEqual(runnerProblems(exited, {}, replacement), {
+	const seenAt = Date.parse("2026-11-28T10:10:00Z");
+	assert.deepEqual(runnerProblems(exited, {}, replacement, seenAt), {
 		previousProblem: exited.lastProblem,
+		problemAt: exitedAt,
 	});
 	assert.deepEqual(
-		runnerProblems(exited, { problem: "Codex is not signed in." }, replacement),
-		{ problem: "Codex is not signed in." },
+		runnerProblems(
+			exited,
+			{ problem: "Codex is not signed in." },
+			replacement,
+			seenAt,
+		),
+		{ problem: "Codex is not signed in.", problemAt: seenAt },
 	);
 	assert.deepEqual(
 		runnerProblems(
 			{ lastProblem: "Overdue", problemSince: "2026-11-28T10:09:00Z" },
 			{},
 			replacement,
+			seenAt,
 		),
-		{ problem: "Overdue" },
+		{ problem: "Overdue", problemAt: seenAt },
 	);
 	assert.deepEqual(
-		runnerProblems(exited, {}, { ...replacement, running: false }),
-		{
-			problem: exited.lastProblem,
-		},
+		runnerProblems(exited, {}, { ...replacement, running: false }, seenAt),
+		{ problem: exited.lastProblem, problemAt: exitedAt },
 	);
+});
+
+test("Retry shows Starting until the new run fails, not the old run's error", () => {
+	const at = (time: string) => Date.parse(`2026-12-26T03:${time}Z`);
+	const iso = (time: string) => new Date(at(time)).toISOString();
+	const supervisorStartedAt = at("58:33");
+	const old = {
+		pid: 1,
+		startedAt: at("50:00"),
+		problem: "Codex is not signed in.",
+	};
+	const stopped = {
+		state: "unknown",
+		lastRunAt: iso("49:59"),
+		lastProblem: "Stop requested; active Work may still be draining",
+		problemSince: iso("51:00"),
+	};
+	const show = (
+		duty: Parameters<typeof runnerProblems>[0],
+		health: Parameters<typeof currentRunnerHealth>[0],
+		{ pid, seen = "58:34" }: { pid?: number; seen?: string } = {},
+	) => {
+		const child = { pid, startedAt: at("58:37") };
+		const current = currentRunnerHealth(health, pid, child);
+		const row = {
+			index: 0,
+			executor: "codex",
+			organization: "org_example",
+			enabled: true,
+			running: pid !== undefined,
+			startedAt: current.startedAt,
+			pid,
+			healthPid: current.pid,
+		};
+		const runners = problemsSince(
+			[{ ...row, ...runnerProblems(duty, current, row, at(seen)) }],
+			supervisorStartedAt,
+		);
+		return runnerReadiness({
+			runners,
+			paused: false,
+			starting: false,
+			running: true,
+			retrying: false,
+			supervisorStartedAt,
+			now: at("58:50"),
+		});
+	};
+	const starting = { state: "starting", problem: undefined } as const;
+	// Before the new process, and a status read from before the Retry.
+	assert.deepEqual(show(stopped, old), starting);
+	assert.deepEqual(
+		show({ ...stopped, state: "running" }, old, { pid: 1, seen: "58:30" }),
+		starting,
+	);
+	// The new process runs; the old error is still in both files.
+	const started = { ...stopped, state: "running", lastRunAt: iso("58:37") };
+	assert.deepEqual(show(started, old, { pid: 2 }), starting);
+
+	// The new run reports its own problem, or ends with or without one.
+	const own = { pid: 2, startedAt: at("58:38"), problem: "Claude is missing." };
+	assert.deepEqual(show(started, own, { pid: 2, seen: "58:40" }), {
+		state: "attention",
+		problem: own.problem,
+	});
+	const ended = {
+		...started,
+		state: "waiting",
+		lastExitAt: iso("58:41"),
+		lastProblem: "Runner exited with code 1",
+	};
+	assert.equal(show(ended, own).problem, own.problem);
+	assert.deepEqual(show(ended, old), {
+		state: "attention",
+		problem: ended.lastProblem,
+	});
 });
 
 test("the local reporter ID matches the CLI and distinguishes hosts and enrollments", () => {
