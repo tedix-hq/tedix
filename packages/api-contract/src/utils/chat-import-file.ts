@@ -1,10 +1,11 @@
 import {
+	chatTranscriptParts,
 	readT3ThreadFile,
 	shownT3Thread,
 	t3ChatTranscripts,
 } from "../integrations/t3-code/chat-import";
 import type { ChatImportTranscript } from "../schemas/chat-import";
-import { chatImportCandidate, readChatImportConversation } from "./chat-import";
+import { chatImportCandidate, chatImportHistory } from "./chat-import";
 import { readLocalChat } from "./local-chat-import";
 
 /**
@@ -21,7 +22,7 @@ export function chatExportEntry(
 	return (
 		candidate && {
 			title: candidate.title,
-			read: () => [readChatImportConversation(candidate)],
+			read: () => chatTranscriptParts(chatImportHistory(candidate)),
 		}
 	);
 }

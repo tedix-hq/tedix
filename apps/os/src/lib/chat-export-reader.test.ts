@@ -32,6 +32,27 @@ it("indexes and previews by byte range across a chunk boundary inside an escaped
 	});
 });
 
+it("previews a conversation over the limits of one chat as linked parts", async () => {
+	const chat_messages = Array.from({ length: 300 }, (_, index) => ({
+		sender: index % 2 ? "assistant" : "human",
+		text: `${index} ${"x".repeat(1000)}`,
+	}));
+	const file = new File(
+		[JSON.stringify([{ name: "Long chat", chat_messages }])],
+		"conversations.json",
+	);
+	const result = await inspectChatExport({ file });
+	if (!("transcripts" in result)) throw new Error("Expected a preview");
+	expect(result.transcripts.length).toBeGreaterThan(1);
+	expect(result.transcripts.flatMap(({ messages }) => messages)).toHaveLength(
+		300,
+	);
+	expect(
+		result.transcripts.every(({ messages }) => messages[0]?.role === "user"),
+	).toBe(true);
+	expect(result.transcripts[0]?.title).toMatch(/^Long chat · 1\/\d+$/);
+});
+
 it.each([",]", "] false", ""])(
 	"rejects an invalid array ending %j",
 	async (ending) => {

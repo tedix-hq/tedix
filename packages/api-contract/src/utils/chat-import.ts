@@ -1,8 +1,7 @@
 import {
-	ChatImportTranscriptSchema,
 	chatImportProviderName,
 	chatImportSource,
-	type ChatImportTranscript,
+	type ChatImportProvider,
 } from "../schemas/chat-import";
 
 export function jsonObject(
@@ -118,27 +117,23 @@ function claudeMessages(data: Record<string, unknown>): unknown[] {
 	);
 }
 
-export function readChatImportConversation(
-	candidate: Candidate,
-): ChatImportTranscript {
+/** The visible messages of one exported conversation, however long. */
+export function chatImportHistory(candidate: Candidate): {
+	provider: ChatImportProvider;
+	title: string;
+	messages: { role: "user" | "assistant"; text: string }[];
+} {
 	const { data, provider, title } = candidate;
-	const messages =
-		provider === "chatgpt" ? chatGptMessages(data) : claudeMessages(data);
-	const first = jsonObject(messages[0]);
-	const result = ChatImportTranscriptSchema.safeParse({
+	const messages = (
+		provider === "chatgpt" ? chatGptMessages(data) : claudeMessages(data)
+	) as { role: "user" | "assistant"; text: string }[];
+	const first = messages[0];
+	return {
 		provider: chatImportSource(
 			provider,
-			first?.role === "user" ? String(first.text) : "",
+			first?.role === "user" ? first.text : "",
 		),
 		title,
 		messages,
-	});
-	if (!result.success) {
-		if (!messages.length)
-			throw new Error("This conversation has no supported messages to import.");
-		throw new Error(
-			"This conversation is too long or is not in a supported order. Choose a smaller conversation that starts with a person’s message.",
-		);
-	}
-	return result.data;
+	};
 }

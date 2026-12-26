@@ -83,10 +83,8 @@ import {
 	chatImportProviderName,
 	T3_CHAT_PROVIDER,
 } from "@tedix/api-contract/schemas/chat-import";
-import {
-	readChatExport,
-	readChatImportConversation,
-} from "@tedix/api-contract/utils/chat-import";
+import { readChatExport } from "@tedix/api-contract/utils/chat-import";
+import { chatExportEntry } from "@tedix/api-contract/utils/chat-import-file";
 import {
 	getOsAppEditDraft,
 	proposeOsAppFileEdits,
@@ -7471,7 +7469,7 @@ test.each([
 			]),
 		);
 		expect(ignored?.title).toBe("Not selected");
-		const transcript = readChatImportConversation(selected!);
+		const transcript = chatExportEntry(selected!.data)!.read()[0]!;
 		expect(transcript.messages).toEqual([
 			{ role: "user", text: "Choose a fictional code word." },
 			{ role: "assistant", text: answer },

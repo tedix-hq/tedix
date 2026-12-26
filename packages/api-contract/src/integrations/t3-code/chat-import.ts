@@ -4,6 +4,7 @@ import {
 	CHAT_IMPORT_MAX_PARTS,
 	CHAT_IMPORT_MAX_TEXT,
 	ChatImportTranscriptSchema,
+	type ChatImportProvider,
 	type ChatImportTranscript,
 	T3_CHAT_PROVIDER,
 } from "../../schemas/chat-import";
@@ -179,11 +180,16 @@ export function readT3ThreadFile(source: string): Thread | undefined {
 	};
 }
 
-/** The chats a thread becomes: one, or several when it is too long for one. */
-export function t3ChatTranscripts({
+/** The chats a history becomes: one, or several when it is too long for one. */
+export function chatTranscriptParts({
+	provider,
 	title,
 	messages,
-}: Thread): ChatImportTranscript[] {
+}: {
+	provider: ChatImportProvider;
+	title: string;
+	messages: Message[];
+}): ChatImportTranscript[] {
 	const pieces = messages.flatMap((message) =>
 		textPieces(message.text).map((text) => ({ ...message, text })),
 	);
@@ -196,10 +202,23 @@ export function t3ChatTranscripts({
 		);
 	return parts.map((part, index) => {
 		const suffix = parts.length > 1 ? ` · ${index + 1}/${parts.length}` : "";
-		return ChatImportTranscriptSchema.parse({
-			provider: T3_CHAT_PROVIDER,
+		const transcript = ChatImportTranscriptSchema.safeParse({
+			provider,
 			title: `${title.slice(0, 80 - suffix.length).trim()}${suffix}`,
 			messages: part,
 		});
+		if (!transcript.success)
+			throw new Error(
+				"This conversation is not in a supported order. Choose one that starts with a person’s message and has no single reply over 60,000 characters.",
+			);
+		return transcript.data;
 	});
+}
+
+/** The chats a thread becomes: one, or several when it is too long for one. */
+export function t3ChatTranscripts({
+	title,
+	messages,
+}: Thread): ChatImportTranscript[] {
+	return chatTranscriptParts({ provider: T3_CHAT_PROVIDER, title, messages });
 }
