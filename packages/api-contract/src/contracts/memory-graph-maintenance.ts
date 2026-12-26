@@ -320,6 +320,7 @@ export const memoryGraphMaintenance = {
 			mcp: {
 				tool: "run_graph_maintenance",
 				renameFrom: "graph_maintenance",
+				endpointScope: true,
 				kind: "destructive",
 				scope: "mcp:memory.admin",
 			},
@@ -372,6 +373,7 @@ export const memoryGraphMaintenance = {
 			tags: ["memory-graph"],
 			mcp: {
 				tool: "repair_memory_graph_records",
+				endpointScope: true,
 				kind: "destructive",
 				scope: "mcp:memory.admin",
 			},
@@ -439,6 +441,7 @@ export const memoryGraphMaintenance = {
 				hidden: true,
 				retired: true,
 				tool: "get_graph_gds_refresh_task",
+				endpointScope: true,
 				kind: "read",
 				scope: "mcp:memory.admin",
 			},
@@ -454,6 +457,7 @@ export const memoryGraphMaintenance = {
 			mcp: {
 				tool: "list_graph_gds_refresh_tasks",
 				renameFrom: "graph_maintenance_task_list",
+				endpointScope: true,
 				scope: "mcp:memory.admin",
 			},
 		})
@@ -469,6 +473,7 @@ export const memoryGraphMaintenance = {
 				hidden: true,
 				retired: true,
 				tool: "cancel_graph_gds_refresh_task",
+				endpointScope: true,
 				kind: "destructive",
 				scope: "mcp:memory.admin",
 			},

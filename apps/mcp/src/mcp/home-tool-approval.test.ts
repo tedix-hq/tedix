@@ -10,7 +10,9 @@ import type { ToolCallback } from "./middleware/telemetry";
 import * as toolExecution from "./tool-execution";
 import { admitGatewayCall } from "./gateway-guard";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import { fetchConnectionToken } from "./handler-connection-credentials";
+import { homeApprovedToolScopes } from "./handler-egress";
 import type { ToolExecutionContext } from "./handler-types";
 import { prepareToolExecution } from "./tool-execution-policy";
 
@@ -178,4 +180,36 @@ it("delegates the claimed app connection only to its credential lookup", async (
 		),
 	).toMatchObject({ token: "test-token" });
 	expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it("delegates memory admin to every approved graph maintenance call", () => {
+	const adminRoutes = [...CONTRACT_MCP_ROUTES].filter(
+		([endpoint, mcp]) =>
+			endpoint.startsWith("memoryGraph/graph/") &&
+			mcp.scope === "mcp:memory.admin",
+	);
+	// The API guards these with requireGraphMaintenanceAuthority.
+	expect(adminRoutes.map(([endpoint]) => endpoint)).toEqual(
+		expect.arrayContaining([
+			"memoryGraph/graph/sync",
+			"memoryGraph/graph/maintenance",
+			"memoryGraph/graph/repairRecords",
+			"memoryGraph/graph/maintenanceTaskStatus",
+			"memoryGraph/graph/maintenanceTaskList",
+			"memoryGraph/graph/maintenanceTaskCancel",
+		]),
+	);
+	for (const [endpoint, mcp] of adminRoutes)
+		for (const readOnlyHint of [true, false])
+			expect(
+				homeApprovedToolScopes(
+					`tedix__${mcp.tool}`,
+					{ transport: "rpc", endpoint } as ToolConfig,
+					"rpc",
+					undefined,
+					{},
+					readOnlyHint,
+				),
+				endpoint,
+			).toContain("mcp:memory.admin");
 });
