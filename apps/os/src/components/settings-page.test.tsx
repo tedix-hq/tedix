@@ -423,7 +423,9 @@ describe("SettingsPage", () => {
 			"Start eligible tasks",
 			"Automatic when allowed",
 		];
+		const customize = "Customize organization defaults for your account";
 		const first = await render();
+		await act(async () => button(first, customize)!.click());
 		for (const choice of choices) {
 			await act(async () => button(first, choice)!.click());
 			await flush();
@@ -438,6 +440,8 @@ describe("SettingsPage", () => {
 				scope = { userId, organizationId };
 				const reloaded = await render();
 				const enabled = userId === "pine" && organizationId === "first";
+				if (!enabled)
+					await act(async () => button(reloaded, customize)!.click());
 				for (const choice of choices) {
 					expect(button(reloaded, choice)?.getAttribute("aria-pressed")).toBe(
 						String(enabled),
