@@ -4,6 +4,7 @@ import type { AppMetadata } from "../schema/apps";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
 import { createMigratedPostgres } from "../test/test-postgres";
+import { readCutoverLossReport } from "./cutover-loss-report";
 import { readLegacyAppMetadataReport } from "./legacy-app-billing-reports";
 import { readLegacySkillRunFallbacksReport } from "./legacy-skill-display-reports";
 import {
@@ -221,5 +222,40 @@ describe("legacy production reports", () => {
 			cronLedgerRows: 2,
 			cronLedgerRowsLast24h: 1,
 		});
+	});
+
+	// A false "nothing lost" or "nothing stopped" would close the accounting.
+	it("lists a schedule that has not run since the database move", async () => {
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: "tedi-move",
+			organizationId: "org-1",
+			name: "Mover",
+			slug: "mover",
+		});
+		const fire = (id: string, cronName: string, startedAt: string) => ({
+			id,
+			tediId: "tedi-move",
+			orgId: "org-1",
+			cronName,
+			fireKey: id,
+			startedAt,
+		});
+		await db
+			.insert(tediCronExecutions)
+			.values([
+				fire("s1", "stopped", "2026-11-05T12:00:00Z"),
+				fire("s2", "stopped", "2026-11-06 12:00:00"),
+				fire("r1", "running", "2026-11-05T12:00:00Z"),
+				fire("r2", "running", "2026-11-06 12:00:00"),
+				fire("r3", "running", "2026-11-19T12:00:00Z"),
+			]);
+		const rows = await readCutoverLossReport(db, {
+			now: new Date("2026-11-20T00:00:00Z"),
+			deadline: Date.now() + 60_000,
+		});
+		expect(rows.filter((row) => row.check === "tedi_schedule")).toMatchObject([
+			{ cron: "stopped", stopped: "no run since the move" },
+		]);
 	});
 });

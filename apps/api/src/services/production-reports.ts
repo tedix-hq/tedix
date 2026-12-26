@@ -20,6 +20,7 @@ import {
 import {
 	runCmsDocsPreflight,
 	runColumnFixPreflight,
+	runCutoverLossAccounting,
 	runIdentityPreflight,
 	runLegacyAppMetadataShapes,
 	runLegacyDisplayStates,
@@ -158,6 +159,7 @@ const RUNNERS: Record<
 	billing_figures_withheld: runBillingFiguresWithheld,
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
+	cutover_loss_accounting: runCutoverLossAccounting,
 };
 
 export async function runProductionReport(

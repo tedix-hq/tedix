@@ -328,4 +328,14 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	cutover_loss_accounting: {
+		title: "Records lost in the 6 November 2026 database move",
+		description:
+			"For Work f015950a: per organization, that day's usage charges with a digest to compare with the frozen copy and how many lack a cost row, run ids named by other records without a run record, comments and attempts without a history line, runs still open from that day, and the schedules that ran before the move and no longer do. Returns ids, schedule names, counts and times; never a record's content. Pages by row.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 12_000,
+		pages: true,
+		postgresOnly: true,
+	},
 });

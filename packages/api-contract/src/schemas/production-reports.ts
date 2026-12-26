@@ -38,6 +38,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"billing_figures_withheld",
 	"gateway_tool_calls",
 	"stored_tool_references",
+	"cutover_loss_accounting",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

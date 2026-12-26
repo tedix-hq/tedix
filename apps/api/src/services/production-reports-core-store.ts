@@ -1,4 +1,8 @@
-import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
+import {
+	PRODUCTION_REPORT_ROW_LIMIT,
+	type ProductionReportRow,
+} from "@tedix/api-contract/schemas/production-reports";
+import { readCutoverLossReport } from "@tedix/db/queries/cutover-loss-report";
 import {
 	explainAgentScorecardReads,
 	explainPageReads,
@@ -284,6 +288,24 @@ export async function runMachineHistoryPreflight(
 		],
 		complete: true,
 		nextCursor: null,
+		store: "postgres",
+	};
+}
+
+/** The findings can pass one call's row limit; the cursor is a row offset. */
+export async function runCutoverLossAccounting(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const all = await readCutoverLossReport(input.context.db, {
+		now: input.now,
+		deadline: input.deadline,
+	});
+	const offset = Number(input.cursor ?? 0);
+	const end = offset + PRODUCTION_REPORT_ROW_LIMIT;
+	return {
+		rows: all.slice(offset, end),
+		complete: end >= all.length,
+		nextCursor: end >= all.length ? null : String(end),
 		store: "postgres",
 	};
 }
