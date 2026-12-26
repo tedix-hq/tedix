@@ -71,7 +71,7 @@ export function createWindowNavigation({
 			if (!entries.length) {
 				await tell(
 					"No recent conversations found",
-					"Choose a Claude Code or Codex session file manually, or try a share link.",
+					"Choose a Claude Code or Codex session file manually.",
 				);
 				return;
 			}

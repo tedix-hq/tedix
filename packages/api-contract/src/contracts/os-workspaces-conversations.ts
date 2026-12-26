@@ -14,11 +14,7 @@ import {
 	WorkspaceChatTurnReadInputSchema,
 	WorkspaceChatTurnSchema,
 } from "../schemas/workspace-chat-turn";
-import {
-	ChatImportConfirmInputSchema,
-	ChatImportLinkInputSchema,
-	ChatImportTranscriptSchema,
-} from "../schemas/chat-import";
+import { ChatImportConfirmInputSchema } from "../schemas/chat-import";
 import {
 	OsConversationAddressSchema,
 	DeclineOsConversationMoveInputSchema,
@@ -28,9 +24,6 @@ import {
 } from "../schemas/os-workspaces";
 
 export const conversationsContract = oc.router({
-	previewImportLink: oc
-		.input(ChatImportLinkInputSchema)
-		.output(ChatImportTranscriptSchema),
 	confirmImport: oc
 		.route({ method: "POST" })
 		.input(ChatImportConfirmInputSchema)

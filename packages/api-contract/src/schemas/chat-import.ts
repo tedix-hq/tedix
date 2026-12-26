@@ -53,7 +53,6 @@ export const ChatImportTranscriptSchema = z.object({
 });
 export type ChatImportTranscript = z.infer<typeof ChatImportTranscriptSchema>;
 
-export const ChatImportLinkInputSchema = z.object({ url: z.string().max(512) });
 export const ChatImportConfirmInputSchema = z.object({
 	importId: z.uuid(),
 	transcript: ChatImportTranscriptSchema,

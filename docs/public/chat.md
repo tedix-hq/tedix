@@ -57,11 +57,15 @@ it. Unsent text in your other chats doesn't change.
 
 ## Continue a ChatGPT or Claude conversation
 
-Choose **Import** beside **New** in the conversation list. Paste a public
-share link, or choose the conversations JSON file from your ChatGPT or Claude
-export. If the export is a ZIP, unzip it first. If it contains several
-conversations, select the one you want to preview. If a share link is private,
-expired, or can't be read by Tedix, use the JSON export.
+First ask [ChatGPT](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)
+or [Claude](https://support.claude.com/en/articles/9450526-export-your-claude-data)
+for an export of your data, then download and unzip it. Tedix can't read
+ChatGPT or Claude share links.
+
+Choose **Import conversation** beside **New** in the conversation list, then
+choose the conversations JSON file from the export. A large export can have
+several numbered conversation files; choose the one with your conversation.
+If the file contains several conversations, select the one you want to preview.
 
 Check the speakers and messages in the preview, then choose **Import and
 open chat**. Tedix saves that conversation in your private Chats workspace.

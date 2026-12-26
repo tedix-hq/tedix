@@ -11,12 +11,12 @@ export function jsonObject(
 		return value as Record<string, unknown>;
 }
 
-export function chatImportCandidate(value: unknown) {
+function chatImportCandidate(value: unknown) {
 	const data = jsonObject(value);
 	if (!data) return;
 	const provider = Array.isArray(data.chat_messages)
 		? "claude"
-		: jsonObject(data.mapping) || Array.isArray(data.linear_conversation)
+		: jsonObject(data.mapping)
 			? "chatgpt"
 			: null;
 	if (!provider) return;
@@ -54,16 +54,6 @@ export function readChatExport(source: string): Candidate[] {
 
 function chatGptBranch(data: Record<string, unknown>): unknown[] {
 	const mapping = jsonObject(data.mapping);
-	if (Array.isArray(data.linear_conversation)) {
-		return data.linear_conversation.map((entry) => {
-			const node = jsonObject(entry);
-			return node && "message" in node
-				? node
-				: typeof node?.id === "string"
-					? mapping?.[node.id]
-					: undefined;
-		});
-	}
 	if (!mapping || typeof data.current_node !== "string") return [];
 	const branch: unknown[] = [];
 	const seen = new Set<string>();

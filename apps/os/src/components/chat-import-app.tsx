@@ -25,6 +25,7 @@ import {
 	DialogTrigger,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
@@ -33,11 +34,15 @@ import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
+const CHATGPT_EXPORT_HELP =
+	"https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data";
+const CLAUDE_EXPORT_HELP =
+	"https://support.claude.com/en/articles/9450526-export-your-claude-data";
+
 export function ChatImportApp() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
-	const [link, setLink] = useState("");
 	const [exportRows, setExportRows] = useState<
 		ReturnType<typeof readChatExport>
 	>([]);
@@ -53,18 +58,9 @@ export function ChatImportApp() {
 		setFailure("");
 	}
 
-	const linkPreview = useMutation({
-		gcTime: 0,
-		mutationFn: (url: string) =>
-			osApi.osWorkspaces.conversations.previewImportLink({ url }),
-		onSuccess: (transcript) => showPreview(transcript),
-		onError: (error) =>
-			setFailure(errorMessage(error, "The share link could not be read.")),
-	});
 	const desktop = navigator.userAgent.includes("TedixRecentChats/1");
 	useEffect(() => {
-		if (!desktop || !open || preview || readingFile || linkPreview.isPending)
-			return;
+		if (!desktop || !open || preview || readingFile) return;
 		function receive(event: Event) {
 			if (!(event instanceof CustomEvent)) return;
 			const parsed = ChatImportTranscriptSchema.safeParse(
@@ -75,7 +71,7 @@ export function ChatImportApp() {
 		}
 		window.addEventListener("tedix-recent-chat", receive);
 		return () => window.removeEventListener("tedix-recent-chat", receive);
-	}, [desktop, open, preview, readingFile, linkPreview.isPending]);
+	}, [desktop, open, preview, readingFile]);
 	const confirm = useMutation({
 		gcTime: 0,
 		mutationFn: (input: ChatImportConfirmInput) =>
@@ -99,7 +95,7 @@ export function ChatImportApp() {
 				errorMessage(error, "The conversation could not be imported."),
 			),
 	});
-	const busy = readingFile || linkPreview.isPending || confirm.isPending;
+	const busy = readingFile || confirm.isPending;
 
 	async function chooseFile(file: File) {
 		setFailure("");
@@ -146,12 +142,10 @@ export function ChatImportApp() {
 			}}
 			onOpenChangeComplete={(next) => {
 				if (next) return;
-				setLink("");
 				setExportRows([]);
 				setSelected("");
 				setPreview(null);
 				setFailure("");
-				linkPreview.reset();
 				confirm.reset();
 			}}
 		>
@@ -217,32 +211,8 @@ export function ChatImportApp() {
 								</Text>
 							</div>
 						)}
-						<form
-							className="flex flex-col items-start gap-2"
-							onSubmit={(event) => {
-								event.preventDefault();
-								setFailure("");
-								linkPreview.mutate(link.trim());
-							}}
-						>
-							<Input
-								label="Public share link"
-								type="url"
-								value={link}
-								maxLength={512}
-								onChange={(event) => setLink(event.target.value)}
-								disabled={busy}
-							/>
-							<Button
-								type="submit"
-								variant="secondary"
-								disabled={busy || !link.trim()}
-							>
-								{linkPreview.isPending ? "Opening link…" : "Preview link"}
-							</Button>
-						</form>
 						<Input
-							label="Or choose a JSON export or JSONL session"
+							label="Conversation file"
 							type="file"
 							accept=".json,.jsonl,application/json"
 							disabled={busy}
@@ -253,9 +223,31 @@ export function ChatImportApp() {
 							}}
 						/>
 						<Text role="caption" tone="secondary">
-							Files are read on this device. Unzip exports first. On Mac, press{" "}
-							⌘⇧G in the file picker and enter ~/.claude/projects for Claude
-							Code or ~/.codex/sessions for Codex. Choose one .jsonl file.
+							For ChatGPT or Claude, request a data export (
+							<Link
+								href={CHATGPT_EXPORT_HELP}
+								target="_blank"
+								rel="noreferrer noopener"
+							>
+								ChatGPT steps
+							</Link>
+							,{" "}
+							<Link
+								href={CLAUDE_EXPORT_HELP}
+								target="_blank"
+								rel="noreferrer noopener"
+							>
+								Claude steps
+							</Link>
+							), unzip it and choose the conversations .json file.
+						</Text>
+						<Text role="caption" tone="secondary">
+							For Claude Code or Codex, choose one .jsonl file. On Mac, press
+							⌘⇧G in the file picker and enter ~/.claude/projects or
+							~/.codex/sessions.
+						</Text>
+						<Text role="caption" tone="secondary">
+							Files are read on this device.
 						</Text>
 						{readingFile ? (
 							<LoadingArea

@@ -1,5 +1,4 @@
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
-import { previewChatShare } from "../../services/chat-import-share";
 import { ensureDefaultOsWorkspace } from "../../services/os-default-workspace";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
@@ -8,7 +7,6 @@ import {
 	authorOs,
 	creator,
 	queryDb,
-	readOs,
 	requirePrivateOwner,
 } from "./workspace-library-guards";
 
@@ -35,22 +33,6 @@ async function importOwner(context: BaseContext, organizationId: string) {
 		);
 	return requirePrivateOwner(context);
 }
-
-export const previewImportLink = readOs.conversations.previewImportLink.handler(
-	async ({ context, input }) => {
-		await importOwner(context, requireOrgId(context));
-		try {
-			return await previewChatShare(input.url);
-		} catch (error) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				error instanceof Error
-					? error.message
-					: "The share link could not be read.",
-			);
-		}
-	},
-);
 
 export const confirmImport = authorOs.conversations.confirmImport.handler(
 	async ({ context, input }) => {
