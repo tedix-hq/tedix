@@ -143,16 +143,36 @@ export async function guestToolCatalog(
 	});
 	const poppyTools = this.getPoppyAgentTools();
 	const nativeTools = guestNativeTools(this, input);
+	const readSkills = async (query?: string) => {
+		const platform = await this.getPlatformClient();
+		const list = await (query
+			? platform?.findSkills(query, MAX_SEARCH_TOOLS)
+			: platform?.listSkillsForTedi({ limit: MAX_SKILLS }));
+		return (list?.entries ?? []).flatMap((entry) =>
+			entry.slug
+				? [
+						{
+							slug: entry.slug,
+							title: oneLine(entry.title, 120),
+							summary: oneLine(entry.summary ?? entry.description),
+						},
+					]
+				: [],
+		);
+	};
 	const search = input.describe ?? input.query;
 	if (search) {
 		const poppyRows = poppyToolRows(poppyTools, input, Boolean(input.describe));
-		const nativeRows = await nativeToolRows(nativeTools, input);
+		const [nativeRows, skills] = await Promise.all([
+			nativeToolRows(nativeTools, input),
+			input.describe ? [] : readSkills(search).catch(() => []),
+		]);
 		if (input.describe && nativeRows.length)
 			return { ...empty, tools: nativeRows };
 		// Connected tools run on the tedi's own accounts: private chats only.
 		// The hosted Poppy identity is the tedi's own and stays available.
 		if (input.othersCanOpen)
-			return { ...empty, tools: poppyRows, refusal: SHARED_WORKSPACE };
+			return { ...empty, skills, tools: poppyRows, refusal: SHARED_WORKSPACE };
 		try {
 			const mcp = await this.getMcpRuntime();
 			const rows = mcp
@@ -176,6 +196,7 @@ export async function guestToolCatalog(
 				: connected;
 			return {
 				...empty,
+				skills,
 				tools: [...nativeRows, ...poppyRows, ...tools].slice(
 					0,
 					MAX_SEARCH_TOOLS,
@@ -184,6 +205,7 @@ export async function guestToolCatalog(
 		} catch (error) {
 			return {
 				...empty,
+				skills,
 				tools: [...nativeRows, ...poppyRows],
 				refusal: errorText(error),
 			};
@@ -193,22 +215,7 @@ export async function guestToolCatalog(
 		(entry) => poppyTools[entry.name],
 	).length;
 	const [skills, namespaces] = await Promise.all([
-		this.getPlatformClient()
-			.then((platform) => platform?.listSkillsForTedi({ limit: MAX_SKILLS }))
-			.then((list) =>
-				(list?.entries ?? []).flatMap((entry) =>
-					entry.slug
-						? [
-								{
-									slug: entry.slug,
-									title: oneLine(entry.title, 120),
-									summary: oneLine(entry.summary ?? entry.description),
-								},
-							]
-						: [],
-				),
-			)
-			.catch(() => []),
+		readSkills().catch(() => []),
 		input.othersCanOpen
 			? []
 			: this.getMcpRuntime()

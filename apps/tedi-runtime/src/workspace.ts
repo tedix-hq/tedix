@@ -380,3 +380,30 @@ export function composeSystemPrompt(
 		.join("\n\n");
 	return `You are ${slug}, a Tedix agent (a tedi).\n\n${blocks}`;
 }
+
+/** The Workspace runner supplies its own tool, access and approval contract. */
+export function composeGuestSystemPrompt(
+	slug: string,
+	files: WorkspaceFile[],
+): string {
+	const persona = files.flatMap((file) => {
+		switch (file.key) {
+			case "AGENTS.md":
+			case "TOOLS.md":
+				// Author-supplied policy may contain approval rules anywhere in the file.
+				return [file];
+			case "SOUL.md":
+			case "IDENTITY.md":
+			case "USER.md":
+				return [
+					{
+						...file,
+						text: file.text.slice(0, 1_000).replace(/[\uD800-\uDBFF]$/, ""),
+					},
+				];
+			default:
+				return [];
+		}
+	});
+	return composeSystemPrompt(slug, persona);
+}

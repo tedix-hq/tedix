@@ -98,7 +98,7 @@ export function selectRepositoryToolSurface(
 }
 
 /** Warm DOs recompose their identity prompt when this version changes. */
-export const AGENT_PROMPT_VERSION = "2026-12-05-mcp-single-calls";
+export const AGENT_PROMPT_VERSION = "2026-12-26-workspace-guest-context";
 export const AGENT_RUNTIME_PROMPT = `
 
 ## Runtime

@@ -21,6 +21,7 @@ export interface State {
 	slug: string;
 	identityLoaded: boolean;
 	systemPrompt: string;
+	guestSystemPrompt?: string;
 	/**
 	 * Latest identity hydration diagnostic: status surfaces can distinguish
 	 * repo missing, file missing, and successful Artifacts reads.

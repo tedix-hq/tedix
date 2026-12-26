@@ -16,6 +16,7 @@ import {
 	renderCoreMemoryBlock,
 } from "./core-memory-prompt";
 import { TEDI_MEMORY_TOOL_NAMES, tediMemoryTools } from "./tedi-memory-tools";
+import { composeGuestSystemPrompt, composeSystemPrompt } from "./workspace";
 import {
 	selectTrustedTurnTools,
 	untrustedTurnToolAllowlist,
@@ -231,15 +232,29 @@ const platformWith = (over: Partial<PlatformClient>) =>
 
 // The guest profile supplies the per-turn context used by workspace chat.
 {
+	const files = [
+		{ key: "IDENTITY.md", text: "Pat, the release coordinator" },
+		{ key: "AGENTS.md", text: "Get approval before publishing." },
+		{ key: "memory/MEMORY.md", text: "Standing memory. ".repeat(15_000) },
+	];
+	const compactIdentity = composeGuestSystemPrompt("pat", files);
+	assert.ok(
+		compactIdentity.length < composeSystemPrompt("pat", files).length / 2,
+	);
+	assert.match(compactIdentity, /Get approval before publishing/);
 	const guest = tediDo({
 		ensureIdentity: async () => {},
+		state: { guestSystemPrompt: compactIdentity },
 		getSystemPrompt: () => "Guest persona",
 		cognitiveAddenda: async () => "Workspace recall",
 		getPlatformClient: platformWith({
 			readTediCoreMemory: async (input) => {
 				assert.deepEqual(input, { tediId: "tedi-1" });
 				return {
-					...memory({ project: "The review is on Thursday." }),
+					...memory({
+						project: "The review is on Thursday.",
+						lessons: "Archive purchase receipts monthly.",
+					}),
 					notes: [{ name: "release-checklist", description: "Review steps" }],
 				};
 			},
@@ -255,6 +270,18 @@ const platformWith = (over: Partial<PlatformClient>) =>
 	assert.match(profile.addenda, /Workspace recall/);
 	assert.match(profile.addenda, /The review is on Thursday\./);
 	assert.match(profile.addenda, /release-checklist: Review steps/);
+
+	const compact = await guest.guestProfile({
+		tediId: "tedi-1",
+		organizationId: "org-1",
+		sessionKey: "workspace:launch",
+		userText: "When is the review?",
+		trust: "trusted",
+		compact: true,
+	});
+	assert.equal(compact.systemPrompt, compactIdentity);
+	assert.match(compact.addenda, /The review is on Thursday\./);
+	assert.doesNotMatch(compact.addenda, /Archive purchase receipts/);
 
 	assert.deepEqual(
 		await guest.guestProfile({

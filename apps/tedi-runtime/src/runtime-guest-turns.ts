@@ -21,6 +21,7 @@ interface RuntimeGuestHost extends GuestTurnHost {
 	ctx: AgentTediDO["ctx"];
 	getPlatformClient: AgentTediDO["getPlatformClient"];
 	getSystemPrompt: AgentTediDO["getSystemPrompt"];
+	getGuestSystemPrompt?: () => string | undefined;
 	cognitiveAddenda: AgentTediDO["cognitiveAddenda"];
 }
 
@@ -37,6 +38,7 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 			return parent["ctx"];
 		},
 		getSystemPrompt: () => parent.getSystemPrompt(),
+		getGuestSystemPrompt: () => parent.state.guestSystemPrompt,
 		cognitiveAddenda: (...args) => parent["cognitiveAddenda"](...args),
 		ensureIdentity: (hints) => parent["ensureIdentity"](hints),
 		getPlatformClient: () => parent["getPlatformClient"](),
@@ -81,6 +83,8 @@ export const runtimeGuestTurns = {
 			userText: string;
 			trust: SurfaceTrust;
 			personaOnly?: true;
+			compact?: true;
+			turnId?: string;
 		},
 	): Promise<{ systemPrompt: string; addenda: string }> {
 		return withCoreStore(
@@ -93,16 +97,37 @@ export const runtimeGuestTurns = {
 				// Local replies must not use hosted model calls for memory recall.
 				if (input.personaOnly)
 					return { systemPrompt: await this.getSystemPrompt(), addenda: "" };
-				const [systemPrompt, addenda, coreMemory] = await Promise.all([
-					this.getSystemPrompt(),
-					this.cognitiveAddenda(input.sessionKey, input.userText),
+				const systemPrompt =
+					(input.compact && this.getGuestSystemPrompt?.()) ||
+					this.getSystemPrompt();
+				const [addenda, coreMemory] = await Promise.all([
+					this.cognitiveAddenda(
+						input.sessionKey,
+						input.userText,
+						null,
+						false,
+						false,
+						false,
+						input.compact ? "workspace_guest" : "conversation",
+					),
 					coreMemoryPromptBlock({
 						trust: input.trust,
 						sessionKey: input.sessionKey,
 						tediId: input.tediId,
 						getPlatform: () => this.getPlatformClient(),
+						...(input.compact ? { query: input.userText } : {}),
 					}),
 				]);
+				if (input.compact) {
+					const bytes = (text: string) => new TextEncoder().encode(text).length;
+					console.log({
+						event: "tedi.context.workspace_guest",
+						turnId: input.turnId,
+						identityBytes: bytes(systemPrompt),
+						cognitiveBytes: bytes(addenda),
+						coreMemoryBytes: bytes(coreMemory),
+					});
+				}
 				return {
 					systemPrompt,
 					addenda: [addenda, coreMemory].filter(Boolean).join("\n\n"),

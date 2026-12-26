@@ -13,7 +13,7 @@ export interface GuestTurnHost {
 	ensureIdentity(hints: { tediId: string; orgId: string }): Promise<void>;
 	getPlatformClient(): Promise<Pick<
 		PlatformClient,
-		"listSkillsForTedi" | "getSkillForMcp"
+		"findSkills" | "listSkillsForTedi" | "getSkillForMcp"
 	> | null>;
 	/** Signs who sent this chat message, for a call the API answers as them. */
 	signWorkspaceViewer(viewer: WorkspaceViewer): Promise<string>;

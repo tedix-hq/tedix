@@ -97,25 +97,37 @@ export function isTrivialRecallQuery(userText: string): boolean {
 	return TRIVIAL_RECALL_MESSAGES.has(core);
 }
 
-function formatRecallBlock(result: MemorySearchResult): {
+function formatRecallBlock(
+	result: MemorySearchResult,
+	maxChars = Infinity,
+): {
 	block: string;
 	factCount: number;
 	factIds: string[];
 } {
 	const factIds: string[] = [];
+	let remaining = maxChars - 250; // Heading, separator and external fence.
 	const facts = result.results.flatMap(({ factId, fact, provenance }) => {
 		const text = fact?.content || fact?.summary;
 		if (!text) return [];
-		factIds.push(fact?.id ?? factId);
 		const why = provenance?.arms.length
 			? ` [recalled: ${provenance.arms.map((arm) => arm.arm).join(", ")}]`
 			: "";
 		const replaced = provenance?.replacesFactIds?.length
 			? ` [replaces: ${provenance.replacesFactIds.join(", ")}]`
 			: "";
-		return [
-			`${fact.metadata?.verifyBeforeUse ? "[Historical; verify current state before use] " : ""}${text}${why}${replaced}`,
-		];
+		const prefix = fact?.metadata?.verifyBeforeUse
+			? "[Historical; verify current state before use] "
+			: "";
+		const suffix = why + replaced;
+		const maxTextChars = remaining - prefix.length - suffix.length - 3;
+		const excerpt = text.length <= maxTextChars ? text : fact?.summary;
+		if (!excerpt || excerpt.length > maxTextChars) return [];
+		const line = prefix + excerpt + suffix;
+
+		remaining -= line.length + 3;
+		factIds.push(fact?.id ?? factId);
+		return [line];
 	});
 	if (facts.length === 0) return { block: "", factCount: 0, factIds: [] };
 	return {
@@ -146,6 +158,7 @@ export async function recallLongTermMemoryBlock(input: {
 	) => Promise<MemorySearchResult | null>;
 	budgetMs?: number;
 	limit?: number;
+	maxChars?: number;
 }): Promise<MemoryRecallReport & { block: string }> {
 	const started = performance.now();
 	const budgetMs = input.budgetMs ?? MEMORY_RECALL_BUDGET_MS;
@@ -198,7 +211,10 @@ export async function recallLongTermMemoryBlock(input: {
 		if (settled.kind === "timed_out") return done("timed_out");
 		if (settled.kind === "failed") return done("failed");
 		if (!settled.result) return done("unavailable");
-		const { block, factCount, factIds } = formatRecallBlock(settled.result);
+		const { block, factCount, factIds } = formatRecallBlock(
+			settled.result,
+			input.maxChars,
+		);
 		return done("completed", block, factCount, factIds);
 	} catch (error) {
 		logTediSourceFailure("memory_recall", "query", error);

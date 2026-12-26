@@ -80,6 +80,44 @@ for (const refused of [
 	assert.equal((await guestToolRun.call(host, refused)).status, "refused");
 assert.equal(toolCalls, 0);
 
+// Skill discovery stays available in a shared workspace without opening connected accounts.
+const skill = {
+	id: "skill-1",
+	slug: "release-notes",
+	title: "Release notes",
+	content: "Group updates by audience.",
+};
+const skillHost: GuestTurnHost = {
+	...host,
+	getPlatformClient: async () => ({
+		findSkills: async (query) => ({
+			entries: query === "release notes" ? [skill] : [],
+		}),
+		listSkillsForTedi: async () => {
+			throw new Error("Unexpected catalog read");
+		},
+		getSkillForMcp: async ({ slug }) => ({
+			entry: slug === skill.slug ? skill : null,
+		}),
+	}),
+};
+const found = await guestToolCatalog.call(skillHost, {
+	...shared,
+	query: "release notes",
+});
+assert.deepEqual(
+	found.skills.map(({ slug }) => slug),
+	["release-notes"],
+);
+const procedure = await guestToolRun.call(skillHost, {
+	...shared,
+	tool: "read_skill",
+	args: { slug: "release-notes" },
+});
+assert.equal(procedure.status, "ok");
+assert.match(JSON.stringify(procedure), /Group updates by audience/);
+assert.equal(toolCalls, 0);
+
 const usage = { groups: [{ id: "w1" }], more: [{ count: 56 }] };
 const usageHost: GuestTurnHost = {
 	...host,

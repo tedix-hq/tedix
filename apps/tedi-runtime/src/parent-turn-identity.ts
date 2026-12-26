@@ -29,6 +29,7 @@ import { type TelegramChannelLike } from "./telegram-config";
 import { TELEGRAM_SECRET_NAME } from "@tedix/db/utils/telegram-secret";
 import {
 	composeSystemPrompt,
+	composeGuestSystemPrompt,
 	readIdentityFilesWithDiagnostics,
 } from "./workspace";
 import { provisionMissingIdentityFiles } from "./identity-provisioning";
@@ -237,6 +238,7 @@ export const parentTurnIdentity = {
 			identityLoaded: true,
 			systemPrompt:
 				composeSystemPrompt(resolvedSlug, files) + AGENT_RUNTIME_PROMPT,
+			guestSystemPrompt: composeGuestSystemPrompt(resolvedSlug, files),
 			systemPromptVersion: AGENT_PROMPT_VERSION,
 			identityDiagnostics: identity.diagnostics,
 			authSubject: hints?.authSubject ?? this.state.authSubject,

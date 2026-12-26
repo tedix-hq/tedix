@@ -224,6 +224,7 @@ export async function cognitiveAddenda(
 			// Cached block into this turn, rebuild behind it (and one blocking
 			// build on a cold cache) — see {@link skillGuidanceAddendum}.
 			skillGuidance: async () => {
+				if (history === "workspace_guest") return "";
 				const guidance = await (learningDisabled
 					? restrictedGuidance()
 					: this.skillGuidanceAddendum());
@@ -235,9 +236,17 @@ export async function cognitiveAddenda(
 			// (AWM/Memp retrieve leg). Runs AFTER skillGuidance in the compose
 			// order, so a cold-start guidance build has already warmed the corpus.
 			retrievedSkills: () =>
-				learningDisabled
-					? restrictedRetrieval()
-					: this.retrievedSkillsAddendum(userText, telemetryBinding),
+				history === "workspace_guest"
+					? retrievedSkillsAddendum.call(
+							this,
+							userText,
+							telemetryBinding,
+							undefined,
+							true,
+						)
+					: learningDisabled
+						? restrictedRetrieval()
+						: this.retrievedSkillsAddendum(userText, telemetryBinding),
 		},
 		// Same event as the default sink, plus whether recall was skipped,
 		// timed out or completed (null when the brain digest was withheld).

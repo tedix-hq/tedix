@@ -60,7 +60,11 @@ import {
 	enqueueCompaction,
 } from "./runtime-memory-compaction";
 
-export type RecallHistory = "conversation" | "fresh" | "maintenance";
+export type RecallHistory =
+	| "conversation"
+	| "fresh"
+	| "maintenance"
+	| "workspace_guest";
 
 export interface RuntimeMemoryHost {
 	directivesLoaded: boolean;
