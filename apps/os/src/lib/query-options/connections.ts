@@ -16,6 +16,10 @@ export const connectionsOverviewQueryOptions = (
 		retry: false,
 	});
 
+/** Every account the Connections page lists for one owner. */
+export const connectionsPageInput = (scope: "organization" | "personal") =>
+	({ scope, q: "", status: "all", limit: 100, offset: 0 }) as const;
+
 export const mcpNetworkConfigQueryOptions = (organizationId: string) =>
 	osQuery.mcpNetworkSecurity.getConfig.queryOptions({
 		input: { organizationId },

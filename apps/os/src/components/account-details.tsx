@@ -56,7 +56,7 @@ export function AccountDetails({
 	accounts: ConnectionInventoryRow[];
 	props: AccountListProps;
 }) {
-	const status = accountStatus(row);
+	const status = accountStatus(row, props.isChecking);
 	const checked = formatChecked(props.checkedAt);
 	const apps = new Map(
 		row.references.map((reference) => [reference.appId, reference]),

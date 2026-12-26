@@ -37,7 +37,10 @@ import {
 	mcpPaymentsPoliciesQueryOptions,
 	mcpPaymentsSpendSummaryQueryOptions,
 } from "@/lib/query-options/billing";
-import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import {
+	connectionsOverviewQueryOptions,
+	connectionsPageInput,
+} from "@/lib/query-options/connections";
 import {
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
@@ -106,17 +109,17 @@ export async function prefetchAdminConnectionsRoute(
 	queryClient: QueryClient,
 	scope: "organization" | "personal" = "organization",
 ) {
-	await queryClient
-		.ensureQueryData(
-			connectionsOverviewQueryOptions({
-				scope,
-				q: "",
-				status: "all",
-				limit: 100,
-				offset: 0,
-			}),
-		)
-		.catch(() => undefined);
+	const input = connectionsPageInput(scope);
+	const checked = queryClient.ensureQueryData(
+		connectionsOverviewQueryOptions(input),
+	);
+	// The page opens on whichever answers first and fills in the rest.
+	await Promise.any([
+		checked,
+		queryClient.ensureQueryData(
+			connectionsOverviewQueryOptions({ ...input, accountChecks: "later" }),
+		),
+	]).catch(() => undefined);
 }
 
 export async function prefetchAdminOrganizationRoute(queryClient: QueryClient) {

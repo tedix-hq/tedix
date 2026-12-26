@@ -82,6 +82,7 @@ export async function readConnectionsOverview(
 				provider.supportedScopes.includes(scope),
 		);
 	const tenantId = org?.descopeTenantId;
+	const check = input.accountChecks !== "later";
 	const { defaultRows, defaultTokenIds } = await readDefaultInventoryAccounts(
 		context,
 		{
@@ -93,6 +94,7 @@ export async function readConnectionsOverview(
 			references,
 			providerId: input.providerId,
 			providerIds,
+			check,
 		},
 	);
 
@@ -124,6 +126,7 @@ export async function readConnectionsOverview(
 		instances,
 		templateByAppId,
 		appPin,
+		check,
 	});
 	const namedProviders = new Set(
 		instances.map((instance) => instance.providerId),
@@ -135,7 +138,12 @@ export async function readConnectionsOverview(
 				: [],
 		),
 	);
-	const accounts = foldDefaultAccounts([...defaultRows, ...namedRows], {
+	// Unchecked, a default sign-in cannot be told apart from the named account
+	// that adopted it, so only the named accounts of such a provider are listed.
+	const listedDefaults = check
+		? defaultRows
+		: defaultRows.filter((row) => !namedProviders.has(row.provider.appId));
+	const accounts = foldDefaultAccounts([...listedDefaults, ...namedRows], {
 		instances,
 		defaultTokenIds,
 		pins: new Map(

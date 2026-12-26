@@ -23,6 +23,7 @@ export async function readNamedInventoryAccounts(
 		instances,
 		templateByAppId,
 		appPin,
+		check,
 	}: {
 		organizationId: string;
 		userId: string | undefined;
@@ -35,6 +36,8 @@ export async function readNamedInventoryAccounts(
 			typeof buildConnectionProviderMaps
 		>["byDescopeAppId"];
 		appPin: (appId: string) => Promise<AppPin>;
+		/** False lists the accounts as unknown without asking Descope. */
+		check: boolean;
 	},
 ): Promise<InventoryAccount[]> {
 	const scope = userId ? "user" : "tenant";
@@ -55,34 +58,37 @@ export async function readNamedInventoryAccounts(
 					scopes: [],
 				};
 				let accountEmail: string | null = null;
-				try {
-					const token = await fetchNamedConnection(
-						context,
-						userId ? { userId } : { organizationId, tenantId: tenantId ?? "" },
-						provider.appId,
-						instance.id,
-						undefined,
-						"inventory",
-					);
-					credential = token
-						? summarizeCredential({
-								ok: true,
-								data: {
-									accessToken: token.accessToken,
-									accessTokenExpiry: token.expiresAt,
-									reconnectNeeded: token.reconnectNeeded,
-									scopes: token.scopes,
-								},
-							})
-						: { state: "missing", expiresAt: null, scopes: [] };
-					if (token && credential.state === "present")
-						accountEmail = await readGoogleAccountEmail(
-							token.accessToken,
-							credential.scopes,
+				if (check)
+					try {
+						const token = await fetchNamedConnection(
+							context,
+							userId
+								? { userId }
+								: { organizationId, tenantId: tenantId ?? "" },
+							provider.appId,
+							instance.id,
+							undefined,
+							"inventory",
 						);
-				} catch {
-					// Leaves the row "unknown"; isInventoryVerified reports it.
-				}
+						credential = token
+							? summarizeCredential({
+									ok: true,
+									data: {
+										accessToken: token.accessToken,
+										accessTokenExpiry: token.expiresAt,
+										reconnectNeeded: token.reconnectNeeded,
+										scopes: token.scopes,
+									},
+								})
+							: { state: "missing", expiresAt: null, scopes: [] };
+						if (token && credential.state === "present")
+							accountEmail = await readGoogleAccountEmail(
+								token.accessToken,
+								credential.scopes,
+							);
+					} catch {
+						// Leaves the row "unknown"; isInventoryVerified reports it.
+					}
 				const appReferences: ConnectionInventoryRow["references"] = [];
 				const bindingTargets: ConnectionInventoryRow["references"] = [];
 				for (const reference of references.references.get(provider.appId) ??

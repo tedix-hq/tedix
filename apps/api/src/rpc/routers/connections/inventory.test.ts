@@ -3,7 +3,14 @@ import {
 	ConnectionInventoryInputSchema,
 	type ConnectionInventoryInput,
 } from "@tedix/api-contract/schemas/connection-inventory";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import type { BaseContext } from "../../orpc";
 import { apiKeyContext, userContext } from "../../test-context";
@@ -15,6 +22,7 @@ import { readConnectionsOverview } from "./read-connections-overview";
 
 const mocks = vi.hoisted(() => ({
 	fetchToken: vi.fn(),
+	connectedApps: vi.fn(),
 	instances: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
@@ -39,6 +47,7 @@ vi.mock("../../../lib/descope-management", async (original) => {
 							outboundApplication: {
 								fetchToken: mocks.fetchToken,
 								fetchTenantToken: mocks.fetchToken,
+								listAppsWithUserToken: mocks.connectedApps,
 							},
 						},
 					},
@@ -129,6 +138,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.apiKeyProvider = false;
 	mocks.instances.mockResolvedValue([]);
+	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
 		data: { id: "private-vault-id", accessToken: "fictional-opaque-pat" },
@@ -278,6 +288,40 @@ it("returns an empty overview on a local install without Descope", async () => {
 	}
 	expect(readConnectionProviders).not.toHaveBeenCalled();
 	expect(mocks.fetchToken).not.toHaveBeenCalled();
+});
+
+it("asks once for an app with no personal account and sees a new connection at once", async () => {
+	const stored = new Map<string, Response>();
+	vi.stubGlobal("caches", {
+		default: {
+			match: async (key: Request) => stored.get(key.url)?.clone(),
+			put: async (key: Request, value: Response) => {
+				stored.set(key.url, value);
+			},
+		},
+	});
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	const context = userContext({ userId: "owner", permissions: ["apps:read"] });
+	context.waitUntil = () => undefined;
+	const states = async () =>
+		(await inventory(context, "personal")).rows.map((row) => row.accountState);
+	mocks.fetchToken.mockResolvedValue({ ok: false, code: 404 });
+	expect(await states()).toEqual(["missing", "missing"]);
+	expect(await states()).toEqual(["missing", "missing"]);
+	expect(mocks.fetchToken).toHaveBeenCalledTimes(2);
+
+	mocks.connectedApps.mockResolvedValue({ ok: true, data: ["present"] });
+	mocks.fetchToken.mockResolvedValue({
+		ok: true,
+		data: { id: "vault", accessToken: "fictional-opaque-pat" },
+	});
+	expect(await states()).toEqual(["present", "missing"]);
+
+	// Without the list, a remembered miss could hide a connection: ask again.
+	mocks.connectedApps.mockResolvedValue({ ok: false });
+	expect(await states()).toEqual(["present", "present"]);
 });
 
 describe("safe default API-key reference inventory", () => {

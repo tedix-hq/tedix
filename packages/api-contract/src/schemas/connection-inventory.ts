@@ -53,6 +53,12 @@ export const ConnectionInventoryInputSchema = z
 			.describe(
 				"attention: confirmed missing or expired credentials; unchecked: restricted or unknown accounts whose status could not be checked.",
 			),
+		accountChecks: z
+			.enum(["now", "later"])
+			.optional()
+			.describe(
+				"Accounts are checked now unless this says later. later: list the accounts apps need without checking any sign-in, so each accountState is unknown and unreferenced accounts are absent. Use it to show a list while the full read runs.",
+			),
 		limit: z.number().int().min(1).max(100).default(50),
 		offset: z.number().int().min(0).default(0),
 	})

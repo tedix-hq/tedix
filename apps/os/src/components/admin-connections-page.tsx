@@ -66,7 +66,10 @@ import {
 	useCanManagePersonalOauthConnections,
 } from "@/lib/connections-permissions";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
-import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import {
+	connectionsOverviewQueryOptions,
+	connectionsPageInput,
+} from "@/lib/query-options/connections";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { NetworkBoundarySection } from "@/components/network-boundary-section";
@@ -136,15 +139,24 @@ export function AdminConnectionsPage({
 
 	const providersQuery = useQuery(
 		connectionsOverviewQueryOptions({
-			scope,
-			q: "",
-			status: "all",
-			limit: 100,
-			offset: 0,
+			...connectionsPageInput(scope),
 			...(autoConnectAppId ? { providerId: autoConnectAppId } : {}),
 		}),
 	);
-	const inventory = providersQuery.data?.rows ?? [];
+	// Checking every sign-in takes seconds, so the accounts are listed first. A
+	// setup link acts on one account's state, so it waits for the check.
+	const uncheckedQuery = useQuery({
+		...connectionsOverviewQueryOptions({
+			...connectionsPageInput(scope),
+			accountChecks: "later",
+		}),
+		enabled: providersQuery.isPending && !autoConnectAppId,
+	});
+	const firstCheck =
+		providersQuery.isPending && Boolean(uncheckedQuery.data?.rows.length);
+	const inventory =
+		(providersQuery.data ?? (firstCheck ? uncheckedQuery.data : undefined))
+			?.rows ?? [];
 	const providers = [
 		...new Map(
 			inventory.map((row) => [row.provider.appId, row.provider]),
@@ -456,6 +468,7 @@ export function AdminConnectionsPage({
 			{!showAccess && (
 				<ConnectionsStatusSummary
 					rows={inventory}
+					checking={firstCheck}
 					canManage={canManageRow}
 					onFix={(row, action) => {
 						if (!canManageRow(row)) return;
@@ -470,7 +483,7 @@ export function AdminConnectionsPage({
 				<ConnectionAccountAccess />
 			) : (
 				<ListState
-					query={providersQuery}
+					query={firstCheck ? uncheckedQuery : providersQuery}
 					label="accounts"
 					rows={4}
 					isEmpty={inventory.length === 0}

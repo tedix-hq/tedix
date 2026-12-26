@@ -66,7 +66,9 @@ export function ConnectedAccountsTable({
 				{
 					header: "Status",
 					width: "13rem",
-					accessor: ({ row }) => <StatusLine status={accountStatus(row)} />,
+					accessor: ({ row }) => (
+						<StatusLine status={accountStatus(row, props.isChecking)} />
+					),
 				},
 				{
 					header: "Used by",
@@ -78,7 +80,7 @@ export function ConnectedAccountsTable({
 			rowActions={({ row }) => (
 				<AccountActionItems
 					row={row}
-					status={accountStatus(row)}
+					status={accountStatus(row, props.isChecking)}
 					props={props}
 				/>
 			)}

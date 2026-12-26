@@ -84,7 +84,10 @@ export function consentLines(
 }
 
 /** A failed status check proves neither a fault nor an absent account. */
-export function accountStatus(row: ConnectionInventoryRow): AccountStatus {
+export function accountStatus(
+	row: ConnectionInventoryRow,
+	checking = false,
+): AccountStatus {
 	const attention = (
 		label: string,
 		action: "connect" | "reconnect" = "reconnect",
@@ -100,7 +103,13 @@ export function accountStatus(row: ConnectionInventoryRow): AccountStatus {
 	});
 	const isApiKey = row.provider.connectionType === "api_key";
 	if (row.accountState === "unknown")
-		return unchecked("Couldn't check this account");
+		return checking
+			? {
+					kind: "unchecked",
+					label: "Checking…",
+					reason: "Checking this account now",
+				}
+			: unchecked("Couldn't check this account");
 	if (row.accountState === "restricted")
 		return unchecked("Provider didn't allow a status check");
 	if (row.accountState === "expired" || row.connection?.status === "expired")
@@ -164,7 +173,7 @@ export function groupAccounts(
 				(row) => accountStatus(row).kind !== "available",
 			);
 			const accounts = used.length ? used : list.slice(0, 1);
-			const statuses = accounts.map(accountStatus);
+			const statuses = accounts.map((row) => accountStatus(row));
 			const status = statuses.reduce((first, next) =>
 				rank[next.kind] < rank[first.kind] ? next : first,
 			);

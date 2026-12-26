@@ -2,6 +2,7 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Loader } from "@/components/kumo/loader";
 import {
 	accountStatus,
 	friendlyProviderName,
@@ -14,15 +15,27 @@ import {
  */
 export function ConnectionsStatusSummary({
 	rows,
+	checking,
 	canManage,
 	onFix,
 }: {
 	rows: readonly ConnectionInventoryRow[];
+	/** The accounts are listed but their first check is still running. */
+	checking: boolean;
 	canManage: (row: ConnectionInventoryRow) => boolean;
 	onFix: (row: ConnectionInventoryRow, action: "connect" | "reconnect") => void;
 }) {
 	const used = rows.filter((row) => accountStatus(row).kind !== "available");
 	if (used.length === 0) return null;
+	if (checking)
+		return (
+			<Alert variant="info" aria-label="Account status">
+				<Loader aria-hidden="true" />
+				<AlertTitle>
+					Checking {used.length} {used.length === 1 ? "account" : "accounts"}
+				</AlertTitle>
+			</Alert>
+		);
 	const attention = used.flatMap((row) => {
 		const status = accountStatus(row);
 		return status.kind === "attention" ? [{ row, status }] : [];

@@ -1,4 +1,5 @@
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import { listUserConnectedAppIds } from "@tedix/auth/stored-connection-tokens";
 import type { getDescopeManagement } from "../../../lib/descope-management";
 import { defaultTenantCredentialReference } from "../../../services/default-connection-reference";
 import type { BaseContext } from "../../orpc";
@@ -10,38 +11,18 @@ import {
 	isInventoryProviderVisible,
 	type InventoryAccount,
 } from "./inventory-accounts";
+import { recallMissingTokens } from "./missing-tokens";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import type { ReferencedProviders } from "./provider-credential-profiles";
 import { mapConnectionRecord } from "./url-and-scopes";
 
 /**
- * How long this isolate remembers that Descope stores no token for one
- * account and app. One page asks for the overview several times within
- * seconds, and each ask would repeat the same lookup for every app. Kept short
- * because a person who connects the app right after a miss is shown it as not
- * connected until this passes.
+ * How long a missing token is remembered. A person's record can be old: one
+ * call lists the apps they hold a token for now, so a new connection is seen
+ * at once. Descope has no such list for an organization, so whoever connects
+ * an app right after a miss sees it as not connected until this passes.
  */
-const MISSING_TOKEN_MEMORY_MS = 15_000;
-const MISSING_TOKEN_MEMORY_LIMIT = 2_000;
-const missingTokenUntil = new Map<string, number>();
-
-function rememberedMissingToken(key: string, now: number): boolean {
-	const until = missingTokenUntil.get(key);
-	if (until === undefined) return false;
-	if (until > now) return true;
-	missingTokenUntil.delete(key);
-	return false;
-}
-
-function rememberMissingToken(key: string, now: number): void {
-	if (missingTokenUntil.size >= MISSING_TOKEN_MEMORY_LIMIT) {
-		for (const [entry, until] of missingTokenUntil)
-			if (until <= now) missingTokenUntil.delete(entry);
-		if (missingTokenUntil.size >= MISSING_TOKEN_MEMORY_LIMIT)
-			missingTokenUntil.clear();
-	}
-	missingTokenUntil.set(key, now + MISSING_TOKEN_MEMORY_MS);
-}
+const MISSING_SECONDS = { user: 3_600, tenant: 15 };
 
 export async function readDefaultInventoryAccounts(
 	context: BaseContext,
@@ -54,6 +35,7 @@ export async function readDefaultInventoryAccounts(
 		references,
 		providerId,
 		providerIds,
+		check,
 	}: {
 		organizationId: string;
 		userId: string | undefined;
@@ -63,9 +45,29 @@ export async function readDefaultInventoryAccounts(
 		references: ReferencedProviders;
 		providerId?: string;
 		providerIds?: ReadonlySet<string>;
+		/** False lists the accounts as unknown without asking Descope. */
+		check: boolean;
 	},
 ) {
 	const scope = userId ? "user" : "tenant";
+	const account = userId || tenantId;
+	const [missing, connectedApps] =
+		check && client && account
+			? await Promise.all([
+					recallMissingTokens(
+						context,
+						`${scope}:${account}`,
+						MISSING_SECONDS[scope],
+					),
+					userId ? listUserConnectedAppIds(client, userId) : null,
+				])
+			: [undefined, null];
+	// The list names only valid tokens: an app outside it may hold an expired
+	// one, so it is skipped only when it was recently seen to hold none.
+	const knownMissing = (appId: string) =>
+		Boolean(missing?.has(appId)) &&
+		(scope === "tenant" ||
+			(connectedApps !== null && !connectedApps.has(appId)));
 	const rows: InventoryAccount[] = [];
 	const defaultTokenIds = new Map<string, string>();
 	// Bound concurrency without serializing every provider request. Each request has a deadline.
@@ -82,11 +84,10 @@ export async function readDefaultInventoryAccounts(
 				};
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				let token: CredentialResponse["data"];
-				const missKey = `${scope}:${userId || tenantId}:${provider.appId}`;
 				try {
-					if (rememberedMissingToken(missKey, Date.now())) {
+					if (knownMissing(provider.appId)) {
 						credential = { state: "missing", expiresAt: null, scopes: [] };
-					} else if (client && (userId || tenantId)) {
+					} else if (check && client && account) {
 						const operation = userId
 							? client.management.outboundApplication.fetchToken(
 									provider.appId,
@@ -115,7 +116,7 @@ export async function readDefaultInventoryAccounts(
 						);
 						if (credential.state === "present") token = response.data;
 						else if (credential.state === "missing" && !response.ok)
-							rememberMissingToken(missKey, Date.now());
+							missing?.add(provider.appId);
 					}
 				} catch {
 					console.warn("[connections] Credential inspection unavailable");
@@ -191,5 +192,6 @@ export async function readDefaultInventoryAccounts(
 			}
 		}),
 	);
+	missing?.save();
 	return { defaultRows: rows, defaultTokenIds };
 }

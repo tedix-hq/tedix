@@ -119,7 +119,7 @@ export function AccountDetailsButton({
 	const { provider, accounts } = group;
 	const name = friendlyProviderName(provider);
 	const label = accountLabel(row);
-	const status = accountStatus(row);
+	const status = accountStatus(row, props.isChecking);
 	const usage = accountUsage(row);
 	const selected =
 		accounts.find(
@@ -191,7 +191,7 @@ export function AccountDetailsButton({
 								</Select>
 								<AccountActions
 									row={selected}
-									status={accountStatus(selected)}
+									status={accountStatus(selected, props.isChecking)}
 									props={props}
 								/>
 							</div>
@@ -258,12 +258,16 @@ export function AccountGroupRow({
 				className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 sm:gap-3 sm:px-2"
 			>
 				<AccountName group={group} row={row} />
-				<StatusLine status={accountStatus(row)} compact />
+				<StatusLine status={accountStatus(row, props.isChecking)} compact />
 				<span className="shrink-0 whitespace-nowrap font-normal text-kumo-subtle type-tedix-caption sm:min-w-24 sm:text-right">
 					<AccountUsage row={row} />
 				</span>
 			</AccountDetailsButton>
-			<AccountActions row={row} status={accountStatus(row)} props={props} />
+			<AccountActions
+				row={row}
+				status={accountStatus(row, props.isChecking)}
+				props={props}
+			/>
 		</li>
 	);
 }
