@@ -453,11 +453,11 @@ export const memoryGraphMaintenance = {
 					),
 			}),
 		),
-	/** Copy facts that only the graph holds to a private file, and insert them back. */
+	/** Copy records that only the graph holds to a private file, and insert them back. */
 	recoverFacts: oc
 		.route({
 			description:
-				"Save named facts from the memory graph with all their links to a private file, or put saved facts back in the main database. Save changes no database and returns the file's object key and SHA-256. Preview and restore take that key, its SHA-256 and the exact fact ids: preview runs every check and writes nothing, restore inserts the facts with their original id, date and owner and then the links between facts that both exist. Nothing existing is overwritten or removed, and each refused id is returned with its reason. Fact text is never returned.",
+				"Save named facts or decisions from the memory graph with all their links to a private file, or put saved ones back in the main database. Name factIds or decisionIds, not both. Save changes no database and returns the file's object key and SHA-256. Preview and restore take that key, its SHA-256 and the exact ids: preview runs every check and writes nothing, restore inserts the records with their original id, date and owner. For facts it then inserts the links between facts that both exist. A decision keeps its links to facts in its evidence, and the graph works out its link to the previous decision again. Nothing existing in the main database is overwritten or removed, and each refused id is returned with its reason. Record text is never returned.",
 			method: "POST",
 			path: "/memory/graph/facts/recover",
 			tags: ["memory-graph"],
@@ -474,7 +474,13 @@ export const memoryGraphMaintenance = {
 				factIds: z
 					.array(z.string().min(1).max(500))
 					.min(1)
-					.max(GRAPH_RECORD_LIMIT),
+					.max(GRAPH_RECORD_LIMIT)
+					.optional(),
+				decisionIds: z
+					.array(z.string().min(1).max(500))
+					.min(1)
+					.max(GRAPH_RECORD_LIMIT)
+					.optional(),
 				objectKey: z
 					.string()
 					.max(1_000)
@@ -511,7 +517,7 @@ export const memoryGraphMaintenance = {
 						emptyProperties: z
 							.record(z.string(), z.number().int().positive())
 							.describe(
-								"How many of the found facts have no value, by property.",
+								"How many of the found records have no value, by property.",
 							),
 					})
 					.nullable(),
@@ -522,8 +528,9 @@ export const memoryGraphMaintenance = {
 							.describe(
 								"False for a preview: inserted and after then say what a restore would do.",
 							),
-						facts: GraphFactRecoveryTotalsSchema,
-						links: GraphFactRecoveryTotalsSchema,
+						facts: GraphFactRecoveryTotalsSchema.optional(),
+						links: GraphFactRecoveryTotalsSchema.optional(),
+						decisions: GraphFactRecoveryTotalsSchema.optional(),
 						inserted: z.array(z.string()),
 						alreadyPresent: z.array(z.string()),
 						refused: z.array(
@@ -548,7 +555,7 @@ export const memoryGraphMaintenance = {
 						notSaved: z
 							.record(z.string(), z.string().nullable())
 							.describe(
-								"Fields the graph never stored, with the value each inserted fact gets.",
+								"Fields the graph never stored, with the value each inserted record gets.",
 							),
 					})
 					.nullable(),

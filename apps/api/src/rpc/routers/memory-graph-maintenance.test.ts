@@ -10,6 +10,7 @@ import {
 	memoryEdges,
 	memoryFacts,
 	organizations,
+	tediRationaleRecords,
 } from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
@@ -25,7 +26,7 @@ import {
 	runCypherWithParams,
 } from "../../integrations/graph-db/client";
 import { repairGraphProjectionCore } from "../../services/graph-projection-repair";
-import type { GraphFactCopy } from "../../integrations/graph-record-reads";
+import type { GraphRecordCopy } from "../../integrations/graph-record-reads";
 import { hydrateDirectDrainBatch } from "../../services/graph-projection-hydrate";
 import { compareGraphRecords } from "../../services/graph-record-repair";
 import type { BaseContext } from "../orpc";
@@ -456,8 +457,8 @@ describe("graph fact recovery", () => {
 	const graphFact = (
 		id: string,
 		values: Record<string, unknown> = {},
-		relationships: GraphFactCopy["relationships"] = [],
-	): GraphFactCopy => ({
+		relationships: GraphRecordCopy["relationships"] = [],
+	): GraphRecordCopy => ({
 		id,
 		properties: {
 			id,
@@ -483,7 +484,7 @@ describe("graph fact recovery", () => {
 		id: string,
 		direction: "outgoing" | "incoming",
 		other: string,
-	): GraphFactCopy["relationships"][number] => ({
+	): GraphRecordCopy["relationships"][number] => ({
 		graphId: `graph:${id}`,
 		type: "SUPERSEDES",
 		direction,
@@ -498,7 +499,7 @@ describe("graph fact recovery", () => {
 		other: { labels: ["Fact"], id: other },
 	});
 
-	async function recoveryFixture(graph: GraphFactCopy[]) {
+	async function recoveryFixture(graph: GraphRecordCopy[]) {
 		const { db } = await migratedCoreFixture();
 		await seedCoreOrganizations(db, organizationId, "other");
 		await seedCoreTedi(db, organizationId, "tedi");
@@ -711,6 +712,93 @@ describe("graph fact recovery", () => {
 			targetFactId: "canonical",
 			context: null,
 		});
+	});
+
+	it("restores a decision with its date, owner and links to facts", async () => {
+		const linked = (
+			type: string,
+			labels: string[],
+			id: string,
+		): GraphRecordCopy["relationships"][number] => ({
+			graphId: `graph:${type}:${id}`,
+			type,
+			direction: "outgoing",
+			properties: {},
+			other: { labels, id },
+		});
+		const decision = (
+			id: string,
+			links: GraphRecordCopy["relationships"] = [],
+		): GraphRecordCopy => ({
+			id,
+			properties: {
+				id,
+				orgId: organizationId,
+				tediId: "tedi",
+				action: TEXT,
+				rationale: TEXT,
+				category: "custom",
+				confidence: 0.8,
+				outcomeStatus: "success",
+				createdAt: "2026-11-06T14:18:57.000Z",
+				completedAt: "2026-11-06T14:19:00.000Z",
+			},
+			relationships: [
+				linked("DECIDED_BY", ["Tedi"], "tedi"),
+				linked("COMPLETED_AS", ["Outcome"], `${id}:outcome`),
+				...links,
+			],
+		});
+		const { db, recover } = await recoveryFixture([
+			decision("lost", [
+				linked("INFORMED_BY", ["Fact"], "canonical"),
+				linked("PRECEDED_BY", ["Decision"], "older"),
+			]),
+			// The graph update would delete this link and not build it again.
+			decision("extra", [linked("USED", ["Skill"], "skill")]),
+		]);
+		const decisionIds = ["lost", "extra"];
+		const saved = (await recover({ mode: "save", decisionIds })).save!.object!;
+		const named = {
+			decisionIds,
+			objectKey: saved.key,
+			sha256: saved.sha256,
+		};
+		const preview = await recover({ mode: "preview", ...named });
+		expect(await db.select().from(tediRationaleRecords)).toEqual([]);
+		const { restore } = await recover({ mode: "restore", ...named });
+		expect(restore).toEqual({ ...preview.restore, written: true });
+		expect(restore).toMatchObject({
+			decisions: { before: 0, after: 1 },
+			inserted: ["lost"],
+			refused: [{ id: "extra", reason: "link_mismatch", detail: "USED" }],
+		});
+		expect(JSON.stringify(restore)).not.toContain(TEXT);
+		expect(await db.select().from(tediRationaleRecords)).toMatchObject([
+			{
+				id: "lost",
+				orgId: organizationId,
+				tediId: "tedi",
+				createdAt: "2026-11-06T14:18:57.000Z",
+				evidence: { factIds: ["canonical"] },
+				outcome: null,
+				runId: null,
+			},
+		]);
+		const again = await recover({ mode: "restore", ...named });
+		expect(again.restore).toMatchObject({
+			inserted: [],
+			alreadyPresent: ["lost"],
+		});
+		// A copy of decisions is not a copy of facts.
+		await expect(
+			recover({
+				...named,
+				mode: "preview",
+				decisionIds: undefined,
+				factIds: ["lost"],
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("refuses a wrong hash and another organization's copy", async () => {

@@ -108,8 +108,8 @@ export async function listGraphRecords(
 	}));
 }
 
-/** A fact as the graph stores it, with every relationship it has. */
-export type GraphFactCopy = {
+/** A fact or decision as the graph stores it, with every relationship it has. */
+export type GraphRecordCopy = {
 	id: string;
 	properties: Record<string, unknown>;
 	relationships: {
@@ -121,15 +121,15 @@ export type GraphFactCopy = {
 	}[];
 };
 
-/** Full copies of the given facts, in id order. */
-export async function readGraphFactCopies(
+/** Full copies of the given facts or decisions, in id order. */
+export async function readGraphRecordCopies(
 	env: CloudflareEnv,
-	input: { organizationId: string; ids: string[] },
-): Promise<GraphFactCopy[]> {
+	input: { organizationId: string; kind: "fact" | "decision"; ids: string[] },
+): Promise<GraphRecordCopy[]> {
 	const rows = await runCypherWithParams(
 		env,
 		`UNWIND $ids AS id
-		 MATCH (f:Fact {orgId: $orgId, id: id})
+		 MATCH (f:${NODE_LABELS[input.kind]} {orgId: $orgId, id: id})
 		 OPTIONAL MATCH (f)-[r]-(other)
 		 WITH f, collect(CASE WHEN r IS NULL THEN NULL ELSE {
 			graphId: elementId(r),
@@ -142,7 +142,7 @@ export async function readGraphFactCopies(
 		 ORDER BY id`,
 		{ orgId: input.organizationId, ids: input.ids },
 	);
-	return rows as GraphFactCopy[];
+	return rows as GraphRecordCopy[];
 }
 
 /** The ids each edge between two facts carries in the graph, by record key. */

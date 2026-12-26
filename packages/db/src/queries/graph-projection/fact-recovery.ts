@@ -1,11 +1,12 @@
 /**
- * Puts facts saved from the memory graph back in the canonical store. Every
+ * Puts facts and decisions saved from the memory graph back in the canonical store. Every
  * write here is an insert that leaves an existing row alone.
  */
 
 import type { RelationType } from "@tedix/api-contract/schemas/memory-graph";
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import type { RationaleOutcomeStatus } from "@tedix/api-contract/constants/enums";
 import type {
 	FactPriority,
 	FactVisibility,
@@ -17,6 +18,7 @@ import {
 	memoryEdges,
 	memoryFactOrgCounts,
 	memoryFacts,
+	tediRationaleRecords,
 	tedis,
 } from "../../schema-pg/core";
 
@@ -207,5 +209,120 @@ export async function insertRecoveredFacts(
 		linkIds: new Set(links.map((row) => row.id)),
 		before: before[0]!,
 		after: after[0]!,
+	};
+}
+
+/** Written into a recovered decision's evidence, so it can be found again. */
+export const DECISION_RECOVERY_SOURCE = "memory-graph-recovery:2026-11-06";
+
+/**
+ * What an inserted decision gets for the fields the graph never stored. Of its
+ * evidence the graph kept only the links to facts.
+ */
+export const DECISION_FIELDS_NOT_IN_GRAPH = {
+	outcome: null,
+	runId: null,
+	workItemId: null,
+	toolCallRefs: null,
+	proofRef: null,
+	blameChain: null,
+} as const satisfies Partial<typeof tediRationaleRecords.$inferInsert>;
+
+export type RecoveredDecision = {
+	id: string;
+	tediId: string;
+	action: string;
+	rationale: string;
+	category: string;
+	confidence: number;
+	outcomeStatus: RationaleOutcomeStatus;
+	objectiveId: string | null;
+	approvalRequestId: string | null;
+	createdAt: string;
+	completedAt: string | null;
+	evidence: { factIds: string[]; source: string };
+};
+
+function selectDecisionTotal(db: DbClient, organizationId: string) {
+	return db.all<{ total: number }>(sql`
+		SELECT count(*)::int AS total FROM ${tediRationaleRecords}
+		WHERE ${tediRationaleRecords.orgId} = ${organizationId}`);
+}
+
+/** Everything a restore checks its saved decisions against. */
+export async function readDecisionRecoveryState(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		decisionIds: string[];
+		tediIds: string[];
+	},
+) {
+	const { organizationId } = input;
+	const [decisions, owners, total] = await db.batch([
+		// Ids are unique across organizations, as for facts.
+		db
+			.select({
+				id: tediRationaleRecords.id,
+				inOrganization:
+					sql<boolean>`${tediRationaleRecords.orgId} = ${organizationId}`.as(
+						"in_organization",
+					),
+			})
+			.from(tediRationaleRecords)
+			.where(anyIds(tediRationaleRecords.id, input.decisionIds)),
+		db
+			.select({ id: tedis.id })
+			.from(tedis)
+			.where(
+				and(
+					eq(tedis.organizationId, organizationId),
+					anyIds(tedis.id, input.tediIds),
+				),
+			),
+		selectDecisionTotal(db, organizationId),
+	]);
+	return {
+		decisions: new Map(decisions.map((row) => [row.id, row.inOrganization])),
+		tediIds: new Set(owners.map((row) => row.id)),
+		total: total[0]!.total,
+	};
+}
+
+/** Insert the decisions in one transaction. An existing row is left alone. */
+export async function insertRecoveredDecisions(
+	db: DbClient,
+	input: { organizationId: string; decisions: RecoveredDecision[] },
+) {
+	const { organizationId } = input;
+	const fields = DECISION_FIELDS_NOT_IN_GRAPH;
+	const [before, decisions, after] = await db.batch([
+		selectDecisionTotal(db, organizationId),
+		db.all<{ id: string }>(sql`
+			INSERT INTO tedi_rationale_records
+				(id, org_id, tedi_id, action, rationale, category, confidence,
+				outcome_status, objective_id, approval_request_id, created_at,
+				completed_at, evidence, outcome, run_id, work_item_id, tool_call_refs,
+				proof_ref, blame_chain)
+			SELECT saved.id, ${organizationId}, saved."tediId", saved.action,
+				saved.rationale, saved.category, saved.confidence,
+				saved."outcomeStatus", saved."objectiveId", saved."approvalRequestId",
+				saved."createdAt", saved."completedAt", saved.evidence,
+				${fields.outcome}, ${fields.runId}, ${fields.workItemId},
+				${fields.toolCallRefs}::jsonb, ${fields.proofRef}::jsonb,
+				${fields.blameChain}::jsonb
+			FROM jsonb_to_recordset(${JSON.stringify(input.decisions)}::text::jsonb) AS saved(
+				id text, "tediId" text, action text, rationale text, category text,
+				confidence double precision, "outcomeStatus" text, "objectiveId" text,
+				"approvalRequestId" text, "createdAt" text, "completedAt" text,
+				evidence jsonb)
+			ON CONFLICT DO NOTHING
+			RETURNING id`),
+		selectDecisionTotal(db, organizationId),
+	]);
+	return {
+		decisionIds: new Set(decisions.map((row) => row.id)),
+		before: before[0]!.total,
+		after: after[0]!.total,
 	};
 }

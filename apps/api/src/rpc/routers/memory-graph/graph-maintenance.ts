@@ -9,6 +9,10 @@ import {
 } from "@tedix/db/queries/graph-projection-maintenance";
 import { requireOrgId } from "../../org-scope";
 import {
+	restoreGraphDecisions,
+	saveGraphDecisions,
+} from "../../../services/graph-decision-recovery";
+import {
 	restoreGraphFacts,
 	saveGraphFacts,
 } from "../../../services/graph-fact-recovery";
@@ -229,16 +233,18 @@ export const graphRecoverFacts = authed.graph.recoverFacts
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ input, context }) => {
 		requireGraphMaintenanceAuthority(context);
-		const { mode, factIds, objectKey, sha256 } = input;
-		const scope = {
-			env: context.env,
-			organizationId: requireOrgId(context),
-			factIds,
-		};
+		const { mode, factIds, decisionIds, objectKey, sha256 } = input;
+		if (!factIds === !decisionIds)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Name either factIds or decisionIds",
+			);
+		const organizationId = requireOrgId(context);
+		const scope = { env: context.env, organizationId };
 		const audit = (action: string, metadata: Record<string, JsonValue>) => {
 			const { actorId, actorType } = auditActor(context);
 			return emitAuditEvent(context.db, {
-				organizationId: scope.organizationId,
+				organizationId,
 				actorId,
 				actorType,
 				action,
@@ -250,19 +256,23 @@ export const graphRecoverFacts = authed.graph.recoverFacts
 			if (objectKey || sha256)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"Save takes only fact ids. Use mode restore to read a saved copy.",
+					"Save takes only ids. Use mode restore to read a saved copy.",
 				);
 			if (!getGraphClient(context.env))
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Graph DB is not configured",
 				);
-			const save = await saveGraphFacts(scope);
+			const save = factIds
+				? await saveGraphFacts({ ...scope, factIds })
+				: await saveGraphDecisions({ ...scope, decisionIds: decisionIds! });
 			if (save.object?.created)
-				await audit("graph.facts_saved", {
-					...save.object,
-					factIds: save.found,
-				});
+				await audit(
+					factIds ? "graph.facts_saved" : "graph.decisions_saved",
+					factIds
+						? { ...save.object, factIds: save.found }
+						: { ...save.object, decisionIds: save.found },
+				);
 			return { save, restore: null };
 		}
 		if (!objectKey || !sha256)
@@ -270,13 +280,24 @@ export const graphRecoverFacts = authed.graph.recoverFacts
 				ErrorCodes.BAD_REQUEST,
 				"Name the saved copy with its objectKey and sha256",
 			);
-		const restore = await restoreGraphFacts({
+		const request = {
 			...scope,
 			db: context.db,
 			objectKey,
 			sha256,
 			write: mode === "restore",
-		});
+		};
+		if (decisionIds) {
+			const restore = await restoreGraphDecisions({ ...request, decisionIds });
+			if (restore.written && restore.inserted.length > 0)
+				await audit("graph.decisions_restored", {
+					objectKey,
+					sha256,
+					decisionIds: restore.inserted,
+				});
+			return { save: null, restore };
+		}
+		const restore = await restoreGraphFacts({ ...request, factIds: factIds! });
 		if (
 			restore.written &&
 			restore.inserted.length + restore.insertedLinks.length > 0

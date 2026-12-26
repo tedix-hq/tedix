@@ -13,15 +13,13 @@ import {
 	FACT_PRIORITIES,
 	FACT_VISIBILITIES,
 } from "@tedix/db/schema/memory-fact-policy";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import * as z from "zod";
 import {
 	edgeIdWithoutOwn,
-	type GraphFactCopy,
-	readGraphFactCopies,
+	type GraphRecordCopy,
 } from "../integrations/graph-record-reads";
 import { createError, ErrorCodes } from "../rpc/orpc";
-import { graphFactCopyPrefix } from "./graph-fact-copy-prefix";
+import { readGraphRecordCopy, saveGraphRecords } from "./graph-record-copy";
 
 const optionalText = z
 	.string()
@@ -63,114 +61,17 @@ const LinkPropertiesSchema = z.object({
 	updatedAt: optionalText,
 });
 
-const SavedCopySchema = z.object({
-	version: z.literal(1),
-	organizationId: z.string(),
-	facts: z.array(
-		z.object({
-			id: z.string(),
-			properties: z.record(z.string(), z.unknown()),
-			relationships: z.array(
-				z.object({
-					graphId: z.string(),
-					type: z.string(),
-					direction: z.enum(["outgoing", "incoming"]),
-					properties: z.record(z.string(), z.unknown()),
-					other: z.object({
-						labels: z.array(z.string()),
-						id: z.string().nullable(),
-					}),
-				}),
-			),
-		}),
-	),
-}) satisfies z.ZodType<{ facts: GraphFactCopy[] }>;
-
 type Scope = { env: CloudflareEnv; organizationId: string; factIds: string[] };
 
 /** Copy the named facts out of the graph. Changes no database. */
-export async function saveGraphFacts({ env, organizationId, factIds }: Scope) {
-	const ids = [...new Set(factIds)];
-	const facts = await readGraphFactCopies(env, { organizationId, ids });
-	const found = new Set(facts.map((fact) => fact.id));
-
-	const relationshipTypes = new Map<string, string>();
-	const emptyProperties: Record<string, number> = {};
-	for (const fact of facts) {
-		for (const link of fact.relationships)
-			relationshipTypes.set(link.graphId, link.type);
-		for (const name of Object.keys(FactPropertiesSchema.shape))
-			if ((fact.properties[name] ?? "") === "")
-				emptyProperties[name] = (emptyProperties[name] ?? 0) + 1;
-	}
-	const relationshipCounts: Record<string, number> = {};
-	for (const type of relationshipTypes.values())
-		relationshipCounts[type] = (relationshipCounts[type] ?? 0) + 1;
-
-	return {
-		object:
-			facts.length > 0
-				? await writeCopy(env.R2_BUCKET, organizationId, facts)
-				: null,
-		found: [...found],
-		notFound: ids.filter((id) => !found.has(id)),
-		relationshipCounts,
-		emptyProperties,
-	};
-}
-
-/** The key holds the hash, so a second save of the same facts finds its copy. */
-async function writeCopy(
-	bucket: R2Bucket,
-	organizationId: string,
-	facts: GraphFactCopy[],
-) {
-	const body = new TextEncoder().encode(
-		JSON.stringify({
-			version: 1,
-			organizationId,
-			facts,
-		} satisfies z.input<typeof SavedCopySchema>),
-	);
-	const sha256 = await sha256Hex(body);
-	const key = `${graphFactCopyPrefix(organizationId)}${sha256}.json`;
-	const written = await bucket.put(key, body, {
-		httpMetadata: { contentType: "application/json" },
-		onlyIf: { etagDoesNotMatch: "*" },
-		sha256,
+export const saveGraphFacts = ({ env, organizationId, factIds }: Scope) =>
+	saveGraphRecords({
+		env,
+		organizationId,
+		kind: "fact",
+		ids: factIds,
+		properties: Object.keys(FactPropertiesSchema.shape),
 	});
-	await readCopy(bucket, { organizationId, objectKey: key, sha256 });
-	return { key, sha256, bytes: body.byteLength, created: written !== null };
-}
-
-async function readCopy(
-	bucket: R2Bucket,
-	input: { organizationId: string; objectKey: string; sha256: string },
-) {
-	if (!input.objectKey.startsWith(graphFactCopyPrefix(input.organizationId)))
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"The object key is not a saved copy of this organization",
-		);
-	const object = await bucket.get(input.objectKey);
-	if (!object)
-		throw createError(ErrorCodes.NOT_FOUND, "The saved copy does not exist");
-	const body = await object.arrayBuffer();
-	if ((await sha256Hex(body)) !== input.sha256)
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"The saved copy does not match this SHA-256",
-		);
-	const copy = SavedCopySchema.safeParse(
-		JSON.parse(new TextDecoder().decode(body)),
-	);
-	if (!copy.success || copy.data.organizationId !== input.organizationId)
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"The file is not a saved copy of this organization's facts",
-		);
-	return copy.data.facts;
-}
 
 type Refusal = {
 	id: string;
@@ -190,7 +91,7 @@ type Refusal = {
  */
 const REBUILT_LINKS = { OWNED_BY: "tediId", IN_DOMAIN: "domainId" } as const;
 
-function readSavedFact(copy: GraphFactCopy): RecoveredFact | Refusal {
+function readSavedFact(copy: GraphRecordCopy): RecoveredFact | Refusal {
 	const parsed = FactPropertiesSchema.safeParse(copy.properties);
 	if (!parsed.success || parsed.data.id !== copy.id)
 		return {
@@ -217,7 +118,7 @@ const linkKey = (link: {
 }) => JSON.stringify([link.sourceFactId, link.targetFactId, link.relationType]);
 
 /** The saved links between two facts, once each. */
-function readSavedLinks(copies: readonly GraphFactCopy[]): RecoveredLink[] {
+function readSavedLinks(copies: readonly GraphRecordCopy[]): RecoveredLink[] {
 	const links = new Map<string, RecoveredLink>();
 	for (const copy of copies)
 		for (const saved of copy.relationships) {
@@ -248,7 +149,7 @@ async function planRestore(
 	db: DbClient,
 	organizationId: string,
 	ids: string[],
-	copies: GraphFactCopy[],
+	copies: GraphRecordCopy[],
 ) {
 	const copyById = new Map(copies.map((copy) => [copy.id, copy]));
 	const named = ids.flatMap((id) => copyById.get(id) ?? []);
@@ -337,7 +238,10 @@ export async function restoreGraphFacts(
 	},
 ) {
 	const { db, env, organizationId, write } = input;
-	const copies = await readCopy(env.R2_BUCKET, input);
+	const copies = await readGraphRecordCopy(env.R2_BUCKET, {
+		...input,
+		kind: "fact",
+	});
 	const plan = await planRestore(
 		db,
 		organizationId,
