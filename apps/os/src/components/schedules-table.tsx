@@ -122,121 +122,117 @@ export function SchedulesTable({
 	const timeZone =
 		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	return (
-		<div className="overflow-x-auto">
-			<Table>
-				<TableHeader>
-					<TableRow>
-						<TableHead>Schedule</TableHead>
-						<TableHead>Type</TableHead>
-						<TableHead>Runs</TableHead>
-						<TableHead>Last result</TableHead>
-						<TableHead>Next run</TableHead>
-						<TableHead>Status</TableHead>
-						<TableHead>Actions</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{items.map((row) => (
-						<TableRow key={rowKey(row)}>
-							<TableCell>
-								<Text
-									as="p"
-									className="max-w-prose break-words"
-									weight="medium"
-								>
-									{row.kind === "skill" ? (
-										<Link variant="record" href={`/skills/${row.id}`}>
-											{row.name}
-										</Link>
-									) : (
-										row.name
-									)}
+		<Table scrollLabel="Schedules" mobileLayout="stacked">
+			<TableHeader>
+				<TableRow>
+					<TableHead>Schedule</TableHead>
+					<TableHead>Type</TableHead>
+					<TableHead>Runs</TableHead>
+					<TableHead>Last result</TableHead>
+					<TableHead>Next run</TableHead>
+					<TableHead>Status</TableHead>
+					<TableHead>Actions</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{items.map((row) => (
+					<TableRow key={rowKey(row)}>
+						<TableCell>
+							<Text as="p" className="max-w-prose break-words" weight="medium">
+								{row.kind === "skill" ? (
+									<Link variant="record" href={`/skills/${row.id}`}>
+										{row.name}
+									</Link>
+								) : (
+									row.name
+								)}
+							</Text>
+							{row.kind !== "skill" ? (
+								<Text as="p" tone="secondary">
+									{row.kind === "event"
+										? `${row.source} · ${row.filter}`
+										: row.source}
 								</Text>
-								{row.kind !== "skill" ? (
-									<Text as="p" tone="secondary">
-										{row.kind === "event"
-											? `${row.source} · ${row.filter}`
-											: row.source}
-									</Text>
-								) : null}
-							</TableCell>
-							<TableCell>{scheduleKinds[row.kind]}</TableCell>
-							<TableCell>
-								{eventDriven(row)
-									? "When an event arrives"
-									: row.cron?.trim()
-										? scheduleText(
-												row.cron,
-												row.nextRunAt,
-												timeZone,
-												row.kind === "skill" ? row.runsAt : undefined,
-											)
-										: "—"}
-							</TableCell>
-							<TableCell>
-								<LastResult row={row} />
-							</TableCell>
-							<TableCell>
-								{!row.enabled ? (
-									"—"
-								) : row.nextRunAt ? (
-									<ScheduleTime at={row.nextRunAt} />
-								) : eventDriven(row) ? (
-									"On the next event"
-								) : (
-									"Unavailable"
-								)}
-							</TableCell>
-							<TableCell>{scheduleStatuses[scheduleStatus(row)]}</TableCell>
-							<TableCell>
-								{row.canManage ? (
-									<div className="flex min-w-56 flex-wrap gap-2">
-										{row.kind === "skill" ? (
-											<>
-												<Button
-													variant="secondary"
-													render={
-														<Link
-															href={`/skills/${row.id}/settings#skill-schedules-title`}
-															variant="plain"
-														/>
-													}
-												>
-													Change time
-												</Button>
-												<RunScheduledSkillButton
-													skillId={row.id}
-													disabled={changing}
-												/>
-											</>
-										) : null}
-										{row.kind === "tedi" || row.kind === "chat" ? null : (
+							) : null}
+						</TableCell>
+						<TableCell label="Type">{scheduleKinds[row.kind]}</TableCell>
+						<TableCell label="Runs">
+							{eventDriven(row)
+								? "When an event arrives"
+								: row.cron?.trim()
+									? scheduleText(
+											row.cron,
+											row.nextRunAt,
+											timeZone,
+											row.kind === "skill" ? row.runsAt : undefined,
+										)
+									: "—"}
+						</TableCell>
+						<TableCell label="Last result">
+							<LastResult row={row} />
+						</TableCell>
+						<TableCell label="Next run">
+							{!row.enabled ? (
+								"—"
+							) : row.nextRunAt ? (
+								<ScheduleTime at={row.nextRunAt} />
+							) : eventDriven(row) ? (
+								"On the next event"
+							) : (
+								"Unavailable"
+							)}
+						</TableCell>
+						<TableCell label="Status">
+							{scheduleStatuses[scheduleStatus(row)]}
+						</TableCell>
+						<TableCell>
+							{row.canManage ? (
+								<div className="flex min-w-56 flex-wrap gap-2">
+									{row.kind === "skill" ? (
+										<>
 											<Button
 												variant="secondary"
-												disabled={changing}
-												onClick={() => onToggle(row)}
+												render={
+													<Link
+														href={`/skills/${row.id}/settings#skill-schedules-title`}
+														variant="plain"
+													/>
+												}
 											>
-												{row.enabled ? "Pause" : "Resume"}
+												Change time
 											</Button>
-										)}
-										{row.kind === "app" ? null : (
-											<Button
-												variant="secondary"
+											<RunScheduledSkillButton
+												skillId={row.id}
 												disabled={changing}
-												onClick={() => onRequestDelete(row)}
-											>
-												Delete
-											</Button>
-										)}
-									</div>
-								) : (
-									"—"
-								)}
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-		</div>
+											/>
+										</>
+									) : null}
+									{row.kind === "tedi" || row.kind === "chat" ? null : (
+										<Button
+											variant="secondary"
+											disabled={changing}
+											onClick={() => onToggle(row)}
+										>
+											{row.enabled ? "Pause" : "Resume"}
+										</Button>
+									)}
+									{row.kind === "app" ? null : (
+										<Button
+											variant="secondary"
+											disabled={changing}
+											onClick={() => onRequestDelete(row)}
+										>
+											Delete
+										</Button>
+									)}
+								</div>
+							) : (
+								"—"
+							)}
+						</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
 	);
 }
