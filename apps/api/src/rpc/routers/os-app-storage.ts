@@ -1,5 +1,7 @@
 import { call as callProcedure } from "@orpc/server";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
+import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
+import { listOsAppRevisionNotes } from "@tedix/db/queries/os-workspaces/collaboration";
 import { listOsGadgetRevisions } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import {
@@ -105,7 +107,39 @@ export const revisions = read.revisions.handler(async ({ context, input }) => {
 	const rows = await listOsGadgetRevisions(queryDb(context), scope, {
 		limit: input.limit,
 	});
-	return { revisions: rows.map(mapGadgetRevision) };
+	const [notes, people] = await Promise.all([
+		listOsAppRevisionNotes(queryDb(context), {
+			organizationId: scope.organizationId,
+			gadgetId: scope.gadgetId,
+			revisionIds: rows.map((row) => row.id),
+		}),
+		listTedixPeople(
+			queryDb(context),
+			rows
+				.filter((row) => row.createdByKind === "user")
+				.map((row) => row.createdById),
+		),
+	]);
+	const names = new Map(
+		people.map((person) => [
+			person.userId,
+			person.name?.trim() || person.email,
+		]),
+	);
+	const callerId = context.authType === "user" ? context.user?.sub : undefined;
+	return {
+		revisions: rows.map((row) => {
+			const name =
+				row.createdByKind === "user" ? names.get(row.createdById) : undefined;
+			return {
+				...mapGadgetRevision(row),
+				note: notes.get(row.id) ?? null,
+				...(name
+					? { author: { name, self: row.createdById === callerId } }
+					: {}),
+			};
+		}),
+	};
 });
 export const restoreRevision = author.restoreRevision.handler(
 	async ({ context, input }) => {

@@ -68,6 +68,37 @@ export async function getOsCollaborationProposal(
 	return row;
 }
 
+/** What the person or agent said each published change to an app does. */
+export async function listOsAppRevisionNotes(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		gadgetId: string;
+		revisionIds: readonly string[];
+	},
+): Promise<Map<string, string>> {
+	if (!params.revisionIds.length) return new Map();
+	const rows = await db
+		.select({
+			revisionId: osCollaborationProposals.resultRevisionId,
+			note: osCollaborationProposals.mergeRationale,
+		})
+		.from(osCollaborationProposals)
+		.where(
+			and(
+				eq(osCollaborationProposals.organizationId, params.organizationId),
+				eq(osCollaborationProposals.documentType, "gadget"),
+				eq(osCollaborationProposals.documentId, params.gadgetId),
+				anyIds(osCollaborationProposals.resultRevisionId, params.revisionIds),
+			),
+		);
+	return new Map(
+		rows.flatMap(({ revisionId, note }) =>
+			revisionId && note ? [[revisionId, note] as const] : [],
+		),
+	);
+}
+
 export async function listOsCollaborationProposals(
 	db: DbQueryClient,
 	organizationId: string,

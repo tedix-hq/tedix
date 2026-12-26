@@ -371,7 +371,26 @@ export const osAppRuntimeContract = oc
 					limit: z.number().int().min(1).max(100).default(20),
 				}).strict(),
 			)
-			.output(z.object({ revisions: z.array(OsGadgetRevisionSchema) })),
+			.output(
+				z.object({
+					revisions: z.array(
+						OsGadgetRevisionSchema.extend({
+							note: z
+								.string()
+								.nullable()
+								.describe(
+									"What this version changed, as said when it was published; null when nothing was said",
+								),
+							author: z
+								.strictObject({ name: z.string(), self: z.boolean() })
+								.optional()
+								.describe(
+									"The signed-in person who saved this version and whether they are the caller. Absent for versions an agent or an automation saved.",
+								),
+						}),
+					),
+				}),
+			),
 		restoreRevision: oc
 			.route({
 				method: "POST",

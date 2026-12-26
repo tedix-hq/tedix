@@ -107,8 +107,13 @@ export function AppVersionHistoryDialog({
 											<Badge variant="secondary">Current</Badge>
 										)}
 									</span>
+									{version.note && (
+										<Text as="span" role="body">
+											{version.note}
+										</Text>
+									)}
 									<Text as="span" role="label" tone="secondary">
-										{versionSavedBy({ ...version, note: null })} ·{" "}
+										{versionSavedBy(version)} ·{" "}
 										<time
 											dateTime={version.createdAt}
 											title={absoluteTime(version.createdAt)}

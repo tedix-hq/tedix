@@ -2098,10 +2098,12 @@ describe("MCP app editing", () => {
 			expectedRevisionId: published.revision.id,
 		});
 		expect(await revisionFiles(f.db, restored.revision.id)).toEqual(appFiles);
-		expect((await agent.revisions(scope)).revisions.map((r) => r.id)).toEqual([
-			restored.revision.id,
-			published.revision.id,
-			revisionId,
+		expect(
+			(await agent.revisions(scope)).revisions.map((r) => [r.id, r.note]),
+		).toEqual([
+			[restored.revision.id, null],
+			[published.revision.id, decision.rationale],
+			[revisionId, null],
 		]);
 	});
 });

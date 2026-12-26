@@ -143,8 +143,7 @@ export function AppDraftCard({
 		retry: false,
 		mutationFn: async (_reviewedSequence: number) => {
 			if (mergeBlockedReason) throw new Error(mergeBlockedReason);
-			const rationale =
-				reason.trim() || "Accepted and published from the app's review.";
+			const rationale = reason.trim() || "Published from the app's review.";
 			let sequence = proposal.sequence;
 			// Approving again rebases an approved draft whose app moved on.
 			if (proposal.status === "open" || baseMoved) {
