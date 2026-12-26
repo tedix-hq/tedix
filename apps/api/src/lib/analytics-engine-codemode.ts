@@ -28,7 +28,7 @@ import { escapeSql, queryAE, toAEDatetime } from "./analytics-engine-query";
  *   tedix_analytics_production → tedix_codemode_analytics_production
  * Falls back to env.CODEMODE_ANALYTICS_DATASET when present (future-proof).
  */
-function codemodeDataset(env: CloudflareEnv): string | undefined {
+export function codemodeDataset(env: CloudflareEnv): string | undefined {
 	if (env.CODEMODE_ANALYTICS_DATASET) return env.CODEMODE_ANALYTICS_DATASET;
 	const base = env.ANALYTICS_ENGINE_DATASET;
 	if (!base) return undefined;

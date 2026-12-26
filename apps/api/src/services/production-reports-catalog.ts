@@ -308,4 +308,14 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	gateway_tool_calls: {
+		title: "Tool calls per tool name",
+		description:
+			"For every complete UTC day since the gateway began counting tool calls (at most 60): the day's counted calls, and the calls Analytics Engine recorded on its own path, so a gap in either shows. Then one entry per tool name, without its mount prefix: counted calls, days used, and Analytics Engine calls made directly and through Code Mode. Names outside the API contract are returned as a digest. A name missing from the list was not called; join the tool inventory to find those. A day that could not be read is null and makes the report incomplete.",
+		scope: "platform",
+		source: "cloudflare_api",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: false,
+	},
 });

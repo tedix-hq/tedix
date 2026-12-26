@@ -672,6 +672,52 @@ describe("production reports", () => {
 		});
 	});
 
+	it("adds tool calls up across mounts and never reports an unread day as zero", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) =>
+			Response.json({
+				data: String(init?.body).includes("toStartOfDay")
+					? []
+					: [{ name: "work.read_report", calls: "4" }],
+			}),
+		);
+		const counted = (day: string) =>
+			Response.json({
+				databaseBytes: 4096,
+				rows: [
+					{ toolName: "list_production_reports", calls: 1 },
+					{ toolName: "tedix__list_production_reports", calls: 2 },
+					{ toolName: "acme__private_name", calls: day.endsWith("22") ? 5 : 0 },
+				],
+			});
+		const result = await runProductionReport("gateway_tool_calls", {
+			context: {
+				env: {
+					ANALYTICS_ENGINE_DATASET: "tedix_analytics_test",
+					MCP_SERVICE: {
+						fetch: async (request: Request) => {
+							const { day } = (await request.json()) as { day: string };
+							return day === "2026-11-23"
+								? new Response(null, { status: 503 })
+								: counted(day);
+						},
+					},
+				},
+			} as unknown as BaseContext,
+			organizationId: ORG_ID,
+			now: new Date("2026-11-25T08:00:00.000Z"),
+		});
+		expect(result.complete).toBe(false);
+		expect(result.rows.slice(0, 3)).toMatchObject([
+			{ day: "2026-11-22", counted: 8 },
+			{ day: "2026-11-23", counted: null },
+			{ day: "2026-11-24", counted: 3 },
+		]);
+		const tools = result.rows[3]?.tools;
+		expect(tools).toContain("list_production_reports 6 2 0 0");
+		expect(tools).toHaveLength(3);
+		expect(JSON.stringify(result.rows)).not.toContain("private_name");
+	});
+
 	it("counts stored rows still in a legacy display shape", async () => {
 		const { clientFor, db, engine } = await fixture();
 		const now = new Date().toISOString();

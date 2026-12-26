@@ -40,6 +40,7 @@ import {
 	runSessionEntriesUpgrade,
 	runTediRuntimeLegacyShapes,
 } from "./production-reports-runtime";
+import { runGatewayToolCalls } from "./production-reports-tool-calls";
 import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
@@ -152,6 +153,7 @@ const RUNNERS: Record<
 	unused_table_counts: runUnusedTableCounts,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,
+	gateway_tool_calls: runGatewayToolCalls,
 };
 
 export async function runProductionReport(
