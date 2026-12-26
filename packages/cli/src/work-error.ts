@@ -11,8 +11,17 @@ export function workErrorReason(error: unknown): string | undefined {
 	return undefined;
 }
 
+/** Some gateways put the code only in the text: "MCP tool error: NOT_FOUND: …". */
+function isNotFound(error: BoardError): boolean {
+	return (
+		error.code === "NOT_FOUND" ||
+		/^(?:MCP tool error: )?NOT_FOUND:/.test(error.message)
+	);
+}
+
 export function workErrorDetails(error: BoardError, id?: string) {
-	const reason = workErrorReason(error) ?? "WORK_ERROR";
+	const reason =
+		workErrorReason(error) ?? (isNotFound(error) ? "NOT_FOUND" : "WORK_ERROR");
 	let nextCommands: string[];
 	let hint: string | undefined;
 	if (
@@ -22,6 +31,9 @@ export function workErrorDetails(error: BoardError, id?: string) {
 		nextCommands = ["tedix agent status --json", "tedix agent start --help"];
 	} else if (error.message.includes("Epics are listed with:")) {
 		nextCommands = ["tedix work epics"];
+	} else if (isNotFound(error)) {
+		// Reading the same id again fails the same way.
+		nextCommands = ["tedix work list", "tedix work find --help"];
 	} else if (!id || error.message.startsWith("Unknown work verb")) {
 		nextCommands = ["tedix work --help"];
 	} else if (

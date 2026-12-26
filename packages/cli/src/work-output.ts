@@ -18,8 +18,10 @@ export function fail(
 	if (ctx.json) {
 		console.log(JSON.stringify(workErrorPayload(error, ctx.errorWorkItemId)));
 	} else {
+		// The reason is in the brackets; do not repeat the transport's prefix.
+		const text = humanLine.replace(/MCP tool error: (?:[A-Z_]+: )?/, "");
 		console.error(
-			`[${stripControlChars(details.reason)}] ${stripControlChars(humanLine)}`,
+			`[${stripControlChars(details.reason)}] ${stripControlChars(text)}`,
 		);
 		const currentVersion = error.data?.currentWorkItemVersion;
 		if (error.code === "CONFLICT" && typeof currentVersion === "number") {

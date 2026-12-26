@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { topLevelHelp } from "./command-help";
+import { workVerbNames } from "./work";
 import { readMcpAuthHeaders } from "./mcp-auth-headers";
 import { parseOptions } from "./options";
 
@@ -108,7 +109,12 @@ test("Work help shows the requested verb's section when available", () => {
 	expect(help("epic-get", "-h")).toStartWith("Usage: tedix work epic-get ");
 	const overview = help("--help");
 	expect(overview).toContain("tedix work <verb>");
-	expect(help("trailers", "--help")).toBe(overview);
+	// The map names every verb, and no verb answers with the map instead.
+	for (const verb of workVerbNames()) {
+		if (verb !== "context")
+			expect(overview).toMatch(new RegExp(`\\b${verb}\\b`));
+		expect(help(verb, "--help")).toStartWith("Usage: tedix work ");
+	}
 });
 
 describe("readMcpAuthHeaders", () => {

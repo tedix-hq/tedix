@@ -7,11 +7,8 @@ import {
 	rejectUnsupportedJson,
 	withoutJsonFlag,
 } from "./cli-entry-options";
-import {
-	workErrorDetails,
-	workErrorPayload,
-	workErrorReason,
-} from "./work-error";
+import { workErrorDetails, workErrorReason } from "./work-error";
+import { WORK_VERB_HELP } from "./work-help";
 
 function improveCliErrorMessage(message: string): string {
 	if (message.includes("tenant_mismatch")) {
@@ -42,14 +39,13 @@ export function formatCliError(
 		const id = /^[0-9a-f-]{36}$/i.test(commands[2] ?? "")
 			? commands[2]
 			: undefined;
-		if (json)
-			return JSON.stringify(
-				workErrorPayload({ message, reason: workErrorReason(error) }, id),
-			);
-		const details = workErrorDetails(
-			{ message, reason: workErrorReason(error) },
-			id,
-		);
+		const reason = workErrorReason(error);
+		const details = workErrorDetails({ message, reason }, id);
+		// A command line the CLI refused itself: that verb's help is the next step.
+		const verb = commands[1] ?? "";
+		if (!reason && Object.hasOwn(WORK_VERB_HELP, verb))
+			details.nextCommands = [`tedix work ${verb} --help`];
+		if (json) return JSON.stringify({ error: details, ...details });
 		return `[${details.reason}] ${message}\n${details.nextCommands.map((command) => `Next: ${command}`).join("\n")}`;
 	}
 	return json ? JSON.stringify({ error: message }) : message;
