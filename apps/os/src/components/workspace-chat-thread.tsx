@@ -1,3 +1,4 @@
+import { ChatBrowserHandoff } from "./chat-browser-handoff";
 import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { CarriedAnswer } from "@/lib/carried-answer";
@@ -185,6 +186,9 @@ export function Thread({
 	});
 	return (
 		<div className="workspace-chat-thread-frame">
+			{conversationId ? (
+				<ChatBrowserHandoff conversationId={conversationId} />
+			) : null}
 			{browserView?.view &&
 			turns.some((turn) => turn.turnId === browserView.turnId) ? (
 				<WorkspaceAppRenderer

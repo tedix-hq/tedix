@@ -1,52 +1,136 @@
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { BrowserTakeoverStatusSchema } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
 
+// Control URLs belong only to the mounted operator view, never to the chat
+// ledger, browser history, or a shared query cache.
 export function BrowserTakeoverLiveView({
 	approvalId,
+	chat = false,
 }: {
 	approvalId: string;
+	chat?: boolean;
 }) {
-	const open = useMutation({
-		mutationFn: async (view: Window | null) => {
+	return <OperatorView key={approvalId} id={approvalId} chat={chat} />;
+}
+
+function OperatorView({ id, chat }: { id: string; chat: boolean }) {
+	const [active, setActive] = useState(false);
+	const [url, setUrl] = useState<string>();
+	const [notice, setNotice] = useState("");
+	const [returning, setReturning] = useState(false);
+	useEffect(() => {
+		if (!active) return;
+		let disposed = false;
+		let targetId: string | undefined;
+		let timer: number | undefined;
+		let expiration: number | undefined;
+		function stop() {
+			if (disposed) return;
+			setUrl(undefined);
+			setActive(false);
+			setNotice(
+				"Browser control is unavailable. Check the approval or request another handoff.",
+			);
+		}
+		async function refresh() {
 			try {
-				if (!view) throw new Error("Allow pop-ups to open the live view.");
 				const status = BrowserTakeoverStatusSchema.parse(
-					await osApi.tediApprovals.getBrowserTakeoverStatus({
-						id: approvalId,
-					}),
+					await osApi.tediApprovals.getBrowserTakeoverStatus({ id }),
 				);
-				const target = status.targets[0];
-				if (!status.sameSession || !target)
-					throw new Error(
-						"This browser session is no longer available. Ask the tedi to request a new takeover.",
-					);
-				view.location.replace(target.url);
-			} catch (error) {
-				view?.close();
-				throw error;
+				if (disposed) return;
+				const target = targetId
+					? status.targets.find((t) => t.targetId === targetId)
+					: status.targets[0];
+				const expires = Date.parse(status.urlExpiresAt ?? "");
+				if (
+					status.status !== "pending" ||
+					!status.sameSession ||
+					!target ||
+					!Number.isFinite(expires) ||
+					expires <= Date.now()
+				)
+					return stop();
+				if (!targetId) {
+					targetId = target.targetId;
+					setUrl(target.url);
+					expiration = window.setTimeout(stop, expires - Date.now());
+				}
+				// Recheck authority without navigating the operator away mid-input.
+				timer = window.setTimeout(refresh, 5000);
+			} catch {
+				stop();
 			}
-		},
-	});
+		}
+		void refresh();
+		return () => {
+			disposed = true;
+			window.clearTimeout(timer);
+			window.clearTimeout(expiration);
+		};
+	}, [active, id]);
+	function close() {
+		setActive(false);
+		setUrl(undefined);
+	}
+	async function giveBack() {
+		close();
+		setReturning(true);
+		try {
+			await osApi.tediApprovals.resolve({
+				id,
+				status: "approved",
+				resolution:
+					"Finished the browser step and returned control to the tedi.",
+			});
+			setNotice("Control returned to the tedi.");
+		} catch {
+			setNotice(
+				"Could not return control. Check the approval before continuing.",
+			);
+		} finally {
+			setReturning(false);
+		}
+	}
 	return (
-		<div className="grid gap-2">
+		<div className="grid min-w-0 gap-2">
+			{active && url ? (
+				<>
+					<Text role="caption">You have control. The tedi is paused.</Text>
+					<iframe
+						title="Control the tedi browser"
+						className="h-[min(60vh,600px)] w-full rounded-lg border border-kumo-line"
+						src={url}
+						referrerPolicy="no-referrer"
+						sandbox="allow-scripts allow-same-origin"
+					/>
+					{chat ? (
+						<Button onClick={giveBack}>Approve and hand back</Button>
+					) : (
+						<Text role="caption">
+							Approve the request when you finish to return control.
+						</Text>
+					)}
+				</>
+			) : null}
 			<Button
 				variant="outline"
-				disabled={open.isPending}
+				disabled={returning}
 				onClick={() => {
-					const view = window.open("about:blank", "_blank");
-					if (view) view.opener = null;
-					open.mutate(view);
+					if (active) close();
+					else {
+						setNotice("");
+						setActive(true);
+					}
 				}}
 			>
-				Open live view
+				{active ? "Close view" : "Take control"}
 			</Button>
-			{open.isError ? (
+			{notice ? (
 				<Text role="body" tone="secondary">
-					{errorMessage(open.error)}
+					{notice}
 				</Text>
 			) : null}
 		</div>

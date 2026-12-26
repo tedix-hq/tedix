@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-const api = vi.hoisted(() => ({ getBrowserTakeoverStatus: vi.fn() }));
+const api = vi.hoisted(() => ({
+	getBrowserTakeoverStatus: vi.fn(),
+	resolve: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 
@@ -17,7 +20,7 @@ afterEach(async () => {
 	api.getBrowserTakeoverStatus.mockReset();
 });
 
-async function mount() {
+async function mount(chat = false) {
 	root = createRoot(host);
 	await act(async () =>
 		root.render(
@@ -26,7 +29,7 @@ async function mount() {
 					new QueryClient({ defaultOptions: { mutations: { retry: false } } })
 				}
 			>
-				<BrowserTakeoverLiveView approvalId="approval-1" />
+				<BrowserTakeoverLiveView approvalId="approval-1" chat={chat} />
 			</QueryClientProvider>,
 		),
 	);
@@ -39,56 +42,55 @@ async function click() {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	});
 }
-it("fetches a fresh URL on every click instead of using the approval's expired URL", async () => {
-	const view = { location: { replace: vi.fn() }, close: vi.fn(), opener: {} };
-	vi.spyOn(window, "open").mockReturnValue(view as unknown as Window);
+const target = {
+	targetId: "tab-1",
+	url: "https://live.browser.run/ui/view?fresh=1",
+};
+const pending = {
+	status: "pending",
+	sameSession: true,
+	urlExpiresAt: new Date(Date.now() + 60000).toISOString(),
+	targets: [target],
+};
+it("drops the control frame when closed and fetches fresh credentials on reopen", async () => {
 	api.getBrowserTakeoverStatus
+		.mockResolvedValueOnce(pending)
 		.mockResolvedValueOnce({
-			status: "pending",
-			sameSession: true,
-			targets: [
-				{ targetId: "tab-1", url: "https://live.browser.run/ui/view?fresh=1" },
-			],
-		})
-		.mockResolvedValueOnce({
-			status: "pending",
-			sameSession: true,
-			targets: [
-				{ targetId: "tab-1", url: "https://live.browser.run/ui/view?fresh=2" },
-			],
+			...pending,
+			targets: [{ ...target, url: "https://live.browser.run/ui/view?fresh=2" }],
 		});
 	await mount();
 	await click();
+	expect(host.querySelector("iframe")?.src).toBe(target.url);
 	await click();
-	expect(api.getBrowserTakeoverStatus).toHaveBeenCalledTimes(2);
+	expect(host.querySelector("iframe")).toBeNull();
+	await click();
+	expect(host.querySelector("iframe")?.src).toContain("fresh=2");
 	expect(api.getBrowserTakeoverStatus).toHaveBeenCalledWith({
 		id: "approval-1",
 	});
-	expect(view.location.replace.mock.calls).toEqual([
-		["https://live.browser.run/ui/view?fresh=1"],
-		["https://live.browser.run/ui/view?fresh=2"],
-	]);
-	expect(view.opener).toBeNull();
 });
 it.each([
-	{ sameSession: false, targets: [] },
-	{
-		sameSession: true,
-		targets: [{ targetId: "tab-1", url: "https://attacker.example/" }],
-	},
-])(
-	"closes the blank tab and displays unavailable or unsafe results",
-	async (result) => {
-		const view = { location: { replace: vi.fn() }, close: vi.fn() };
-		vi.spyOn(window, "open").mockReturnValue(view as unknown as Window);
-		api.getBrowserTakeoverStatus.mockResolvedValue({
-			status: "pending",
-			...result,
-		});
-		await mount();
-		await click();
-		expect(view.location.replace).not.toHaveBeenCalled();
-		expect(view.close).toHaveBeenCalled();
-		expect(host.textContent).not.toBe("Open live view");
-	},
-);
+	{ sameSession: false },
+	{ status: "approved" },
+	{ urlExpiresAt: "2001-01-01T00:00:00Z" },
+	{ targets: [{ ...target, url: "https://attacker.example/" }] },
+])("refuses stale, resolved or unsafe control links", async (result) => {
+	api.getBrowserTakeoverStatus.mockResolvedValue({ ...pending, ...result });
+	await mount();
+	await click();
+	expect(host.querySelector("iframe")).toBeNull();
+	expect(host.textContent).toContain("unavailable");
+});
+
+it("returns the same approval only after the person explicitly hands control back", async () => {
+	api.getBrowserTakeoverStatus.mockResolvedValue(pending);
+	await mount(true);
+	await click();
+	expect(api.resolve).not.toHaveBeenCalled();
+	await click();
+	expect(host.querySelector("iframe")).toBeNull();
+	expect(api.resolve).toHaveBeenCalledWith(
+		expect.objectContaining({ id: "approval-1", status: "approved" }),
+	);
+});
