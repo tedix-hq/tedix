@@ -47,8 +47,13 @@ export default defineConfig(({ mode }) => {
 				CheckpointDO: exports.durableObject({ storage: "sqlite" }),
 			},
 			env: {
+				// Migrations need the schema owner's login. Only this Worker reads
+				// this key; runtime Workers use `hyperdrive` or their own key.
 				HYPERDRIVE: bindings.hyperdrive({
-					id: live.hyperdrive("hyperdrive", "00000000000000000000000000000000"),
+					id: live.hyperdrive(
+						"coreCopyHyperdrive",
+						"00000000000000000000000000000000",
+					),
 				}),
 				COPY_CHECKPOINTS: bindings.durableObject({
 					worker: workerName,
