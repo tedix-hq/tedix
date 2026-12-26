@@ -85,10 +85,10 @@ export async function readStoredToolReferences(
 	const singleWordNames = input.names
 		.filter((name) => /^[a-z][a-z0-9]*$/.test(name))
 		.join("|");
-	// One-word tool names can also occur in prose. These counts locate
-	// candidate references for review.
+	// Consume the mount separator outside the capture instead of using
+	// lookbehind, which slows scans of long workflow and app definitions.
 	const tokenPattern = singleWordNames.length
-		? `(${TOKEN}|(?:\\m|(?<=__))(?:${singleWordNames})\\M)`
+		? `(${TOKEN})|(?:\\m|__)(${singleWordNames})\\M`
 		: `(${TOKEN})`;
 	const start = Number(input.cursor ?? 0);
 	if (!Number.isSafeInteger(start) || start < 0 || start >= SOURCES.length)
@@ -125,7 +125,7 @@ export async function readStoredToolReferences(
 							FROM ${sql.identifier(table)} AS s
 							WHERE ${source.where ?? sql`true`}
 						), tokens AS (
-							SELECT DISTINCT source.row, m[1] AS token
+							SELECT DISTINCT source.row, coalesce(m[1], m[2]) AS token
 							FROM source, regexp_matches(source.body, ${tokenPattern}, 'g') AS m
 						)
 						SELECT known.name, count(DISTINCT tokens.row)::int AS total
