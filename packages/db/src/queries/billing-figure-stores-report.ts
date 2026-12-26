@@ -237,9 +237,9 @@ const LOG_TABLES: readonly SQLiteTable[] = [
 /** Rows one read of a log table covers at first, at least and at most. */
 const LOG_ROWS = { first: 2_000, least: 1, most: 8_000 };
 /** A read in this range is a good size: a longer one keeps others waiting. */
-const LOG_READ_MS = { short: 400, long: 1_200 };
+const READ_MS = { short: 400, long: 1_200 };
 /** After a read the database gets as long for its other readers, up to this. */
-const LOG_REST_MS = 1_000;
+const REST_MS = 1_000;
 
 /** The next rows of a log table in stored order, and which of them name a read. */
 async function namedLogRows(
@@ -335,101 +335,40 @@ function errorCode(error: unknown): string | undefined {
 	return undefined;
 }
 
-/**
- * Where a count that ran out of time goes on, and in pieces of how many blocks.
- */
-interface Resume {
-	at: number;
-	size: number;
-}
-
 interface Counted {
 	rows: BillingFigureStoreRow[];
-	chats?: QuotingChat[];
-	events?: QuotingEvents[];
-	resume?: Resume;
+	chats: QuotingChat[];
+	events: QuotingEvents[];
 }
 
-/** Shortest time in which one block says something about its size. */
-const LEAST_BUDGET_MS = 500;
+function nextSize(size: number, tookMs: number, maximum: number) {
+	if (tookMs > READ_MS.long) return Math.ceil(size / 2);
+	return tookMs < READ_MS.short ? Math.min(size * 2, maximum) : size;
+}
 
-/**
- * Counts a range in pieces, each half as large after one that took too long.
- * What is left at the deadline is handed back, so the next page goes on there.
- * Only a single block that needs the whole budget and more is an error.
- */
-async function countBlocks(
-	db: DbQueryClient,
-	table: CoreTable,
-	deadline: number,
-	range: { from: number; to: number },
-	resume: Resume = { at: range.from, size: range.to - range.from },
-): Promise<Counted> {
-	const rows: BillingFigureStoreRow[] = [];
-	const chats: QuotingChat[] = [];
-	const events: QuotingEvents[] = [];
-	let { at, size } = resume;
-	const budgetMs = deadline - Date.now();
-	for (;;) {
-		const left = deadline - Date.now();
-		const whole = left >= budgetMs * 0.9;
-		if (left < LEAST_BUDGET_MS)
-			return { rows, chats, events, resume: { at, size } };
-		const end = Math.min(at + size, range.to);
-		try {
-			const counted = await countCoreTable(
-				db,
-				table,
-				size > 1 ? left / 2 : left,
-				at,
-				end < table.blocks ? end : null,
-			);
-			rows.push(...counted.rows);
-			chats.push(...(counted.chats ?? []));
-			events.push(...(counted.events ?? []));
-			size = Math.min(size * 2, range.to - range.from);
-		} catch (error) {
-			if (!TOO_LARGE.has(errorCode(error) ?? "")) throw error;
-			if (size > 1) {
-				size = Math.ceil(size / 2);
-				continue;
-			}
-			if (!whole) return { rows, chats, events, resume: { at, size } };
-			rows.push({
-				store: "core",
-				table: coreTableName(table),
-				error: "timeout",
-			});
-		}
-		at = end;
-		if (at >= range.to) return { rows, chats, events };
-	}
+function rest(tookMs: number) {
+	return new Promise<void>((done) =>
+		setTimeout(done, Math.min(tookMs, REST_MS)),
+	);
 }
 
 interface Step {
 	key: string;
-	table: string;
-	run: (budgetMs: number, resume?: Resume) => Promise<Counted>;
+	table: CoreTable;
+	from: number;
+	to: number;
 }
 
 async function steps(db: DbQueryClient): Promise<Step[]> {
 	const list: Step[] = [];
-	for (const entry of await listCoreTables(db))
-		for (let from = 0; from < entry.blocks; from += entry.chunk) {
-			const to = from + entry.chunk;
+	for (const table of await listCoreTables(db))
+		for (let from = 0; from < table.blocks; from += table.chunk)
 			list.push({
-				key: `core:${entry.schema}.${entry.table}:${from}`,
-				table: coreTableName(entry),
-				run: (budgetMs, resume) =>
-					countBlocks(
-						db,
-						entry,
-						Date.now() + budgetMs,
-						{ from, to: Math.min(to, entry.blocks) },
-						resume,
-					),
+				key: `core:${table.schema}.${table.table}:${from}`,
+				table,
+				from,
+				to: Math.min(from + table.chunk, table.blocks),
 			});
-		}
 	return list;
 }
 
@@ -475,8 +414,6 @@ function merged(rows: readonly BillingFigureStoreRow[]) {
 	return [...groups.values()];
 }
 
-const CONCURRENCY = 3;
-
 /** A lost connection says nothing about a table: the page is asked for again. */
 const isLostConnection = (code: string | undefined) =>
 	code === undefined || /^(?:08|57P)/.test(code);
@@ -494,79 +431,81 @@ export async function readBillingFigureStores(
 	const [key, block, size] = (input.cursor ?? all[0]?.key ?? "").split("+");
 	const start = all.findIndex((step) => step.key === key);
 	if (start < 0) throw new Error("Unknown billing figure report cursor");
-	let resume: Resume | undefined =
-		block && size ? { at: Number(block), size: Number(size) } : undefined;
 	const rows: BillingFigureStoreRow[] = [];
 	const chats: QuotingChat[] = [];
 	const events: QuotingEvents[] = [];
 	let read = 0;
-	let at = start;
-	while (at < all.length && input.deadline - Date.now() > COUNT_BUDGET_MS) {
-		const batch = all.slice(at, at + CONCURRENCY);
-		const from = resume;
-		const results = await Promise.all(
-			batch.map(async ({ table, run }, index): Promise<Counted> => {
-				const store = "core";
-				try {
-					const counted = await run(
-						COUNT_BUDGET_MS,
-						index === 0 ? from : undefined,
-					);
-					return counted.rows.length
-						? counted
-						: { ...counted, rows: [{ store, table, rows: 0 }] };
-				} catch (error) {
-					const code = errorCode(error);
-					if (isLostConnection(code)) throw error;
-					console.warn("[production-report] billing figure count failed", {
-						store,
-						table,
-						code,
-					});
-					return {
-						rows: [
-							{
-								store,
-								table,
-								error:
-									code === "57014"
-										? ("timeout" as const)
-										: ("read_failed" as const),
-							},
-						],
-					};
+	let at = Number(block ?? all[start]!.from);
+	let width = Number(size ?? 0);
+	// Finish ranges in order so the cursor covers every read we keep. Start
+	// small on each table and carry the learned width across ranges and pages.
+	for (let index = start; index < all.length; index++) {
+		const step = all[index]!;
+		const { table, to } = step;
+		if (!width) width = Math.ceil(table.chunk / 8);
+		const name = coreTableName(table);
+		let failed = false;
+		while (at < to) {
+			if (input.deadline - Date.now() <= COUNT_BUDGET_MS)
+				return {
+					rows: merged(rows),
+					chats,
+					events,
+					read,
+					nextCursor: `${step.key}+${at}+${width}`,
+				};
+			const end = Math.min(at + width, to);
+			const blocks = end - at;
+			const started = Date.now();
+			try {
+				const counted = await countCoreTable(
+					db,
+					table,
+					blocks > 1 ? COUNT_BUDGET_MS / 2 : COUNT_BUDGET_MS,
+					at,
+					end < table.blocks ? end : null,
+				);
+				if (counted.rows.length) rows.push(...counted.rows);
+				else rows.push({ store: "core", table: name, rows: 0 });
+				chats.push(...counted.chats);
+				events.push(...counted.events);
+				const took = Date.now() - started;
+				// A short tail is not evidence that a full read could grow.
+				if (blocks === width || took > READ_MS.long)
+					width = nextSize(blocks, took, table.chunk);
+			} catch (error) {
+				const code = errorCode(error);
+				if (isLostConnection(code)) throw error;
+				const oversized = TOO_LARGE.has(code ?? "");
+				if (oversized && blocks > 1) {
+					width = Math.ceil(blocks / 2);
+					continue;
 				}
-			}),
-		);
-		// Steps after an unfinished one are read again with the next page.
-		const open = results.findIndex((result) => result.resume);
-		const done = open < 0 ? results.length : open;
-		for (const result of results.slice(0, done + 1)) {
-			rows.push(...result.rows);
-			chats.push(...(result.chats ?? []));
-			events.push(...(result.events ?? []));
+				console.warn("[production-report] billing figure count failed", {
+					store: "core",
+					table: name,
+					code,
+				});
+				rows.push({
+					store: "core",
+					table: name,
+					error: oversized ? "timeout" : "read_failed",
+				});
+				failed = true;
+				if (!oversized) break;
+			} finally {
+				await rest(Date.now() - started);
+			}
+			at = end;
 		}
-		read += results
-			.slice(0, done)
-			.filter((result) => !result.rows[0]!.error).length;
-		at += done;
-		resume = results[open]?.resume;
-		if (resume)
-			return {
-				rows: merged(rows),
-				chats,
-				events,
-				read,
-				nextCursor: `${all[at]!.key}+${resume.at}+${resume.size}`,
-			};
+		if (!failed) read++;
+		at = to;
+		if (all[index + 1]?.table !== table) {
+			width = 0;
+			at = 0;
+		}
 	}
-	return {
-		rows: merged(rows),
-		chats,
-		events,
-		read,
-		nextCursor: all[at]?.key ?? null,
-	};
+	return { rows: merged(rows), chats, events, read, nextCursor: null };
 }
 
 /** Log databases there are, by binding. */
@@ -655,12 +594,8 @@ export async function readBillingFigureLogs(
 				if (input.deadline < Date.now()) return page(here());
 			}
 			from = found.last;
-			if (tookMs < LOG_READ_MS.short) size = Math.min(size * 2, LOG_ROWS.most);
-			if (tookMs > LOG_READ_MS.long)
-				size = Math.max(Math.ceil(size / 2), LOG_ROWS.least);
-			await new Promise((done) =>
-				setTimeout(done, Math.min(tookMs, LOG_REST_MS)),
-			);
+			size = nextSize(size, tookMs, LOG_ROWS.most);
+			await rest(tookMs);
 		} catch (error) {
 			const reason = String(
 				((error as Error).cause as Error | undefined)?.message ??

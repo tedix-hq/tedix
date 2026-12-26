@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
-import { expect, it, onTestFinished } from "vite-plus/test";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { postgresClientView } from "../core-store/client";
 import { configureLogStore } from "../log-stores";
@@ -170,3 +171,46 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			.get(),
 	).toEqual({ text: "get_org_usage returned [see /usage]" });
 }, 120_000);
+
+it("paces a slow core range and resumes without reading later blocks twice", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	const builder = new QueryBuilder();
+	const starts: number[] = [];
+	const times: number[] = [];
+	const db = {
+		all: async () => [
+			{
+				schema: "public",
+				table: "records",
+				columns: "id",
+				blocks: 32,
+				bytes: 24 * 1024 * 1024,
+			},
+		],
+		select: builder.select.bind(builder),
+		batch: async ([, query]: [unknown, { toSQL(): { params: unknown[] } }]) => {
+			const [from] = query
+				.toSQL()
+				.params.filter((p) => typeof p === "string" && /^\(\d+,0\)$/.test(p));
+			starts.push(Number(String(from).slice(1, -3)));
+			times.push(Date.now());
+			vi.advanceTimersByTime(starts.length === 1 ? 1500 : 800);
+			return [[], []];
+		},
+	} as unknown as DbClient;
+	let cursor: string | undefined = "core:public.records:0+0+8";
+	for (let page = 0; cursor && page < 8; page++) {
+		const result = readBillingFigureStores(db, {
+			deadline: Date.now() + 9000,
+			cursor,
+		});
+		await vi.runAllTimersAsync();
+		cursor = (await result).nextCursor ?? undefined;
+	}
+	expect(cursor).toBeUndefined();
+	expect(starts).toEqual([0, 8, 12, 16, 20, 24, 28]);
+	expect(times[1]! - times[0]!).toBe(2500);
+});
