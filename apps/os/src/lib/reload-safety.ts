@@ -3,8 +3,8 @@
  *
  * It reflects the current state: an edited control that is still on the page
  * counts only while it holds content, so a chat composer emptied by a send is
- * clean. An edited control that has since unmounted stays unsaved, because
- * its draft may live on in React state. Embedded app frames (MCP widgets)
+ * clean, also after its page is left. An edited control that unmounted with
+ * content stays unsaved: its draft may live on in React state. Embedded app frames (MCP widgets)
  * count only when they mark themselves dirty with `data-os-dirty="true"`.
  */
 const editedControls = new WeakMap<Document, Set<Element>>();
@@ -58,8 +58,6 @@ function holdsInput(element: Element): boolean {
 
 export function hasUnsavedOsInput(doc: Document): boolean {
 	for (const element of editedControls.get(doc) ?? []) {
-		// An unmounted control's draft may still live in component state.
-		if (!element.isConnected) return true;
 		const control =
 			element.closest("[contenteditable=true]") ?? (element as Element);
 		if (holdsInput(control)) return true;

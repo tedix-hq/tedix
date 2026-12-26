@@ -7,7 +7,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-map";
 import { workDate } from "@/lib/work-detail";
 import type { ProgressView } from "@/lib/work-home-search";
-import { workExecutorLabel } from "./work-executor-labels";
+import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
 import {
 	heldSummary,
 	holdReason,

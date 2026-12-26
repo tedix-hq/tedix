@@ -1,7 +1,7 @@
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
-import { workExecutorLabel } from "@/components/work-executor-labels";
+import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
 import { formatAttemptCostUsd } from "@/lib/work-attempt-telemetry";
 import { workDate } from "@/lib/work-detail";
 import { workOwnerName, workStatusDetail } from "@/lib/work-display";

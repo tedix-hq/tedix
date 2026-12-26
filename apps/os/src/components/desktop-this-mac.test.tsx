@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { toast, Toaster } from "@/components/kumo/toast";
+import { nextFix } from "@/lib/desktop-panel-fixes";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { absoluteTime } from "@/lib/time";
 import { AgentsBody } from "./desktop-agents-body";
@@ -115,6 +116,27 @@ test("a linked Mac shows its linked name, last check-in and Computers control", 
 		`Last check-in: ${absoluteTime(lastSeenAt)}`,
 	);
 	expect(buttonNamed("Computers")).toBeDefined();
+});
+
+test("a Mac with no agent turned on is not reported as broken", () => {
+	const app = {
+		...macState.app,
+		runnerState: "attention" as const,
+		problem: "Tedix is not running this Mac’s runners.",
+	};
+	const setup = {
+		...macState.setup,
+		app: { state: "in" as const },
+		signedIn: true,
+	};
+	const state = { ...macState, app, setup } as PanelState;
+	expect(nextFix(state)).toBeUndefined();
+
+	const runners = [
+		{ index: 0, executor: "codex", enabled: true, running: false },
+	] as PanelState["status"]["runners"];
+	const status = { ...state.status, runners };
+	expect(nextFix({ ...state, status })?.fix?.label).toBe("Restart");
 });
 
 test("This Mac keeps the staged restart available after an update recheck fails", () => {

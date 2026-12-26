@@ -20,7 +20,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { WORK_EXECUTOR_LABELS } from "@/components/work-executor-labels";
+import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import {
 	PRIORITY_LABELS,
 	WAIT_LABELS,

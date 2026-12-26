@@ -7,6 +7,7 @@ import type {
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
 import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";
+import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
 import type { WorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 import { buildWorkMapLanes, iso, principal } from "./work-map-lanes";
 
@@ -176,12 +177,12 @@ export function buildWorkMap(
 					: executor &&
 						  downExecutors.has(executor) &&
 						  !upExecutors.has(executor)
-						? `The computer that runs ${executor} is offline, so no agent can pick it up.`
+						? `The computer that runs ${workExecutorAgents(executor)} is offline, so no agent can pick it up.`
 						: executor &&
 							  !upExecutors.has(executor) &&
 							  executor !== "human" &&
 							  executor !== "tedi"
-							? `No computer that runs ${executor} is online, so no agent picks it up.`
+							? `No computer that runs ${workExecutorAgents(executor)} is online, so no agent picks it up.`
 							: row.lastComment
 								? `No progress since the last note: “${row.lastComment.slice(0, 240)}”`
 								: row.lastEventType

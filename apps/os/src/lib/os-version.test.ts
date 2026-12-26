@@ -64,5 +64,8 @@ describe("reload input safety", () => {
 		textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		textarea.remove();
 		expect(hasUnsavedOsInput(document)).toBe(true);
+		// A sent message empties the box; leaving the page then loses nothing.
+		textarea.value = "";
+		expect(hasUnsavedOsInput(document)).toBe(false);
 	});
 });

@@ -30,8 +30,8 @@ import { workStatusDetail } from "@/lib/work-display";
 import {
 	WORK_EXECUTOR_LABELS,
 	workExecutorLabel,
-	workRunStateLabel,
-} from "./work-executor-labels";
+} from "@tedix/api-contract/utils/work-executor-label";
+import { workRunStateLabel } from "./work-executor-labels";
 import { WorkExecutorSelect } from "./work-executor-select";
 
 const sessionHosts = ["codex", "claude-code", "devin"] as const;

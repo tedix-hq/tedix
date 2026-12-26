@@ -11,6 +11,17 @@ import {
 } from "./desktop-panel-agents";
 import type { PanelState, ToolRow } from "./desktop-shell";
 
+/** Tasks should run on this Mac, but do not. A Mac with no agent on is fine. */
+export const tasksStopped = (now: PanelState) => {
+	const enabled = now.status.runners.filter((runner) => runner.enabled);
+	return (
+		!now.app.paused &&
+		enabled.length > 0 &&
+		((Boolean(now.app.problem) && now.app.runnerState !== "starting") ||
+			enabled.some((runner) => !runner.running && runner.problem))
+	);
+};
+
 /**
  * Check this Mac: the first thing on this Mac to fix, in one plain sentence,
  * and the button that fixes it.
@@ -83,13 +94,7 @@ export function nextFix(
 			text: `Session reporting: ${step(sessions)}`,
 			fix: checkAgainDesc("Try again"),
 		};
-	if (
-		!state.app.paused &&
-		((Boolean(state.app.problem) && state.app.runnerState !== "starting") ||
-			state.status.runners.some(
-				(runner) => runner.enabled && !runner.running && runner.problem,
-			))
-	)
+	if (tasksStopped(state))
 		return {
 			text: "Tasks are not running on this Mac.",
 			fix: {

@@ -9,11 +9,8 @@ import {
 	type PanelActionDesc,
 } from "@/lib/desktop-panel";
 import { runningTaskSummary } from "@/lib/desktop-panel-runners";
-import {
-	checkItem,
-	tasksStopped,
-	versionItem,
-} from "@/lib/desktop-panel-setup";
+import { tasksStopped } from "@/lib/desktop-panel-fixes";
+import { checkItem, versionItem } from "@/lib/desktop-panel-setup";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { MachineToolsPanel } from "./desktop-machine-tools";
 import {
@@ -53,7 +50,10 @@ export function ThisMacBody({
 	const tasksRow = noRunner
 		? {
 				title: "This Mac does not run tasks yet",
-				sub: "Sign in and enable an agent in Agents to run tasks here.",
+				sub:
+					state.setup.app.state === "in"
+						? "Turn on an agent in Agents to run tasks here."
+						: "Sign in and turn on an agent in Agents to run tasks here.",
 				controls: [
 					{
 						label: "Computers",

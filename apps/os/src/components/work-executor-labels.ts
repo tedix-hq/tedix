@@ -1,22 +1,3 @@
-import type { WorkExecutor } from "@tedix/api-contract/schemas/work-execution";
-
-export const WORK_EXECUTOR_LABELS: Record<WorkExecutor, string> = {
-	human: "Human",
-	tedi: "Tedi",
-	codex: "Codex",
-	cursor: "Cursor",
-	antigravity: "Antigravity",
-	opencode: "OpenCode",
-	t3: "T3",
-	"any-local": "Any local agent",
-	devin: "Devin",
-	"claude-code": "Claude Code",
-};
-
-export function workExecutorLabel(executor: WorkExecutor): string {
-	return WORK_EXECUTOR_LABELS[executor] ?? executor;
-}
-
 /** A run's state in plain words, never the stored enum names. */
 export function workRunStateLabel(run: {
 	runtimeState: string;

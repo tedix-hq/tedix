@@ -117,3 +117,14 @@ test("pause wins over retries and runner failures", () => {
 		{ state: "paused" },
 	);
 });
+
+test("a stopped supervisor is a problem only when an agent is turned on", () => {
+	const stopped = { ...base, running: false };
+	assert.deepEqual(runnerReadiness({ ...stopped, runners: [] }), {
+		state: "ready",
+	});
+	assert.equal(
+		runnerReadiness({ ...stopped, runners: [runner()] }).state,
+		"attention",
+	);
+});

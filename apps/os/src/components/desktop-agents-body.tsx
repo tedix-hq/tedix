@@ -178,7 +178,7 @@ export function AgentsBody({
 										? `Open ${name} and sign in. Tedix finds it when you come back.`
 										: state.setup.looking
 											? "Checking…"
-											: "Not installed"
+											: "Install it, then come back here to connect it."
 								}
 								icon={
 									state.setup.appIcons?.[app] ? (

@@ -56,6 +56,9 @@ export function runnerReadiness({
 	if (paused) return { state: "paused" };
 	if (starting) return { state: "starting" };
 	if (retrying) return { state: "retrying", problem: supervisorProblem };
+	// Nobody has turned an agent on here, so nothing is meant to run.
+	if (!running && !supervisorProblem && !runners.some((r) => r.enabled))
+		return { state: "ready" };
 	if (!running)
 		return {
 			state: "attention",

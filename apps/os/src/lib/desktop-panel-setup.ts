@@ -166,14 +166,6 @@ export function checkItem(now: PanelState): CheckItem {
 	};
 }
 
-const tasksStopped = (now: PanelState) =>
-	!now.app.paused &&
-	((Boolean(now.app.problem) && now.app.runnerState !== "starting") ||
-		now.status.runners.some(
-			(runner) => runner.enabled && !runner.running && runner.problem,
-		));
-export { tasksStopped };
-
 /** The tool's own usage report, cut to what a person can act on. */
 export function plainUsage(text: string, toolName: string): string {
 	const prefix = new RegExp(`^${toolName.replace(/[^\w]/g, "\\$&")}\\s+`, "i");

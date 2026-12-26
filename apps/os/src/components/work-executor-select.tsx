@@ -13,7 +13,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { workExecutorLabel } from "./work-executor-labels";
+import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
 
 export function WorkExecutorSelect({
 	value,
