@@ -49,6 +49,7 @@ type Conversation = {
 	responder: "agent" | "human";
 	context: Record<string, JsonValue>;
 	publicInstructions: string;
+	failedTurn?: { requestId: string; attempts: number };
 	messageContent?: CompanyAgentMessageContent;
 };
 type Event = { id: string; type: string; created_at: string } & Record<
@@ -404,19 +405,52 @@ export class PoppyConversations {
 			const r = findPoppyRequest(this.db, { owner: job.owner, id: job.id });
 			if (!r?.pending) return;
 			const c = this.load(job.conversation);
-			if (!c.closed)
-				this.event(c, {
-					type: "message",
-					message: {
-						id: id(),
-						role: "company",
-						author: { type: "agent" },
-						as_of_request: job.id,
-						...attachMessageContent(text, c.messageContent),
-					},
-				});
-			settlePoppyRequests(this.db, { owner: job.owner, id: job.id });
+			this.settleAgentTurn(
+				c,
+				job,
+				attachMessageContent(text, c.messageContent),
+			);
 		});
+	}
+	/** Record a failed model turn and return whether the queue should retry it. */
+	retryFailedTurn(job: PoppyJob, maxAttempts: number): boolean {
+		return this.atomic(() => {
+			const r = findPoppyRequest(this.db, { owner: job.owner, id: job.id });
+			if (r?.pending !== 1) return false;
+			const c = this.load(job.conversation);
+			const attempts =
+				c.failedTurn?.requestId === job.id ? c.failedTurn.attempts + 1 : 1;
+			if (attempts < maxAttempts) {
+				c.failedTurn = { requestId: job.id, attempts };
+				this.save(c);
+				return true;
+			}
+			this.settleAgentTurn(c, job, {
+				text: "No reply came from the Company Agent. You can try again.",
+			});
+			return false;
+		});
+	}
+	private settleAgentTurn(
+		c: Conversation,
+		job: PoppyJob,
+		content: Record<string, JsonValue>,
+	) {
+		this.event(c, {
+			type: "message",
+			message: {
+				id: id(),
+				role: "company",
+				author: { type: "agent" },
+				as_of_request: job.id,
+				...content,
+			},
+		});
+		settlePoppyRequests(this.db, { owner: job.owner, id: job.id });
+		if (c.failedTurn?.requestId === job.id) {
+			delete c.failedTurn;
+			this.save(c);
+		}
 	}
 	desks(owner: Owner, conversationId: string): PoppyDesk[] {
 		const c = this.owned(conversationId, owner);

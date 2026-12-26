@@ -36,7 +36,12 @@ type ReadView = {
 	has_more: boolean;
 	events: Array<{
 		type: string;
-		message?: { id: string; as_of_request?: string; author: { type: string } };
+		message?: {
+			id: string;
+			as_of_request?: string;
+			author: { type: string };
+			text?: string;
+		};
 	}>;
 };
 const view = (receipt: PoppyReply) => receipt.body as ReadView;
@@ -252,35 +257,64 @@ assert.deepEqual(
 	["waiting"],
 );
 
-// A failed turn stays pending, can be requeued, and does not prevent another conversation from finishing.
+// Exhaustion settles only the failed request, including after a runtime restart.
 const failId = view(send("", post("willfail"))).conversation_id;
 const otherId = view(send("", post("willwork"))).conversation_id;
+const failedCursor = read(failId).cursor;
 const queued: string[] = [];
-let failTurn = true;
-const runtime = new PoppyRuntime({
+let failures = 0;
+const host = {
 	storage,
 	organizationId: () => owner.organizationId,
-	queue: async (conversationId) => {
+	queue: async (conversationId: string) => {
 		queued.push(conversationId);
 	},
-	run: async (turn) => {
-		if (failTurn && turn.sessionKey === `poppy_${failId}`)
-			throw Error("provider failure");
+	run: async (turn: ReturnType<typeof poppyTurn>) => {
+		if (turn.runId === `poppy_${failId}_willfail`) {
+			if (++failures === 1) throw Error("provider failure");
+			return { assistantText: "", turnError: "provider failure" };
+		}
 		return { assistantText: "Queued answer", turnError: null };
 	},
-});
+};
+const runtime = new PoppyRuntime(host);
 await runtime.kick();
 await runtime.kick();
 assert.deepEqual(queued.splice(0).sort(), [failId, otherId].sort());
 await assert.rejects(runtime.drain(failId), /provider failure/);
 await runtime.drain(otherId);
 assert.equal(read(otherId).working, false);
+const restarted = new PoppyRuntime(host);
+for (let attempt = 2; attempt <= 4; attempt++) {
+	assert.equal(read(failId, failedCursor).working, true);
+	assert.deepEqual(read(failId, failedCursor).events, []);
+	await assert.rejects(
+		restarted.drain(failId),
+		/Company Agent turn unavailable/,
+	);
+}
+await restarted.drain(failId);
+const exhausted = read(failId, failedCursor);
+assert.equal(failures, 5);
+assert.equal(exhausted.working, false);
+assert.equal(exhausted.closed, false);
+assert.equal(exhausted.events.length, 1);
+assert.equal(exhausted.events[0]?.message?.as_of_request, "willfail");
+assert.equal(
+	exhausted.events[0]?.message?.text,
+	"No reply came from the Company Agent. You can try again.",
+);
+await restarted.kick();
+assert.deepEqual(queued, []);
+assert.equal(send(`${failId}/messages`, post("tryagain")).httpStatus, 202);
 assert.equal(read(failId).working, true);
-failTurn = false;
-await runtime.recover();
+await restarted.kick();
 assert.deepEqual(queued, [failId]);
-await runtime.drain(failId);
-assert.equal(read(failId).working, false);
+await restarted.drain(failId);
+const recovered = read(failId, exhausted.cursor);
+assert.equal(recovered.working, false);
+assert.equal(recovered.events.at(-1)?.message?.as_of_request, "tryagain");
+assert.equal(recovered.events.at(-1)?.message?.text, "Queued answer");
 // Notices and pages: the agent picks them, and each reader gets what it declares.
 {
 	const messageContent = {

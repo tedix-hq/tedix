@@ -92,6 +92,8 @@ export function poppyTurn(job: PoppyJob) {
 	};
 }
 
+export const POPPY_TURN_MAX_ATTEMPTS = 5;
+
 /** Durable queue callbacks are isolated per conversation; reads only redrive unqueued work. */
 export class PoppyRuntime {
 	private readonly scheduled = new Set<string>();
@@ -149,9 +151,18 @@ export class PoppyRuntime {
 				job;
 				job = store.nextJob(conversationId)
 			) {
-				const result = await this.host.run(poppyTurn(job));
-				if (result.turnError) throw new Error("Company Agent turn unavailable");
-				store.finish(job, result.assistantText);
+				const turn = poppyTurn(job);
+				let text: string;
+				try {
+					const result = await this.host.run(turn);
+					if (result.turnError)
+						throw new Error("Company Agent turn unavailable");
+					text = result.assistantText;
+				} catch (error) {
+					if (store.retryFailedTurn(job, POPPY_TURN_MAX_ATTEMPTS)) throw error;
+					continue;
+				}
+				store.finish(job, text);
 			}
 		};
 		const pending = run();

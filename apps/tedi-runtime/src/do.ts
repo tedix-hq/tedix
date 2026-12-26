@@ -77,7 +77,7 @@ import { DoBrowserBudgetStore } from "./browser-budget-store-do";
 import { createTediBrowser, type TediBrowserSession } from "./browser-session";
 import { persistentBrowserEgress } from "./browser-egress-policy";
 import { ChatStreamHub } from "./chat-stream-hub";
-import { PoppyRuntime } from "./poppy-runtime";
+import { POPPY_TURN_MAX_ATTEMPTS, PoppyRuntime } from "./poppy-runtime";
 import {
 	K2DerivedRuntimeEventPublisher,
 	type K2StreamBinding,
@@ -170,7 +170,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			this.queue(
 				"onPoppyDrain",
 				{ conversationId },
-				{ retry: { maxAttempts: 5 } },
+				{ retry: { maxAttempts: POPPY_TURN_MAX_ATTEMPTS } },
 			),
 		run: async (turn) => {
 			await this.ensureModelPolicy();
