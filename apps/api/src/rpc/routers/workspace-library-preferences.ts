@@ -4,9 +4,8 @@ import {
 	OsWorkspacePreferenceSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {
-	getUserConfig,
 	listUserConfigs,
-	upsertUserConfig,
+	mergeUserConfig,
 } from "@tedix/db/queries/user-configs";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { requireOrgId } from "../org-scope";
@@ -49,24 +48,12 @@ function mapPreference(input: {
 	return parsed.success ? parsed.data : null;
 }
 
-async function readPreference(
-	context: BaseContext,
-	workspace: Pick<OsWorkspaceRow, "id" | "organizationId">,
-) {
-	const row = await getUserConfig(queryDb(context), {
-		userId: requirePersonalUser(context),
-		namespace: preferenceNamespace(workspace.organizationId),
-		key: workspace.id,
-	});
-	return row ? mapPreference(row) : null;
-}
-
 async function writePreference(
 	context: BaseContext,
 	workspace: Pick<OsWorkspaceRow, "id" | "organizationId">,
-	value: { favorite: boolean; lastOpenedAt: string | null },
+	value: Partial<Pick<OsWorkspacePreference, "favorite" | "lastOpenedAt">>,
 ) {
-	const row = await upsertUserConfig(queryDb(context), {
+	const row = await mergeUserConfig(queryDb(context), {
 		userId: requirePersonalUser(context),
 		namespace: preferenceNamespace(workspace.organizationId),
 		key: workspace.id,
@@ -102,11 +89,9 @@ export const listPreferences = readOs.workspacePreferences.list.handler(
 export const setFavorite = readOs.workspacePreferences.setFavorite.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		const current = await readPreference(context, workspace);
 		return {
 			preference: await writePreference(context, workspace, {
 				favorite: input.favorite,
-				lastOpenedAt: current?.lastOpenedAt ?? null,
 			}),
 		};
 	},
@@ -115,10 +100,8 @@ export const setFavorite = readOs.workspacePreferences.setFavorite.handler(
 export const touch = readOs.workspacePreferences.touch.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		const current = await readPreference(context, workspace);
 		return {
 			preference: await writePreference(context, workspace, {
-				favorite: current?.favorite ?? false,
 				lastOpenedAt: new Date().toISOString(),
 			}),
 		};

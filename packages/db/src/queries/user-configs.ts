@@ -69,6 +69,9 @@ export function buildUpsertUserConfigStatement(
 		key: string;
 		value: Record<string, JsonValue>;
 	},
+	valueOnConflict:
+		| Record<string, JsonValue>
+		| ReturnType<typeof sql> = input.value,
 ) {
 	const now = new Date().toISOString();
 	return db
@@ -86,7 +89,7 @@ export function buildUpsertUserConfigStatement(
 		.onConflictDoUpdate({
 			target: [userConfigs.userId, userConfigs.namespace, userConfigs.key],
 			set: {
-				value: input.value,
+				value: valueOnConflict,
 				revision: sql`${userConfigs.revision} + 1`,
 				updatedAt: now,
 			},
@@ -100,7 +103,28 @@ export async function upsertUserConfig(
 	// RETURNING, not a read-back: a concurrent delete of the same key (the OS
 	// clears a push visibility lease while renewing it) can land between the
 	// write and a second SELECT, which then finds no row.
-	const [saved] = await buildUpsertUserConfigStatement(db, input).returning();
+	return requireSavedUserConfig(
+		await buildUpsertUserConfigStatement(db, input).returning(),
+		input,
+	);
+}
+
+/** Update only the provided fields so independent writes cannot overwrite each other. */
+export async function mergeUserConfig(
+	db: DbQueryClient,
+	input: UserConfigKey & { value: Record<string, JsonValue> },
+): Promise<UserConfig> {
+	return requireSavedUserConfig(
+		await buildUpsertUserConfigStatement(
+			db,
+			input,
+			sql`${userConfigs.value} || excluded.value`,
+		).returning(),
+		input,
+	);
+}
+
+function requireSavedUserConfig([saved]: UserConfig[], input: UserConfigKey) {
 	if (!saved) {
 		throw new Error(
 			`Failed to upsert user config: ${input.userId}/${input.namespace}/${input.key}`,
