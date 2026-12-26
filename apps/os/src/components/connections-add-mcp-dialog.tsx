@@ -85,6 +85,7 @@ export function AddMcpServerDialog({
 				queryKey: osQueryKeys.connections(),
 			});
 			if (provisioning.connectionType === "api_key") await refresh;
+			resetForm();
 			onAdded(appId, provisioning.connectionType);
 		},
 		onError: (error) => {
@@ -96,6 +97,21 @@ export function AddMcpServerDialog({
 				);
 		},
 	});
+	function resetForm() {
+		setUrl(setup?.url ?? "");
+		setName(setup?.name ?? "");
+		setConnectionType("oauth");
+		setAskReason(false);
+		setReason("");
+		setReviewBy(reviewDate(180));
+		mutation.reset();
+	}
+
+	function dismiss() {
+		resetForm();
+		onClose();
+	}
+
 	const canSubmit =
 		url.trim() !== "" &&
 		name.trim() !== "" &&
@@ -105,17 +121,7 @@ export function AddMcpServerDialog({
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (!next && !mutation.isPending) onClose();
-			}}
-			onOpenChangeComplete={(next) => {
-				if (next) return;
-				setUrl("");
-				setName("");
-				setConnectionType("oauth");
-				setAskReason(false);
-				setReason("");
-				setReviewBy(reviewDate(180));
-				mutation.reset();
+				if (!next && !mutation.isPending) dismiss();
 			}}
 		>
 			<DialogContent initialFocus={urlInput}>
@@ -198,7 +204,7 @@ export function AddMcpServerDialog({
 						<Button
 							type="button"
 							variant="outline"
-							onClick={onClose}
+							onClick={dismiss}
 							disabled={mutation.isPending}
 						>
 							Cancel
