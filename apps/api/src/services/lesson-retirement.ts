@@ -62,12 +62,13 @@ export async function retireIneffectiveLessons(
 	const since = new Date(
 		now.getTime() - RETIREMENT_WINDOW_DAYS * DAY_MS,
 	).toISOString();
-	const read = (surface: string, from: string) =>
+	const read = (surface: string, from: string, legacyServiceActorId?: string) =>
 		listLearningInteractionsForReflection(db, {
 			organizationId: orgId,
 			surfaces: [surface],
 			since: from,
 			limit: READ_LIMIT,
+			serverObserved: { legacyServiceActorId },
 		});
 	const deliveries = await read(LESSON_DELIVERY_SURFACE, since);
 	if (deliveries.length === 0) return result;
@@ -91,6 +92,8 @@ export async function retireIneffectiveLessons(
 	const strikeLog = await read(
 		LESSON_RETIREMENT_SURFACE,
 		new Date(now.getTime() - STRIKE_DAYS * DAY_MS).toISOString(),
+		// Earlier strikes used the service identity without an observation marker.
+		PRODUCER,
 	);
 	const week = weekStart(now.toISOString());
 	for (const lesson of candidates) {
@@ -132,6 +135,7 @@ export async function retireIneffectiveLessons(
 			targetType: "lesson_topic",
 			targetId: lesson.topicKey,
 			metadata: toJsonRecord({
+				serverObserved: true,
 				schema: "tedix.lesson-retirement.v1",
 				topicKey: lesson.topicKey,
 				factIds: facts.map((fact) => fact.id),

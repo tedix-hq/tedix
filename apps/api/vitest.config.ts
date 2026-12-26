@@ -273,6 +273,7 @@ const postgresTests = [
 	"src/services/kernel-route-eval.test.ts",
 	"src/services/kernel-tool-result-retention.test.ts",
 	"src/services/lane-telemetry.test.ts",
+	"src/services/lesson-retirement.test.ts",
 	"src/services/membership-reconciliation.test.ts",
 	"src/services/memory-owner-read.test.ts",
 	"src/services/models-dev-catalog.test.ts",

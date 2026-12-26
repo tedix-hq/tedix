@@ -6,6 +6,7 @@ import {
 	gte,
 	inArray,
 	isNotNull,
+	isNull,
 	lt,
 	lte,
 	max,
@@ -164,9 +165,13 @@ export async function listLearningInteractionsForReflection(
 		surfaces: string[];
 		since: string;
 		limit: number;
+		/** Restrict the read before applying the limit to server-observed rows. */
+		serverObserved?: { legacyServiceActorId?: string };
 	},
 ): Promise<LearningInteractionEventRow[]> {
 	if (input.surfaces.length === 0) return [];
+	const observed = sql`${learningInteractionEvents.metadata} -> 'serverObserved'`;
+	const legacyServiceActorId = input.serverObserved?.legacyServiceActorId;
 	return db
 		.select()
 		.from(learningInteractionEvents)
@@ -177,6 +182,18 @@ export async function listLearningInteractionsForReflection(
 				// bound-params: callers pass a fixed list of producer surfaces
 				inArray(learningInteractionEvents.surface, input.surfaces),
 				gte(learningInteractionEvents.occurredAt, input.since),
+				input.serverObserved
+					? or(
+							sql`${observed} = 'true'::jsonb`,
+							legacyServiceActorId
+								? and(
+										isNull(observed),
+										eq(learningInteractionEvents.actorType, "service"),
+										eq(learningInteractionEvents.actorId, legacyServiceActorId),
+									)
+								: undefined,
+						)
+					: undefined,
 			),
 		)
 		.orderBy(desc(learningInteractionEvents.occurredAt))
