@@ -6,6 +6,7 @@ import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
 import type { ChatExportRow } from "@/lib/chat-export-reader";
 import type { ChatImportAddress } from "@/lib/chat-import-save";
+import { chatImportTally, conversationCount } from "@/lib/chat-import-store";
 import { formatCount } from "@/lib/format";
 import { absoluteDate } from "@/lib/time";
 
@@ -33,10 +34,6 @@ const STATUS = {
 	updated: "Already there, new messages added",
 	failed: "Failed",
 } as const;
-
-export function conversationCount(count: number) {
-	return `${formatCount(count)} ${count === 1 ? "conversation" : "conversations"}`;
-}
 
 function RowList({
 	label,
@@ -159,7 +156,7 @@ export function ChatImportChoice({
 
 /** Shows how far an import is, then what happened to each conversation. */
 export function ChatImportResults({
-	batch: { rows, outcomes, running, stopped },
+	batch,
 	disabled,
 	onOpen,
 	onPreview,
@@ -169,12 +166,14 @@ export function ChatImportResults({
 	onOpen: (address: ChatImportAddress) => void;
 	onPreview: (row: ChatExportRow) => void;
 }) {
+	const { rows, outcomes, running, stopped } = batch;
 	if (running)
 		return (
 			<div className="flex flex-col gap-2">
 				<Text role="body">
 					{formatCount(outcomes.size)} of {conversationCount(rows.length)} done.
-					Keep this window open.
+					You can close this window and keep using Tedix. Keep this tab open:
+					closing or reloading it stops the import.
 				</Text>
 				<Progress
 					aria-label="Import progress"
@@ -184,9 +183,7 @@ export function ChatImportResults({
 			</div>
 		);
 
-	const tally = { imported: 0, existing: 0, updated: 0, failed: 0 };
-	for (const { status } of outcomes.values()) tally[status]++;
-	const notStarted = rows.length - outcomes.size;
+	const { notStarted, ...tally } = chatImportTally(batch);
 	const failed = (row: ChatExportRow) =>
 		outcomes.get(row.start)?.status === "failed";
 	return (

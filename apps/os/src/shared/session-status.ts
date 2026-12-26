@@ -1,3 +1,4 @@
+import { resetChatImport } from "@/lib/chat-import-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { useQuery } from "@tanstack/react-query";
@@ -205,6 +206,8 @@ export function useOsBrokerSessionStatus(
 	useEffect(() => {
 		if (!product || !status?.authenticated) return;
 		if (accountChanged) {
+			// An import must not carry on into the other account.
+			resetChatImport();
 			window.location.reload();
 			return;
 		}

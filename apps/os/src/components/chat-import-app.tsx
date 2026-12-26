@@ -33,16 +33,10 @@ import {
 	ChatImportChoice,
 	type ChatImportOutcome,
 	ChatImportResults,
-	conversationCount,
 } from "@/components/chat-import-batch";
 import { ChatImportFiles } from "@/components/chat-import-files";
 import { T3ChatImportHelp } from "@/integrations/t3-code/chat-import-help";
-import type {
-	ChatExportRequest,
-	ChatExportResponse,
-	ChatExportResult,
-	ChatExportRow,
-} from "@/lib/chat-export-reader";
+import type { ChatExportRow } from "@/lib/chat-export-reader";
 import {
 	type ChatImportAddress,
 	type ChatImportPreview,
@@ -50,11 +44,22 @@ import {
 	missingImportFiles,
 	previewChatImport,
 	saveChatImport,
-	saveChosenConversation,
 } from "@/lib/chat-import-save";
+import {
+	importChatRows,
+	readExport,
+	stopChatImport,
+} from "@/lib/chat-import-run";
+import {
+	conversationCount,
+	getChatImport,
+	resetChatImport,
+	setChatImport,
+	useChatImport,
+} from "@/lib/chat-import-store";
 import { OPEN_CHAT_IMPORT } from "@/lib/chat-import-open";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
-import { errorMessage, isConflictError } from "@/lib/orpc-error";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 const CHATGPT_EXPORT_HELP =
@@ -64,44 +69,6 @@ const CLAUDE_EXPORT_HELP =
 
 /** Keeps the touch height of a link without pushing wrapped lines apart. */
 const INLINE_LINK = "max-sm:-my-3 coarse:-my-3";
-
-/** Conversations read and looked up while an earlier one is being saved. */
-const IMPORT_READ_AHEAD = 4;
-
-/** The file's content cannot be imported, however often it is read. */
-class UnreadableExport extends Error {}
-
-async function readExport(
-	request: ChatExportRequest,
-	signal: AbortSignal,
-): Promise<ChatExportResult> {
-	const worker = new Worker(
-		new URL("../lib/chat-export.worker.ts", import.meta.url),
-		{
-			type: "module",
-		},
-	);
-	try {
-		return await new Promise((resolve, reject) => {
-			signal.addEventListener("abort", () => reject(signal.reason), {
-				once: true,
-			});
-			worker.onmessage = ({ data }: MessageEvent<ChatExportResponse>) => {
-				if ("error" in data) reject(new UnreadableExport(data.error));
-				else resolve(data);
-			};
-			worker.onerror = () =>
-				reject(
-					new Error(
-						"The browser could not read this export. Try reloading or choose a smaller conversations JSON file from the export.",
-					),
-				);
-			worker.postMessage(request);
-		});
-	} finally {
-		worker.terminate();
-	}
-}
 
 export function ChatImportApp({
 	onSelect,
@@ -116,19 +83,12 @@ export function ChatImportApp({
 		window.addEventListener(OPEN_CHAT_IMPORT, show);
 		return () => window.removeEventListener(OPEN_CHAT_IMPORT, show);
 	}, []);
-	const [chatExport, setChatExport] = useState<{
-		file: Blob;
-		rows: ChatExportRow[];
-	} | null>(null);
-	const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
-	const [batch, setBatch] = useState<ChatImportBatch | null>(null);
-	// Every conversation handled since the file was chosen, by its place in it.
-	const [done, setDone] = useState<ReadonlyMap<number, ChatImportOutcome>>(
-		new Map(),
-	);
-	const stopBatch = useRef(false);
-	// A conversation that failed halfway continues with the same chat.
-	const unfinished = useRef(new Map<number, ChatImportPreview>());
+	const { chatExport, picked, batch, done, show } = useChatImport();
+	useEffect(() => {
+		if (!show) return;
+		setOpen(true);
+		setChatImport({ show: false });
+	}, [show]);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const [preview, setPreview] = useState<ChatImportPreview | null>(null);
 	const [chosen, setChosen] = useState<ReadonlyMap<string, File>>(new Map());
@@ -138,13 +98,7 @@ export function ChatImportApp({
 	const [failure, setFailure] = useState("");
 	const [readingFile, setReadingFile] = useState(false);
 	const reading = useRef<AbortController | null>(null);
-	useEffect(
-		() => () => {
-			reading.current?.abort();
-			stopBatch.current = true;
-		},
-		[],
-	);
+	useEffect(() => () => reading.current?.abort(), []);
 
 	const [omitted, setOmitted] = useState(false);
 	async function showPreview(
@@ -200,8 +154,9 @@ export function ChatImportApp({
 				errorMessage(error, "The conversation could not be imported."),
 			),
 	});
-	const saving = confirm.isPending || batch?.running === true;
-	const busy = readingFile || saving;
+	// Only a single previewed import holds the window open.
+	const saving = confirm.isPending;
+	const busy = readingFile || saving || batch?.running === true;
 
 	async function readFile(operation: (signal: AbortSignal) => Promise<void>) {
 		setFailure("");
@@ -227,16 +182,8 @@ export function ChatImportApp({
 		setReadingFile(false);
 	}
 
-	function forgetFile() {
-		setChatExport(null);
-		setPicked(new Set());
-		setBatch(null);
-		setDone(new Map());
-		unfinished.current.clear();
-	}
-
 	function chooseFile(file: File) {
-		forgetFile();
+		resetChatImport();
 		return readFile(async (signal) => {
 			if (file.name.toLowerCase().endsWith(".jsonl")) {
 				if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
@@ -251,7 +198,10 @@ export function ChatImportApp({
 			if (signal.aborted) return;
 			if ("transcripts" in result)
 				await showPreview(result.transcripts, false, signal, result.oneChat);
-			else setChatExport({ file: result.file ?? file, rows: result.rows });
+			else
+				setChatImport({
+					chatExport: { file: result.file ?? file, rows: result.rows },
+				});
 		});
 	}
 
@@ -264,97 +214,9 @@ export function ChatImportApp({
 		});
 	}
 
-	/** Reads one conversation and looks up its earlier import. Saves nothing. */
-	async function prepareRow(
-		file: Blob,
-		row: ChatExportRow,
-	): Promise<ChatImportPreview> {
-		const kept = unfinished.current.get(row.start);
-		if (kept) return kept;
-		const result = await readExport(
-			{ file, range: row },
-			new AbortController().signal,
-		);
-		if (!("transcripts" in result))
-			throw new Error("The conversation could not be read.");
-		return previewChatImport(result.transcripts, result.oneChat);
-	}
-
-	async function importRow(
-		row: ChatExportRow,
-		prepared: Promise<ChatImportPreview>,
-	): Promise<ChatImportOutcome> {
-		let next: ChatImportPreview | undefined;
-		try {
-			next = await prepared;
-			const saved = await saveChosenConversation(next);
-			unfinished.current.delete(row.start);
-			return saved;
-		} catch (error) {
-			// After a conflict the chat has to be compared with the file again.
-			if (next && !isConflictError(error))
-				unfinished.current.set(row.start, next);
-			else unfinished.current.delete(row.start);
-			return {
-				status: "failed",
-				reason: errorMessage(error, "The conversation could not be imported."),
-				...(error instanceof UnreadableExport ? { final: true as const } : {}),
-			};
-		}
-	}
-
-	/** Imports `rows` one by one; `kept` are results a second try leaves alone. */
-	async function importRows(
-		rows: ChatExportRow[],
-		kept: ChatImportBatch | null = null,
-	) {
-		if (!chatExport || !rows.length) return;
+	function importRows(rows: ChatExportRow[], kept?: ChatImportBatch) {
 		setFailure("");
-		stopBatch.current = false;
-		const all = kept?.rows ?? rows;
-		const outcomes = new Map(kept?.outcomes);
-		for (const { start } of rows) outcomes.delete(start);
-		const show = (running: boolean, stopped?: ChatImportBatch["stopped"]) =>
-			setBatch({ rows: all, outcomes: new Map(outcomes), running, stopped });
-		show(true);
-		let stopped: ChatImportBatch["stopped"];
-		let failedInARow = 0;
-		// Oldest first, so the chat list ends up in the order of the export.
-		// They are saved one after the other. Reading and looking up the next few
-		// meanwhile takes about half the wait away without changing that order.
-		const queue = rows.toReversed();
-		const prepared = new Map<number, Promise<ChatImportPreview>>();
-		for (const [index, row] of queue.entries()) {
-			if (stopBatch.current) {
-				stopped = "person";
-				break;
-			}
-			for (const ahead of queue.slice(index, index + IMPORT_READ_AHEAD)) {
-				if (prepared.has(ahead.start)) continue;
-				const reading = prepareRow(chatExport.file, ahead);
-				reading.catch(() => {});
-				prepared.set(ahead.start, reading);
-			}
-			const outcome = await importRow(row, prepared.get(row.start)!);
-			prepared.delete(row.start);
-			const failed = outcome.status === "failed" && !outcome.final;
-			// Without a connection every further conversation would fail at once.
-			if (failed && !navigator.onLine) {
-				stopped = "connection";
-				break;
-			}
-			outcomes.set(row.start, outcome);
-			show(true);
-			failedInARow = failed ? failedInARow + 1 : 0;
-			if (failedInARow === 3) {
-				stopped = "failures";
-				break;
-			}
-		}
-		show(false, stopped);
-		setDone((before) => new Map([...before, ...outcomes]));
-		setPicked(new Set());
-		refreshChats();
+		void importChatRows(queryClient, rows, kept);
 	}
 
 	const pages = preview ? chatImportPages(preview) : [];
@@ -384,7 +246,8 @@ export function ChatImportApp({
 			}}
 			onOpenChangeComplete={(next) => {
 				if (next) return;
-				forgetFile();
+				// A running import carries on; its progress line leads back here.
+				if (!getChatImport().batch?.running) resetChatImport();
 				setPreview(null);
 				setChosen(new Map());
 				uploads.current.clear();
@@ -583,7 +446,7 @@ export function ChatImportApp({
 						picked={picked}
 						done={done}
 						disabled={busy}
-						onPick={setPicked}
+						onPick={(picked) => setChatImport({ picked })}
 					/>
 				) : (
 					<div className="flex flex-col items-start gap-4">
@@ -651,21 +514,21 @@ export function ChatImportApp({
 					<DialogFooter>
 						{!preview && batch ? (
 							batch.running ? (
-								<Button
-									variant="secondary"
-									onClick={() => {
-										stopBatch.current = true;
-									}}
-								>
-									Stop
-								</Button>
+								<>
+									<Button variant="ghost" onClick={() => setOpen(false)}>
+										Close
+									</Button>
+									<Button variant="secondary" onClick={stopChatImport}>
+										Stop
+									</Button>
+								</>
 							) : (
 								<>
 									<Button
 										variant="ghost"
 										disabled={busy}
 										onClick={() => {
-											setBatch(null);
+											setChatImport({ batch: null });
 											setFailure("");
 										}}
 									>
@@ -675,7 +538,7 @@ export function ChatImportApp({
 										<Button
 											variant="secondary"
 											disabled={busy}
-											onClick={() => void importRows(unsaved, batch)}
+											onClick={() => importRows(unsaved, batch)}
 										>
 											Try again
 										</Button>
@@ -710,7 +573,7 @@ export function ChatImportApp({
 								)}
 								<Button
 									disabled={busy || !chosenRows.length}
-									onClick={() => void importRows(chosenRows)}
+									onClick={() => importRows(chosenRows)}
 								>
 									{chosenRows.length
 										? `Import ${conversationCount(chosenRows.length)}`

@@ -12,6 +12,7 @@ import {
 	type ChatExportRequest,
 	inspectChatExport,
 } from "@/lib/chat-export-reader";
+import { getChatImport } from "@/lib/chat-import-store";
 import { ChatImportApp } from "./chat-import-app";
 
 const { save, find, refresh, upload, onSelect } = vi.hoisted(() => ({
@@ -406,7 +407,7 @@ it("imports several chosen conversations in one go and retries only the failed o
 	});
 	const host = document.createElement("div");
 	document.body.append(host);
-	const root = createRoot(host);
+	let root = createRoot(host);
 	const client = new QueryClient();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	const button = (name: string) =>
@@ -457,11 +458,40 @@ it("imports several chosen conversations in one go and retries only the failed o
 		await tick(0);
 		await tick(1);
 
+		let finishFirst = () => {};
 		save
-			.mockResolvedValueOnce({ workspaceId: "private", conversationId: "one" })
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						finishFirst = () =>
+							resolve({ workspaceId: "private", conversationId: "one" });
+					}),
+			)
 			.mockRejectedValueOnce(new Error("offline"))
 			.mockResolvedValueOnce({ workspaceId: "private", conversationId: "two" });
 		await act(async () => button("Import 4 conversations").click());
+		await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+
+		// Leaving the chat page does not stop it, but leaving the tab asks first.
+		await act(async () => root.unmount());
+		const leaving = () => {
+			const event = new Event("beforeunload", { cancelable: true });
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(leaving()).toBe(true);
+		await act(async () => finishFirst());
+		await vi.waitFor(() => expect(getChatImport().batch?.running).toBe(false));
+		expect(leaving()).toBe(false);
+		root = createRoot(host);
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ChatImportApp onSelect={onSelect} />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => host.querySelector("button")!.click());
 		await vi.waitFor(() =>
 			expect(count()).toContain("1 imported, 1 already there, 2 failed"),
 		);

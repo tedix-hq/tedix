@@ -17,6 +17,7 @@ import {
 	OsTopbarMenuContext,
 } from "@/components/os-topbar-actions-context";
 import { OsShellHeader } from "@/components/os-shell-header";
+import { ChatImportProgressLine } from "@/components/chat-import-progress-line";
 import {
 	CloseMobileNavigationOnNavigate,
 	OsSidebar,
@@ -288,6 +289,7 @@ export function OsShell({
 									tenantLabel={tenantLabel}
 									workspaceWorkbench={workspaceWorkbench}
 								/>
+								<ChatImportProgressLine />
 								<main
 									ref={mainContent}
 									id="os-main-content"
