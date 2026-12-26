@@ -267,7 +267,7 @@ export function OutputsPage() {
 
 	return (
 		<PageShell
-			width="bleed"
+			width="full"
 			className="outputs-library"
 			title={surface.label}
 			description={surface.description}

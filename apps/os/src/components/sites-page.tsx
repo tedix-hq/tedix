@@ -35,7 +35,7 @@ export function SitesPage() {
 
 	return (
 		<PageShell
-			width="bleed"
+			width="full"
 			title={surface.label}
 			description={surface.description}
 			actions={<SiteHealthMenu />}
