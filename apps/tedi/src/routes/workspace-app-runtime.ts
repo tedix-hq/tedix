@@ -12,6 +12,7 @@ const relay = async (c: Context<AppEnv>): Promise<Response> => {
 	return c.env.TEDI_RUNTIME_SERVICE.fetch(c.req.raw);
 };
 workspaceAppRuntime.post("/__internal/workspace-app/call", relay);
+workspaceAppRuntime.post("/__internal/workspace-app/storage", relay);
 // Cuts live app sessions after a collaborator or share link lost access.
 workspaceAppRuntime.post("/__internal/workspace-app/revoke", relay);
 
