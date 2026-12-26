@@ -11,7 +11,11 @@ import type {
 	AggregateAppEntry,
 	AggregatedMcpSurface,
 } from "./aggregate-types";
-import { selectDiscoveryMounts } from "./codemode-targeting";
+import { extractBoundedCodeModeProgram } from "./codemode-request-extractors";
+import {
+	selectDefaultOrganizationMounts,
+	selectDiscoveryMounts,
+} from "./codemode-targeting";
 
 const { resolveUpstreamToolsInternally } = vi.hoisted(() => ({
 	resolveUpstreamToolsInternally: vi.fn(),
@@ -926,6 +930,49 @@ describe("aggregate snapshot memory", () => {
 			const shards = await loadShards(targeted);
 			expect(r2.bucket.get).toHaveBeenCalledTimes(1);
 			expect(shards?.tools.map((tool) => tool.toolId)).toEqual([acme.slug]);
+		});
+
+		it("loads other organizations only for programs that can reach them", async () => {
+			const load = async (code: string) => {
+				const program = await extractBoundedCodeModeProgram({
+					method: "tools/call",
+					params: { name: "code", arguments: { code } },
+				});
+				return selectDefaultOrganizationMounts(
+					mounts,
+					program,
+					globex.organizationId,
+				)?.map((mount) => mount.slug);
+			};
+			const own = [globex.slug];
+			const all = [acme.slug, globex.slug];
+			for (const [code, expected] of [
+				["async () => await work.list_work_items({ limit: 5 })", own],
+				["async () => tedix.list_apps({})", own],
+				[
+					"async () => { const r = await work.get({}); return r.items.map((x) => x.id); }",
+					own,
+				],
+				[
+					"async () => [await work.list({}), await acme_unified_crm.list({})]",
+					all,
+				],
+				// A name the scan loses in a ternary still keeps its organization.
+				[
+					"async () => { const api = flag ? acme_unified_crm : work; return work.list({}); }",
+					undefined,
+				],
+				[
+					"async (big) => { const api = big ? acme_unified_crm : work; return work.list({}); }",
+					all,
+				],
+				["async () => notion.search({})", undefined],
+				["async () => [work.list({}), platform.list_orgs({})]", undefined],
+				["async () => discover.search({ query: 'work' })", undefined],
+				["async () => globalThis['wo' + 'rk'].list({})", undefined],
+				["async (name) => work[name]({})", undefined],
+			] as const)
+				expect([code, await load(code)]).toEqual([code, expected]);
 		});
 
 		it("serves no shard without an error log when the R2 read stalls", async () => {

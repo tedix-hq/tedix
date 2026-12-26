@@ -1,3 +1,4 @@
+import { PLATFORM_ADMIN_NAMESPACE } from "@tedix/api-contract/utils/platform-namespaces";
 import { AggregateAppEntry } from "./aggregate-types";
 import {
 	aggregateAppNamespaceCandidates,
@@ -121,6 +122,48 @@ export function filterAggregateAppsForCodeNamespaces(
 		}
 	}
 	return filtered;
+}
+
+/**
+ * Mounts for a program that names Tedix's own tools without an organization
+ * (`work.list_work_items`). On Connect those names run in the default
+ * organization only (`platformCallableOwners`), so the other mounts cannot
+ * serve them; loading all ten organizations took 1-5 s of CPU per call and
+ * held up other calls on the isolate (26 Dec 2026). A mount whose name appears
+ * anywhere in the program is kept. Returns null when a name is neither, or is
+ * the staff namespace, which only the platform operator's mount serves.
+ */
+export function selectDefaultOrganizationMounts(
+	mounts: AggregateAppEntry[],
+	program: { code: string; references: ReadonlySet<string> } | null,
+	defaultOrganizationId: string | undefined,
+): AggregateAppEntry[] | null {
+	if (!program || !defaultOrganizationId) return null;
+	const names = [...program.references];
+	const isMount = (name: string) =>
+		mounts.some((mount) =>
+			isOrganizationMountNamespace(mount.prefix ?? mount.slug, name),
+		);
+	const isPlatform = (name: string) =>
+		name === PLATFORM_OPERATOR_ADMIN_APP_SLUG ||
+		(name !== PLATFORM_ADMIN_NAMESPACE &&
+			PLATFORM_OPERATOR_CODE_MODE_NAMESPACES.has(name));
+	if (
+		!names.some(isPlatform) ||
+		!names.every((name) => isPlatform(name) || isMount(name)) ||
+		!mounts.some((mount) => mount.organizationId === defaultOrganizationId)
+	)
+		return null;
+	return mounts.filter(
+		(mount) =>
+			mount.organizationId === defaultOrganizationId ||
+			names.some((name) =>
+				isOrganizationMountNamespace(mount.prefix ?? mount.slug, name),
+			) ||
+			program.code.includes(
+				(mount.prefix ?? mount.slug).replace(/[^a-zA-Z0-9_]/g, "_"),
+			),
+	);
 }
 
 /** A bounded Connect request still reads shards, only for the named mounts. */

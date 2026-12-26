@@ -258,6 +258,22 @@ export function extractCodeModeProviderNamespacesFromCode(
 	return namespaces;
 }
 
+/**
+ * Names a program can reach outside its own variables, or null when its text
+ * cannot bound them: discovery, computed access, or a runner chosen at runtime.
+ * Unlike the hydration scan, property chains (`r.items.map(`) add no name.
+ */
+export function boundedCodeModeReferences(code: string): Set<string> | null {
+	const { masked, dynamicTemplate } = maskCodeModeLiterals(code, true);
+	if (
+		dynamicTemplate ||
+		/\b(?:globalThis|eval|Function|discover|flow)\b/.test(masked) ||
+		hasOpaqueNamespaceCalls(masked, CODEMODE_BUILTIN_GLOBALS)
+	)
+		return null;
+	return referencedCodeModeNamespaces(code);
+}
+
 /** Discovery reads catalog rows; it does not need every executable SDK binding. */
 export function extractCodeModeExecutionNamespacesFromCode(
 	code: string,

@@ -378,7 +378,11 @@ descriptions, annotations, config and scopes, and drop input and output
 schemas, templates and icons.
 
 Connect Code Mode reads those shards instead of full organization graphs.
-Namespace targeting can narrow which mounts are read. Shard rows carry
+Namespace targeting can narrow which mounts are read. A program that names only
+Tedix's own tools (`work.list_work_items`) reads the default organization's
+mount, because those names run there (`selectDefaultOrganizationMounts`).
+Discovery, `flow`, computed access and any other name read every mount. Shard
+rows carry
 `config._discoveryShard`; `ToolHandler.execute` refuses them. Describe,
 schema-bearing search and execution look up individual source definitions.
 

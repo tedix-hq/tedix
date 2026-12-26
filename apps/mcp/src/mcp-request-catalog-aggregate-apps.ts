@@ -17,8 +17,10 @@ import {
 import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
 import {
 	filterAggregateAppsForCodeNamespaces,
+	selectDefaultOrganizationMounts,
 	selectDiscoveryMounts,
 } from "./codemode-targeting";
+import { extractBoundedCodeModeProgram } from "./codemode-request-extractors";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CachedAppData } from "./mcp/app-context-cache";
@@ -50,6 +52,7 @@ export async function hydrateRequestAggregateApps({
 	requestedCodeModeNamespaces,
 	aggregateNamespaces,
 	directHomeKernelCall,
+	defaultOrganizationId,
 }: {
 	cachedData: CachedAppData;
 	resolvedApp: ResolvedApp;
@@ -64,6 +67,8 @@ export async function hydrateRequestAggregateApps({
 	requestedCodeModeNamespaces: ReadonlySet<string> | null;
 	aggregateNamespaces: Set<string> | null;
 	directHomeKernelCall: boolean;
+	/** Where Connect runs Tedix's own tools when a call names no organization. */
+	defaultOrganizationId: string | undefined;
 }) {
 	// Org-wide aggregation — merge tools from multiple D1-backed source apps.
 	const configuredAggregateApps: AggregateAppEntry[] = multiOrgResource
@@ -141,14 +146,22 @@ export async function hydrateRequestAggregateApps({
 		requestedToolName !== "get_info" &&
 		requestedCodeModeNamespaces?.size !== 0 &&
 		!directHomeKernelCall;
-	const discoveryMounts = useDiscoveryIndex
-		? selectDiscoveryMounts(
+	const namespacesOverridden = Boolean(
+		cachedData.metadata?.mcpConfig?.codeModeNamespaces,
+	);
+	const discoveryMounts = !useDiscoveryIndex
+		? []
+		: ((requestedToolName === "code" && !namespacesOverridden
+				? selectDefaultOrganizationMounts(
+						aggregateApps,
+						await extractBoundedCodeModeProgram(await readBody()),
+						defaultOrganizationId,
+					)
+				: null) ??
+			selectDiscoveryMounts(
 				aggregateApps,
-				cachedData.metadata?.mcpConfig?.codeModeNamespaces
-					? null
-					: aggregateNamespaces,
-			)
-		: [];
+				namespacesOverridden ? null : aggregateNamespaces,
+			));
 	// Release warm full schemas before reading and decoding the compact index.
 	if (useDiscoveryIndex) releaseAggregateSchemaCaches();
 	const activation =

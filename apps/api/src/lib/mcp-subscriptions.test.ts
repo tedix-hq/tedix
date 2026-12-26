@@ -124,6 +124,22 @@ describe("publishMcpListChangedEvents", () => {
 		}
 	});
 
+	it("does not purge rebuilt tool lists again after the caller purged them", async () => {
+		const paths: string[] = [];
+		await publishMcpListChangedEvents(
+			makeEnv(async (request) => {
+				paths.push(new URL(request.url).pathname);
+				return Response.json({ ok: true });
+			}),
+			{ apps: [FIXTURE_APP] },
+			["notifications/tools/list_changed"],
+			{ aggregatePurged: true },
+		);
+		expect(paths[0]).toBe("/__internal/purge-discovery-cache");
+		expect(paths).not.toContain("/__internal/purge-aggregate-cache");
+		expect(paths).toHaveLength(2);
+	});
+
 	it("logs the event and final cause after one retry times out", async () => {
 		vi.useFakeTimers();
 		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});

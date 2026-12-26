@@ -20,6 +20,7 @@ type McpSubscriptionTarget = {
 async function invalidateMcpInventory(
 	env: CloudflareEnv,
 	target: McpSubscriptionTarget,
+	aggregatePurged: boolean,
 ): Promise<boolean> {
 	const service = env.MCP_SERVICE;
 	if (!service) return false;
@@ -38,14 +39,18 @@ async function invalidateMcpInventory(
 					}),
 				}),
 		),
-		new Request("https://mcp/__internal/purge-aggregate-cache", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"X-Service-Binding": "true",
-			},
-			body: JSON.stringify({ reason: "inventory-list-changed" }),
-		}),
+		...(aggregatePurged
+			? []
+			: [
+					new Request("https://mcp/__internal/purge-aggregate-cache", {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Service-Binding": "true",
+						},
+						body: JSON.stringify({ reason: "inventory-list-changed" }),
+					}),
+				]),
 	];
 	try {
 		for (const request of requests) {
@@ -148,14 +153,17 @@ export async function purgeMcpAggregateCache(
 /**
  * Publish a batch of list_changed notifications for one inventory mutation.
  * Same no-op-when-binding-absent contract as publishMcpSubscriptionEvent.
+ * Pass `aggregatePurged` when the caller already purged the aggregate cache for
+ * this change: a second purge discards every tool list rebuilt since the first.
  */
 export async function publishMcpListChangedEvents(
 	env: CloudflareEnv,
 	target: McpSubscriptionTarget,
 	methods: readonly McpListChangedMethod[],
+	{ aggregatePurged = false }: { aggregatePurged?: boolean } = {},
 ): Promise<void> {
 	if (target.apps.length === 0) return;
-	if (!(await invalidateMcpInventory(env, target))) return;
+	if (!(await invalidateMcpInventory(env, target, aggregatePurged))) return;
 	const appIds = target.apps.map((app) => app.id);
 	for (const method of methods) {
 		await publishMcpSubscriptionEvent(env, {

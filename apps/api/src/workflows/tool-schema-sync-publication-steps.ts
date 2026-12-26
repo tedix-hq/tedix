@@ -99,6 +99,9 @@ export async function publishToolSchemaSyncSteps(
 						"notifications/tools/list_changed",
 						"notifications/resources/list_changed",
 					],
+					// The step above purged it; a second purge seconds later made
+					// every gateway rebuild its tool lists twice per release.
+					{ aggregatePurged: true },
 				);
 				return { published: true };
 			},

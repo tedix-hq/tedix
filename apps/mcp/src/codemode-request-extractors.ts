@@ -39,6 +39,32 @@ export async function extractRequestedCodeModeNamespaces(
 }
 
 /**
+ * What a `code` call can reach by name, with its program text, or null when
+ * the call cannot be bounded. Connect uses it to load one organization.
+ */
+export async function extractBoundedCodeModeProgram(
+	body: Record<string, unknown> | null | undefined,
+): Promise<{ code: string; references: ReadonlySet<string> } | null> {
+	const params = isRecord(body?.params) ? body.params : {};
+	if (body?.method !== "tools/call" || params.name !== "code") return null;
+	const args = isRecord(params.arguments) ? params.arguments : {};
+	if (args.invocation !== undefined) {
+		const invocation = McpStructuredInvocationSchema.safeParse(args.invocation);
+		return invocation.success && args.code === undefined
+			? {
+					code: "",
+					references: new Set([invocation.data.callable.split(".")[0]!]),
+				}
+			: null;
+	}
+	if (typeof args.code !== "string") return null;
+	const { boundedCodeModeReferences } =
+		await import("./mcp/code-mode-namespaces");
+	const references = boundedCodeModeReferences(args.code);
+	return references && { code: args.code, references };
+}
+
+/**
  * Namespaces a `code` call reaches directly: the structured invocation's own
  * namespace, or the undeclared names a program calls. Empty for anything else.
  */

@@ -94,6 +94,8 @@ export async function hydrateMcpRequestCatalog({
 		requestedCodeModeNamespaces,
 		aggregateNamespaces,
 		directHomeKernelCall,
+		defaultOrganizationId:
+			callerIdentity?.connectDefaultOrganization?.organizationId,
 	});
 	if (aggregate instanceof Response) return aggregate;
 	let { cachedData, codeModeCatalogComplete } = aggregate;
