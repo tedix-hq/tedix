@@ -2002,6 +2002,7 @@ describe("dispatcher admission", () => {
 				"unfinished\n",
 			);
 			expect(f.briefs[0]).toContain(`Reuse the retained worktree ${repo}`);
+			expect(f.briefs[0]).toContain("git status --short --untracked-files=all");
 			expect(log()).toContain(`Continues in the earlier checkout ${repo}`);
 			// Nothing the lost turn left running can still write there.
 			expect(existsSync(join(config, "machine-workspaces", oldWorkspace))).toBe(
@@ -2027,6 +2028,12 @@ describe("dispatcher admission", () => {
 			expect(f.briefs[0]).toContain(
 				`${ref} (commit ${git(["rev-parse", ref])})`,
 			);
+			const command = `git diff origin/main...${git(["rev-parse", ref])}`;
+			expect(f.briefs[0]).toContain(command);
+			expect(git(command.split(" ").slice(1), next.repo)).toContain(
+				"+unfinished",
+			);
+			expect(existsSync(join(next.repo!, "unfinished.txt"))).toBe(false);
 			expect(git(["show", `${ref}:unfinished.txt`])).toBe("unfinished");
 			expect(git(["status", "--porcelain"], repo)).toBe("?? unfinished.txt");
 			expect(log()).toContain(`Uses the new checkout ${next.repo}`);

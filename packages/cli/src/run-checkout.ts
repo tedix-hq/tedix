@@ -25,6 +25,7 @@ import { retainedLaneWorktree } from "./lane-retained-checkout";
 import { releaseMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { tedixConfigDir } from "./lane-retention-config";
 import {
+	retainedWorkBrief,
 	saveCheckoutWork,
 	savedWorkBrief,
 	savedWorkOf,
@@ -312,6 +313,9 @@ export async function prepareRunCheckout(
 		(failedAttempt
 			? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${separateCheckoutBrief || (previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}${continuesOwnWork ? " Commits an earlier session made here end with its Agent-Session; give them yours before you finish." : ""}` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : saved.length ? "Its work is saved as named below." : "No retained local worktree was found.")}\n\n`
 			: separateCheckoutBrief && `${separateCheckoutBrief}\n\n`) +
+		(retainedRepo && !adopted && !previousLane?.repoFree
+			? await retainedWorkBrief(retainedRepo)
+			: "") +
 		savedWorkBrief(saved);
 	receipt.repoFree =
 		wantsRepoFree && (!previousLane || previousLane.repoFree === true);

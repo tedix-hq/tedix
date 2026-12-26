@@ -197,8 +197,26 @@ export async function savedWorkOf(
 	return saved;
 }
 
+export async function retainedWorkBrief(repo: string) {
+	const [files, commits] = await Promise.all([
+		gitOutput(repo, [
+			...PLAIN_GIT,
+			"--no-optional-locks",
+			"status",
+			"--porcelain",
+			"--untracked-files=normal",
+		]).catch(() => ""),
+		gitOutput(repo, ["rev-list", "-1", "origin/main..HEAD"]).catch(() => ""),
+	]);
+	if (!files && !commits) return "";
+	return `An earlier run left unfinished work in this checkout. Inspect it before editing and decide what still applies.\n${files ? "git status --short --untracked-files=all\ngit diff --cached\ngit diff\n" : ""}${commits ? "git diff origin/main...HEAD\n" : ""}\n`;
+}
+
 export function savedWorkBrief(saved: Array<{ ref: string; commit: string }>) {
-	return saved.length
-		? `Unfinished work of earlier runs of this Work is saved in this repository${saved.length > 1 ? ", newest first" : ""}: ${saved.map(({ ref, commit }) => `${ref} (commit ${commit})`).join(", ")}. It holds their commits and, as one last commit, their uncommitted files. Before you edit, read it with git diff origin/main...<commit> and bring what this task still needs into your checkout (git cherry-pick --no-commit <commit>, or git checkout <commit> -- <path>). Some of it may already be on origin/main in another form.\n\n`
-		: "";
+	if (!saved.length) return "";
+	const snapshots = saved.map(
+		({ ref, commit }) =>
+			`${ref} (commit ${commit})\ngit diff origin/main...${commit}`,
+	);
+	return `Earlier runs of this Work left unfinished changes in this repository. A snapshot can include both commits and uncommitted files. Inspect each diff before editing and decide what still applies to current main. Saved snapshots${saved.length > 1 ? ", newest first" : ""}: ${snapshots.join("\n")}\n\n`;
 }
