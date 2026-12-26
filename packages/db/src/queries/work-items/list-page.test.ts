@@ -92,34 +92,6 @@ function readMigration(directory: string, suffix: string) {
 	return readFileSync(new URL(`${name}/migration.sql`, migrations), "utf8");
 }
 
-it("reads valid Work alongside rows whose stored contract is not an object", async () => {
-	const { db, engine, insert } = await fixture();
-	const validContract = { version: 1, doneLooksLike: "Keep valid contracts" };
-	const contracts = {
-		text: "{bad",
-		scalar: 5,
-		array: [1],
-		valid: { ...validContract, claims: [] },
-	};
-	for (const [id, contract] of Object.entries(contracts)) {
-		await insert({ id });
-		await engine.query(
-			"UPDATE work_items SET acceptance_contract = $1::text::jsonb WHERE id = $2",
-			[JSON.stringify(contract), id],
-		);
-	}
-
-	const page = await listWorkItemsPage(db, { orgId: ORG });
-	expect(
-		Object.fromEntries(
-			page.data.map(({ id, acceptanceContract }) => [id, acceptanceContract]),
-		),
-	).toEqual({ text: null, scalar: null, array: null, valid: validContract });
-	expect(await getWorkItemById(db, "text", ORG)).toMatchObject({
-		acceptanceContract: null,
-	});
-});
-
 describe("listWorkItemsPage filters and counts in SQL", () => {
 	it("pages and counts open Work with no group in the selected scope", async () => {
 		const { db, insert, engine } = await fixture();

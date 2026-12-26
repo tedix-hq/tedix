@@ -4,31 +4,19 @@ import type {
 } from "../../schema/work-items";
 
 function normalizeWorkItemAcceptanceContract(
-	value: unknown,
+	value: WorkItemAcceptanceContract | null,
 ): WorkItemAcceptanceContract | null {
-	let parsed = value;
-	if (typeof value === "string") {
-		try {
-			parsed = JSON.parse(value);
-		} catch {
-			return null;
-		}
-	}
-	if (parsed === null || typeof parsed !== "object") return null;
-	const prototype = Object.getPrototypeOf(parsed);
-	if (prototype !== Object.prototype && prototype !== null) {
-		return null;
-	}
+	if (value === null) return null;
 	// Older accepted rows carry the retired `claims[]` shape; the
 	// contract is what done looks like, so the legacy key is dropped on read.
-	const { claims: _legacyClaims, ...contract } = parsed as Record<
+	const { claims: _legacyClaims, ...contract } = value as unknown as Record<
 		string,
 		unknown
 	>;
 	return contract as unknown as WorkItemAcceptanceContract;
 }
 
-/** Normalize SQLite JSON scalar encodings before rows cross the DB boundary. */
+/** Drop retired fields before rows cross the DB boundary. */
 export function normalizeWorkItemRow(
 	item: WorkItem & {
 		reviewerLeaseExpiresAt?: unknown;
