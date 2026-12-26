@@ -1,6 +1,5 @@
 import { CallNotApplied } from "./call-failure";
 import {
-	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_TOOLS,
 	type GuestBrowserViewer,
@@ -42,41 +41,6 @@ export interface TediApprovalRequest {
 
 /** The most text one tool result hands back to the model. */
 const RESULT_CHARS = 40_000;
-
-/**
- * The tedi's skills and connected tool groups in a few lines for its prompt.
- * Titles and summaries are written by people, so they arrive fenced.
- */
-export function renderTediCatalog(catalog: GuestToolCatalog): string | null {
-	const lines = [
-		...catalog.skills.map(
-			(skill) => `- skill ${skill.slug}: ${skill.title} — ${skill.summary}`,
-		),
-		...catalog.namespaces.map(
-			(group) => `- tools ${group.name} (${group.tools})`,
-		),
-	];
-	if (lines.length === 0 && !catalog.refusal) return null;
-	return [
-		'Your own skills and connected tool groups. Use them through env.tedi: list({ query }) to search, describe({ tool }) for arguments, call({ tool, args }) to run; read a skill with call({ tool: "read_skill", args: { slug } }).',
-		...(catalog.namespaces.some(
-			({ name }) => name === GUEST_BROWSER_SCRAPE_TOOL,
-		)
-			? [
-					`Read elements at the requested public URL with env.tedi.call({ tool: "browser_scrape", args: { url, selectors } }). For a main heading, request ["h1, [role=heading][aria-level='1']", "title"] together. If no main heading matches, say so and report any page title separately. Follow links only when asked.`,
-				]
-			: []),
-		...(catalog.namespaces.some(({ name }) => name === GUEST_BROWSER_TOOL)
-			? [
-					'For interactive browsing, describe "browser_execute" with env.tedi, then call it to perform the requested interaction. This chat uses signed-out browsing.',
-				]
-			: []),
-		...(lines.length
-			? [wrapUntrustedInput(lines.join("\n"), "tedi_catalog")]
-			: []),
-		...(catalog.refusal ? [catalog.refusal] : []),
-	].join("\n");
-}
 
 /**
  * The answering tedi's own skills and connected tools, for a turn a signed-in

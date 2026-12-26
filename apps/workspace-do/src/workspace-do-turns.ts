@@ -13,7 +13,6 @@ type TurnDependencies = Omit<
 		| "modelCatalogEntries"
 		| "guestTurn"
 		| "guestProfile"
-		| "guestCatalog"
 		| "onlyOpenableBy"
 		| "turnPolicy"
 	> &
@@ -31,7 +30,6 @@ export function createWorkspaceTurnServices(deps: TurnDependencies) {
 		modelCatalogEntries: turnModels.modelCatalogEntries,
 		guestTurn: policy.guestTurn,
 		guestProfile: policy.guestProfile,
-		guestCatalog: policy.guestCatalog,
 		onlyOpenableBy: policy.onlyOpenableBy,
 		turnPolicy: policy.turnPolicy,
 	});

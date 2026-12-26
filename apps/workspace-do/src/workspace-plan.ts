@@ -95,10 +95,6 @@ interface WorkspacePlanHost {
 		actorKind: ActorKind,
 		personaOnly: boolean,
 	) => Promise<GuestProfile>;
-	readonly guestCatalog: (
-		scope: WorkspaceScope,
-		turnId: string,
-	) => Promise<string | null>;
 	readonly memory: Pick<SqlMemoryAdapter, "list" | "read" | "curatedRecall">;
 	readonly onlyOpenableBy: (
 		scope: WorkspaceScope,
@@ -309,7 +305,6 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			referencedSkills,
 			pendingApprovals,
 			linkedAccounts,
-			tediCatalog,
 			workspaceMemory,
 			curatedMemory,
 		] = await Promise.all([
@@ -328,12 +323,11 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				? loadReferencedSkills(scope, input.text)
 				: [],
 			local ? [] : loadPendingApprovals(scope, conversationId, input.actorKind),
-			!local && input.actorKind === "user"
+			!local && !input.tediId && input.actorKind === "user"
 				? listLinkedAccounts(data).catch(() => [])
-				: null,
-			!local && input.tediId && input.actorKind === "user"
-				? host.guestCatalog(scope, turnId)
-				: null,
+				: input.actorKind === "user"
+					? undefined
+					: null,
 			local ? [] : recallCandidates(host.memory).catch(() => []),
 			!local &&
 			input.actorKind === "user" &&
@@ -370,41 +364,55 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				]
 					.filter(Boolean)
 					.join("\n\n")
-			: buildSystemPrompt({
-					workspaceName: workspace.name,
-					workspaceDescription: workspace.description,
-					tediPrompt: guest
-						? `${guest.systemPrompt}\n\n${guest.addenda}`.trim()
-						: null,
-					nowIso: new Date().toISOString(),
-					referencedSkills,
-					pendingApprovals,
-					linkedAccounts,
-					otherReplyAuthors,
-					tediCatalog,
-					// Said up front, so the agent does not first claim it has no computer.
-					machineUnavailable:
-						policy.personSent && !policy.machineAccess
-							? COMPUTER_ACCESS_OFF
-							: null,
-					readOnly: policy.mode === "read_only",
-					capabilities: {
-						mode: policy.mode,
-						organizationWork: !policy.shared,
-						computer: policy.personSent && policy.machineAccess,
-						tedi: Boolean(tediCatalog),
+			: buildSystemPrompt(
+					{
+						workspaceName: workspace.name,
+						workspaceDescription: workspace.description,
+						tediPrompt: guest?.systemPrompt,
+						tediAddenda: guest?.addenda,
+						nowIso: new Date().toISOString(),
+						referencedSkills,
+						pendingApprovals,
+						linkedAccounts,
+						otherReplyAuthors,
+						// Said up front, so the agent does not first claim it has no computer.
+						machineUnavailable:
+							policy.personSent && !policy.machineAccess
+								? COMPUTER_ACCESS_OFF
+								: null,
+						readOnly: policy.mode === "read_only",
+						capabilities: {
+							mode: policy.mode,
+							organizationWork: !policy.shared,
+							computer: policy.personSent && policy.machineAccess,
+							tedi: Boolean(
+								guest &&
+								input.actorKind === "user" &&
+								!input.fromAppId &&
+								!input.scheduledTask,
+							),
+						},
+						workspaceMemory: withLessonSources(
+							[...workspaceMemory, ...curatedMemory],
+							host.store,
+							scope.workspaceId,
+							conversationId,
+							policy.shared || input.fromAppId || input.scheduledTask
+								? null
+								: input.actorId,
+						),
+						workspaceMemoryQuery: input.text,
 					},
-					workspaceMemory: withLessonSources(
-						[...workspaceMemory, ...curatedMemory],
-						host.store,
-						scope.workspaceId,
-						conversationId,
-						policy.shared || input.fromAppId || input.scheduledTask
-							? null
-							: input.actorId,
-					),
-					workspaceMemoryQuery: input.text,
-				});
+					guest
+						? (prompt) =>
+								workspaceLog.info("Workspace tedi prompt size", {
+									event: "workspace.tedi_prompt_size",
+									traceId: turnId,
+									...host.diagnostics(),
+									...prompt,
+								})
+						: undefined,
+				);
 		const actorKind: ActorKind = input.tediId ? "tedi" : input.actorKind;
 		return {
 			scope,

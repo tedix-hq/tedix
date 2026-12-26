@@ -22,17 +22,11 @@ describe("prompt", () => {
 		});
 		expect(prompt.startsWith("You are Pat Example, a tedi.")).toBe(true);
 		expect(prompt).not.toContain("You are the agent of one Tedix workspace");
-		for (const name of BINDING_NAMES) {
-			const declaration = describeBinding(name)!;
-			expect(prompt).not.toContain(declaration);
-			const methods = prompt
-				.split("\n")
-				.find((line) => line.startsWith(`env.${name}: `))
-				?.split(": ")[1];
-			expect(methods).toBeTruthy();
-			for (const method of methods!.split(", "))
-				expect(declaration).toContain(`${method}(`);
-		}
+		expect(prompt).toContain(BINDING_NAMES.join(", "));
+		expect(prompt).toContain("describe_binding");
+		expect(prompt).not.toContain("env.outputs: list");
+		for (const name of BINDING_NAMES)
+			expect(describeBinding(name)).toBeTruthy();
 		const gmailSearch = 'env.tedi.list({ query: "search_threads" })';
 		expect(prompt.indexOf(gmailSearch)).toBeGreaterThan(0);
 		expect(prompt.indexOf(gmailSearch)).toBeLessThan(
@@ -166,6 +160,28 @@ describe("prompt", () => {
 		expect(suffix).not.toContain("French");
 		expect(suffix).not.toContain("pending-only");
 		expect(suffix).not.toContain("rejected value");
+
+		const irrelevant = revision("budget", 1, "Monthly allocation", "approved");
+		const guest = buildSystemPrompt(
+			{
+				workspaceName: "Programme workspace",
+				nowIso: "2026-11-26T10:02:00.000Z",
+				tediPrompt: "Release coordinator",
+				tediAddenda: "Review is on Thursday.",
+				workspaceMemoryQuery: "What language?",
+				workspaceMemory: [
+					{ key: irrelevant.key, current: irrelevant, approved: irrelevant },
+					...entries,
+				],
+			},
+			(size) => {
+				expect(size.sourceBytes.workspace_lessons).toBeGreaterThan(0);
+				expect(size.sourceBytes.tedi_recall).toBe(22);
+				expect(JSON.stringify(size)).not.toContain("Thursday");
+			},
+		);
+		expect(guest).toContain('"language": "German"');
+		expect(guest).not.toContain("Monthly allocation");
 
 		const brief = revision(
 			"area.brief",

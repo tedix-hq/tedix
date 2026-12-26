@@ -38,6 +38,12 @@ export type WorkspaceLogFields = {
 	tediLookupMs: number;
 	memoryAccessMs: number;
 	profileRpcMs: number;
+	systemBytes: number;
+	sourceBytes: Record<string, number>;
+	inputTokens: number | null;
+	cachedInputTokens: number | null;
+	cacheWriteTokens: number | null;
+	usagePartial: boolean | null;
 	accessMs: number;
 	helloMs: number;
 	queuedAt: number;

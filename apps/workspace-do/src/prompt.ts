@@ -24,6 +24,7 @@ import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { bindingIndex } from "./env-declarations";
+import { BINDING_NAMES } from "./binding-names";
 import { MAX_IMAGE_GENERATIONS_PER_TURN } from "./tool-images";
 
 export const RUN_CODE_TOOL = "run_code";
@@ -39,7 +40,7 @@ const CHAT_SCHEDULE_RULE = `When the person asks for a reminder in this conversa
 
 /** Opens the workspace rules for a tedi; who it is comes from its own prompt. */
 const GUEST_TEDI_INTRO =
-	"You are answering in the chat of one Tedix workspace. You can read this workspace's documents, sheets, presentations, apps, resources and Work items, and you change them when asked. For a GitHub commit link, use env.tedi.githubCommit(url) only. Cite the full returned SHA after checking it matches the link, name the changed files and explain the likely impact. You see up to 30 files; flag incomplete results. If access fails, explain the next step. Never open the link, use personal credentials or request a pasted diff.";
+	"You are answering in the chat of one Tedix workspace. Use the workspace bindings described below for this chat. For missing knowledge, look in approved workspace memory or discover an authorized source through env.tedi. You can read this workspace's documents, sheets, presentations, apps, resources and Work items, and you change them when asked. For a GitHub commit link, use env.tedi.githubCommit(url) only. Cite the full returned SHA after checking it matches the link, name the changed files and explain the likely impact. You see up to 30 files; flag incomplete results. If access fails, explain the next step. Never open the link, use personal credentials or request a pasted diff.";
 
 const GUEST_REMINDER_RULE = `For an older one-time reminder this tedi set with cron in this chat, call env.tedi.call({ tool: "cron", args: { action: "remove", id } }) with its cron ID. If the ID is unknown and no chat schedule matches, use cron with { action: "list" }. Parse the JSON between the result's fence lines, then cancel a single matching job in the same script. When a call asks for approval, say it is waiting for approval.`;
 
@@ -98,14 +99,15 @@ const WORKSPACE_RULES = `How to act:
 ${OS_SCREENS_PROMPT}`;
 
 export function staticPromptPrefix(guestTedi = false): string {
-	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_REMINDER_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox methods by binding:\n${bindingIndex}`;
+	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_REMINDER_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox bindings:\n${guestTedi ? BINDING_NAMES.join(", ") : bindingIndex}`;
 }
 
 export interface DynamicPromptInput {
 	workspaceName: string;
 	workspaceDescription?: string | null;
-	/** Guest tedi persona and addenda, already composed by its own object. */
+	/** Guest tedi identity and standing rules, composed by its own object. */
 	tediPrompt?: string | null;
+	tediAddenda?: string;
 	nowIso: string;
 	/** Skills the person named with `/skill <slug>` in this message. */
 	referencedSkills?: ReferencedSkill[];
@@ -114,8 +116,6 @@ export interface DynamicPromptInput {
 	linkedAccounts?: Array<{ name: string; service: string }> | null;
 	/** Who else answered earlier in this conversation; see `markOtherReplies`. */
 	otherReplyAuthors?: string[];
-	/** The answering tedi's own skills and tool groups, already rendered. */
-	tediCatalog?: string | null;
 	/** Why `env.machine` cannot be used in this turn, when that is the case. */
 	machineUnavailable?: string | null;
 	/** The person picked Read only for this chat. */
@@ -145,7 +145,7 @@ export interface AnswererCapabilities {
  */
 export function capabilitiesBlock(input: AnswererCapabilities): string {
 	return [
-		'What you can do here. Answer "what can you do", "what tools do you have" or "what kinds of connections can you use" from these lines and the list after them, without calling a tool:',
+		'What you can do here. Answer "what can you do", "what tools do you have" or "what kinds of connections can you use" from these lines. Use live discovery for exact skills, connections, tools or arguments:',
 		"- Files: read, create and edit this workspace's documents, sheets and presentations (env.outputs, env.documents, env.sheets, env.presentations); build and change its apps and finish app changes waiting in any of them (env.apps); show tables and charts under an answer (env.views).",
 		"- Sources: this workspace's linked sources and the person's connected accounts (env.resources, env.accounts); public web pages by address (env.web).",
 		"- Limits: a link to the page where a person with billing access sees costs, usage and plan limits (env.usage); the figures are never shown in a chat.",
@@ -162,7 +162,7 @@ export function capabilitiesBlock(input: AnswererCapabilities): string {
 		"- People: what the person's own tedis remember about them (env.person); hand the conversation to another tedi (env.chat).",
 		...(input.tedi
 			? [
-					"- Your own skills and connected tool groups (one group per connected service) are listed next; use them through env.tedi. You have no other servers or tools.",
+					'- Discover your tedi skills and connected tools with env.tedi.list({ query }) or env.tedi.list() for groups, then describe({ tool }) for arguments and call({ tool, args }) to run. Use call({ tool: "read_skill", args: { slug } }) for the full skill. Connected tools require a private chat and their own access and approval checks. For signed-out browser reads, search for browser_scrape, and for interactive browsing describe browser_execute.',
 				]
 			: []),
 		`- Approval mode ${APPROVAL_MODE_TEXT[input.mode].label}. ${APPROVAL_MODE_TEXT[input.mode].description} A call that waits comes back with "Approval required".`,
@@ -196,6 +196,8 @@ export const REFERENCED_SKILL_MAX_CHARS = 12_000;
 const WORKSPACE_MEMORY_VALUE_MAX_CHARS = 2_000;
 const WORKSPACE_MEMORY_RECALL_MAX_ENTRIES = 20;
 const WORKSPACE_MEMORY_RECALL_MAX_CHARS = 12_000;
+// Paired with 9,500 characters across the tedi's optional recall sources.
+const GUEST_WORKSPACE_MEMORY_MAX_CHARS = 2_700;
 
 interface WorkspaceMemoryCandidate {
 	entry: MemoryEntry;
@@ -243,8 +245,9 @@ function workspaceMemoryCandidates(
 function selectWorkspaceMemory(
 	candidates: WorkspaceMemoryCandidate[],
 	query: string | undefined,
+	guest: boolean,
 ): WorkspaceMemoryCandidate[] {
-	if (candidates.length <= WORKSPACE_MEMORY_RECALL_MAX_ENTRIES) {
+	if (!guest && candidates.length <= WORKSPACE_MEMORY_RECALL_MAX_ENTRIES) {
 		const selected: WorkspaceMemoryCandidate[] = [];
 		let chars = 0;
 		for (const candidate of candidates) {
@@ -277,9 +280,11 @@ function selectWorkspaceMemory(
 		);
 	const selected: WorkspaceMemoryCandidate[] = [];
 	let chars = 0;
-	for (const { candidate } of scored) {
+	for (const { candidate, score } of scored) {
+		if (guest && !score && candidate.entry.key !== AREA_BRIEF_KEY) continue;
 		if (selected.length >= WORKSPACE_MEMORY_RECALL_MAX_ENTRIES) break;
 		const next = chars + candidate.line.length + 1;
+		if (guest && next > GUEST_WORKSPACE_MEMORY_MAX_CHARS) continue;
 		if (next > WORKSPACE_MEMORY_RECALL_MAX_CHARS && selected.length > 0) break;
 		selected.push(candidate);
 		chars = next;
@@ -290,9 +295,10 @@ function selectWorkspaceMemory(
 function workspaceMemoryBlock(
 	entries: RecalledEntry[] | undefined,
 	query: string | undefined,
+	guest: boolean,
 ): string | null {
 	const candidates = workspaceMemoryCandidates(entries);
-	const selected = selectWorkspaceMemory(candidates, query);
+	const selected = selectWorkspaceMemory(candidates, query, guest);
 	if (selected.length === 0) return null;
 	const count =
 		selected.length === candidates.length
@@ -305,6 +311,12 @@ function workspaceMemoryBlock(
 }
 
 export function dynamicPromptSuffix(input: DynamicPromptInput): string {
+	return dynamicPromptParts(input)
+		.map(({ text }) => text)
+		.join("\n\n");
+}
+
+function dynamicPromptParts(input: DynamicPromptInput) {
 	const parts = [
 		`Workspace: ${input.workspaceName}${input.workspaceDescription ? ` — ${input.workspaceDescription}` : ""}`,
 		`Current time: ${input.nowIso}`,
@@ -330,16 +342,18 @@ export function dynamicPromptSuffix(input: DynamicPromptInput): string {
 				),
 		);
 	if (input.capabilities) parts.push(capabilitiesBlock(input.capabilities));
+	const accessAndWorkspace = parts.splice(0).join("\n\n");
 	const memory = workspaceMemoryBlock(
 		input.workspaceMemory,
 		input.workspaceMemoryQuery,
+		Boolean(input.tediPrompt),
 	);
-	if (memory) parts.push(memory);
-	if (input.tediCatalog) parts.push(input.tediCatalog);
+
 	for (const skill of input.referencedSkills ?? [])
 		parts.push(
 			`<referenced_skill slug="${skill.slug}" title="${skill.title.replace(/["<>]/g, "")}" note="The person asked you to follow this organization skill for this message.">\n${skill.content.slice(0, REFERENCED_SKILL_MAX_CHARS)}\n</referenced_skill>`,
 		);
+	const skills = parts.splice(0).join("\n\n");
 	const staged = (input.pendingApprovals ?? []).filter((item) => item.staged);
 	if (staged.length > 0)
 		parts.push(
@@ -362,7 +376,13 @@ export function dynamicPromptSuffix(input: DynamicPromptInput): string {
 			`<waiting_for_approval note="Changes you proposed earlier in this conversation. They are not applied yet; the person can approve or deny them at any time. Do not propose them again. Do other work meanwhile; you get each result in a later message.">\n${lines.join("\n")}\n</waiting_for_approval>`,
 		);
 	}
-	return parts.join("\n\n");
+	return [
+		{ name: "workspace_and_access", text: accessAndWorkspace },
+		{ name: "tedi_recall", text: input.tediAddenda ?? "" },
+		{ name: "workspace_lessons", text: memory ?? "" },
+		{ name: "referenced_skills", text: skills },
+		{ name: "pending_approvals", text: parts.join("\n\n") },
+	].filter(({ text }) => text);
 }
 
 export function priorConversation(summary: string | null | undefined): string {
@@ -375,9 +395,35 @@ export function priorConversation(summary: string | null | undefined): string {
  * A guest tedi's own persona and memory lead, so it answers as itself; the
  * workspace rules follow.
  */
-export function buildSystemPrompt(input: DynamicPromptInput): string {
-	const workspace = `${staticPromptPrefix(Boolean(input.tediPrompt))}\n\n${dynamicPromptSuffix(input)}`;
-	return input.tediPrompt ? `${input.tediPrompt}\n\n${workspace}` : workspace;
+export function buildSystemPrompt(
+	input: DynamicPromptInput,
+	onSize?: (size: {
+		systemBytes: number;
+		sourceBytes: Record<string, number>;
+	}) => void,
+): string {
+	const parts = [
+		{ name: "tedi_identity_and_rules", text: input.tediPrompt ?? "" },
+		{
+			name: "workspace_rules",
+			text: staticPromptPrefix(Boolean(input.tediPrompt)),
+		},
+		...dynamicPromptParts(input),
+	];
+	const system = parts
+		.map(({ text }) => text)
+		.filter(Boolean)
+		.join("\n\n");
+	if (onSize) {
+		const encoder = new TextEncoder();
+		onSize({
+			systemBytes: encoder.encode(system).length,
+			sourceBytes: Object.fromEntries(
+				parts.map(({ name, text }) => [name, encoder.encode(text).length]),
+			),
+		});
+	}
+	return system;
 }
 
 /**

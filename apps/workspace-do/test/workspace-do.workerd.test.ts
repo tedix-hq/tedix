@@ -2782,8 +2782,17 @@ describe("a guest tedi's own skills and tools", () => {
 		expect(JSON.stringify(agent.events)).toContain("signed-in person picked");
 		expect(await guestCalls(agent.conversationId)).toEqual([]);
 
-		// The organization can open this workspace; the tedi's object decides.
+		// The model can ask for catalog entries without a standing catalog read.
 		const guest = await ask(ws, own, LIST, "Done.", "Which?", "tedi1");
+		const modelPrompt = (await ws.readSystemPrompts(own)).at(-1)!;
+		expect(modelPrompt).not.toContain("Sum up.");
+		expect(modelPrompt).toContain("Approval required");
+		expect(modelPrompt).toContain("Recall for: Which?");
+		expect(
+			(await guestCalls(guest.conversationId)).filter(
+				(call) => call.method === "guestToolCatalog",
+			),
+		).toHaveLength(1);
 		expect(JSON.stringify(guest.events)).toContain("mail.send");
 		expectMatch(await guestCalls(guest.conversationId), {
 			method: "guestToolCatalog",

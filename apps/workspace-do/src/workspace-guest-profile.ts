@@ -10,10 +10,9 @@ import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { guestMayUseMemory } from "./guest-memory";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import { renderTediCatalog, type TediGuestService } from "./tedi";
+import type { TediGuestService } from "./tedi";
 import type { TurnRow } from "./workspace-chat-rows";
 
-const GUEST_CATALOG_TIMEOUT_MS = 4_000;
 const SLOW_GUEST_PROFILE_MS = 4_000;
 
 export interface GuestProfile {
@@ -37,6 +36,8 @@ type TediObject = TediGuestService & {
 		userText: string;
 		trust: "trusted" | "untrusted";
 		personaOnly?: true;
+		compact?: true;
+		turnId?: string;
 	}): Promise<GuestProfile>;
 };
 
@@ -168,7 +169,7 @@ export function createWorkspaceGuestProfile(
 				sessionKey: `workspace:${scope.workspaceId}`,
 				userText: personaOnly ? "" : userText,
 				trust: actorKind === "user" && withMemory ? "trusted" : "untrusted",
-				...(personaOnly ? { personaOnly: true } : {}),
+				...(personaOnly ? { personaOnly: true } : { compact: true, turnId }),
 			});
 			const finishedAt = Date.now();
 			if (finishedAt - startedAt >= SLOW_GUEST_PROFILE_MS)
@@ -268,35 +269,9 @@ export function createWorkspaceGuestProfile(
 		};
 	}
 
-	/** The guest tedi's skills and tool groups for its prompt, or null. */
-	async function guestCatalog(scope: WorkspaceScope, turnId: string) {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		try {
-			const guest = await guestTurn(scope, turnId);
-			if (!guest) return null;
-			const catalog = await Promise.race([
-				guest.service.guestToolCatalog(guest.scope),
-				new Promise<null>((resolve) => {
-					timer = setTimeout(() => resolve(null), GUEST_CATALOG_TIMEOUT_MS);
-				}),
-			]);
-			return catalog ? renderTediCatalog(catalog) : null;
-		} catch (error) {
-			workspaceLog.warn("The tedi's skills and tools did not load", {
-				event: "workspace.tedi_catalog_unavailable",
-				error,
-				...host.diagnostics(),
-			});
-			return null;
-		} finally {
-			clearTimeout(timer);
-		}
-	}
-
 	return {
 		defaultAnswerer,
 		guestProfile,
 		guestTurn,
-		guestCatalog,
 	};
 }

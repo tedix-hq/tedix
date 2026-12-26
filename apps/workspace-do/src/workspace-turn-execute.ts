@@ -691,6 +691,18 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						...(usage ? { usage } : {}),
 					});
 					host.showOpenAppDrafts(conversationId, turnId);
+					if (plan.tediId && !local && !report) {
+						workspaceLog.info("Workspace tedi turn usage", {
+							event: "workspace.tedi_turn_usage",
+							...host.diagnostics(),
+							traceId: turnId,
+							durationMs: Date.now() - startedAt,
+							inputTokens: usage?.inputTokens ?? null,
+							cachedInputTokens: usage?.cachedInputTokens ?? null,
+							cacheWriteTokens: result.usage?.cacheWrite ?? null,
+							usagePartial: result.usage?.partial ?? null,
+						});
+					}
 					host.events.append(conversationId, {
 						type: "turn.finished",
 						turnId,
