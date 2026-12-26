@@ -40,6 +40,11 @@ vi.mock("@tedix/auth/client", async (importOriginal) => ({
 	getManagementClient: mocks.getManagementClient,
 }));
 
+vi.mock("../audit-helpers", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../audit-helpers")>()),
+	emitAuditEvent: vi.fn(),
+}));
+
 import { membersContractRouter } from "./members";
 
 const member = {

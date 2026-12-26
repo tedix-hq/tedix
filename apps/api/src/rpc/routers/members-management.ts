@@ -87,6 +87,22 @@ export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 				"Cannot demote the last owner. Assign another owner first.",
 			);
 		}
+		if (member.role !== updated.role) {
+			const actor = auditActor(context);
+			await emitAuditEvent(db, {
+				organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "member.role_changed",
+				resourceType: "organization_member",
+				resourceId: memberId,
+				metadata: {
+					...actor.actorMetadata,
+					email: member.email,
+					role: updated.role,
+				},
+			});
+		}
 		if (mgmt && descopeTenantId) {
 			let synced;
 			try {
@@ -225,6 +241,23 @@ export const removeMemberContract = authedMembersOs.removeMember
 		}
 
 		await removeMemberD1(db, memberId);
+
+		const actor = auditActor(context);
+		await emitAuditEvent(db, {
+			organizationId,
+			actorId: actor.actorId,
+			actorType: actor.actorType,
+			action:
+				member.status === "invited"
+					? "member.invitation_cancelled"
+					: "member.removed",
+			resourceType: "organization_member",
+			resourceId: memberId,
+			metadata: {
+				...actor.actorMetadata,
+				email: member.email,
+			},
+		});
 
 		return {
 			success: true,

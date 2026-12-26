@@ -202,6 +202,35 @@ describe("member invitations", () => {
 		]);
 	});
 
+	it("records who changed a pending member's role and cancelled the invitation", async () => {
+		const { client, engine } = await fixture();
+		const { data: invited } = await client.inviteMember({
+			organizationId: org,
+			email: "cedar@example.test",
+			role: "member",
+		});
+		const member = { organizationId: org, memberId: invited.id };
+		await client.updateMemberRole({ ...member, role: "viewer" });
+		await client.updateMemberRole({ ...member, role: "viewer" });
+		await client.removeMember(member);
+
+		const { rows: events } = await engine.query(
+			"SELECT actor_id, resource_id, action FROM audit_events WHERE action IN ('member.role_changed', 'member.invitation_cancelled') ORDER BY action",
+		);
+		expect(events).toEqual([
+			{
+				actor_id: "river",
+				resource_id: invited.id,
+				action: "member.invitation_cancelled",
+			},
+			{
+				actor_id: "river",
+				resource_id: invited.id,
+				action: "member.role_changed",
+			},
+		]);
+	});
+
 	it("refuses a tedi mail address that would reject the email, and accepts it once registered", async () => {
 		const { client, db, auditEvent } = await fixture();
 		const invitation = {
