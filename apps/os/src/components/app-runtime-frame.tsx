@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { AppLoading } from "@/components/app-loading";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	useAppRuntimeFrameBridge,
@@ -13,6 +18,8 @@ export interface AppRuntimeFrameProps extends AppRuntimeBridgeOptions {
 	overlay?: ReactNode;
 	/** Tedix draws this app's view beside the frame, so an empty app page takes no space. */
 	hostDrawsView?: boolean;
+	/** A view that requires visible content from the host or the app. */
+	emptyError?: string;
 }
 
 /**
@@ -23,6 +30,7 @@ export function AppRuntimeFrame({
 	loadingContent,
 	overlay,
 	hostDrawsView = false,
+	emptyError,
 	...options
 }: AppRuntimeFrameProps) {
 	const { title, layout = "content" } = options;
@@ -36,6 +44,7 @@ export function AppRuntimeFrame({
 		contentHeight,
 		retry,
 	} = useAppRuntimeFrameBridge(options);
+	const missingView = state === "ready" && contentEmpty && !hostDrawsView;
 
 	return (
 		<div
@@ -58,16 +67,20 @@ export function AppRuntimeFrame({
 					}}
 				/>
 			)}
-			{state === "failed" && (
-				<Alert variant="warning">
-					<AlertTitle>{title} did not start</AlertTitle>
-					<AlertDescription>
-						The app did not answer in time. Your saved work is not affected.
-					</AlertDescription>
-					<Button size="sm" variant="secondary" onClick={retry}>
-						Try again
-					</Button>
-				</Alert>
+			{emptyError && (state === "failed" || missingView) ? (
+				<LoadError title={emptyError} help={null} onRetry={retry} />
+			) : (
+				state === "failed" && (
+					<Alert variant="warning">
+						<AlertTitle>{title} did not start</AlertTitle>
+						<AlertDescription>
+							The app did not answer in time. Your saved work is not affected.
+						</AlertDescription>
+						<Button size="sm" variant="secondary" onClick={retry}>
+							Try again
+						</Button>
+					</Alert>
+				)
 			)}
 			{/* The frame loads behind the placeholder, then takes its place. */}
 			<div
@@ -75,7 +88,9 @@ export function AppRuntimeFrame({
 				className="relative flex min-h-0 min-w-0 flex-col"
 				style={{
 					...(layout === "fill" ? { flex: "1 1 0px" } : {}),
-					...(state === "ready" ? {} : { display: "none" }),
+					...(state === "ready" && !(emptyError && missingView)
+						? {}
+						: { display: "none" }),
 					...(loadingContent && !contentReady && state !== "failed"
 						? { position: "absolute", inset: 0, visibility: "hidden" }
 						: {}),

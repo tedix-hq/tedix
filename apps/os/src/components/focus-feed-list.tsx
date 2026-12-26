@@ -28,7 +28,7 @@ export function FocusFeedList({
 	timeline,
 	stalled,
 	feedLabel,
-	emptyMessage,
+	hasFilters,
 	list: {
 		visible,
 		needs,
@@ -45,6 +45,7 @@ export function FocusFeedList({
 		loading,
 		failed,
 		hasItems,
+		preferencesHideItems,
 		hasMoreUpdates,
 		showMoreUpdates,
 		more,
@@ -57,7 +58,7 @@ export function FocusFeedList({
 	timeline: boolean;
 	stalled: boolean;
 	feedLabel: string;
-	emptyMessage: string;
+	hasFilters: boolean;
 	list: ReturnType<typeof useFocusFeedData>["list"];
 }) {
 	const names = useTediNames();
@@ -66,6 +67,10 @@ export function FocusFeedList({
 	);
 	// Revealing a long list renders in the background so the toggle stays responsive.
 	const [revealing, reveal] = useTransition();
+	const noUpdates =
+		overview || timeline
+			? visible.length === 0
+			: needs.length === 0 && !hasUpdates && visible.length === 0;
 	const render = (item: FocusItem, budgeted = false) => (
 		<FocusRow
 			key={item.id}
@@ -149,9 +154,6 @@ export function FocusFeedList({
 								{visible.map((item) => render(item))}
 							</Collection>
 						)}
-						{!loading && !failed && !visible.length && (
-							<Text>No updates yet.</Text>
-						)}
 					</>
 				) : stalled ? (
 					visible.length > 0 && causes(visible)
@@ -160,9 +162,6 @@ export function FocusFeedList({
 				) : (
 					<>
 						{days([...needs, ...visibleUpdates], true)}
-						{!needs.length && !hasUpdates && !loading && (
-							<Text tone="secondary">{OS_COPY.feed.timeline.nothingNew}</Text>
-						)}
 						{waiting.length > 0 && (
 							<Collapsible
 								open={heldOpen}
@@ -202,9 +201,13 @@ export function FocusFeedList({
 					<ListSkeleton />
 				</div>
 			)}
-			{!loading && !failed && !visible.length && timeline && (
+			{!loading && !failed && noUpdates && (
 				<div role="status">
-					<Text>{emptyMessage}</Text>
+					<Text tone="secondary">
+						{hasFilters || preferencesHideItems
+							? OS_COPY.feed.timeline.filteredUpdates
+							: OS_COPY.feed.timeline.nothingNew}
+					</Text>
 				</div>
 			)}
 			{more && (

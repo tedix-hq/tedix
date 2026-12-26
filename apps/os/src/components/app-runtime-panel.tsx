@@ -12,7 +12,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { AppRuntimeSandbox } from "@/components/app-runtime-sandbox";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { osApi, osAppRuntimeCall } from "@/lib/api";
 import { appRuntimeSettings } from "@/lib/app-runtime-context";
@@ -24,6 +29,7 @@ import {
 } from "@/lib/query-options/workspace-apps";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import type { OsThemeMode } from "@/lib/theme";
+import { OS_COPY } from "@/shared/os-copy";
 
 /**
  * A runtime app in the workspace panel: loads the current revision's files
@@ -83,7 +89,17 @@ export function AppRuntimePreview({
 		) : (
 			<AppLoading />
 		);
-	if (!code.data?.code && renderWork && workViewRole(revision.manifest))
+	const workRole = workViewRole(revision.manifest);
+	if (workRole === "feed" && code.isError && !code.data?.code)
+		return (
+			<LoadError
+				title={OS_COPY.feed.timeline.updatesFailed}
+				help={null}
+				onRetry={() => code.refetch()}
+				retrying={code.isFetching}
+			/>
+		);
+	if (!code.data?.code && renderWork && workRole)
 		return <>{renderWork(workSourceManifest(revision.manifest))}</>;
 	if (code.isError && !code.data)
 		return (

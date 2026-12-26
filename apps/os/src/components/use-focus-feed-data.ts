@@ -288,7 +288,7 @@ export function useFocusFeedData({
 		changesSinceLook,
 		readNotice: {
 			failed,
-			partial: items.length > 0,
+			partial: visible.length > 0,
 			errors: [
 				preferences.error ?? preferences.failureReason,
 				history.error ?? history.failureReason,
@@ -322,6 +322,8 @@ export function useFocusFeedData({
 			loading,
 			failed,
 			hasItems: items.length > 0,
+			preferencesHideItems:
+				!timeline && rankable.length > 0 && ranked.length === 0,
 			hasMoreUpdates: updateCount > postLimit,
 			showMoreUpdates,
 			more,

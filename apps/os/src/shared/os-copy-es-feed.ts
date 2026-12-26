@@ -147,7 +147,11 @@ export const SPANISH_FEED_COPY = {
 		},
 		more: "Más",
 		less: "Menos",
-		nothingNew: "Nada nuevo necesita tu atención.",
+		nothingNew: "No hay novedades, así que vuelve más tarde.",
+		filteredUpdates:
+			"No hay novedades con estos filtros, así que prueba a cambiarlos.",
+		updatesFailed:
+			"No se pudieron cargar las novedades, así que inténtalo de nuevo.",
 		empty: "Todavía no hay actividad.",
 		noMatch: "Ninguna actividad coincide con estos filtros.",
 		hint: "j / k moverse · o abrir · p fijar · h ocultar · n sin importancia. Personas, Tedis, Apps y Entregado muestran la línea de tiempo completa.",

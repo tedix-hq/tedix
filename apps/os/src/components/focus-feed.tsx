@@ -119,7 +119,10 @@ export function FocusFeed({
 				today={today}
 			/>
 			{status && <p role="status">{status}</p>}
-			<WorkReadNotice {...readNotice} />
+			<WorkReadNotice
+				{...readNotice}
+				failureMessage={OS_COPY.feed.timeline.updatesFailed}
+			/>
 			{!overview && today}
 			<FocusFeedList
 				list={list}
@@ -127,7 +130,7 @@ export function FocusFeed({
 				timeline={timeline}
 				stalled={filter === "stalled"}
 				feedLabel={filters.feedLabel}
-				emptyMessage={filters.emptyMessage}
+				hasFilters={filters.hasFilters}
 			/>
 			<DecisionContextSection title={OS_COPY.feed.timeline.preferences}>
 				<Text>{OS_COPY.feed.timeline.hint}</Text>

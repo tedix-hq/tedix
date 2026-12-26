@@ -99,12 +99,14 @@ export function WorkReadNotice({
 	retry,
 	errors = [],
 	retrying = false,
+	failureMessage,
 }: {
 	failed?: boolean;
 	partial: boolean;
 	retry: () => unknown;
 	errors?: unknown[];
 	retrying?: boolean;
+	failureMessage?: string;
 }) {
 	const region = useContext(WorkReadContext);
 	const children = [...(region?.failures.values() ?? [])];
@@ -122,12 +124,16 @@ export function WorkReadNotice({
 			className="fd-source-error"
 			role={partial ? "status" : "alert"}
 			title={
-				partial ? "Some items couldn't load" : "Tedix couldn't load this view"
+				partial
+					? "Some items couldn't load"
+					: (failureMessage ?? "Tedix couldn't load this view")
 			}
 			help={
 				partial
 					? "Showing the items that loaded. Try again in a moment."
-					: "Try again in a moment."
+					: failureMessage
+						? null
+						: "Try again in a moment."
 			}
 			details={
 				references.length > 0

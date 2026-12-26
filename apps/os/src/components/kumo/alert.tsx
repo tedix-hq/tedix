@@ -191,14 +191,16 @@ function LoadError({
 				<WarningCircle aria-hidden className="mt-0.5 size-5 text-kumo-danger" />
 				<div className="min-w-0 [overflow-wrap:anywhere]">
 					<AlertTitle>{title}</AlertTitle>
-					<div
-						data-slot="load-error-help"
-						className="text-kumo-subtle type-tedix-body"
-					>
-						{help ||
-							(code && LOAD_ERROR_HELP[code]) ||
-							"Try again in a moment."}
-					</div>
+					{help !== null && (
+						<div
+							data-slot="load-error-help"
+							className="text-kumo-subtle type-tedix-body"
+						>
+							{help ||
+								(code && LOAD_ERROR_HELP[code]) ||
+								"Try again in a moment."}
+						</div>
+					)}
 					{(message || details || typeof trace === "string") && (
 						<Collapsible className="mt-2 text-kumo-subtle type-tedix-caption">
 							<CollapsibleDefaultTrigger>Details</CollapsibleDefaultTrigger>

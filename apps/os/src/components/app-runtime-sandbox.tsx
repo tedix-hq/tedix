@@ -39,6 +39,7 @@ import { appClientErrorStatusQueryOptions } from "@/lib/query-options/workspace-
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { OS_COPY } from "@/shared/os-copy";
 import { useReportWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
 import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
 import {
@@ -371,6 +372,11 @@ export function AppRuntimeSandbox({
 			}}
 			layout={surfaces.usesContentLayout ? "content" : layout}
 			hostDrawsView={surfaces.hostDrawsView}
+			emptyError={
+				surfaces.workRole === "feed"
+					? OS_COPY.feed.timeline.updatesFailed
+					: undefined
+			}
 			overlay={
 				fileLayout &&
 				fileLayout.slots.length > 0 && (

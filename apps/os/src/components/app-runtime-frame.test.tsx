@@ -123,7 +123,7 @@ describe("runtime app frame", () => {
 		await act(async () => root.unmount());
 		node.remove();
 	});
-	it("takes no space while Tedix draws the view and the app's own page is empty", async () => {
+	it("shows a load failure for an empty Updates app until Tedix or the app draws the view", async () => {
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
 			() => {},
 		);
@@ -137,6 +137,7 @@ describe("runtime app frame", () => {
 						html="<p>app</p>"
 						title="Fictional app"
 						hostDrawsView={hostDrawsView}
+						emptyError="Updates couldn’t load, so try again."
 						onCall={async () => ({ ok: true, value: null }) as never}
 					/>,
 				),
@@ -159,10 +160,14 @@ describe("runtime app frame", () => {
 		await send("ui/notifications/sandbox-proxy-ready", {});
 		await send("tedix/resize", { height: 240, empty: true });
 		expect(hidden()).toBe(false);
+		expect(node.querySelector('[role="alert"]')?.textContent).toContain(
+			"Updates couldn’t load",
+		);
 		await render(true);
 		expect(hidden()).toBe(true);
 		await send("tedix/resize", { height: 0, empty: false });
 		expect(hidden()).toBe(false);
+		expect(node.querySelector('[role="alert"]')).toBeNull();
 		await act(async () => root.unmount());
 		node.remove();
 	});

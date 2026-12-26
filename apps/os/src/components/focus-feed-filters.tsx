@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CardSourceFilter } from "@/components/card-source-filter";
 import { SectionHeader, SectionTitle } from "@/components/kumo/page";
 import type { cardSourceOptions } from "@/lib/card-source-filter";
+import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
 import { ACTIVITY_WHO, type ActivityWho } from "@/lib/feed-timeline";
 import { OS_COPY } from "@/shared/os-copy";
 import { Button } from "./kumo/button";
@@ -37,13 +38,11 @@ export function useFocusFeedFilters(navigation?: ActivityFeedNavigation) {
 			: filter === "stalled"
 				? OS_COPY.feed.timeline.stalled
 				: OS_COPY.feed.filters[filter];
-	const emptyMessage =
-		filter === "history"
-			? OS_COPY.feed.timeline.noFinished
-			: filter === "stalled"
-				? OS_COPY.feed.timeline.noStalled
-				: OS_COPY.feed.timeline.noMatch;
 	const [cardSource, setCardSource] = useCardSourceFilter();
+	const hasFilters =
+		timeline ||
+		cardSource !== ALL_CARD_SOURCES ||
+		Boolean(navigation?.projectId);
 	const overview = navigation?.showRunningNow === false && !timeline;
 	const feedLabel = filtered
 		? filterLabel
@@ -55,7 +54,7 @@ export function useFocusFeedFilters(navigation?: ActivityFeedNavigation) {
 		filtered,
 		filterLabel,
 		feedLabel,
-		emptyMessage: filtered ? emptyMessage : OS_COPY.feed.timeline.empty,
+		hasFilters,
 		timeline,
 		overview,
 		who,
