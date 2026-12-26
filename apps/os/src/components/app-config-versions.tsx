@@ -27,6 +27,7 @@ import { sentenceCase } from "@/lib/format";
 import {
 	appConfigVersionsQueryOptions,
 	appDetailQueryOptions,
+	appEffectiveConfigQueryOptions,
 } from "@/lib/query-options/apps";
 import { errorMessage } from "@/lib/orpc-error";
 import {
@@ -81,6 +82,11 @@ export function AppConfigVersions({
 					queryKey: appDetailQueryOptions(app.id).queryKey,
 					exact: true,
 				}),
+				action.type === "activate" &&
+					client.invalidateQueries({
+						queryKey: appEffectiveConfigQueryOptions(app.id).queryKey,
+						exact: true,
+					}),
 			]);
 		},
 		onError: (error) =>
@@ -155,39 +161,41 @@ export function AppConfigVersions({
 									{active && <Badge className="ml-2">Active</Badge>}
 								</TableCell>
 								{canManage && (
-									<TableCell className="text-right">
-										{row.status === "draft" && (
-											<Button
-												variant="secondary"
-												size="sm"
-												aria-label={`Publish version ${row.version}`}
-												disabled={actionsDisabled}
-												onClick={() =>
-													changeVersion.mutate({
-														type: "publish",
-														versionId: row.id,
-													})
-												}
-											>
-												Publish
-											</Button>
-										)}
-										{row.status === "published" && !active && (
-											<Button
-												variant="secondary"
-												size="sm"
-												aria-label={`Activate version ${row.version}`}
-												disabled={actionsDisabled}
-												onClick={() =>
-													changeVersion.mutate({
-														type: "activate",
-														versionId: row.id,
-													})
-												}
-											>
-												Activate
-											</Button>
-										)}
+									<TableCell>
+										<div className="flex justify-end">
+											{row.status === "draft" && (
+												<Button
+													variant="secondary"
+													size="sm"
+													aria-label={`Publish version ${row.version}`}
+													disabled={actionsDisabled}
+													onClick={() =>
+														changeVersion.mutate({
+															type: "publish",
+															versionId: row.id,
+														})
+													}
+												>
+													Publish
+												</Button>
+											)}
+											{row.status === "published" && !active && (
+												<Button
+													variant="secondary"
+													size="sm"
+													aria-label={`Activate version ${row.version}`}
+													disabled={actionsDisabled}
+													onClick={() =>
+														changeVersion.mutate({
+															type: "activate",
+															versionId: row.id,
+														})
+													}
+												>
+													Activate
+												</Button>
+											)}
+										</div>
 									</TableCell>
 								)}
 							</TableRow>

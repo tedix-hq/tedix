@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({
 	update: vi.fn(),
 	listConfigVersions: vi.fn(),
 	publishConfigVersion: vi.fn(),
+	activateConfigVersion: vi.fn(),
+	getEffectiveAppConfig: vi.fn(),
 	secrets: vi.fn(),
 	secretDelete: vi.fn(),
 	canManageSecrets: vi.fn(),
@@ -26,7 +28,9 @@ vi.mock("@/lib/api", () => ({
 			delete: api.delete,
 			listConfigVersions: api.listConfigVersions,
 			publishConfigVersion: api.publishConfigVersion,
+			activateConfigVersion: api.activateConfigVersion,
 		},
+		controlPlane: { getEffectiveAppConfig: api.getEffectiveAppConfig },
 		appSecrets: { list: api.secrets, delete: api.secretDelete },
 		mcpServer: { getStatus: api.mcpStatus, syncScopes: api.mcpSync },
 		tedis: { list: api.listTedis },
@@ -58,9 +62,6 @@ vi.mock("@/components/app-image-upload", () => ({
 }));
 vi.mock("@/components/app-adapter-secret-usage", () => ({
 	SecretAdapterUsage: () => null,
-}));
-vi.mock("@/components/app-effective-config", () => ({
-	AppEffectiveConfig: () => null,
 }));
 vi.mock("@/components/app-widget-preview", () => ({
 	mcpEndpointUrl: () => "https://example.com/mcp",
@@ -148,6 +149,11 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	api.get.mockResolvedValue(detail);
 	api.listConfigVersions.mockResolvedValue([]);
+	api.getEffectiveAppConfig.mockResolvedValue({
+		config: {},
+		activeConfigVersionId: null,
+		activeConfigVersionNumber: null,
+	});
 	api.secrets.mockResolvedValue({ data: [] });
 	api.listTedis.mockResolvedValue({ data: [] });
 	api.listAssignments.mockResolvedValue({ data: [] });
@@ -279,6 +285,43 @@ it("publishes a config version without discarding unsaved detail edits", async (
 	);
 	expect(input("Name")?.value).toBe("Updated app");
 	expect(api.update).not.toHaveBeenCalled();
+});
+
+it("refreshes the displayed effective configuration after activating a version", async () => {
+	const published = {
+		id: "33333333-3333-4333-8333-333333333333",
+		version: 2,
+		status: "published",
+		config: { theme: "dark" },
+	};
+	api.listConfigVersions.mockResolvedValue([published]);
+	api.getEffectiveAppConfig.mockResolvedValue({
+		config: { theme: "light" },
+		activeConfigVersionId: null,
+		activeConfigVersionNumber: null,
+	});
+	api.activateConfigVersion.mockImplementation(async () => {
+		api.get.mockResolvedValue({
+			...detail,
+			app: { ...detail.app, activeConfigVersionId: published.id },
+		});
+		api.getEffectiveAppConfig.mockResolvedValue({
+			config: published.config,
+			activeConfigVersionId: published.id,
+			activeConfigVersionNumber: published.version,
+		});
+		return published;
+	});
+
+	await renderSettings();
+	const effectiveConfig = () =>
+		host.querySelector("#app-settings-effective-config")?.textContent;
+	await settles(() => expect(effectiveConfig()).toContain('"light"'));
+	await clickButton("Activate version 2");
+	await settles(() => {
+		expect(effectiveConfig()).toContain("overrides from version 2");
+		expect(effectiveConfig()).toContain('"dark"');
+	});
 });
 
 it("restores the assignment and keeps other unassign actions disabled while deletion is pending", async () => {
