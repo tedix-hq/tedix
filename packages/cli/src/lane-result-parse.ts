@@ -164,7 +164,8 @@ export function formatLaneResultValidationError(error: unknown): string {
 }
 
 export const LANE_RESULT_PREFIX = "TEDIX_LANE_RESULT";
-const MAX_LANE_RESULT_LINE = 6000;
+// Room for review findings in full, and under the 24,000 a reply is kept at.
+export const MAX_LANE_RESULT_LINE = 20_000;
 
 function separateAttachedLaneResult(message: string): string {
 	return message.replace(/\.(?=TEDIX_LANE_RESULT \{)/g, ".\n");
@@ -201,7 +202,9 @@ export function parseLaneResult(
 		lines[0]!.length > MAX_LANE_RESULT_LINE ||
 		!lines[0]!.startsWith(`${LANE_RESULT_PREFIX} `)
 	)
-		throw new Error("Expected one bounded TEDIX_LANE_RESULT JSON line");
+		throw new Error(
+			`Expected one bounded TEDIX_LANE_RESULT JSON line of at most ${MAX_LANE_RESULT_LINE} characters`,
+		);
 	return parseResult(
 		JSON.parse(lines[0]!.slice(LANE_RESULT_PREFIX.length + 1)),
 		false,

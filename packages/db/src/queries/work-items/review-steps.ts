@@ -15,7 +15,7 @@ import {
 } from "./published-without-review";
 import { WorkFactoryError } from "./factory-state";
 import { deployWaitDetail } from "./run-block-waits";
-import { checkBrief, REVIEW_DESCRIPTION_LIMIT } from "./review-check-brief";
+import { checkBrief } from "./review-check-brief";
 import {
 	reviewDue,
 	reviewRoundCap,
@@ -319,10 +319,9 @@ export function insertReviewWork(
 					id: sql<string>`${row.id}`.as("id"),
 					orgId: items.orgId,
 					title: sql<string>`${row.title}`.as("title"),
-					description:
-						sql<string>`${row.description.slice(0, REVIEW_DESCRIPTION_LIMIT)}`.as(
-							"description",
-						),
+					// Never cut here: a Fix carries every review finding in full. A
+					// Check brief keeps itself short.
+					description: sql<string>`${row.description}`.as("description"),
 					disposition: sql<"accepted">`'accepted'`.as("disposition"),
 					workKind: sql<WorkItem["workKind"]>`${row.workKind}`.as("work_kind"),
 					riskLevel: sql<WorkItemRiskLevel>`${row.riskLevel}`.as("risk_level"),

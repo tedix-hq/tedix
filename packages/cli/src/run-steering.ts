@@ -266,7 +266,7 @@ export async function steerRun(
 			)
 		: undefined;
 	const publishReviewInstruction = receipt.reviewsTediCommit
-		? 'This Work reviews another agent\'s commit. When you published it, end with outcome=completed (or landed_unverified) and commitSha as above. When you send it back, do not push anything: end with outcome=review_verdict, verdict="fail" and "findings" (a list with one entry per problem). That closes this review by itself. Never use outcome=blocked with kind done here.'
+		? 'This Work reviews another agent\'s commit. When you published it, end with outcome=completed (or landed_unverified) and commitSha as above. When you send it back, do not push anything: end with outcome=review_verdict, verdict="fail" and "findings" (a list with one entry per problem). Write each finding in full, with how to see it and how to fix it: at most 4,000 characters each and 16,000 together. That closes this review by itself. Never use outcome=blocked with kind done here.'
 		: undefined;
 	const verificationInstruction =
 		"For a fault in this runner itself, report capability 'runner:expired-sign-in', 'runner:missing-checkout' or 'runner:credential-store-version' as applicable. A later success on this lane clears that handoff. Name the specific provider or project instead for missing external access. " +

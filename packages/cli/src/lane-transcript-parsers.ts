@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { claudeConfigDirectory, claudeTranscript } from "./claude-transcript";
+import { boundLaneResultMessage } from "./lane-result-parse";
 import type * as z from "zod";
 
 type LaneObservation = z.output<typeof LaneTelemetryInputSchema>;
@@ -47,6 +48,9 @@ export interface TranscriptParser {
 }
 
 export const bounded = (value: string) => scrubText(value).slice(0, 24000);
+/** A final reply, shortened without cutting its result line. */
+export const boundedReply = (value: string) =>
+	boundLaneResultMessage(scrubText(value));
 export const textContent = (parts: unknown): string =>
 	Array.isArray(parts)
 		? parts
@@ -258,7 +262,7 @@ export const claudeTranscriptParser: TranscriptParser = {
 			}
 		}
 		if (row.type === "assistant" && msg?.stop_reason === "end_turn") {
-			telemetry.finalMessage = bounded(textContent(msg.content));
+			telemetry.finalMessage = boundedReply(textContent(msg.content));
 			state.completedAt = telemetry.heartbeatAt;
 		} else if (row.type === "user") state.completedAt = null;
 	},
@@ -319,7 +323,7 @@ export const antigravityTranscriptParser: TranscriptParser = {
 				}
 			}
 			if (typeof row.content === "string" && row.content) {
-				telemetry.finalMessage = bounded(row.content);
+				telemetry.finalMessage = boundedReply(row.content);
 				state.completedAt = telemetry.heartbeatAt;
 			}
 		}

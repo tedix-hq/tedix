@@ -3,6 +3,7 @@ import {
 	type RunnerChecks,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { REVIEW_FINDING_LIMIT } from "@tedix/api-contract/utils/review-finding";
 import type { WorkItem } from "../../schema/work-items";
 
 export const reviewDue = (at: string, checks: RunnerChecks) =>
@@ -108,7 +109,7 @@ export function classifyReviewFindings(
 		seen.add(key);
 		const finding: ReviewFinding = {
 			id: `F${next++}`,
-			text: text.slice(0, 600),
+			text: text.slice(0, REVIEW_FINDING_LIMIT),
 			round,
 			...(pre ? { preExisting: true } : {}),
 		};

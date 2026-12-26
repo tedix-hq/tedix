@@ -319,18 +319,18 @@ describe("structured lane results", () => {
 		}
 	});
 
-	it("keeps the Check verdict and truncates each oversized finding", () => {
-		const atLimit = "b".repeat(600);
+	it("keeps each review finding whole up to the limit", () => {
+		const atLimit = "b".repeat(4000);
 		const result = {
 			...verdict,
 			verdict: "fail",
 			coversVersion: "result-1",
-			findings: ["a".repeat(601), atLimit],
+			findings: ["a".repeat(4001), atLimit],
 		} satisfies LaneResultDeclaration;
-		const suffix = "… (see the Attempt log)";
+		const suffix = "… (cut at 4000 characters)";
 		const expected = {
 			...result,
-			findings: ["a".repeat(600 - suffix.length) + suffix, atLimit],
+			findings: ["a".repeat(4000 - suffix.length) + suffix, atLimit],
 		};
 		const json = JSON.stringify(result);
 		expect(parseCodexLaneResult(json)).toEqual(expected);

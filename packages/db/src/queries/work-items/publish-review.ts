@@ -523,11 +523,8 @@ export function publishReviewEndStatements(
 							["handInFeedback"],
 							{
 								commentId,
-								reason:
-									`${body}\n\nYour commit ${commitSha} is still in this repository's Git data (${String(reviewed.ref ?? "no saved ref")}). Bring it into your checkout with git cherry-pick, fix every finding in new commits, and finish as before. The next commit gets a new review.`.slice(
-										0,
-										8000,
-									),
+								// Not cut: this is the author's only full copy of the findings.
+								reason: `${body}\n\nYour commit ${commitSha} is still in this repository's Git data (${String(reviewed.ref ?? "no saved ref")}). Bring it into your checkout with git cherry-pick, fix every finding in new commits, and finish as before. The next commit gets a new review.`,
 								attemptId: reviewed.sourceAttemptId ?? null,
 								at,
 							},

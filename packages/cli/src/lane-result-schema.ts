@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { REVIEW_FINDING_LIMIT } from "@tedix/api-contract/utils/review-finding";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { WorkEvidenceUriSchema } from "@tedix/api-contract/schemas/work-evidence";
@@ -61,21 +62,20 @@ const checkEvidence = z.union([
 		.transform((entries) => entries.join("\n"))
 		.pipe(checkEvidenceText),
 ]);
-const checkFindingLimit = 600;
-const checkFindingSuffix = "… (see the Attempt log)";
+const checkFindingSuffix = `… (cut at ${REVIEW_FINDING_LIMIT} characters)`;
 const checkFinding = z
 	.string()
 	.trim()
 	.overwrite((finding) => {
-		if (finding.length <= checkFindingLimit) return finding;
+		if (finding.length <= REVIEW_FINDING_LIMIT) return finding;
 		const prefix = finding
-			.slice(0, checkFindingLimit - checkFindingSuffix.length)
+			.slice(0, REVIEW_FINDING_LIMIT - checkFindingSuffix.length)
 			.replace(/[\uD800-\uDBFF]$/u, "")
 			.trimEnd();
 		return prefix + checkFindingSuffix;
 	})
 	.min(1)
-	.max(checkFindingLimit);
+	.max(REVIEW_FINDING_LIMIT);
 export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 	z.strictObject({
 		...commonFields,

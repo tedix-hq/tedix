@@ -278,16 +278,18 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		expect(empty.attempt.outcome).toBe("failed");
 		expect(empty.workItem.disposition).toBe("accepted");
 
+		// Long enough that the fix it suggests came after the old cuts.
+		const finding = `Anyone can sign in. ${"How to see it. ".repeat(200)}Fix: check the session.`;
 		const sentBack = await run(
 			review!.id,
 			"reviewer",
-			verdict({ verdict: "fail", findings: ["Anyone can sign in."] }),
+			verdict({ verdict: "fail", findings: [finding, finding, finding] }),
 		);
 		expect(sentBack.workItem.disposition).toBe("completed");
 		const back = await work(id);
 		expect(back.disposition).toBe("accepted");
 		const { reason } = back.metadata!.handInFeedback as { reason: string };
-		expect(reason).toContain("Anyone can sign in.");
+		expect(reason.split(finding)).toHaveLength(4);
 		expect(reason).toContain(sha("a"));
 		expect(await refusal(id, "ada")).toBeUndefined();
 		expect(await refusal(id, "ben")).toContain("the tedi that wrote");
@@ -331,12 +333,18 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		await settleLapsedChecks(db, "org", at(60 * 24 * 90));
 		expect((await work(id)).disposition).toBe("accepted");
 
+		const longFault = `The demo never starts again after a rename. ${"Steps to see it. ".repeat(200)}Test: rename, then start.`;
 		await run(
 			check!.id,
 			"reviewer",
 			verdict({
 				verdict: "fail",
-				findings: ["The demo never starts again after a rename."],
+				findings: [
+					longFault,
+					`${longFault} Also after a move.`,
+					`${longFault} Also twice.`,
+					`${longFault} Also offline.`,
+				],
 				urgent: true,
 			}),
 		);
@@ -350,6 +358,8 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 				laneDispatch: { repository: "https://example.test/app" },
 			},
 		});
+		// The Fix brief holds every finding whole, past the old 10,000 total.
+		expect(fix!.description).toContain(`${longFault} Also offline.`);
 		expect(await refusal(fix!.id, "ada")).toBeUndefined();
 		expect(await refusal(fix!.id, "ben")).toContain("the tedi that wrote");
 

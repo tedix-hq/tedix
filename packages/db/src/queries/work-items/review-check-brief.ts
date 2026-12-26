@@ -86,7 +86,7 @@ On every round, verify the serving revision contains all delivered commits and e
 				.slice(-30)
 				.map(
 					(f) =>
-						`- ${f.id} (round ${f.round}${f.preExisting ? ", pre-existing" : ""}): ${f.text}`,
+						`- ${f.id} (round ${f.round}${f.preExisting ? ", pre-existing" : ""}): ${f.text.slice(0, 600)}`,
 				)
 				.join("\n")}`,
 		);

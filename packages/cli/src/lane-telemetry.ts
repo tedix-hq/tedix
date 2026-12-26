@@ -5,6 +5,7 @@ import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent
 import { agentTraits } from "./agent-traits";
 import {
 	bounded,
+	boundedReply,
 	positiveInt,
 	textContent,
 	type TranscriptState,
@@ -171,7 +172,7 @@ export async function parseLaneTranscript(
 				p.role === "assistant" &&
 				p.phase === "final_answer"
 			)
-				telemetry.finalMessage = bounded(textContent(p.content));
+				telemetry.finalMessage = boundedReply(textContent(p.content));
 		}
 		if (row.type === "event_msg") {
 			if (p.type === "user_message") {
@@ -184,14 +185,14 @@ export async function parseLaneTranscript(
 					telemetry.corrections.push(bounded(p.message).slice(0, 2000));
 			}
 			if (p.type === "agent_message")
-				telemetry.finalMessage = bounded(p.message ?? "");
+				telemetry.finalMessage = boundedReply(p.message ?? "");
 			if (p.type === "task_started") {
 				state.completedAt = null;
 				telemetry.outcome = null;
 			}
 			if (p.type === "task_complete") {
 				state.completedAt = telemetry.heartbeatAt;
-				telemetry.finalMessage = bounded(
+				telemetry.finalMessage = boundedReply(
 					p.last_agent_message ?? telemetry.finalMessage,
 				);
 			}

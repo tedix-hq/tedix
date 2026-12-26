@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { CHECK_EVIDENCE_LIMIT } from "@tedix/api-contract/utils/live-observation";
+import { REVIEW_FINDING_LIMIT } from "@tedix/api-contract/utils/review-finding";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
@@ -102,7 +103,9 @@ export function reviewVerdictOf(
 		verdict,
 		evidence: textOf(laneResult.evidence, CHECK_EVIDENCE_LIMIT),
 		findings: Array.isArray(laneResult.findings)
-			? laneResult.findings.flatMap((f) => textOf(f, 600) ?? [])
+			? laneResult.findings.flatMap(
+					(f) => textOf(f, REVIEW_FINDING_LIMIT) ?? [],
+				)
 			: [],
 		missing: textOf(laneResult.missing, 1700),
 		missingCapability: textOf(laneResult.missingCapability, 200),
