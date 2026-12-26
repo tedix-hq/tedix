@@ -23,7 +23,7 @@
 		"test:procedure-parity": "bun scripts/check-lazy-imports.ts && bun test --preload ./test/procedure-parity-preload.ts",
 		"test:workerd": "vp test run --config vitest.workerd.config.ts",
 		"test:watch": "vp test",
-		"test:ci": "bun run test:run",
+		"test:ci": "bun run test:unit && bun run test:workerd",
 		"type-check": "tsc --noEmit",
 		"test:kernel": "vp test run src/rpc/routers/kernel/route-planner.test.ts",
 		"eval:filing": "bun run eval/request-filing/report.ts",
