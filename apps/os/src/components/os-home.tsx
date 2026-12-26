@@ -23,6 +23,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { NeedsYouCard } from "@/components/needs-you-card";
 import { RecentlyFinishedWork } from "@/components/recently-finished-work";
+import { RunningNowSummary } from "@/components/running-now-summary";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import {
@@ -256,7 +257,7 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 	);
 }
 
-/** `/`: search, recent work and what needs you. */
+/** `/`: search, what is running, recent work and what needs you. */
 export function OsHome() {
 	const identity = useOsIdentity();
 	const firstName = identity.name.trim().split(/\s+/)[0];
@@ -275,6 +276,7 @@ export function OsHome() {
 					<RecentlyFinishedWork />
 				</div>
 				<div className="grid min-w-0 gap-4">
+					<RunningNowSummary />
 					<RecentCard />
 					<InboxSummary />
 				</div>

@@ -10,6 +10,7 @@ import {
 	WorkAttemptSchema,
 	WorkAttemptStatusSchema,
 } from "@tedix/api-contract/schemas/work-attempts";
+import { WorkAttemptStepKindSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 
 export const WorkFactoryProjectionCursorSchema = z
 	.object({
@@ -120,6 +121,21 @@ export const WorkAttemptProjectionSchema = z
 			.enum(["ready", "needs-human", "blocked", "stale", "failed", "done"])
 			.nullable()
 			.optional(),
+		lastStep: z
+			.object({
+				at: z.number().int().nonnegative(),
+				kind: WorkAttemptStepKindSchema,
+				text: z
+					.string()
+					.nullable()
+					.describe("What the agent wrote; null for every other step kind."),
+			})
+			.strict()
+			.nullable()
+			.optional()
+			.describe(
+				"Only with `live`: the newest step the run reported, or null before its first.",
+			),
 	})
 	.strict();
 
@@ -180,6 +196,12 @@ export const ListWorkAttemptProjectionInputSchema =
 			.boolean()
 			.optional()
 			.describe("Include runner details for each attempt. Defaults to true."),
+		live: z
+			.boolean()
+			.optional()
+			.describe(
+				"Only runs working now, each with its last step: active attempts whose lease has not ended. Lists the whole organization's runs, as the Work list does, and ignores `runtimeStates`.",
+			),
 		projectId: z
 			.uuid()
 			.optional()

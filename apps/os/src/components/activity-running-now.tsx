@@ -1,9 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { ActivityFeedConfig } from "@tedix/api-contract/schemas/os-activity-feed";
 import { plainFeedText } from "@tedix/api-contract/utils/activity-feed-text";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
-import { osQuery } from "@/lib/os-query-options";
+import {
+	lastStepSentence,
+	runningCount,
+	useRunningWork,
+} from "@/lib/running-work";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useWorkPrincipalNames } from "./work-operations-shared";
@@ -24,7 +28,7 @@ import { ActivityHarnessScorecard } from "./activity-harness-scorecard";
 import { Badge } from "./kumo/badge";
 import { runnerHealthProblems } from "@/lib/harness-scorecard";
 
-/** Uses the same canonical attempt and dispatcher projections as Work. */
+/** Uses the same running list as Home and the Work overview. */
 export function ActivityRunningNow({
 	config,
 	projectId,
@@ -36,24 +40,13 @@ export function ActivityRunningNow({
 	followedProjects?: string[];
 	children?: ReactNode;
 }) {
-	const scopes = projectId
+	const projectIds = projectId
 		? [projectId]
 		: config.scope === "organization"
-			? (followedProjects ?? [undefined])
+			? followedProjects
 			: [...new Set(config.projects.map((project) => project.id))];
-	const queries = useQueries({
-		queries: scopes.map((id) => ({
-			...osQuery.workItems.listAttemptProjection.queryOptions({
-				input: {
-					projectId: id,
-					includeLaneState: false,
-					runtimeStates: ["queued", "running", "waiting", "retrying"],
-					limit: 100,
-				},
-			}),
-			...workRefreshOptions,
-		})),
-	});
+	const running = useRunningWork(projectIds);
+	const { rows, error } = running;
 	const [scorecard, setScorecard] = useState(false);
 	const health = useQuery({
 		...dispatcherHealthQueryOptions(),
@@ -65,55 +58,36 @@ export function ActivityRunningNow({
 		const timer = setInterval(() => setNow(new Date()), 15_000);
 		return () => clearInterval(timer);
 	}, []);
-	const rows = [
-		...new Map(
-			queries
-				.flatMap((query) => query.data?.data ?? [])
-				.map((row) => [row.attempt.id, row]),
-		).values(),
-	];
 	const names = useWorkPrincipalNames(rows[0]?.attempt.orgId);
 	const [expanded, setExpanded] = useState(false);
-	const byWork = new Map<string, typeof rows>();
-	for (const row of rows.sort(
-		(a, b) =>
-			a.attempt.startedAt.localeCompare(b.attempt.startedAt) ||
-			a.workItem.id.localeCompare(b.workItem.id),
-	)) {
-		const group = byWork.get(row.workItem.id);
-		if (group) group.push(row);
-		else byWork.set(row.workItem.id, [row]);
-	}
-	const work = [...byWork.values()];
-	const failed = queries.some((query) => query.isError);
-	const pending = queries.some((query) => query.isPending);
 	const reports = health.data?.data ?? [];
 	const healthFailed = health.isError || health.failureCount > 0;
 	return (
 		<>
 			<Card aria-label="Running now" className="my-4 min-w-0">
 				<CardHeader>
-					<CardTitle>Running now</CardTitle>
+					<CardTitle className="flex items-center gap-2">
+						Running now
+						{running.ready && (
+							<Badge variant="success" className="tabular-nums">
+								{runningCount(running)}
+							</Badge>
+						)}
+					</CardTitle>
 				</CardHeader>
 				<CardContent className="grid min-w-0 gap-3">
-					{failed && (
+					{error && (
 						<WorkReadFailure
 							title="Could not load running work"
-							error={
-								queries.find((query) => query.error || query.failureReason)
-									?.error ??
-								queries.find((query) => query.failureReason)?.failureReason
-							}
-							onRetry={() =>
-								Promise.all(queries.map((query) => query.refetch()))
-							}
-							retrying={queries.some((query) => query.isFetching)}
+							error={error}
+							onRetry={running.refetch}
+							retrying={running.fetching}
 						/>
 					)}
 					{rows.length > 0 ? (
 						<ul aria-label="Active work" className="grid min-w-0 gap-3">
-							{(expanded ? work : work.slice(0, 5)).map((group) => {
-								const { attempt, workItem } = group[group.length - 1]!;
+							{(expanded ? rows : rows.slice(0, 5)).map((row) => {
+								const { attempt, workItem, lastStep } = row;
 								const actor = workActorReference(
 									attempt.executorType,
 									attempt.executorId,
@@ -129,17 +103,6 @@ export function ActivityRunningNow({
 										names,
 									),
 								);
-								const status =
-									attempt.expiresAt &&
-									Date.parse(attempt.expiresAt) <= now.getTime()
-										? "No recent update"
-										: (
-												{
-													queued: "Waiting to start",
-													waiting: "Waiting",
-													retrying: "Trying again",
-												} as Record<string, string>
-											)[attempt.runtimeState];
 								return (
 									<li
 										key={workItem.id}
@@ -156,46 +119,64 @@ export function ActivityRunningNow({
 													{plainFeedText(workItem.title) || workItem.title}
 												</span>
 											</Link>
-											<Text
-												role="caption"
-												tone="secondary"
-												className="truncate"
-											>
+											<Text role="caption" tone="secondary">
 												{[
 													who,
-													status ??
-														runningFor(attempt.startedAt, now.getTime()),
+													STATE_LABEL[attempt.runtimeState],
+													runningFor(attempt.startedAt, now.getTime()),
 												]
 													.filter(Boolean)
 													.join(" · ")}
+											</Text>
+											<Text
+												role="caption"
+												tone="secondary"
+												className="line-clamp-2 wrap-anywhere"
+											>
+												{lastStepSentence(lastStep)}
+												{lastStep && (
+													<>
+														{" · "}
+														<time
+															dateTime={new Date(lastStep.at).toISOString()}
+														>
+															{relativeTime(
+																new Date(lastStep.at).toISOString(),
+																now,
+															)}
+														</time>
+													</>
+												)}
 											</Text>
 										</div>
 									</li>
 								);
 							})}
 						</ul>
-					) : failed ? null : pending ? (
+					) : error ? null : running.pending ? (
 						<WorkListSkeleton label="Loading running work" />
 					) : (
-						<Text tone="secondary">No work is running here.</Text>
+						<Text tone="secondary">Nothing is running now.</Text>
 					)}
-					{work.length > 5 && (
+					{rows.length > 5 && (
 						<Button
 							className="justify-self-start"
 							size="sm"
 							variant="ghost"
 							onClick={() => setExpanded(!expanded)}
 						>
-							{expanded ? "Show fewer" : `Show all ${work.length}`}
+							{expanded ? "Show fewer" : `Show all ${runningCount(running)}`}
 						</Button>
 					)}
-					{failed && rows.length > 0 && (
+					{error && rows.length > 0 && (
 						<Text tone="secondary">
 							Showing the last update. Current activity may have changed.
 						</Text>
 					)}
-					{queries.some((query) => query.data?.hasMore) && (
-						<Link href="/work?tab=in-progress">More running work</Link>
+					{running.more && (
+						<Link href="/work?tab=in-progress&show=running">
+							More running work
+						</Link>
 					)}
 					{/* Runner statistics are for whoever operates the runners; they load on request. */}
 					<Collapsible open={scorecard} onOpenChange={setScorecard}>
@@ -218,12 +199,14 @@ export function ActivityRunningNow({
 								/>
 							)}
 
-							{scorecard && <ActivityHarnessScorecard scopes={scopes} />}
+							{scorecard && (
+								<ActivityHarnessScorecard scopes={projectIds ?? [undefined]} />
+							)}
 						</CollapsibleDefaultContent>
 					</Collapsible>
 				</CardContent>
 			</Card>
-			{(!pending || queries.some((query) => query.isPaused)) && children}
+			{(!running.pending || running.paused) && children}
 		</>
 	);
 }
@@ -262,6 +245,12 @@ function RunnerProblems({
 		</div>
 	);
 }
+
+const STATE_LABEL: Partial<Record<string, string>> = {
+	queued: "Waiting to start",
+	waiting: "Waiting",
+	retrying: "Trying again",
+};
 
 const TOOL_NAMES: Record<string, string> = {
 	"claude-code": "Claude Code",

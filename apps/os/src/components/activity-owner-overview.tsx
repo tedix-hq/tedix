@@ -12,12 +12,8 @@ import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { useCardSchedule } from "@/lib/use-card-schedule";
 import { absoluteTime } from "@/lib/time";
-import {
-	attentionSource,
-	attentionStatus,
-	attentionTimestamp,
-	ATTENTION_SOURCES,
-} from "@/lib/attention";
+import { attentionTimestamp } from "@/lib/attention";
+import { lastStepSentence, useRunningWork } from "@/lib/running-work";
 import { DecidedForYou } from "./decided-for-you";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 import { WorkApprovalDecisionCard } from "./work-approval-decision-card";
@@ -129,12 +125,10 @@ export function ActivityOwnerOverview({
 		now.getMonth(),
 		now.getDate(),
 	).getTime();
-	const running = cards.filter(
-		(card) =>
-			card.column === "moving" &&
-			(!projectIds || (card.projectId && projectIds.includes(card.projectId))),
-	);
-	const groups = [...new Set(running.map((card) => card.projectId))];
+	const running = useRunningWork(projectIds);
+	const groups = [
+		...new Set(running.rows.map((row) => row.workItem.projectId)),
+	];
 	const [section, setSection] = useState<(typeof sections)[number]>("By area");
 	return (
 		<div className="min-w-0 break-words" aria-label="Owner overview">
@@ -350,16 +344,17 @@ export function ActivityOwnerOverview({
 			)}
 			{section === "Running by area" && (
 				<Section title="Running by area">
-					{attention.isPending && <PendingRows label="Loading running work" />}
-					{attention.isError ? (
+					{running.error ? (
 						<WorkReadFailure
 							title="Running work unavailable"
-							error={attention.error}
-							onRetry={() => attention.refetch()}
+							error={running.error}
+							onRetry={running.refetch}
+							retrying={running.fetching}
 						/>
+					) : running.pending ? (
+						<PendingRows label="Loading running work" />
 					) : (
-						!attention.isPending &&
-						!running.length && <p>No running work reported.</p>
+						!running.rows.length && <p>Nothing is running now.</p>
 					)}
 					{groups.map((id) => (
 						<div key={id ?? "unfiled"} className="grid min-w-0 gap-2">
@@ -371,15 +366,15 @@ export function ActivityOwnerOverview({
 									"No area assigned"}
 							</h3>
 							<ul className="grid gap-2">
-								{running
-									.filter((card) => card.projectId === id)
-									.map((card) => (
-										<li key={card.id}>
-											<Link href={card.href}>{plainFeedText(card.title)}</Link>
+								{running.rows
+									.filter(({ workItem }) => workItem.projectId === id)
+									.map(({ workItem, lastStep }) => (
+										<li key={workItem.id}>
+											<Link href={`/work/items/${workItem.id}`}>
+												{plainFeedText(workItem.title) || workItem.title}
+											</Link>
 											{" · "}
-											{ATTENTION_SOURCES[attentionSource(card)].label}
-											{" · "}
-											{attentionStatus(card, now.getTime())}
+											{lastStepSentence(lastStep)}
 										</li>
 									))}
 							</ul>

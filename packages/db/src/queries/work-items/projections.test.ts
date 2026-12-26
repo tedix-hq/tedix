@@ -183,6 +183,27 @@ it("pages attempts with tied timestamps without crossing organizations", async (
 	});
 });
 
+it("lists as live only running attempts whose lease has not ended", async () => {
+	const { engine, db } = await fixture();
+	const liveAt = "2026-08-20T14:00:00Z";
+	for (const [id, state, expiresAt] of [
+		["live", "running", "2026-08-20T14:00:01Z"],
+		["silent", "running", liveAt],
+		["done", "finished", "2026-08-20T15:00:00Z"],
+	] as const) {
+		await seedItem(engine, id);
+		await seedAttempt(engine, {
+			id: `attempt-${id}`,
+			itemId: id,
+			state,
+			expiresAt,
+		});
+	}
+
+	const page = await listOrgWorkAttempts(db, { orgId: "org-a", liveAt });
+	expect(page.data.map((row) => row.workItem.id)).toEqual(["live"]);
+});
+
 it("reports expired attempts and elapsed leases but excludes healthy work", async () => {
 	const { engine, db } = await fixture();
 	for (const id of [

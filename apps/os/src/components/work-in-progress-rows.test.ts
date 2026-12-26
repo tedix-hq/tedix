@@ -33,6 +33,7 @@ describe("inProgressRows", () => {
 			inProgressRows(
 				{ items: [item("task")] },
 				undefined,
+				new Set(),
 				new Map([["task", notReady(state, detail)]]),
 			)[0]?.reason;
 
@@ -53,7 +54,7 @@ describe("inProgressRows", () => {
 		).toBe("Waiting for someone to answer a question.");
 	});
 
-	it("keeps proposed work out and puts waiting and stalled work ahead of running attempts", () => {
+	it("counts as running exactly the work in the running list", () => {
 		const waiting: WorkMapSignal = {
 			kind: "waiting_on_person",
 			reason: "Needs an answer.",
@@ -75,16 +76,17 @@ describe("inProgressRows", () => {
 					signals: [stalled, waiting],
 				}),
 				item("quiet", { attemptState: "running", signals: [stalled] }),
-				item("active", { attemptState: "retrying" }),
+				item("active", { attemptState: "running", signals: [waiting] }),
 			],
 		};
+		const running = new Set(["active"]);
 
-		expect(inProgressRows(map, "viewer")).toMatchObject([
+		expect(inProgressRows(map, "viewer", running)).toMatchObject([
 			{ id: "needs-answer", group: "waiting", interactionId: "question" },
 			{ id: "quiet", group: "stuck", reason: stalled.reason },
 			{ id: "active", group: "working" },
 		]);
-		expect(inProgressRows(map, "someone-else")[0]).toMatchObject({
+		expect(inProgressRows(map, "someone-else", running)[0]).toMatchObject({
 			id: "needs-answer",
 			group: "stuck",
 			reason: stalled.reason,
@@ -112,7 +114,7 @@ describe("inProgressRows", () => {
 			["ready", { state: "ready", ready: true, reasons: [] }],
 		]);
 
-		expect(inProgressRows(map, undefined, readiness)).toMatchObject([
+		expect(inProgressRows(map, undefined, new Set(), readiness)).toMatchObject([
 			{
 				id: "checking",
 				group: "queued",

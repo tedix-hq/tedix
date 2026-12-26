@@ -303,6 +303,7 @@ export const attemptHandlers: Record<string, (input: never) => unknown> = {
 			| {
 					projectId?: string;
 					workItemId?: string;
+					live?: boolean;
 					runtimeStates?: string[];
 					outcomes?: string[];
 					executorType?: string;
@@ -318,6 +319,10 @@ export const attemptHandlers: Record<string, (input: never) => unknown> = {
 					item.projectId === input.projectId) &&
 				(input?.workItemId === undefined ||
 					attempt.workItemId === input.workItemId) &&
+				(!input?.live ||
+					(attempt.outcome === null &&
+						attempt.expiresAt !== null &&
+						Date.parse(attempt.expiresAt) > Date.now())) &&
 				(input?.runtimeStates === undefined ||
 					input.runtimeStates.includes(attempt.runtimeState)) &&
 				(input?.outcomes === undefined ||
@@ -335,6 +340,15 @@ export const attemptHandlers: Record<string, (input: never) => unknown> = {
 					WORK_ITEMS.find((row) => row.id === attempt.workItemId)!,
 				),
 				laneState: null,
+				...(input?.live
+					? {
+							lastStep: {
+								at: Date.parse(attempt.heartbeatAt),
+								kind: "message",
+								text: "Checking the delivery list against the orders.",
+							},
+						}
+					: {}),
 			})),
 			nextCursor: null,
 			hasMore: rows.length > limit,

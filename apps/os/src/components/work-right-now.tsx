@@ -122,17 +122,21 @@ export function WorkRightNow({
 }) {
 	useOsFormattingPreferences();
 	const [refreshing, setRefreshing] = useState(false);
-	const { query, viewer } = progress;
+	const { query, viewer, running } = progress;
 	// Until the reader is known, work waiting for them would count as stuck.
 	const rows = viewer.data ? progress.rows : undefined;
 	const blockedRows = (rows ?? []).filter(
 		(row) => row.group === "stuck" || row.blocked,
 	);
-	const failed = !rows && (query.isError || viewer.isError);
+	const failed = !rows && (query.isError || viewer.isError || running.error);
 	const truncated = query.data?.truncated === true;
 	const count = (view: ProgressView): Count =>
 		rows
-			? { value: progressViewRows(rows, view).length, more: truncated }
+			? {
+					value: progressViewRows(rows, view).length,
+					// Running is counted from its own list, not the newest tasks.
+					more: view === "running" ? running.more : truncated,
+				}
 			: failed
 				? null
 				: undefined;
@@ -169,7 +173,7 @@ export function WorkRightNow({
 
 	const notes: ReactNode[] = [];
 	if (failed) notes.push("Running and stuck tasks could not be read.");
-	else if (rows && query.isError)
+	else if (rows && (query.isError || running.error))
 		notes.push("Tasks could not be refreshed. These counts may be old.");
 	if (rows && truncated)
 		notes.push("Only the newest tasks are counted, so there may be more.");

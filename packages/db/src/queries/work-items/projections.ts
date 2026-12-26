@@ -10,7 +10,18 @@ import {
 	createCommitResolver,
 	settlementCommitShas,
 } from "../git-commit-aliases";
-import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	lt,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { personalWorkFeedPredicate } from "./personal-feed";
@@ -91,12 +102,16 @@ export async function listOrgWorkAttempts(
 		runtimeStates?: WorkAttemptRuntimeState[];
 		outcomes?: WorkAttemptOutcome[];
 		executorType?: "human" | "tedi" | "external_agent";
+		/** Only attempts whose lease is live at this time, by isWorkAttemptLive. */
+		liveAt?: string;
 		cursor?: WorkFactoryProjectionCursor;
 		limit?: number;
 	},
 ): Promise<ProjectionPage<WorkAttemptProjectionRow>> {
 	const limit = pageLimit(params.limit);
-	const states = params.runtimeStates;
+	const states = params.liveAt
+		? [...ACTIVE_ATTEMPT_STATES]
+		: params.runtimeStates;
 	// Bound values cannot match SQLite's partial index for active attempts.
 	const allActive =
 		states?.length === ACTIVE_ATTEMPT_STATES.length &&
@@ -138,6 +153,12 @@ export async function listOrgWorkAttempts(
 					? eq(workAttempts.workItemId, params.workItemId)
 					: undefined,
 				stateFilter,
+				params.liveAt
+					? and(
+							isNull(workAttempts.outcome),
+							gt(workAttempts.expiresAt, params.liveAt),
+						)
+					: undefined,
 				params.outcomes?.length
 					? // bound-params: API contract limits outcomes to 4 values.
 						inArray(workAttempts.outcome, params.outcomes)

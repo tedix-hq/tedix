@@ -1000,8 +1000,8 @@ export function applyDemoPack(
 		},
 		laneState: null,
 	}));
-	h["workItems/listAttemptProjection"] = () => ({
-		data: results,
+	h["workItems/listAttemptProjection"] = (input?: { live?: boolean }) => ({
+		data: input?.live ? [] : results,
 		nextCursor: null,
 		hasMore: false,
 		observedAt: stamp(),

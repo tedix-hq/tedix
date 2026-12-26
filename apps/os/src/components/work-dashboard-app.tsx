@@ -15,6 +15,7 @@ import {
 	workItemsReadinessQueryOptions,
 } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import { runningWorkQueryOptions } from "@/lib/running-work";
 import { formatDateTime } from "@/lib/time";
 import {
 	agentName,
@@ -57,7 +58,6 @@ const OPEN_STAGES = [
 	"executing",
 	"monitoring",
 ] as const;
-const LIVE_STATES = ["queued", "running", "waiting", "retrying"] as const;
 const EPIC_LIMIT = 8;
 
 /**
@@ -145,15 +145,7 @@ export function WorkDashboardApp({
 	});
 	const ungroupedCount = ungrouped.data?.pagination.total;
 	const running = useQuery({
-		...osQuery.workItems.listAttemptProjection.queryOptions({
-			input: {
-				projectId,
-				includeLaneState: false,
-				runtimeStates: [...LIVE_STATES],
-				limit: 100,
-			},
-		}),
-		...poll,
+		...runningWorkQueryOptions(projectId),
 	});
 	const recent = useQuery({
 		...osQuery.workItems.listAttemptProjection.queryOptions({

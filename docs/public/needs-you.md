@@ -40,6 +40,11 @@ Select a count to open the matching tasks. The bar shows all accepted tasks by
 state. Choose a project to narrow the counts and the lists together, or
 refresh them at any time.
 
+**Running** counts only tasks an agent is working on now. When an agent stops
+reporting, its task leaves the list within a few minutes. **Home**, **Overview**
+and **Updates** show the same number. **Running now** in **Updates** also shows
+who is working, for how long, and the last thing they did.
+
 A **+** after a number means there may be more than Tedix could count.
 **Unavailable** means the count could not be read; it does not mean zero.
 

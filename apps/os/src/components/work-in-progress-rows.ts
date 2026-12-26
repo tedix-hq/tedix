@@ -134,7 +134,6 @@ export type InProgressRow = {
 	interactionId?: string;
 };
 
-const RUNNING = new Set(["running", "retrying"]);
 const STUCK = new Set(["held", "stalled", "conflict"]);
 
 function isViewer(actor: WorkMapActor, viewerId: string | undefined) {
@@ -168,22 +167,33 @@ function queuedReason(item: WorkMapItem, blocked: WorkMapSignal | undefined) {
 
 /**
  * Sorts accepted Work into Working, Waiting for you, Ready, Queued and Stuck.
- * Proposed work is left to Needs you. A stuck reason wins over a running
- * Attempt: an agent that stopped reporting is not working.
+ * Proposed work is left to Needs you. Work is running exactly when it is in
+ * `running`, the list Home and Updates count: an agent that stopped reporting
+ * is not in it, and one that still reports is working even while a question
+ * is open.
  */
 export function inProgressRows(
 	map: Pick<WorkMap, "items">,
 	viewerId: string | undefined,
+	running: ReadonlySet<string>,
 	readiness?: QueuedReadiness,
 ): InProgressRow[] {
 	return map.items
-		.filter((item) => item.disposition === "accepted")
+		.filter((item) => item.disposition === "accepted" || running.has(item.id))
 		.map((item): InProgressRow => {
 			const base = {
 				id: item.id,
 				title: item.title,
 				executor: item.executor,
 			};
+			if (running.has(item.id))
+				return {
+					...base,
+					group: "working",
+					reason: null,
+					since: item.lastEventAt,
+					actor: null,
+				};
 			const mine = item.signals.find(
 				(signal) =>
 					signal.kind === "waiting_on_person" &&
@@ -210,14 +220,6 @@ export function inProgressRows(
 					since: stuck.since,
 					actor: stuck.actor,
 					interactionId: stuck.interactionId,
-				};
-			if (item.attemptState && RUNNING.has(item.attemptState))
-				return {
-					...base,
-					group: "working",
-					reason: null,
-					since: item.lastEventAt,
-					actor: null,
 				};
 			const blocked = item.signals.find((signal) => signal.kind === "blocked");
 			const check = readiness?.get(item.id);

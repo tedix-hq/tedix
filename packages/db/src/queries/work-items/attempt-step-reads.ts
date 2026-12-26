@@ -203,6 +203,30 @@ export async function listWorkAttemptSteps(
 	};
 }
 
+/** The newest step of each Attempt; pass one bounded page of ids. */
+export function newestWorkAttemptSteps(
+	db: DbQueryClient,
+	orgId: string,
+	attemptIds: string[],
+) {
+	return db
+		.select({
+			stepAttemptId: workAttemptSteps.attemptId,
+			stepAt: workAttemptSteps.at,
+			stepKind: workAttemptSteps.kind,
+			stepText: workAttemptSteps.text,
+		})
+		.from(workAttemptSteps)
+		.where(
+			and(
+				eq(workAttemptSteps.orgId, orgId),
+				// One index seek per Attempt; a long run has thousands of steps.
+				// bound-params: one page of at most 100 Attempts.
+				sql`(${workAttemptSteps.attemptId}, ${workAttemptSteps.seq}) IN (SELECT ${workAttempts.id}, (SELECT max(newest.seq) FROM work_attempt_steps newest WHERE newest.attempt_id = ${workAttempts.id}) FROM ${workAttempts} WHERE ${anyIds(workAttempts.id, attemptIds)})`,
+			),
+		);
+}
+
 /**
  * Runs in progress in an organization, newest first: each Attempt that is
  * live by {@link isWorkAttemptLive} with its Work Item and its newest step.
@@ -293,28 +317,11 @@ export async function listLiveWorkRuns(
 					),
 				),
 			),
-		db
-			.select({
-				stepAttemptId: workAttemptSteps.attemptId,
-				stepAt: workAttemptSteps.at,
-				stepKind: workAttemptSteps.kind,
-				stepText: workAttemptSteps.text,
-			})
-			.from(workAttemptSteps)
-			.where(
-				and(
-					eq(workAttemptSteps.orgId, params.orgId),
-					// bound-params: at most 50 Attempts, the limit of the read above.
-					anyIds(
-						workAttemptSteps.attemptId,
-						attempts.map((attempt) => attempt.attemptId),
-					),
-					eq(
-						workAttemptSteps.seq,
-						sql`(SELECT max(newest.seq) FROM work_attempt_steps newest WHERE newest.attempt_id = ${workAttemptSteps.attemptId})`,
-					),
-				),
-			),
+		newestWorkAttemptSteps(
+			db,
+			params.orgId,
+			attempts.map((attempt) => attempt.attemptId),
+		),
 	]);
 	const byId = new Map(items.map((item) => [item.id, item]));
 	const lastStep = new Map(steps.map((step) => [step.stepAttemptId, step]));

@@ -29,6 +29,7 @@ import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/re
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { authOs } from "./work-authorization";
+import { newestWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";
 import { readLaneStates } from "@tedix/db/queries/work-items/lane-state";
 
 const DAY_MS = 86_400_000;
@@ -109,10 +110,17 @@ export function boundAttemptProjectionSummary(
 export const listAttemptProjectionProcedure =
 	projectionOs.listAttemptProjection.handler(async ({ input, context }) => {
 		const orgId = requireOrgId(context);
+		const now = new Date().toISOString();
 		const page = await listOrgWorkAttempts(context.db, {
 			orgId,
 			excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
-			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
+			// What runs now is a count of the organization's Work, the same for
+			// every member; the other reads feed a person's own updates.
+			viewerUserId:
+				!input.live && context.authType === "user"
+					? context.user?.sub
+					: undefined,
+			liveAt: input.live ? now : undefined,
 			projectId: input.projectId,
 			workItemId: input.workItemId,
 			runtimeStates: input.runtimeStates?.map((state) =>
@@ -123,7 +131,29 @@ export const listAttemptProjectionProcedure =
 			cursor: input.cursor,
 			limit: input.limit,
 		});
-		const now = new Date().toISOString();
+		const lastSteps = input.live
+			? new Map(
+					(page.data.length
+						? await newestWorkAttemptSteps(
+								context.db,
+								orgId,
+								page.data.map((row) => row.attempt.id),
+							)
+						: []
+					).map((step) => [step.stepAttemptId, step]),
+				)
+			: undefined;
+		const lastStepOf = (attemptId: string) => {
+			const step = lastSteps?.get(attemptId);
+			return step
+				? {
+						at: step.stepAt,
+						kind: step.stepKind,
+						// Commands and tool names are for the run page, not a glance.
+						text: step.stepKind === "message" ? step.stepText : null,
+					}
+				: null;
+		};
 		const laneStates =
 			input.includeLaneState === false
 				? undefined
@@ -150,6 +180,7 @@ export const listAttemptProjectionProcedure =
 						: row.attempt.metadata.lane === true
 							? (laneStates?.get(row.attempt.id) ?? null)
 							: null,
+				...(lastSteps ? { lastStep: lastStepOf(row.attempt.id) } : {}),
 			})),
 		};
 	});

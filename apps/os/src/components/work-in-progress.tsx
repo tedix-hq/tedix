@@ -37,7 +37,9 @@ import {
 	type ProgressView,
 	type WorkHomeSearch,
 } from "@/lib/work-home-search";
+import { type RunningWorkRow, useRunningWork } from "@/lib/running-work";
 import { relativeTime } from "@/lib/time";
+import { sessionHarness } from "@/lib/work-actor";
 import {
 	agentName,
 	inProgressRows,
@@ -111,8 +113,10 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 		meta: LIVE_QUERY_META,
 	});
 	const viewer = useQuery(userProfileQueryOptions());
+	const running = useRunningWork(search.project ? [search.project] : undefined);
+	const runningIds = new Set(running.rows.map((row) => row.workItem.id));
 	const queuedIds = query.data
-		? inProgressRows(query.data, viewer.data?.id)
+		? inProgressRows(query.data, viewer.data?.id, runningIds)
 				.filter((row) => row.group === "queued")
 				.map((row) => row.id)
 				.sort()
@@ -134,9 +138,21 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 		for (const { workItem, readiness: value } of check.data?.data ?? [])
 			readiness.set(workItem.id, value);
 	});
-	const allRows = query.data
-		? inProgressRows(query.data, viewer.data?.id, readiness)
-		: undefined;
+	const mapped =
+		query.data && running.ready
+			? inProgressRows(query.data, viewer.data?.id, runningIds, readiness)
+			: undefined;
+	const mappedIds = new Set(mapped?.map((row) => row.id));
+	const allRows = mapped && [
+		...mapped,
+		// The map holds the newest open tasks only. Without a filter that the
+		// running list cannot apply, a run outside it still counts.
+		...(search.group || titleContains
+			? []
+			: running.rows
+					.filter((row) => !mappedIds.has(row.workItem.id))
+					.map(runningRow)),
+	];
 	const rows = stuckText
 		? allRows?.filter(
 				(row) =>
@@ -148,10 +164,28 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 	const refetch = () =>
 		Promise.all([
 			query.refetch(),
+			running.refetch(),
 			viewer.data ? undefined : viewer.refetch(),
 			...checks.map((check) => check.refetch()),
 		]);
-	return { query, viewer, rows, scoped, refetch };
+	return { query, viewer, running, rows, scoped, refetch };
+}
+
+/** A running task the Work map left out. */
+function runningRow({ workItem, attempt }: RunningWorkRow): InProgressRow {
+	return {
+		id: workItem.id,
+		title: workItem.title,
+		group: "working",
+		reason: null,
+		executor:
+			sessionHarness(
+				attempt.metadata.agentHarness,
+				attempt.externalSessionKey,
+			) ?? attempt.executorType,
+		since: attempt.heartbeatAt,
+		actor: null,
+	};
 }
 
 function GroupTable({
@@ -263,7 +297,8 @@ export function WorkInProgress({
 	/** The Work page's segmented filter, first in the one toolbar. */
 	toolbarLead?: ReactNode;
 }) {
-	const { query, scoped } = progress;
+	const { query, running, scoped } = progress;
+	const error = query.error ?? running.error;
 	const groups = show
 		? GROUPS.filter((group) => PROGRESS_VIEW_GROUPS[show].includes(group.id))
 		: GROUPS;
@@ -275,12 +310,12 @@ export function WorkInProgress({
 	return (
 		<ListLayout filters={toolbarLead}>
 			{!rows ? (
-				query.isError ? (
+				error ? (
 					<WorkReadFailure
 						title="Work in progress could not be loaded"
-						error={query.error}
-						onRetry={() => query.refetch()}
-						retrying={query.isFetching}
+						error={error}
+						onRetry={() => Promise.all([query.refetch(), running.refetch()])}
+						retrying={query.isFetching || running.fetching}
 					/>
 				) : (
 					<WorkListSkeleton rows={6} label="Loading work in progress" />

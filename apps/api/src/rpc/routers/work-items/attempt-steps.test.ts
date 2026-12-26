@@ -18,6 +18,7 @@ import {
 	listEventsProcedure,
 	listEvidenceProcedure,
 } from "./work-item-evidence";
+import { listAttemptProjectionProcedure } from "./factory-projections";
 import { getReadinessProcedure } from "./work-item-readiness";
 import {
 	appendAttemptStepsProcedure,
@@ -731,6 +732,26 @@ describe("run log and steering", () => {
 			"UPDATE work_attempt_steps SET text = 'divergent' WHERE seq = 101",
 		);
 		await expect(copy(100)).rejects.toThrow("differ from the core page");
+	});
+
+	it("lists a live run with its last step for every member, without the command", async () => {
+		const { sql, person } = await fixture();
+		await sql.exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner' WHERE id='${work}';
+			INSERT INTO work_attempt_steps(id,org_id,work_item_id,attempt_id,seq,at,kind,text) VALUES
+				('s1','${org}','${work}','${attempt}',1,1000,'message','Reading the brief.'),
+				('s2','${org}','${work}','${attempt}',2,2000,'command','cat private.txt');`);
+		const member = { ...person("member-subject"), env: {} } as BaseContext;
+		const live = await call(listAttemptProjectionProcedure, member, {
+			live: true,
+			includeLaneState: false,
+			limit: 100,
+		});
+		expect(live.data).toMatchObject([
+			{
+				workItem: { id: work },
+				lastStep: { at: 2000, kind: "command", text: null },
+			},
+		]);
 	});
 
 	it("keeps another organization out of the log and the controls", async () => {
