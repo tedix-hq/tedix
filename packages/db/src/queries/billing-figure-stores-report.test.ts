@@ -69,6 +69,24 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		cursor = page.nextCursor ?? undefined;
 	} while (cursor);
 	expect(listLogStoreNames(db)).toEqual(["LOGS_DB"]);
+	const scan = (size: number) =>
+		readBillingFigureLogs(db, "LOGS_DB", {
+			deadline: Date.now() + 15000,
+			cursor: `kernel_runtime_events|0|${size}`,
+		});
+	await expect(scan(-1)).rejects.toThrow(
+		"Invalid billing figure report cursor",
+	);
+	const empty = await scan(32000);
+	sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2001)
+		INSERT INTO kernel_runtime_events(rowid,id,organization_id,conversation_id,kind,delta,created_at)
+		SELECT i, 'event-' || i, 'org_a', 'chat_a', 'message.delta',
+			CASE WHEN i IN (2000,2001) THEN 'get_org_usage' ELSE 'other' END, '2026-01-02' FROM n`);
+	const bounded = await scan(32000);
+	expect(bounded.read).toBe(empty.read + 2);
+	expect(
+		bounded.rows.find((row) => row.table === "kernel_runtime_events")?.rows,
+	).toBe(2);
 	// One row at a time at first, so the pages have to join without a gap.
 	const logs = await readBillingFigureLogs(db, "LOGS_DB", {
 		deadline: Date.now() + 15_000,

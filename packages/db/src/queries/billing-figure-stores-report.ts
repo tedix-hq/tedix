@@ -592,6 +592,14 @@ export async function readBillingFigureLogs(
 	if (at < 0) throw new Error("Unknown billing figure report cursor");
 	let from = Number(after ?? 0);
 	let size = Number(rows ?? LOG_ROWS.first);
+	// SQLite treats a negative LIMIT as unlimited and zero as an empty table.
+	if (
+		!Number.isSafeInteger(size) ||
+		size < LOG_ROWS.least ||
+		!Number.isSafeInteger(from) ||
+		from < 0
+	)
+		throw new Error("Invalid billing figure report cursor");
 	const chats: QuotingChat[] = [];
 	const events: QuotingEvents[] = [];
 	const totals = new Map<string, BillingFigureStoreRow>();
@@ -607,6 +615,12 @@ export async function readBillingFigureLogs(
 	while (at < LOG_TABLES.length) {
 		if (input.deadline - Date.now() < COUNT_BUDGET_MS) return page(here());
 		const table = LOG_TABLES[at]!;
+		// Large kernel payloads took about 20s per 75k rows. A fast stretch
+		// of small events must not grow the next read to 32k large events.
+		size = Math.min(
+			size,
+			table === kernelRuntimeEvents ? LOG_ROWS.first : LOG_ROWS.most,
+		);
 		const tableName = getTableName(table);
 		const total = totals.get(tableName) ?? {
 			store: binding,
