@@ -65,6 +65,9 @@ const CLAUDE_EXPORT_HELP =
 /** Keeps the touch height of a link without pushing wrapped lines apart. */
 const INLINE_LINK = "max-sm:-my-3 coarse:-my-3";
 
+/** Conversations read and looked up while an earlier one is being saved. */
+const IMPORT_READ_AHEAD = 4;
+
 /** The file's content cannot be imported, however often it is read. */
 class UnreadableExport extends Error {}
 
@@ -261,21 +264,29 @@ export function ChatImportApp({
 		});
 	}
 
-	async function importRow(
+	/** Reads one conversation and looks up its earlier import. Saves nothing. */
+	async function prepareRow(
 		file: Blob,
 		row: ChatExportRow,
+	): Promise<ChatImportPreview> {
+		const kept = unfinished.current.get(row.start);
+		if (kept) return kept;
+		const result = await readExport(
+			{ file, range: row },
+			new AbortController().signal,
+		);
+		if (!("transcripts" in result))
+			throw new Error("The conversation could not be read.");
+		return previewChatImport(result.transcripts, result.oneChat);
+	}
+
+	async function importRow(
+		row: ChatExportRow,
+		prepared: Promise<ChatImportPreview>,
 	): Promise<ChatImportOutcome> {
-		let next = unfinished.current.get(row.start);
+		let next: ChatImportPreview | undefined;
 		try {
-			if (!next) {
-				const result = await readExport(
-					{ file, range: row },
-					new AbortController().signal,
-				);
-				if (!("transcripts" in result))
-					throw new Error("The conversation could not be read.");
-				next = await previewChatImport(result.transcripts, result.oneChat);
-			}
+			next = await prepared;
 			const saved = await saveChosenConversation(next);
 			unfinished.current.delete(row.start);
 			return saved;
@@ -309,12 +320,23 @@ export function ChatImportApp({
 		let stopped: ChatImportBatch["stopped"];
 		let failedInARow = 0;
 		// Oldest first, so the chat list ends up in the order of the export.
-		for (const row of rows.toReversed()) {
+		// They are saved one after the other. Reading and looking up the next few
+		// meanwhile takes about half the wait away without changing that order.
+		const queue = rows.toReversed();
+		const prepared = new Map<number, Promise<ChatImportPreview>>();
+		for (const [index, row] of queue.entries()) {
 			if (stopBatch.current) {
 				stopped = "person";
 				break;
 			}
-			const outcome = await importRow(chatExport.file, row);
+			for (const ahead of queue.slice(index, index + IMPORT_READ_AHEAD)) {
+				if (prepared.has(ahead.start)) continue;
+				const reading = prepareRow(chatExport.file, ahead);
+				reading.catch(() => {});
+				prepared.set(ahead.start, reading);
+			}
+			const outcome = await importRow(row, prepared.get(row.start)!);
+			prepared.delete(row.start);
 			const failed = outcome.status === "failed" && !outcome.final;
 			// Without a connection every further conversation would fail at once.
 			if (failed && !navigator.onLine) {
