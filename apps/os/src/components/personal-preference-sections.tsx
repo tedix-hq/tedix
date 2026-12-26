@@ -81,7 +81,10 @@ const TIMEZONE_OPTIONS = [
 	"Asia/Singapore",
 	"Australia/Sydney",
 	"UTC",
-].map((value) => ({ value, label: value }));
+].map((value) => ({
+	value,
+	label: value.split("/").at(-1)?.replaceAll("_", " ") ?? value,
+}));
 
 type PreferenceSectionProps = {
 	draft: OsUserPreferences;
@@ -219,7 +222,7 @@ export function RegionalPreferencesSection({
 				</SettingsRow>
 				<SettingsRow
 					title="Time zone"
-					description="Used for times. Calendar dates stay the same."
+					description="Controls how you see times in Tedix."
 				>
 					<RegionalSelect
 						label="Time zone"
