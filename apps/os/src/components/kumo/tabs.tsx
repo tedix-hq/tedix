@@ -43,6 +43,29 @@ function KumoTabs({
 			?.querySelector('[role="tablist"]')
 			?.setAttribute("aria-label", ariaLabel);
 	}, [ariaLabel]);
+	// Counts can arrive after Kumo reveals the selected tab. Recheck on
+	// layout changes only so the arrows can still scroll away from it.
+	useLayoutEffect(() => {
+		const list =
+			groupRef.current?.querySelector<HTMLElement>('[role="tablist"]');
+		if (!list || variant !== "underline") return;
+		const observer = new ResizeObserver(() => {
+			if (list.scrollWidth <= list.clientWidth) return;
+			const tab = list.querySelector('[role="tab"][aria-selected="true"]');
+			if (!tab) return;
+			const rail = list.getBoundingClientRect();
+			const active = tab.getBoundingClientRect();
+			const inset = parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0;
+			const left = active.left - rail.left - inset;
+			const right = active.right - rail.right + inset;
+			if (left < 0 || right > 0)
+				list.scrollBy({ left: left < 0 ? left : right, behavior: "instant" });
+		});
+		observer.observe(list);
+		for (const tab of list.querySelectorAll('[role="tab"]'))
+			observer.observe(tab);
+		return () => observer.disconnect();
+	}, [variant, props.value, tabs?.length]);
 	// Same direction handling as Kumo's own overflow controls: in RTL,
 	// scrollLeft runs negative toward the end.
 	const scroll = (direction: -1 | 1) => {
