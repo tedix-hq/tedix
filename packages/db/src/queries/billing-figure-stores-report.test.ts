@@ -8,6 +8,7 @@ import { LOGS_DB_TABLES } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
+import { withholdQuotingEvents } from "./billing-figure-withholding";
 import {
 	listLogStoreNames,
 	readBillingFigureLogs,
@@ -98,4 +99,26 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 	expect(rows).toContainEqual(
 		expect.objectContaining({ store: "core", table: "organizations", rows: 0 }),
 	);
+
+	// What the count found can be taken out by id, and the original stays.
+	expect(logs.events).toEqual([
+		{ table: "tedi_runtime_events", ids: ["quoted"] },
+	]);
+	for (const { table, ids } of logs.events)
+		await withholdQuotingEvents(db, "LOGS_DB", table, ids, now);
+	const again = await readBillingFigureLogs(db, "LOGS_DB", {
+		deadline: Date.now() + 15_000,
+	});
+	expect(again.events).toEqual([]);
+	expect(
+		sqlite
+			.prepare("SELECT payload FROM tedi_runtime_events WHERE id = 'quoted'")
+			.get(),
+	).toEqual({
+		payload: '{"result":"get_org_usage returned [see /usage]"}',
+	});
+	const [kept] = (await pg.db.all(
+		sql`SELECT record::text AS record FROM withheld_records WHERE source = 'LOGS_DB:tedi_runtime_events'`,
+	)) as Array<{ record: string }>;
+	expect(kept?.record).toContain("4177 credits");
 }, 120_000);

@@ -21,6 +21,7 @@ import {
 	type FigureScan,
 	scanConversationSlice,
 	withholdConversationFigures,
+	withholdQuotingRows,
 } from "./withheld-billing-figures";
 class AdmittedPiHarness extends PiHarness {
 	constructor(
@@ -78,9 +79,16 @@ export abstract class PiAgent<
 	Env extends Cloudflare.Env,
 	State,
 > extends PiFacetAdmission<Env, State> {
-	/** Read-only operator RPC; see `billing-read-counts.ts`. */
-	billingReadCounts(from?: BillingReadPosition) {
-		return countBillingReads(this.ctx.storage, from);
+	/** Operator RPC; see `billing-read-counts.ts`. */
+	billingReadCounts(from?: BillingReadPosition, withhold = false) {
+		const { storage } = this.ctx;
+		return countBillingReads(
+			storage,
+			from,
+			withhold
+				? (table, keys) => withholdQuotingRows(storage, table, keys)
+				: undefined,
+		);
 	}
 	protected readonly piRegistry: Registry = createRegistry();
 	private projectionReady?: PiApplicationProjection;

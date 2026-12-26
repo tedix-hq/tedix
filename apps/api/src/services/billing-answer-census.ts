@@ -1,7 +1,8 @@
 /**
  * Counts saved rows that name a billing read, or quote its answer, in every
  * store there is (Work bb615848). It takes hours of small pages, so a job runs
- * it and `billing_figure_stores` reports the totals. Counts only.
+ * it and `billing_figure_stores` reports the totals. Counts only. Until the
+ * closing count, agent events and chats that quote an answer lose it on the way.
  *
  * Each kind of store is a track with its own place, so a slow or failing one
  * holds up no other.
@@ -77,13 +78,17 @@ async function readPage(
 				now: new Date(state.startedAt),
 			},
 			name,
-			state.chats.map((chat) => {
-				const at = chat.indexOf("|");
-				return {
-					tediId: chat.slice(0, at),
-					conversationId: chat.slice(at + 1),
-				};
-			}),
+			{
+				// The closing count changes nothing: it says what is left.
+				withhold: !state.closing,
+				chats: state.chats.map((chat) => {
+					const at = chat.indexOf("|");
+					return {
+						tediId: chat.slice(0, at),
+						conversationId: chat.slice(at + 1),
+					};
+				}),
+			},
 		);
 		state.tracks[name] = {
 			cursor: page.nextCursor,

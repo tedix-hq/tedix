@@ -8,6 +8,7 @@
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	callsBillingRead,
 	holdsBillingFigure,
@@ -1247,6 +1248,54 @@ export async function withholdHomeEvents(
 	if (!options.countOnly)
 		await applyChanges(db, store, KERNEL_EVENTS, changes, options.now);
 	return changes.length;
+}
+
+/**
+ * These events without the billing answers they quote, whoever wrote them: the
+ * count of every store found them outside the runs that read figures.
+ */
+export async function withholdQuotingEvents(
+	db: DbQueryClient,
+	storeName: string,
+	table: string,
+	ids: string[],
+	now: Date,
+): Promise<void> {
+	const store = eventStores(db).find(({ name }) => name === storeName);
+	if (!store || (table !== TEDI_EVENTS && table !== KERNEL_EVENTS))
+		throw new Error("Unknown event table");
+	const tedi = tediEvents(store);
+	const kernel = kernelEvents(store);
+	const rows =
+		table === TEDI_EVENTS
+			? await store.db
+					.select()
+					.from(tedi)
+					.where(oneOf(store, tedi.id, ids))
+			: await store.db
+					.select(KERNEL_COLUMNS(kernel))
+					.from(kernel)
+					.where(oneOf(store, kernel.id, ids));
+	const changes = rows.flatMap((row) => {
+		const event = row as typeof row & EventText;
+		const next: EventAnswer = {
+			payload: withoutQuotedAnswers(event.payload),
+			delta: withoutQuotedAnswers(event.delta),
+			runtimeMetadata: withoutQuotedAnswers(event.runtimeMetadata),
+		};
+		return next.payload === event.payload &&
+			next.delta === event.delta &&
+			next.runtimeMetadata === event.runtimeMetadata
+			? []
+			: [
+					eventChange(
+						event,
+						next,
+						"tediId" in row ? (row.tediId as string) : null,
+					),
+				];
+	});
+	await applyChanges(db, store, table, changes, now);
 }
 
 /** Original replies of one conversation, for the agent runtime's own copies. */

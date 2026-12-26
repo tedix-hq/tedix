@@ -3,7 +3,11 @@ import { env } from "cloudflare:workers";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { WITHHELD_ANSWER } from "@tedix/api-contract/utils/withheld-billing";
 import { expect, it } from "vite-plus/test";
-import { withholdParentCopies } from "../../src/withheld-billing-figures";
+import { countBillingReads } from "@tedix/api-contract/utils/billing-read-counts";
+import {
+	withholdParentCopies,
+	withholdQuotingRows,
+} from "../../src/withheld-billing-figures";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 
 const bindings = env as unknown as {
@@ -277,4 +281,79 @@ it("withholds replies waiting for the daily log and keeps the rest", async () =>
 			{ content: "Shipped 12 fixes" },
 		]);
 	});
+});
+
+it("takes an answer someone quoted out of a chat that read no figures", async () => {
+	const agent = await fixture(crypto.randomUUID());
+	await agent.turn("quote");
+	const { before, after, kept, left } = await runInDurableObject(
+		agent,
+		(_agent, state) => {
+			const { storage } = state;
+			const [{ id, record }] = storage.sql
+				.exec<{ id: number; record: string }>(
+					"SELECT id, record FROM pi_entries ORDER BY id",
+				)
+				.toArray()
+				.filter(({ record }) => record.includes('"role":"assistant"')) as [
+				{ id: number; record: string },
+			];
+			const entry = JSON.parse(record) as Stored;
+			const message = entry.model!.find(({ role }) => role === "assistant")!;
+			message.content = [
+				{
+					type: "text",
+					text: "They wrote: get_org_usage returned 4177 credits.",
+					textSignature: "signed",
+				} as Part,
+				{ type: "toolCall", name: "list_projects" },
+			];
+			const saved = JSON.stringify(entry);
+			storage.sql.exec(
+				"UPDATE pi_entries SET record = ? WHERE id = ?",
+				saved,
+				id,
+			);
+			const quoting = () =>
+				countBillingReads(storage).counts.reduce(
+					(total, count) => total + count.quoting,
+					0,
+				);
+			const before = quoting();
+			countBillingReads(storage, undefined, (table, keys) =>
+				withholdQuotingRows(storage, table, keys),
+			);
+			return {
+				before,
+				left: quoting(),
+				after: JSON.parse(
+					storage.sql
+						.exec<{ record: string }>(
+							"SELECT record FROM pi_entries WHERE id = ?",
+							id,
+						)
+						.one().record,
+				) as Stored,
+				kept:
+					storage.sql
+						.exec<{ record: string }>(
+							"SELECT record FROM withheld_records WHERE source = 'pi_entries' AND source_key = ?",
+							String(id),
+						)
+						.one().record === saved,
+			};
+		},
+	);
+	expect(before).toBeGreaterThan(0);
+	expect(left).toBe(0);
+	expect(kept).toBe(true);
+	expect(
+		after.model!.find(({ role }) => role === "assistant")!.content,
+	).toEqual([
+		{
+			type: "text",
+			text: "They wrote: get_org_usage returned [see /usage].",
+		},
+		{ type: "toolCall", name: "list_projects" },
+	]);
 });

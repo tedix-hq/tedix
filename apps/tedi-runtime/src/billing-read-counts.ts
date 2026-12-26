@@ -57,6 +57,8 @@ const Input = z.discriminatedUnion("store", [
 				}),
 			)
 			.max(100),
+		/** Also take the quoted answers out; the originals stay in the chat. */
+		withhold: z.boolean().default(false),
 		from: From.optional(),
 	}),
 ]);
@@ -100,6 +102,7 @@ export async function countChatBillingReads(
 	host: Pick<AgentTediDO, "state" | "subAgent" | "hasSubAgent">,
 	conversationId: string,
 	from?: BillingReadPosition,
+	withhold = false,
 ): Promise<BillingReadSlice> {
 	const name = sessionKeyFromTediConversationId({
 		conversationId,
@@ -108,7 +111,7 @@ export async function countChatBillingReads(
 	if (!host.hasSubAgent("ConversationFacet", name)) return { counts: [] };
 	const facet = await host.subAgent(ConversationFacet, name);
 	using _facet = releaseOnExit(facet);
-	return facet.billingReadCounts(from);
+	return facet.billingReadCounts(from, withhold);
 }
 
 function countPage(
@@ -121,7 +124,7 @@ function countPage(
 				env.TEDI_AGENT,
 				env,
 				chat.agentName,
-			).chatBillingReadCounts(chat.conversationId, from),
+			).chatBillingReadCounts(chat.conversationId, from, input.withhold),
 		);
 	if (input.store === "agents") {
 		const names = new Map(

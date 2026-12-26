@@ -13,7 +13,7 @@ it("goes on with other stores while one fails, and only then ends", async () => 
 	let broken = true;
 	const read: string[] = [];
 	vi.mocked(countBillingReadsPage).mockImplementation(
-		async ({ cursor }, track, chats) => {
+		async ({ cursor }, track, { chats }) => {
 			read.push(`${track}:${cursor ?? ""}`);
 			if (track === "broken" && broken) throw new Error("busy");
 			return {

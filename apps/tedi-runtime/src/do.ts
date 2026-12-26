@@ -205,8 +205,12 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	billingReadCounts(from?: BillingReadPosition) {
 		return countAgentBillingReads(this.ctx, from);
 	}
-	chatBillingReadCounts(conversationId: string, from?: BillingReadPosition) {
-		return countChatBillingReads(this, conversationId, from);
+	chatBillingReadCounts(
+		conversationId: string,
+		from?: BillingReadPosition,
+		withhold?: boolean,
+	) {
+		return countChatBillingReads(this, conversationId, from, withhold);
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
 	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {

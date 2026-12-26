@@ -71,9 +71,9 @@ export function tableNames(sql: CountedSql) {
 		.map((row) => String(row.name));
 }
 
-const KEY_VALUE = "key-value records";
+export const KEY_VALUE = "key-value records";
 const NAMED = new RegExp(BILLING_FIGURE_TOOLS.join("|"));
-const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+export const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** The rows of a table behind `after`, each with the key to go on from. */
 function* tableRows(
@@ -120,6 +120,8 @@ function* keyValueRows(
 export function countBillingReads(
 	{ sql, kv }: CountedStorage,
 	from?: BillingReadPosition,
+	/** Gets the rows of a table that quote an answer, once it was read. */
+	withhold?: (table: string, keys: string[]) => void,
 ): BillingReadSlice {
 	const tables = tableNames(sql).filter((name) => name !== "withheld_records");
 	tables.push(KEY_VALUE);
@@ -141,6 +143,8 @@ export function countBillingReads(
 			quoting: 0,
 		};
 		counts.push(total);
+		const quoting: string[] = [];
+		let cut: string | undefined;
 		try {
 			for (const [key, values] of table === KEY_VALUE
 				? keyValueRows(kv, after)
@@ -159,13 +163,21 @@ export function countBillingReads(
 					const record: JsonValue = Object.fromEntries(
 						texts.map((text, column) => [`column${column}`, parsed(text)]),
 					);
-					if (withoutQuotedAnswers(record) !== record) total.quoting++;
+					if (withoutQuotedAnswers(record) !== record) {
+						total.quoting++;
+						quoting.push(key);
+					}
 				}
-				if (left <= 0) return slice({ table, after: key });
+				if (left <= 0) {
+					cut = key;
+					break;
+				}
 			}
 		} catch {
 			total.failed = true;
 		}
+		if (quoting.length) withhold?.(table, quoting);
+		if (cut !== undefined) return slice({ table, after: cut });
 	}
 	return slice();
 }

@@ -6,6 +6,10 @@
  * serves.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import {
+	KEY_VALUE,
+	quoted,
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	callsBillingRead,
@@ -374,6 +378,91 @@ function scanCopies(
 	return matched;
 }
 
+/**
+ * The cleaned value, where a changed part of a message loses its signature: it
+ * covers the exact text it was issued for, and a provider refuses another.
+ */
+function unsigned(before: JsonValue, after: JsonValue): JsonValue {
+	if (after === before || !after || typeof after !== "object") return after;
+	if (!before || typeof before !== "object") return after;
+	if (Array.isArray(after))
+		return Array.isArray(before) && before.length === after.length
+			? after.map((item, at) => unsigned(before[at]!, item))
+			: after;
+	if (after.type === "text" && typeof after.text === "string")
+		return { type: "text", text: after.text };
+	if (after.type === "thinking") return { type: "text", text: WITHHELD_ANSWER };
+	return Object.fromEntries(
+		Object.entries(after).map(([key, item]) => [
+			key,
+			unsigned((before as Record<string, JsonValue>)[key] ?? null, item),
+		]),
+	);
+}
+
+const withoutQuotes = (value: JsonValue) =>
+	unsigned(value, withoutQuotedAnswers(value));
+
+/** A saved column without quoted answers, in the form it was saved in. */
+function cleanColumn(saved: string): string {
+	if (/^\s*[[{]/.test(saved))
+		try {
+			const value = JSON.parse(saved) as JsonValue;
+			const next = withoutQuotes(value);
+			return next === value ? saved : JSON.stringify(next);
+		} catch {
+			// Not JSON after all: treat it as text.
+		}
+	return withoutQuotedAnswers(saved);
+}
+
+/**
+ * Takes quoted billing answers out of these rows of any table of a chat's
+ * store, whoever wrote them. Run it in the turn that found them.
+ */
+export function withholdQuotingRows(
+	storage: Storage,
+	table: string,
+	keys: readonly string[],
+): void {
+	storage.transactionSync(() => {
+		for (const key of keys) {
+			if (table === KEY_VALUE) {
+				const value = storage.kv.get<JsonValue>(key);
+				if (value === undefined) continue;
+				const next = withoutQuotes(value);
+				if (next === value) continue;
+				keepOriginal(storage, "kv", key, JSON.stringify(value));
+				storage.kv.put(key, next);
+				continue;
+			}
+			const [row] = storage.sql
+				.exec<Record<string, SqlStorageValue>>(
+					`SELECT * FROM ${quoted(table)} WHERE rowid = ?`,
+					Number(key),
+				)
+				.toArray();
+			const changed = Object.entries(row ?? {}).flatMap(([column, saved]) => {
+				if (typeof saved !== "string") return [];
+				const next = cleanColumn(saved);
+				return next === saved ? [] : [[column, next] as const];
+			});
+			if (!changed.length) continue;
+			keepOriginal(
+				storage,
+				table,
+				key,
+				table === "pi_entries" ? String(row!.record) : JSON.stringify(row),
+			);
+			storage.sql.exec(
+				`UPDATE ${quoted(table)} SET ${changed.map(([column]) => `${quoted(column)} = ?`).join(", ")} WHERE rowid = ?`,
+				...changed.map(([, next]) => next),
+				Number(key),
+			);
+		}
+	});
+}
+
 /** The kept start of a conversation, or the messages beside a summary. */
 function withheldCopy(value: unknown, read: ReadState): unknown {
 	const messages = (list: Message[], state: ReadState) =>
@@ -545,6 +634,7 @@ export function compareConversationOriginals(storage: Storage): KeptOriginals {
 			.toArray()) {
 			known.add(`${source}:${key}`);
 			add("conversation:originals");
+			if (source !== "kv" && source !== "pi_entries") continue;
 			const { record } = storage.sql
 				.exec<{ record: string }>(
 					"SELECT record FROM withheld_records WHERE source = ? AND source_key = ?",

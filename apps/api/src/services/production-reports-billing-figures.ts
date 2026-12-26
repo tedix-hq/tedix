@@ -1,4 +1,6 @@
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import {
 	listLogStoreNames,
@@ -10,6 +12,7 @@ import {
 	countBillingConversations,
 	countRuntimeRecords,
 	countWithheldRecords,
+	withholdQuotingEvents,
 } from "@tedix/db/queries/billing-figure-withholding";
 import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions/checkpoints";
 import type { LogArchiveSource } from "@tedix/db/utils/log-archive";
@@ -92,6 +95,7 @@ async function countArchivedObject(
 	object: ArchivedObject,
 ) {
 	let matched = 0;
+	let quoting = 0;
 	const runs = new Set<string>();
 	const page = await source.readPage<{ runId?: string | null }>({
 		table: object.table,
@@ -104,9 +108,10 @@ async function countArchivedObject(
 		const body = JSON.stringify(row);
 		if (!BILLING_FIGURE_TOOLS.some((tool) => body.includes(tool))) continue;
 		matched++;
+		if (withoutQuotedAnswers(row as JsonValue) !== row) quoting++;
 		if (row.runId) runs.add(row.runId);
 	}
-	return { matched, runs: runs.size };
+	return { matched, quoting, runs: runs.size };
 }
 
 async function readArchives(
@@ -139,12 +144,17 @@ async function readArchives(
 					table: object.table,
 					month: object.month,
 					rows: 0,
+					quoting: 0,
 					runs: 0,
 					unreadableObjects: 0,
 				};
 				totals.set(name, total);
 				try {
-					const { matched, runs } = await countArchivedObject(source, object);
+					const { matched, quoting, runs } = await countArchivedObject(
+						source,
+						object,
+					);
+					total.quoting = Number(total.quoting) + quoting;
 					total.rows = Number(total.rows) + matched;
 					total.runs = Number(total.runs) + runs;
 					read++;
@@ -178,10 +188,17 @@ async function readArchives(
 /** Chats one call of the agents' runtime looks up. */
 const CHATS_PER_CALL = 50;
 
+interface CountOptions {
+	/** Conversations whose events quote an answer. */
+	chats: readonly QuotingChat[];
+	/** Take the quoted answers out of agent events and chats on the way. */
+	withhold: boolean;
+}
+
 /** Saved chats that hold a quoted answer in the events already counted. */
 async function readChats(
 	input: ProductionReportRunInput,
-	chats: readonly QuotingChat[],
+	{ chats, withhold }: CountOptions,
 ): Promise<BillingReadsPage> {
 	const names = await readTediObjectNames(input.context.db);
 	const agents = new Map(
@@ -209,6 +226,7 @@ async function readChats(
 		{
 			store: "chats",
 			objects: batch,
+			withhold,
 			...(table && after !== undefined && { from: { table, after } }),
 		},
 	);
@@ -283,7 +301,7 @@ export const countTracks = (context: ProductionReportRunInput["context"]) => ({
 export async function countBillingReadsPage(
 	input: ProductionReportRunInput,
 	track: string,
-	chats: readonly QuotingChat[],
+	options: CountOptions,
 ): Promise<BillingReadsPage> {
 	const { db } = input.context;
 	if (track.startsWith(STORES_TRACK))
@@ -293,18 +311,23 @@ export async function countBillingReadsPage(
 	if (track === "sites") return countSites(input);
 	if (track === "graph") return countGraph(input);
 	if (track === "archive") return readArchives(input);
-	if (track === "chats") return readChats(input, chats);
-	const page = track.startsWith(LOGS_TRACK)
-		? await readBillingFigureLogs(db, track.slice(LOGS_TRACK.length), input)
-		: await readBillingFigureStores(db, input);
+	if (track === "chats") return readChats(input, options);
+	const store = track.startsWith(LOGS_TRACK)
+		? track.slice(LOGS_TRACK.length)
+		: "core";
+	const { events, ...page } =
+		store === "core"
+			? await readBillingFigureStores(db, input)
+			: await readBillingFigureLogs(db, store, input);
+	if (options.withhold)
+		for (const { table, ids } of events)
+			await withholdQuotingEvents(db, store, table, ids, new Date());
 	return {
 		...page,
 		rows: [
 			...page.rows,
 			{
-				store: track.startsWith(LOGS_TRACK)
-					? track.slice(LOGS_TRACK.length)
-					: "core",
+				store,
 				blocksRead: page.read,
 				failedBlocks: page.rows.reduce(
 					(total, row) => total + (row.counts ?? 0),

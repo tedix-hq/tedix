@@ -54,8 +54,15 @@ export interface QuotingChat {
 	conversationId: string;
 }
 
+/** Agent or Home events that quote an answer, for the clean-up. */
+export interface QuotingEvents {
+	table: string;
+	ids: string[];
+}
+
 export interface BillingFigureStorePage {
 	rows: BillingFigureStoreRow[];
+	events: QuotingEvents[];
 	/** Conversations to look up in the agents' own stores as well. */
 	chats: QuotingChat[];
 	/** Counts that finished, matches or not. */
@@ -127,6 +134,17 @@ function corePatterns(): SQL {
 	);
 }
 
+const EVENT_TABLES = new Set<string>([
+	getTableName(tediRuntimeEvents),
+	getTableName(kernelRuntimeEvents),
+]);
+
+/** These rows by id, when the table holds events. */
+const eventsOf = (table: string, rows: readonly JsonValue[]): QuotingEvents[] =>
+	rows.length && EVENT_TABLES.has(table)
+		? [{ table, ids: rows.map((row) => String((row as { id: string }).id)) }]
+		: [];
+
 /** The conversations of these events. */
 function chatsOf(events: readonly JsonValue[]): QuotingChat[] {
 	return events.flatMap((event) => {
@@ -187,11 +205,13 @@ async function countCoreTable(
 	);
 	const name = coreTableName({ schema, table });
 	const chats: QuotingChat[] = [];
+	const events: QuotingEvents[] = [];
 	const rows = matches.map(({ figures, ...row }) => {
 		const quoting = figures.filter(
 			(record) => withoutQuotedAnswers(record) !== record,
 		);
 		if (table === "tedi_runtime_events") chats.push(...chatsOf(quoting));
+		events.push(...eventsOf(name, quoting));
 		return {
 			store: "core",
 			table: name,
@@ -200,7 +220,7 @@ async function countCoreTable(
 			runs: columns.includes("run_id") ? row.runs : null,
 		};
 	});
-	return { rows, chats };
+	return { rows, chats, events };
 }
 
 const LOG_TABLES: readonly SQLiteTable[] = [
@@ -324,6 +344,7 @@ interface Resume {
 interface Counted {
 	rows: BillingFigureStoreRow[];
 	chats?: QuotingChat[];
+	events?: QuotingEvents[];
 	resume?: Resume;
 }
 
@@ -344,12 +365,14 @@ async function countBlocks(
 ): Promise<Counted> {
 	const rows: BillingFigureStoreRow[] = [];
 	const chats: QuotingChat[] = [];
+	const events: QuotingEvents[] = [];
 	let { at, size } = resume;
 	const budgetMs = deadline - Date.now();
 	for (;;) {
 		const left = deadline - Date.now();
 		const whole = left >= budgetMs * 0.9;
-		if (left < LEAST_BUDGET_MS) return { rows, chats, resume: { at, size } };
+		if (left < LEAST_BUDGET_MS)
+			return { rows, chats, events, resume: { at, size } };
 		const end = Math.min(at + size, range.to);
 		try {
 			const counted = await countCoreTable(
@@ -361,6 +384,7 @@ async function countBlocks(
 			);
 			rows.push(...counted.rows);
 			chats.push(...(counted.chats ?? []));
+			events.push(...(counted.events ?? []));
 			size = Math.min(size * 2, range.to - range.from);
 		} catch (error) {
 			if (!TOO_LARGE.has(errorCode(error) ?? "")) throw error;
@@ -368,7 +392,7 @@ async function countBlocks(
 				size = Math.ceil(size / 2);
 				continue;
 			}
-			if (!whole) return { rows, chats, resume: { at, size } };
+			if (!whole) return { rows, chats, events, resume: { at, size } };
 			rows.push({
 				store: "core",
 				table: coreTableName(table),
@@ -376,7 +400,7 @@ async function countBlocks(
 			});
 		}
 		at = end;
-		if (at >= range.to) return { rows, chats };
+		if (at >= range.to) return { rows, chats, events };
 	}
 }
 
@@ -472,6 +496,7 @@ export async function readBillingFigureStores(
 		block && size ? { at: Number(block), size: Number(size) } : undefined;
 	const rows: BillingFigureStoreRow[] = [];
 	const chats: QuotingChat[] = [];
+	const events: QuotingEvents[] = [];
 	let read = 0;
 	let at = start;
 	while (at < all.length && input.deadline - Date.now() > COUNT_BUDGET_MS) {
@@ -517,6 +542,7 @@ export async function readBillingFigureStores(
 		for (const result of results.slice(0, done + 1)) {
 			rows.push(...result.rows);
 			chats.push(...(result.chats ?? []));
+			events.push(...(result.events ?? []));
 		}
 		read += results
 			.slice(0, done)
@@ -527,11 +553,18 @@ export async function readBillingFigureStores(
 			return {
 				rows: merged(rows),
 				chats,
+				events,
 				read,
 				nextCursor: `${all[at]!.key}+${resume.at}+${resume.size}`,
 			};
 	}
-	return { rows: merged(rows), chats, read, nextCursor: all[at]?.key ?? null };
+	return {
+		rows: merged(rows),
+		chats,
+		events,
+		read,
+		nextCursor: all[at]?.key ?? null,
+	};
 }
 
 /** Log databases there are, by binding. */
@@ -560,11 +593,13 @@ export async function readBillingFigureLogs(
 	let from = Number(after ?? 0);
 	let size = Number(rows ?? LOG_ROWS.first);
 	const chats: QuotingChat[] = [];
+	const events: QuotingEvents[] = [];
 	const totals = new Map<string, BillingFigureStoreRow>();
 	let read = 0;
 	const page = (nextCursor: string | null) => ({
 		rows: [...totals.values()],
 		chats,
+		events,
 		read,
 		nextCursor,
 	});
@@ -599,6 +634,7 @@ export async function readBillingFigureLogs(
 				total.rows = Number(total.rows) + named.length;
 				total.quoting = Number(total.quoting) + quoting.length;
 				if (table === tediRuntimeEvents) chats.push(...chatsOf(quoting));
+				events.push(...eventsOf(tableName, quoting));
 				from = named.at(-1)!;
 				if (input.deadline < Date.now()) return page(here());
 			}
