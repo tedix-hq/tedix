@@ -833,7 +833,7 @@ to a read command to use its result in a script.
 | `tedix tedi <slug\|id> ask "<message>"`      | Sends the tedi a task through Tedix Home and tracks it as Work       |
 | `tedix tedi <slug\|id> code "<js>"`          | Runs durable code on that tedi                                       |
 | `tedix tedi <slug\|id> runs`                 | Lists its recent agent runs (needs Work read access)                 |
-| `tedix tedi <slug\|id> status`               | Shows its state, model, setup items and live runs                    |
+| `tedix tedi <slug\|id> status`               | Shows its state, model, setup to do and live runs                    |
 | `tedix tedi <slug\|id> schedules`            | Lists its schedules and when each runs next                          |
 | `tedix tedi <slug\|id> notes [<name>]`       | Lists its notes, or prints one by name                               |
 | `tedix tedi <slug\|id> memory [--revisions]` | Prints its core memory; `--revisions` lists the last 10 changes      |

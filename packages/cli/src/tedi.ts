@@ -31,7 +31,7 @@ Use a worker slug or UUID in the selected organization:
   tedix tedi <slug|id> ask "<message>"  Route a durable Home delegation
   tedix tedi <slug|id> code "<js>"     Run durable code on that worker
   tedix tedi <slug|id> runs [--json]  List recent agent runs (requires Work read)
-  tedix tedi <slug|id> status [--json]  Show state, model, setup items and live runs
+  tedix tedi <slug|id> status [--json]  Show state, model, what setup still needs and live runs
   tedix tedi <slug|id> schedules [--json]  List schedules and next run times
   tedix tedi <slug|id> notes [<name>] [--json]  List notes or print one by name
   tedix tedi <slug|id> memory [--revisions] [--json]

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { TediSetupSchema } from "@tedix/api-contract/contracts/tedis";
 import {
 	TediModelPolicyResponseSchema,
@@ -18,6 +19,7 @@ import {
 } from "./code-result";
 import type { TedixHomeClient } from "./home-client";
 import { looksLikeUuid } from "./shared";
+import { timestampCell } from "./work-format";
 
 export async function resolveDelegationTediId(
 	target: string,
@@ -98,7 +100,9 @@ export async function showTediNotes(
 	return 0;
 }
 
-const TediStatusSetupSchema = TediSetupSchema.pick({ items: true });
+const TediStatusSetupSchema = TediSetupSchema.pick({ items: true }).extend({
+	total: z.number(),
+});
 
 function sectionError(reason: unknown): string {
 	const message = reason instanceof Error ? reason.message : String(reason);
@@ -120,16 +124,23 @@ export async function showTediStatus(
     try { return { ok: true, value: await call() }; }
     catch (error) { return { ok: false, error: error?.message ?? String(error) }; }
   };
-  const status = await read(async () => {
-    try { return await tedis.get_tedi_runtime_status(${id}); }
-    catch (error) {
-      if (!/not found/i.test(error?.message ?? "")) throw error;
-      return await tedis.get_tedis_status(${id});
-    }
-  });
-  const model = await read(() => tedis.get_model_policy(${id}));
-  const setup = await read(() => tedis.get_setup(${id}));
-  const runs = await read(() => work.list_agent_runs(${JSON.stringify({ tediId, state: "live" })}));
+  // Setup holds every tool the tedi can use, often over a thousand. Send back
+  // only what is not ready.
+  const [status, model, setup, runs] = await Promise.all([
+    read(async () => {
+      try { return await tedis.get_tedi_runtime_status(${id}); }
+      catch (error) {
+        if (!/not found/i.test(error?.message ?? "")) throw error;
+        return await tedis.get_tedis_status(${id});
+      }
+    }),
+    read(() => tedis.get_model_policy(${id})),
+    read(async () => {
+      const { items } = await tedis.get_setup(${id});
+      return { total: items.length, items: items.filter((item) => item.state !== "ready") };
+    }),
+    read(() => work.list_agent_runs(${JSON.stringify({ tediId, state: "live" })})),
+  ]);
   return { status, model, setup, runs };
 }`),
 	);
@@ -173,7 +184,8 @@ export async function showTediStatus(
 					status: status.value,
 					model: model.value?.chatModelRef ?? null,
 					modelPolicy: model.value,
-					setup: setup.value?.items ?? null,
+					setupTotal: setup.value?.total ?? null,
+					setupNotReady: setup.value?.items ?? null,
 					liveRuns: runs.value?.runs ?? null,
 					errors: Object.fromEntries(
 						Object.entries({ status, model, setup, runs })
@@ -192,7 +204,7 @@ export async function showTediStatus(
 		status.value
 			? `State: ${status.value.runtimeStatus}${
 					status.value.lastSeenAt
-						? ` (last seen ${status.value.lastSeenAt})`
+						? ` (last seen ${timestampCell(status.value.lastSeenAt)} UTC)`
 						: ""
 				}`
 			: `State: unavailable (${status.error})`,
@@ -205,15 +217,22 @@ export async function showTediStatus(
 	if (!setup.value) {
 		console.log(`Setup: unavailable (${setup.error})`);
 	} else {
-		const items = setup.value.items;
-		const open = items.filter((item) => item.state !== "ready").length;
+		const { items, total } = setup.value;
 		console.log(
-			`Setup: ${items.length === 0 ? "no items" : `${items.length - open} of ${items.length} ready`}`,
+			`Setup: ${
+				total === 0
+					? "no items"
+					: items.length === 0
+						? `all ${total} ready`
+						: `${total - items.length} of ${total} ready. To do:`
+			}`,
 		);
-		for (const item of items) {
-			console.log(`  [${item.state}] ${item.kind} ${item.label}`);
-			if (item.state !== "ready") console.log(`    ${item.detail}`);
-		}
+		// Many items share one instruction; print it once.
+		const byDetail = new Map<string, string[]>();
+		for (const { detail, label } of items)
+			byDetail.set(detail, [...(byDetail.get(detail) ?? []), label]);
+		for (const [detail, labels] of byDetail)
+			console.log(`  ${labels.join(", ")}\n    ${detail}`);
 	}
 	if (!runs.value) {
 		console.log(`Live runs: unavailable (${runs.error})`);
