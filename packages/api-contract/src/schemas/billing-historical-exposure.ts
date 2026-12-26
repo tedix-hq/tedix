@@ -94,7 +94,7 @@ export const HistoricalExposureSchema = z
 		fiberCount: z.number().int().nonnegative().safe(),
 		identityCount: z.number().int().nonnegative().safe(),
 		observedBy: z.string().min(1),
-		observedUserId: z.uuid(),
+		observedUserId: z.string().min(1),
 		observedAt: z.iso.datetime(),
 		requestHash: HistoricalHashSchema,
 	})
@@ -167,7 +167,7 @@ export const HistoricalFreshDecisionSchema = z.strictObject({
 	kind: z.enum(["decision", "revocation"]),
 	decisionId: z.uuid().nullable(),
 	recordedBy: z.string().min(1),
-	recordedUserId: z.uuid(),
+	recordedUserId: z.string().min(1),
 	recordedAt: z.iso.datetime(),
 	requestHash: HistoricalHashSchema,
 	input: z.union([
@@ -264,7 +264,7 @@ const FiniteEventCommon = {
 	tediId: z.uuid(),
 	revision: z.number().int().positive().safe(),
 	recordedBy: z.string().min(1),
-	recordedUserId: z.uuid(),
+	recordedUserId: z.string().min(1),
 	recordedAt: z.iso.datetime(),
 	requestHash: HistoricalHashSchema,
 	authority: z.literal("finite_execution_permit"),

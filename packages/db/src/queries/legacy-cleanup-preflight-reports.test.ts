@@ -101,7 +101,7 @@ describe("legacy clean-up preflight reports", () => {
 			expect(report.complete).toBe(true);
 		}
 
-		const { settings, columns, identity, memory, cmsDocs } = reports;
+		const { settings, identity, memory, cmsDocs } = reports;
 		expect(
 			settings.rows.find((row) => row.network === "solana:devnet"),
 		).toMatchObject({
@@ -112,9 +112,6 @@ describe("legacy clean-up preflight reports", () => {
 		expect(
 			settings.rows.find((row) => row.network === "solana-devnet"),
 		).toMatchObject({ shortName: true, policies: 1 });
-		expect(byCheck(columns.rows, "users.id that is not a UUID")).toMatchObject({
-			rows: 1,
-		});
 		expect(
 			identity.rows.filter((row) =>
 				String(row.check).startsWith("tedi access"),
