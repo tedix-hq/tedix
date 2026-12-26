@@ -6,7 +6,6 @@
  * serves.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import {
 	callsBillingRead,
 	holdsBillingFigure,
@@ -23,7 +22,7 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 type Storage = Pick<DurableObjectStorage, "sql" | "kv" | "transactionSync">;
 
 /** Raised when the text filter gets stricter; originals are kept once. */
-const DONE = "billing-figures-withheld:v3";
+const DONE = "billing-figures-withheld:v4";
 const WITHHELD_SUMMARY =
 	"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.";
 /** Stored values that copy messages out of the entries table. */
@@ -187,9 +186,6 @@ export function countWithheldRecords(storage: Storage): number {
 		: 0;
 }
 
-/** What an entry that read figures contains; each entry is then judged. */
-const READ_MARKERS = [...BILLING_FIGURE_TOOLS, ...WORK_ANSWER_MARKERS];
-
 /** Runs in a conversation facet's constructor, before its history opens. */
 export function withholdConversationFigures(storage: Storage): void {
 	if (storage.kv.get(DONE)) return;
@@ -206,8 +202,8 @@ export function scanConversationFigures(
 	if (!tableExists(storage, "pi_entries")) return 0;
 	const [first] = storage.sql
 		.exec<{ id: number | null }>(
-			`SELECT min(id) AS id FROM pi_entries WHERE ${READ_MARKERS.map(() => "instr(record, ?) > 0").join(" OR ")}`,
-			...READ_MARKERS,
+			`SELECT min(id) AS id FROM pi_entries WHERE ${WORK_ANSWER_MARKERS.map(() => "instr(record, ?) > 0").join(" OR ")}`,
+			...WORK_ANSWER_MARKERS,
 		)
 		.toArray();
 	if (!first?.id) return 0;

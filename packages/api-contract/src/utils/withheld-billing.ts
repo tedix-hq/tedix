@@ -32,7 +32,7 @@ export const wasWithheld = (text: string, createdAt: string): boolean =>
 
 /** A share, an amount of money, or a count of credits or tokens. */
 export const BILLING_FIGURE =
-	/\d\s?%|[$€£]\s?\d|\d\s?(?:[KMB]\s?)?(?:USD|EUR|credits?|tokens?)\b/i;
+	/\d\s?%|[$€£]\s?\d|\b(?:USD|EUR)\s?\d|\d\s?(?:[KMB]\s?)?(?:USD|EUR|credits?|tokens?)\b/i;
 
 /** The same figure in a JSON result, where the unit is in the field's name. */
 const NAMED_FIGURE =
@@ -46,8 +46,11 @@ const READ_NAMES = `(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`;
 const READ = new RegExp(READ_NAMES);
 const WITHHELD_QUOTE = `This text quoted billing figures, so it is no longer shown. People with billing access can see them on [Usage](${BILLING_FIGURES_PATH}).`;
 
+/** How long a cut result was, in the notice that says it was cut. */
+const CUT_LENGTH = /~[\d,.]+ tokens \(limit [\d,.]+\)/g;
+
 const quotesRead = (text: string) =>
-	READ.test(text) && BILLING_FIGURE.test(text);
+	READ.test(text) && BILLING_FIGURE.test(text.replace(CUT_LENGTH, ""));
 
 /** Text of one run of rich-text nodes, or of one table row. */
 function lineOf(items: JsonValue[]): string | null {
@@ -184,12 +187,15 @@ export const WORK_ANSWER_MARKERS = [
 	"dispatch_reason",
 	"external_agent_run",
 	"/work/items/",
+	// Any tool can return a text in which someone quoted a billing read.
+	...BILLING_FIGURE_TOOLS,
 ];
 
-/** Whether a saved answer read Work or Home, and quotes a billing figure. */
+/** Whether a saved answer quotes a billing figure, from Work, Home or a text. */
 export function holdsRoutingFigures(text: string): boolean {
 	if (ROUTING_RECEIPT_MARKERS.some((marker) => text.includes(marker)))
 		return true;
+	if (withoutQuotedReads(text) !== text) return true;
 	return (
 		WORK_ANSWER_MARKERS.some((marker) => text.includes(marker)) &&
 		withoutWorkFigures(text) !== text
@@ -199,7 +205,10 @@ export function holdsRoutingFigures(text: string): boolean {
 /** A saved Work or Home answer, without the figures in its notes and fields. */
 export const withoutWorkAnswerFigures = <T extends JsonValue | undefined>(
 	value: T,
-): T => withoutWorkFigures(withoutRoutingFigures(value));
+): T => {
+	const next = withoutWorkFigures(withoutRoutingFigures(value));
+	return next === undefined ? next : withoutQuotedReads(next);
+};
 
 /**
  * A saved Work or Home answer as those reads return it now: status kept,

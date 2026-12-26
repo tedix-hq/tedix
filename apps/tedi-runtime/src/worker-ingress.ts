@@ -53,6 +53,10 @@ import {
 	SESSION_STORE_UPGRADE_PATH,
 } from "./session-store-upgrade";
 import {
+	handleWithholdBilling,
+	WITHHOLD_BILLING_PATH,
+} from "./request-withhold-billing";
+import {
 	agentStatusPayload,
 	agentWakePayload,
 	cronSyncEdgeDecision,
@@ -146,6 +150,11 @@ const worker = {
 			isServiceBinding(request.headers)
 		)
 			return handleSessionStoreUpgrade(request, env);
+		if (
+			url.pathname === WITHHOLD_BILLING_PATH &&
+			isServiceBinding(request.headers)
+		)
+			return handleWithholdBilling(request, env);
 		// Fleet-scoped operator read over the whole namespace; counts only.
 		if (
 			url.pathname === SESSION_STORE_CENSUS_PATH &&

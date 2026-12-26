@@ -8,13 +8,17 @@ export default defineConfig({
 			main: path.resolve(import.meta.dirname, "worker.ts"),
 			additionalExports: {
 				AgentTediDO: "DurableObject",
+				ConversationFacet: "DurableObject",
 			},
 			miniflare: {
 				compatibilityDate: wranglerCompatibilityDate(
 					path.resolve(import.meta.dirname, "../../wrangler.jsonc"),
 				),
 				compatibilityFlags: ["nodejs_compat"],
-				bindings: { SECRETS_MASTER_KEY: "parent-diagnostics-token" },
+				bindings: {
+					SECRETS_MASTER_KEY: "parent-diagnostics-token",
+					CORE_DATABASE_URL: "postgres://fixture@127.0.0.1:1/fixture",
+				},
 				durableObjects: {
 					TEDI_AGENT: { className: "DiagnosticParent", useSQLite: true },
 					TEDI_COMPUTER_WORKSPACE: {

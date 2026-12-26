@@ -1,7 +1,7 @@
 /**
- * Hands the operator session-store upgrade and census to apps/tedi-runtime.
+ * Hands operator calls on one or all agent stores to apps/tedi-runtime.
  *
- * Mounted before tedi resolution: both must reach paused and inactive
+ * Mounted before tedi resolution: they must reach paused and inactive
  * tedis, which hostname resolution answers with 404. The runtime also requires
  * the admin token.
  */
@@ -16,6 +16,7 @@ const sessionStoreUpgrade = new Hono<AppEnv>();
 const PATHS = [
 	"/__internal/session-store/upgrade",
 	"/__internal/session-store/census",
+	"/__internal/withhold-billing-figures",
 ];
 sessionStoreUpgrade.on("POST", PATHS, async (c) => {
 	if (!isServiceBinding(c.req.raw.headers)) {

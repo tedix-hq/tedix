@@ -27,7 +27,6 @@ import {
 } from "./request-code-sessions";
 import { serveMcp } from "./request-mcp";
 import { readDailyLog, flushDailyLog } from "./request-daily-log";
-import { WITHHOLD_BILLING_PATH } from "./request-withhold-billing";
 import { inspectPiRecovery, restartAgent } from "./request-admin-recovery";
 import {
 	readBrainDigest,
@@ -229,7 +228,6 @@ export async function handleRuntimeRequest(
 	if (
 		url.pathname === "/__admin/agent-diag" ||
 		url.pathname === "/__admin/legacy-shapes" ||
-		url.pathname === WITHHOLD_BILLING_PATH ||
 		url.pathname === "/__admin/schedules" ||
 		url.pathname === "/__admin/schedules/cancel" ||
 		url.pathname === "/__admin/schedules/create" ||

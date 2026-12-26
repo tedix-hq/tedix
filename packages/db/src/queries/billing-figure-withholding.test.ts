@@ -27,6 +27,7 @@ import {
 	withholdDerivedRows,
 	withholdHomeEvents,
 	withholdQuotedReads,
+	withholdSkillFiles,
 	withholdSkillRuns,
 } from "./billing-figure-withholding";
 
@@ -102,6 +103,13 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"run_w",
 	);
 	old(
+		"8-text",
+		"tool.completed",
+		{ result: { preview: "Costs: get_cost_drilldown returned USD 52.88." } },
+		"x_text",
+		"run_x",
+	);
+	old(
 		"8-customer",
 		"tool.completed",
 		{ result: "Invoice total $64, spent on parts" },
@@ -144,6 +152,21 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 				VALUES (?, ?, 'steps/read.json', NULL, ?, '2026-01-02 11:00:01')`)
 			.run(`${run}_file`, run!, `${run}/bodies/1`);
 	}
+
+	// A step of another run saved a text that quotes a billing read.
+	sqlite
+		.prepare(`INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, content_r2_key, created_at)
+			VALUES (?, 'skill_other', ?, ?, ?, '2026-01-02 11:00:02')`)
+		.run(
+			"skill_other_inline",
+			"steps/note.json",
+			JSON.stringify({ note: "get_org_usage: 4177 credits", status: "open" }),
+			null,
+		);
+	sqlite
+		.prepare(`INSERT INTO skill_run_artifacts (id, run_id, path, content_r2_key, created_at)
+			VALUES ('skill_other_body', 'skill_other', 'steps/body.json', 'quoting/body', '2026-01-02 11:00:02')`)
+		.run();
 
 	const recent = (id: string, kind: string, payload: object) =>
 		pg.db.run(sql`INSERT INTO tedi_runtime_events
@@ -222,7 +245,9 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		conversationId: "chat",
 		reads: { run_read: "2026-01-02T10:00:01" },
 	});
-	expect(await nextBillingConversation(db, receipts.key)).toBeNull();
+	const quotedText = (await nextBillingConversation(db, receipts.key))!;
+	expect(quotedText.conversationId).toBe("x_text");
+	expect(await nextBillingConversation(db, quotedText.key)).toBeNull();
 
 	const pass = async (countOnly: boolean) => {
 		const options = { now: NOW, countOnly };
@@ -230,7 +255,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		const add = (name: string, count: number) => {
 			counts[name] = (counts[name] ?? 0) + count;
 		};
-		for (const read of [conversation, plainNote, receipts])
+		for (const read of [conversation, plainNote, receipts, quotedText])
 			for (const store of stores) {
 				const page = await withholdConversationEvents(
 					db,
@@ -260,6 +285,22 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		}
 		const skills = await withholdSkillRuns(db, "", options);
 		for (const [name, count] of Object.entries(skills.counts)) add(name, count);
+		for (const store of stores)
+			add(
+				`${store.name}:quoting files`,
+				(
+					await withholdSkillFiles(
+						db,
+						store,
+						"",
+						async (key) =>
+							key === "quoting/body"
+								? '{"usage":"get_org_usage: 4177 credits"}'
+								: "{}",
+						options,
+					)
+				).matched,
+			);
 		for (const table of QUOTING_TABLES)
 			add(
 				`quoted ${table.table}`,
@@ -269,13 +310,14 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	};
 	expect(await pass(false)).toEqual({
 		core: 1,
-		LOGS_DB: 5,
+		LOGS_DB: 6,
 		tedi_artifacts: 1,
 		kernel_runtime_runs: 1,
 		work_item_comments: 1,
 		home: 1,
 		"core:skill_runs": 1,
 		"LOGS_DB:skill_run_artifacts": 1,
+		"LOGS_DB:quoting files": 2,
 		"quoted work_item_comments": 1,
 	});
 	expect(
@@ -287,6 +329,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 
 	const readable = JSON.stringify([
 		sqlite.prepare("SELECT id, payload FROM tedi_runtime_events").all(),
+		sqlite.prepare("SELECT content_inline FROM skill_run_artifacts").all(),
 		await db.all(sql`SELECT id, payload FROM tedi_runtime_events`),
 		await db.all(sql`SELECT preview, metadata FROM kernel_runtime_runs`),
 		await db.all(sql`SELECT payload FROM kernel_runtime_events`),
@@ -325,7 +368,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	expect(await countWithheldRecords(db)).toContainEqual(
 		expect.objectContaining({
 			source: "LOGS_DB:tedi_runtime_events",
-			rows: 5,
+			rows: 6,
 			days: ["2026-01-02"],
 		}),
 	);
@@ -333,7 +376,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	const compared = await compareOriginals(db, "");
 	expect(compared).toMatchObject({
 		counts: {
-			"LOGS_DB:tedi_runtime_events:originals": 5,
+			"LOGS_DB:tedi_runtime_events:originals": 6,
 			"core:tedi_runtime_events:originals": 1,
 			"core:work_item_comments:originals": 2,
 		},

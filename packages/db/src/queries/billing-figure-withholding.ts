@@ -921,6 +921,114 @@ export async function withholdSkillRuns(
 	};
 }
 
+const SKILL_FILE_ROWS = 200;
+/** Stored bodies read side by side from one store's page. */
+const SKILL_BODY_READS = 3;
+/** A cleaned body above this size gives way to the notice alone. */
+const SKILL_INLINE_CHARS = 200_000;
+
+/**
+ * One page of the files that skill runs saved, whatever their code did: a step
+ * can save a text in which someone quoted a billing read. A file whose run is
+ * gone has no reader left.
+ */
+export async function withholdSkillFiles(
+	db: DbQueryClient,
+	store: EventStore,
+	after: string,
+	readBody: (key: string) => Promise<string | null>,
+	options: WithholdOptions,
+): Promise<{ matched: number; next: string | null }> {
+	const named = sql.join(
+		BILLING_FIGURE_TOOLS.map((tool) =>
+			isCore(store)
+				? sql`strpos(content_inline, ${tool}) > 0`
+				: sql`instr(content_inline, ${tool}) > 0`,
+		),
+		sql` OR `,
+	);
+	const page = (await store.db.all(
+		sql`SELECT id, mime_type, content_r2_key, CASE WHEN ${named} THEN content_inline END AS text
+			FROM skill_run_artifacts WHERE id > ${after}
+			ORDER BY id LIMIT ${SKILL_FILE_ROWS}`,
+	)) as Array<{
+		id: string;
+		mime_type: string | null;
+		content_r2_key: string | null;
+		text: string | null;
+	}>;
+	const cleaned = new Map<string, string>();
+	const judge = (id: string, text: string) => {
+		const next = withoutQuotedReads(text);
+		if (next !== text) cleaned.set(id, next);
+	};
+	const bodies: { id: string; key: string }[] = [];
+	for (const { id, mime_type, content_r2_key, text } of page) {
+		if (text !== null) judge(id, text);
+		else if (
+			content_r2_key &&
+			!/^(?:image|audio|video)\//.test(String(mime_type))
+		)
+			bodies.push({ id, key: content_r2_key });
+	}
+	await Promise.all(
+		Array.from({ length: SKILL_BODY_READS }, async () => {
+			for (let body = bodies.pop(); body; body = bodies.pop()) {
+				const text = await readBody(body.key);
+				if (text !== null) judge(body.id, text);
+			}
+		}),
+	);
+	const next = page.length === SKILL_FILE_ROWS ? page.at(-1)!.id : null;
+	if (!cleaned.size) return { matched: 0, next };
+	const files = (await store.db.all(
+		sql`SELECT ${SKILL_FILE_COLUMNS} FROM skill_run_artifacts
+			WHERE ${oneOf(store, sql.identifier("id") as unknown as PgColumn, [...cleaned.keys()])}`,
+	)) as Row[];
+	const runs = new Map(
+		(
+			(await db.all(
+				sql`SELECT id, organization_id, tedi_id FROM skill_runs
+					WHERE ${anyOf("id", [...new Set(files.map((file) => String(file.run_id)))])}`,
+			)) as Array<{
+				id: string;
+				organization_id: string;
+				tedi_id: string | null;
+			}>
+		).map((run) => [run.id, run]),
+	);
+	const changes = files.flatMap((file): Change[] => {
+		const run = runs.get(String(file.run_id));
+		if (!run) return [];
+		const text = cleaned.get(String(file.id))!;
+		return [
+			{
+				key: String(file.id),
+				original: file,
+				createdAt: String(file.created_at),
+				organizationId: run.organization_id,
+				tediId: run.tedi_id,
+				conversationId: null,
+				runId: run.id,
+				set: {
+					content_inline: {
+						value:
+							file.content_r2_key && text.length > SKILL_INLINE_CHARS
+								? JSON.stringify({ withheld: WITHHELD_ANSWER })
+								: text,
+						json: false,
+					},
+					// Without its key no reader reaches the stored body.
+					content_r2_key: { value: null, json: false },
+				},
+			},
+		];
+	});
+	if (!options.countOnly)
+		await applyChanges(db, store, SKILL_FILES, changes, options.now);
+	return { matched: changes.length, next };
+}
+
 /**
  * Notes and file excerpts that may quote a read without a run to find them by.
  * Work requests, their card versions and answers are not here: the store

@@ -116,6 +116,11 @@ import {
 	type SessionStoreState,
 } from "./session-store-census";
 import {
+	type WithheldBillingCounts,
+	type WithholdBillingInput,
+	withholdBillingFigures,
+} from "./request-withhold-billing";
+import {
 	type SessionStoreUpgrade,
 	upgradeSessionStore,
 } from "./session-store-upgrade";
@@ -184,6 +189,12 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	/** Operator RPC; see `session-store-upgrade.ts`. */
 	upgradeSessionStore(): SessionStoreUpgrade {
 		return upgradeSessionStore(this.ctx.storage);
+	}
+	/** Operator RPC; see `request-withhold-billing.ts`. */
+	withholdBillingFigures(
+		input: WithholdBillingInput,
+	): Promise<WithheldBillingCounts> {
+		return withholdBillingFigures(this.requestHost(), input);
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
 	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {

@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
 import { expect, it } from "vite-plus/test";
+import { ConversationFacet } from "../../src/conversation-facet";
+import { handleWithholdBilling } from "../../src/request-withhold-billing";
 import type { DiagnosticParent } from "./worker";
 function namespace() {
 	return (
@@ -116,4 +118,53 @@ it("preserves original private history/chunks/compactions and assistant tables a
 	expect(
 		await runInDurableObject(stub, (_instance, ctx) => snapshot(ctx)),
 	).toEqual(before);
+});
+
+it("withholds a retired agent's saved answers, and leaves a reused object alone", async () => {
+	const agentName = crypto.randomUUID();
+	const ns = namespace();
+	const stub = ns.get(ns.idFromName(agentName));
+	const entry = "memory:daily:entry:1";
+	await runInDurableObject(stub, async (instance, ctx) => {
+		instance.setState({ ...instance.state, tediId: "retired", slug: "old" });
+		ctx.storage.kv.put(entry, { content: "You used 4177 credits this week" });
+		await instance.subAgent(ConversationFacet, "chat");
+	});
+	await abortAllDurableObjects();
+	const withhold = async (tediId: string) => {
+		const response = await handleWithholdBilling(
+			new Request("https://fixture/__internal/withhold-billing-figures", {
+				method: "POST",
+				headers: {
+					"X-Service-Binding": "true",
+					"X-Tedix-Admin-Token": "parent-diagnostics-token",
+				},
+				body: JSON.stringify({
+					agentName,
+					tediId,
+					conversationId: "old:chat",
+					since: "2026-10-01T00:00:00.000Z",
+					figuresSince: "2026-10-01T00:00:00.000Z",
+					replies: [
+						{ text: "You used 4177 credits this week", day: "2026-10-01" },
+					],
+				}),
+			}),
+			env as unknown as Cloudflare.Env,
+		);
+		expect(response.status).toBe(200);
+		return response.json();
+	};
+	const saved = () =>
+		runInDurableObject(ns.get(ns.idFromName(agentName)), (_instance, ctx) =>
+			JSON.stringify(ctx.storage.kv.get(entry)),
+		);
+
+	expect(await withhold("someone-else")).toMatchObject({ reusedObjects: 1 });
+	expect(await saved()).toContain("4177");
+	expect(await withhold("retired")).toMatchObject({
+		parentRecords: 1,
+		reusedObjects: 0,
+	});
+	expect(await saved()).not.toContain("4177");
 });

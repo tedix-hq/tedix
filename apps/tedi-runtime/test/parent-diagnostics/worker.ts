@@ -65,6 +65,7 @@ export class DiagnosticParent extends AgentTediDO {
 		return { ...body, privateHistoryReads: this.historyTrace.reads };
 	}
 }
+export { ConversationFacet } from "../../src/conversation-facet";
 export class DiagnosticProbe extends DurableObject {}
 export default {
 	fetch() {

@@ -10,7 +10,7 @@ const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
 };
 const fixture = (name: string) => getAgentByName(bindings.PI_STORAGE, name);
-const DONE = "billing-figures-withheld:v3";
+const DONE = "billing-figures-withheld:v4";
 
 interface Part {
 	type: string;
@@ -198,7 +198,7 @@ it("leaves a conversation alone that never read figures", async () => {
 	await agent.turn("plain");
 	const before = await runInDurableObject(agent, (_agent, state) => {
 		state.storage.sql.exec(
-			"UPDATE pi_entries SET record = replace(record, 'recorded', 'use get_org_usage for 50%')",
+			"UPDATE pi_entries SET record = replace(record, 'recorded', 'use get_org_usage for this')",
 		);
 		state.storage.kv.delete(DONE);
 		return entries(state);

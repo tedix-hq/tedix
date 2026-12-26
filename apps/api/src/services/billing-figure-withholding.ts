@@ -25,6 +25,7 @@ import {
 	withholdDerivedRows,
 	withholdHomeEvents,
 	withholdQuotedReads,
+	withholdSkillFiles,
 	withholdSkillRuns,
 	type EventStore,
 	type BillingConversation,
@@ -50,6 +51,7 @@ const RuntimeCountsSchema = z.object({
 	conversationRecords: z.int().nonnegative(),
 	parentRecords: z.int().nonnegative(),
 	dailyLogs: z.int().nonnegative(),
+	reusedObjects: z.int().nonnegative(),
 	/** Kept originals compared with what readers see; see `compareOriginals`. */
 	kept: z.record(z.string(), z.int()).default({}),
 });
@@ -81,6 +83,11 @@ const StepSchema = z.discriminatedUnion("phase", [
 	z.object({ phase: z.literal("runs"), after: z.string() }),
 	/** Withhold results of skill runs whose code used a billing read. */
 	z.object({ phase: z.literal("skills"), after: z.string() }),
+	/** Withhold quoted reads in the files of any skill run, in every store. */
+	z.object({
+		phase: z.literal("skillFiles"),
+		stores: z.record(z.string(), z.string()).nullable(),
+	}),
 	/** Withhold the agent runtime's own copies. */
 	z.object({
 		phase: z.literal("runtime"),
@@ -120,13 +127,13 @@ const StateSchema = z.union([
 export type WithholdingState = z.infer<typeof StateSchema>;
 
 /** Where the clean-up job keeps its state. */
-export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-5";
+export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-6";
 const FIRST_EVENTS_STATE = {
 	phase: "events",
 	conversation: "",
 	stores: null,
 } satisfies StepState;
-// Searches again: earlier passes missed notes without a receipt.
+// Searches again: earlier passes looked for quoted reads in Work answers only.
 export const FIRST_WITHHOLDING_STATE: StepState = {
 	phase: "find",
 	stores: null,
@@ -339,9 +346,34 @@ async function runWithholdingStep(
 			);
 			if (next !== null)
 				return { next: { phase: "skills", after: next }, counts };
+			return { next: { phase: "skillFiles", stores: null }, counts };
+		}
+		case "skillFiles": {
+			const { SKILL_ARTIFACTS: bucket } = context.env;
+			const { pages, rest } = await inEachStore(
+				stores,
+				state.stores ??
+					Object.fromEntries(stores.map(({ name }) => [name, ""])),
+				(store, after) =>
+					withholdSkillFiles(
+						db,
+						store,
+						after,
+						async (key) => (await (await bucket.get(key))?.text()) ?? null,
+						options,
+					),
+				({ next }) => next ?? undefined,
+			);
 			return {
-				next: { phase: "runtime", conversation: "", after: "" },
-				counts,
+				next: Object.keys(rest).length
+					? { phase: "skillFiles", stores: rest }
+					: { phase: "runtime", conversation: "", after: "" },
+				counts: Object.fromEntries(
+					pages.map(([name, { matched }]) => [
+						`${name}:skill_run_artifacts`,
+						matched,
+					]),
+				),
 			};
 		}
 		case "runtime": {
@@ -471,10 +503,12 @@ async function withholdInRuntime(
 	const response = await agentAdminFetch(
 		context as BaseContext,
 		tedi,
-		"/__admin/withhold-billing-figures",
+		"/__internal/withhold-billing-figures",
 		{
 			method: "POST",
 			body: {
+				agentName: tedi.isolateAgentId ?? tedi.slug,
+				tediId: tedi.id,
 				conversationId: conversation.conversationId,
 				since: conversation.since,
 				figuresSince: conversation.figuresSince,
@@ -484,16 +518,23 @@ async function withholdInRuntime(
 			timeoutMs: RUNTIME_TIMEOUT_MS,
 		},
 	);
-	if (!("ok" in response) || !response.ok)
-		throw new Error("Agent runtime did not withhold its saved figures", {
-			cause: "ok" in response ? `HTTP ${response.status}` : response.failure,
-		});
+	if (!("ok" in response) || !response.ok) {
+		console.error(
+			JSON.stringify({
+				event: "billing_figures.runtime_failed",
+				tediId: tedi.id,
+				status: "ok" in response ? response.status : response.failure,
+			}),
+		);
+		throw new Error("Agent runtime did not withhold its saved figures");
+	}
 	const body = RuntimeCountsSchema.parse(response.json);
 	return {
 		counts: {
 			conversationRecords: body.conversationRecords,
 			"agent_runtime:parent_records": body.parentRecords,
 			"agent_runtime:daily_logs": body.dailyLogs,
+			...(!countOnly && { "agent_runtime:reused_objects": body.reusedObjects }),
 		},
 		kept: Object.fromEntries(
 			Object.entries(body.kept).map(([name, count]) => [
