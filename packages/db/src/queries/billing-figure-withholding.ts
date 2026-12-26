@@ -14,6 +14,7 @@ import {
 	holdsRoutingFigures,
 	ROUTING_RECEIPT_MARKERS,
 	withholdBillingFigures,
+	withoutQuotedReads,
 	withoutRoutingFigures,
 	WITHHELD_ANSWER,
 } from "@tedix/api-contract/utils/withheld-billing";
@@ -31,6 +32,7 @@ import {
 	kernelRuntimeRuns,
 	tediRuntimeEvents,
 	withheldRecords,
+	workspaceOutputIndex,
 } from "../schema-pg/core";
 
 /** One row per run that read figures, and per run that read a receipt. */
@@ -43,6 +45,9 @@ const PAGE_ROWS = 100;
 const WRITE_ROWS = 25;
 /** Rows one search page reads; each may hold a large result. */
 const FIND_ROWS = 250;
+const QUOTE_ROWS = 1_000;
+/** Each file is one object read. */
+const FILE_ROWS = 20;
 /** How long after a run its own notes and facts may still be written. */
 const AFTER_RUN_MS = 10 * 60_000;
 
@@ -698,10 +703,46 @@ export function cleanupGroups(runs: FigureRun[]): Array<{
 	];
 }
 
+type TextTable = Omit<DerivedTable, "where">;
+
+/** The row without figures, or nothing when it holds none. */
+function recordChange(
+	{ organization, created, text, json, pointers }: TextTable,
+	record: Row,
+	withoutFigures: Clean,
+): Change[] {
+	const set: Change["set"] = {};
+	for (const [columns, isJson] of [
+		[text, false],
+		[json, true],
+	] as const)
+		for (const column of columns ?? []) {
+			const value = record[column] ?? null;
+			const next = withoutFigures(value);
+			if (next !== value) set[column] = { value: next, json: isJson };
+		}
+	if (!/^(?:image|audio|video)\//.test(String(record.mime_type ?? "")))
+		for (const column of pointers ?? [])
+			if (record[column]) set[column] = { value: null, json: false };
+	if (!Object.keys(set).length) return [];
+	return [
+		{
+			key: String(record.id),
+			original: record,
+			createdAt: String(record[created]),
+			organizationId: String(record[organization]),
+			tediId: (record.tedi_id as string | null) ?? null,
+			conversationId: (record.conversation_id as string | null) ?? null,
+			runId: (record.run_id as string | null) ?? null,
+			set,
+		},
+	];
+}
+
 /** What was written from these runs elsewhere in the core store. */
 export async function withholdDerivedRows(
 	db: DbQueryClient,
-	{ table, where, organization, created, text, json, pointers }: DerivedTable,
+	table: DerivedTable,
 	runs: FigureRun[],
 	/** How this group's runs are cleaned; see `cleanupGroups`. */
 	withoutFigures: Clean,
@@ -709,40 +750,149 @@ export async function withholdDerivedRows(
 ): Promise<number> {
 	if (!runs.length) return 0;
 	const rows = (await db.all(
-		sql`SELECT to_jsonb(t) AS record FROM ${sql.identifier(table)} AS t WHERE ${where(runs)}`,
+		sql`SELECT to_jsonb(t) AS record FROM ${sql.identifier(table.table)} AS t WHERE ${table.where(runs)}`,
 	)) as Array<{ record: Row }>;
-	const changes = rows.flatMap(({ record }) => {
-		const set: Change["set"] = {};
-		for (const [columns, isJson] of [
-			[text, false],
-			[json, true],
-		] as const)
-			for (const column of columns ?? []) {
-				const value = record[column] ?? null;
-				const next = withoutFigures(value);
-				if (next !== value) set[column] = { value: next, json: isJson };
-			}
-		if (!/^(?:image|audio|video)\//.test(String(record.mime_type ?? "")))
-			for (const column of pointers ?? [])
-				if (record[column]) set[column] = { value: null, json: false };
-		return Object.keys(set).length
-			? [
-					{
-						key: String(record.id),
-						original: record,
-						createdAt: String(record[created]),
-						organizationId: String(record[organization]),
-						tediId: (record.tedi_id as string | null) ?? null,
-						conversationId: (record.conversation_id as string | null) ?? null,
-						runId: (record.run_id as string | null) ?? null,
-						set,
-					} satisfies Change,
-				]
-			: [];
-	});
+	const changes = rows.flatMap(({ record }) =>
+		recordChange(table, record, withoutFigures),
+	);
 	if (!options.countOnly)
-		await applyChanges(db, { name: "core", db }, table, changes, options.now);
+		await applyChanges(
+			db,
+			{ name: "core", db },
+			table.table,
+			changes,
+			options.now,
+		);
 	return changes.length;
+}
+
+/** Notes and file excerpts that may quote a read without a run to find them by. */
+export const QUOTING_TABLES: readonly TextTable[] = [
+	{
+		table: "work_item_comments",
+		organization: "org_id",
+		created: "created_at",
+		text: ["body"],
+	},
+	{
+		table: "memory_facts",
+		organization: "organization_id",
+		created: "created_at",
+		text: ["content", "summary"],
+	},
+	{
+		table: "workspace_output_index",
+		organization: "organization_id",
+		created: "updated_at",
+		text: ["search_text", "note"],
+	},
+	{
+		table: "workspace_feed_ledger",
+		organization: "organization_id",
+		created: "at",
+		text: ["summary"],
+	},
+];
+
+/** One page of a table, for lines that name a billing read and its figures. */
+export async function withholdQuotedReads(
+	db: DbQueryClient,
+	table: TextTable,
+	after: string,
+	options: WithholdOptions,
+): Promise<{ matched: number; next: string | null }> {
+	const body = sql`concat_ws(' ', ${sql.join(
+		(table.text ?? []).map((column) => sql`t.${sql.identifier(column)}`),
+		sql`, `,
+	)})`;
+	const rows = (await db.all(
+		sql`SELECT t.id, CASE WHEN ${sql.join(
+			BILLING_FIGURE_TOOLS.map((tool) => sql`strpos(${body}, ${tool}) > 0`),
+			sql` OR `,
+		)} THEN to_jsonb(t) END AS record
+			FROM ${sql.identifier(table.table)} AS t
+			WHERE t.id > ${after} ORDER BY t.id LIMIT ${QUOTE_ROWS}`,
+	)) as Array<{ id: string; record: Row | null }>;
+	const changes = rows.flatMap(({ record }) =>
+		record ? recordChange(table, record, withoutQuotedReads) : [],
+	);
+	if (!options.countOnly)
+		await applyChanges(
+			db,
+			{ name: "core", db },
+			table.table,
+			changes,
+			options.now,
+		);
+	return {
+		matched: changes.length,
+		next: rows.length === QUOTE_ROWS ? rows.at(-1)!.id : null,
+	};
+}
+
+/** Saved file revisions whose body is in object storage, in row order. */
+export async function nextFileRevisions(db: DbQueryClient, after: string) {
+	return db
+		.select({
+			id: workspaceOutputIndex.id,
+			organizationId: workspaceOutputIndex.organizationId,
+			workspaceId: workspaceOutputIndex.workspaceId,
+			outputId: workspaceOutputIndex.outputId,
+			revisionId: workspaceOutputIndex.revisionId,
+			bodyR2Key: workspaceOutputIndex.bodyR2Key,
+			contentSha256: workspaceOutputIndex.contentSha256,
+			contentBytes: workspaceOutputIndex.contentBytes,
+			createdAt: workspaceOutputIndex.revisionCreatedAt,
+		})
+		.from(workspaceOutputIndex)
+		.where(sql`${workspaceOutputIndex.id} > ${after}`)
+		.orderBy(asc(workspaceOutputIndex.id))
+		.limit(FILE_ROWS);
+}
+
+export type FileRevision = Awaited<
+	ReturnType<typeof nextFileRevisions>
+>[number];
+
+/** Keeps a file revision's original body before its store points elsewhere. */
+export async function keepFileRevision(
+	db: DbQueryClient,
+	file: FileRevision,
+	content: string,
+	now: Date,
+): Promise<void> {
+	const source = "files:os_output_revisions";
+	await db
+		.insert(withheldRecords)
+		.values({
+			id: `${source}:${file.id}`,
+			organizationId: file.organizationId,
+			tediId: null,
+			conversationId: null,
+			runId: null,
+			source,
+			sourceKey: file.id,
+			record: { ...file, content },
+			sourceCreatedAt: file.createdAt,
+			withheldAt: now.toISOString(),
+		})
+		.onConflictDoNothing({ target: withheldRecords.id });
+}
+
+export async function readdressFileRevision(
+	db: DbQueryClient,
+	file: FileRevision,
+	body: { bodyR2Key: string; contentSha256: string; contentBytes: number },
+): Promise<void> {
+	await db
+		.update(workspaceOutputIndex)
+		.set(body)
+		.where(
+			and(
+				eq(workspaceOutputIndex.id, file.id),
+				eq(workspaceOutputIndex.organizationId, file.organizationId),
+			),
+		);
 }
 
 /** Home's own record of a handoff to one of these runs, and its reply. */

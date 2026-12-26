@@ -301,11 +301,11 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figures_withheld: {
 		title: "Saved billing figures withheld and left",
 		description:
-			"For Work 053c8403: rows moved out of each saved-run table because they held billing figures, with their runs, agents and first and last day, then how many rows of the same conversations and runs still hold a figure (`left`, zero when the clean-up is complete). Counts only; never returns an id or stored text. Pages through the conversations that used a billing read.",
+			"For Work 053c8403: rows moved out of each saved-run table because they held billing figures, with their runs, agents and first and last day, then how many rows of the same conversations and runs still hold a figure (`left`, zero when the clean-up is complete). The job counts those itself after its last page, so they are missing until `complete` is true. Counts only; never returns an id or stored text.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,
-		pages: true,
+		pages: false,
 		postgresOnly: true,
 	},
 });

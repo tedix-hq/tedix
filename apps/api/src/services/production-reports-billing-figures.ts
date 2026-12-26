@@ -5,9 +5,7 @@ import { countWithheldRecords } from "@tedix/db/queries/billing-figure-withholdi
 import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions/checkpoints";
 import type { LogArchiveSource } from "@tedix/db/utils/log-archive";
 import {
-	FIRST_REMAINING_STATE,
 	parseWithholdingState,
-	runWithholdingStep,
 	WITHHOLDING_CHECKPOINT,
 } from "./billing-figure-withholding";
 import type {
@@ -171,54 +169,24 @@ export async function runBillingFigureStores(
 	};
 }
 
-/** Time one page of saved events may take before the report has to end. */
-const LEFT_RESERVE_MS = 4_000;
-
-/** What the clean-up moved, then what the same conversations still hold. */
-export async function runBillingFiguresWithheld(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const { context } = input;
-	const rows: ProductionReportRow[] = [];
-	if (!input.cursor) {
-		const saved = await getPlatformCronCheckpoint(
-			context.db,
-			WITHHOLDING_CHECKPOINT,
-		);
-		rows.push(
-			{
-				source: "job",
-				phase: saved ? parseWithholdingState(saved).phase : null,
-			},
-			...(await countWithheldRecords(context.db)),
-		);
-	}
-	const left: Record<string, number> = {};
-	let state = input.cursor
-		? parseWithholdingState(input.cursor)
-		: FIRST_REMAINING_STATE;
-	while (
-		state.phase !== "done" &&
-		input.deadline - Date.now() > LEFT_RESERVE_MS
-	) {
-		const step = await runWithholdingStep(context, state, {
-			now: input.now,
-			countOnly: true,
-		});
-		for (const [name, count] of Object.entries(step.counts))
-			left[name] = (left[name] ?? 0) + count;
-		state = step.next;
-	}
+/** What the clean-up moved, and what its closing check still found. */
+export async function runBillingFiguresWithheld({
+	context,
+}: ProductionReportRunInput): Promise<ProductionReportRun> {
+	const saved = await getPlatformCronCheckpoint(
+		context.db,
+		WITHHOLDING_CHECKPOINT,
+	);
+	const state = saved ? parseWithholdingState(saved) : null;
+	const left = state && "left" in state ? Object.entries(state.left) : [];
 	return {
 		rows: [
-			...rows,
-			...Object.entries(left).map(([source, count]) => ({
-				source,
-				left: count,
-			})),
+			{ source: "job", phase: state?.phase ?? null },
+			...(await countWithheldRecords(context.db)),
+			...left.map(([source, count]) => ({ source, left: count })),
 		],
-		complete: state.phase === "done",
-		nextCursor: state.phase === "done" ? null : JSON.stringify(state),
+		complete: state?.phase === "finished",
+		nextCursor: null,
 		store: "postgres",
 	};
 }

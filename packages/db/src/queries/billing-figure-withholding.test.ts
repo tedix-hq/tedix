@@ -15,10 +15,12 @@ import {
 	listWithheldReplies,
 	nextBillingConversation,
 	nextFigureRuns,
+	QUOTING_TABLES,
 	recordBillingReads,
 	withholdConversationEvents,
 	withholdDerivedRows,
 	withholdHomeEvents,
+	withholdQuotedReads,
 } from "./billing-figure-withholding";
 
 const NOW = new Date("2026-01-04T00:00:00.000Z");
@@ -130,6 +132,11 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 			(id, org_id, work_item_id, author_type, author_id, body, created_at)
 			VALUES (${id}, 'org_a', 'work_a', 'tedi', 'tedi_a', ${body}, ${at})`);
 	await comment("during", "Used 41.77% of it", "2026-01-02T10:03:00.000Z");
+	await comment(
+		"quoting",
+		"Checked today.\nget_org_usage returned 4177 credits.",
+		"2026-01-03T15:00:00.000Z",
+	);
 	await comment("later", "Coverage rose 9%", "2026-01-02T15:00:00.000Z");
 
 	const db = pg.db as unknown as DbClient;
@@ -191,6 +198,11 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 				await withholdHomeEvents(db, core!, group.runs, group.scope, options),
 			);
 		}
+		for (const table of QUOTING_TABLES)
+			add(
+				`quoted ${table.table}`,
+				(await withholdQuotedReads(db, table, "", options)).matched,
+			);
 		return Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0));
 	};
 	expect(await pass(false)).toEqual({
@@ -200,6 +212,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		kernel_runtime_runs: 1,
 		work_item_comments: 1,
 		home: 1,
+		"quoted work_item_comments": 1,
 	});
 	expect(await pass(true)).toEqual({});
 

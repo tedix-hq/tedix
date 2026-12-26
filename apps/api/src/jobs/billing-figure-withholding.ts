@@ -6,7 +6,7 @@ import {
 import {
 	FIRST_WITHHOLDING_STATE,
 	parseWithholdingState,
-	runWithholdingStep,
+	runWithholdingJobStep,
 	WITHHOLDING_CHECKPOINT,
 } from "../services/billing-figure-withholding";
 
@@ -23,15 +23,12 @@ export async function withholdSavedBillingFigures(
 	const db = coreDb(env);
 	const saved = await getPlatformCronCheckpoint(db, WITHHOLDING_CHECKPOINT);
 	let state = saved ? parseWithholdingState(saved) : FIRST_WITHHOLDING_STATE;
-	if (state.phase === "done") return {};
+	if (state.phase === "finished") return {};
 	const totals: Record<string, number> = {};
 	const deadline = Date.now() + TICK_BUDGET_MS;
-	while (state.phase !== "done" && Date.now() < deadline) {
+	while (state.phase !== "finished" && Date.now() < deadline) {
 		const startedAt = Date.now();
-		const step = await runWithholdingStep({ env, db }, state, {
-			now: new Date(),
-			countOnly: false,
-		});
+		const step = await runWithholdingJobStep({ env, db }, state, new Date());
 		state = step.next;
 		await putPlatformCronCheckpoint(
 			db,

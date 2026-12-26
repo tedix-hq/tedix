@@ -26,6 +26,73 @@ export function holdsBillingFigure(text: string): boolean {
 
 const READ_NAMES = `(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`;
 const READ = new RegExp(READ_NAMES);
+const WITHHELD_QUOTE = `This text quoted billing figures, so it is no longer shown. People with billing access can see them on [Usage](${BILLING_FIGURES_PATH}).`;
+
+const quotesRead = (text: string) =>
+	READ.test(text) && BILLING_FIGURE.test(text);
+
+/** Text of one run of rich-text nodes, or of one table row. */
+function lineOf(items: JsonValue[]): string | null {
+	const texts = items.map((item) =>
+		typeof item === "string"
+			? item
+			: isPlainRecord(item) && typeof item.text === "string"
+				? item.text
+				: null,
+	);
+	return texts.every((text) => text !== null) ? texts.join(" ") : null;
+}
+
+/**
+ * Notes and documents, where a person or an agent wrote down what a billing
+ * read returned: a line that names the read and holds a figure is replaced.
+ */
+export function withoutQuotedReads<T extends JsonValue>(value: T): T;
+export function withoutQuotedReads(value: JsonValue): JsonValue {
+	if (typeof value === "string") {
+		if (!quotesRead(value)) return value;
+		if (/^\s*[[{]/.test(value))
+			try {
+				const parsed = JSON.parse(value) as JsonValue;
+				const next = withoutQuotedReads(parsed);
+				return next === parsed ? value : JSON.stringify(next);
+			} catch {
+				// Not JSON after all: treat it as text.
+			}
+		return value
+			.split("\n")
+			.map((line) => (quotesRead(line) ? WITHHELD_QUOTE : line))
+			.join("\n");
+	}
+	if (Array.isArray(value)) {
+		const next = value.map((item) => {
+			// A table row, whose first cell may name the read.
+			if (!Array.isArray(item) || !quotesRead(lineOf(item) ?? ""))
+				return withoutQuotedReads(item);
+			return item.map((cell) =>
+				BILLING_FIGURE.test(JSON.stringify(cell)) ? WITHHELD_QUOTE : cell,
+			);
+		});
+		return next.some((item, index) => item !== value[index]) ? next : value;
+	}
+	if (value && typeof value === "object") {
+		// One paragraph of rich text is split into nodes by its formatting.
+		if (
+			Array.isArray(value.content) &&
+			value.content.length > 0 &&
+			quotesRead(lineOf(value.content) ?? "")
+		)
+			return { ...value, content: [{ type: "text", text: WITHHELD_QUOTE }] };
+		const entries = Object.entries(value).map(
+			([key, item]) => [key, withoutQuotedReads(item)] as const,
+		);
+		return entries.some(([key, item]) => item !== value[key])
+			? Object.fromEntries(entries)
+			: value;
+	}
+	return value;
+}
+
 /** A read taken from its group in code: `billing.get_org_usage`. */
 const READ_IN_CODE = new RegExp(`(?:\\w\\.|\\[\\\\?["'])${READ_NAMES}`);
 /** Looking a read up returns its description, never its figures. */

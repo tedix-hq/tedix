@@ -11,24 +11,37 @@ import {
 	eventStores,
 	listWithheldReplies,
 	nextBillingConversation,
+	keepFileRevision,
 	nextFigureRuns,
+	nextFileRevisions,
+	QUOTING_TABLES,
+	readdressFileRevision,
 	recordBillingReads,
 	withholdConversationEvents,
 	withholdDerivedRows,
 	withholdHomeEvents,
+	withholdQuotedReads,
 	type BillingConversation,
+	type FileRevision,
 	type WithholdOptions,
 } from "@tedix/db/queries/billing-figure-withholding";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
+import type { WorkspaceOutputRuntime } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
+import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import * as z from "zod";
 import type { BaseContext } from "../rpc/orpc";
+import {
+	hydrateOutputRevision,
+	storeOutputRevisionBody,
+} from "./os-output-revision-body-store";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 
 const RUNTIME_TIMEOUT_MS = 25_000;
 
 const CursorSchema = z.object({ createdAt: z.string(), id: z.string() });
 
-const StateSchema = z.discriminatedUnion("phase", [
+const StepSchema = z.discriminatedUnion("phase", [
 	/** Find the runs that read figures, one page of one store at a time. */
 	z.object({
 		phase: z.literal("find"),
@@ -51,7 +64,26 @@ const StateSchema = z.discriminatedUnion("phase", [
 		conversation: z.string(),
 		after: z.string(),
 	}),
+	/** Withhold notes and file excerpts that quote a read. */
+	z.object({
+		phase: z.literal("quotes"),
+		table: z.int(),
+		after: z.string(),
+	}),
+	/** Withhold lines of saved files that quote a read. */
+	z.object({ phase: z.literal("files"), after: z.string() }),
+	/** Where the job stopped before it covered notes and files. */
 	z.object({ phase: z.literal("done") }),
+	z.object({ phase: z.literal("end") }),
+]);
+type StepState = z.infer<typeof StepSchema>;
+
+const LeftSchema = z.record(z.string(), z.int());
+const StateSchema = z.union([
+	StepSchema,
+	/** Go over the same rows once more and count what still holds a figure. */
+	z.object({ phase: z.literal("check"), at: StepSchema, left: LeftSchema }),
+	z.object({ phase: z.literal("finished"), left: LeftSchema }),
 ]);
 export type WithholdingState = z.infer<typeof StateSchema>;
 
@@ -64,34 +96,70 @@ export const FIRST_WITHHOLDING_STATE: WithholdingState = {
 	kind: "tool.started",
 	after: FIRST_PAGE,
 };
-export const FIRST_REMAINING_STATE = {
+const FIRST_EVENTS_STATE = {
 	phase: "events",
 	conversation: "",
 	store: 0,
 	after: null,
-} satisfies WithholdingState;
+} satisfies StepState;
+
+const FIRST_QUOTES_STATE: StepState = {
+	phase: "quotes",
+	table: 0,
+	after: "",
+};
 
 export function parseWithholdingState(value: string): WithholdingState {
 	return StateSchema.parse(JSON.parse(value));
 }
 
-export interface WithholdingStep {
-	next: WithholdingState;
+interface WithholdingStep<State> {
+	next: State;
 	/** Rows this step changed, or would change, by store and table. */
 	counts: Record<string, number>;
 }
 
-export async function runWithholdingStep(
+/** The job's next step: withhold everything, then check that nothing is left. */
+export async function runWithholdingJobStep(
 	context: Pick<BaseContext, "env"> & { db: DbClient },
 	state: WithholdingState,
+	now: Date,
+): Promise<WithholdingStep<WithholdingState>> {
+	if (state.phase === "finished") return { next: state, counts: {} };
+	if (state.phase === "end")
+		return {
+			next: { phase: "check", at: FIRST_EVENTS_STATE, left: {} },
+			counts: {},
+		};
+	if (state.phase !== "check")
+		return runWithholdingStep(context, state, { now, countOnly: false });
+	const { next, counts } = await runWithholdingStep(context, state.at, {
+		now,
+		countOnly: true,
+	});
+	const left = { ...state.left };
+	for (const [name, count] of Object.entries(counts))
+		left[name] = (left[name] ?? 0) + count;
+	return {
+		next:
+			next.phase === "end"
+				? { phase: "finished", left }
+				: { phase: "check", at: next, left },
+		counts: {},
+	};
+}
+
+async function runWithholdingStep(
+	context: Pick<BaseContext, "env"> & { db: DbClient },
+	state: StepState,
 	options: WithholdOptions,
-): Promise<WithholdingStep> {
+): Promise<WithholdingStep<StepState>> {
 	const { db } = context;
 	const stores = eventStores(db);
 	switch (state.phase) {
 		case "find": {
 			const store = stores[state.store];
-			if (!store) return { next: FIRST_REMAINING_STATE, counts: {} };
+			if (!store) return { next: FIRST_EVENTS_STATE, counts: {} };
 			const { found, next } = await recordBillingReads(
 				db,
 				store,
@@ -123,7 +191,7 @@ export async function runWithholdingStep(
 			const store = stores[state.store];
 			if (!store)
 				return {
-					next: { ...FIRST_REMAINING_STATE, conversation: conversation.key },
+					next: { ...FIRST_EVENTS_STATE, conversation: conversation.key },
 					counts: {},
 				};
 			const page = await withholdConversationEvents(
@@ -146,7 +214,7 @@ export async function runWithholdingStep(
 			if (!last)
 				return {
 					next: options.countOnly
-						? { phase: "done" }
+						? FIRST_QUOTES_STATE
 						: { phase: "runtime", conversation: "", after: "" },
 					counts: {},
 				};
@@ -181,7 +249,7 @@ export async function runWithholdingStep(
 				db,
 				state.conversation,
 			);
-			if (!conversation) return { next: { phase: "done" }, counts: {} };
+			if (!conversation) return { next: FIRST_QUOTES_STATE, counts: {} };
 			if (!conversation.conversationId)
 				return {
 					next: { phase: "runtime", conversation: conversation.key, after: "" },
@@ -201,6 +269,42 @@ export async function runWithholdingStep(
 			};
 		}
 		case "done":
+			return { next: FIRST_QUOTES_STATE, counts: {} };
+		case "quotes": {
+			const table = QUOTING_TABLES[state.table];
+			if (!table) return { next: { phase: "files", after: "" }, counts: {} };
+			const { matched, next } = await withholdQuotedReads(
+				db,
+				table,
+				state.after,
+				options,
+			);
+			return {
+				next:
+					next === null
+						? { ...state, table: state.table + 1, after: "" }
+						: { ...state, after: next },
+				counts: { [`core:${table.table}`]: matched },
+			};
+		}
+		case "files": {
+			const files = await nextFileRevisions(db, state.after);
+			const last = files.at(-1);
+			if (!last) return { next: { phase: "end" }, counts: {} };
+			const results = await Promise.all(
+				files.map((file) => withholdFile(context, file, options)),
+			);
+			const count = (result: (typeof results)[number]) =>
+				results.filter((item) => item === result).length;
+			return {
+				next: { phase: "files", after: last.id },
+				counts: {
+					"files:os_output_revisions": count("withheld"),
+					"files:unreadable": count("unreadable"),
+				},
+			};
+		}
+		case "end":
 			return { next: state, counts: {} };
 	}
 }
@@ -238,4 +342,60 @@ async function withholdInRuntime(
 		"agent_runtime:parent_records": Number(body.parentRecords),
 		"agent_runtime:daily_logs": Number(body.dailyLogs),
 	};
+}
+
+/** Replaces the quoting lines of one saved revision, and points it there. */
+async function withholdFile(
+	context: Pick<BaseContext, "env"> & { db: DbClient },
+	file: FileRevision,
+	options: WithholdOptions,
+): Promise<"clean" | "withheld" | "unreadable"> {
+	const { bodyR2Key, contentSha256, contentBytes } = file;
+	const { R2_BUCKET: bucket } = context.env;
+	if (!bodyR2Key || !contentSha256) return "unreadable";
+	const saved = await hydrateOutputRevision(
+		{
+			...file,
+			id: file.revisionId,
+			content: "",
+			contentBytes,
+		} as unknown as OsOutputRevisionRow,
+		bucket,
+	).catch(() => null);
+	// An index row can outlive a revision that was thinned out.
+	if (!saved) return "unreadable";
+	const content = withoutQuotedReads(saved.content);
+	if (content === saved.content) return "clean";
+	if (options.countOnly) return "withheld";
+	const body = await storeOutputRevisionBody(
+		bucket,
+		file.organizationId,
+		content,
+	);
+	await keepFileRevision(context.db, file, saved.content, options.now);
+	const runtime = context.env.WORKSPACE_RUNTIME as unknown as Pick<
+		WorkspaceOutputRuntime,
+		"outputQuery"
+	>;
+	const scope = {
+		organizationId: file.organizationId,
+		workspaceId: file.workspaceId,
+	};
+	const { revisionId } = file;
+	const moved = await runtime.outputQuery(scope, {
+		op: "rebody",
+		revisionId,
+		previousSha256: contentSha256,
+		...body,
+	});
+	if (!moved) {
+		// False too when an earlier attempt stopped before the index followed.
+		const stored = await runtime.outputQuery(scope, {
+			op: "revision",
+			revisionId,
+		});
+		if (stored?.contentSha256 !== body.contentSha256) return "unreadable";
+	}
+	await readdressFileRevision(context.db, file, body);
+	return "withheld";
 }
