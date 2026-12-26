@@ -116,7 +116,10 @@ async function healthRequest() {
 	return () =>
 		serveFetch(
 			new Request("https://api.example.test/health"),
-			{ CORE_STORE: "postgres" } as CloudflareEnv,
+			{
+				CORE_STORE: "postgres",
+				TEDIX_FLEET_AUTHORITY_MODE: "disabled",
+			} as CloudflareEnv,
 			{ waitUntil: vi.fn() } as ExecutionContext,
 		);
 }

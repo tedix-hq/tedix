@@ -896,7 +896,7 @@ it("replaces the document loader with restricted-source help and retries the rea
 	const error = container.querySelector('[data-slot="load-error"]')!;
 	expect(error.textContent).toContain("restricted sources");
 	osWorkspacesApi.gadgets.get.mockReset().mockImplementation(readable);
-	click(findButton(error, "Retry"));
+	click(findButton(error, "Check access"));
 	await flush();
 	expect(osWorkspacesApi.gadgets.get).toHaveBeenCalledTimes(1);
 	expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
