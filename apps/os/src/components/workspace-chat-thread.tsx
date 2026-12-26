@@ -32,6 +32,8 @@ import { useChatReadingMode } from "./chat-reading-context";
 export interface Starter {
 	label: string;
 	text: string;
+	/** Does something else than fill the message box. */
+	run?: () => void;
 }
 
 /** Starter prompts an empty conversation offers; a pick fills the message box. */
@@ -270,7 +272,9 @@ export function Thread({
 								{starters.map((starter) => (
 									<Button
 										key={starter.label}
-										onClick={() => onStarter(starter.text)}
+										onClick={() =>
+											starter.run ? starter.run() : onStarter(starter.text)
+										}
 										size="sm"
 										type="button"
 										variant="outline"

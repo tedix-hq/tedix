@@ -8,6 +8,7 @@ import { Button } from "@/components/kumo/button";
 import { ChatRecipientMenu } from "./chat-message-box";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
+import { openChatImport } from "@/lib/chat-import-open";
 import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
 import {
 	workspaceDetailQueryOptions,
@@ -37,6 +38,7 @@ const CHAT_STARTERS = [
 	{ label: "Plan my week", text: "Plan my week: " },
 	{ label: "Draft an email…", text: "Draft an email to " },
 	{ label: "Make a sheet to track…", text: "Make a sheet to track " },
+	{ label: "Import from ChatGPT or Claude", text: "", run: openChatImport },
 ];
 
 const NEW_SKILL_PROMPT =

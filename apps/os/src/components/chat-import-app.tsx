@@ -40,6 +40,7 @@ import {
 	previewChatImport,
 	saveChatImport,
 } from "@/lib/chat-import-save";
+import { OPEN_CHAT_IMPORT } from "@/lib/chat-import-open";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteDate } from "@/lib/time";
@@ -90,6 +91,11 @@ export function ChatImportApp({
 }) {
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		const show = () => setOpen(true);
+		window.addEventListener(OPEN_CHAT_IMPORT, show);
+		return () => window.removeEventListener(OPEN_CHAT_IMPORT, show);
+	}, []);
 	const [chatExport, setChatExport] = useState<{
 		file: Blob;
 		rows: ChatExportRow[];
@@ -234,11 +240,14 @@ export function ChatImportApp({
 			<DialogTrigger
 				render={
 					<Button
-						size="icon-sm"
+						size="sm"
 						variant="ghost"
-						title="Import conversation"
-						icon={<ArrowSquareIn aria-hidden />}
-					/>
+						aria-label="Import conversation"
+						title="Import a conversation from ChatGPT, Claude or another app"
+						icon={<ArrowSquareIn size={14} aria-hidden />}
+					>
+						Import
+					</Button>
 				}
 			/>
 			<DialogContent>
