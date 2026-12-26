@@ -77,8 +77,6 @@ export const resolveApprovalProcedure = authedOs.resolve
 		}
 
 		assertApprovalStillPending(existing);
-		if (input.status === "approved")
-			await assertApprovalCanRun(existing, context);
 		if (
 			input.status === "approved" &&
 			isSkillToolCallApproval(existing.payload) &&
@@ -127,6 +125,10 @@ export const resolveApprovalProcedure = authedOs.resolve
 					: "This approval requires its owner; no reversible internal tool class and standing delegation apply",
 			);
 		}
+		// After the delegation rule: a delegate refused by it has no use for
+		// advice about connecting as the owner.
+		if (input.status === "approved")
+			await assertApprovalCanRun(existing, context);
 		if (delegated && !input.resolution?.trim())
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

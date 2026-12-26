@@ -1052,6 +1052,11 @@ describe("standing delegation of an agent's exact gateway call", () => {
 			runner,
 			org,
 		);
+		// Only accepted Work can have an agent's approval request.
+		await f.sql(
+			"UPDATE work_items SET disposition='accepted' WHERE id=$1",
+			work,
+		);
 		const executor = vi.fn(async () => ({
 			ok: true as const,
 			data: { id: "comment-1" },
@@ -1099,7 +1104,7 @@ describe("standing delegation of an agent's exact gateway call", () => {
 	}
 
 	it("lets the owner's own tedi decide a reversible internal call and runs it as the owner", async () => {
-		const { runtime, call, executor, approvalStatus, stored } =
+		const { sql, runtime, call, executor, approvalStatus, stored } =
 			await agentCallFixture();
 		const id = await call();
 		await runtime.resolve(
@@ -1118,6 +1123,15 @@ describe("standing delegation of an agent's exact gateway call", () => {
 				}),
 			}),
 		);
+
+		const stale = await call();
+		await sql("UPDATE work_items SET version=2 WHERE id=$1", work);
+		await expect(runtime.resolve(approve(stale))).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("The Work changed after this request"),
+		});
+		expect(await approvalStatus(stale)).toBe("pending");
+		expect(executor).toHaveBeenCalledOnce();
 	});
 
 	it("keeps missing delegation and protected calls with the owner and names the deciding rule", async () => {
