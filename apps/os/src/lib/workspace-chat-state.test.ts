@@ -171,4 +171,19 @@ it("keeps a renamed chat in place, and moves it up on a new message", () => {
 		},
 	]);
 	expect(written.conversations[0]?.id).toBe("old");
+	const replayed = applyWorkspaceChatEvents(written, [
+		{
+			seq: 2,
+			at: at(1),
+			conversationId: "beyond-the-page",
+			type: "turn.started",
+			turnId: "t2",
+			text: "First",
+			authorId: "person:aaron",
+			authorKind: "person",
+		},
+	]);
+	expect(
+		replayed.conversations.find((row) => row.id === "beyond-the-page"),
+	).toMatchObject({ title: "Renamed", olderThanPage: true });
 });

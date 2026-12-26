@@ -128,6 +128,7 @@ export interface WorkspaceSocketHost {
 		archived?: boolean,
 		before?: { pinned: boolean; at: string; id: string },
 		limit?: number,
+		id?: string,
 	) => ConversationSummary[];
 	readonly waitingApprovals: () => WaitingApproval[];
 	readonly configuredModels: () => WorkspaceModelChoice[];

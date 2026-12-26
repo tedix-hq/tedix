@@ -97,6 +97,29 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		const sendHello = (settings: HelloSettings) => {
 			const usage = host.events.usageByConversation();
 			const workspaceUsage = sumUsageTotals(usage.values());
+			const conversations = host.listConversations(usage);
+			const archived = host.listConversations(usage, true);
+			// The open chat may be past those pages; without its row the tab
+			// would name it after the next message sent in it.
+			if (
+				conversationId &&
+				![...conversations, ...archived].some(
+					(row) => row.id === conversationId,
+				)
+			) {
+				const [open] = host.listConversations(
+					usage,
+					false,
+					undefined,
+					1,
+					conversationId,
+				);
+				if (open)
+					(open.archivedAt ? archived : conversations).push({
+						...open,
+						olderThanPage: true,
+					});
+			}
 			const conversationModelId = conversationId
 				? host.conversationModelId(conversationId)
 				: null;
@@ -104,8 +127,8 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 				type: "hello",
 				cursor: host.events.latestSeq(),
 				serverTime: new Date().toISOString(),
-				conversations: host.listConversations(usage),
-				archived: host.listConversations(usage, true),
+				conversations,
+				archived,
 				waiting: host.waitingApprovals(),
 				...(workspaceUsage ? { usage: workspaceUsage } : {}),
 				...(conversationId && conversationModelId

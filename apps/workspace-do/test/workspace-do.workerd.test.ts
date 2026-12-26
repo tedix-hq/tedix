@@ -13420,3 +13420,30 @@ test("the chat list pages past its newest 200 chats without skipping or repeatin
 	expect(seen).toHaveLength(450);
 	expect(new Set(seen.map((row) => row.id)).size).toBe(450);
 });
+
+test("opening a chat past the newest 200 sends its stored name", async () => {
+	const { own, ws } = await newWorkspace();
+	await runInDurableObject(ws, (_instance, state) => {
+		for (let index = 0; index <= 200; index += 1) {
+			const at = new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString();
+			state.storage.sql.exec(
+				"INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+				`chat-${index}`,
+				`Name ${index}`,
+				at,
+				at,
+			);
+		}
+	});
+	const socket = await openWorkspaceSocket(ws, own);
+	onTestFinished(() => socket.close(1000, "test complete"));
+	const { frames, got, send } = collectFrames(socket, 20_000);
+	send({ type: "subscribe", conversationId: "chat-0", cursor: null });
+	await got({ type: "caught_up" });
+	const hello = frames.findLast((frame) => frame.type === "hello");
+	expect((hello?.conversations as unknown[]).at(-1)).toMatchObject({
+		id: "chat-0",
+		title: "Name 0",
+		olderThanPage: true,
+	});
+});

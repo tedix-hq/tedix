@@ -47,12 +47,14 @@ export function createWorkspaceConversationHelpers(
 	/**
 	 * The newest conversations of the list, or of the archive. `before` is the
 	 * last row already shown, in the list's own order: pinned, then recency.
+	 * `id` reads that one conversation instead, archived or not.
 	 */
 	function listConversations(
 		usage: Map<string, UsageTotals>,
 		archived = false,
 		before?: { pinned: boolean; at: string; id: string },
 		limit = 200,
+		id?: string,
 	): ConversationSummary[] {
 		// Who sent each conversation's first message, read in one pass. With
 		// MIN() SQLite takes the other columns from that same earliest turn.
@@ -94,9 +96,10 @@ export function createWorkspaceConversationHelpers(
 				(SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals,
 				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id
 				FROM conversations c LEFT JOIN turns recipient ON recipient.turn_id = (${CHAT_RECIPIENT_TURN})
-				WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"}
+				WHERE ${id ? "c.id = ?" : `c.archived_at IS ${archived ? "NOT NULL" : "NULL"}`}
 				${before ? "AND ((c.pinned_at IS NULL) > ? OR ((c.pinned_at IS NULL) = ? AND (c.updated_at, c.id) < (?, ?)))" : ""}
 				ORDER BY c.pinned_at IS NULL, c.updated_at DESC, c.id DESC LIMIT ?`,
+				...(id ? [id] : []),
 				...(before
 					? [before.pinned ? 0 : 1, before.pinned ? 0 : 1, before.at, before.id]
 					: []),

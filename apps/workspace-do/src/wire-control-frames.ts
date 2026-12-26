@@ -166,4 +166,6 @@ export interface ConversationSummary {
 	startedBy?: { kind: "tedi" | "agent"; id: string };
 	/** The conversation's recipient; null for the workspace agent. */
 	tediId: string | null;
+	/** The subscribed chat, sent from past the newest page. */
+	olderThanPage?: true;
 }

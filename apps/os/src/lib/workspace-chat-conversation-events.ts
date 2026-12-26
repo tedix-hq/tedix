@@ -77,6 +77,10 @@ export function applyTurnToConversationSummary(
 			...(previous?.pendingApprovals
 				? { pendingApprovals: previous.pendingApprovals }
 				: {}),
+			// Replaying its history leaves a chat past the newest page there.
+			...(previous?.olderThanPage && previous.updatedAt >= event.at
+				? { olderThanPage: true }
+				: {}),
 			...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
 			...(previous?.pinnedAt ? { pinnedAt: previous.pinnedAt } : {}),
 			...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
