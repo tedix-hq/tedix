@@ -118,11 +118,27 @@ export type ChatImportPartLink = {
 	previousConversationId?: string;
 };
 
-export const ChatImportConfirmInputSchema = z.object({
-	importId: z.uuid(),
-	transcript: ChatImportTranscriptSchema,
-	part: ChatImportPartSchema.optional(),
-});
+/**
+ * One request of a conversation that is sent to a single chat in several
+ * requests, oldest messages first. `before` counts the messages already sent.
+ */
+export const ChatImportSectionSchema = z
+	.object({
+		number: z.int().min(1).max(CHAT_IMPORT_MAX_PARTS),
+		count: z.int().min(2).max(CHAT_IMPORT_MAX_PARTS),
+		before: z.int().min(0),
+	})
+	.refine(({ number, count }) => number <= count);
+export type ChatImportSection = z.infer<typeof ChatImportSectionSchema>;
+
+export const ChatImportConfirmInputSchema = z
+	.object({
+		importId: z.uuid(),
+		transcript: ChatImportTranscriptSchema,
+		part: ChatImportPartSchema.optional(),
+		section: ChatImportSectionSchema.optional(),
+	})
+	.refine(({ part, section }) => !(part && section));
 export type ChatImportConfirmInput = z.infer<
 	typeof ChatImportConfirmInputSchema
 >;

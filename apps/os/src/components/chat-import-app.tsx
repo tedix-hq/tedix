@@ -98,9 +98,24 @@ export function ChatImportApp() {
 	function showPreview(
 		transcripts: ChatImportTranscript[],
 		recentOnly = false,
+		oneChat = false,
 	) {
 		const ids = transcripts.map(() => crypto.randomUUID());
 		setOmitted(recentOnly);
+		setFailure("");
+		if (oneChat && ids.length > 1) {
+			// One chat, filled over several requests; the newest messages come last.
+			let before = 0;
+			setShownPart(ids.length - 1);
+			setPreview(
+				transcripts.map((transcript, index) => {
+					const section = { number: index + 1, count: ids.length, before };
+					before += transcript.messages.length;
+					return { importId: ids[0]!, transcript, section };
+				}),
+			);
+			return;
+		}
 		setShownPart(0);
 		setPreview(
 			transcripts.map((transcript, index) => ({
@@ -206,7 +221,8 @@ export function ChatImportApp() {
 			}
 			const result = await readExport({ file }, signal);
 			if (signal.aborted) return;
-			if ("transcripts" in result) showPreview(result.transcripts);
+			if ("transcripts" in result)
+				showPreview(result.transcripts, false, result.oneChat);
 			else setChatExport({ file, rows: result.rows });
 		});
 	}
@@ -217,11 +233,12 @@ export function ChatImportApp() {
 		void readFile(async (signal) => {
 			const result = await readExport({ file: chatExport.file, range }, signal);
 			if (!signal.aborted && "transcripts" in result)
-				showPreview(result.transcripts);
+				showPreview(result.transcripts, false, result.oneChat);
 		});
 	}
 
 	const shown = preview?.[shownPart];
+	const oneChat = !!preview?.[0]?.section;
 
 	return (
 		<Dialog
@@ -277,8 +294,9 @@ export function ChatImportApp() {
 						{preview.length > 1 && (
 							<>
 								<Text role="body">
-									This conversation is long, so it is saved as {preview.length}{" "}
-									linked chats.
+									{oneChat
+										? `This conversation is long. All ${preview.reduce((sum, { transcript }) => sum + transcript.messages.length, 0)} messages are saved in one chat, shown here in ${preview.length} parts with the newest last.`
+										: `This conversation is long, so it is saved as ${preview.length} linked chats.`}
 								</Text>
 								<div className="flex flex-wrap items-center gap-2">
 									<Button
@@ -494,7 +512,7 @@ export function ChatImportApp() {
 							>
 								{confirm.isPending
 									? "Importing…"
-									: preview.length > 1
+									: preview.length > 1 && !oneChat
 										? `Import ${preview.length} linked chats`
 										: "Import and open chat"}
 							</Button>

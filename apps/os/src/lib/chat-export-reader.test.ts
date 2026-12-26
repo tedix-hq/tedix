@@ -31,10 +31,11 @@ it("indexes and previews by byte range across a chunk boundary inside an escaped
 				messages: [{ role: "user", text: 'What about [this], "Jane"?' }],
 			},
 		],
+		oneChat: true,
 	});
 });
 
-it("previews a conversation over the limits of one chat as linked parts", async () => {
+it("reads a conversation over the limits of one request as parts of one chat", async () => {
 	const chat_messages = Array.from({ length: 300 }, (_, index) => ({
 		sender: index % 2 ? "assistant" : "human",
 		text: `${index} ${"x".repeat(1000)}`,
@@ -45,14 +46,19 @@ it("previews a conversation over the limits of one chat as linked parts", async 
 	);
 	const result = await inspectChatExport({ file });
 	if (!("transcripts" in result)) throw new Error("Expected a preview");
+	expect(result.oneChat).toBe(true);
 	expect(result.transcripts.length).toBeGreaterThan(1);
 	expect(result.transcripts.flatMap(({ messages }) => messages)).toHaveLength(
 		300,
 	);
 	expect(
-		result.transcripts.every(({ messages }) => messages[0]?.role === "user"),
+		result.transcripts.every(
+			({ title, messages }) =>
+				title === "Long chat" && messages[0]?.role === "user",
+		),
 	).toBe(true);
-	expect(result.transcripts[0]?.title).toMatch(/^Long chat · 1\/\d+$/);
+	// The last part is what a follow-up sends to the model: the newest turns.
+	expect(result.transcripts.at(-1)?.messages.at(-1)?.text).toMatch(/^299 /);
 });
 
 it.each([",]", "] false", ""])(

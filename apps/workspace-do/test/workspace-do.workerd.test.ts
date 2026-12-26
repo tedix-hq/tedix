@@ -7526,6 +7526,42 @@ test.each([
 	},
 );
 
+test("a long import fills one chat over several requests and gives the model only the recent part", async () => {
+	const scope = await newWorkspaceScope();
+	const ws = workspace(scope);
+	await privateTo(scope, "u1");
+	const importId = crypto.randomUUID();
+	const request = (number: number, before: number, texts: string[]) => ({
+		importId,
+		transcript: {
+			provider: "claude" as const,
+			title: "Long chat",
+			messages: texts.map((text, index) => ({
+				role: index % 2 ? ("assistant" as const) : ("user" as const),
+				text,
+			})),
+		},
+		section: { number, count: 2, before },
+	});
+	const earlier = request(1, 0, ["old question", "old answer"]);
+	const recent = request(2, 2, ["new question", "new answer"]);
+	expect(await ws.importExternalConversation(scope, "u1", earlier)).toBe(true);
+	expect(await ws.readMessages(scope, importId)).toEqual([]);
+	expect(await ws.importExternalConversation(scope, "u1", recent)).toBe(true);
+	// A retry of either request adds nothing.
+	expect(await ws.importExternalConversation(scope, "u1", earlier)).toBe(true);
+	expect(await ws.importExternalConversation(scope, "u1", recent)).toBe(true);
+	expect(await ws.listConversations(scope)).toMatchObject([
+		{ id: importId, title: "Long chat" },
+	]);
+	const events = await conversationEvents(ws, scope, importId);
+	expect(ofType(events, "turn.started")).toHaveLength(4);
+	const forModel = JSON.stringify(await ws.readMessages(scope, importId));
+	expect(forModel).toContain("new answer");
+	expect(forModel).toContain("2 earlier ones");
+	expect(forModel).not.toContain("old answer");
+});
+
 /** The source whose earlier imports were stored as ChatGPT. */
 const threadSourceName = chatImportProviderName(T3_CHAT_PROVIDER);
 

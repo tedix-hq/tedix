@@ -1,5 +1,5 @@
 import {
-	chatTranscriptParts,
+	chatImportSections,
 	readT3ThreadFile,
 	shownT3Thread,
 	t3ChatTranscripts,
@@ -10,12 +10,16 @@ import { readLocalChat } from "./local-chat-import";
 
 /**
  * One conversation of a parsed JSON export, or undefined for anything else.
- * `read` returns several transcripts when it is too long for one chat.
+ * `read` returns several transcripts when it is too long for one request:
+ * linked chats, or with `oneChat` the requests that fill a single chat.
  */
-export function chatExportEntry(
-	value: unknown,
-):
-	| { title: string; updatedAt?: string; read: () => ChatImportTranscript[] }
+export function chatExportEntry(value: unknown):
+	| {
+			title: string;
+			updatedAt?: string;
+			oneChat?: true;
+			read: () => ChatImportTranscript[];
+	  }
 	| undefined {
 	const thread = shownT3Thread(value);
 	if (thread)
@@ -25,7 +29,8 @@ export function chatExportEntry(
 		candidate && {
 			title: candidate.title,
 			updatedAt: candidate.updatedAt,
-			read: () => chatTranscriptParts(chatImportHistory(candidate)),
+			oneChat: true,
+			read: () => chatImportSections(chatImportHistory(candidate)),
 		}
 	);
 }

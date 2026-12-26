@@ -179,37 +179,62 @@ export function createWorkspaceConversationHelpers(
 	async function importExternalConversation(
 		scope: WorkspaceScope,
 		userId: string,
-		{ importId, transcript, part }: ChatImportConfirmInput,
+		{ importId, transcript, part, section }: ChatImportConfirmInput,
 	): Promise<boolean> {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			if (!(await host.onlyOpenableBy(scope, userId))) return false;
 			host.bindScope(scope);
-			if (hasConversation(scope, importId)) return true;
+			const exists = hasConversation(scope, importId);
+			if (exists) {
+				// A conversation sent in several requests is filled in order; a
+				// request that was saved before is left as it is, so a retry is safe.
+				const saved =
+					host.store.exec<{ saved: number }>(
+						"SELECT COUNT(*) AS saved FROM turns WHERE conversation_id = ?",
+						importId,
+					)[0]?.saved ?? 0;
+				if (!section || saved > section.before) return true;
+				if (saved < section.before)
+					throw new Error("An earlier part of this import is missing.");
+			} else if (section && section.number !== 1)
+				throw new Error("An earlier part of this import is missing.");
+			// Only the last request, the most recent turns, is given to the model.
+			const forModel = !section || section.number === section.count;
 			const { provider, title, messages } = transcript;
 			const now = new Date();
 			const at = now.toISOString();
 			const event = host.ctx.storage.transactionSync(() => {
-				host.store.run(
-					"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
-					importId,
-					title,
-					at,
-					at,
-					at,
-				);
 				const append = (
 					body: Parameters<SqlEventLedger["append"]>[1],
 					at: string,
 				) => host.events.append(importId, body, { broadcast: false, at });
-				const updated = append(
-					{
-						type: "conversation.updated",
-						conversationId: importId,
+				let updated: ReturnType<typeof append> | null = null;
+				if (exists)
+					host.store.run(
+						"UPDATE conversations SET updated_at = ?, last_turn_at = ? WHERE id = ?",
+						at,
+						at,
+						importId,
+					);
+				else {
+					host.store.run(
+						"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+						importId,
 						title,
-						tediId: null,
-					},
-					at,
-				);
+						at,
+						at,
+						at,
+					);
+					updated = append(
+						{
+							type: "conversation.updated",
+							conversationId: importId,
+							title,
+							tediId: null,
+						},
+						at,
+					);
+				}
 				for (const [index, { role, text, sender }] of messages.entries()) {
 					const turnId = crypto.randomUUID();
 					const timestamp = now.getTime() - messages.length + index;
@@ -272,6 +297,7 @@ export function createWorkspaceConversationHelpers(
 						reply,
 						started.seq,
 					);
+					if (!forModel) continue;
 					const appendMessage = (message: Message) =>
 						host.store.run(
 							"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
@@ -282,12 +308,14 @@ export function createWorkspaceConversationHelpers(
 						);
 					// Tells the model what it cannot see, and keeps a history that opens
 					// in the middle of a reply in the order models accept.
-					if (index === 0 && (part || role === "assistant"))
+					if (index === 0 && (part || section?.before || role === "assistant"))
 						appendMessage({
 							role: "user",
 							content: part
 								? `[Part ${part.number} of ${part.count} of a conversation imported from ${chatImportProviderName(provider)}. The other parts are separate chats.]`
-								: `[Conversation imported from ${chatImportProviderName(provider)}.]`,
+								: section?.before
+									? `[Conversation imported from ${chatImportProviderName(provider)}. These are its most recent messages; the person can also read ${section.before} earlier ones in this chat that are not included here.]`
+									: `[Conversation imported from ${chatImportProviderName(provider)}.]`,
 							timestamp,
 						});
 					const message: Message =
@@ -328,7 +356,7 @@ export function createWorkspaceConversationHelpers(
 				host.markPersonChats([userId]);
 				return updated;
 			});
-			announceConversation(event);
+			if (event) announceConversation(event);
 			host.flushPersonChatsSoon();
 			return true;
 		});

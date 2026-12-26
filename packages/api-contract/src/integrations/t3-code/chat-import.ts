@@ -215,6 +215,57 @@ export function chatTranscriptParts({
 	});
 }
 
+/**
+ * A history for one chat, cut into the requests that carry it: the most recent
+ * complete turns last, and the earlier messages before them in order.
+ */
+export function chatImportSections({
+	provider,
+	title,
+	messages,
+}: {
+	provider: ChatImportProvider;
+	title: string;
+	messages: Message[];
+}): ChatImportTranscript[] {
+	const pieces = messages.flatMap((message) =>
+		textPieces(message.text).map((text) => ({ ...message, text })),
+	);
+	if (!pieces.length)
+		throw new Error("This conversation has no messages to import.");
+	// The last request is what a follow-up question sends to the model.
+	let start = pieces.length;
+	let remaining = CHAT_IMPORT_MAX_TEXT;
+	while (start > 0 && pieces.length - start < CHAT_IMPORT_MAX_MESSAGES) {
+		const previous = pieces[start - 1]!;
+		if (previous.text.length > remaining) break;
+		remaining -= previous.text.length;
+		start--;
+	}
+	while (start < pieces.length - 1 && pieces[start]?.role === "assistant")
+		start++;
+	const sections = [
+		...(start > 0 ? chatParts(pieces.slice(0, start)) : []),
+		pieces.slice(start),
+	];
+	if (sections.length > CHAT_IMPORT_MAX_PARTS)
+		throw new Error(
+			"This conversation is too long to import. Choose a shorter one.",
+		);
+	return sections.map((section) => {
+		const transcript = ChatImportTranscriptSchema.safeParse({
+			provider,
+			title,
+			messages: section,
+		});
+		if (!transcript.success)
+			throw new Error(
+				"This conversation is not in a supported order. Choose one that starts with a person’s message.",
+			);
+		return transcript.data;
+	});
+}
+
 /** The chats a thread becomes: one, or several when it is too long for one. */
 export function t3ChatTranscripts({
 	title,

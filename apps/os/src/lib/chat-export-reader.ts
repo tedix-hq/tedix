@@ -6,7 +6,7 @@ export type ChatExportRow = ExportRange & { title: string; updatedAt?: string };
 export type ChatExportRequest = { file: File; range?: ExportRange };
 export type ChatExportResult =
 	| { rows: ChatExportRow[] }
-	| { transcripts: ChatImportTranscript[] };
+	| { transcripts: ChatImportTranscript[]; oneChat?: true };
 export type ChatExportResponse = ChatExportResult | { error: string };
 
 const CHUNK_BYTES = 1024 * 1024;
@@ -115,7 +115,7 @@ export async function inspectChatExport({
 	if (range) {
 		const entry = await readEntry(file, range);
 		if (!entry) throw new Error(UNSUPPORTED_JSON);
-		return { transcripts: entry.read() };
+		return { transcripts: entry.read(), oneChat: entry.oneChat };
 	}
 
 	const rows: ChatExportRow[] = [];
