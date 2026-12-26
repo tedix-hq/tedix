@@ -8,7 +8,13 @@
 	"upload_source_maps": false,
 	"compatibility_date": "2026-05-14",
 	"logpush": true,
-	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	// The new registry parses a module when something first imports it, not
+	// when an isolate starts. The split production build depends on that.
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public",
+		"new_module_registry",
+	],
 	"limits": {
 		"cpu_ms": 300000,
 		// The platform maximum. A full catalog import copies images for tens of

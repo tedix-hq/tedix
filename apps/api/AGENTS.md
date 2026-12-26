@@ -69,6 +69,16 @@ logs `checkMs`. A check that loses its connection leaves the schema unknown:
 catalog reads in `SCHEMA_UNAVAILABLE_TOLERANT_READ_PATHS` continue on a fresh
 connection.
 
+A new isolate also has to parse the Worker. `deploy:production` therefore builds
+separate modules (`scripts/build-worker.ts`), and the `new_module_registry` flag
+lets the runtime parse a module only when something imports it. As one 19 MB
+script, a cold isolate took 3 to 4 s to answer the gateway's grant check, which
+the gateway refuses after four seconds. Something every request imports
+dynamically belongs in `REQUEST_ENTRIES` there. Local development and tests
+bundle `src/index.ts` as one script. To check a change to the build, run
+`bun scripts/build-worker.ts`, then `bunx wrangler deploy --config
+dist/wrangler.json --env production --dry-run`, which lists every module.
+
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized
 round trips to the D1 primary. Measure cold-start evaluation separately from

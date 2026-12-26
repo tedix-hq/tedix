@@ -9,13 +9,13 @@
 		"./rpc": "./src/rpc/routers/index.ts"
 	},
 	"scripts": {
-		"clean": "rm -rf .wrangler",
+		"clean": "rm -rf .wrangler dist",
 		"clear-port": "../../scripts/clear-port.sh --app api",
 		"types": "bun ../../scripts/generate-worker-types.ts api",
 		"types:check": "bun ../../scripts/generate-worker-types.ts --check api",
 		"dev": "bun run clear-port && bun ../../scripts/dev-local.ts -- wrangler dev",
 		"dev:local-launcher": "TEDIX_LOCAL_API_URL=http://localhost:8790 bun ../../scripts/dev-local.ts -- wrangler dev --name public-installation-api --port 8790",
-		"deploy:production": "bun run types && wrangler deploy --env production --var GIT_SHA:${GIT_SHA:-${GITHUB_SHA:-unknown}} --var RELEASE_REPOSITORY:${RELEASE_REPOSITORY:-unconfigured} --var SHIP_RUN_ID:${SHIP_RUN_ID:-0} --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
+		"deploy:production": "bun run types && bun scripts/build-worker.ts && wrangler deploy --config dist/wrangler.json --env production --var GIT_SHA:${GIT_SHA:-${GITHUB_SHA:-unknown}} --var RELEASE_REPOSITORY:${RELEASE_REPOSITORY:-unconfigured} --var SHIP_RUN_ID:${SHIP_RUN_ID:-0} --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
 		"tail": "wrangler tail",
 		"test": "bun run test:run",
 		"test:run": "bun scripts/test-run.ts",
@@ -84,6 +84,7 @@
 		"esbuild": "0.28.2",
 		"fast-xml-parser": "catalog:",
 		"fflate": "catalog:",
+		"rolldown": "1.4.0",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",
 		"vitest": "catalog:"
