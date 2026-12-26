@@ -10,8 +10,8 @@ import { IconFrame } from "@/components/kumo/icon-frame";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { SkillChip } from "@/components/skill-chip";
-import { cronToHuman } from "@/components/trigger-cron-format";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
+import { scheduleText } from "@/lib/skill-schedule-words";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 export function TriggerRow({
@@ -46,7 +46,6 @@ export function TriggerRow({
 	const hasFutureRun = Date.parse(schedule.nextFireAt) > Date.now();
 	const timeZone =
 		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const nextRun = `${absoluteTime(schedule.nextFireAt)} (${timeZone})`;
 	return (
 		<li className="flex min-h-14 min-w-0 flex-wrap items-start gap-3 rounded-lg px-3 py-2.5">
 			<IconFrame aria-hidden>
@@ -62,10 +61,10 @@ export function TriggerRow({
 					</SkillChip>
 					{latestRun ? <RunStatusChip status={latestRun.status} /> : null}
 					{schedule.enabled && schedule.lastError != null ? (
-						<SkillChip tone="warn">Last fire failed</SkillChip>
+						<SkillChip tone="warn">Last run failed</SkillChip>
 					) : null}
 					{schedule.enabled && schedule.lastBudgetBlockedAt != null ? (
-						<SkillChip tone="warn">Budget blocked</SkillChip>
+						<SkillChip tone="warn">Held back by the spending limit</SkillChip>
 					) : null}
 				</span>
 				<Text
@@ -87,25 +86,25 @@ export function TriggerRow({
 					tone="secondary"
 					className="tracking-[-0.1px]"
 				>
-					{cronToHuman(schedule.cron)}
-					{" (UTC) · "}
+					{scheduleText(schedule.cron, schedule.nextFireAt, timeZone)}
+					{" · "}
 					{!schedule.enabled ? (
-						"Paused · not scheduled"
+						"no runs planned"
 					) : hasFutureRun ? (
 						<>
 							{"next run "}
-							<time dateTime={schedule.nextFireAt} title={nextRun}>
-								{nextRun}
+							<time dateTime={schedule.nextFireAt} title={timeZone}>
+								{absoluteTime(schedule.nextFireAt)}
 							</time>
 						</>
 					) : (
-						"Next run unavailable"
+						"next run unavailable"
 					)}
 					{" · "}
 					{owner}
 					{schedule.lastFireAt ? (
 						<>
-							{" · last fired "}
+							{" · last ran "}
 							<time
 								dateTime={schedule.lastFireAt}
 								title={absoluteTime(schedule.lastFireAt)}

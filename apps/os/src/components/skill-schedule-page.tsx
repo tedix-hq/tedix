@@ -29,10 +29,10 @@ import {
 import { Text } from "@/components/kumo/text";
 import { skillSpecificSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
-import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
+import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
 import { skillRunFields } from "@/lib/skill-run-fields";
-import { scheduleInWords } from "@/lib/skill-schedule-words";
+import { scheduleText } from "@/lib/skill-schedule-words";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -82,27 +82,10 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	const now = Date.now();
 	const timezone =
 		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const inWords = (cron: string, nextFireAt?: string | null) => {
-		const next = nextFireAt ? Date.parse(nextFireAt) : Number.NaN;
-		// The zone's offset on the day of the next run, so the time stays
-		// right across a clock change.
-		return scheduleInWords(cron, timezone, {
-			reference: new Date(Number.isFinite(next) && next > now ? next : now),
-			locale: osLocale(),
-		});
-	};
 	const update = useUpdateSkillSchedule((result) => {
-		const cadence = inWords(result.cron, result.nextFireAt).text;
 		setNotices((current) => ({
 			...current,
-			[result.skillId]:
-				result.scheduleEnabled && cadence
-					? `${result.changed ? "On" : "Already set"}. ${cadence}.${
-							result.nextFireAt
-								? ` Next run ${absoluteTime(result.nextFireAt)}.`
-								: ""
-						}`
-					: scheduleUpdateConfirmation(result, timezone),
+			[result.skillId]: scheduleUpdateConfirmation(result, timezone),
 		}));
 	});
 	useEffect(() => {
@@ -148,7 +131,6 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 			>
 				<Collection>
 					{(schedules.data?.schedules ?? []).map((schedule) => {
-						const words = inWords(schedule.cron, schedule.nextFireAt);
 						const starts = startValues(schedule.params);
 						const hasNext =
 							Number.isFinite(Date.parse(schedule.nextFireAt)) &&
@@ -161,7 +143,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 							>
 								<span className="flex flex-wrap items-center gap-2">
 									<Text as="strong" role="body" data-schedule-cadence>
-										{words.text ?? "Custom schedule"}
+										{scheduleText(schedule.cron, schedule.nextFireAt, timezone)}
 									</Text>
 									<Badge variant={schedule.enabled ? "success" : "outline"}>
 										{schedule.enabled ? "On" : "Off"}

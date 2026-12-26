@@ -9,7 +9,8 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { scheduleCadence } from "@/lib/schedule-cadence";
+import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
+import { scheduleText } from "@/lib/skill-schedule-words";
 import { formatDateTime } from "@/lib/time";
 
 export const scheduleKinds = {
@@ -52,6 +53,9 @@ export function SchedulesTable({
 	onToggle: (row: OsScheduleRow) => void;
 	onRequestDelete: (row: OsScheduleRow) => void;
 }) {
+	useOsFormattingPreferences();
+	const timeZone =
+		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	return (
 		<div className="overflow-x-auto">
 			<Table>
@@ -59,7 +63,7 @@ export function SchedulesTable({
 					<TableRow>
 						<TableHead>Schedule</TableHead>
 						<TableHead>Type</TableHead>
-						<TableHead>Cadence</TableHead>
+						<TableHead>Runs</TableHead>
 						<TableHead>Next run</TableHead>
 						<TableHead>Status</TableHead>
 						<TableHead>Actions</TableHead>
@@ -97,7 +101,9 @@ export function SchedulesTable({
 							<TableCell>
 								{row.kind === "event"
 									? "When it happens"
-									: scheduleCadence(row.cron)}
+									: row.cron?.trim()
+										? scheduleText(row.cron, row.nextRunAt, timeZone)
+										: "—"}
 							</TableCell>
 							<TableCell>
 								{row.nextRunAt

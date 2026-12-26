@@ -240,6 +240,21 @@ export function scheduleInWords(
 	return { text: null, zone: "none" };
 }
 
+/** The sentence for one stored schedule, right across a clock change. */
+export function scheduleText(
+	cron: string,
+	nextRunAt: string | null | undefined,
+	timeZone: string,
+): string {
+	const now = Date.now();
+	const next = nextRunAt ? Date.parse(nextRunAt) : Number.NaN;
+	// The zone's offset on the day of the next run, not today's.
+	const reference = new Date(Number.isFinite(next) && next > now ? next : now);
+	return (
+		scheduleInWords(cron, timeZone, { reference }).text ?? "Custom schedule"
+	);
+}
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /** A local "HH:MM" as UTC minutes of the day, and the days it moved. */

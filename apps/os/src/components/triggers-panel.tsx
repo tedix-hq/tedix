@@ -295,6 +295,7 @@ export function TriggersPanel({
 			{editing ? (
 				<SkillScheduleDialog
 					schedule={editing}
+					timeZone={timezone}
 					close={() => setEditing(null)}
 				/>
 			) : null}

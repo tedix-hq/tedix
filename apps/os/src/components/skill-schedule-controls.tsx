@@ -28,9 +28,9 @@ import {
 	cronAtLocalTime,
 	scheduleInWords,
 	scheduleLocalTime,
+	scheduleText,
 } from "@/lib/skill-schedule-words";
 import { absoluteTime } from "@/lib/time";
-import { cronToHuman } from "@/components/trigger-cron-format";
 
 export type SkillScheduleUpdateResult = {
 	skillId: string;
@@ -82,18 +82,15 @@ export function scheduleUpdateConfirmation(
 	result: SkillScheduleUpdateResult,
 	timezone: string,
 ): string {
-	const cadence = `${cronToHuman(result.cron)} (UTC)`;
 	if (!result.scheduleEnabled) {
 		return result.changed
 			? "Off — it will not run again until you turn it back on."
 			: "Already off — it was not running.";
 	}
 	const next = result.nextFireAt
-		? ` Next run ${absoluteTime(result.nextFireAt)} (${timezone}).`
+		? ` Next run ${absoluteTime(result.nextFireAt)}.`
 		: "";
-	return result.changed
-		? `On — runs ${cadence}.${next}`
-		: `Already set — it runs ${cadence}.${next}`;
+	return `${result.changed ? "On" : "Already set"}. ${scheduleText(result.cron, result.nextFireAt, timezone)}.${next}`;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -110,10 +107,10 @@ export function SkillScheduleDialog({
 }: {
 	schedule: SkillSchedule;
 	/**
-	 * The person's time zone. With it, a schedule that runs at one time on
-	 * every day or on named weekdays is read and set as a local time.
+	 * The person's time zone. A schedule that runs at one time on every day or
+	 * on named weekdays is read and set as a local time.
 	 */
-	timeZone?: string;
+	timeZone: string;
 	close: () => void;
 }) {
 	const fixed = cronFixedTime(schedule.cron);
@@ -125,13 +122,17 @@ export function SkillScheduleDialog({
 			Number.isFinite(next) && next > Date.now() ? next : Date.now(),
 		);
 	});
-	const localTime = timeZone
-		? scheduleLocalTime(schedule.cron, timeZone, reference)
-		: null;
-	const inWords = (value: string) =>
-		(timeZone
-			? scheduleInWords(value, timeZone, { reference, locale: osLocale() }).text
-			: null) ?? `Runs ${cronToHuman(value)} (UTC)`;
+	const localTime = scheduleLocalTime(schedule.cron, timeZone, reference);
+	// A shape without a local time is edited in UTC, so it is read in UTC too.
+	const inWords = (value: string) => {
+		const { text, zone } = scheduleInWords(
+			value,
+			localTime !== null ? timeZone : "UTC",
+			{ reference, locale: osLocale() },
+		);
+		if (!text) return "Custom schedule";
+		return localTime === null && zone === "local" ? `${text} UTC` : text;
+	};
 	const [time, setTime] = useState(
 		() =>
 			localTime ??
@@ -141,7 +142,7 @@ export function SkillScheduleDialog({
 	const update = useUpdateSkillSchedule(close);
 	const draft = (() => {
 		if (!fixed) return cron.trim();
-		if (timeZone && localTime !== null)
+		if (localTime !== null)
 			return (
 				cronAtLocalTime(schedule.cron, time, timeZone, reference) ??
 				schedule.cron
@@ -168,9 +169,7 @@ export function SkillScheduleDialog({
 				<DialogHeader>
 					<DialogTitle>Change schedule</DialogTitle>
 					<DialogDescription>
-						{localTime !== null && timeZone
-							? `It currently runs ${inWords(schedule.cron).replace(/^E/, "e")}, in your time zone (${timeZone}). The change is saved as a new version of the skill.`
-							: `It currently runs ${cronToHuman(schedule.cron)} (UTC). The change is saved as a new revision of the skill.`}
+						{`Now: ${inWords(schedule.cron)}${localTime !== null ? `, in your time zone (${timeZone})` : ""}. The change is saved as a new version of the skill.`}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -194,11 +193,7 @@ export function SkillScheduleDialog({
 								autoFocus
 							/>
 							<Text role="label" tone="secondary">
-								{localTime !== null
-									? timeMissing
-										? "Enter a time."
-										: `${inWords(draft)}.`
-									: `Runs ${cronToHuman(draft)} (UTC)`}
+								{timeMissing ? "Enter a time." : `${inWords(draft)}.`}
 							</Text>
 						</div>
 					) : (
