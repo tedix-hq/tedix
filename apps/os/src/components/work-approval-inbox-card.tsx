@@ -129,6 +129,10 @@ export function ApprovalCard({
 				)}
 				{item.ifApproved}
 			</Text>
+			<Text as="p" className="m-0" role="body">
+				<span className="text-kumo-subtle">If you reject: </span>
+				{sanitizeUntrustedText(item.ifRejected)}
+			</Text>
 			{!item.approvalBlocker &&
 			item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
 				<Text as="p" className="m-0" role="label" tone="secondary">
@@ -193,7 +197,6 @@ export function ApprovalCard({
 					<dl className="m-0 mt-2 grid gap-2 type-tedix-label">
 						{[
 							["What it does", item.what],
-							["If you reject", item.ifRejected],
 							["Why it is waiting", item.technical ?? item.chip.label],
 						].map(([label, text]) => (
 							<div className="grid gap-0.5" key={label}>
@@ -278,6 +281,7 @@ function ApprovalCardActions({
 		<>
 			<Button
 				disabled={busy || Boolean(item.approvalBlocker)}
+				variant="secondary"
 				icon={<Check size={14} />}
 				loading={busy}
 				onClick={() => onDecide("approved")}
