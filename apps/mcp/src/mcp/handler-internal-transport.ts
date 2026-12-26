@@ -15,6 +15,31 @@ import { materializeRestRoute, RestRouteInputError } from "./utils/rest-route";
 
 const log = createMcpLogger("mcp.tool_handler");
 
+const MAX_ACCEPTED_FIELDS = 40;
+
+/** The API names an unknown argument; the tool's schema knows the right ones. */
+function nameAcceptedFields(
+	data: unknown,
+	schema: Record<string, unknown> | undefined,
+): unknown {
+	if (
+		!isRecord(data) ||
+		typeof data.message !== "string" ||
+		!data.message.includes("(root): Unrecognized key") ||
+		!isRecord(schema?.properties)
+	)
+		return data;
+	const names = Object.keys(schema.properties).filter(
+		(name) => !name.startsWith("_"),
+	);
+	if (names.length === 0) return data;
+	const shown = names.slice(0, MAX_ACCEPTED_FIELDS).join(", ");
+	return {
+		...data,
+		message: `${data.message}. This tool accepts: ${shown}${names.length > MAX_ACCEPTED_FIELDS ? ", …" : ""}`,
+	};
+}
+
 export async function executeInternalTransport(
 	input: Record<string, unknown>,
 	ctx: ToolExecutionContext<ToolConfig>,
@@ -168,6 +193,7 @@ export async function executeInternalTransport(
 			const extracted = getByPath(data, responsePath);
 			if (extracted !== undefined) data = extracted;
 		}
+		if (status === 400) data = nameAcceptedFields(data, ctx.toolInputSchema);
 		if (status < 400) {
 			if (homeRead.compact || homeRead.projection === "title")
 				data = projectHomeRead(homeRead.projection, data, input);
