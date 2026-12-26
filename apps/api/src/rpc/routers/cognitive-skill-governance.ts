@@ -192,17 +192,17 @@ export const skillsAuditToolCoverage = authedSkills.auditToolCoverage
 		const warnings: string[] = [];
 		if (!scopeAppId) {
 			warnings.push(
-				"Provide appId or appSlug to audit concrete app_tools coverage and outputSchema gaps.",
+				"Choose an app to check which tools skills use and whether the tools describe what they return.",
 			);
 		}
 		if (scopeAppId && activeTools.length === 0) {
 			warnings.push(
-				`App ${appSlug ?? scopeAppId} has no active app_tools; verify the appSlug/appId before treating this as full coverage.`,
+				"The selected app has no active tools. Check that you chose the right app before treating this as a complete check.",
 			);
 		}
 		if (skills.length >= limit) {
 			warnings.push(
-				`Skill result hit limit=${limit}; increase limit or scope by app/tedi for a complete audit.`,
+				`This check reached its maximum of ${limit} skills and may be incomplete. Check more skills or narrow the check to one app or agent.`,
 			);
 		}
 
@@ -228,7 +228,7 @@ export const skillsAuditToolCoverage = authedSkills.auditToolCoverage
 			warnings: input.summary
 				? [
 						...warnings,
-						"summary=true omitted detailed entity lists; rerun without summary for full findings.",
+						"This summary leaves out the lists of skills and tools. Run the full check to see all findings.",
 					]
 				: warnings,
 		};
