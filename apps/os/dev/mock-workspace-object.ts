@@ -467,7 +467,8 @@ function handle(socket: Socket, raw: string | Buffer): void {
 				});
 				return;
 			}
-			const turnId = `turn-${crypto.randomUUID().slice(0, 8)}`;
+			// As the workspace object does: the app knows a turn by the id it sent.
+			const turnId = message.clientTurnId;
 			sendTo(socket, {
 				type: "turn.accepted",
 				clientTurnId: message.clientTurnId,

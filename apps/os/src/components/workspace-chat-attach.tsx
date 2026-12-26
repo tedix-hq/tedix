@@ -147,17 +147,29 @@ export function WorkspaceChatComposerFiles({
 							data-state={upload.error ? "failed" : "uploading"}
 						>
 							<FileText aria-hidden size={14} />
-							<span className="truncate">{upload.name}</span>
 							{upload.error ? (
-								<Text as="span" role="caption" tone="error" aria-live="polite">
-									{upload.error}
-								</Text>
+								// Under the name, so a long reason does not crush it.
+								<span className="grid min-w-0 py-1">
+									<span className="truncate">{upload.name}</span>
+									<Text
+										as="span"
+										role="caption"
+										tone="error"
+										className="[overflow-wrap:anywhere]"
+										aria-live="polite"
+									>
+										{upload.error}
+									</Text>
+								</span>
 							) : (
-								<Text as="span" role="caption" aria-live="polite">
-									{upload.progress >= 100
-										? "Saving file…"
-										: `Uploading ${formatPercentPoints(upload.progress)}`}
-								</Text>
+								<>
+									<span className="truncate">{upload.name}</span>
+									<Text as="span" role="caption" aria-live="polite">
+										{upload.progress >= 100
+											? "Saving file…"
+											: `Uploading ${formatPercentPoints(upload.progress)}`}
+									</Text>
+								</>
 							)}
 							<WithTooltip label="Remove">
 								<Button

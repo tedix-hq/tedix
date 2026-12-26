@@ -175,6 +175,12 @@
 	margin-inline: auto;
 }
 
+/* What waits above the message box lines up with it. */
+.canvas-chat-pane .workspace-chat-tray,
+.canvas-chat-pane .workspace-chat-notice {
+	max-width: 760px;
+}
+
 @media (min-width: 960px) {
 	/*
 	 * The side panel is closed (`data-stage-open="false"` in canvas-page.tsx):

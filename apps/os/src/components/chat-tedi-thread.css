@@ -61,8 +61,7 @@
 
 .chat-tedi-thread .workspace-chat-thread > *,
 [data-chat-width] .workspace-chat-composer,
-.chat-tedi-thread .workspace-chat-tray-notice,
-.chat-tedi-thread .workspace-chat-notice {
+.chat-tedi-thread .workspace-chat-tray-notice {
 	width: 100%;
 	max-width: calc(
 		var(--chat-reading-width, 48rem) + 2 * var(--chat-reading-inset, 16px)
@@ -72,7 +71,8 @@
 }
 
 .chat-tedi-thread .workspace-chat-thread > *,
-.chat-tedi-thread .workspace-chat-tray {
+.chat-tedi-thread .workspace-chat-tray,
+.chat-tedi-thread .workspace-chat-notice {
 	max-width: var(--chat-reading-width, 48rem);
 }
 
