@@ -172,8 +172,9 @@ results and rules, and a drafted reply waits for your review.
 
 1. Open **Settings → Providers** and choose **Add provider → Your key**.
 2. Pick the **Vendor**, for example **Anthropic**.
-3. Enter a **Provider name** your team will recognize, for example
-   `Team Anthropic`.
+3. If you like, enter a **Provider name** your team will recognize, for example
+   `Team Anthropic`. If you leave it empty, Tedix uses the vendor's name, for
+   example `Anthropic (your key)`.
 4. Fill in what the vendor needs:
    - **Anthropic**, **OpenAI** or **Google Gemini**: the **API key**.
    - **Amazon Bedrock**: the **Access key ID**, the **Secret access key** and,

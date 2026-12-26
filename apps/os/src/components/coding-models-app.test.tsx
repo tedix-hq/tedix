@@ -211,6 +211,7 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 		/>,
 	);
 	await enter("API token", "token-value");
+	await enter("Provider name", "");
 	for (const bad of ["abc", "https://example.com/" + accountId]) {
 		await enter("Account ID", bad);
 		expect(save().disabled).toBe(true);
@@ -224,6 +225,7 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 	await submit();
 	expect(onKeySave).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({
+			name: "Cloudflare Workers AI (your key)",
 			settings: { vendor: "workers-ai", accountId },
 			secret: "token-value",
 		}),

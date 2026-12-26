@@ -148,6 +148,7 @@ export function ProviderKeyDialog({
 	const [error, setError] = useState<string | null>(null);
 	const activeVendor = replacing?.vendor ?? vendor;
 	const fields = VENDOR_FIELDS[activeVendor];
+	const defaultName = `${API_KEY_VENDOR_LABELS[activeVendor]} (your key)`;
 	const value = (key: Field["key"]) =>
 		(
 			values[key] ??
@@ -160,11 +161,9 @@ export function ProviderKeyDialog({
 		const entered = value(field.key);
 		return entered ? (field.check?.(entered) ?? null) : null;
 	};
-	const complete =
-		name.trim() &&
-		fields.every(
-			(field) => field.optional || (value(field.key) && !fieldError(field)),
-		);
+	const complete = fields.every(
+		(field) => field.optional || (value(field.key) && !fieldError(field)),
+	);
 	const fieldsDisabled = busy || result?.ok;
 	const clearFeedback = () => {
 		setResult(null);
@@ -221,7 +220,7 @@ export function ProviderKeyDialog({
 								: value("secret");
 						try {
 							const test = await onSave({
-								name: name.trim(),
+								name: name.trim() || defaultName,
 								settings,
 								secret,
 								model:
@@ -272,12 +271,13 @@ export function ProviderKeyDialog({
 					)}
 					<label className="grid gap-1.5">
 						<Text role="label" weight="medium">
-							Provider name
+							Provider name (optional)
 						</Text>
 						<Input
 							size="sm"
 							aria-label="Provider name"
 							maxLength={80}
+							placeholder={defaultName}
 							value={name}
 							disabled={fieldsDisabled}
 							onChange={(event) => {

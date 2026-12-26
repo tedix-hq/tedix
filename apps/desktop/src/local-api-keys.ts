@@ -124,7 +124,12 @@ export async function saveKeychainKey(
 		return "Saving keys needs the macOS Keychain. Set the key in your shell instead.";
 	if (!KEY_PATTERN.test(key))
 		return `That doesn’t look like an ${name} API key. Copy the whole key and try again.`;
-	const model = await newestModel(provider, key).catch(() => undefined);
+	let model: string | undefined;
+	try {
+		model = await newestModel(provider, key);
+	} catch {
+		return `Tedix couldn’t check this key with ${name}, so it isn’t saved. Check your internet connection, or try again in a few minutes.`;
+	}
 	if (!model)
 		return `${name} didn’t accept this key. Check it in your ${name} account, then try again.`;
 	const { ok } = await security(
@@ -185,7 +190,10 @@ export async function findApiKeySources(): Promise<ApiKeySource[]> {
 	return found;
 }
 
-/** The newest chat model the key lists; a key the provider refuses gives none. */
+/**
+ * The newest chat model the key lists; a key the provider refuses gives none.
+ * Throws when the provider can't be reached or can't answer.
+ */
 async function newestModel(
 	provider: ApiKeyProvider,
 	key: string,
@@ -203,7 +211,8 @@ async function newestModel(
 			signal: AbortSignal.timeout(10_000),
 		},
 	);
-	if (!response.ok) return undefined;
+	if (response.status === 401 || response.status === 403) return undefined;
+	if (!response.ok) throw new Error(`Listing models: ${response.status}`);
 	const { data } = (await response.json()) as {
 		data?: { id?: unknown; created?: unknown }[];
 	};
