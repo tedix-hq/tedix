@@ -3391,8 +3391,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		audience: "platform",
 	},
 	"earnedDelegation/decideDecision": {
-		tool: "decide_entrustment_decision",
-		kind: "destructive",
+		hidden: true,
+		retired: true,
 		audience: "platform",
 	},
 	"externalAgentIdentity/createPrincipal": {

@@ -312,7 +312,7 @@ export const earnedDelegationContract = oc
 				path: "/decisions",
 				summary: "List promotion and entrustment proposals",
 				description:
-					"Lists the organization's proposals, newest first. Pending (proposed) by default; filter by status or tedi. Each row has the kind, target, evidence references, proposer and expiry, and its id works with decideDecision.",
+					"Lists the organization's proposals, newest first. Pending (proposed) by default; filter by status or tedi. Each row has the kind, target, evidence references, proposer and expiry. An independent owner or admin approves or rejects proposals in Tedix OS.",
 				mcp: {
 					tool: "list_entrustment_decisions",
 					kind: "read",
@@ -371,14 +371,10 @@ export const earnedDelegationContract = oc
 			.route({
 				method: "POST",
 				path: "/decisions/{decisionId}/decision",
+				mcp: { hidden: true, retired: true, audience: "platform" },
 				summary: "Approve and atomically apply, or reject, a proposal",
 				description:
 					"An independent owner or admin decides in Tedix OS; agents and API keys cannot. The server rechecks evidence, expiry, scope, and revision fences before applying.",
-				mcp: {
-					tool: "decide_entrustment_decision",
-					kind: "destructive",
-					audience: "platform",
-				},
 			})
 			.input(
 				z.object({

@@ -159,6 +159,10 @@ The platform operator bundle prepends the admin app. Admin tools are real D1
 rows projected by tool-schema sync; `platform-operator-tools.ts` only defines
 the allowlist, ids, annotations, and widget overlays.
 
+Agents with platform access can propose and list earned delegation decisions.
+An independent owner or admin approves or rejects the proposal in Tedix OS.
+The full platform tool sync removes any previously published decision tool.
+
 `apps.provision` registers a Descope AIH MCP server only with
 `registerDescopeAih: true`: use it for endpoints clients connect to directly
 (aggregators, the admin app), not for base apps and proxies. New organizations

@@ -382,7 +382,6 @@ docs/validateChange	validate_change	read	mcp:content.read	mcp:content.read	mcp:c
 earnedDelegation/attestObservation	attest_competency_observation	write	platform:admin	platform:admin	platform:admin	platform:admin
 earnedDelegation/certifyObservation	certify_competency_observation	write	platform:admin	platform:admin	platform:admin	platform:admin
 earnedDelegation/createActivity	create_entrustable_activity	destructive	platform:admin	platform:admin	platform:admin	platform:admin
-earnedDelegation/decideDecision	decide_entrustment_decision	destructive	platform:admin	platform:admin	platform:admin	platform:admin
 earnedDelegation/getProfile	get_earned_delegation_profile	read	platform:admin	platform:admin	platform:admin	platform:admin
 earnedDelegation/listActivities	list_entrustable_activities	read	platform:admin	platform:admin	platform:admin	platform:admin
 earnedDelegation/listDecisions	list_entrustment_decisions	read	platform:admin	platform:admin	platform:admin	platform:admin

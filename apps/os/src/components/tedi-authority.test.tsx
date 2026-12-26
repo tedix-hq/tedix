@@ -215,36 +215,42 @@ it("renders an unknown recent change in plain language", async () => {
 	expect(summary?.textContent).toMatch(/^Changed\b/);
 });
 
-it("lets the owner approve a proposal that a member can only read", async () => {
-	const decision = {
-		id: "bbbbbbbb-0000-4000-8000-000000000001",
-		kind: "grant_entrustment",
-		status: "proposed",
-		tediId: TEDI_ID,
-		proposedById: "proposer-agent",
-		toEntrustmentLevel: "execute_reviewed",
-		proposalExpiresAt: "2026-09-12T08:30:00.000Z",
-		evidenceRefs: ["evidence://one"],
-	};
-	delegationApi.listDecisions.mockResolvedValue({
-		decisions: [decision],
-		nextCursor: null,
-	});
-	delegationApi.decideDecision.mockResolvedValue({});
-	const { container, render } = await renderPanel();
+it.each([
+	{ button: "Approve", approved: true },
+	{ button: "Reject", approved: false },
+])(
+	"lets the owner choose $button on a proposal that a member can only read",
+	async ({ button, approved }) => {
+		const decision = {
+			id: "bbbbbbbb-0000-4000-8000-000000000001",
+			kind: "grant_entrustment",
+			status: "proposed",
+			tediId: TEDI_ID,
+			proposedById: "proposer-agent",
+			toEntrustmentLevel: "execute_reviewed",
+			proposalExpiresAt: "2026-09-12T08:30:00.000Z",
+			evidenceRefs: ["evidence://one"],
+		};
+		delegationApi.listDecisions.mockResolvedValue({
+			decisions: [decision],
+			nextCursor: null,
+		});
+		delegationApi.decideDecision.mockResolvedValue({});
+		const { container, render } = await renderPanel();
 
-	expect(container.textContent).toContain(decision.proposedById);
-	expect(buttonNamed(container, "Approve")).toBeUndefined();
-	expect(buttonNamed(container, "Reject")).toBeUndefined();
+		expect(container.textContent).toContain(decision.proposedById);
+		expect(buttonNamed(container, "Approve")).toBeUndefined();
+		expect(buttonNamed(container, "Reject")).toBeUndefined();
 
-	viewer.role = "owner";
-	await render();
-	await act(async () => buttonNamed(container, "Approve")?.click());
-	expect(delegationApi.decideDecision).toHaveBeenCalledExactlyOnceWith({
-		decisionId: decision.id,
-		approved: true,
-	});
-});
+		viewer.role = "owner";
+		await render();
+		await act(async () => buttonNamed(container, button)?.click());
+		expect(delegationApi.decideDecision).toHaveBeenCalledExactlyOnceWith({
+			decisionId: decision.id,
+			approved,
+		});
+	},
+);
 
 it("requires settings access and confirmation to restore the selected revision", async () => {
 	const target = policyRevision(1);
