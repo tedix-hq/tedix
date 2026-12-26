@@ -39,7 +39,7 @@ import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { workRunBlockWait } from "./run-block-waits";
 import type { ListWorkItemsPageOptions } from "./work-item-list-filters";
 import {
-	titleSubstringFilter,
+	titleWordsFilter,
 	workItemIdFilter,
 	workTextFilter,
 	workTitleRank,
@@ -199,7 +199,7 @@ export function buildWorkItemBoardClauses(
 				? isNotNull(items.objectiveId)
 				: isNull(items.objectiveId),
 		workItemIdFilter(options.idPrefix),
-		titleSubstringFilter(options.titleContains?.toLowerCase()),
+		titleWordsFilter(options.titleContains),
 		workTextFilter(options.searchText),
 		options.priority ? eq(items.priority, options.priority) : undefined,
 		options.customerVisiblePreFilter

@@ -34,7 +34,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { withoutJit } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 
-import { titleSubstringFilter } from "./work-item-search";
+import { titleWordsFilter } from "./work-item-search";
 import { workGroupFilter } from "./work-group-filter";
 
 const WORK_MAP_ITEM_LIMIT = 500;
@@ -124,7 +124,7 @@ export function buildWorkMapReads(db: DbQueryClient, p: WorkMapReadParams) {
 					inArray(workItems.disposition, ["proposed", "accepted"]),
 					outsideExcludedProject,
 					workGroupFilter(db, p),
-					titleSubstringFilter(p.titleContains?.toLowerCase()),
+					titleWordsFilter(p.titleContains),
 					p.projectId ? eq(workItems.projectId, p.projectId) : undefined,
 				),
 			)

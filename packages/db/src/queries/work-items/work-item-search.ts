@@ -1,4 +1,5 @@
 import { and, eq, gte, lt, or, sql } from "drizzle-orm";
+import { containsWords } from "../../core-store/pg-sql";
 import { workItems } from "../../schema-pg/core";
 
 export function workItemIdStartsWith(prefix: string) {
@@ -21,11 +22,15 @@ export function workItemIdFilter(prefix: string | undefined) {
 		: workItemIdStartsWith(idPrefix);
 }
 
-export function titleSubstringFilter(titleContains: string | undefined) {
-	if (!titleContains) return undefined;
-	const pattern = `%${titleContains.replace(/[\\%_]/g, "\\$&")}%`;
-	// Match the trigram index expression and keep LIKE wildcards literal.
-	return sql`translate(${workItems.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ${pattern} ESCAPE '\\'`;
+/** Every typed word occurs in the title, in any order. */
+export function titleWordsFilter(titleContains: string | undefined) {
+	// Match the trigram index expression.
+	return and(
+		...containsWords(
+			sql`translate(${workItems.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`,
+			titleContains ?? "",
+		),
+	);
 }
 
 const searchWords = (query: string) => query.match(/[\p{L}\p{N}]+/gu);

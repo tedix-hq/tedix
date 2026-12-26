@@ -128,7 +128,7 @@ export const ListWorkItemsInputSchema = z
 				"idPrefix must be 6-36 characters using only [0-9a-f-]",
 			)
 			.optional(),
-		// Case-insensitive title substring (LIKE wildcards are literal).
+		// Every word occurs in the title, in any order (LIKE wildcards are literal).
 		titleContains: z.string().min(1).max(200).optional(),
 		priority: WorkItemPrioritySchema.optional().describe(
 			"Server-side filter: keep Work Items with exactly this priority.",

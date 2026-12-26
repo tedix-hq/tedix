@@ -39,8 +39,8 @@ describe("Work title search on Postgres", () => {
 			["CAFÉ", ["literal"]],
 			["fé", ["literal"]],
 			["'", ["literal"]],
-			[" ", ["literal"]],
 			["off", ["literal", "plain"]],
+			["xy off", ["plain"]],
 			["missing", []],
 		] as const) {
 			const page = await listWorkItemsPage(fixture.db, {

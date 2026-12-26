@@ -1,3 +1,4 @@
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { WorkMapActor } from "@tedix/api-contract/schemas/work-map";
@@ -101,7 +102,7 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 	// Why comes from the classified row. A title-only query would drop its matches.
 	const stuckText =
 		search.tab === "in-progress" && search.show === "stuck"
-			? titleContains?.toLowerCase()
+			? titleContains
 			: undefined;
 	const scoped = Boolean(search.group || titleContains || search.project);
 	const query = useQuery({
@@ -156,9 +157,8 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 	const rows = stuckText
 		? allRows?.filter(
 				(row) =>
-					row.title.toLowerCase().includes(stuckText) ||
-					(row.group === "stuck" &&
-						row.reason?.toLowerCase().includes(stuckText)),
+					hasWords(row.title, stuckText) ||
+					(row.group === "stuck" && hasWords(row.reason ?? "", stuckText)),
 			)
 		: allRows;
 	const refetch = () =>

@@ -35,7 +35,7 @@ const LIST_WORK_ITEMS_SCHEMA = deriveToolSchema(
 			disposition: { description: "Filter by lifecycle disposition." },
 			workKind: { description: "Filter by kind of work." },
 			projectId: { description: "Filter to one project." },
-			titleContains: { description: "Case-insensitive title substring." },
+			titleContains: { description: "Words the title contains, in any order." },
 		},
 		extra: {
 			limit: {

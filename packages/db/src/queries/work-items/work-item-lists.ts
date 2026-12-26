@@ -12,7 +12,7 @@ import {
 	buildWorkItemListFilters,
 	type ListWorkItemsPageOptions,
 } from "./work-item-list-filters";
-import { titleSubstringFilter } from "./work-item-search";
+import { titleWordsFilter } from "./work-item-search";
 
 export interface ListWorkItemsOptions {
 	orgId: string;
@@ -180,13 +180,12 @@ export async function listOpenWorkItemsAcrossProjects(
 	if (params.projectIds.length > 80)
 		throw new Error("At most 80 projects at once");
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 30), 1), 100);
-	const titleContains = params.titleContains?.toLowerCase();
 	const where = and(
 		eq(storeWorkItems.orgId, params.orgId),
 		// bound-params: at most 80 projects, checked above.
 		anyIds(storeWorkItems.projectId, params.projectIds),
 		inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
-		titleSubstringFilter(titleContains),
+		titleWordsFilter(params.titleContains),
 	);
 	const [rows, counts] = await db.batch([
 		db
