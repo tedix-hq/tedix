@@ -231,6 +231,22 @@ export class SqlEventLedger {
 			.map(rowToEvent);
 	}
 
+	/** The last notice a follow of this Work Item posted in a conversation. */
+	lastFollowNotice(
+		conversationId: string,
+		workItemId: string,
+	): Extract<WireEvent, { type: "reminder.posted" }> | undefined {
+		const [row] = this.storage.exec<EventRow>(
+			`SELECT * FROM events WHERE conversation_id = ? AND type = 'reminder.posted'
+			 AND turn_id LIKE 'work-follow:%' AND json_extract(body, '$.workItemId') = ?
+			 ORDER BY seq DESC LIMIT 1`,
+			conversationId,
+			workItemId,
+		);
+		const event = row && rowToEvent(row);
+		return event?.type === "reminder.posted" ? event : undefined;
+	}
+
 	hasChatFile(conversationId: string, resourceId: string): boolean {
 		return this.chatFileSequence(conversationId, resourceId) !== undefined;
 	}

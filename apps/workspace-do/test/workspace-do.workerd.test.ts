@@ -4675,6 +4675,61 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 		],
 	});
 
+	// The notice stays as posted. Once its question is closed, the card says
+	// what it would say now, also for a notice saved before links kept it.
+	const saysNow = async () => {
+		await deliver(asked.conversationId, ids.asks);
+		return ofType(
+			await ws.readEvents(scope, { conversationId: asked.conversationId }),
+			"work.card",
+		).at(-1)?.card.notice;
+	};
+	const forget = () =>
+		runInDurableObject(ws, (_instance, { storage }) => {
+			const key = `work-link:${asked.conversationId}:${ids.asks}`;
+			const { posted: _posted, ...link } = storage.kv.get<{ posted: object }>(
+				key,
+			)!;
+			storage.kv.put(key, link);
+		});
+	expect(await saysNow()).toBeUndefined();
+	const closeQuestions = () =>
+		fixtureSql(
+			"UPDATE work_interactions SET status = 'cancelled' WHERE org_id = ? AND work_item_id = ?",
+			org,
+			ids.asks,
+		).run();
+	// Another open question keeps the request; only its link can change.
+	await ask(ids.asks, "u1-id");
+	expect(await saysNow()).toBeUndefined();
+	await closeQuestions();
+	const turnId = expect.stringMatching(/^work-follow:/);
+	expect(await saysNow()).toEqual({
+		turnId,
+		text: expect.stringMatching(/^“Follow asks” is still open\. /),
+	});
+	// An older notice in a shared chat does not say whom it asked, so it waits
+	// for the end of the Work.
+	await forget();
+	expect(await saysNow()).toBeUndefined();
+	await fixtureSql(
+		"UPDATE work_items SET disposition = 'completed', completed_at = ?, metadata = ? WHERE org_id = ? AND id = ?",
+		new Date().toISOString(),
+		JSON.stringify({
+			reviewLastVerdict: { verdict: "pass", checkWorkItemId: "proof" },
+		}),
+		org,
+		ids.asks,
+	).run();
+	const verified = {
+		turnId,
+		text: "“Follow asks” is finished, and an independent Check confirmed the result.",
+		links: [{ label: "View evidence", href: "/work/items/proof" }],
+	};
+	expect(await saysNow()).toEqual(verified);
+	expect(await saysNow()).toEqual(verified);
+	expect(await notices(asked.conversationId)).toHaveLength(1);
+
 	const stopped = await follow(ids.stopped);
 	expect(
 		(

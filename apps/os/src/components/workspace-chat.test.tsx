@@ -1555,6 +1555,89 @@ describe("WorkspaceChat", () => {
 		});
 	});
 
+	it("shows the current result in place of an outdated request and keeps the request as history", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const asks = "“Paging” is waiting for an answer from you.";
+		const notice = (seq: number, id: string, workItemId = "w1") => ({
+			seq,
+			at: `2026-12-25T10:0${seq}:00.000Z`,
+			conversationId: "c1",
+			type: "reminder.posted" as const,
+			turnId: id,
+			text: asks,
+			links: [{ label: "Open question", href: "/work/interactions/q1" }],
+			workItemId,
+		});
+		const card = (seq: number, now?: ConversationWorkCard["notice"]) => ({
+			...started,
+			seq,
+			type: "work.card" as const,
+			card: {
+				workItemId: "w1",
+				title: "Paging",
+				disposition: now ? "completed" : "accepted",
+				attempt: null,
+				landed: false,
+				check: now ? "pass" : "pending",
+				waiting: now ? null : { prompt: null },
+				notice: now,
+			},
+		});
+		const shown = (id: string) => {
+			const prose = host.querySelector(
+				`[data-chat-turn-id="${id}"] .workspace-chat-prose`,
+			)!;
+			return {
+				lead: prose.querySelector("p")?.textContent,
+				links: [...prose.querySelectorAll("a")].map((link) =>
+					link.getAttribute("href"),
+				),
+				text: prose.textContent!,
+			};
+		};
+		act(() =>
+			fake.feed([
+				started,
+				card(2),
+				notice(3, "work-follow:f1"),
+				// A comment reminder and another task's question are not this notice.
+				notice(4, "work-comment:m1"),
+				notice(5, "work-follow:f2", "w2"),
+			]),
+		);
+		const open = shown("work-follow:f1");
+		expect(open.links).toEqual(["/work/interactions/q1", "/work/items/w1"]);
+		expect(open.text).not.toContain("Earlier update");
+		const others = () => [shown("work-comment:m1"), shown("work-follow:f2")];
+		const before = others();
+
+		act(() =>
+			fake.feed([
+				card(6, {
+					turnId: "work-follow:f1",
+					text: "“Paging” is live in Tedix OS.",
+					links: [{ label: "View evidence", href: "/work/items/check1" }],
+				}),
+			]),
+		);
+		const done = shown("work-follow:f1");
+		expect(done.lead).toBe(
+			"“Paging” is live in Tedix OS. View evidence · Open Work Item",
+		);
+		expect(done.links).toEqual(["/work/items/check1", "/work/items/w1"]);
+		expect(done.text).toMatch(/Earlier update · .+ · “Paging” is waiting/);
+		expect(others()).toEqual(before);
+
+		// A newer notice carries the news, so the older one is only history.
+		act(() => fake.feed([notice(7, "work-follow:f3"), card(8)]));
+		expect(shown("work-follow:f1")).toMatchObject({
+			links: [],
+			text: expect.stringMatching(/^Earlier update · .+ · “Paging” is waiting/),
+		});
+		expect(shown("work-follow:f3").links).toContain("/work/interactions/q1");
+	});
+
 	it("never shows a recorded turn error the workspace did not sort", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

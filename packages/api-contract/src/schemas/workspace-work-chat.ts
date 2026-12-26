@@ -104,6 +104,11 @@ export interface ConversationWorkCard {
 	waiting: { prompt: string | null } | null;
 	/** Optional on events stored before the status projection was introduced. */
 	status?: ConversationWorkStatus;
+	/**
+	 * What the notice posted as this turn would say now. Set only once the Work
+	 * has moved on from what that notice says; the notice itself stays as posted.
+	 */
+	notice?: WorkNotice & { turnId: string };
 }
 
 export const TrackWorkDraftSchema = z.object({

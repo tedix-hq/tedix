@@ -31,7 +31,12 @@ export function conversationWorkReport(
 	previous: { card: ConversationWorkCard; details?: WorkReportDetails },
 	current: { card: ConversationWorkCard; details: WorkReportDetails },
 ) {
-	const { workItemId, status: _status, ...fields } = current.card;
+	const {
+		workItemId,
+		status: _status,
+		notice: _notice,
+		...fields
+	} = current.card;
 	const changes = Object.fromEntries(
 		Object.entries(fields).filter(
 			([key, value]) =>

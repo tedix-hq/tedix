@@ -186,6 +186,10 @@ export type ChatTurn = {
 	/** What else a plain notice links to, and the facts it keeps closed. */
 	noticeLinks?: WorkNoticeLink[];
 	noticeDetails?: string[];
+	/** What the notice said when posted, once its reply says the current state. */
+	earlierNotice?: string;
+	/** A newer notice about the same Work follows further down. */
+	supersededNotice?: true;
 	/** A run started here asks a question: its card, to answer it here. */
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
 	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;

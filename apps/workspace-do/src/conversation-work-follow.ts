@@ -181,6 +181,72 @@ export function followResult(
 	};
 }
 
+/** The last notice a follow posted, kept to see when it is no longer true. */
+export type PostedNotice = WorkNotice & {
+	turnId: string;
+	/** Whose request it named. Unknown for an older notice in a shared chat. */
+	requesterId?: string;
+	/** It said the time set had ended, which only the end of the Work changes. */
+	expired?: boolean;
+	/** Saved in the wording from before notices had links; chat rewords it. */
+	oldWords?: boolean;
+	/** Until when to look again without being told the Work changed. */
+	recheckUntil?: string;
+};
+
+/**
+ * What a posted notice would say now, or undefined while it is still true.
+ * `now` lists everything a notice could say about the Work at this moment, the
+ * most important first: a request that is still open is never replaced by
+ * other news.
+ */
+export function noticeNow(
+	posted: PostedNotice,
+	now: readonly WorkNotice[],
+	card: ConversationWorkCard,
+): ConversationWorkCard["notice"] {
+	const ended =
+		card.disposition === "completed" || card.disposition === "cancelled";
+	const stillTrue = now.some(
+		({ text, links }) =>
+			text === posted.text &&
+			// Older notices kept no links.
+			(!posted.links || JSON.stringify(links) === JSON.stringify(posted.links)),
+	);
+	if (stillTrue || (!ended && !posted.requesterId)) return;
+	const { turnId } = posted;
+	const [first] = now;
+	// The same hold in other words is not news.
+	if (first && posted.oldWords && !ended) return;
+	if (first)
+		return {
+			turnId,
+			text: first.text,
+			...(first.links ? { links: first.links } : {}),
+			...(first.details ? { details: first.details } : {}),
+		};
+	if (posted.expired) return;
+	return {
+		turnId,
+		text: `${quoted(card.title)} is still open.${card.status ? ` ${card.status.explanation}` : ""}`,
+	};
+}
+
+/** When to look again at a notice that is still true; answers may send no signal. */
+export function nextNoticeCheck(
+	posted: PostedNotice | null | undefined,
+	card: ConversationWorkCard,
+	now: number,
+) {
+	return posted?.recheckUntil &&
+		Date.parse(posted.recheckUntil) > now &&
+		!card.notice &&
+		card.disposition !== "completed" &&
+		card.disposition !== "cancelled"
+		? now + FOLLOW_RECHECK_MS
+		: Infinity;
+}
+
 export function followExpired(card: ConversationWorkCard) {
 	return `${quoted(card.title)} is still open, and the time set for following it has ended.${card.status ? ` ${card.status.explanation}` : ""} Ask again to keep following it.`;
 }

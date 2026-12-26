@@ -15,11 +15,15 @@ export type WorkPersonNeed = {
 	href: string;
 };
 
+/** Far more than one person is ever asked about one Work Item at a time. */
+const MOST_NEEDS = 10;
+
 /**
- * What this Work, or its open Check, waits for from this exact person. A
- * request addressed to someone else, or to nobody in particular, is not theirs.
+ * What this Work, or its open Check, waits for from this exact person: approvals
+ * first, then questions, each oldest first. A request addressed to someone
+ * else, or to nobody in particular, is not theirs.
  */
-export async function readWorkPersonNeed(
+export async function readWorkPersonNeeds(
 	db: DbQueryClient,
 	input: {
 		orgId: string;
@@ -29,10 +33,10 @@ export async function readWorkPersonNeed(
 		subject: string;
 		now: string;
 	},
-): Promise<WorkPersonNeed | null> {
+): Promise<WorkPersonNeed[]> {
 	const { orgId, subject, now } = input;
 	const member = await getMemberAccessByUserId(db, orgId, subject);
-	if (member?.status !== "active") return null;
+	if (member?.status !== "active") return [];
 	// Requests name the person's Tedix user id; older ones the sign-in subject.
 	const people = member.userId ? [member.userId, subject] : [subject];
 	const ids = [
@@ -42,7 +46,7 @@ export async function readWorkPersonNeed(
 	const asks = workInteractions;
 	const proposals = workApprovalProposals;
 	const tools = tediApprovalRequests;
-	const [[proposal], [tool], [ask]] = await Promise.all([
+	const [proposed, toolCalls, questions] = await Promise.all([
 		db
 			.select({ id: proposals.id })
 			.from(proposals)
@@ -67,7 +71,8 @@ export async function readWorkPersonNeed(
 					gt(proposals.expiresAt, now),
 				),
 			)
-			.limit(1),
+			.orderBy(proposals.createdAt, proposals.id)
+			.limit(MOST_NEEDS),
 		db
 			.select({ id: tools.id })
 			.from(tools)
@@ -83,7 +88,8 @@ export async function readWorkPersonNeed(
 					inArray(jsonRead(tools.payload, ["approverUserId"]), people),
 				),
 			)
-			.limit(1),
+			.orderBy(tools.createdAt, tools.id)
+			.limit(MOST_NEEDS),
 		db
 			.select({ id: asks.id })
 			.from(asks)
@@ -101,12 +107,22 @@ export async function readWorkPersonNeed(
 					sql`coalesce(${jsonRead(asks.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`,
 				),
 			)
-			.limit(1),
+			.orderBy(asks.createdAt, asks.id)
+			.limit(MOST_NEEDS),
 	]);
 	const approvals = "/work?tab=needs-you&type=approvals";
-	if (proposal)
-		return { kind: "approval", href: `${approvals}&proposal=${proposal.id}` };
-	if (tool)
-		return { kind: "approval", href: `${approvals}&approval=${tool.id}` };
-	return ask ? { kind: "answer", href: `/work/interactions/${ask.id}` } : null;
+	return [
+		...proposed.map(({ id }): WorkPersonNeed => ({
+			kind: "approval",
+			href: `${approvals}&proposal=${id}`,
+		})),
+		...toolCalls.map(({ id }): WorkPersonNeed => ({
+			kind: "approval",
+			href: `${approvals}&approval=${id}`,
+		})),
+		...questions.map(({ id }): WorkPersonNeed => ({
+			kind: "answer",
+			href: `/work/interactions/${id}`,
+		})),
+	];
 }

@@ -3,12 +3,14 @@ import type { ComponentProps, Ref } from "react";
 import { groupRepeatedRunUpdates } from "@/lib/workspace-chat-run-updates";
 import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { launchedRuns } from "./workspace-chat-linked-work";
+import { withCurrentWorkNotices } from "./workspace-chat-notice";
 import { TurnView, type StagedReview } from "./workspace-chat-turn";
 
 export function groupThreadTurns(
-	turns: readonly ChatTurn[],
+	recorded: readonly ChatTurn[],
 	unreadTurnId: string | undefined,
 ) {
+	const turns = withCurrentWorkNotices(recorded);
 	const launches = new Set(
 		turns.flatMap((turn) => [
 			...launchedRuns(turn).keys(),

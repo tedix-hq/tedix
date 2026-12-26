@@ -138,6 +138,13 @@ first of these happens:
 - **The follow ended.** It lasts 7 days unless you ask for another period, up
   to 30 days.
 
+The chat does not send a second message when the Work Item moves on. Instead,
+the message changes to say where the Work Item stands now. For example, once
+you have answered a question and the result has passed its Check, the message
+gives the result and links its evidence. What it said before stays below as
+**Earlier update**. If the chat was open the whole time, reload it to see the
+latest state.
+
 When an agent reports finished work, the first lines say what changed and what
 you can do now. Release IDs, file paths and test output are under **Details**,
 which stays closed until you open it.

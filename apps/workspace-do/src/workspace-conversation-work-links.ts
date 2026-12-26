@@ -13,7 +13,10 @@ import {
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
-import { readWorkPersonNeed } from "@tedix/db/queries/work-items/person-needs";
+import {
+	readWorkPersonNeeds,
+	type WorkPersonNeed,
+} from "@tedix/db/queries/work-items/person-needs";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { CallNotApplied } from "./call-failure";
 import { readConversationWorkCard, workLinkKey } from "./conversation-work";
@@ -23,6 +26,9 @@ import {
 	followResult,
 	liveRunUpdate,
 	nextFollowCheck,
+	nextNoticeCheck,
+	noticeNow,
+	type PostedNotice,
 	type WorkFollow,
 } from "./conversation-work-follow";
 import {
@@ -57,6 +63,8 @@ type StoredWorkLink = ConversationWorkLink & {
 	quiet?: boolean;
 	liveRun?: boolean;
 	follow?: WorkFollow;
+	/** The last notice a follow posted here; null once known to be none. */
+	posted?: PostedNotice | null;
 };
 
 const WORK_RECONCILE_MS = 60_000;
@@ -204,10 +212,12 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		return { workItemId };
 	}
 
-	const readNeed = (item: WorkItem, subject: string) =>
-		item.disposition === "completed" || item.disposition === "cancelled"
-			? null
-			: readWorkPersonNeed(coreQueryDb(host.env), {
+	const readNeeds = async (item: WorkItem, subject: string | undefined) =>
+		!subject ||
+		item.disposition === "completed" ||
+		item.disposition === "cancelled"
+			? []
+			: readWorkPersonNeeds(coreQueryDb(host.env), {
 					orgId: item.orgId,
 					workItemId: item.id,
 					reviewWorkItemId: item.reviewWorkItemId,
@@ -249,7 +259,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		const receipt = { workItemId, url: `/work/items/${workItemId}` };
 		const result = followResult(
 			card,
-			await readNeed(item, requesterId),
+			(await readNeeds(item, requesterId))[0] ?? null,
 			privateChat,
 			details.checkWorkItemId,
 		);
@@ -337,6 +347,27 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		});
 	}
 
+	/** A notice posted before links kept it, unless it already told the end. */
+	function savedNotice(
+		link: ConversationWorkLink,
+		item: WorkItem,
+		requesterId: string | undefined,
+	): PostedNotice | null {
+		const event = host.events.lastFollowNotice(link.conversationId, item.id);
+		const endedAt = item.cancelledAt ?? item.completedAt;
+		if (!event || (endedAt && Date.parse(event.at) >= Date.parse(endedAt)))
+			return null;
+		// Even older notices end with their link as Markdown.
+		const text = event.text.replace(/ \[Open Work Item\]\([^)\s]*\)\.$/, "");
+		return {
+			turnId: event.turnId,
+			text,
+			...(event.links ? { links: event.links } : {}),
+			...(text.includes("/work/items/") ? { oldWords: true } : {}),
+			...(requesterId ? { requesterId } : {}),
+		};
+	}
+
 	/** Called by the Work change signal object for an exact, registered link. */
 	async function deliverConversationWorkChanges(
 		link: ConversationWorkLink,
@@ -394,14 +425,26 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				return "gone";
 			}
 			const fromHere = startedInConversation(link, item.sourceSessionKey);
-			const [read, need] = await Promise.all([
+			const posted =
+				stored.posted === undefined && stored.quiet
+					? savedNotice(
+							stored,
+							item,
+							privateChat || stored.liveRun ? source.actor_id : undefined,
+						)
+					: stored.posted;
+			const followNeeds = readNeeds(item, follow?.requesterId);
+			const [read, [need = null], postedNeeds] = await Promise.all([
 				readConversationWorkCard(
 					core,
 					item,
 					privateChat ? actorId : null,
 					deliveryFor(link, fromHere),
 				),
-				follow ? readNeed(item, follow.requesterId) : null,
+				followNeeds,
+				posted?.requesterId === follow?.requesterId
+					? followNeeds
+					: readNeeds(item, posted?.requesterId),
 			]);
 			const { card, details } = read;
 			const previous = stored.card.status;
@@ -416,10 +459,6 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				card.status.progress = previous.progress;
 				card.status.progressAt = previous.progressAt;
 			}
-			const changed =
-				JSON.stringify(cardFacts(card)) !==
-				JSON.stringify(cardFacts(stored.card));
-			if (!changed) card.status = stored.card.status;
 			// A repeated wake after a retry only advances or displays a new state once.
 			const current = host.store.get<StoredWorkLink>(key);
 			if (!current) return "gone";
@@ -468,31 +507,56 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				!host.store.get(`conversation-transfer:${link.conversationId}`)
 					? follow
 					: undefined;
-			const result =
-				due && followResult(card, need, privateChat, details.checkWorkItemId);
-			const update: WorkNotice | undefined =
-				(due && current.liveRun
-					? liveRunUpdate(
-							item,
-							read.review,
-							Date.parse(due.expiresAt) <= Date.now(),
-						)
-					: undefined) ??
-				result ??
-				(due && Date.parse(due.expiresAt) <= Date.now()
-					? { text: followExpired(card) }
-					: undefined);
-			const reconcileAt =
+			const liveUpdate = (expired: boolean) =>
+				current.liveRun ? liveRunUpdate(item, read.review, expired) : undefined;
+			const resultFor = (need: WorkPersonNeed | null) =>
+				followResult(card, need, privateChat, details.checkWorkItemId);
+			const result = due && resultFor(need);
+			const news = due && (liveUpdate(false) ?? result);
+			const expired =
+				due && !news && Date.parse(due.expiresAt) <= Date.now()
+					? (liveUpdate(true) ?? { text: followExpired(card) })
+					: undefined;
+			const update: WorkNotice | undefined = news ?? expired;
+			// A run's own report already tells the person its result.
+			const notice: PostedNotice | undefined =
+				follow && update && !(result && runReports)
+					? {
+							turnId: `work-follow:${follow.id}`,
+							text: update.text,
+							links: update.links,
+							details: update.details,
+							requesterId: follow.requesterId,
+							expired: Boolean(expired),
+							recheckUntil: follow.expiresAt,
+						}
+					: undefined;
+			// The notice stays as posted; the card says what it would say now.
+			if (posted && !notice)
+				card.notice = noticeNow(
+					posted,
+					[
+						liveUpdate(posted.expired === true),
+						...(postedNeeds.length ? postedNeeds : [null]).map(resultFor),
+					].filter((says) => says != null),
+					card,
+				);
+			const changed =
+				JSON.stringify(cardFacts(card)) !==
+				JSON.stringify(cardFacts(stored.card));
+			if (!changed) card.status = stored.card.status;
+			const nextCheck = Math.min(
+				read.reconcileAt ?? Infinity,
 				follow && !update
-					? Math.min(
-							read.reconcileAt ?? Infinity,
-							nextFollowCheck(follow, Date.now()),
-						)
-					: read.reconcileAt;
+					? nextFollowCheck(follow, Date.now())
+					: nextNoticeCheck(notice ?? posted, card, Date.now()),
+			);
+			const reconcileAt = Number.isFinite(nextCheck) ? nextCheck : undefined;
 			if (
 				page.events.length ||
 				changed ||
 				update ||
+				current.posted !== posted ||
 				current.reconcileAt !== reconcileAt
 			) {
 				host.ctx.storage.transactionSync(() => {
@@ -502,6 +566,7 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 						card,
 						details,
 						reconcileAt,
+						posted: notice ?? posted,
 						...(update ? { follow: undefined } : {}),
 					});
 					if ((events.length || settled) && (!current.quiet || runReports))
@@ -513,15 +578,14 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 							card,
 						});
 					}
-					// A run's own report already tells the person its result.
-					if (follow && update && !(result && runReports))
+					if (notice)
 						host.events.append(link.conversationId, {
 							type: "reminder.posted",
-							turnId: `work-follow:${follow.id}`,
+							turnId: notice.turnId,
 							workItemId: link.workItemId,
-							text: update.text,
-							links: update.links,
-							details: update.details,
+							text: notice.text,
+							links: notice.links,
+							details: notice.details,
 						});
 				});
 			}
