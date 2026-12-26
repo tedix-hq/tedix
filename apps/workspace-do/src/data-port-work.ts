@@ -1,7 +1,10 @@
 import { CallNotApplied, parseInput } from "./call-failure";
 import { z } from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
-import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
+import {
+	publicWorkText,
+	withoutWorkFigures,
+} from "@tedix/api-contract/utils/work-billing-notes";
 import {
 	LIVE_WORK_ATTEMPT_RUNTIME_STATES,
 	listWorkItemAttempts,
@@ -301,7 +304,7 @@ export async function getWork(
 				claimKey,
 				kind,
 				uri,
-				label,
+				label: withoutWorkFigures(label),
 				disposition,
 			}),
 		),

@@ -283,7 +283,9 @@ export function workspaceRunEndedReport(
 					: "failed",
 			result: publicWorkText(attempt.summary ?? "").slice(0, 4_000),
 			commits: shas.slice(0, 10),
-			unverified: unverified?.slice(0, 1_800) ?? null,
+			unverified: unverified
+				? publicWorkText(unverified).slice(0, 1_800)
+				: null,
 		},
 	};
 }

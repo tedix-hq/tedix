@@ -1,4 +1,5 @@
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
+import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
@@ -172,7 +173,8 @@ export async function flushWorkReports(
 						actorId: source.actor_id,
 						actorKind: "user",
 						tediId,
-						text: report.message,
+						// The run's and the Check's own words, which the chat keeps.
+						text: withoutWorkFigures(report.message),
 						runReport: {
 							workItemId: report.card.workItemId,
 							title: report.card.title,

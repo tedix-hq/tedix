@@ -473,7 +473,7 @@ describe("workspace agent data storage", () => {
 		});
 	});
 
-	test("limits step and message text returned by readRun", async () => {
+	test("limits step and message text returned by readRun, and leaves billing figures out", async () => {
 		const { data, seedRun, userId, now } = await liveRunFixture();
 		const { workItemId, attemptId } = await seedRun("codex");
 		const prefix = "a".repeat(2_000);
@@ -490,6 +490,13 @@ describe("workspace agent data storage", () => {
 				step,
 			),
 			fixtureSql(
+				"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('figure-step', ?, ?, ?, 2, ?, 'progress', 'The lane used 27.31% of its weekly plan. 98% of tests pass.')",
+				scope.organizationId,
+				workItemId,
+				attemptId,
+				now.getTime(),
+			),
+			fixtureSql(
 				"INSERT INTO work_attempt_messages (id, org_id, work_item_id, attempt_id, kind, body, sender_type, sender_id, interrupt, created_at) VALUES ('large-message', ?, ?, ?, 'follow_up', ?, 'user', ?, FALSE, ?)",
 				scope.organizationId,
 				workItemId,
@@ -503,7 +510,9 @@ describe("workspace agent data storage", () => {
 		const run = await data.readRun({ workItemId });
 		expect(run.steps.map(({ text }) => text)).toEqual([
 			`<<<external_agent_run>>>\n${prefix}\n<<<end_external_agent_run>>>`,
+			"<<<external_agent_run>>>\nThe lane used [see /usage] of its weekly plan. 98% of tests pass.\n<<<end_external_agent_run>>>",
 		]);
+		expect(JSON.stringify(await data.listRuns())).not.toContain("27.31");
 		expect(run.messages.map(({ body }) => body)).toEqual([
 			`<<<external_agent_run>>>\n${prefix.slice(1)}\n<<<end_external_agent_run>>>`,
 		]);

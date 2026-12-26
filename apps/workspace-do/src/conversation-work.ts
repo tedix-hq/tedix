@@ -8,6 +8,7 @@ import type {
 	ConversationWorkStatus,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
@@ -185,7 +186,9 @@ export async function readConversationWorkCard(
 			...(deployment ? { deployment } : {}),
 			check,
 			waiting: question
-				? { prompt: question.prompt?.slice(0, 1000) ?? null }
+				? {
+						prompt: withoutWorkFigures(question.prompt)?.slice(0, 1000) ?? null,
+					}
 				: null,
 		},
 		details: {

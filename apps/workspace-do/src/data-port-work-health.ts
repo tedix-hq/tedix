@@ -3,6 +3,7 @@ import {
 	listOsWorkspaceSkillLinkCandidates,
 } from "@tedix/db/queries/os-workspaces/resources";
 import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	listLatestWorkAttemptSummaries,
@@ -94,7 +95,10 @@ export async function runnerHealth(
 				inFlight: lane.duty?.activity?.currentCount ?? 0,
 				lastAdmissionAt: lane.lastAdmissionAt ?? null,
 				topReason: lane.topReason
-					? wrapUntrustedInput(lane.topReason, "dispatch_reason")
+					? wrapUntrustedInput(
+							withoutWorkFigures(lane.topReason),
+							"dispatch_reason",
+						)
 					: null,
 				topReasonCount: lane.topReasonCount ?? null,
 			})),
@@ -108,7 +112,7 @@ export async function runnerHealth(
 			ready: readiness.ready && !holders.has(workItem.id),
 			running: holders.has(workItem.id),
 			reasons: readiness.reasons.map(({ detail }) =>
-				wrapUntrustedInput(detail, "dispatch_reason"),
+				wrapUntrustedInput(withoutWorkFigures(detail), "dispatch_reason"),
 			),
 			attemptNumber: attempts.get(workItem.id)?.attemptNumber ?? 0,
 		})),
@@ -208,7 +212,10 @@ export async function factoryHealth(
 					firedAt: epoch.firedAt,
 					finishedAt: epoch.finishedAt,
 					error: epoch.error
-						? wrapUntrustedInput(epoch.error.slice(0, 500), "factory_run_error")
+						? wrapUntrustedInput(
+								withoutWorkFigures(epoch.error).slice(0, 500),
+								"factory_run_error",
+							)
 						: null,
 					failedStep: epoch.failedStep
 						? wrapUntrustedInput(epoch.failedStep, "factory_run_step")
@@ -236,7 +243,7 @@ export async function factoryHealth(
 			nextFireAt: entry.nextFireAt,
 			scheduleError: entry.scheduleError
 				? wrapUntrustedInput(
-						entry.scheduleError.slice(0, 300),
+						withoutWorkFigures(entry.scheduleError).slice(0, 300),
 						"factory_schedule",
 					)
 				: null,

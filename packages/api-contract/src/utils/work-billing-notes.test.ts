@@ -4,6 +4,7 @@ import {
 	publicWorkMetadata,
 	publicWorkResponse,
 	publicWorkText,
+	withoutWorkFigures,
 } from "./work-billing-notes";
 
 // Every figure in these fixtures is invented.
@@ -47,6 +48,9 @@ describe("billing figures in Work notes", () => {
 		"Codex: 61% remaining",
 		"It used 61 % of the weekly allowance; retrying.",
 		"98765 credits spent",
+		"Codex used 61% so far",
+		"Plan usage: 61%",
+		"61% is left until Monday",
 		'Result {"expectedCostUsd":98765,"allowance":{"used":61}}',
 	])("withholds a quoted reading: %s", (text) => {
 		const shown = publicWorkText(text);
@@ -60,6 +64,7 @@ describe("billing figures in Work notes", () => {
 		"98% of tests pass; 12 files changed in 61 seconds.",
 		"Clef chose Codex on example/model-6.2 at default effort.",
 		"Commit 98765ab fixes the credit note form.",
+		"Memory used 61%, disk usage 43%.",
 	])("leaves other text alone: %s", (text) => {
 		expect(publicWorkText(text)).toBe(text);
 		expect(publicRoutingNote("Clef chose nothing yet")).toBeNull();
@@ -94,5 +99,63 @@ describe("billing figures in Work notes", () => {
 		});
 		expect(response.description).toBe("Keep model spend under $43.21");
 		expect(JSON.stringify(response.comments)).not.toMatch(FIGURE);
+	});
+
+	it("tells a saved figure from a receipt that only names the pick", () => {
+		const fenced = (text: string) =>
+			`<<<external_work_comment>>>\n${text}\n<<<end_external_work_comment>>>`;
+		const clean = publicWorkText(NOTE);
+		// Cut text loses the field names that mark a request, so it has none here.
+		const cut = (body: string) =>
+			JSON.stringify({ comments: [{ body: fenced(body), at: "x" }] }).slice(
+				0,
+				-12,
+			);
+		const answer = (body: string) => ({
+			ok: true,
+			value: {
+				title: "Keep spend under $43.21",
+				latestRun: { report: null, costUsd: null, maxCostUsd: 98765 },
+				comments: [{ body: fenced(body), createdAt: "2026-12-26" }],
+			},
+		});
+		for (const note of [
+			clean,
+			"Clef chose Codex on example/model-6.2 at high effort: it fits.",
+			"98% of tests pass.",
+		])
+			for (const saved of [
+				note,
+				answer(note),
+				JSON.stringify(answer(note)),
+				JSON.stringify({ text: JSON.stringify(answer(note)) }),
+				cut(note),
+			])
+				expect(withoutWorkFigures(saved)).toBe(saved);
+		for (const note of [
+			NOTE,
+			NOTE.slice(0, -40),
+			"The lane used 61% of its weekly plan.",
+			"Runner choice: example used 61",
+			"Pacer chose Codex: 61 against 98765.\nRunner choice: {}",
+		])
+			for (const saved of [
+				note,
+				answer(note),
+				JSON.stringify(answer(note)),
+				JSON.stringify({ text: JSON.stringify(answer(note)) }),
+				cut(note),
+			]) {
+				const shown = withoutWorkFigures(saved);
+				expect(shown).not.toEqual(saved);
+				const text = typeof shown === "string" ? shown : JSON.stringify(shown);
+				expect(
+					text.replace("under $43.21", "").replace(/maxCostUsd\W+98765/, ""),
+				).not.toMatch(FIGURE);
+				expect(withoutWorkFigures(shown)).toBe(shown);
+			}
+		expect(
+			withoutWorkFigures({ planUsage: { used: 61 }, state: "ok" }),
+		).toEqual({ state: "ok" });
 	});
 });

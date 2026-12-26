@@ -6,6 +6,7 @@ import {
 	StopWorkAttemptInputSchema,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-run";
+import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	listLiveWorkRuns,
@@ -113,7 +114,7 @@ export async function listRuns(host: RunHost): Promise<{
 						at: new Date(row.lastStep.at).toISOString(),
 						kind: row.lastStep.kind,
 						text: wrapUntrustedInput(
-							row.lastStep.text.slice(0, 300),
+							withoutWorkFigures(row.lastStep.text).slice(0, 300),
 							"agent_run",
 						),
 					}
@@ -333,7 +334,7 @@ const RUN_TEXT_MAX_CHARS = 2_000;
 
 function wrapRunText(text: string) {
 	// Drop a trailing high surrogate if the limit splits a character.
-	const preview = text
+	const preview = withoutWorkFigures(text)
 		.slice(0, RUN_TEXT_MAX_CHARS)
 		.replace(/[\uD800-\uDBFF]$/u, "");
 	return wrapUntrustedInput(preview, "agent_run");

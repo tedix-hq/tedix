@@ -27,7 +27,7 @@ const MONEY_CONTEXT =
 	/\b(?:allowances?|headroom|credits?|prepaid|balances?|quotas?|usage|tokens?|costs?|spend|spending|spent|billed|charged|runway|runners?|lanes?|attempts?|models?|providers?|left|remaining)\b/i;
 const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
 const PERCENT_CONTEXT =
-	/\b(?:allowances?|headroom|credits?|quotas?|plan|weekly|pace|subscriptions?|(?:usage|session|plan) limits?|\d+[- ]?h(?:our)? window|balance)\b|(?:%|percent)\s(?:left|remaining|used|of (?:the |its |your )?(?:plan|budget|quota|limit))/i;
+	/\b(?:allowances?|headroom|credits?|quotas?|plan|weekly|pace|subscriptions?|(?:usage|session|plan) limits?|\d+[- ]?h(?:our)? window|balance)\b|(?:%|percent)\s(?:is |are |still )?(?:left|remaining|used|of (?:the |its |your )?(?:plan|budget|quota|limit))|(?<!\b(?:cpu|gpu|memory|ram|heap|disk|storage)\s)\b(?:usage\b|used\s(?:(?:about|only|up to|over)\s)?\d[\d.,]*\s?(?:%|percent\b))/i;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
 	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?![\w-])/gi;
@@ -243,4 +243,126 @@ export function publicWorkResponse(value: unknown): unknown {
 			return kept === undefined ? [] : [[key, kept]];
 		}),
 	);
+}
+
+const CUT_JSON_ESCAPE = /\\+(["n])/g;
+/** A number that stands alone: not part of a model name, version or time taken. */
+const LOOSE_NUMBER = /(?<![\w./-])\d[\d.,]*(?!\s?ms\b|[\w.,-]|% likely)/;
+/** "Clef chose <route>: <why>": only older notes give the why. */
+const EXPLAINED_PICK = /^(.{1,80}?) chose [^:]{1,300}: (.+)$/;
+const DECIDER = /^(?:Clef|Jev|Allowance pacing)$/i;
+const DECISION_FIELD = /"(?:scoring|clef)"\s*:\s*[{[]/;
+
+function savedReceipt(line: string): string {
+	const json = line.slice(RECEIPT.length);
+	let receipt: unknown;
+	try {
+		receipt = JSON.parse(json);
+	} catch {
+		// A cut receipt holds a reading only if its fields or words show one.
+		const figures = json.startsWith("{")
+			? DECISION_FIELD.test(json) || savedLine(json) !== json
+			: LOOSE_NUMBER.test(json);
+		return figures ? `${RECEIPT}${WITHHELD}` : line;
+	}
+	const kept = withoutWorkFigures(receipt);
+	return kept === receipt ? line : RECEIPT + JSON.stringify(kept);
+}
+
+function savedLine(line: string, next?: string): string {
+	if (!/\d/.test(line)) return line;
+	if (line.startsWith(RECEIPT)) return savedReceipt(line);
+	if (/^\s*[[{]/.test(line)) {
+		try {
+			const parsed: unknown = JSON.parse(line);
+			const kept = withoutWorkFigures(parsed);
+			return kept === parsed ? line : JSON.stringify(kept);
+		} catch {
+			// Cut JSON is read as text.
+		}
+	}
+	const [, decider, why] = EXPLAINED_PICK.exec(line) ?? [];
+	if (
+		why &&
+		LOOSE_NUMBER.test(why) &&
+		(next?.startsWith(RECEIPT) || DECIDER.test(decider!))
+	)
+		return publicRoutingNote(`${line}\n${RECEIPT}`) ?? line;
+	return withoutBillingFigureText(
+		line
+			.split(/((?<=[.;!?])\s+)/)
+			.map((part) => (/\d/.test(part) ? withoutFigures(part) : part))
+			.join(""),
+	);
+}
+
+function savedText(text: string): string {
+	if (!/\d/.test(text)) return text;
+	if (/^\s*[[{]/.test(text)) {
+		try {
+			const parsed: unknown = JSON.parse(text);
+			const kept = withoutWorkFigures(parsed);
+			return kept === parsed ? text : JSON.stringify(kept);
+		} catch {
+			// Several lines, or JSON that was cut to a length.
+		}
+	}
+	const project = (value: string) =>
+		value
+			.split("\n")
+			.map((line, at, lines) => savedLine(line, lines[at + 1]))
+			.join("\n");
+	// A note inside cut JSON still has its quotes and line breaks escaped.
+	const plain = text.replace(CUT_JSON_ESCAPE, (_match, char: string) =>
+		char === "n" ? "\n" : char,
+	);
+	const kept = project(plain);
+	return kept === plain ? text : kept;
+}
+
+/** A limit someone set is not a reading. */
+const LIMIT_KEY = /^(?:max|min|limit)|Limit$/;
+
+/**
+ * A Work answer, note or report as a chat may save it, without billing figures.
+ * Returns the same value when it holds none, so a caller can tell a saved
+ * figure from a routing receipt that only names the pick. Works on parsed
+ * JSON, JSON kept as text, fenced text and text that was cut.
+ */
+export function withoutWorkFigures<T>(value: T): T;
+export function withoutWorkFigures(value: unknown): unknown {
+	if (typeof value === "string") return savedText(value);
+	if (Array.isArray(value)) {
+		const next = value.map((entry) => withoutWorkFigures(entry));
+		return next.some((entry, at) => entry !== value[at]) ? next : value;
+	}
+	if (!isPlainRecord(value)) return value;
+	let changed = false;
+	const next: Record<string, unknown> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		const request =
+			METADATA_REQUEST_KEYS.has(key) ||
+			key === "title" ||
+			key === "workItemTitle" ||
+			LIMIT_KEY.test(key);
+		const holdsNumber =
+			!request &&
+			typeof entry !== "boolean" &&
+			/\d/.test(JSON.stringify(entry) ?? "");
+		if (!holdsNumber) {
+			next[key] = entry;
+			continue;
+		}
+		// Token counts sit beside a run's cost, so only its amounts go.
+		const field = withoutFigure(key, entry, (same) => same);
+		const kept =
+			key !== "runCost" && (DECISION_KEYS.has(key) || isFigureKey(key))
+				? undefined
+				: withoutWorkFigures(
+						JSON.stringify(field) === JSON.stringify(entry) ? entry : field,
+					);
+		if (kept !== entry) changed = true;
+		if (kept !== undefined) next[key] = kept;
+	}
+	return changed ? next : value;
 }

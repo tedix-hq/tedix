@@ -2528,9 +2528,26 @@ test("billing figures never reach a chat, its readers or its model, even for a s
 	expect(await unattended.ws.readUsageCalls(unattendedScope)).toEqual([]);
 }, 60_000);
 
-test.each(["limits", "work"])(
+test.each([
+	["plan limits", 10, { usedPercent: 27.31 }],
+	[
+		"a routing receipt",
+		12,
+		{ comments: [{ body: "Runner choice: example used 27.31%" }] },
+	],
+	[
+		"a Work note in plain words",
+		12,
+		{ comments: [{ body: "The lane used 27.31% of its weekly plan." }] },
+	],
+	[
+		"a Work note that version 13 missed",
+		13,
+		{ latestRun: { workItemId: "w1", report: "Plan usage: 27.31%" } },
+	],
+] as const)(
 	"a private chat that read %s withholds old figures on replay and sharing",
-	async (sourceRead) => {
+	async (_sourceRead, version, value) => {
 		const { source, target, from, to } = await transferWorkspaces();
 		await privateTo(source, "u1");
 		const FIGURE_READ = `export default async ({usage}) => { await usage.limits(); return { usedPercent: "27.31%" } }`;
@@ -2568,13 +2585,7 @@ test.each(["limits", "work"])(
 			// As a release that journaled and summarized the figures left them.
 			storage.sql.exec(
 				"UPDATE binding_calls SET result = ? WHERE tool = 'usage.limits'",
-				JSON.stringify({
-					ok: true,
-					value:
-						sourceRead === "work"
-							? { comments: [{ body: "Runner choice: example used 27.31%" }] }
-							: { usedPercent: 27.31 },
-				}),
+				JSON.stringify({ ok: true, value }),
 			);
 			storage.sql.exec(
 				"INSERT INTO events (conversation_id, turn_id, at, type, body) VALUES (?, ?, 'now', 'view.shown', ?)",
@@ -2594,7 +2605,7 @@ test.each(["limits", "work"])(
 			storage.sql.exec("DROP TABLE withheld_records");
 			storage.sql.exec(
 				"UPDATE workspace_schema_version SET version = ?",
-				sourceRead === "work" ? 12 : 10,
+				version,
 			);
 		});
 		await evictDurableObject(from);
@@ -2667,6 +2678,198 @@ test.each(["limits", "work"])(
 		expect(await originals()).toEqual(kept);
 	},
 );
+
+test("answers that read a clean routing receipt stay, come back after version 13, and saved run reports lose their figures", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const receipt = (reason: string) =>
+		`<<<external_work_comment>>>\nClef chose Codex on example-5.2 at high effort.\nRunner choice: ${JSON.stringify({ workVersion: 3, selected: { executor: "codex", reason }, confidence: 0.8 })}\n<<<end_external_work_comment>>>`;
+	const CLEAN = receipt("Allowance pacing chose codex example-5.2 high.");
+	const DIRTY = receipt("Allowance pacing chose it: 27.31% used.");
+	const chat = (text: string, answer: string, conversationId?: string) =>
+		runFinishedTurn(
+			ws,
+			own,
+			text,
+			[
+				{ code: "export default async ({work}) => work.list()" },
+				{ text: answer },
+			],
+			conversationId ? { conversationId } : {},
+		);
+	// The same chat also has a customer's own spend, which is not ours.
+	const clean = await chat("Which route?", "Codex. The ads spend is $412.77.");
+	const cleanLater = await runFinishedTurn(
+		ws,
+		own,
+		"And the tests?",
+		[{ text: "98% of tests pass." }],
+		{ conversationId: clean.conversationId },
+	);
+	const dirty = await chat("Which route?", "Codex, 27.31% used.");
+	const report = await runFinishedTurn(ws, own, "placeholder", [
+		{ text: "It ended with 72.69% left." },
+	]);
+	const REPORT = `The agent run "Fix" has ended.\n\nResult: <<<external_agent_run>>>\nThe weekly plan is 27.31% used. The fix is on main.\n<<<end_external_agent_run>>>`;
+	const read = (turn: typeof clean, more: string[] = []) =>
+		chatText(ws, own, turn.conversationId, [turn.turnId, ...more]);
+
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		for (const [turn, body] of [
+			[clean, CLEAN],
+			[dirty, DIRTY],
+		] as const) {
+			const result = JSON.stringify({ workItemId: "w1", comments: [{ body }] });
+			storage.sql.exec(
+				"UPDATE binding_calls SET result = ? WHERE turn_id = ?",
+				`{"ok":true,"value":${result}}`,
+				turn.turnId,
+			);
+			storage.sql.exec(
+				"UPDATE events SET body = json_set(body, '$.result', ?) WHERE turn_id = ? AND type = 'step.finished'",
+				result,
+				turn.turnId,
+			);
+		}
+		storage.sql.exec(
+			"UPDATE events SET body = json_set(body, '$.text', ?, '$.runReport', json('{\"workItemId\":\"w1\",\"title\":\"Fix\"}')) WHERE turn_id = ? AND type = 'turn.started'",
+			REPORT,
+			report.turnId,
+		);
+		storage.sql.exec(
+			"UPDATE messages SET message = json_set(message, '$.content', ?) WHERE turn_id = ? AND json_extract(message, '$.role') = 'user'",
+			REPORT,
+			report.turnId,
+		);
+		storage.sql.exec(
+			"INSERT INTO events (conversation_id, turn_id, at, type, body) VALUES (?, 'notice', 'now', 'agent_run.ended', ?)",
+			report.conversationId,
+			JSON.stringify({
+				type: "agent_run.ended",
+				turnId: "notice",
+				text: "“Fix” did not finish.",
+				details: ["Result: 412.77 credits left, then the build failed."],
+			}),
+		);
+		storage.kv.put(`compaction:${clean.conversationId}`, "They use Codex.");
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 12");
+	});
+	const cleanRows = () =>
+		runInDurableObject(ws, (_instance, { storage }) => [
+			...["events", "messages", "turns", "binding_calls"].map((table) =>
+				storage.sql
+					.exec(
+						`SELECT * FROM ${table} WHERE conversation_id = ? ORDER BY rowid`,
+						clean.conversationId,
+					)
+					.toArray()
+					// Version 13 did not keep the time of a row it took out.
+					.map((row) => (table === "messages" ? { ...row, at: "" } : row)),
+			),
+			storage.kv.get(`compaction:${clean.conversationId}`),
+		]);
+	const before = await cleanRows();
+	await evictDurableObject(ws);
+
+	const shown = await read(clean, [cleanLater.turnId]);
+	expect(shown).toContain("$412.77");
+	expect(shown).toContain("98% of tests pass.");
+	expect(await cleanRows()).toEqual(before);
+	const reports = async () => {
+		const text = await read(report);
+		expect(text).not.toMatch(FIGURES);
+		expect(text).toContain("The fix is on main.");
+		expect(text).toContain("then the build failed.");
+	};
+	await reports();
+	const hidden = await read(dirty);
+	expect(hidden.replaceAll("$412.77", "")).not.toMatch(FIGURES);
+	expect(hidden).toContain("no longer shown in the chat");
+
+	// As version 13 left the store: it took out every answer with a receipt.
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		const at = new Date().toISOString();
+		const keep = (source: string, key: string, record: string, turn = true) =>
+			storage.sql.exec(
+				"INSERT INTO withheld_records (conversation_id, turn_id, source, source_key, record, withheld_at) VALUES (?, ?, ?, ?, ?, ?)",
+				clean.conversationId,
+				turn ? clean.turnId : null,
+				source,
+				key,
+				record,
+				at,
+			);
+		const events = storage.sql
+			.exec<{ seq: number; body: string }>(
+				"SELECT seq, body FROM events WHERE turn_id = ? AND type IN ('step.finished', 'assistant.delta', 'assistant.done')",
+				clean.turnId,
+			)
+			.toArray();
+		for (const { seq, body } of events) {
+			keep("events", String(seq), body);
+			storage.sql.exec(
+				"UPDATE events SET body = json_remove(json_set(body, '$.text', 'gone'), '$.result') WHERE seq = ?",
+				seq,
+			);
+		}
+		const messages = storage.sql
+			.exec<{ seq: number; message: string }>(
+				"SELECT seq, message FROM messages WHERE turn_id = ? AND json_extract(message, '$.role') != 'user'",
+				clean.turnId,
+			)
+			.toArray();
+		expect(messages.length).toBeGreaterThan(1);
+		for (const [at, { seq, message }] of messages.entries()) {
+			keep("messages", String(seq), message);
+			if (at) storage.sql.exec("DELETE FROM messages WHERE seq = ?", seq);
+			else
+				storage.sql.exec(
+					"UPDATE messages SET message = json_set(message, '$.content', 'gone') WHERE seq = ?",
+					seq,
+				);
+		}
+		const [turn] = storage.sql
+			.exec<{ text: string }>(
+				"SELECT text FROM turns WHERE turn_id = ?",
+				clean.turnId,
+			)
+			.toArray();
+		keep("turns", clean.turnId, turn!.text);
+		storage.sql.exec(
+			"UPDATE turns SET text = 'gone' WHERE turn_id = ?",
+			clean.turnId,
+		);
+		for (const call of storage.sql
+			.exec<{ call_key: string; result: string }>(
+				"SELECT call_key, result FROM binding_calls WHERE turn_id = ?",
+				clean.turnId,
+			)
+			.toArray()) {
+			keep("binding_calls", call.call_key, call.result);
+			storage.sql.exec(
+				"UPDATE binding_calls SET result = NULL WHERE turn_id = ? AND call_key = ?",
+				clean.turnId,
+				call.call_key,
+			);
+		}
+		const key = `compaction:${clean.conversationId}`;
+		keep("compaction", key, "They use Codex.", false);
+		storage.kv.put(
+			key,
+			"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.",
+		);
+		storage.sql.exec(
+			"UPDATE workspace_schema_version SET version = 13, applied_at = ?",
+			at,
+		);
+	});
+	expect(await read(clean)).toContain("gone");
+	await evictDurableObject(ws);
+	expect(await read(clean)).toContain("$412.77");
+	expect(await cleanRows()).toEqual(before);
+	expect((await read(dirty)).replaceAll("$412.77", "")).not.toMatch(FIGURES);
+	await reports();
+}, 60_000);
 
 test("a store upgraded before credit reads were listed withholds those too, and keeps answers that only link", async () => {
 	const own = await newWorkspaceScope();
@@ -4111,7 +4314,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 		fixtureSql(
 			"INSERT INTO work_attempts (executor_session_id, external_session_key, id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, expires_at, finished_at) VALUES ('session', 'codex:fixture', 'finished-attempt', 'w1', ?1, 'external_agent', 'codex', 'finished', 'succeeded', ?2, 1, ?3, ?3, ?3, ?3)",
 			scope.organizationId,
-			summary,
+			`${summary} The run used 27.31% of the weekly plan.`,
 			now,
 		),
 		fixtureSql(
@@ -4173,6 +4376,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 		.slice(-2)
 		.map((texts) => texts.join("\n"));
 	expect(settlementInput).toContain(summary);
+	expect(settlementInput + JSON.stringify(events)).not.toMatch(FIGURES);
 	expect(completionInput).toContain('"changes":{"disposition":"completed"}');
 	expect(completionInput).not.toContain(summary);
 	expect(completionInput).not.toContain("evt_work_settled-w1");

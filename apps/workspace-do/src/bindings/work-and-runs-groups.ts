@@ -15,6 +15,7 @@ import {
 	WorkspaceWorkAnswerSchema,
 	WorkspaceWorkInboxPageSchema,
 } from "@tedix/api-contract/schemas/workspace-work-inbox";
+import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import type { BindingDeps } from "../bindings";
 import {
 	COMMAND_READ_RESOURCE,
@@ -50,16 +51,18 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		return deps.runs;
 	};
 	const work = {
-		listInteractions: (page?: unknown) => {
+		listInteractions: async (page?: unknown) => {
 			if (!deps.workInbox || !deps.workInboxSender)
 				throw new CallNotApplied(
 					"Work requests are available only in your own private workspace.",
 				);
-			return deps.workInbox({
-				...deps.workInboxSender,
-				action: "list",
-				page: WorkspaceWorkInboxPageSchema.parse(page ?? {}),
-			});
+			return withoutWorkFigures(
+				await deps.workInbox({
+					...deps.workInboxSender,
+					action: "list",
+					page: WorkspaceWorkInboxPageSchema.parse(page ?? {}),
+				}),
+			);
 		},
 		respondInteraction: (answer: unknown) => {
 			if (!deps.workInbox || !deps.workInboxSender)

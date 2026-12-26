@@ -7,6 +7,7 @@ import {
 	ROUTING_RECEIPT_MARKERS,
 	WITHHELD_ANSWER,
 } from "@tedix/api-contract/utils/withheld-billing";
+import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import type { WorkspaceStorage } from "./runtime";
 
 /**
@@ -34,6 +35,45 @@ const WITHHELD_SUMMARY =
 const BILLING_READS = [...BILLING_FIGURE_TOOLS, "usage.limits"];
 /** The first store version whose chats no longer held a listed read's figures. */
 const FIRST_WITHHELD_VERSION = 11;
+/**
+ * Version 13 looked for the words of a routing receipt. It withheld answers
+ * that read a receipt without figures and missed notes that quote one in plain
+ * words. Version 14 reads what each Work answer says instead.
+ */
+const RECEIPT_WORDS_VERSION = 13;
+/** One upgrade stamps its records and its version within this time. */
+const UPGRADE_MS = 60_000;
+
+/** `work.get`, or a Work tool that a tedi called: `tedix.get_work_item`. */
+const WORK_TOOL = /(?:^|[\s._])work(?:[._]|$)/;
+/** Work read under another tool's name, or returned by a script. */
+const WORK_RESULT = new RegExp(
+	[
+		...ROUTING_RECEIPT_MARKERS,
+		"workItemId",
+		"work_item",
+		"work_comment",
+		"attempt_report",
+		"dispatch_(?:note|reason)",
+		"external_agent_run",
+		"/work/items/",
+		"comments\\W{1,8}\\[",
+	].join("|"),
+);
+/** What a turn that read Work holds somewhere; `savesWorkFigures` decides. */
+const WORK_HINTS = [
+	...ROUTING_RECEIPT_MARKERS,
+	"work.",
+	"workItem",
+	"work_",
+	"/work/items/",
+	"attempt_report",
+	"dispatch_",
+	"external_agent_run",
+	"comments",
+];
+const WORK_IN_CODE = /\bwork\.\w+\s*\(/;
+const CUT_RESULT = /more characters not shown$/;
 
 type Json = Record<string, unknown>;
 interface EventRow {
@@ -79,6 +119,8 @@ function withoutFigures(body: Json, notice: () => string): Json | null {
 	}
 }
 
+const holdsWorkFigure = (value: unknown) => withoutWorkFigures(value) !== value;
+
 function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
 	const mentions = (column: string) =>
 		`(${reads.map(() => `instr(${column}, ?) > 0`).join(" OR ")})`;
@@ -112,6 +154,170 @@ function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
 }
 
 /**
+ * Whether a turn saved a Work answer that quotes a figure. A Work call's own
+ * saved result decides. A script's result can mix in a customer's costs, so it
+ * counts only when no whole Work result was kept.
+ */
+function savesWorkFigures(storage: WorkspaceStorage, turnId: string): boolean {
+	const journaled = new Set<string>();
+	for (const call of storage.exec<{
+		call_key: string;
+		tool: string;
+		result: string;
+	}>(
+		"SELECT call_key, tool, result FROM binding_calls WHERE turn_id = ? AND result IS NOT NULL",
+		turnId,
+	)) {
+		if (!WORK_TOOL.test(call.tool) && !WORK_RESULT.test(call.result)) continue;
+		if (holdsWorkFigure(call.result)) return true;
+		journaled.add(call.call_key);
+	}
+
+	const tools = new Map<unknown, string>();
+	const mixed: unknown[] = [];
+	let answers = journaled.size;
+	let missing = false;
+	let readsWork = answers > 0;
+	for (const { body } of storage.exec<{ body: string }>(
+		"SELECT body FROM events WHERE turn_id = ? AND type IN ('step.started', 'step.finished', 'view.shown') ORDER BY seq",
+		turnId,
+	)) {
+		const event = JSON.parse(body) as Json;
+		if (event.type === "view.shown") {
+			mixed.push(event.toolResult);
+			continue;
+		}
+		if (event.type === "step.started") {
+			const input = (event.input ?? {}) as Json;
+			tools.set(event.stepId, `${event.tool ?? ""} ${input.tool ?? ""}`);
+			if (event.tool === "run_code")
+				readsWork ||= WORK_IN_CODE.test(String(input.code ?? ""));
+			// A note the chat wrote can repeat a reading.
+			if (event.tool === "work.comment" && holdsWorkFigure(input.body))
+				return true;
+			continue;
+		}
+		const tool = tools.get(event.stepId) ?? String(event.tool ?? "");
+		const saved = [event.result, event.summary, event.detail, event.error];
+		if (tool.startsWith("run_code")) mixed.push(saved);
+		else if (
+			WORK_TOOL.test(tool) ||
+			saved.some((text) => typeof text === "string" && WORK_RESULT.test(text))
+		) {
+			if (holdsWorkFigure(saved)) return true;
+			answers++;
+			missing ||=
+				!journaled.has(String(event.stepId)) &&
+				(event.status === "unknown" || CUT_RESULT.test(String(event.result)));
+		}
+	}
+	if (answers && !missing) return false;
+	readsWork ||= missing;
+
+	for (const { message } of storage.exec<{ message: string }>(
+		`SELECT message FROM messages WHERE turn_id = ? AND json_extract(message, '$.role') != 'user'
+		 UNION ALL SELECT json_object('role', 'assistant', 'content', text) FROM turns WHERE turn_id = ? AND text IS NOT NULL`,
+		turnId,
+		turnId,
+	)) {
+		readsWork ||= WORK_IN_CODE.test(message) || WORK_RESULT.test(message);
+		mixed.push((JSON.parse(message) as Json).content);
+	}
+	return (
+		(readsWork ||
+			mixed.some((value) => WORK_RESULT.test(JSON.stringify(value) ?? ""))) &&
+		mixed.some(holdsWorkFigure)
+	);
+}
+
+/** Puts the rows that the version 13 upgrade withheld back, to be judged again. */
+function restoreReceiptTurns(
+	storage: WorkspaceStorage,
+	appliedAt: string,
+): Set<string> {
+	const restored = new Set<string>();
+	const first = new Date(Date.parse(appliedAt) - UPGRADE_MS).toISOString();
+	for (const row of storage.exec<{
+		id: number;
+		turn_id: string | null;
+		source: string;
+		source_key: string;
+	}>(
+		`SELECT id, turn_id, source, source_key FROM withheld_records
+		 WHERE withheld_at BETWEEN ? AND ?
+		 AND conversation_id IN (SELECT id FROM conversations)
+		 AND (turn_id IS NULL OR turn_id IN (SELECT turn_id FROM turns))
+		 ORDER BY id`,
+		first,
+		appliedAt,
+	)) {
+		const [{ record, conversation_id: conversationId }] = storage.exec<{
+			record: string;
+			conversation_id: string;
+		}>(
+			"SELECT record, conversation_id FROM withheld_records WHERE id = ?",
+			row.id,
+		) as [{ record: string; conversation_id: string }];
+		const { turn_id: turnId, source, source_key: key } = row;
+		if (source === "compaction") {
+			// A chat that was summarized again keeps its newer summary.
+			if (storage.get<string>(key) !== WITHHELD_SUMMARY) continue;
+			storage.put(key, record);
+		} else if (source === "events" || source === "messages") {
+			const body = source === "events" ? "body" : "message";
+			const [saved] = storage.exec(
+				`UPDATE ${source} SET ${body} = ? WHERE seq = ? RETURNING seq`,
+				record,
+				Number(key),
+			);
+			if (!saved) {
+				// A row that was taken out takes its time from the nearest one left.
+				const [near] = storage.exec<{ at: string }>(
+					`SELECT at FROM ${source} WHERE turn_id = ? ORDER BY abs(seq - ?) LIMIT 1`,
+					turnId,
+					Number(key),
+				);
+				if (!near) continue;
+				if (source === "events")
+					storage.run(
+						"INSERT INTO events (seq, conversation_id, turn_id, at, type, body) VALUES (?, ?, ?, ?, ?, ?)",
+						Number(key),
+						conversationId,
+						turnId,
+						near.at,
+						(JSON.parse(record) as Json).type,
+						record,
+					);
+				else
+					storage.run(
+						"INSERT INTO messages (seq, conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?, ?)",
+						Number(key),
+						conversationId,
+						turnId,
+						near.at,
+						record,
+					);
+			}
+		} else if (source === "turns")
+			storage.run(
+				"UPDATE turns SET text = ? WHERE turn_id = ?",
+				record,
+				turnId,
+			);
+		else
+			storage.run(
+				"UPDATE binding_calls SET result = ? WHERE turn_id = ? AND call_key = ?",
+				record,
+				turnId,
+				key,
+			);
+		storage.run("DELETE FROM withheld_records WHERE id = ?", row.id);
+		if (turnId) restored.add(turnId);
+	}
+	return restored;
+}
+
+/**
  * Run once per store, inside the schema upgrade's transaction. A store that
  * already withheld the first list looks only for the reads added since: its
  * newer `usage.limits` answers hold a link, not figures.
@@ -119,15 +325,40 @@ function seededTurns(storage: WorkspaceStorage, reads: readonly string[]) {
 export function withholdStoredBillingFigures(
 	storage: WorkspaceStorage,
 	fromVersion: number,
+	appliedAt: string | null,
 ): void {
-	const reads = [
-		...ROUTING_RECEIPT_MARKERS,
-		...(fromVersion < FIRST_WITHHELD_VERSION
+	if (fromVersion > RECEIPT_WORDS_VERSION) return;
+	const restored =
+		fromVersion === RECEIPT_WORDS_VERSION && appliedAt
+			? restoreReceiptTurns(storage, appliedAt)
+			: new Set<string>();
+	const seeded = new Map<string, Set<string>>();
+	const seed = (conversationId: string, turnId: string) =>
+		seeded.set(
+			conversationId,
+			(seeded.get(conversationId) ?? new Set()).add(turnId),
+		);
+	const reads =
+		fromVersion < FIRST_WITHHELD_VERSION
 			? BILLING_READS
 			: fromVersion < 12
 				? WIDER_SCOPE_FIGURE_TOOLS
-				: []),
-	];
+				: [];
+	if (reads.length)
+		for (const [conversationId, turns] of seededTurns(storage, reads))
+			for (const turnId of turns) seed(conversationId, turnId);
+	// Version 13 may have been the first upgrade to see a listed read too.
+	if (restored.size)
+		for (const [conversationId, turns] of seededTurns(storage, BILLING_READS))
+			for (const turnId of turns)
+				if (restored.has(turnId)) seed(conversationId, turnId);
+	for (const [conversationId, turns] of seededTurns(storage, WORK_HINTS))
+		for (const turnId of turns)
+			if (
+				!seeded.get(conversationId)?.has(turnId) &&
+				savesWorkFigures(storage, turnId)
+			)
+				seed(conversationId, turnId);
 	const now = new Date().toISOString();
 	const keep = (
 		conversationId: string,
@@ -235,7 +466,55 @@ export function withholdStoredBillingFigures(
 		}
 	}
 
-	for (const [conversationId, seeds] of seededTurns(storage, reads)) {
+	// Reports and notices the chat got about Work: their words stay, without
+	// the figures. A reply to such a report can repeat them.
+	for (const row of storage.exec<{
+		seq: number;
+		conversation_id: string;
+		turn_id: string | null;
+	}>(
+		`SELECT seq, conversation_id, turn_id FROM events
+		 WHERE type IN ('agent_run.ended', 'agent_run.question', 'work.card')
+		 OR (type = 'reminder.posted' AND json_extract(body, '$.workItemId') IS NOT NULL)
+		 OR (type = 'turn.started' AND json_extract(body, '$.runReport') IS NOT NULL)`,
+	)) {
+		const [{ body: saved, type }] = storage.exec<{
+			body: string;
+			type: string;
+		}>("SELECT body, type FROM events WHERE seq = ?", row.seq) as [
+			{ body: string; type: string },
+		];
+		const body = JSON.parse(saved) as Json;
+		const next = withoutWorkFigures(body);
+		if (next === body) continue;
+		keep(row.conversation_id, row.turn_id, "events", row.seq, saved);
+		storage.run(
+			"UPDATE events SET body = ? WHERE seq = ?",
+			JSON.stringify(next),
+			row.seq,
+		);
+		if (type !== "turn.started" || !row.turn_id) continue;
+		seed(row.conversation_id, row.turn_id);
+		for (const { seq, message } of storage.exec<{
+			seq: number;
+			message: string;
+		}>(
+			"SELECT seq, message FROM messages WHERE turn_id = ? AND json_extract(message, '$.role') = 'user'",
+			row.turn_id,
+		)) {
+			const asked = JSON.parse(message) as Json;
+			const shown = withoutWorkFigures(asked);
+			if (shown === asked) continue;
+			keep(row.conversation_id, row.turn_id, "messages", seq, message);
+			storage.run(
+				"UPDATE messages SET message = ? WHERE seq = ?",
+				JSON.stringify(shown),
+				seq,
+			);
+		}
+	}
+
+	for (const [conversationId, seeds] of seeded) {
 		let read = false;
 		for (const turn of storage.exec<{ turn_id: string; text: string | null }>(
 			"SELECT turn_id, text FROM turns WHERE conversation_id = ? ORDER BY started_at, rowid",
