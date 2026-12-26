@@ -7,12 +7,15 @@ import {
 	BellSlash,
 	Trash,
 } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConversationListView } from "@/components/conversation-list";
 import type { ConversationListRow } from "@/components/conversation-list-row";
 import { RenameField } from "@/components/conversation-rename-field";
 import { ConversationsEmpty } from "@/components/conversations-empty";
+import { EndOfList } from "@/components/end-of-list";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import {
@@ -21,6 +24,11 @@ import {
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { useOlderConversations } from "@/components/use-older-chats";
+import {
+	changeOlderConversation,
+	olderChatsQueryKey,
+} from "@/lib/recent-workspace-chats-cache";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -101,7 +109,8 @@ export type ConversationNotifications = {
 
 /** The workspace chat's conversations in the shared list. */
 export function ConversationList({
-	conversations: all,
+	workspaceId,
+	conversations: newest,
 	loading = false,
 	onOpenAgents,
 	activeId,
@@ -113,7 +122,8 @@ export function ConversationList({
 	notifications,
 	brief,
 }: {
-	/** Every conversation the object named, the archived ones included. */
+	workspaceId: string;
+	/** The newest conversations the object named, the archived ones included. */
 	conversations: ConversationSummary[];
 	/** True until the workspace has reported its initial conversation list. */
 	loading?: boolean;
@@ -136,10 +146,43 @@ export function ConversationList({
 	notifications?: ConversationNotifications;
 	brief?: ReactNode;
 }) {
+	const queryClient = useQueryClient();
+	const [showArchived, setShowArchived] = useState(false);
+	// The connection names the newest only; the rest is read at the list's end.
+	const workspace = { id: workspaceId };
+	const olderActive = useOlderConversations(workspace, newest, false);
+	const olderArchived = useOlderConversations(workspace, newest, true);
+	const older = showArchived ? olderArchived : olderActive;
+	const named = new Set(newest.map((conversation) => conversation.id));
+	const all = [
+		...newest,
+		...[...olderActive.rows, ...olderArchived.rows].filter(
+			(conversation) => !named.has(conversation.id),
+		),
+	];
+	/** A change the connection reports only for the conversations it named. */
+	const change =
+		onChange &&
+		((next: ConversationChange) => {
+			onChange(next);
+			if (!("conversationId" in next) || named.has(next.conversationId)) return;
+			changeOlderConversation<ConversationSummary>(
+				queryClient,
+				workspaceId,
+				next.conversationId,
+				(row) =>
+					next.type === "rename_conversation"
+						? { ...row, title: next.title }
+						: null,
+			);
+			if (next.type === "archive_conversation")
+				void queryClient.invalidateQueries({
+					queryKey: olderChatsQueryKey(workspace, next.archived),
+				});
+		});
 	const agentsListedElsewhere = !!onOpenAgents;
 	const conversations = agentsListedElsewhere ? ownConversations(all) : all;
 	const agentRuns = agentsListedElsewhere ? agentConversations(all) : [];
-	const [showArchived, setShowArchived] = useState(false);
 	const [query, setQuery] = useState("");
 	const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
 	const archivedCount = conversations.filter((row) => row.archivedAt).length;
@@ -167,7 +210,7 @@ export function ConversationList({
 						<Archive aria-hidden size={14} />
 					),
 					onSelect: () =>
-						onChange?.({
+						change?.({
 							type: "archive_conversation",
 							conversationId: conversation.id,
 							archived: !conversation.archivedAt,
@@ -260,38 +303,67 @@ export function ConversationList({
 				)
 			}
 			footer={
-				<ConfirmDialog
-					confirmLabel="Delete"
-					description={
-						deleting
-							? `“${deleting.title ?? UNTITLED}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.`
-							: null
-					}
-					destructive
-					isPending={false}
-					onConfirm={() => {
-						if (deleting)
-							onChange?.({
-								type: "delete_conversation",
-								conversationId: deleting.id,
-							});
-						setDeleting(null);
-					}}
-					onOpenChange={(open) => {
-						if (!open) setDeleting(null);
-					}}
-					open={deleting !== null}
-					pendingLabel="Deleting…"
-					title="Delete conversation"
-				/>
+				<>
+					{older.query.error ? (
+						<LoadError
+							title="Older conversations could not be loaded"
+							error={older.query.error}
+							onRetry={() => void older.query.refetch()}
+							retrying={older.query.isFetching}
+						/>
+					) : older.query.isFetching ? (
+						<div
+							aria-busy="true"
+							aria-label="Loading older conversations"
+							role="status"
+						>
+							<ListSkeleton rows={2} rowClassName="h-10" />
+						</div>
+					) : null}
+					{/* A search keeps reading, so it covers every conversation. */}
+					<EndOfList
+						onReach={
+							loading ||
+							!older.hasMore ||
+							older.query.isFetching ||
+							older.query.error
+								? null
+								: older.load
+						}
+					/>
+					<ConfirmDialog
+						confirmLabel="Delete"
+						description={
+							deleting
+								? `“${deleting.title ?? UNTITLED}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.`
+								: null
+						}
+						destructive
+						isPending={false}
+						onConfirm={() => {
+							if (deleting)
+								change?.({
+									type: "delete_conversation",
+									conversationId: deleting.id,
+								});
+							setDeleting(null);
+						}}
+						onOpenChange={(open) => {
+							if (!open) setDeleting(null);
+						}}
+						open={deleting !== null}
+						pendingLabel="Deleting…"
+						title="Delete conversation"
+					/>
+				</>
 			}
 			maxTitleLength={TITLE_LIMIT}
-			menusDisabled={!onChange}
+			menusDisabled={!change}
 			onQueryChange={setQuery}
 			onRename={
-				onChange
+				change
 					? (conversationId, title) =>
-							onChange({
+							change({
 								type: "rename_conversation",
 								conversationId,
 								title,

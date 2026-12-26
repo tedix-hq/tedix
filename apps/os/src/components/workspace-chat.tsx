@@ -304,6 +304,7 @@ export function WorkspaceChat({
 				data-testid="workspace-chat"
 			>
 				<ConversationList
+					workspaceId={workspaceId}
 					conversations={state.conversations}
 					loading={loadingConversations}
 					onOpenAgents={onOpenAgents}

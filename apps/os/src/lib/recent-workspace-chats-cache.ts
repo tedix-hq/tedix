@@ -5,7 +5,7 @@ import { osQuery } from "@/lib/os-query-options";
 const OLDER_CHATS = "older-chats";
 export const olderChatsKey = () => [OLDER_CHATS] as const;
 export const olderChatsQueryKey = (
-	workspace: { id: string; organizationId: string } | null,
+	workspace: { id: string; organizationId?: string } | null,
 	archived: boolean,
 ) => [
 	OLDER_CHATS,
@@ -19,6 +19,37 @@ export const olderWorkspaceChatsQueryKey = (privateWorkspaceId?: string) => [
 	"others",
 	privateWorkspaceId,
 ];
+
+/**
+ * Applies a change someone made in this tab to the older pages already read
+ * from that workspace. `change` returns null for a row that leaves its list.
+ */
+export function changeOlderConversation<Row extends { id: string }>(
+	queryClient: QueryClient,
+	workspaceId: string,
+	conversationId: string,
+	change: (row: Row) => Row | null,
+) {
+	queryClient.setQueriesData<{ pages: Array<{ conversations: Row[] }> }>(
+		{
+			queryKey: olderChatsKey(),
+			predicate: ({ queryKey }) =>
+				queryKey[1] === "private" && queryKey[3] === workspaceId,
+		},
+		(data) =>
+			data && {
+				...data,
+				pages: data.pages.map((page) => ({
+					...page,
+					conversations: page.conversations.flatMap((row) => {
+						if (row.id !== conversationId) return [row];
+						const next = change(row);
+						return next ? [next] : [];
+					}),
+				})),
+			},
+	);
+}
 
 type OlderPages = {
 	pages: Array<{

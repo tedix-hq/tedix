@@ -62,8 +62,9 @@ function useRefetchOnGap(
 	}, [edge?.at, edge?.id, active]);
 }
 
-function useOlderPrivateChats(
-	workspace: { id: string; organizationId: string } | null,
+/** One workspace's conversations past the newest ones its connection sent. */
+export function useOlderConversations(
+	workspace: { id: string; organizationId?: string } | null,
 	loaded: readonly ConversationSummary[],
 	archived: boolean,
 ) {
@@ -186,8 +187,8 @@ export function useOlderChats(
 	workspaceChats: readonly WorkspaceRecentChat[],
 	includeArchived: boolean,
 ): OlderChats {
-	const active = useOlderPrivateChats(personalWorkspace, privateChats, false);
-	const archived = useOlderPrivateChats(personalWorkspace, privateChats, true);
+	const active = useOlderConversations(personalWorkspace, privateChats, false);
+	const archived = useOlderConversations(personalWorkspace, privateChats, true);
 	const others = useOlderWorkspaceChats(personalWorkspace, workspaceChats);
 	const sources = includeArchived
 		? [active, archived, others]
