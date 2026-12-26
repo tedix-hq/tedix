@@ -16,13 +16,20 @@ import { osApi } from "@/lib/api";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { osQuery } from "@/lib/os-query-options";
 import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
-import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import {
+	MEMBERS_PAGE_SIZE,
+	membersListQueryOptions,
+	operationalContextQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/query-options/admin";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 
 interface GetStartedStep {
 	id: string;
 	title: string;
 	description: string;
 	to: string;
+	search?: Record<string, unknown>;
 	done: boolean;
 }
 
@@ -45,20 +52,51 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 	});
 	const connections = useQuery({ ...userConnectionsQueryOptions(), ...read });
 	const computers = useQuery({ ...dispatcherHealthQueryOptions(), ...read });
+	const workspaces = useQuery({ ...activeWorkspacesQueryOptions(), ...read });
+	const context = useQuery({ ...operationalContextQueryOptions(), ...read });
+	const organization = context.data?.organization;
+	// Only someone who can invite people is asked to.
+	const canInvite =
+		organization !== undefined &&
+		organization.type !== "personal" &&
+		context.data?.authority.permissions.includes("team:manage") === true;
+	const members = useQuery({
+		...membersListQueryOptions({
+			organizationId: organization?.id ?? "",
+			limit: MEMBERS_PAGE_SIZE,
+			offset: 0,
+		}),
+		...read,
+		enabled: enabled && canInvite,
+	});
+	const people = members.data?.data.filter(
+		(member) =>
+			!member.tediId && (member.kind === undefined || member.kind === "human"),
+	);
 	if (
 		!enabled ||
 		conversations.isPending ||
 		connections.isPending ||
-		computers.isPending
+		computers.isPending ||
+		workspaces.isPending ||
+		context.isPending ||
+		(canInvite && members.isPending)
 	)
 		return null;
-	const steps = [
+	const steps: GetStartedStep[] = [
 		{
 			id: "question",
 			title: "Ask your first question",
 			description: "Start a chat and ask Tedix to research, draft or plan.",
 			to: "/chat",
 			done: (conversations.data?.conversations.length ?? 0) > 0,
+		},
+		{
+			id: "workspace",
+			title: "Create a workspace",
+			description: "Keep a project's chats, files and apps in one place.",
+			to: "/workspaces",
+			done: (workspaces.data?.items.length ?? 0) > 0,
 		},
 		{
 			id: "tools",
@@ -68,6 +106,18 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 			to: "/explore/apps",
 			done: (connections.data?.data.length ?? 0) > 0,
 		},
+		...(canInvite
+			? [
+					{
+						id: "teammate",
+						title: "Invite a teammate",
+						description: "Send an email so someone else can join.",
+						to: "/team",
+						search: { tab: "members", invite: true },
+						done: (people?.length ?? 0) > 1,
+					},
+				]
+			: []),
 		{
 			id: "computer",
 			title: "Set up this computer",
@@ -135,6 +185,7 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 								className="flex items-start gap-3 rounded-md px-2 py-2 text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
 								onClick={onClose}
 								to={step.to}
+								search={step.search}
 							>
 								{step.done ? (
 									<CheckCircle
@@ -176,7 +227,10 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 						Hide this list
 					</Button>
 					{next ? (
-						<Button onClick={onClose} render={<OsRouterLink to={next.to} />}>
+						<Button
+							onClick={onClose}
+							render={<OsRouterLink to={next.to} search={next.search} />}
+						>
 							Continue: {next.title}
 						</Button>
 					) : (
