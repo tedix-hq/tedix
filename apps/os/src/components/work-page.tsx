@@ -41,6 +41,7 @@ import { WorkContinuityPanel } from "./work-continuity-panel";
 import { RecentlyFinishedWork } from "./recently-finished-work";
 import { WorkRightNow } from "./work-right-now";
 import { WorkViewControls } from "./work-view-controls";
+import { WorkQueueBack } from "./work-queue-back";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 
 const WorkItemsView = lazy(() =>
@@ -51,6 +52,9 @@ const OrganizationPortfolioApp = lazy(() =>
 		default: m.OrganizationPortfolioApp,
 	})),
 );
+const WorkApprovalsPage = lazy(() =>
+	import("./work-approvals").then((m) => ({ default: m.WorkApprovalsPage })),
+);
 const WorkCasesPage = lazy(() =>
 	import("./work-cases-list").then((m) => ({ default: m.WorkCasesPage })),
 );
@@ -58,6 +62,7 @@ const WorkCasesPage = lazy(() =>
 const WorkInsights = lazy(() =>
 	import("./work-insights").then((m) => ({ default: m.WorkInsights })),
 );
+const PHONE = "(max-width: 639px)";
 const TAB_LABELS: Record<WorkTab, string> = {
 	insights: "Insights",
 	overview: "Overview",
@@ -106,13 +111,49 @@ function plannedViewSelect(
 	);
 }
 
-export function WorkPage({
-	search,
-	navigate,
-}: {
+type WorkPageProps = {
 	search: WorkHomeSearch;
 	navigate: (search: WorkHomeSearch) => void;
-}) {
+};
+
+/** On phones an opened approval is its own page, like an opened question. */
+export function WorkPage(props: WorkPageProps) {
+	const { tab, type, approvals, proposal, approval } = props.search;
+	const phone = useMediaQuery(PHONE);
+	return phone &&
+		tab === "needs-you" &&
+		type === "approvals" &&
+		!approvals &&
+		(proposal || approval) ? (
+		<OpenedApproval {...props} />
+	) : (
+		<WorkLists {...props} />
+	);
+}
+
+function OpenedApproval({ search, navigate }: WorkPageProps) {
+	useOsLocale();
+	useDocumentTitle("Approval · Needs you");
+	return (
+		<PageShell
+			width="full"
+			className="max-sm:gap-4"
+			above={<WorkQueueBack />}
+			title="Approval"
+		>
+			<Suspense fallback={<ListLoading />}>
+				<WorkApprovalsPage
+					focusedOnly
+					focusProposalId={search.proposal}
+					focusApprovalId={search.approval}
+					onFocusResolved={() => navigate({ ...search, approval: undefined })}
+				/>
+			</Suspense>
+		</PageShell>
+	);
+}
+
+function WorkLists({ search, navigate }: WorkPageProps) {
 	useOsLocale();
 	const needsYou = useNeedsYouList(search);
 	const tab = search.tab ?? "overview";
@@ -172,7 +213,7 @@ export function WorkPage({
 	);
 	// The tabs keep one row under the title; each list's controls follow below.
 	const lead = viewControls;
-	const phone = useMediaQuery("(max-width: 639px)");
+	const phone = useMediaQuery(PHONE);
 	const showInboxSummary = tab === "needs-you" && search.type !== "decisions";
 	const compactInbox = phone && showInboxSummary;
 	const summary = (

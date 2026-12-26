@@ -7,7 +7,6 @@ import { interactionSubject } from "@/lib/work-interaction-display";
 import { useQuery } from "@tanstack/react-query";
 import { WorkInteractionDecisionCard } from "@/components/work-interaction-decision-card";
 import { Link } from "@/components/kumo/link";
-import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	DetailFact,
 	DetailFacts,
@@ -15,11 +14,10 @@ import {
 } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { isNotFoundError } from "@/lib/orpc-error";
+import { WorkQueueBack } from "@/components/work-queue-back";
 import { workRefreshOptions } from "@/lib/work-refresh";
-import { PageBack } from "@/components/kumo/page";
 import { sentenceCase } from "@/lib/format";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
-import { openedFromQueue, workQueueReturn } from "@/lib/work-queue-return";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import { CopyRequestLink, requestStatus } from "@/components/request-rows";
@@ -28,39 +26,6 @@ import {
 	useWorkPrincipalNames,
 	answerDeliveryLine,
 } from "./work-operations-shared";
-
-/**
- * Back to the Work list the person came from, with its tab and filters. Opened
- * straight from that list, it steps back in history so the list keeps its
- * scroll position; opened from a shared link, it goes to Needs you.
- */
-function RequestBack() {
-	const queue = workQueueReturn();
-	return (
-		<PageBack
-			render={
-				<OsRouterLink
-					href={queue.href}
-					onClick={(event) => {
-						if (
-							event.button !== 0 ||
-							event.metaKey ||
-							event.ctrlKey ||
-							event.shiftKey ||
-							event.altKey ||
-							!openedFromQueue(queue.index)
-						)
-							return;
-						event.preventDefault();
-						window.history.back();
-					}}
-				/>
-			}
-		>
-			{queue.label}
-		</PageBack>
-	);
-}
 
 function RequestSkeleton() {
 	return (
@@ -75,7 +40,7 @@ function RequestSkeleton() {
 export function WorkInteractionPending() {
 	return (
 		<DetailLayout
-			back={<RequestBack />}
+			back={<WorkQueueBack />}
 			isPending
 			summary={<Skeleton className="h-36 w-full" />}
 		>
@@ -103,7 +68,7 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 	return (
 		<DetailLayout
 			ref={visibilityRef}
-			back={<RequestBack />}
+			back={<WorkQueueBack />}
 			title={title}
 			isPending={query.isPending}
 			error={

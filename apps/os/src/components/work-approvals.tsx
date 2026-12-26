@@ -18,10 +18,13 @@ export function WorkApprovalsPage({
 	filter,
 	onFilterChange,
 	view = "waiting",
+	focusedOnly = false,
 }: {
 	focusProposalId?: string;
 	focusApprovalId?: string;
 	onFocusResolved?: () => void;
+	/** Show only the opened approval, without the list around it. */
+	focusedOnly?: boolean;
 	/** Which part shows; the Work toolbar picks it and the URL keeps it. */
 	view?: ApprovalsView;
 	/** The tedi and tool the list is narrowed to (carried in the URL). */
@@ -74,6 +77,7 @@ export function WorkApprovalsPage({
 					workStartPending={workStartPending}
 					focusProposalId={focusProposalId}
 					focusApprovalId={resolvedFocus ? undefined : focusApprovalId}
+					focusedOnly={focusedOnly}
 					filter={activeFilter}
 					onFilterChange={changeFilter}
 				/>

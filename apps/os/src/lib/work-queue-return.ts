@@ -17,6 +17,8 @@ function historyIndex(): number | undefined {
 }
 
 export function rememberWorkQueue(search: WorkHomeSearch): void {
+	// An opened approval shares the list's route but is not a list to return to.
+	if (search.proposal || search.approval) return;
 	lastQueue = { search, index: historyIndex() };
 }
 

@@ -39,6 +39,7 @@ export function NeedsYou({
 	workStartPending,
 	focusProposalId,
 	focusApprovalId,
+	focusedOnly,
 	filter,
 	onFilterChange,
 }: {
@@ -46,6 +47,8 @@ export function NeedsYou({
 	workStartPending: readonly WorkStartRow[];
 	focusProposalId?: string;
 	focusApprovalId?: string;
+	/** Show only the opened approval, without the list around it. */
+	focusedOnly: boolean;
 	filter: ApprovalFilter;
 	onFilterChange: (filter: ApprovalFilter) => void;
 }) {
@@ -57,18 +60,18 @@ export function NeedsYou({
 	const handedIn = useQuery(workItemsAwaitingMyApprovalQueryOptions());
 	const handedInRows = handedIn.data?.data ?? [];
 	const total = inbox.count;
-	const hasFocusedProposal = Boolean(
-		focusProposalId &&
-		workStartPending.some((row) => row.proposal.id === focusProposalId),
-	);
-	const hasFocusedApproval = Boolean(
-		focusApprovalId &&
-		inbox.items.some(
-			(item) =>
-				item.target.plane === "runtime" &&
-				item.target.approvalId === focusApprovalId,
-		),
-	);
+	const focusedProposal = focusProposalId
+		? workStartPending.find((row) => row.proposal.id === focusProposalId)
+		: undefined;
+	const hasFocusedProposal = Boolean(focusedProposal);
+	const focusedApproval = focusApprovalId
+		? inbox.items.find(
+				(item) =>
+					item.target.plane === "runtime" &&
+					item.target.approvalId === focusApprovalId,
+			)
+		: undefined;
+	const hasFocusedApproval = Boolean(focusedApproval);
 	const staleFocusedNotification =
 		!inbox.loading &&
 		!inbox.readError &&
@@ -77,12 +80,14 @@ export function NeedsYou({
 				!hasFocusedApproval &&
 				!inbox.focusedExpired));
 	useEffect(() => {
-		if (!focusProposalId && !focusApprovalId) return;
+		// On its own the card is already at the top, under the way back.
+		if (focusedOnly || (!focusProposalId && !focusApprovalId)) return;
 		const element = document.querySelector('[data-focused-approval="true"]');
 		if (element && "scrollIntoView" in element) {
 			element.scrollIntoView({ block: "center" });
 		}
 	}, [
+		focusedOnly,
 		focusProposalId,
 		focusApprovalId,
 		hasFocusedProposal,
@@ -120,12 +125,14 @@ export function NeedsYou({
 	);
 	return (
 		<div className="grid gap-4 pb-28 md:pb-16">
-			<ActivityHistory
-				attentionOnly
-				only="approvals"
-				canRetry={inbox.canDecide}
-				tediNames={inbox.tediNames}
-			/>
+			{focusedOnly ? null : (
+				<ActivityHistory
+					attentionOnly
+					only="approvals"
+					canRetry={inbox.canDecide}
+					tediNames={inbox.tediNames}
+				/>
+			)}
 			{inbox.focusedExpired ? (
 				<Surface
 					className="p-3"
@@ -168,6 +175,17 @@ export function NeedsYou({
 					onRetry={inbox.retryReads}
 					retrying={inbox.readRetrying}
 				/>
+			) : focusedOnly ? (
+				focusedApproval ? (
+					<Collection aria-label="Opened approval">
+						{renderCard(focusedApproval)}
+					</Collection>
+				) : focusedProposal ? (
+					<WorkStartCards
+						rows={[focusedProposal]}
+						focusProposalId={focusProposalId}
+					/>
+				) : null
 			) : total === 0 && handedInRows.length === 0 ? (
 				<WorkEmpty
 					title="No requests awaiting approval"
@@ -287,12 +305,18 @@ export function NeedsYou({
 					) : null}
 				</>
 			)}
-			{handedInRows.length > 0 ? <HandedInCards rows={handedInRows} /> : null}
-			{inbox.expired.length > 0 ? <ExpiredRequests inbox={inbox} /> : null}
-			<ProvisionalOutcomes
-				canChange={inbox.canDecide}
-				tediNames={inbox.tediNames}
-			/>
+			{focusedOnly ? null : (
+				<>
+					{handedInRows.length > 0 ? (
+						<HandedInCards rows={handedInRows} />
+					) : null}
+					{inbox.expired.length > 0 ? <ExpiredRequests inbox={inbox} /> : null}
+					<ProvisionalOutcomes
+						canChange={inbox.canDecide}
+						tediNames={inbox.tediNames}
+					/>
+				</>
+			)}
 		</div>
 	);
 }
