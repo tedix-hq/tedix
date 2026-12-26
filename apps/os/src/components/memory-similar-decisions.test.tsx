@@ -2,16 +2,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { MemoryCausalChain } from "./memory-causal-chain";
 import { MemorySimilarDecisions } from "./memory-similar-decisions";
 
-const { readSimilarDecisions } = vi.hoisted(() => ({
+const { readSimilarDecisions, readCausalChain } = vi.hoisted(() => ({
 	readSimilarDecisions: vi.fn(),
+	readCausalChain: vi.fn(),
 }));
 
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
 		memoryGraph: {
 			graph: {
+				causalChain: {
+					queryOptions: () => ({
+						queryKey: ["causalChain"],
+						queryFn: readCausalChain,
+					}),
+				},
 				similarDecisions: {
 					queryOptions: () => ({
 						queryKey: ["similarDecisions"],
@@ -57,6 +65,38 @@ it("explains an unavailable index next to Retry and clears the warning on recove
 			expect(container.textContent).toContain("No similar decisions found.");
 			expect(container.querySelector('[role="alert"]')).toBeNull();
 		});
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
+
+it("says once, without Retry, that related records are not linked yet", async () => {
+	const meta = {
+		degraded: true,
+		projectionReason: "baseline_repair_incomplete",
+	};
+	readSimilarDecisions.mockResolvedValue({ decisions: [], meta });
+	readCausalChain.mockResolvedValue({ nodes: [], edges: [], meta });
+	const client = new QueryClient();
+	const container = document.createElement("div");
+	const root = createRoot(container);
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryCausalChain decisionId="decision-1" />
+					<MemorySimilarDecisions decisionId="decision-1" />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => {
+			expect(container.textContent).toBe(
+				"Related decisions appear here once Tedix has linked them.",
+			);
+		});
+		expect(container.querySelector("button")).toBeNull();
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

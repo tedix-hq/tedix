@@ -4,6 +4,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import type { osApi } from "@/lib/api";
+import { relatedRecordsNote } from "@/lib/memory-related-note";
 import { osQuery } from "@/lib/os-query-options";
 
 type CausalChain = Awaited<
@@ -44,19 +45,21 @@ export function MemoryCausalChain({ decisionId }: { decisionId: string }) {
 	);
 	const unavailable = chain.data?.meta?.degraded;
 	const nodes = chain.data && !unavailable ? upstreamNodes(chain.data) : [];
+	// Similar decisions, shown alongside, says why once for both.
+	if (!chain.isError && relatedRecordsNote(chain.data?.meta)) return null;
 	return (
 		<section className="grid gap-2">
 			<Text as="h3" weight="medium" className="m-0">
 				What led to this
 			</Text>
 			{chain.isPending && (
-				<div role="status" aria-label="Loading causal chain">
+				<div role="status" aria-label="Loading what led to this">
 					<ListSkeleton rows={2} />
 				</div>
 			)}
 			{(chain.isError || unavailable) && (
 				<LoadError
-					title="The causal chain is unavailable"
+					title="Could not load what led to this"
 					error={chain.error}
 					onRetry={() => void chain.refetch()}
 					retrying={chain.isFetching}

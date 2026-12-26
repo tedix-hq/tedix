@@ -4,6 +4,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { humanize } from "@/lib/format";
+import { relatedRecordsNote } from "@/lib/memory-related-note";
 import { osQuery } from "@/lib/os-query-options";
 
 export function MemorySimilarDecisions({ decisionId }: { decisionId: string }) {
@@ -15,6 +16,8 @@ export function MemorySimilarDecisions({ decisionId }: { decisionId: string }) {
 	const degraded = similar.isSuccess && similar.data.meta?.degraded;
 	const unavailable = similar.isError || degraded;
 	const decisions = unavailable ? [] : (similar.data?.decisions ?? []);
+	const note = !similar.isError && relatedRecordsNote(similar.data?.meta);
+	if (note) return <Text tone="secondary">{note}</Text>;
 
 	return (
 		<section className="grid gap-2">
