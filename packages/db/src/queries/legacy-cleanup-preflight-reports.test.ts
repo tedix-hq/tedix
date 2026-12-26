@@ -5,6 +5,7 @@ import { createMigratedPGlite } from "../test/pglite-facade";
 import {
 	readCmsDocsPreflight,
 	readColumnFixPreflight,
+	readGraphRepairState,
 	readIdentityPreflight,
 	readMemoryPreflight,
 	readOrganizationStoreCounts,
@@ -82,6 +83,32 @@ describe("legacy clean-up preflight reports", () => {
 			rows: 3,
 			open: 3,
 		});
+	});
+
+	it("tells an organization without a graph baseline repair from a repaired one", async () => {
+		const db = await fixture();
+		await db.run(sql`INSERT INTO graph_projection_readiness (organization_id, state, reason, repair_phase)
+			VALUES ('org-b', 'catching_up', 'poisoned_events:3', 'complete')`);
+		const { rows, complete } = await readGraphRepairState(db, {
+			deadline: Date.now() + 60_000,
+		});
+		expect(rows.filter((row) => row.error)).toEqual([]);
+		expect(complete).toBe(true);
+		expect(byCheck(rows, "organizations by")).toMatchObject({
+			repairComplete: 1,
+			neverRepairedWithFacts: 1,
+		});
+		const readiness = rows.filter(
+			(row) => row.check === "graph_projection_readiness",
+		);
+		expect(readiness).toMatchObject([
+			{ organizationId: "org-a", facts: 3, repairPhase: null },
+			{
+				organizationId: "org-b",
+				reason: "poisoned_events",
+				repairPhase: "complete",
+			},
+		]);
 	});
 
 	// Each statement is checked-in SQL against the real Postgres schema; a

@@ -307,6 +307,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	graph_repair_state: {
+		title: "Memory graph repair state per organization",
+		description:
+			"For Work 0776942c: how many organizations have a finished, unfinished or no baseline repair of their memory graph; per organization, its fact count, readiness, repair phase, last certification and waiting updates; and graph maintenance runs per organization and status. Reads the core store replica when the installation has one. Each statement is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Returns organization ids, states, counts and times.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 	organization_store_census: {
 		title: "Rows inside the organizations' own Work stores",
 		description:

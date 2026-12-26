@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
 import { columnFixPreflightChecks } from "./legacy-cleanup-preflight/column-fix";
+import { graphRepairChecks } from "./legacy-cleanup-preflight/graph-repair";
 import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
 import { memoryPreflightChecks } from "./legacy-cleanup-preflight/memory";
 import { organizationStoreChecks } from "./legacy-cleanup-preflight/organization-store";
@@ -123,4 +124,11 @@ export function readOrganizationStoreCounts(
 	input: { deadline: number },
 ) {
 	return runChecks(db, organizationStoreChecks(), input.deadline);
+}
+
+export function readGraphRepairState(
+	db: DbQueryClient,
+	input: { deadline: number },
+) {
+	return runChecks(db, graphRepairChecks(), input.deadline);
 }

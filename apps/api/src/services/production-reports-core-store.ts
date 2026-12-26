@@ -17,6 +17,7 @@ import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes
 import {
 	readCmsDocsPreflight,
 	readColumnFixPreflight,
+	readGraphRepairState,
 	readIdentityPreflight,
 	readMemoryPreflight,
 	readOrganizationStoreCounts,
@@ -313,4 +314,9 @@ export async function runCutoverLossAccounting(
 export const runOrganizationStoreCounts = preflightRunner(
 	"organization_store_counts",
 	readOrganizationStoreCounts,
+);
+
+export const runGraphRepairState = preflightRunner(
+	"graph_repair_state",
+	readGraphRepairState,
 );

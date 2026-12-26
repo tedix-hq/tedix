@@ -30,6 +30,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_memory_preflight",
 	"legacy_cms_docs_preflight",
 	"organization_store_counts",
+	"graph_repair_state",
 	"machine_history_preflight",
 	"backup_inline_leases",
 	"migrate_inline_leases",
