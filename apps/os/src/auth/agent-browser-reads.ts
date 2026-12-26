@@ -1,9 +1,5 @@
-import { AppConfigVersionSchema } from "@tedix/api-contract/schemas/app";
 import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
-import {
-	JsonValueSchema,
-	PaginationMetaSchema,
-} from "@tedix/api-contract/schemas/common";
+import { PaginationMetaSchema } from "@tedix/api-contract/schemas/common";
 import * as z from "zod";
 import { agentTeamMemberSchema } from "../shared/agent-team-member";
 import type { AgentAppFixture } from "./agent-browser-documents";
@@ -15,7 +11,6 @@ import {
 	billingOverviewPath,
 	bindingsPath,
 	capabilityScopesPath,
-	configVersionsPath,
 	disableVerificationBudgetPath,
 	memberPath,
 	membersPath,
@@ -29,7 +24,6 @@ export {
 	agentBillingLedgerPath,
 	appDetailPath,
 	billingOverviewPath,
-	configVersionWritePaths,
 	fixturePaths,
 	membersPath,
 	organizationBoundPaths,
@@ -92,7 +86,6 @@ export const appIdentity = z.object({
 			organizationId: uuid,
 			name: z.string(),
 			slug: z.string(),
-			activeConfigVersionId: uuid.nullable(),
 		})
 		.nullable(),
 });
@@ -107,7 +100,7 @@ export async function fixtureRead(
 		tool: string,
 		input: z.ZodType,
 		output: { "~standard": { validate: Validate } },
-		keep?: string,
+		keep: string,
 	): Read => ({
 		tool,
 		input: (raw) => contractInput(input["~standard"], raw),
@@ -121,7 +114,7 @@ export async function fixtureRead(
 				"apps.get_apps_by_id_with_tools",
 				allowedApp,
 				appIdentity,
-				`({ app }) => ({ app: app && { id: app.id, organizationId: app.organizationId, name: app.name, slug: app.slug, activeConfigVersionId: app.activeConfigVersionId ?? null } })`,
+				`({ app }) => ({ app: app && { id: app.id, organizationId: app.organizationId, name: app.name, slug: app.slug } })`,
 			);
 		case appAdaptersPath: {
 			const { appAdaptersContract } =
@@ -171,32 +164,6 @@ export async function fixtureRead(
 				`({ bindings }) => ({ bindings: bindings.filter(row => row.appId === ${JSON.stringify(appId)} && row.secretScope === "app" && ${JSON.stringify(secretIds)}.includes(row.secretId)).map(row => ({ id: row.id, adapterId: row.adapterId, appId: row.appId, configPath: row.configPath, secretId: row.secretId, secretScope: row.secretScope, secretName: row.secretName, secretHint: null, createdAt: row.createdAt, updatedAt: row.updatedAt })) })`,
 			);
 		}
-		case configVersionsPath:
-			return read(
-				"apps.list_config_versions",
-				allowedApp,
-				z.array(AppConfigVersionSchema),
-				// The gateway wraps an array result as { data }.
-				`(result) => Array.isArray(result) ? result : result.data`,
-			);
-		case "/api/rpc/apps/createConfigVersion":
-			return read(
-				"apps.create_config_version",
-				allowedApp.extend({ config: z.record(z.string(), JsonValueSchema) }),
-				AppConfigVersionSchema,
-			);
-		case "/api/rpc/apps/publishConfigVersion":
-			return read(
-				"apps.publish_config_version",
-				allowedApp.extend({ versionId: uuid }),
-				AppConfigVersionSchema,
-			);
-		case "/api/rpc/apps/activateConfigVersion":
-			return read(
-				"apps.activate_config_version",
-				allowedApp.extend({ versionId: uuid }),
-				AppConfigVersionSchema,
-			);
 		default:
 			throw new Error("Unknown fixture read");
 	}

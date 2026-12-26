@@ -65,20 +65,10 @@ export const appAdaptersPath = "/api/rpc/appAdapters/list";
 export const appSecretsPath = "/api/rpc/appSecrets/list";
 export const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
 export const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
-export const configVersionsPath = "/api/rpc/apps/listConfigVersions";
-// The Config versions tab's changes. They run on the test app only, under the
-// agent's own credential, so the organization's approval rules still apply.
-export const configVersionWritePaths = new Set([
-	"/api/rpc/apps/createConfigVersion",
-	"/api/rpc/apps/publishConfigVersion",
-	"/api/rpc/apps/activateConfigVersion",
-]);
 export const fixturePaths = new Set([
 	appDetailPath,
 	appAdaptersPath,
 	appSecretsPath,
 	usagePath,
 	bindingsPath,
-	configVersionsPath,
-	...configVersionWritePaths,
 ]);

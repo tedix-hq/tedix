@@ -16,7 +16,6 @@ import {
 	appDetailPath,
 	appIdentity,
 	billingOverviewPath,
-	configVersionWritePaths,
 	fixturePaths,
 	fixtureRead,
 	membersPath,
@@ -65,7 +64,7 @@ async function unpackResult(value: unknown): Promise<unknown> {
 
 /**
  * Whether this is one of the reads an agent page makes, a verification
- * fixture's status change, or a test-app change.
+ * fixture's status change, or a test budget change.
  */
 export function isAgentPageRequest(
 	url: URL,
@@ -81,9 +80,9 @@ export function isAgentPageRequest(
 
 /**
  * Opens an allowed page for a verified agent session and runs the page reads,
- * the test app's config-version changes and verification-fixture status
- * changes under that session's credential. Each document first runs a gateway
- * read for that page to verify access.
+ * verification-fixture status changes and test budget changes under that
+ * session's credential. Each document first runs a gateway read for that page
+ * to verify access.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -126,9 +125,7 @@ export async function handleAgentBrowserPage(
 								: "/api/rpc/osWorkspaces/workspaces/get";
 	const write =
 		!document &&
-		(configVersionWritePaths.has(path) ||
-			path === principalStatusPath ||
-			verificationBudgetWrites.has(path));
+		(path === principalStatusPath || verificationBudgetWrites.has(path));
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)

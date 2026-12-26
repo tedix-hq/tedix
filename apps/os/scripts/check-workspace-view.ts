@@ -5,10 +5,7 @@ import * as z from "zod";
 import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
 import type { TestAccount } from "../../../packages/cli/src/lane-test-signin";
 import { resolveAgentSession } from "./workspace-view/agent-session";
-import {
-	checkAppBindings,
-	checkAppConfigVersions,
-} from "./workspace-view/app-pages";
+import { checkAppBindings } from "./workspace-view/app-pages";
 import { checkBilling } from "./workspace-view/billing-page";
 import { checkChat } from "./workspace-view/chat-page";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
@@ -43,7 +40,6 @@ async function checkOsView() {
 	const machineAnswers =
 		signIn && account === "admin" && process.argv[2] === "--machine-answers";
 	const appBindings = process.argv[2] === "--app-bindings";
-	const configVersions = process.argv[2] === "--app-config-versions";
 	const timeline = process.argv[2] === "--workspace-timeline";
 	const baselines = process.argv[2] === "--baselines";
 	const home = process.argv[2] === "--home";
@@ -90,7 +86,6 @@ async function checkOsView() {
 							interaction ||
 							timeline ||
 							appBindings ||
-							configVersions ||
 							connectedAgents ||
 							ask
 								? 3
@@ -198,28 +193,6 @@ async function checkOsView() {
 						agentSessionId,
 						z.uuid().parse(claims.organizationId),
 						process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-					),
-				),
-			);
-			return;
-		}
-		if (configVersions) {
-			const at = process.argv.indexOf("--approval-minutes", 4);
-			const minutes = at > 0 ? Number(process.argv[at + 1]) : 20;
-			const screenshotDir =
-				process.argv[4] && !process.argv[4].startsWith("--")
-					? process.argv[4]
-					: join(tmpdir(), `tedix-os-check-${Date.now()}`);
-			console.log(
-				JSON.stringify(
-					await checkAppConfigVersions(
-						page,
-						osUrl,
-						id,
-						authorization,
-						agentSessionId,
-						screenshotDir,
-						(Number.isFinite(minutes) && minutes > 0 ? minutes : 20) * 60_000,
 					),
 				),
 			);

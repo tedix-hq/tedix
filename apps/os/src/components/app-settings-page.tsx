@@ -94,30 +94,12 @@ export function AppSettingsPage() {
 	return <AppSettings appId={appId} />;
 }
 
-/**
- * An agent opens Settings only for the organization's test app. It sees the
- * secrets read-only and can change config versions; the gateway checks each
- * change under the agent's own credential and approval rules.
- */
+/** An agent opens Settings only for the test app, with its secrets read-only. */
 function AgentAppSettings({ appId }: { appId: string }) {
-	const detail = useQuery({
-		...appDetailQueryOptions(appId),
-		enabled: appId.length > 0,
-	});
-	const app = detail.data?.app ?? null;
 	return (
 		<Grid gap="none" className="gap-tedix-section">
 			<AppTabHeader title="Settings" />
 			<SecretsSection appId={appId} readOnly />
-			{app ? (
-				<AppConfigVersions key={appId} app={app} canManage />
-			) : detail.isError ? (
-				<AppTabError title="App settings are unavailable" query={detail}>
-					{errorMessage(detail.error, "The app could not be read.")}
-				</AppTabError>
-			) : (
-				<AppTabLoading label="Loading config versions" />
-			)}
 		</Grid>
 	);
 }

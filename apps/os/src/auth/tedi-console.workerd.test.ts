@@ -192,28 +192,10 @@ async function agentPage(
 }
 
 describe("agent browser pages", () => {
-	it("admits only the configured app pages, binding metadata reads and config-version changes under the agent bearer", async () => {
+	it("admits only the configured app pages and binding metadata reads under the agent bearer", async () => {
 		const appId = "33333333-3333-4333-8333-333333333333";
 		const secretId = "44444444-4444-4444-8444-444444444444";
-		const versionId = "66666666-6666-4666-8666-666666666666";
 		const adapterId = "test-adapter";
-		const version = {
-			id: versionId,
-			appId,
-			version: 1,
-			status: "draft",
-			config: { check: true },
-			changeSummary: null,
-			publishedAt: null,
-			publishedBy: null,
-			activatedAt: null,
-			activatedBy: null,
-			createdBy: null,
-			createdAt: "2026-12-11T10:00:00.000Z",
-			updatedAt: "2026-12-11T10:00:00.000Z",
-		};
-		const approval =
-			"Human approval required. Request 77777777-7777-4777-8777-777777777777 (pending): https://app-fixture.os.tedix.dev/approvals/77777777-7777-4777-8777-777777777777.";
 		const { call, gateway, api } = await agentPage(
 			"app-fixture",
 			"mcp:apps.read",
@@ -224,15 +206,11 @@ describe("agent browser pages", () => {
 						organizationId,
 						name: "Test app",
 						slug: "test-app",
-						activeConfigVersionId: null,
 						metadata: { credential: "discarded" },
 					},
 				},
 				"apps.list_adapters_using_secret": { adapterIds: [adapterId] },
 				"apps.list_adapter_bindings_by_adapter": { bindings: [] },
-				"apps.list_config_versions": [version],
-				"apps.create_config_version": version,
-				"apps.publish_config_version": { refused: approval },
 			},
 			{ organizationId, appId, secretIds: [secretId], adapterIds: [adapterId] },
 		);
@@ -254,34 +232,10 @@ describe("agent browser pages", () => {
 		expect(await (await call(bindingsPath, { adapterId })).json()).toEqual({
 			json: { bindings: [] },
 		});
-		expect(
-			await (await call("/api/rpc/apps/listConfigVersions", { appId })).json(),
-		).toEqual({ json: [version] });
-		expect(
-			await (
-				await call("/api/rpc/apps/createConfigVersion", {
-					appId,
-					config: { check: true },
-				})
-			).json(),
-		).toEqual({ json: version });
-		const publish = await call("/api/rpc/apps/publishConfigVersion", {
-			appId,
-			versionId,
-		});
-		expect(publish.status).toBe(403);
-		expect(await publish.json()).toEqual({
-			json: { defined: true, code: "FORBIDDEN", message: approval },
-		});
 		gateway.mockClear();
 		expect(
-			(
-				await call("/api/rpc/apps/activateConfigVersion", {
-					appId: secretId,
-					versionId,
-				})
-			).status,
-		).toBe(400);
+			(await call("/api/rpc/apps/publishConfigVersion", { appId })).status,
+		).toBe(403);
 		expect((await call(`/apps/${secretId}/settings`)).status).toBe(403);
 		expect(
 			(await call(usagePath, { secretId, secretScope: "organization" })).status,
@@ -297,15 +251,29 @@ describe("agent browser pages", () => {
 
 		const unconfigured = await agentPage("app-fixture", "mcp:apps.read", {});
 		expect(
-			(
-				await unconfigured.call("/api/rpc/apps/activateConfigVersion", {
-					appId,
-					versionId,
-				})
-			).status,
+			(await unconfigured.call("/api/rpc/apps/getByIdWithTools", { appId }))
+				.status,
 		).toBe(403);
 		expect(unconfigured.gateway).not.toHaveBeenCalled();
 		expect(unconfigured.api).not.toHaveBeenCalled();
+	});
+
+	it("shows the gateway's reason when it refuses an agent's change", async () => {
+		const refused = "Human approval required.";
+		const { call, api } = await agentPage(
+			"refused-change",
+			"mcp:settings.write",
+			{ "mcp.disable_verification_budget": { refused } },
+		);
+		const response = await call(
+			"/api/rpc/mcpPayments/disableVerificationBudget",
+			{ id: "budget" },
+		);
+		expect(response.status).toBe(403);
+		expect(await response.json()).toEqual({
+			json: { defined: true, code: "FORBIDDEN", message: refused },
+		});
+		expect(api).not.toHaveBeenCalled();
 	});
 
 	it("routes Billing reads through the agent gateway and blocks cross-organization and write requests", async () => {
