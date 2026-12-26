@@ -118,11 +118,8 @@ export function grantedScopesLabel(connection: UserConnection): string {
 	return `${count} granted ${count === 1 ? "scope" : "scopes"}`;
 }
 
-export function connectionFailureMessage(localEvaluation: boolean): string {
-	return localEvaluation
-		? "Production OAuth connections and grants are intentionally absent from this isolated local environment."
-		: "Connection grants are unavailable right now. Apps still follow their grants; this view simply cannot display them.";
-}
+export const CONNECTIONS_UNAVAILABLE_MESSAGE =
+	"Connection grants are unavailable right now. Apps still follow their grants; this view simply cannot display them.";
 
 export type AppStatus = { label: string; tone: ChipTone };
 

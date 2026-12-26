@@ -74,6 +74,7 @@ vi.mock(import("./calendar-resource-picker"), async (importOriginal) => ({
 }));
 
 import { AddResourceDialog } from "./add-resource-dialog";
+import { WorkspaceConnectionsBody } from "./canvas-connections";
 import { WorkspaceResourcesPanel } from "./workspace-resources-panel";
 
 (
@@ -292,6 +293,69 @@ it("retries a failed personal account lookup and flags a partial result", async 
 		expect(
 			getConnectionsOverview.mock.calls.map(([input]) => input.accountChecks),
 		).toEqual(["later", "later", "later"]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		getConnectionsOverview.mockResolvedValue({ rows: [], total: 0 });
+	}
+});
+
+it("lists recorded shared accounts and never checks accounts, even in the opened section", async () => {
+	listResources.mockResolvedValue({ items: [] });
+	getConnectionsOverview.mockClear();
+	getUserConnections.mockClear();
+	const shared = (name: string, extra: Record<string, unknown>) => ({
+		provider: { appId: name.toLowerCase(), name },
+		scope: "tenant",
+		references: [],
+		...extra,
+	});
+	const reference = { appId: "app-1", appSlug: "example", source: "app" };
+	getConnectionsOverview.mockImplementation(async ({ scope }) => ({
+		rows:
+			scope === "organization"
+				? [
+						shared("Notion", { hasStoredGrant: true }),
+						shared("Slack", {
+							hasStoredGrant: false,
+							references: [reference],
+						}),
+					]
+				: [],
+		total: 0,
+	}));
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceConnectionsBody
+						workspaceId="workspace-1"
+						documentType={null}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() =>
+			expect(button(host, "Manage connected apps")).toBeDefined(),
+		);
+		await act(async () => button(host, "Manage connected apps")!.click());
+		await vi.waitFor(() => {
+			const list = host.querySelector("[data-stored-accounts]");
+			expect(list?.textContent).toContain("Notion");
+			expect(list?.textContent).not.toContain("Slack");
+		});
+		expect(getUserConnections).not.toHaveBeenCalled();
+		expect(
+			new Set(
+				getConnectionsOverview.mock.calls.map(([input]) => input.accountChecks),
+			),
+		).toEqual(new Set(["later"]));
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

@@ -223,8 +223,8 @@ vi.mock("@/components/workspace-chat", () => ({
 	},
 }));
 
-vi.mock("@/components/apps-connections-panel", () => ({
-	ConnectionsPanel: () => null,
+vi.mock("@/components/workspace-stored-accounts", () => ({
+	WorkspaceStoredAccounts: () => null,
 }));
 
 vi.mock("@/components/workspace-resources-panel", () => ({

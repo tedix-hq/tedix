@@ -175,8 +175,12 @@ export async function dispatchStaggeredMaintenance(
 			event,
 			"provider-connection-checks",
 			async () => {
-				const { runProviderConnectionChecks } =
-					await import("./provider-connection-checks");
+				const [{ runProviderConnectionChecks }, { recordSharedConnections }] =
+					await Promise.all([
+						import("./provider-connection-checks"),
+						import("./shared-connection-records"),
+					]);
+				await recordSharedConnections(env);
 				return runProviderConnectionChecks(env, event.scheduledTime);
 			},
 		);

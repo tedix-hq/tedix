@@ -22,19 +22,12 @@ import { WorkspaceListRow } from "./workspace-list-row";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import type { StoredAccount } from "@/lib/stored-accounts";
 import { RepositoryResourceRow } from "./repository-resource-row";
 import {
 	availabilityLabel,
 	readableResourceLabel,
 } from "./workspace-resource-labels";
-
-export type ResourceConnection = {
-	appId: string;
-	providerName: string;
-	tokenScope: "tenant" | "user";
-	connectionInstanceId?: string;
-	instanceLabel?: string;
-};
 
 export function ResourceList({
 	workspaceId,
@@ -48,8 +41,8 @@ export function ResourceList({
 	workspaceId: string;
 	query: UseQueryResult<{ items: OsWorkspaceResource[] }>;
 	resources: OsWorkspaceResource[];
-	providers?: Pick<ResourceConnection, "appId" | "providerName">[];
-	connections: ResourceConnection[];
+	providers?: Pick<StoredAccount, "appId" | "providerName">[];
+	connections: StoredAccount[];
 	refresh: () => Promise<void>;
 	openRepositoryAction: (resource: OsWorkspaceResource) => void;
 }) {

@@ -10,6 +10,7 @@ import {
 	uploadUserApiKeyToken,
 } from "@tedix/auth/connection-token-uploads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { type OrgContext, withOrg } from "../../org-scope";
 import { composeApiKeyCredential } from "./api-key-credential";
 import { requireUserId } from "./connection-tenant-resolution";
@@ -125,6 +126,9 @@ export const storeApiKey = authedOs.storeApiKey
 					appId: input.providerId,
 					tenantId: org.descopeTenantId,
 					apiKey,
+				});
+				await updateSharedConnections(context.db, orgId, {
+					connected: [input.providerId],
 				});
 			}
 			return {

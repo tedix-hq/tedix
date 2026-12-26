@@ -16,6 +16,7 @@ import {
 	clearConnectionGrants,
 } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { disableProviderEventSubscriptionsByConnection } from "@tedix/db/queries/provider-events";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { requireOrgId } from "../../org-scope";
@@ -196,6 +197,10 @@ export async function disconnectProviderHandler({
 		await deleteConnectionTokens(client, input.appId, userId);
 	else if (org?.descopeTenantId)
 		await deleteTenantTokens(client, input.appId, org.descopeTenantId);
+	if (input.tokenScope === "tenant" && !input.connectionInstanceId)
+		await updateSharedConnections(context.db, orgId, {
+			disconnected: [input.appId],
+		});
 
 	console.log(
 		`[Connections] Disconnected provider: appId=${input.appId} userId=${userId} scope=${input.tokenScope}`,

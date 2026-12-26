@@ -96,6 +96,8 @@ export async function readConnectionsOverview(
 			providerId: input.providerId,
 			providerIds,
 			check,
+			everyProvider:
+				!input.providerId && !input.providerTemplateId && !providerIds,
 		},
 	);
 

@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
 	fetchToken: vi.fn(),
 	connectedApps: vi.fn(),
 	instances: vi.fn(),
+	recorded: vi.fn(),
+	createRecord: vi.fn(),
+	updateRecord: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -64,6 +67,11 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	listConnectionInstances: mocks.instances,
+}));
+vi.mock("@tedix/db/queries/shared-connection-records", () => ({
+	readSharedConnections: mocks.recorded,
+	createSharedConnections: mocks.createRecord,
+	updateSharedConnections: mocks.updateRecord,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/app-records")>()),
@@ -142,6 +150,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.apiKeyProvider = false;
 	mocks.instances.mockResolvedValue([]);
+	mocks.recorded.mockResolvedValue(null);
 	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
@@ -346,6 +355,50 @@ it("reports stored grants without checking the sign-in provider", async () => {
 	]);
 	expect(mocks.fetchToken).not.toHaveBeenCalled();
 	expect(mocks.connectedApps).not.toHaveBeenCalled();
+});
+
+it("lists shared accounts from the record and keeps it when a check fails", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	const read = (input: Partial<ConnectionInventoryInput>) =>
+		readConnectionsOverview(
+			context,
+			ConnectionInventoryInputSchema.parse({ scope: "organization", ...input }),
+		);
+	mocks.recorded.mockResolvedValue(new Set(["present"]));
+	const listed = await read({ accountChecks: "later" });
+	expect(
+		listed.rows.map((row) => [row.provider.appId, row.hasStoredGrant]),
+	).toEqual([
+		["present", true],
+		["unused", false],
+	]);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+	expect(mocks.updateRecord).not.toHaveBeenCalled();
+
+	mocks.fetchToken.mockImplementation(async (appId: string) =>
+		appId === "present"
+			? { ok: false, code: 500 }
+			: { ok: true, data: { id: "vault-id", accessToken: "fictional" } },
+	);
+	await read({});
+	expect(mocks.updateRecord).toHaveBeenCalledExactlyOnceWith(
+		context.db,
+		"org-1",
+		{ connected: ["unused"], disconnected: [] },
+	);
+
+	// Neither a filtered check nor one with failures may start the record.
+	mocks.recorded.mockResolvedValue(null);
+	await read({});
+	mocks.fetchToken.mockResolvedValue({ ok: false, code: 404 });
+	await read({ providerId: "present" });
+	expect(mocks.createRecord).not.toHaveBeenCalled();
+	await read({});
+	expect(mocks.createRecord).toHaveBeenCalledExactlyOnceWith(
+		context.db,
+		"org-1",
+		[],
+	);
 });
 
 it("returns an empty overview on a local install without Descope", async () => {

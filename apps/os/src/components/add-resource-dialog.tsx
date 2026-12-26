@@ -31,8 +31,8 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import type { StoredAccount } from "@/lib/stored-accounts";
 import { resourceReferenceSchema } from "./add-resource-dialog-form";
-import type { ResourceConnection } from "./resource-list";
 
 export function AddResourceDialog({
 	workspaceId,
@@ -45,7 +45,7 @@ export function AddResourceDialog({
 	workspaceId: string;
 	open: boolean;
 	setOpen: (open: boolean) => void;
-	connections: ResourceConnection[];
+	connections: StoredAccount[];
 	connectionsLoaded: boolean;
 	refresh: () => Promise<void>;
 }) {

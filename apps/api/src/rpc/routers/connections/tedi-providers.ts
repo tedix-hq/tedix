@@ -7,6 +7,7 @@ import { deleteTenantTokens } from "@tedix/auth/stored-connection-tokens";
 import { createConnectionProvider } from "@tedix/auth/connection-providers";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { createConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";
+import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { auditActor } from "../../audit-helpers";
 import { composeApiKeyCredential } from "./api-key-credential";
 import { tediOs } from "./policy-resolution";
@@ -139,6 +140,9 @@ export const storeTediApiKey = tediOs.storeTediApiKey
 				tenantId: descopeTenantId,
 				apiKey,
 			});
+			await updateSharedConnections(context.db, organizationId, {
+				connected: [input.providerId],
+			});
 			await auditTediProviderChange(
 				context,
 				organizationId,
@@ -187,6 +191,9 @@ export const disconnectTediProvider = tediOs.disconnectTediProvider
 					message: "No default token to disconnect",
 				};
 			}
+			await updateSharedConnections(context.db, organizationId, {
+				disconnected: [input.appId],
+			});
 			await auditTediProviderChange(
 				context,
 				organizationId,

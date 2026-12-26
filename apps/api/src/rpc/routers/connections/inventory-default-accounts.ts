@@ -1,5 +1,11 @@
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import { listUserConnectedAppIds } from "@tedix/auth/stored-connection-tokens";
+import {
+	createSharedConnections,
+	readSharedConnections,
+	updateSharedConnections,
+} from "@tedix/db/queries/shared-connection-records";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { getDescopeManagement } from "../../../lib/descope-management";
 import { defaultTenantCredentialReference } from "../../../services/default-connection-reference";
 import type { BaseContext } from "../../orpc";
@@ -24,6 +30,35 @@ import { mapConnectionRecord } from "./url-and-scopes";
  */
 const MISSING_SECONDS = { user: 3_600, tenant: 15 };
 
+/** Save what a check found, so later pages can list the accounts without one. */
+async function saveSharedChecks(
+	context: BaseContext,
+	organizationId: string,
+	recorded: ReadonlySet<string> | null,
+	checked: ReadonlyMap<string, InventoryAccount["accountState"]>,
+	everyProvider: boolean,
+) {
+	const inState = (...states: InventoryAccount["accountState"][]) =>
+		[...checked].flatMap(([id, state]) => (states.includes(state) ? [id] : []));
+	const connected = inState("present");
+	try {
+		if (recorded)
+			await updateSharedConnections(context.db, organizationId, {
+				connected: connected.filter((id) => !recorded.has(id)),
+				// A failed check is no evidence, so those accounts stay as recorded.
+				disconnected: inState("missing", "expired").filter((id) =>
+					recorded.has(id),
+				),
+			});
+		else if (everyProvider && !inState("unknown").length)
+			await createSharedConnections(context.db, organizationId, connected);
+	} catch (error) {
+		console.error("[connections] Shared account record was not saved", {
+			exception: safeExceptionTopology(error),
+		});
+	}
+}
+
 export async function readDefaultInventoryAccounts(
 	context: BaseContext,
 	{
@@ -36,6 +71,7 @@ export async function readDefaultInventoryAccounts(
 		providerId,
 		providerIds,
 		check,
+		everyProvider,
 	}: {
 		organizationId: string;
 		userId: string | undefined;
@@ -47,10 +83,16 @@ export async function readDefaultInventoryAccounts(
 		providerIds?: ReadonlySet<string>;
 		/** False lists the accounts as unknown without asking Descope. */
 		check: boolean;
+		/** True when `providers` is the whole catalog for this scope. */
+		everyProvider: boolean;
 	},
 ) {
 	const scope = userId ? "user" : "tenant";
 	const account = userId || tenantId;
+	const recordedRead =
+		scope === "tenant" && client && tenantId
+			? readSharedConnections(context.db, organizationId)
+			: null;
 	const [missing, connectedApps] =
 		check && client && account
 			? await Promise.all([
@@ -62,6 +104,8 @@ export async function readDefaultInventoryAccounts(
 					userId ? listUserConnectedAppIds(client, userId) : null,
 				])
 			: [undefined, null];
+	const recorded = await recordedRead;
+	const checked = new Map<string, InventoryAccount["accountState"]>();
 	// The list names only valid tokens: an app outside it may hold an expired
 	// one, so it is skipped only when it was recently seen to hold none.
 	const knownMissing = (appId: string) =>
@@ -143,11 +187,15 @@ export async function readDefaultInventoryAccounts(
 				} finally {
 					if (timer) clearTimeout(timer);
 				}
+				checked.set(provider.appId, credential.state);
+				const recordedConnected = check
+					? undefined
+					: recorded?.has(provider.appId);
 				const appReferences = references.references.get(provider.appId) ?? [];
 				if (
 					!isInventoryProviderVisible(
 						credential.state,
-						appReferences.length > 0,
+						appReferences.length > 0 || recordedConnected === true,
 						!!providerId || !!providerIds?.has(provider.appId),
 					)
 				)
@@ -176,6 +224,9 @@ export async function readDefaultInventoryAccounts(
 							}
 						: {}),
 					scope,
+					...(recordedConnected === undefined
+						? {}
+						: { hasStoredGrant: recordedConnected }),
 					accountState: credential.state,
 					accountLabel: scope === "user" ? (context.user?.email ?? null) : null,
 					accountEmail: token?.accessToken
@@ -213,5 +264,13 @@ export async function readDefaultInventoryAccounts(
 		}),
 	);
 	missing?.save();
+	if (check && recordedRead)
+		await saveSharedChecks(
+			context,
+			organizationId,
+			recorded,
+			checked,
+			everyProvider,
+		);
 	return { defaultRows: rows, defaultTokenIds };
 }

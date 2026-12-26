@@ -16,6 +16,7 @@ import {
 } from "@tedix/auth/oauth-iss";
 import type { DbClient } from "@tedix/db/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
+import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { safeExceptionTopology } from "./lib/safe-log-metadata";
 
 type CallbackEnv = Pick<
@@ -32,10 +33,15 @@ interface CallbackDependencies {
 	exchangeCode: typeof exchangeCimdAuthorizationCode;
 	uploadToken: typeof uploadOAuthToken;
 	insertAudit: typeof insertAuditEvent;
+	updateShared: typeof updateSharedConnections;
 }
 
 type CimdFailureStage = "issuer_validation" | "token_exchange" | "vault_upload";
-type CimdDiagnosticStage = CimdFailureStage | "failure_audit" | "granted_audit";
+type CimdDiagnosticStage =
+	| CimdFailureStage
+	| "failure_audit"
+	| "granted_audit"
+	| "shared_record";
 
 function logCimdFailure(
 	stage: CimdDiagnosticStage,
@@ -57,6 +63,7 @@ const defaultDependencies: CallbackDependencies = {
 	exchangeCode: exchangeCimdAuthorizationCode,
 	uploadToken: uploadOAuthToken,
 	insertAudit: insertAuditEvent,
+	updateShared: updateSharedConnections,
 };
 
 async function recordCimdFailure(
@@ -276,6 +283,15 @@ export async function settleOutboundMcpOAuth(
 		return failed("vault_upload_failed");
 	}
 
+	if (!state.userId)
+		try {
+			await dependencies.updateShared(db, state.organizationId, {
+				connected: [state.appId],
+			});
+		} catch (error) {
+			// The grant is stored; the next full check lists the account.
+			logCimdFailure("shared_record", error);
+		}
 	await recordGrantedAudit(state, grantedScopes?.length ?? 0, db, dependencies);
 	return { status: "success", provider: state.appId };
 }

@@ -23,11 +23,8 @@ import { Text } from "@/components/kumo/text";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	connectionsOverviewQueryOptions,
-	connectionsPageInput,
-} from "@/lib/query-options/connections";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
+import { useStoredAccounts } from "@/lib/stored-accounts";
 import { AddResourceDialog } from "./add-resource-dialog";
 import { useRepositoryWork } from "./repository-resource-row";
 import { ResourceList } from "./resource-list";
@@ -39,18 +36,12 @@ export function WorkspaceResourcesPanel({
 }) {
 	const queryClient = useQueryClient();
 	const query = useQuery(workspaceResourcesQueryOptions(workspaceId));
-	const personalAccounts = useQuery(
-		connectionsOverviewQueryOptions({
-			...connectionsPageInput("personal"),
-			accountChecks: "later",
-		}),
-	);
-	const sharedAccounts = useQuery(
-		connectionsOverviewQueryOptions({
-			...connectionsPageInput("organization"),
-			accountChecks: "later",
-		}),
-	);
+	const {
+		personal: personalAccounts,
+		shared: sharedAccounts,
+		accounts: connections,
+		providers,
+	} = useStoredAccounts();
 	const [open, setOpen] = useState(false);
 	const [calendarOpen, setCalendarOpen] = useState(false);
 	const resources = (query.data?.items ?? []).filter(
@@ -59,27 +50,6 @@ export function WorkspaceResourcesPanel({
 	const accountPage = personalAccounts.data;
 	const accountsTruncated =
 		accountPage && accountPage.total > accountPage.rows.length;
-	const accountRows = [
-		...(accountPage?.rows ?? []),
-		...(sharedAccounts.data?.rows ?? []),
-	];
-	const providers = accountRows.map(({ provider }) => ({
-		appId: provider.appId,
-		providerName: provider.name,
-	}));
-	const connections = accountRows
-		.filter((row) =>
-			row.scope === "user"
-				? row.connectionInstanceId && row.hasStoredGrant
-				: !row.connectionInstanceId && row.references.length > 0,
-		)
-		.map((row) => ({
-			appId: row.provider.appId,
-			providerName: row.provider.name,
-			tokenScope: row.scope,
-			connectionInstanceId: row.connectionInstanceId,
-			instanceLabel: row.instanceLabel,
-		}));
 	const refresh = () =>
 		queryClient.invalidateQueries({
 			queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,

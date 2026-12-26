@@ -4,16 +4,14 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
+import { WorkspaceStoredAccounts } from "@/components/workspace-stored-accounts";
 import type {
 	CanvasDocSelection,
 	CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
 
-const ConnectionsPanel = lazy(async () => ({
-	default: (await import("@/components/apps-connections-panel"))
-		.ConnectionsPanel,
-}));
 const WorkspaceResourcesPanel = lazy(async () => ({
 	default: (await import("@/components/workspace-resources-panel"))
 		.WorkspaceResourcesPanel,
@@ -81,14 +79,16 @@ export function WorkspaceConnectionsBody({
 					<CollapsibleDefaultTrigger>
 						Manage connected apps
 					</CollapsibleDefaultTrigger>
-					<CollapsibleDefaultContent keepMounted>
+					<CollapsibleDefaultContent>
 						<Text as="p" role="body" tone="secondary">
 							Connect an app here, then attach the resources you need above.
 						</Text>
-						<ConnectionsPanel
-							catalogAction
-							contextNote={workspaceConnectionContext(documentType)}
-						/>
+						<Alert variant="info">
+							<AlertDescription>
+								{workspaceConnectionContext(documentType)}
+							</AlertDescription>
+						</Alert>
+						<WorkspaceStoredAccounts />
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			</div>

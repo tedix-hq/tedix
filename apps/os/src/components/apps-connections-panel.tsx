@@ -19,7 +19,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import {
 	CONNECTIONS_LIMIT,
-	connectionFailureMessage,
+	CONNECTIONS_UNAVAILABLE_MESSAGE,
 	connectionTone,
 	grantedScopesLabel,
 	uncheckedConnectionsMessage,
@@ -29,7 +29,6 @@ import {
 	type DisconnectConnectionTarget,
 } from "@/components/connections-disconnect-dialog";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { SectionEyebrow } from "@/components/section-eyebrow";
 import { startOauthConnect } from "@/lib/connections-actions";
 import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
@@ -55,7 +54,7 @@ export function ConnectionRow({
 	action,
 }: {
 	connection: UserConnection;
-	/** Optional trailing affordances (reconnect/disconnect) on manage surfaces. */
+	/** Optional trailing affordances (reconnect/disconnect). */
 	action?: ReactNode;
 }) {
 	return (
@@ -101,36 +100,18 @@ export function ConnectionsEmpty() {
 	);
 }
 
-export function ConnectionsPanel({
-	catalogAction = false,
-	contextNote,
-	manage = false,
-}: {
-	/**
-	 * Offer the canonical provider catalog from a contextual surface such as a
-	 * Workspace. The catalog owns consent and credential scope; this panel never
-	 * fabricates a resource binding or copies a token into the current document.
-	 */
-	catalogAction?: boolean;
-	contextNote?: string;
-	/**
-	 * Render the connect/disconnect affordances (Apps page). The Canvas rail
-	 * mount stays read-only. The connect/disconnect flows are shared
-	 * with the admin connections page.
-	 */
-	manage?: boolean;
-}) {
+/** The accounts of installed apps, checked now, with reconnect and disconnect. */
+export function ConnectionsPanel() {
 	useOsFormattingPreferences();
 	const connections = useQuery({
 		...userConnectionsQueryOptions(),
 		staleTime: 60_000,
 	});
 	// Provider metadata (connection type, supported scopes) backs the
-	// reconnect affordance; read only on the manage surface.
+	// reconnect affordance.
 	const providers = useQuery({
 		...connectionProvidersQueryOptions(),
 		staleTime: 60_000,
-		enabled: manage,
 	});
 	const canManageOrganizationConnections = useCanManageConnections();
 	const canManagePersonalConnections = useCanManagePersonalConnections();
@@ -152,7 +133,6 @@ export function ConnectionsPanel({
 	const unchecked = connections.data?.unchecked ?? [];
 
 	const rowActions = (connection: UserConnection): ReactNode => {
-		if (!manage) return null;
 		const provider = providers.data?.data.find(
 			(candidate) => candidate.appId === connection.appId,
 		);
@@ -232,39 +212,17 @@ export function ConnectionsPanel({
 
 	return (
 		<div className="grid gap-3" data-connections-panel>
-			{manage ? (
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>Connected accounts</SectionTitle>
-						<SectionDescription>
-							Accounts your installed apps can use.
-						</SectionDescription>
-					</SectionHeading>
-					{connections.data ? (
-						<Badge variant="outline">{shownConnections.length}</Badge>
-					) : null}
-				</SectionHeader>
-			) : (
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<SectionEyebrow
-						title="Connected accounts"
-						count={connections.data ? shownConnections.length : undefined}
-					/>
-					{catalogAction ? (
-						<Button
-							render={<KumoLink href="/account/connections?status=all" />}
-							size="sm"
-						>
-							Connect app
-						</Button>
-					) : null}
-				</div>
-			)}
-			{contextNote ? (
-				<Alert variant="info">
-					<AlertDescription>{contextNote}</AlertDescription>
-				</Alert>
-			) : null}
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Connected accounts</SectionTitle>
+					<SectionDescription>
+						Accounts your installed apps can use.
+					</SectionDescription>
+				</SectionHeading>
+				{connections.data ? (
+					<Badge variant="outline">{shownConnections.length}</Badge>
+				) : null}
+			</SectionHeader>
 			{unchecked.length > 0 && (
 				<Alert variant="warning">
 					<AlertDescription>
@@ -272,12 +230,12 @@ export function ConnectionsPanel({
 					</AlertDescription>
 				</Alert>
 			)}
-			{manage && reconnectError && (
+			{reconnectError && (
 				<Alert variant="destructive">
 					<AlertDescription>{reconnectError}</AlertDescription>
 				</Alert>
 			)}
-			{manage && disconnectMutation.isError && (
+			{disconnectMutation.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>
 						{errorMessage(
@@ -291,17 +249,13 @@ export function ConnectionsPanel({
 				query={connections}
 				label="connections"
 				rows={2}
-				errorHelp={connectionFailureMessage(Boolean(contextNote))}
+				errorHelp={CONNECTIONS_UNAVAILABLE_MESSAGE}
 				isEmpty={shownConnections.length === 0 && unchecked.length === 0}
 				empty={<ConnectionsEmpty />}
 			>
-				{manage ? (
-					<Collection aria-label="Connected accounts">
-						{connectionRows}
-					</Collection>
-				) : (
-					<ul className="m-0 grid list-none gap-1 p-0">{connectionRows}</ul>
-				)}
+				<Collection aria-label="Connected accounts">
+					{connectionRows}
+				</Collection>
 				{(connections.data?.data.length ?? 0) > CONNECTIONS_LIMIT && (
 					<Text role="body" tone="secondary" className="m-0">
 						Showing the first {CONNECTIONS_LIMIT} of{" "}
@@ -309,30 +263,24 @@ export function ConnectionsPanel({
 					</Text>
 				)}
 			</ListState>
-			{manage && (
-				<Text as="p" role="body" tone="secondary" className="m-0">
-					<KumoLink href="/account/connections">
-						Manage all connections
-					</KumoLink>{" "}
-					— connect your accounts; organization admins can also manage shared
-					credentials and API keys.
-				</Text>
-			)}
-			{manage && (
-				<DisconnectConnectionDialog
-					target={disconnectTarget}
-					isPending={disconnectMutation.isPending}
-					error={disconnectMutation.error}
-					onCancel={() => setDisconnectTarget(null)}
-					onConfirm={(target) =>
-						disconnectMutation.mutate({
-							appId: target.appId,
-							providerName: target.providerName,
-							tokenScope: target.tokenScope,
-						})
-					}
-				/>
-			)}
+			<Text as="p" role="body" tone="secondary" className="m-0">
+				<KumoLink href="/account/connections">Manage all connections</KumoLink>{" "}
+				— connect your accounts; organization admins can also manage shared
+				credentials and API keys.
+			</Text>
+			<DisconnectConnectionDialog
+				target={disconnectTarget}
+				isPending={disconnectMutation.isPending}
+				error={disconnectMutation.error}
+				onCancel={() => setDisconnectTarget(null)}
+				onConfirm={(target) =>
+					disconnectMutation.mutate({
+						appId: target.appId,
+						providerName: target.providerName,
+						tokenScope: target.tokenScope,
+					})
+				}
+			/>
 		</div>
 	);
 }

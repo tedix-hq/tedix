@@ -309,7 +309,7 @@ export function AppsPage({
 					</LayerCard>
 				)}
 			</div>
-			<ConnectionsPanel manage />
+			<ConnectionsPanel />
 			<AppTechnicalDetailsDialog
 				details={details}
 				app={detailRow?.app}

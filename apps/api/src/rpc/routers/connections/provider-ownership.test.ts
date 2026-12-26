@@ -9,6 +9,7 @@ import {
 } from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as audit from "@tedix/db/queries/audit/write";
+import * as sharedConnections from "@tedix/db/queries/shared-connection-records";
 import * as auth from "@tedix/auth/connection-providers";
 import * as tediReads from "@tedix/db/queries/tedi-reads";
 import * as tokenUploads from "@tedix/auth/connection-token-uploads";
@@ -286,10 +287,16 @@ describe("tedi provider ownership", () => {
 			{} as ReturnType<typeof management.getDescopeManagement>,
 		);
 		const insert = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("a");
+		const record = vi
+			.spyOn(sharedConnections, "updateSharedConnections")
+			.mockResolvedValue();
 		await client.storeTediApiKey({
 			tediId: tediProviderInput.tediId,
 			providerId: "provider-1",
 			apiKey: "sk-secret-value",
+		});
+		expect(record).toHaveBeenCalledWith(expect.anything(), "org-1", {
+			connected: ["provider-1"],
 		});
 		expect(insert).toHaveBeenCalledOnce();
 		const event = insert.mock.calls[0]?.[1];
