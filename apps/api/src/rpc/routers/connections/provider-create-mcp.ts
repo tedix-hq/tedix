@@ -8,6 +8,7 @@ import {
 } from "./provider-create-install";
 import {
 	createApiKeyProvider,
+	rethrowMcpProviderStorageError,
 	storeOAuthProvider,
 } from "./provider-create-store";
 import { requireDcrException } from "./provider-dcr";
@@ -143,7 +144,7 @@ export const createProviderFromMcp = authedOs.createProviderFromMcp
 				discovered,
 				outputConfig,
 				dcrException,
-			});
+			}).catch(rethrowMcpProviderStorageError);
 		await installStoredProvider(context, {
 			providerId,
 			result,

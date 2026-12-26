@@ -1,4 +1,5 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { ORPCError } from "@orpc/server";
 import {
 	type ConnectionProviderDcrExceptionRecord,
 	type CreateProviderFromMcpInput,
@@ -18,6 +19,15 @@ import { buildProviderProvisioning } from "./provider-provisioning";
 import { forgetShownProviderApps } from "./saved-provider-apps";
 
 type ProviderConfig = Parameters<typeof upsertConnectionProviderWithId>[1];
+
+export function rethrowMcpProviderStorageError(error: unknown): never {
+	if (error instanceof ORPCError) throw error;
+	throw createError(
+		ErrorCodes.BAD_GATEWAY,
+		"Tedix could not save this MCP server in its credential store. Try again later.",
+		error,
+	);
+}
 
 async function storeProviderConfig(
 	context: BaseContext,
@@ -93,7 +103,7 @@ export async function createApiKeyProvider(
 		input,
 		providerId,
 		outputConfig,
-	);
+	).catch(rethrowMcpProviderStorageError);
 	await recordProviderOwnership(context, result);
 	console.log(
 		`[Connections] ${result.status} API-key MCP provider: appId=${result.id} name=${name}`,

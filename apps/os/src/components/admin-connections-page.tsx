@@ -713,7 +713,15 @@ export function AdminConnectionsPage({
 				key={serverSetup.setup?.url ?? "manual"}
 				open={addMcpOpen || serverSetup.setup !== undefined}
 				setup={serverSetup.setup}
-				onAdded={serverSetup.setup ? serverSetup.connect : undefined}
+				onAdded={(appId, connectionType) => {
+					if (serverSetup.setup) {
+						serverSetup.connect(appId);
+						return;
+					}
+					setAddMcpOpen(false);
+					if (connectionType === "api_key")
+						handleConnect(appId, connectionType);
+				}}
 				onClose={() => {
 					setAddMcpOpen(false);
 					if (serverSetup.setup) serverSetup.dismiss();

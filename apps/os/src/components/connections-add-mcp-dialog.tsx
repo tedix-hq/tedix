@@ -1,8 +1,5 @@
 /**
- * Add a custom MCP server by URL. The API reads the server's OAuth metadata and
- * creates the provider; this dialog collects the URL and name and turns the
- * two discovery failures into plain next steps. A server that only registers
- * apps automatically needs a reason and a review date, which are stored.
+ * Add a custom MCP server by URL using sign-in or an API key.
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,11 +15,17 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { KumoSelect } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 const ADD_FAILED = "Could not add this MCP server";
+type McpConnectionType = "oauth" | "api_key";
+const connectionTypes: Array<{ label: string; value: McpConnectionType }> = [
+	{ label: "Sign in", value: "oauth" },
+	{ label: "API key", value: "api_key" },
+];
 const needsRegistrationReason = (error: unknown) =>
 	/would use dynamic client registration/i.test(
 		errorMessage(error, ADD_FAILED),
@@ -34,8 +37,8 @@ function addMcpErrorMessage(error: unknown): string {
 	if (needsRegistrationReason(error)) {
 		return "This server registers every new app automatically (Dynamic Client Registration), an older sign-in method. Tedix allows it only with a reason and a review date. Both are saved with your name.";
 	}
-	if (/unable to fetch|authorization_servers|oauth/i.test(message)) {
-		return "This server does not publish OAuth metadata. Check the URL points at the MCP endpoint (for example https://example.com/mcp) and that the server supports OAuth sign-in.";
+	if (message.startsWith("OAuth discovery failed")) {
+		return "Tedix could not read this server's sign-in details. Check that the URL points to the MCP endpoint and that the server supports sign-in.";
 	}
 	return message;
 }
@@ -54,13 +57,15 @@ export function AddMcpServerDialog({
 }: {
 	open: boolean;
 	setup?: McpServerSetup;
-	onAdded?: (appId: string) => void;
+	onAdded: (appId: string, connectionType: McpConnectionType) => void;
 	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const urlInput = useRef<HTMLInputElement>(null);
 	const [url, setUrl] = useState(setup?.url ?? "");
 	const [name, setName] = useState(setup?.name ?? "");
+	const [connectionType, setConnectionType] =
+		useState<McpConnectionType>("oauth");
 	const [askReason, setAskReason] = useState(false);
 	const [reason, setReason] = useState("");
 	const [reviewBy, setReviewBy] = useState(() => reviewDate(180));
@@ -69,18 +74,18 @@ export function AddMcpServerDialog({
 			osApi.connections.createProviderFromMcp({
 				mcpEndpointUrl: url.trim(),
 				name: name.trim(),
-				connectionType: "oauth",
+				connectionType,
 				...(setup?.scopes.length ? { connectionScopes: setup.scopes } : {}),
 				...(askReason
 					? { dcrException: { justification: reason.trim(), reviewBy } }
 					: {}),
 			}),
-		onSuccess: ({ appId }) => {
-			void queryClient.invalidateQueries({
+		onSuccess: async ({ appId, provisioning }) => {
+			const refresh = queryClient.invalidateQueries({
 				queryKey: osQueryKeys.connections(),
 			});
-			if (onAdded) onAdded(appId);
-			else onClose();
+			if (provisioning.connectionType === "api_key") await refresh;
+			onAdded(appId, provisioning.connectionType);
 		},
 		onError: (error) => {
 			if (askReason || !needsRegistrationReason(error)) return;
@@ -106,6 +111,7 @@ export function AddMcpServerDialog({
 				if (next) return;
 				setUrl("");
 				setName("");
+				setConnectionType("oauth");
 				setAskReason(false);
 				setReason("");
 				setReviewBy(reviewDate(180));
@@ -118,7 +124,7 @@ export function AddMcpServerDialog({
 					<DialogDescription>
 						{setup
 							? "Check the address below. Tedix reads its sign-in details, then asks you to approve the connection."
-							: "Enter the server's URL. Tedix reads its sign-in details and adds it as a service you can connect."}
+							: "Enter the server's URL and choose how to connect to it."}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -145,6 +151,20 @@ export function AddMcpServerDialog({
 						value={name}
 						onChange={(event) => setName(event.target.value)}
 					/>
+					{!setup && (
+						<KumoSelect<McpConnectionType>
+							label="Authentication"
+							items={connectionTypes}
+							value={connectionType}
+							disabled={mutation.isPending}
+							onValueChange={(value) => {
+								if (!value) return;
+								setConnectionType(value);
+								setAskReason(false);
+								mutation.reset();
+							}}
+						/>
+					)}
 					{mutation.isError && (
 						<Alert variant="destructive">
 							<AlertDescription data-add-mcp-error>

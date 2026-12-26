@@ -21,6 +21,7 @@ export type DiscoveredMcpProvider = Awaited<
 >;
 
 const PROVIDER_DESCRIPTION_MAX_LENGTH = 254;
+const DESCOPE_PROVIDER_ID_MAX_LENGTH = 30;
 
 function normalizeProviderDescription(
 	description?: string | null,
@@ -69,7 +70,12 @@ export async function resolveProviderCreateTarget(
 	const platform = isPlatformPrincipal(context);
 	const providerId =
 		input.id ??
-		(platform ? (catalogApp?.slug ?? slugFromName(name)) : crypto.randomUUID());
+		(platform
+			? (catalogApp?.slug ?? slugFromName(name))
+			: crypto
+					.randomUUID()
+					.replaceAll("-", "")
+					.slice(0, DESCOPE_PROVIDER_ID_MAX_LENGTH));
 	if (!platform && input.id && !input.dryRun)
 		await requireProviderManagement(context, providerId);
 	const description = normalizeProviderDescription(

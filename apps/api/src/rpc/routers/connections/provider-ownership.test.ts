@@ -203,19 +203,28 @@ describe("MCP provider ownership", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(upsert).not.toHaveBeenCalled();
 	});
-	it("gives new tenant MCP providers unique ids and records ownership", async () => {
-		vi.spyOn(auth, "upsertConnectionProviderWithId").mockImplementation(
-			async (id) => ({ id, status: "created" }),
-		);
+	it("creates API-key MCP providers for owners with unique ids Descope accepts", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+			const { id } = JSON.parse(String(init?.body)) as { id: string };
+			if (id.length > 30) {
+				return Response.json(
+					{ errorMessage: "Provider IDs may contain at most 30 characters" },
+					{ status: 400 },
+				);
+			}
+			return Response.json({ app: { id } });
+		});
 		const record = vi
 			.spyOn(providers, "createConnectionProviderOwnership")
 			.mockResolvedValue();
-		const client = createRouterClient(router, { context: admin });
+		const owner = { ...admin, userRole: "owner" };
+		const client = createRouterClient(router, { context: owner });
 		const first = await client.createProviderFromMcp(mcpInput);
 		const second = await createRouterClient(router, {
-			context: { ...admin, organizationId: "org-2" },
+			context: { ...owner, organizationId: "org-2" },
 		}).createProviderFromMcp(mcpInput);
 
+		expect(first.status).toBe("created");
 		expect(first.appId).not.toBe(second.appId);
 		expect(record).toHaveBeenCalledWith(expect.anything(), {
 			appId: first.appId,
@@ -225,6 +234,19 @@ describe("MCP provider ownership", () => {
 			appId: second.appId,
 			organizationId: "org-2",
 		});
+	});
+	it("explains a credential store rejection without exposing its response", async () => {
+		vi.spyOn(auth, "upsertConnectionProviderWithId").mockRejectedValue(
+			new Error("Raw upstream response"),
+		);
+		const record = vi.spyOn(providers, "createConnectionProviderOwnership");
+		const client = createRouterClient(router, { context: admin });
+
+		await expect(client.createProviderFromMcp(mcpInput)).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: expect.stringContaining("could not save this MCP server"),
+		});
+		expect(record).not.toHaveBeenCalled();
 	});
 	it("does not claim legacy providers updated by platform provisioning", async () => {
 		vi.spyOn(auth, "upsertConnectionProviderWithId").mockResolvedValue({
