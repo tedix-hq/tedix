@@ -15,17 +15,28 @@ const policyPath = "scripts/dev/assigned-publish-policy.json";
  * A `.test.ts` file changes nothing people can do, so only an area with
  * `tests` holds it back.
  *
- * A path does not show whether server code decides who may see or change
+ * A path does not always show whether server code decides who may see or change
  * something: memory-search-filter.ts and workspace-do-wiring.ts do, and look
- * ordinary. So a file in `server.source` also needs a review when its path, or
- * its text before or after the change, has one of the `server.review` words.
- * Comments count, because they often say who has to check first.
+ * ordinary. A word anywhere in the file does not show it either: a comment that
+ * mentions a viewer or a slide's "stripe" decides nothing. So a file in
+ * `server.source` needs a review when the change's base or result enforces a
+ * rule from `server.review`:
+ * - `names`: the file is named after the rule.
+ * - `imports`: it loads code from a module named after the rule.
+ * - `calls`: it defines or calls a function named after the rule.
+ * - `code`: it refuses, compares, filters or deletes.
+ * Comments, prose and type-only imports never count, and neither does passing a
+ * value on: `visibility: row.visibility` is everyday, `visibility === "org"` is not.
  */
 type Area = { reason: string; paths: string[]; tests?: true };
+const enforcement = ["names", "imports", "calls", "code"] as const;
+type Rule = { reason: string } & Partial<
+	Record<(typeof enforcement)[number], string[]>
+>;
 type Policy = {
-	version: 5;
+	version: 6;
 	review: Area[];
-	server: { source: string; review: { reason: string; words: string[] }[] };
+	server: { source: string; review: Rule[] };
 	everyday: Area[];
 };
 
@@ -34,35 +45,64 @@ function parsePolicy(text: string): Policy {
 	const policy = JSON.parse(text) as Policy;
 	const exact = (value: object, keys: string[]) =>
 		Object.keys(value).every((key) => keys.includes(key));
-	const areas = (
-		value: unknown,
-		keys: string[],
-		list: "paths" | "words" = "paths",
-	) =>
+	const patterns = (value: unknown) =>
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.every((item) => typeof item === "string" && item !== "");
+	const reasoned = (value: unknown, keys: string[]) =>
 		Array.isArray(value) &&
 		value.length > 0 &&
 		value.every(
-			(area: Area & { words?: string[] }) =>
-				exact(area, keys) &&
+			(area: { reason?: unknown }) =>
+				exact(area, ["reason", ...keys]) &&
 				typeof area.reason === "string" &&
-				area.reason !== "" &&
-				(area.tests === undefined || area.tests === true) &&
-				Array.isArray(area[list]) &&
-				area[list].length > 0 &&
-				area[list].every((item) => typeof item === "string" && item !== ""),
+				area.reason !== "",
+		);
+	const areas = (value: Area[], keys: string[]) =>
+		reasoned(value, keys) &&
+		value.every(
+			({ paths, tests }) =>
+				patterns(paths) && (tests === undefined || tests === true),
 		);
 	if (
-		policy.version !== 5 ||
+		policy.version !== 6 ||
 		!exact(policy, ["version", "review", "server", "everyday"]) ||
-		!areas(policy.review, ["reason", "tests", "paths"]) ||
+		!areas(policy.review, ["tests", "paths"]) ||
 		!exact(policy.server, ["source", "review"]) ||
 		typeof policy.server.source !== "string" ||
 		policy.server.source === "" ||
-		!areas(policy.server.review, ["reason", "words"], "words") ||
-		!areas(policy.everyday, ["reason", "paths"])
+		!reasoned(policy.server.review, [...enforcement]) ||
+		!policy.server.review.every(
+			({ reason: _, ...rule }) =>
+				Object.keys(rule).length > 0 && Object.values(rule).every(patterns),
+		) ||
+		!areas(policy.everyday, ["paths"])
 	)
 		throw new Error("The rule list has an unknown form");
 	return policy;
+}
+
+/**
+ * The part of a source file that can enforce something: without comments,
+ * type-only imports and prose. Queries and templates with code in them stay.
+ */
+function enforcingCode(text: string) {
+	return text
+		.replace(
+			/(?<=[(,=:[!&|?{;+]\s*|\breturn )\/(?![/*])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[^])*`|\/\*[^]*?\*\/|\/\/.*/g,
+			(token) => {
+				if (/^\/[/*]/.test(token)) return " ";
+				if (
+					/\b(DELETE|INSERT|JOIN|MATCH|SELECT|SET|UPDATE|WHERE)\b/.test(token)
+				)
+					return token;
+				if (token.startsWith("`"))
+					return token.replace(/(^`|\})[^{}]*?(\$\{|`$)/g, "$1$2");
+				return /^["'].*\s/.test(token) ? '""' : token;
+			},
+		)
+		.replace(/\b(import|export) type\b[^;"']*?\bfrom\s*["'][^"']*["']/g, " ")
+		.replace(/(?<!await )\bimport\("[^"]*"\)\.[A-Z]/g, " ");
 }
 
 /**
@@ -78,9 +118,20 @@ function pathJudge(policy: Policy) {
 		area.paths.map((pattern) => new RegExp(pattern)),
 	);
 	const serverSource = new RegExp(policy.server.source);
-	const serverWords = policy.server.review.map(({ reason, words }) => ({
-		reason,
-		pattern: new RegExp(words.join("|")),
+	const serverRules = policy.server.review.map((rule) => ({
+		reason: rule.reason,
+		names: rule.names && new RegExp(rule.names.join("|"), "i"),
+		code: new RegExp(
+			[
+				...(rule.imports ?? []).map(
+					(name) => `(from |import\\()"([^"]*[/-])?(${name})[^"/]*"`,
+				),
+				...(rule.calls ?? []).map(
+					(name) => `\\b\\w*(${name})\\w*(<[^<>()]*>)?\\(`,
+				),
+				...(rule.code ?? []),
+			].join("|") || "(?!)",
+		),
 	}));
 	return (path: string, texts: () => string[]) => {
 		const isTest = /\.test\.tsx?$/.test(path);
@@ -92,9 +143,11 @@ function pathJudge(policy: Policy) {
 		if (!everyday.some((pattern) => pattern.test(path)))
 			return "Not in an everyday area";
 		if (isTest || !serverSource.test(path)) return undefined;
-		const searched = [path, ...texts()];
-		return serverWords.find(({ pattern }) =>
-			searched.some((text) => pattern.test(text)),
+		const name = path.replace(/^[^/]+\/[^/]+\/src\//, "");
+		const versions = texts().map(enforcingCode);
+		return serverRules.find(
+			({ names, code }) =>
+				names?.test(name) || versions.some((text) => code.test(text)),
 		)?.reason;
 	};
 }

@@ -60,7 +60,15 @@ test("judges each commit with the bare origin's policy, including changes remove
 			"apps/os/src/components/workspace-share-dialog.tsx",
 			"void osApi.workItems.delete({ id });",
 		],
-		["apps/api/src/services/feed-order.ts", "rows.sort(byUpdatedAt);"],
+		// Naming a sensitive thing, or passing it on, decides nothing.
+		[
+			"apps/api/src/lib/ooxml/presentation-image.ts",
+			"// The viewer crops it.\nconst id = `${element.id}-stripe`;",
+		],
+		[
+			"apps/api/src/services/feed-row.ts",
+			'import type { Grant } from "./machine-grants";\nconst row = { visibility: app.visibility, note: "Needs approval (403)" };',
+		],
 		["packages/auth/src/session.test.ts", "export {};"],
 	] as const)
 		write(path, text);
@@ -85,7 +93,7 @@ test("judges each commit with the bare origin's policy, including changes remove
 		["packages/cli/src/agent-traits.ts"],
 		["packages/cli/src/agent-traits.test.ts"],
 		["packages/new-area/src/rows.ts"],
-		// Only their text says that they decide who sees or changes something.
+		// Their names look ordinary, but their code decides or carries it out.
 		[
 			"apps/workspace-do/src/workspace-do-wiring.ts",
 			"const access = workspaceSessionAccess(session);",
@@ -94,6 +102,15 @@ test("judges each commit with the bare origin's policy, including changes remove
 			"packages/db/src/queries/app-reads.ts",
 			"where(eq(apps.organizationId, organizationId));",
 		],
+		[
+			"apps/api/src/services/feed-loader.ts",
+			'import { readableFeeds } from "./feed-visibility";',
+		],
+		[
+			"apps/api/src/services/feed-notice.ts",
+			"const note = `See ${canRead(viewer) ? `all` : `none`}`; // for the viewer",
+		],
+		["apps/api/src/services/feed-sweep.ts", "await db.delete(feeds);"],
 		// The base version had the rule that this change removes.
 		[memoryFilter],
 	] as const) {
