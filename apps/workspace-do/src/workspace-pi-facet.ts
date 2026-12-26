@@ -2,10 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle } from "agents/lifecycle";
 import { PiHarness } from "agents/harness/pi";
 import { BACKGROUND_CONTEXT as background } from "@earendil-works/chord/context";
-import {
-	type BillingReadPosition,
-	countBillingReads,
-} from "@tedix/api-contract/utils/billing-read-counts";
+import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import {
 	createRegistry,
 	defineSignal,
@@ -21,6 +18,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { str } from "@earendil-works/pi-schema";
+import { countChatBillingReads } from "./workspace-billing-reads";
 import type { PiApprovalWait } from "./workspace-pi-alarm";
 import { createFacetWake } from "./workspace-pi-wake";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
@@ -220,7 +218,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 
 	/** Counts only; see `workspace-billing-reads.ts`. */
 	billingReadCounts(from?: BillingReadPosition) {
-		return countBillingReads(this.ctx.storage, from);
+		return countChatBillingReads(this.ctx.storage, from);
 	}
 
 	#turn() {

@@ -57,6 +57,9 @@ const CLEANED_KINDS: readonly (readonly [string, RegExp])[] = [
 	["recorded agent runs", /^(?:kernel\/)?[^/]+\/harness\//],
 	["skill run results", /^[^/]+\/bodies\//],
 	["workspace-files", /^workspace-files\//],
+	["workstation records", /^orgs\/[^/]+\/tedis\//],
+	// An agent's own folder and mail, under its id.
+	["by owner", /^[\da-f]{8}-[\da-f-]{27}\//],
 ];
 
 /** Folders the code names, never one that a person or agent named. */
@@ -146,7 +149,9 @@ export async function readFilePart(
 			const table = folder(key);
 			const add = (column: string) =>
 				addCounts(part.counts, { [table]: { [column]: 1 } });
-			const file = await readFile(bucket, key).catch(() => null);
+			const file = await readFile(bucket, key)
+				.catch(() => readFile(bucket, key))
+				.catch(() => null);
 			if (!file) {
 				add("failed");
 				continue;

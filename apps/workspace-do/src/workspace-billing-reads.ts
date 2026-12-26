@@ -47,6 +47,31 @@ function withhold(
 	});
 }
 
+/** The same in the object of one chat, which is deleted with the chat. */
+export function countChatBillingReads(
+	storage: DurableObjectStorage,
+	from?: BillingReadPosition,
+): BillingReadSlice {
+	return countBillingReads(storage, from, (table, keys) =>
+		withholdQuotingRows(storage, table, keys, (key, row) => {
+			storage.sql.exec(`CREATE TABLE IF NOT EXISTS withheld_records (
+				source TEXT NOT NULL,
+				source_key TEXT NOT NULL,
+				record TEXT NOT NULL,
+				withheld_at TEXT NOT NULL,
+				PRIMARY KEY (source, source_key)
+			)`);
+			storage.sql.exec(
+				"INSERT OR IGNORE INTO withheld_records (source, source_key, record, withheld_at) VALUES (?, ?, ?, ?)",
+				table,
+				key,
+				JSON.stringify(row),
+				new Date().toISOString(),
+			);
+		}),
+	);
+}
+
 /**
  * Chats with a turn that named a billing read. Each chat's own object keeps the
  * progress of its last turns, so only these can hold such an answer.

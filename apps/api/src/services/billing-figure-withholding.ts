@@ -34,6 +34,7 @@ import {
 } from "@tedix/db/queries/billing-figure-withholding";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { WorkspaceOutputRuntime } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	wasWithheld,
 	withoutQuotedReads,
@@ -584,7 +585,7 @@ async function withholdFile(
 	const saved = await hydrateOutputRevision(stored, bucket).catch(() => null);
 	if (!saved)
 		return (await bucket.head(stored.bodyR2Key)) ? "unreadable" : "deleted";
-	const content = withoutQuotedReads(saved.content);
+	const content = withoutQuotedReads(withoutQuotedAnswers(saved.content));
 	if (content === saved.content) {
 		if (!options.countOnly && stored.contentSha256 !== file.contentSha256)
 			await readdressFileRevision(context.db, file, {
