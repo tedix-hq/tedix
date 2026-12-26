@@ -8,7 +8,7 @@ import type { DispatchItem } from "./lane-dispatch-projection";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
 	LocalExecutorCapacityError,
 	LocalExecutorPreflightError,
@@ -28,7 +28,10 @@ import {
 	saveCheckoutWork,
 	savedWorkBrief,
 	savedWorkOf,
+	workCheckouts,
 } from "./lane-saved-work";
+import { evictedLaneRef } from "./lane-worktree-eviction";
+import { canonicalPath } from "./lane-worktree-registration";
 import { liveCheckout } from "./runner-live-checkouts";
 import { sharesHistoryWithMain, laneCheckoutInterrupted } from "./lane-git";
 import type { runCheckoutHost } from "./runner-run-hosts";
@@ -270,21 +273,30 @@ export async function prepareRunCheckout(
 			? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
 			: "";
 	const retainedRepo = separateCheckout ? undefined : previousLane?.repo;
+	const checkouts = adopted ? [] : await workCheckouts(source, item.id);
 	// Read here, not from the retained checkout: that one can belong to an older
-	// run when the last run's checkout is gone.
-	const checkouts = new Map(
-		readLaneReceipts(runner.directory, undefined, item.id)
-			.receipts.filter((row) => row.repo)
+	// run when the last run's checkout is gone or in another runner's folder.
+	const checkoutOf = new Map(
+		[
+			...new Set([
+				runner.directory,
+				...checkouts.map((path) => dirname(dirname(dirname(path)))),
+			]),
+		]
+			.flatMap(
+				(directory) => readLaneReceipts(directory, undefined, item.id).receipts,
+			)
+			.filter((row) => row.repo)
 			.map((row) => [row.attemptId ?? row.retainedAttemptId, row.repo]),
 	);
 	const saved = adopted
 		? []
-		: await savedWorkOf(source, runs, item.id, {
+		: await savedWorkOf(source, checkouts, item.id, {
 				skip: [
 					...(retainedRepo ? [retainedRepo] : []),
 					...(retainedLane?.liveCheckouts ?? []).map(({ repo }) => repo),
 				],
-				last: history.data.map(({ id }) => checkouts.get(id)).find(Boolean),
+				last: history.data.map(({ id }) => checkoutOf.get(id)).find(Boolean),
 				log: (event, detail) => runner.log(event, item.id, detail),
 			});
 	const separateCheckoutBrief = live
@@ -332,19 +344,25 @@ export async function prepareRunCheckout(
 	// Provisioning can reuse a clean destination. An unreferenced checkout
 	// may still belong to an abandoned turn whose receipt has been replaced.
 	// An earlier Work revision left its checkout in its own run folder.
-	// A path is not used again while a ref holds the work of a checkout removed
-	// from it: saving the new checkout would overwrite that ref.
+	// The ref that saves a checkout is named after its run folder and its own
+	// name. So a name is not used again while a ref holds the work of a removed
+	// checkout, or while another runner has a checkout of that name: saving the
+	// new one would overwrite the other's work.
 	const liveHere = retainedLane?.version === receipt.version ? live : undefined;
+	const usual = prepared ?? defaultRepo;
+	const taken =
+		(!prepared && existsSync(defaultRepo)) ||
+		checkouts.some(
+			(path) =>
+				evictedLaneRef(path) === evictedLaneRef(usual) &&
+				canonicalPath(path) !== canonicalPath(usual),
+		) ||
+		!!(await runner.deps.evictedWork(source, usual));
 	const destination =
 		liveHere?.retryRepo ??
-		(!retainedRepo &&
-		(liveHere ||
-			abandonedCheckout ||
-			(!prepared &&
-				(existsSync(defaultRepo) ||
-					!!(await runner.deps.evictedWork(source, defaultRepo)))))
+		(!retainedRepo && (liveHere || abandonedCheckout || taken)
 			? join(dir, `repo-${Date.now()}`)
-			: (prepared ?? defaultRepo));
+			: usual);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const repo =
 		retainedRepo ??

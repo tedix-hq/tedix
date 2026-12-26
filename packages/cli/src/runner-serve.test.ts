@@ -2011,6 +2011,34 @@ describe("dispatcher admission", () => {
 				);
 			},
 		);
+
+		it("names the unfinished files a run left in another runner's folder", async () => {
+			const { f, git, source, repo, start, lose, log } = await leftRun("codex");
+			lose();
+			const other = mkdtempSync(join(tmpdir(), "lane-other-runner-"));
+			dirs.push(other);
+			const last = join(other, "runs", `${item().id}-2`, "repo");
+			await provisionLaneWorktree(source, last);
+			writeFileSync(join(last, "unfinished.txt"), "the other runner\n");
+			saveReceipt(other, { ...readReceipt(f.dir), repo: last });
+			// This runner's own folder holds nothing of the Work.
+			git(["worktree", "remove", "--force", "--force", repo]);
+			rmSync(receiptFile(f.dir, item()));
+			f.control.releaseTurnsImmediately = true;
+			const runner = start();
+			await runner.tick();
+			await runner.drain();
+
+			const ref = `refs/lane-evicted/${item().id}-2/repo`;
+			expect(git(["show", `${ref}:unfinished.txt`])).toBe("the other runner");
+			expect(f.briefs[0]).toContain(
+				`${ref} (commit ${git(["rev-parse", ref])})`,
+			);
+			expect(git(["status", "--porcelain"], last)).toBe("?? unfinished.txt");
+			expect(log()).toContain(`the brief names saved work ${ref}`);
+			// Both checkouts would be saved under the same ref otherwise.
+			expect(readReceipt(f.dir).repo).not.toEndWith("/repo");
+		});
 	});
 
 	it.each(["approval wait", "missing capability"] as const)(

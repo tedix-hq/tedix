@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
 	gitOutput,
@@ -12,6 +12,7 @@ import {
 } from "./lane-git";
 import { RUN_CHECKOUT_NAME } from "./lane-worktree";
 import { evictedLaneRef, EVICTION_IDENTITY } from "./lane-worktree-eviction";
+import { beingPrepared, canonicalPath } from "./lane-worktree-registration";
 
 /** The runner's own Git must start no program a checkout's files name. */
 const PLAIN_GIT = [
@@ -92,6 +93,36 @@ export async function saveCheckoutWork(
 }
 
 /**
+ * The checkouts of this Work that Git knows, in the folders of every runner
+ * that uses this repository. Each executor's runner has its own folder, and a
+ * retry often moves to another one.
+ */
+export async function workCheckouts(
+	source: string,
+	itemId: string,
+): Promise<string[]> {
+	const listed = await gitOutput(source, [
+		"worktree",
+		"list",
+		"--porcelain",
+		"-z",
+	]).catch(() => "");
+	return listed
+		.split("\0\0")
+		.map((entry) => entry.split("\0"))
+		.filter(
+			(lines) => !beingPrepared(lines.find((line) => /^locked /.test(line))),
+		)
+		.map((lines) => lines[0]?.slice("worktree ".length) ?? "")
+		.filter(
+			(path) =>
+				basename(dirname(path)).startsWith(`${itemId}-`) &&
+				RUN_CHECKOUT_NAME.test(basename(path)) &&
+				existsSync(join(path, ".git")),
+		);
+}
+
+/**
  * Saves what earlier runs of this Work left in checkouts the next run does not
  * get, and lists what is saved for the Work and missing on `origin/main`,
  * newest first. A receipt names only the latest checkout, so an older one with
@@ -104,7 +135,7 @@ export async function saveCheckoutWork(
  */
 export async function savedWorkOf(
 	source: string,
-	runs: string,
+	checkouts: string[],
 	itemId: string,
 	{
 		skip,
@@ -116,30 +147,22 @@ export async function savedWorkOf(
 		log: (event: string, detail: string) => void;
 	},
 ): Promise<Array<{ ref: string; commit: string }>> {
-	const skipped = new Set(skip.map((path) => resolve(path)));
-	const names = existsSync(runs) ? readdirSync(runs) : [];
-	for (const run of names.filter((name) => name.startsWith(`${itemId}-`)))
-		for (const name of readdirSync(join(runs, run))) {
-			const checkout = join(runs, run, name);
-			if (
-				!RUN_CHECKOUT_NAME.test(name) ||
-				skipped.has(resolve(checkout)) ||
-				!existsSync(join(checkout, ".git"))
-			)
-				continue;
-			try {
-				// Work on a replaced main history is never brought over.
-				if (!(await sharesHistoryWithMain(checkout))) continue;
-				const ref = await saveCheckoutWork(checkout);
-				if (ref)
-					log("run-work-saved", `The work in ${checkout} is saved as ${ref}`);
-			} catch (error) {
-				log(
-					"run-work-save-failed",
-					`The work in ${checkout} could not be saved as a Git ref and stays only there: ${String(error).slice(0, 300)}`,
-				);
-			}
+	const skipped = new Set(skip.map(canonicalPath));
+	for (const checkout of checkouts) {
+		if (skipped.has(canonicalPath(checkout))) continue;
+		try {
+			// Work on a replaced main history is never brought over.
+			if (!(await sharesHistoryWithMain(checkout))) continue;
+			const ref = await saveCheckoutWork(checkout);
+			if (ref)
+				log("run-work-saved", `The work in ${checkout} is saved as ${ref}`);
+		} catch (error) {
+			log(
+				"run-work-save-failed",
+				`The work in ${checkout} could not be saved as a Git ref and stays only there: ${String(error).slice(0, 300)}`,
+			);
 		}
+	}
 	const skippedRefs = new Set(skip.map(evictedLaneRef));
 	const listed = await gitOutput(source, [
 		"for-each-ref",
