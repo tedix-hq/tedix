@@ -283,8 +283,23 @@ export function publicWorkText(text: string): string {
 			isSpecialLine(line) ? withoutLineFigures(line) : undefined,
 		),
 	);
-	// Long response fields have length limits, and a replacement can be longer.
-	return result === text ? text : result.slice(0, Math.max(text.length, 150));
+	return result === text ? text : withinLimit(result, text.length);
+}
+
+/**
+ * Response fields have a maximum length, a multiple of 100, and a link can be
+ * longer than its figure. The last links shrink to "…" until the note fits, so
+ * that it never loses its own words.
+ */
+function withinLimit(note: string, length: number): string {
+	const limit = Math.max(150, Math.ceil(length / 100) * 100);
+	const parts = note.split(WITHHELD);
+	const long = Math.ceil((note.length - limit) / (WITHHELD.length - 1));
+	const whole = parts.length - 1 - Math.max(0, long);
+	return parts
+		.map((part, at) => (at ? (at <= whole ? WITHHELD : "…") + part : part))
+		.join("")
+		.slice(0, limit);
 }
 
 /**

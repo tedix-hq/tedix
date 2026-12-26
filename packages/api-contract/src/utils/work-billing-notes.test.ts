@@ -347,6 +347,21 @@ describe("billing figures in Work notes", () => {
 		expect(withoutWorkFigures(note)).toBe(note);
 	});
 
+	it("keeps every word of a note that has no room for a link", () => {
+		for (const length of [40, 140, 150, 199, 200, 1990, 2000]) {
+			const start = "Plan usage\n61%\n\nWeekly plan\n61%\n\n";
+			const end = " and the last word";
+			const note = start + "x".repeat(length - 57 > 0 ? length - 57 : 1) + end;
+			const shown = publicWorkText(note);
+			expect(shown).not.toMatch(FIGURE);
+			expect(shown.endsWith(end)).toBe(true);
+			expect(shown.length).toBeLessThanOrEqual(
+				Math.max(150, Math.ceil(note.length / 100) * 100),
+			);
+			expect(publicWorkText(shown)).toBe(shown);
+		}
+	});
+
 	it("judges each figure of a note by its own subject", () => {
 		expect(
 			publicWorkText(
