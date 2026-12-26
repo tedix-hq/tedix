@@ -1,9 +1,48 @@
 ---
 title: "EU archive lake"
-description: "Schedule EU archive exports, verify receipts and replay archived data."
+description: "Check whether the nightly EU archive ran successfully and what its reports cover."
 ---
 
 # EU archive lake
+
+Tedix copies archived records into a separate store in the EU each night.
+The reports use those copies to estimate costs and count completed Work
+items. You can check a run on its verification Work Item without opening
+the archive or running a command.
+
+## Check the nightly report
+
+1. **Find the right run.** Look for the scheduler's receipt on the Work
+   Item. Match the date and time in UTC and the scheduled execution ID.
+   The schedule starts at 02:15 UTC. The receipt gives the actual start
+   and finish times.
+2. **Check the result.** Look for `"replay": "passed"`. This means a
+   separate read-only check verified the saved files against the run's
+   file list (the manifest). The job writes that list before the check,
+   so the list alone cannot confirm success.
+3. **Check for missing records.** If `rejectedRows` is above zero, the job
+   set aside audit records with missing or invalid dates. A replay can
+   pass even when those records are missing from the daily totals.
+
+If the receipt is missing, shows `"mode": "partial"`, or lacks a passing
+replay, ask the operator to check the run before relying on its totals.
+Share the execution ID if available. Keep raw records, report results
+and credentials off the Work Item.
+
+## Read the totals
+
+- **Costs** include only archived calls with a usable estimate. Identical
+  copies of a call count once. If estimates for the same call disagree,
+  the report flags a conflict. For a billed amount, check the invoice.
+- **Completed Work** counts each Work item once per organization per UTC
+  week, even if the same completion appears in both data sources.
+- **Daily counts** can change when records arrive late. For example, a
+  Monday event that arrives on Wednesday still counts toward Monday in
+  UTC. A missing record may also be waiting for the next database export.
+
+## Set up the scheduled job
+
+The remaining sections are for operators who manage the archive.
 
 Schedule `bun scripts/db/archive-lake.ts` at 02:15 UTC daily in the private
 ops scheduler, with a single active run. Start with one manually triggered
@@ -31,6 +70,8 @@ and the source credentials. Use private ops configuration for these values.
   described below, and pin `LAKE_SOURCE_COMMIT` to the source being run. The
   export needs this connection, also with `--partial`.
 
+## How the job verifies files
+
 The job lists the source table prefixes on every run. Late chunks enter the
 correct UTC day using each row's timestamp. The source key supplies the
 expected compressed SHA-256 and first and last IDs. The job verifies those,
@@ -42,6 +83,8 @@ from the row. For these keys the receipt records the digest the job read. `lake/
 chunk receipts with the input digest, output digests, counts and rowid
 bounds. Rowids can have gaps and can appear out of order. Use the actual
 count, rather than subtracting the bounds.
+
+## Export limits and progress
 
 The job processes up to 16 objects at once when writing export chunks,
 reading receipts or converting chunks; the next object starts as soon as
@@ -63,6 +106,8 @@ times. Table summaries include the receipts reused or read, converted rows,
 and median, 95th percentile and slowest chunk time. The manifest records
 the table summaries under `timings`.
 
+## Reusing verified files after a restart
+
 After read-only replay passes, the job publishes one index object per table
 under `lake/v1/_source_index/<run>/` and moves
 `lake/v1/_source_index/latest-verified.json` to them, with each object's
@@ -83,6 +128,8 @@ objects has no Parquet files; the replay and DuckDB accept it as empty only
 when every paced export in the run finished. Keep the manifest and the files
 it names for as long as the run needs to be reproducible.
 
+## Rejected rows and duplicate records
+
 Audit timestamps are stored in Parquet as epoch seconds. The converter also
 accepts legacy epoch milliseconds and ISO timestamps and preserves the
 input in `raw_json`. Rows with missing or invalid audit timestamps go into
@@ -97,7 +144,7 @@ rejects duplicate rowids across chunks of the same paced table and binding.
 If an old export already contains overlapping chunks, reconcile that source
 and its derived files before using the affected partitions.
 
-### Tedix verification receipts
+## Record the release and the nightly result
 
 Set `LAKE_SOURCE_COMMIT` in the private scheduler from the exact full Tedix
 source SHA it runs. When releasing the schedule, post a receipt on the
@@ -118,6 +165,8 @@ and SHA-256, paced export results and replay checks. A manifest can exist
 after a failed replay; its presence alone does not demonstrate success.
 Use `--partial` only for manual conversion or backfill when full inputs
 are unavailable; it does not produce a nightly receipt.
+
+## Recheck a saved run
 
 An approved EU replay environment can recheck the exact receipt:
 
@@ -142,7 +191,7 @@ four hours for 50,000 files. The log reports files checked, download time and
 check time after each batch. Do not attach the Parquet files, raw report
 results, or credentials to Work.
 
-### Manual analytics
+## Run the reports manually
 
 Verify the manifest SHA-256 against the scheduler receipt.
 Download the manifest and the files it names from the private EU lake using
@@ -167,23 +216,29 @@ DuckDB and the archive conversion step need only object storage. Coverage for
 `tedi_call_costs`, `audit_events` and `tedi_usage_events` depends on the
 retention writer and any separately authorized, paced `LOGS_DB` export.
 Rows written directly to `LOGS_DB` may be missing until that export runs.
-For Work throughput, set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
-authorized read-only connection to the EU Postgres standby with `SELECT`
-only on the `archive_lake.work_completions` view (`org_id`, `work_item_id`,
-`occurred_at` of `work.completed` events). The EU primary already has this
-view and the standby reader's grants, created by hand under Work cd0dbfa3.
-The view arrives with the ordinary schema rollout: the regular core migration
-`20261209093906_archive-lake-work-completions` creates it only where it does
-not exist, so Ship's apply leaves the production view, its owner and its
-grants unchanged. The view alone grants no one access. Only the standby
-reader role and its `SELECT` grant on the view need owner approval; in a new
-installation, create that role and grant it after the rollout. The job
-publishes a snapshot of completion
-events with only organization ID, Work item ID, and timestamp. The snapshot
-key includes the Parquet digest and is recorded in the run manifest. DuckDB
+
+## Configure read-only access to the EU standby
+
+Set `LAKE_WORK_POSTGRES_READ_URL` in private ops to the approved read-only
+connection to the EU Postgres standby. The scheduled job needs `SELECT`
+on two views. Neither requires direct access to the underlying tables.
+
+### Count completed Work items
+
+The `archive_lake.work_completions` view supplies `org_id`, `work_item_id`
+and `occurred_at` for `work.completed` events.
+The core migration `20261209093906_archive-lake-work-completions` creates
+the view if it is missing. It leaves existing views, owners and grants
+unchanged. On a new installation, obtain owner approval for the standby
+reader role and its `SELECT` grant, then set them up after the migration.
+
+The job saves only the organization ID, Work item ID and timestamp for each
+completion. The snapshot key includes the Parquet digest and is recorded in the run manifest. DuckDB
 reads that exact snapshot, combines it with the `work_events` chunks exported
 before the main D1 database retired, and counts each Work item once per
 organization and UTC week.
+
+### Match usage to organizations
 
 The same connection gives `tedi_usage_events` rows their organization, because
 those rows name only a tedi. The job reads it from a second view,
