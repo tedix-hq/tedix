@@ -28,6 +28,7 @@ import {
 	parseCensusState,
 } from "./billing-answer-census-state";
 import { countFiles, countGraph, FILE_RANGES } from "./billing-answer-files";
+import { countModelCalls, MODEL_LOG_TRACK } from "./billing-answer-model-log";
 import { countSites } from "./billing-answer-sites";
 import {
 	BILLING_READ_STORES,
@@ -275,8 +276,8 @@ const STORES_TRACK = "stores ";
 /**
  * Every kind of store there is, each read on its own: the core store, each log
  * database, the archived events, the stores of agents, apps and workspaces,
- * saved files, published sites and the knowledge graph. The chats those events
- * point to come last.
+ * saved files, published sites, the knowledge graph and the log of model calls.
+ * The chats those events point to come last.
  */
 export const countTracks = (context: ProductionReportRunInput["context"]) => ({
 	first: [
@@ -286,6 +287,7 @@ export const countTracks = (context: ProductionReportRunInput["context"]) => ({
 		"core",
 		...listLogStoreNames(context.db).map((name) => LOGS_TRACK + name),
 		"archive",
+		MODEL_LOG_TRACK,
 		...FILE_RANGES.map((range) => FILES_TRACK + range),
 	],
 	last: ["chats"],
@@ -313,6 +315,7 @@ export async function countBillingReadsPage(
 	if (track === "sites") return countSites(input);
 	if (track === "graph") return countGraph(input);
 	if (track === "archive") return readArchives(input);
+	if (track === MODEL_LOG_TRACK) return countModelCalls(input);
 	if (track === "chats") return readChats(input, chats);
 	const store = track.startsWith(LOGS_TRACK)
 		? track.slice(LOGS_TRACK.length)
