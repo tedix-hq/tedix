@@ -69,6 +69,7 @@ import {
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { ActivityFeedNavigation } from "@/components/focus-feed-filters";
 import type { ComputersNavigation } from "@/components/computers-app";
+import { ComputersApp, UsageApp } from "@/components/sidebar-page-code";
 import { PLANNED_WORK_ENTRY } from "@/lib/work-home-search";
 import type { PlannedWorkNavigation } from "./work-items-view";
 import {
@@ -141,12 +142,6 @@ const OfficeApp = lazy(() =>
 );
 const AgentsApp = lazy(() =>
 	import("./work-agents-page").then((m) => ({ default: m.AgentsApp })),
-);
-const UsageApp = lazy(() =>
-	import("./compute-page").then((m) => ({ default: m.ComputePage })),
-);
-const ComputersApp = lazy(() =>
-	import("./computers-app").then((m) => ({ default: m.ComputersApp })),
 );
 const AgentScorecardApp = lazy(() =>
 	import("./agent-scorecard-app").then((m) => ({

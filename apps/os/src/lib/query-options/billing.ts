@@ -18,6 +18,11 @@ export const tediCallCostsQueryOptions = (
 	>,
 ) => osQuery.tediUsage.getCallCosts.queryOptions({ input: { tediId, period } });
 
+/** The Usage page's figures for one period. */
+export const agentUsageQueryOptions = (
+	period: ClientInput<typeof osApi.billing.getAgentUsage>["period"],
+) => osQuery.billing.getAgentUsage.queryOptions({ input: { period } });
+
 /** Billing-grade cost attribution for the billing page's "Where the money went". */
 export const costDrilldownQueryOptions = (
 	organizationId: string,

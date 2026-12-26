@@ -17,6 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { preloadable } from "@/lib/preloadable";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { validateWorkspaceSearch } from "@/lib/canvas-search";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
@@ -30,10 +31,9 @@ import { useMovedChat } from "@/lib/use-moved-chat";
 
 declare const __LOCAL_FIRST_RUN_ENABLED__: boolean;
 
-const loadCanvasPage = async () => ({
-	default: (await import("@/components/canvas-page")).CanvasPage,
-});
-const CanvasPage = lazy(loadCanvasPage);
+const CanvasPage = preloadable(() =>
+	import("@/components/canvas-page").then((m) => m.CanvasPage),
+);
 const WorkspaceFilePreview = lazy(async () => ({
 	default: (await import("@/components/workspace-file-preview"))
 		.WorkspaceFilePreview,
@@ -61,7 +61,7 @@ export const Route = createFileRoute(
 		const { queryClient } = context;
 		// Fetch code and initial data while the route verifies access. Only the
 		// access boundary can mount the workspace.
-		void loadCanvasPage().catch(() => undefined);
+		void CanvasPage.preload().catch(() => undefined);
 		void queryClient.prefetchQuery(workspaceDetailQueryOptions(workspaceId));
 		void queryClient.prefetchQuery(canvasGadgetsQueryOptions(workspaceId));
 		void queryClient.prefetchQuery(canvasOutputsQueryOptions(workspaceId));

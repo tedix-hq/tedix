@@ -21,7 +21,7 @@ import { RestrictedNotice } from "@/components/restricted-notice";
 import { UsageBudgets } from "@/components/usage-budgets";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
-import { osQuery } from "@/lib/os-query-options";
+import { agentUsageQueryOptions } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const modes = ["Cost", "Tokens"] as const;
@@ -63,7 +63,7 @@ export function ComputePage({
 	const showPeriod =
 		canRead && activeSection !== "Limits" && activeSection !== "Budgets";
 	const usage = useQuery({
-		...osQuery.billing.getAgentUsage.queryOptions({ input: { period } }),
+		...agentUsageQueryOptions(period),
 		enabled: canRead && activeSection !== "Budgets",
 	});
 	return (

@@ -44,7 +44,7 @@ export const defaultSidebarApps = {
 	usage: {
 		entry: AGENT_USAGE_ENTRY,
 		capabilities: [],
-		config: { period: "7d" },
+		config: { period: "7d" as const },
 	},
 } satisfies Record<OsSidebarPage, OsGadgetManifest>;
 

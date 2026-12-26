@@ -1,5 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
+import { ComputersApp, UsageApp } from "@/components/sidebar-page-code";
+import { defaultSidebarApps } from "@/lib/use-work-apps";
 import { isLocalSession } from "@/lib/local-inference";
 import { notFound } from "@tanstack/react-router";
 import {
@@ -32,6 +34,7 @@ import {
 	organizationFeaturesQueryOptions,
 } from "@/lib/query-options/admin";
 import {
+	agentUsageQueryOptions,
 	billingOverviewQueryOptions,
 	mcpPaymentsEventsQueryOptions,
 	mcpPaymentsPoliciesQueryOptions,
@@ -329,8 +332,19 @@ export async function prefetchSidebarAppRoute(
 		void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
 		void queryClient.prefetchQuery(workRunningAttemptsQueryOptions());
 	}
+	// The page's own code and figures load beside the lookup.
+	if (
+		view.page === "usage" &&
+		queryClient
+			.getQueryData(operationalContextQueryOptions().queryKey)
+			?.authority.permissions.includes("billing:read")
+	)
+		void queryClient.prefetchQuery(
+			agentUsageQueryOptions(defaultSidebarApps.usage.config.period),
+		);
 	await Promise.allSettled([
 		queryClient.ensureQueryData(sidebarAppQueryOptions(view.page)),
+		(computers ? ComputersApp : UsageApp).preload(),
 		computers && view.section === undefined
 			? queryClient.ensureQueryData(dispatcherHealthQueryOptions())
 			: null,
