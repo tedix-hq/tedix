@@ -25,6 +25,7 @@ import {
 	runLimitsSchema,
 } from "./lane-limits";
 import { laneTranscriptReader } from "./lane-telemetry";
+import { boundLaneResultMessage } from "./lane-result-parse";
 import { hostedAgentAdapters } from "./t3";
 import { openCodeProviderFailureNote } from "./lane-routing";
 import {
@@ -487,7 +488,10 @@ async function runSessionProcessWithReporter(
 				deps.nativeAgent?.onTerminal?.(nativeTurn);
 				// Replayed output lines are gone; the stored final message stands in.
 				if (replayed && !nativeAgent.structuredResult && nativeTurn.message)
-					telemetry.finalMessage = nativeTurn.message.slice(-24000);
+					telemetry.finalMessage = boundLaneResultMessage(
+						nativeTurn.message,
+						true,
+					);
 				exitCode = nativeTurn.event.status === "completed" ? 0 : 1;
 				if (exitCode === 0 && nativeAgent.structuredResult) {
 					if (!nativeTurn.message) exitCode = 1;
@@ -591,9 +595,7 @@ async function runSessionProcessWithReporter(
 			await standaloneAgent?.agent.close();
 			exec.output?.stdout.close();
 			if (traits.plainTextStdout || configured)
-				telemetry.finalMessage = (
-					telemetry.finalMessage + stdoutDecoder.end()
-				).slice(-24000);
+				telemetry.finalMessage += stdoutDecoder.end();
 			exec.output?.stderr.close();
 			close();
 		}
@@ -693,9 +695,7 @@ async function runSessionProcessWithReporter(
 	if (stream.streamFailureMessage && (stream.streamError || exitCode !== 0))
 		telemetry.finalMessage = stream.streamFailureMessage;
 	else if (exitCode !== 0 && devinStderr)
-		telemetry.finalMessage = `${telemetry.finalMessage}\n${devinStderr}`.slice(
-			-24000,
-		);
+		telemetry.finalMessage = `${telemetry.finalMessage}\n${devinStderr}`;
 	if (limitState.reason) {
 		exitCode = 1;
 		signal = null;
@@ -709,6 +709,7 @@ async function runSessionProcessWithReporter(
 	}
 	telemetry = {
 		...telemetry,
+		finalMessage: boundLaneResultMessage(telemetry.finalMessage, true),
 		finishedAt: new Date().toISOString(),
 		heartbeatAt: new Date().toISOString(),
 		outcome: stream.identityMismatch

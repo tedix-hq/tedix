@@ -1,4 +1,5 @@
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
+import { MAX_LANE_FINAL_MESSAGE } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	closeSync,
@@ -12,6 +13,7 @@ import {
 import { dirname, join } from "node:path";
 import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { NativeProviderActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import { boundLaneResultMessage } from "./lane-result-parse";
 import { LaneResultSchema } from "./lane-result-schema";
 import { tediLaneTurnReceiptSchema } from "./lane-receipt-schema";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
@@ -333,7 +335,7 @@ export function readOpenCodeTerminalEvidence(
 			lastTextMessage = messageId;
 			finalMessage = (
 				finalMessage + (typeof part?.text === "string" ? part.text : "")
-			).slice(-24000);
+			).slice(-(MAX_LANE_FINAL_MESSAGE + 24_000));
 		} else if (event.type === "step_finish") {
 			const reason = typeof part?.reason === "string" ? part.reason : undefined;
 			turnComplete = reason !== "tool-calls";
@@ -347,7 +349,10 @@ export function readOpenCodeTerminalEvidence(
 		};
 	if (streamError) return { kind: "terminal_error", message: streamError };
 	if (turnComplete && finalMessage.trim())
-		return { kind: "terminal_result", finalMessage };
+		return {
+			kind: "terminal_result",
+			finalMessage: boundLaneResultMessage(finalMessage, true),
+		};
 	if (sawStepStart || sawAnyEvent) return { kind: "incomplete", sawStepStart };
 	return { kind: "none" };
 }

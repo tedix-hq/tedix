@@ -90,6 +90,10 @@ export const RunnerSubscriptionUsageSchema = z
 			value.afterAt < value.resetAt,
 	);
 
+// A structured reply can contain escaped JSON. Each decoded character can
+// occupy up to six characters on the wire, including in review findings.
+export const MAX_LANE_FINAL_MESSAGE = 512 * 1024;
+
 /** Observed execution facts, separate from Work admission and verification. */
 export const LaneTelemetryInputSchema = z
 	.strictObject({
@@ -102,7 +106,7 @@ export const LaneTelemetryInputSchema = z
 		finishedAt: z.iso.datetime().nullable(),
 		heartbeatAt: z.iso.datetime(),
 		outcome: z.enum(["succeeded", "stopped", "failed"]).nullable(),
-		finalMessage: z.string().max(24000),
+		finalMessage: z.string().max(MAX_LANE_FINAL_MESSAGE),
 		tools: z
 			.record(z.string().max(200), z.number().int().nonnegative())
 			.refine((v) => Object.keys(v).length <= 200),

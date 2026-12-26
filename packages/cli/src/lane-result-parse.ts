@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { MAX_LANE_FINAL_MESSAGE } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	evidenceRefsSchema,
 	laneResultDeclarationSchema,
@@ -164,28 +165,38 @@ export function formatLaneResultValidationError(error: unknown): string {
 }
 
 export const LANE_RESULT_PREFIX = "TEDIX_LANE_RESULT";
-// Room for review findings in full, and under the 24,000 a reply is kept at.
-export const MAX_LANE_RESULT_LINE = 20_000;
 
 function separateAttachedLaneResult(message: string): string {
-	return message.replace(/\.(?=TEDIX_LANE_RESULT \{)/g, ".\n");
+	return message.replace(
+		/(^|\n)(?!TEDIX_LANE_RESULT)([^\n]*?\.)(?=TEDIX_LANE_RESULT \{)/g,
+		"$1$2\n",
+	);
 }
 
 /** Bound the reply for telemetry without cutting off its result declaration. */
-export function boundLaneResultMessage(message: string): string {
+export function boundLaneResultMessage(
+	message: string,
+	keepPlainTextTail = false,
+): string {
 	message = separateAttachedLaneResult(message);
 	const limit = 24_000;
 	if (message.length <= limit) return message;
 	const prose: string[] = [];
-	const declarations: string[] = [];
+	let declaration: string | undefined;
 	for (const line of message.split("\n")) {
 		if (!line.startsWith(LANE_RESULT_PREFIX)) prose.push(line);
-		else if (declarations.length < 2)
-			declarations.push(line.slice(0, MAX_LANE_RESULT_LINE + 1));
+		else if (declaration !== undefined)
+			return `${LANE_RESULT_PREFIX}\n${LANE_RESULT_PREFIX}`;
+		else declaration = line;
 	}
-	if (!declarations.length) return message.slice(0, limit);
-	const declaration = declarations.join("\n");
-	return `${prose.join("\n").slice(0, limit - declaration.length - 1)}\n${declaration}`;
+	if (declaration === undefined)
+		return keepPlainTextTail ? message.slice(-limit) : message.slice(0, limit);
+	// Keep an invalid declaration detectable if it exceeds the transport limit.
+	if (declaration.length > MAX_LANE_FINAL_MESSAGE) return LANE_RESULT_PREFIX;
+	const proseLimit = limit - declaration.length - 1;
+	if (proseLimit <= 0) return declaration;
+	const text = prose.join("\n").slice(0, proseLimit);
+	return text ? `${text}\n${declaration}` : declaration;
 }
 
 export function parseLaneResult(
@@ -199,11 +210,11 @@ export function parseLaneResult(
 	if (!lines.length) return;
 	if (
 		lines.length !== 1 ||
-		lines[0]!.length > MAX_LANE_RESULT_LINE ||
+		lines[0]!.length > MAX_LANE_FINAL_MESSAGE ||
 		!lines[0]!.startsWith(`${LANE_RESULT_PREFIX} `)
 	)
 		throw new Error(
-			`Expected one bounded TEDIX_LANE_RESULT JSON line of at most ${MAX_LANE_RESULT_LINE} characters`,
+			`Expected one bounded TEDIX_LANE_RESULT JSON line of at most ${MAX_LANE_FINAL_MESSAGE} characters`,
 		);
 	return parseResult(
 		JSON.parse(lines[0]!.slice(LANE_RESULT_PREFIX.length + 1)),

@@ -181,6 +181,17 @@ export const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 				message:
 					"Omit findings or provide at least one finding for this verdict",
 			},
+		)
+		.refine(
+			(result) =>
+				(result.findings?.reduce(
+					(length, finding) => length + finding.length,
+					0,
+				) ?? 0) <= 16_000,
+			{
+				path: ["findings"],
+				message: "Review findings must total at most 16000 characters",
+			},
 		),
 	z.strictObject({
 		...commonFields,

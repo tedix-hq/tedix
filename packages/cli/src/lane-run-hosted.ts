@@ -3,6 +3,7 @@ import { ReportWorkAgentSessionStatusInputSchema } from "@tedix/api-contract/sch
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { AgentRuntime } from "./agent-runtime";
+import { boundLaneResultMessage } from "./lane-result-parse";
 import { runSessionTurn } from "./lane-session";
 import {
 	liveContextSamples,
@@ -190,7 +191,7 @@ export async function runHostedLane(
 		tools: result.tools ?? {},
 		usage: result.usage ?? null,
 		...(result.usageSamples?.length && { usageSamples: result.usageSamples }),
-		finalMessage: result.message.slice(-24000),
+		finalMessage: boundLaneResultMessage(result.message, true),
 	};
 	deps.onTelemetry?.(telemetry, result.failure);
 	await observation;

@@ -1,6 +1,9 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import type { StringDecoder } from "node:string_decoder";
-import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import {
+	LaneTelemetryInputSchema,
+	MAX_LANE_FINAL_MESSAGE,
+} from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { AgentTraits } from "./agent-trait-types";
 import type { AgentStallMonitor } from "./agent-runtime";
@@ -80,12 +83,13 @@ export function receiveNativeStdout({
 		deps.onAgentEvent?.(Date.now());
 		telemetry.finalMessage = (
 			telemetry.finalMessage + stdoutDecoder.write(chunk)
-		).slice(-24000);
+		).slice(-(MAX_LANE_FINAL_MESSAGE + 24_000));
 		return;
 	}
 	stream.buffer += chunk.toString();
 	const lines = stream.buffer.split("\n");
-	stream.buffer = lines.pop()!.slice(-65536);
+	// Provider JSON wraps the reply in another layer of escaping.
+	stream.buffer = lines.pop()!.slice(-2 * MAX_LANE_FINAL_MESSAGE);
 	for (const line of lines) {
 		try {
 			const event = JSON.parse(line);
@@ -306,7 +310,7 @@ export function createAcpEventReceiver(
 		if (event.type === "message") {
 			process.stdout.write(event.text);
 			telemetry.finalMessage = (telemetry.finalMessage + event.text).slice(
-				-24000,
+				-(MAX_LANE_FINAL_MESSAGE + 24_000),
 			);
 			observeNativeActivity("provider_progress");
 			emitStep("message", event.text);

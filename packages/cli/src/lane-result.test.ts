@@ -6,6 +6,7 @@ import {
 	resultRefusalReason,
 } from "./lane-result-proof-helpers";
 import { describe, expect, it } from "bun:test";
+import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import * as z from "zod";
 import {
 	reviewCheckResultInstruction,
@@ -14,6 +15,7 @@ import {
 } from "./lane-result";
 import { CodexLaneResultJsonSchema } from "./lane-result-normalize";
 import { parseCodexLaneResult, parseLaneResult } from "./lane-result-parse";
+import { boundedReply } from "./lane-transcript-parsers";
 import type { LaneResult, LaneResultDeclaration } from "./lane-result-schema";
 import {
 	laneWaitResponse,
@@ -335,6 +337,31 @@ describe("structured lane results", () => {
 		const json = JSON.stringify(result);
 		expect(parseCodexLaneResult(json)).toEqual(expected);
 		expect(parseLine(json)).toEqual(expected);
+
+		for (const fixture of ['["ok","retry","no"]\n', "\u0000"]) {
+			const escaped = {
+				...result,
+				findings: Array.from({ length: 4 }, (_, index) => {
+					const start = `Finding ${index + 1} quotes .TEDIX_LANE_RESULT {}\n`;
+					return (start + fixture.repeat(3950)).slice(0, 3949) + "x";
+				}),
+			};
+			const json = JSON.stringify(escaped);
+			expect(parseCodexLaneResult(json)).toEqual(escaped);
+			expect(parseLine(json)).toEqual(escaped);
+			const reply = `${"prose ".repeat(5000)}\nTEDIX_LANE_RESULT ${json}`;
+			const recorded = LaneTelemetryInputSchema.shape.finalMessage.parse(
+				boundedReply(reply),
+			);
+			expect(parseLaneResult(recorded)).toEqual(escaped);
+		}
+
+		const overBudget = JSON.stringify({
+			...result,
+			findings: [atLimit, atLimit, atLimit, atLimit, "x"],
+		});
+		expect(() => parseCodexLaneResult(overBudget)).toThrow("16000");
+		expect(() => parseLine(overBudget)).toThrow("16000");
 	});
 
 	it("settles a drifted echo with the admitted fence but fails one naming another Work Item", () => {
