@@ -36,6 +36,7 @@ export const BILLING_FIGURE_TOOLS = [
 	"get_agent_usage",
 	"get_billing_ledger",
 	"get_billing_overview",
+	"get_cloudflare_usage",
 	"get_cost_drilldown",
 	"get_daily_usage",
 	"get_org_usage",

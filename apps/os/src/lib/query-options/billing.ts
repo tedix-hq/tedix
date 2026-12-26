@@ -23,6 +23,11 @@ export const agentUsageQueryOptions = (
 	period: ClientInput<typeof osApi.billing.getAgentUsage>["period"],
 ) => osQuery.billing.getAgentUsage.queryOptions({ input: { period } });
 
+/** Cloudflare's bill for one period; null unless a platform operator asks. */
+export const cloudflareUsageQueryOptions = (
+	period: ClientInput<typeof osApi.billing.getCloudflareUsage>["period"],
+) => osQuery.billing.getCloudflareUsage.queryOptions({ input: { period } });
+
 /** Billing-grade cost attribution for the billing page's "Where the money went". */
 export const costDrilldownQueryOptions = (
 	organizationId: string,

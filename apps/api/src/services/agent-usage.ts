@@ -4,7 +4,6 @@ import type {
 	AgentUsagePeriod,
 	AgentUsageUnpricedCursorSchema,
 } from "@tedix/api-contract/schemas/billing-agent-usage";
-import { isPlatformPrincipal } from "@tedix/auth/types";
 import { listCreditUsageBuckets } from "@tedix/db/queries/billing/dashboard";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import {
@@ -33,7 +32,7 @@ import { readProviderCreditUsage } from "./provider-credit-usage";
 
 const DAY_MS = 86_400_000;
 
-const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
+export const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
 
 /**
  * A request's Postgres scope opens at most three connections, and a query
@@ -41,7 +40,7 @@ const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
  * 2026). The report's reads take turns here instead of queueing in the pool.
  */
 const SHARED_DB_READS = 3;
-/** Cloudflare, Bedrock and credit-pool readings are dropped after this. */
+/** Bedrock and credit-pool readings are dropped after this. */
 const SIDE_READ_BUDGET_MS = 6_000;
 
 /** Callers check billing access first: the report holds billing figures. */
@@ -63,8 +62,6 @@ export async function readAgentUsage(
 	).toISOString();
 	const hourly = input.period === "24h";
 	const managed = resolveBillingSettlementMode(context.env) === "managed";
-	const platformUsage =
-		managed && context.authType !== "tedi" && isPlatformPrincipal(context);
 	const shared = limitDbReads(SHARED_DB_READS);
 	/** When each part was ready, in ms after the request began. */
 	const readyMs: Record<string, number> = {};
@@ -171,21 +168,10 @@ export async function readAgentUsage(
 	]);
 	const [
 		[runner, reports, overEstimate, credits, pool, outcomes, vertexImages],
-		cloudflare,
 		bedrockGroups,
 		providerCreditPools,
 	] = await Promise.all([
 		required,
-		sideRead(
-			"cloudflare",
-			platformUsage
-				? import("../lib/cloudflare-usage-report").then(
-						({ readCloudflareUsageReport }) =>
-							readCloudflareUsageReport(context.env, { from, to }, shared),
-					)
-				: Promise.resolve(undefined),
-			undefined,
-		),
 		sideRead(
 			"bedrock",
 			shared(() =>
@@ -260,7 +246,6 @@ export async function readAgentUsage(
 		creditFx: pool?.creditFx ?? null,
 		vertexImages,
 		bedrock: bedrock.calls > 0 ? bedrock : undefined,
-		cloudflare,
 		limits: latestPlanReadings(reports, pool, now),
 		providerCreditPools,
 	};

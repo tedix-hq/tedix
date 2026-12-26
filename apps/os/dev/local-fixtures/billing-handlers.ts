@@ -480,6 +480,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		};
 		return structuredClone(creditUsage);
 	},
+	"billing/getCloudflareUsage": () => ({ cloudflare: null }),
 	"billing/getMyCredits": () => ({
 		periodStart: CREDIT_PERIOD_START,
 		periodEnd: CREDIT_PERIOD_END,

@@ -10,7 +10,11 @@ import {
 	createPortalContract,
 	createTopUpCheckoutContract,
 } from "./billing/checkout";
-import { getAgentUsageContract, getDailyUsageContract } from "./billing/usage";
+import {
+	getAgentUsageContract,
+	getCloudflareUsageContract,
+	getDailyUsageContract,
+} from "./billing/usage";
 import { getUsageLimitsContract } from "./billing/usage-limits";
 import {
 	getMyCreditsContract,
@@ -74,6 +78,7 @@ export const billingContractRouter = os.router({
 	getTediCredits: getTediCreditsContract,
 	getDailyUsage: getDailyUsageContract,
 	getAgentUsage: getAgentUsageContract,
+	getCloudflareUsage: getCloudflareUsageContract,
 	getUsageLimits: getUsageLimitsContract,
 	listTopUpPurchases: listTopUpPurchasesContract,
 	getPaymentDetails: getPaymentDetailsContract,

@@ -1,4 +1,7 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
+import type {
+	AgentUsage,
+	CloudflareUsage,
+} from "@tedix/api-contract/schemas/billing-agent-usage";
 import { agentHarnessName as providerName } from "@tedix/api-contract/utils/agent-harness-name";
 import { planLimitRows } from "@tedix/api-contract/utils/plan-limit-rows";
 import {
@@ -9,11 +12,54 @@ import {
 	formatUsdMicros,
 } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
+import { CloudflarePart, type CloudflareRead } from "./cloudflare-part";
 
-export function PlanLimits({ usage }: { usage: AgentUsage }) {
-	const cloudflare = usage.cloudflare;
-	const creditBalance = cloudflare?.balance;
+function StartupCredits({ usage }: { usage: CloudflareUsage }) {
+	const creditBalance = usage.balance;
 	const estimatedRemaining = creditBalance?.estimatedRemainingCents;
+	return (
+		<div className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
+			<h2 className="type-tedix-section font-semibold">
+				Cloudflare startup credits
+			</h2>
+			<div className="grid min-w-0 gap-1 type-tedix-body">
+				{creditBalance ? (
+					<>
+						<span>
+							Confirmed: {formatUsd(creditBalance.remainingCents / 100)} of{" "}
+							{formatUsd(creditBalance.originalCents / 100)} remaining ·{" "}
+							{formatUsd(
+								(creditBalance.originalCents - creditBalance.remainingCents) /
+									100,
+							)}{" "}
+							used
+						</span>
+						<span>
+							{estimatedRemaining == null
+								? "Estimated credit drawdown unavailable"
+								: `Estimated: ${formatUsd(estimatedRemaining / 100)} remaining · ${formatUsd((creditBalance.originalCents - estimatedRemaining) / 100)} used`}
+						</span>
+					</>
+				) : (
+					<span className="text-kumo-subtle">Credit balance unavailable</span>
+				)}
+				<span>
+					{usage.recentDailyCostMicros === null
+						? "Seven-day billing average unavailable"
+						: `${formatUsdMicros(usage.recentDailyCostMicros)} per day in gross billed usage over the last 7 complete UTC days`}
+				</span>
+			</div>
+		</div>
+	);
+}
+
+export function PlanLimits({
+	usage,
+	cloudflare,
+}: {
+	usage: AgentUsage;
+	cloudflare: CloudflareRead;
+}) {
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			<div className="grid gap-2 py-4">
@@ -62,43 +108,9 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 					</p>
 				)}
 			</div>
-			{cloudflare && (
-				<div className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
-					<h2 className="type-tedix-section font-semibold">
-						Cloudflare startup credits
-					</h2>
-					<div className="grid min-w-0 gap-1 type-tedix-body">
-						{creditBalance ? (
-							<>
-								<span>
-									Confirmed: {formatUsd(creditBalance.remainingCents / 100)} of{" "}
-									{formatUsd(creditBalance.originalCents / 100)} remaining ·{" "}
-									{formatUsd(
-										(creditBalance.originalCents -
-											creditBalance.remainingCents) /
-											100,
-									)}{" "}
-									used
-								</span>
-								<span>
-									{estimatedRemaining == null
-										? "Estimated credit drawdown unavailable"
-										: `Estimated: ${formatUsd(estimatedRemaining / 100)} remaining · ${formatUsd((creditBalance.originalCents - estimatedRemaining) / 100)} used`}
-								</span>
-							</>
-						) : (
-							<span className="text-kumo-subtle">
-								Credit balance unavailable
-							</span>
-						)}
-						<span>
-							{cloudflare.recentDailyCostMicros === null
-								? "Seven-day billing average unavailable"
-								: `${formatUsdMicros(cloudflare.recentDailyCostMicros)} per day in gross billed usage over the last 7 complete UTC days`}
-						</span>
-					</div>
-				</div>
-			)}
+			<CloudflarePart read={cloudflare}>
+				{(bill) => <StartupCredits usage={bill} />}
+			</CloudflarePart>
 			{usage.providerCreditPools?.map((pool) => (
 				<div key={pool.id} className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
 					<h2 className="type-tedix-section font-semibold">

@@ -1,4 +1,4 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
+import type { CloudflareUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { aiCreditsForProviderCost } from "@tedix/api-contract/utils/credit-pricing";
 import {
 	listCloudflareDailyCosts,
@@ -23,7 +23,6 @@ import {
 	type FleetAuthorityEnv,
 } from "./fleet-authority";
 
-type CloudflareUsage = NonNullable<AgentUsage["cloudflare"]>;
 type BillingEnv = FleetAuthorityEnv & {
 	CF_ACCOUNT_ID?: string;
 	CF_BILLING_TOKEN?: string;
@@ -128,11 +127,9 @@ async function readFreshUsage(
 export async function readCloudflareUsageReport(
 	env: BillingEnv,
 	window: { from: string; to: string },
-	// The caller's limit on concurrent reads of the request's database scope.
-	limit: <T>(read: () => Promise<T>) => Promise<T> = (read) => read(),
-): Promise<AgentUsage["cloudflare"]> {
+): Promise<CloudflareUsage | null> {
 	const accountId = env.CF_ACCOUNT_ID?.trim();
-	if (!accountId) return undefined;
+	if (!accountId) return null;
 	const db = resolveFleetAuthorityDb(env);
 	const from = window.from.slice(0, 10);
 	const until = window.to.slice(0, 10);
@@ -142,19 +139,15 @@ export async function readCloudflareUsageReport(
 	const readFrom = from < pastWeek ? from : pastWeek;
 	const [stored, receipts, balance, fx, freshUsage, liveCredits] =
 		await Promise.all([
-			limit(() => listCloudflareDailyCosts(db, readFrom, yesterday, accountId)),
-			limit(() =>
-				listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
-			),
+			listCloudflareDailyCosts(db, readFrom, yesterday, accountId),
+			listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
 			readCreditBalance(accountId, env.CF_BILLING_TOKEN),
-			limit(() => latestCreditFx(db)),
+			latestCreditFx(db),
 			readFreshUsage(accountId, env.CF_BILLING_TOKEN, new Date(window.to)),
-			limit(() =>
-				sumCloudflareWorkersAiCredits(
-					db,
-					`${from}T00:00:00.000Z`,
-					`${until}T00:00:00.000Z`,
-				),
+			sumCloudflareWorkersAiCredits(
+				db,
+				`${from}T00:00:00.000Z`,
+				`${until}T00:00:00.000Z`,
 			),
 		]);
 

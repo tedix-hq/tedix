@@ -1,10 +1,9 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
+import type { CloudflareUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import {
 	type BillableUsageRow,
 	parseDailyBillableUsage,
 } from "../jobs/cloudflare-billable-usage-rows";
 
-type CloudflareUsage = NonNullable<AgentUsage["cloudflare"]>;
 type CreditBalance = NonNullable<CloudflareUsage["balance"]> & {
 	validFrom: string | undefined;
 };

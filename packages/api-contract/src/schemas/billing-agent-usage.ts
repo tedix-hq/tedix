@@ -53,6 +53,47 @@ export const AgentUsageSummarySchema = z.object({
 	trend: z.array(AgentUsageCreditTotalsSchema.extend({ bucket: z.string() })),
 	total: AgentUsageCreditTotalsSchema,
 });
+/** What Cloudflare billed the platform; null for everyone else. */
+export const CloudflareUsageSchema = z.object({
+	cloudflare: z
+		.object({
+			rows: z.array(
+				z.object({
+					day: z.iso.date(),
+					service: z.string(),
+					costMicros: z.number().int(),
+				}),
+			),
+			balance: z
+				.object({
+					remainingCents: z.number().int().nonnegative(),
+					originalCents: z.number().int().positive(),
+					estimatedRemainingCents: z
+						.number()
+						.int()
+						.nonnegative()
+						.nullable()
+						.optional(),
+				})
+				.nullable(),
+			incompleteDays: z.array(z.iso.date()).optional(),
+			refreshFailed: z.boolean().optional(),
+			recentDailyCostMicros: z.number().nullable(),
+			workersAi: z
+				.object({
+					neurons: z.number().nonnegative().nullable(),
+					billedMicros: z.number().int().nonnegative(),
+					chargedCredits: z.number().int().nonnegative(),
+					expectedCredits: z.number().int().nonnegative().nullable(),
+				})
+				.nullable(),
+		})
+		.nullable(),
+});
+export type CloudflareUsage = NonNullable<
+	z.infer<typeof CloudflareUsageSchema>["cloudflare"]
+>;
+
 export const AgentUsageSchema = z.object({
 	from: z.iso.datetime(),
 	to: z.iso.datetime(),
@@ -142,40 +183,6 @@ export const AgentUsageSchema = z.object({
 			tokens: z.number().int().nonnegative(),
 			estimatedCostUsd: z.number().nonnegative().nullable(),
 			unpricedCalls: z.number().int().nonnegative(),
-		})
-		.optional(),
-	cloudflare: z
-		.object({
-			rows: z.array(
-				z.object({
-					day: z.iso.date(),
-					service: z.string(),
-					costMicros: z.number().int(),
-				}),
-			),
-			balance: z
-				.object({
-					remainingCents: z.number().int().nonnegative(),
-					originalCents: z.number().int().positive(),
-					estimatedRemainingCents: z
-						.number()
-						.int()
-						.nonnegative()
-						.nullable()
-						.optional(),
-				})
-				.nullable(),
-			incompleteDays: z.array(z.iso.date()).optional(),
-			refreshFailed: z.boolean().optional(),
-			recentDailyCostMicros: z.number().nullable(),
-			workersAi: z
-				.object({
-					neurons: z.number().nonnegative().nullable(),
-					billedMicros: z.number().int().nonnegative(),
-					chargedCredits: z.number().int().nonnegative(),
-					expectedCredits: z.number().int().nonnegative().nullable(),
-				})
-				.nullable(),
 		})
 		.optional(),
 	limits: z.record(z.string(), RunnerPlanUsageSchema),

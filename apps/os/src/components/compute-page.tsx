@@ -21,7 +21,10 @@ import { RestrictedNotice } from "@/components/restricted-notice";
 import { UsageBudgets } from "@/components/usage-budgets";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
-import { agentUsageQueryOptions } from "@/lib/query-options/billing";
+import {
+	agentUsageQueryOptions,
+	cloudflareUsageQueryOptions,
+} from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const modes = ["Cost", "Tokens"] as const;
@@ -65,6 +68,14 @@ export function ComputePage({
 	const usage = useQuery({
 		...agentUsageQueryOptions(period),
 		enabled: canRead && activeSection !== "Budgets",
+	});
+	// Slower than the rest of the page, so only the tabs that show it ask.
+	const cloudflare = useQuery({
+		...cloudflareUsageQueryOptions(period),
+		enabled:
+			canRead &&
+			!agent &&
+			(activeSection === "Providers" || activeSection === "Limits"),
 	});
 	return (
 		<Tabs
@@ -170,12 +181,13 @@ export function ComputePage({
 					</TabsContent>
 				) : activeSection === "Limits" ? (
 					<TabsContent value="Limits">
-						<PlanLimits usage={usage.data} />
+						<PlanLimits usage={usage.data} cloudflare={cloudflare} />
 					</TabsContent>
 				) : (
 					<UsageMetrics
 						key={period}
 						usage={usage.data}
+						cloudflare={cloudflare}
 						mode={mode}
 						hourly={period === "24h"}
 						onSectionChange={setSection}

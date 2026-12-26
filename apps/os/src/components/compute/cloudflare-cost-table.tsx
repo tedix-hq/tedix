@@ -1,4 +1,4 @@
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
+import type { CloudflareUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { DataTable } from "@/components/kumo/data-table";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { TableCell, TableHead, TableRow } from "@/components/kumo/table";
@@ -6,11 +6,7 @@ import { ListEmpty } from "@/components/list-state";
 import { formatCount, formatPercent, formatUsdMicros } from "@/lib/format";
 import { groupBy } from "./data";
 
-export function CloudflareCostTable({
-	usage,
-}: {
-	usage: NonNullable<AgentUsage["cloudflare"]>;
-}) {
+export function CloudflareCostTable({ usage }: { usage: CloudflareUsage }) {
 	const products = Array.from(
 		groupBy(usage.rows, (row) => row.service),
 		([name, rows]) => ({

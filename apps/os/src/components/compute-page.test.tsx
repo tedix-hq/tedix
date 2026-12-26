@@ -1,11 +1,17 @@
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
-import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
+import type {
+	AgentUsage,
+	CloudflareUsage,
+} from "@tedix/api-contract/schemas/billing-agent-usage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
+import {
+	billingOverviewQueryOptions,
+	cloudflareUsageQueryOptions,
+} from "@/lib/query-options/billing";
 import { osQuery } from "@/lib/os-query-options";
 import { OsIdentityContext, type OsIdentity } from "@/lib/os-identity-context";
 import { handleLocalRpc } from "../../dev/local-fixtures";
@@ -93,7 +99,10 @@ const usage: AgentUsage = {
 	],
 };
 
-function renderUsage(providers: Partial<AgentUsage> = {}) {
+function renderUsage(
+	providers: Partial<AgentUsage> = {},
+	cloudflare: CloudflareUsage | null = null,
+) {
 	const client = new QueryClient();
 	authority.permissions = ["billing:read"];
 	client.setQueryData(
@@ -101,6 +110,9 @@ function renderUsage(providers: Partial<AgentUsage> = {}) {
 			.queryKey,
 		{ ...usage, ...providers },
 	);
+	client.setQueryData(cloudflareUsageQueryOptions("7d").queryKey, {
+		cloudflare,
+	});
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
 			<ComputePage />
@@ -321,8 +333,16 @@ describe("Usage costs", () => {
 	});
 
 	it("shows Bedrock ledger estimates without adding them to Cloudflare billed usage", () => {
-		const body = renderUsage({
-			cloudflare: {
+		const body = renderUsage(
+			{
+				bedrock: {
+					calls: 2,
+					tokens: 800,
+					estimatedCostUsd: 0.05,
+					unpricedCalls: 1,
+				},
+			},
+			{
 				rows: [
 					{ day: "2026-10-02", service: "Workers AI", costMicros: 10_000_000 },
 				],
@@ -330,13 +350,7 @@ describe("Usage costs", () => {
 				recentDailyCostMicros: null,
 				workersAi: null,
 			},
-			bedrock: {
-				calls: 2,
-				tokens: 800,
-				estimatedCostUsd: 0.05,
-				unpricedCalls: 1,
-			},
-		});
+		);
 		const bedrock = body.querySelector('[aria-label="aws-bedrock usage"]');
 		expect(body.querySelector('figure [aria-label*="Cloudflare"]')).toBeNull();
 		expect(

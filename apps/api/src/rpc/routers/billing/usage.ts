@@ -2,7 +2,9 @@
 
 import { listDailyCreditUsage } from "@tedix/db/queries/billing/dashboard";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
-import { readAgentUsage } from "../../../services/agent-usage";
+import { isPlatformPrincipal } from "@tedix/auth/types";
+import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
+import { agentUsageDays, readAgentUsage } from "../../../services/agent-usage";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
@@ -86,4 +88,32 @@ export const getAgentUsageContract = os.getAgentUsage
 			input,
 		);
 		return usage;
+	});
+
+/**
+ * A read of its own: Cloudflare's billing API can take 2 s, and only two tabs
+ * of the Usage page show these figures.
+ */
+export const getCloudflareUsageContract = os.getCloudflareUsage
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:read", "billing:read"))
+	.handler(async ({ context, input }) => {
+		if (
+			resolveBillingSettlementMode(context.env) !== "managed" ||
+			context.authType === "tedi" ||
+			!isPlatformPrincipal(context)
+		)
+			return { cloudflare: null };
+		const { readCloudflareUsageReport } =
+			await import("../../../lib/cloudflare-usage-report");
+		const now = Date.now();
+		return {
+			cloudflare: await readCloudflareUsageReport(context.env, {
+				from: new Date(
+					now - agentUsageDays[input.period] * DAY_MS,
+				).toISOString(),
+				to: new Date(now).toISOString(),
+			}),
+		};
 	});

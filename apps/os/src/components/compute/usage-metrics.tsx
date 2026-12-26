@@ -22,6 +22,7 @@ import {
 } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
 import { CloudflareCostTable } from "./cloudflare-cost-table";
+import { CloudflarePart, type CloudflareRead } from "./cloudflare-part";
 import { byModel, creditsName, MODEL_NOT_REPORTED } from "./data";
 import { ModelBreakdown } from "./model-breakdown";
 import { ProjectCosts } from "./project-costs";
@@ -32,6 +33,7 @@ import { UsageTable } from "./usage-table";
 
 export function UsageMetrics({
 	usage,
+	cloudflare,
 	mode,
 	hourly,
 	onSectionChange,
@@ -46,6 +48,7 @@ export function UsageMetrics({
 			cacheWriteUsd: number;
 		}[];
 	};
+	cloudflare: CloudflareRead;
 	mode: "Cost" | "Tokens";
 	hourly: boolean;
 	onSectionChange: (section: "Providers" | "Limits" | "Models") => void;
@@ -397,10 +400,17 @@ export function UsageMetrics({
 							</p>
 						</section>
 					)}
-					{usage.cloudflare && <CloudflareCostTable usage={usage.cloudflare} />}
-					{!usage.bedrock && !usage.cloudflare && (
-						<p className="text-kumo-subtle">No provider data in this period.</p>
-					)}
+					<CloudflarePart read={cloudflare}>
+						{(bill) => <CloudflareCostTable usage={bill} />}
+					</CloudflarePart>
+					{!usage.bedrock &&
+						!cloudflare.data?.cloudflare &&
+						!cloudflare.isLoading &&
+						!cloudflare.isError && (
+							<p className="text-kumo-subtle">
+								No provider data in this period.
+							</p>
+						)}
 				</div>
 			</TabsContent>
 			<Sheet open={showDetail} onOpenChange={setShowDetail}>

@@ -36,6 +36,7 @@ import {
 	AgentUsagePeriodSchema,
 	AgentUsageSchema,
 	AgentUsageUnpricedCursorSchema,
+	CloudflareUsageSchema,
 } from "../schemas/billing-agent-usage";
 import { UsageLimitsSchema } from "../schemas/billing-usage-limits";
 import {
@@ -332,6 +333,18 @@ export const billingContract = oc
 				}),
 			)
 			.output(AgentUsageSchema),
+
+		getCloudflareUsage: oc
+			.route({
+				method: "GET",
+				path: "/cloudflare-usage",
+				summary: "Get what Cloudflare billed Tedix",
+				description:
+					'Platform operators: return the Cloudflare part of the Usage page for period "24h", "7d", "30d" or "90d": billed cost per day and product, startup credits left, and Workers AI cost against the Tedix credits charged. cloudflare is null for everyone else. Tedis are refused, because other people can read their answers: link Usage (/usage) instead.',
+				mcp: { audience: "platform" },
+			})
+			.input(z.object({ period: AgentUsagePeriodSchema }))
+			.output(CloudflareUsageSchema),
 
 		getUsageLimits: oc
 			.route({

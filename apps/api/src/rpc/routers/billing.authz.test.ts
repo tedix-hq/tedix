@@ -428,6 +428,7 @@ describe("billing figures never go to an answer other people can read", () => {
 		["getOverview", (c) => c.getOverview()],
 		["getDailyUsage", (c) => c.getDailyUsage({ window: "month" })],
 		["getAgentUsage", (c) => c.getAgentUsage({ period: "7d" })],
+		["getCloudflareUsage", (c) => c.getCloudflareUsage({ period: "7d" })],
 		["getUsageLimits", (c) => c.getUsageLimits()],
 		["listUsageResets", (c) => c.listUsageResets()],
 		["listInvoices", (c) => c.listInvoices({})],
@@ -1276,11 +1277,11 @@ describe("Cloudflare account costs require platform authority", () => {
 			workersAi: null,
 		};
 		cloudflareUsageReport.mockResolvedValue(report);
-		const tenantUsage = await client({
-			...context(["billing:read"], true),
-			db,
-		}).getAgentUsage({ period: "24h" });
-		expect(tenantUsage.cloudflare).toBeUndefined();
+		const tenant = client({ ...context(["billing:read"], true), db });
+		const tenantUsage = await tenant.getAgentUsage({ period: "24h" });
+		await expect(tenant.getCloudflareUsage({ period: "24h" })).resolves.toEqual(
+			{ cloudflare: null },
+		);
 		expect(cloudflareUsageReport).not.toHaveBeenCalled();
 		expect(bedrock).toHaveBeenCalledWith(
 			expect.anything(),
@@ -1317,19 +1318,19 @@ describe("Cloudflare account costs require platform authority", () => {
 
 		const platform = client({ ...platformHuman(["billing:read"]), db });
 		await expect(
-			platform.getAgentUsage({ period: "7d" }),
-		).resolves.toMatchObject({ cloudflare: report });
+			platform.getCloudflareUsage({ period: "7d" }),
+		).resolves.toEqual({ cloudflare: report });
 		expect(cloudflareUsageReport).toHaveBeenCalledTimes(1);
 
 		// A stalled side read is dropped, not left to time out the MCP call.
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		try {
-			cloudflareUsageReport.mockReturnValueOnce(new Promise(() => {}));
+			bedrock.mockReturnValueOnce(new Promise(() => {}));
 			const stalled = platform.getAgentUsage({ period: "7d" });
 			await vi.advanceTimersByTimeAsync(6_000);
 			const usage = await stalled;
-			expect(usage.cloudflare).toBeUndefined();
-			expect(usage.bedrock).toMatchObject({ calls: 2 });
+			expect(usage.bedrock).toBeUndefined();
+			expect(usage.vertexImages).toHaveLength(2);
 		} finally {
 			vi.useRealTimers();
 		}
