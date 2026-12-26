@@ -209,9 +209,12 @@ export const learn = authed.learn
 						context.db,
 						{ organizationId: orgId },
 						topicKey,
-						{
-							memoryScope,
-						},
+						// A new fact replaces only its own owner's earlier version. Tedis
+						// share topic keys such as `entity:tool:<name>` for observations
+						// that have nothing to do with each other.
+						memoryScope === "org"
+							? { memoryScope }
+							: { memoryScope, tediId: factTediId },
 					)
 				: [],
 		]);

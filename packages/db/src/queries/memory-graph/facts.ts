@@ -81,7 +81,8 @@ export async function findCurrentFactsByTopicKey(
 	db: DbClient,
 	tenantScope: TenantScope,
 	topicKey: string,
-	options?: { memoryScope?: MemoryScope },
+	/** `tediId` keeps only facts that tedi owns; null keeps facts without one. */
+	options?: { memoryScope?: MemoryScope; tediId?: string | null },
 ): Promise<MemoryFact[]> {
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
@@ -92,6 +93,13 @@ export async function findCurrentFactsByTopicKey(
 	];
 	if (options?.memoryScope) {
 		conditions.push(eq(memoryFacts.memoryScope, options.memoryScope));
+	}
+	if (options?.tediId !== undefined) {
+		conditions.push(
+			options.tediId === null
+				? isNull(memoryFacts.tediId)
+				: eq(memoryFacts.tediId, options.tediId),
+		);
 	}
 	return db
 		.select()

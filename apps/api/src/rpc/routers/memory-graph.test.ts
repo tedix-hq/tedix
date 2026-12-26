@@ -733,6 +733,68 @@ it("rejects foreign and missing learn targets without saving a fact", async () =
 	}
 });
 
+it("replaces only the same tedi's earlier note on a shared topic key", async () => {
+	const sqlite = await migratedCoreFixture();
+
+	installOrganizationLogFixture();
+	const organizationId = "00000000-0000-4000-8000-000000000505";
+	const db = sqlite.db;
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "first-tedi");
+	await seedCoreTedi(db, organizationId, "second-tedi");
+	const client = createRouterClient(learn, {
+		context: {
+			db,
+			organizationId,
+			authType: "user",
+			userId: "operator",
+			user: { sub: "operator", permissions: ["tedis:update"] },
+			headers: new Headers(),
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+		} as BaseContext,
+	});
+	const note = (tediId: string, content: string) =>
+		client({
+			tediId,
+			content,
+			domain: "tools",
+			factType: "technical",
+			memoryScope: "graph",
+			topicKey: "entity:tool:read_file",
+		});
+	const first = await note("first-tedi", "read_file returned an empty body.");
+	const second = await note("second-tedi", "read_file needs a full path.");
+	expect(second.edges).toEqual([]);
+	expect(second.invalidated).toBeUndefined();
+
+	const newer = await note("first-tedi", "read_file now returns the body.");
+	expect(newer.invalidated?.map(({ factId }) => factId)).toEqual([
+		first.fact.id,
+	]);
+	const edges = await db.select().from(memoryEdges);
+	expect(
+		edges.map(({ sourceFactId, targetFactId, relationType }) => ({
+			sourceFactId,
+			targetFactId,
+			relationType,
+		})),
+	).toEqual([
+		{
+			sourceFactId: newer.fact.id,
+			targetFactId: first.fact.id,
+			relationType: "supersedes",
+		},
+	]);
+	const untouched = await db.query.memoryFacts.findFirst({
+		where: { id: second.fact.id, organizationId },
+	});
+	expect(untouched).toMatchObject({
+		validTo: null,
+		reviewStatus: "evidence_only",
+	});
+});
+
 it("records procedure fact lifecycles with matching revisions and preserves fact defaults", async () => {
 	const sqlite = await migratedCoreFixture();
 
