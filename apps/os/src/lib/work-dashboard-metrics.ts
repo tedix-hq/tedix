@@ -193,7 +193,7 @@ const SIGNAL_LABEL: Partial<
 	dependencies_blocked: "Blocked by other Work",
 	latest_attempt_failed: "Last try failed",
 	latest_attempt_expired: "Last try ran out of time",
-	attempt_lease_elapsed: "Runner stopped reporting",
+	attempt_lease_elapsed: "Agent stopped reporting",
 	dispatch_held: "Deferred",
 };
 const STUCK_MAP_SIGNALS = new Set<WorkMapSignalKind>([

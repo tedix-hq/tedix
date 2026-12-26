@@ -50,7 +50,7 @@ export function WorkHandInSendBack({
 				open={open}
 				onOpenChange={setOpen}
 				title="Send this Work back?"
-				description="Your reason will be saved in Work activity and shared with the runner."
+				description="Your reason will be saved in Work activity and shared with the agent."
 				confirmLabel="Send back"
 				pendingLabel="Sending back…"
 				isPending={sendBack.isPending}
@@ -60,7 +60,7 @@ export function WorkHandInSendBack({
 			>
 				<Textarea
 					aria-label="Reason for sending back"
-					placeholder="What should the runner change?"
+					placeholder="What should the agent change?"
 					value={reason}
 					maxLength={4000}
 					disabled={sendBack.isPending}

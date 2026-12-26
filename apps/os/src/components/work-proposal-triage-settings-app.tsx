@@ -144,7 +144,7 @@ export function WorkProposalTriageSettingsApp({
 		<SettingsSection
 			aria-label="Work proposal triage"
 			heading="Work proposal triage"
-			description="Tedix reviews proposals and accepts eligible work for runners. High and critical risk proposals go to the owner for a decision."
+			description="Tedix reviews proposals and accepts eligible work for agents. High and critical risk proposals go to the owner for a decision."
 		>
 			{organization.isPending ? (
 				<SettingsFormSkeleton />

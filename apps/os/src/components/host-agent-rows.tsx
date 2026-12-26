@@ -79,7 +79,7 @@ export function machineRows(
 				events.push({
 					id: `restart:${id}:${report.lane}:${stamp}`,
 					at: stamp,
-					label: "Runner restarted",
+					label: "Agent restarted",
 					description: `${report.executor} on ${name}`,
 				});
 			}
@@ -116,8 +116,8 @@ export function machineRows(
 				</Tooltip>,
 				name,
 				lanes.length
-					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
-					: "No runner has reported recently",
+					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} agents running`
+					: "No agent has reported recently",
 				cliVersion,
 				<time dateTime={lastReport}>{absoluteTime(lastReport)}</time>,
 				writeEnabled == null ? null : writeEnabled ? "On" : "Off",

@@ -458,9 +458,9 @@ export function AgentRunCardView({
 							? currentReceipt?.appliedAt
 								? "Message applied"
 								: currentReceipt?.deliveredAt
-									? "Delivered to the runner"
+									? "Delivered to the agent"
 									: live
-										? "Message sent · waiting for the runner"
+										? "Message sent · waiting for the agent"
 										: "Message sent · application unconfirmed"
 							: null}
 				</div>
@@ -526,7 +526,7 @@ export function AgentRunCardView({
 						/>
 						<Text role="caption" tone="secondary">
 							{composing.interrupt
-								? "Ask the runner to interrupt its current turn and apply this message."
+								? "Ask the agent to interrupt its current turn and apply this message."
 								: "The agent can apply the message after its current turn."}
 						</Text>
 						{sendError ? (

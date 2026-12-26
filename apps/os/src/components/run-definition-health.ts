@@ -37,14 +37,14 @@ const DEFINITION_DRIFT_LABELS: Record<
 	unexecuted_revision: "The current version has not run yet",
 	unknown_revision: "Version not recorded for the latest run",
 	revision_mismatch: "Latest run used a newer version than the saved one",
-	missing_execution_surface: "The runner is unavailable",
+	missing_execution_surface: "No agent can run it right now",
 	not_applicable: "Does not apply",
 };
 
 const DEFINITION_NOTE_LABELS: Record<string, string> = {
 	lifecycle_not_expected_to_run:
 		"This skill is paused or archived, so it is not expected to run.",
-	execution_surface_unavailable: "The runner for this skill is unavailable.",
+	execution_surface_unavailable: "No agent can run this skill right now.",
 	lifecycle_requires_operator_review:
 		"This skill is a draft or out of date and needs your review.",
 	no_durable_run_evidence: "No finished run has been recorded yet.",

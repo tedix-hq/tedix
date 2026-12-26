@@ -283,7 +283,7 @@ export function resolveProviderSummaries(
 		}
 
 		let connected: boolean | null = null;
-		let statusLabel = "No live runner";
+		let statusLabel = "No computer online";
 		let statusTone: ProviderSummary["statusTone"] = "secondary";
 
 		if (desc.id === "tedi") {
@@ -320,7 +320,7 @@ export function resolveProviderSummaries(
 			statusTone = "secondary";
 		} else if (freshRunnerCount === 0) {
 			connected = null;
-			statusLabel = "No runner online";
+			statusLabel = "No computer online";
 			statusTone = "secondary";
 		} else {
 			connected = false;

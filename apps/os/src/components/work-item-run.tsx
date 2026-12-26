@@ -167,7 +167,7 @@ function workRunResultText(raw: string): string {
 		.trim()
 		.replace(/^Result:\s*/, "")
 		.replace(/^Failed:\s*"keys":\s*\[\s*/, "");
-	if (missingReason && prose) return `Runner report:\n${prose}`;
+	if (missingReason && prose) return `Agent report:\n${prose}`;
 	if (boundary < 0) return missingReason ? MISSING_FAILURE_REASON : raw;
 	if (prose) return prose;
 	// Decode complete characters even when storage cut the final JSON string.
@@ -180,7 +180,7 @@ function workRunResultText(raw: string): string {
 	const outcome = field("outcome") ?? field("verificationOutcome");
 	const detail = field("remaining") ?? field("unverified") ?? field("reason");
 	if (missingReason)
-		return detail ? `Runner report:\n${detail}` : MISSING_FAILURE_REASON;
+		return detail ? `Agent report:\n${detail}` : MISSING_FAILURE_REASON;
 	return [
 		outcome
 			? `Agent-reported result: ${outcome.replaceAll("_", " ")}.`
@@ -242,9 +242,9 @@ function followUpStatus(message: WorkAttemptMessage, live: boolean) {
 	if (message.appliedAt) return "Applied";
 	if (!live)
 		return message.deliveredAt
-			? "Delivered to the runner. The run ended before applying it."
+			? "Delivered to the agent. The run ended before applying it."
 			: "Not applied: the run ended first";
-	if (message.deliveredAt) return "Delivered to the runner";
+	if (message.deliveredAt) return "Delivered to the agent";
 	return message.interrupt
 		? "Queued to interrupt the current step"
 		: "Waiting to be delivered";
@@ -285,7 +285,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 		const ended =
 			step.kind === "finished" && step.text.match(/^Agent run ended: (\S+)$/);
 		const text = ended
-			? `The runner reported ${ended[1]}. See the run header for the final outcome.`
+			? `The agent reported ${ended[1]}. See the run header for the final outcome.`
 			: workRunResultText(step.text);
 		return (
 			<li
@@ -380,7 +380,7 @@ export function WorkRunStopConfirm({
 			title={target ? `Stop ${target.title}?` : "Stop this run?"}
 			description={
 				target
-					? `Ask the runner to stop run ${target.attemptId.slice(0, 8)}. Saved work stays. The task status will update when the run ends.`
+					? `Ask the agent to stop run ${target.attemptId.slice(0, 8)}. Saved work stays. The task status will update when the run ends.`
 					: "The agent stops working on this task and the run is recorded as cancelled. Work it has already saved stays."
 			}
 			confirmLabel="Stop run"

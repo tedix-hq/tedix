@@ -170,13 +170,13 @@ export function formatSkipDetail(
 			.trim();
 	}
 	return detail
-		.replace(/Recheck at <time>/gi, "Recheck time not reported by runner")
+		.replace(/Recheck at <time>/gi, "Recheck time not reported")
 		.replace(
 			/Waits for its start date,\s*<time>/gi,
-			"Waits for its start date (time not reported by runner)",
+			"Waits for its start date (time not reported)",
 		)
-		.replace(/\buntil\s+<time>/gi, "until reset (time not reported by runner)")
-		.replace(/<time>/g, "time not reported by runner")
+		.replace(/\buntil\s+<time>/gi, "until reset (time not reported)")
+		.replace(/<time>/g, "time not reported")
 		.replace(/\s{2,}/g, " ")
 		.trim();
 }

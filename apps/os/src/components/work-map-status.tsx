@@ -41,16 +41,16 @@ export function WorkMapLanes({
 }) {
 	return (
 		<section aria-labelledby="work-map-lanes" className="grid gap-2">
-			<SectionTitle id="work-map-lanes">Runners and host agent</SectionTitle>
+			<SectionTitle id="work-map-lanes">Agents and computers</SectionTitle>
 			{lanes.length === 0 ? (
-				<Text tone="secondary">No runner has reported yet.</Text>
+				<Text tone="secondary">No agent has reported yet.</Text>
 			) : (
 				<ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
 					{lanes.map((lane) => (
 						<Surface key={lane.id} render={<li />} className="grid gap-1 p-3">
 							<div className="flex flex-wrap items-center gap-2">
 								<Badge variant={LANE_VARIANT[lane.state]}>
-									{lane.kind === "supervisor" ? "Host agent" : "Runner"}{" "}
+									{lane.kind === "supervisor" ? "Computer" : "Agent"}{" "}
 									{LANE_LABEL[lane.state].toLowerCase()}
 								</Badge>
 								<Text weight="medium">

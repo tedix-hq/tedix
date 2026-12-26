@@ -68,7 +68,7 @@ export function ConnectedRunners() {
 		);
 	const columns: TableColumn<Row>[] = [
 		{
-			header: "Runner",
+			header: "Agent",
 			accessor: (row) => (
 				<Text as="span" weight="medium" className="break-words">
 					{row.name}
@@ -94,29 +94,29 @@ export function ConnectedRunners() {
 	const label = (row: Row) => `Actions for ${row.name} on ${row.machine}`;
 	return (
 		<SettingsSection
-			heading="Runners"
-			description="Runners on your computers that pick up Work for this organization."
-			aria-label="Runners"
+			heading="Agents on your computers"
+			description="Agents on your computers that pick up Work for this organization."
+			aria-label="Agents on your computers"
 		>
 			<DataTable
 				data={rows}
 				columns={columns}
 				rowKey={(row) => row.id}
-				scrollLabel="Runners"
+				scrollLabel="Agents on your computers"
 				isLoading={health.isPending}
 				loadingRows={2}
 				error={
 					health.error
-						? errorMessage(health.error, "Runners could not be loaded.")
+						? errorMessage(health.error, "Agents could not be loaded.")
 						: null
 				}
-				errorTitle="Runners could not be loaded"
+				errorTitle="Agents could not be loaded"
 				onRetry={() => void health.refetch()}
-				emptyTitle="No runners yet"
+				emptyTitle="No agents on your computers yet"
 				emptyMessage="Set up the Tedix app on a computer so its agents can pick up Work."
 				rowActions={() => <RunnerMenu />}
 				rowActionsLabel={label}
-				collectionLabel="Runners"
+				collectionLabel="Agents"
 				collectionItem={(row) => (
 					<li className="flex min-w-0 items-start gap-3 py-3 ps-4 pe-2">
 						<span className="grid min-w-0 flex-1 gap-1">

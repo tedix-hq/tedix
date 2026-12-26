@@ -166,7 +166,7 @@ describe("AgentRunCardView", () => {
 			/>
 		);
 		await rerender(receipt(null));
-		expect(host.textContent).toContain("Delivered to the runner");
+		expect(host.textContent).toContain("Delivered to the agent");
 		expect(host.textContent).not.toContain("Message applied");
 		expect(host.textContent).not.toMatch(/Follow up|Interrupt|Stop run/);
 		await rerender(receipt(deliveredAt));

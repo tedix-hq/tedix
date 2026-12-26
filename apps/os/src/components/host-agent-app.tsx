@@ -257,8 +257,8 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 						title="Machines"
 						columns={[
 							"Status",
-							"Machine",
-							"Runners",
+							"Computer",
+							"Agents",
 							"CLI version",
 							"Last report",
 							"Write tools",
@@ -273,7 +273,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 						title="Providers"
 						columns={[
 							"Provider",
-							"Machine",
+							"Computer",
 							"Quota left",
 							"Reset",
 							"Status",
@@ -290,7 +290,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 				columns={[
 					"Status",
 					"Work",
-					"Machine",
+					"Computer",
 					"Elapsed",
 					"Provider",
 					"Model",

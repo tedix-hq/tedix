@@ -115,7 +115,7 @@ function RunnerRow({
 					<Text as="p" role="label" tone="error" className="m-0">
 						{errorMessage(
 							unlink.error,
-							"The runner could not be unlinked. Try again.",
+							"The agent could not be unlinked. Try again.",
 						)}
 					</Text>
 				)}

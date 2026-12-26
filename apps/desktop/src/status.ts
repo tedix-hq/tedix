@@ -372,9 +372,9 @@ export function summary(status: Status): string {
 	const enabled = status.runners.filter((runner) => runner.enabled);
 	const running = enabled.filter((runner) => runner.running).length;
 	return [
-		`${running} of ${enabled.length} runners running`,
+		`${running} of ${enabled.length} apps ready for work`,
 		`${status.activeRuns} active ${status.activeRuns === 1 ? "run" : "runs"}`,
-		`machine tools ${status.machineToolsPaused ? "paused" : status.machineToolsUp ? "running" : "not running"}`,
+		`remote requests ${status.machineToolsPaused ? "paused" : status.machineToolsUp ? "on" : "off"}`,
 		`CLI ${status.cliVersion}`,
 	]
 		.filter(Boolean)

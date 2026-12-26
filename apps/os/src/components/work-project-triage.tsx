@@ -69,7 +69,7 @@ export function WorkProjectTriage({
 				description={
 					hasGrant
 						? "This will remove the current holder’s permission to triage routine proposals for this project."
-						: "The lead can file and accept routine proposals for this project, send them to an eligible local runner, and close confirmed duplicates. Existing ownership and sensitive proposals remain protected."
+						: "The lead can file and accept routine proposals for this project, send them to an available agent on a linked computer, and close confirmed duplicates. Existing ownership and sensitive proposals remain protected."
 				}
 				confirmLabel={label}
 				pendingLabel="Saving…"

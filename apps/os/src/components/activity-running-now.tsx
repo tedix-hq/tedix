@@ -192,7 +192,7 @@ export function ActivityRunningNow({
 							)}
 							{healthFailed && (
 								<WorkReadFailure
-									title="Runner health unavailable"
+									title="Computer status unavailable"
 									error={health.error ?? health.failureReason}
 									onRetry={() => health.refetch()}
 									retrying={health.isFetching}
@@ -223,7 +223,7 @@ function RunnerProblems({
 	if (!notRunning.length && !supervisorSilent && !silentSince) return null;
 	return (
 		<div
-			aria-label="Runner problems"
+			aria-label="Computer problems"
 			className="flex flex-wrap items-center gap-1.5"
 		>
 			{notRunning.map((runner) => (
@@ -236,7 +236,7 @@ function RunnerProblems({
 			)}
 			{silentSince && (
 				<Badge variant="warning">
-					No runner report since{" "}
+					No computer report since{" "}
 					<time dateTime={silentSince} title={absoluteTime(silentSince)}>
 						{relativeTime(silentSince, now)}
 					</time>

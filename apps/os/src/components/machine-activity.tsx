@@ -45,7 +45,7 @@ const KIND: Record<MachineActionKind, { label: string; icon: Icon }> = {
 	commit: { label: "Commit", icon: GitCommit },
 	ci: { label: "CI", icon: ListChecks },
 	ci_log: { label: "CI log", icon: ListChecks },
-	runner: { label: "Runner", icon: Robot },
+	runner: { label: "Agent status", icon: Robot },
 	edit: { label: "Edit", icon: PencilSimple },
 	write: { label: "Write", icon: PencilSimple },
 	command: { label: "Command", icon: Terminal },

@@ -293,7 +293,7 @@ const PHRASES: Record<MachineActionKind, (count: number) => string> = {
 	ci: (n) => (n === 1 ? "checked CI" : `checked CI ${n} times`),
 	ci_log: (n) => `read ${n} CI log${n === 1 ? "" : "s"}`,
 	runner: (n) =>
-		n === 1 ? "checked the runners" : `checked the runners ${n} times`,
+		n === 1 ? "checked the agents" : `checked the agents ${n} times`,
 	edit: (n) => `edited ${n} file${n === 1 ? "" : "s"}`,
 	write: (n) => `wrote ${n} file${n === 1 ? "" : "s"}`,
 	command: (n) => `ran ${n} command${n === 1 ? "" : "s"}`,
