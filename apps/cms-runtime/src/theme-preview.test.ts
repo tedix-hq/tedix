@@ -351,6 +351,48 @@ describe("private built theme preview", () => {
 		expect(response.headers.get("Set-Cookie")).toBeNull();
 		expect(asset.headers.get("Content-Type")).toBe("application/javascript");
 	});
+	test("keeps resized picture addresses built by scripts in the preview", async () => {
+		const { candidate, objects, env, url } = fixture();
+		const previewUrl = await url();
+		const script =
+			"const resized=(e,t)=>`/_image?href=${encodeURIComponent(e)}&w=${t}&h=${t}&f=webp`;" +
+			'const keep=["https://cdn.test/_image?href=a","/_images?href=a"];';
+		objects.set(candidate.r2Prefix + "static/assets.js", script);
+		const render = vi.fn(
+			async (_candidate: CmsThemeCandidate, _org: OrgInfo, request: Request) =>
+				new URL(request.url).pathname === "/_image"
+					? new Response("candidate picture", {
+							headers: { "Content-Type": "image/webp" },
+						})
+					: new Response("<script>" + script + "</script>", {
+							headers: { "Content-Type": "text/html" },
+						}),
+		);
+		for (const path of ["_astro/assets.js", ""]) {
+			const response = await serveThemePreview(
+				new Request(previewUrl + path),
+				env,
+				render,
+			);
+			const text = await response.text();
+			expect(text).toContain(
+				"`" + previewUrl + "_image?href=${encodeURIComponent(e)}&w=${t}",
+			);
+			expect(text).toContain('"https://cdn.test/_image?href=a"');
+			expect(text).toContain('"/_images?href=a"');
+		}
+		const query = "?href=%2Fpreview-only.png&w=128&h=128&f=webp";
+		const picture = await serveThemePreview(
+			new Request(previewUrl + "_image" + query),
+			env,
+			render,
+		);
+		expect(await picture.text()).toBe("candidate picture");
+		expect(picture.headers.get("Cache-Control")).toBe("private, no-store");
+		expect(render.mock.lastCall![2].url).toBe(
+			"https://acme.test/_image" + query,
+		);
+	});
 	test("keeps Vite dependency preloads private after the helper adds its slash", async () => {
 		const { candidate, objects, env, url } = fixture();
 		const previewUrl = await url();

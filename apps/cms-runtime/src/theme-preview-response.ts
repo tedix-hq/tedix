@@ -139,7 +139,7 @@ export async function serveThemePreview(
 			const rewriteAssetLiterals = (text: string) =>
 				text
 					.replace(
-						/(["'`]|\burl\(\s*)(\/(?:_astro|images)\/)/g,
+						/(["'`]|\burl\(\s*)(\/(?:_astro\/|images\/|_image\?))/g,
 						(_match, prefix: string, path: string) =>
 							`${prefix}${url.origin}${base}${path}`,
 					)
