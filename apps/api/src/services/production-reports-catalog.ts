@@ -228,7 +228,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_column_fix_preflight: {
 		title: "Rows waiting for an approved data fix",
 		description:
-			"For Work f77380ae and 01bc41ce: non-UUID user ids and CMS custom domains without a claim. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with. Counts only.",
+			"For Work f77380ae, 01bc41ce and 8e283d0e: non-UUID user ids, CMS custom domains without a claim, and Work acceptance contracts by stored JSON type. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

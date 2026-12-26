@@ -1,5 +1,4 @@
 import {
-	tediApprovalRequests,
 	tedis,
 	organizations,
 	organizationMembers,
@@ -14,7 +13,6 @@ import { buildNamespaceGroups } from "../../../../mcp/src/mcp/codemode-namespace
 import { ToolHandler } from "../../../../mcp/src/mcp/handler";
 import { IdenticalFailureBudget } from "../../../../../packages/tedi-codemode-core/src/failure-budget";
 import { canonicalDigest } from "../../lib/blueprint-digest";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveHumanPolicyReplay } from "../../../../mcp/src/mcp/tenant-human-replay";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
@@ -582,49 +580,6 @@ describe("owner policy against migrated Postgres", () => {
 				})
 			).candidate!;
 			expect(ask.effect?.disposition).toBe("ask");
-			const policyBinding = {
-				descriptor: ask.descriptor,
-				descriptorDigest: ask.descriptorDigest,
-				revisionId: ask.revisionId,
-				ruleDigest: ask.ruleDigest,
-			};
-			const target = {
-				transport: "mcp",
-				endpoint: null,
-				mcpToolName: "write",
-				mcpServerUrl: "https://fictional.example.invalid/mcp",
-				providerId: "fictional-provider",
-				configHash: await sha256Hex(JSON.stringify(mounted!.tool.config ?? {})),
-				tenantPolicyBinding: policyBinding,
-			};
-			const approvalId = "00000000-0000-4000-8000-000000000003";
-			const fingerprint = await canonicalDigest({
-				organizationId: "10000000-0000-4000-8000-000000000001",
-				userId: "owner",
-				appSlug: "sample",
-				toolId: mounted!.tool.toolId,
-				target,
-				args: reviewArgs,
-			});
-			await db.insert(tediApprovalRequests).values({
-				id: approvalId,
-				tediId: "fictional-tedi",
-				orgId: "10000000-0000-4000-8000-000000000001",
-				actionType: "mcp.tool_call",
-				description: "Reviewed fictional action",
-				status: "approved",
-				createdAt: "2026-01-01T00:00:00.000Z",
-				expiresAt: "2999-01-01T00:00:00.000Z",
-				resolvedBy: "user:owner",
-				payload: {
-					kind: "mcp_tool_call",
-					initiatedByUserId: "owner",
-					fingerprint,
-					toolId: mounted!.tool.toolId,
-					target,
-					args: reviewArgs,
-				},
-			});
 			const replayAgent = {
 				...agent,
 				apiClient: {
@@ -647,6 +602,43 @@ describe("owner policy against migrated Postgres", () => {
 					scopes: ["connections.execute"],
 				},
 			};
+			// The gateway parks the call itself, so the stored request always has
+			// the shape a real one has.
+			await expect(
+				buildNamespaceGroups(
+					{
+						...agent,
+						callerIdentity: {
+							...agent.callerIdentity,
+							ownerHostSessionId: "00000000-0000-4000-8000-000000000005",
+						},
+					} as never,
+					undefined,
+					{
+						...refs,
+						rpcCallCount: 0,
+						sideEffectQueue: Promise.resolve(),
+						failureBudget: new IdenticalFailureBudget(),
+						toolReceipts: [],
+						returnedOpaqueByNamespace: new Map(),
+					},
+					new Set(),
+				).get("sample")!.fns.write!(reviewArgs),
+			).rejects.toThrow("Human approval required");
+			expect(provider.writes).toBe(2);
+			const {
+				rows: [parked],
+			} = await engine.query<{ id: string; binding: unknown }>(
+				"UPDATE tedi_approval_requests SET status = 'approved', resolved_by = 'user:owner' WHERE org_id = $1 AND status = 'pending' AND payload->>'kind' = 'mcp_tool_call' RETURNING id, payload #> '{target,tenantPolicyBinding}' AS binding",
+				["10000000-0000-4000-8000-000000000001"],
+			);
+			expect(parked?.binding).toEqual({
+				descriptor: ask.descriptor,
+				descriptorDigest: ask.descriptorDigest,
+				revisionId: ask.revisionId,
+				ruleDigest: ask.ruleDigest,
+			});
+			const approvalId = parked!.id;
 			await expect(
 				resolveHumanPolicyReplay(
 					replayAgent as never,

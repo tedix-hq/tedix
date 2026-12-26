@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
 	recall: vi.fn(),
 }));
 vi.mock("./memory-hybrid-recall", () => ({ recallMemoryFacts: mocks.recall }));
+vi.mock("@tedix/db/queries/rationale-records/list", () => ({
+	findRationaleRecordsForQuestion: async () => [],
+}));
 vi.mock("../lib/traced-ai", async () => ({
 	tracedAi: { generateObject: (await import("ai")).generateObject },
 	objectSpanTelemetry: () => ({ functionId: "cms.editor_proposal" }),
@@ -353,12 +356,12 @@ it("answers Brain questions with citations on the organization's own gateway", a
 	gateway.mockResolvedValueOnce(
 		gatewayResponse({
 			answer: "Validate in staging.",
-			factIds: [brainFact.id],
+			sourceIds: [brainFact.id],
 		}),
 	);
 	await expect(askBrain()).resolves.toEqual({
 		answer: "Validate in staging.",
-		citations: [{ factId: brainFact.id, excerpt: brainFact.content }],
+		citations: [{ kind: "fact", id: brainFact.id, excerpt: brainFact.content }],
 	});
 	expect(workers).not.toHaveBeenCalled();
 });

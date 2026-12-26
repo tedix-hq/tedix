@@ -3,9 +3,17 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { ask } from "./memory-graph/ask";
 
-const { generateAdmittedObject, recallMemoryFacts } = vi.hoisted(() => ({
+const {
+	findRationaleRecordsForQuestion,
+	generateAdmittedObject,
+	recallMemoryFacts,
+} = vi.hoisted(() => ({
+	findRationaleRecordsForQuestion: vi.fn(),
 	generateAdmittedObject: vi.fn(),
 	recallMemoryFacts: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/rationale-records/list", () => ({
+	findRationaleRecordsForQuestion,
 }));
 vi.mock("../../services/memory-hybrid-recall", () => ({ recallMemoryFacts }));
 vi.mock("../../services/structured-inference", () => ({
@@ -30,6 +38,12 @@ const fact = {
 	id: "fact-staging",
 	content: "Use staging to validate releases.",
 };
+const decision = {
+	id: "decision-staging",
+	action: "Validate every change in staging first",
+	rationale: "Production has no test accounts.",
+	createdAt: "2026-12-01T00:00:00.000Z",
+};
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -37,19 +51,23 @@ beforeEach(() => {
 		{ fact },
 		{ fact: { id: "fact-unused", content: "Update the release notes." } },
 	]);
+	findRationaleRecordsForQuestion.mockResolvedValue([decision]);
 });
 
-it("returns the answer with only cited facts from the caller's organization recall", async () => {
+it("returns the answer with only cited facts and decisions from the caller's organization", async () => {
 	const answer = "Validate the change in staging.";
 	generateAdmittedObject.mockResolvedValue({
-		object: { answer, factIds: [fact.id] },
+		object: { answer, sourceIds: [fact.id, decision.id] },
 		modelRef: "workers-ai/test",
 	});
 	const client = createRouterClient(ask, { context });
 
 	await expect(client({ question: `  ${question}  ` })).resolves.toEqual({
 		answer,
-		citations: [{ factId: fact.id, excerpt: fact.content }],
+		citations: [
+			{ kind: "decision", id: decision.id, excerpt: decision.action },
+			{ kind: "fact", id: fact.id, excerpt: fact.content },
+		],
 	});
 	expect(recallMemoryFacts).toHaveBeenCalledWith(
 		context.db,
@@ -59,6 +77,10 @@ it("returns the answer with only cited facts from the caller's organization reca
 		}),
 	);
 	expect(recallMemoryFacts.mock.calls[0]?.[1]).not.toHaveProperty("tediId");
+	expect(findRationaleRecordsForQuestion).toHaveBeenCalledWith(
+		context.db,
+		expect.objectContaining({ orgId: context.organizationId, question }),
+	);
 });
 
 it("is unavailable, not guessed, when Providers admits no model", async () => {
@@ -83,9 +105,9 @@ it("says that the credits are used up instead of asking to try again", async () 
 	});
 });
 
-it("rejects a model answer that cites an ID outside the recalled facts", async () => {
+it("rejects a model answer that cites an ID outside the supplied sources", async () => {
 	generateAdmittedObject.mockResolvedValue({
-		object: { answer: "Use staging.", factIds: [fact.id, "not-recalled"] },
+		object: { answer: "Use staging.", sourceIds: [fact.id, "not-recalled"] },
 		modelRef: "workers-ai/test",
 	});
 	const client = createRouterClient(ask, { context });
@@ -103,5 +125,6 @@ it("requires memory read permission before retrieving facts or asking the model"
 		code: "FORBIDDEN",
 	});
 	expect(recallMemoryFacts).not.toHaveBeenCalled();
+	expect(findRationaleRecordsForQuestion).not.toHaveBeenCalled();
 	expect(generateAdmittedObject).not.toHaveBeenCalled();
 });
