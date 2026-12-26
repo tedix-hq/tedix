@@ -295,7 +295,11 @@ async function recall(
 	userText = "Find scoped remembered workflow evidence",
 	homeWorkOrder = false,
 ) {
-	const calls: { query: string; recordAccess: boolean | undefined }[] = [];
+	const calls: {
+		query: string;
+		recordAccess: boolean | undefined;
+		rerank: boolean | undefined;
+	}[] = [];
 	const agent = tediDo({
 		brainDigest: null,
 		async ensureBrainDigestLoaded() {},
@@ -305,9 +309,13 @@ async function recall(
 				memorySearch: async (
 					query: string,
 					_limit: number,
-					options?: { recordAccess?: boolean },
+					options?: { recordAccess?: boolean; rerank?: boolean },
 				) => {
-					calls.push({ query, recordAccess: options?.recordAccess });
+					calls.push({
+						query,
+						recordAccess: options?.recordAccess,
+						rerank: options?.rerank,
+					});
 					return {
 						results: [
 							{ fact: { content: "Scoped remembered fact", metadata: {} } },
@@ -340,7 +348,11 @@ const recallLimited = await recall(true),
 assert.equal(recallLimited.text, recallNormal.text);
 assert.ok(recallLimited.text.includes("Scoped remembered fact"));
 assert.deepEqual(recallLimited.calls, [
-	{ query: "Find scoped remembered workflow evidence", recordAccess: false },
+	{
+		query: "Find scoped remembered workflow evidence",
+		recordAccess: false,
+		rerank: false,
+	},
 ]);
 assert.notEqual(recallNormal.calls[0]?.recordAccess, false);
 
@@ -354,7 +366,11 @@ Which clients have unpaid invoices?
 	true,
 );
 assert.deepEqual(delegatedRecall.calls, [
-	{ query: "Which clients have unpaid invoices?", recordAccess: false },
+	{
+		query: "Which clients have unpaid invoices?",
+		recordAccess: false,
+		rerank: undefined,
+	},
 ]);
 
 // Integrated cache states must preserve the ordinary guidance/retrieval selection.

@@ -84,19 +84,25 @@ it("sends tenant identity and scopes over the injected binding without bearer au
 	expect(globalFetch).not.toHaveBeenCalled();
 });
 
-it("disables recall access recording without dropping the tedi scope", async () => {
+it("passes the recall options without dropping the tedi scope", async () => {
 	const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) =>
 		rpcResponse({ results: [] }),
 	);
 	const client = serviceClient(fetcher);
 	await client.memorySearch("cobalt", 6);
 	await client.memorySearch("cobalt", 6, { recordAccess: false });
+	await client.memorySearch("cobalt", 6, { rerank: false });
 
 	const normal = requestPayload(fetcher.mock.calls[0]?.[1]);
 	const restricted = requestPayload(fetcher.mock.calls[1]?.[1]);
 	expect(normal).toHaveProperty("tediId", tediId);
 	expect(normal).not.toHaveProperty("recordAccess");
+	expect(normal).not.toHaveProperty("rerank");
 	expect(restricted).toEqual({ ...normal, recordAccess: false });
+	expect(requestPayload(fetcher.mock.calls[2]?.[1])).toEqual({
+		...normal,
+		rerank: false,
+	});
 });
 
 it("attributes memory facts to the tedi unless the fact is org-scoped", async () => {

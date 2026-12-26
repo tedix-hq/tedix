@@ -378,6 +378,8 @@ export async function brainDigestAddendum(
 			return platform
 				? await platform.memorySearch(query, limit, {
 						...(learningDisabled ? { recordAccess: false as const } : {}),
+						// A Home delegation has seconds to spare; a chat reply does not.
+						...(homeWorkOrder ? {} : { rerank: false as const }),
 						timeoutMs,
 					})
 				: null;

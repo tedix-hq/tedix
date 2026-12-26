@@ -158,6 +158,8 @@ export interface MemoryLearnResult {
 
 export interface MemorySearchOptions {
 	recordAccess?: false;
+	/** Skip the rerank model: up to 300 ms less for someone waiting. */
+	rerank?: false;
 	/** Transport cap; a turn's recall passes its own budget. */
 	timeoutMs?: number;
 }
