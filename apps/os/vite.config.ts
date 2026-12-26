@@ -184,6 +184,10 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 						output: {
 							strictExecutionOrder: true,
 							codeSplitting: {
+								experimentalInlineCommonChunks: {
+									maxSize: 24 * 1024,
+									maxDuplicatedSize: 48 * 1024,
+								},
 								groups: [
 									{
 										name: "react-runtime",

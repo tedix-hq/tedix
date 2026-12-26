@@ -1,6 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	canvasGadgetsQueryOptions,
+	canvasOutputsQueryOptions,
+	workspaceDetailQueryOptions,
+} from "@/lib/query-options/workspaces";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { lazy, Suspense } from "react";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -26,9 +30,10 @@ import { useMovedChat } from "@/lib/use-moved-chat";
 
 declare const __LOCAL_FIRST_RUN_ENABLED__: boolean;
 
-const CanvasPage = lazy(async () => ({
+const loadCanvasPage = async () => ({
 	default: (await import("@/components/canvas-page")).CanvasPage,
-}));
+});
+const CanvasPage = lazy(loadCanvasPage);
 const WorkspaceFilePreview = lazy(async () => ({
 	default: (await import("@/components/workspace-file-preview"))
 		.WorkspaceFilePreview,
@@ -50,13 +55,16 @@ export const Route = createFileRoute(
 			throw redirect({ to: "/account/organizations" });
 		}
 	},
-	loader: async ({ context, deps, params }) => {
+	loader: ({ context, deps, params }) => {
 		const workspaceId = requireUuidRouteParam(params.workspaceId);
 		if (deps.phoneChat) return;
-		return import("@/lib/workspace-route-loaders").then(
-			({ prefetchCanvasRoute }) =>
-				prefetchCanvasRoute(context.queryClient, workspaceId),
-		);
+		const { queryClient } = context;
+		// Fetch code and initial data while the route verifies access. Only the
+		// access boundary can mount the workspace.
+		void loadCanvasPage().catch(() => undefined);
+		void queryClient.prefetchQuery(workspaceDetailQueryOptions(workspaceId));
+		void queryClient.prefetchQuery(canvasGadgetsQueryOptions(workspaceId));
+		void queryClient.prefetchQuery(canvasOutputsQueryOptions(workspaceId));
 	},
 	component: WorkspaceRoute,
 	pendingComponent: CanvasPending,

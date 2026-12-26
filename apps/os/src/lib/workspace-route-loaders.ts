@@ -2,10 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
 	activeOutputLibraryQueryOptions,
 	activeWorkspacesQueryOptions,
-	canvasGadgetsQueryOptions,
-	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
-	workspaceDetailQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import {
@@ -17,17 +14,6 @@ import {
 	requireUuidRouteParam,
 	withFirstPaintDeadline,
 } from "@/lib/route-params";
-
-export function prefetchCanvasRoute(
-	queryClient: QueryClient,
-	workspaceId: string,
-) {
-	// The route and Canvas share the exact workspace read. The access boundary
-	// still verifies membership while the resource panes load independently.
-	void queryClient.prefetchQuery(workspaceDetailQueryOptions(workspaceId));
-	void queryClient.prefetchQuery(canvasGadgetsQueryOptions(workspaceId));
-	void queryClient.prefetchQuery(canvasOutputsQueryOptions(workspaceId));
-}
 
 /*
  * Detail-route identity loaders.
