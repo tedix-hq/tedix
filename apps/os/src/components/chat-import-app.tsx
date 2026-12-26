@@ -91,7 +91,7 @@ export function ChatImportApp({
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
 	const [chatExport, setChatExport] = useState<{
-		file: File;
+		file: Blob;
 		rows: ChatExportRow[];
 	} | null>(null);
 	const [selected, setSelected] = useState<ChatExportRow | null>(null);
@@ -190,7 +190,7 @@ export function ChatImportApp({
 			if (signal.aborted) return;
 			if ("transcripts" in result)
 				await showPreview(result.transcripts, false, signal, result.oneChat);
-			else setChatExport({ file, rows: result.rows });
+			else setChatExport({ file: result.file ?? file, rows: result.rows });
 		});
 	}
 
@@ -399,7 +399,7 @@ export function ChatImportApp({
 						<Input
 							label="Conversation file"
 							type="file"
-							accept=".json,.jsonl,application/json"
+							accept=".zip,.json,.jsonl,application/zip,application/json"
 							disabled={busy}
 							onChange={(event) => {
 								const file = event.currentTarget.files?.[0];
@@ -424,7 +424,8 @@ export function ChatImportApp({
 							>
 								Claude steps
 							</Link>
-							), unzip it and choose the conversations .json file.
+							) and choose the .zip you receive. The conversations .json file
+							inside it works too.
 						</Text>
 						<Text role="caption" tone="secondary">
 							For Claude Code or Codex, choose one .jsonl file. On Mac, press

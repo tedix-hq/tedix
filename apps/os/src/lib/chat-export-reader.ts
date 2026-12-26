@@ -1,18 +1,20 @@
 import type { ChatImportTranscript } from "@tedix/api-contract/schemas/chat-import";
 import { chatExportEntry } from "@tedix/api-contract/utils/chat-import-file";
+import { isZip, zipConversations } from "./chat-export-zip";
 
 type ExportRange = { start: number; end: number };
 export type ChatExportRow = ExportRange & { title: string; updatedAt?: string };
-export type ChatExportRequest = { file: File; range?: ExportRange };
+export type ChatExportRequest = { file: Blob; range?: ExportRange };
 export type ChatExportResult =
-	| { rows: ChatExportRow[] }
+	/** `file` is what the rows point into, when that is not the chosen file. */
+	| { rows: ChatExportRow[]; file?: Blob }
 	| { transcripts: ChatImportTranscript[]; oneChat?: true };
 export type ChatExportResponse = ChatExportResult | { error: string };
 
 const CHUNK_BYTES = 1024 * 1024;
 const MAX_ENTRY_BYTES = 96 * 1024 * 1024;
 const INVALID_JSON =
-	"Unzip your ChatGPT or Claude export and choose its conversations JSON file.";
+	"Choose the .zip of your ChatGPT or Claude export, or the conversations JSON file inside it.";
 const UNSUPPORTED_JSON =
 	"This JSON file has no supported conversations. Choose a conversations JSON file from your export.";
 
@@ -118,19 +120,29 @@ export async function inspectChatExport({
 		return { transcripts: entry.read(), oneChat: entry.oneChat };
 	}
 
+	// An export .zip is unpacked here; its conversations files are read as one.
+	const zipped = await isZip(file);
+	const parts = zipped ? await zipConversations(file) : [file];
+	const whole = parts.length > 1 ? new Blob(parts) : parts[0]!;
 	const rows: ChatExportRow[] = [];
-	for await (const { range: position, buffered } of conversationRanges(file)) {
-		const entry = await readEntry(file, position, buffered);
-		if (entry)
-			rows.push({
-				...position,
-				title: entry.title,
-				updatedAt: entry.updatedAt,
-			});
+	let base = 0;
+	for (const part of parts) {
+		for await (const { range, buffered } of conversationRanges(part)) {
+			const entry = await readEntry(part, range, buffered);
+			if (entry)
+				rows.push({
+					start: base + range.start,
+					end: base + range.end,
+					title: entry.title,
+					updatedAt: entry.updatedAt,
+				});
+		}
+		base += part.size;
 	}
 	if (!rows.length) throw new Error(UNSUPPORTED_JSON);
-	if (rows.length === 1) return inspectChatExport({ file, range: rows[0]! });
+	if (rows.length === 1)
+		return inspectChatExport({ file: whole, range: rows[0]! });
 	// Newest first; conversations without a date keep their file order below.
 	rows.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
-	return { rows };
+	return zipped ? { rows, file: whole } : { rows };
 }
