@@ -99,6 +99,7 @@ export function requestHost(parent: AgentTediDO): RuntimeRequestHost {
 			return parent.state;
 		},
 		subAgent: (...args) => parent.subAgent(...args),
+		hasSubAgent: (...args) => parent.hasSubAgent(...args),
 		nativeTelegram: (...args) => parent["nativeTelegram"](...args),
 		get env() {
 			return parent["env"];

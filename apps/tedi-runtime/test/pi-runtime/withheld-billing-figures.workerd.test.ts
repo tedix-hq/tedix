@@ -1,0 +1,185 @@
+import { getAgentByName } from "agents";
+import { env } from "cloudflare:workers";
+import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
+import { WITHHELD_ANSWER } from "@tedix/api-contract/utils/withheld-billing";
+import { expect, it } from "vite-plus/test";
+import { withholdParentCopies } from "../../src/withheld-billing-figures";
+import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
+
+const bindings = env as unknown as {
+	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
+};
+const fixture = (name: string) => getAgentByName(bindings.PI_STORAGE, name);
+const DONE = "billing-figures-withheld:v1";
+
+interface Part {
+	type: string;
+	text?: string;
+	name?: string;
+}
+interface Stored {
+	model?: { role: string; content: string | Part[] }[];
+}
+
+interface SavedTurns {
+	tool: string;
+	result: string;
+	answer: string;
+	/** What the next turn, which reads nothing, says. */
+	echo: string;
+}
+
+/** Rewrites the fixture's saved turns as if they had read these figures. */
+function saveTurns(state: DurableObjectState, saved: SavedTurns) {
+	let answers = 0;
+	for (const { id, record } of state.storage.sql
+		.exec<{ id: number; record: string }>(
+			"SELECT id, record FROM pi_entries ORDER BY id",
+		)
+		.toArray()) {
+		const entry = JSON.parse(record) as Stored;
+		for (const { role, content } of entry.model ?? []) {
+			if (typeof content === "string" || role === "user") continue;
+			for (const part of content) {
+				if (part.type === "toolCall" && answers === 0) part.name = saved.tool;
+				if (part.type !== "text") continue;
+				if (role === "toolResult")
+					part.text = answers === 0 ? saved.result : "recorded";
+				else part.text = answers++ ? saved.echo : saved.answer;
+			}
+		}
+		state.storage.sql.exec(
+			"UPDATE pi_entries SET record = ? WHERE id = ?",
+			JSON.stringify(entry),
+			id,
+		);
+	}
+	state.storage.kv.delete(DONE);
+}
+
+const entries = (state: DurableObjectState) =>
+	JSON.stringify(
+		state.storage.sql.exec("SELECT id, record FROM pi_entries").toArray(),
+	);
+
+it("replays a saved conversation without the figures an earlier turn read", async () => {
+	const name = crypto.randomUUID();
+	const agent = await fixture(name);
+	await agent.turn("read");
+	await agent.turn("echo");
+	await runInDurableObject(agent, (_agent, state) =>
+		saveTurns(state, {
+			tool: "tedix__get_billing_overview",
+			result: '{"used":4177}',
+			answer: "You used 4177",
+			echo: "Again: 41.77% used",
+		}),
+	);
+	await abortAllDurableObjects();
+
+	const reopened = await fixture(name);
+	await runInDurableObject(reopened, async (actual, state) => {
+		const served = JSON.stringify(
+			await (await actual.nativePiSession()).messages(),
+		);
+		expect(served).not.toMatch(/4177|41\.77/);
+		expect(served).toContain(WITHHELD_ANSWER);
+		expect(served).toContain("Record one receipt then finish.");
+		const originals = JSON.stringify(
+			state.storage.sql.exec("SELECT record FROM withheld_records").toArray(),
+		);
+		expect(originals).toContain("You used 4177");
+		expect(originals).toContain("41.77% used");
+	});
+
+	// The next model request replays the history.
+	await reopened.turn("after");
+	const { requests } = JSON.parse(
+		await reopened.inspectFixture("after"),
+	) as PiStorageSnapshot;
+	const replayed = JSON.stringify(requests.at(-1));
+	expect(replayed).toContain("no longer shown");
+	expect(replayed).not.toMatch(/4177|41\.77/);
+});
+
+it("replays an old routing receipt and its echo without their figures", async () => {
+	const name = crypto.randomUUID();
+	const agent = await fixture(name);
+	await agent.turn("read");
+	await agent.turn("echo");
+	const receipt = JSON.stringify({
+		selected: "codex/fast",
+		expectedCostUsd: 4.177,
+	});
+	await runInDurableObject(agent, (_agent, state) =>
+		saveTurns(state, {
+			tool: "tedix__get_work_item",
+			result: JSON.stringify({
+				title: "Import stock",
+				settledCharge: { credits: 4177 },
+				comments: [
+					{
+						body: `Jev chose codex: 41.77% remaining.\nRunner choice: ${receipt}`,
+					},
+				],
+			}),
+			answer: "Import stock runs on codex, which has 41.77% of its plan left.",
+			echo: "3 of 8 rows are imported. The run cost $4.177.",
+		}),
+	);
+	await abortAllDurableObjects();
+	const reopened = await fixture(name);
+	await reopened.turn("after");
+	const { requests } = JSON.parse(
+		await reopened.inspectFixture("after"),
+	) as PiStorageSnapshot;
+	const replayed = JSON.stringify(requests.at(-1));
+	expect(replayed).not.toMatch(/4\.?177|41\.77/);
+	for (const kept of ["Import stock runs on codex", "3 of 8 rows"])
+		expect(replayed).toContain(kept);
+});
+
+it("leaves a conversation alone that never read figures", async () => {
+	const name = crypto.randomUUID();
+	const agent = await fixture(name);
+	await agent.turn("plain");
+	const before = await runInDurableObject(agent, (_agent, state) => {
+		state.storage.sql.exec(
+			"UPDATE pi_entries SET record = replace(record, 'recorded', 'use get_org_usage for 50%')",
+		);
+		state.storage.kv.delete(DONE);
+		return entries(state);
+	});
+	await abortAllDurableObjects();
+	await runInDurableObject(await fixture(name), (_agent, state) => {
+		expect(entries(state)).toBe(before);
+		expect(state.storage.kv.get(DONE)).toBe(true);
+	});
+});
+
+it("withholds replies waiting for the daily log and keeps the rest", async () => {
+	const agent = await fixture(crypto.randomUUID());
+	await runInDurableObject(agent, (_agent, { storage }) => {
+		const reply = "The team has used 41.77% of its plan so far.";
+		storage.kv.put("memory:daily:entry:1", {
+			content: `asked about usage\n${reply}`,
+		});
+		storage.kv.put("memory:daily:recent", [
+			{ content: reply },
+			{ content: "Shipped 12 fixes" },
+		]);
+		withholdParentCopies(storage, {
+			sessionKey: "chat",
+			sinceMs: 0,
+			figuresSinceMs: 0,
+			replies: [{ text: reply, shown: WITHHELD_ANSWER }],
+		});
+		expect(storage.kv.get("memory:daily:entry:1")).toEqual({
+			content: `asked about usage\n${WITHHELD_ANSWER}`,
+		});
+		expect(storage.kv.get("memory:daily:recent")).toEqual([
+			{ content: WITHHELD_ANSWER },
+			{ content: "Shipped 12 fixes" },
+		]);
+	});
+});

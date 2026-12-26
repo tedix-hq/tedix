@@ -7,6 +7,10 @@ import { serializeBrainDigest } from "./brain/brain-digest";
 import { dequeueAgent, inspectAgent } from "./request-admin-diagnostics";
 import { readRuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import { manageSchedules } from "./request-admin-schedules";
+import {
+	withholdBillingFigures,
+	WITHHOLD_BILLING_PATH,
+} from "./request-withhold-billing";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 
 async function readJsonObject(
@@ -311,6 +315,8 @@ export async function manageAgentState(
 		| "cancelSchedule"
 		| "dequeueAllByCallback"
 		| "dequeueAll"
+		| "subAgent"
+		| "hasSubAgent"
 	>,
 	request: Request,
 	url: URL,
@@ -339,10 +345,15 @@ export async function manageAgentState(
 	}
 	if (url.pathname === "/__admin/agent-diag")
 		return inspectAgent(host, request, url);
+	if (url.pathname === WITHHOLD_BILLING_PATH)
+		return withholdBillingFigures(host, request);
 	if (url.pathname === "/__admin/legacy-shapes") {
 		if (request.method !== "GET")
 			return new Response("Method Not Allowed", { status: 405 });
-		return Response.json({ ok: true, ...(await readRuntimeLegacyShapes(host)) });
+		return Response.json({
+			ok: true,
+			...(await readRuntimeLegacyShapes(host)),
+		});
 	}
 	if (
 		url.pathname === "/__admin/schedules" ||

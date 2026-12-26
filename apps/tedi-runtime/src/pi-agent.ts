@@ -10,6 +10,10 @@ import type { ConfiguredConversationTurn } from "./conversation-facet-configurat
 import { workflowImageUri } from "./workflow-image-handoff";
 import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
+import {
+	countWithheldRecords,
+	withholdConversationFigures,
+} from "./withheld-billing-figures";
 class AdmittedPiHarness extends PiHarness {
 	constructor(
 		options: ConstructorParameters<typeof PiHarness>[0],
@@ -110,8 +114,14 @@ export abstract class PiAgent<
 		if (requiresInertReceiver(ctx.storage, ctx.id.toString()))
 			return new InertRuntimeDO(ctx, env) as unknown as PiAgent<Env, State>;
 		super(ctx, env);
+		withholdConversationFigures(ctx.storage);
 		// PiHarness's onStart supplies durable wake/recovery.
 		this.lifecycle.use(this.piHarness);
+	}
+
+	/** Rows taken out of this conversation because they held billing figures. */
+	withheldRecordCount(): number {
+		return countWithheldRecords(this.ctx.storage);
 	}
 
 	protected get appProjection(): PiApplicationProjection {

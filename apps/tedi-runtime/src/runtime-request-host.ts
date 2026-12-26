@@ -60,6 +60,7 @@ export interface RuntimeRequestHost {
 	}) => Promise<void>;
 	state: State;
 	subAgent: RuntimeAgent["subAgent"];
+	hasSubAgent: (className: string, name: string) => boolean;
 	nativeTelegram: () => Promise<PiTelegram | null>;
 	env: Cloudflare.Env;
 	browserTakeoverStatus: (

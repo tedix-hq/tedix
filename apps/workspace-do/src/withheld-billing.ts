@@ -1,8 +1,12 @@
 import {
 	BILLING_FIGURE_TOOLS,
-	BILLING_FIGURES_PATH,
 	WIDER_SCOPE_FIGURE_TOOLS,
 } from "@tedix/api-contract/utils/billing-figure-tools";
+import {
+	BILLING_FIGURE as FIGURE,
+	ROUTING_RECEIPT_MARKERS,
+	WITHHELD_ANSWER,
+} from "@tedix/api-contract/utils/withheld-billing";
 import type { WorkspaceStorage } from "./runtime";
 
 /**
@@ -24,26 +28,12 @@ CREATE TABLE IF NOT EXISTS withheld_records (
 CREATE INDEX IF NOT EXISTS withheld_records_conversation ON withheld_records(conversation_id);
 `;
 
-export const WITHHELD_ANSWER = `This answer used billing figures, so it is no longer shown in the chat. People with billing access can see them on [Usage](${BILLING_FIGURES_PATH}).`;
 const WITHHELD_SUMMARY =
 	"The summary of earlier messages in this conversation is withheld because it could contain billing figures. Ask the person to repeat anything you need from before.";
 
 const BILLING_READS = [...BILLING_FIGURE_TOOLS, "usage.limits"];
 /** The first store version whose chats no longer held a listed read's figures. */
 const FIRST_WITHHELD_VERSION = 11;
-// Mixed Work and Home reads are safe when they only returned status. Match
-// the old receipt inside the result rather than every call of those tools.
-const ROUTING_RECEIPT_MARKERS = [
-	"Runner choice:",
-	"Allowance pacing chose",
-	"expectedCostUsd",
-	"estimatedCostUsd",
-	"remainingUsd",
-	"settledCharge",
-];
-/** A share, an amount of money, or a count of credits or tokens. */
-const FIGURE =
-	/\d\s?%|[$€£]\s?\d|\d\s?(?:[KMB]\s?)?(?:USD|EUR|credits?|tokens?)\b/i;
 
 type Json = Record<string, unknown>;
 interface EventRow {

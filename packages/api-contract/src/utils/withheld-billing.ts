@@ -1,0 +1,126 @@
+/**
+ * Takes billing figures out of answers saved before agents lost access to
+ * them. Callers keep the original row in a table nothing serves.
+ */
+import type { JsonValue } from "../schemas/common";
+import {
+	BILLING_FIGURE_TOOLS,
+	BILLING_FIGURES_PATH,
+} from "./billing-figure-tools";
+import { isPlainRecord, withoutFigure } from "./work-billing-figures";
+import { publicWorkText } from "./work-billing-notes";
+
+export const WITHHELD_ANSWER = `This answer used billing figures, so it is no longer shown in the chat. People with billing access can see them on [Usage](${BILLING_FIGURES_PATH}).`;
+
+/** A share, an amount of money, or a count of credits or tokens. */
+export const BILLING_FIGURE =
+	/\d\s?%|[$€£]\s?\d|\d\s?(?:[KMB]\s?)?(?:USD|EUR|credits?|tokens?)\b/i;
+
+/** The same figure in a JSON result, where the unit is in the field's name. */
+const NAMED_FIGURE =
+	/(?:usd|eur|credits?|cents|amount|spen[dt]|cost|balance|percent)[a-z_]*[\\"']*\s?[:=]\s?[\\"']*-?\d/i;
+
+export function holdsBillingFigure(text: string): boolean {
+	return BILLING_FIGURE.test(text) || NAMED_FIGURE.test(text);
+}
+
+const READ_NAMES = `(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`;
+const READ = new RegExp(READ_NAMES);
+/** A read taken from its group in code: `billing.get_org_usage`. */
+const READ_IN_CODE = new RegExp(`(?:\\w\\.|\\[\\\\?["'])${READ_NAMES}`);
+/** Looking a read up returns its description, never its figures. */
+const LOOKUP = /(?:describe|search\w*)\s*\([^)]*\)/g;
+
+/** Whether a stored tool call used a billing read, by name or in its code. */
+export function callsBillingRead(call: {
+	name?: unknown;
+	arguments?: unknown;
+}): boolean {
+	const name = typeof call.name === "string" ? call.name : "";
+	if (/search_tools$|describe/.test(name)) return false;
+	const input = JSON.stringify(call.arguments ?? null);
+	return (
+		READ.test(name) ||
+		(name.endsWith("call_tool") && READ.test(input)) ||
+		READ_IN_CODE.test(input.replace(LOOKUP, ""))
+	);
+}
+
+/** The value with every string that holds a figure replaced, or itself. */
+export function withholdBillingFigures<T extends JsonValue | undefined>(
+	value: T,
+	withheld?: (text: string) => string,
+): T;
+export function withholdBillingFigures(
+	value: JsonValue | undefined,
+	withheld: (text: string) => string = () => WITHHELD_ANSWER,
+): JsonValue | undefined {
+	if (typeof value === "string")
+		return holdsBillingFigure(value) ? withheld(value) : value;
+	if (Array.isArray(value)) {
+		const next = value.map((item) => withholdBillingFigures(item, withheld));
+		return next.some((item, index) => item !== value[index]) ? next : value;
+	}
+	if (value && typeof value === "object") {
+		const entries = Object.entries(value).map(
+			([key, item]) => [key, withholdBillingFigures(item, withheld)] as const,
+		);
+		return entries.some(([key, item]) => item !== value[key])
+			? Object.fromEntries(entries)
+			: value;
+	}
+	return value;
+}
+
+/**
+ * Work and Home answers mix figures with status, so a call of those tools says
+ * nothing. The old routing receipt or run cost inside the result does.
+ */
+export const ROUTING_RECEIPT_MARKERS = [
+	"Runner choice:",
+	"Allowance pacing chose",
+	"expectedCostUsd",
+	"estimatedCostUsd",
+	"remainingUsd",
+	"settledCharge",
+];
+
+export function holdsRoutingFigures(text: string): boolean {
+	return ROUTING_RECEIPT_MARKERS.some((marker) => text.includes(marker));
+}
+
+/**
+ * A saved Work or Home answer as those reads return it now: status kept,
+ * balances, plan readings and run costs out. Tools save results as JSON text
+ * inside JSON, so text that parses is walked too. Returns the same value when
+ * nothing changes.
+ */
+export function withoutRoutingFigures<T extends JsonValue | undefined>(
+	value: T,
+): T {
+	const next = cleaned(value);
+	return JSON.stringify(next) === JSON.stringify(value) ? value : (next as T);
+}
+
+function cleaned(value: unknown): unknown {
+	if (typeof value === "string") {
+		if (!/^\s*[[{]/.test(value)) return publicWorkText(value);
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(value);
+		} catch {
+			return publicWorkText(value);
+		}
+		const next = JSON.stringify(cleaned(parsed));
+		return next === JSON.stringify(parsed) ? value : next;
+	}
+	if (Array.isArray(value)) return value.map(cleaned);
+	if (!isPlainRecord(value)) return value;
+	return Object.fromEntries(
+		Object.entries(value).flatMap(([key, entry]) => {
+			if (/(?:usd|micros)$/i.test(key) && typeof entry === "number") return [];
+			const kept = withoutFigure(key, entry, cleaned);
+			return kept === undefined ? [] : [[key, kept]];
+		}),
+	);
+}
