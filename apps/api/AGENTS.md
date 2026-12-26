@@ -72,14 +72,18 @@ connection.
 
 A new isolate also has to parse the Worker. `deploy:production` therefore builds
 separate modules (`scripts/build-worker.ts`), and the `new_module_registry` flag
-lets the runtime parse a module only when something imports it. As one 19 MB
-script, a cold isolate took 3 to 4 s to answer the gateway's grant check, which
-the gateway refuses after four seconds. A module that a gateway check imports
+lets the runtime parse a module only when something imports it. A first grant
+check loads 4 MB instead of 19 MB. A module that a gateway check imports
 dynamically belongs in `REQUEST_ENTRIES` there: the first file outside that group
 loads about 100 others, 10 MB in all. Local development and tests bundle
 `src/index.ts` as one script. To check a change to the build, run
 `bun scripts/build-worker.ts`, then `bunx wrangler deploy --config
 dist/wrangler.json --env production --dry-run`, which lists every module.
+
+This made the usual cold start faster, not the worst one. On 26 Dec 2026 a few
+new isolates still took 3 to 4.5 s to answer a grant check, with 1.8 to 3.6 s of
+CPU, and the gateway refuses after four seconds. Loading 14 MB or 4 MB made
+little difference to those, so do not expect a smaller import graph to fix them.
 
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized
