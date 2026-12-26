@@ -24,6 +24,12 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { BaseContext } from "../orpc";
 
 const WINDOW_MS = 30 * 86_400_000;
+/**
+ * A summary younger than this is served even when Attempts settled since. One
+ * refresh reads 30 days of Attempts, 3 to 28 s on the database every page
+ * shares, and somewhere an Attempt settles every minute or two.
+ */
+const MIN_AGE_MS = 15 * 60_000;
 /** A summary this old is refreshed even with no newly settled Attempt. */
 const MAX_AGE_MS = 30 * 60_000;
 /** One refresh's Postgres budget; it runs in the cron path, not a request. */
@@ -101,9 +107,9 @@ function scopeOf(orgId: string, scopeKey: string): RoutingOutcomeScope | null {
  * The 30-day routing outcome summary from its stored snapshot. Aggregating
  * `work_attempt_outcomes` hit the Postgres budget on choices, and later as a
  * 20 s background refresh, so a choice never aggregates: a snapshot older
- * than the latest settled Attempt, or than MAX_AGE_MS, is marked for
- * refreshRoutingOutcomeSnapshots and served as stored. Null until a filter's
- * first refresh finishes.
+ * than MAX_AGE_MS, or than MIN_AGE_MS and the latest settled Attempt, is marked
+ * for refreshRoutingOutcomeSnapshots and served as stored. Null until a
+ * filter's first refresh finishes.
  */
 export async function readRoutingOutcomes(
 	context: Pick<BaseContext, "db">,
@@ -121,15 +127,15 @@ export async function readRoutingOutcomes(
 		budgetMs,
 	});
 	const stored = snapshot?.summary ?? null;
-	const recent =
-		snapshot?.computedAt && now - Date.parse(snapshot.computedAt) < MAX_AGE_MS;
-	const fresh =
-		recent &&
-		!(
-			latestFinishedAt !== null &&
-			(!snapshot.sourceFinishedAt ||
-				latestFinishedAt > snapshot.sourceFinishedAt)
-		);
+	const ageMs = snapshot?.computedAt
+		? now - Date.parse(snapshot.computedAt)
+		: Number.POSITIVE_INFINITY;
+	const recent = ageMs < MAX_AGE_MS;
+	const settledSince =
+		latestFinishedAt !== null &&
+		(!snapshot?.sourceFinishedAt ||
+			latestFinishedAt > snapshot.sourceFinishedAt);
+	const fresh = ageMs < MIN_AGE_MS || (recent && !settledSince);
 	if (!fresh && (!snapshot || snapshot.computedAt))
 		await requestRoutingOutcomeSnapshotRefresh(db, key).catch((error) => {
 			console.warn(

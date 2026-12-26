@@ -1,4 +1,5 @@
 import {
+	routingOutcomeSnapshots,
 	workAttemptOutcomes,
 	workAttempts,
 	workItems,
@@ -1319,6 +1320,15 @@ it("refreshes outcome summaries off the choice and keeps the stored one when a r
 			finishedAt,
 		}),
 	);
+	// A young snapshot is served as it is, so busy hours do not refresh each tick.
+	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(1);
+	expect(await refreshRoutingOutcomeSnapshots(context.db)).toEqual({
+		refreshed: 0,
+		failed: 0,
+	});
+	await context.db
+		.update(routingOutcomeSnapshots)
+		.set({ computedAt: new Date(Date.now() - 16 * 60_000).toISOString() });
 	// Reading the stale snapshot queues the refresh and still returns the old count.
 	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(1);
 	summarize.mockRejectedValueOnce(
