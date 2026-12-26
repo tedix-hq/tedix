@@ -31,6 +31,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { withoutJit } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 
 import { titleSubstringFilter } from "./work-item-search";
@@ -63,6 +64,7 @@ export async function readWorkMapSnapshot(
 			)
 		: undefined;
 	const [
+		,
 		items,
 		epics,
 		projectRows,
@@ -73,6 +75,7 @@ export async function readWorkMapSnapshot(
 		heartbeats,
 		excludedIdRows,
 	] = await db.batch([
+		withoutJit(db),
 		db
 			.select({
 				id: workItems.id,
@@ -177,17 +180,23 @@ export async function readWorkMapSnapshot(
 				and(
 					eq(workItems.orgId, p.orgId),
 					outsideExcludedProject,
-					// Parents of live Work, and their parents.
+					// Parents of live Work, and their parents. LIMIT keeps each step a
+					// lookup by id: as a plain join it read every item of the
+					// organization that has a parent, 4 to 15 s when not in memory.
 					sql`${workItems.id} IN (WITH RECURSIVE above(id) AS (
 						SELECT ${child.parentWorkItemId} FROM ${workItems} ${child}
 						WHERE ${child.orgId} = ${p.orgId}
 							AND ${child.disposition} IN ('proposed', 'accepted')
 							AND ${child.parentWorkItemId} IS NOT NULL
 						UNION
-						SELECT ${child.parentWorkItemId} FROM above
-						JOIN ${workItems} ${child} ON ${child.id} = above.id
-						WHERE ${child.orgId} = ${p.orgId}
-							AND ${child.parentWorkItemId} IS NOT NULL
+						SELECT parent.id FROM above
+						CROSS JOIN LATERAL (
+							SELECT ${child.parentWorkItemId} AS id
+							FROM ${workItems} ${child}
+							WHERE ${child.id} = above.id AND ${child.orgId} = ${p.orgId}
+							LIMIT 1
+						) AS parent
+						WHERE parent.id IS NOT NULL
 					) SELECT id FROM above)`,
 				),
 			)
