@@ -104,6 +104,7 @@ describe("prompt", () => {
 				{ action: "Filing a Work Item", target: null },
 				{ action: "Edit document “Plan”", staged: true },
 			],
+			reviewedChanges: [{ action: "New sheet “Costs”", outcome: "rejected" }],
 		});
 		const staged = suffix.match(
 			/<staged_changes[^>]*>(.*?)<\/staged_changes>/s,
@@ -112,6 +113,8 @@ describe("prompt", () => {
 			/<waiting_for_approval[^>]*>(.*?)<\/waiting_for_approval>/s,
 		)?.[1];
 		expect(staged).toContain("Edit document “Plan”");
+		expect(staged).not.toContain("Costs");
+		expect(suffix).toContain("- New sheet “Costs”: rejected");
 		expect(staged).not.toContain("Budget");
 		expect(waiting).not.toContain("Plan");
 		expect(waiting).toContain("Creating a new output: Budget");

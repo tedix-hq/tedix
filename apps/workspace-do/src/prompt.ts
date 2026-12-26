@@ -140,6 +140,8 @@ export interface DynamicPromptInput {
 	referencedSkills?: ReferencedSkill[];
 	/** Changes this conversation proposed that still wait for a decision. */
 	pendingApprovals?: PendingApproval[];
+	/** Staged changes of this conversation the person already decided. */
+	reviewedChanges?: ReviewedChange[];
 	linkedAccounts?: Array<{ name: string; service: string }> | null;
 	/** Who else answered earlier in this conversation; see `markOtherReplies`. */
 	otherReplyAuthors?: string[];
@@ -206,6 +208,12 @@ export interface PendingApproval {
 	target?: string | null;
 	/** Staged in this conversation: the agent's reads already show it. */
 	staged?: true;
+}
+
+export interface ReviewedChange {
+	action: string;
+	/** What the decision led to, e.g. "rejected; nothing was changed". */
+	outcome: string;
 }
 
 /** At most this many waiting changes are listed; the rest are counted. */
@@ -388,6 +396,14 @@ function dynamicPromptParts(input: DynamicPromptInput) {
 				.slice(0, PENDING_APPROVALS_LISTED)
 				.map((item) => `- ${item.action.replace(/[<>\n]/g, " ")}`)
 				.join("\n")}\n</staged_changes>`,
+		);
+	if (input.reviewedChanges?.length)
+		parts.push(
+			`<reviewed_changes note="Changes you staged earlier in this conversation that no longer wait for anyone. This replaces what earlier messages say about them. When the person still wants one that failed or expired, stage it again.">\n${input.reviewedChanges
+				.map(
+					(item) => `- ${item.action.replace(/[<>\n]/g, " ")}: ${item.outcome}`,
+				)
+				.join("\n")}\n</reviewed_changes>`,
 		);
 	const pending = (input.pendingApprovals ?? []).filter((item) => !item.staged);
 	if (pending.length > 0) {

@@ -1,7 +1,7 @@
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
-import type { PendingApproval } from "./prompt";
+import type { PendingApproval, ReviewedChange } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
 import type { StagedChanges } from "./staged-change-store";
 import { stepLabel } from "./step-labels";
@@ -15,6 +15,16 @@ import {
 /** The most waiting requests one hello carries. */
 const WAITING_APPROVALS_LIMIT = 200;
 
+/** The most decided staged changes a new turn is told about. */
+const REVIEWED_CHANGES_LIMIT = 20;
+
+const REVIEW_OUTCOME: Record<string, string> = {
+	applied: "applied",
+	failed: "accepted, but it failed; nothing was changed",
+	denied: "rejected; nothing was changed",
+	expired: "expired without a decision; nothing was changed",
+};
+
 interface ApprovalsHost {
 	readonly events: Pick<SqlEventLedger, "ofTurn">;
 	readonly store: Pick<WorkspaceStorage, "exec">;
@@ -23,7 +33,7 @@ interface ApprovalsHost {
 		scope: WorkspaceScope,
 		actorKind: ActorKind,
 	) => Pick<TenantDataPort, "getOutput">;
-	readonly staged: Pick<StagedChanges, "get">;
+	readonly staged: Pick<StagedChanges, "get" | "decided">;
 }
 
 export function createWorkspacePlanApprovals(host: ApprovalsHost) {
@@ -102,5 +112,17 @@ export function createWorkspacePlanApprovals(host: ApprovalsHost) {
 		);
 	}
 
-	return { waitingApprovals, loadPendingApprovals };
+	/** What became of the staged changes that no longer wait. */
+	function reviewedChanges(conversationId: string): ReviewedChange[] {
+		return host.staged
+			.decided(conversationId, REVIEWED_CHANGES_LIMIT)
+			.map((row) => ({
+				action: row.title,
+				outcome:
+					REVIEW_OUTCOME[row.status] ??
+					"accepted; whether it was applied is not known",
+			}));
+	}
+
+	return { waitingApprovals, loadPendingApprovals, reviewedChanges };
 }

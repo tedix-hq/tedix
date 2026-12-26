@@ -10691,6 +10691,12 @@ describe("approval modes and computer access", () => {
 			stopped: { reason: "failed", error: expect.stringContaining("Stale") },
 		});
 		expect(await revision()).toBe(moved);
+		// The agent hears why, so the person is not left with a dead end.
+		expectMatch(await conversationEvents(ws, own, staged.conversationId), {
+			type: "turn.started",
+			turnId: accepted.turnId,
+			text: expect.stringMatching(/was not applied: .*Stale/i),
+		});
 		expect(
 			firstOfType(
 				await conversationEvents(ws, own, staged.conversationId),

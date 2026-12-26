@@ -55,6 +55,17 @@ export class StagedChanges {
 		);
 	}
 
+	/** The conversation's latest staged changes that no longer wait, oldest first. */
+	decided(conversationId: string, limit: number): StagedRow[] {
+		return this.storage
+			.exec<StagedRow>(
+				`${SELECT} WHERE s.conversation_id = ? AND a.status != 'pending' ORDER BY s.rowid DESC LIMIT ?`,
+				conversationId,
+				limit,
+			)
+			.reverse();
+	}
+
 	/** The waiting staged change of one file or Work Item in a conversation. */
 	pendingFor(
 		conversationId: string,

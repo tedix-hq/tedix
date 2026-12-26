@@ -85,7 +85,7 @@ interface WorkspacePlanHost {
 		actorKind: ActorKind,
 		turn?: { conversationId: string; turnId: string },
 	) => Pick<TenantDataPort, "workspace" | "getOutput" | "listResources">;
-	readonly staged: Pick<StagedChanges, "get">;
+	readonly staged: Pick<StagedChanges, "decided" | "get">;
 	readonly modelCatalogEntries: () => readonly ModelCatalogEntry[] | undefined;
 	readonly guestProfile: (
 		scope: WorkspaceScope,
@@ -107,7 +107,7 @@ interface WorkspacePlanHost {
 }
 
 export function createWorkspacePlan(host: WorkspacePlanHost) {
-	const { loadPendingApprovals, waitingApprovals } =
+	const { loadPendingApprovals, reviewedChanges, waitingApprovals } =
 		createWorkspacePlanApprovals(host);
 	const { attributedHistory, history, continuationPrompt } =
 		createWorkspaceTurnHistory(host);
@@ -373,6 +373,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						nowIso: new Date().toISOString(),
 						referencedSkills,
 						pendingApprovals,
+						reviewedChanges: reviewedChanges(conversationId),
 						linkedAccounts,
 						otherReplyAuthors,
 						// Said up front, so the agent does not first claim it has no computer.

@@ -269,8 +269,9 @@ export function createWorkspaceApprovals(host: Host) {
 	 * they may come from different conversations. The run stops at the first
 	 * change that fails to apply, or at a request someone decided the other
 	 * way, and leaves the rest waiting: a later change may build on the one
-	 * that did not land. Held calls and staged changes that unblock the
-	 * agent's plan can continue in one turn per conversation.
+	 * that did not land. Held calls, staged changes that unblock the agent's
+	 * plan and staged changes that failed continue in one turn per
+	 * conversation.
 	 */
 	async function decideApprovals(
 		scope: WorkspaceScope,
@@ -308,6 +309,8 @@ export function createWorkspaceApprovals(host: Host) {
 						applied: boolean;
 					}>;
 					summaries: string[];
+					/** The accepted staged change that could not be applied. */
+					failedChange?: string;
 				}
 			>();
 			let stopped = false;
@@ -362,6 +365,12 @@ export function createWorkspaceApprovals(host: Host) {
 					? approvals.waitingTurn(approvalId)
 					: undefined;
 				if (waitingTurnId) approvals.clearWaitingTurn(approvalId);
+				// The person said yes and it did not work: the agent hears why and
+				// can put it right, so the person is not left with the error.
+				const failedChange =
+					staged && approve && !outcome.applied && !outcome.unknown
+						? staged.title
+						: undefined;
 				const value = outcome.outcome?.ok ? outcome.outcome.value : null;
 				const checkoutWillContinue =
 					approval.binding === "machine" &&
@@ -371,7 +380,7 @@ export function createWorkspaceApprovals(host: Host) {
 					value.checkoutContinuation === true;
 				if (
 					(outcome.unknown && !notifyPiApproval(approval)) ||
-					((!staged || (waitingTurnId && outcome.applied)) &&
+					((!staged || (waitingTurnId && outcome.applied) || failedChange) &&
 						!checkoutWillContinue &&
 						!commandFollowupOwnsApproval(host.store, approval))
 				) {
@@ -390,6 +399,7 @@ export function createWorkspaceApprovals(host: Host) {
 							: [approval.turn_id],
 					});
 					conversation.summaries.push(outcome.summary);
+					conversation.failedChange ??= failedChange;
 				}
 				const failed = approve && !outcome.applied;
 				stopped = failed;
@@ -409,7 +419,10 @@ export function createWorkspaceApprovals(host: Host) {
 						: {}),
 				});
 			}
-			for (const [conversationId, { first, settled, summaries }] of decided) {
+			for (const [
+				conversationId,
+				{ first, settled, summaries, failedChange },
+			] of decided) {
 				const note: DecisionNote = {
 					by: input.by,
 					tediId: first.tedi_id,
@@ -422,8 +435,9 @@ export function createWorkspaceApprovals(host: Host) {
 					],
 					text: summaries.join("\n"),
 					...(!approve ? { denied: true as const } : {}),
-					displayText:
-						settled.length > 1
+					displayText: failedChange
+						? `This did not go through: ${failedChange}. Please fix it.`
+						: settled.length > 1
 							? approve
 								? `Approved ${settled.length} requested actions.`
 								: `Denied ${settled.length} requested actions.`
@@ -763,7 +777,7 @@ export function createWorkspaceApprovals(host: Host) {
 			summary = staged
 				? outcome.ok
 					? `Accepted by ${input.by}; the staged change ${staged.title} is now applied: ${resultText.slice(0, 2_000)}`
-					: `Accepted by ${input.by}, but the staged change ${staged.title} was not applied: ${outcome.error}`
+					: `Accepted by ${input.by}, but the staged change ${staged.title} was not applied: ${outcome.error} Nothing was changed. Fix the cause and stage it again if you can; otherwise tell the person in plain words what to do first.`
 				: outcome.ok
 					? accountRead
 						? `The approved connected account read returned:\n${wrapUntrustedInput(resultText, "connected_account")}`
