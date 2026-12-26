@@ -1,8 +1,22 @@
+import { tracing } from "@tedix/worker-kit/tracing";
+
 type AppModule = typeof import("./worker-app");
 
 let appModule: Promise<AppModule> | undefined;
-export const loadApp = (): Promise<AppModule> => {
-	appModule ??= import("./worker-app");
+export const loadApp = (fetchEnteredAt?: number): Promise<AppModule> => {
+	if (appModule) return appModule;
+	if (fetchEnteredAt === undefined) {
+		appModule = import("./worker-app");
+	} else {
+		// Join to the caller's binding span by Cloudflare trace. The app load
+		// overlaps the store/schema work; measure it with a platform span
+		// because the Worker JavaScript clock only advances after I/O.
+		console.info({ event: "api_first_app_load", fetchEnteredAt });
+		appModule = tracing.enterSpan(
+			"tedix.api.load_app",
+			() => import("./worker-app"),
+		);
+	}
 	return appModule;
 };
 

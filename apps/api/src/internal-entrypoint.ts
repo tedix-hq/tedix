@@ -158,6 +158,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	}
 
 	override async fetch(request: Request): Promise<Response> {
+		const fetchEnteredAt = Date.now();
 		const { pathname } = new URL(request.url);
 		const catalogDetail =
 			request.method === "POST" && pathname === "/rpc/catalog/getBySlug";
@@ -170,7 +171,8 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		)
 			return serveFetch(request, this.env, this.ctx);
 		// Evaluate the app while the schema check waits on Postgres.
-		if (!pathname.startsWith("/__internal/")) loadApp().catch(() => {});
+		if (!pathname.startsWith("/__internal/"))
+			loadApp(fetchEnteredAt).catch(() => {});
 		const { withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		const ctx = tracked(this.ctx, trackCoreStoreWork);

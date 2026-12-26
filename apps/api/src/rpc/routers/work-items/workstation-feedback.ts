@@ -6,7 +6,6 @@ import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-attempt-activity";
 import { type BaseContext } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";
-import { controlHomeRunSteering } from "../kernel-runtime/run-steering";
 import { requireOwnerAdminWorkItemAuthor } from "./access-guards";
 
 type FeedbackTarget = {
@@ -133,6 +132,8 @@ export async function dispatchWorkstationFeedback(
 	message: WorkAttemptMessageRow,
 ) {
 	if (message.appliedAt !== null) return message;
+	const { controlHomeRunSteering } =
+		await import("../kernel-runtime/run-steering");
 	const receipts = await controlHomeRunSteering(context, route, {
 		action: "enqueue",
 		id: nativeFeedbackId(message.id),
@@ -162,6 +163,8 @@ export async function reconcileWorkstationFeedback(
 	route: FeedbackRoute,
 	messages: WorkAttemptMessageRow[],
 ) {
+	const { controlHomeRunSteering } =
+		await import("../kernel-runtime/run-steering");
 	const receipts = await controlHomeRunSteering(context, route, {
 		action: "inspect",
 	});
