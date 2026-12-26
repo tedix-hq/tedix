@@ -1,6 +1,7 @@
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { formatLaneResultValidationError } from "./lane-result-parse";
 import type { LaneResultDeclaration } from "./lane-result-schema";
+import { liveEvidenceProblem, validateCheckResult } from "./lane-result";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -47,6 +48,7 @@ export async function settleRun(
 		followUps,
 		hosted,
 		hostedClaude,
+		isCheck,
 		item,
 		localResearch,
 		machineName,
@@ -291,6 +293,18 @@ export async function settleRun(
 							}
 						: {}),
 				};
+			} else if (isCheck && !receipt.resultCorrectionRequested) {
+				try {
+					correction = liveEvidenceProblem(
+						validateCheckResult(declaration, item.metadata?.reviewVersion),
+						item.metadata?.liveReviewSurface,
+					);
+				} catch (error) {
+					correction = formatLaneResultValidationError(error).slice(0, 900);
+				}
+				if (!correction) break;
+				correction = `${correction} Resend only your corrected result for this Work. Do not repeat the work. ${resultFormat}`;
+				requested = { resultCorrectionRequested: true };
 			} else {
 				const outputProblem = receipt.taskOutputCorrectionRequested
 					? undefined

@@ -1,3 +1,4 @@
+import { liveObservationSha } from "@tedix/api-contract/utils/live-observation";
 import type { BatchItem } from "drizzle-orm/batch";
 import { sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -12,7 +13,6 @@ import type { WorkItem } from "../../schema/work-items";
 import {
 	cannotJudgeStatements,
 	failedCheckRunStatements,
-	liveObservationSha,
 	reviewVerdictOf,
 } from "./check-statements";
 import {
@@ -104,7 +104,7 @@ export async function buildHandInStatements(
 			typeof version === "string" &&
 			version.match(/^commits ([a-f0-9]{40})(?:, |$)/)?.[1];
 		const { startedAt } = attempt;
-		const observed = liveObservationSha(verdict);
+		const observed = liveObservationSha(verdict.evidence);
 		liveReceipt = observed
 			? liveReviewReceiptOf(item.metadata, {
 					surface,

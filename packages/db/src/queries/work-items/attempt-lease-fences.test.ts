@@ -738,7 +738,7 @@ describe("Work review on hand-in", () => {
 				verdictMetadata({
 					verdict: "pass",
 					coversVersion: `commits ${landed}`,
-					evidence: `Live ${sha}; Action: clicked Next; Observed: next invoice shown`,
+					evidence: `Live ${sha}; Action: clicked Next; Observed: Verified from owner evidence: next invoice shown`,
 				}),
 				{ number },
 			);

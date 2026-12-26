@@ -1122,6 +1122,38 @@ describe("dispatcher admission", () => {
 			if (!corrected) expect(f.events.some(requestsCompletion)).toBe(false);
 		},
 	);
+	it("asks a live Check once, in the same session, for evidence settlement can record", async () => {
+		const f = fixture({ executor: "claude-code" });
+		const work = f.items[0]!;
+		work.metadata = {
+			...work.metadata,
+			reviewStep: "check",
+			reviewVersion: `commits ${"a".repeat(40)}`,
+			liveReviewSurface: "os",
+		};
+		const verdict = (evidence: string) =>
+			`TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "review_verdict", verdict: "pass", evidence })}`;
+		const observed =
+			"Action: read the ledger row; Observed: Verified from owner evidence: the owner's test turn completed";
+		f.control.declareCompleted = false;
+		f.control.finalMessage = verdict(`Live (short SHA); ${observed}`);
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await until(() => f.releases.length === 2);
+		f.control.finalMessage = verdict(`Live ${"b".repeat(40)}; ${observed}`);
+		f.control.releaseTurnsImmediately = true;
+		f.releases[1]!();
+		await f.dispatcher.drain();
+		expect(f.briefs).toHaveLength(2);
+		expect(f.briefs[1]).toContain("No verdict can be recorded");
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
+		expect(readReceipt(f.dir, work).laneResult).toMatchObject({
+			evidence: `Live ${"b".repeat(40)}; ${observed}`,
+			coversVersion: `commits ${"a".repeat(40)}`,
+		});
+	});
 	it.each([
 		["completion for another Work Item", { workItemId: item(2).id }],
 		[

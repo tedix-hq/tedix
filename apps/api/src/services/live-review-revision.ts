@@ -1,7 +1,5 @@
-import {
-	liveObservationSha,
-	reviewVerdictOf,
-} from "@tedix/db/queries/work-items/check-statements";
+import { liveObservationSha } from "@tedix/api-contract/utils/live-observation";
+import { reviewVerdictOf } from "@tedix/db/queries/work-items/check-statements";
 import {
 	liveReviewOpening,
 	liveReviewReceiptOf,
@@ -29,7 +27,7 @@ export async function recordRevisionServedAtHandIn(
 	const version = check.metadata?.liveReviewVersion;
 	if (typeof surface !== "string" || typeof version !== "string") return;
 	const verdict = reviewVerdictOf(laneResult, version);
-	const sha = verdict && liveObservationSha(verdict);
+	const sha = verdict && liveObservationSha(verdict.evidence);
 	const repository = liveReviewRepository(check.metadata, surface);
 	if (
 		!sha ||

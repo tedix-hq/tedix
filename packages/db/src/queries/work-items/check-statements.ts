@@ -8,6 +8,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { CHECK_EVIDENCE_LIMIT } from "@tedix/api-contract/utils/live-observation";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
@@ -73,12 +74,6 @@ const isoTime = (value: unknown) => {
 	return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
 };
 
-export function liveObservationSha(verdict: ReviewVerdict) {
-	return verdict.evidence?.match(
-		/^Live ([a-f0-9]{40}); Action: \S.+?; Observed: \S.+/s,
-	)?.[1];
-}
-
 /**
  * A check's result is the verdict in its lane result. The run outcome never
  * stands in for one: a crash, a missing result or "landed_unverified" is no
@@ -105,7 +100,7 @@ export function reviewVerdictOf(
 	const suppliedBy = checkSupplierOf(laneResult.suppliedBy);
 	return {
 		verdict,
-		evidence: textOf(laneResult.evidence, 1800),
+		evidence: textOf(laneResult.evidence, CHECK_EVIDENCE_LIMIT),
 		findings: Array.isArray(laneResult.findings)
 			? laneResult.findings.flatMap((f) => textOf(f, 600) ?? [])
 			: [],

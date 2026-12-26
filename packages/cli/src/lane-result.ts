@@ -1,6 +1,10 @@
 import * as z from "zod";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import {
+	lacksLiveProof,
+	LIVE_EVIDENCE_FORMAT,
+} from "@tedix/api-contract/utils/live-observation";
 import type { LaneResult, LaneResultDeclaration } from "./lane-result-schema";
 import {
 	codexResultKeys,
@@ -193,11 +197,29 @@ export function validateCheckResult(
 		: result;
 }
 
+/**
+ * Why a live Check's result would settle without its verdict, so the same
+ * session can correct the wording instead of a second Check running.
+ */
+export function liveEvidenceProblem(
+	result: LaneResultDeclaration,
+	liveSurface: unknown,
+) {
+	if (
+		typeof liveSurface !== "string" ||
+		result.outcome !== "review_verdict" ||
+		!lacksLiveProof(result)
+	)
+		return;
+	return `No verdict can be recorded: a live Check's "pass" or "fail" needs coversVersion and "evidence" that starts "${LIVE_EVIDENCE_FORMAT}", with nothing before "Live" and nothing between the 40-character SHA and its semicolon. Words about owner evidence go after "Observed:". If you did not observe the full serving SHA, the action and the result, return verdict="cannot_judge" and never make them up.`;
+}
+
 export function reviewCheckResultInstruction(
 	waitForDeploy: boolean,
 	schemaResult: boolean,
 	reviewVersion: unknown,
 	fence: AdmittedFence & { contractVersion: number },
+	liveSurface?: unknown,
 ) {
 	const format = schemaResult
 		? "End with only the JSON object required by --output-schema. Use null for fields that do not apply."
@@ -212,7 +234,10 @@ export function reviewCheckResultInstruction(
 		...(typeof reviewVersion === "string" && reviewVersion
 			? { coversVersion: reviewVersion }
 			: {}),
-		evidence: "I verified the accepted outcome.",
+		evidence:
+			typeof liveSurface === "string"
+				? LIVE_EVIDENCE_FORMAT
+				: "I verified the accepted outcome.",
 	});
 	const deploy = waitForDeploy
 		? '; if the delivered commits are on main and the only unmet part is that they are not deployed or released yet, add "blocked": {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"} and this check waits until that surface carries the commit, then runs again (a fix cannot deploy, so never return "fail" for that alone). For "surface" use "desktop" for a Tedix for Mac release, "cli" for a Tedix CLI release, one Ship surface such as "api", "mcp" or "os" when only that deploy proves it, or null when any Ship deploy proves it; Ship deploys never end a "desktop" or "cli" wait'

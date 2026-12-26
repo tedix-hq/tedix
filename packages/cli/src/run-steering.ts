@@ -262,6 +262,7 @@ export async function steerRun(
 				agentTraits(executor).schemaResult === true,
 				item.metadata?.reviewVersion,
 				fence,
+				item.metadata?.liveReviewSurface,
 			)
 		: undefined;
 	const publishReviewInstruction = receipt.reviewsTediCommit
