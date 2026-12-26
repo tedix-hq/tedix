@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -40,7 +41,10 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
-import { starterSlotColumns } from "@/lib/app-starter-columns";
+import {
+	starterSampleSheet,
+	starterSlotColumns,
+} from "@/lib/app-starter-columns";
 import {
 	blueprintDetailQueryOptions,
 	blueprintGalleryQueryOptions,
@@ -68,7 +72,9 @@ import {
 
 /** Templates read for their app definition when the dialog opens, per source. */
 const STARTER_SCAN_LIMIT = 25;
-/** The slot choice that leaves a sheet to be connected later. */
+/** The slot choice that makes a sheet with the app's columns and sample rows. */
+const SAMPLE_SHEET = "sample";
+/** The slot choice for an app that does not say which columns it reads. */
 const CONNECT_LATER = "later";
 /** Workspace sheets whose column headers are read to suggest a sheet per slot. */
 const SHEET_MATCH_LIMIT = 12;
@@ -185,7 +191,9 @@ export function CreateAppDialog({
 	const sheetFor = (starter: AppStarter, slot: string) =>
 		bindings[`${starter.id}:${slot}`] ??
 		suggestions.get(starter.id)?.get(slot) ??
-		CONNECT_LATER;
+		(starterSlotColumns(starter.app.manifest).has(slot)
+			? SAMPLE_SHEET
+			: CONNECT_LATER);
 	const areaFor = (starter: AppStarter, slot: string) => {
 		const selected = bindings[`${starter.id}:${slot}`];
 		return selected
@@ -195,6 +203,7 @@ export function CreateAppDialog({
 				: undefined;
 	};
 	const created = useRef(new Map<string, OsGadget>());
+	const sampleSheets = useRef(new Map<string, OsOutput>());
 
 	const create = useMutation({
 		mutationFn: async (chosen: AppStarter) => {
@@ -226,17 +235,37 @@ export function CreateAppDialog({
 				slotMap.set(projectSlot, assigned);
 				projectId = area.providerResourceId;
 			}
-			for (const { slot, resourceType } of chosen.slots) {
+			for (const { slot, label, resourceType } of chosen.slots) {
 				if (resourceType !== "output") continue;
 				const outputId = sheetFor(chosen, slot);
 				const sheet =
-					outputId !== CONNECT_LATER
-						? sheets.find((row) => row.id === outputId)
-						: undefined;
+					outputId === SAMPLE_SHEET
+						? await sampleSheet(slot, label)
+						: sheets.find((row) => row.id === outputId);
 				const target = sheet ? await bindSheet(sheet, slot) : null;
 				const assigned = target ?? freeSlot(slot, taken);
 				taken.add(assigned);
 				slotMap.set(slot, assigned);
+			}
+
+			// A retry reuses the sheet an earlier try made.
+			async function sampleSheet(slot: string, label: string) {
+				const key = `${chosen.id}:${slot}`;
+				const made =
+					sampleSheets.current.get(key) ??
+					(
+						await osApi.osWorkspaces.outputs.create({
+							workspaceId,
+							kind: "sheet",
+							title: `${label} (sample)`,
+							content: starterSampleSheet(
+								starterSlotColumns(chosen.app.manifest).get(slot) ?? [],
+								new Date(),
+							),
+						})
+					).output;
+				sampleSheets.current.set(key, made);
+				return made;
 			}
 
 			async function bindExisting(row: OsWorkspaceResource, preferred: string) {
@@ -331,6 +360,7 @@ export function CreateAppDialog({
 						: undefined,
 			);
 			void client.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+			void client.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			void client.invalidateQueries({
 				queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
 			});
@@ -425,6 +455,7 @@ export function CreateAppDialog({
 							const project = starter.slots.find(
 								({ resourceType }) => resourceType === "project",
 							);
+							const columns = starterSlotColumns(starter.app.manifest);
 							const sheetSlots = starter.slots.filter(
 								({ resourceType }) => resourceType === "output",
 							);
@@ -483,10 +514,15 @@ export function CreateAppDialog({
 																			label: area.name,
 																		}))
 																	: [
-																			{
-																				value: CONNECT_LATER,
-																				label: "Connect later",
-																			},
+																			columns.has(slot)
+																				? {
+																						value: SAMPLE_SHEET,
+																						label: "New sheet with sample rows",
+																					}
+																				: {
+																						value: CONNECT_LATER,
+																						label: "Connect later",
+																					},
 																			...sheets.map((sheet) => ({
 																				value: sheet.id,
 																				label: sheet.title,
@@ -522,9 +558,9 @@ export function CreateAppDialog({
 														</Text>
 													)}
 												{sheetSlots.length > 0 &&
-													sheetSlots.every(
+													sheetSlots.some(
 														({ slot }) =>
-															sheetFor(starter, slot) === CONNECT_LATER,
+															sheetFor(starter, slot) === SAMPLE_SHEET,
 													) &&
 													!outputs.isPending &&
 													!matching && (
@@ -534,9 +570,8 @@ export function CreateAppDialog({
 															tone="secondary"
 															className="m-0"
 														>
-															{sheets.length === 0
-																? "This workspace has no sheets yet. The app opens without data until a sheet is connected to it."
-																: "No sheet here has this app's columns. Pick one, or connect a sheet after adding."}
+															The app opens with made-up rows. Replace them in
+															the sheet and the app follows.
 														</Text>
 													)}
 											</CardContent>

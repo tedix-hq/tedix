@@ -1,6 +1,10 @@
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { expect, it } from "vite-plus/test";
-import { freeSlot, remapManifestSlots } from "./create-app-slots";
+import {
+	freeSlot,
+	remapManifestSlots,
+	suggestedSheets,
+} from "./create-app-slots";
 
 it("remaps manifest grants and nested slot settings without renaming columns", () => {
 	const manifest: OsGadgetManifest = {
@@ -40,4 +44,21 @@ it("skips reserved slot names without exceeding the slot length limit", () => {
 	expect(freeSlot(preferred, new Set([preferred, `${prefix}_2`]))).toBe(
 		`${prefix}_3`,
 	);
+});
+
+it("does not suggest a sheet that only shares a date with the app", () => {
+	const slots = [{ slot: "votes", label: "Votes" }];
+	const columns = new Map([
+		[
+			"votes",
+			[
+				{ name: "Date", kind: "date" as const },
+				{ name: "Score", kind: "number" as const },
+			],
+		],
+	]);
+	const suggest = (headers: string[]) =>
+		suggestedSheets(slots, columns, new Map([["sheet", new Set(headers)]]));
+	expect(suggest(["Date", "Loaves"]).size).toBe(0);
+	expect(suggest(["Score", "Team"]).get("votes")).toBe("sheet");
 });

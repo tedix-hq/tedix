@@ -187,12 +187,16 @@ export function starterSampleSheet(
 
 /**
  * How many of a starter's columns a sheet has, when that is enough to call it
- * the sheet the starter is meant to read: at least half of them, and one.
+ * the sheet the starter is meant to read: at least half of them, and one that
+ * is not a date. Almost every sheet has a "Date", which says nothing about it.
  */
 export function sheetColumnMatch(
 	wanted: readonly StarterColumn[],
 	headers: ReadonlySet<string>,
 ): number {
-	const found = wanted.filter(({ name }) => headers.has(name)).length;
-	return found > 0 && found * 2 >= wanted.length ? found : 0;
+	const found = wanted.filter(({ name }) => headers.has(name));
+	return found.some(({ kind }) => kind !== "date") &&
+		found.length * 2 >= wanted.length
+		? found.length
+		: 0;
 }

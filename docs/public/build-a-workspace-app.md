@@ -62,9 +62,10 @@ several apps still sets up a whole workspace from **Templates**.
 Each sheet app's card shows the app drawn on sample rows under its own column headers, so
 you can see its layout before adding it. The preview never reads your sheets.
 A card also names each sheet the app reads. When a sheet in the workspace
-already has the app's columns, that sheet is chosen for you; pick another one
-or **Connect later** before adding. **Add** creates the app and opens it on
-the chosen sheets' current rows.
+already has the app's columns, that sheet is chosen for you. Otherwise the app
+gets a **New sheet with sample rows**: replace those rows with your own and the
+app follows. You can also pick another sheet before adding. **Add** creates the
+app and opens it on the chosen sheets' current rows.
 
 For an app that reads Work, select an area already linked as a workspace
 resource. A single linked area is selected for you. The card does not read
