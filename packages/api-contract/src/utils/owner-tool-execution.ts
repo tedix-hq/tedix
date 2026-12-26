@@ -114,7 +114,8 @@ export function isRequesterOnlyOwnerToolFailure(
 const PLATFORM_SIDE_ERROR =
 	/no longer available on|could not be verified on|\(transport\)|is not configured|No side effect was executed/;
 
-const WORK_SCOPE_CHANGED = /Work changed since this call was requested/;
+const NEW_APPROVAL_REQUIRED =
+	/Work changed since this call was requested|is for a different call \([^)]* differ\)/;
 
 /**
  * A run still marked running this long after it started never finished: the
@@ -150,7 +151,7 @@ export function isRetryableOwnerToolExecution(
 	if (execution.status !== "failed") return false;
 	if (isRequesterOnlyOwnerToolFailure(execution)) return false;
 	// The requesting Work's scope changed: every rerun meets the same refusal.
-	if (WORK_SCOPE_CHANGED.test(execution.error ?? "")) return false;
+	if (NEW_APPROVAL_REQUIRED.test(execution.error ?? "")) return false;
 	// A stored `retryable: false` is not final: a gateway refusal before
 	// dispatch is recognisable from its text whatever the recorder decided.
 	return (

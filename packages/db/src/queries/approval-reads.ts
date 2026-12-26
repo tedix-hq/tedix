@@ -25,6 +25,7 @@ export interface ListApprovalRequestsOptions {
 	clearableExpiredOnly?: boolean;
 	actionType?: string;
 	executionAttentionOnly?: boolean;
+	manualHistoryOnly?: boolean;
 	limit?: number;
 	offset?: number;
 }
@@ -68,6 +69,15 @@ export async function listApprovalRequests(
 	}
 	if (options.actionType) {
 		conditions.push(eq(tediApprovalRequests.actionType, options.actionType));
+	}
+	// Filter before pagination so automatic calls cannot hide every human decision.
+	if (options.manualHistoryOnly) {
+		conditions.push(
+			or(sql`${tediApprovalRequests.status} <> 'pending'`, pastDue)!,
+			sql`(${tediApprovalRequests.status} <> 'approved' OR
+				(${tediApprovalRequests.resolvedBy} IS DISTINCT FROM 'policy' AND
+				 COALESCE(${tediApprovalRequests.resolution}, '') !~* '^auto-approved by rule\\y'))`,
+		);
 	}
 	if (options.executionAttentionOnly) {
 		conditions.push(

@@ -1,5 +1,4 @@
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import { createError, ErrorCodes } from "../orpc";
 import {
@@ -15,7 +14,7 @@ import type {
 import {
 	ownerToolCallDifferences,
 	ownerToolCallIdentity,
-	workApprovalScopeDigest,
+	matchingApprovalWork,
 } from "./owner-tool-call-identity";
 
 /** Existing request reuse: a call that names the approval it retries. */
@@ -153,25 +152,12 @@ async function resolveStoredApprovalWork(
 	const { context, input } = call;
 	let approvalWork: { id: string; version: number } | undefined;
 	if (stored.requestingAgent) {
-		const work =
-			typeof stored.workItemId === "string"
-				? await getScopedWorkItem(
-						context.db,
-						input.organizationId,
-						stored.workItemId,
-					)
-				: undefined;
-		// A Work update that leaves its scope unchanged (a restart, a
-		// priority change) keeps the approval; rows parked before the
-		// scope digest existed still need the exact version.
-		if (
-			!work ||
-			work.disposition !== "accepted" ||
-			(work.version !== stored.requestingWorkVersion &&
-				(typeof stored.requestingWorkScopeDigest !== "string" ||
-					stored.requestingWorkScopeDigest !==
-						(await workApprovalScopeDigest(work))))
-		)
+		const work = await matchingApprovalWork(
+			context,
+			input.organizationId,
+			stored,
+		);
+		if (!work)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"Work changed since this call was requested (its title, outcome, owner, reviewer, risk or project); request a new approval",

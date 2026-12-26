@@ -27,6 +27,7 @@ import {
 import {
 	normalizeApprovalRequest,
 	normalizeCanonicalApprovalRequest,
+	assertApprovalCanRun,
 } from "./tedi-approval-payload";
 import { settleResolvedApproval } from "./tedi-approval-settlement";
 import {
@@ -76,6 +77,8 @@ export const resolveApprovalProcedure = authedOs.resolve
 		}
 
 		assertApprovalStillPending(existing);
+		if (input.status === "approved")
+			await assertApprovalCanRun(existing, context);
 		if (
 			input.status === "approved" &&
 			isSkillToolCallApproval(existing.payload) &&

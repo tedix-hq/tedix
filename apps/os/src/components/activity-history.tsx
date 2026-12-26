@@ -56,7 +56,10 @@ export function ActivityHistory({
 		staleTime: 15_000,
 		...(attentionOnly
 			? approvalExecutionAttentionQueryOptions(offset)
-			: approvalHistoryQueryOptions(workspaceId ?? undefined)),
+			: approvalHistoryQueryOptions(
+					workspaceId ?? undefined,
+					filter === "approvals",
+				)),
 		meta: LIVE_QUERY_META,
 	});
 	// Tool activity needs analytics access; without it History still shows

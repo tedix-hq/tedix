@@ -53,3 +53,26 @@ describe("verified own-session shutdown", () => {
 		);
 	});
 });
+
+it("directs abandoned session retirement to a signed-in admin before requesting approval", async () => {
+	const agent = context();
+	const requestOwnerToolApproval = vi.fn();
+	Object.assign(agent.apiClient.mcpGovernance, { requestOwnerToolApproval });
+	const result = await requireDestructiveToolApproval(
+		agent,
+		{
+			...tool,
+			toolId: "external__retire_abandoned_external_agent_session",
+			config: {
+				transport: "rpc",
+				endpoint: "externalAgentIdentity/retireAbandonedSession",
+			},
+		},
+		{ destructiveHint: true },
+		{ args: { ...args, sessionId: "other-session" } },
+	);
+	expect(callToolResultText(result!)).toContain(
+		"signed-in organization owner or admin",
+	);
+	expect(requestOwnerToolApproval).not.toHaveBeenCalled();
+});

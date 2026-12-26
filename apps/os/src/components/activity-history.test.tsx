@@ -1,3 +1,4 @@
+import { runtimeApprovalReviewSemantics } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,6 +15,7 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
+import { approvalHistoryEntries } from "./activity-history-approval-entries";
 import { ActivityHistory } from "./activity-history";
 
 (
@@ -188,4 +190,51 @@ it("retries only the failed read when one of two fails", async () => {
 		client.clear();
 		host.remove();
 	}
+});
+
+it("explains expired and used approvals without offering unsafe retries", () => {
+	const entry = (consumedAt?: string) =>
+		approvalHistoryEntries(
+			[
+				{
+					id: "request",
+					status: "approved",
+					description: "Update a record",
+					review: runtimeApprovalReviewSemantics({
+						id: "request",
+						actionType: "mcp.tool_call",
+						status: "approved",
+						description: "Update a record",
+					}),
+					tediId: "agent",
+					orgId: "org",
+					actionType: "mcp.tool_call",
+					createdAt: new Date().toISOString(),
+					resolvedAt: null,
+					resolvedBy: null,
+					resolution: null,
+					workflowId: null,
+					expiresAt: new Date(
+						Date.now() + (consumedAt ? 60000 : -60000),
+					).toISOString(),
+					payload: {
+						consumedAt: consumedAt ?? null,
+						execution: {
+							status: "failed",
+							retryable: true,
+							redacted: true,
+							error: "Execution details are available to the requester",
+						},
+					},
+				},
+			],
+			{},
+		)[0]!;
+	const expired = entry();
+	expect(expired.how).toContain("approval expired");
+	expect(expired.retry).toBeUndefined();
+	expect(expired.dismiss).toBeUndefined();
+	const used = entry(new Date().toISOString());
+	expect(used.how).toContain("Check the app for changes");
+	expect(used.retry).toBeUndefined();
 });

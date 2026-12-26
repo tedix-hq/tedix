@@ -1,3 +1,8 @@
+import {
+	getScopedWorkItem,
+	WorkFactoryError,
+} from "@tedix/db/queries/work-items/factory-state";
+import type { BaseContext } from "../orpc";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { approvingUserId } from "./kernel/write-executor-owner-tool";
@@ -131,4 +136,37 @@ export async function consumedApprovalEvidence(
 			...presented,
 		}),
 	};
+}
+
+/** The card and the final dispatch must apply the same Work check. */
+export async function matchingApprovalWork(
+	context: BaseContext,
+	organizationId: string,
+	stored: Record<string, unknown>,
+) {
+	const work =
+		typeof stored.workItemId === "string"
+			? await getScopedWorkItem(
+					context.db,
+					organizationId,
+					stored.workItemId,
+				).catch((error: unknown) => {
+					if (error instanceof WorkFactoryError && error.code === "NOT_FOUND")
+						return undefined;
+					throw error;
+				})
+			: undefined;
+	// A Work update that leaves its scope unchanged (a restart, a
+	// priority change) keeps the approval; rows parked before the
+	// scope digest existed still need the exact version.
+	if (
+		!work ||
+		work.disposition !== "accepted" ||
+		(work.version !== stored.requestingWorkVersion &&
+			(typeof stored.requestingWorkScopeDigest !== "string" ||
+				stored.requestingWorkScopeDigest !==
+					(await workApprovalScopeDigest(work))))
+	)
+		return null;
+	return work;
 }

@@ -20,6 +20,7 @@ import { isPendingHomeToolProposal } from "../../services/home-tool-proposal";
 import {
 	approvalInputHash,
 	buildApprovalReviewManifest,
+	assertApprovalCanRun,
 } from "./tedi-approval-payload";
 import {
 	approvalAuditActorType,
@@ -119,6 +120,8 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 					"This approval has no machine grant",
 				);
 			await assertApprovalReviewAuthority(context, row);
+			if (decision?.decision === "approve")
+				await assertApprovalCanRun(row, context);
 			if (row.actionType === HOME_MACHINE_WRITE_ACTION)
 				assertApprovalStillPending(row);
 			principalByApprovalId.set(

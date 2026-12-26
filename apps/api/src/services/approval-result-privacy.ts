@@ -1,3 +1,8 @@
+import {
+	parseOwnerToolExecution,
+	isRetryableOwnerToolExecution,
+	isRequesterOnlyOwnerToolFailure,
+} from "@tedix/api-contract/utils/owner-tool-execution";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
@@ -141,6 +146,13 @@ export function redactApprovalResultPayload(
 		const execution: Record<string, JsonValue> = {};
 		for (const field of EXECUTION_METADATA)
 			if (value[field] !== undefined) execution[field] = value[field]!;
+		// Compute the same recovery options before hiding private failure details.
+		const run = parseOwnerToolExecution(value);
+		if (run?.status === "failed") {
+			execution.retryable = isRetryableOwnerToolExecution(run);
+			if (isRequesterOnlyOwnerToolFailure(run))
+				execution.actionBy = "requester";
+		}
 		if (value.summary !== undefined)
 			execution.summary = "Execution details are available to the requester";
 		if (value.error !== undefined)

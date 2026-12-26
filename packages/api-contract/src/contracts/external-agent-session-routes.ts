@@ -1,3 +1,4 @@
+import { signedInOnly } from "../utils/signed-in-route";
 import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
@@ -180,6 +181,7 @@ export function createExternalAgentSessionProcedures() {
 
 		retireAbandonedSession: oc
 			.route({
+				tags: [signedInOnly("admin-or-owner")],
 				mcp: {
 					tool: "retire_abandoned_external_agent_session",
 					kind: "destructive",

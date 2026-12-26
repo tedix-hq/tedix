@@ -112,7 +112,7 @@ function signedInOnlyFailure(
 	const who =
 		role === "owner" ? "organization owner" : "organization owner or admin";
 	return approvalFailure(
-		`Only a signed-in ${who} can do "${tool.toolId}". An approval card could not run it, so none was created. Ask a ${who} to run it themselves, in Tedix OS or with the Tedix CLI signed in as them. For a draft skill test, that is the Test run button on the draft skill's page.`,
+		`Only a signed-in ${who} can do "${tool.toolId}". An approval card could not run it, so none was created. Ask an ${who} to run it in Tedix OS or with their own Tedix CLI login.${tool.config?.endpoint === "skills/runWorkflow" ? " For a draft skill, use Test run on the draft skill's page." : ""}`,
 	);
 }
 

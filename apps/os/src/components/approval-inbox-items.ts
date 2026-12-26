@@ -37,6 +37,7 @@ export type ApprovalListItem = {
 	requestedAt: string | null;
 	expiresAt: string | null;
 	urgent?: boolean;
+	approvalBlocker?: string;
 	chip: { label: string; tone: ChipTone };
 	/** The exact inputs that matter, as short "Label: value" parts. */
 	details: string[];
@@ -196,7 +197,8 @@ export function runtimeApprovalItem(
 			(part) => !title.includes(part.replace(/^[^:]+:\s*/, "")),
 		),
 		what: cleanedWhat ? `${cleanedWhat}.` : decision.what,
-		ifApproved: decision.ifApproved,
+		approvalBlocker: approval.approvalBlocker,
+		ifApproved: approval.approvalBlocker ?? decision.ifApproved,
 		ifRejected: decision.ifRejected,
 		recommendation: decision.recommendation,
 		recommendationReason: decision.reason,

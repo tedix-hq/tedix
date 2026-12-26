@@ -139,3 +139,90 @@ it("uses the same canonical manifest hash for requester and redacted reviewer vi
 		own.actions[0]?.canonicalInputHash,
 	);
 });
+
+it.each(["work", "connection"])(
+	"warns before approval and keeps a blocked %s request pending",
+	async (reason) => {
+		const id = "00000000-0000-4000-8000-000000000002";
+		await db.insert(tediApprovalRequests).values({
+			id,
+			tediId: "routing-tedi",
+			orgId: "org-1",
+			actionType: "mcp.tool_call",
+			description: "Example action",
+			status: "pending",
+			payload: {
+				kind: "mcp_tool_call",
+				initiatedByUserId: "requester",
+				appSlug: "example",
+				toolId: "example_update",
+				target: { transport: reason === "work" ? "rpc" : "mcp" },
+				args: {},
+				fingerprint: "example-fingerprint",
+				...(reason === "work"
+					? {
+							requestingAgent: { principalId: "agent" },
+							workItemId: "00000000-0000-4000-8000-000000000003",
+						}
+					: {}),
+			},
+			createdAt: new Date().toISOString(),
+			expiresAt: new Date(Date.now() + 60000).toISOString(),
+		});
+		const c = client("other-admin");
+		const card = await c.getById({ id });
+		expect(card.approvalBlocker).toContain(
+			reason === "work" ? "Work changed" : "connection",
+		);
+		await expect(c.resolve({ id, status: "approved" })).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect((await c.getById({ id })).status).toBe("pending");
+	},
+);
+
+it("keeps a private failed decision visible ahead of newer automatic calls without offering an invalid retry", async () => {
+	const id = "00000000-0000-4000-8000-000000000004";
+	const base = {
+		tediId: "routing-tedi",
+		orgId: "org-1",
+		actionType: "mcp.tool_call",
+		description: "Update example",
+		status: "approved" as const,
+		expiresAt: "2099-01-02T00:00:00Z",
+		payload: {
+			kind: "mcp_tool_call",
+			initiatedByUserId: "requester",
+			appSlug: "example",
+			toolId: "example_update",
+			target: { transport: "rpc" },
+			args: {},
+			fingerprint: "example-fingerprint",
+			execution: {
+				status: "failed",
+				retryable: true,
+				error:
+					MARKER +
+					" is for a different call (arguments differ); request a new approval",
+			},
+		},
+	};
+	await db.insert(tediApprovalRequests).values([
+		{ ...base, id, createdAt: "2026-01-03T00:00:00Z" },
+		{
+			...base,
+			id: "00000000-0000-4000-8000-000000000005",
+			createdAt: "2026-01-04T00:00:00Z",
+			resolvedBy: "policy",
+		},
+	]);
+	const page = await client("other-admin").list({
+		manualHistoryOnly: true,
+		limit: 1,
+	});
+	expect(page.data[0]).toMatchObject({
+		id,
+		payload: { execution: { retryable: false, redacted: true } },
+	});
+	expect(JSON.stringify(page)).not.toContain(MARKER);
+});

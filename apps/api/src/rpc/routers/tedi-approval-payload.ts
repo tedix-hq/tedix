@@ -1,3 +1,6 @@
+import { matchingApprovalWork } from "./owner-tool-call-identity";
+import { parseOwnerToolCallPayload } from "./kernel/owner-tool-continuations";
+import { hasVerifiedRequesterGrant } from "./kernel/owner-tool-run";
 import { approvalPayloadForViewer } from "../../services/approval-result-privacy";
 import {
 	type ApprovalReviewManifest,
@@ -162,10 +165,52 @@ export async function buildApprovalReviewManifest(
 		generatedAt: new Date().toISOString(),
 		actions:
 			options.projectForViewer !== false
-				? actions.map((action, index) => ({
-						...action,
-						approval: normalizeApprovalRequest(approvals[index]!, context),
-					}))
+				? await Promise.all(
+						actions.map(async (action, index) => ({
+							...action,
+							approval: await reviewableApproval(approvals[index]!, context),
+						})),
+					)
 				: actions,
 	};
+}
+
+export async function approvalBlocker(
+	row: DbApprovalRequest,
+	context: BaseContext,
+) {
+	if (row.status !== "pending") return;
+	const call = parseOwnerToolCallPayload(row.payload);
+	if (!call) return;
+	if (
+		call.requestingAgent &&
+		!(await matchingApprovalWork(context, row.orgId, row.payload))
+	)
+		return "The Work changed after this request. Reject it and ask the agent to submit a new request for the current Work.";
+	if (call.target.transport !== "mcp") return;
+	const actor = call.requestingAgent
+		? context.user?.sub
+		: call.initiatedByUserId;
+	if (!actor || !hasVerifiedRequesterGrant(context, call, actor, row.orgId))
+		return call.requestingAgent
+			? "This session cannot use the connection. Open this request in Tedix OS as an owner with connection access."
+			: "The person who requested this action must approve it in Tedix OS with access to the connection.";
+}
+
+export async function reviewableApproval(
+	row: DbApprovalRequest,
+	context: BaseContext,
+	request = normalizeApprovalRequest(row, context),
+) {
+	if (request.status !== "pending") return request;
+	const blocker = await approvalBlocker(row, context);
+	return blocker ? { ...request, approvalBlocker: blocker } : request;
+}
+
+export async function assertApprovalCanRun(
+	row: DbApprovalRequest,
+	context: BaseContext,
+) {
+	const blocker = await approvalBlocker(row, context);
+	if (blocker) throw createError(ErrorCodes.CONFLICT, blocker);
 }

@@ -99,6 +99,7 @@ export const ApprovalRequestSchema = z.object({
 	resolution: z.string().nullable(),
 	workflowId: z.string().nullable(),
 	review: ApprovalReviewSchema,
+	approvalBlocker: z.string().optional(),
 });
 
 export type ApprovalReview = z.infer<typeof ApprovalReviewSchema>;
@@ -396,6 +397,7 @@ export const tediApprovalsContract = oc
 						actionType: z.string().optional(),
 						clearableExpiredOnly: z.boolean().optional(),
 						executionAttentionOnly: z.boolean().optional(),
+						manualHistoryOnly: z.boolean().optional(),
 						decidableOnly: z
 							.boolean()
 							.optional()

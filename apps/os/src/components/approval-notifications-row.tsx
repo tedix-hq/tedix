@@ -139,7 +139,8 @@ export function ApprovalRow({
 								</dd>
 							</div>
 						) : null}
-						{item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
+						{!item.approvalBlocker &&
+						item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
 							<div className="pt-1">
 								<Badge title={item.recommendationReason} variant="outline">
 									Suggested: {recommended}
@@ -168,6 +169,11 @@ export function ApprovalRow({
 						: null
 				}
 			/>
+			{item.approvalBlocker && (
+				<p role="alert" className="sm:pl-10">
+					{item.approvalBlocker}
+				</p>
+			)}
 			{item.resolution ? (
 				<Text
 					as="p"
@@ -216,7 +222,7 @@ export function ApprovalRow({
 				) : (
 					<>
 						<Button
-							disabled={busy}
+							disabled={busy || Boolean(item.approvalBlocker)}
 							icon={<Check size={14} />}
 							onClick={() => onDecide("approved")}
 							size="sm"

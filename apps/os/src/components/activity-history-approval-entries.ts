@@ -55,9 +55,9 @@ export function executionDirection(
 ): string | null {
 	const app = where ?? "the app";
 	if (nextStep === "requester")
-		return `${who ?? "The agent that asked"} has to send this again. Nothing reached ${app}. Dismiss it here.`;
+		return `${who ?? "The agent that asked"} has to send this again. Check the connection with the requester.`;
 	if (nextStep === "outcome_unknown")
-		return `It may have reached ${app} before the run was cut off, so Tedix will not run it again. Check ${app}, then dismiss it.`;
+		return `It may have reached ${app} before the run was cut off, so Tedix will not run it again. Check ${app} before requesting another run.`;
 	return null;
 }
 
@@ -100,7 +100,25 @@ export function approvalHistoryEntries(
 					: executionRecord?.status === "failed" && executionRecord.error
 						? plainExecutionError(executionRecord.error, where)
 						: ownerToolExecutionOutcome(executionRecord));
-		const execution = rawExecution ? stripRawUuids(rawExecution) : null;
+		let execution = rawExecution ? stripRawUuids(rawExecution) : null;
+		if (executionRecord?.status === "failed" && !executionRecord.dismissedAt) {
+			const error = executionRecord.error ?? "";
+			const app = where ?? "the app";
+			const used = Boolean(payloadString(payload, "consumedAt"));
+			if (used) {
+				execution = `${execution ?? "The run failed."} This approval was used. Check ${app} for changes before asking for a new request.`;
+			} else if (error.includes("Work changed since this call was requested")) {
+				execution =
+					"The Work changed after the request. Ask the agent to submit a new request for the current Work.";
+			} else if (error.includes("is for a different call (")) {
+				execution =
+					"The action no longer matches what you approved. Ask the requester to check the inputs and send a new request.";
+			} else if (!open) {
+				execution = `${execution ?? "The run failed."} This approval expired. Check ${app} before asking for a new request.`;
+			} else if (nextStep === "final") {
+				execution = `${execution ?? "The run failed."} This approval cannot be reused. Ask the requester to check the error and send a corrected request.`;
+			}
+		}
 		// Retry only where the server accepts it; the rest can be dismissed.
 		const retry =
 			open && nextStep === "retry" ? { approvalId: approval.id } : undefined;

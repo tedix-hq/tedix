@@ -77,7 +77,7 @@ export function ApprovalManifestActions({
 							request.actionType === HOME_MACHINE_WRITE_ACTION
 								? "Approve once"
 								: "Choose approval",
-						disabled: !decidable,
+						disabled: !decidable || Boolean(request.approvalBlocker),
 					},
 					...(request.actionType === HOME_MACHINE_WRITE_ACTION &&
 					typeof request.payload.grantKey === "string"
@@ -123,6 +123,9 @@ export function ApprovalManifestActions({
 								Expires {formatDateTime(new Date(request.expiresAt))}
 							</Text>
 						</div>
+						{request.approvalBlocker && (
+							<p role="alert">{request.approvalBlocker}</p>
+						)}
 						<Collapsible>
 							<CollapsibleDefaultTrigger className="group/disclosure">
 								Exact input, supporting records and identity

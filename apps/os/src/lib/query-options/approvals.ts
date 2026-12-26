@@ -36,9 +36,16 @@ export const focusedApprovalQueryOptions = (id?: string) =>
  * The latest approval requests in every state, for Activity history; with a
  * workspace, only the requests made in it.
  */
-export const approvalHistoryQueryOptions = (workspaceId?: string) =>
+export const approvalHistoryQueryOptions = (
+	workspaceId?: string,
+	manualHistoryOnly = false,
+) =>
 	osQuery.tediApprovals.list.queryOptions({
-		input: { limit: 50, ...(workspaceId ? { workspaceId } : {}) },
+		input: {
+			limit: 50,
+			...(manualHistoryOnly ? { manualHistoryOnly: true } : {}),
+			...(workspaceId ? { workspaceId } : {}),
+		},
 	});
 
 export const approvalExecutionAttentionQueryOptions = (offset = 0) =>

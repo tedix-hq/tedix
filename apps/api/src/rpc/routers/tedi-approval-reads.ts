@@ -26,7 +26,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import {
 	buildApprovalReviewManifest,
-	normalizeApprovalRequest,
+	reviewableApproval,
 	normalizeCanonicalApprovalRequest,
 	parseApprovalPayload,
 } from "./tedi-approval-payload";
@@ -107,12 +107,15 @@ export const listApprovalsProcedure = authedOs.list
 				? HOME_MACHINE_WRITE_ACTION
 				: input?.actionType,
 			executionAttentionOnly: input?.executionAttentionOnly,
+			manualHistoryOnly: input?.manualHistoryOnly,
 			limit,
 			offset,
 		});
 
 		return {
-			data: data.map((row) => normalizeApprovalRequest(row, context)),
+			data: await Promise.all(
+				data.map((row) => reviewableApproval(row, context)),
+			),
 			pagination: {
 				limit,
 				offset,
@@ -139,12 +142,16 @@ export const getByIdProcedure = authedOs.getById
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
 
-		return normalizeCanonicalApprovalRequest(
+		return reviewableApproval(
 			request,
-			await approvalPayloadForWorkViewer(context, {
-				...request,
-				payload: parseApprovalPayload(request.payload),
-			}),
+			context,
+			normalizeCanonicalApprovalRequest(
+				request,
+				await approvalPayloadForWorkViewer(context, {
+					...request,
+					payload: parseApprovalPayload(request.payload),
+				}),
+			),
 		);
 	});
 

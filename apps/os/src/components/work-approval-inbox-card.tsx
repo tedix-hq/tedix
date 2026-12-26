@@ -124,10 +124,13 @@ export function ApprovalCard({
 				}
 			/>
 			<Text as="p" className="m-0" role="body">
-				<span className="text-kumo-subtle">If you approve: </span>
+				{!item.approvalBlocker && (
+					<span className="text-kumo-subtle">If you approve: </span>
+				)}
 				{item.ifApproved}
 			</Text>
-			{item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
+			{!item.approvalBlocker &&
+			item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
 				<Text as="p" className="m-0" role="label" tone="secondary">
 					Tedix suggests:{" "}
 					<strong className="font-medium text-kumo-default">
@@ -274,7 +277,7 @@ function ApprovalCardActions({
 	return (
 		<>
 			<Button
-				disabled={busy}
+				disabled={busy || Boolean(item.approvalBlocker)}
 				icon={<Check size={14} />}
 				loading={busy}
 				onClick={() => onDecide("approved")}
