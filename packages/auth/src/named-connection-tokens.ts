@@ -17,6 +17,8 @@ export interface PersonalConnectionSelection {
 	/** Must be derived from an authorized connection instance by the API caller. */
 	externalIdentifier: string;
 	scopes?: string[];
+	/** Sign-ins the person activated for this account; any other is not used. */
+	activatedTokenIds?: readonly string[];
 }
 
 /**
@@ -171,13 +173,20 @@ async function fetchNamedConnectionToken(
 	};
 	try {
 		const exact = await lookup(selection.scopes);
-		if (exact)
-			return tokenCoversScopes(exact, selection.scopes ?? []) ? exact : null;
-		// Descope exact-scope selection can miss a broader grant. Any fallback is
-		// still bound to the SAME account and locally checked for scope coverage.
-		if (!selection.scopes?.length) return null;
+		if (!selection.scopes?.length) return exact;
+		const activated =
+			"userId" in selection ? selection.activatedTokenIds : undefined;
+		const usable = (token: ConnectionToken | null) =>
+			tokenCoversScopes(token, selection.scopes ?? []) &&
+			(!activated || (token.id !== undefined && activated.includes(token.id)));
+		if (usable(exact) && !exact?.reconnectNeeded) return exact;
+		// Descope keeps one sign-in per scope set and matches the requested scopes
+		// exactly, so this can miss a broader sign-in or find the one a reconnect
+		// replaced. The latest is still bound to the SAME account and gets the
+		// same checks.
 		const latest = await lookup();
-		return tokenCoversScopes(latest, selection.scopes) ? latest : null;
+		if (usable(latest)) return latest;
+		return usable(exact) ? exact : null;
 	} catch (error) {
 		throw error instanceof ConnectionTokenLookupError
 			? error

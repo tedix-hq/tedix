@@ -121,7 +121,7 @@ export const schedulesContract = oc.router({
 			path: "/workspaces/{workspaceId}/schedules/{resourceId}/personal-read",
 			summary: "Let a scheduled skill read the owner's account, read-only",
 			description:
-				"For a scheduled skill whose item has personalRead, called by the Workspace owner while signed in: picks the owner's connected account for that provider, attaches it to the Workspace as a personal resource when it is not attached yet, and grants the skill's worker read access with the declared read-only tools only. The grant lasts a year unless revoked (personal_resource_delegations revoke). Returns not_connected when the owner has not connected that account.",
+				"For a scheduled skill whose item has personalRead, called by the Workspace owner while signed in: uses the owner's account already attached to the Workspace for that provider, or attaches their only connected one, and grants the skill's worker read access with the declared read-only tools only. When several accounts could be meant it is refused until one is attached. With renewGrantId (personalRead.lapsed.grantId) it instead gives that lapsed grant again, at the same level and for the same account only, and revokes the lapsed one. The grant lasts a year unless revoked (personal_resource_delegations revoke). Returns not_connected when that account is not connected.",
 			mcp: {
 				tool: "grant_schedule_personal_read",
 				renameFrom: "schedules_allow_personal_read",
@@ -142,6 +142,13 @@ export const schedulesContract = oc.router({
 						.optional()
 						.describe(
 							"Select one declared provider for a skill that reads multiple accounts; omitted keeps the first-provider behavior",
+						),
+					renewGrantId: z
+						.string()
+						.uuid()
+						.optional()
+						.describe(
+							"Renew this lapsed grant after its account was reconnected; providerId is then ignored",
 						),
 				})
 				.strict(),

@@ -35,6 +35,7 @@ export function PersonalReadConsentApp({
 			grant.workspaceId === workspaceId &&
 			grant.skillId === config.skillId &&
 			!grant.revokedAt &&
+			!grant.lapsed &&
 			grant.expiresAt > now &&
 			grant.operations.includes("read"),
 	);

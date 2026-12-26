@@ -224,6 +224,7 @@ export async function fetchNamedConnection(
 			? await fetchPersonalConnectionToken(context.env, {
 					...selection,
 					userId: owner.userId,
+					activatedTokenIds: instance.tokenIds,
 				})
 			: await fetchNamedTenantConnectionToken(context.env, {
 					...selection,

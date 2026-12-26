@@ -11,6 +11,7 @@ import {
 	skillSchedules,
 	tedis,
 } from "@tedix/db/schema-pg/core";
+import { eq, isNull } from "drizzle-orm";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
 import { type NewOsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
@@ -21,6 +22,7 @@ import {
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
+import { personalConnectionGrantFingerprint } from "../../services/personal-resource-delegation-authority";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -59,7 +61,7 @@ vi.mock("../../services/personal-resource-delegation-consent", () => ({
 			resourceType: "mailbox",
 			providerResourceId: "robin@example.test",
 			accountSubject: "google-robin",
-			grantFingerprint: "fingerprint",
+			grantFingerprint: await personalConnectionGrantFingerprint(["grant-1"]),
 			requiredScopes: [],
 			createdAt: new Date().toISOString(),
 			revokedAt: null,
@@ -143,7 +145,7 @@ const GMAIL_TOOLS = [
 	"send_message",
 ];
 
-async function setupWorkspace() {
+async function setupWorkspace({ attached = true } = {}) {
 	const fixture = await createEnv();
 	const { db } = fixture;
 	await db.insert(apps).values([
@@ -210,6 +212,17 @@ async function setupWorkspace() {
 	});
 	const factoryLink = crypto.randomUUID();
 	const mailbox = crypto.randomUUID();
+	if (attached)
+		await db.insert(connectionInstances).values({
+			id: ACCOUNT,
+			ownerUserId: OWNER,
+			providerId: "google-gmail",
+			label: "Work",
+			tokenIds: ["grant-1"],
+			tokenSub: "google-robin",
+			createdAt: now,
+			updatedAt: now,
+		});
 	for (const resource of [
 		row(factoryLink, {
 			providerId: "tedix",
@@ -223,15 +236,19 @@ async function setupWorkspace() {
 			providerResourceId: ACTIONS,
 			name: "Inbox actions",
 		}),
-		row(mailbox, {
-			providerId: "google-gmail",
-			connectionScope: "user",
-			personalOwnerUserId: OWNER,
-			connectionInstanceId: ACCOUNT,
-			resourceType: "mailbox",
-			providerResourceId: "robin@example.test",
-			name: "Gmail: robin@example.test",
-		}),
+		...(attached
+			? [
+					row(mailbox, {
+						providerId: "google-gmail",
+						connectionScope: "user",
+						personalOwnerUserId: OWNER,
+						connectionInstanceId: ACCOUNT,
+						resourceType: "mailbox",
+						providerResourceId: "robin@example.test",
+						name: "Gmail: robin@example.test",
+					}),
+				]
+			: []),
 	])
 		await confirmWorkspaceFileResource(db, resource);
 	const workspaceId = workspace.id;
@@ -273,7 +290,9 @@ describe("background read consent with a default personal login", () => {
 	};
 	async function setup() {
 		mocks.realConsent = true;
-		const { db, readConsent, owner } = await setupWorkspace();
+		const { db, readConsent, owner } = await setupWorkspace({
+			attached: false,
+		});
 		await db.insert(tedis).values({
 			runtimeProfileId: "fixture-runtime",
 			id: TEDI,
@@ -385,6 +404,194 @@ describe("background read consent with a default personal login", () => {
 		expect(await db.select().from(connectionInstances)).toHaveLength(1);
 		const [grant] = await db.select().from(personalResourceDelegations);
 		expect(grant!.connectionInstanceId).toBe(ACCOUNT);
+	});
+});
+
+describe("access after the account is reconnected", () => {
+	const reconnected = ["grant-1", "grant-2"];
+	async function setup() {
+		const fixture = await setupWorkspace();
+		const { db, owner, workspaceId } = fixture;
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: TEDI,
+			organizationId: "org-1",
+			name: "Inbox helper",
+			slug: "inbox-helper",
+		});
+		mocks.realConsent = true;
+		vi.spyOn(
+			namedConnectionTokens,
+			"fetchPersonalConnectionToken",
+		).mockImplementation(async (_env, { externalIdentifier }) => {
+			const [account] = await db
+				.select()
+				.from(connectionInstances)
+				.where(eq(connectionInstances.id, externalIdentifier.slice(6)));
+			return {
+				id: account!.tokenIds.at(-1)!,
+				tokenSub: account!.tokenSub!,
+				accessToken: "fixture-token",
+				scopes: [],
+			};
+		});
+		const setAccount = (
+			values: Partial<typeof connectionInstances.$inferInsert>,
+		) =>
+			db
+				.update(connectionInstances)
+				.set(values)
+				.where(eq(connectionInstances.id, ACCOUNT));
+		const shown = async (skillId = FACTORY) =>
+			(await owner.schedules.list({ workspaceId })).items.find(
+				(item) => item.skillId === skillId,
+			)?.personalRead;
+		const active = () =>
+			db
+				.select()
+				.from(personalResourceDelegations)
+				.where(isNull(personalResourceDelegations.revokedAt));
+		return { ...fixture, setAccount, shown, active };
+	}
+	/** A second Gmail of the same person, older than the attached one. */
+	async function addOtherAccount({
+		db,
+	}: Pick<Awaited<ReturnType<typeof createEnv>>, "db">) {
+		const id = "10000000-0000-4000-8000-0000000000c2";
+		await db.insert(connectionInstances).values({
+			id,
+			ownerUserId: OWNER,
+			providerId: "google-gmail",
+			label: "Private",
+			tokenIds: ["other-grant"],
+			tokenSub: "google-robin-private",
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		});
+		return id;
+	}
+
+	it("shows the dead permission as lapsed and renews it for that account on one call", async () => {
+		const {
+			owner,
+			readConsent,
+			setAccess,
+			setAccount,
+			shown,
+			active,
+			...rest
+		} = await setup();
+		await addOtherAccount(rest);
+		const before = await setAccess("organise");
+		expect(await shown(ACTIONS)).toMatchObject({
+			level: "organise",
+			lapsed: null,
+		});
+		await setAccount({ tokenIds: reconnected });
+
+		const dead = before.skills.find((row) => row.skillId === FACTORY)!.grantId!;
+		expect(await shown()).toMatchObject({
+			grantId: null,
+			level: "none",
+			lapsed: {
+				grantId: dead,
+				reason: "reconnected",
+				level: "read",
+				accountName: "Work",
+			},
+		});
+		await expect(
+			owner.schedules.runNow(runRequest(rest.workspaceId, FACTORY)),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.runtime).not.toHaveBeenCalled();
+
+		await expect(
+			owner.schedules.allowPersonalRead({ ...readConsent, renewGrantId: dead }),
+		).resolves.toMatchObject({ status: "allowed" });
+		expect(await shown()).toMatchObject({ level: "read", lapsed: null });
+		// Only the clicked skill is renewed, and its dead permission is gone.
+		expect(await shown(ACTIONS)).toMatchObject({
+			level: "none",
+			lapsed: { level: "organise" },
+		});
+		const renewed = (await active()).filter((row) => row.skillId === FACTORY);
+		expect(renewed).toMatchObject([
+			{ connectionInstanceId: ACCOUNT, accountSubject: "google-robin" },
+		]);
+		await expect(
+			owner.schedules.allowPersonalRead({ ...readConsent, renewGrantId: dead }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("replaces a dead permission when the same level is chosen again", async () => {
+		const { setAccess, setAccount, shown, active } = await setup();
+		const before = await setAccess("read");
+		await setAccount({ tokenIds: reconnected });
+		const after = await setAccess("read");
+		expect(after.skills.map((row) => row.grantId)).not.toEqual(
+			before.skills.map((row) => row.grantId),
+		);
+		expect(await shown()).toMatchObject({ level: "read", lapsed: null });
+		expect(await active()).toHaveLength(2);
+	});
+
+	it("never moves a permission to another account attached in its place", async () => {
+		const { db, owner, readConsent, access, setAccess, shown, active } =
+			await setup();
+		const other = await addOtherAccount({ db });
+		await setAccess("read");
+		await db
+			.update(osWorkspaceResources)
+			.set({ connectionInstanceId: other })
+			.where(eq(osWorkspaceResources.id, access.resourceId));
+		const lapsed = (await shown())!.lapsed!;
+		expect(lapsed).toMatchObject({
+			reason: "account_changed",
+			accountName: "Private",
+		});
+		await expect(
+			owner.schedules.allowPersonalRead({
+				...readConsent,
+				renewGrantId: lapsed.grantId,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(
+			(await active()).every((row) => row.connectionInstanceId === ACCOUNT),
+		).toBe(true);
+	});
+
+	it("asks to connect a disconnected account instead of using another one", async () => {
+		const { owner, readConsent, setAccess, setAccount, shown, active, db } =
+			await setup();
+		await addOtherAccount({ db });
+		await setAccess("read");
+		await setAccount({ tokenIds: [] });
+		const lapsed = (await shown())!.lapsed!;
+		expect(lapsed.reason).toBe("disconnected");
+		for (const request of [
+			readConsent,
+			{ ...readConsent, renewGrantId: lapsed.grantId },
+		])
+			await expect(
+				owner.schedules.allowPersonalRead(request),
+			).resolves.toMatchObject({ status: "not_connected" });
+		expect(
+			(await active()).every((row) => row.connectionInstanceId === ACCOUNT),
+		).toBe(true);
+	});
+
+	it("reads the attached account, and refuses to guess when none is attached", async () => {
+		const { db, owner, readConsent, access, active } = await setup();
+		await addOtherAccount({ db });
+		await owner.schedules.allowPersonalRead(readConsent);
+		expect(await active()).toMatchObject([{ connectionInstanceId: ACCOUNT }]);
+		await db
+			.delete(osWorkspaceResources)
+			.where(eq(osWorkspaceResources.id, access.resourceId));
+		await expect(
+			owner.schedules.allowPersonalRead(readConsent),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(await active()).toHaveLength(1);
 	});
 });
 

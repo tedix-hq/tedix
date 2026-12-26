@@ -47,16 +47,17 @@ export function WorkspacePersonalAccess({
 		retry: false,
 	});
 	const now = new Date().toISOString();
-	const level = (grants.data ?? [])
-		.filter(
-			(grant) =>
-				grant.workspaceId === workspaceId &&
-				grant.resourceId === resource.id &&
-				grant.ownerUserId === resource.personalOwnerUserId &&
-				grant.connectionInstanceId === resource.connectionInstanceId &&
-				!grant.revokedAt &&
-				grant.expiresAt > now,
-		)
+	const given = (grants.data ?? []).filter(
+		(grant) =>
+			grant.workspaceId === workspaceId &&
+			grant.resourceId === resource.id &&
+			grant.ownerUserId === resource.personalOwnerUserId &&
+			!grant.revokedAt &&
+			grant.expiresAt > now,
+	);
+	const lapsed = given.some((grant) => grant.lapsed);
+	const level = given
+		.filter((grant) => !grant.lapsed)
 		.map((grant) => personalAccessLevel(grant.operations))
 		.reduce<PersonalAccessLevelValue>(
 			(best, next) => (RANK[next] > RANK[best] ? next : best),
@@ -121,6 +122,13 @@ export function WorkspacePersonalAccess({
 						))}
 					</SelectContent>
 				</Select>
+			)}
+			{lapsed && !unverified && !change.isPending && (
+				<Text as="p" role="label" tone="error" className="m-0">
+					Some skills lost access because this account was reconnected or
+					changed. Renew each one under Skills and schedules, or choose a level
+					here to give it to all of them.
+				</Text>
 			)}
 			{change.isError && (
 				<Alert

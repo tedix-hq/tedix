@@ -1,4 +1,7 @@
-import type { OsWorkspaceSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	OsWorkspaceSchedule,
+	OsWorkspaceSchedulePersonalRead,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { osLocale, osTimeZone } from "@/lib/format";
 import {
 	normalizeD1Timestamp,
@@ -121,6 +124,43 @@ export function dayAndTime(
  */
 const TOOLS_REFUSED = /\bWORKFLOW_TOOLS_REFUSED\b|\bWorkflowToolsRefused\b/;
 
+/** How the API refuses a run whose permission no longer matches its account. */
+const PERMISSION_LAPSED =
+	/renew consent|not shared with you|personal account is disconnected|Personal consent dependencies/i;
+
+/**
+ * What to say about a permission that stopped matching its account, and the
+ * one button that gives it again; `action` is null while the account itself
+ * must be connected first.
+ */
+export function lapsedAccessCopy(
+	access: Pick<OsWorkspaceSchedulePersonalRead, "providerId" | "providerName">,
+	lapsed: NonNullable<OsWorkspaceSchedulePersonalRead["lapsed"]>,
+): { problem: string; action: string | null } {
+	const account = lapsed.accountName
+		? `${access.providerName} (${lapsed.accountName})`
+		: access.providerName;
+	if (lapsed.reason === "disconnected")
+		return {
+			problem: `This skill can't read your ${account}: the account is disconnected. Connect it again, then come back here to renew the permission.`,
+			action: null,
+		};
+	if (lapsed.reason === "reconnected")
+		return {
+			problem: `This skill lost access to your ${account} because the account was reconnected or its permissions changed. It can't read anything until you renew this.`,
+			action:
+				lapsed.level === "organise"
+					? `Renew access to my ${account} (read and organise; never sends or deletes)`
+					: `Renew access to my ${account} (read-only)`,
+		};
+	return {
+		problem: lapsed.accountName
+			? `This skill can't read your ${access.providerName}: you allowed it for a different account than the one attached now, ${lapsed.accountName}.`
+			: `This skill can't read your ${access.providerName}: the account you allowed is no longer attached here.`,
+		action: `Let this read my ${account} (read-only)`,
+	};
+}
+
 /**
  * Why a failed run stopped, in plain English, and who can resolve it.
  * `details` keeps the recorded error for the card's "Technical details" and is
@@ -131,6 +171,16 @@ export function lastRunFailure(
 	schedule: Pick<OsWorkspaceSchedule, "personalRead"> | null = null,
 ): { reason: string; details: string | null } {
 	const recorded = lastRun.error ?? null;
+	const lapsed = schedule?.personalRead?.lapsed;
+	if (
+		recorded &&
+		lapsed &&
+		(PERMISSION_LAPSED.test(recorded) || TOOLS_REFUSED.test(recorded))
+	)
+		return {
+			reason: `The run could not use your ${schedule.personalRead?.providerName} because its permission no longer matches the account. You can fix this below.`,
+			details: recorded,
+		};
 	if (recorded && TOOLS_REFUSED.test(recorded)) {
 		const access = schedule?.personalRead;
 		if (access && !access.grantId) {

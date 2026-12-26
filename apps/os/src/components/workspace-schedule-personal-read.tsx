@@ -8,6 +8,7 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { lapsedAccessCopy } from "@/lib/workspace-schedules";
 import {
 	workspaceResourcesQueryOptions,
 	workspaceSchedulesQueryOptions,
@@ -16,7 +17,8 @@ import {
 /**
  * The owner's own consent for a skill that reads their personal account:
  * one button grants read-only access with the tools the skill declares, and
- * Stop revokes it. Shown only to the Workspace's owner.
+ * Stop revokes it. When the account changed after that, it says so and one
+ * button gives the access again. Shown only to the Workspace's owner.
  */
 export function WorkspaceSchedulePersonalRead({
 	access,
@@ -42,10 +44,11 @@ export function WorkspaceSchedulePersonalRead({
 			}),
 		]);
 	const allow = useMutation({
-		mutationFn: () =>
+		mutationFn: (choice: { renewGrantId?: string; providerId?: string } = {}) =>
 			osApi.osWorkspaces.schedules.allowPersonalRead({
 				workspaceId,
 				resourceId,
+				...choice,
 			}),
 		onSuccess: refresh,
 	});
@@ -58,8 +61,35 @@ export function WorkspaceSchedulePersonalRead({
 		},
 	});
 	const error = allow.error ?? (confirmingStop ? undefined : stop.error);
+	const stopButton = (grantId: string, consequence: string) => (
+		<>
+			<Button
+				size="xs"
+				variant="ghost"
+				disabled={stop.isPending}
+				onClick={() => {
+					stop.reset();
+					setConfirmingStop(true);
+				}}
+			>
+				Stop
+			</Button>
+			<ConfirmDialog
+				open={confirmingStop}
+				onOpenChange={setConfirmingStop}
+				title={`Stop reading your ${access.providerName}?`}
+				description={consequence}
+				confirmLabel="Stop access"
+				pendingLabel="Stopping…"
+				retryLabel="Try again"
+				destructive
+				isPending={stop.isPending}
+				error={stop.error}
+				onConfirm={() => stop.mutate(grantId)}
+			/>
+		</>
+	);
 	if (access.grantId) {
-		const grantId = access.grantId;
 		return (
 			<Text
 				as="p"
@@ -71,30 +101,10 @@ export function WorkspaceSchedulePersonalRead({
 					? `Reads and organises your ${access.providerName} (never sends or deletes)`
 					: `Reads your ${access.providerName} (read-only)`}{" "}
 				·{" "}
-				<Button
-					size="xs"
-					variant="ghost"
-					disabled={stop.isPending}
-					onClick={() => {
-						stop.reset();
-						setConfirmingStop(true);
-					}}
-				>
-					Stop
-				</Button>
-				<ConfirmDialog
-					open={confirmingStop}
-					onOpenChange={setConfirmingStop}
-					title={`Stop reading your ${access.providerName}?`}
-					description={`This skill loses read access to your ${access.providerName} until you allow it again.`}
-					confirmLabel="Stop access"
-					pendingLabel="Stopping…"
-					retryLabel="Try again"
-					destructive
-					isPending={stop.isPending}
-					error={stop.error}
-					onConfirm={() => stop.mutate(grantId)}
-				/>
+				{stopButton(
+					access.grantId,
+					`This skill loses read access to your ${access.providerName} until you allow it again.`,
+				)}
 				{error && (
 					<span role="alert">
 						<Text as="span" role="label" tone="error">
@@ -104,6 +114,57 @@ export function WorkspaceSchedulePersonalRead({
 					</span>
 				)}
 			</Text>
+		);
+	}
+	if (access.lapsed) {
+		const { grantId, reason } = access.lapsed;
+		const copy = lapsedAccessCopy(access, access.lapsed);
+		return (
+			<div
+				className="grid justify-items-start gap-1"
+				data-schedule-personal-read="lapsed"
+			>
+				<Text as="p" role="label" tone="error" className="m-0">
+					{copy.problem}
+				</Text>
+				<div className="flex flex-wrap items-center gap-1">
+					{copy.action ? (
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={allow.isPending}
+							onClick={() =>
+								allow.mutate(
+									reason === "reconnected"
+										? { renewGrantId: grantId }
+										: { providerId: access.providerId },
+								)
+							}
+						>
+							{copy.action}
+						</Button>
+					) : (
+						<Link href="/account/connections">Open Connections</Link>
+					)}
+					{stopButton(
+						grantId,
+						`This skill stays without access to your ${access.providerName} until you allow it again.`,
+					)}
+				</div>
+				{(error || allow.data?.status === "not_connected") && (
+					<Text
+						as="p"
+						role="label"
+						tone="error"
+						className="m-0"
+						aria-live="polite"
+					>
+						{error
+							? errorMessage(error, "Could not change read access. Try again.")
+							: `Your ${access.providerName} is not connected. Connect it in Connections, then come back here.`}
+					</Text>
+				)}
+			</div>
 		);
 	}
 	if (allow.data?.status === "not_connected") {
@@ -121,7 +182,7 @@ export function WorkspaceSchedulePersonalRead({
 				size="sm"
 				variant="secondary"
 				disabled={allow.isPending}
-				onClick={() => allow.mutate()}
+				onClick={() => allow.mutate({})}
 			>
 				{access.providerId === "tedix-session-activity"
 					? `Let the ${access.workerName ?? "scheduled"} tedi read my session activity (read-only)`

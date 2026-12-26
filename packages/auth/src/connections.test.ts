@@ -63,13 +63,39 @@ describe("native Descope personal account selection", () => {
 	};
 
 	it("rejects insufficient scopes in the selected grant", async () => {
-		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+		vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
 			jsonResponse({ token: grant }),
 		);
 		expect(
 			await fetchPersonalConnectionToken(env, {
 				...selection,
 				scopes: ["Mail.Read"],
+			}),
+		).toBeNull();
+	});
+
+	it("uses the activated sign-in when an older one has exactly the requested scopes", async () => {
+		const current = {
+			...grant,
+			id: "token-b",
+			scopes: ["Calendars.Read", "email"],
+		};
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+			jsonResponse({
+				token: String(url).endsWith("/latest") ? current : grant,
+			}),
+		);
+		const request = { ...selection, scopes: ["Calendars.Read"] };
+		expect(
+			await fetchPersonalConnectionToken(env, {
+				...request,
+				activatedTokenIds: ["token-b"],
+			}),
+		).toMatchObject({ id: "token-b" });
+		expect(
+			await fetchPersonalConnectionToken(env, {
+				...request,
+				activatedTokenIds: ["token-c"],
 			}),
 		).toBeNull();
 	});

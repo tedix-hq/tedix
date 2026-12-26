@@ -88,6 +88,52 @@ export function validatePersonalDelegationToken(
 		deny("The returned credential is outside the approved account or scopes");
 }
 
+/** Why a consent no longer matches the account it was given for. */
+export type PersonalDelegationLapse =
+	| "reconnected"
+	| "disconnected"
+	| "account_changed";
+
+/**
+ * Compare a consent with its attached resource and account as they are now;
+ * null while they still match. Every use enforces this same answer, so what a
+ * page shows cannot differ from what a run may do.
+ */
+export async function personalDelegationLapse(
+	row: PersonalResourceDelegationRow,
+	resource: Awaited<ReturnType<typeof getOsWorkspaceResource>>,
+	account: Awaited<ReturnType<typeof getConnectionInstance>> | null,
+): Promise<PersonalDelegationLapse | null> {
+	if (
+		!resource ||
+		resource.status !== "active" ||
+		resource.connectionScope !== "user" ||
+		resource.personalOwnerUserId !== row.ownerUserId ||
+		resource.connectionInstanceId !== row.connectionInstanceId ||
+		resource.providerId !== row.providerId ||
+		resource.resourceType !== row.resourceType ||
+		resource.providerResourceId !== row.providerResourceId
+	)
+		return "account_changed";
+	if (row.providerId === SESSION_ACTIVITY_RESOURCE.providerId) return null;
+	if (!account || account.tokenSub !== row.accountSubject)
+		return "account_changed";
+	if (!account.tokenIds.length) return "disconnected";
+	return sameScopes(resource.requiredScopes, row.requiredScopes) &&
+		(await personalConnectionGrantFingerprint(account.tokenIds)) ===
+			row.grantFingerprint
+		? null
+		: "reconnected";
+}
+
+function sameScopes(declared: string, consented: readonly string[]): boolean {
+	const current = scopesFromResource(declared);
+	return (
+		current.length === consented.length &&
+		current.every((scope) => consented.includes(scope))
+	);
+}
+
 export async function validateLivePersonalDelegation(
 	context: BaseContext,
 	row: PersonalResourceDelegationRow,
@@ -124,6 +170,7 @@ export async function validateLivePersonalDelegation(
 					),
 			getSkillEntry(context.db, row.skillId, organizationId),
 		]);
+	const lapse = await personalDelegationLapse(row, resource, account);
 	if (
 		membership?.status !== "active" ||
 		!skill ||
@@ -133,15 +180,7 @@ export async function validateLivePersonalDelegation(
 		tedi.retiredAt ||
 		workspace?.status !== "active" ||
 		!resource ||
-		resource.status !== "active" ||
-		resource.connectionScope !== "user" ||
-		resource.personalOwnerUserId !== row.ownerUserId ||
-		resource.connectionInstanceId !== row.connectionInstanceId ||
-		resource.providerId !== row.providerId ||
-		resource.resourceType !== row.resourceType ||
-		resource.providerResourceId !== row.providerResourceId ||
-		(row.providerId !== SESSION_ACTIVITY_RESOURCE.providerId &&
-			(!account || account.tokenSub !== row.accountSubject))
+		lapse === "account_changed"
 	)
 		deny("Personal consent dependencies are no longer active or have changed");
 	if (row.providerId === SESSION_ACTIVITY_RESOURCE.providerId) {
@@ -166,14 +205,9 @@ export async function validateLivePersonalDelegation(
 			deny("Session activity consent dependencies changed");
 		return [];
 	}
-	if (!account) deny("The exact personal account is disconnected");
-	const currentScopes = scopesFromResource(resource.requiredScopes);
-	if (
-		currentScopes.length !== row.requiredScopes.length ||
-		currentScopes.some((scope) => !row.requiredScopes.includes(scope)) ||
-		(await personalConnectionGrantFingerprint(account.tokenIds)) !==
-			row.grantFingerprint
-	)
+	if (!account || lapse === "disconnected")
+		deny("The exact personal account is disconnected");
+	if (lapse)
 		deny("The resource scopes or connection grants changed; renew consent");
 	return account.tokenIds;
 }

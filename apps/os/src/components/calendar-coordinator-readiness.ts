@@ -4,12 +4,12 @@ import type {
 	CalendarPlanSchema,
 } from "@tedix/api-contract/schemas/calendar-coordinator";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
-import type { PersonalResourceDelegationSchema } from "@tedix/api-contract/schemas/personal-resource-delegations";
+import type { ListedPersonalResourceDelegationSchema } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 
 export type Configuration = z.infer<typeof CalendarConfigurationSchema>;
 export type Plan = z.infer<typeof CalendarPlanSchema>;
-export type Grant = z.infer<typeof PersonalResourceDelegationSchema>;
+export type Grant = z.infer<typeof ListedPersonalResourceDelegationSchema>;
 export type BoundCalendarResource = OsWorkspaceResource;
 export const ACTIONS = ["create", "update", "delete"] as const;
 export type CalendarAction = (typeof ACTIONS)[number];
@@ -70,6 +70,7 @@ export function grantCoversCalendar(
 ) {
 	return (
 		!grant.revokedAt &&
+		!grant.lapsed &&
 		Date.parse(grant.expiresAt) > now &&
 		grant.workspaceId === resource.workspaceId &&
 		grant.resourceId === resource.id &&

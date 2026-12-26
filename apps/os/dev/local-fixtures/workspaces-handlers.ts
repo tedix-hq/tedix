@@ -50,6 +50,9 @@ import { localProject } from "./work";
 // The dev operator's private workspace, created on first request.
 let personalWorkspaceId: string | null = null;
 let chatsWorkspaceId: string | null = null;
+const FIXTURE_LAPSED_GRANT = fid("36", 1);
+const FIXTURE_RENEWED_GRANT = fid("36", 2);
+let revenueGmailRenewed = false;
 
 export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	// Sample data has one signed-in person, so nothing is ever unread.
@@ -651,7 +654,23 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 							summary: "Added 12 invoices",
 							error: null,
 						},
-						personalRead: null,
+						// Its Gmail was reconnected, so the owner has to renew the access.
+						personalRead: {
+							providerId: "google-gmail",
+							providerName: "Gmail",
+							toolIds: ["search_threads"],
+							grantId: revenueGmailRenewed ? FIXTURE_RENEWED_GRANT : null,
+							level: revenueGmailRenewed ? "read" : "none",
+							canAllow: true,
+							lapsed: revenueGmailRenewed
+								? null
+								: {
+										grantId: FIXTURE_LAPSED_GRANT,
+										reason: "reconnected",
+										level: "read",
+										accountName: "Work",
+									},
+						},
 						tediName: "Finance Tedi",
 						hasWorkflow: true,
 					},
@@ -680,6 +699,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 							grantId: null,
 							level: "none",
 							canAllow: true,
+							lapsed: null,
 						},
 						tediName: "Customer Tedi",
 						hasWorkflow: false,
@@ -758,8 +778,13 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/schedules/allowPersonalRead": (input: {
 		workspaceId: string;
 		resourceId: string;
+		renewGrantId?: string;
 	}) => {
 		findWorkspace(input.workspaceId);
+		if (input.renewGrantId === FIXTURE_LAPSED_GRANT) {
+			revenueGmailRenewed = true;
+			return { status: "allowed" as const, grantId: FIXTURE_RENEWED_GRANT };
+		}
 		return { status: "not_connected" as const, providerId: "google-gmail" };
 	},
 	"osWorkspaces/executions/list": (input: {

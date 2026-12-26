@@ -93,7 +93,7 @@ describe("personal delegation owner lifecycle through real oRPC router and Postg
 		expect(row.providerResourceId).toBe("calendar-a");
 		expect(row).not.toHaveProperty("grantFingerprint");
 		expect(row).not.toHaveProperty("accountSubject");
-		expect(await client.list({})).toEqual([row]);
+		expect(await client.list({})).toEqual([{ ...row, lapsed: false }]);
 		const revoked = await client.revoke({ id: row.id });
 		expect(revoked.revokedAt).toBeTruthy();
 		const auditRows = await store.read(auditEvents, {

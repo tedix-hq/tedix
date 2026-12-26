@@ -5,6 +5,7 @@ import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
 	CreatePersonalResourceDelegationSchema,
+	ListedPersonalResourceDelegationSchema,
 	PersonalResourceDelegationSchema,
 } from "../schemas/personal-resource-delegations";
 export const personalResourceDelegationsContract = oc
@@ -42,7 +43,7 @@ export const personalResourceDelegationsContract = oc
 					.object({ limit: z.number().int().min(1).max(100).optional() })
 					.strict(),
 			)
-			.output(z.array(PersonalResourceDelegationSchema)),
+			.output(z.array(ListedPersonalResourceDelegationSchema)),
 		revoke: oc
 			.route({
 				description: "Revoke a personal resource delegation by ID.",

@@ -320,7 +320,7 @@ export const OsWorkspaceSchedulePersonalReadSchema = z
 			.uuid()
 			.nullable()
 			.describe(
-				"The viewer's own active grant for this skill and Workspace; null when there is none",
+				"The viewer's own grant for this skill and Workspace that a run can use now; null when there is none, also when an earlier one lapsed",
 			),
 		level: PersonalAccessLevelSchema.describe(
 			"What that grant lets the skill do: none, read, or organise (read plus label, archive, mark read and draft; never send or delete)",
@@ -329,6 +329,34 @@ export const OsWorkspaceSchedulePersonalReadSchema = z
 			.boolean()
 			.describe(
 				"True for the Workspace's owner, the only person who can allow or stop the read",
+			),
+		lapsed: z
+			.object({
+				grantId: z
+					.string()
+					.uuid()
+					.describe(
+						"The lapsed grant; pass it as renewGrantId to allowPersonalRead when reason is reconnected",
+					),
+				reason: z
+					.enum(["reconnected", "disconnected", "account_changed"])
+					.describe(
+						"reconnected: the same account was connected again or its permissions changed, so the owner can renew the grant. disconnected: the account must be connected again first. account_changed: the grant was given for an account that is not the one attached now; it cannot be renewed, only allowed anew for the attached account",
+					),
+				level: PersonalAccessLevelSchema.exclude(["none"]).describe(
+					"What the lapsed grant let the skill do",
+				),
+				accountName: z
+					.string()
+					.nullable()
+					.describe(
+						"The name of the account attached to the Workspace now; null when none is attached or it has no name",
+					),
+			})
+			.strict()
+			.nullable()
+			.describe(
+				"Set when the viewer's grant no longer matches its account and no run can use it; null otherwise",
 			),
 	})
 	.strict();

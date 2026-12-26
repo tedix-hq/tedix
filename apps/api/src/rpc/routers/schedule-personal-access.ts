@@ -19,16 +19,19 @@ import {
 	createPersonalResourceDelegation,
 	revokePersonalResourceDelegation,
 } from "@tedix/db/queries/personal-resource-delegations";
+import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { preparePersonalResourceDelegation } from "../../services/personal-resource-delegation-consent";
+import { createPersonalDelegationLapseCheck } from "../../services/personal-resource-delegation-lapse";
 import { requireWorkspace } from "./workspace-guards";
 import { resolveCreator } from "./workspace-request-context";
 import { adoptDefaultPersonalConnection } from "./connections/connection-candidates";
 import {
+	chooseAttachedAccount,
 	ownerSkillGrants,
 	personalAccessNeed,
 	sameSet,
@@ -46,8 +49,8 @@ const GRANT_DAYS = 365;
 
 /**
  * "Let this read my Gmail (read-only)": as the signed-in Workspace owner,
- * attach their connected account and grant the skill's worker read access with
- * the declared read-only tools. The consent checks themselves stay in
+ * use the account attached here (or attach their only one) and grant the
+ * skill's worker read access with the declared read-only tools. The consent checks themselves stay in
  * preparePersonalResourceDelegation.
  */
 export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
@@ -76,6 +79,21 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 				: undefined;
 		if (!link || !skill)
 			throw createError(ErrorCodes.NOT_FOUND, "Scheduled skill not found");
+		const earlier = await ownerSkillGrants(context, {
+			organizationId,
+			ownerUserId: owner,
+			skill,
+			workspaceId: workspace.id,
+		});
+		if (input.renewGrantId)
+			return renewLapsedGrant(context, {
+				organizationId,
+				ownerUserId: owner,
+				workspaceId: workspace.id,
+				skill,
+				grants: earlier,
+				grantId: input.renewGrantId,
+			});
 		const need = await personalAccessNeed(
 			context,
 			organizationId,
@@ -96,18 +114,47 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 				"Session activity requires the owner's canonical user identity",
 			);
 		const localResourceId = crypto.randomUUID();
+		const resources = await listOsWorkspaceResources(db, {
+			organizationId,
+			workspaceId: workspace.id,
+			status: "active",
+			limit: 200,
+		});
+		const chosen = chooseAttachedAccount(resources, {
+			ownerUserId: owner,
+			need,
+			preferredResourceId: [
+				...earlier.live,
+				...earlier.lapsed.map(({ row }) => row),
+			].find((row) => row.providerId === need.providerId)?.resourceId,
+		});
 		const accounts = localActivity
 			? []
 			: await listConnectionInstances(db, { userId: owner });
+		const connected = accounts.filter(
+			(row) =>
+				row.providerId === need.providerId &&
+				row.tokenIds.length > 0 &&
+				row.tokenSub,
+		);
+		// Never guess whose data to share: the attached account, else the only one.
+		if (
+			!localActivity &&
+			(chosen === "several" || (!chosen && connected.length > 1))
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				chosen
+					? `More than one ${need.providerName} account is attached to this workspace. Remove the ones it should not use, then try again`
+					: `You have more than one ${need.providerName} account. Attach the one this workspace should use, then try again`,
+			);
+		const inUse = chosen === "several" ? null : chosen;
 		let account = localActivity
 			? { id: localResourceId, label: context.userId! }
-			: accounts.find(
-					(row) =>
-						row.providerId === need.providerId &&
-						row.tokenIds.length > 0 &&
-						row.tokenSub,
-				);
-		if (!account) {
+			: inUse
+				? connected.find((row) => row.id === inUse.connectionInstanceId)
+				: connected[0];
+		if (!account && !inUse) {
 			let grant;
 			try {
 				grant = await adoptDefaultPersonalConnection(context, {
@@ -148,21 +195,8 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 		}
 		if (!account)
 			return { status: "not_connected" as const, providerId: need.providerId };
-		const attached = (
-			await listOsWorkspaceResources(db, {
-				organizationId,
-				workspaceId: workspace.id,
-				status: "active",
-				limit: 200,
-			})
-		).find(
-			(row) =>
-				row.connectionScope === "user" &&
-				row.personalOwnerUserId === owner &&
-				(localActivity || row.connectionInstanceId === account.id) &&
-				row.providerId === need.providerId &&
-				row.resourceType === need.resourceType,
-		);
+		const attached =
+			inUse?.resourceType === need.resourceType ? inUse : undefined;
 		const creator = resolveCreator(context);
 		const timestamp = new Date().toISOString();
 		const resource =
@@ -205,15 +239,106 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 				expiresAt: new Date(Date.now() + GRANT_DAYS * 86_400_000).toISOString(),
 			}),
 		);
+		await revokeReplaced(
+			context,
+			earlier.lapsed
+				.map(({ row }) => row)
+				.filter((row) => row.providerId === need.providerId),
+		);
 		return { status: "allowed" as const, grantId: grant.id };
 	},
 );
+
+/** End grants the owner just replaced; the caller has checked they are theirs. */
+async function revokeReplaced(
+	context: BaseContext,
+	rows: PersonalResourceDelegationRow[],
+) {
+	const revokedAt = new Date().toISOString();
+	for (const row of rows)
+		await revokePersonalResourceDelegation(context.db, {
+			organizationId: row.organizationId,
+			ownerUserId: row.ownerUserId,
+			id: row.id,
+			revokedAt,
+		});
+}
+
+/**
+ * The owner's click that gives a lapsed grant again: the same skill, level and
+ * attached account, bound to the account's sign-in as it is now. A grant for
+ * any other account is refused, never moved over.
+ */
+async function renewLapsedGrant(
+	context: BaseContext,
+	input: {
+		organizationId: string;
+		ownerUserId: string;
+		workspaceId: string;
+		skill: NonNullable<Awaited<ReturnType<typeof getSkillEntry>>>;
+		grants: Awaited<ReturnType<typeof ownerSkillGrants>>;
+		grantId: string;
+	},
+) {
+	const { grants, skill } = input;
+	if (grants.live.some((row) => row.id === input.grantId))
+		return { status: "allowed" as const, grantId: input.grantId };
+	const lapse = grants.lapsed.find(({ row }) => row.id === input.grantId);
+	if (!lapse)
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"This permission was already renewed or stopped. Reload the page",
+		);
+	const { row, reason } = lapse;
+	if (reason === "disconnected")
+		return { status: "not_connected" as const, providerId: row.providerId };
+	if (reason === "account_changed")
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"This permission was given for a different account, so it cannot be renewed. Allow access to the account attached now instead",
+		);
+	const need = await personalAccessNeed(
+		context,
+		input.organizationId,
+		skill,
+		row.providerId,
+	);
+	const tools = need?.tools.filter((tool) =>
+		row.operations.includes(tool.operation),
+	);
+	if (!tools?.length || !skill.tediId || !skill.revision)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"This skill no longer uses that account, so there is nothing to renew",
+		);
+	const grant = await createPersonalResourceDelegation(
+		context.db,
+		await preparePersonalResourceDelegation(context, {
+			tediId: skill.tediId,
+			skillId: skill.id,
+			skillRevision: skill.revision,
+			workspaceId: input.workspaceId,
+			resourceId: row.resourceId,
+			connectionInstanceId: row.connectionInstanceId,
+			operations: [...new Set(tools.map((tool) => tool.operation))].sort(),
+			toolIds: tools.map((tool) => tool.toolId).sort(),
+			expiresAt: new Date(Date.now() + GRANT_DAYS * 86_400_000).toISOString(),
+		}),
+	);
+	await revokeReplaced(
+		context,
+		grants.lapsed
+			.map((other) => other.row)
+			.filter((other) => other.providerId === row.providerId),
+	);
+	return { status: "allowed" as const, grantId: grant.id };
+}
 
 /**
  * The level chosen on an attached personal account's row: for each skill the
  * Workspace links that declares tools for this account, the owner's grant is
  * replaced by one covering exactly the declared tools of that level. An
- * unchanged grant is kept as it is. Only the account's owner, signed in.
+ * unchanged grant that still works is kept as it is. Only the account's owner, signed in.
  */
 export const setPersonalAccess = authorOs.schedules.setPersonalAccess.handler(
 	async ({ input, context }) => {
@@ -242,6 +367,10 @@ export const setPersonalAccess = authorOs.schedules.setPersonalAccess.handler(
 				"This account is not bound to a connected account",
 			);
 		const operations = personalAccessOperations(input.level);
+		const check = createPersonalDelegationLapseCheck(context, {
+			organizationId,
+			ownerUserId: caller,
+		});
 		const skills: {
 			skillId: string;
 			grantId: string | null;
@@ -274,16 +403,19 @@ export const setPersonalAccess = authorOs.schedules.setPersonalAccess.handler(
 						.map((tool) => tool.operation),
 				),
 			].sort();
-			const current = (
-				await ownerSkillGrants(context, {
-					organizationId,
-					ownerUserId: caller,
-					skill,
-					workspaceId: workspace.id,
-					providerId: resource.providerId,
-				})
-			).filter((row) => row.resourceId === resource.id);
-			const kept = current.find(
+			const grants = await ownerSkillGrants(context, {
+				organizationId,
+				ownerUserId: caller,
+				skill,
+				workspaceId: workspace.id,
+				providerId: resource.providerId,
+				check,
+			});
+			const here = (row: PersonalResourceDelegationRow) =>
+				row.resourceId === resource.id;
+			const live = grants.live.filter(here);
+			// A lapsed grant is never kept: choosing its level again replaces it.
+			const kept = live.find(
 				(row) =>
 					toolIds.length > 0 &&
 					sameSet(row.toolIds, toolIds) &&
@@ -309,15 +441,12 @@ export const setPersonalAccess = authorOs.schedules.setPersonalAccess.handler(
 							}),
 						)
 					: null);
-			const revokedAt = new Date().toISOString();
-			for (const row of current)
-				if (row.id !== grant?.id)
-					await revokePersonalResourceDelegation(context.db, {
-						organizationId,
-						ownerUserId: caller,
-						id: row.id,
-						revokedAt,
-					});
+			await revokeReplaced(
+				context,
+				[...live, ...grants.lapsed.map(({ row }) => row).filter(here)].filter(
+					(row) => row.id !== grant?.id,
+				),
+			);
 			skills.push({ skillId: skill.id, grantId: grant?.id ?? null, toolIds });
 		}
 		return { level: input.level, skills };

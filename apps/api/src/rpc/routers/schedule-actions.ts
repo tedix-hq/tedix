@@ -7,6 +7,7 @@ import {
 import {
 	type PersonalAccessLevel,
 	personalAccessLevel,
+	reviewedPersonalAccountName,
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -34,6 +35,7 @@ import {
 } from "./os-workspaces-shared";
 import { requireWorkspace } from "./workspace-guards";
 import {
+	newestLapse,
 	ownerSkillGrants,
 	personalAccessNeed,
 	signedInPerson,
@@ -95,7 +97,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 			workspaceId: workspace.id,
 		});
 		if (input.needs) {
-			const level = grants.reduce<PersonalAccessLevel>((best, row) => {
+			const level = grants.live.reduce<PersonalAccessLevel>((best, row) => {
 				const next = personalAccessLevel(row.operations);
 				return LEVEL_RANK[next] > LEVEL_RANK[best] ? next : best;
 			}, "none");
@@ -125,7 +127,19 @@ export const runNow = authorOs.schedules.runNow.handler(
 				};
 			}
 		}
-		const envelope = scheduledPersonalResourceEnvelope(grants);
+		const lapse = newestLapse(grants);
+		if (lapse)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				`This skill can no longer use your ${
+					reviewedPersonalAccountName(lapse.row.providerId) ?? "account"
+				}. ${
+					lapse.reason === "disconnected"
+						? "Connect the account again in Connections"
+						: "Allow it again under Skills and schedules"
+				}, then run the skill again`,
+			);
+		const envelope = scheduledPersonalResourceEnvelope(grants.live);
 		const resourceAccessEnvelope = envelope
 			? await validatePersonalRunSources(context, {
 					tediId: skill.tediId,

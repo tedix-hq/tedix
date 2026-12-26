@@ -69,6 +69,7 @@ const gmail = {
 	grantId: null,
 	level: "none" as const,
 	canAllow: true,
+	lapsed: null,
 };
 
 beforeEach(() => {
@@ -148,6 +149,40 @@ it("keeps read access on Cancel and revokes the grant on confirmation", async ()
 	await click(confirmation()!, "Stop access");
 	expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith({ id: GRANT_ID });
 	expect(button(view, "Let this read my Gmail (read-only)")).toBeDefined();
+});
+
+it("says a reconnected account lost access and renews it only on the owner's click", async () => {
+	mocks.list.mockResolvedValue({
+		items: [
+			schedule({
+				...gmail,
+				lapsed: {
+					grantId: GRANT_ID,
+					reason: "reconnected",
+					level: "read",
+					accountName: "Work",
+				},
+			}),
+		],
+	});
+	mocks.allow.mockImplementation(async () => {
+		mocks.list.mockResolvedValue({
+			items: [schedule({ ...gmail, grantId: RESOURCE_ID, level: "read" })],
+		});
+		return { status: "allowed", grantId: RESOURCE_ID };
+	});
+	const view = await mount();
+	expect(view.textContent).toContain("lost access to your Gmail (Work)");
+	expect(view.textContent).not.toContain("Reads your Gmail");
+	expect(mocks.allow).not.toHaveBeenCalled();
+	await click(view, "Renew access to my Gmail (Work) (read-only)");
+	expect(mocks.allow).toHaveBeenCalledExactlyOnceWith({
+		workspaceId: WORKSPACE_ID,
+		resourceId: RESOURCE_ID,
+		renewGrantId: GRANT_ID,
+	});
+	expect(view.textContent).toContain("Reads your Gmail (read-only)");
+	expect(view.textContent).not.toContain("lost access");
 });
 
 it("leaves the session grant absent until the owner presses the named tedi button", async () => {

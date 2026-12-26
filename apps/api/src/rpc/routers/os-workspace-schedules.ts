@@ -32,7 +32,11 @@ import {
 	createTediSchedule,
 	updateTediSchedule,
 } from "./os-schedule-tedi";
+import { createPersonalDelegationLapseCheck } from "../../services/personal-resource-delegation-lapse";
 import {
+	attachedAccountName,
+	chooseAttachedAccount,
+	newestLapse,
 	ownerSkillGrants,
 	parseMetadata,
 	personalAccessNeed,
@@ -59,16 +63,21 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 	const workspace = await requireWorkspace(context, input.workspaceId);
 	const organizationId = workspace.organizationId;
 	const owner = signedInOwner(context, workspace);
-	const resources = (
-		await listOsWorkspaceResources(coreQueryDb(context.env), {
-			organizationId,
-			workspaceId: workspace.id,
-			status: "active",
-			limit: 200,
-		})
-	)
+	const attached = await listOsWorkspaceResources(coreQueryDb(context.env), {
+		organizationId,
+		workspaceId: workspace.id,
+		status: "active",
+		limit: 200,
+	});
+	const resources = attached
 		.filter(isWorkspaceSkillResource)
 		.slice(0, MAX_SCHEDULES);
+	const check = owner
+		? createPersonalDelegationLapseCheck(context, {
+				organizationId,
+				ownerUserId: owner,
+			})
+		: null;
 	const now = new Date();
 	const items = await Promise.all(
 		resources.map(async (resource): Promise<OsWorkspaceSchedule | null> => {
@@ -94,24 +103,36 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 						now,
 					)
 				: { dailyTimes: [], nextRunAt: null };
-			const [need, worker] = await Promise.all([
-				personalAccessNeed(context, organizationId, skill),
+			const [grants, worker] = await Promise.all([
+				owner && check
+					? ownerSkillGrants(context, {
+							organizationId,
+							ownerUserId: owner,
+							skill,
+							workspaceId: workspace.id,
+							check,
+						})
+					: { live: [], lapsed: [] },
 				skill.tediId
 					? getTediByIdForOrganization(context.db, skill.tediId, organizationId)
 					: undefined,
 			]);
-			const grant =
-				need && owner
-					? (
-							await ownerSkillGrants(context, {
-								organizationId,
-								ownerUserId: owner,
-								skill,
-								workspaceId: workspace.id,
-								providerId: need.providerId,
-							})
-						)[0]
-					: undefined;
+			// A skill can read several accounts; show the one that needs its owner.
+			const lapse = newestLapse(grants);
+			const lapsedNeed = lapse
+				? await personalAccessNeed(
+						context,
+						organizationId,
+						skill,
+						lapse.row.providerId,
+					)
+				: null;
+			const need =
+				lapsedNeed ??
+				(await personalAccessNeed(context, organizationId, skill));
+			const grant = need
+				? grants.live.find((row) => row.providerId === need.providerId)
+				: undefined;
 			return {
 				resourceId: resource.id,
 				skillId,
@@ -134,6 +155,25 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 							grantId: grant?.id ?? null,
 							level: grant ? personalAccessLevel(grant.operations) : "none",
 							canAllow: owner !== null,
+							lapsed:
+								lapse && lapsedNeed && check && owner
+									? {
+											grantId: lapse.row.id,
+											reason: lapse.reason,
+											level:
+												personalAccessLevel(lapse.row.operations) === "organise"
+													? "organise"
+													: "read",
+											accountName: await attachedAccountName(
+												check,
+												chooseAttachedAccount(attached, {
+													ownerUserId: owner,
+													need: lapsedNeed,
+													preferredResourceId: lapse.row.resourceId,
+												}),
+											),
+										}
+									: null,
 						}
 					: null,
 				tediName: worker ? (worker.displayName ?? worker.name) : null,

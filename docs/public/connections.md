@@ -76,6 +76,11 @@ actions still need [approval](./approval-settings.md).
    connection will use the updated credentials.
 3. Return to **Connections** and check the status. If it still says
    **Limited access**, open the account to see which permissions are missing.
+4. If a scheduled skill reads this account for you, give it access again.
+   Open the workspace that runs the skill and find **Skills and schedules**
+   in its resources. A skill that lost access says so and shows a **Renew
+   access** button. Tedix never renews this for you, and a different account
+   never takes over the permission.
 
 ## Disconnect an account
 

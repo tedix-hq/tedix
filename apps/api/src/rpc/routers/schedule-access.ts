@@ -10,7 +10,16 @@ import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { listActiveOwnerSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
-import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
+import type {
+	OsWorkspaceResourceRow,
+	OsWorkspaceRow,
+} from "@tedix/db/schema/os-workspaces";
+import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
+import type { PersonalDelegationLapse } from "../../services/personal-resource-delegation-authority";
+import {
+	createPersonalDelegationLapseCheck,
+	type PersonalDelegationLapseCheck,
+} from "../../services/personal-resource-delegation-lapse";
 import { type BaseContext } from "../orpc";
 
 type SkillEntry = NonNullable<Awaited<ReturnType<typeof getSkillEntry>>>;
@@ -159,7 +168,11 @@ export async function personalAccessNeed(
 	return null;
 }
 
-/** The newest of the owner's active grants of this skill for this Workspace and provider. */
+/**
+ * The owner's unrevoked, unexpired grants of this skill for this Workspace,
+ * newest first: `live` ones a run can use now, and `lapsed` ones that no longer
+ * match their account and that only the owner can give again.
+ */
 export async function ownerSkillGrants(
 	context: BaseContext,
 	input: {
@@ -168,10 +181,25 @@ export async function ownerSkillGrants(
 		skill: SkillEntry;
 		workspaceId: string;
 		providerId?: string;
+		/** Shared by callers that look at several skills. */
+		check?: PersonalDelegationLapseCheck;
 	},
-) {
-	if (!input.skill.tediId) return [];
-	return (
+): Promise<{
+	live: PersonalResourceDelegationRow[];
+	lapsed: {
+		row: PersonalResourceDelegationRow;
+		reason: PersonalDelegationLapse;
+	}[];
+}> {
+	const live: PersonalResourceDelegationRow[] = [];
+	const lapsed: {
+		row: PersonalResourceDelegationRow;
+		reason: PersonalDelegationLapse;
+	}[] = [];
+	if (!input.skill.tediId) return { live, lapsed };
+	const check =
+		input.check ?? createPersonalDelegationLapseCheck(context, input);
+	const rows = (
 		await listActiveOwnerSkillPersonalResourceDelegations(context.db, {
 			organizationId: input.organizationId,
 			ownerUserId: input.ownerUserId,
@@ -184,6 +212,69 @@ export async function ownerSkillGrants(
 			row.workspaceId === input.workspaceId &&
 			(!input.providerId || row.providerId === input.providerId),
 	);
+	const reasons = await Promise.all(rows.map((row) => check.lapse(row)));
+	rows.forEach((row, index) => {
+		const reason = reasons[index];
+		if (reason) lapsed.push({ row, reason });
+		else live.push(row);
+	});
+	return { live, lapsed };
+}
+
+/** The newest lapsed grant of an account the skill has no working grant for. */
+export function newestLapse(
+	grants: Awaited<ReturnType<typeof ownerSkillGrants>>,
+) {
+	return grants.lapsed.find(
+		({ row }) =>
+			!grants.live.some((live) => live.providerId === row.providerId),
+	);
+}
+
+/**
+ * The owner's account this Workspace already uses for what a skill needs: the
+ * resource their earlier grant named, else the one account attached here.
+ * "several" means the caller must not guess between accounts.
+ */
+export function chooseAttachedAccount(
+	resources: readonly OsWorkspaceResourceRow[],
+	input: {
+		ownerUserId: string;
+		need: Pick<PersonalAccessNeed, "providerId" | "resourceType">;
+		preferredResourceId?: string;
+	},
+): OsWorkspaceResourceRow | "several" | null {
+	const own = resources.filter(
+		(row) =>
+			row.connectionScope === "user" &&
+			row.personalOwnerUserId === input.ownerUserId &&
+			row.providerId === input.need.providerId &&
+			row.connectionInstanceId,
+	);
+	const exact = own.filter(
+		(row) => row.resourceType === input.need.resourceType,
+	);
+	const earlier = exact.find((row) => row.id === input.preferredResourceId);
+	if (earlier) return earlier;
+	const candidates = exact.length ? exact : own;
+	if (new Set(candidates.map((row) => row.connectionInstanceId)).size > 1)
+		return "several";
+	return candidates[0] ?? null;
+}
+
+/** What the person called the attached account; null when it has no name. */
+export async function attachedAccountName(
+	check: PersonalDelegationLapseCheck,
+	attached: ReturnType<typeof chooseAttachedAccount>,
+): Promise<string | null> {
+	if (!attached || attached === "several" || !attached.connectionInstanceId)
+		return null;
+	const account = await check.account(
+		attached.connectionInstanceId,
+		attached.providerId,
+	);
+	// An adopted default sign-in is labelled with the provider's bare subject.
+	return account && account.label !== account.tokenSub ? account.label : null;
 }
 
 export function sameSet(a: readonly string[], b: readonly string[]): boolean {

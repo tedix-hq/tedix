@@ -38,3 +38,11 @@ export const PersonalResourceDelegationSchema =
 		createdAt: z.string(),
 		revokedAt: z.string().nullable(),
 	}).strict();
+export const ListedPersonalResourceDelegationSchema =
+	PersonalResourceDelegationSchema.extend({
+		lapsed: z
+			.boolean()
+			.describe(
+				"True when the account was reconnected, disconnected or replaced after this was given: no run can use it until its owner gives it again",
+			),
+	}).strict();

@@ -121,7 +121,10 @@ export async function preparePersonalResourceDelegation(
 		account.id,
 		requiredScopes,
 	);
-	if (!token) deny("The exact personal account is unavailable");
+	if (!token)
+		deny(
+			"This account's sign-in does not give the access this workspace needs. Reconnect it in Connections, allow everything it asks for, then try again",
+		);
 	validatePersonalDelegationToken(
 		{ accountSubject: account.tokenSub, requiredScopes },
 		token,
