@@ -29,6 +29,7 @@ import {
 	type DisconnectConnectionTarget,
 } from "@/components/connections-disconnect-dialog";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { StoredAccounts } from "@/components/stored-accounts";
 import { startOauthConnect } from "@/lib/connections-actions";
 import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
@@ -100,8 +101,30 @@ export function ConnectionsEmpty() {
 	);
 }
 
-/** The accounts of installed apps, checked now, with reconnect and disconnect. */
+/**
+ * The recorded accounts. Checking them all takes seconds, so the live status,
+ * with reconnect and disconnect, is read only when someone asks for it.
+ */
 export function ConnectionsPanel() {
+	const [checking, setChecking] = useState(false);
+	if (checking) return <CheckedConnections />;
+	return (
+		<div className="grid gap-3">
+			<StoredAccounts />
+			<Button
+				className="justify-self-start"
+				size="sm"
+				variant="outline"
+				onClick={() => setChecking(true)}
+			>
+				Check accounts
+			</Button>
+		</div>
+	);
+}
+
+/** The accounts of installed apps, checked now, with reconnect and disconnect. */
+function CheckedConnections() {
 	useOsFormattingPreferences();
 	const connections = useQuery({
 		...userConnectionsQueryOptions(),

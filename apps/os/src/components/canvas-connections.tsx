@@ -6,7 +6,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
-import { WorkspaceStoredAccounts } from "@/components/workspace-stored-accounts";
+import { StoredAccounts } from "@/components/stored-accounts";
 import type {
 	CanvasDocSelection,
 	CanvasWorkpieceSelection,
@@ -88,7 +88,7 @@ export function WorkspaceConnectionsBody({
 								{workspaceConnectionContext(documentType)}
 							</AlertDescription>
 						</Alert>
-						<WorkspaceStoredAccounts />
+						<StoredAccounts />
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			</div>

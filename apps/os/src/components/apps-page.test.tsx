@@ -5,10 +5,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { startOauthConnect } from "@/lib/connections-actions";
-import {
-	connectionProvidersQueryOptions,
-	userConnectionsQueryOptions,
-} from "@/lib/query-options/connections";
+import { osApi } from "@/lib/api";
+import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 import { mcpEndpointUrl } from "./app-widget-preview";
 import { AppsPage } from "./apps-page";
 import { appMcpHost, filterInstalledApps } from "./apps-page-model";
@@ -20,6 +18,16 @@ vi.mock("@/hooks/use-installed-apps", () => ({
 		installedApps: [],
 		appRows: [],
 	}),
+}));
+
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		connections: {
+			getConnectionsOverview: async () => ({ rows: [], total: 0 }),
+			getUserConnections: vi.fn(),
+			listProviders: vi.fn(),
+		},
+	},
 }));
 
 vi.mock("@/lib/connections-actions", () => ({
@@ -64,7 +72,8 @@ it.each([
 	},
 );
 
-it("shows an inline error and re-enables Reconnect when OAuth rejects", async () => {
+it("checks accounts only when asked, and re-enables Reconnect when OAuth rejects", async () => {
+	const checkAccounts = vi.spyOn(osApi.connections, "getUserConnections");
 	const oauth = Promise.withResolvers<void>();
 	vi.mocked(startOauthConnect).mockReturnValueOnce(oauth.promise);
 	const client = new QueryClient();
@@ -77,9 +86,7 @@ it("shows an inline error and re-enables Reconnect when OAuth rejects", async ()
 		scopes: [],
 		tokenScope: "user",
 	};
-	client.setQueryData(userConnectionsQueryOptions().queryKey, {
-		data: [connection],
-	});
+	checkAccounts.mockResolvedValue({ data: [connection] });
 	client.setQueryData(connectionProvidersQueryOptions().queryKey, {
 		data: [
 			{
@@ -111,10 +118,15 @@ it("shows an inline error and re-enables Reconnect when OAuth rejects", async ()
 				</QueryClientProvider>,
 			),
 		);
+		const button = (label: string) =>
+			[...host.querySelectorAll("button")].find(
+				(button) => button.textContent === label,
+			)!;
+		expect(checkAccounts).not.toHaveBeenCalled();
+		await act(async () => button("Check accounts").click());
+		await vi.waitFor(() => expect(button("Reconnect")).toBeDefined());
 		const panel = host.querySelector("[data-connections-panel]")!;
-		const reconnect = [...panel.querySelectorAll("button")].find(
-			(button) => button.textContent === "Reconnect",
-		)!;
+		const reconnect = button("Reconnect");
 
 		act(() => reconnect.click());
 		expect(startOauthConnect).toHaveBeenCalledOnce();

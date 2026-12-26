@@ -191,6 +191,7 @@ export async function checkSignedInApps(
 	await page
 		.getByText(`${fixture.name} needs setup`, { exact: true })
 		.waitFor({ timeout });
+	await page.getByRole("button", { name: "Check accounts" }).click({ timeout });
 	const account = page
 		.getByRole("listitem")
 		.filter({ hasText: fixture.name })

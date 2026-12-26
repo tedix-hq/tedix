@@ -33,7 +33,7 @@ export function useStoredAccounts() {
 	const accounts = rows
 		.filter((row) =>
 			row.scope === "user"
-				? row.connectionInstanceId && row.hasStoredGrant
+				? row.hasStoredGrant
 				: !row.connectionInstanceId &&
 					// Absent until the organization's first full check is recorded.
 					(row.hasStoredGrant ?? row.references.length > 0),

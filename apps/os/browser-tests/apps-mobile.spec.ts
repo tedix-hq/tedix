@@ -138,7 +138,7 @@ try {
 	const card = page.locator('[data-slot="card"]').filter({ hasText: provider });
 	await assertNamesFit(page, [provider, `by ${provider}`]);
 	await assertBadgesFit(card);
-	await card.locator("..").click();
+	await card.first().locator("..").click();
 	await page
 		.getByRole("heading", { level: 1, name: provider, exact: true })
 		.waitFor();
@@ -147,6 +147,7 @@ try {
 
 	await page.goto(server.origin + "/apps");
 	const row = page.locator("[data-app-row]").filter({ hasText: provider });
+	await page.getByRole("button", { name: "Check accounts" }).click();
 	const accounts = page.getByRole("list", { name: "Connected accounts" });
 	const account = accounts.getByRole("listitem").filter({ hasText: provider });
 	await account.waitFor();

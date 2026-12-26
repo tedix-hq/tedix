@@ -6,8 +6,8 @@ import { ListEmpty, ListState } from "@/components/list-state";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { useStoredAccounts } from "@/lib/stored-accounts";
 
-/** The accounts a workspace can use, listed without checking any of them. */
-export function WorkspaceStoredAccounts() {
+/** The connected accounts, listed without checking any of them. */
+export function StoredAccounts() {
 	const { personal, shared, accounts } = useStoredAccounts();
 	const failed = [personal, shared].filter((query) => query.isError);
 	return (
