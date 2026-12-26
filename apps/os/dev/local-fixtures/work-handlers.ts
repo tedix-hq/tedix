@@ -28,6 +28,7 @@ import {
 } from "./office";
 import { LOCAL_CASE_ITEMS, localCases } from "./policies";
 import {
+	MAP_WORK_ITEMS,
 	PROJECTS,
 	WORK_ATTEMPTS,
 	WORK_ITEMS,
@@ -459,6 +460,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					workKind?: string;
 					projectId?: string;
 					idPrefix?: string;
+					parentWorkItemId?: string;
 					titleContains?: string;
 					mattersThrough?: string;
 					needsProject?: true;
@@ -471,6 +473,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		paginate(
 			WORK_ITEMS.filter(
 				(row) =>
+					(input?.parentWorkItemId === undefined ||
+						row.parentWorkItemId === input.parentWorkItemId) &&
 					// Handed-in work that waits for a person's approval, as the API reads it.
 					(input?.awaitingApprovalBy === undefined ||
 						(row.disposition === "accepted" &&
@@ -577,17 +581,30 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		};
 	},
 	// Work item detail: the record and its project brief; the ledgers are empty.
+	"workItems/listWorkItemSources": (input: Pagination) => ({
+		...paginate([], input),
+		freshness: {
+			byState: {},
+			total: 0,
+			oldestCheckedAt: null,
+			neverChecked: 0,
+		},
+	}),
 	"workItems/getById": (input: { id: string }) => {
-		const workItem = WORK_ITEMS.find((row) => row.id.startsWith(input.id));
+		const workItem =
+			WORK_ITEMS.find((row) => row.id.startsWith(input.id)) ??
+			MAP_WORK_ITEMS.find((row) => row.id === input.id);
 		if (!workItem) throw new RpcError("NOT_FOUND", "Work item not found");
-		const project = PROJECTS.find((row) => row.id === workItem.projectId);
+		const project =
+			PROJECTS.find((row) => row.id === workItem.projectId) ??
+			workMapFixture().projects.find((row) => row.id === workItem.projectId);
 		return {
 			workItem,
 			project: project
 				? {
 						id: project.id,
 						name: project.name,
-						description: project.description,
+						description: "description" in project ? project.description : null,
 					}
 				: null,
 			epics: localCases().filter((workCase) =>
@@ -608,14 +625,26 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		checked: 0,
 		rules: [],
 	}),
-	"workItems/getReadiness": (input: { id: string }) => ({
-		workItemId: input.id,
-		state: "ready" as const,
-		ready: true,
-		reasons: [],
-		derivedAt: T5,
-		gates: [],
-	}),
+	"workItems/getReadiness": (input: { id: string }) => {
+		const item = MAP_WORK_ITEMS.find((row) => row.id === input.id);
+		const state =
+			item?.disposition === "completed"
+				? "terminal"
+				: item?.description
+					? "dependencies_blocked"
+					: "ready";
+		return {
+			workItemId: input.id,
+			state,
+			ready: state === "ready",
+			reasons:
+				state === "ready"
+					? []
+					: [{ code: state, detail: item?.description ?? "Completed" }],
+			derivedAt: T5,
+			gates: [],
+		};
+	},
 	// Sample Work was filed by people, so Tedix recorded no proposal verdict.
 	"workItems/getProposalVerdict": () => null,
 	// The sample company has no failed or expired Work to recover.

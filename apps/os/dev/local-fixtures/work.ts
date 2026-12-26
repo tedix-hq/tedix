@@ -3,6 +3,7 @@
  * graph health and the owner brief.
  */
 
+import { workMapFixture } from "../work-map-fixture";
 import {
 	fid,
 	ORG_ID,
@@ -126,6 +127,23 @@ const PROJECT_NUMBER_BY_KEY: Record<string, number> = {
 	NOTES: 5,
 	GUILD: 6,
 };
+
+// The unfiltered board links to its own sample project. Keep its detail
+// records out of the other fixture lists and their derived reports.
+export const MAP_WORK_ITEMS = workMapFixture().items.map((item, index) => ({
+	...workItem(
+		index + 1,
+		item.title,
+		item.disposition === "completed" ? "done" : "blocked",
+		null,
+		item.priority,
+		T0,
+	),
+	id: item.id,
+	projectId: item.projectId,
+	objectiveId: item.objectiveId,
+	description: item.signals[0]?.reason ?? null,
+}));
 
 export const WORK_ITEMS = [
 	workItem(
