@@ -9,6 +9,10 @@ import { registerTextOnlyTool } from "./text-tool-registration";
 import type { ToolCallback } from "./middleware/telemetry";
 import * as toolExecution from "./tool-execution";
 import { admitGatewayCall } from "./gateway-guard";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { fetchConnectionToken } from "./handler-connection-credentials";
+import type { ToolExecutionContext } from "./handler-types";
+import { prepareToolExecution } from "./tool-execution-policy";
 
 const args = {
 	kind: "sheet",
@@ -82,4 +86,96 @@ describe("Home approval at MCP dispatch", () => {
 			credential: "user",
 		});
 	});
+});
+
+it("delegates the claimed app connection only to its credential lookup", async () => {
+	const config = {
+		transport: "external",
+		endpoint: "/record",
+		auth: {
+			type: "connection",
+			connectionId: "saved-provider",
+			credentialScope: "hybrid",
+			credentialPreference: "user-first",
+		},
+	} as const;
+	const tool = {
+		toolId: "record_test_line",
+		title: "Record a line",
+		toolTypeId: "tool",
+		inputSchema: { type: "object" },
+		config,
+	} as unknown as Parameters<typeof prepareToolExecution>[1];
+	const resolve = vi
+		.fn()
+		.mockResolvedValueOnce({ approved: true })
+		.mockResolvedValueOnce({ approved: true, connectionAuthorized: true });
+	const agent = context(resolve);
+	const gates = {
+		agent,
+		tool,
+		annotations: { destructiveHint: true },
+		args,
+		approval: options,
+	};
+	const denied = await admitGatewayCall(gates);
+	expect(denied.failure?.isError).toBe(true);
+	expect(denied.verifiedHomeConnection).toBeUndefined();
+	const allowed = await admitGatewayCall(gates);
+	expect(allowed.failure).toBeNull();
+	const prepared = prepareToolExecution(agent, tool, args, {
+		homeApprovedCall: true,
+		verifiedHomeConnection: allowed.verifiedHomeConnection,
+	});
+	const lookup = vi.fn(async (request: Request) => {
+		expect(request.url).toContain("connections/fetchOrgToken");
+		expect(request.headers.get("X-Tedix-Tedi-Scopes")).toBe(
+			"connections.execute",
+		);
+		expect(request.headers.get("X-Tedix-End-User-Id")).toBe("user-1");
+		expect(await request.json()).toMatchObject({
+			json: {
+				providerId: "saved-provider",
+				scope: "hybrid",
+				preference: "user-first",
+				userId: "user-1",
+			},
+		});
+		return Response.json({ json: { accessToken: "test-token" } });
+	});
+	const ctx: ToolExecutionContext<ToolConfig> = {
+		app: agent.app,
+		appId: "app-1",
+		appCapabilities: {},
+		toolId: tool.toolId,
+		requestId: "home-approval-test",
+		config,
+		env: { API_SERVICE: { fetch: lookup } } as unknown as CloudflareEnv,
+		callerIdentity: prepared.agent.callerIdentity,
+	};
+	expect(prepared.agent.callerIdentity?.scopes).toEqual(
+		agent.callerIdentity?.scopes,
+	);
+	expect(
+		await fetchConnectionToken(
+			ctx,
+			"other-provider",
+			"hybrid",
+			undefined,
+			undefined,
+			"user-first",
+		),
+	).toMatchObject({ status: 403, token: null });
+	expect(lookup).not.toHaveBeenCalled();
+	expect(
+		await fetchConnectionToken(
+			ctx,
+			"saved-provider",
+			"hybrid",
+			undefined,
+			undefined,
+			"user-first",
+		),
+	).toMatchObject({ token: "test-token" });
+	expect(lookup).toHaveBeenCalledTimes(1);
 });

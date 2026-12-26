@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 /**
  * Kernel — approved-write proposal planner (v1, "propose_tool_write").
  *
@@ -100,6 +101,7 @@ export interface KernelWriteProposal {
 	riskTier: KernelWriteRiskTier;
 	/** The tool's declared class, when an owner or reviewed code stated one. */
 	declaredClass?: DeclaredToolClass;
+	connectionBinding?: string;
 	/** Raw MCP tool or an aggregate Code Mode callable. */
 	transport?: KernelWriteTransport;
 	/** Inputs the approver may change before approving, from the tool schema. */
@@ -318,6 +320,8 @@ export async function planKernelWriteProposal(args: {
 			validated.args.projectId,
 		);
 		const declaredClass = wireDeclaredToolClass(validated.tool._meta);
+		const connectionBinding =
+			validated.tool._meta?.["com.tedix/homeConnectionBinding"];
 		return {
 			appSlug: provider.slug,
 			toolName: validated.tool.name,
@@ -335,6 +339,9 @@ export async function planKernelWriteProposal(args: {
 				? "high"
 				: validated.riskTier,
 			...(declaredClass ? { declaredClass } : {}),
+			...(typeof connectionBinding === "string"
+				? { connectionBinding: await sha256Hex(connectionBinding) }
+				: {}),
 			transport,
 			editableFields: deriveApprovalEditableFields({
 				inputSchema: validated.tool.inputSchema,

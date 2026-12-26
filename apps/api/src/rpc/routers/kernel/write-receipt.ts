@@ -76,8 +76,11 @@ export function renderKernelWriteReceipt(input: {
 	toolName: string;
 	appSlug: string;
 	data: unknown;
+	connected?: boolean;
 }): string {
 	const actionReceipt = nonNullRecord(nonNullRecord(input.data)?.actionReceipt);
+	if (input.connected && actionReceipt?.verified !== true)
+		return `The app “${plainReceiptTitle(input.appSlug)}” reported that the approved change went through.`;
 	if (actionReceipt && typeof actionReceipt.verified === "boolean")
 		return renderActionReceipt(actionReceipt as unknown as ActionReceipt);
 	if (/^kernel(?:\.|__)rename_conversation$/.test(input.toolName)) {

@@ -178,33 +178,25 @@ describe("Home approval dispatch receipt", () => {
 		mocks.run.mockResolvedValue(row);
 		await expectDenied();
 	});
-	it("authorizes each approved call once per credential path", async () => {
-		const usedSlots = new Set<string>();
-		mocks.consume.mockImplementation(async (_db, { slot }) => {
-			if (usedSlots.has(slot)) return false;
-			usedSlots.add(slot);
-			return true;
+	it("authorizes the saved connection only when the exact call's claim succeeds", async () => {
+		const connectionBinding = "a".repeat(64);
+		mocks.approval.mockResolvedValue({
+			...approval,
+			payload: { ...payload, connectionBinding },
 		});
-		expect(await client().resolveHomeToolApproval(input)).toMatchObject({
-			approved: true,
-		});
-		expect(await client().resolveHomeToolApproval(input)).toEqual({
-			approved: false,
-		});
-		const fallback = { ...input, credential: "tenant" as const };
-		expect(await client().resolveHomeToolApproval(fallback)).toMatchObject({
-			approved: true,
-		});
-		expect(await client().resolveHomeToolApproval(fallback)).toEqual({
-			approved: false,
-		});
-		expect(mocks.consume).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				id: input.approvalRequestId,
-				organizationId: "org-1",
+		await expectDenied();
+		await expectDenied({ ...input, connectionBinding: "b".repeat(64) });
+		mocks.consume.mockResolvedValueOnce(true).mockResolvedValue(false);
+		expect(
+			await client().resolveHomeToolApproval({ ...input, connectionBinding }),
+		).toMatchObject({ approved: true, connectionAuthorized: true });
+		expect(
+			await client().resolveHomeToolApproval({
+				...input,
+				connectionBinding,
+				credential: "tenant",
 			}),
-		);
+		).toEqual({ approved: false });
 		expect(mocks.run).toHaveBeenCalledWith(expect.anything(), {
 			id: payload.homeRunId,
 			organizationId: input.organizationId,

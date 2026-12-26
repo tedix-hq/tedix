@@ -1,3 +1,4 @@
+import type { CallerIdentity } from "./caller-identity";
 import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { getApiClient } from "../lib/api-client";
 import { createMcpLogger } from "../log";
@@ -30,6 +31,7 @@ export function prepareToolExecution(
 		ownerHostSession?: OwnerHostSession;
 		homeApprovedCall?: boolean;
 		verifiedHomeAgentPrincipalId?: string;
+		verifiedHomeConnection?: CallerIdentity["verifiedHomeConnection"];
 		verifiedOwnerToolUserId?: string;
 	},
 ) {
@@ -52,6 +54,7 @@ export function prepareToolExecution(
 			callerIdentity: {
 				...agent.callerIdentity,
 				homeApprovedCall: true,
+				verifiedHomeConnection: options.verifiedHomeConnection,
 				approvedHomeAgentPrincipalId: options.verifiedHomeAgentPrincipalId,
 				approvedToolUserId: options.verifiedOwnerToolUserId,
 			},

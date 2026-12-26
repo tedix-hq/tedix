@@ -1,3 +1,4 @@
+import type { CallerIdentity } from "./caller-identity";
 import type { ExpectedPolicyCredential } from "./tenant-policy-credential";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { AdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
@@ -34,6 +35,7 @@ export async function executeTool(
 		/** The Home approval receipt for this exact call was verified. */
 		homeApprovedCall?: boolean;
 		verifiedHomeAgentPrincipalId?: string;
+		verifiedHomeConnection?: CallerIdentity["verifiedHomeConnection"];
 		verifiedOwnerToolUserId?: string;
 		/** Only from a verified server-side policy decision. */
 		expectedPolicyCredential?: ExpectedPolicyCredential;

@@ -492,7 +492,7 @@ describe("approval queries", () => {
 		});
 	});
 
-	it("preserves Home fallback receipts and enforces personal approval visibility", async () => {
+	it("preserves Home consumption receipts and enforces personal approval visibility", async () => {
 		await insert(
 			request("home", { status: "approved", actionType: "home.tool_write" }),
 		);
@@ -507,7 +507,7 @@ describe("approval queries", () => {
 		const tenantSlot = slot.replace("user_", "tenant_");
 		expect(await consume(now)).toBe(true);
 		expect(await consume(future, tenantSlot)).toBe(false);
-		expect(await consume("2026-11-27T13:00:00.000Z", tenantSlot)).toBe(true);
+		expect(await consume("2026-11-27T13:00:00.000Z", tenantSlot)).toBe(false);
 		expect(
 			(await getApprovalRequestById(db, "home"))?.payload.consumedCalls,
 		).toMatchObject({ [slot]: now });

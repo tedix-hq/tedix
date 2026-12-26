@@ -111,6 +111,8 @@ export interface CallerIdentity {
 	 * the approved tool itself requires.
 	 */
 	homeApprovedCall?: boolean;
+	/** Installed connection verified against the consumed Home call receipt. */
+	verifiedHomeConnection?: { binding: string; organizationId: string };
 	/** Active approver from this dispatch's consumed exact-call receipt. */
 	approvedToolUserId?: string;
 	/** Creator from this call's consumed receipt; never an authenticated session. */

@@ -47,10 +47,8 @@ export async function consumeOwnerToolApproval(
 
 /**
  * An approved, unexpired Home write authorizes one execution per approved
- * call: the slot is "<user|tenant>_<args digest>". The tenant slot exists
- * because a user-credential call that found no personal connection reached
- * no provider; its tenant fallback is the same approved call. Fallback only
- * runs user to tenant, so a tenant use also spends the user slot.
+ * call, regardless of credential. Keep the existing slot keys so approvals
+ * spent before this change also block both credential choices.
  */
 export async function consumeHomeToolApprovalCall(
 	db: DbClient,
@@ -58,12 +56,12 @@ export async function consumeHomeToolApprovalCall(
 ): Promise<boolean> {
 	if (!/^(?:user|tenant)_[0-9a-f]{64}$/.test(input.slot))
 		throw new Error("Invalid Home approval call slot");
-	const path = `$.consumedCalls.${input.slot}`;
-	const userPath = path.replace("tenant_", "user_");
+	const userSlot = input.slot.replace(/^tenant_/, "user_");
+	const tenantSlot = input.slot.replace(/^user_/, "tenant_");
 	const rows = await db
 		.update(tediApprovalRequests)
 		.set({
-			payload: sql`${tediApprovalRequests.payload} || jsonb_build_object('consumedCalls', coalesce(${jsonRead(tediApprovalRequests.payload, ["consumedCalls"], "json")}, '{}'::jsonb) || jsonb_build_object(${input.slot}::text, ${input.now}::text) || CASE WHEN ${jsonRead(tediApprovalRequests.payload, ["consumedCalls", input.slot.replace("tenant_", "user_")])} IS NULL THEN jsonb_build_object(${input.slot.replace("tenant_", "user_")}::text, ${input.now}::text) ELSE '{}'::jsonb END)`,
+			payload: sql`${tediApprovalRequests.payload} || jsonb_build_object('consumedCalls', coalesce(${jsonRead(tediApprovalRequests.payload, ["consumedCalls"], "json")}, '{}'::jsonb) || jsonb_build_object(${input.slot}::text, ${input.now}::text))`,
 		})
 		.where(
 			and(
@@ -73,7 +71,8 @@ export async function consumeHomeToolApprovalCall(
 				runtimeReceiptPolicyFence(db),
 				eq(tediApprovalRequests.actionType, "home.tool_write"),
 				gt(tediApprovalRequests.expiresAt, input.now),
-				sql`${jsonRead(tediApprovalRequests.payload, ["consumedCalls", input.slot])} IS NULL`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["consumedCalls", userSlot])} IS NULL`,
+				sql`${jsonRead(tediApprovalRequests.payload, ["consumedCalls", tenantSlot])} IS NULL`,
 			),
 		)
 		.returning({ id: tediApprovalRequests.id });

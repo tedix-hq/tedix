@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { verifyAction } from "@tedix/api-contract/utils/action-receipt";
@@ -20,7 +21,6 @@ import type {
 } from "./write-executor";
 import {
 	boundedError,
-	isCredentialMissing,
 	listUpstreamTools,
 	mcpCall,
 	mcpContentText,
@@ -91,6 +91,18 @@ export async function validateApprovedWriteTool(
 				listed.truncated && transport !== "codemode"
 					? `Tool "${payload.toolName}" could not be verified on ${payload.appSlug}: its tool catalog exceeded the pagination bound`
 					: `Tool "${payload.toolName}" is no longer available on ${payload.appSlug}`,
+		};
+	}
+	const connectionBinding = tool._meta?.["com.tedix/homeConnectionBinding"];
+	if (
+		payload.connectionBinding !==
+		(typeof connectionBinding === "string"
+			? await sha256Hex(connectionBinding)
+			: undefined)
+	) {
+		return {
+			ok: false,
+			error: "The app's connection changed. Request a new approval.",
 		};
 	}
 	if (tool.annotations?.readOnlyHint === true) {
@@ -195,7 +207,7 @@ export async function dispatchApprovedWrite(
 			? args.approvalRequestId
 			: undefined;
 	const callStartedAt = Date.now();
-	let result = (await mcpCall(
+	const result = (await mcpCall(
 		env,
 		host,
 		payload.organizationId,
@@ -210,24 +222,6 @@ export async function dispatchApprovedWrite(
 			? args.approvedByUserId
 			: undefined,
 	)) as ToolCallResult | null;
-	if (payload.initiatedByUserId && isCredentialMissing(result)) {
-		console.warn("[kernel.writeExec] personal cred missing — tenant fallback", {
-			appSlug: payload.appSlug,
-			tool: payload.toolName,
-		});
-		// Tenant credential, but the approval receipt still names its member.
-		result = (await mcpCall(
-			env,
-			host,
-			payload.organizationId,
-			"tools/call",
-			params,
-			undefined,
-			approvedWorkResponderUserId,
-			approvedFactoryRequestId,
-			args.approvalRequestId ? payload.initiatedByUserId : undefined,
-		)) as ToolCallResult | null;
-	}
 	timings.callMs = (timings.callMs ?? 0) + (Date.now() - callStartedAt);
 	const gatewayTimings = result?._meta?.["com.tedix/timings"];
 	if (
@@ -237,7 +231,10 @@ export async function dispatchApprovedWrite(
 	)
 		timings.gateway = gatewayTimings as Record<string, unknown>;
 	if (!result) {
-		return { ok: false, error: "Provider tool call failed (transport)" };
+		return {
+			ok: false,
+			error: "The app did not confirm whether it made the change.",
+		};
 	}
 	if (result.isError) {
 		return {

@@ -1,4 +1,8 @@
 import { gateDecisionMetadata } from "./gate-decision";
+import {
+	HOME_CONNECTION_BINDING_META,
+	homeConnectionBinding,
+} from "./home-connection-binding";
 import { reviewedConnectedEffect } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	parseToolPolicyMetadata,
@@ -84,6 +88,7 @@ export function toolApprovalMetadata(
 ): Record<string, unknown> {
 	const providerId = connectedProviderId(tool);
 	const effect = reviewedEffectFor(tool);
+	const connectionBinding = homeConnectionBinding(tool.config);
 	// The stored column travels with the marker, so the reader never has to
 	// trust a write class written into metadata.
 	const declared = effect ? null : declaredToolClass(tool);
@@ -100,6 +105,9 @@ export function toolApprovalMetadata(
 		tool.meta as Record<string, unknown>,
 	)?.requiredRole;
 	return {
+		...(connectionBinding
+			? { [HOME_CONNECTION_BINDING_META]: connectionBinding }
+			: {}),
 		...(policy || requiredRole
 			? {
 					"com.tedix/policy": {

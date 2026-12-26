@@ -21,7 +21,9 @@ import {
 	fetchTediConnectionToken,
 } from "./credential-token-lookup";
 import type { ToolExecutionContext } from "./handler-types";
+import { homeConnectionBinding } from "./home-connection-binding";
 import { summarizeRpcErrorResponse } from "./handler-log-redaction";
+import { readToolConfigExtension } from "./tool-config-extensions";
 
 /**
  * Connection credential resolution for tool execution: picks the Poppy, tedi
@@ -95,6 +97,45 @@ export async function fetchConnectionToken(
 		ctx.callerIdentity?.organizationId ?? ctx.app?.organizationId;
 	const tenantOrganizationId = ctx.app?.organizationId ?? organizationId;
 	const resolvedScope = scope ?? "tenant";
+
+	const approved = ctx.callerIdentity?.verifiedHomeConnection;
+	if (approved) {
+		const auth = ctx.config.auth;
+		const configuredLabel =
+			readToolConfigExtension(ctx.config, "_aggregateConnectionLabel") ??
+			undefined;
+		if (
+			approved.organizationId !== organizationId ||
+			approved.organizationId !== tenantOrganizationId ||
+			approved.binding !== homeConnectionBinding(ctx.config) ||
+			connectionId !== auth?.connectionId ||
+			resolvedScope !== (auth.credentialScope ?? auth.scope ?? "tenant") ||
+			preference !== auth.credentialPreference ||
+			label !== configuredLabel ||
+			JSON.stringify(authScopes ?? []) !== JSON.stringify(auth.scopes ?? []) ||
+			ctx.requestedConnectionInstanceId
+		) {
+			return {
+				token: null,
+				status: 403,
+				detail:
+					"The app's approved connection has changed. Request a new approval.",
+			};
+		}
+		// Resolve the approved hybrid choice inside this call, before dispatch.
+		// The org lookup never substitutes a tedi owner's personal credential.
+		return fetchOrgConnectionToken(
+			ctx,
+			connectionId,
+			approved.organizationId,
+			resolvedScope,
+			authScopes,
+			label,
+			preference,
+			providerArguments,
+			true,
+		);
+	}
 
 	if (ctx.verifiedPoppyAppId) {
 		if (

@@ -309,66 +309,26 @@ describe("executeApprovedKernelWrite", () => {
 		});
 	});
 
-	it.each([
-		["globex__create_invoice", undefined, null, null],
-		["globex__create_invoice", "sample-approval", null, null],
-		["work.respond_work_interaction", "sample-approval", "approver-sub", null],
-		["projects.create_factory", "sample-approval", null, "sample-approval"],
-	])(
-		"falls back to the tenant credential for %s (approval %s)",
-		async (toolName, approvalRequestId, responder, factory) => {
-			let toolCallIndex = 0;
-			const service = mcpService((body) => {
-				if (body.method === "tools/list")
-					return { result: { tools: [{ name: toolName }] } };
-				toolCallIndex += 1;
-				if (toolCallIndex === 1) {
-					return {
-						result: {
-							isError: true,
-							content: [
-								{ type: "text", text: "Connection credential not found" },
-							],
-							_meta: { "tedix/credentialMissing": true },
-						},
-					};
-				}
-				return {
-					result: { structuredContent: { id: "INV-2" }, isError: false },
-				};
-			});
-
-			const result = await executeApprovedKernelWrite({
-				env: env(service),
-				payload: payload({ toolName }),
-				approvalRequestId,
-				approvedWorkResponderUserId: approvalRequestId
-					? "approver-sub"
-					: undefined,
-			});
-			expect(result).toMatchObject({
-				ok: true,
-				data: { id: "INV-2" },
-			});
-			const toolCalls = service.calls.filter((c) => c.method === "tools/call");
-			expect(toolCalls).toHaveLength(2);
-			expect(toolCalls[0]?.headers.get("X-Tedix-Acting-User")).toBe("user-123");
-			expect(toolCalls[1]?.headers.get("X-Tedix-Acting-User")).toBeNull();
-			// The tenant retry names the approval's member only when one exists.
-			expect(
-				toolCalls[0]?.headers.get("X-Tedix-Approved-Home-User"),
-			).toBeNull();
-			expect(toolCalls[1]?.headers.get("X-Tedix-Approved-Home-User")).toBe(
-				approvalRequestId ? "user-123" : null,
-			);
-			expect(toolCalls[1]?.headers.get("X-Tedix-Approved-Work-Responder")).toBe(
-				responder,
-			);
-			expect(
-				toolCalls[1]?.headers.get("X-Tedix-Approved-Factory-Request"),
-			).toBe(factory);
-		},
-	);
+	it("leaves credential fallback to the gateway and never sends a second write", async () => {
+		const service = listing([INVOICE_TOOL], {
+			isError: true,
+			content: [{ type: "text", text: "Connection credential not found" }],
+			_meta: { "tedix/credentialMissing": true },
+		});
+		const result = await executeApprovedKernelWrite({
+			env: env(service),
+			payload: payload(),
+			approvalRequestId: "sample-approval",
+		});
+		expect(result).toEqual({
+			ok: false,
+			error: "Connection credential not found",
+		});
+		const writes = service.calls.filter((call) => call.method === "tools/call");
+		expect(writes).toHaveLength(1);
+		expect(writes[0]?.headers.get("X-Tedix-Acting-User")).toBe("user-123");
+		expect(writes[0]?.headers.has("X-Tedix-Tedi-Scopes")).toBe(false);
+	});
 
 	it("does not rerun on the tenant credential after a provider error", async () => {
 		const providerError =

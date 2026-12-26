@@ -139,6 +139,7 @@ export async function executeAndSettleHomeWrite(
 		? renderKernelWriteReceipt({
 				toolName: payload.toolName,
 				appSlug: payload.appSlug,
+				connected: payload.connectionBinding !== undefined,
 				data: result.data,
 			})
 		: `Approved write ${payload.toolName} on ${payload.appSlug} failed: ${result.error}`;

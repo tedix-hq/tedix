@@ -11,7 +11,6 @@ import {
 	type BoundedMcpList,
 	collectBoundedMcpList,
 } from "@tedix/mcp-shared/bounded-list";
-import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import {
 	FirstPartyMcpError,
 	requestFirstPartyMcp,
@@ -199,18 +198,6 @@ export async function listUpstreamTools(
 		cache.set(key, { version, catalog });
 	}
 	return catalog;
-}
-
-/**
- * Whether the gateway stopped the call because no personal credential was on
- * file, so the provider was never called — drives the user-first → tenant
- * credential fallback. Provider error text never counts.
- */
-export function isCredentialMissing(result: ToolCallResult | null): boolean {
-	return (
-		result?.isError === true &&
-		result._meta?.[CREDENTIAL_MISSING_META_KEY] === true
-	);
 }
 
 /** The text of an MCP content array, so chat shows words, not wire JSON. */

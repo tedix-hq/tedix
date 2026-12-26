@@ -56,6 +56,7 @@ export interface HomeToolWritePayload {
 	initiatedByAgentPrincipalId?: string;
 	/** Missing on pre-Code-Mode approvals and therefore normalized to direct. */
 	transport?: KernelWriteTransport;
+	connectionBinding?: string;
 	/**
 	 * Inputs the approver may change. An approval with changes rewrites `args`
 	 * in the same update that approves it, so execution still reads only the
@@ -117,6 +118,13 @@ export function parseHomeToolWritePayload(
 	) {
 		return null;
 	}
+	const connectionBinding = payload.connectionBinding;
+	if (
+		connectionBinding !== undefined &&
+		(typeof connectionBinding !== "string" ||
+			!/^[0-9a-f]{64}$/.test(connectionBinding))
+	)
+		return null;
 	const edits = ApproverEditsRecordSchema.safeParse(payload.approverEdits);
 	if (payload.approverEdits !== undefined && !edits.success) return null;
 	const extras = payload.additionalArgs;
@@ -145,6 +153,7 @@ export function parseHomeToolWritePayload(
 		initiatedByUserId,
 		...(initiatedByAgentPrincipalId ? { initiatedByAgentPrincipalId } : {}),
 		...(transport ? { transport } : {}),
+		...(connectionBinding !== undefined ? { connectionBinding } : {}),
 	};
 }
 

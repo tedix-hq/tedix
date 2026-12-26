@@ -17,9 +17,8 @@
  *      walked under the shared pagination bounds; a walk that hit a bound
  *      reports the tool unverified, never missing. An aggregate descriptor
  *      may supply an authorized native wire name, avoiding sandbox execution;
- *   2. one `tools/call` with the stored args — user-first credential
- *      (X-Tedix-Acting-User = initiatedByUserId), tenant fallback when the
- *      personal connection is missing (the approved hybrid credential model);
+ *   2. one `tools/call` with the stored args. For a hybrid connection the
+ *      gateway resolves the credential before sending the write;
  *   3. structured `{ok}` result — the caller persists evidence/transcript.
  *
  * IDENTITY (docs/engineering/product/tedix-os.md): every MCP request is org-scoped
@@ -72,7 +71,7 @@ export type KernelWriteExecutionResult =
 export type KernelWriteExecutorTimings = {
 	/** Live tool revalidation (exact describe or catalog list). */
 	revalidateMs?: number;
-	/** The provider tool call(s), including a tenant-credential retry. */
+	/** Time spent dispatching the approved provider call. */
 	callMs?: number;
 	/** Action-receipt read-back. */
 	verifyMs?: number;

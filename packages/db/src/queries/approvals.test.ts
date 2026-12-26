@@ -872,7 +872,7 @@ describe("exact owner tool approval consumption", () => {
 });
 
 describe("Home write approval call consumption", () => {
-	it("runs each approved call once, falling back only from user to tenant, until it expires", async () => {
+	it("claims each approved call once across both credentials, until it expires", async () => {
 		const { db } = await setup();
 		await seedApproval(db, "home-1", {
 			actionType: "home.tool_write",
@@ -893,7 +893,7 @@ describe("Home write approval call consumption", () => {
 		expect(await consume(user, { organizationId: "org-2" })).toBe(false);
 		expect(await consume(user)).toBe(true);
 		expect(await consume(user)).toBe(false);
-		expect(await consume(tenant)).toBe(true);
+		expect(await consume(tenant)).toBe(false);
 		expect(await consume(tenant)).toBe(false);
 		expect(await consume(`user_${"b".repeat(64)}`)).toBe(true);
 		// A tenant run spends the user slot: no second run in the other order.

@@ -150,10 +150,14 @@ export async function fetchOrgConnectionToken(
 	label?: string,
 	preference?: CredentialPreference,
 	providerArguments?: Record<string, unknown>,
+	verifiedHomeConnection = false,
 ): Promise<CredentialFetchResult> {
 	const connectionInstanceId = selectedConnectionInstanceId(ctx);
 	const resolvedScope = scope ?? "tenant";
 	const callerUserId = credentialActingUserId(ctx);
+	const exactAccount =
+		ctx.requestedConnectionInstanceId ??
+		(verifiedHomeConnection ? connectionInstanceId : undefined);
 
 	try {
 		// Direct scope-aware credential lookup — no tedi proxy required.
@@ -167,9 +171,7 @@ export async function fetchOrgConnectionToken(
 				? { includeAccountRevision: true }
 				: {}),
 			...(connectionInstanceId ? { connectionInstanceId } : {}),
-			...(ctx.requestedConnectionInstanceId
-				? { requireExactAccount: true }
-				: {}),
+			...(exactAccount ? { requireExactAccount: true } : {}),
 			delegatedToolUse: {
 				appId: connectionToolIdentity(ctx).appId,
 				arguments: providerArguments ?? {},
@@ -196,6 +198,10 @@ export async function fetchOrgConnectionToken(
 			"X-Tedix-Org-Id": organizationId,
 		};
 		if (callerUserId) orgHeaders["X-Tedix-Acting-User"] = callerUserId;
+		if (verifiedHomeConnection && callerUserId) {
+			// This authority is only forwarded to the one credential lookup.
+			orgHeaders["X-Tedix-Tedi-Scopes"] = "connections.execute";
+		}
 		if (
 			ctx.requestedConnectionInstanceId &&
 			ctx.callerIdentity?.ownerHostSessionId &&
@@ -243,12 +249,12 @@ export async function fetchOrgConnectionToken(
 			isRecord(data) ? data.selectedCredential : undefined,
 		);
 		if (
-			ctx.requestedConnectionInstanceId &&
+			exactAccount &&
 			(!selection.success ||
-				selection.data.connectionInstanceId !==
-					ctx.requestedConnectionInstanceId ||
+				selection.data.connectionInstanceId !== exactAccount ||
 				selection.data.providerId !== connectionId ||
-				selection.data.scope !== resolvedScope ||
+				(resolvedScope !== "hybrid" &&
+					selection.data.scope !== resolvedScope) ||
 				(selection.data.scope === "user" &&
 					selection.data.userId !== callerUserId))
 		)

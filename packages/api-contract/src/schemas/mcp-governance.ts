@@ -39,11 +39,16 @@ export const ResolveHomeToolApprovalInputSchema = z.object({
 	toolName: z.string().min(1),
 	args: z.record(z.string(), JsonValueSchema),
 	approvalRequestId: z.uuid(),
-	/** "tenant" for agent-started runs or a missing personal connection. */
+	/** "tenant" for agent-started runs. A hybrid tool resolves its fallback before dispatch. */
 	credential: z.enum(["user", "tenant"]).default("user"),
+	connectionBinding: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/)
+		.optional(),
 });
 export const ResolveHomeToolApprovalResponseSchema = z.object({
 	approved: z.boolean(),
+	connectionAuthorized: z.literal(true).optional(),
 	/** Accountable creator from the consumed receipt, not a delegated session. */
 	initiatingAgentPrincipalId: z.uuid().optional(),
 	/** Present when the receipt was consumed by this call. */

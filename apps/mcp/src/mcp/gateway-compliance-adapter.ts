@@ -80,6 +80,9 @@ export function describeGatewayCall(
 
 export class GatewayComplianceAdapter implements ComplianceAdapter {
 	verifiedHomeAgentPrincipalId?: string;
+	verifiedHomeConnection?: NonNullable<
+		GatewayCallGates["agent"]["callerIdentity"]
+	>["verifiedHomeConnection"];
 	verifiedOwnerToolUserId?: string;
 	skillConsentCredential?: SkillConsentCredential;
 	/**
@@ -106,6 +109,7 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 		const { agent, tool, annotations, approval } = this.gates;
 		this.failure = null;
 		this.verifiedHomeAgentPrincipalId = undefined;
+		this.verifiedHomeConnection = undefined;
 		this.verifiedOwnerToolUserId = undefined;
 		this.skillConsentCredential = undefined;
 		this.approvalEvidence = undefined;
@@ -152,6 +156,9 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 				},
 				onOwnerToolVerified: (userId) => {
 					this.verifiedOwnerToolUserId = userId;
+				},
+				onHomeConnectionVerified: (connection) => {
+					this.verifiedHomeConnection = connection;
 				},
 				onHomeAgentVerified: (principalId) => {
 					this.verifiedHomeAgentPrincipalId = principalId;

@@ -1,3 +1,7 @@
+import {
+	HOME_CONNECTION_BINDING_META,
+	homeConnectionBinding,
+} from "../home-connection-binding";
 import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import type { OpenAiWidgetMeta } from "../types";
 import type { WidgetResourceUris } from "./widget-resource";
@@ -37,8 +41,14 @@ export function buildToolMeta(
 		if (audience === "model" || audience === "app") visibility = [audience];
 	}
 
+	const connectionBinding = homeConnectionBinding(tool.config);
+	const { [HOME_CONNECTION_BINDING_META]: _storedBinding, ...storedMeta } =
+		meta;
 	return {
-		...meta,
+		...storedMeta,
+		...(connectionBinding
+			? { [HOME_CONNECTION_BINDING_META]: connectionBinding }
+			: {}),
 		"openai/outputTemplate": resourceUris.appsSdk,
 		"openai/widgetAccessible": widgetAccessible,
 		...(tool.visibility && {

@@ -267,6 +267,7 @@ export const resolveHomeToolApproval =
 			!principalMatches ||
 			payload.appSlug !== input.appSlug ||
 			payload.toolName !== input.toolName ||
+			payload.connectionBinding !== input.connectionBinding ||
 			!(
 				await Promise.all(
 					[payload.args, ...(payload.additionalArgs ?? [])].map(
@@ -328,6 +329,9 @@ export const resolveHomeToolApproval =
 		});
 		return {
 			approved,
+			...(approved && input.connectionBinding
+				? { connectionAuthorized: true as const }
+				: {}),
 			...(approved && payload.initiatedByAgentPrincipalId
 				? { initiatingAgentPrincipalId: payload.initiatedByAgentPrincipalId }
 				: {}),

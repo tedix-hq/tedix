@@ -48,6 +48,10 @@ export interface DestructiveApprovalOptions {
 	sensitiveDataEgress?: SensitiveDataEgressApproval;
 	/** Per-call receipt provenance, delivered only after successful consumption. */
 	onHomeAgentVerified?: (principalId: string) => void;
+	onHomeConnectionVerified?: (connection: {
+		binding: string;
+		organizationId: string;
+	}) => void;
 	onOwnerToolVerified?: (userId: string) => void;
 	onSkillConsentVerified?: (credential: SkillConsentCredential) => void;
 	/** Server-projected callable, rather than an aggregate tool's wire id. */

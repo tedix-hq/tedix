@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
@@ -11,6 +12,7 @@ import {
 	emitGovernanceAuditEvent,
 } from "./governance";
 import { tryResolveApprovalGrant } from "./approval-policy";
+import { homeConnectionBinding } from "./home-connection-binding";
 import {
 	isOwnerApprovalReplayCall,
 	ownerToolApproval,
@@ -99,6 +101,7 @@ export async function replayHomeApprovalStage(
 					);
 				toolName = storedName;
 			}
+			const connectionBinding = homeConnectionBinding(tool.config);
 			const approval =
 				await agent.apiClient?.mcpGovernance.resolveHomeToolApproval({
 					organizationId: agent.app.organizationId,
@@ -107,9 +110,20 @@ export async function replayHomeApprovalStage(
 					appSlug: agent.appSlug ?? "",
 					toolName,
 					args: JSON.parse(JSON.stringify(options?.args ?? {})),
-					approvalRequestId: approvalRequestId,
+					approvalRequestId,
+					...(connectionBinding
+						? { connectionBinding: await sha256Hex(connectionBinding) }
+						: {}),
 				});
-			if (approval?.approved) {
+			if (
+				approval?.approved &&
+				(!connectionBinding || approval.connectionAuthorized)
+			) {
+				if (connectionBinding)
+					options?.onHomeConnectionVerified?.({
+						binding: connectionBinding,
+						organizationId: agent.app.organizationId,
+					});
 				if (approval.initiatingAgentPrincipalId)
 					options?.onHomeAgentVerified?.(approval.initiatingAgentPrincipalId);
 				reportApprovalEvidence(options, {

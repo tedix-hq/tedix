@@ -139,6 +139,9 @@ export async function planAndParkKernelWriteProposal(
 						? { initiatedByAgentPrincipalId: input.externalAgentPrincipalId }
 						: {}),
 					transport: writeProposal.transport,
+					...(writeProposal.connectionBinding
+						? { connectionBinding: writeProposal.connectionBinding }
+						: {}),
 					...(writeProposal.editableFields?.length
 						? { editableFields: writeProposal.editableFields }
 						: {}),

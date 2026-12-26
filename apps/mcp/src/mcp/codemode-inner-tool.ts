@@ -201,6 +201,7 @@ export async function executeCodeModeInnerTool(
 				toolGateway,
 				ownerHostSession: executionRefs.ownerHostSession,
 				verifiedHomeAgentPrincipalId: admission.verifiedHomeAgentPrincipalId,
+				verifiedHomeConnection: admission.verifiedHomeConnection,
 				verifiedOwnerToolUserId: admission.verifiedOwnerToolUserId,
 				expectedPolicyCredential: admission.skillConsentCredential,
 				...(nativeCandidate
