@@ -10,6 +10,7 @@ import {
 	accountsAppUses,
 	appRecovery,
 	appConnectionStatus,
+	appNeedsSetup,
 	appGatewayStatus,
 	appServiceStatus,
 	completedServiceCheck,
@@ -57,6 +58,7 @@ function buildAppRow({
 		),
 		gateway: appGatewayStatus(gatewayState),
 		recovery: appRecovery(app, accounts),
+		needsSetup: appNeedsSetup(app, accounts),
 		service: appServiceStatus(serviceCheck),
 		check: serviceCheck,
 		providerLogoUrl:

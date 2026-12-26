@@ -19,8 +19,8 @@ import {
 	type BaseContext,
 	ErrorCodes,
 	createError,
+	createErrorWithData,
 	createUnavailableError,
-	createReasonedError,
 } from "../../orpc";
 import { withAuth, withTediAuth } from "../../orpc-forwarded-identity";
 import {
@@ -176,7 +176,10 @@ export async function resolveCredentialChain(
 				providerId: args.providerId,
 				scoped: Boolean(args.scopes?.length),
 			});
-		throw createError(
+		// A caller cannot connect an account for the tedi's owner, so name the
+		// personal account only when it is the caller's own.
+		const accountOwnerId = args.callerUserId ?? args.ownerUserId;
+		throw createErrorWithData(
 			ErrorCodes.NOT_FOUND,
 			await connectToUseMessage(context, {
 				organizationId: args.organizationId,
@@ -184,6 +187,13 @@ export async function resolveCredentialChain(
 				appName: registeredProvider?.name,
 				personal: args.scope === "user",
 			}),
+			{
+				accountScopes: targets
+					.filter(
+						(item) => item.kind === "tenant" || item.userId === accountOwnerId,
+					)
+					.map((item) => item.kind),
+			},
 		);
 	}
 	const { token, selectedCredential } = selected;
@@ -194,10 +204,13 @@ export async function resolveCredentialChain(
 				providerId: selectedCredential.providerId,
 				tokenId: token.id,
 			});
-		throw createReasonedError(
+		throw createErrorWithData(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
-			"reconnect_needed",
 			`Reconnect ${args.providerId} in ${selectedCredential.scope === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
+			{
+				reason: "reconnect_needed",
+				accountScopes: [selectedCredential.scope],
+			},
 		);
 	}
 	const expiresAt =

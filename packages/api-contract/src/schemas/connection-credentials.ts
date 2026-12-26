@@ -42,6 +42,18 @@ export type SelectedConnectionCredential = z.infer<
 	typeof SelectedConnectionCredentialSchema
 >;
 
+/**
+ * Data on a refused credential lookup: the accounts that can fix it, in the
+ * order the lookup tries them. For an expired sign-in it is the one account
+ * that was selected.
+ */
+export const CredentialLookupErrorDataSchema = z.object({
+	accountScopes: z.array(z.enum(["tenant", "user"])).min(1),
+});
+export type CredentialAccountScope = z.infer<
+	typeof CredentialLookupErrorDataSchema
+>["accountScopes"][number];
+
 /** Null means whole account; an empty list denies all resources. */
 export const ConnectionAllowedResourcesSchema = z
 	.array(

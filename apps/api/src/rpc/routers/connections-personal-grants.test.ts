@@ -890,3 +890,16 @@ it("lets an owner allow a skill tool only when the limited connection lists its 
 	await f.set();
 	expect(await review()).toMatchObject({ accountRefusal: refusal });
 });
+
+it("names the personal account as the fix only when it is the caller's own", async () => {
+	const f = await fixture();
+	await f.set(allowed);
+	f.fetch.mockImplementation(async () => personalMiss());
+	for (const [callerUserId, accountScopes] of [
+		["owner-sub", ["user", "tenant"]],
+		["other-sub", ["tenant"]],
+	] as const)
+		await expect(
+			f.resolve({ scope: "hybrid", callerUserId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND", data: { accountScopes } });
+});

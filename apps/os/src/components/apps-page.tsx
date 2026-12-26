@@ -65,20 +65,18 @@ export function AppsPage({
 		gateway,
 		includedCount,
 	} = useInstalledApps();
-	const setupRows = appRows.filter((row) => row.recovery != null);
+	const setupRows = appRows.filter((row) => row.needsSetup);
 	const setupApp = setupRows[0];
 	const searchIds = new Set(
 		filterInstalledApps(installedApps, search.q).map((app) => app.id),
 	);
 	const matchingRows = appRows
 		.filter((row) => searchIds.has(row.app.id))
-		.sort((a, b) => Number(b.recovery != null) - Number(a.recovery != null));
+		.sort((a, b) => Number(b.needsSetup) - Number(a.needsSetup));
 	const rowsByFilter = {
 		all: matchingRows,
-		setup: matchingRows.filter((row) => row.recovery != null),
-		connected: matchingRows.filter(
-			(row) => !row.recovery && row.connection.tone === "done",
-		),
+		setup: matchingRows.filter((row) => row.needsSetup),
+		connected: matchingRows.filter((row) => row.connection.tone === "done"),
 	};
 	const filteredRows = rowsByFilter[filter];
 	const displayedRows = filteredRows.slice(0, visibleLimit);

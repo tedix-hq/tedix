@@ -1,8 +1,11 @@
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	buildCredentialErrorData,
 	buildCredentialErrorMessage,
 } from "./credential-errors";
+import { fetchOrgConnectionToken } from "./credential-token-lookup";
+import type { ToolExecutionContext } from "./handler-types";
 
 describe("buildCredentialErrorMessage", () => {
 	it("collapses and caps a 10 KB upstream error detail", () => {
@@ -32,29 +35,54 @@ describe("buildCredentialErrorMessage", () => {
 	});
 });
 
+const shared = "/admin/connections?connect=example";
+const personal = "/account/connections?connect=example";
+
 it.each([
-	[404, "tenant-first", "admin", "not_configured"],
-	[422, "user-first", "account", "needs_reauth"],
+	["user", undefined, 404, [personal]],
+	["tenant", undefined, 422, [shared]],
+	["hybrid", ["tenant"], 422, [shared]],
+	["hybrid", ["user"], 422, [personal]],
+	["hybrid", ["tenant"], 404, [shared]],
+	["hybrid", ["user", "tenant"], 404, [personal, shared]],
+	["hybrid", undefined, 422, [shared, personal]],
 ] as const)(
-	"keeps the recovery link and agent guidance aligned for %s",
-	(status, preference, path, state) => {
-		const result = buildCredentialErrorData(
-			{ status, token: null },
+	"sends a %s tool whose lookup named %s (%s) only to accounts that can fix it",
+	async (scope, accountScopes, status, links) => {
+		const lookup = await fetchOrgConnectionToken(
 			{
-				providerId: "example",
-				connectionInstanceId: "named",
-				scope: "hybrid",
-				preference,
+				config: {},
+				env: {
+					API_SERVICE: {
+						fetch: async () =>
+							Response.json(
+								{ json: { message: "Refused", data: { accountScopes } } },
+								{ status },
+							),
+					},
+				},
+			} as unknown as ToolExecutionContext<ToolConfig>,
+			"example",
+			"org-example",
+			scope,
+		);
+		const result = buildCredentialErrorData(lookup, {
+			providerId: "example",
+			scope,
+		});
+		expect(result).toMatchObject({
+			capability: {
+				state: status === 422 ? "needs_reauth" : "not_configured",
+				setupUrl: links[0],
 			},
-		);
-		const setupUrl = `/${path}/connections?connect=example&connectionInstanceId=named`;
-		expect(result).toMatchObject({ capability: { state, setupUrl } });
-		expect(result.error).toContain(setupUrl);
-		expect(result.error).not.toContain(
-			path === "admin" ? "/account/" : "/admin/",
-		);
+		});
+		for (const link of [shared, personal])
+			expect(result.error.includes(link)).toBe(
+				(links as readonly string[]).includes(link),
+			);
 	},
 );
+
 it("does not ask for a new connection during a temporary outage", () => {
 	expect(
 		buildCredentialErrorData(

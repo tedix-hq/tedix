@@ -1,11 +1,16 @@
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
+import {
+	type CredentialAccountScope,
+	CredentialLookupErrorDataSchema,
+	type SelectedConnectionCredential,
+} from "@tedix/api-contract/schemas/connection-credentials";
 import type { ConnectionCapability } from "@tedix/api-contract/schemas/connections";
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	type ConnectionRecovery,
 	readConnectionRecovery,
 } from "@tedix/mcp-shared/tool-result";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { callApiRpc } from "../lib/rpc";
 import type { ToolExecutionContext } from "./handler-types";
 import type { ConnectionCredentialReceipt } from "./types";
@@ -22,6 +27,8 @@ export interface CredentialFetchResult {
 	selectedCredential?: SelectedConnectionCredential;
 	status?: number;
 	detail?: string;
+	/** The accounts that can fix a refused lookup, as the API resolved them. */
+	accountScopes?: CredentialAccountScope[];
 	/** The lookup did not answer in time; the credential may well exist. */
 	retryable?: true;
 }
@@ -59,6 +66,16 @@ export function credentialLookupTimeout(
 		detail: `Connection credential lookup timed out after ${CREDENTIAL_LOOKUP_TIMEOUT_MS}ms; retry shortly`,
 		retryable: true,
 	};
+}
+
+/** The accounts the API named on a refused lookup, if it named any. */
+export function refusedAccountScopes(
+	data: unknown,
+): Pick<CredentialFetchResult, "accountScopes"> {
+	const parsed = CredentialLookupErrorDataSchema.safeParse(
+		isRecord(data) ? data.data : undefined,
+	);
+	return parsed.success ? { accountScopes: parsed.data.accountScopes } : {};
 }
 
 /** HTTP status for a tool call refused because its credential was not resolved. */
@@ -167,6 +184,10 @@ export function buildCredentialErrorMessage(
  * exposes. The credential-resolution RPC answers 422 only when a stored
  * credential needs renewed consent (`reconnectNeeded`), so it maps to
  * `needs_reauth` rather than a generic lookup failure.
+ *
+ * A "hybrid" tool accepts either account and only the API knows which one it
+ * used, so the link follows the API's answer, never the tool's preference.
+ * Without that answer the message names both places.
  */
 export function buildCredentialErrorData(
 	result: CredentialFetchResult,
@@ -174,7 +195,6 @@ export function buildCredentialErrorData(
 		providerId: string;
 		connectionInstanceId?: string;
 		scope?: string;
-		preference?: "user-first" | "tenant-first";
 		scopes?: string[];
 	},
 ) {
@@ -187,21 +207,18 @@ export function buildCredentialErrorData(
 		const error = buildCredentialErrorMessage(result, selection.scope);
 		return result.retryable ? { error, retryable: true as const } : { error };
 	}
-	const personal =
-		selection.scope === "user" ||
-		(selection.scope === "hybrid" && selection.preference !== "tenant-first");
+	const accountScopes: CredentialAccountScope[] =
+		selection.scope === "user"
+			? ["user"]
+			: selection.scope === "hybrid"
+				? (result.accountScopes ?? ["tenant", "user"])
+				: ["tenant"];
 	const scopes = selection.scopes ?? [];
-	const setupUrl = buildConnectionSetupUrl({
-		...selection,
-		scope: personal ? "user" : "tenant",
-		scopes,
-	});
-	const reason = reconnectNeeded
-		? "This connection needs renewed permission."
-		: "No account or API key is connected.";
-	const action = personal ? "Open" : "Ask an administrator to open";
+	const link = (scope: CredentialAccountScope) =>
+		buildConnectionSetupUrl({ ...selection, scope, scopes });
+	const setupUrl = link(accountScopes[0]!);
 	return {
-		error: `${reason} ${action} ${setupUrl} to ${reconnectNeeded ? "reconnect" : "finish setup"}.`,
+		error: credentialRecoveryMessage(reconnectNeeded, accountScopes, link),
 		capability: {
 			id: selection.providerId,
 			label: "Required access",
@@ -211,4 +228,23 @@ export function buildCredentialErrorData(
 			setupUrl,
 		} satisfies ConnectionCapability,
 	};
+}
+
+function credentialRecoveryMessage(
+	reconnectNeeded: boolean,
+	accountScopes: CredentialAccountScope[],
+	link: (scope: CredentialAccountScope) => string,
+): string {
+	const reason = reconnectNeeded
+		? "This connection needs renewed permission."
+		: "No account or API key is connected.";
+	if (accountScopes.includes("tenant") && accountScopes.includes("user"))
+		return reconnectNeeded
+			? `${reason} For a personal account, its owner can open ${link("user")} to reconnect. For an organization account, ask an administrator to open ${link("tenant")} to reconnect.`
+			: `${reason} Open ${link("user")} to connect a personal account, or ask an administrator to open ${link("tenant")} to connect one for the organization.`;
+	if (accountScopes.includes("tenant"))
+		return `${reason} Ask an administrator to open ${link("tenant")} to ${reconnectNeeded ? "reconnect" : "finish setup"}.`;
+	return reconnectNeeded
+		? `${reason} The account owner can open ${link("user")} to reconnect.`
+		: `${reason} Open ${link("user")} to finish setup.`;
 }

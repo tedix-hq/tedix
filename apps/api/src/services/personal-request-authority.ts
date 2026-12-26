@@ -21,7 +21,12 @@ import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runti
 import { insertTediRuntimeEvent } from "@tedix/db/queries/tedi-runtime-event-writes";
 import { getDescopeManagement } from "../lib/descope-management";
 import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
-import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
+import {
+	createError,
+	createErrorWithData,
+	ErrorCodes,
+	type BaseContext,
+} from "../rpc/orpc";
 
 const REQUEST_TTL_MS = 15 * 60 * 1000;
 
@@ -308,9 +313,10 @@ export async function resolveRequestPersonalCredential(
 		token.reconnectNeeded ||
 		!personalResourceScopesCover(token.scopes ?? [], scopes)
 	)
-		throw createError(
+		throw createErrorWithData(
 			ErrorCodes.NOT_FOUND,
 			"The requester's personal account needs connection or reconnection with read access",
+			{ accountScopes: ["user"] },
 		);
 	if (Date.parse(grant.expiresAt) <= Date.now())
 		return deny("Personal request expired during credential lookup");

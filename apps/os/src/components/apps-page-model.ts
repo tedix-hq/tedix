@@ -229,6 +229,14 @@ export function appConnectHref(row: ConnectionInventoryRow) {
 	return `/${row.scope === "user" ? "account" : "admin"}/connections?${search}`;
 }
 
+/** An app someone turned off is not waiting for setup, whatever its accounts say. */
+export function appNeedsSetup(
+	app: Pick<AppListItem, "visibility">,
+	rows: readonly ConnectionInventoryRow[],
+): boolean {
+	return app.visibility !== "disabled" && accountToConnect(rows) != null;
+}
+
 export function appRecovery(
 	app: Pick<AppListItem, "id" | "visibility">,
 	rows: readonly ConnectionInventoryRow[],

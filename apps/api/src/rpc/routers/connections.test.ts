@@ -900,6 +900,49 @@ describe("credential resolution against Token Vault", () => {
 		},
 	);
 	it.each([
+		// Shared first by default, though the tool would also take a personal account.
+		{ args: {}, expired: "tenant", accountScopes: ["tenant"] },
+		{
+			args: { preference: "user-first" },
+			expired: "tenant",
+			accountScopes: ["tenant"],
+		},
+		{
+			args: { preference: "user-first" },
+			expired: "user",
+			accountScopes: ["user"],
+		},
+		{ args: {}, expired: null, accountScopes: ["tenant"] },
+		{
+			args: { preference: "user-first" },
+			expired: null,
+			accountScopes: ["user", "tenant"],
+		},
+	] as const)(
+		"names the accounts that can fix a hybrid lookup: $args with expired $expired",
+		async ({ args, expired, accountScopes }) => {
+			vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+				const { pathname } = new URL(new Request(input, init).url);
+				const kind = pathname.includes("/tenant/") ? "tenant" : "user";
+				return kind === expired
+					? Response.json({
+							token: {
+								accessToken: "opaque",
+								lastRefreshError: "invalid_grant",
+							},
+						})
+					: Response.json({ errorCode: "E151103" }, { status: 401 });
+			});
+			await expect(
+				resolve({ scope: "hybrid", callerUserId: "user-1", ...args }),
+			).rejects.toMatchObject({
+				code: expired ? "UNPROCESSABLE_CONTENT" : "NOT_FOUND",
+				data: { accountScopes },
+			});
+		},
+	);
+
+	it.each([
 		{
 			args: { scope: "tenant", scopes: ["read"] },
 			link: "https://acme.os.tedix.dev/admin/connections?connect=cloudflare",

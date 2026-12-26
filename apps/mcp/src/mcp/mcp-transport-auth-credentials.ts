@@ -49,7 +49,6 @@ export async function resolveMcpConnectionToken(
 	const connectionInstanceId = selectedConnectionInstanceId(ctx);
 	return {
 		data: buildCredentialErrorData(credentialResult, {
-			preference: auth.credentialPreference,
 			providerId: connectionId,
 			connectionInstanceId,
 			scope,

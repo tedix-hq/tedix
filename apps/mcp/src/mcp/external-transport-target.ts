@@ -161,7 +161,6 @@ export async function resolveExternalTransportTarget(
 			if (!credentialResult.token) {
 				return {
 					data: buildCredentialErrorData(credentialResult, {
-						preference: config.auth.credentialPreference,
 						providerId: config.auth.connectionId,
 						connectionInstanceId: selectedConnectionInstanceId(ctx),
 						scope: config.auth.credentialScope ?? config.auth.scope,

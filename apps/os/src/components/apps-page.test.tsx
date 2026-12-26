@@ -8,6 +8,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { startOauthConnect } from "@/lib/connections-actions";
 import { osApi } from "@/lib/api";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import type { InstalledAppRow } from "@/hooks/use-installed-apps";
 import { mcpEndpointUrl } from "./app-widget-preview";
 import { AppsPage } from "./apps-page";
 import {
@@ -15,16 +16,19 @@ import {
 	accountToConnect,
 	appConnectionStatus,
 	appMcpHost,
+	appNeedsSetup,
 	appRecovery,
 	filterInstalledApps,
 } from "./apps-page-model";
 
+const installed = vi.hoisted(() => ({ rows: [] as InstalledAppRow[] }));
 vi.mock("@/hooks/use-installed-apps", () => ({
 	useInstalledApps: () => ({
 		apps: { data: [], isPending: false },
 		eligibility: {},
-		installedApps: [],
-		appRows: [],
+		eligibilityByAppId: {},
+		installedApps: installed.rows.map((row) => row.app),
+		appRows: installed.rows,
 	}),
 }));
 
@@ -161,6 +165,58 @@ it.each([
 		expect(accountToConnect(accounts)?.scope).toBe(connect);
 	},
 );
+
+it("explains a turned-off app without calling it unfinished setup", () => {
+	const missing = {
+		scope: "user",
+		recordedState: "missing",
+		provider: { appId: "example", connectionType: "oauth" },
+	} as ConnectionInventoryRow;
+	const row = (name: string, visibility: AppListItem["visibility"]) => {
+		const app = { id: name, slug: name, name, visibility } as AppListItem;
+		return {
+			app,
+			connection: appConnectionStatus([missing], true),
+			recovery: appRecovery(app, [missing]),
+			needsSetup: appNeedsSetup(app, [missing]),
+		} as InstalledAppRow;
+	};
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const render = (rows: InstalledAppRow[]) => {
+		installed.rows = rows;
+		const root = createRoot(host);
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<AppsPage search={{ q: "" }} onSearchChange={() => {}} />
+				</QueryClientProvider>,
+			),
+		);
+		return root;
+	};
+	const off = row("Off app", "disabled");
+	let root = render([off]);
+	try {
+		expect(host.textContent).toContain("This app is turned off.");
+		expect(host.querySelector('a[href="/apps/Off app/settings"]')).toBeTruthy();
+		expect(host.textContent).not.toContain("Off app needs setup");
+		expect(host.textContent).toContain("Needs setup0");
+		act(() => root.unmount());
+
+		root = render([off, row("New app", "private")]);
+		expect(host.textContent).toContain("New app needs setup");
+		expect(host.textContent).toContain("Needs setup1");
+		const list = host.querySelector("table")!.textContent!;
+		expect(list.indexOf("New app")).toBeLessThan(list.indexOf("Off app"));
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+		installed.rows = [];
+	}
+});
 
 it("checks accounts only when asked, and re-enables Reconnect when OAuth rejects", async () => {
 	const checkAccounts = vi.spyOn(osApi.connections, "getUserConnections");

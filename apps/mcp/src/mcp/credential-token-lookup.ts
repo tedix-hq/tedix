@@ -8,6 +8,7 @@ import { contentFreeMcpException, createMcpLogger } from "../log";
 import {
 	credentialLookup,
 	credentialLookupTimeout,
+	refusedAccountScopes,
 	type CredentialFetchResult,
 } from "./credential-errors";
 import {
@@ -88,7 +89,7 @@ export async function fetchTediConnectionToken(
 				console.log(
 					`[handler] connection token not found for connectionId="${connectionId}" tediId="${tediId}" scope="${resolvedScope}"`,
 				);
-				return { token: null, status };
+				return { token: null, status, ...refusedAccountScopes(data) };
 			}
 			const { summary } = summarizeRpcErrorResponse(data);
 			log.error("Connection token lookup failed", {
@@ -105,7 +106,12 @@ export async function fetchTediConnectionToken(
 							? "denied"
 							: "invalid",
 			});
-			return { token: null, status, detail: summary };
+			return {
+				token: null,
+				status,
+				detail: summary,
+				...refusedAccountScopes(data),
+			};
 		}
 
 		const accessToken =
@@ -238,7 +244,7 @@ export async function fetchOrgConnectionToken(
 				console.log(
 					`[handler] org connection token not found for connectionId="${connectionId}" orgId="${organizationId}" scope="${resolvedScope}"`,
 				);
-				return { token: null, status };
+				return { token: null, status, ...refusedAccountScopes(data) };
 			}
 			const { summary } = summarizeRpcErrorResponse(data);
 			log.warn("Organization connection token lookup failed", {
@@ -250,7 +256,12 @@ export async function fetchOrgConnectionToken(
 				status,
 				outcome: status >= 500 ? "unavailable" : "denied",
 			});
-			return { token: null, status, detail: summary };
+			return {
+				token: null,
+				status,
+				detail: summary,
+				...refusedAccountScopes(data),
+			};
 		}
 
 		const accessToken =
