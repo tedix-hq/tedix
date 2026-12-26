@@ -131,7 +131,12 @@ export async function mineLearningFeed(
 				limit: EVENT_SCAN_LIMIT,
 			})
 		).filter(
-			(event) => event.organizationId === orgId && ownerOf(event) === null,
+			(event) =>
+				event.organizationId === orgId &&
+				ownerOf(event) === null &&
+				// A signal a client sent in is not a decision Tedix saw someone make.
+				(event.metadata as { serverObserved?: unknown } | null)
+					?.serverObserved !== false,
 		);
 		result.decisionEventsScanned = decisions.length;
 		await writeDecisionLessons(db, orgId, decisions, result, route, distill);

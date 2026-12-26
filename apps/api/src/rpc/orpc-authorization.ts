@@ -692,6 +692,29 @@ export const AUTHZ = {
 }
 
 /**
+ * A person signed in to Tedix itself: not an OAuth client, not an agent using
+ * that person's sign-in, and not a call that arrived through the MCP gateway.
+ */
+function isProductSession(context: BaseContext): boolean {
+	return (
+		context.authType === "user" &&
+		context.user !== undefined &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		!context.ownerHostSessionId &&
+		!context.browserAgentSeat &&
+		!context.serviceBindingPrincipal &&
+		!isOAuthClientToken(context.user) &&
+		extractJwtScopes(context.user).length === 0
+	);
+}
+
+/** The person acting in Tedix OS, for decisions an agent may not make for them. */
+export function isPersonInTedix(context: BaseContext): boolean {
+	return isProductSession(context) && !isAgent(context);
+}
+
+/**
  * A person signed in to Tedix itself may use this organization's connections.
  * Product sessions carry tenant permissions, not OAuth scopes. An OAuth client,
  * an agent, or a token with any scopes stays bounded by its own grant.
@@ -701,16 +724,8 @@ export function isProductSessionWithConnectionAccess(
 	organizationId: string,
 ): boolean {
 	return (
-		context.authType === "user" &&
-		context.user !== undefined &&
+		isProductSession(context) &&
 		context.organizationId === organizationId &&
-		!context.tediId &&
-		!context.externalAgentPrincipalId &&
-		!context.ownerHostSessionId &&
-		!context.browserAgentSeat &&
-		!context.serviceBindingPrincipal &&
-		!isOAuthClientToken(context.user) &&
-		extractJwtScopes(context.user).length === 0 &&
 		userHoldsPermission(context, "integrations:manage")
 	);
 }

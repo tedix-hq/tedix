@@ -7,6 +7,7 @@ import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { auditActor } from "../audit-helpers";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { isPersonInTedix } from "../orpc-authorization";
 
 export function ruleMetadataRecord(
 	value: JsonValue | undefined | null,
@@ -18,13 +19,13 @@ export function ruleMetadataRecord(
 
 export async function resolveRuleCaller(context: BaseContext) {
 	const actor = auditActor(context);
-	const human =
+	const personal =
 		context.authType === "user" &&
 		!context.externalAgentPrincipalId &&
 		!context.browserAgentSeat &&
 		!context.tediId;
 	const member =
-		human && context.user?.sub
+		personal && context.user?.sub
 			? await getRequestOrganizationMembership(
 					context,
 					context.organizationId!,
@@ -39,7 +40,7 @@ export async function resolveRuleCaller(context: BaseContext) {
 					)
 				: null;
 	if (
-		human &&
+		personal &&
 		(member?.status !== "active" || member.kind !== "human" || !member.userId)
 	)
 		throw createError(
@@ -52,8 +53,11 @@ export async function resolveRuleCaller(context: BaseContext) {
 			member?.status === "active" && member.kind === "human"
 				? member.userId
 				: null,
+		// An agent on this person's sign-in still manages their personal rules,
+		// but a team rule needs the person in Tedix OS, with their current role.
 		admin:
-			human &&
+			isPersonInTedix(context) &&
+			!context.identityIsRemembered &&
 			member?.status === "active" &&
 			["owner", "admin"].includes(member.role),
 	};

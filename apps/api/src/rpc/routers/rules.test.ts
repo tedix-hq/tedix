@@ -15,6 +15,7 @@ import {
 import { isReplaceableLesson } from "../../services/learning-feed-lessons";
 import { selectSessionLessons } from "./agent-session-lesson-selectors";
 import type { BaseContext } from "../orpc";
+import { review } from "./memory-graph/review-lifecycle";
 import { rulesContractRouter } from "./rules";
 
 async function fixture() {
@@ -323,4 +324,115 @@ it("lets a gateway agent manage only its authenticated person's personal rules",
 		text: "Use plain language in reports.",
 	});
 	expect(changed.state).toBe("active");
+});
+
+it("keeps team rules pending without the owner's own current sign-in", async () => {
+	const f = await fixture();
+	const active = await f
+		.client()
+		.create({ scope: "organization", text: "Keep reports short." });
+	const agentCalls: Partial<BaseContext>[] = [
+		{ ownerHostSessionId: "session-1" },
+		{ serviceBindingPrincipal: "mcp-edge" },
+		{ workspaceAgentTurnId: "turn-1" },
+		{ identityIsRemembered: true },
+		{
+			user: {
+				sub: "owner-sub",
+				azp: "client-1",
+			} as unknown as BaseContext["user"],
+		},
+	];
+	for (const extra of agentCalls) {
+		const agent = f.client("owner-sub", extra);
+		const team = await agent.create({
+			scope: "organization",
+			text: "Name the source of each figure.",
+		});
+		expect(team.state).toBe("pending");
+		await expect(
+			agent.approve({ ruleId: team.id, expectedRevision: team.revision }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const retired = await agent.retire({
+			ruleId: team.id,
+			expectedRevision: team.revision,
+		});
+		expect(
+			(
+				await agent.restore({
+					ruleId: team.id,
+					expectedRevision: retired.revision,
+				})
+			).state,
+		).toBe("pending");
+		const personal = await agent.create({
+			scope: "personal",
+			text: "Prefer concise answers.",
+		});
+		expect(personal).toMatchObject({ ownerUserId: "owner", state: "active" });
+	}
+	const reworded = await f
+		.client("owner-sub", { ownerHostSessionId: "session-1" })
+		.update({
+			ruleId: active.id,
+			expectedRevision: active.revision,
+			text: "Keep every report short.",
+		});
+	expect(reworded.state).toBe("pending");
+});
+
+it("leaves learned rules to the rule tools", async () => {
+	const f = await fixture();
+	const topicKey = "learning-feed:lesson:general:general:reports";
+	const id = "10000000-0000-4000-8000-000000000002";
+	await f.db.insert(memoryFacts).values({
+		id,
+		organizationId: "org-1",
+		content: "Name the source of each figure.",
+		factType: "preference",
+		topicKey,
+		visibility: "org",
+		memoryScope: "org",
+		status: "active",
+		reviewStatus: "pending",
+		usePolicy: "can_use_as_instruction",
+		metadata: { learningFeed: { evidenceEventIds: ["event-1"] } },
+	});
+	const [fact] = await f.db.select().from(memoryFacts);
+	const writer = organizationMemoryWriter(f.context(), "memory_graph_promote");
+	await expect(
+		storeOrganizationMemoryReview(
+			f.db,
+			fact!,
+			{ reviewStatus: "confirmed" },
+			{ id: "agent", kind: "external_agent", organizationId: "org-1" },
+		),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		writer.update(fact!, { reviewStatus: "confirmed" }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		writer.update({ ...fact!, topicKey: "reports" }, { topicKey }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		writer.create({ ...fact!, id: crypto.randomUUID() }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	const other = "10000000-0000-4000-8000-000000000003";
+	await f.db
+		.insert(memoryFacts)
+		.values({ ...fact!, id: other, topicKey: "reports", metadata: {} });
+	await expect(
+		createRouterClient(
+			{ review },
+			{ context: f.context("owner-sub", { userRole: "owner" }) },
+		).review({
+			factId: other,
+			topicKey,
+			reviewStatus: "confirmed",
+			usePolicy: "can_use_as_instruction",
+		}),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: "Use the rule tools to review this rule",
+	});
 });

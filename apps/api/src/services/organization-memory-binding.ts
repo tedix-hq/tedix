@@ -29,6 +29,30 @@ import {
 	listChangeRecords,
 } from "./organization-log";
 
+/** Learned and written rules share this topic; only the rule tools decide them. */
+function isRuleFact(
+	fact: Pick<NewMemoryFact, "metadata" | "topicKey">,
+): boolean {
+	return Boolean(
+		fact.metadata?.managedRule || fact.topicKey?.startsWith("learning-feed:"),
+	);
+}
+
+/** Would this update decide a rule, or turn another memory into one? */
+function decidesRule(fact: MemoryFact, updates: FactMutationUpdates): boolean {
+	if (updates.topicKey?.startsWith("learning-feed:")) return true;
+	if (!isRuleFact(fact)) return false;
+	return (
+		Boolean(fact.metadata?.managedRule) ||
+		updates.content !== undefined ||
+		updates.reviewStatus !== undefined ||
+		updates.usePolicy !== undefined ||
+		updates.visibility !== undefined ||
+		updates.topicKey !== undefined ||
+		updates.archivedAt === null
+	);
+}
+
 /** Call only after the procedure's existing authorization and admission checks. */
 async function recordOrganizationMemoryChange<
 	T extends { revision: MemoryRevision },
@@ -94,7 +118,7 @@ export async function storeOrganizationMemoryReview(
 	updates: FactReviewUpdates,
 	actor: Actor,
 ): Promise<void> {
-	if (fact.metadata?.managedRule)
+	if (isRuleFact(fact) || decidesRule(fact, updates))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Use the rule tools to review this rule",
@@ -131,7 +155,7 @@ export async function rollbackOrganizationMemoryRevision(
 	actor: Actor,
 	revisionId: string,
 ): Promise<MemoryRevision> {
-	if (fact.metadata?.managedRule)
+	if (isRuleFact(fact))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Use the rule tools to change this rule",
@@ -166,7 +190,7 @@ export function organizationMemoryWriter(
 	});
 	return {
 		async create(fact: NewMemoryFact): Promise<MemoryFact> {
-			if (fact.metadata?.managedRule)
+			if (isRuleFact(fact))
 				throw createError(
 					ErrorCodes.FORBIDDEN,
 					"Use the rule tools to create this rule",
@@ -190,7 +214,7 @@ export function organizationMemoryWriter(
 			updates: FactMutationUpdates,
 			operation = "update",
 		): Promise<void> {
-			if (fact.metadata?.managedRule)
+			if (decidesRule(fact, updates))
 				throw createError(
 					ErrorCodes.FORBIDDEN,
 					"Use the rule tools to change this rule",

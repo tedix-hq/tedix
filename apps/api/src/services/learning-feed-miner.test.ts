@@ -228,6 +228,23 @@ describe("mineLearningFeed", () => {
 		});
 	});
 
+	it("learns team lessons only from decisions Tedix recorded itself", async () => {
+		const sent = (id: string) => {
+			const row = event(id);
+			return {
+				...row,
+				metadata: {
+					...row.metadata,
+					serverObserved: false,
+				} as LearningInteractionEventRow["metadata"],
+			};
+		};
+		mockDecisions(sent("e1"), sent("e4"));
+		await mineLearningFeed(db, { orgId: "org-1" });
+
+		expect(createFact).not.toHaveBeenCalled();
+	});
+
 	it("does not write a second lesson for decisions already covered by an active lesson", async () => {
 		mockDecisions(event("e1"), event("e4"));
 		await mineLearningFeed(db, { orgId: "org-1" });
