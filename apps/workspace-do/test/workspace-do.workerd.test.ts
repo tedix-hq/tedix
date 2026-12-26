@@ -2467,8 +2467,8 @@ test("a machine file read reaches the original turn as its addressed tedi after 
 	]);
 });
 
-/** Every synthetic billing figure the fixtures and scripts below use. */
-const FIGURES = /(?<!:)(?:27\.31|72\.69|412\.77)/;
+/** Every synthetic billing figure the fixtures and scripts below use, never a clock time. */
+const FIGURES = /(?<!\d\d:)(?:27\.31|72\.69|412\.77)/;
 
 /** Everything a reader, search or the model gets from one chat, as text. */
 async function chatText(
