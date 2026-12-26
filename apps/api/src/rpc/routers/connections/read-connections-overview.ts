@@ -139,11 +139,12 @@ export async function readConnectionsOverview(
 				: [],
 		),
 	);
-	// Unchecked, a default sign-in cannot be told apart from the named account
-	// that adopted it, so only the named accounts of such a provider are listed.
-	const listedDefaults = check
-		? defaultRows
-		: defaultRows.filter((row) => !namedProviders.has(row.provider.appId));
+	// A personal default sign-in can be adopted by a named account. Shared
+	// defaults are separate from named accounts even before a live check.
+	const listedDefaults =
+		check || scope === "tenant"
+			? defaultRows
+			: defaultRows.filter((row) => !namedProviders.has(row.provider.appId));
 	const accounts = foldDefaultAccounts([...listedDefaults, ...namedRows], {
 		instances,
 		defaultTokenIds,

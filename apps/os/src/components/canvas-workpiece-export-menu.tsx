@@ -55,7 +55,7 @@ export function CanvasWorkpieceExportMenu({
 					))}
 				</DropdownMenuGroup>
 				{drives.map((target) => (
-					<Fragment key={target.provider}>
+					<Fragment key={target.connectionInstanceId}>
 						<DropdownMenuSeparator />
 						<DropdownMenuGroup>
 							<DropdownMenuLabel>{target.label}</DropdownMenuLabel>

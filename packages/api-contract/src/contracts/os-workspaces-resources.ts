@@ -243,6 +243,7 @@ export const resourcesContract = oc.router({
 		.input(
 			workspaceIdInput.extend({
 				selection: OsWorkspaceResourceSelectionSchema,
+				requireAvailableConnection: z.boolean().optional(),
 				slot: OsWorkspaceResourceSlotSchema.optional().describe(
 					"Omit to leave the workspace slot unassigned",
 				),
@@ -404,6 +405,7 @@ export const resourcesContract = oc.router({
 				resourceId: z.string().uuid(),
 				expectedUpdatedAt: z.string(),
 				connectionScope: z.enum(["tenant", "user"]),
+				requireAvailableConnection: z.boolean().optional(),
 				providerAccess: z
 					.object({ canRead: z.literal(true), canWrite: z.boolean() })
 					.strict()

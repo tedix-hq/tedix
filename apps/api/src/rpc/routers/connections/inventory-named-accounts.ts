@@ -108,6 +108,7 @@ export async function readNamedInventoryAccounts(
 					scope,
 					connectionInstanceId: instance.id,
 					instanceLabel: instance.label,
+					hasStoredGrant: instance.tokenIds.length > 0,
 					allowedResources: instance.allowedResources,
 					accountLabel: instance.label,
 					accountEmail,

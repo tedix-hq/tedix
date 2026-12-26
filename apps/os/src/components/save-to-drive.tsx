@@ -6,8 +6,11 @@ import type {
 import { Link } from "@/components/kumo/link";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
+import {
+	connectionsOverviewQueryOptions,
+	connectionsPageInput,
+} from "@/lib/query-options/connections";
 
 /** One of the person's own connected drives an export can be saved to. */
 export type DriveSaveTarget = {
@@ -27,22 +30,17 @@ const DRIVE_NAMES: Record<DriveSaveProvider, string> = {
 };
 
 /**
- * The person's own connected drives, at most one per provider: the default
- * account when they have several. Organization accounts are never offered.
+ * The person's stored drive accounts. The save request checks the selected
+ * account. Show account labels when there is a choice so the destination is explicit.
  */
 export function useDriveSaveTargets(): DriveSaveTarget[] {
 	const providers = Object.keys(DRIVE_NAMES) as DriveSaveProvider[];
 	return useQueries({
 		queries: providers.map((provider) => ({
-			...osQuery.connections.getConnectionsOverview.queryOptions({
-				input: {
-					scope: "personal",
-					providerId: provider,
-					status: "all",
-					q: "",
-					limit: 20,
-					offset: 0,
-				},
+			...connectionsOverviewQueryOptions({
+				...connectionsPageInput("personal"),
+				providerId: provider,
+				accountChecks: "later",
 			}),
 			staleTime: 5 * 60_000,
 		})),
@@ -53,19 +51,17 @@ export function useDriveSaveTargets(): DriveSaveTarget[] {
 					(row) =>
 						row.provider.appId === provider &&
 						row.scope === "user" &&
-						row.accountState === "present" &&
+						row.hasStoredGrant &&
 						row.connectionInstanceId,
 				);
-				const account = accounts.find((row) => row.isDefault) ?? accounts[0];
-				return account?.connectionInstanceId
-					? [
-							{
-								provider,
-								connectionInstanceId: account.connectionInstanceId,
-								label: `Save to ${DRIVE_NAMES[provider]}`,
-							},
-						]
-					: [];
+				return accounts.map((account) => ({
+					provider,
+					connectionInstanceId: account.connectionInstanceId!,
+					label:
+						accounts.length > 1
+							? `Save to ${DRIVE_NAMES[provider]} · ${account.instanceLabel}`
+							: `Save to ${DRIVE_NAMES[provider]}`,
+				}));
 			}),
 	});
 }

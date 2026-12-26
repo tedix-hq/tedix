@@ -92,6 +92,12 @@ export const ConnectionInventoryRowSchema = z.object({
 	selectedCredential: SelectedConnectionCredentialSchema.optional(),
 	connectionInstanceId: z.uuid().optional(),
 	instanceLabel: z.string().optional(),
+	hasStoredGrant: z
+		.boolean()
+		.optional()
+		.describe(
+			"A named account has a stored grant ID. Its current validity has not been established by this field.",
+		),
 	allowedResources: ConnectionAllowedResourcesSchema.nullable().optional(),
 	scope: z.enum(["tenant", "user"]),
 	accountState: ConnectionAccountStateSchema,

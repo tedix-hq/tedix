@@ -74,7 +74,12 @@ export function ResourceList({
 			expectedUpdatedAt: string;
 			connectionScope: "tenant" | "user";
 			connectionInstanceId?: string;
-		}) => osApi.osWorkspaces.resources.rebind({ workspaceId, ...input }),
+		}) =>
+			osApi.osWorkspaces.resources.rebind({
+				workspaceId,
+				...input,
+				requireAvailableConnection: true,
+			}),
 		onSuccess: refresh,
 	});
 	return (

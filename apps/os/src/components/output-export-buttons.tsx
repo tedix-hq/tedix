@@ -213,7 +213,7 @@ export function OutputExportButtons({
 							<DropdownMenuSeparator />
 							{driveTargets.map((target) => (
 								<DropdownMenuItem
-									key={target.provider}
+									key={target.connectionInstanceId}
 									disabled={exportOutput.isPending || saveToDrive.isPending}
 									onClick={() => saveToDrive.mutate(target)}
 								>

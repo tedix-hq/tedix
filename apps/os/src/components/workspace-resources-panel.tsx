@@ -23,8 +23,10 @@ import { Text } from "@/components/kumo/text";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQuery } from "@/lib/os-query-options";
-import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
+import {
+	connectionsOverviewQueryOptions,
+	connectionsPageInput,
+} from "@/lib/query-options/connections";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import { AddResourceDialog } from "./add-resource-dialog";
 import { useRepositoryWork } from "./repository-resource-row";
@@ -37,10 +39,16 @@ export function WorkspaceResourcesPanel({
 }) {
 	const queryClient = useQueryClient();
 	const query = useQuery(workspaceResourcesQueryOptions(workspaceId));
-	const connectionsQuery = useQuery(userConnectionsQueryOptions());
 	const personalAccounts = useQuery(
-		osQuery.connections.getConnectionsOverview.queryOptions({
-			input: { scope: "personal", status: "all", q: "", limit: 100, offset: 0 },
+		connectionsOverviewQueryOptions({
+			...connectionsPageInput("personal"),
+			accountChecks: "later",
+		}),
+	);
+	const sharedAccounts = useQuery(
+		connectionsOverviewQueryOptions({
+			...connectionsPageInput("organization"),
+			accountChecks: "later",
 		}),
 	);
 	const [open, setOpen] = useState(false);
@@ -51,24 +59,27 @@ export function WorkspaceResourcesPanel({
 	const accountPage = personalAccounts.data;
 	const accountsTruncated =
 		accountPage && accountPage.total > accountPage.rows.length;
-	const connections = (connectionsQuery.data?.data ?? [])
-		.filter((connection) => connection.status === "connected")
-		.flatMap((connection) => {
-			if (connection.tokenScope !== "user") return [connection];
-			return (accountPage?.rows ?? [])
-				.filter(
-					(row) =>
-						row.provider.appId === connection.appId &&
-						row.scope === "user" &&
-						row.accountState === "present" &&
-						row.connectionInstanceId,
-				)
-				.map((row) => ({
-					...connection,
-					connectionInstanceId: row.connectionInstanceId,
-					instanceLabel: row.instanceLabel,
-				}));
-		});
+	const accountRows = [
+		...(accountPage?.rows ?? []),
+		...(sharedAccounts.data?.rows ?? []),
+	];
+	const providers = accountRows.map(({ provider }) => ({
+		appId: provider.appId,
+		providerName: provider.name,
+	}));
+	const connections = accountRows
+		.filter((row) =>
+			row.scope === "user"
+				? row.connectionInstanceId && row.hasStoredGrant
+				: !row.connectionInstanceId && row.references.length > 0,
+		)
+		.map((row) => ({
+			appId: row.provider.appId,
+			providerName: row.provider.name,
+			tokenScope: row.scope,
+			connectionInstanceId: row.connectionInstanceId,
+			instanceLabel: row.instanceLabel,
+		}));
 	const refresh = () =>
 		queryClient.invalidateQueries({
 			queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
@@ -120,6 +131,18 @@ export function WorkspaceResourcesPanel({
 					resource.
 				</Text>
 			)}
+			{sharedAccounts.isError && (
+				<LoadError
+					title="Could not load shared accounts"
+					onRetry={() => sharedAccounts.refetch()}
+					retrying={sharedAccounts.isFetching}
+				/>
+			)}
+			{sharedAccounts.data?.hasMore && (
+				<Text as="p" role="caption" tone="secondary">
+					Some shared accounts may be missing when you attach a resource.
+				</Text>
+			)}
 			{resources.some(
 				(resource) =>
 					resource.status === "active" && resource.resourceType === "calendar",
@@ -132,7 +155,7 @@ export function WorkspaceResourcesPanel({
 				workspaceId={workspaceId}
 				query={query}
 				resources={resources}
-				providers={connectionsQuery.data?.data}
+				providers={providers}
 				connections={connections}
 				refresh={refresh}
 				openRepositoryAction={openRepositoryAction}
@@ -172,7 +195,8 @@ export function WorkspaceResourcesPanel({
 				setOpen={setOpen}
 				connections={connections}
 				connectionsLoaded={
-					connectionsQuery.isSuccess &&
+					sharedAccounts.isSuccess &&
+					!sharedAccounts.data.hasMore &&
 					personalAccounts.isSuccess &&
 					!accountsTruncated
 				}

@@ -8,11 +8,13 @@ const {
 	listResources,
 	removeResource,
 	getConnectionsOverview,
+	getUserConnections,
 } = vi.hoisted(() => ({
 	createResource: vi.fn(),
 	listResources: vi.fn(),
 	removeResource: vi.fn(),
 	getConnectionsOverview: vi.fn().mockResolvedValue({ rows: [], total: 0 }),
+	getUserConnections: vi.fn(async () => ({ data: [] })),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -26,7 +28,7 @@ vi.mock("@/lib/api", () => ({
 			work: { listProjects: async () => ({ items: [] }) },
 		},
 		connections: {
-			getUserConnections: async () => ({ data: [] }),
+			getUserConnections,
 			getConnectionsOverview,
 		},
 		projects: { list: async () => ({ data: [] }) },
@@ -247,12 +249,24 @@ it("clears a failed calendar attach when the dialog is dismissed and reopened", 
 
 it("retries a failed personal account lookup and flags a partial result", async () => {
 	listResources.mockResolvedValue({ items: [] });
-	getConnectionsOverview
-		.mockRejectedValueOnce(new Error("Forced account lookup failure"))
-		.mockResolvedValueOnce({
-			rows: [{ connectionInstanceId: "drive-1" }],
+	getConnectionsOverview.mockClear();
+	getUserConnections.mockClear();
+	let personalReads = 0;
+	getConnectionsOverview.mockImplementation(async ({ scope }) => {
+		if (scope === "organization") return { rows: [], total: 0 };
+		if (++personalReads === 1) throw new Error("Forced account lookup failure");
+		return {
+			rows: [
+				{
+					connectionInstanceId: "drive-1",
+					provider: { appId: "google-drive", name: "Google Drive" },
+					scope: "user",
+					hasStoredGrant: true,
+				},
+			],
 			total: 2,
-		});
+		};
+	});
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -274,9 +288,14 @@ it("retries a failed personal account lookup and flags a partial result", async 
 			expect(button(host, "Retry")).toBeUndefined();
 			expect(host.textContent).toContain("1 of 2 personal accounts");
 		});
+		expect(getUserConnections).not.toHaveBeenCalled();
+		expect(
+			getConnectionsOverview.mock.calls.map(([input]) => input.accountChecks),
+		).toEqual(["later", "later", "later"]);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+		getConnectionsOverview.mockResolvedValue({ rows: [], total: 0 });
 	}
 });

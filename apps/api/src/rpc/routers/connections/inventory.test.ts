@@ -65,6 +65,10 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	listConnectionInstances: mocks.instances,
 }));
+vi.mock("@tedix/db/queries/app-records", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/app-records")>()),
+	getAppByIdForOrganization: async () => undefined,
+}));
 vi.mock("@tedix/db/queries/member-memberships", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/member-memberships")>()),
 	getUserOrganizationMemberships: async () =>
@@ -301,6 +305,47 @@ it("never sends a non-Google token to Google", async () => {
 	const fetcher = vi.fn();
 	await readGoogleAccountEmail("token", ["email", "Mail.Read"], fetcher);
 	expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("reports stored grants without checking the sign-in provider", async () => {
+	mocks.instances.mockResolvedValue([
+		{
+			id: "00000000-0000-4000-8000-000000000001",
+			providerId: "present",
+			label: "Work",
+			tokenIds: ["fictional-grant"],
+		},
+		{
+			id: "00000000-0000-4000-8000-000000000002",
+			providerId: "present",
+			label: "Spare",
+			tokenIds: [],
+		},
+	]);
+	const overview = await readConnectionsOverview(
+		userContext({ permissions: ["apps:read"] }),
+		ConnectionInventoryInputSchema.parse({
+			scope: "personal",
+			providerId: "present",
+			accountChecks: "later",
+		}),
+	);
+	expect(overview.rows).toMatchObject([
+		{
+			instanceLabel: "Work",
+			hasStoredGrant: true,
+			accountState: "unknown",
+			connection: null,
+		},
+		{
+			instanceLabel: "Spare",
+			hasStoredGrant: false,
+			accountState: "unknown",
+			connection: null,
+		},
+	]);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+	expect(mocks.connectedApps).not.toHaveBeenCalled();
 });
 
 it("returns an empty overview on a local install without Descope", async () => {

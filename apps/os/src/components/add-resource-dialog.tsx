@@ -67,6 +67,7 @@ export function AddResourceDialog({
 				);
 			return osApi.osWorkspaces.resources.create({
 				workspaceId,
+				requireAvailableConnection: true,
 				selection: {
 					providerId: selectedConnection.appId,
 					connectionScope: selectedConnection.tokenScope,

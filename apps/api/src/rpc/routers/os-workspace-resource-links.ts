@@ -56,13 +56,31 @@ export function mapWorkspaceResource(
 export async function projectWorkspaceResource(
 	context: BaseContext,
 	row: OsWorkspaceResourceRow,
+	checkedAvailability?: Awaited<
+		ReturnType<typeof resolveWorkspaceResourceAvailability>
+	>,
 ): Promise<OsWorkspaceResource> {
 	const resource = mapWorkspaceResource(row);
+	const availability =
+		checkedAvailability ??
+		(await resolveWorkspaceResourceAvailability(context, resource));
+	return OsWorkspaceResourceSchema.parse({ ...resource, availability });
+}
+
+export async function requireWorkspaceResourceConnection(
+	context: BaseContext,
+	resource: Parameters<typeof resolveWorkspaceResourceAvailability>[1],
+) {
 	const availability = await resolveWorkspaceResourceAvailability(
 		context,
 		resource,
 	);
-	return OsWorkspaceResourceSchema.parse({ ...resource, availability });
+	if (availability.status !== "available")
+		throw createError(
+			ErrorCodes.PRECONDITION_FAILED,
+			availability.reason ?? "The selected connection is unavailable.",
+		);
+	return availability;
 }
 
 /**
@@ -123,6 +141,7 @@ export async function createWorkspaceSource(
 		workspaceId: string;
 		selection: OsWorkspaceResourceSelection;
 		slot?: string;
+		requireAvailableConnection?: boolean;
 	},
 ) {
 	const workspace = await requireWorkspace(context, input.workspaceId);
@@ -158,6 +177,16 @@ export async function createWorkspaceSource(
 		);
 	const { requiredScopes, providerAccess, ...binding } =
 		await verifyWorkspaceResourceSelection(context, input.selection);
+	const availability = input.requireAvailableConnection
+		? await requireWorkspaceResourceConnection(context, {
+				organizationId: workspace.organizationId,
+				providerId: input.selection.providerId,
+				connectionScope: input.selection.connectionScope,
+				...binding,
+				requiredScopes,
+				status: "active",
+			})
+		: undefined;
 	const now = new Date().toISOString();
 	const restored = await restoreRemovedTenantResource(context, {
 		organizationId: workspace.organizationId,
@@ -169,7 +198,9 @@ export async function createWorkspaceSource(
 		now,
 	});
 	if (restored)
-		return { resource: await projectWorkspaceResource(context, restored) };
+		return {
+			resource: await projectWorkspaceResource(context, restored, availability),
+		};
 	try {
 		const row = await createOsWorkspaceResource(queryDb(context), {
 			id: crypto.randomUUID(),
@@ -192,7 +223,9 @@ export async function createWorkspaceSource(
 			updatedAt: now,
 			removedAt: null,
 		});
-		return { resource: await projectWorkspaceResource(context, row) };
+		return {
+			resource: await projectWorkspaceResource(context, row, availability),
+		};
 	} catch (error) {
 		if (isUniqueConstraintError(error)) {
 			throw createError(

@@ -37,6 +37,7 @@ import {
 	linkWorkspaceConnections,
 	mapWorkspaceResource,
 	projectWorkspaceResource,
+	requireWorkspaceResourceConnection,
 } from "./os-workspace-resource-links";
 import {
 	personalAccountBinding,
@@ -273,6 +274,16 @@ const rebind = authorOs.resources.rebind.handler(async ({ input, context }) => {
 		requiredScopes:
 			input.requiredScopes ?? (JSON.parse(current.requiredScopes) as string[]),
 	});
+	const availability = input.requireAvailableConnection
+		? await requireWorkspaceResourceConnection(context, {
+				organizationId: current.organizationId,
+				providerId: current.providerId,
+				connectionScope: input.connectionScope,
+				...binding,
+				requiredScopes: verifiedScopes.requiredScopes,
+				status: "active",
+			})
+		: undefined;
 	const previousUpdatedAt = Date.parse(current.updatedAt);
 	const now = new Date(
 		Math.max(
@@ -308,7 +319,9 @@ const rebind = authorOs.resources.rebind.handler(async ({ input, context }) => {
 			"Workspace resource changed; reload before rebinding",
 		);
 	}
-	return { resource: await projectWorkspaceResource(context, row) };
+	return {
+		resource: await projectWorkspaceResource(context, row, availability),
+	};
 });
 
 const remove = authorOs.resources.remove.handler(async ({ input, context }) => {

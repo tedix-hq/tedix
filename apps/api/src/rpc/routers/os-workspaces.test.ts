@@ -697,6 +697,12 @@ describe("Workspace resources", () => {
 		await expect(c.org2.resources.rebind(rebindInput)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
+		await expect(
+			c.org1.resources.rebind({
+				...rebindInput,
+				requireAvailableConnection: true,
+			}),
+		).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
 		const rebound = await c.org1.resources.rebind(rebindInput);
 		expect(rebound.resource).toMatchObject({
 			id: personalResource.id,
