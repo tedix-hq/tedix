@@ -4,6 +4,7 @@ import {
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import { useQuery } from "@tanstack/react-query";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
 import { LoadError } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
@@ -288,6 +289,8 @@ export function WorkItemRoutingMode({ itemId }: { itemId: string }) {
 				className="h-5 w-48 max-w-full"
 			/>
 		);
+	if (resolved.isError && orpcErrorCode(resolved.error) === "FORBIDDEN")
+		return null;
 	if (resolved.isError)
 		return (
 			<LoadError

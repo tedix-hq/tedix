@@ -18,7 +18,7 @@ vi.mock("@/lib/query-options/work", async (original) => {
 	};
 });
 
-it("loads the routing mode again when Retry is clicked after a failed read", async () => {
+it("retries a routing failure and hides the mode if access is later denied", async () => {
 	const itemId = "00000001-0000-4000-8000-000000000001";
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -66,6 +66,15 @@ it("loads the routing mode again when Retry is clicked after a failed read", asy
 		});
 		expect(readRoutingMode.mock.calls).toEqual([[itemId], [itemId]]);
 		expect(container.textContent).not.toContain("could not be loaded");
+
+		readRoutingMode.mockRejectedValueOnce({ code: "FORBIDDEN" });
+		await act(async () => {
+			await client.invalidateQueries();
+		});
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(container.childElementCount).toBe(0);
+		});
 	} finally {
 		await act(async () => root.unmount());
 		container.remove();
