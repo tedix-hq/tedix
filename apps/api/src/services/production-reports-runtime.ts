@@ -135,6 +135,49 @@ export async function runSessionEntriesUpgrade(
 	};
 }
 
+/** One row per live tedi: its schedules today, without their messages. */
+export async function runCutoverRuntimeSchedules(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const rows: ProductionReportRun["rows"] = [];
+	const read = readAdmin(input, "/__admin/schedules");
+	const bodies = new Map<object, TediTarget>();
+	const scan = await scanTediRuntimes(
+		input,
+		async (tedi) => {
+			const result = await read(tedi);
+			if ("json" in result && isRecord(result.json))
+				bodies.set(result.json, tedi);
+			return result;
+		},
+		(body) => {
+			const tedi = bodies.get(body);
+			if (!tedi || !Array.isArray(body.schedules)) return false;
+			rows.push({
+				tediId: tedi.id,
+				tedi: tedi.slug,
+				schedules: body.schedules
+					.filter(isRecord)
+					.filter((s) => s.callback !== "onParentMaintenance")
+					.slice(0, 200)
+					.map((s) =>
+						`${s.name ?? s.callback} | ${s.expr ?? s.kind} | next ${s.nextRunAt ?? "none"}`.slice(
+							0,
+							500,
+						),
+					),
+			});
+			return true;
+		},
+	);
+	return {
+		rows,
+		complete: scan.complete,
+		nextCursor: scan.nextCursor,
+		store: null,
+	};
+}
+
 export async function runLegacyGuestReminders(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {

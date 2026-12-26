@@ -26,6 +26,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 20_000,
 		pages: false,
 	},
+	cutover_runtime_schedules: {
+		title: "Schedules each live tedi holds now",
+		description:
+			"For Work f015950a: per live tedi, the name, cron expression and next run of every schedule its runtime holds today, so a schedule that stopped can be told apart from one that was removed. Never returns a schedule's message. Pages by tedi.",
+		scope: "platform",
+		source: "tedi_runtime",
+		timeLimitMs: 10_000,
+		pages: true,
+	},
 	legacy_guest_reminder_targets: {
 		title: "Legacy guest reminder targets",
 		description:

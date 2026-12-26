@@ -37,6 +37,7 @@ import {
 	runWorkLegacyShapes,
 } from "./production-reports-core-store";
 import {
+	runCutoverRuntimeSchedules,
 	runLegacyGuestReminders,
 	runSessionEntriesUpgrade,
 	runTediRuntimeLegacyShapes,
@@ -160,6 +161,7 @@ const RUNNERS: Record<
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
 	cutover_loss_accounting: runCutoverLossAccounting,
+	cutover_runtime_schedules: runCutoverRuntimeSchedules,
 };
 
 export async function runProductionReport(
