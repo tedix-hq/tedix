@@ -1,5 +1,6 @@
 import {
 	DOMAINLESS_WORKSTATION_TOOL_NAMES,
+	findToolCapabilityScope,
 	isAdminAccessLevelOverrideTool,
 	toolToAccessLevel,
 	toolToCapabilityScope,
@@ -294,14 +295,6 @@ function hasNamespaceFallbackScope(namespace: string): boolean {
 	);
 }
 
-function resolveKnownToolCapabilityScope(toolName: string): string | null {
-	try {
-		return toolToCapabilityScope(toolName);
-	} catch {
-		return null;
-	}
-}
-
 // External product tools (Notion, Gmail, Calendar, ...) mounted into a gateway
 // carry provider tool names that no Tedix rule knows, so they failed closed
 // until someone added a namespace key to the gateway's toolScopes. They act on
@@ -394,8 +387,8 @@ function resolveNamespaceFallbackScope(
 		return resolveCapabilityFamilyScope("mcp:tedis", tool);
 	}
 	const knownToolScope = prefixedDomainlessWorkstationTool
-		? null
-		: resolveKnownToolCapabilityScope(rawName);
+		? undefined
+		: findToolCapabilityScope(rawName);
 	if (knownToolScope) {
 		return resolveCapabilityFamilyScope(knownToolScope, tool);
 	}
@@ -430,13 +423,12 @@ function resolveNamespaceFallbackScope(
 		throw new Error(`Missing MCP capability mapping for tool: ${tool.toolId}`);
 	}
 	if (reviewedScope) return resolveCapabilityFamilyScope(reviewedScope, tool);
-	return resolveCapabilityFamilyScope(toolToCapabilityScope(rawName), tool);
+	throw new Error(`Missing MCP capability mapping for tool: ${rawName}`);
 }
 
 function rawToolName(toolId: string): string {
-	return toolId.includes("__")
-		? toolId.split("__").slice(1).join("__")
-		: toolId;
+	const separator = toolId.indexOf("__");
+	return separator === -1 ? toolId : toolId.slice(separator + 2);
 }
 
 export function resolveMcpToolRequiredScopes(

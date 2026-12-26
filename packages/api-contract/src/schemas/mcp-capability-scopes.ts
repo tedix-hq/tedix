@@ -230,9 +230,8 @@ export interface ToolScopeHints {
 }
 
 function stripAggregatePrefix(toolName: string): string {
-	return toolName.includes("__")
-		? toolName.split("__").slice(1).join("__")
-		: toolName;
+	const separator = toolName.indexOf("__");
+	return separator === -1 ? toolName : toolName.slice(separator + 2);
 }
 
 /**
@@ -251,6 +250,15 @@ function stripAggregatePrefix(toolName: string): string {
 export function toolToCapabilityScope(
 	toolName: string,
 ): McpCapabilityScopeName {
+	const scope = findToolCapabilityScope(toolName);
+	if (scope) return scope;
+	throw new Error(`Missing MCP capability mapping for tool: ${toolName}`);
+}
+
+/** Look up a name rule when the caller can still try a namespace fallback. */
+export function findToolCapabilityScope(
+	toolName: string,
+): McpCapabilityScopeName | undefined {
 	const aggregateExactScope = EXACT_AGGREGATE_TOOL_RULES[toolName];
 	if (aggregateExactScope) return aggregateExactScope;
 	const normalizedToolName = stripAggregatePrefix(toolName);
@@ -264,7 +272,7 @@ export function toolToCapabilityScope(
 			return rule.scope;
 		}
 	}
-	throw new Error(`Missing MCP capability mapping for tool: ${toolName}`);
+	return undefined;
 }
 
 export function toolToAccessLevel(

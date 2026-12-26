@@ -129,8 +129,25 @@ function parseBudgetPolicy(
 export function getToolPaymentPolicy(
 	tool: AppTool,
 ): TedixToolPaymentPolicy | null {
-	const meta = parseRecord(tool.meta);
-	const config = parseRecord(tool.config);
+	// Most catalog tools have no payment fields. Avoid serializing unrelated
+	// metadata and configuration for every one of them during discovery.
+	const rawMeta: unknown = tool.meta;
+	const rawConfig: unknown = tool.config;
+	const meta =
+		typeof rawMeta === "string" ||
+		(isRecord(rawMeta) &&
+			(PAYMENT_POLICY_META_KEY in rawMeta ||
+				typeof rawMeta.toJSON === "function"))
+			? parseRecord(rawMeta)
+			: null;
+	const config =
+		typeof rawConfig === "string" ||
+		(isRecord(rawConfig) &&
+			(PAYMENT_POLICY_META_KEY in rawConfig ||
+				"payment" in rawConfig ||
+				typeof rawConfig.toJSON === "function"))
+			? parseRecord(rawConfig)
+			: null;
 	const metaPolicy = meta?.[PAYMENT_POLICY_META_KEY];
 	const configPolicy = config?.[PAYMENT_POLICY_META_KEY] ?? config?.payment;
 	const policy =
