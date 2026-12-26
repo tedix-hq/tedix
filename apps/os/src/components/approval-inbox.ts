@@ -57,12 +57,19 @@ function approvalOutcome(
 				: undefined,
 	};
 	if (status === "rejected")
-		return { ...base, message: `Rejected: ${subject} Nothing ran.` };
+		return {
+			...base,
+			message:
+				count === 1 ? "Request rejected." : `Rejected ${count} requests.`,
+		};
 	const ran = executions.filter(
 		(execution): execution is OwnerToolExecutionRecord => execution !== null,
 	);
 	if (ran.length === 0)
-		return { ...base, message: `Approved: ${subject} ${item.afterApprove}` };
+		return {
+			...base,
+			message: count === 1 ? item.afterApprove : `Approved ${count} requests.`,
+		};
 	const failed = ran.filter((execution) => execution.status === "failed");
 	if (
 		failed.length === 0 &&

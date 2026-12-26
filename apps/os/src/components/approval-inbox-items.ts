@@ -132,7 +132,7 @@ export function homeApprovalItem(approval: ApprovalCardData): ApprovalListItem {
 		ifRejected: decision.ifRejected,
 		recommendation: decision.recommendation,
 		recommendationReason: decision.reason,
-		afterApprove: "Home continues.",
+		afterApprove: "You approved the next step in Home.",
 		technical: approval.detail ?? null,
 		raw: approval.args ?? null,
 		conversationId: null,
@@ -202,18 +202,18 @@ export function runtimeApprovalItem(
 		recommendationReason: decision.reason,
 		afterApprove:
 			payload.kind === "personal_connector_read"
-				? "The same agent can retry this read once."
+				? "You allowed the agent to read this once."
 				: enrollment
-					? "The runner will finish enrollment when it retries on the same machine."
+					? "You approved setup on this computer when it reconnects."
 					: payload.kind === SKILL_TOOL_CALL_KIND
-						? "The skill run continues with this call."
+						? "You approved this step so the skill can continue."
 						: payload.kind === "mcp_machine_tool_call"
-							? "The same machine session must retry this call."
+							? "You approved a retry in the same computer session."
 							: toolCall || approval.actionType === HOME_MACHINE_WRITE_ACTION
-								? "It runs once now."
+								? "You approved this action to run once."
 								: payload.kind === "home_tool_write"
-									? "The change runs now."
-									: "The agent can now continue with this request.",
+									? "You approved this change."
+									: "You approved this request so the agent can continue.",
 		technical: approval.description,
 		raw: {
 			description: approval.description,
