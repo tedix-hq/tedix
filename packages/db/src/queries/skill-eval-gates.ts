@@ -40,7 +40,8 @@ export function isSkillReturnFromArchive(
 	);
 }
 
-function certificationPassed() {
+/** Whether a run's own result says its test passed. */
+export function certificationPassed() {
 	const passed = sql`(${jsonRead(skillRuns.result, ["certification", "passed"], "boolean")} is true
     or ${jsonRead(skillRuns.result, ["certification", "passed"], "number")} = 1)`;
 	return sql<boolean>`(

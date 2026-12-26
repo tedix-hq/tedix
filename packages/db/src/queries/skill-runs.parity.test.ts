@@ -148,6 +148,7 @@ describe(`skill history postgres`, () => {
 					status: "delivered",
 					workItemId: "work",
 					summary: "Delivered",
+					certification: { passed: true },
 					cards: 2,
 				},
 			},
@@ -171,6 +172,7 @@ describe(`skill history postgres`, () => {
 				outcome: "delivered",
 				trigger: "test",
 				resultSummary: "Delivered",
+				testPassed: true,
 				workItemId: "work",
 			},
 		]);

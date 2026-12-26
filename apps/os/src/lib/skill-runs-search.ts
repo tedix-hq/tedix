@@ -168,6 +168,7 @@ type SkillRunResultInput = Pick<
 	| "errorPreview"
 	| "resultSummary"
 	| "outcome"
+	| "testPassed"
 >;
 
 /**
@@ -197,6 +198,11 @@ export function skillRunResultLine(
 		const summary =
 			run.resultSummary?.replace(/\s+/g, " ").trim() ||
 			(run.outcome ? OUTCOME_LABELS[run.outcome] : "");
+		if (test && run.testPassed === false)
+			return {
+				text: "Test finished without saying it passed",
+				tone: "warning",
+			};
 		if (test)
 			return {
 				text: summary ? `Test passed: ${summary}` : "Test passed",

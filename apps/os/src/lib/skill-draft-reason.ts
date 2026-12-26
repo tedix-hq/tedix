@@ -29,6 +29,8 @@ export type SkillDraftReasonKind =
 	| "never_run"
 	/** This revision was saved after the latest run. */
 	| "changed"
+	/** Its newest test finished without reporting a pass, so it cannot turn on. */
+	| "test_unreported"
 	/** This revision has run, without a failure streak, and is not on. */
 	| "not_turned_on"
 	/** The runs are not loaded, so no cause is claimed. */
@@ -36,7 +38,13 @@ export type SkillDraftReasonKind =
 
 type SkillDraftRun = Pick<
 	SkillRunSummary,
-	"id" | "status" | "skillRevision" | "startedAt" | "completedAt"
+	| "id"
+	| "status"
+	| "skillRevision"
+	| "startedAt"
+	| "completedAt"
+	| "trigger"
+	| "testPassed"
 >;
 
 export type SkillDraftReason = {
@@ -109,10 +117,15 @@ export function skillDraftReason(input: {
 	const onThisRevision = settled.filter(
 		(run) => run.skillRevision == null || run.skillRevision === skill.revision,
 	);
+	const latestTest = onThisRevision.find((run) => run.trigger === "test");
+	const testUnreported =
+		executable &&
+		latestTest?.status === "completed" &&
+		latestTest.testPassed === false;
 	const testFirst =
 		executable &&
 		runs !== undefined &&
-		onThisRevision[0]?.status !== "completed";
+		(onThisRevision[0]?.status !== "completed" || testUnreported);
 	const error = plainRunErrorReason(input.lastError);
 	const errorLine = error ? [`Last error: ${error}`] : [];
 	const note = plainRunError(skill.revisionReasoning);
@@ -164,6 +177,13 @@ export function skillDraftReason(input: {
 			`Someone changed this skill or turned it off after its latest run${on(latestAt)}. A changed skill stays a draft until it is turned on again, and revision ${skill.revision} has not run yet.`,
 			...noteLine,
 		];
+	} else if (testUnreported && latest?.status === "completed") {
+		kind = "test_unreported";
+		title = "Draft: its test did not say it passed";
+		why = [
+			"The test ran to the end, but the skill never reported that the result was right. Tedix turns a skill on only after a test that does.",
+			...noteLine,
+		];
 	} else {
 		kind = "not_turned_on";
 		title = "Draft: this version is not turned on";
@@ -188,6 +208,11 @@ export function skillDraftReason(input: {
 			next.push("Open the failed run, see what went wrong and fix it.");
 		if (!input.canTurnOn) {
 			next.push("Ask an owner or admin to turn this skill on.");
+		} else if (kind === "test_unreported") {
+			next.push(
+				"Ask an agent in chat to make this skill check its own result during a test and report that it passed.",
+				"Run the test again, then turn it on.",
+			);
 		} else if (executable) {
 			next.push(
 				testFirst

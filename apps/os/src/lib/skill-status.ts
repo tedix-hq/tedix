@@ -9,7 +9,7 @@ export type SkillStatus = {
 };
 
 /**
- * The state a person sees: on, turned off, or a draft that has not run.
+ * The state a person sees: on, turned off, or a draft that has not run or passed its test.
  * A draft that has run — and was then turned off, by a person or by failed
  * runs — reads "Off".
  */
@@ -25,6 +25,7 @@ export function skillStatus(
 	if (
 		draft &&
 		(draft.kind === "never_run" ||
+			draft.kind === "test_unreported" ||
 			draft.kind === "proposal" ||
 			draft.kind === "changed")
 	)

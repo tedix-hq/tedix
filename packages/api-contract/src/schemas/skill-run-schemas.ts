@@ -164,6 +164,13 @@ export const SkillRunSummarySchema = z.object({
 		.describe(
 			"The summary or message text of the run's result, at most 300 characters",
 		),
+	testPassed: z
+		.boolean()
+		.nullable()
+		.optional()
+		.describe(
+			"For a completed run, whether its result reports a passed test; a skill turns on only after a test that does",
+		),
 });
 export type SkillRunSummary = z.infer<typeof SkillRunSummarySchema>;
 

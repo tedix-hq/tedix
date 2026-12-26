@@ -663,6 +663,7 @@ export const skillRunSummary = (run: SkillRunRow) => ({
 					: null,
 	errorPreview: run.error,
 	resultSummary: run.resultSummary ?? null,
+	testPassed: run.status === "completed" ? true : null,
 });
 
 export const runtimeProvenanceNulls = {

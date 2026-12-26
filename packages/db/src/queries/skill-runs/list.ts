@@ -50,6 +50,8 @@ export interface SkillRunSummaryRow {
 	errorPreview: string | null;
 	/** The result's own summary text, at most 300 characters. */
 	resultSummary: string | null;
+	/** For a completed run: whether its result reports a passed test. */
+	testPassed: boolean | null;
 }
 
 export type SkillRunTrigger = "scheduled" | "manual" | "agent" | "test";

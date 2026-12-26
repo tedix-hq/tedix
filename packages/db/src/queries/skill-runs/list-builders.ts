@@ -15,6 +15,7 @@ import {
 	skillRuns,
 } from "../../schema-pg/core";
 import type { SkillRunSummaryRow, SkillRunTrigger } from "./list";
+import { certificationPassed } from "../skill-eval-gates";
 import { skillRunTimestamp } from "./shared";
 import { pgTextArray } from "../../core-store/pg-sql";
 
@@ -87,6 +88,11 @@ export function skillRunSummarySelect() {
 			string | null
 		>`substr(coalesce(${text(["summary"])}, ${text(["message"])}, ${text(["backgroundOutcome", "summary"])}), 1, 300)`.as(
 			"result_summary",
+		),
+		testPassed: sql<
+			boolean | null
+		>`case when ${skillRuns.status} = 'completed' then coalesce(${certificationPassed()}, false) end`.as(
+			"test_passed",
 		),
 	};
 }

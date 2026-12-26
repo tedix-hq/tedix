@@ -139,6 +139,10 @@ version then shows **Test passed** on the **Versions** tab, and **Turn on** is
 offered. If you choose **Turn on** before a version has passed, the page asks
 you to run a test first.
 
+If the run finished but never reported that it passed, the run list says
+**Test finished without saying it passed**. Ask an agent in chat to make the
+skill check its own result during a test, then run the test again.
+
 To run an active skill once without a test, choose **Run now**, select the
 tedi and fill in the values.
 

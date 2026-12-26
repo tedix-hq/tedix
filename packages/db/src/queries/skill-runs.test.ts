@@ -279,6 +279,8 @@ describe("skill run history", () => {
 		);
 		expect(byId.agent?.resultSummary).toBe("No change");
 		expect(byId.test?.resultSummary).toBe("ok");
+		expect(byId.test?.testPassed).toBe(false);
+		expect(byId.scheduled?.testPassed).toBeNull();
 
 		for (const trigger of ["test", "manual", "scheduled", "agent"] as const)
 			expect(ids(await list({ trigger }))).toEqual([trigger]);
