@@ -3,6 +3,11 @@
  * lessons (/work/office).
  */
 
+import type { z } from "zod";
+import type {
+	RespondToWorkInteractionInputSchema,
+	WorkInteractionResponseSchema,
+} from "@tedix/api-contract/schemas/work-interactions";
 import { LOCAL_OUTBOUND } from "../outbound-fixture";
 import { fid, ORG_ID, RpcError, TEDI_MILES, TEDI_NOVA } from "./core";
 import { WORK_ITEMS, workItemId } from "./work";
@@ -263,7 +268,7 @@ export const LOCAL_KNOCKS: readonly {
 		minutesAgo: 47,
 		draft: "review",
 		drafter: TEDI_MILES,
-		dueInMinutes: -180,
+		dueInMinutes: 180,
 	},
 	{
 		n: 5,
@@ -290,7 +295,47 @@ export const LOCAL_KNOCKS: readonly {
 	},
 ];
 
+type LocalReply = z.infer<typeof WorkInteractionResponseSchema>;
+const replies = new Map<string, LocalReply[]>();
+
+export function respondToLocalKnock(
+	input: z.infer<typeof RespondToWorkInteractionInputSchema>,
+) {
+	const { requestId } = input;
+	const knock = LOCAL_KNOCKS.find((row) => fid("a7", row.n) === requestId);
+	if (!knock) throw new RpcError("NOT_FOUND", "Interaction not found");
+	const request = localKnockRequest(knock);
+	if (
+		request.state !== "open" ||
+		localStewardRoutes.has(requestId) ||
+		request.version !== input.expectedRequestVersion
+	)
+		throw new RpcError(
+			"CONFLICT",
+			"This question changed. Reload it before answering.",
+		);
+	const response: LocalReply = {
+		id: crypto.randomUUID(),
+		requestId,
+		responseKind: input.responseKind,
+		body: input.body,
+		artifactRef: input.artifactRef ?? null,
+		artifactVersion: input.artifactVersion ?? null,
+		artifactDigest: input.artifactDigest ?? null,
+		resolvesRequest: input.resolvesRequest ?? true,
+		respondedByType: "user",
+		respondedById: "dev-operator",
+		respondedBySessionId: null,
+		respondedAt: new Date().toISOString(),
+		metadata: input.metadata ?? {},
+	};
+	replies.set(requestId, [response, ...(replies.get(requestId) ?? [])]);
+	if (response.resolvesRequest) knock.state = "resolved";
+	return { request: localKnockRequest(knock), response };
+}
+
 function localKnockRequest(knock: (typeof LOCAL_KNOCKS)[number]) {
+	const answers = replies.get(fid("a7", knock.n));
 	const at = new Date(Date.now() - knock.minutesAgo * 60_000).toISOString();
 	return {
 		id: fid("a7", knock.n),
@@ -313,8 +358,9 @@ function localKnockRequest(knock: (typeof LOCAL_KNOCKS)[number]) {
 				? null
 				: new Date(Date.now() + knock.dueInMinutes * 60_000).toISOString(),
 		expiresAt: null,
-		resolvedAt: knock.state === "resolved" ? at : null,
-		version: 1,
+		resolvedAt:
+			knock.state === "resolved" ? (answers?.[0]?.respondedAt ?? at) : null,
+		version: 1 + (answers?.length ?? 0),
 		metadata: knock.outbound
 			? {
 					schema: "tedix.outbound.v1",
@@ -342,7 +388,9 @@ export function localKnockRow(knock: (typeof LOCAL_KNOCKS)[number]) {
 		canRespond: knock.state === "open",
 		canCancel: false,
 		workItem: null,
-		responseCount: knock.state === "resolved" ? 1 : 0,
+		responseCount:
+			replies.get(fid("a7", knock.n))?.length ??
+			(knock.state === "resolved" ? 1 : 0),
 	};
 }
 
@@ -355,19 +403,28 @@ export function localKnockDetail(requestId: string) {
 		effectiveState: row.effectiveState,
 		canRespond: row.canRespond,
 		canCancel: false,
-		latestDraft: knock.draft
-			? {
-					id: fid("a9", knock.n),
-					body: "Yes, go ahead.",
-					rationale: "Reversible and matches how you answered last time.",
-					drafterId: knock.drafter,
-					drafterName: null,
-					createdAt: row.request.requestedAt,
-					turnType: "ship",
-					delivery: knock.draft,
-				}
-			: null,
-		responses: { data: [], nextCursor: null, hasMore: false },
+		latestDraft:
+			row.canRespond && knock.draft
+				? {
+						id: fid("a9", knock.n),
+						body:
+							knock.n === 4 ? "Start with the Basic tier." : "Yes, go ahead.",
+						rationale:
+							knock.n === 4
+								? "Customers can upgrade when they need more features."
+								: "Reversible and matches how you answered last time.",
+						drafterId: knock.drafter,
+						drafterName: null,
+						createdAt: row.request.requestedAt,
+						turnType: "ship",
+						delivery: knock.draft,
+					}
+				: null,
+		responses: {
+			data: replies.get(requestId) ?? [],
+			nextCursor: null,
+			hasMore: false,
+		},
 	};
 }
 

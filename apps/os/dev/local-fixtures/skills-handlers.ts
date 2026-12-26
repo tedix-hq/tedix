@@ -1085,10 +1085,16 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			),
 			input,
 		),
+	"tediApprovals/listProvisionalOutcomes": () => ({ data: [] }),
 	"tediApprovals/list": (
 		input:
 			| {
 					status?: ApprovalRow["status"];
+					id?: string;
+					tediId?: string;
+					actionType?: string;
+					clearableExpiredOnly?: boolean;
+					executionAttentionOnly?: boolean;
 					workspaceId?: string;
 					limit?: number;
 					offset?: number;
@@ -1099,6 +1105,13 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			state.approvals.filter(
 				(row) =>
 					(input?.status === undefined || row.status === input.status) &&
+					(!input?.id || row.id === input.id) &&
+					(!input?.tediId || row.tediId === input.tediId) &&
+					(!input?.actionType || row.actionType === input.actionType) &&
+					!input?.executionAttentionOnly &&
+					(!input?.clearableExpiredOnly ||
+						(row.status === "pending" &&
+							Date.parse(row.expiresAt) <= Date.now())) &&
 					// A request belongs to a workspace only when it names one.
 					(input?.workspaceId === undefined ||
 						row.payload.workspaceId === input.workspaceId),

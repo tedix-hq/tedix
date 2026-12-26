@@ -13,6 +13,7 @@ import {
 import { workMapFixture } from "../work-map-fixture";
 import { officeActivityFixture } from "../office-activity-fixture";
 import type { AttentionLayout } from "@tedix/api-contract/schemas/attention-layout";
+import { sampleLearningModel } from "../demo-pack";
 import { decisionGraphFixture } from "../decision-graph-fixture";
 import { fid, ORG_ID, RpcError, T0, T5, TEDI_MILES, TEDI_NOVA } from "./core";
 import { paginate, type Pagination } from "./lookups";
@@ -22,6 +23,7 @@ import {
 	localAgentSessions,
 	localKnockDetail,
 	localKnockRow,
+	respondToLocalKnock,
 	localProjectContributors,
 	localSnoozes,
 	localStewardRoutes,
@@ -360,6 +362,15 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		scanned: WORK_ITEMS.length,
 		hasMore: false,
 	}),
+	"learningFeedback/model": () => sampleLearningModel([], 0),
+	"learningFeedback/recordDeckRoutings": () => ({ recorded: 0 }),
+	"workApprovals/listInbox": () => ({
+		data: [],
+		nextCursor: null,
+		hasMore: false,
+		observedAt: new Date().toISOString(),
+	}),
+	"workInteractions/respond": respondToLocalKnock,
 	"workInteractions/get": (input: { requestId: string }) =>
 		localKnockDetail(input.requestId),
 	"agentTurnTriage/getReplyDraftAcceptance": () => ({

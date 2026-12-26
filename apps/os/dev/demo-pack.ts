@@ -786,32 +786,8 @@ export function applyDemoPack(
 
 	// Learning: the facts above are the lessons; events stay in memory.
 	const events: Row[] = [];
-	h["learningFeedback/model"] = () => ({
-		asOf: stamp(),
-		weights: {
-			personal: [],
-			organization: [],
-			time: [],
-			urgency: [],
-			priority: [],
-			usefulness: [],
-		},
-		readiness: [],
-		preferences: [],
-		lessons: ctx.knowledge.map((fact) => ({
-			id: fact.id,
-			text: fact.content,
-			classId: null,
-		})),
-		eventCount: events.length,
-		receipts: [],
-		config: {
-			enabled: false,
-			unchangedThreshold: 5,
-			focusFeed: demoFeedPolicy,
-			timezone: "Europe/Berlin",
-		},
-	});
+	h["learningFeedback/model"] = () =>
+		sampleLearningModel(ctx.knowledge, events.length);
 	h["learningFeedback/listInteractions"] = () => ({
 		events,
 		nextCursor: null,
@@ -1262,4 +1238,33 @@ export function applyDemoPack(
 		},
 	});
 	return { builtAt };
+}
+
+export function sampleLearningModel(knowledge: Row[], eventCount: number) {
+	return {
+		asOf: new Date().toISOString(),
+		weights: {
+			personal: [],
+			organization: [],
+			time: [],
+			urgency: [],
+			priority: [],
+			usefulness: [],
+		},
+		readiness: [],
+		preferences: [],
+		lessons: knowledge.map((fact) => ({
+			id: fact.id,
+			text: fact.content,
+			classId: null,
+		})),
+		eventCount,
+		receipts: [],
+		config: {
+			enabled: false,
+			unchangedThreshold: 5,
+			focusFeed: demoFeedPolicy,
+			timezone: "Europe/Berlin",
+		},
+	};
 }
