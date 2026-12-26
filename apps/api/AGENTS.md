@@ -82,14 +82,18 @@ script. To check a change to the build, run `bun scripts/build-worker.ts`, then
 `bunx wrangler deploy --config dist/wrangler.json --env production --dry-run`,
 which lists every module.
 
-The gateway refuses a grant check after four seconds, and on 26 Dec 2026 a few
-new isolates spent 1.8 to 3.6 s of CPU on their first one. In a local workerd
-three things made up most of that CPU: parsing the agent SDKs in `start`,
-building every core table and its relations, and registering the modules nobody
-loads. The first two are gone from a grant check: its queries import from
-`packages/db/src/schema-pg/access.ts` instead of `core.ts`, and its client has no `db.query.*`.
-That took a first check from 170 to 120 ms of CPU locally. Compare refusals in
-the production logs before relying on that figure.
+The gateway refuses a grant check after four seconds. Its queries import from
+`packages/db/src/schema-pg/access.ts` instead of `core.ts`, and its client has no
+`db.query.*`, so a first check does not build every core table. That made the
+usual cold check faster (170 to 120 ms of CPU locally) but not the few that are
+refused. On 26 Dec 2026 those used 1 to 4 s of CPU whether 14, 4 or 1 MB was
+loaded, and the slow ones had their isolate to themselves. Smaller Workers rarely
+start that slowly, so the likely cause is the size of the whole upload. Do not
+expect a smaller import graph to fix them.
+
+To see what ran together in a new isolate, group the `new_isolate_scope` and
+`core_store_scope` log events by `isolate`. Work that opens no database scope is
+not logged there.
 
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized
