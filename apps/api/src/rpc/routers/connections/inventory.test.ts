@@ -457,6 +457,21 @@ it("asks once for an app with no personal account and sees a new connection at o
 	// Without the list, a remembered miss could hide a connection: ask again.
 	mocks.connectedApps.mockResolvedValue({ ok: false });
 	expect(await states()).toEqual(["present", "present"]);
+
+	// An account connected after a miss keeps its record while the miss lasts.
+	const shared = async () =>
+		(await inventory(context, "organization")).rows.map(
+			(row) => row.accountState,
+		);
+	mocks.fetchToken.mockResolvedValue({ ok: false, code: 404 });
+	await shared();
+	mocks.recorded.mockResolvedValue(new Set(["present"]));
+	expect(await shared()).toEqual(["missing", "missing"]);
+	expect(mocks.updateRecord).toHaveBeenCalledExactlyOnceWith(
+		context.db,
+		"org-1",
+		{ connected: [], disconnected: [] },
+	);
 });
 
 describe("safe default API-key reference inventory", () => {

@@ -1,5 +1,9 @@
 import { base64UrlEncode } from "@tedix/auth/utils";
 import {
+	type ConnectionToken,
+	fetchTenantConnectionToken,
+} from "@tedix/auth/connections";
+import {
 	fetchNamedTenantConnectionToken,
 	fetchPersonalConnectionToken,
 } from "@tedix/auth/named-connection-tokens";
@@ -13,7 +17,10 @@ import {
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { getDescopeManagement } from "../../../lib/descope-management";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import {
 	type BaseContext,
@@ -78,6 +85,50 @@ export const stageConnectTicket = authedOs.stageConnectTicket
 		return { ticket, expiresAt };
 	});
 
+function isUsable(token: ConnectionToken) {
+	return (
+		!!token.accessToken &&
+		!token.reconnectNeeded &&
+		(token.expiresAt === undefined || token.expiresAt * 1000 > Date.now())
+	);
+}
+
+/**
+ * List a shared account that has no name once its consent returned. The
+ * sign-in provider already stores the grant, so nothing here may fail the
+ * connection.
+ */
+async function recordSharedAccount(
+	context: BaseContext,
+	organizationId: string,
+	appId: string,
+) {
+	try {
+		const client = getDescopeManagement(context.env);
+		const organization = await getOrganizationById(context.db, organizationId);
+		if (!client || !organization?.descopeTenantId) return;
+		const token = await fetchTenantConnectionToken(
+			client,
+			appId,
+			organization.descopeTenantId,
+		).catch((error: unknown) => {
+			// The consent just returned, so list the account; picking it checks it.
+			console.warn("[connections] New shared account was not checked", {
+				exception: safeExceptionTopology(error),
+			});
+			return undefined;
+		});
+		if (token === null || (token && !isUsable(token))) return;
+		await updateSharedConnections(context.db, organizationId, {
+			connected: [appId],
+		});
+	} catch (error) {
+		console.error("[connections] Shared account record was not saved", {
+			exception: safeExceptionTopology(error),
+		});
+	}
+}
+
 export const redeemConnectTicket = authedOs.redeemConnectTicket
 	.use(AUTHZ.appsRead)
 	.handler(async ({ context, input }) => {
@@ -126,7 +177,11 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 			connectionInstanceId: redeemed.connectionInstanceId,
 			recorded: false,
 		};
-		if (!redeemed.connectionInstanceId) return result;
+		if (!redeemed.connectionInstanceId) {
+			if (redeemed.scope === "tenant")
+				await recordSharedAccount(context, organizationId, redeemed.providerId);
+			return result;
+		}
 		const instance = await getConnectionInstance(
 			context.db,
 			owner,
@@ -165,12 +220,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 				result.scope,
 				token.tokenSub ? "subject_mismatch" : "subject_missing",
 			);
-		if (
-			!token.accessToken ||
-			token.reconnectNeeded ||
-			(token.expiresAt !== undefined && token.expiresAt * 1000 <= Date.now())
-		)
-			return result;
+		if (!isUsable(token)) return result;
 		const grants = await recordConnectionGrant(context.db, {
 			owner,
 			providerId: redeemed.providerId,

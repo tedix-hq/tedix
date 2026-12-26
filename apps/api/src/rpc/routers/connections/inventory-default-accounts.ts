@@ -133,8 +133,9 @@ export async function readDefaultInventoryAccounts(
 				};
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				let token: CredentialResponse["data"];
+				const remembered = !personalApiKey && knownMissing(provider.appId);
 				try {
-					if (!personalApiKey && knownMissing(provider.appId)) {
+					if (remembered) {
 						credential = { state: "missing", expiresAt: null, scopes: [] };
 					} else if (
 						check &&
@@ -187,7 +188,8 @@ export async function readDefaultInventoryAccounts(
 				} finally {
 					if (timer) clearTimeout(timer);
 				}
-				checked.set(provider.appId, credential.state);
+				// A remembered miss can be older than a new connection's record.
+				if (!remembered) checked.set(provider.appId, credential.state);
 				const recordedConnected = check
 					? undefined
 					: recorded?.has(provider.appId);

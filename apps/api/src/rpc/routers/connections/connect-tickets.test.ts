@@ -13,6 +13,18 @@ const mocks = vi.hoisted(() => ({
 	personal: vi.fn(),
 	tenant: vi.fn(),
 	record: vi.fn(),
+	sharedToken: vi.fn(),
+	updateShared: vi.fn(),
+}));
+vi.mock("../../../lib/descope-management", () => ({
+	getDescopeManagement: () => ({}),
+}));
+vi.mock("@tedix/auth/connections", async (load) => ({
+	...(await load<object>()),
+	fetchTenantConnectionToken: mocks.sharedToken,
+}));
+vi.mock("@tedix/db/queries/shared-connection-records", () => ({
+	updateSharedConnections: mocks.updateShared,
 }));
 vi.mock("@tedix/auth/named-connection-tokens", async (load) => ({
 	...(await load<object>()),
@@ -136,6 +148,41 @@ describe("staged connect tickets", () => {
 			}),
 		);
 		expect(mocks.record).not.toHaveBeenCalled();
+		expect(mocks.updateShared).not.toHaveBeenCalled();
+	});
+	it("lists an unnamed shared account unless the sign-in provider holds no usable grant", async () => {
+		mockTicket({ scope: "tenant", connectionInstanceId: null });
+		mocks.organization.mockResolvedValue({ descopeTenantId: "tenant-1" });
+		const finish = () =>
+			expect(redeem(managerContext())).resolves.toMatchObject({
+				appId,
+				scope: "tenant",
+				connectionInstanceId: null,
+			});
+		for (const token of [
+			null,
+			{ accessToken: "opaque", reconnectNeeded: true },
+			{ accessToken: "opaque", expiresAt: 1 },
+		]) {
+			mocks.sharedToken.mockResolvedValue(token);
+			await finish();
+		}
+		expect(mocks.updateShared).not.toHaveBeenCalled();
+
+		mocks.sharedToken.mockResolvedValue({ accessToken: "opaque" });
+		await finish();
+		expect(mocks.sharedToken).toHaveBeenLastCalledWith({}, appId, "tenant-1");
+		expect(mocks.updateShared).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			"org-1",
+			{ connected: [appId] },
+		);
+
+		// Neither a failed lookup nor a failed save undoes the connection.
+		mocks.sharedToken.mockRejectedValue(new Error("fictional outage"));
+		mocks.updateShared.mockRejectedValue(new Error("fictional outage"));
+		await finish();
+		expect(mocks.updateShared).toHaveBeenCalledTimes(2);
 	});
 	it.each([
 		{
