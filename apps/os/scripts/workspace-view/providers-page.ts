@@ -209,8 +209,13 @@ export async function checkSignedInProviders(
 		// Replace key is shown to whoever may change saved providers (owners).
 		if ((await replace.count()) !== (seen.canEdit ? 1 : 0))
 			throw new Error("Replace key did not match the viewer's edit access.");
+		const ownerFix = "Calls fail until you replace the key.";
+		const fix = seen.canEdit
+			? ownerFix
+			: "Calls fail until an owner replaces the key.";
+		await key.getByText(fix, { exact: true }).waitFor({ timeout });
 		states.push(
-			`missing: Missing badge, Replace key ${seen.canEdit ? "shown" : "not shown (owners only)"}`,
+			`missing: Missing badge, "${fix}", Replace key ${seen.canEdit ? "shown" : "not shown (owners only)"}`,
 		);
 		await shot("missing");
 		if (!seen.canEdit) {
@@ -221,8 +226,9 @@ export async function checkSignedInProviders(
 			await replace.waitFor({ timeout });
 			if (!(await replace.isEnabled()))
 				throw new Error("Replace key was shown but could not be used.");
+			await key.getByText(ownerFix, { exact: true }).waitFor({ timeout });
 			states.push(
-				"missing, simulated owner view: Missing badge, Replace key shown",
+				`missing, simulated owner view: Missing badge, "${ownerFix}", Replace key shown`,
 			);
 			await shot("missing-owner-view");
 		}

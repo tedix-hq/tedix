@@ -75,7 +75,11 @@ export function KeyFact({
 			return (
 				<>
 					<Badge variant="warning">Missing</Badge>
-					<span>Calls fail until you replace the key.</span>
+					<span>
+						{onReplace
+							? "Calls fail until you replace the key."
+							: "Calls fail until an owner replaces the key."}
+					</span>
 					{onReplace && (
 						<Button
 							size="sm"
