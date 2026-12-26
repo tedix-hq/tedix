@@ -194,8 +194,15 @@ it("withholds and counts billing answers in an agent's own store, its code runs 
 		ctx.storage.kv.put("memory:daily:entry:1", { content: answer });
 		ctx.storage.kv.put("durable-code:registered-workspace:pc:scratch", {});
 		await (await codeRuns(ctx)).saveOldRuns();
-		const chat = await instance.subAgent(ConversationFacet, "chat");
-		await chat.setState({ ...(await chat.state), note: answer } as never);
+		// The agent stub's type leaves out the chat's own state.
+		const chat = (await instance.subAgent(
+			ConversationFacet,
+			"chat",
+		)) as unknown as {
+			state: Promise<object>;
+			setState(state: object): Promise<void>;
+		};
+		await chat.setState({ ...(await chat.state), note: answer });
 	});
 	await abortAllDurableObjects();
 	const count = async (body: object) => {
