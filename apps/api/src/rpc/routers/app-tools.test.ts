@@ -433,6 +433,38 @@ describe("app-tools mutation subscription publishes", () => {
 		]);
 	});
 
+	it("refuses a connection that cannot mount approval before saving the tool", async () => {
+		const { client } = makeHarness();
+		const config = {
+			auth: { type: "connection", providerId: "calendar", scope: "tenant" },
+		};
+		const input = {
+			appId: APP_ID,
+			toolId: "delete_event",
+			toolTypeId: "external",
+			title: "Delete event",
+			inputSchema: { type: "object" as const, properties: {} },
+			config,
+		};
+		const check = await client.preflight({ ...input, operation: "create" });
+		expect(check.simulation.wouldPersist).toBe(false);
+		await expect(client.create(input)).rejects.toThrow(
+			/config\.auth\.connectionId.*providerId/,
+		);
+		expect(mocks.upsertTool).not.toHaveBeenCalled();
+		const auth = {
+			type: "connection",
+			connectionId: "calendar",
+			scope: "tenant",
+		};
+		const corrected = await client.preflight({
+			...input,
+			operation: "create",
+			config: { auth },
+		});
+		expect(corrected.errors).toEqual([]);
+	});
+
 	it("create of a prompt-type tool also publishes prompts/list_changed", async () => {
 		const { client, flush, published } = makeHarness();
 		mocks.upsertTool.mockResolvedValue(

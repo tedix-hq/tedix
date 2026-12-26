@@ -82,7 +82,8 @@ async function validateToolIdForWrite(
 export async function validateAppToolConfig(
 	db: DbClient,
 	appId: string,
-	config: {
+	input: {
+		config?: CreateAppToolInput["config"];
 		inputSchema?: unknown;
 		outputSchema?: unknown;
 		adapterScope?: string | null;
@@ -99,15 +100,31 @@ export async function validateAppToolConfig(
 					naming.operation,
 				);
 	const validation = mergeValidationResults(
-		validateToolSchema(config.inputSchema, "inputSchema"),
-		validateToolSchema(config.outputSchema, "outputSchema"),
-		validateAdapterScopeString(config.adapterScope),
+		validateToolSchema(input.inputSchema, "inputSchema"),
+		validateToolSchema(input.outputSchema, "outputSchema"),
+		validateAdapterScopeString(input.adapterScope),
 		...(toolIdValidation ? [toolIdValidation] : []),
 	);
+	const auth = input.config?.auth;
+	if (
+		auth &&
+		typeof auth === "object" &&
+		!Array.isArray(auth) &&
+		auth.type === "connection" &&
+		(typeof auth.connectionId !== "string" || !auth.connectionId.trim())
+	) {
+		validation.errors.push({
+			path: "config.auth.connectionId",
+			message:
+				"providerId" in auth
+					? "Use connectionId instead of providerId to identify the connection."
+					: "Enter a connectionId for this tool.",
+		});
+	}
 	const adapterScopeValidation = await validateToolAdapterScopeForApp(
 		db,
 		appId,
-		config.adapterScope,
+		input.adapterScope,
 	);
 	return mergeValidationResults(validation, adapterScopeValidation);
 }

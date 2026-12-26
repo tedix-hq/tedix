@@ -137,6 +137,7 @@ export const updateAppTool = authedAppToolsOs.update
 				: existingTool.adapterScope;
 
 		const validation = await validateAppToolConfig(db, appId, {
+			config: input.config,
 			inputSchema: nextInputSchema,
 			outputSchema: nextOutputSchema,
 			adapterScope: nextAdapterScope,
