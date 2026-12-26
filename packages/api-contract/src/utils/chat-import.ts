@@ -11,7 +11,7 @@ export function jsonObject(
 		return value as Record<string, unknown>;
 }
 
-function chatImportCandidate(value: unknown) {
+export function chatImportCandidate(value: unknown) {
 	const data = jsonObject(value);
 	if (!data) return;
 	const provider = Array.isArray(data.chat_messages)

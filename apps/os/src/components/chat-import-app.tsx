@@ -8,12 +8,8 @@ import {
 	type ChatImportTranscript,
 	chatImportSpeaker,
 } from "@tedix/api-contract/schemas/chat-import";
-import {
-	readChatExport,
-	readChatImportConversation,
-} from "@tedix/api-contract/utils/chat-import";
 import { readLocalChat } from "@tedix/api-contract/utils/local-chat-import";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -30,6 +26,12 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
+import type {
+	ChatExportRequest,
+	ChatExportResponse,
+	ChatExportResult,
+	ChatExportRow,
+} from "@/lib/chat-export-reader";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -39,17 +41,52 @@ const CHATGPT_EXPORT_HELP =
 const CLAUDE_EXPORT_HELP =
 	"https://support.claude.com/en/articles/9450526-export-your-claude-data";
 
+async function readExport(
+	request: ChatExportRequest,
+	signal: AbortSignal,
+): Promise<ChatExportResult> {
+	const worker = new Worker(
+		new URL("../lib/chat-export.worker.ts", import.meta.url),
+		{
+			type: "module",
+		},
+	);
+	try {
+		return await new Promise((resolve, reject) => {
+			signal.addEventListener("abort", () => reject(signal.reason), {
+				once: true,
+			});
+			worker.onmessage = ({ data }: MessageEvent<ChatExportResponse>) => {
+				if ("error" in data) reject(new Error(data.error));
+				else resolve(data);
+			};
+			worker.onerror = () =>
+				reject(
+					new Error(
+						"The browser could not read this export. Try reloading or choose a smaller conversations JSON file from the export.",
+					),
+				);
+			worker.postMessage(request);
+		});
+	} finally {
+		worker.terminate();
+	}
+}
+
 export function ChatImportApp() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
-	const [exportRows, setExportRows] = useState<
-		ReturnType<typeof readChatExport>
-	>([]);
+	const [chatExport, setChatExport] = useState<{
+		file: File;
+		rows: ChatExportRow[];
+	} | null>(null);
 	const [selected, setSelected] = useState("");
 	const [preview, setPreview] = useState<ChatImportConfirmInput | null>(null);
 	const [failure, setFailure] = useState("");
 	const [readingFile, setReadingFile] = useState(false);
+	const reading = useRef<AbortController | null>(null);
+	useEffect(() => () => reading.current?.abort(), []);
 
 	const [omitted, setOmitted] = useState(false);
 	function showPreview(transcript: ChatImportTranscript, recentOnly = false) {
@@ -97,41 +134,55 @@ export function ChatImportApp() {
 	});
 	const busy = readingFile || confirm.isPending;
 
-	async function chooseFile(file: File) {
+	async function readFile(operation: (signal: AbortSignal) => Promise<void>) {
 		setFailure("");
-		setExportRows([]);
-		setSelected("");
+		const controller = new AbortController();
+		reading.current = controller;
 		setReadingFile(true);
 		try {
-			if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
-				throw new Error("Choose a conversation file up to 32 MB.");
-			const source = await file.text();
+			await operation(controller.signal);
+		} catch (error) {
+			if (!controller.signal.aborted)
+				setFailure(errorMessage(error, "The export could not be read."));
+		} finally {
+			if (reading.current === controller) {
+				reading.current = null;
+				setReadingFile(false);
+			}
+		}
+	}
+
+	function chooseFile(file: File) {
+		setChatExport(null);
+		setSelected("");
+		return readFile(async (signal) => {
 			if (file.name.toLowerCase().endsWith(".jsonl")) {
+				if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
+					throw new Error(
+						"Choose a Claude Code or Codex session file up to 32 MB.",
+					);
+				const source = await file.text();
+				if (signal.aborted) return;
 				const local = readLocalChat(source);
 				showPreview(local.transcript, local.omitted);
 				return;
 			}
-			const rows = readChatExport(source);
-			if (rows.length === 1 && rows[0])
-				showPreview(readChatImportConversation(rows[0]));
-			else setExportRows(rows);
-		} catch (error) {
-			setFailure(errorMessage(error, "The export could not be read."));
-		} finally {
-			setReadingFile(false);
-		}
+			const result = await readExport({ file }, signal);
+			if (signal.aborted) return;
+			if ("transcript" in result) showPreview(result.transcript);
+			else setChatExport({ file, rows: result.rows });
+		});
 	}
 
 	function previewSelected() {
-		const row = exportRows[Number(selected)];
-		if (!row) return;
-		try {
-			showPreview(readChatImportConversation(row));
-		} catch (error) {
-			setFailure(
-				errorMessage(error, "The selected conversation could not be read."),
-			);
-		}
+		if (!chatExport || !selected) return;
+		const range = chatExport.rows[Number(selected)];
+		if (!range) return;
+		void readFile(async (signal) => {
+			const result = await readExport({ file: chatExport.file, range }, signal);
+			if (!signal.aborted && "transcript" in result)
+				showPreview(result.transcript);
+		});
 	}
 
 	return (
@@ -142,7 +193,7 @@ export function ChatImportApp() {
 			}}
 			onOpenChangeComplete={(next) => {
 				if (next) return;
-				setExportRows([]);
+				setChatExport(null);
 				setSelected("");
 				setPreview(null);
 				setFailure("");
@@ -252,17 +303,17 @@ export function ChatImportApp() {
 						{readingFile ? (
 							<LoadingArea
 								className="h-16"
-								label="Reading export"
+								label={chatExport ? "Reading conversation" : "Reading export"}
 								size="base"
 							/>
 						) : null}
-						{exportRows.length ? (
+						{chatExport ? (
 							<div className="flex flex-col items-start gap-2">
 								<KumoSelect
 									label="Conversation to import"
 									value={selected || null}
 									placeholder="Choose one conversation"
-									items={exportRows.map((row, index) => ({
+									items={chatExport.rows.map((row, index) => ({
 										value: String(index),
 										label: `${index + 1}. ${row.title}`,
 									}))}
@@ -288,8 +339,13 @@ export function ChatImportApp() {
 				<DialogFooter>
 					<Button
 						variant="ghost"
-						disabled={busy}
-						onClick={() => setOpen(false)}
+						disabled={confirm.isPending}
+						onClick={() => {
+							reading.current?.abort();
+							reading.current = null;
+							setReadingFile(false);
+							setOpen(false);
+						}}
 					>
 						Cancel
 					</Button>
