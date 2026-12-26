@@ -5,7 +5,7 @@ import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { ActivityAreaUpdateSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
 import { plainFeedText } from "@tedix/api-contract/utils/activity-feed-text";
-import { sentenceCase } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { PROJECT_HEALTH_LABELS } from "@/lib/project-health-labels";
 import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
@@ -23,9 +23,24 @@ import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 import { WorkApprovalDecisionCard } from "./work-approval-decision-card";
 import { ApprovalDecisionCard } from "./work-decision-stack";
 import { WorkReadFailure } from "./work-surface-primitives";
+import { Badge } from "./kumo/badge";
 import { Button } from "./kumo/button";
+import {
+	LayerCard,
+	LayerCardPrimary,
+	LayerCardSecondary,
+} from "./kumo/layer-card";
+import { Progress } from "./kumo/progress";
+import { Text } from "./kumo/text";
 import { Link } from "./kumo/link";
 import { ListSkeleton } from "./list-skeleton";
+
+const healthVariants = {
+	on_track: "success",
+	at_risk: "warning",
+	off_track: "error",
+	paused: "secondary",
+} as const;
 
 function ownerQuestion(card: DeckCard) {
 	return (
@@ -238,7 +253,12 @@ export function ActivityOwnerOverview({
 						/>
 					)}
 					{portfolio.isPending && <PendingRows label="Loading areas" />}
-					<ul className="grid gap-3">
+					{!portfolio.isPending && !portfolio.isError && areas.length === 0 && (
+						<Text as="p" tone="secondary">
+							No active projects to show.
+						</Text>
+					)}
+					<ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
 						{areas.map((area) => {
 							const latest = area.cards
 								.filter(
@@ -253,38 +273,75 @@ export function ActivityOwnerOverview({
 										attentionTimestamp(b.finishedAt ?? b.heartbeatAt ?? "") -
 										attentionTimestamp(a.finishedAt ?? a.heartbeatAt ?? ""),
 								)[0];
-							const reportToday =
-								area.report && Date.parse(area.report.observedAt) >= today;
+							const todayReport =
+								area.report && Date.parse(area.report.observedAt) >= today
+									? area.report
+									: undefined;
+							const update = plainFeedText(
+								todayReport?.changed ?? latest?.note ?? latest?.title ?? "",
+							);
+							const finished = area.byDisposition.completed ?? 0;
+							const total = finished + (area.byDisposition.accepted ?? 0);
 							return (
 								<li key={area.project.id} className="min-w-0">
-									<Link
-										variant="record"
-										href={`/work/projects/${area.project.id}`}
-									>
-										{area.project.name}
-									</Link>
-									{" · "}
-									{area.health
-										? PROJECT_HEALTH_LABELS[area.health]
-										: sentenceCase(area.project.status)}
-									{" · Today: "}
-									{reportToday
-										? plainFeedText(area.report!.changed)
-										: latest
-											? plainFeedText(latest.note || latest.title)
-											: attention.isPending || attention.isError
-												? "unknown"
-												: "no result reported"}
-									{" · Next: "}
-									{reportToday ? (
-										area.report!.next
-									) : area.next ? (
-										<Link href={`/work/items/${area.next.id}`}>
-											{plainFeedText(area.next.title)}
-										</Link>
-									) : (
-										"not recorded"
-									)}
+									<LayerCard className="h-full">
+										<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
+											<Link
+												variant="record"
+												href={`/work/projects/${area.project.id}`}
+												className="min-w-0 wrap-anywhere"
+											>
+												{area.project.name}
+											</Link>
+											<Badge
+												variant={
+													area.health
+														? healthVariants[area.health]
+														: "secondary"
+												}
+											>
+												{area.health
+													? PROJECT_HEALTH_LABELS[area.health]
+													: "No health report"}
+											</Badge>
+										</LayerCardSecondary>
+										<LayerCardPrimary className="grid gap-2">
+											{total > 0 ? (
+												<div className="min-w-0">
+													<Text as="p" role="caption" tone="secondary">
+														{formatCount(finished)} of {formatCount(total)}{" "}
+														tasks complete
+													</Text>
+													<Progress
+														aria-label={`Task completion for ${area.project.name}`}
+														value={finished}
+														max={total}
+													/>
+												</div>
+											) : (
+												<Text as="p" role="caption" tone="secondary">
+													No accepted or completed tasks
+												</Text>
+											)}
+											{update && (
+												<Text as="p" className="wrap-anywhere">
+													{update}
+												</Text>
+											)}
+											{todayReport?.next ? (
+												<Text as="p" role="caption" className="wrap-anywhere">
+													Next · {plainFeedText(todayReport.next)}
+												</Text>
+											) : area.next ? (
+												<Text as="p" role="caption" className="wrap-anywhere">
+													Next ·{" "}
+													<Link href={`/work/items/${area.next.id}`}>
+														{plainFeedText(area.next.title)}
+													</Link>
+												</Text>
+											) : null}
+										</LayerCardPrimary>
+									</LayerCard>
 								</li>
 							);
 						})}

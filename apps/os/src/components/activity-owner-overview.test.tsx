@@ -5,7 +5,7 @@ import { expect, it } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
 
-it("shows readable health labels and falls back to sentence-case project status", () => {
+it("shows readable health labels and shows when health has not been reported", () => {
 	const areas = [
 		{
 			name: "Delivery",
@@ -21,7 +21,12 @@ it("shows readable health labels and falls back to sentence-case project status"
 			label: "Off track",
 		},
 		{ name: "Research", health: "paused", status: "active", label: "Paused" },
-		{ name: "Support", health: null, status: "active", label: "Active" },
+		{
+			name: "Support",
+			health: null,
+			status: "active",
+			label: "No health report",
+		},
 	] as const;
 	const client = new QueryClient();
 	const data: ProjectPortfolioEntry[] = areas.map(
@@ -44,8 +49,8 @@ it("shows readable health labels and falls back to sentence-case project status"
 				archivedFromStatus: null,
 			},
 			leadTediName: null,
-			total: 0,
-			byDisposition: {},
+			total: 5,
+			byDisposition: { completed: 2, accepted: 1, proposed: 2 },
 			next: null,
 			health,
 			lastActivityAt: null,
@@ -64,7 +69,12 @@ it("shows readable health labels and falls back to sentence-case project status"
 	client.clear();
 
 	const rows = [...host.querySelectorAll('section[aria-label="By area"] li')];
-	expect(rows.map((row) => row.textContent?.split(" · Today: ")[0])).toEqual(
-		areas.map(({ name, label }) => `${name} · ${label}`),
-	);
+	for (const [index, area] of areas.entries()) {
+		const row = rows[index]!;
+		expect(row.textContent).toContain(area.label);
+		expect(row.textContent).toContain("2 of 3 tasks complete");
+		const progress = row.querySelector('[role="progressbar"]');
+		expect(progress?.getAttribute("aria-valuenow")).toBe("2");
+		expect(progress?.getAttribute("aria-valuemax")).toBe("3");
+	}
 });
