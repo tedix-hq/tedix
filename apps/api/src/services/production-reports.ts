@@ -55,6 +55,7 @@ import {
 	backupInlineLeases,
 	migrateInlineLeases,
 } from "./production-reports-inline-leases";
+import { runRunRecords } from "./production-reports-run-records";
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
 function productionReportOperatorOrganizations(
@@ -162,6 +163,8 @@ const RUNNERS: Record<
 	stored_tool_references: runStoredToolReferences,
 	cutover_loss_accounting: runCutoverLossAccounting,
 	cutover_runtime_schedules: runCutoverRuntimeSchedules,
+	open_run_records: (input) => runRunRecords(input, { dryRun: true }),
+	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
 };
 
 export async function runProductionReport(

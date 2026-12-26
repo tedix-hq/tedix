@@ -14,6 +14,7 @@
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
+import { getKernelRunForRecovery } from "@tedix/db/queries/kernel-do-storage";
 import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events/writes";
 import { type NewKernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { OpenKernelRuntimeTurnParams } from "@tedix/db/queries/kernel-run-turns";
@@ -28,6 +29,7 @@ import {
 	type RuntimeSubmission,
 } from "@tedix/db/queries/runtime-submissions/read-models";
 import {
+	reopenUnstartedSubmission,
 	type SubmissionSettleOutcome,
 	settleSubmission,
 } from "@tedix/db/queries/runtime-submissions/settlement";
@@ -74,7 +76,7 @@ export async function claimKernelExecutionPolicy(
 		executionPolicy: KernelExecutionPolicy;
 	},
 ): Promise<RuntimeSubmission> {
-	const submission = await admitSubmission(db, {
+	let submission = await admitSubmission(db, {
 		id: kernelSubmissionId(args.runId),
 		organizationId: args.organizationId,
 		subjectKind: "kernel",
@@ -86,6 +88,15 @@ export async function claimKernelExecutionPolicy(
 		tediId: args.delegatedTediId ?? null,
 		metadata: { executionPolicy: args.executionPolicy },
 	});
+	if (
+		submission.status === "failed" &&
+		submission.metadata?.endedBeforeStart === true
+	)
+		submission =
+			(await reopenUnstartedSubmission(db, {
+				submissionId: submission.id,
+				organizationId: args.organizationId,
+			})) ?? submission;
 	const matches =
 		submission.organizationId === args.organizationId &&
 		submission.subjectKind === "kernel" &&
@@ -98,6 +109,37 @@ export async function claimKernelExecutionPolicy(
 		storedExecutionPolicy(submission) === args.executionPolicy;
 	if (!matches) throw new KernelExecutionPolicyConflictError();
 	return submission;
+}
+
+/**
+ * A request that failed after its claim and before it wrote a run leaves a
+ * record nothing else will ever end. Close it here. Fail-soft: the request's
+ * own error is what the caller must see.
+ */
+export async function endUnstartedKernelClaim(
+	db: DbClient,
+	args: { runId: string; organizationId: string },
+): Promise<void> {
+	try {
+		if (
+			await getKernelRunForRecovery(db, {
+				id: args.runId,
+				organizationId: args.organizationId,
+			})
+		)
+			return;
+		await settleSubmission(db, {
+			submissionId: kernelSubmissionId(args.runId),
+			organizationId: args.organizationId,
+			outcome: "failed",
+			metadata: { endedBeforeStart: true },
+		});
+	} catch (error) {
+		console.warn("[kernel] unstarted claim close failed", {
+			runId: args.runId,
+			exception: safeExceptionTopology(error),
+		});
+	}
 }
 
 export async function assertKernelExecutionPolicyClaim(

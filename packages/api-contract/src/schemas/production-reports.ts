@@ -40,6 +40,8 @@ export const PRODUCTION_REPORT_IDS = [
 	"stored_tool_references",
 	"cutover_loss_accounting",
 	"cutover_runtime_schedules",
+	"open_run_records",
+	"close_ended_run_records",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

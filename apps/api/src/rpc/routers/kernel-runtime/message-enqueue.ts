@@ -2,6 +2,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import {
 	claimKernelExecutionPolicy,
+	endUnstartedKernelClaim,
 	KernelExecutionPolicyConflictError,
 } from "../../../kernel/runtime-submission-bridge";
 import { authed } from "./policy-normalization";
@@ -40,30 +41,35 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				"This idempotency key is already bound to a different Home execution policy or identity",
 			);
 		}
-		const message = await prepareMessageInput(context, input, scope);
-		const governance = await applyMessageGovernance(
-			context,
-			input,
-			scope,
-			routing,
-			message,
-			ingressReads,
-		);
-		const delegation = await prepareMessageDelegation(
-			context,
-			input,
-			scope,
-			routing,
-			message,
-			governance,
-		);
-		return persistAndDispatchMessageRun(context, input, {
-			scope,
-			routing,
-			message,
-			governance,
-			delegation,
-			claimedSubmission,
-			enqueueStartedAtMs,
-		});
+		try {
+			const message = await prepareMessageInput(context, input, scope);
+			const governance = await applyMessageGovernance(
+				context,
+				input,
+				scope,
+				routing,
+				message,
+				ingressReads,
+			);
+			const delegation = await prepareMessageDelegation(
+				context,
+				input,
+				scope,
+				routing,
+				message,
+				governance,
+			);
+			return await persistAndDispatchMessageRun(context, input, {
+				scope,
+				routing,
+				message,
+				governance,
+				delegation,
+				claimedSubmission,
+				enqueueStartedAtMs,
+			});
+		} catch (error) {
+			await endUnstartedKernelClaim(context.db, { runId, organizationId });
+			throw error;
+		}
 	});

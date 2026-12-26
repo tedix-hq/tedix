@@ -12,6 +12,12 @@ vi.mock("@tedix/db/log-stores", () => ({ configureLogStore: vi.fn() }));
 vi.mock("@tedix/db/queries/audit/compaction", () => ({
 	moveRoutineAuditEventsToLogs: vi.fn().mockResolvedValue(9),
 }));
+vi.mock("@tedix/db/queries/runtime-submissions/ended-runs", () => ({
+	closeEndedRuns: vi.fn().mockResolvedValue({
+		results: [{ closed: true }, { closed: false }],
+		nextCursor: null,
+	}),
+}));
 vi.mock("@tedix/db/queries/work-items/attempt-expiry", () => ({
 	sweepElapsedWorkAttempts: vi.fn(),
 }));
@@ -73,6 +79,8 @@ describe("work maintenance tick", () => {
 			suppressed: 0,
 			escalated: 0,
 			auditRowsMoved: 9,
+			endedRunsClosed: 1,
+			endedRunsLeftOpen: 1,
 			lapsedChecksSettled: 6,
 			lapsedCheckOrgErrors: 0,
 			verificationPasses: 7,

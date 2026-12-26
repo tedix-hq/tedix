@@ -79,6 +79,43 @@ export async function runWorkAttemptLeaseSweeperTick(
 	};
 }
 
+/**
+ * Run records admitted from here on are closed by this schedule. Older ones are
+ * closed only by the approved `close_ended_run_records` report.
+ */
+const ENDED_RUN_CLOSE_FROM = "2026-12-26T12:00:00.000Z";
+const ENDED_RUN_WINDOW_MS = 3 * 86_400_000;
+
+/** Close records, in every organization, whose run has ended. */
+async function closeNewEndedRuns(
+	env: CloudflareEnv,
+	scheduledTime: number,
+): Promise<Record<string, number>> {
+	const { closeEndedRuns } =
+		await import("@tedix/db/queries/runtime-submissions/ended-runs");
+	const windowStart = new Date(
+		scheduledTime - ENDED_RUN_WINDOW_MS,
+	).toISOString();
+	const counts = { endedRunsClosed: 0, endedRunsLeftOpen: 0 };
+	const deadline = Date.now() + 20_000;
+	let cursor: string | undefined;
+	do {
+		const page = await closeEndedRuns(coreDb(env), {
+			createdFrom:
+				windowStart > ENDED_RUN_CLOSE_FROM ? windowStart : ENDED_RUN_CLOSE_FROM,
+			quietBefore: new Date(scheduledTime - 30 * 60_000).toISOString(),
+			environment: env.ENVIRONMENT,
+			cursor,
+			limit: 100,
+			deadline,
+		});
+		for (const result of page.results)
+			counts[result.closed ? "endedRunsClosed" : "endedRunsLeftOpen"] += 1;
+		cursor = page.nextCursor ?? undefined;
+	} while (cursor && Date.now() < deadline);
+	return counts;
+}
+
 export async function runWorkMaintenanceTick(
 	env: CloudflareEnv,
 	scheduledTime: number,
@@ -151,6 +188,7 @@ export async function runWorkMaintenanceTick(
 		return { auditRowsMoved: await moveRoutineAuditEventsToLogs(auditDb) };
 	});
 	if (hourly) {
+		await runStep("endedRuns", () => closeNewEndedRuns(env, scheduledTime));
 		// A Check with no verdict by its deadline settles within the hour.
 		await runStep("lapsedCheckSettlement", () =>
 			settleLapsedChecksInAllOrgs(coreQueryDb(env), now),

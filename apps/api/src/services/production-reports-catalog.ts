@@ -35,6 +35,27 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
+	open_run_records: {
+		title: "Agent run records that are still open",
+		description:
+			"For Work 2e3efe11: in every organization, the open run records, counted per organization and status, and for each one whether stored records prove its run ended or why they do not. Reads only; returns ids, statuses, kinds and times. Pages by record.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 9_000,
+		pages: true,
+		postgresOnly: true,
+	},
+	close_ended_run_records: {
+		title: "Close run records whose run ended (writes)",
+		description:
+			"Writes. Closes each open run record, in every organization, whose run is proven ended by a terminal event, a finished run record or its reserved outcome; runs without that proof stay open and are listed. Starts nothing and changes no charge. Returns open counts per organization before and after. Pages by record; follow each cursor.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 9_000,
+		pages: true,
+		postgresOnly: true,
+		writes: true,
+	},
 	legacy_guest_reminder_targets: {
 		title: "Legacy guest reminder targets",
 		description:

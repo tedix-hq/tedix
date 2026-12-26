@@ -40,9 +40,11 @@ import {
 	kernelRuntimeRuns,
 	organizations,
 	runtimeSubmissions,
+	tediRuntimeEvents,
 	tedis,
 	workItems,
 } from "../schema-pg/core";
+import { closeEndedRuns } from "./runtime-submissions/ended-runs";
 
 const at = "2026-11-20T12:00:00.000Z";
 const later = "2026-11-20T12:05:00.000Z";
@@ -619,5 +621,76 @@ describe("kernel runtime runs on Postgres", () => {
 				},
 			},
 		});
+	});
+
+	it("closes only run records whose run is proven ended", async () => {
+		const old = "2026-11-01 00:00:00";
+		const record = (id: string, extra: object = {}) => ({
+			id,
+			organizationId: "org",
+			subjectKind: "tedi" as const,
+			subjectId: "tedi-1",
+			tediId: "tedi-1",
+			runId: id,
+			sourceKind: "tedi_message" as const,
+			status: "admitted" as const,
+			phase: "admitted" as const,
+			createdAt: old,
+			updatedAt: old,
+			...extra,
+		});
+		await db
+			.insert(runtimeSubmissions)
+			.values([
+				record("end-failed"),
+				record("end-none"),
+				record("end-again"),
+				record("end-paused"),
+			]);
+		const event = (
+			runId: string,
+			kind: "run.started" | "run.failed",
+			n = 0,
+		) => ({
+			id: `${runId}:${kind}:${n}`,
+			organizationId: "org",
+			tediId: "tedi-1",
+			runId,
+			kind,
+			runtimeBackend: "cloudflare-agents" as const,
+			createdAt: `2026-11-01T00:0${n}:00.000Z`,
+		});
+		await db.insert(tediRuntimeEvents).values([
+			event("end-failed", "run.failed", 1),
+			event("end-none", "run.started"),
+			event("end-again", "run.failed", 1),
+			event("end-again", "run.started", 2),
+			{
+				...event("end-paused", "run.failed", 1),
+				id: "end-paused:approval",
+				kind: "run.completed" as const,
+				payload: { status: "requires_approval" },
+			},
+		]);
+		const run = () =>
+			closeEndedRuns(db, {
+				createdFrom: old.replace(" ", "T"),
+				quietBefore: "2026-11-02T00:00:00.000Z",
+				environment: "production",
+				limit: 100,
+			});
+		const byId = async () =>
+			Object.fromEntries(
+				(await run()).results
+					.filter((r) => r.submission.id.startsWith("end-"))
+					.map((r) => [r.submission.id, [r.closed, r.end.evidence]]),
+			);
+		expect(await byId()).toEqual({
+			"end-again": [false, "started_again"],
+			"end-failed": [true, "run.failed event"],
+			"end-none": [false, "no_end_event"],
+			"end-paused": [false, "run_completed_requires_approval"],
+		});
+		expect(Object.keys(await byId())).not.toContain("end-failed");
 	});
 });

@@ -1,5 +1,6 @@
 /** Exactly-once submission settlement and terminal status helpers. */
 
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { RuntimeSubmissionStatus } from "../../schema/runtime-submissions";
@@ -46,6 +47,8 @@ export interface SettleSubmissionArgs {
 	 */
 	attemptId?: string | null;
 	error?: string | null;
+	/** Merged into the record's metadata with the reserved outcome. */
+	metadata?: Record<string, JsonValue>;
 	/**
 	 * Optional workflow restart epoch fence. Epoch 0 accepts legacy metadata
 	 * without an explicit epoch; later epochs must match exactly.
@@ -139,6 +142,7 @@ export async function settleSubmission(
 	// stale attempt can neither hijack the pointer nor drive the transition.
 	const reservedMetadata = toJsonRecord({
 		...current.metadata,
+		...args.metadata,
 		reservedOutcome: args.outcome,
 	});
 	const workflowEpoch = jsonRead(
@@ -282,4 +286,35 @@ async function finalizeReservedSubmission(
 	}
 
 	return { settled: true, submission };
+}
+
+/**
+ * A retry of a request that failed before its run started takes its record
+ * back. Matches only a record closed with `endedBeforeStart` and never
+ * attempted.
+ */
+export async function reopenUnstartedSubmission(
+	db: DbClient,
+	args: { submissionId: string; organizationId: string },
+): Promise<RuntimeSubmission | undefined> {
+	const [row] = await db
+		.update(runtimeSubmissions)
+		.set({
+			status: "admitted",
+			phase: "admitted",
+			settledAt: null,
+			updatedAt: submissionNow(),
+			metadata: sql`${runtimeSubmissions.metadata} - 'endedBeforeStart' - 'reservedOutcome'`,
+		})
+		.where(
+			and(
+				eq(runtimeSubmissions.id, args.submissionId),
+				eq(runtimeSubmissions.organizationId, args.organizationId),
+				eq(runtimeSubmissions.status, "failed"),
+				eq(runtimeSubmissions.attemptCount, 0),
+				sql`${jsonRead(runtimeSubmissions.metadata, ["endedBeforeStart"])} = 'true'`,
+			),
+		)
+		.returning();
+	return row;
 }

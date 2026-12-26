@@ -4,6 +4,7 @@ import {
 	findOrphanRuns as findOrphanRunsQuery,
 	insertOrphanTerminalEvent,
 } from "@tedix/db/queries/tedi-orphan-runs";
+import { settleSubmission } from "@tedix/db/queries/runtime-submissions/settlement";
 import type { RunTerminalReason } from "@tedix/api-contract/schemas/cognitive-runtime-terminal";
 import { runtimeEventId } from "@tedix/api-contract/utils/runtime-events";
 
@@ -276,6 +277,20 @@ export async function sweepOrphanRuns(
 			if (inserted) {
 				result.swept += 1;
 				result.sweptRunIds.push(candidate.runId);
+				// This event bypasses `insertRuntimeEvent`, so close the run record
+				// here; a failure is left to the hourly ended-run close.
+				try {
+					await settleSubmission(db, {
+						submissionId: `sub:${candidate.runId}`,
+						organizationId: candidate.organizationId,
+						outcome: candidate.succeededLost ? "settled" : "failed",
+						error: candidate.succeededLost ? null : message,
+					});
+				} catch (err) {
+					result.errors.push(
+						`runId=${candidate.runId}: run record close failed: ${err instanceof Error ? err.message : String(err)}`,
+					);
+				}
 				if (options.onSealed) {
 					try {
 						const propagated = await options.onSealed({
