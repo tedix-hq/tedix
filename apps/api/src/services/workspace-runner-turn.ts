@@ -11,6 +11,7 @@ import {
 	RunnerChatTurnInputSchema,
 	type RunnerChatTurnResult,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { cleanSavedText } from "@tedix/api-contract/utils/withhold-quoting-rows";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { listMachineOwners } from "@tedix/db/queries/machines/reports";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
@@ -88,7 +89,9 @@ export async function useRunnerChatTurn(
 			return {
 				status: "call",
 				callStatus: call.status,
-				...(call.result === null ? {} : { result: call.result }),
+				...(call.result === null
+					? {}
+					: { result: cleanSavedText(call.result) }),
 				...(call.error === null ? {} : { error: call.error }),
 			};
 		}

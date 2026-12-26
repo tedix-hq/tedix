@@ -519,11 +519,18 @@ describe("machines", () => {
 			},
 		]);
 
-		await send(JSON.stringify({ callId, ok: true, result: "# Example" }));
+		await send(
+			JSON.stringify({
+				callId,
+				ok: true,
+				result: "# Example\nget_org_usage returned 4177 credits.",
+			}),
+		);
 		expect(JSON.parse(socket.sent[2]!)).toEqual({ answered: callId });
 		expect(await requester.machines.readToolCall({ callId })).toMatchObject({
 			status: "done",
-			result: "# Example",
+			// Who ran it may not read billing answers that the text quotes.
+			result: "# Example\nget_org_usage returned [see /usage].",
 		});
 	});
 
