@@ -16,6 +16,10 @@ import {
 	decodeChatContext,
 } from "@/components/chat-transcript";
 import { HomeToolResult } from "@/components/home-tool-result";
+import {
+	OwnKeyFallbackNotice,
+	ownKeyFallbackOfMessage,
+} from "@/components/own-key-fallback-notice";
 import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -61,6 +65,12 @@ export function ChatMessageBubble({
 	const decoded = decodeChatContext(message.content);
 	const structuredResult = directReadResult(message);
 	const readFailure = directReadError(message);
+	const ownKeyFallback = isUser
+		? null
+		: ownKeyFallbackOfMessage(
+				message.metadata?.ownKeyFallback ??
+					asRecord(message.metadata?.metadata)?.ownKeyFallback,
+			);
 	const emptyLabel = emptyMessageLabel(message, runActive);
 	// The server blanks Home prose that only restates its delegation card
 	// ("On it — delegating to …"). The card already shows that state, so an
@@ -169,6 +179,9 @@ export function ChatMessageBubble({
 							)
 						}
 					/>
+				) : null}
+				{ownKeyFallback ? (
+					<OwnKeyFallbackNotice fallback={ownKeyFallback} />
 				) : null}
 				<Text
 					as="span"

@@ -10,6 +10,7 @@ type TurnProgressEvent = Extract<
 			| `step.${string}`
 			| "turn.usage"
 			| "turn.model"
+			| "turn.own_key_fallback"
 			| "turn.runner"
 			| "turn.retrying"
 			| "turn.finished";
@@ -35,6 +36,11 @@ export function reduceTurnProgressEvent(
 					? { ...turn, model: event.model, modelSeq: event.seq }
 					: turn,
 			);
+		case "turn.own_key_fallback":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				ownKeyFallback: event.fallback,
+			}));
 		case "assistant.delta":
 			return place(event.turnId)((turn) => {
 				if (event.seq > (turn.replyThroughSeq ?? Infinity)) return turn;

@@ -62,6 +62,21 @@ export function readChildRunCompletedMessageRows(
 	);
 }
 
+/** Fetch a run's retries when a full event window may have dropped them. */
+export function readChildRunRetryRows(
+	context: BaseContext,
+	input: { organizationId: string; tediId: string; runIds: string[] },
+): Promise<TediRuntimeEventRow[]> {
+	return withTransientD1Retry(() =>
+		listTediRuntimeEvents(context.db, {
+			...input,
+			kinds: ["step.retry"],
+			order: "desc",
+			limit: 16,
+		}),
+	);
+}
+
 async function readMappedWorkstationRunIds(
 	context: BaseContext,
 	ref: { runId: string; tediId: string },

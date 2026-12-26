@@ -1,3 +1,4 @@
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { ModelCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	applyChatModelPreferences,
@@ -49,7 +50,8 @@ export function admittedTurnModel(
 		throw new Error(
 			"Workspace chat cannot reserve credits: the API service binding is missing",
 		);
-	return createWorkspaceModel(
+	let ownKeyFallback: OwnKeyFallback | null = null;
+	const model = createWorkspaceModel(
 		env,
 		{
 			organizationId: plan.scope.organizationId,
@@ -57,6 +59,9 @@ export function admittedTurnModel(
 			turnId: plan.turnId,
 			tediId: plan.tediId ?? null,
 			userId: plan.memberId ?? null,
+			onOwnKeyFallback: (fallback) => {
+				ownKeyFallback = fallback;
+			},
 		},
 		apiInferenceAdmission(env.API_SERVICE, ctx),
 		plan.modelId,
@@ -64,6 +69,7 @@ export function admittedTurnModel(
 		plan.gatewayBaseUrl,
 		plan.ownKey,
 	);
+	return Object.assign(model, { ownKeyFallback: () => ownKeyFallback });
 }
 
 /**

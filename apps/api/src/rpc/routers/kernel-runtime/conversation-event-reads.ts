@@ -1,4 +1,6 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { ownKeyFallbackFromEvents } from "../kernel/child-run-assistant-result";
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import { AUTHZ } from "../../orpc-authorization";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
@@ -205,7 +207,12 @@ export const readMessagesRoute = authed.readMessages
 			rows = await listKernelRuntimeEvents(context.db, {
 				organizationId,
 				conversationId: input.conversationId,
-				kinds: ["message.received", "message.completed", "run.completed"],
+				kinds: [
+					"message.received",
+					"message.completed",
+					"run.completed",
+					"step.retry",
+				],
 				...readMessageCursor(input.cursor),
 				order: "desc",
 				limit: rowReadLimit,
@@ -233,10 +240,14 @@ export const readMessagesRoute = authed.readMessages
 		);
 		const orderedRows = [...rows].reverse();
 		const completedRuns = new Map<string, string>();
+		/** Runs whose reply moved from the organization's own key to Tedix credits. */
+		const movedRuns = new Map<string, OwnKeyFallback>();
 		for (const row of orderedRows) {
 			if (row.kind === "run.completed" && row.runId) {
 				completedRuns.set(row.runId, row.createdAt);
 			}
+			const moved = row.runId ? ownKeyFallbackFromEvents([row]) : null;
+			if (moved && row.runId) movedRuns.set(row.runId, moved);
 		}
 		// Run records FIRST: they carry the classified per-turn state, and
 		// `readChildRunStatuses` needs them to skip live child reads for turns
@@ -281,12 +292,23 @@ export const readMessagesRoute = authed.readMessages
 			messages: messageRows.flatMap((row) => {
 				const disposition = narration.get(row.id);
 				if (disposition === "drop") return [];
-				const message = normalizeHomeMessage(
+				const normalized = normalizeHomeMessage(
 					row,
 					completedRuns,
 					childRunStatuses,
 					homeRunsById,
 				);
+				// A delegated reply carries its own run's move in its metadata.
+				const ownKeyFallback =
+					row.kind === "message.completed" && row.runId && !row.childRunId
+						? movedRuns.get(row.runId)
+						: undefined;
+				const message = ownKeyFallback
+					? {
+							...normalized,
+							metadata: { ...normalized.metadata, ownKeyFallback },
+						}
+					: normalized;
 				if (disposition === "blank") {
 					return [
 						{

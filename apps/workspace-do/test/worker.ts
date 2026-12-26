@@ -627,9 +627,21 @@ class ScriptedPiFacet extends ProductionWorkspacePiFacet {
 		if (plan.modelId !== undefined && plan.modelId !== "faux")
 			throw new Error("Model request was not propagated");
 		const model = scriptedModel(steps.slice(offset), plan.modelId);
+		let moved = false;
 		return {
 			...model,
+			ownKeyFallback: () =>
+				moved
+					? {
+							kind: "key",
+							name: "Azure OpenAI",
+							reason: "spend_limit_reached",
+						}
+					: null,
 			stream: (context, options) => {
+				moved ||= userTexts(context.messages).includes(
+					"Use a key at its limit",
+				);
 				this.ctx.storage.kv.put(
 					key,
 					(this.ctx.storage.kv.get<number>(key) ?? 0) + 1,

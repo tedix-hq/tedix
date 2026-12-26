@@ -81,6 +81,7 @@ function reduceSelectedConversationEvent(
 			};
 		case "turn.usage":
 		case "turn.model":
+		case "turn.own_key_fallback":
 		case "assistant.delta":
 		case "assistant.done":
 		case "step.started":

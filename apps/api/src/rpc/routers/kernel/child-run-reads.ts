@@ -5,6 +5,7 @@ import type { BaseContext } from "../../orpc";
 import {
 	readChildRunCompletedMessageRows,
 	readChildRunEvidenceRows,
+	readChildRunRetryRows,
 } from "./child-run-evidence-rows";
 import {
 	classifyDelegatedStop,
@@ -26,6 +27,7 @@ import {
 	childRunFinalAssistantResultFromEvents,
 	FINAL_ASSISTANT_MESSAGE_CHAR_CAP,
 	latestFinalAssistantContent,
+	ownKeyFallbackFromEvents,
 } from "./child-run-assistant-result";
 
 /**
@@ -250,16 +252,34 @@ export async function readChildRunFinalAssistantResult(
 	context: BaseContext,
 	input: { tediId: string; runId: string; organizationId: string },
 ): Promise<ChildRunFinalAssistantResult> {
+	const eventLimit = 120;
+	const organizationId = input.organizationId ?? requireOrgId(context);
 	try {
-		const { eventRows } = await readChildRunEvidenceRows(context, {
-			tediId: input.tediId,
-			runId: input.runId,
-			organizationId: input.organizationId ?? requireOrgId(context),
-			eventLimit: 120,
-			artifactLimit: 0,
-			includeMappedWorkstationRun: input.runId.includes(":workstation:"),
-		});
-		return childRunFinalAssistantResultFromEvents(eventRows);
+		const { eventRows, observedRunIds } = await readChildRunEvidenceRows(
+			context,
+			{
+				tediId: input.tediId,
+				runId: input.runId,
+				organizationId,
+				eventLimit,
+				artifactLimit: 0,
+				includeMappedWorkstationRun: input.runId.includes(":workstation:"),
+			},
+		);
+		let ownKeyFallback = ownKeyFallbackFromEvents(eventRows);
+		// A key fails early in a run, so a long run's window no longer has it.
+		if (!ownKeyFallback && eventRows.length >= eventLimit)
+			ownKeyFallback = ownKeyFallbackFromEvents(
+				await readChildRunRetryRows(context, {
+					organizationId,
+					tediId: input.tediId,
+					runIds: observedRunIds,
+				}).catch(() => []),
+			);
+		return {
+			...childRunFinalAssistantResultFromEvents(eventRows),
+			...(ownKeyFallback ? { ownKeyFallback } : {}),
+		};
 	} catch (error) {
 		console.warn("[kernelRuntime] readChildRunFinalAssistantResult failed", {
 			exception: safeExceptionTopology(error),

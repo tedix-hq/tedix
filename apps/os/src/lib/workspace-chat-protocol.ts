@@ -19,6 +19,7 @@ import type {
 	ChatImportPartLink,
 	ChatImportProvider,
 } from "@tedix/api-contract/schemas/chat-import";
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -301,6 +302,12 @@ export type WorkspaceChatLedgerEvent =
 			requestedModelId?: string;
 	  })
 	| (Stamped & { type: "turn.model"; turnId: string; model: string })
+	| (Stamped & {
+			/** The reply moved from the organization's own key to Tedix credits. */
+			type: "turn.own_key_fallback";
+			turnId: string;
+			fallback: OwnKeyFallback;
+	  })
 	| (Stamped & { type: "turn.usage"; turnId: string; usage: TurnUsage })
 	| (Stamped & {
 			type: "assistant.delta";

@@ -1,3 +1,4 @@
+import { ownKeyFallbackOfRetry } from "@tedix/api-contract/schemas/model-fallback";
 import { cleanActivityText, describeTool } from "./delegation-activity-labels";
 import type {
 	DelegationEvent,
@@ -111,7 +112,10 @@ export function delegationSteps(
 			});
 			continue;
 		}
-		const label = NOTABLE_EVENTS[event.kind];
+		const label =
+			event.kind === "step.retry" && ownKeyFallbackOfRetry(payload)
+				? "Moved from your own key to Tedix credits"
+				: NOTABLE_EVENTS[event.kind];
 		if (!label) continue;
 		const failed = FAILED_KINDS.has(event.kind);
 		steps.push({

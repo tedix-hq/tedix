@@ -260,6 +260,14 @@ describe("admitProviderKey", () => {
 				toPayer: "tedix",
 				reason: "provider_spend_limit_reached",
 			});
+			// The chat names the key as Providers lists it.
+			expect(result).toMatchObject({
+				ownKeyFallback: {
+					kind: "key",
+					name: "Amazon Bedrock",
+					reason: "spend_limit_reached",
+				},
+			});
 		});
 
 		it("keeps a pinned call on its key, even at its limit with Tedix included", async () => {

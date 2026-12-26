@@ -152,7 +152,21 @@ export async function admitProviderKey(input: {
 				toPayer: "tedix",
 				reason: result.response.code,
 			});
-			return { kind: "none", transitions };
+			return {
+				kind: "none",
+				transitions,
+				ownKeyFallback: {
+					kind: "key",
+					// The default name of an own key ends in "(your key)".
+					name:
+						found.provider.name.replace(/\s*\(your key\)$/i, "").trim() ||
+						found.id,
+					reason:
+						result.response.code === "provider_spend_limit_reached"
+							? "spend_limit_reached"
+							: "unusable",
+				},
+			};
 		}
 	}
 	// Own providers only, or a pin: the call stops on the first key's reason.

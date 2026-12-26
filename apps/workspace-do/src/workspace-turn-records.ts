@@ -1,3 +1,4 @@
+import { OwnKeyFallbackSchema } from "@tedix/api-contract/schemas/model-fallback";
 import { boundedEventText, type SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
 import type { TurnProgress, TurnResult } from "./turn-result";
@@ -26,6 +27,12 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 			case "model_started":
 				body = { type: "turn.model", turnId, model: String(data.model) };
 				break;
+			case "own_key_fallback": {
+				const fallback = OwnKeyFallbackSchema.safeParse(data).data;
+				if (fallback)
+					body = { type: "turn.own_key_fallback", turnId, fallback };
+				break;
+			}
 			case "usage_updated":
 				body = {
 					type: "turn.usage",

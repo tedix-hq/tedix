@@ -1,3 +1,7 @@
+import {
+	type OwnKeyFallback,
+	ownKeyFallbackOfRetry,
+} from "@tedix/api-contract/schemas/model-fallback";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import {
 	type DelegatedWidgetProjection,
@@ -11,7 +15,21 @@ export const FINAL_ASSISTANT_MESSAGE_CHAR_CAP = 8_192;
 export type ChildRunFinalAssistantResult = {
 	content: string | null;
 	widgets: DelegatedWidgetProjection[];
+	/** Set when the run moved from the organization's own key to Tedix credits. */
+	ownKeyFallback?: OwnKeyFallback;
 };
+
+/** The newest move from an own key to Tedix credits among these events. */
+export function ownKeyFallbackFromEvents(
+	rows: ReadonlyArray<Pick<TediRuntimeEventRow, "kind" | "payload">>,
+): OwnKeyFallback | null {
+	for (const row of rows) {
+		const moved =
+			row.kind === "step.retry" ? ownKeyFallbackOfRetry(row.payload) : null;
+		if (moved) return moved;
+	}
+	return null;
+}
 
 /** Event rows are newest-first. Never borrow an older answer when the final is empty. */
 export function latestFinalAssistantContent(

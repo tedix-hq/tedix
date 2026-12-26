@@ -137,6 +137,7 @@ export function createWorkspaceActivityProjection(
 			[
 				"assistant.delta",
 				"turn.model",
+				"turn.own_key_fallback",
 				"turn.usage",
 				"turn.retrying",
 				"turn.runner",

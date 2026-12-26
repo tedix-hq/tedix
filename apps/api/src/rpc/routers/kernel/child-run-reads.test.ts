@@ -8,6 +8,7 @@ import {
 	tedis,
 } from "@tedix/db/schema-pg/core";
 import { describe, expect, it } from "vite-plus/test";
+import { recordOwnKeyFallback } from "../../../services/own-key-fallback-event";
 import type { BaseContext } from "../../orpc";
 import { childRunFinalAssistantResultFromEvents } from "./child-run-assistant-result";
 import { buildHomeChildRunTree } from "./child-run-tree";
@@ -18,7 +19,10 @@ import { summarizeChildRuntimeEvents } from "./child-run-events";
 import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstation";
 import { computeChildRunLiveness } from "./child-run-liveness";
 import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
-import { readChildRunResultAndLiveness } from "./child-run-reads";
+import {
+	readChildRunFinalAssistantResult,
+	readChildRunResultAndLiveness,
+} from "./child-run-reads";
 
 type EventRow = typeof tediRuntimeEvents.$inferSelect;
 
@@ -965,6 +969,49 @@ describe("delegated child ledger reads", () => {
 			transcript: expect.stringContaining("The requested answer is ready"),
 		});
 		expect(result.transcript).not.toContain(artifact.id);
+	});
+
+	it("keeps an early move to Tedix credits with the answer of a long run", async () => {
+		const moved = {
+			payload: {
+				operation: "own_key_fallback",
+				ownKeyFallback: {
+					kind: "key",
+					name: "Azure OpenAI",
+					reason: "spend_limit_reached",
+				},
+			},
+		};
+		const { context } = await ledger([
+			finalAnswer("The requested answer is ready.", 59),
+			...Array.from({ length: 125 }, () => ledgerEvent("tool.started", 30)),
+			ledgerEvent("step.retry", 10, moved),
+		]);
+		expect(await readChildRunFinalAssistantResult(context, ref)).toMatchObject({
+			content: "The requested answer is ready.",
+			ownKeyFallback: moved.payload.ownKeyFallback,
+		});
+	});
+
+	it("records a move only for the calls that write the reply", async () => {
+		const { context } = await ledger([finalAnswer("Ready.", 10)]);
+		const record = (source: "observer" | "operator") =>
+			recordOwnKeyFallback(context.db, {
+				plane: "remote_runtime",
+				request: { ...ref, source },
+				ownKeyFallback: {
+					kind: "key",
+					name: "Azure OpenAI",
+					reason: "unusable",
+				},
+			});
+		const read = async () =>
+			(await readChildRunFinalAssistantResult(context, ref)).ownKeyFallback;
+		await record("observer");
+		expect(await read()).toBeUndefined();
+		await record("operator");
+		await record("operator");
+		expect(await read()).toMatchObject({ name: "Azure OpenAI" });
 	});
 
 	it("recovers the scoped final answer behind newer activity", async () => {

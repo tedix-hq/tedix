@@ -1380,3 +1380,31 @@ test("a Gemini gateway turn returns the tool call signature it was given", async
 	);
 	expect(sent).toEqual(["signed", "skip_thought_signature_validator"]);
 });
+
+test("a call that moved from an own key to Tedix credits reports the key before it is sent", async () => {
+	const fallback = {
+		kind: "key",
+		name: "Cloudflare Workers AI",
+		reason: "spend_limit_reached",
+	} as const;
+	const admitted = admission(() => allowed({ ownKeyFallback: fallback }));
+	const seen: string[] = [];
+	const model = createWorkspaceModel(
+		{
+			...workersEnv,
+			AI: {
+				run: async () => {
+					seen.push("sent");
+					return { choices: [{ message: { content: "42" } }] };
+				},
+			} as unknown as WorkspaceModelEnv["AI"],
+			AI_GATEWAY_LLM_ID: "",
+			TEDIX_LOCAL_WORKERS_AI_ROUTE: "direct",
+			ENVIRONMENT: "development",
+		},
+		{ ...attribution, onOwnKeyFallback: ({ name }) => seen.push(name) },
+		admitted.port,
+	);
+	await model.stream(context, { maxTokens: 99 }).result();
+	expect(seen).toEqual(["Cloudflare Workers AI", "sent"]);
+});

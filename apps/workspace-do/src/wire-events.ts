@@ -2,6 +2,7 @@ import type {
 	ChatImportPartLink,
 	ChatImportProvider,
 } from "@tedix/api-contract/schemas/chat-import";
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
@@ -141,6 +142,12 @@ export type WireEventBody =
 			message?: string;
 	  }
 	| { type: "turn.model"; turnId: string; model: string }
+	| {
+			/** The reply moved from the organization's own key to Tedix credits. */
+			type: "turn.own_key_fallback";
+			turnId: string;
+			fallback: OwnKeyFallback;
+	  }
 	| { type: "turn.usage"; turnId: string; usage: TurnUsage }
 	| { type: "assistant.delta"; turnId: string; messageId: string; text: string }
 	| {

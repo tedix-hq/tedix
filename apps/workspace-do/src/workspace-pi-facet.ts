@@ -146,6 +146,8 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	#active?: PiTurn;
 	#model?: { turnId: string; port: ModelPort };
 	#shownModel?: string;
+	/** The turn whose move to Tedix credits is already in the chat. */
+	#shownFallback?: string;
 	#running?: Promise<WorkspacePiResult>;
 	/** Reply text that waits for the call under way, then goes in one. */
 	#text = "";
@@ -399,6 +401,14 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		const model = port.responseMetadata?.().model ?? port.id;
 		if (this.#namesModel(plan, model))
 			await this.#emit(plan, { type: "model_started", data: { model } });
+		const ownKeyFallback = port.ownKeyFallback?.();
+		if (ownKeyFallback && this.#shownFallback !== plan.turnId) {
+			this.#shownFallback = plan.turnId;
+			await this.#emit(plan, {
+				type: "own_key_fallback",
+				data: { ...ownKeyFallback },
+			});
+		}
 		if (event.type === "text_delta") this.#showText(plan, event.delta);
 		else if (event.type === "done" || event.type === "error")
 			await this.#textShown();

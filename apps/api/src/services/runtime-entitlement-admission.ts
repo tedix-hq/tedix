@@ -40,6 +40,7 @@ import {
 import { RuntimeEntitlementDenialCodeSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { recordResidencyExecution } from "@tedix/db/queries/data-residency";
 import { authorizeRuntimeBudget } from "./runtime-budget-admission";
+import { recordOwnKeyFallback } from "./own-key-fallback-event";
 import { resolveProviderModelRate } from "./provider-model-pricing";
 import {
 	resolveRuntimeInferenceProvider,
@@ -435,7 +436,16 @@ export async function authorizeRuntimeInference(
 				createdAt: new Date(now).toISOString(),
 			});
 		}
+		const { ownKeyFallback } = provider;
+		// The workspace object tells its own chat from the response.
+		if (ownKeyFallback && !existing && input.plane !== "workspace_object")
+			await recordOwnKeyFallback(input.db, {
+				plane: input.plane,
+				request: input.request,
+				ownKeyFallback,
+			});
 		return {
+			...(ownKeyFallback ? { ownKeyFallback } : {}),
 			...(resolvePlatformBedrock ? { providerExecution: identity } : {}),
 			...(residency
 				? { providerApiKey: residency.apiKey, providerExecution: identity }

@@ -1324,6 +1324,41 @@ describe("WorkspaceChat", () => {
 		expect(document.activeElement).toBe(divider);
 	});
 
+	it("says under the reply which own key failed when Tedix credits took over", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const base = { at, conversationId: "c1", turnId: "t1" };
+		act(() =>
+			fake.feed([
+				started,
+				{
+					...base,
+					seq: 2,
+					type: "turn.own_key_fallback",
+					fallback: {
+						kind: "key",
+						name: "Azure OpenAI",
+						reason: "spend_limit_reached",
+					},
+				},
+				{
+					...base,
+					seq: 3,
+					type: "assistant.done",
+					messageId: "reply-1",
+					text: "The answer",
+				},
+			]),
+		);
+		const reply = host.querySelector(".workspace-chat-reply");
+		expect(reply?.textContent).toContain(
+			"Your organization's own key (Azure OpenAI) reached its monthly spend limit, so this reply moved to Tedix credits.",
+		);
+		expect(
+			reply?.querySelector('a[href="/account/settings/models"]')?.textContent,
+		).toBe("Open Providers");
+	});
+
 	it("says what a working reply does from the start and names the files it reads", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

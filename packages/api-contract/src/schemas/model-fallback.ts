@@ -156,6 +156,58 @@ function ownProviderName(ref: string): string {
 		: (PROVIDER_NAMES[provider] ?? provider);
 }
 
+/**
+ * A reply that moved from the organization's own key or gateway to Tedix
+ * credits, in what a person needs to see: which key, and why it moved.
+ */
+export const OwnKeyFallbackSchema = z.object({
+	kind: z.enum(["key", "gateway"]),
+	/** The key or gateway as Settings > Providers lists it, else its vendor. */
+	name: z.string().min(1).max(200),
+	reason: z.enum([
+		"balance_exhausted",
+		"no_answer",
+		"spend_limit_reached",
+		"unusable",
+	]),
+});
+export type OwnKeyFallback = z.infer<typeof OwnKeyFallbackSchema>;
+
+/** The `step.retry` operation of a move made before the call was sent. */
+export const OWN_KEY_FALLBACK_OPERATION = "own_key_fallback";
+
+/** The move to Tedix credits a `step.retry` event records; null for any other retry. */
+export function ownKeyFallbackOfRetry(payload: unknown): OwnKeyFallback | null {
+	if (!payload || typeof payload !== "object") return null;
+	const { operation, ...rest } = payload as Record<string, unknown>;
+	if (operation === OWN_KEY_FALLBACK_OPERATION)
+		return OwnKeyFallbackSchema.safeParse(rest.ownKeyFallback).data ?? null;
+	if (operation !== "model_fallback") return null;
+	const step = ModelFallbackStepSchema.safeParse(rest).data;
+	if (step?.fromPayer !== "tenant" || step.toPayer !== "tedix") return null;
+	const [provider = "", gateway] = step.from.split("/");
+	return {
+		...(provider === "gateway" && gateway
+			? { kind: "gateway", name: gateway }
+			: { kind: "key", name: PROVIDER_NAMES[provider] ?? provider }),
+		reason:
+			step.reason === "provider_unavailable"
+				? "no_answer"
+				: "balance_exhausted",
+	};
+}
+
+/** Which key failed and that Tedix credits took over, in one sentence. */
+export function ownKeyFallbackText(fallback: OwnKeyFallback): string {
+	const why = {
+		balance_exhausted: "has no credit or quota left",
+		no_answer: "did not answer",
+		spend_limit_reached: "reached its monthly spend limit",
+		unusable: "could not be used",
+	}[fallback.reason];
+	return `Your organization's own ${fallback.kind} (${fallback.name}) ${why}, so this reply moved to Tedix credits.`;
+}
+
 const OWN_PROVIDER_FAILED = "Your own provider failed: ";
 const OWN_PROVIDER_FAILED_END = "Tedix did not switch to its own models.";
 

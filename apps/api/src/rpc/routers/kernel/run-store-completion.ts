@@ -169,6 +169,9 @@ export async function recordHomeDelegationCompletionMessage(
 				...(finalResult.widgets.length > 0
 					? { delegatedResult: { version: 1, widgets: finalResult.widgets } }
 					: {}),
+				...(finalMessage && finalResult.ownKeyFallback
+					? { ownKeyFallback: finalResult.ownKeyFallback }
+					: {}),
 				...verdictMetadata,
 				...(blocker ? { delegationBlocker: blocker } : {}),
 				...(recovery ? { delegationRecovery: recovery.decision } : {}),

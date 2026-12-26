@@ -1,3 +1,4 @@
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { ProviderTransition } from "./provider-transitions";
@@ -5,7 +6,12 @@ import type { ProviderTransition } from "./provider-transitions";
 type Denied = Extract<AuthorizeRuntimeInferenceResponse, { allowed: false }>;
 
 export type ProviderKeyAdmission =
-	| { kind: "none"; transitions?: ProviderTransition[] }
+	| {
+			kind: "none";
+			transitions?: ProviderTransition[];
+			/** Set when the call moved from an own key to Tedix credits. */
+			ownKeyFallback?: OwnKeyFallback;
+	  }
 	| { kind: "denied"; response: Denied; transitions?: ProviderTransition[] }
 	| ({
 			kind: "key";

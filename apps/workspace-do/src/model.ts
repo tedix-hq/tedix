@@ -9,6 +9,7 @@ import {
 	localModelConfig,
 	localModelRef,
 } from "@tedix/api-contract/schemas/local-model";
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { VendorKeyProvider } from "@tedix/api-contract/schemas/provider-execution";
 import type { InferenceAdmissionPort, WorkspaceModelCall } from "./admission";
 import { azureDeploymentOf, createAzureGatewayModel } from "./model-azure";
@@ -32,6 +33,8 @@ export interface ModelPort {
 	 * replaces a refused fetch with its own connection error, so the loop asks.
 	 */
 	admissionRefusal?(): string | null;
+	/** Set once a call moved from the organization's own key to Tedix credits. */
+	ownKeyFallback?(): OwnKeyFallback | null;
 	stream(
 		context: Context,
 		options?: { signal?: AbortSignal; maxTokens?: number },

@@ -14,6 +14,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"message.read",
 	"message.returned",
 	"turn.model",
+	"turn.own_key_fallback",
 	"turn.usage",
 	"assistant.delta",
 	"assistant.done",

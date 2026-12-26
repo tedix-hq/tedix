@@ -9514,6 +9514,24 @@ describe("a message sent while the agent works", () => {
 		},
 	);
 
+	test("a turn that moved to Tedix credits says so once, however many calls it makes", async () => {
+		const { ws, toolScript, send } = workspaceChat(midTurnScope);
+		await toolScript("export default async () => 1", "Answer.");
+		const turn = await send("Use a key at its limit");
+		await ws.awaitTurn(midTurnScope, turn.turnId, 20_000);
+		const ledger = await events(ws, turn.conversationId);
+		expect(ofType(ledger, "turn.own_key_fallback")).toEqual([
+			expect.objectContaining({
+				turnId: turn.turnId,
+				fallback: {
+					kind: "key",
+					name: "Azure OpenAI",
+					reason: "spend_limit_reached",
+				},
+			}),
+		]);
+	});
+
 	test("only the sender changes a queued message, and the next model call uses the updated order and text", async () => {
 		const ws = workspace(midTurnScope);
 		const callsBefore = (await ws.readModelCalls(midTurnScope)).length;

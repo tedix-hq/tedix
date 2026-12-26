@@ -7,6 +7,7 @@
  * with the actual cost. A call that never reached the provider, or that the
  * provider refused, releases its hold at once.
  */
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import {
@@ -55,6 +56,8 @@ export interface WorkspaceModelCall {
 	tediId?: string | null;
 	/** Sign-in subject of the member who sent the turn; their member cap applies. */
 	userId?: string | null;
+	/** Called before a call that moved from an own key to Tedix credits is sent. */
+	onOwnKeyFallback?(fallback: OwnKeyFallback): void;
 }
 
 /** Gateway work id for workspace chat calls, which belong to no Work Item. */
@@ -459,6 +462,8 @@ export async function admittedProviderFetch(input: {
 			ownKey: Boolean(decision.providerKeyId),
 		});
 	}
+	if (decision.ownKeyFallback)
+		input.call.onOwnKeyFallback?.(decision.ownKeyFallback);
 	let response: Response;
 	try {
 		response = await input.send(

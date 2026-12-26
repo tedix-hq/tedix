@@ -1,5 +1,6 @@
 import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
+import { recordOwnKeyFallback } from "../../services/own-key-fallback-event";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	ORG_ID,
@@ -56,6 +57,92 @@ async function transcriptFixture() {
 }
 
 describe("kernel runtime router: transcript", () => {
+	it("marks only the replies whose run moved from an own key to Tedix credits", async () => {
+		const { db, addEvent, read } = await transcriptFixture();
+		const runs = ["at-limit", "failed-call", "own-key-only"];
+		await db.seed(
+			pgTables.kernelRuntimeRuns,
+			runs.map((id) =>
+				normalizeKernelRuntimeRunInsert({
+					id,
+					organizationId: ORG_ID,
+					conversationId,
+					status: "running",
+				}),
+			),
+		);
+		const move = {
+			plane: "organization_kernel" as const,
+			request: {
+				organizationId: ORG_ID,
+				runId: "at-limit",
+				source: "kernel" as const,
+			},
+			ownKeyFallback: {
+				kind: "key" as const,
+				name: "Azure OpenAI",
+				reason: "spend_limit_reached" as const,
+			},
+		};
+		const { db: coreDb } = createContext(db);
+		// Every call of the run moves; another organization's run stays untouched.
+		await recordOwnKeyFallback(coreDb, move);
+		await recordOwnKeyFallback(coreDb, move);
+		await recordOwnKeyFallback(coreDb, {
+			...move,
+			request: {
+				...move.request,
+				organizationId: "org-other",
+				runId: "own-key-only",
+			},
+		});
+		const retry = {
+			operation: "model_fallback",
+			from: "openai/gpt-6",
+			to: "azure-openai/gpt-6-luna",
+			reason: "quota_exhausted",
+			fromPayer: "tenant",
+			ordinal: 1,
+			policyVersion: 1,
+		};
+		await addEvent({
+			id: "moved",
+			kind: "step.retry",
+			runId: "failed-call",
+			payload: { ...retry, toPayer: "tedix" },
+		});
+		await addEvent({
+			id: "stayed",
+			kind: "step.retry",
+			runId: "own-key-only",
+			payload: { ...retry, toPayer: "tenant" },
+		});
+		for (const runId of runs)
+			await addEvent({
+				id: `reply-${runId}`,
+				runId,
+				payload: { role: "assistant", content: "Answer" },
+			});
+
+		const { messages } = await read();
+		expect(
+			Object.fromEntries(
+				messages.map(({ runId, metadata }) => [
+					runId,
+					metadata?.ownKeyFallback,
+				]),
+			),
+		).toEqual({
+			"at-limit": move.ownKeyFallback,
+			"failed-call": {
+				kind: "key",
+				name: "OpenAI",
+				reason: "balance_exhausted",
+			},
+			"own-key-only": undefined,
+		});
+	});
+
 	it("keeps Home messages readable when child status enrichment fails", async () => {
 		const { db, addEvent, finishChild, read } = await transcriptFixture();
 		addEvent({

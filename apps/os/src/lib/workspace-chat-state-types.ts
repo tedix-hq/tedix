@@ -1,3 +1,4 @@
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
@@ -232,6 +233,8 @@ export type ChatTurn = {
 	status: "running" | "retrying" | TurnStatus;
 	/** Tedix credits are off and the sender's own computer answers this turn. */
 	runner?: { machine: string; state: "waiting" | "answering" };
+	/** The reply moved from the organization's own key to Tedix credits. */
+	ownKeyFallback?: OwnKeyFallback;
 	approvalUrl?: string;
 	/** Why the reply stopped; plain text only when `errorKind` is set. */
 	error?: string;

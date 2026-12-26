@@ -107,8 +107,9 @@ Providers**:
 - **Off** (the default, shown as **Own providers only**): the call stops with
   the reason, and Tedix makes no call that is billed to your credits.
 - **On**: the call moves to a model Tedix runs and bills to your credits. The
-  run records the switch, including who paid before (your own provider) and
-  who pays after (Tedix).
+  chat says so under the reply: it names the key or gateway that failed, says
+  why, and links to **Providers**. The run also records who paid before (your
+  own provider) and who pays after (Tedix).
 
 A call that Tedix pays for never moves to your own key or gateway. If Tedix
 credits are off, a failing own key or gateway always stops the call.
@@ -120,6 +121,7 @@ and a key that hides the model comes last. When a key cannot be used, because
 it reached its monthly spend limit or needs testing, the call moves to the
 next key. When no key is left, the choice above applies: the call stops, or
 it moves to Tedix's account for that vendor and is billed to your credits.
+The chat says this under the reply too.
 A call pinned to one key, such as a coding route that names one key, stays
 on that key. Each move is written to the organization's audit log as
 `provider.transition`, with the provider and payer before and after.

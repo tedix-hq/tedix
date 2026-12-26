@@ -1,3 +1,4 @@
+import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
@@ -44,6 +45,7 @@ type ProviderResolution =
 			directVendorKey: boolean;
 			ownKey: Extract<ProviderKeyAdmission, { kind: "key" }> | null;
 			resolvePlatformBedrock: boolean;
+			ownKeyFallback?: OwnKeyFallback;
 	  };
 
 export async function resolveRuntimeInferenceProvider(
@@ -281,5 +283,8 @@ export async function resolveRuntimeInferenceProvider(
 		directVendorKey,
 		ownKey,
 		resolvePlatformBedrock,
+		...(providerKey?.kind === "none" && providerKey.ownKeyFallback
+			? { ownKeyFallback: providerKey.ownKeyFallback }
+			: {}),
 	};
 }

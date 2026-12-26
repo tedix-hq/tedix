@@ -5,6 +5,7 @@ import {
 	ProviderExecutionIdentitySchema,
 } from "./provider-execution";
 import { JsonValueSchema } from "./common";
+import { OwnKeyFallbackSchema } from "./model-fallback";
 import { RuntimeEntitlementSchema } from "./runtime-entitlement-grants";
 
 export const RuntimeEntitlementUsageSourceSchema = z.enum([
@@ -238,6 +239,11 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			 * pays this call. Its usage and monthly spend limit count against it.
 			 */
 			providerKeyId: z.string().min(1).max(80).optional(),
+			/**
+			 * The organization's own key could not run this call, so Tedix credits
+			 * pay for it. The chat tells the person.
+			 */
+			ownKeyFallback: OwnKeyFallbackSchema.optional(),
 			/**
 			 * Service-only extra request headers of the organization's own gateway
 			 * (OpenRouter `X-Title`); resolved from organization secrets, never

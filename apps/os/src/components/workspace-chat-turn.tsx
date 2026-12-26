@@ -11,6 +11,7 @@ import {
 	ImportedChatReply,
 	ImportedPartLink,
 } from "@/components/imported-chat-reply";
+import { OwnKeyFallbackNotice } from "@/components/own-key-fallback-notice";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -414,6 +415,9 @@ export function TurnView({
 							</Button>
 						) : null}
 					</div>
+				) : null}
+				{turn.ownKeyFallback && turn.reply ? (
+					<OwnKeyFallbackNotice fallback={turn.ownKeyFallback} />
 				) : null}
 				<WorkReportHistory reports={repeatedReports.get(turn.turnId)} />
 				{Object.values(turn.workCards ?? {}).map(({ card }) => (
