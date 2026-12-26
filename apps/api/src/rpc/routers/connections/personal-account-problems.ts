@@ -1,4 +1,5 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
+import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { fetchConnectionToken } from "@tedix/auth/connections";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import {
@@ -6,6 +7,7 @@ import {
 	recordPersonalAccountChecks,
 	type PersonalAccountProblem,
 } from "@tedix/db/queries/personal-connection-records";
+import { sleep } from "@tedix/worker-kit/sleep";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
@@ -81,17 +83,46 @@ export async function noteExpiredPersonalAccount(
 }
 
 /**
+ * Starts one run's lookups at least `intervalMs` apart, and starts no more
+ * once the sign-in provider refuses one as too many.
+ */
+export function pacedLookups(intervalMs: number) {
+	let nextAt = 0;
+	const lookups = {
+		started: 0,
+		refused: false,
+		async start<T>(lookup: () => Promise<T>): Promise<T> {
+			const waitMs = nextAt - Date.now();
+			nextAt = Math.max(nextAt, Date.now()) + intervalMs;
+			if (waitMs > 0 && !lookups.refused) await sleep(waitMs);
+			if (lookups.refused) throw new Error("Lookups stopped for this run");
+			lookups.started++;
+			try {
+				return await lookup();
+			} catch (error) {
+				if (error instanceof ConnectionTokenLookupError && error.status === 429)
+					lookups.refused = true;
+				throw error;
+			}
+		},
+	};
+	return lookups;
+}
+
+/**
  * Check one person's accounts outside a page and record the outcome. The
  * sign-in provider cannot list expired sign-ins, so the first check passes
- * `everyProvider`; later ones ask only about the recorded accounts. Saved API
- * keys do not expire and are left to the pages that check them.
+ * every provider as `alsoAsk`, and later ones the providers that gave no
+ * answer. Saved API keys do not expire and are left to the pages that check
+ * them. A person whose check was cut short stays due.
  */
 export async function checkPersonalAccounts(
 	context: BaseContext,
 	userId: string,
-	everyProvider: readonly string[] | undefined,
+	alsoAsk: readonly string[],
 	checkedAt: string,
-): Promise<{ checked: number; failed: number }> {
+	lookups: ReturnType<typeof pacedLookups>,
+): Promise<{ failed: number }> {
 	const client = getDescopeManagement(context.env, true);
 	const instances = await listConnectionInstances(context.db, { userId });
 	const [recorded, problems] = await Promise.all([
@@ -100,11 +131,7 @@ export async function checkPersonalAccounts(
 	]);
 	const instanceIds = new Set(instances.map(({ id }) => id));
 	const unnamed = [
-		...new Set([
-			...(recorded ?? []),
-			...(problems?.keys() ?? []),
-			...(everyProvider ?? []),
-		]),
+		...new Set([...(recorded ?? []), ...(problems?.keys() ?? []), ...alsoAsk]),
 	].filter((entry) => !entry.includes(":") && !instanceIds.has(entry));
 	const named = instances.filter(({ tokenIds }) => tokenIds.length > 0);
 	const results = await runTokenChecks(
@@ -112,19 +139,22 @@ export async function checkPersonalAccounts(
 			...unnamed.map((appId) => ({
 				appId,
 				tokenScope: "user" as const,
-				fetch: () => fetchConnectionToken(client, appId, userId),
+				fetch: () =>
+					lookups.start(() => fetchConnectionToken(client, appId, userId)),
 			})),
 			...named.map(({ id, providerId }) => ({
 				appId: providerId,
 				tokenScope: "user" as const,
 				fetch: () =>
-					fetchNamedConnection(
-						context,
-						{ userId },
-						providerId,
-						id,
-						undefined,
-						"inventory",
+					lookups.start(() =>
+						fetchNamedConnection(
+							context,
+							{ userId },
+							providerId,
+							id,
+							undefined,
+							"inventory",
+						),
 					),
 			})),
 		],
@@ -158,9 +188,13 @@ export async function checkPersonalAccounts(
 		userId,
 		new Map(named.map(({ id }, index) => [id, state(unnamed.length + index)])),
 	);
-	await recordPersonalAccountChecks(context.db, userId, new Map(), checkedAt);
-	return {
-		checked: results.length,
-		failed: results.filter(({ failed }) => failed).length,
-	};
+	if (!lookups.refused)
+		await recordPersonalAccountChecks(context.db, userId, new Map(), {
+			checkedAt,
+			// Without the person's list, a working sign-in is on no record yet.
+			unchecked: unnamed.filter(
+				(_, index) => !recorded || results[index]?.failed,
+			),
+		});
+	return { failed: results.filter(({ failed }) => failed).length };
 }

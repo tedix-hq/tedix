@@ -3,12 +3,20 @@ import { listPeopleDueForAccountCheck } from "@tedix/db/queries/personal-connect
 import { getDescopeManagement } from "../lib/descope-management";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { createContext } from "../rpc/context";
-import { checkPersonalAccounts } from "../rpc/routers/connections/personal-account-problems";
+import {
+	checkPersonalAccounts,
+	pacedLookups,
+} from "../rpc/routers/connections/personal-account-problems";
 import { inferOutboundConnectionType } from "../rpc/routers/connections/url-and-scopes";
 
 const RECHECK_MS = 6 * 60 * 60 * 1_000;
-/** Lookups one run may start; the rest of the people wait for the next run. */
-const LOOKUPS_PER_RUN = 1_000;
+/**
+ * Descope allows 800 token lookups a minute, and people's own requests share
+ * them: https://docs.descope.com/rate-limiting#outbound-apps. This is 300.
+ */
+const LOOKUP_INTERVAL_MS = 200;
+/** After this many lookups, the remaining people wait for the next run. */
+const LOOKUPS_PER_RUN = 400;
 
 /**
  * Pages show expired personal accounts from a record. Using an account updates
@@ -32,8 +40,8 @@ export async function checkPersonalConnections(
 			env,
 		);
 		context.authType = "service-binding";
-		let everyProvider: string[] | undefined;
-		if (people.some(({ checkedBefore }) => !checkedBefore)) {
+		let everyProvider: string[] = [];
+		if (people.some(({ unchecked }) => !unchecked)) {
 			const apps =
 				await client.management.outboundApplication.loadAllApplications();
 			if (!apps.ok || !apps.data)
@@ -47,18 +55,19 @@ export async function checkPersonalConnections(
 				)
 				.map(({ id }) => id);
 		}
-		const counts = { people: 0, checked: 0, failed: 0 };
-		for (const { userId, checkedBefore } of people) {
-			if (counts.checked >= LOOKUPS_PER_RUN) break;
+		const lookups = pacedLookups(LOOKUP_INTERVAL_MS);
+		const counts = { people: 0, failed: 0 };
+		for (const { userId, unchecked } of people) {
+			if (lookups.refused || lookups.started >= LOOKUPS_PER_RUN) break;
 			counts.people++;
 			try {
 				const result = await checkPersonalAccounts(
 					context,
 					userId,
-					checkedBefore ? undefined : everyProvider,
+					unchecked ?? everyProvider,
 					new Date(scheduledTime).toISOString(),
+					lookups,
 				);
-				counts.checked += result.checked;
 				counts.failed += result.failed;
 			} catch (error) {
 				console.error("[connections] A person's accounts were not checked", {
@@ -67,7 +76,13 @@ export async function checkPersonalConnections(
 			}
 		}
 		console.log(
-			JSON.stringify({ event: "personal_connection_checks", ...counts }),
+			JSON.stringify({
+				event: "personal_connection_checks",
+				due: people.length,
+				...counts,
+				checked: lookups.started,
+				refused: lookups.refused,
+			}),
 		);
 	} catch (error) {
 		console.error("[connections] Personal account check stopped", {

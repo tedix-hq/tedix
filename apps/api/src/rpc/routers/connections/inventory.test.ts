@@ -17,7 +17,10 @@ import { apiKeyContext, userContext } from "../../test-context";
 import { readConnectionProviders } from "./provider-read";
 import { getConnectionsOverview } from "./inventory";
 import { foldDefaultAccounts } from "./inventory-accounts";
-import { checkPersonalAccounts } from "./personal-account-problems";
+import {
+	checkPersonalAccounts,
+	pacedLookups,
+} from "./personal-account-problems";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import { readConnectionsOverview } from "./read-connections-overview";
 
@@ -517,7 +520,13 @@ it("records which personal accounts expired, on a page's check and on the hourly
 	mocks.fetchToken.mockClear();
 	mocks.personalRecord.mockResolvedValue(new Set(["present", "org-1:key"]));
 	mocks.problems.mockResolvedValue(new Map([["unused", "expired"]]));
-	await checkPersonalAccounts(context, "user-1", undefined, "2026-01-01");
+	await checkPersonalAccounts(
+		context,
+		"user-1",
+		[],
+		"2026-01-01",
+		pacedLookups(0),
+	);
 	expect(mocks.fetchToken).toHaveBeenCalledTimes(2);
 	expect(mocks.recordChecks.mock.calls.map(([, , checked]) => checked)).toEqual(
 		[outcome, new Map(), new Map()],
@@ -526,12 +535,66 @@ it("records which personal accounts expired, on a page's check and on the hourly
 		context.db,
 		"user-1",
 		new Map(),
-		"2026-01-01",
+		{ checkedAt: "2026-01-01", unchecked: [] },
 	);
 	mocks.recordChecks.mockClear();
 	mocks.fetchToken.mockResolvedValue({ ok: false, code: 500 });
-	await checkPersonalAccounts(context, "user-1", undefined, "2026-01-01");
+	await checkPersonalAccounts(
+		context,
+		"user-1",
+		[],
+		"2026-01-01",
+		pacedLookups(0),
+	);
 	expect(mocks.recordChecks.mock.calls[0]?.[2]).toEqual(new Map());
+	// Whatever gave no answer is asked again, also on a person's first check.
+	expect(mocks.recordChecks.mock.lastCall?.[3]).toEqual({
+		checkedAt: "2026-01-01",
+		unchecked: ["present", "unused"],
+	});
+});
+
+it("spaces the hourly lookups out and stops at the provider's limit", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => void vi.useRealTimers());
+	const context = userContext({ permissions: ["apps:read"] });
+	mocks.personalRecord.mockResolvedValue(new Set());
+	mocks.problems.mockResolvedValue(null);
+	const startedAt = Date.now();
+	const asked: number[] = [];
+	mocks.fetchToken.mockImplementation(async (appId: string) => {
+		asked.push(Date.now() - startedAt);
+		if (appId === "a")
+			return {
+				ok: true,
+				data: { id: "a", accessToken: "x", accessTokenExpiry: "1000" },
+			};
+		return appId === "c"
+			? { ok: false, code: 429, error: { errorCode: "E130429" } }
+			: { ok: false, code: 404 };
+	});
+	const lookups = pacedLookups(200);
+	const check = checkPersonalAccounts(
+		context,
+		"user-1",
+		["a", "b", "c", "d", "e", "f", "g", "h"],
+		"2026-01-01",
+		lookups,
+	);
+	await vi.runAllTimersAsync();
+	expect(await check).toEqual({ failed: 6 });
+	expect(asked).toEqual([0, 200, 400]);
+	expect(lookups).toMatchObject({ started: 3, refused: true });
+	// The answers are kept, and without a completed check the person stays due.
+	expect(mocks.recordChecks).toHaveBeenCalledWith(
+		context.db,
+		"user-1",
+		new Map([
+			["a", "expired"],
+			["b", null],
+		]),
+	);
+	expect(mocks.recordChecks.mock.calls.every((call) => !call[3])).toBe(true);
 });
 
 it("lists shared accounts from the record and keeps it when a check fails", async () => {

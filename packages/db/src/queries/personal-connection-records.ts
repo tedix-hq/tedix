@@ -123,16 +123,17 @@ export async function readPersonalAccountProblems(
 
 /**
  * Save the outcome of a check per account; null means no problem. Leave out an
- * account whose check failed, so it keeps its last known state. `checkedAt`
- * marks a check of all the person's accounts.
+ * account whose check failed, so it keeps its last known state. `complete`
+ * marks a check of all the person's accounts, with the providers that gave no
+ * answer and must be asked again.
  */
 export async function recordPersonalAccountChecks(
 	db: DbQueryClient,
 	userId: string,
 	checked: ReadonlyMap<string, PersonalAccountProblem | null>,
-	checkedAt?: string,
+	complete?: { checkedAt: string; unchecked: readonly string[] },
 ) {
-	if (!checked.size && !checkedAt) return;
+	if (!checked.size && !complete) return;
 	const problems = Object.fromEntries(
 		[...checked].flatMap(([account, problem]) =>
 			problem ? [[account, problem]] : [],
@@ -140,12 +141,12 @@ export async function recordPersonalAccountChecks(
 	);
 	const stored = jsonRead(userConfigs.value, ["accounts"], "json");
 	const next = sql`((${stored}) - ${pgTextArray([...checked.keys()])}::text[]) || ${jsonParameter(problems)}`;
-	const value = sql`${userConfigs.value} || jsonb_build_object('accounts', ${next}) || ${jsonParameter(checkedAt ? { checkedAt } : {})}`;
-	const changed = checkedAt
+	const value = sql`${userConfigs.value} || jsonb_build_object('accounts', ${next}) || ${jsonParameter({ ...complete })}`;
+	const changed = complete
 		? undefined
 		: sql`(${stored}) IS DISTINCT FROM (${next})`;
 	const key = problemsKey(userId);
-	if (!checkedAt && !Object.keys(problems).length) {
+	if (!complete && !Object.keys(problems).length) {
 		// Nothing to report, so a person without a record needs none.
 		await db
 			.update(userConfigs)
@@ -168,7 +169,13 @@ export async function recordPersonalAccountChecks(
 		db,
 		{
 			...key,
-			value: { accounts: problems, ...(checkedAt ? { checkedAt } : {}) },
+			value: {
+				accounts: problems,
+				...(complete && {
+					checkedAt: complete.checkedAt,
+					unchecked: [...complete.unchecked],
+				}),
+			},
 		},
 		value,
 		changed,
@@ -178,15 +185,16 @@ export async function recordPersonalAccountChecks(
 /**
  * Members whose accounts were not all checked since `dueAt`: people never
  * checked first, then the longest ago. Someone already checked who has no
- * account is left out.
+ * account and no unanswered provider is left out. `unchecked` is null for a
+ * person whose providers were never all asked.
  */
 export async function listPeopleDueForAccountCheck(
 	db: DbQueryClient,
 	dueAt: string,
 	limit: number,
-): Promise<{ userId: string; checkedBefore: boolean }[]> {
-	const rows = await db.all<{ userId: string; checkedAt: string | null }>(sql`
-		SELECT person.user_id AS "userId", problems.value ->> 'checkedAt' AS "checkedAt"
+): Promise<{ userId: string; unchecked: string[] | null }[]> {
+	return db.all<{ userId: string; unchecked: string[] | null }>(sql`
+		SELECT person.user_id AS "userId", problems.value -> 'unchecked' AS "unchecked"
 		FROM (
 			SELECT DISTINCT ${organizationMembers.descopeUserId} AS user_id
 			FROM ${organizationMembers}
@@ -196,9 +204,10 @@ export async function listPeopleDueForAccountCheck(
 			AND problems.namespace = ${problemsKey("").namespace} AND problems.key = ${problemsKey("").key}
 		LEFT JOIN user_configs unnamed ON unnamed.user_id = person.user_id
 			AND unnamed.namespace = ${recordKey("").namespace} AND unnamed.key = ${recordKey("").key}
-		WHERE problems.value ->> 'checkedAt' IS NULL
+		WHERE problems.value -> 'unchecked' IS NULL
 			OR (problems.value ->> 'checkedAt' < ${dueAt} AND (
-				problems.value -> 'accounts' <> '{}'::jsonb
+				problems.value -> 'unchecked' <> '[]'::jsonb
+				OR problems.value -> 'accounts' <> '{}'::jsonb
 				OR unnamed.value -> 'entries' <> '[]'::jsonb
 				OR EXISTS (
 					SELECT 1 FROM ${connectionInstances}
@@ -207,11 +216,7 @@ export async function listPeopleDueForAccountCheck(
 						AND ${connectionInstances.tokenIds} <> '[]'::jsonb
 				)
 			))
-		ORDER BY problems.value ->> 'checkedAt' NULLS FIRST, person.user_id
+		ORDER BY problems.value -> 'unchecked' IS NOT NULL, problems.value ->> 'checkedAt' NULLS FIRST, person.user_id
 		LIMIT ${limit}
 	`);
-	return rows.map(({ userId, checkedAt }) => ({
-		userId,
-		checkedBefore: checkedAt !== null,
-	}));
 }

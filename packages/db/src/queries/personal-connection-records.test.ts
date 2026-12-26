@@ -98,22 +98,30 @@ it("keeps each account's last problem until a check or a reconnect clears it", a
 		const due = async (dueAt: string) =>
 			(await listPeopleDueForAccountCheck(db, dueAt, 10)).map((person) => [
 				person.userId,
-				person.checkedBefore,
+				person.unchecked,
 			]);
 		expect(await due("2026-01-02")).toEqual([
-			["user-1", false],
-			["user-2", false],
-			["user-3", false],
+			["user-1", null],
+			["user-2", null],
+			["user-3", null],
 		]);
-		await recordPersonalAccountChecks(db, "user-1", new Map(), "2026-01-01T06");
-		await recordPersonalAccountChecks(db, "user-2", new Map(), "2026-01-01T05");
-		await recordPersonalAccountChecks(db, "user-3", new Map(), "2026-01-01T04");
+		const complete = (userId: string, hour: string, unchecked: string[] = []) =>
+			recordPersonalAccountChecks(db, userId, new Map(), {
+				checkedAt: `2026-01-01T${hour}`,
+				unchecked,
+			});
+		await complete("user-1", "06");
+		await complete("user-2", "05");
+		// A provider that gave no answer is asked again, account or not.
+		await complete("user-3", "04", ["slack"]);
+		expect(await due("2026-01-01T05")).toEqual([["user-3", ["slack"]]]);
+		await complete("user-3", "04");
 		expect(await problems("user-1")).toEqual({ notion: "expired" });
 		await createPersonalConnections(db, "user-2", ["github"]);
 		// user-3 has no account left to check.
 		expect(await due("2026-01-02")).toEqual([
-			["user-2", true],
-			["user-1", true],
+			["user-2", []],
+			["user-1", []],
 		]);
 		expect(await due("2026-01-01T05")).toEqual([]);
 	} finally {
