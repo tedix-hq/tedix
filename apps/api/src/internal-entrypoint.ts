@@ -45,15 +45,6 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		return organizationStorageWriteDeadline(organizationId);
 	}
 
-	/** One part of a page, for the count of saved billing answers in files. */
-	async countBillingFiles(
-		bucket: (typeof import("./services/billing-answer-files").FILE_BUCKETS)[number],
-		keys: string[],
-	) {
-		const { readFilePart } = await import("./services/billing-answer-files");
-		return readFilePart(this.env[bucket] as unknown as R2Bucket, keys);
-	}
-
 	async announceCoreChanges(changes: CoreChange[]): Promise<void> {
 		announceCoreChanges(this.env, changes, (promise) =>
 			this.ctx.waitUntil(promise),

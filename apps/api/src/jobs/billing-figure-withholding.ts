@@ -18,6 +18,7 @@ import {
 	type CensusState,
 	firstCensusState,
 	hasCleaned,
+	nextCensusState,
 	parseCensusState,
 } from "../services/billing-answer-census-state";
 import {
@@ -79,7 +80,7 @@ async function countSavedAnswers(
 	}
 	if (state.finishedAt) {
 		if (!cleaned || (state.closing && !hasCleaned(state))) return;
-		state = firstCensusState(new Date(), true);
+		state = nextCensusState(state, new Date());
 	}
 	const context = createContext(
 		new Request("https://api.internal/billing-answer-census"),

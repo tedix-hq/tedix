@@ -24,6 +24,7 @@ import {
 import {
 	CENSUS_CHECKPOINT,
 	censusRows,
+	FILES_TRACK,
 	parseCensusState,
 } from "./billing-answer-census-state";
 import { countFiles, countGraph, FILE_BUCKETS } from "./billing-answer-files";
@@ -270,7 +271,6 @@ export interface BillingReadsPage {
 
 const LOGS_TRACK = "logs ";
 const STORES_TRACK = "stores ";
-const FILES_TRACK = "files ";
 
 /**
  * Every kind of store there is, each read on its own: the core store, each log
@@ -297,12 +297,14 @@ export async function countBillingReadsPage(
 	track: string,
 	/** Conversations whose events quote an answer. */
 	chats: readonly QuotingChat[],
+	/** Only files saved since are read; an earlier count read the others. */
+	filesSince?: string,
 ): Promise<BillingReadsPage> {
 	const { db } = input.context;
 	if (track.startsWith(STORES_TRACK))
 		return countStoredBillingReads(input, track.slice(STORES_TRACK.length));
 	if (track.startsWith(FILES_TRACK))
-		return countFiles(input, track.slice(FILES_TRACK.length));
+		return countFiles(input, track.slice(FILES_TRACK.length), filesSince);
 	if (track === "sites") return countSites(input);
 	if (track === "graph") return countGraph(input);
 	if (track === "archive") return readArchives(input);

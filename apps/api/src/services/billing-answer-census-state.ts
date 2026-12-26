@@ -24,6 +24,8 @@ const StateSchema = z.object({
 	totals: z.record(z.string(), z.record(z.string(), z.number())),
 	/** `<agent>|<conversation>` of chats whose events quote an answer. */
 	chats: z.array(z.string()),
+	/** Per kind of file store: from when files are read; older ones were. */
+	filesSince: z.record(z.string(), z.string()).default({}),
 });
 export type CensusState = z.infer<typeof StateSchema>;
 
@@ -34,7 +36,32 @@ export const firstCensusState = (now: Date, closing: boolean): CensusState => ({
 	closing,
 	totals: {},
 	chats: [],
+	filesSince: {},
 });
+
+export const FILES_TRACK = "files ";
+
+/**
+ * The count after a finished one. Every file was read then, which takes over
+ * an hour, so only files saved since are read again; the others keep their
+ * numbers, and a file replaced since counts again. A store with a file that could not be read starts over.
+ */
+export function nextCensusState(done: CensusState, now: Date): CensusState {
+	const next = firstCensusState(now, true);
+	const files = Object.entries(done.totals).filter(([key]) =>
+		key.startsWith(FILES_TRACK),
+	);
+	const storeOf = (key: string) => key.split("|")[0]!;
+	const failed = new Set(
+		files.flatMap(([key, { failed }]) => (failed ? [storeOf(key)] : [])),
+	);
+	for (const [key, counts] of files) {
+		if (failed.has(storeOf(key))) continue;
+		next.totals[key] = counts;
+		next.filesSince[storeOf(key)] = done.startedAt;
+	}
+	return next;
+}
 
 export const parseCensusState = (value: string): CensusState =>
 	StateSchema.parse(JSON.parse(value));

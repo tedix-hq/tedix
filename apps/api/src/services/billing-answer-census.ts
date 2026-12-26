@@ -107,6 +107,7 @@ async function readPage(
 					conversationId: chat.slice(at + 1),
 				};
 			}),
+			state.filesSince[name],
 		);
 		state.tracks[name] = {
 			cursor: page.nextCursor,
