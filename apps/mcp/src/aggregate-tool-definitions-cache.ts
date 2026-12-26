@@ -135,10 +135,11 @@ export async function writeToolDefinitionsL2(
 	payload: unknown,
 	resource?: string,
 	ctx?: object,
+	cachedAt = Date.now(),
 ): Promise<void> {
 	try {
 		if (typeof caches === "undefined" || !caches.default) return;
-		const cachedAt = Date.now();
+
 		await runCacheWrite(
 			"tool_definitions_l2_write",
 			() =>

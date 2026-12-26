@@ -1,3 +1,4 @@
+import { foregroundResponseReady } from "./foreground-response";
 import {
 	toInternalResolveResult,
 	type UpstreamAppWithTools,
@@ -176,12 +177,33 @@ export async function loadInternalTools(
 			const resolved = toInternalResolveResult(upstreamSlug, result);
 			rememberInternalTools(cacheKey, resolved);
 			if (result.app) {
-				const write = writeToolDefinitionsL2(
-					cacheKey,
-					result,
-					upstreamSlug,
-					ctx,
-				);
+				// waitUntil alone starts serialization during catalog hydration.
+				// Keep the upstream read time even when the response is slow.
+				const readAt = Date.now();
+				const write = (async () => {
+					// Oversized sources have no L1 copy. Keep warming their durable tier.
+					const foreground =
+						ctx &&
+						internalToolCache.has(cacheKey) &&
+						foregroundResponseReady(ctx);
+					if (foreground) {
+						await foreground;
+						const current = internalToolCache.get(cacheKey);
+						if (
+							current?.result !== resolved ||
+							current.invalidated ||
+							current.expiresAt <= Date.now()
+						)
+							return;
+					}
+					await writeToolDefinitionsL2(
+						cacheKey,
+						result,
+						upstreamSlug,
+						ctx,
+						readAt,
+					);
+				})();
 				ctx?.waitUntil(write);
 			}
 			return resolved;

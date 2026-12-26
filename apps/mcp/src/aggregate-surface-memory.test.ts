@@ -26,7 +26,11 @@ vi.mock("./aggregate-prefetch", () => ({
 	prefetchAggregateEntries: vi.fn(async () => undefined),
 }));
 
-import { internalToolCache } from "./aggregate-internal-tool-cache";
+import {
+	internalToolCache,
+	loadInternalTools,
+	invalidateToolDefinitionsByScope,
+} from "./aggregate-internal-tool-cache";
 import { toInternalResolveResult } from "./aggregate-internal-tool-hydration";
 import { discoverAggregateEntry } from "./aggregate-discover";
 import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
@@ -207,6 +211,29 @@ describe("aggregate snapshot memory", () => {
 	const settleBackground = async () => {
 		while (pending.length) await Promise.all(pending.splice(0));
 	};
+	it("keeps cold definition writes behind the response and drops invalidated rows", async () => {
+		const readAt = Date.now();
+		const fetchSource = async () =>
+			({
+				app: { id: "source", slug: "source", metadata: null },
+				tools: [],
+			}) as never;
+		await deferRefreshUntilResponse(ctx, async () => {
+			await loadInternalTools("old", "source", fetchSource, ctx);
+			invalidateToolDefinitionsByScope();
+			await loadInternalTools("current", "source", fetchSource, ctx);
+			vi.setSystemTime(readAt + 5000);
+			expect(colo.cache.put).not.toHaveBeenCalled();
+			return new Response();
+		});
+		await settleBackground();
+		expect(colo.cache.put).toHaveBeenCalledTimes(1);
+		expect(
+			colo.cache.put.mock.calls[0]?.[1].headers.get(
+				"X-Tedix-Tool-Definitions-Cached-At",
+			),
+		).toBe(String(readAt));
+	});
 	const loadRoot = (entry: AggregateAppEntry = sourceMount) =>
 		aggregateAndPrefixTools([entry], env, new Set(), ctx, "root", activation);
 	const fakeTimeouts = () => {
