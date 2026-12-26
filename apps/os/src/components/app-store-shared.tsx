@@ -24,7 +24,7 @@ export const CATALOG_HEALTH = {
 		icon: XCircle,
 	},
 	requires_auth: {
-		label: "Requires auth",
+		label: "Needs sign-in",
 		variant: "outline" as const,
 		icon: Shield,
 	},

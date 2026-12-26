@@ -12,13 +12,9 @@ import { osQueryKeys } from "@/lib/os-query-options";
 export function CatalogInstallButton({
 	appId,
 	name,
-	disabled,
-	reason,
 }: {
 	appId: string;
 	name: string;
-	disabled: boolean;
-	reason: string;
 }) {
 	const queryClient = useQueryClient();
 	const [reviewOpen, setReviewOpen] = useState(false);
@@ -30,12 +26,10 @@ export function CatalogInstallButton({
 			}),
 		onSuccess: () => {
 			setReviewOpen(false);
-			toast.success(
-				`Installed ${name} for this organization. Review account setup in Installed apps.`,
-			);
+			toast.success(`Added ${name}`);
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, `Could not install ${name}`)),
+			toast.error(errorMessage(error, `Could not add ${name}`)),
 		onSettled: async () => {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.apps() }),
@@ -47,36 +41,30 @@ export function CatalogInstallButton({
 		<>
 			{mutation.isSuccess ? (
 				<Button variant="outline" render={<KumoLink href="/apps" />}>
-					Manage installed apps
+					Open installed apps
 				</Button>
 			) : (
 				<Button
 					size="sm"
 					className="gap-1.5"
-					disabled={disabled || mutation.isPending}
-					title={disabled ? reason : undefined}
+					disabled={mutation.isPending}
 					onClick={() => setReviewOpen(true)}
 				>
 					<DownloadSimple className="size-3.5" />
-					{mutation.isPending
-						? "Installing…"
-						: disabled
-							? "Not installable"
-							: "Review installation"}
+					{mutation.isPending ? "Adding…" : "Add app"}
 				</Button>
 			)}
 			<ConfirmDialog
 				open={reviewOpen}
 				onOpenChange={setReviewOpen}
-				title={`Install ${name} for this organization?`}
-				description="This adds the app for your organization. After installing, connect the accounts it needs and choose who can use its tools. Set up any automations separately."
-				confirmLabel="Install for organization"
-				pendingLabel="Installing…"
+				title={`Add ${name} for your organization?`}
+				description="You can connect the account it should use next."
+				confirmLabel="Add app"
+				pendingLabel="Adding…"
 				isPending={mutation.isPending}
-				confirmDisabled={disabled}
 				error={
 					mutation.isError
-						? errorMessage(mutation.error, `Could not install ${name}`)
+						? errorMessage(mutation.error, `Could not add ${name}`)
 						: undefined
 				}
 				onConfirm={() => mutation.mutate()}

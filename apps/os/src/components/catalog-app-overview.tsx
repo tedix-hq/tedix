@@ -3,6 +3,11 @@ import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps"
 import { CatalogQualityPanel } from "@/components/catalog-quality-panel";
 import { Button } from "@/components/kumo/button";
 import { Card } from "@/components/kumo/card";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Link as KumoLink } from "@/components/kumo/link";
 import {
 	Collection,
@@ -39,6 +44,12 @@ export function CatalogAppOverview({ app }: { app: CatalogAppDetail }) {
 			) : null}
 			<CatalogAppLinks app={app} />
 			<CatalogQualityPanel catalogAppId={app.id} />
+			<Collapsible>
+				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<CatalogAppFacts app={app} />
+				</CollapsibleDefaultContent>
+			</Collapsible>
 		</>
 	);
 }
@@ -62,7 +73,7 @@ function CatalogAboutSection({ content }: { content: string }) {
 	);
 }
 
-export function CatalogAppFacts({ app }: { app: CatalogAppDetail }) {
+function CatalogAppFacts({ app }: { app: CatalogAppDetail }) {
 	return (
 		<DetailFacts>
 			<DetailFact label="Status">{app.status ?? "—"}</DetailFact>

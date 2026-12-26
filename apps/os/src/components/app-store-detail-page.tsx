@@ -1,4 +1,3 @@
-import { Code } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
 import { useState } from "react";
@@ -9,13 +8,13 @@ import {
 } from "@/components/app-store-detail-states";
 import { CatalogHealthBadge } from "@/components/app-store-shared";
 import { CatalogInstallButton } from "@/components/catalog-install-button";
-import {
-	CatalogAppFacts,
-	CatalogAppOverview,
-} from "@/components/catalog-app-overview";
+import { CatalogAppOverview } from "@/components/catalog-app-overview";
 import { CatalogToolList } from "@/components/catalog-tool-list";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	PageSection,
 	SectionDescription,
@@ -38,6 +37,7 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 
 function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 	const [tab, setTab] = useState("overview");
+	const { installable } = app.installability;
 	const tools = app.tools ?? [];
 	const showTools = tools.length > 0 && tab === "tools";
 	return (
@@ -54,7 +54,13 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 			}
 			title={app.name}
 			description={app.description}
-			status={<CatalogHealthBadge status={app.healthStatus ?? null} />}
+			status={
+				!installable ? (
+					<Badge variant="outline">Not available yet</Badge>
+				) : app.healthStatus && app.healthStatus !== "unknown" ? (
+					<CatalogHealthBadge status={app.healthStatus} />
+				) : null
+			}
 			meta={
 				<>
 					{app.developer ? (
@@ -64,14 +70,6 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 						<li>
 							<Badge variant="secondary">
 								{catalogCategoryLabel(app.category)}
-							</Badge>
-						</li>
-					) : null}
-					{app.connectorType === "MCP" ? (
-						<li>
-							<Badge variant="outline" className="gap-1">
-								<Code className="size-3" />
-								MCP
 							</Badge>
 						</li>
 					) : null}
@@ -98,12 +96,9 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				</>
 			}
 			actions={
-				<CatalogInstallButton
-					appId={app.id}
-					name={app.name}
-					disabled={!app.installability.installable}
-					reason={app.installability.reason}
-				/>
+				installable ? (
+					<CatalogInstallButton appId={app.id} name={app.name} />
+				) : null
 			}
 			menu={
 				<DropdownMenuItem
@@ -130,8 +125,25 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 					/>
 				) : null
 			}
-			summary={<CatalogAppFacts app={app} />}
 		>
+			{installable ? null : (
+				<Alert
+					action={
+						<Button
+							size="sm"
+							variant="outline"
+							render={<OsRouterLink to="/explore/apps" />}
+						>
+							See apps you can add
+						</Button>
+					}
+				>
+					<AlertTitle>{`You can't add ${app.name} yet`}</AlertTitle>
+					<AlertDescription>
+						Tedix lists this app but can't connect to it so far.
+					</AlertDescription>
+				</Alert>
+			)}
 			{showTools ? (
 				<PageSection>
 					<SectionHeader>
