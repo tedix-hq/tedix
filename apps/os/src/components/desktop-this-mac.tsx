@@ -207,7 +207,7 @@ export function ThisMacBody({
 				</p>
 				{state.taskNotificationMode && api.taskNotifications ? (
 					<SettingsRow
-						description="Choose when to get alerts. While you’re using Tedix, requests appear in the app."
+						description="Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, allow Tedix in System Settings > Notifications."
 						title="Task notifications"
 					>
 						<KumoSelect
