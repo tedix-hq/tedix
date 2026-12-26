@@ -2463,6 +2463,20 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect((await stored())[0]).toEqual([paragraph(text)]);
+		// Text shared in the live room may already hold what was saved since, so
+		// a merge could store a colleague's lines twice.
+		await expect(
+			c.org1.outputs.patch({
+				outputId: output.id,
+				baseRevision: 2,
+				patch: rewrite("The launch is on Friday and the owner is Eve."),
+				liveSeq: 7,
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { currentRevision: 3 },
+		});
+		expect((await stored())[0]).toEqual([paragraph(text)]);
 	});
 
 	it("refuses a base that does not exist, a patch that does not fit and content the schema rejects", async () => {

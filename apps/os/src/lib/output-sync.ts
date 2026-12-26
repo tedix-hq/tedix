@@ -126,6 +126,11 @@ export function createOutputSync<
 			 * its own; the editor's own saves are grouped and thinned later.
 			 */
 			explicit = false,
+			/**
+			 * The live room state `content` is. The server then refuses to merge
+			 * it with a newer revision, whose text it may already hold.
+			 */
+			liveSeq?: number,
 		): Promise<Saved> {
 			if (!known) remember(await readFull());
 			// `forget()` may run while this save awaits the server, so work from
@@ -152,6 +157,7 @@ export function createOutputSync<
 				baseRevision: basis,
 				patch,
 				...(explicit ? { explicit: true } : {}),
+				...(liveSeq === undefined ? {} : { liveSeq }),
 			});
 			const stored = answer.catchUp
 				? applyOutputPatch(content, answer.catchUp, projections)

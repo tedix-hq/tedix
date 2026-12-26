@@ -73,6 +73,7 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 			baseRevision: input.baseRevision,
 			patch: input.patch,
 			autosave: input.autosave,
+			liveSeq: input.liveSeq,
 			note: input.note,
 			expectedWorkspaceId: input.expectedWorkspaceId,
 			creator: resolveCreator(context),

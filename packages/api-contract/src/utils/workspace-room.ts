@@ -32,4 +32,9 @@ export interface WorkspaceOutputRevisionNotice {
 	outputId: string;
 	revisionId: string;
 	revision: number;
+	/**
+	 * Set when a tab saved the room's own copy of the file: the room's change
+	 * number (`seq`) that revision contains. Absent for every other save.
+	 */
+	liveSeq?: number;
 }

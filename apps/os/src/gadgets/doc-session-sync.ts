@@ -37,9 +37,12 @@ const SAVE_IDLE_MS = 220,
 	SAVE_RETRY_MAX_MS = 10_000,
 	SAVE_QUIET_RETRIES = 8;
 
+/** How long a save waits for the room: to join it, or to share the last words typed. */
+const LIVE_WAIT_MS = 1000;
+
 export function createDocSessionSync({
 	session,
-	content: { snapshot, check, show, normalized },
+	content: { snapshot, withText, check, show, normalized },
 	commands,
 	presence,
 	bridge,
@@ -83,7 +86,11 @@ export function createDocSessionSync({
 		busy = false,
 		tries = 0,
 		failedWhy = "",
-		since = 0;
+		since = 0,
+		// The page is being hidden or closed: there may be no later save.
+		leaving = false,
+		// A revision merged in on screen that this room has not confirmed yet.
+		absorbing: { live: typeof presence.live } | undefined;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined,
 		draftTimer: typeof saveTimer;
 
@@ -179,24 +186,55 @@ export function createDocSessionSync({
 			latest.revision.content,
 			normalized,
 		);
+		const live = presence.live!;
 		const id = revisionId(latest);
-		if (id) presence.live!.seedNewIds(id);
+		if (id) live.seedNewIds(id);
 		session.loaded = latest;
 		basis = latest.revision.revision;
 		session.draft = content;
-		show(check(content));
+		const next = check(content);
+		show(next);
 		showAppearance();
-		presence.live!.changed();
-		if (id)
-			presence.live!.whenSettled(() =>
+		// The room may hold text no one has saved yet.
+		session.dirty ||= !next.eq(check(latest.revision.content));
+		// Until the room has the merged text, its copy lacks what this revision
+		// added, and saving that copy would take it out again.
+		const merged = { live };
+		absorbing = merged;
+		live.whenShared(() => {
+			if (absorbing === merged) absorbing = undefined;
+			if (id)
 				presence.stamp({
 					revision: latest.revision.revision,
 					revisionId: id,
-					seq: presence.live?.seq ?? 0,
-				}),
-			);
+					seq: live.confirmed.seq,
+				});
+		});
 		if (session.dirty) schedule();
 		mark();
+	}
+	/**
+	 * Take note of a saved copy of what the room already shows. Its text is
+	 * on screen or was changed since; only the parts the room does not carry,
+	 * such as the typeface, can be news.
+	 */
+	function followRoom(latest: Saved) {
+		const { richText, blocks } = session.draft!;
+		const beside = (content: DocumentContent) => ({
+			...content,
+			richText,
+			blocks,
+		});
+		session.draft = reconcileDocContent(
+			beside(session.loaded!.revision.content),
+			session.draft!,
+			beside(latest.revision.content),
+			(content) => content,
+		);
+		session.loaded = latest;
+		basis = latest.revision.revision;
+		showAppearance();
+		if (session.dirty) schedule();
 	}
 	/**
 	 * Bring a newer saved copy into the editor. Changes to different parts
@@ -289,13 +327,13 @@ export function createDocSessionSync({
 			if (session.destroyed) return false;
 			const live = presence.connected;
 			if (live) {
-				if (latest.revision.revision <= session.loaded.revision.revision)
-					return false;
-				// A save of what the room already shows: only the copy later saves
-				// compare against moves.
-				if (latest.revision.revision <= live.revision) {
-					session.loaded = latest;
-					basis = latest.revision.revision;
+				const { revision } = latest.revision;
+				if (revision <= session.loaded.revision.revision) return false;
+				const outside = await live.bringsIn(revision);
+				if (session.destroyed) return false;
+				if (presence.connected !== live) return refresh(prefer);
+				if (!outside) {
+					followRoom(latest);
 					return true;
 				}
 				const base =
@@ -415,25 +453,45 @@ export function createDocSessionSync({
 	}
 	async function write(asked: boolean, again = true): Promise<void> {
 		clearTimeout(saveTimer);
-		if (
+		const last = leaving;
+		leaving = false;
+		const nothingToSave = () =>
 			!session.loaded ||
 			!session.editor ||
 			!session.dirty ||
 			!editable ||
 			!session.available ||
-			session.destroyed
-		)
-			return;
-		const sent = session.editor.state.doc,
-			sentDraft = session.draft,
-			content = snapshot();
-		const connected = presence.connected;
-		const liveSeq = connected?.settled ? connected.seq : null;
+			session.destroyed;
+		if (nothingToSave()) return;
+		// Joining brings unsaved text into the room; saving it on its own
+		// meanwhile would bring it in a second time.
+		await presence.joined(LIVE_WAIT_MS);
+		const live = presence.connected;
+		if (live && asked) await live.share(LIVE_WAIT_MS);
+		if (nothingToSave()) return;
+		const room = live?.confirmed;
+		if (live && room) {
+			// The stored file is ahead of this tab's view of the room: saving
+			// now would take the newer text out again.
+			if (room.seq < live.savedSeq || (absorbing?.live === live && !last)) {
+				since = Date.now();
+				schedule();
+				return;
+			}
+			basis = session.loaded!.revision.revision;
+		}
+		const sentDraft = session.draft;
+		// Shared text is saved as the room has it. The last words typed follow
+		// with the next save, or go out as they are when there may not be one.
+		const { content, doc: sent } =
+			room && !last
+				? withText(room.nodes)
+				: { content: snapshot(), doc: session.editor!.state.doc };
 		busy = true;
 		mark();
 		try {
 			const value = parseSavedDocument(
-				await outputSync.save(content, basis, read, asked),
+				await outputSync.save(content, basis, read, asked, room?.seq),
 				workspaceId,
 				session.loaded,
 			);
@@ -449,16 +507,16 @@ export function createDocSessionSync({
 			session.loaded = same
 				? value
 				: { ...value, revision: { revision: basis, content } };
-			session.dirty = session.editor.state.doc !== sent || draftChanged;
+			session.dirty = !session.editor!.state.doc.eq(sent) || draftChanged;
 			const savedId = revisionId(value);
-			const live = presence.connected;
-			if (live) {
-				live.revision = Math.max(live.revision, basis);
-				if (same && savedId && liveSeq !== null)
+			if (live && room) {
+				live.stamped({ revision: basis, savedSeq: room.seq });
+				// The server tells the room as well; this covers a lost notice.
+				if (savedId)
 					presence.stamp({
 						revision: basis,
 						revisionId: savedId,
-						seq: liveSeq,
+						seq: room.seq,
 					});
 			}
 			// The saved copy also holds someone else's changes: show them.
@@ -480,6 +538,7 @@ export function createDocSessionSync({
 			// A save refused because someone else saved first: bring theirs in.
 			if (await refresh().catch(() => false)) {
 				if (again && session.dirty) await write(asked, false);
+				else if (session.dirty) schedule();
 				return;
 			}
 			// A refusal that would repeat has no "Try again"; the next change does.
@@ -525,6 +584,8 @@ export function createDocSessionSync({
 			(event.type === "pagehide" || document.visibilityState === "hidden")
 		) {
 			retain();
+			leaving = true;
+			void presence.live?.flush();
 			void save(false);
 		}
 	};

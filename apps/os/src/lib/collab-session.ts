@@ -618,6 +618,7 @@ export class CollabSession implements OtEditSession {
 			case "app":
 			case "live.changes":
 			case "live.stamp":
+			case "live.outside":
 			case "live.closed":
 				this.handlers.onLive?.(frame);
 				return;

@@ -213,7 +213,13 @@ export async function createOsOutput(
 
 export async function createOsOutputRevision(
 	db: Parameters<typeof writes.createOsOutputRevision>[0],
-	params: Parameters<typeof writes.createOsOutputRevision>[1],
+	{
+		liveSeq,
+		...params
+	}: Parameters<typeof writes.createOsOutputRevision>[1] & {
+		/** The live room state this revision holds, for the room's notice. */
+		liveSeq?: number;
+	},
 	bucket: OutputStorageBucket = env.R2_BUCKET,
 	previous?: OsOutputRevisionRow,
 	timing?: {
@@ -255,6 +261,7 @@ export async function createOsOutputRevision(
 				outputId: output.id,
 				revisionId: result.revision.id,
 				revision: result.revision.revision,
+				...(liveSeq === undefined ? {} : { liveSeq }),
 			},
 		);
 		if (timing?.waitUntil) timing.waitUntil(notice);

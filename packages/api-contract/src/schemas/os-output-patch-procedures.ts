@@ -53,6 +53,14 @@ export const patchOutputInput = outputIdInput.extend({
 		.describe(
 			"True when an editor saves by itself shortly after an edit, rather than because someone asked. Such revisions carry a fixed note, are grouped into one activity and audit entry per burst of editing, and are thinned out of history later (one kept per ten minutes after the first hour). Leave it out for a save a person or an agent means as a version.",
 		),
+	liveSeq: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe(
+			"Sent by an editor that shares the file live through the workspace room: the room's change number this content includes. Such content may already hold other people's saved text, so the save is refused as a conflict, never merged, when baseRevision is no longer current. Leave it out otherwise.",
+		),
 	expectedWorkspaceId: z
 		.uuid()
 		.optional()

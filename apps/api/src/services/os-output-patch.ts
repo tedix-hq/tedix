@@ -80,6 +80,8 @@ export interface OsOutputPatchSave {
 	baseRevision: number;
 	patch: OsOutputContentPatch;
 	autosave?: boolean;
+	/** The live room state this content is, when it was edited in a room. */
+	liveSeq?: number;
 	note?: string | null;
 	expectedWorkspaceId?: string;
 	creator: { kind: OsCreatedByKind; id: string };
@@ -117,6 +119,10 @@ export async function saveOsOutputPatch(
 		const theirs = editableStoredContent(current);
 		let base = theirs;
 		if (input.baseRevision < current.revision) {
+			// Text shared live is already in the content of everyone in the room,
+			// so a merge here would add a colleague's saved lines a second time.
+			// The tab learns from the room what that revision holds and saves again.
+			if (input.liveSeq !== undefined) throw conflict(current.revision);
 			// A merge never moves content out from behind a stricter access
 			// check, and never builds on a revision this caller cannot read.
 			if (current.accessEnvelope !== accessEnvelope)
@@ -180,6 +186,7 @@ export async function saveOsOutputPatch(
 			...producer,
 			accessEnvelope,
 			expectedRevision: current.revision,
+			liveSeq: input.liveSeq,
 		});
 		if (result.ok) {
 			const advanced = await getOsOutput(db, {

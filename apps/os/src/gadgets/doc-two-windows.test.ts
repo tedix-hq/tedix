@@ -1,0 +1,366 @@
+import { blocksFromRichText as storedBlocks } from "@tedix/api-contract/utils/os-document";
+import {
+	applyOutputPatch,
+	diffOutputContent,
+	type OutputPatch,
+} from "@tedix/api-contract/utils/output-patch";
+import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
+import { WORKSPACE_ROOM_OUTPUT_REVISION_PATH } from "@tedix/api-contract/utils/workspace-room";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { CollabRoomState, CollabSocket } from "@/collab/collab-access";
+import {
+	type CollabClientFrame,
+	type CollabServerFrame,
+	encodeFrame,
+	parseServerFrame,
+} from "@/collab/protocol";
+import { CollabRoom } from "@/collab/room";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { mountDocClient } from "./doc-client";
+import type { DocClientBridge } from "./doc-client-types";
+
+type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
+const workspaceId = "11111111-1111-4111-8111-111111111111";
+const outputId = "22222222-2222-4222-8222-222222222222";
+const output = { id: outputId, title: "Plan", workspaceId, kind: "document" };
+const projections = { documentBlocks: storedBlocks };
+const revisionId = (revision: number) =>
+	`00000000-0000-4000-8000-${String(revision).padStart(12, "0")}`;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const lines = (content: DocumentContent) =>
+	content.richText!.content.map((node) =>
+		(node.content ?? []).map((part) => part.text).join(""),
+	);
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+	for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+/** One stored file and its live room, with the delays a network adds. */
+function workspace() {
+	const paragraph = (text: string) => ({
+		type: "paragraph",
+		content: [{ type: "text", text }],
+	});
+	const richText = {
+		type: "doc" as const,
+		content: [paragraph("Heading"), paragraph("Intro")],
+	};
+	const revisions: DocumentContent[] = [
+		{
+			kind: "document",
+			richText,
+			blocks: storedBlocks(richText as never),
+		} as DocumentContent,
+	];
+	const read = (revision: number) => structuredClone(revisions[revision - 1]!);
+	const sockets: CollabSocket[] = [];
+	const values = new Map<string, unknown>();
+	const room = new CollabRoom(
+		{
+			storage: {
+				get: async <T>(key: string) => values.get(key) as T | undefined,
+				list: async <T>({ prefix }: { prefix: string }) =>
+					new Map([...values].filter(([key]) => key.startsWith(prefix))) as Map<
+						string,
+						T
+					>,
+				put: async (key, value) => void values.set(key, structuredClone(value)),
+				delete: async (key) => void values.delete(key),
+			},
+			acceptWebSocket: () => {},
+			getWebSockets: () => sockets,
+		} satisfies CollabRoomState,
+		{
+			API_SERVICE: {
+				fetch: async () => Response.json({ roles: { member: "build" } }),
+			},
+		} as never,
+	);
+	const lag = { up: 5, down: 5, commit: 10, notice: 10 };
+
+	async function notify(revision: number, liveSeq?: number) {
+		await wait(lag.notice);
+		await room.fetch(
+			new Request(
+				`https://room.internal${WORKSPACE_ROOM_OUTPUT_REVISION_PATH}`,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						outputId,
+						revisionId: revisionId(revision),
+						revision,
+						...(liveSeq === undefined ? {} : { liveSeq }),
+					}),
+				},
+			),
+		);
+	}
+	/** Save as `saveOsOutputPatch` does. */
+	async function patch(input: {
+		baseRevision: number;
+		patch: OutputPatch;
+		liveSeq?: number;
+	}) {
+		await wait(lag.commit);
+		const current = revisions.length;
+		if (input.liveSeq !== undefined && input.baseRevision !== current)
+			throw Object.assign(new Error("A newer revision has been saved"), {
+				code: "revision_conflict",
+			});
+		const base = read(input.baseRevision);
+		const mine = applyOutputPatch(base, input.patch, projections);
+		let next: OsOutputContent = mine;
+		if (input.baseRevision < current) {
+			const merged = mergeOutputContent(base, mine, read(current), projections);
+			if (!merged.ok)
+				throw Object.assign(new Error("Both changed it"), {
+					code: "revision_conflict",
+				});
+			next = merged.content;
+		}
+		revisions.push(next as DocumentContent);
+		const revision = revisions.length;
+		await notify(revision, input.liveSeq);
+		return {
+			output,
+			revision: { id: revisionId(revision), revision },
+			mergedWith: null,
+			catchUp: diffOutputContent(mine, next),
+		};
+	}
+
+	async function open(slot: string) {
+		const pending = new Map<number, (frame: CollabServerFrame) => void>();
+		let nextId = 1;
+		const post = (method: string, params: unknown) =>
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: window.parent,
+					data: { jsonrpc: "2.0", method, params },
+				}),
+			);
+		let attachment: unknown = {
+			peerId: sockets.length + 1,
+			identity: {
+				displayName: slot,
+				key: "member",
+				kind: "human",
+				role: "member",
+				verified: true,
+			},
+			access: { workspaceId, userId: "member", role: "build" },
+		};
+		const socket: CollabSocket = {
+			send(data) {
+				const frame = parseServerFrame(data as string);
+				if (!frame) return;
+				setTimeout(() => {
+					if ("id" in frame && typeof frame.id === "number")
+						return pending.get(frame.id)?.(frame);
+					if (frame.t === "output")
+						post("tedix/outputs-changed", {
+							outputs: [{ slot, outputId, revision: frame.revision }],
+						});
+					else if (frame.t.startsWith("live."))
+						post("tedix/output-live", { ...frame, slot });
+				}, lag.down);
+			},
+			close() {},
+			serializeAttachment: (value) => void (attachment = value),
+			deserializeAttachment: () => attachment,
+		};
+		sockets.push(socket);
+		let sending: Promise<unknown> = Promise.resolve();
+		const send = (frame: CollabClientFrame) =>
+			(sending = sending
+				.then(() => wait(lag.up))
+				.then(() => room.webSocketMessage(socket, encodeFrame(frame))));
+		const bridge = {
+			call: async (method: string, args?: unknown) => {
+				const input = args as Record<string, unknown>;
+				if (method === "context")
+					return {
+						workspaceId,
+						role: "owner",
+						gadget: { revision: 3 },
+						settings: { slot },
+						grants: [
+							{
+								slot,
+								operations: ["outputs.read", "outputs.write", "outputs.patch"],
+							},
+						],
+					};
+				if (method.startsWith("app.draft.")) return null;
+				if (method === "outputs.patch") return patch(input as never);
+				if (method === "outputs.live") {
+					const { action, slot: _slot, ...rest } = input;
+					const id = nextId++;
+					const frame = {
+						t: `live.${action}`,
+						id,
+						outputId,
+						...rest,
+					};
+					if (action === "stamp" || action === "leave")
+						return void send(frame as never);
+					const answer = new Promise<CollabServerFrame>((resolve) =>
+						pending.set(id, resolve),
+					);
+					void send(frame as never);
+					const reply = await answer;
+					if (reply.t === "live.state") return reply.view;
+					if (reply.t === "live.result")
+						return { seq: reply.seq, results: reply.results };
+					throw new Error("refused");
+				}
+				await wait(lag.commit);
+				const current = revisions.length;
+				if (method === "outputs.changes")
+					return {
+						output,
+						revision: {
+							id: revisionId(current),
+							revision: current,
+							createdByKind: "user",
+						},
+						patch: diffOutputContent(
+							read(input.sinceRevision as number),
+							read(current),
+						),
+					};
+				if (method === "outputs.readRevision") {
+					const revision = Number(input.revision ?? current);
+					return {
+						output,
+						revision: {
+							id: revisionId(revision),
+							revision,
+							content: read(revision),
+						},
+					};
+				}
+				throw new Error(`Unexpected bridge call: ${method}`);
+			},
+		} as DocClientBridge;
+		const root = document.createElement("div");
+		document.body.append(root);
+		const mounted = await mountDocClient(root, bridge);
+		cleanups.push(() => {
+			mounted.destroy();
+			root.remove();
+		});
+		const editor = mounted.editor!;
+		return {
+			mounted,
+			editor,
+			get lines() {
+				return lines({ richText: editor.getJSON() } as never);
+			},
+			/** Type a new last line a few letters at a time. */
+			async typeLine(text: string, pause: number) {
+				editor.commands.insertContentAt(editor.state.doc.content.size, {
+					type: "paragraph",
+				});
+				editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+				for (const part of text.match(/.{1,3}/g)!) {
+					editor.commands.insertContent(part);
+					await wait(pause);
+				}
+			},
+		};
+	}
+	/** An agent adds a line at the end, without the room. */
+	async function agent(text: string) {
+		for (;;) {
+			const base = revisions.length;
+			const from = read(base);
+			const richText = {
+				...from.richText!,
+				content: [...from.richText!.content, paragraph(text)],
+			};
+			await wait(5);
+			if (revisions.length !== base) continue;
+			revisions.push({
+				...from,
+				richText,
+				blocks: storedBlocks(richText as never),
+			} as DocumentContent);
+			await notify(revisions.length);
+			return;
+		}
+	}
+	return { lag, agent, open, stored: () => lines(revisions.at(-1)!) };
+}
+
+async function until(done: () => boolean, ms = 10_000) {
+	const end = Date.now() + ms;
+	while (!done()) {
+		if (Date.now() > end) return;
+		await wait(5);
+	}
+}
+
+/**
+ * Two windows type three lines each. The second starts a line as soon as it
+ * shows the first letters of the other's, while that one is still being typed
+ * and saved. Delays differ from file to file but not from run to run.
+ */
+async function typeTogether(round: number, agent: boolean) {
+	let seed = round * 7919 + 1;
+	const some = (n: number) => {
+		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+		return (seed >> 8) % n;
+	};
+	const file = workspace();
+	const a = await file.open(`left ${round}`);
+	const b = await file.open(`right ${round}`);
+	await wait(60);
+	Object.assign(file.lag, {
+		up: 2 + some(30),
+		down: 2 + some(30),
+		commit: 5 + some(250),
+		notice: 5 + some(80),
+	});
+	const typed = ["Heading", "Intro"];
+	for (let step = 0; step < 3; step++) {
+		const [first, second, third] = ["alpha", "bravo", "agent"].map(
+			(who) => `${who} ${step} line`,
+		) as [string, string, string];
+		typed.push(first, second, ...(agent ? [third] : []));
+		const others = [
+			a.typeLine(first, 5 + some(80)),
+			agent && wait(some(400)).then(() => file.agent(third)),
+		];
+		const seen = first.slice(0, 3 + some(10));
+		await until(() => b.lines.some((line) => line.startsWith(seen)));
+		await b.typeLine(second, 5 + some(60));
+		await Promise.all(others);
+	}
+	const copies = () =>
+		[a.lines, b.lines, file.stored()].map((copy) => copy.sort());
+	typed.sort();
+	await until(() =>
+		copies().every((copy) => JSON.stringify(copy) === JSON.stringify(typed)),
+	);
+	// Doubled lines can also arrive with a late save.
+	await wait(400);
+	expect(copies()).toEqual([typed, typed, typed]);
+}
+
+describe("two windows typing in one document", () => {
+	it.each([
+		["", false],
+		[" while an agent saves too", true],
+	])(
+		"keeps every overlapping line once in both windows and in the file%s",
+		async (_, agent) => {
+			await Promise.all(
+				Array.from({ length: 10 }, (_, round) => typeTogether(round, agent)),
+			);
+		},
+		30_000,
+	);
+});

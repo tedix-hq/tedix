@@ -80,7 +80,9 @@ export async function patchOutput(
 		!isRecord(args) ||
 		typeof args.slot !== "string" ||
 		!Number.isInteger(args.baseRevision) ||
-		Number(args.baseRevision) < 1
+		Number(args.baseRevision) < 1 ||
+		(args.liveSeq !== undefined &&
+			(!Number.isSafeInteger(args.liveSeq) || Number(args.liveSeq) < 0))
 	)
 		return { ok: false, error: "bad_arguments" };
 	if (outputPayloadTooLarge(args.patch))
@@ -113,6 +115,7 @@ export async function patchOutput(
 			baseRevision: Number(args.baseRevision),
 			patch: patch.data,
 			explicit: args.explicit === true,
+			...(args.liveSeq === undefined ? {} : { liveSeq: Number(args.liveSeq) }),
 		});
 	} catch (error) {
 		if (

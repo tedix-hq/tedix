@@ -94,3 +94,63 @@ export function send(ws: CollabSocket, frame: CollabServerFrame): void {
 		// Same: a dying socket is the close handler's problem, not this path's.
 	}
 }
+
+/** The sockets following a file. */
+function followers(room: CollabRoomContext, outputId: string): CollabSocket[] {
+	return room.state.getWebSockets().filter((ws) => {
+		const { identity, live } = readAttachment(ws);
+		return !!identity && !!live?.includes(outputId);
+	});
+}
+
+/** Only sockets following the file hear about it. */
+export function broadcastLive(
+	room: CollabRoomContext,
+	outputId: string,
+	frame: CollabServerFrame,
+	exclude?: CollabSocket,
+): void {
+	const payload = encodeFrame(frame);
+	for (const ws of followers(room, outputId)) {
+		if (ws === exclude) continue;
+		try {
+			ws.send(payload);
+		} catch {
+			// A dying socket; its close handler cleans up.
+		}
+	}
+}
+
+/** Say that `revision` was saved without the room, asking one editor to bring it in. */
+export function announceOutside(
+	room: CollabRoomContext,
+	outputId: string,
+	revision: number,
+): void {
+	const all = followers(room, outputId);
+	const chosen = all.find((ws) => readAttachment(ws).access?.role === "build");
+	for (const ws of all)
+		send(ws, {
+			t: "live.outside",
+			outputId,
+			revision,
+			yours: ws === chosen,
+		});
+}
+
+/** Record that `revision` holds the room's copy up to `seq`, and tell its followers. */
+export async function stampLive(
+	room: CollabRoomContext,
+	outputId: string,
+	saved: { revision: number; revisionId: string; seq: number },
+): Promise<void> {
+	const doc = await room.live.stamp(outputId, saved);
+	if (doc)
+		broadcastLive(room, outputId, {
+			t: "live.stamp",
+			outputId,
+			revision: doc.revision,
+			revisionId: doc.revisionId,
+			savedSeq: doc.savedSeq,
+		});
+}

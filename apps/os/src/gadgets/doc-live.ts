@@ -16,6 +16,7 @@ import type {
 } from "@tedix/api-contract/utils/live-document-types";
 import { mergeRichTextBlock } from "@tedix/api-contract/utils/output-merge";
 import {
+	LIVE_MAX_BATCH,
 	type LiveBlockOp,
 	newOpId,
 	submittedBlocks,
@@ -26,14 +27,23 @@ import type { LiveTransport } from "./doc-live-transport";
 export interface LiveEditor {
 	/** The document's top-level blocks as they are on screen now. */
 	read(): LiveNode[];
-	/** Show these blocks, changing only what differs, without undo or focus. */
-	write(nodes: LiveNode[]): void;
+	/**
+	 * Show these blocks, changing only what differs, without undo or focus.
+	 * `origins` names, for each block, the shown block it was (-1 when new), so
+	 * the caret stays in its own line when lines are added around it.
+	 */
+	write(nodes: LiveNode[], origins?: number[]): void;
 	/** An input method is composing text: the screen must not change under it. */
 	composing(): boolean;
 }
 
 /** How long after a keystroke its block is sent. */
 const LIVE_FLUSH_MS = 60;
+/**
+ * How long to wait for word of a newer revision. The room hears of a save
+ * right after it is stored, so only a lost notice or a stuck tab takes this long.
+ */
+const LIVE_NOTICE_MS = 2000;
 
 /**
  * The document editor's side of live editing
@@ -62,6 +72,12 @@ export class LiveDocSync {
 	#again = false;
 	#idSeed: string | null = null;
 	#afterFlush: (() => void)[] = [];
+	#afterShare: (() => void)[] = [];
+	#confirmed: { seq: number; nodes: LiveNode[] } = { seq: 0, nodes: [] };
+	/** The newest revision saved without the room, and the newest this tab was asked to bring in. */
+	#outside = 0;
+	#asked = 0;
+	#listening = new Set<() => void>();
 	seq = 0;
 	savedSeq = 0;
 	/** The newest saved revision the room's copy is known to include. */
@@ -82,6 +98,16 @@ export class LiveDocSync {
 
 	get recoveries(): LiveRecovery[] {
 		return this.#recoveries;
+	}
+
+	/**
+	 * The room's copy as of change `seq`, exactly: no text of this tab the room
+	 * has not answered for, and no change of someone else's left out. Saving
+	 * this, and not the screen, is what lets a saved revision name the room
+	 * state it holds.
+	 */
+	get confirmed(): { seq: number; nodes: LiveNode[] } {
+		return this.#confirmed;
 	}
 
 	/** Whether every change on screen has reached the room. */
@@ -191,6 +217,7 @@ export class LiveDocSync {
 	stop(): void {
 		this.active = false;
 		clearTimeout(this.#timer);
+		this.#heard();
 	}
 
 	/** The person changed the document. */
@@ -200,10 +227,65 @@ export class LiveDocSync {
 		this.#timer = setTimeout(() => void this.flush(), LIVE_FLUSH_MS);
 	}
 
-	/** Run `work` once everything on screen has reached the room. */
-	whenSettled(work: () => void): void {
-		if (this.settled) work();
-		else this.#afterFlush.push(work);
+	/** Run `work` once the room has confirmed what is on screen now. */
+	whenShared(work: () => void): void {
+		if (this.settled) return work();
+		this.#afterShare.push(work);
+		this.changed();
+	}
+
+	/** Send what is on screen and wait for the room's answer, at most `ms`. */
+	async share(ms: number): Promise<void> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([
+			new Promise<void>((resolve) => {
+				this.whenShared(resolve);
+				void this.flush();
+			}),
+			new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, ms);
+			}),
+		]);
+		clearTimeout(timer);
+	}
+
+	/**
+	 * Wait until it is known how a newer saved `revision` reaches this tab.
+	 * Merging it any earlier can add text the room already shows. Resolves to
+	 * whether this tab has to merge it: not when the revision is a save of the
+	 * room's own copy, or when another tab was asked to bring it in and did.
+	 */
+	async bringsIn(revision: number): Promise<boolean> {
+		await this.#until(
+			() => this.revision >= revision || this.#outside >= revision,
+			LIVE_NOTICE_MS,
+		);
+		if (this.revision < revision && this.#asked < this.#outside)
+			await this.#until(
+				() => this.revision >= revision || this.#asked >= this.#outside,
+				LIVE_NOTICE_MS,
+			);
+		return this.revision < revision;
+	}
+
+	#until(known: () => boolean, ms: number): Promise<void> {
+		return new Promise((resolve) => {
+			const done = () => {
+				clearTimeout(timer);
+				this.#listening.delete(check);
+				resolve();
+			};
+			const check = () => {
+				if (known() || !this.active) done();
+			};
+			const timer = setTimeout(done, ms);
+			this.#listening.add(check);
+			check();
+		});
+	}
+
+	#heard(): void {
+		for (const check of this.#listening) check();
 	}
 
 	/**
@@ -241,7 +323,11 @@ export class LiveDocSync {
 
 	#settle(): void {
 		if (!this.settled) return;
-		for (const work of this.#afterFlush.splice(0)) work();
+		for (const work of [
+			...this.#afterShare.splice(0),
+			...this.#afterFlush.splice(0),
+		])
+			work();
 	}
 
 	/** Other people's changes, as the room broadcast them. */
@@ -257,12 +343,24 @@ export class LiveDocSync {
 		this.#deferred.push(...theirs);
 		this.seq = Math.max(this.seq, frame.seq);
 		this.#applyDeferred();
+		this.#confirm();
 	}
 
 	/** Someone saved the room's copy. */
 	stamped(frame: { revision: number; savedSeq: number }): void {
 		this.revision = Math.max(this.revision, frame.revision);
 		this.savedSeq = Math.max(this.savedSeq, frame.savedSeq);
+		// Every change up to there was sent before this frame.
+		this.seq = Math.max(this.seq, frame.savedSeq);
+		this.#confirm();
+		this.#heard();
+	}
+
+	/** Someone saved the file without the room, such as an agent. */
+	outside(frame: { revision: number; yours: boolean }): void {
+		this.#outside = Math.max(this.#outside, frame.revision);
+		if (frame.yours) this.#asked = Math.max(this.#asked, frame.revision);
+		this.#heard();
 	}
 
 	/** Composition ended: changes held back while it ran can be shown. */
@@ -333,7 +431,17 @@ export class LiveDocSync {
 		this.seq = Math.max(this.seq, view.seq);
 		this.savedSeq = Math.max(this.savedSeq, view.savedSeq);
 		this.revision = Math.max(this.revision, view.revision);
+		this.#heard();
+		this.#confirm();
 		this.#setRecoveries(view.recoveries);
+	}
+
+	#confirm(): void {
+		if (this.#sending || this.#deferred.length > 0) return;
+		this.#confirmed = {
+			seq: this.seq,
+			nodes: this.#order.flatMap((id) => this.#known.get(id)?.node ?? []),
+		};
 	}
 
 	#setRecoveries(recoveries: LiveRecovery[]): void {
@@ -358,6 +466,9 @@ export class LiveDocSync {
 
 	async #send(ops: LiveOp[]): Promise<void> {
 		this.#sending = ops;
+		// A full batch may leave some of the screen for the next one.
+		const shared =
+			ops.length < LIVE_MAX_BATCH ? this.#afterShare.splice(0) : [];
 		this.#extra = this.#extra.filter((op) => !ops.includes(op));
 		for (const op of ops) {
 			this.#mine.add(op.opId);
@@ -367,7 +478,13 @@ export class LiveDocSync {
 			if (op.kind === "put" || op.kind === "delete")
 				this.#inflight.set(op.blockId, op);
 		}
-		const answer = await this.transport.ops(ops);
+		let answer: Awaited<ReturnType<LiveTransport["ops"]>>;
+		try {
+			answer = await this.transport.ops(ops);
+		} catch (error) {
+			this.#afterShare.unshift(...shared);
+			throw error;
+		}
 		this.#sending = null;
 		this.#idSeed = null;
 		this.seq = Math.max(this.seq, answer.seq);
@@ -420,10 +537,12 @@ export class LiveDocSync {
 				next[at] = merged.ok ? merged.node : result.block.node;
 			}
 		}
-		if (!sameList(next, shown)) this.#write(next);
+		if (!sameList(next, shown)) this.#write(next, nextIds, ids);
 		next = [];
 		nextIds = [];
 		this.#applyDeferred();
+		this.#confirm();
+		for (const work of shared) work();
 	}
 
 	#record(result: LiveOpResult): void {
@@ -448,8 +567,12 @@ export class LiveDocSync {
 		}
 	}
 
-	#write(nodes: LiveNode[]): void {
-		this.editor.write(nodes);
+	#write(nodes: LiveNode[], ids: string[], shownIds: string[]): void {
+		const at = new Map(shownIds.map((id, index) => [id, index]));
+		this.editor.write(
+			nodes,
+			ids.map((id) => at.get(id) ?? -1),
+		);
 	}
 
 	/** Put deferred remote changes on screen where nothing holds them back. */
@@ -486,14 +609,6 @@ export class LiveDocSync {
 				continue;
 			}
 			if (!known) {
-				const anchor =
-					change.after === null ? -1 : nextIds.indexOf(change.after);
-				const position =
-					change.after === null ? 0 : anchor < 0 ? next.length : anchor + 1;
-				if (at < 0) {
-					next.splice(position, 0, change.block.node);
-					nextIds.splice(position, 0, id);
-				}
 				const orderAt =
 					change.after === null ? 0 : this.#order.indexOf(change.after) + 1;
 				this.#order.splice(
@@ -502,6 +617,16 @@ export class LiveDocSync {
 					id,
 				);
 				this.#known.set(id, change.block);
+				if (at < 0) {
+					// Place it as the room will: a new line of this tab that is on
+					// its way there lands before it when both follow the same block.
+					const order = this.#submitted().map((block) => block.id);
+					let before = order.indexOf(id) - 1;
+					while (before >= 0 && !nextIds.includes(order[before]!)) before--;
+					const position = before < 0 ? 0 : nextIds.indexOf(order[before]!) + 1;
+					next.splice(position, 0, change.block.node);
+					nextIds.splice(position, 0, id);
+				}
 				moved = true;
 				continue;
 			}
@@ -531,8 +656,9 @@ export class LiveDocSync {
 			moved = true;
 		}
 		this.#deferred = waiting;
+		this.#confirm();
 		if (moved && !sameList(next, shown)) {
-			this.#write(next);
+			this.#write(next, nextIds, ids);
 			this.hooks.onRemote?.();
 		}
 		if (this.#extra.length > 0) this.changed();

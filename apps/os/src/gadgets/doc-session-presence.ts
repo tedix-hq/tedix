@@ -57,23 +57,54 @@ export function createDocSessionPresence({
 		starting: Promise<void> | undefined;
 
 	const transport = createDocLiveTransport(bridge, slot);
-	/** Put other people's blocks on screen, each changed only where it differs. */
-	function showBlocks(nodes: LiveNode[]) {
+	/**
+	 * Put other people's blocks on screen, each changed only where it differs.
+	 * Blocks are added and removed whole: comparing the text across blocks
+	 * could leave the caret in a neighbouring line that starts the same way.
+	 */
+	function showBlocks(nodes: LiveNode[], origins?: number[]) {
 		const next = check({
 			...session.draft!,
 			richText: { type: "doc", content: nodes } as OsRichTextDocument,
 		});
 		const { state, view } = session.editor!;
 		const before = state.doc;
-		if (before.childCount !== next.childCount) return show(next);
+		const from =
+			origins ??
+			(before.childCount === next.childCount ? nodes.map((_, i) => i) : []);
+		const kept = from.filter((index) => index >= 0);
+		if (
+			next.childCount !== from.length ||
+			kept.length === 0 ||
+			kept.some((index, i) => i > 0 && index <= kept[i - 1]!)
+		)
+			return show(next);
+		const starts: number[] = [];
+		before.forEach((_, offset) => void starts.push(offset));
 		let tr = state.tr;
 		// From the end, so earlier positions stay valid.
-		for (let index = before.childCount - 1; index >= 0; index--) {
-			const a = before.child(index);
+		let end = before.content.size;
+		let old = before.childCount - 1;
+		const removeAfter = (index: number) => {
+			for (; old > index; old--) {
+				end = starts[old]!;
+				tr = tr.delete(end, end + before.child(old).nodeSize);
+			}
+		};
+		for (let index = next.childCount - 1; index >= 0; index--) {
 			const b = next.child(index);
+			const source = from[index]!;
+			if (source < 0) {
+				// Blocks removed at this spot go once their neighbour is reached.
+				tr = tr.insert(end, b);
+				continue;
+			}
+			removeAfter(source);
+			const a = before.child(source);
+			const pos = starts[source]!;
+			end = pos;
+			old = source - 1;
 			if (a.eq(b)) continue;
-			let pos = 0;
-			for (let i = 0; i < index; i++) pos += before.child(i).nodeSize;
 			if (a.type !== b.type || !a.sameMarkup(b)) {
 				tr = tr.replaceWith(pos, pos + a.nodeSize, b);
 				continue;
@@ -88,6 +119,7 @@ export function createDocSessionPresence({
 			}
 			tr = tr.replace(pos + 1 + start, pos + 1 + endA, b.slice(start, endB));
 		}
+		removeAfter(-1);
 		if (!tr.docChanged) return;
 		view.dispatch(
 			tr.setMeta("addToHistory", false).setMeta("preventUpdate", true),
@@ -114,6 +146,7 @@ export function createDocSessionPresence({
 		if (!editable || !session.loaded || !session.editor || session.destroyed)
 			return;
 		const opened = session.loaded;
+		let failed = false;
 		const sync = new LiveDocSync(
 			{
 				read: () =>
@@ -137,7 +170,7 @@ export function createDocSessionPresence({
 					}, LIVE_UNSAVED_MS);
 				},
 				onFailure: () => {
-					liveDown = true;
+					failed = liveDown = true;
 				},
 			},
 		);
@@ -167,7 +200,7 @@ export function createDocSessionPresence({
 			);
 			if (session.destroyed) return sync.stop();
 			live = sync;
-			liveDown = false;
+			liveDown = failed;
 		} catch {
 			// No room: saving and change notices carry on as before.
 			sync.stop();
@@ -230,6 +263,8 @@ export function createDocSessionPresence({
 			live.receive(params as Parameters<LiveDocSync["receive"]>[0]);
 		else if (params.t === "live.stamp")
 			live.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
+		else if (params.t === "live.outside")
+			live.outside(params as Parameters<LiveDocSync["outside"]>[0]);
 		else if (params.t === "live.closed") {
 			// Access to follow this file changed: stop sharing; saving decides the rest.
 			clearTimeout(liveTimer);
@@ -246,6 +281,18 @@ export function createDocSessionPresence({
 		},
 		get connected() {
 			return liveDown ? undefined : live;
+		},
+		/** Wait, at most `ms`, for a join in progress to finish. */
+		async joined(ms: number) {
+			if (!starting) return;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			await Promise.race([
+				starting,
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, ms);
+				}),
+			]);
+			clearTimeout(timer);
 		},
 		startLive,
 		stamp: transport.stamp,

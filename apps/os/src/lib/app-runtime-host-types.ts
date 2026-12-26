@@ -73,6 +73,8 @@ export interface AppRuntimeHostDeps {
 		patch: OsOutputContentPatch;
 		/** Someone asked for this save; otherwise the app saved by itself. */
 		explicit: boolean;
+		/** The live room state this content is; such a save is never merged. */
+		liveSeq?: number;
 	}) => Promise<unknown>;
 	/**
 	 * Live editing of the bound Output through the workspace room: join,

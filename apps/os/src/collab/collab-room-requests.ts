@@ -1,4 +1,9 @@
-import { broadcast, type CollabRoomContext } from "./collab-room-presence";
+import {
+	broadcast,
+	announceOutside,
+	type CollabRoomContext,
+	stampLive,
+} from "./collab-room-presence";
 import { parseCollabVerifiedIdentity } from "./presence";
 import {
 	isOversizedMessage,
@@ -15,9 +20,16 @@ export function outputRevisionRequest(
 	room: CollabRoomContext,
 	request: Request,
 ): Promise<Response> {
-	return noticeRequest(room, request, (body) => {
+	return noticeRequest(room, request, async (body) => {
 		const notice = parseOutputRevisionNotice(body);
-		return notice && { t: "output", ...notice };
+		if (!notice) return null;
+		const { liveSeq, ...saved } = notice;
+		// First what the revision means for the room's live copy, then the
+		// notice that makes tabs fetch it: they need the first to place it.
+		if (liveSeq !== undefined)
+			await stampLive(room, notice.outputId, { ...saved, seq: liveSeq });
+		else announceOutside(room, notice.outputId, notice.revision);
+		return { t: "output", ...saved };
 	});
 }
 
@@ -26,7 +38,7 @@ export function appStateRequest(
 	room: CollabRoomContext,
 	request: Request,
 ): Promise<Response> {
-	return noticeRequest(room, request, (body) => {
+	return noticeRequest(room, request, async (body) => {
 		const notice = parseAppStateNotice(body);
 		return notice && { t: "app", ...notice };
 	});
@@ -35,7 +47,7 @@ export function appStateRequest(
 async function noticeRequest(
 	room: CollabRoomContext,
 	request: Request,
-	toFrame: (body: unknown) => CollabServerFrame | null,
+	toFrame: (body: unknown) => Promise<CollabServerFrame | null>,
 ): Promise<Response> {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
 	if (Number(request.headers.get("Content-Length")) > MAX_NOTICE_BYTES)
@@ -49,7 +61,7 @@ async function noticeRequest(
 	} catch {
 		return new Response(null, { status: 400 });
 	}
-	const frame = toFrame(body);
+	const frame = await toFrame(body);
 	if (!frame) return new Response(null, { status: 400 });
 	broadcast(room, frame);
 	return new Response(null, { status: 204 });

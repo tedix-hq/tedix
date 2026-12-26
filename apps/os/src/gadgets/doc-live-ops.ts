@@ -10,6 +10,9 @@ import type {
 	LiveOp,
 } from "@tedix/api-contract/utils/live-document-types";
 
+/** The most ops one request carries. */
+export const LIVE_MAX_BATCH = 64;
+
 export type LiveBlockOp = Extract<LiveOp, { kind: "put" | "delete" }>;
 
 /** The room's copy with this tab's in-flight ops applied. */
@@ -84,7 +87,7 @@ export function unsentBlockOps(
 				blockId: id,
 				base: known.get(id)!.version,
 			});
-	return ops.slice(0, 64);
+	return ops.slice(0, LIVE_MAX_BATCH);
 }
 
 export function newOpId(): string {

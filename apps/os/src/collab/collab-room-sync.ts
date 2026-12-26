@@ -6,9 +6,7 @@ import { createLogger } from "@tedix/worker-kit/logger";
 import {
 	type CollabClientFrame,
 	type CollabLiveClientFrame,
-	type CollabServerFrame,
 	contentToFiles,
-	encodeFrame,
 } from "./protocol";
 import type { CollabVerifiedIdentity } from "./presence";
 import {
@@ -19,8 +17,10 @@ import {
 import { outputRole } from "./collab-room-auth";
 import {
 	broadcast,
+	broadcastLive,
 	type CollabRoomContext,
 	send,
+	stampLive,
 } from "./collab-room-presence";
 import { LiveDocumentTooLargeError } from "./live-documents";
 
@@ -260,15 +260,7 @@ export async function liveFrame(
 		room.liveEditors.set(key, Date.now());
 	}
 	if (frame.t === "live.stamp") {
-		const doc = await room.live.stamp(frame.outputId, frame);
-		if (doc)
-			broadcastLive(room, frame.outputId, {
-				t: "live.stamp",
-				outputId: frame.outputId,
-				revision: doc.revision,
-				revisionId: doc.revisionId,
-				savedSeq: doc.savedSeq,
-			});
+		await stampLive(room, frame.outputId, frame);
 		return;
 	}
 	const applied = await room.live.apply(
@@ -301,24 +293,4 @@ export async function liveFrame(
 			},
 			applied.recoveries ? undefined : ws,
 		);
-}
-
-/** Only sockets following the file hear about it. */
-function broadcastLive(
-	room: CollabRoomContext,
-	outputId: string,
-	frame: CollabServerFrame,
-	exclude?: CollabSocket,
-): void {
-	const payload = encodeFrame(frame);
-	for (const ws of room.state.getWebSockets()) {
-		if (ws === exclude) continue;
-		const attachment = readAttachment(ws);
-		if (!attachment.identity || !attachment.live?.includes(outputId)) continue;
-		try {
-			ws.send(payload);
-		} catch {
-			// A dying socket; its close handler cleans up.
-		}
-	}
 }

@@ -178,6 +178,9 @@ export type CollabLiveClientFrame =
  * - `live.changes` tells the other subscribed sockets which blocks changed;
  *   `recoveries`, when present, is the file's full list of kept edits.
  * - `live.stamp` tells every subscribed socket a save covered the room's copy.
+ * - `live.outside` says `revision` was saved from outside the room, so the
+ *   room's copy does not hold it yet. One tab is asked (`yours`) to bring it
+ *   into the room; when several did, the same lines would arrive twice.
  * - `live.closed` says this socket may no longer follow the file.
  */
 export type CollabLiveServerFrame =
@@ -203,6 +206,7 @@ export type CollabLiveServerFrame =
 			revisionId: string | null;
 			savedSeq: number;
 	  }
+	| { t: "live.outside"; outputId: string; revision: number; yours: boolean }
 	| { t: "live.closed"; outputId: string; message: string };
 
 /**
@@ -597,6 +601,17 @@ function parseLiveServerFrame(
 						savedSeq,
 					};
 		}
+		case "live.outside": {
+			const revision = requestId(input.revision);
+			return revision === null
+				? null
+				: {
+						t: "live.outside",
+						outputId,
+						revision,
+						yours: input.yours === true,
+					};
+		}
 		case "live.closed":
 			return typeof input.message === "string"
 				? { t: "live.closed", outputId, message: input.message }
@@ -622,11 +637,15 @@ export function parseOutputRevisionNotice(
 		typeof value.revisionId === "string" &&
 		id.test(value.revisionId) &&
 		Number.isSafeInteger(value.revision) &&
-		Number(value.revision) > 0
+		Number(value.revision) > 0 &&
+		(value.liveSeq === undefined || requestId(value.liveSeq) !== null)
 		? {
 				outputId: value.outputId,
 				revisionId: value.revisionId,
 				revision: Number(value.revision),
+				...(value.liveSeq === undefined
+					? {}
+					: { liveSeq: Number(value.liveSeq) }),
 			}
 		: null;
 }

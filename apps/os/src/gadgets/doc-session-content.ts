@@ -17,7 +17,23 @@ export function createDocSessionContent(
 	/** The document as it is on screen, in the shape a save sends. */
 	function snapshot(): DocumentContent {
 		const richText = getEditor()!.getJSON() as OsRichTextDocument;
-		return { ...getDraft()!, richText, blocks: blocksFromRichText(richText) };
+		return withBlocks({ ...getDraft()!, richText });
+	}
+	const withBlocks = (content: DocumentContent): DocumentContent => ({
+		...content,
+		blocks: blocksFromRichText(content.richText!),
+	});
+	/** The document with these blocks as its text: as a save sends it, and as shown. */
+	function withText(nodes: OsRichTextNode[]): {
+		content: DocumentContent;
+		doc: DocNode;
+	} {
+		const doc = getEditor()!.schema.nodeFromJSON({
+			type: "doc",
+			content: nodes.length ? nodes : [{ type: "paragraph" }],
+		});
+		const richText = doc.toJSON() as OsRichTextDocument;
+		return { content: withBlocks({ ...getDraft()!, richText }), doc };
 	}
 	/** Check that this editor can show and keep everything in a document. */
 	function check(content: DocumentContent): DocNode {
@@ -112,5 +128,5 @@ export function createDocSessionContent(
 		return { ...value, richText: check(value).toJSON() as OsRichTextDocument };
 	}
 
-	return { snapshot, check, show, normalized };
+	return { snapshot, withText, check, show, normalized };
 }
