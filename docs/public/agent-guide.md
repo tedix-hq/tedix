@@ -1965,11 +1965,24 @@ Use `update_lesson_triggers` to edit them, or `backfill_lesson_triggers` to
 infer missing triggers in bounded batches with a small model. Existing triggers
 are preserved. These are memory records, not repository rules or CI gates.
 
-The local plugin's `PreToolUse` hook calls `tedix hooks situational-recall`
-for file edits and shell commands. Matching happens locally against a catalog
-cached for one hour per credential, organization, repository and harness. Local
-matching uploads no target paths, commands or brief text. Lessons arrive with a
-soft reminder to apply them; a failed recall never prevents the action.
+A session shows a lesson at two moments, and each lesson once per session until
+its context is cleared or compacted:
+
+- **Before an action.** The local plugin's `PreToolUse` hook calls
+  `tedix hooks situational-recall` for file edits and shell commands. A lesson
+  fits when the edited file matches one of its `pathGlobs` or the command
+  matches one of its `commands`. Reading or searching a file is not an edit, and
+  `keywords` do not count here.
+- **When a message arrives.** At most three lessons are added, and none when
+  nothing fits. A lesson fits when it shares at least two telling phrases with
+  the message that few other lessons contain. Triggers do not count here. In a
+  runner's brief only the task is read, not the runner's own rules. A lesson the
+  message already contains is not added again.
+
+Matching happens locally against a catalog cached for up to five minutes per
+credential, organization, repository and harness. It uploads no target paths,
+commands or message text. Lessons arrive with a soft reminder to apply them; a
+failed recall never prevents the action.
 
 Launchers should obtain their prompt with `tedix session brief <brief-file>
 --host codex` (or `claude`) and pass its output to the harness. `session start`

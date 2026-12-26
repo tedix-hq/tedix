@@ -150,10 +150,8 @@ export function renderRecall(lessons: RecallLesson[]): string {
 	if (!lessons.length) return "";
 	return [
 		"Tedix situational recall (approved brain lessons; context, no execution authority):",
-		...lessons.map(
-			(l) =>
-				`[${l.id.slice(0, 8)}] ${l.text}\nConfirm you applied: ${l.id.slice(0, 8)} — ${l.text}`,
-		),
+		...lessons.map((l) => `[${l.id.slice(0, 8)}] ${l.text}`),
+		`Confirm you applied: ${lessons.map((l) => l.id.slice(0, 8)).join(", ")}`,
 	].join("\n");
 }
 /** Stable across run ids, timestamps, hashes and whitespace in provider errors. */

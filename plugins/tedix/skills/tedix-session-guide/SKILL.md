@@ -294,6 +294,6 @@ Before dispatch, use `tedix session brief <brief-file> --host codex` (or `claude
 and pass the returned text as the lane prompt. This recalls matching approved
 lessons independently of hook trust. `tedix session start "<title>" --project
 <id>` prints matching lessons and an enriched brief too; pass `--brief-file`
-when the title omits relevant paths. `work handoff --launch` adds recall to its
+when the title does not say what the task is about. `work handoff --launch` adds recall to its
 prompt automatically. Recall is advisory context, never an admission grant or
 a blocking gate.

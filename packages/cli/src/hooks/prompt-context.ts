@@ -39,9 +39,11 @@ import { fileGatewayCooldown } from "../gateway-cooldown";
 import { harnessOf } from "./agent-status-session";
 import { readCache, readRecallCache, writeCache } from "./context-cache";
 import {
+	claimLessons,
 	contextHash,
 	deliveryHashes,
 	readDelivery,
+	readShownLessons,
 	writeDelivery,
 	type ContextDelivery,
 } from "./context-delivery";
@@ -302,10 +304,11 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 					prompt: typeof event.prompt === "string" ? event.prompt : undefined,
 					workTitle: data.work?.item?.title,
 					sessionId: session,
-					shownIds: previous.shownLessons,
+					shownIds: session ? readShownLessons(env, session) : [],
 					budgetBytes: LESSON_BYTES,
 				},
 			);
+			if (session) claimLessons(env, session, selection.carriedLessonIds);
 			data.lessons = {
 				...data.lessons,
 				lessons: selection.lessons,
@@ -408,14 +411,11 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 				const receipt = { ...previous };
 				for (const name of ["preferences", "staleRequests"] as const)
 					if (delivered[name] && hashes[name]) receipt[name] = hashes[name];
-				if (delivered.shownLessons && selection)
-					receipt.shownLessons = [
-						...(previous.shownLessons ?? []),
-						...selection.selectedLessonIds,
-					];
+				if (delivered.lessons && selection)
+					claimLessons(env, session, selection.selectedLessonIds);
 				writeDelivery(env, session, scope, receipt);
 				if (
-					(delivered.shownLessons || selection?.holdout) &&
+					(delivered.lessons || selection?.holdout) &&
 					selection?.selectedLessonIds.length
 				) {
 					try {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CACHE_TTLS_MS } from "./context-cache";
-import { recallForSituation } from "./situational-recall";
+import { recallForSituation, runSituationalRecall } from "./situational-recall";
 import type { HookDeps } from "./hook-io";
 const org = "11111111-1111-4111-8111-111111111111";
 
@@ -52,7 +52,7 @@ it("isolates recall catalogs by owner, organization, gateway, repository and har
 	};
 	try {
 		const recall = (harness = "codex") =>
-			recallForSituation(deps, {}, { harness });
+			recallForSituation(deps, { paths: [] }, { harness });
 		const expectFreshRead = async (harness?: string) => {
 			requests = 0;
 			await recall(harness);
@@ -80,6 +80,77 @@ it("isolates recall catalogs by owner, organization, gateway, repository and har
 		await expectFreshRead();
 		await recall();
 		expect(requests).toBe(1);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+it("shows a lesson once per chat, and only for the action it is about", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "recall-once-"));
+	const gateway = "https://one.invalid/mcp";
+	const run = async (tool_input: object, agent_id?: string) => {
+		const lines: string[] = [];
+		await runSituationalRecall({
+			cwd: dir,
+			env: { TEDIX_CONFIG_DIR: dir },
+			stdin: JSON.stringify({
+				session_id: org,
+				agent_id,
+				tool_name: "command" in tool_input ? "Bash" : "Edit",
+				tool_input,
+			}),
+			write: (line) => lines.push(line),
+			read: async (args) =>
+				args[0] === "setup"
+					? {
+							status: "bound",
+							root: dir,
+							workspace: "example",
+							org: "one",
+							mcpUrl: gateway,
+						}
+					: args.includes("auth")
+						? {
+								workspace: "example",
+								wouldUse: "stored-login",
+								mcpUrl: gateway,
+								storedLogin: { org: "one", loginId: "owner" },
+							}
+						: {
+								organizationId: org,
+								matched: 1,
+								truncated: false,
+								lessons: [
+									{
+										id: "aaaaaaaa-1111-4111-8111-111111111111",
+										shortId: "aaaaaaaa",
+										text: "Write guides plainly.",
+										scope: { repo: "general", harness: "general", topic: "x" },
+										updatedAt: null,
+										triggers: {
+											pathGlobs: ["docs/**"],
+											commands: ["docs:check"],
+											keywords: ["docs"],
+										},
+									},
+								],
+							},
+		});
+		return lines.length;
+	};
+	try {
+		// Searching or reading the guides is not writing one.
+		expect(await run({ command: "node x.js docs/a.md > docs.txt" })).toBe(0);
+		// Two calls side by side show it once between them.
+		expect(
+			await Promise.all([
+				run({ file_path: join(dir, "docs/a.md") }),
+				run({ command: "bun run docs:check" }),
+			]).then(([a, b]) => a + b),
+		).toBe(1);
+		expect(await run({ file_path: join(dir, "docs/b.md") })).toBe(0);
+		// A subagent has not seen it.
+		expect(await run({ file_path: join(dir, "docs/b.md") }, "helper")).toBe(1);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

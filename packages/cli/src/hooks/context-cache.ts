@@ -29,7 +29,7 @@ export const CACHE_TTLS_MS: Record<CacheKind, number> = {
 	"next-work": 2 * 60_000,
 	recall: 5 * 60_000,
 	"recall-failure": 30_000,
-	/** One session repeating the same tool situation reuses its last answer. */
+	/** One session repeating the same tool situation needs no second answer. */
 	"recall-last": 60_000,
 };
 

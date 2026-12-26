@@ -13,7 +13,9 @@ const TEXT_LIMIT = 3200;
 const COMMENT_LIMIT = 400;
 /** Whole-message UTF-8 budget, below the plugin host limit of 10100 bytes. */
 export const HOOK_BYTES = 10000;
-export type DeliveredSources = Partial<Record<keyof ContextDelivery, boolean>>;
+export type DeliveredSources = Partial<
+	Record<keyof ContextDelivery | "lessons", boolean>
+>;
 /**
  * Lessons kept before document text is shortened. The gateway ranks standing
  * lessons first, then answer-style and core rules, so the top six keep the
@@ -68,7 +70,7 @@ export function render(
 	let textCap = TEXT_LIMIT;
 	for (;;) {
 		delete delivered.preferences;
-		delete delivered.shownLessons;
+		delete delivered.lessons;
 		const text = compose(
 			binding,
 			data,
@@ -191,7 +193,7 @@ function compose(
 		});
 		// The caller supplies ranked lessons; the budget keeps the first ones.
 		const items = all.slice(0, Math.max(lessonCap, 0));
-		delivered.shownLessons = items.length === all.length;
+		delivered.lessons = items.length === all.length;
 		// Approved lessons that do not fit this turn need no line.
 		if (!all.length) noLessons = !Number(lessons.matched);
 		else {

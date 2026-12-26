@@ -1,34 +1,36 @@
 import { relative, isAbsolute } from "node:path";
 import {
-	LessonTriggersSchema,
+	type AgentSessionLesson,
 	GetAgentSessionLessonsResultSchema,
 } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import {
 	briefRepository,
-	recallLessons,
+	lessonMatches,
 	renderRecall,
-	type RecallSituation,
 } from "@tedix/context-core/situational-recall";
 import { fileGatewayCooldown } from "../gateway-cooldown";
 import { harnessOf } from "./agent-status-session";
 import { readCache, readRecallCache, writeCache } from "./context-cache";
+import { claimLessons } from "./context-delivery";
 import { PROFILE } from "./hook-identifiers";
 import { hostEvent, insideRoot, type HookDeps } from "./hook-io";
+import { selectPromptLessons } from "./lesson-selection";
 import { repoSlug } from "./prompt-context-boundary";
+
+/** A message to an agent, or an action it is about to take. */
+type Situation = { text: string } | { paths: string[]; command?: string };
 
 /** No path, command or brief text leaves the local matcher. */
 export async function recallForSituation(
 	deps: HookDeps,
-	situation: RecallSituation,
+	situation: Situation,
 	options: {
 		harness?: string;
 		scope?: string[];
 		expectedOrganizationId?: string;
-		/** Never read the catalog live; recall from a fresh shared copy or not at all. */
-		cacheOnly?: boolean;
 	} = {},
-): Promise<string> {
+): Promise<AgentSessionLesson[]> {
 	const { event, session } = hostEvent(deps.stdin, deps.env, 1_048_576);
 	const harness = options.harness ?? harnessOf(event, deps.env);
 	const binding = await deps.read(
@@ -104,7 +106,8 @@ export async function recallForSituation(
 			throw new Error("Recall context unavailable");
 	}
 	const repo =
-		repoSlug(binding.origin) ?? briefRepository(situation.text ?? "");
+		repoSlug(binding.origin) ??
+		("text" in situation ? briefRepository(situation.text) : undefined);
 	const principal = external
 		? auth.externalAgent.principalId
 		: auth.storedLogin?.loginId;
@@ -120,6 +123,7 @@ export async function recallForSituation(
 		options.expectedOrganizationId,
 		harness,
 		repo,
+		"text" in situation,
 	]);
 	const now = deps.now ?? (() => new Date());
 	// A live read now would only queue behind the machine-wide gateway cooldown.
@@ -138,9 +142,15 @@ export async function recallForSituation(
 					[
 						...command,
 						"code",
-						`async () => await tedis.get_agent_session_lessons(${codeModeLiteral({ harness, repo, catalog: true })})`,
+						`async () => { const all = await tedis.get_agent_session_lessons(${codeModeLiteral({ harness, repo, catalog: true })}); return ${
+							// Only triggers match an action, and few lessons have any. The
+							// whole list arrives in pages that take more than five seconds.
+							"text" in situation
+								? "all"
+								: "{ ...all, lessons: all.lessons.filter((l) => l.triggers) }"
+						}; }`,
 					],
-					5000,
+					"text" in situation ? 9000 : 5000,
 				),
 			);
 			if (
@@ -153,7 +163,7 @@ export async function recallForSituation(
 			return result;
 		},
 		now,
-		{ cacheOnly: options.cacheOnly || coolingDown },
+		{ cacheOnly: coolingDown },
 	);
 	const parsed = GetAgentSessionLessonsResultSchema.parse(catalog);
 	if (
@@ -166,26 +176,32 @@ export async function recallForSituation(
 		parsed.organizationId !== options.expectedOrganizationId
 	)
 		throw new Error("Recall organization differs from dispatch");
-	const paths = (situation.paths ?? [])
+	if ("text" in situation)
+		return (
+			await selectPromptLessons(parsed.lessons, { prompt: situation.text })
+		).lessons;
+	const paths = situation.paths
 		.map((p) => (isAbsolute(p) ? relative(binding.root ?? deps.cwd, p) : p))
 		.filter((p) => p !== ".." && !p.startsWith("../"));
-	const lessons = recallLessons(
-		parsed.lessons.map((l) => ({
-			...l,
-			triggers: LessonTriggersSchema.parse(l.triggers ?? {}),
-		})),
-		{ ...situation, paths, repo, organization: parsed.organizationId },
-	);
-	return renderRecall(lessons);
+	const place = { repo, organization: parsed.organizationId };
+	// An action is the files it changes and the command it runs. Paths and
+	// words that only occur inside a command, as in a search, are neither.
+	return parsed.lessons.filter(({ triggers }) => {
+		if (!triggers) return false;
+		const { pathGlobs, commands, repos, organizations } = triggers;
+		return (
+			lessonMatches({ pathGlobs, repos, organizations }, { ...place, paths }) ||
+			lessonMatches(
+				{ commands, repos, organizations },
+				{ ...place, command: situation.command },
+			)
+		);
+	});
 }
-/**
- * Shell commands that only look around (`ls`, `git status`, `grep … | head`).
- * They still get lessons from the shared catalog copy, but never cause a live
- * catalog read of their own.
- */
+/** Shell commands that only look around: `ls`, `git status`, `grep … | head`. */
 const LOOK_ONLY =
 	/^(?:cd|ls|pwd|cat|head|tail|wc|grep|rg|echo|which|tree|stat|file|du|sort|uniq|cut|tr|jq|sed -n|git (?:status|log|diff|show|branch|rev-parse|ls-files|grep|blame))(?:\s|$)/;
-export function lookOnlyCommand(command: string | undefined): boolean {
+function lookOnlyCommand(command: string | undefined): boolean {
 	if (!command?.trim() || /[`$<>]|\n/.test(command)) return false;
 	return command
 		.split(/\|\|?|&&|;/)
@@ -226,38 +242,43 @@ export async function runSituationalRecall(deps: HookDeps): Promise<void> {
 				: typeof input.cmd === "string"
 					? input.cmd
 					: undefined;
+		if (!paths.length && lookOnlyCommand(command)) return;
 		const now = deps.now ?? (() => new Date());
+		// A subagent shares its parent's chat id but not its context.
+		const chat =
+			session && typeof event.agent_id === "string"
+				? `${session}:${event.agent_id}`
+				: session;
 		// The same session repeating the same situation (a re-run test, a second
-		// edit to one file) reuses its answer without any CLI or gateway read.
-		const last = session
+		// edit to one file) already has its answer; read nothing again.
+		const last = chat
 			? JSON.stringify([
-					session,
+					chat,
 					deps.cwd,
 					[...new Set(paths)].sort(),
 					command?.trim().replace(/\s+/g, " "),
 				])
 			: undefined;
-		const previous = last
-			? readCache(deps.env, "recall-last", `session:${session}`, now())
-			: undefined;
-		let context: string;
-		if (last && previous && previous.value.situation === last)
-			context = String(previous.value.context ?? "");
-		else {
-			context = await recallForSituation(
-				deps,
-				{ paths, command },
-				{ cacheOnly: !paths.length && lookOnlyCommand(command) },
-			);
-			if (last)
-				writeCache(
+		const cacheKey = `session:${chat}`;
+		if (
+			last &&
+			readCache(deps.env, "recall-last", cacheKey, now())?.value.situation ===
+				last
+		)
+			return;
+		const fitting = await recallForSituation(deps, { paths, command });
+		if (last)
+			writeCache(deps.env, "recall-last", cacheKey, { situation: last }, now());
+		const fresh = chat
+			? claimLessons(
 					deps.env,
-					"recall-last",
-					`session:${session}`,
-					{ situation: last, context },
-					now(),
-				);
-		}
+					chat,
+					fitting.map(({ id }) => id),
+				)
+			: fitting.map(({ id }) => id);
+		const context = renderRecall(
+			fitting.filter(({ id }) => fresh.includes(id)),
+		);
 		if (context)
 			deps.write(
 				JSON.stringify({

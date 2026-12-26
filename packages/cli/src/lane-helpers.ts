@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cliRead } from "./hooks/cli-json-read";
 import { recallForSituation } from "./hooks/situational-recall";
+import { renderRecall } from "@tedix/context-core/situational-recall";
 import { sessionRunUsage } from "./session-run-usage";
 import { selfCommand } from "./shared";
 
@@ -54,7 +55,7 @@ export async function prefixLaneBrief(
 	cwd = process.cwd(),
 ): Promise<{ brief: string; recall: string; recallStatus: string }> {
 	try {
-		const recall = await recallForSituation(
+		const lessons = await recallForSituation(
 			{
 				env: process.env,
 				stdin: "{}",
@@ -65,6 +66,7 @@ export async function prefixLaneBrief(
 			{ text: brief },
 			{ scope, harness, expectedOrganizationId },
 		);
+		const recall = renderRecall(lessons);
 		return {
 			brief: recall ? `${recall}\n\n${brief}` : brief,
 			recall,
