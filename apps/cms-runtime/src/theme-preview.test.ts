@@ -255,6 +255,144 @@ describe("theme preview media reads", () => {
 });
 
 describe("private built theme preview", () => {
+	test("returns isolate redirects and null-body statuses without leaving the preview", async () => {
+		const { candidate, env, url, stageBundle, ...f } = fixture();
+		await liveDatabase(env, candidate);
+		await stageBundle(
+			"export default {fetch(request) {const path = new URL(request.url).pathname; if(path === '/empty') return new Response(null,{status:204}); if(path === '/unchanged') return new Response(null,{status:304}); return Response.redirect(path === '/external' ? 'https://cdn.test/image.svg' : 'https://acme.test/_astro/image.svg',302);}}",
+		);
+		const previewUrl = await url();
+		const render = f.render();
+		for (const [path, status, location] of [
+			["images/backed/bmwk.svg", 302, previewUrl + "_astro/image.svg"],
+			["external", 302, "https://cdn.test/image.svg"],
+			["empty", 204, null],
+			["unchanged", 304, null],
+		] as const) {
+			const response = await serveThemePreview(
+				new Request(previewUrl + path),
+				env,
+				render,
+			);
+			expect(response.status).toBe(status);
+			expect(response.headers.get("Location")).toBe(location);
+			expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+			expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
+			expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+			if (status !== 302) expect(response.body).toBeNull();
+		}
+		expect(render.mock.calls[0]![2].redirect).toBe("manual");
+	});
+	test("keeps literal root Astro paths in served scripts and inline CSS private", async () => {
+		const { candidate, objects, env, url } = fixture();
+		const previewUrl = await url();
+		const script =
+			'const deps=["/_astro/chunk.js"]; import("/_astro/"+name); const keep=["https://cdn.test/_astro/x.js","prefix/_astro/x.js","/_astrology/x.js"];';
+		objects.set(candidate.r2Prefix + "static/app.js", script);
+		const render = vi.fn(
+			async () =>
+				new Response(
+					'<link rel="preload" href="/_astro/font.woff2"><script>' +
+						script +
+						'</script><style>@font-face{src:url("/_astro/font.woff2")} .x{background:url(/_astro/image.png)}</style><div style="background:url(/_astro/image.png)"></div>',
+					{
+						headers: {
+							"Content-Type": "text/html",
+							"Set-Cookie": "session=bad",
+						},
+					},
+				),
+		);
+		const response = await serveThemePreview(
+			new Request(previewUrl),
+			env,
+			render,
+		);
+		const html = await response.text();
+		const asset = await serveThemePreview(
+			new Request(previewUrl + "_astro/app.js"),
+			env,
+			render,
+		);
+		const js = await asset.text();
+		for (const text of [html, js]) {
+			expect(text).toContain(previewUrl + "_astro/chunk.js");
+			expect(text).toContain(previewUrl + "_astro/");
+			for (const keep of [
+				"https://cdn.test/_astro/x.js",
+				"prefix/_astro/x.js",
+				"/_astrology/x.js",
+			])
+				expect(text).toContain(keep);
+		}
+		expect(html).toContain('url("' + previewUrl + '_astro/font.woff2")');
+		expect(html).toContain("url(" + previewUrl + "_astro/image.png)");
+		expect(response.headers.get("Set-Cookie")).toBeNull();
+		expect(asset.headers.get("Content-Type")).toBe("application/javascript");
+	});
+	test("keeps Vite dependency preloads private after the helper adds its slash", async () => {
+		const { candidate, objects, env, url } = fixture();
+		const previewUrl = await url();
+		const helper = "function(e){return`/`+e}";
+		const script =
+			'const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/Lazy.ag52ZE9s.js","_astro/Lazy.a12.css","other.js"])))=>i.map(i=>d[i]);' +
+			"const toUrl=" +
+			helper +
+			";" +
+			'const unrelated=["_astro/not-a-dependency.js","prefix/_astro/x.js","/_astrology/x.js"];';
+		objects.set(candidate.r2Prefix + "static/lazy.js", script);
+		const render = vi.fn(
+			async () =>
+				new Response("<script>" + script + "</script>", {
+					headers: { "Content-Type": "text/html" },
+				}),
+		);
+		for (const path of ["_astro/lazy.js", ""]) {
+			const response = await serveThemePreview(
+				new Request(previewUrl + path),
+				env,
+				render,
+			);
+			const rewritten = await response.text();
+			expect(rewritten).toContain("const toUrl=" + helper);
+			const entries = JSON.parse(
+				rewritten.match(/m\.f=(\[[^\]]*\])/)![1]!,
+			) as string[];
+			// This is the unchanged build helper, applied to the rewritten table.
+			const toUrl = function (e: string) {
+				return `/` + e;
+			};
+			expect(entries.map(toUrl)).toEqual([
+				new URL(previewUrl).pathname + "_astro/Lazy.ag52ZE9s.js",
+				new URL(previewUrl).pathname + "_astro/Lazy.a12.css",
+				"/other.js",
+			]);
+			expect(rewritten).toContain('"_astro/not-a-dependency.js"');
+			expect(rewritten).toContain('"prefix/_astro/x.js"');
+			expect(rewritten).toContain('"/_astrology/x.js"');
+		}
+	});
+	test.each([
+		["png", "image/png"],
+		["jpg", "image/jpeg"],
+		["jpeg", "image/jpeg"],
+		["webp", "image/webp"],
+		["avif", "image/avif"],
+		["gif", "image/gif"],
+		["ico", "image/x-icon"],
+	])("serves %s image bytes with their media type", async (extension, type) => {
+		const { candidate, objects, env, url } = fixture();
+		const bytes = new Uint8Array([0, 255, 1, 128]);
+		objects.set(candidate.r2Prefix + "static/image." + extension, bytes.buffer);
+		const response = await serveThemePreview(
+			new Request((await url()) + "_astro/image." + extension),
+			env,
+			vi.fn(),
+		);
+		expect(response.headers.get("Content-Type")).toBe(type);
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+	});
+
 	test("renders the retained bundle in its own loader and keeps assets and links private", async () => {
 		const { candidate, objects, env, url, stageBundle, ...f } = fixture();
 		await liveDatabase(env, candidate);

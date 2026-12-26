@@ -13,7 +13,10 @@ import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
 import { imageTransformResponse } from "./tenant-media";
 
 function privateThemePreview(response: Response) {
-	const result = new Response(response.body, response);
+	const result = new Response(
+		[204, 205, 304].includes(response.status) ? null : response.body,
+		response,
+	);
 	result.headers.set("Cache-Control", "private, no-store");
 	result.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 	result.headers.set("Referrer-Policy", "no-referrer");
@@ -73,6 +76,8 @@ export async function serveThemePreview(
 	const mediaPath = tenantUrl.pathname.startsWith("/_emdash/api/media/file/");
 	if (tenantUrl.pathname.startsWith("/_emdash") && !mediaPath) return reject();
 	const tenantRequest = new Request(tenantUrl, {
+		// Keep Loader redirects visible; following them would leave the private preview.
+		redirect: "manual",
 		method: request.method,
 		headers: { Accept: request.headers.get("Accept") ?? "text/html" },
 	});
@@ -92,6 +97,13 @@ export async function serveThemePreview(
 					woff2: "font/woff2",
 					woff: "font/woff",
 					svg: "image/svg+xml",
+					png: "image/png",
+					jpg: "image/jpeg",
+					jpeg: "image/jpeg",
+					webp: "image/webp",
+					avif: "image/avif",
+					gif: "image/gif",
+					ico: "image/x-icon",
 				};
 				response = new Response(request.method === "HEAD" ? null : asset.body, {
 					headers: {
@@ -109,6 +121,27 @@ export async function serveThemePreview(
 						tenantUrl,
 					)) ?? (await render(candidate, org, tenantRequest));
 			}
+			const rewriteAssetLiterals = (text: string) =>
+				text
+					.replace(
+						/(["'`]|\burl\(\s*)\/_astro\//g,
+						(_match, prefix: string) => `${prefix}${url.origin}${base}/_astro/`,
+					)
+					// Vite's dependency table omits the slash; its preload helper adds
+					// exactly one. Keep entries root-relative after that helper runs.
+					// Only the generated mapDeps table is covered, not arbitrary strings
+					// or computed/escaped paths elsewhere in a script.
+					.replace(
+						/(\b__vite__mapDeps\s*=\s*\([^;]*?\.f\s*=\s*\[)([^\]]*)(\])/g,
+						(_match, prefix: string, entries: string, suffix: string) =>
+							prefix +
+							entries.replace(
+								/(["'])_astro\/([^"'\\\r\n]+)\1/g,
+								(_entry, quote: string, path: string) =>
+									`${quote}${base.slice(1)}/_astro/${path}${quote}`,
+							) +
+							suffix,
+					);
 			const rewrite = (value: string) => {
 				try {
 					const target = new URL(value, tenantUrl);
@@ -125,7 +158,8 @@ export async function serveThemePreview(
 			};
 			if (
 				response.headers.get("Content-Type")?.startsWith("text/css") &&
-				request.method !== "HEAD"
+				request.method !== "HEAD" &&
+				response.body !== null
 			) {
 				const css = (await response.text()).replace(
 					/url\((["']?)([^)"']+)\1\)/g,
@@ -135,14 +169,52 @@ export async function serveThemePreview(
 				response = new Response(css, response);
 				response.headers.delete("Content-Length");
 			}
+			if (
+				/^(?:application|text)\/(?:javascript|ecmascript)/.test(
+					response.headers.get("Content-Type") ?? "",
+				) &&
+				request.method !== "HEAD" &&
+				response.body !== null
+			) {
+				response = new Response(
+					rewriteAssetLiterals(await response.text()),
+					response,
+				);
+				response.headers.delete("Content-Length");
+			}
 			response = privateThemePreview(response);
 			response.headers.set("X-Tedix-CMS-Candidate", candidate.id);
 			response.headers.set("X-Tedix-CMS-Source-Commit", candidate.sourceCommit);
 
 			const location = response.headers.get("Location");
 			if (location) response.headers.set("Location", rewrite(location));
-			if (response.headers.get("Content-Type")?.includes("text/html")) {
+			if (
+				response.body !== null &&
+				request.method !== "HEAD" &&
+				response.headers.get("Content-Type")?.includes("text/html")
+			) {
+				const inlineText = () => {
+					let pending = "";
+					return {
+						text(chunk: Text) {
+							pending += chunk.text;
+							if (chunk.lastInTextNode) {
+								chunk.replace(rewriteAssetLiterals(pending), { html: true });
+								pending = "";
+							} else chunk.remove();
+						},
+					};
+				};
 				response = new HTMLRewriter()
+					.on("script", inlineText())
+					.on("style", inlineText())
+					.on("[style]", {
+						element(element) {
+							const style = element.getAttribute("style");
+							if (style)
+								element.setAttribute("style", rewriteAssetLiterals(style));
+						},
+					})
 					.on("[href], [src], [srcset], [action], astro-island", {
 						element(element) {
 							if (
@@ -192,7 +264,11 @@ export async function serveThemePreview(
 			}
 			// Consume under the restore permit; no preview body can read across a restore.
 			return new Response(
-				request.method === "HEAD" ? null : await response.arrayBuffer(),
+				request.method === "HEAD" ||
+					response.body === null ||
+					[204, 205, 304].includes(response.status)
+					? null
+					: await response.arrayBuffer(),
 				response,
 			);
 		});
