@@ -136,22 +136,26 @@ export type CodeRunner = (source: string) => Promise<unknown>;
 export const CODE_RESULT_HANDLE_PAGE_CHARS = 20_000;
 const CODE_RESULT_HANDLE_MAX_CHARS = 10_000_000;
 
+/** Pages read at the same time once the first page says how long the result is. */
+const CODE_RESULT_PARALLEL_PAGES = 8;
+
 /**
- * Read a stored result by paging `discover.read_result`. The gateway bounds
- * each page, and the CLI caps how much JSON text it accumulates.
+ * Read a stored result by paging `discover.read_result`. The first page gives
+ * the total length; the rest are read a few at a time instead of one by one,
+ * which is what made large reads take seconds. The CLI caps how much JSON text
+ * it accumulates.
  */
 export async function readCodeResultHandle(
 	runCode: CodeRunner,
 	handle: string,
-	options: { pageChars?: number; maxPages?: number } = {},
 ): Promise<unknown> {
-	const limit = Math.max(1, options.pageChars ?? CODE_RESULT_HANDLE_PAGE_CHARS);
-	const maxPages = Math.max(1, options.maxPages ?? 10_000);
 	const displayHandle = stripControlChars(handle);
-	const parts: string[] = [];
+	const tooLong = () =>
+		new Error(
+			`result handle ${displayHandle} exceeds the CLI limit of ${CODE_RESULT_HANDLE_MAX_CHARS.toLocaleString("en-US")} JSON characters; narrow the projection or paginate`,
+		);
 	let totalChars = 0;
-	let offset = 0;
-	for (let page = 0; page < maxPages; page++) {
+	const readPage = async (offset: number, limit: number) => {
 		const args = codeModeLiteral({ handle, offset, limit });
 		const normalized = normalizeCodeResult(
 			await runCode(`async () => await discover.read_result(${args})`),
@@ -165,50 +169,76 @@ export async function readCodeResultHandle(
 				}`,
 			);
 		}
-		const pageValue = normalized.value;
-		if (!isRecord(pageValue)) {
+		const page = normalized.value;
+		if (!isRecord(page)) {
 			throw new Error(
 				`discover.read_result returned an unexpected page shape at offset ${offset}`,
 			);
 		}
-		if (
-			pageValue.complete === true &&
-			"value" in pageValue &&
-			parts.length === 0
-		) {
-			return pageValue.value;
-		}
-		if (typeof pageValue.text !== "string") {
+		if (offset === 0 && page.complete === true && "value" in page)
+			return { value: page.value, text: "" };
+		if (typeof page.text !== "string") {
 			throw new Error(
 				`discover.read_result returned no text at offset ${offset}`,
 			);
 		}
-		totalChars += pageValue.text.length;
-		if (totalChars > CODE_RESULT_HANDLE_MAX_CHARS) {
-			throw new Error(
-				`result handle ${displayHandle} exceeds the CLI limit of ${CODE_RESULT_HANDLE_MAX_CHARS.toLocaleString("en-US")} JSON characters; narrow the projection or paginate`,
-			);
-		}
-		parts.push(pageValue.text);
-		if (typeof pageValue.nextOffset !== "number") {
-			try {
-				return JSON.parse(parts.join(""));
-			} catch {
-				throw new Error(
-					`result handle ${displayHandle} did not reassemble into valid JSON`,
-				);
-			}
-		}
-		if (pageValue.nextOffset <= offset) {
+		totalChars += page.text.length;
+		if (totalChars > CODE_RESULT_HANDLE_MAX_CHARS) throw tooLong();
+		const next =
+			typeof page.nextOffset === "number" ? page.nextOffset : undefined;
+		if (next !== undefined && next <= offset) {
 			throw new Error(
 				`discover.read_result did not advance past offset ${offset}`,
 			);
 		}
-		offset = pageValue.nextOffset;
+		return { text: page.text, next, total: page.total };
+	};
+	// The gateway may return less than asked, so follow each part to its end.
+	const readPart = async (start: number, end: number) => {
+		let text = "";
+		for (let offset: number | undefined = start; offset !== undefined;) {
+			if (offset >= end) break;
+			const page = await readPage(
+				offset,
+				Math.min(CODE_RESULT_HANDLE_PAGE_CHARS, end - offset),
+			);
+			text += page.text;
+			offset = page.next;
+		}
+		return text;
+	};
+
+	const first = await readPage(0, CODE_RESULT_HANDLE_PAGE_CHARS);
+	if ("value" in first) return first.value;
+	const parts = [first.text];
+	if (first.next !== undefined) {
+		const total = typeof first.total === "number" ? first.total : Infinity;
+		if (total !== Infinity && total > CODE_RESULT_HANDLE_MAX_CHARS)
+			throw tooLong();
+		// Parts a little under the size the gateway granted for the first page:
+		// escaped text shrinks a page, and a leftover costs a second call.
+		const step = Math.ceil(first.next * 0.85);
+		const starts = [first.next];
+		if (total !== Infinity)
+			for (let start = first.next + step; start < total; start += step)
+				starts.push(start);
+		for (let i = 0; i < starts.length; i += CODE_RESULT_PARALLEL_PAGES) {
+			parts.push(
+				...(await Promise.all(
+					starts
+						.slice(i, i + CODE_RESULT_PARALLEL_PAGES)
+						.map((start, j) => readPart(start, starts[i + j + 1] ?? total)),
+				)),
+			);
+		}
 	}
-	throw new Error(
-		`result handle ${displayHandle} did not complete within ${maxPages} pages`,
-	);
+	try {
+		return JSON.parse(parts.join(""));
+	} catch {
+		throw new Error(
+			`result handle ${displayHandle} did not reassemble into valid JSON`,
+		);
+	}
 }
 
 /**

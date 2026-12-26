@@ -39,6 +39,8 @@ export interface StatusReport {
 	pendingApprovals: Array<{ homeRunId: string; summary?: string }>;
 	recentDelegations: Array<{
 		tedi: string;
+		/** The run a person reads with `tedix run <id>`. */
+		homeRunId?: string;
 		childRunId: string;
 		status?: string;
 		preview?: string;
@@ -255,11 +257,13 @@ export function buildStatusReport(input: {
 			const childRunId = stringValue(node.childRunId);
 			if (!childRunId) continue;
 			const preview = nodePreview(node);
+			const homeRunId = stringValue(node.homeRunId);
 			treeDelegations.push({
 				tedi:
 					stringValue(node.label) ??
 					stringValue(node.delegatedTediId) ??
 					"unknown",
+				...(homeRunId ? { homeRunId } : {}),
 				childRunId,
 				...(stringValue(node.status)
 					? { status: stringValue(node.status) }
@@ -275,6 +279,7 @@ export function buildStatusReport(input: {
 				summary.childRunPreview ?? (summary.assistantText || undefined);
 			runDelegations.push({
 				tedi: summary.targetTediLabel ?? summary.delegatedTediId,
+				homeRunId: summary.homeRunId,
 				childRunId: summary.childRunId,
 				...(summary.status ? { status: summary.status } : {}),
 				...(preview ? { preview } : {}),

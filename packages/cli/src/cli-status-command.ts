@@ -1,3 +1,9 @@
+import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
+import {
+	innerFailureMessage,
+	resolveCodeResult,
+	truncationErrorMessage,
+} from "./code-result";
 import { runStatusWatch } from "./status-watch";
 import { errorText } from "./format-trace-inspect";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
@@ -10,6 +16,42 @@ import {
 	readAvailableDutyStatuses,
 	type SupervisorDutyStatus,
 } from "./supervise-duty-status";
+
+/**
+ * Both reads run in the gateway and send back only what the report shows: a
+ * settled run keeps its ids, long answers become a preview. Whole answers made
+ * this command download 100 KB in small pages and take 8 seconds.
+ */
+const CLIP = `const clip = (v) => typeof v === "string" ? v.slice(0, 140) : Array.isArray(v) ? v.map(clip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clip(x)])) : v;`;
+
+function runsSource(conversationId: string, limit: number): string {
+	return `async () => {
+  ${CLIP}
+  const set = await home.read_home_run_set(${codeModeLiteral({ conversationId, limit, view: "compact" })});
+  const runs = (set.runSet ?? set).runs ?? [];
+  return { runs: runs.map((r) => ["completed", "failed", "canceled"].includes(r.status)
+    ? clip({ id: r.id, status: r.status, delegatedTediId: r.delegatedTediId, childRunId: r.childRunId, metadata: { childRunPreview: r.metadata?.childRunPreview } })
+    : clip(r)) };
+}`;
+}
+
+function delegationsSource(conversationId: string): string {
+	return `async () => {
+  ${CLIP}
+  const [result, listed] = await Promise.all([
+    home.read_child_run_tree(${codeModeLiteral({ conversationId, view: "compact" })}),
+    tedis.list_tedis({ limit: 100, offset: 0 }).catch(() => null),
+  ]);
+  const names = Object.fromEntries((listed?.data ?? []).map((t) => [t.id, t.slug]));
+  const node = (n) => clip({
+    homeRunId: n.homeRunId, childRunId: n.childRunId, status: n.status,
+    label: names[n.delegatedTediId] ?? n.label,
+    metadata: { preview: n.metadata?.preview ?? n.metadata?.progress?.detail ?? n.metadata?.progress?.label },
+    children: (n.children ?? []).map(node),
+  });
+  return { tree: { nodes: ((result.tree ?? result).nodes ?? []).map(node) } };
+}`;
+}
 
 export async function runStatusCommand(
 	client: TedixHomeClient,
@@ -30,17 +72,17 @@ export async function runStatusCommand(
 		} catch (error) {
 			dutyError = `Local runners: ${errorText(error)}`;
 		}
-		// Compact operator dashboard for the current conversation: in-flight
-		// runs, pending approvals, recent delegations — one read instead of
-		// stitching runs/messages/child-tree by hand.
+		const runCode = (source: string) => client.runCode(source);
+		const read = async (source: string) => {
+			const result = await resolveCodeResult(runCode, await runCode(source));
+			if (result.failures)
+				throw new Error(innerFailureMessage(result.failures));
+			if (result.truncated) throw new Error(truncationErrorMessage(result));
+			return result.value;
+		};
 		const [runSet, childTree, queue] = await Promise.allSettled([
-			client.readHomeRunSet({
-				conversationId: options.conversationId,
-				limit: options.limit ?? 20,
-			}),
-			client.readChildRunTree({
-				conversationId: options.conversationId,
-			}),
+			read(runsSource(options.conversationId, options.limit ?? 20)),
+			read(delegationsSource(options.conversationId)),
 			callConfiguredNativeTool(
 				{
 					client: client,

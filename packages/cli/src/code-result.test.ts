@@ -40,6 +40,30 @@ describe("readCodeResultHandle", () => {
 		).resolves.toEqual({ message: "Keep \x1b[2J in the result" });
 	});
 
+	test("joins pages read together, also when the gateway returns short ones", async () => {
+		const value = { rows: Array.from({ length: 9_000 }, (_, i) => `row ${i}`) };
+		const stored = JSON.stringify(value);
+		let open = 0;
+		let most = 0;
+		const read = readCodeResultHandle(async (source) => {
+			const [offset, limit] = ["offset", "limit"].map((key) =>
+				Number(new RegExp(`"?${key}"?:\\s*(\\d+)`).exec(source)![1]),
+			) as [number, number];
+			most = Math.max(most, ++open);
+			await Bun.sleep(offset % 7);
+			open--;
+			const granted = offset === 0 ? 11_000 : 9_000 + (offset % 900);
+			const end = Math.min(offset + limit, offset + granted, stored.length);
+			return {
+				text: stored.slice(offset, end),
+				total: stored.length,
+				...(end < stored.length ? { nextOffset: end } : {}),
+			};
+		}, "stored");
+		await expect(read).resolves.toEqual(value);
+		expect(most).toBeGreaterThan(1);
+	});
+
 	test("reports malformed JSON with a clean handle name", async () => {
 		await expect(
 			readCodeResultHandle(async () => ({ text: "{" }), "broken\x1b[2J"),

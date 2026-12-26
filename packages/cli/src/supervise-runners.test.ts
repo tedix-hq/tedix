@@ -250,7 +250,7 @@ describe("running the dispatchers", () => {
 			now: f.now(),
 		});
 		const output = renderStatusReport(status, { json: false });
-		expect(output).toContain("\noff: devin, claude-code\n");
+		expect(output).toContain("\nRunners off: devin, claude-code");
 		expect(output).toContain("Runner exited with code 1 (restarts in 40 s)");
 		f.advance(39_999);
 		f.duties.tick();
