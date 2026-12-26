@@ -208,19 +208,19 @@ it("snoozes a proposal out of its queue until the wake time, and wakes it early"
 	).rejects.toMatchObject({ code: "NOT_READY" });
 	const queue = (now: string) =>
 		listTriageQueue(db, { orgId: ORG, projectId: null, now });
-	expect((await queue(NOW)).total).toBe(0);
+	expect(await queue(NOW)).toEqual([]);
 	expect(await countTriageQueues(db, { orgId: ORG, now: NOW })).toEqual({
 		queues: [],
 		snoozed: 1,
 	});
 	// The wake time itself puts it back without anyone acting.
-	expect((await queue(LATER)).data.map((item) => item.id)).toEqual(["later"]);
+	expect((await queue(LATER)).map((item) => item.id)).toEqual(["later"]);
 	await snoozeProposedWorkItem(db, {
 		...base,
 		workItemId: "later",
 		until: null,
 	});
-	expect((await queue(NOW)).total).toBe(1);
+	expect((await queue(NOW)).map((item) => item.id)).toEqual(["later"]);
 	expect(
 		(
 			await engine.query(
@@ -247,8 +247,7 @@ it("lists proposals per project and organization-wide for work with no project",
 		now: NOW,
 		limit: 2,
 	});
-	expect(organization.total).toBe(3);
-	expect(organization.data.map((item) => item.id)).toEqual([
+	expect(organization.map((item) => item.id)).toEqual([
 		"unfiled-urgent",
 		"unfiled-old",
 	]);
@@ -257,7 +256,7 @@ it("lists proposals per project and organization-wide for work with no project",
 		projectId: "project-a",
 		now: NOW,
 	});
-	expect(project.data.map((item) => item.id)).toEqual(["in-project"]);
+	expect(project.map((item) => item.id)).toEqual(["in-project"]);
 	const { queues } = await countTriageQueues(db, { orgId: ORG, now: NOW });
 	expect(queues.sort((a, b) => a.count - b.count)).toEqual([
 		{ projectId: "project-a", count: 1 },

@@ -218,7 +218,7 @@ export interface TriageQueueParams extends TriageScope {
 export async function listTriageQueue(
 	db: DbQueryClient,
 	params: TriageQueueParams,
-): Promise<{ data: WorkItem[]; total: number }> {
+): Promise<WorkItem[]> {
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 50), 1), 100);
 	const offset = Math.max(Math.trunc(params.offset ?? 0), 0);
 	const where = and(
@@ -239,14 +239,7 @@ export async function listTriageQueue(
 		)
 		.limit(limit)
 		.offset(offset);
-	const [counted] = await db
-		.select({ total: sql<number>`count(*)` })
-		.from(workItems)
-		.where(where);
-	return {
-		data: rows.map(normalizeWorkItemRow),
-		total: Number(counted?.total ?? 0),
-	};
+	return rows.map(normalizeWorkItemRow);
 }
 
 /**

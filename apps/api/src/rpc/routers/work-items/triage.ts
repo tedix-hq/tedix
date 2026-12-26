@@ -242,10 +242,11 @@ export const listTriageProcedure = triageReadOs.listTriage
 		const tediId = context.tediId;
 		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
 		const scope = { orgId, now, excludeProjectId };
-		const [{ data, total }, counts, ledProjects] = await Promise.all([
+		const projectId = input?.projectId ?? null;
+		const [data, counts, ledProjects] = await Promise.all([
 			listTriageQueue(context.db, {
 				...scope,
-				projectId: input?.projectId ?? null,
+				projectId,
 				limit,
 				offset,
 			}),
@@ -260,6 +261,8 @@ export const listTriageProcedure = triageReadOs.listTriage
 					})
 				: undefined,
 		]);
+		const total =
+			counts.queues.find((queue) => queue.projectId === projectId)?.count ?? 0;
 		return {
 			data,
 			pagination: {
