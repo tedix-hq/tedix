@@ -150,6 +150,7 @@
 		"./utils/connection-scopes": "./src/utils/connection-scopes.ts",
 		"./utils/connection-account-mode": "./src/utils/connection-account-mode.ts",
 		"./utils/connection-account-audit": "./src/utils/connection-account-audit.ts",
+		"./utils/decision-answer-copy": "./src/utils/decision-answer-copy.ts",
 		"./utils/decision-autonomy": "./src/utils/decision-autonomy.ts",
 		"./utils/card-version-text": "./src/utils/card-version-text.ts",
 		"./utils/agent-addressed-text": "./src/utils/agent-addressed-text.ts",

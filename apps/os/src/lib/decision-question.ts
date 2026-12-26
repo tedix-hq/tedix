@@ -1,4 +1,8 @@
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
+import {
+	decisionAnswerCopy,
+	replyOnly,
+} from "@tedix/api-contract/utils/decision-answer-copy";
 import { isVagueAsk } from "@tedix/api-contract/utils/decision-card-copy-validation";
 
 /**
@@ -6,9 +10,15 @@ import { isVagueAsk } from "@tedix/api-contract/utils/decision-card-copy-validat
  * Such a summary hides what is being decided, so the card shows the original
  * question instead.
  */
-export function clearPresentation(value: unknown) {
+export function clearPresentation(
+	value: unknown,
+	request?: Parameters<typeof decisionAnswerCopy>[1],
+) {
 	const copy = DecisionCardPresentationSchema.safeParse(value).data;
-	return copy && !isVagueAsk(copy.title) ? copy : undefined;
+	if (!copy || (copy.version === 1 && request && replyOnly(request)))
+		return undefined;
+	const face = copy.version === 2 ? decisionAnswerCopy(copy, request) : copy;
+	return !isVagueAsk(face.title) ? face : undefined;
 }
 
 /**

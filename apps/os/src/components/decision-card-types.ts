@@ -19,6 +19,7 @@ export interface DecisionCardAction {
 	intent?: "approve" | "reject" | "delegate" | "later";
 	primary?: boolean;
 	recommended?: boolean;
+	unknownEffect?: boolean;
 	confirm?: string;
 	confirmContent?: ReactNode;
 	confirmDisabled?: boolean;

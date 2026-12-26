@@ -66,14 +66,21 @@ export function decisionCardActionPresentation({
 	const delegateAction = actions.find(
 		(action) => action.intent === "delegate" && !action.disabled,
 	);
+	const unknown =
+		(face && "effectStatus" in face && face.effectStatus === "unknown") ||
+		actions.some((action) => action.unknownEffect);
 	const recommendedIntent =
-		face && "recommendedIntent" in face ? face.recommendedIntent : undefined;
+		!unknown && face && "recommendedIntent" in face
+			? face.recommendedIntent
+			: undefined;
 	const recommended = recommendedIntent
 		? actions.find(
 				(action) => action.intent === recommendedIntent && !action.disabled,
 			)
 		: undefined;
-	const sourceRecommendations = actions.filter((action) => action.recommended);
+	const sourceRecommendations = unknown
+		? []
+		: actions.filter((action) => action.recommended);
 	const displayRecommended =
 		sourceRecommendations.length === 1 ? sourceRecommendations[0] : recommended;
 	const suggested = decideMode === "suggest" ? recommended : undefined;
@@ -102,9 +109,14 @@ export function decisionCardActionPresentation({
 		displayRecommended ??
 		approve ??
 		actions.find((action) => action.primary && !action.disabled);
-	const highlighted =
-		suggested ??
-		(lean === "reject" ? reject : lean === "later" ? undefined : primaryOption);
+	const highlighted = unknown
+		? undefined
+		: (suggested ??
+			(lean === "reject"
+				? reject
+				: lean === "later"
+					? undefined
+					: primaryOption));
 	const buttonLabel = (action: DecisionCardAction) => {
 		if (yesNoLabel && action === answerAction)
 			return typedAnswer

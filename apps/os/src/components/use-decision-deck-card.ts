@@ -105,9 +105,15 @@ export function useDecisionDeckCard({
 	// The list already carries the stored summary, so the card renders from it at once.
 	const presentation =
 		(preparedSourceMatches
-			? clearPresentation(preparedCard.data?.presentation)
+			? clearPresentation(
+					preparedCard.data?.presentation,
+					selected?.row?.request,
+				)
 			: undefined) ??
-		clearPresentation(selected?.row?.request.metadata.cardPresentation) ??
+		clearPresentation(
+			selected?.row?.request.metadata.cardPresentation,
+			selected?.row?.request,
+		) ??
 		null;
 	const storedPreferences = cardPreferences.query.data?.preferences;
 	const cardType = classId ?? "decision";

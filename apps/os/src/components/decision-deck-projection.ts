@@ -122,6 +122,7 @@ export function projectDecisionDeck({
 							: original;
 					const presentation = clearPresentation(
 						row.request.metadata.cardPresentation,
+						row.request,
 					);
 					const metadata = row.request.metadata;
 					const cardKind = interactionCardKind(row.request);

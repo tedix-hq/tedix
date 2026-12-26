@@ -1,3 +1,7 @@
+import {
+	replyOnly,
+	replyEffect,
+} from "@tedix/api-contract/utils/decision-answer-copy";
 import { DeckWhyChain } from "@/components/deck-why-chain";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
@@ -74,6 +78,7 @@ export function DecisionCardQuestion({
 	pastDeadline: boolean;
 	source: string;
 }) {
+	const reply = !sourceCopy && replyOnly(request);
 	return (
 		<div className="grid gap-3">
 			{outcome ? (
@@ -143,11 +148,21 @@ export function DecisionCardQuestion({
 			) : approval ? (
 				<>
 					<p className="fd-card-summary">
-						{presentation?.body ?? connectorApprovalSummary(request, source)}
+						{connectorApprovalSummary(request, source)}{" "}
+						<strong className="break-all">{approval.operation}</strong>
+						{presentation?.version === 2 &&
+						presentation.effectStatus === "unknown"
+							? " The effect is unknown."
+							: null}
 					</p>
 					<FeedDeckDisclosure title={OS_COPY.feed.details} keepMounted={false}>
 						<p className="whitespace-pre-wrap break-words">{request.prompt}</p>
 					</FeedDeckDisclosure>
+				</>
+			) : reply ? (
+				<>
+					<DecisionProposalBody key={request.id} body={request.prompt} />
+					<p>{presentation?.body ?? replyEffect(request)}</p>
 				</>
 			) : sourceCopy ||
 			  typeof request.metadata.cardContent === "string" ||
@@ -177,7 +192,7 @@ export function DecisionCardQuestion({
 					) : null}
 				</>
 			)}
-			{presentation && (
+			{presentation && !reply && !approval && (
 				<p className="fd-recommendation">{presentation.recommendation}</p>
 			)}
 			{plan && (

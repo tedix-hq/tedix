@@ -67,6 +67,7 @@ export function decisionCardActions({
 	approval,
 	lane,
 	proposal,
+	replyHandoff,
 	choices,
 	draft,
 	decision,
@@ -74,6 +75,7 @@ export function decisionCardActions({
 	approval: unknown;
 	lane: boolean;
 	proposal: boolean;
+	replyHandoff?: boolean;
 	choices: z.infer<typeof offeredChoices>;
 	draft: InteractionReplyDraft | null;
 	decision: ReturnType<typeof decisionEnvelope>;
@@ -102,11 +104,15 @@ export function decisionCardActions({
 				? [
 						{
 							id: "start",
-							label: decisionText("Yes, start"),
+							label: replyHandoff ? "Send yes" : decisionText("Yes, start"),
 							intent: "approve",
 						},
 						{ id: "not-now", label: decisionText("Not now"), intent: "reject" },
-						{ id: "never", label: decisionText("Never"), intent: "reject" },
+						{
+							id: "never",
+							label: replyHandoff ? "Send no" : decisionText("Never"),
+							intent: "reject",
+						},
 					]
 				: choices.decisionCard
 					? choices.decisionCard.options.map((option) => ({

@@ -1,3 +1,5 @@
+import { replyOnly } from "@tedix/api-contract/utils/decision-answer-copy";
+import { decisionCardPresentation } from "./decision-card-copy";
 import {
 	WorkListSkeleton,
 	WorkReadFailure,
@@ -99,6 +101,10 @@ export function WorkInteractionsList({
 			({ row, earlierCount }) => {
 				const { request, effectiveState, workItem, responseCount } = row;
 				const sender = requestSender(row, names);
+				const reply =
+					effectiveState === "open" && replyOnly(request)
+						? decisionCardPresentation(request, false)
+						: undefined;
 				const context = (
 					<Text as="p" role="label" tone="secondary" className="break-words">
 						{interactionContextLabel(request, {
@@ -111,6 +117,9 @@ export function WorkInteractionsList({
 							)?.label,
 						})}{" "}
 						· {sentenceCase(request.kind)}
+						{reply?.version === 2 && reply.effectStatus === "unknown" ? (
+							<span className="block">{reply.body}</span>
+						) : null}
 					</Text>
 				);
 				const target = (

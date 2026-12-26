@@ -156,6 +156,11 @@ it.each([
 			skipRepair: true,
 		});
 		expect(result?.effectStatus).toBe(expected);
+		if (expected === "unknown") {
+			expect(result?.body).toContain("unknown");
+			expect(result?.recommendedIntent).toBeUndefined();
+			expect(result?.recommendation).toMatch(/^Wait/);
+		}
 		expect(onFailure).not.toHaveBeenCalled();
 	},
 );

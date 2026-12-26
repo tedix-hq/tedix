@@ -1,3 +1,4 @@
+import { decisionAnswerCopy } from "@tedix/api-contract/utils/decision-answer-copy";
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
@@ -25,6 +26,8 @@ export function displayDeckCard(
 ): DeckCard {
 	// A card whose writing failed shows its fixed fallback face, never an empty one.
 	presentation ??= unavailable ? fallbackDeckCardFace(card) : null;
+	if (presentation?.version === 2)
+		presentation = decisionAnswerCopy(presentation, card.interaction?.request);
 	const rendered = presentation
 		? renderDecisionCardDates(
 				presentation,

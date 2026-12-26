@@ -51,8 +51,10 @@ export function deckCardWritingSource(card: DeckCard) {
 								summary: card.runtimeApproval.review.summary,
 							})
 						: copySpec.unknownConsequence),
-		kind: card.kind,
+		kind: request?.kind === "handoff" ? "handoff" : card.kind,
 		metadata: {
+			source: request?.metadata.source,
+			schema: request?.metadata.schema,
 			absoluteDates: { dueAt: card.dueAt, deadline: card.deadline },
 			reason: request?.metadata.reason,
 			sourceOptions: AttentionOfferedChoicesSchema.safeParse(request?.metadata)

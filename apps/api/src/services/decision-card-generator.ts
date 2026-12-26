@@ -1,3 +1,4 @@
+import { decisionAnswerCopy } from "@tedix/api-contract/utils/decision-answer-copy";
 import { laneHoldFace } from "@tedix/api-contract/utils/lane-hold-decision";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import type { BaseContext } from "../rpc/context";
@@ -153,7 +154,17 @@ export async function generateDecisionCard(
 			);
 			if (card) {
 				return {
-					...card,
+					...decisionAnswerCopy(
+						card,
+						request.kind === "handoff" ||
+							request.metadata.source === "work-run-block" ||
+							card.effectStatus === "unknown" ||
+							(request.kind === "question" &&
+								card.effectStatus === "known" &&
+								!request.metadata.decisionDeck)
+							? request
+							: undefined,
+					),
 					model: modelRef,
 					generatedAt: new Date().toISOString(),
 				};

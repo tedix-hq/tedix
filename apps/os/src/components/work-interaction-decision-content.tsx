@@ -154,6 +154,8 @@ export function WorkInteractionDecisionContent({
 		);
 	const choices = offeredChoices.parse(request.metadata ?? {});
 	const presentation = decisionCardPresentation(request, sourceCopy);
+	const unknownEffect =
+		presentation?.version === 2 && presentation.effectStatus === "unknown";
 	const capture = decisionCaptureSummary(request.metadata);
 	const decision = decisionEnvelope(request.metadata);
 	const outboundBody =
@@ -180,10 +182,11 @@ export function WorkInteractionDecisionContent({
 			/>
 		);
 	const draft = latestDraftOf(detail);
+	const plan =
+		request.kind === "handoff"
+			? WorkProposalMetadataSchema.safeParse(request.metadata).data?.proposal
+			: undefined;
 	const proposal = request.kind === "handoff";
-	const plan = proposal
-		? WorkProposalMetadataSchema.safeParse(request.metadata).data?.proposal
-		: undefined;
 	const approval = connectorApproval(request.metadata);
 	const handoff = choices.laneHandoff ?? choices.followThrough?.laneHandoff;
 	const lane = request.kind === "question" && Boolean(handoff);
@@ -197,14 +200,22 @@ export function WorkInteractionDecisionContent({
 			(!approval &&
 				request.kind === "question" &&
 				effectiveState === "resolved"));
-	const actions = decisionCardActions({
+	const offeredActions = decisionCardActions({
 		approval,
 		lane,
 		proposal,
+		replyHandoff: proposal && !plan,
 		choices,
 		draft,
 		decision,
 	});
+	const actions = unknownEffect
+		? offeredActions.map((action) => ({
+				...action,
+				unknownEffect: true,
+				recommended: false,
+			}))
+		: offeredActions;
 	return createElement(
 		CardFaceContext.Provider,
 		{ value: sourceCopy ? null : face },
@@ -296,8 +307,10 @@ export function WorkInteractionDecisionContent({
 				}
 				actions={reminder || choices.externalAction || !active ? [] : actions}
 				agentDetails={sourceCopy || approval ? undefined : request.prompt}
-				suggestedAnswers={choices.suggestedAnswers}
-				initialAnswer={draft && draft.delivery !== "auto" ? draft.body : ""}
+				suggestedAnswers={unknownEffect ? undefined : choices.suggestedAnswers}
+				initialAnswer={
+					!unknownEffect && draft && draft.delivery !== "auto" ? draft.body : ""
+				}
 				disabled={!active || Boolean(reminder || choices.externalAction)}
 				pending={responsePending}
 				onDecision={onDecision}

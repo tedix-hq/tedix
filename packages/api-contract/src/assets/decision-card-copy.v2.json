@@ -1,6 +1,6 @@
 {
 	"version": 2,
-	"effectAvailabilityInstruction": "Also return effectStatus: known or unknown. Use known only when the supplied source establishes what accepting the proposed choice would do. Otherwise use unknown. This is source availability, not permission or a risk rating; it never approves an action.",
+	"effectAvailabilityInstruction": "Also return effectStatus: known or unknown. Use known only when the supplied source establishes what accepting the proposed choice would do. Otherwise use unknown, explain the uncertainty and advise waiting. Never recommend approval or supply recommendedIntent when unknown. This is source availability, not permission or a risk rating; it never approves an action.",
 	"fields": {
 		"title": {
 			"role": "ASK",
@@ -203,7 +203,7 @@
 	"faceFacts": "The face must be decidable without Details. Context says why this needs attention now. When the decision supplies costOfWaiting, restate what waiting costs in context. When the approve option states a cost other than none, restate that cost in body. Keep the source's numbers and dates. These facts are checked; a face without them is rejected.",
 	"unknownConsequence": "The source does not describe what yes changes.",
 	"producerContext": {
-		"interaction": "The card answers the supplied request. ASK names that decision, IF YES states the supplied consequence and what it touches, and WHY starts with the recommended action and gives one different source-backed reason. The card records the answer only unless a supplied option explicitly establishes another effect.",
+		"interaction": "The card answers the supplied request. ASK names that decision, IF YES states the supplied consequence and what it touches, and WHY starts with the recommended action and gives one different source-backed reason. A reply to a question or handoff only sends the answer to the requester. It grants no access. Never claim that it resumes work. Name a performed action only for an approval with an exact stored call.",
 		"codex": "This request came from Codex at the end of a conversation. ASK names the exact decision Codex needs, IF YES states the next consequence and what it touches, and WHY starts with the recommended action and gives one different source-backed reason. Answering the card does not itself perform the requested step unless a supplied option explicitly establishes that effect.",
 		"factory": "ASK names the suggested next step being reviewed. IF YES says the buttons record whether it is useful; they do not execute it, send a message, change an invoice or grant permission. WHY starts with the recommended action and gives one different source-backed reason.",
 		"workApproval": "ASK names the supplied permission request and task. IF YES says approval records that permission; it does not itself complete the task or change settings. WHY starts with the recommended action and gives one different source-backed reason using only scope established by the supplied rationale.",

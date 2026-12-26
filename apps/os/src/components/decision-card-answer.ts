@@ -1,3 +1,4 @@
+import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { useQueryClient } from "@tanstack/react-query";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
@@ -33,6 +34,8 @@ export function decisionAnswerInput({
 	shownAt: number;
 }) {
 	const proposal = request.kind === "handoff";
+	const replyHandoff =
+		proposal && !WorkProposalMetadataSchema.safeParse(request.metadata).success;
 	const deferred = proposal && feedback.action === "not-now";
 	const offered = offeredChoices.parse(request.metadata ?? {});
 	const lane =
@@ -50,10 +53,14 @@ export function decisionAnswerInput({
 				: "Snoozed for one day."
 			: proposal
 				? feedback.action === "start"
-					? "Yes, start."
+					? replyHandoff
+						? "Yes."
+						: "Yes, start."
 					: deferred
 						? "Not now."
-						: "Never suggest this again."
+						: replyHandoff
+							? "No."
+							: "Never suggest this again."
 				: feedback.signal === "rejected"
 					? "No / Not needed."
 					: (option?.body ?? option?.label ?? feedback.body);

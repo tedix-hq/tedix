@@ -214,6 +214,41 @@ it("shows request wording on a failed send and lets the person retry", async () 
 	});
 });
 
+it.each(["handoff", "question"] as const)(
+	"keeps an unknown %s reply separate from a grant, even with saved advice",
+	async (kind) => {
+		const request = {
+			...preview.request,
+			kind,
+			metadata: {
+				source: "work-run-block",
+				cardPresentation: {
+					version: 2,
+					effectStatus: "unknown",
+					recommendedIntent: "approve",
+					title: "Grant reporting access?",
+					body: "Yes grants access at no cost.",
+					recommendation: "Yes: the team needs these figures.",
+				},
+			},
+		};
+		await mount({ requestId: request.id }, (client) =>
+			client.setQueryData(
+				workInteractionDetailQueryOptions(request.id).queryKey,
+				detail(request),
+			),
+		);
+		expect(host.textContent).toContain(request.prompt);
+		expect(host.textContent).toContain("grants no access");
+		expect(host.textContent).toContain("unknown");
+		expect(
+			host.querySelector("[data-highlighted],[data-suggested]"),
+		).toBeNull();
+		expect(host.textContent).not.toMatch(
+			/Grant reporting|Yes grants|Yes:|Yes, start/,
+		);
+	},
+);
 it("opens the original lane ask instead of offering a misleading Yes", async () => {
 	const request = {
 		...preview.request,

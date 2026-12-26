@@ -15,7 +15,7 @@ export function decisionCardPresentation(
 ) {
 	const storedPresentation = sourceCopy
 		? undefined
-		: clearPresentation(request.metadata?.cardPresentation);
+		: clearPresentation(request.metadata?.cardPresentation, request);
 	const presentation = storedPresentation
 		? renderDecisionCardDates(
 				storedPresentation,
