@@ -14,7 +14,7 @@ function leaseBindings(db: DbQueryClient) {
 		| undefined;
 }
 
-/** Where a new lease body goes; undefined keeps it in the shared row. */
+/** Where a lease body goes; undefined keeps it in the shared row. */
 export function leasePayloadStore(db: DbQueryClient, orgId: string) {
 	const env = leaseBindings(db);
 	return (

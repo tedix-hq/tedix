@@ -182,6 +182,15 @@ describe("workstation lease owner fence", () => {
 			artifactRefs: ["artifact"],
 			metadata: lease.metadata,
 		});
+		// With a store again, the next write moves the shared body into it.
+		configureAuditDelivery(db, { API_SERVICE: runtime });
+		await upsertWorkstationLeaseBundle(db, bundle);
+		expect(
+			(await getWorkstationLeaseBundle(db, lease.id))?.workstationLease,
+		).toMatchObject({
+			payloadRevision: "version",
+			metadata: lease.metadata,
+		});
 	});
 	it("creates the FK parent atomically and rejects owner tuple overwrite", async () => {
 		const { db, engine } = await fkFixture();

@@ -142,14 +142,7 @@ export const productionReportsContractRouter = {
 						signal: "production_report.failed",
 						reportId: input.reportId,
 						organizationId,
-						// Driver errors can contain the bound lease bodies.
-						message:
-							input.reportId === "migrate_inline_leases" ||
-							input.reportId === "backup_inline_leases"
-								? "Lease report failed"
-								: error instanceof Error
-									? error.message
-									: String(error),
+						message: error instanceof Error ? error.message : String(error),
 					}),
 				);
 				throw createError(

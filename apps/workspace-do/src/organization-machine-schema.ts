@@ -1,4 +1,4 @@
-export const LEASE_REVISION_SCHEMA = `
+const LEASE_REVISION_SCHEMA = `
 CREATE TABLE IF NOT EXISTS workstation_lease_revisions (
 	revision TEXT PRIMARY KEY NOT NULL,
 	lease_id TEXT NOT NULL,

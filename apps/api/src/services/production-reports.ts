@@ -53,10 +53,6 @@ import type {
 	ProductionReportRunInput,
 } from "./production-reports-types";
 import { productionWriteGrant } from "./production-reports-write-grants";
-import {
-	backupInlineLeases,
-	migrateInlineLeases,
-} from "./production-reports-inline-leases";
 import { runRunRecords } from "./production-reports-run-records";
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
@@ -155,8 +151,6 @@ const RUNNERS: Record<
 	legacy_memory_preflight: runMemoryPreflight,
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
 	machine_history_preflight: runMachineHistoryPreflight,
-	backup_inline_leases: backupInlineLeases,
-	migrate_inline_leases: migrateInlineLeases,
 	organization_store_counts: runOrganizationStoreCounts,
 	graph_repair_state: runGraphRepairState,
 	graph_only_memory: runGraphOnlyMemory,

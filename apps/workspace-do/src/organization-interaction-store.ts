@@ -4,15 +4,7 @@ import { createCoreStore } from "@tedix/db/core-store/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkspaceEnv } from "./env";
 import * as machines from "./interaction-store-machines";
-import {
-	encodeLeaseBody,
-	readLeaseRefs,
-	saveLeaseRefs,
-} from "./organization-machine-leases";
-import {
-	LEASE_REVISION_SCHEMA,
-	MACHINE_STATE_SCHEMA,
-} from "./organization-machine-schema";
+import { MACHINE_STATE_SCHEMA } from "./organization-machine-schema";
 import type { WorkstationLeaseRefs } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	type BillingReadPosition,
@@ -129,47 +121,6 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 		input: Parameters<typeof machines.machineStateRestore>[1],
 	) {
 		return machines.machineStateRestore(this.#host, input);
-	}
-
-	// A preflight must not initialize the schema or run its cleanup statements.
-	leaseRevisionBackup(orgId: string, ids: string[]) {
-		this.#assertOwner(orgId);
-		if (ids.length > 100) throw new Error("Too many leases");
-		if (
-			!this.ctx.storage.sql
-				.exec(
-					"SELECT 1 FROM sqlite_master WHERE type='table' AND name='workstation_lease_revisions'",
-				)
-				.toArray().length
-		)
-			return [];
-		return this.ctx.storage.sql
-			.exec<{ lease_id: string; revision: string; payload: string }>(
-				"SELECT lease_id, revision, payload FROM workstation_lease_revisions WHERE lease_id IN (SELECT value FROM json_each(?)) ORDER BY lease_id, revision",
-				JSON.stringify(ids),
-			)
-			.toArray();
-	}
-
-	copyInlineLeaseBodies(
-		orgId: string,
-		leases: (WorkstationLeaseRefs & { leaseId: string })[],
-	) {
-		this.#assertOwner(orgId);
-		if (leases.length > 100) throw new Error("Too many leases");
-		const sql = this.ctx.storage.sql;
-		return this.ctx.storage.transactionSync(() => {
-			sql.exec(LEASE_REVISION_SCHEMA);
-			return leases.map((lease) => {
-				const revision = saveLeaseRefs(sql, lease);
-				if (
-					encodeLeaseBody(readLeaseRefs(sql, lease.leaseId, revision)) !==
-					encodeLeaseBody(lease)
-				)
-					throw new Error("Lease body verification failed");
-				return { leaseId: lease.leaseId, revision };
-			});
-		});
 	}
 
 	machineCallCoverage({ orgId, ids }: { orgId: string; ids: string[] }) {

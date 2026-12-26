@@ -33,8 +33,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"graph_repair_state",
 	"graph_only_memory",
 	"machine_history_preflight",
-	"backup_inline_leases",
-	"migrate_inline_leases",
 	"organization_store_census",
 	"billing_figure_stores",
 	"billing_figures_withheld",

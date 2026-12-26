@@ -23,8 +23,6 @@ function store(owner: string) {
 				| `machine${string}`
 				| "saveWorkstationLeaseRefs"
 				| "readWorkstationLeaseRefs"
-				| "copyInlineLeaseBodies"
-				| "leaseRevisionBackup"
 			>
 		>;
 }
@@ -340,17 +338,7 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		// Numeric keys reorder when parsed; restore must still match them.
 		metadata: { purpose: "restore test", "10": "a", "2": "b" },
 	};
-	const [copied] = await source.copyInlineLeaseBodies(orgId, [body]);
-	const revision = copied!.revision;
-	expect(await source.saveWorkstationLeaseRefs(body)).toBe(revision);
-	const previous = await source.leaseRevisionBackup(orgId, [body.leaseId]);
-	expect(previous).toMatchObject([{ lease_id: body.leaseId, revision }]);
-	expect(await source.copyInlineLeaseBodies(orgId, [body])).toEqual([
-		{ leaseId: body.leaseId, revision },
-	]);
-	expect(await source.leaseRevisionBackup(orgId, [body.leaseId])).toEqual(
-		previous,
-	);
+	const revision = await source.saveWorkstationLeaseRefs(body);
 	const snapshot = await source.machineStateExport({ orgId });
 	expect(snapshot.leasePayloadRevisions).toMatchObject([{ revision }]);
 	expect(snapshot.calls).toHaveLength(2);

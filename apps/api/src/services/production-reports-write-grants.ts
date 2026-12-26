@@ -15,13 +15,6 @@ const WriteGrantsSchema = z.record(
 	z.strictObject({
 		approvalRequestId: z.uuid(),
 		executorId: z.string().min(1),
-		leases: z
-			.strictObject({
-				count: z.int().positive().max(2000),
-				source: z.string().regex(/^[0-9a-f]{64}$/),
-				destination: z.string().regex(/^[0-9a-f]{64}$/),
-			})
-			.optional(),
 		stores: z
 			.strictObject({
 				liveSweep: z.literal(true),
@@ -82,12 +75,6 @@ export async function productionWriteRefusal(input: {
 		request?.workItemId !== input.workItemId
 	)
 		return "Store inspection requires approval on this Work Item.";
-	if (
-		(input.id === "migrate_inline_leases" ||
-			input.id === "backup_inline_leases") &&
-		request?.workItemId !== input.workItemId
-	)
-		return "Lease reports require approval on the Work Item running the report.";
 	const approved =
 		request?.status === "resolved" &&
 		(await listWorkInteractionResponses(input.context.db, scope)).some(

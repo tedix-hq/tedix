@@ -38,8 +38,6 @@ export abstract class OrganizationServiceRpc
 			bindings,
 			`org:${orgId}`,
 		) as unknown as {
-			leaseRevisionBackup: OrganizationInteractionStore["leaseRevisionBackup"];
-			copyInlineLeaseBodies: OrganizationInteractionStore["copyInlineLeaseBodies"];
 			machineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
 			machineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
 			machineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
@@ -68,18 +66,6 @@ export abstract class OrganizationServiceRpc
 		from?: BillingReadPosition,
 	) {
 		return readBillingReadCounts(this.env, store, objectIds, from);
-	}
-
-	leaseRevisionBackup(
-		...args: Parameters<OrganizationInteractionStore["leaseRevisionBackup"]>
-	) {
-		return this.#interactionStore(args[0]).leaseRevisionBackup(...args);
-	}
-
-	copyInlineLeaseBodies(
-		...args: Parameters<OrganizationInteractionStore["copyInlineLeaseBodies"]>
-	) {
-		return this.#interactionStore(args[0]).copyInlineLeaseBodies(...args);
 	}
 
 	organizationMachineCallCreate(
