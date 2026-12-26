@@ -17,7 +17,7 @@ import {
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { RestrictedNotice } from "@/components/restricted-notice";
+import { CreditAllowanceApp } from "@/components/credit-allowance-app";
 import { UsageBudgets } from "@/components/usage-budgets";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
@@ -84,7 +84,11 @@ export function ComputePage({
 		>
 			<PageShell
 				title="Usage"
-				description="Tedix-managed runs, estimated costs and shared account usage."
+				description={
+					canRead
+						? "Tedix-managed runs, estimated costs and shared account usage."
+						: "Your monthly credits and work budgets."
+				}
 				actions={
 					permissions.includes("billing:manage") && (
 						<Button
@@ -156,10 +160,7 @@ export function ComputePage({
 					</TabsContent>
 				) : !canRead ? (
 					<TabsContent value="Overview">
-						<RestrictedNotice
-							title="You don’t have access to usage"
-							description="Ask an organization owner for help."
-						/>
+						<CreditAllowanceApp />
 					</TabsContent>
 				) : usage.isPending ? (
 					<TabsContent value={activeSection}>

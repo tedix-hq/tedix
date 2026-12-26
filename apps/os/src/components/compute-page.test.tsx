@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	billingOverviewQueryOptions,
+	myCreditsQueryOptions,
 	cloudflareUsageQueryOptions,
 } from "@/lib/query-options/billing";
 import { osQuery } from "@/lib/os-query-options";
@@ -21,7 +22,11 @@ import { ComputePage } from "./compute-page";
 const authority = vi.hoisted(() => ({ permissions: [] as string[] }));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
-		data: { authority, organization: { id: "org_test" } },
+		data: {
+			authority,
+			panelAccess: { myCredits: true },
+			organization: { id: "org_test" },
+		},
 	}),
 }));
 
@@ -164,6 +169,35 @@ describe("Billing access", () => {
 });
 
 describe("Usage costs", () => {
+	it("shows personal credits without exposing cached organization usage to a member", () => {
+		const client = new QueryClient();
+		authority.permissions = [];
+		client.setQueryData(
+			osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
+				.queryKey,
+			usage,
+		);
+		client.setQueryData(myCreditsQueryOptions().queryKey, {
+			periodStart: "2099-01-01T00:00:00Z",
+			periodEnd: "2099-02-01T00:00:00Z",
+			usedCredits: 30,
+			remainingCredits: 70,
+			capCredits: 100,
+		});
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<ComputePage />
+			</QueryClientProvider>,
+		);
+		client.clear();
+		const body = new DOMParser().parseFromString(html, "text/html").body;
+		expect(body.textContent).toContain("30 credits used");
+		expect(body.textContent).toContain("70 credits left");
+		expect(body.textContent).toContain("Renews");
+		expect(body.textContent).not.toMatch(
+			/Providers|Models|Billing and invoices|Usage metric/,
+		);
+	});
 	it("opens account limits without inferring a dollar difference from missing plan prices", async () => {
 		const client = new QueryClient({
 			defaultOptions: { queries: { staleTime: Infinity } },

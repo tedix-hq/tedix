@@ -47,13 +47,17 @@ export function CreditAllowanceMeter({
 }) {
 	useOsFormattingPreferences();
 	const percent = creditAllowancePercent(allowance);
-	const summary = creditAllowanceSummary(allowance);
+	const balance = creditAllowanceSummary(allowance);
+	const summary =
+		percent === null
+			? balance
+			: `${formatCredits(allowance.usedCredits)} used · ${balance}`;
 	return (
-		<div className="grid gap-2">
-			{percent === null ? (
-				<Text>{summary}</Text>
-			) : (
+		<div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
+			<Text>{summary}</Text>
+			{percent !== null && (
 				<Meter
+					hideLabel
 					label={summary}
 					showValue={false}
 					value={percent}
@@ -81,9 +85,10 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 		staleTime: 60_000,
 	});
 	const code = (query.error as { code?: unknown } | null)?.code;
-	if (canReadCredits && code === "NOT_FOUND") return null;
+	if (tediId !== undefined && code === "NOT_FOUND") return null;
 	const checkingAccess = tediId === undefined && context.isPending;
-	const unavailable = !canReadCredits || code === "FORBIDDEN";
+	const unavailable =
+		!canReadCredits || code === "FORBIDDEN" || code === "NOT_FOUND";
 	return (
 		<PageSection>
 			<SectionHeader>
@@ -114,7 +119,7 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 					retrying={query.isFetching}
 				/>
 			)}
-			{!unavailable && query.data && (
+			{!unavailable && !query.isError && query.data && (
 				<CreditAllowanceMeter allowance={query.data} />
 			)}
 		</PageSection>
