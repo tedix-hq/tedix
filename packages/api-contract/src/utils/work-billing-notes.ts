@@ -273,9 +273,13 @@ export function publicRoutingNote(text: string): string | null {
 	return receipt ? `${summary}\n${RECEIPT}${receipt}` : summary;
 }
 
+/** Record ids and times, one per line. Most of a Work answer is these. */
+const IDS_AND_TIMES =
+	/^(?:(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)(?:\n(?!$)|$))+$/;
+
 /** A note as anyone may read it: billing figures replaced, the words kept. */
 export function publicWorkText(text: string): string {
-	if (!/\d/.test(text)) return text;
+	if (!/\d/.test(text) || IDS_AND_TIMES.test(text)) return text;
 	const routing = publicRoutingNote(text);
 	if (routing !== null) return routing;
 	const result = withoutRunnerNoteFigures(
