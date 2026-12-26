@@ -39,7 +39,6 @@ const empty: WorkMapSnapshot = {
 	items: [],
 	truncated: false,
 	epics: [],
-	childCounts: [],
 	projects: [
 		{ id: "p1", name: "EU", objectiveId: "o1", ownerUserId: "u-lead" },
 	],
@@ -57,22 +56,16 @@ function heartbeats(
 	topReason: string | null = null,
 ): WorkMapSnapshot["heartbeats"] {
 	const runner = {
-		orgId: "org_a",
 		reporterId,
 		executor: "t3",
 		lane: "primary",
 		running: true,
-		observedAt: reportedAt,
 		reportedAt,
-		lastAdmissionAt: null,
 		topReason,
 		topReasonCount: topReason ? 3 : null,
-		duty: null,
-		machineName: "Mac",
-		cliVersion: null,
-		machineTools: null,
-		reportedBy: null,
-		rulesSkillId: null,
+		dutyState: null,
+		dutyProblem: null,
+		runningTasks: null,
 	};
 	return [runner, { ...runner, lane: "supervisor" }];
 }
@@ -203,6 +196,7 @@ describe("buildWorkMap", () => {
 						projectId: "p1",
 						objectiveId: null,
 						parentId: "secret-epic",
+						childCounts: {},
 					},
 				],
 				relations: [{ fromId: "secret-epic", toId: "a", type: "blocks" }],

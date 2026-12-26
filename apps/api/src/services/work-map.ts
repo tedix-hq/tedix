@@ -230,14 +230,8 @@ export function buildWorkMap(
 		};
 	});
 
-	const counts = new Map<string, Record<string, number>>();
-	for (const row of snapshot.childCounts)
-		counts.set(row.parentId, {
-			...(counts.get(row.parentId) ?? {}),
-			[row.disposition]: row.count,
-		});
 	const epics: WorkMapEpic[] = snapshot.epics.map((row) => {
-		const byDisposition = counts.get(row.id) ?? {};
+		const byDisposition = row.childCounts;
 		const completed = byDisposition.completed ?? 0;
 		const cancelled = byDisposition.cancelled ?? 0;
 		const total = Object.values(byDisposition).reduce((sum, n) => sum + n, 0);

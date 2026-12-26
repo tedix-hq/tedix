@@ -25,7 +25,11 @@ describe("readWorkMapSnapshot", () => {
 				('re','org','Review epic','accepted',NULL,'private','${T0}','r1'),
 				('c1','org','Seam','accepted','epic','p1','${T0}','r1'),
 				('rc','org','Review candidate','proposed','re','private','${T0}','r1'),
-				('cross','org','Outside child','accepted','re','p2','${T0}','r1');
+				('cross','org','Outside child','accepted','re','p2','${T0}','r1'),
+				('c2','org','Finished seam','completed','epic','p1','${T0}','r1'),
+				('hidden','org','Private seam','accepted','epic','private','${T0}','r1'),
+				('old','org','Finished epic','completed',NULL,'p1','${T0}','r1'),
+				('c3','org','Finished child','completed','old','p1','${T0}','r1');
 			INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
 				VALUES('group','org','Delivery','delivery','executing','system','tedix','${T0}','${T0}');
 			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
@@ -43,15 +47,12 @@ describe("readWorkMapSnapshot", () => {
 			"cross",
 			"epic",
 		]);
-		expect(snapshot.epics.map((row) => row.id)).toEqual(["epic"]);
-		expect(snapshot.projects.map((row) => row.id).sort()).toEqual(["p1", "p2"]);
-		expect(snapshot.excludedIds.sort()).toEqual(["rc", "re"]);
-		expect(
-			snapshot.childCounts.sort((a, b) => a.parentId.localeCompare(b.parentId)),
-		).toEqual([
-			{ parentId: "epic", disposition: "accepted", count: 1 },
-			{ parentId: "re", disposition: "accepted", count: 1 },
+		// Only parents of live Work, with the children the reader may see.
+		expect(snapshot.epics).toMatchObject([
+			{ id: "epic", childCounts: { accepted: 1, completed: 1 } },
 		]);
+		expect(snapshot.projects.map((row) => row.id).sort()).toEqual(["p1", "p2"]);
+		expect(snapshot.excludedIds.sort()).toEqual(["hidden", "rc", "re"]);
 		const visible = { orgId: "org", now: T1, excludeProjectId: "private" };
 		const grouped = await readWorkMapSnapshot(db, {
 			...visible,

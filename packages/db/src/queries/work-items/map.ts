@@ -54,6 +54,7 @@ export async function readWorkMapSnapshot(
 	const e = alias(workEvents, "e");
 	const c = alias(workItemComments, "c");
 	const a = alias(workAttempts, "a");
+	const latest = alias(workEvents, "latest");
 	const child = alias(workItems, "child");
 	const outsideExcludedProject = p.excludeProjectId
 		? or(
@@ -64,7 +65,6 @@ export async function readWorkMapSnapshot(
 	const [
 		items,
 		epics,
-		childCounts,
 		projectRows,
 		objectiveRows,
 		interactions,
@@ -93,22 +93,8 @@ export async function readWorkMapSnapshot(
 				laneState: sql<string | null>`${workItems.dispatchState}`.as(
 					"lane_state",
 				),
-				lastEventAt: sql<string | null>`(${db
-					.select({ at: e.occurredAt })
-					.from(e)
-					.where(
-						and(eq(e.orgId, workItems.orgId), eq(e.workItemId, workItems.id)),
-					)
-					.orderBy(desc(e.sequence))
-					.limit(1)})`.as("last_event_at"),
-				lastEventType: sql<string | null>`(${db
-					.select({ type: e.eventType })
-					.from(e)
-					.where(
-						and(eq(e.orgId, workItems.orgId), eq(e.workItemId, workItems.id)),
-					)
-					.orderBy(desc(e.sequence))
-					.limit(1)})`.as("last_event_type"),
+				lastEventAt: latest.occurredAt,
+				lastEventType: latest.eventType,
 				lastComment: sql<string | null>`(${db
 					.select({ body: sql`substr(${c.body}, 1, 400)` })
 					.from(c)
@@ -125,6 +111,20 @@ export async function readWorkMapSnapshot(
 					.limit(1)})`.as("attempt_state"),
 			})
 			.from(workItems)
+			.leftJoin(
+				latest,
+				eq(
+					latest.id,
+					db
+						.select({ id: e.id })
+						.from(e)
+						.where(
+							and(eq(e.orgId, workItems.orgId), eq(e.workItemId, workItems.id)),
+						)
+						.orderBy(desc(e.sequence))
+						.limit(1),
+				),
+			)
 			.where(
 				and(
 					eq(workItems.orgId, p.orgId),
@@ -152,43 +152,46 @@ export async function readWorkMapSnapshot(
 				projectId: workItems.projectId,
 				objectiveId: workItems.objectiveId,
 				parentId: workItems.parentWorkItemId,
+				childCounts: sql<string>`(SELECT coalesce(json_object_agg(
+					counted.disposition, counted.count), '{}'::json)::text
+					FROM (SELECT ${child.disposition}, count(*) AS count
+						FROM ${workItems} ${child}
+						WHERE ${and(
+							eq(child.orgId, p.orgId),
+							eq(child.parentWorkItemId, workItems.id),
+							p.excludeProjectId
+								? or(
+										isNull(child.projectId),
+										ne(child.projectId, p.excludeProjectId),
+									)
+								: undefined,
+						)}
+						GROUP BY ${child.disposition}) AS counted)`
+					.mapWith(
+						(counts: string) => JSON.parse(counts) as Record<string, number>,
+					)
+					.as("child_counts"),
 			})
 			.from(workItems)
 			.where(
 				and(
 					eq(workItems.orgId, p.orgId),
 					outsideExcludedProject,
-					// bound-params: subquery, no caller-supplied list
-					inArray(
-						workItems.id,
-						db
-							.selectDistinct({ id: sql<string>`${child.parentWorkItemId}` })
-							.from(child)
-							.where(
-								and(
-									eq(child.orgId, p.orgId),
-									isNotNull(child.parentWorkItemId),
-								),
-							),
-					),
+					// Parents of live Work, and their parents.
+					sql`${workItems.id} IN (WITH RECURSIVE above(id) AS (
+						SELECT ${child.parentWorkItemId} FROM ${workItems} ${child}
+						WHERE ${child.orgId} = ${p.orgId}
+							AND ${child.disposition} IN ('proposed', 'accepted')
+							AND ${child.parentWorkItemId} IS NOT NULL
+						UNION
+						SELECT ${child.parentWorkItemId} FROM above
+						JOIN ${workItems} ${child} ON ${child.id} = above.id
+						WHERE ${child.orgId} = ${p.orgId}
+							AND ${child.parentWorkItemId} IS NOT NULL
+					) SELECT id FROM above)`,
 				),
 			)
 			.limit(WORK_MAP_ITEM_LIMIT),
-		db
-			.select({
-				parentId: sql<string>`${workItems.parentWorkItemId}`.as("parent_id"),
-				disposition: workItems.disposition,
-				count: sql<number>`COUNT(*)`.mapWith(Number).as("count"),
-			})
-			.from(workItems)
-			.where(
-				and(
-					eq(workItems.orgId, p.orgId),
-					isNotNull(workItems.parentWorkItemId),
-					outsideExcludedProject,
-				),
-			)
-			.groupBy(workItems.parentWorkItemId, workItems.disposition),
 		db
 			.select({
 				id: projects.id,
@@ -265,8 +268,28 @@ export async function readWorkMapSnapshot(
 				),
 			)
 			.limit(2000),
+		// A lane's full report is mostly provider detail the map never shows.
 		db
-			.select()
+			.select({
+				reporterId: dispatcherHealthReports.reporterId,
+				executor: dispatcherHealthReports.executor,
+				lane: dispatcherHealthReports.lane,
+				running: dispatcherHealthReports.running,
+				reportedAt: dispatcherHealthReports.reportedAt,
+				topReason: dispatcherHealthReports.topReason,
+				topReasonCount: dispatcherHealthReports.topReasonCount,
+				dutyState: sql<
+					string | null
+				>`${dispatcherHealthReports.duty} ->> 'state'`.as("duty_state"),
+				dutyProblem: sql<
+					string | null
+				>`${dispatcherHealthReports.duty} ->> 'lastProblem'`.as("duty_problem"),
+				runningTasks: sql<
+					string | null
+				>`${dispatcherHealthReports.duty} #>> '{activity,currentCount}'`.as(
+					"running_tasks",
+				),
+			})
 			.from(dispatcherHealthReports)
 			.where(eq(dispatcherHealthReports.orgId, p.orgId)),
 		db
@@ -285,7 +308,6 @@ export async function readWorkMapSnapshot(
 		items: items.slice(0, WORK_MAP_ITEM_LIMIT),
 		truncated: items.length > WORK_MAP_ITEM_LIMIT,
 		epics,
-		childCounts,
 		projects: projectRows,
 		objectives: objectiveRows,
 		interactions,

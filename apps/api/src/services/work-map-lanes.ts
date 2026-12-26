@@ -77,8 +77,8 @@ export function buildWorkMapLanes(
 			const problem =
 				row.topReason && row.topReasonCount
 					? ` Last problem: ${runnerProblemDetail(row.topReason)} (${row.topReasonCount}× in 30 min).`
-					: row.duty?.lastProblem
-						? ` Last problem: ${runnerProblemDetail(row.duty.lastProblem)}`
+					: row.dutyProblem
+						? ` Last problem: ${runnerProblemDetail(row.dutyProblem)}`
 						: "";
 			// A runner reported by the supervisor's own sweep: it cannot be fresher
 			// than the supervisor, and its last report is old news once that stops.
@@ -88,7 +88,7 @@ export function buildWorkMapLanes(
 					? "down"
 					: !row.running && !duty
 						? "stopped"
-						: duty && row.duty?.state === "failed"
+						: duty && row.dutyState === "failed"
 							? "stopped"
 							: "up";
 			lanes.push({
@@ -107,8 +107,8 @@ export function buildWorkMapLanes(
 								? duty
 									? "The last run failed."
 									: "The runner process is not running; the supervisor restarts it on its next pass."
-								: row.duty?.activity
-									? `${row.duty.activity.currentCount} running.`
+								: row.runningTasks !== null
+									? `${row.runningTasks} running.`
 									: "Reported.") + problem,
 				reportedAt: iso(row.reportedAt),
 				ageSeconds: age,
