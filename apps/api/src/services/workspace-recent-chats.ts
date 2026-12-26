@@ -12,21 +12,28 @@ export interface PersonChatsOwner {
 	userId: string;
 }
 
+type PersonChatRow = {
+	workspaceId: string;
+	conversationId: string;
+	title: string | null;
+	lastMessageAt: string;
+	pinnedAt?: string;
+	tediId?: string;
+};
+
 /** The workspace runtime's per-person chat index (apps/workspace-do person-chats.ts). */
 export interface PersonChatsRuntime {
 	listPersonChats(
 		owner: PersonChatsOwner,
 		limit?: number,
-	): Promise<
-		Array<{
-			workspaceId: string;
-			conversationId: string;
-			title: string | null;
-			lastMessageAt: string;
-			pinnedAt?: string;
-			tediId?: string;
-		}>
-	>;
+	): Promise<PersonChatRow[]>;
+	listPersonChatWorkspaces(owner: PersonChatsOwner): Promise<string[]>;
+	listPersonChatsBefore(
+		scope: { organizationId: string; workspaceId: string },
+		userId: string,
+		before: { at: string; id: string },
+		limit: number,
+	): Promise<Omit<PersonChatRow, "workspaceId">[]>;
 	forgetPersonChatWorkspace(
 		owner: PersonChatsOwner,
 		workspaceId: string,
@@ -80,6 +87,62 @@ export async function listRecentWorkspaceChats(
 			return workspaceName == null ? [] : [{ ...entry, workspaceName }];
 		})
 		.slice(0, limit);
+}
+
+/**
+ * The person's chats older than `before`. The index keeps only each
+ * workspace's newest, so these are read from the workspaces themselves, after
+ * the same access check. A workspace that cannot answer fails the page, so the
+ * caller asks again instead of skipping its chats.
+ */
+export async function listOlderWorkspaceChats(
+	db: DbQueryClient,
+	runtime: PersonChatsRuntime,
+	owner: PersonChatsOwner,
+	page: {
+		before: { at: string; id: string };
+		limit: number;
+		exceptWorkspaceId?: string;
+	},
+): Promise<{ chats: WorkspaceRecentChat[]; more: boolean }> {
+	const workspaceIds = (await runtime.listPersonChatWorkspaces(owner)).filter(
+		(id) => id !== page.exceptWorkspaceId,
+	);
+	const access = await readWorkspaceUserAccessMany(
+		db,
+		owner.organizationId,
+		owner.userId,
+		workspaceIds,
+	);
+	const found = await Promise.all(
+		workspaceIds.map(async (workspaceId) => {
+			const workspace = access.get(workspaceId);
+			if (!workspace || !operationAllowed(workspace.role, "app.chat"))
+				return [];
+			const chats = await runtime.listPersonChatsBefore(
+				{ organizationId: owner.organizationId, workspaceId },
+				owner.userId,
+				page.before,
+				page.limit + 1,
+			);
+			return chats.map((chat) => ({
+				...chat,
+				workspaceId,
+				workspaceName: workspace.name,
+			}));
+		}),
+	);
+	const chats = found
+		.flat()
+		.sort(
+			(a, b) =>
+				b.lastMessageAt.localeCompare(a.lastMessageAt) ||
+				b.conversationId.localeCompare(a.conversationId),
+		);
+	return {
+		chats: chats.slice(0, page.limit),
+		more: chats.length > page.limit,
+	};
 }
 
 /** Discover the person's workspaces from the chat index and read current approvals there. */

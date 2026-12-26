@@ -114,7 +114,18 @@ export const workspaceUnreadContract = oc
 				},
 			})
 			.input(
-				z.strictObject({ limit: z.number().int().min(1).max(100).optional() }),
+				z.strictObject({
+					limit: z.number().int().min(1).max(100).optional(),
+					/** The oldest chat already held; older ones are read from the workspaces. */
+					before: z
+						.strictObject({
+							at: z.string().max(40),
+							id: z.string().max(48),
+						})
+						.optional(),
+					/** A workspace the caller already lists itself. */
+					exceptWorkspaceId: z.string().max(64).optional(),
+				}),
 			)
 			.output(WorkspaceRecentChatsSchema),
 		chatApprovals: oc

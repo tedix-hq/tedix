@@ -1,5 +1,7 @@
 import { useConversationActions } from "@/components/chat-sidebar-actions";
 import { useConversationList } from "@/components/chat-sidebar-list";
+import { EndOfList } from "@/components/end-of-list";
+import type { OlderChats } from "@/components/use-older-chats";
 import { ChatTopics, useChatTopics } from "@/components/chat-topics";
 import type { ConversationListRow } from "@/components/conversation-list-row";
 import { ConversationListView } from "@/components/conversation-list";
@@ -33,8 +35,13 @@ export function ChatSidebar({
 	extraConversations,
 	personalWorkspace,
 	importAction,
+	older,
+	onShowArchived,
 }: {
 	importAction?: ReactNode;
+	/** Chats past the newest ones, read as the end of the list comes into view. */
+	older?: OlderChats;
+	onShowArchived?: (showArchived: boolean) => void;
 	/** Where new chats run; a search also finds its replies by their words. */
 	personalWorkspace?: Pick<
 		OsWorkspace,
@@ -179,7 +186,10 @@ export function ChatSidebar({
 								</WithTooltip>
 								<DropdownMenuContent>
 									<DropdownMenuItem
-										onClick={() => setShowArchived((value) => !value)}
+										onClick={() => {
+											setShowArchived(!showArchived);
+											onShowArchived?.(!showArchived);
+										}}
 									>
 										{showArchived ? "Hide archived" : "Show archived"}
 									</DropdownMenuItem>
@@ -239,6 +249,32 @@ export function ChatSidebar({
 								: "Show older conversations"}
 						</Button>
 					)}
+					{older?.error ? (
+						<LoadError
+							title="Older chats could not be loaded"
+							error={older.error}
+							onRetry={older.retry}
+							retrying={older.loading}
+						/>
+					) : null}
+					{older?.loading ? (
+						<SidebarLoading label="Loading older chats" />
+					) : null}
+					<EndOfList
+						onReach={
+							listPending || search
+								? null
+								: () => {
+										if (older?.hasMore) older.load(showArchived);
+										if (
+											conversations.hasNextPage &&
+											!conversations.isFetching &&
+											!conversations.isError
+										)
+											void conversations.fetchNextPage();
+									}
+						}
+					/>
 					{actions.footer}
 				</>
 			}

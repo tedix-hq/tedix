@@ -17,6 +17,7 @@ import {
 import { recordChatsTakenPartIn } from "../../services/workspace-chat-follow";
 import { notifyWorkspaceChat } from "../../services/workspace-chat-push";
 import {
+	listOlderWorkspaceChats,
 	listRecentWorkspaceChats,
 	listWorkspaceChatApprovals,
 	type PersonChatsRuntime,
@@ -160,6 +161,17 @@ export const workspaceUnreadRouter = os.router({
 			env as unknown as { WORKSPACE_RUNTIME?: PersonChatsRuntime }
 		).WORKSPACE_RUNTIME;
 		if (!userId || !runtime) return { chats: [] };
+		if (input.before)
+			return listOlderWorkspaceChats(
+				queryDb(context),
+				runtime,
+				{ organizationId: scope.organizationId, userId },
+				{
+					before: input.before,
+					limit: input.limit ?? 50,
+					exceptWorkspaceId: input.exceptWorkspaceId,
+				},
+			);
 		return {
 			chats: await listRecentWorkspaceChats(
 				queryDb(context),

@@ -50,6 +50,25 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		return new Response(null, { status: 204 });
 	}
 
+	/** The list's next page after the rows a tab already shows. */
+	function olderConversations(scope: WorkspaceScope, url: URL): Response {
+		host.bindScope(scope);
+		const at = url.searchParams.get("before");
+		const id = url.searchParams.get("beforeId");
+		if (!at || !id || at.length > 40 || id.length > 48)
+			return new Response("Invalid page", { status: 400 });
+		const rows = host.listConversations(
+			new Map(),
+			url.searchParams.get("archived") === "1",
+			{ at, id, pinned: url.searchParams.get("pinned") === "1" },
+			201,
+		);
+		return Response.json(
+			{ conversations: rows.slice(0, 200), more: rows.length > 200 },
+			{ headers: { "Cache-Control": "private, no-store" } },
+		);
+	}
+
 	function searchConversations(scope: WorkspaceScope, url: URL): Response {
 		host.bindScope(scope);
 		const search = url.searchParams.get("search")?.trim();
@@ -293,6 +312,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 	return {
 		changeChatConversation,
 		searchConversations,
+		olderConversations,
 		sendTurn,
 		decideApprovals,
 		cancelTurn,

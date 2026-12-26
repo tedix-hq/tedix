@@ -39,6 +39,7 @@ import type {
 import type { TenantStoreImportRow } from "@tedix/db/tenant-store/store";
 import type {
 	PersonChat,
+	PersonChatEntry,
 	PersonChatsOwner,
 	PersonChatsSnapshot,
 } from "./person-chats";
@@ -255,6 +256,13 @@ export interface WorkspaceRpc
 		owner: PersonChatsOwner,
 		limit?: number,
 	): Promise<PersonChat[]>;
+	listPersonChatWorkspaces(owner: PersonChatsOwner): Promise<string[]>;
+	listPersonChatsBefore(
+		scope: WorkspaceScope,
+		userId: string,
+		before: { at: string; id: string },
+		limit: number,
+	): Promise<PersonChatEntry[]>;
 	forgetPersonChatWorkspace(
 		owner: PersonChatsOwner,
 		workspaceId: string,

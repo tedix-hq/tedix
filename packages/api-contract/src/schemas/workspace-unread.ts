@@ -174,5 +174,7 @@ export const WorkspaceChatApprovalsSchema = z.object({
 
 export const WorkspaceRecentChatsSchema = z.object({
 	chats: z.array(WorkspaceRecentChatSchema),
+	/** Set on a `before` page while still older chats remain. */
+	more: z.boolean().optional(),
 });
 export type WorkspaceRecentChats = z.infer<typeof WorkspaceRecentChatsSchema>;

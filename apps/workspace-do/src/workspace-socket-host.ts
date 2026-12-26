@@ -126,6 +126,8 @@ export interface WorkspaceSocketHost {
 	readonly listConversations: (
 		usage: Map<string, UsageTotals>,
 		archived?: boolean,
+		before?: { pinned: boolean; at: string; id: string },
+		limit?: number,
 	) => ConversationSummary[];
 	readonly waitingApprovals: () => WaitingApproval[];
 	readonly configuredModels: () => WorkspaceModelChoice[];

@@ -84,7 +84,7 @@ export function ChatConversations() {
 		});
 	const tediWorkspaceId =
 		tediChat?.workspaceId ?? search.workspace ?? personalWorkspace?.id ?? null;
-	const { listRows, pending, setTediConversations } =
+	const { listRows, pending, setTediConversations, older, setIncludeArchived } =
 		useChatListRows(personalWorkspace);
 	const conversationLookup = useQuery({
 		...osQuery.kernelRuntime.listConversations.queryOptions({
@@ -270,6 +270,8 @@ export function ChatConversations() {
 					activeConversationId={activeConversationId}
 					onSelect={selectConversation}
 					listRows={listRows}
+					older={older}
+					onShowArchived={setIncludeArchived}
 					listPending={personal.isPending || pending}
 					personalWorkspace={personalWorkspace}
 					showTediListFeed={

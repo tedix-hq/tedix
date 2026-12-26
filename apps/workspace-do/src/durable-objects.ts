@@ -48,6 +48,8 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		listConversationTurnIds: true,
 		listConversations: true,
 		listPersonChats: true,
+		listPersonChatsBefore: true,
+		listPersonChatWorkspaces: true,
 		listPersonSchedules: true,
 		memory: true,
 		moveConversation: true,

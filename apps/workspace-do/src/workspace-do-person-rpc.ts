@@ -42,6 +42,24 @@ export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 		return this.svc.personChats.listPersonChats(owner, limit);
 	}
 
+	listPersonChatWorkspaces(owner: PersonChatsOwner): string[] {
+		return this.svc.personChats.listPersonChatWorkspaces(owner);
+	}
+
+	listPersonChatsBefore(
+		scope: WorkspaceScope,
+		userId: string,
+		before: { at: string; id: string },
+		limit: number,
+	) {
+		return this.svc.personChats.listPersonChatsBefore(
+			scope,
+			userId,
+			before,
+			limit,
+		);
+	}
+
 	forgetPersonChatWorkspace(owner: PersonChatsOwner, workspaceId: string) {
 		return this.svc.personChats.forgetPersonChatWorkspace(owner, workspaceId);
 	}

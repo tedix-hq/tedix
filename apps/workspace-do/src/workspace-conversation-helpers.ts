@@ -44,10 +44,15 @@ export function createWorkspaceConversationHelpers(
 	host: WorkspaceConversationHelperHost,
 	announceConversation: (event: WireEvent) => void,
 ) {
-	/** The newest 200 conversations of the list, or of the archive. */
+	/**
+	 * The newest conversations of the list, or of the archive. `before` is the
+	 * last row already shown, in the list's own order: pinned, then recency.
+	 */
 	function listConversations(
 		usage: Map<string, UsageTotals>,
 		archived = false,
+		before?: { pinned: boolean; at: string; id: string },
+		limit = 200,
 	): ConversationSummary[] {
 		// Who sent each conversation's first message, read in one pass. With
 		// MIN() SQLite takes the other columns from that same earliest turn.
@@ -90,7 +95,12 @@ export function createWorkspaceConversationHelpers(
 				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id
 				FROM conversations c LEFT JOIN turns recipient ON recipient.turn_id = (${CHAT_RECIPIENT_TURN})
 				WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"}
-				ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200`,
+				${before ? "AND ((c.pinned_at IS NULL) > ? OR ((c.pinned_at IS NULL) = ? AND (c.updated_at, c.id) < (?, ?)))" : ""}
+				ORDER BY c.pinned_at IS NULL, c.updated_at DESC, c.id DESC LIMIT ?`,
+				...(before
+					? [before.pinned ? 0 : 1, before.pinned ? 0 : 1, before.at, before.id]
+					: []),
+				limit,
 			)
 			.map((row) => ({
 				id: row.id,

@@ -79,6 +79,7 @@ export async function handleWorkspaceChatUpgrade(
 	// and the pane says something different for each.
 	const url = new URL(request.url);
 	const search = url.searchParams.get("search");
+	const older = url.searchParams.has("before");
 	const changeChat = request.method === "POST";
 	if (changeChat) {
 		if (inspect || request.headers.get("Origin") !== url.origin)
@@ -93,6 +94,7 @@ export async function handleWorkspaceChatUpgrade(
 	if (
 		!changeChat &&
 		search === null &&
+		!older &&
 		request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
 	) {
 		return withSecurityHeaders(
@@ -209,6 +211,12 @@ export async function handleWorkspaceChatUpgrade(
 			return refuse(400, "Search for up to 200 characters.");
 		return upstream.fetch(
 			`${upstream.base}/workspaces/${encodeURIComponent(workspaceId)}/search?search=${encodeURIComponent(search)}`,
+			{ headers, method: "GET" },
+		);
+	}
+	if (older) {
+		return upstream.fetch(
+			`${upstream.base}/workspaces/${encodeURIComponent(workspaceId)}/conversations${url.search}`,
 			{ headers, method: "GET" },
 		);
 	}

@@ -279,6 +279,22 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 	listPersonChats(owner: PersonChatsOwner, limit?: number) {
 		return personChatsStub(this.env, owner).listPersonChats(owner, limit);
 	}
+	listPersonChatWorkspaces(owner: PersonChatsOwner) {
+		return personChatsStub(this.env, owner).listPersonChatWorkspaces(owner);
+	}
+	listPersonChatsBefore(
+		scope: WorkspaceScope,
+		userId: string,
+		before: { at: string; id: string },
+		limit: number,
+	) {
+		return workspaceStub(this.env, scope).listPersonChatsBefore(
+			scope,
+			userId,
+			before,
+			limit,
+		);
+	}
 	forgetPersonChatWorkspace(owner: PersonChatsOwner, workspaceId: string) {
 		return personChatsStub(this.env, owner).forgetPersonChatWorkspace(
 			owner,

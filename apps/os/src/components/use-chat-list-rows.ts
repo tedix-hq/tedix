@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { useOlderChats } from "@/components/use-older-chats";
 import {
 	recentWorkspaceChatRows,
 	tediChatListRows,
@@ -30,7 +31,14 @@ export function useChatListRows(
 		...osQuery.workspaceUnread.recentChats.queryOptions({ input: {} }),
 		meta: LIVE_QUERY_META,
 	});
-	const listRows = useMemo(
+	const [includeArchived, setIncludeArchived] = useState(false);
+	const older = useOlderChats(
+		personalWorkspace,
+		tediConversations ?? [],
+		recentWorkspaceChats.data?.chats ?? [],
+		includeArchived,
+	);
+	const newestRows = useMemo(
 		() => [
 			...tediRows,
 			...recentWorkspaceChatRows(
@@ -41,9 +49,21 @@ export function useChatListRows(
 		],
 		[tediRows, recentWorkspaceChats.data, personalWorkspace],
 	);
+	// A live row wins over the same chat read with an older page.
+	const listed = new Set(newestRows.map((row) => row.id));
+	const listRows = [
+		...newestRows,
+		...older.rows.filter((row) => !listed.has(row.id)),
+	];
 	// An initial empty socket snapshot says nothing about saved conversations.
 	const pending =
 		recentWorkspaceChats.isPending ||
 		(personalWorkspace !== null && !tediConversations);
-	return { listRows, pending, setTediConversations };
+	return {
+		listRows,
+		pending,
+		setTediConversations,
+		older,
+		setIncludeArchived,
+	};
 }

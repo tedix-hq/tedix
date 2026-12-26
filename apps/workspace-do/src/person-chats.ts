@@ -131,10 +131,24 @@ export function forgetPersonChatWorkspace(
 	store.run("DELETE FROM person_chats WHERE workspace_id = ?", workspaceId);
 }
 
-/** The chats one person took part in, as the workspace sends them. */
+/** The workspaces that sent this person chats. */
+export function personChatWorkspaces(store: WorkspaceStorage): string[] {
+	return store
+		.exec<{ workspace_id: string }>(
+			"SELECT DISTINCT workspace_id FROM person_chats",
+		)
+		.map((row) => row.workspace_id);
+}
+
+/**
+ * The chats one person took part in, as the workspace sends them: pinned first,
+ * then newest. With `before`, the ones last used before that chat.
+ */
 export function personChatsIn(
 	store: WorkspaceStorage,
 	userId: string,
+	before?: { at: string; id: string },
+	limit = PERSON_CHATS_PER_WORKSPACE,
 ): PersonChatEntry[] {
 	return store
 		.exec<{
@@ -147,10 +161,11 @@ export function personChatsIn(
 			FROM conversations c
 			WHERE c.archived_at IS NULL AND EXISTS (
 				SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.actor_kind = 'user' AND t.actor_id = ?
-			)
-			ORDER BY c.pinned_at IS NULL, last_message_at DESC, c.id DESC LIMIT ?`,
+			) ${before ? "AND (coalesce(c.last_turn_at, c.updated_at), c.id) < (?, ?)" : ""}
+			ORDER BY ${before ? "" : "c.pinned_at IS NULL, "}last_message_at DESC, c.id DESC LIMIT ?`,
 			userId,
-			PERSON_CHATS_PER_WORKSPACE,
+			...(before ? [before.at, before.id] : []),
+			limit,
 		)
 		.map((row) => ({
 			conversationId: row.id,

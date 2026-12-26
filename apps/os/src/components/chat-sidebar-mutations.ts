@@ -5,6 +5,7 @@ import {
 } from "@/components/chat-conversation-optimistic";
 import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { osQuery } from "@/lib/os-query-options";
+import { olderChatsKey } from "@/lib/recent-workspace-chats-cache";
 import {
 	homeConversationsQueryKey,
 	workspaceChatSearchKey,
@@ -83,6 +84,7 @@ export function conversationMutationCallbacks(
 		const address = parseTediChatConversationId(conversationId);
 		return address
 			? Promise.all([
+					queryClient.invalidateQueries({ queryKey: olderChatsKey() }),
 					queryClient.invalidateQueries({
 						queryKey: workspaceChatSearchKey(
 							organizationId,

@@ -24,7 +24,8 @@ vi.mock("@tedix/db/queries/os-workspace-access/batch-reads", () => ({
 	},
 }));
 
-const { listRecentWorkspaceChats } = await import("./workspace-recent-chats");
+const { listOlderWorkspaceChats, listRecentWorkspaceChats } =
+	await import("./workspace-recent-chats");
 
 const owner = { organizationId: "org-fictional", userId: "person-1" };
 const entry = (workspaceId: string, conversationId: string, at: string) => ({
@@ -32,6 +33,52 @@ const entry = (workspaceId: string, conversationId: string, at: string) => ({
 	conversationId,
 	title: conversationId,
 	lastMessageAt: at,
+});
+
+const unused = {
+	listPersonChatWorkspaces: async () => [],
+	listPersonChatsBefore: async () => [],
+};
+
+describe("listOlderWorkspaceChats", () => {
+	beforeEach(() => roles.clear());
+
+	it("reads older chats only from workspaces the person can still chat in", async () => {
+		roles.set("open", "build");
+		roles.set("revoked", null);
+		roles.set("viewer", "use");
+		const asked: string[] = [];
+		const page = await listOlderWorkspaceChats(
+			{} as DbQueryClient,
+			{
+				...unused,
+				listPersonChats: async () => [],
+				listPersonChatWorkspaces: async () => [
+					"open",
+					"revoked",
+					"viewer",
+					"own",
+				],
+				listPersonChatsBefore: async ({ workspaceId }) => {
+					asked.push(workspaceId);
+					return [
+						entry(workspaceId, "a", "2026-11-20T10:00:00Z"),
+						entry(workspaceId, "b", "2026-11-20T09:00:00Z"),
+					];
+				},
+				forgetPersonChatWorkspace: async () => {},
+			},
+			owner,
+			{
+				before: { at: "2026-11-21T00:00:00Z", id: "z" },
+				limit: 1,
+				exceptWorkspaceId: "own",
+			},
+		);
+		expect(asked).toEqual(["open"]);
+		expect(page.chats.map((chat) => chat.conversationId)).toEqual(["a"]);
+		expect(page.more).toBe(true);
+	});
 });
 
 describe("listRecentWorkspaceChats", () => {
@@ -47,6 +94,7 @@ describe("listRecentWorkspaceChats", () => {
 		const chats = await listRecentWorkspaceChats(
 			{} as DbQueryClient,
 			{
+				...unused,
 				listPersonChats: async () => [
 					entry("revoked", "gone", "2026-11-21T12:00:00Z"),
 					entry("open", "newer", "2026-11-21T11:00:00Z"),

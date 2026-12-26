@@ -40,7 +40,8 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 			if (
 				changeChat ||
 				url.pathname.endsWith("/subscribe") ||
-				url.pathname.endsWith("/search")
+				url.pathname.endsWith("/search") ||
+				url.pathname.endsWith("/conversations")
 			) {
 				const session: WorkspaceSession = {
 					scope,
@@ -73,6 +74,8 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					return new Response("Workspace access denied", { status: 403 });
 				if (url.pathname.endsWith("/search"))
 					return chat.searchConversations(scope, url);
+				if (url.pathname.endsWith("/conversations"))
+					return chat.olderConversations(scope, url);
 				if (request.headers.get("Upgrade") !== "websocket")
 					return new Response("Expected WebSocket", { status: 426 });
 				const pair = new WebSocketPair();

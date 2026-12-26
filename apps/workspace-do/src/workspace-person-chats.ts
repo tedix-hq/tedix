@@ -8,8 +8,10 @@ import {
 	PERSON_CHATS_SCHEMA,
 	personChatsIn,
 	personChatsName,
+	personChatWorkspaces,
 	queuePersonChats,
 	type PersonChat,
+	type PersonChatEntry,
 	type PersonChatsOwner,
 	type PersonChatsSnapshot,
 } from "./person-chats";
@@ -71,6 +73,31 @@ export function createWorkspacePersonChats(host: Host) {
 			personChatsStore(owner),
 			Math.max(1, Math.min(limit, 200)),
 		);
+	}
+
+	function listPersonChatWorkspaces(owner: PersonChatsOwner): string[] {
+		return personChatWorkspaces(personChatsStore(owner));
+	}
+
+	const withTedi = (chat: PersonChatEntry): PersonChatEntry => {
+		const tediId = host.conversationTediId(chat.conversationId);
+		return tediId ? { ...chat, tediId } : chat;
+	};
+
+	/** This workspace's chats past what the index keeps; the caller checks access. */
+	function listPersonChatsBefore(
+		scope: WorkspaceScope,
+		userId: string,
+		before: { at: string; id: string },
+		limit: number,
+	): PersonChatEntry[] {
+		host.bindScope(scope);
+		return personChatsIn(
+			host.store,
+			userId,
+			before,
+			Math.max(1, Math.min(limit, 101)),
+		).map(withTedi);
 	}
 
 	/** Drops a workspace the person can no longer open. */
@@ -164,10 +191,7 @@ export function createWorkspacePersonChats(host: Host) {
 				const applied = await index.recordPersonChats(owner, {
 					workspaceId: identity.workspaceId,
 					seq,
-					chats: personChatsIn(host.store, userId).map((chat) => {
-						const tediId = host.conversationTediId(chat.conversationId);
-						return tediId ? { ...chat, tediId } : chat;
-					}),
+					chats: personChatsIn(host.store, userId).map(withTedi),
 				});
 				if (!applied) continue;
 				const left =
@@ -187,6 +211,8 @@ export function createWorkspacePersonChats(host: Host) {
 	return {
 		recordPersonChats,
 		listPersonChats,
+		listPersonChatWorkspaces,
+		listPersonChatsBefore,
 		forgetPersonChatWorkspace,
 		personChatSequence,
 		rebuildPersonChats,

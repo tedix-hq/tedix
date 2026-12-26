@@ -13365,3 +13365,51 @@ describe("Home lists each person's workspace chats", () => {
 		).toContain("does not match this object");
 	});
 });
+
+test("the chat list pages past its newest 200 chats without skipping or repeating one", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await ws.listConversations(own);
+	// 450 chats: two pinned, the rest sharing a few times of day, so the pages
+	// split between chats that only their id orders.
+	await insertRows(ws, {
+		table: "conversations",
+		rows: Array.from({ length: 450 }, (_, index) => ({
+			id: `c${String(index).padStart(3, "0")}`,
+			title: `Chat ${index}`,
+			created_at: "2026-01-01T00:00:00.000Z",
+			updated_at: `2026-01-0${1 + (index % 3)}T00:00:00.000Z`,
+			pinned_at: index < 2 ? "2026-01-01T00:00:00.000Z" : null,
+		})),
+	});
+	type Row = { id: string; updatedAt: string; pinnedAt?: string };
+	const seen: Row[] = await ws.listConversations(own);
+	expect(seen).toHaveLength(200);
+	for (let more = true; more;) {
+		const last = seen.at(-1)!;
+		const page = await ws.fetch(
+			new Request(
+				`https://workspace.test/conversations?${new URLSearchParams({
+					before: last.updatedAt,
+					beforeId: last.id,
+					...(last.pinnedAt ? { pinned: "1" } : {}),
+				})}`,
+				{
+					headers: {
+						"X-Workspace-Org": own.organizationId,
+						"X-Workspace-Id": own.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				},
+			),
+		);
+		const body = (await page.json()) as {
+			conversations: Row[];
+			more: boolean;
+		};
+		seen.push(...body.conversations);
+		more = body.more;
+	}
+	expect(seen).toHaveLength(450);
+	expect(new Set(seen.map((row) => row.id)).size).toBe(450);
+});

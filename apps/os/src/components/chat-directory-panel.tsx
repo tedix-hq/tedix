@@ -16,6 +16,8 @@ export function ChatDirectoryPanel({
 	activeConversationId,
 	onSelect,
 	listRows,
+	older,
+	onShowArchived,
 	listPending,
 	personalWorkspace,
 	showTediListFeed,
@@ -30,6 +32,8 @@ export function ChatDirectoryPanel({
 	onSelect: ComponentProps<typeof ChatSidebar>["onSelect"];
 	listPending: boolean;
 	listRows: ComponentProps<typeof ChatSidebar>["extraConversations"];
+	older: ComponentProps<typeof ChatSidebar>["older"];
+	onShowArchived: ComponentProps<typeof ChatSidebar>["onShowArchived"];
 	personalWorkspace: {
 		id: string;
 		organizationId: string;
@@ -75,6 +79,8 @@ export function ChatDirectoryPanel({
 				topicId={topicId}
 				onSelectTopic={onSelectTopic}
 				extraConversations={listRows}
+				older={older}
+				onShowArchived={onShowArchived}
 				listPending={listPending}
 				personalWorkspace={personalWorkspace ?? undefined}
 				importAction={
