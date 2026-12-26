@@ -6,12 +6,15 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
+import { desktopShell } from "@/lib/desktop-shell";
 import { errorMessage } from "@/lib/orpc-error";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
+import { settingsPagePath } from "@/lib/os-settings-pages";
 import { projectListPagesQueryOptions } from "@/lib/query-options/projects";
 import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
+import { Link } from "@/components/kumo/link";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import {
@@ -28,7 +31,14 @@ export function WebPushSettings() {
 	const status = useQuery(
 		osQuery.webPush.getStatus.queryOptions({ input: {} }),
 	);
-	const projectPages = useInfiniteQuery(projectListPagesQueryOptions(100));
+	// Without push keys the push rows and project mutes do nothing, so they stay
+	// hidden until an installation sets the keys. Workspace mutes also quiet
+	// unread counts, so they always show.
+	const pushOn = status.data?.enabled === true;
+	const projectPages = useInfiniteQuery({
+		...projectListPagesQueryOptions(100),
+		enabled: pushOn,
+	});
 	const projects = projectPages.data?.pages.flatMap((page) => page.data) ?? [];
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const [subscribed, setSubscribed] = useState(false);
@@ -107,57 +117,62 @@ export function WebPushSettings() {
 					<SectionHeading>
 						<SectionTitle>Push notifications</SectionTitle>
 						<SectionDescription>
-							Approvals, requests for input, and runs you started. Open
-							conversations stay quiet.
+							{status.isSuccess && !pushOn ? (
+								desktopShell() ? (
+									<>
+										Push notifications are not available yet. To get alerts
+										about tasks on this Mac, open{" "}
+										<Link href={settingsPagePath("this-mac")}>This Mac</Link>.
+									</>
+								) : (
+									"Push notifications are not available yet. The Tedix desktop app can alert you about tasks on your Mac."
+								)
+							) : (
+								"Approvals, requests for input, and runs you started. Open conversations stay quiet."
+							)}
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				<SettingsRows>
-					<SettingsRow
-						title="This device"
-						description={
-							!supported
-								? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
-								: subscribed
-									? "Notifications are on for this browser."
-									: status.data?.enabled
-										? "Enable notifications for this browser or installed app."
-										: status.isSuccess
-											? "Push is not configured for this installation."
-											: undefined
-						}
-					>
-						<Button
-							disabled={
-								!supported ||
-								(!subscribed && !status.data?.enabled) ||
-								device.isPending
+				{pushOn && (
+					<SettingsRows>
+						<SettingsRow
+							title="This device"
+							description={
+								!supported
+									? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
+									: subscribed
+										? "Notifications are on for this browser."
+										: "Enable notifications for this browser or installed app."
 							}
-							onClick={() => device.mutate()}
-							size="sm"
 						>
-							{subscribed ? "Disable notifications" : "Enable notifications"}
-						</Button>
-					</SettingsRow>
-					<SettingsRow
-						title="Test notification"
-						description={
-							test.data
-								? test.data.delivered > 0
-									? "Sent. It should appear on your subscribed devices within seconds."
-									: "No device accepted the test. Enable notifications on this device and try again."
-								: "Send a notification to your subscribed devices to check delivery."
-						}
-					>
-						<Button
-							disabled={!subscribed || test.isPending}
-							onClick={() => test.mutate()}
-							size="sm"
+							<Button
+								disabled={!supported || device.isPending}
+								onClick={() => device.mutate()}
+								size="sm"
+							>
+								{subscribed ? "Disable notifications" : "Enable notifications"}
+							</Button>
+						</SettingsRow>
+						<SettingsRow
+							title="Test notification"
+							description={
+								test.data
+									? test.data.delivered > 0
+										? "Sent. It should appear on your subscribed devices within seconds."
+										: "No device accepted the test. Enable notifications on this device and try again."
+									: "Send a notification to your subscribed devices to check delivery."
+							}
 						>
-							Send test notification
-						</Button>
-					</SettingsRow>
-				</SettingsRows>
+							<Button
+								disabled={!subscribed || test.isPending}
+								onClick={() => test.mutate()}
+								size="sm"
+							>
+								Send test notification
+							</Button>
+						</SettingsRow>
+					</SettingsRows>
+				)}
 				{status.isError && (
 					<LoadError
 						title="Push settings could not be loaded."
@@ -191,7 +206,7 @@ export function WebPushSettings() {
 					retrying={projectPages.isFetching}
 				/>
 			)}
-			{projects.length > 0 && (
+			{pushOn && projects.length > 0 && (
 				<PageSection>
 					<SectionHeader>
 						<SectionHeading>
@@ -263,8 +278,9 @@ export function WebPushSettings() {
 						<SectionHeading>
 							<SectionTitle>Mute workspaces</SectionTitle>
 							<SectionDescription>
-								Turn off run updates for a workspace. Approval requests still
-								arrive.
+								{pushOn
+									? "Turn off run updates and unread counts for a workspace. Approval requests still arrive."
+									: "Turn off unread counts for a workspace. Approval requests still show."}
 							</SectionDescription>
 						</SectionHeading>
 					</SectionHeader>

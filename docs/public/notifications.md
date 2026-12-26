@@ -46,12 +46,17 @@ file changes.
 Repeat these steps in each browser or installed web app where you want alerts.
 Turning them off in one browser or installed app leaves your other subscriptions
 in place. If you previously blocked notifications, allow them in your browser
-or device settings and try again. If Tedix says push is not configured for
-your installation, use the Inbox and [Needs you](./needs-you.md) to catch up.
+or device settings and try again.
+
+If the page says push notifications are not available yet, the buttons and
+**Mute projects** are hidden. They appear once push is set up for your
+installation. Until then, use the Inbox and [Needs you](./needs-you.md) to
+catch up, or turn on
+[task notifications in Tedix Desktop](#task-notifications-in-tedix-desktop).
 
 Use **Mute projects** or **Mute workspaces** on the same page to quiet run
-alerts from specific places. Approval requests can still arrive for muted
-projects and workspaces.
+alerts from specific places. A muted workspace also shows no unread count.
+Approval requests can still arrive for muted projects and workspaces.
 
 ## Task notifications in Tedix Desktop
 

@@ -29,6 +29,7 @@ const externalAgentIdentityApi = vi.hoisted(() => ({
 	listSessions: vi.fn(async () => ({ items: [] })),
 }));
 const projectsApi = vi.hoisted(() => ({ list: vi.fn() }));
+const listWorkspaces = vi.hoisted(() => vi.fn());
 const webPushApi = vi.hoisted(() => ({
 	getStatus: vi.fn(),
 	setPreferences: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock("@/lib/api", () => ({
 		webPush: webPushApi,
 		osWorkspaces: {
 			workspaces: {
-				list: vi.fn(async () => ({ items: [], truncated: false })),
+				list: listWorkspaces,
 			},
 		},
 		externalAgentIdentity: externalAgentIdentityApi,
@@ -125,9 +126,10 @@ describe("SettingsPage", () => {
 			data: [],
 			pagination: { offset: 0, limit: 100, total: 0, hasMore: false },
 		});
+		listWorkspaces.mockResolvedValue({ items: [], truncated: false });
 		webPushApi.getStatus.mockResolvedValue({
-			enabled: false,
-			publicKey: null,
+			enabled: true,
+			publicKey: "key",
 			preferences: { mutedProjectIds: [], mutedWorkspaceIds: [] },
 		});
 		userSettingsApi.getPreferences.mockResolvedValue({
@@ -183,6 +185,30 @@ describe("SettingsPage", () => {
 			"Notifications are on for this browser.",
 		);
 		expect(button(container, "Disable notifications")).toBeDefined();
+	});
+
+	it("shows only controls that work while push has no keys", async () => {
+		webPushApi.getStatus.mockResolvedValue({
+			enabled: false,
+			publicKey: null,
+			preferences: { mutedProjectIds: [], mutedWorkspaceIds: [] },
+		});
+		listWorkspaces.mockResolvedValue({
+			items: [{ id: organization.id, name: "Launch" }],
+			truncated: false,
+		});
+		vi.stubGlobal("tedixShell", { appearance: async () => {} });
+		cleanups.push(() => vi.unstubAllGlobals());
+
+		const container = await render("notifications");
+		expect(container.querySelectorAll("button")).toHaveLength(1);
+		expect(
+			container.querySelector('[role="switch"][aria-label="Mute Launch"]'),
+		).not.toBeNull();
+		expect(
+			container.querySelector('a[href="/account/settings/this-mac"]'),
+		).not.toBeNull();
+		expect(projectsApi.list).not.toHaveBeenCalled();
 	});
 
 	it("loads and mutes the 101st project without losing the first page", async () => {
