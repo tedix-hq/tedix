@@ -80,6 +80,7 @@ export function ChatDirectoryPanel({
 				importAction={
 					personalWorkspace ? (
 						<WorkspaceAppRenderer
+							onSelectChat={onSelect}
 							manifest={{
 								entry: CHAT_IMPORT_ENTRY,
 								capabilities: [],

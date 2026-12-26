@@ -83,6 +83,7 @@ import {
 	chatImportProviderName,
 	T3_CHAT_PROVIDER,
 } from "@tedix/api-contract/schemas/chat-import";
+import { planChatRefresh } from "@tedix/api-contract/utils/chat-import-refresh";
 import { readChatExport } from "@tedix/api-contract/utils/chat-import";
 import { chatExportEntry } from "@tedix/api-contract/utils/chat-import-file";
 import {
@@ -7589,7 +7590,7 @@ test("an imported part keeps its source, senders and links on reload and continu
 				{ role: "assistant" as const, text: "It is dry." },
 			],
 		},
-		part: { number: 2, count: 3, previousImportId, nextImportId },
+		part: { number: 2, count: 3, previousImportId },
 	};
 	expect(await ws.importExternalConversation(selectedScope, "u1", input)).toBe(
 		true,
@@ -7609,6 +7610,15 @@ test("an imported part keeps its source, senders and links on reload and continu
 	expect(await ws.importExternalConversation(selectedScope, "u1", input)).toBe(
 		true,
 	);
+	await ws.importExternalConversation(selectedScope, "u1", {
+		importId: nextImportId,
+		transcript: {
+			...input.transcript,
+			title: "Fictional garden · 3/3",
+			messages: [{ role: "user" as const, text: "And the roses?" }],
+		},
+		part: { number: 3, count: 3, previousImportId: importId },
+	});
 	const started = ofType(
 		await conversationEvents(ws, selectedScope, importId),
 		"turn.started",
@@ -7638,6 +7648,155 @@ test("an imported part keeps its source, senders and links on reload and continu
 			content: "[Message from another agent]\nCheck the soil.",
 		},
 	]);
+});
+
+test("a newer export adds only what is new and keeps replies, pin and files", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await privateTo(own, "u1");
+	const importId = crypto.randomUUID();
+	const thread = { threadId: "fictional-thread" };
+	const exported = (count: number) => [
+		{
+			provider: T3_CHAT_PROVIDER,
+			title: "Fictional garden",
+			thread,
+			messages: [
+				{
+					role: "user" as const,
+					text: "Read my plan.",
+					source: { id: "m1" },
+					files: [{ id: "f1", name: "plan.txt" }],
+				},
+				{
+					role: "assistant" as const,
+					text: "Read it.",
+					source: { id: "m2" },
+				},
+				{ role: "user" as const, text: "Plant what?", source: { id: "m3" } },
+			].slice(0, count),
+		},
+	];
+	const input = { importId, transcript: exported(2)[0]! };
+	expect(await ws.importExternalConversation(own, "u1", input)).toBe(true);
+	// A second first import, as from another tab, does not make a second chat.
+	expect(
+		await ws.importExternalConversation(own, "u1", {
+			...input,
+			importId: crypto.randomUUID(),
+		}),
+	).toBe("already_imported");
+
+	await ws.scriptModel(own, [{ text: "Tedix reply." }]);
+	const reply = await sendUserTurn(ws, own, "Go on", {
+		conversationId: importId,
+		modelId: "faux",
+	});
+	await expectFinished(ws, own, reply.turnId, "Tedix reply.");
+	await runInDurableObject(ws, (instance: WorkspaceDO, state) => {
+		instance.renameConversation(own, {
+			conversationId: importId,
+			title: "My garden",
+		});
+		state.storage.sql.exec(
+			"UPDATE conversations SET pinned_at = '2026-01-01T00:00:00.000Z' WHERE id = ?",
+			importId,
+		);
+		state.storage.sql.exec(
+			"UPDATE turns SET tedi_id = 'gardener' WHERE turn_id = ?",
+			reply.turnId,
+		);
+	});
+
+	const plan = async () => {
+		const found = await ws.findChatImports(own, "u1", thread.threadId);
+		const refresh = await planChatRefresh(found!, exported(3));
+		if (refresh.status !== "ready") throw new Error(refresh.status);
+		return refresh.plan;
+	};
+	const first = await plan();
+	expect(first.messages.map(({ text }) => text)).toEqual(["Plant what?"]);
+	expect(first.savedFiles).toMatchObject([
+		{ messageId: "m1", file: { name: "plan.txt" } },
+	]);
+	const ready = {
+		mimeValidated: true,
+		chatOnly: true,
+		chatReady: true,
+	} as const;
+	const { resourceId } = await seedUpload(
+		own,
+		"plan.txt",
+		"text/plain",
+		"Silver fern in the north bed",
+		ready,
+	);
+	const update = {
+		conversationId: importId,
+		savedMessages: first.last.savedMessages,
+		messages: first.messages,
+		files: [
+			{
+				messageId: "m1",
+				files: [{ id: "f1", name: "plan.txt", outputId: resourceId }],
+			},
+		],
+	};
+	expect(await ws.findChatImports(own, "someone-else", thread.threadId)).toBe(
+		null,
+	);
+	expect(await ws.refreshChatImport(own, "someone-else", update)).toBe(
+		"not_private",
+	);
+	const foreign = structuredClone(update);
+	foreign.files[0]!.files[0]!.outputId = crypto.randomUUID();
+	expect(await ws.refreshChatImport(own, "u1", foreign)).toBe(
+		"file_unavailable",
+	);
+	// Two tabs confirm the same update at once.
+	expect(
+		(
+			await Promise.all([
+				ws.refreshChatImport(own, "u1", update),
+				ws.refreshChatImport(own, "u1", update),
+			])
+		).toSorted(),
+	).toEqual(["changed", "saved"]);
+
+	const again = await plan();
+	expect([again.messages, again.chats, again.savedFiles]).toEqual([[], [], []]);
+	const events = await conversationEvents(ws, own, importId);
+	const started = ofType(events, "turn.started");
+	expect(started.map(({ text }) => text)).toEqual([
+		"Read my plan.\n\n[File not included: plan.txt]",
+		"",
+		"Go on",
+		"Added to “Read my plan.”: plan.txt",
+		"Plant what?",
+	]);
+	expect(started[3]).toMatchObject({
+		attachments: [{ outputId: resourceId, chatOnly: true, title: "plan.txt" }],
+	});
+	expect(ofType(events, "assistant.done").map(({ text }) => text)).toEqual([
+		"Read it.",
+		"Tedix reply.",
+	]);
+	expect(await ws.listConversations(own)).toMatchObject([
+		{
+			id: importId,
+			title: "My garden",
+			tediId: "gardener",
+			pinnedAt: expect.any(String),
+		},
+	]);
+	const history = JSON.stringify(await ws.readMessages(own, importId));
+	expect(history.split("Plant what?")).toHaveLength(2);
+	expect(history).toContain(resourceId);
+
+	await runInDurableObject(ws, (instance: WorkspaceDO) =>
+		instance.deleteConversation(own, importId),
+	);
+	expect(await ws.findChatImports(own, "u1", thread.threadId)).toEqual([]);
 });
 
 test.each([

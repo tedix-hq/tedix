@@ -1,9 +1,3 @@
-import {
-	type ChatImportConfirmInput,
-	chatImportProviderName,
-} from "@tedix/api-contract/schemas/chat-import";
-import type { Message } from "@earendil-works/pi-ai";
-import { withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
@@ -20,7 +14,8 @@ import type { TurnPlan } from "./workspace-plan-types";
 
 export { firstMessageTitle } from "./workspace-conversation-title";
 
-// Prefer a person's own message over a handoff, app request or run report.
+// Prefer a person's own message over a handoff, app request, run report or
+// imported message, so an updated import keeps the tedi that answers in it.
 const CHAT_RECIPIENT_TURN = `SELECT t.turn_id FROM turns t
 LEFT JOIN events e ON e.seq = t.first_seq
 WHERE t.conversation_id = c.id ORDER BY (
@@ -29,6 +24,7 @@ WHERE t.conversation_id = c.id ORDER BY (
 	AND json_extract(e.body, '$.runReport') IS NULL
 	AND json_extract(e.body, '$.commandReport') IS NULL
 	AND json_extract(e.body, '$.backgroundTask') IS NULL
+	AND json_extract(e.body, '$.importedFrom') IS NULL
 ) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
 
 export interface WorkspaceConversationHelperHost {
@@ -176,192 +172,6 @@ export function createWorkspaceConversationHelpers(
 		);
 	}
 
-	async function importExternalConversation(
-		scope: WorkspaceScope,
-		userId: string,
-		{ importId, transcript, part, section }: ChatImportConfirmInput,
-	): Promise<boolean> {
-		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
-			if (!(await host.onlyOpenableBy(scope, userId))) return false;
-			host.bindScope(scope);
-			const exists = hasConversation(scope, importId);
-			if (exists) {
-				// A conversation sent in several requests is filled in order; a
-				// request that was saved before is left as it is, so a retry is safe.
-				const saved =
-					host.store.exec<{ saved: number }>(
-						"SELECT COUNT(*) AS saved FROM turns WHERE conversation_id = ?",
-						importId,
-					)[0]?.saved ?? 0;
-				if (!section || saved > section.before) return true;
-				if (saved < section.before)
-					throw new Error("An earlier part of this import is missing.");
-			} else if (section && section.number !== 1)
-				throw new Error("An earlier part of this import is missing.");
-			// Only the last request, the most recent turns, is given to the model.
-			const forModel = !section || section.number === section.count;
-			const { provider, title, messages } = transcript;
-			const now = new Date();
-			const at = now.toISOString();
-			const event = host.ctx.storage.transactionSync(() => {
-				const append = (
-					body: Parameters<SqlEventLedger["append"]>[1],
-					at: string,
-				) => host.events.append(importId, body, { broadcast: false, at });
-				let updated: ReturnType<typeof append> | null = null;
-				if (exists)
-					host.store.run(
-						"UPDATE conversations SET updated_at = ?, last_turn_at = ? WHERE id = ?",
-						at,
-						at,
-						importId,
-					);
-				else {
-					host.store.run(
-						"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
-						importId,
-						title,
-						at,
-						at,
-						at,
-					);
-					updated = append(
-						{
-							type: "conversation.updated",
-							conversationId: importId,
-							title,
-							tediId: null,
-						},
-						at,
-					);
-				}
-				for (const [index, { role, text, sender }] of messages.entries()) {
-					const turnId = crypto.randomUUID();
-					const timestamp = now.getTime() - messages.length + index;
-					const turnAt = new Date(timestamp).toISOString();
-					const started = append(
-						{
-							type: "turn.started",
-							turnId,
-							text: role === "user" ? text : "",
-							importedFrom: provider,
-							...(sender ? { importedSender: sender } : {}),
-							...(part && index === 0
-								? {
-										importPart: {
-											number: part.number,
-											count: part.count,
-											workspaceId: scope.workspaceId,
-											...(part.previousImportId
-												? { previousConversationId: part.previousImportId }
-												: {}),
-										},
-									}
-								: {}),
-							...(part?.nextImportId && index === messages.length - 1
-								? {
-										importNextPart: {
-											workspaceId: scope.workspaceId,
-											conversationId: part.nextImportId,
-										},
-									}
-								: {}),
-							authorId: userId,
-							authorKind: "person",
-							respondingTediId: null,
-						},
-						turnAt,
-					);
-					const reply = role === "assistant" ? text : null;
-					if (reply !== null)
-						append(
-							{
-								type: "assistant.done",
-								turnId,
-								messageId: turnId,
-								text: reply,
-							},
-							turnAt,
-						);
-					append(
-						{ type: "turn.finished", turnId, status: "done", durationMs: 0 },
-						turnAt,
-					);
-					host.store.run(
-						"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, text, first_seq) VALUES (?, ?, ?, ?, 'finished', ?, 'user', ?, ?)",
-						turnId,
-						importId,
-						turnAt,
-						turnAt,
-						userId,
-						reply,
-						started.seq,
-					);
-					if (!forModel) continue;
-					const appendMessage = (message: Message) =>
-						host.store.run(
-							"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
-							importId,
-							turnId,
-							turnAt,
-							JSON.stringify(message),
-						);
-					// Tells the model what it cannot see, and keeps a history that opens
-					// in the middle of a reply in the order models accept.
-					if (index === 0 && (part || section?.before || role === "assistant"))
-						appendMessage({
-							role: "user",
-							content: part
-								? `[Part ${part.number} of ${part.count} of a conversation imported from ${chatImportProviderName(provider)}. The other parts are separate chats.]`
-								: section?.before
-									? `[Conversation imported from ${chatImportProviderName(provider)}. These are its most recent messages; the person can also read ${section.before} earlier ones in this chat that are not included here.]`
-									: `[Conversation imported from ${chatImportProviderName(provider)}.]`,
-							timestamp,
-						});
-					const message: Message =
-						role === "user"
-							? {
-									role,
-									content:
-										sender === "agent"
-											? `[Message from another agent]\n${text}`
-											: text,
-									timestamp,
-								}
-							: {
-									role,
-									content: [{ type: "text", text }],
-									timestamp,
-									api: "openai-completions",
-									provider: "tedix-chat-import",
-									model: chatImportProviderName(provider),
-									stopReason: "stop",
-									usage: {
-										input: 0,
-										output: 0,
-										cacheRead: 0,
-										cacheWrite: 0,
-										totalTokens: 0,
-										cost: {
-											input: 0,
-											output: 0,
-											cacheRead: 0,
-											cacheWrite: 0,
-											total: 0,
-										},
-									},
-								};
-					appendMessage(message);
-				}
-				host.markPersonChats([userId]);
-				return updated;
-			});
-			if (event) announceConversation(event);
-			host.flushPersonChatsSoon();
-			return true;
-		});
-	}
-
 	function setTitle(conversationId: string, title: string) {
 		if (
 			!host.store.exec(
@@ -435,7 +245,6 @@ export function createWorkspaceConversationHelpers(
 		conversationRecipientTurn,
 		conversationTediId,
 		conversationModelId,
-		importExternalConversation,
 		setTitle,
 		nameConversation,
 	};

@@ -42,6 +42,7 @@ import { SqlActivityRecords } from "./activity-records";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WaitingApproval, WireControlFrame } from "./wire-control-frames";
+import { createWorkspaceChatImports } from "./workspace-chat-imports";
 import { createWorkspaceSocket } from "./workspace-socket";
 import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 import { createWorkspaceTurnServices } from "./workspace-do-turns";
@@ -252,6 +253,17 @@ export function wireWorkspaceDo(
 		store,
 		bindScope: host.bindScope.bind(host),
 	};
+	const chatImports = createWorkspaceChatImports({
+		...workspace,
+		events,
+		onlyOpenableBy,
+		hasConversation: conversations.hasConversation,
+		announceConversation: conversations.announceConversation,
+		conversationTediId: conversations.conversationTediId,
+		dataPort: dataPorts.dataPort,
+		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
+		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
+	});
 	const chatSchedules = createWorkspaceChatSchedules({
 		env,
 		ctx,
@@ -627,6 +639,7 @@ export function wireWorkspaceDo(
 		staged,
 		dataPorts,
 		conversations,
+		chatImports,
 		chatSchedules,
 		runReports,
 		conversationWork,

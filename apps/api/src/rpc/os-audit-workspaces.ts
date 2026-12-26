@@ -28,6 +28,12 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: ({ output }) => text(output.workspaceId),
 		metadata: ({ output }) => ({ conversationId: text(output.conversationId) }),
 	},
+	"conversations.refreshImport": {
+		action: "os.conversation.import_refreshed",
+		resourceType: "os_workspace",
+		resourceId: ({ output }) => text(output.workspaceId),
+		metadata: ({ output }) => ({ conversationId: text(output.conversationId) }),
+	},
 	// The message text stays out of the trail; the turn id finds the chat.
 	"conversations.sendAgentBrowserMessage": {
 		action: "os.agent_browser_chat.message_sent",

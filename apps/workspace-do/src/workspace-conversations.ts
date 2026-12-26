@@ -33,7 +33,6 @@ export function createWorkspaceConversations(host: Host) {
 		conversationRecipientTurn,
 		conversationTediId,
 		conversationModelId,
-		importExternalConversation,
 		setTitle,
 		nameConversation,
 	} = createWorkspaceConversationHelpers(host, announceConversation);
@@ -253,6 +252,7 @@ export function createWorkspaceConversations(host: Host) {
 				"turns",
 				"web_domain_grants",
 				"chat_schedules",
+				"chat_imports",
 			])
 				host.store.run(
 					`DELETE FROM ${table} WHERE conversation_id = ?`,
@@ -329,7 +329,6 @@ export function createWorkspaceConversations(host: Host) {
 		conversationTediId,
 		conversationModelId,
 		ensureConversation,
-		importExternalConversation,
 		announceConversation,
 		renameConversation,
 		nameConversation,

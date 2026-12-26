@@ -4,7 +4,12 @@ import type {
 	MemoryRevision,
 } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatRuntime } from "@tedix/api-contract/schemas/agent-browser-chat";
-import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
+import type {
+	ChatImportConfirmInput,
+	ChatImportRefreshInput,
+	ChatImportRefreshOutcome,
+	SavedChatImport,
+} from "@tedix/api-contract/schemas/chat-import";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceChatApproval } from "@tedix/api-contract/schemas/workspace-unread";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
@@ -223,7 +228,17 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		userId: string,
 		input: ChatImportConfirmInput,
-	): Promise<boolean>;
+	): Promise<boolean | "already_imported" | "file_unavailable">;
+	findChatImports(
+		scope: WorkspaceScope,
+		userId: string,
+		threadId: string,
+	): Promise<SavedChatImport[] | null>;
+	refreshChatImport(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportRefreshInput,
+	): Promise<ChatImportRefreshOutcome>;
 	recordPersonChats(
 		owner: PersonChatsOwner,
 		snapshot: PersonChatsSnapshot,

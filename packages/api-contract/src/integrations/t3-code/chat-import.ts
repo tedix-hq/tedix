@@ -4,14 +4,15 @@ import {
 	CHAT_IMPORT_MAX_PARTS,
 	CHAT_IMPORT_MAX_TEXT,
 	ChatImportTranscriptSchema,
+	type ChatImportFile,
+	type ChatImportMessage as Message,
 	type ChatImportProvider,
+	type ChatImportThread,
 	type ChatImportTranscript,
 	T3_CHAT_PROVIDER,
 } from "../../schemas/chat-import";
 import { T3_CHAT_NAME } from "./chat-source";
 import { jsonObject } from "../../utils/chat-import";
-
-type Message = ChatImportTranscript["messages"][number];
 
 const SECRET_REMOVED = "[Secret removed]";
 /** Credential shapes `scrubText` leaves alone. */
@@ -61,24 +62,50 @@ function timelineMessage(value: unknown): Message[] {
 
 function visibleMessage(
 	role: Message["role"],
-	{ text, createdBy, attachments }: Record<string, unknown>,
+	{ text, createdBy, attachments, messageId, runId }: Record<string, unknown>,
 ): Message[] {
 	if (createdBy === "system") return [];
-	const shown = [
-		typeof text === "string" ? withoutSecrets(text) : "",
-		...(Array.isArray(attachments) ? attachments : []).map(
-			() => "[Attachment omitted]",
-		),
-	]
-		.filter((part) => part.trim())
-		.join("\n\n");
-	if (!shown) return [];
+	const shown = typeof text === "string" ? withoutSecrets(text) : "";
+	const files = (Array.isArray(attachments) ? attachments : [])
+		.slice(0, 100)
+		.flatMap(attachedFile);
+	if (!shown.trim() && !files.length) return [];
 	return [
 		{
 			role,
 			text: shown,
 			...(role === "user" && createdBy === "agent"
 				? { sender: "agent" as const }
+				: {}),
+			...(typeof messageId === "string" || typeof runId === "string"
+				? {
+						source: {
+							...(typeof messageId === "string" ? { id: messageId } : {}),
+							...(typeof runId === "string" ? { runId } : {}),
+						},
+					}
+				: {}),
+			...(files.length ? { files } : {}),
+		},
+	];
+}
+
+/** Only a file's name and size; its content and any path are never read. */
+function attachedFile(value: unknown): ChatImportFile[] {
+	const file = jsonObject(value);
+	if (typeof file?.id !== "string" || typeof file.name !== "string") return [];
+	// A very large file states its real size in a field of its own.
+	const size = file.fullSizeBytes ?? file.sizeBytes;
+	return [
+		{
+			id: file.id,
+			name:
+				withoutSecrets(file.name)
+					.replace(/[\x00-\x1f\x7f-\x9f/\\]+/g, " ")
+					.trim()
+					.slice(0, 255) || "file",
+			...(typeof size === "number" && Number.isSafeInteger(size) && size >= 0
+				? { size }
 				: {}),
 		},
 	];
@@ -99,23 +126,44 @@ function textPieces(text: string): string[] {
 	return [...pieces, rest].filter((piece) => piece.trim());
 }
 
-/** Splits a history into chats, before a prompt whenever one is in reach. */
-function chatParts(messages: Message[]): Message[][] {
+/** A message, or the pieces of one too long for a chat; files stay on the first. */
+function messagePieces(message: Message): Message[] {
+	const texts = textPieces(message.text);
+	if (texts.length < 2) return [message];
+	const { files, ...rest } = message;
+	return texts.map((text, index) => ({
+		...rest,
+		text,
+		...(rest.source ? { source: { ...rest.source, piece: index + 1 } } : {}),
+		...(files && index === 0 ? { files } : {}),
+	}));
+}
+
+/**
+ * Splits a history into chats, before a prompt whenever one is in reach.
+ * `used` is what the first chat already holds, so its part can be empty.
+ */
+export function chatParts(
+	messages: Message[],
+	used = { count: 0, size: 0 },
+): Message[][] {
 	const parts: Message[][] = [];
 	let part: Message[] = [];
-	let size = 0;
+	let { count, size } = used;
 	for (const message of messages) {
 		while (
-			part.length === CHAT_IMPORT_MAX_MESSAGES ||
-			size + message.text.length > CHAT_IMPORT_MAX_TEXT
+			count + part.length > 0 &&
+			(count + part.length >= CHAT_IMPORT_MAX_MESSAGES ||
+				size + message.text.length > CHAT_IMPORT_MAX_TEXT)
 		) {
 			const prompt =
 				message.role === "user"
 					? -1
 					: part.map(({ role }) => role).lastIndexOf("user");
-			const end = prompt > 0 ? prompt : part.length;
+			const end = prompt > 0 || (prompt === 0 && count) ? prompt : part.length;
 			parts.push(part.slice(0, end));
 			part = part.slice(end);
+			count = 0;
 			size = part.reduce((sum, { text }) => sum + text.length, 0);
 		}
 		part.push(message);
@@ -132,7 +180,17 @@ function parseJson(source: string): unknown {
 	}
 }
 
-type Thread = { title: string; messages: Message[] };
+type Thread = { title: string; thread: ChatImportThread; messages: Message[] };
+
+/** Everything before a reply that was still being written when it was saved. */
+function finishedMessages(rows: unknown[], activeRunId: unknown): unknown[] {
+	if (typeof activeRunId !== "string") return rows;
+	const end = rows.findIndex((value) => {
+		const row = jsonObject(value);
+		return row?.role === "assistant" && row.runId === activeRunId;
+	});
+	return end < 0 ? rows : rows.slice(0, end);
+}
 
 function threadTitle(title: unknown) {
 	return (
@@ -149,7 +207,13 @@ export function shownT3Thread(value: unknown): Thread | undefined {
 		return;
 	return {
 		title: threadTitle(thread.title),
-		messages: shown.messages.flatMap(shownMessage),
+		thread: {
+			threadId: thread.threadId,
+			...(thread.relationshipToParent ? { side: true as const } : {}),
+		},
+		messages: finishedMessages(shown.messages, thread.activeRunId).flatMap(
+			shownMessage,
+		),
 	};
 }
 
@@ -166,46 +230,63 @@ export function readT3ThreadFile(source: string): Thread | undefined {
 		typeof header.title !== "string"
 	)
 		return;
+	let side = false;
+	const messages = lines.flatMap((line) => {
+		if (!line.trim()) return [];
+		const row = parseJson(line);
+		if (row === undefined)
+			throw new Error(
+				"This T3 Code conversation file is incomplete. Save it again and choose the new file.",
+			);
+		// A side conversation repeats what it took over from the other thread.
+		side ||= jsonObject(row)?.visibility === "inherited";
+		return timelineMessage(row);
+	});
 	return {
 		title: threadTitle(header.title),
-		messages: lines.flatMap((line) => {
-			if (!line.trim()) return [];
-			const row = parseJson(line);
-			if (row === undefined)
-				throw new Error(
-					"This T3 Code conversation file is incomplete. Save it again and choose the new file.",
-				);
-			return timelineMessage(row);
-		}),
+		thread: {
+			threadId: header.threadId,
+			environmentId: header.environmentId,
+			...(side ? { side: true as const } : {}),
+		},
+		messages,
 	};
 }
 
 /** The chats a history becomes: one, or several when it is too long for one. */
 export function chatTranscriptParts({
-	provider,
-	title,
 	messages,
-}: {
+	...source
+}: TranscriptSource & { messages: Message[] }): ChatImportTranscript[] {
+	if (!messages.length)
+		throw new Error("This conversation has no messages to import.");
+	return chatTranscripts(source, chatParts(messages.flatMap(messagePieces)));
+}
+
+type TranscriptSource = {
 	provider: ChatImportProvider;
 	title: string;
-	messages: Message[];
-}): ChatImportTranscript[] {
-	const pieces = messages.flatMap((message) =>
-		textPieces(message.text).map((text) => ({ ...message, text })),
-	);
-	if (!pieces.length)
-		throw new Error("This conversation has no messages to import.");
-	const parts = chatParts(pieces);
-	if (parts.length > CHAT_IMPORT_MAX_PARTS)
+	thread?: ChatImportThread;
+};
+
+/** Names and checks the chats that `parts` become, after `earlier` others. */
+export function chatTranscripts(
+	{ provider, title, thread }: TranscriptSource,
+	parts: Message[][],
+	earlier = 0,
+): ChatImportTranscript[] {
+	const count = earlier + parts.length;
+	if (count > CHAT_IMPORT_MAX_PARTS)
 		throw new Error(
-			`This conversation is too long to import: it would need ${parts.length} chats, and ${CHAT_IMPORT_MAX_PARTS} is the most.`,
+			`This conversation is too long to import: it would need ${count} chats, and ${CHAT_IMPORT_MAX_PARTS} is the most.`,
 		);
-	return parts.map((part, index) => {
-		const suffix = parts.length > 1 ? ` · ${index + 1}/${parts.length}` : "";
+	return parts.map((messages, index) => {
+		const suffix = count > 1 ? ` · ${earlier + index + 1}/${count}` : "";
 		const transcript = ChatImportTranscriptSchema.safeParse({
 			provider,
 			title: `${title.slice(0, 80 - suffix.length).trim()}${suffix}`,
-			messages: part,
+			...(thread ? { thread } : {}),
+			messages,
 		});
 		if (!transcript.success)
 			throw new Error(
@@ -267,9 +348,6 @@ export function chatImportSections({
 }
 
 /** The chats a thread becomes: one, or several when it is too long for one. */
-export function t3ChatTranscripts({
-	title,
-	messages,
-}: Thread): ChatImportTranscript[] {
-	return chatTranscriptParts({ provider: T3_CHAT_PROVIDER, title, messages });
+export function t3ChatTranscripts(thread: Thread): ChatImportTranscript[] {
+	return chatTranscriptParts({ provider: T3_CHAT_PROVIDER, ...thread });
 }

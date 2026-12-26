@@ -27,6 +27,7 @@ it("reads a shown T3 Code thread with who sent each prompt, without system text 
 		{
 			provider: "t3-code",
 			title: "Example garden",
+			thread: { threadId: "example-thread" },
 			messages: [
 				{ role: "user", text: "Plant what?" },
 				{
@@ -48,7 +49,16 @@ it("reads a saved T3 Code thread file without tools, thinking or unfinished repl
 				type: "user_message",
 				createdBy: "user",
 				text: "Plant what?",
-				attachments: [{ name: "private.png" }],
+				messageId: "m1",
+				attachments: [
+					{
+						id: "f1",
+						name: "garden/plan.png",
+						sizeBytes: 3,
+						path: "/private/plan.png",
+						source: { text: "hidden accessibility text" },
+					},
+				],
 				context: "hidden context",
 			}),
 			item({ type: "reasoning", text: "hidden thinking" }),
@@ -59,7 +69,12 @@ it("reads a saved T3 Code thread file without tools, thinking or unfinished repl
 		),
 	);
 	expect(chats[0]?.messages).toEqual([
-		{ role: "user", text: "Plant what?\n\n[Attachment omitted]" },
+		{
+			role: "user",
+			text: "Plant what?",
+			source: { id: "m1" },
+			files: [{ id: "f1", name: "garden plan.png", size: 3 }],
+		},
 		{ role: "assistant", text: "Ferns." },
 	]);
 });
@@ -109,5 +124,28 @@ it.each([
 	});
 	expect(entry?.read()).toMatchObject([
 		{ provider, messages: [{ role: "user", text }] },
+	]);
+});
+
+it("leaves out a reply that was still being written, so a newer file can add it", () => {
+	const [chat] = chatExportEntry({
+		thread: {
+			threadId: "side",
+			title: "Side",
+			activeRunId: "r2",
+			relationshipToParent: "fork",
+		},
+		messages: [
+			{ role: "user", runId: "r1", text: "One?" },
+			{ role: "assistant", runId: "r1", text: "One." },
+			{ role: "user", runId: "r2", text: "Two?" },
+			{ role: "assistant", runId: "r2", text: "Tw" },
+		],
+	})!.read();
+	expect(chat?.thread).toEqual({ threadId: "side", side: true });
+	expect(chat?.messages.map(({ text }) => text)).toEqual([
+		"One?",
+		"One.",
+		"Two?",
 	]);
 });

@@ -12,6 +12,7 @@ import {
 	ImportedPartLink,
 } from "@/components/imported-chat-reply";
 import { OwnKeyFallbackNotice } from "@/components/own-key-fallback-notice";
+import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -237,6 +238,19 @@ export function TurnView({
 				<p className="whitespace-pre-wrap break-words type-tedix-body">
 					{turn.text || <ImportedChatReply text={turn.reply} />}
 				</p>
+				<WorkspaceChatMessageFiles
+					workspaceId={workspaceId}
+					files={turn.attachments}
+					canSave={canSaveFiles}
+					{...(turn.attachmentSeq
+						? {
+								chat: {
+									conversationId: turn.conversationId,
+									seq: turn.attachmentSeq,
+								},
+							}
+						: {})}
+				/>
 				{turn.importNextPart && (
 					<ImportedPartLink {...turn.importNextPart}>
 						Next part

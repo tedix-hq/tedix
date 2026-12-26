@@ -283,6 +283,7 @@ export function WorkspaceAppRenderer({
 	activityFeed,
 	computers,
 	plannedWork,
+	onSelectChat,
 	pageWidth,
 	sessionControls,
 }: {
@@ -294,6 +295,7 @@ export function WorkspaceAppRenderer({
 	activityFeed?: ActivityFeedNavigation;
 	computers?: ComputersNavigation;
 	plannedWork?: PlannedWorkNavigation;
+	onSelectChat?: (conversationId: string) => void;
 	pageWidth?: ComponentProps<typeof Page>["width"];
 	sessionControls?: boolean;
 }) {
@@ -301,11 +303,15 @@ export function WorkspaceAppRenderer({
 		return <BrowserViewApp view={browserView} />;
 	if (
 		manifest.entry === CHAT_IMPORT_ENTRY &&
+		onSelectChat &&
 		typeof manifest.config?.organizationId === "string"
 	)
 		return (
 			<Suspense fallback={null}>
-				<ChatImportApp key={manifest.config.organizationId} />
+				<ChatImportApp
+					key={manifest.config.organizationId}
+					onSelect={onSelectChat}
+				/>
 			</Suspense>
 		);
 	if (manifest.entry === PLANNED_WORK_ENTRY)

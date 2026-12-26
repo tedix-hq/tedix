@@ -1,23 +1,43 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	chatImportProviderName,
+	type SavedChatImport,
 	T3_CHAT_PROVIDER,
 } from "@tedix/api-contract/schemas/chat-import";
+import { chatImportDigest } from "@tedix/api-contract/utils/chat-import-refresh";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ChatImportApp } from "./chat-import-app";
 
-const { save, navigate } = vi.hoisted(() => ({
+const { save, find, refresh, upload, onSelect } = vi.hoisted(() => ({
+	find: vi.fn(async () => ({
+		workspaceId: "private",
+		imports: [] as SavedChatImport[],
+	})),
+	refresh: vi.fn(async (input: unknown) => input),
+	upload: vi.fn(async (_workspaceId: string, _file: File) => ({
+		resourceId: "uploaded",
+	})),
 	save: vi.fn(async () => ({
 		workspaceId: "private",
 		conversationId: "continued",
 	})),
-	navigate: vi.fn(),
+	onSelect: vi.fn(),
 }));
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 vi.mock("@/lib/api", () => ({
-	osApi: { osWorkspaces: { conversations: { confirmImport: save } } },
+	osApi: {
+		osWorkspaces: {
+			conversations: {
+				confirmImport: save,
+				findImport: find,
+				refreshImport: refresh,
+			},
+		},
+	},
+}));
+vi.mock("@/lib/workspace-file-upload", () => ({
+	uploadWorkspaceChatFile: upload,
 }));
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
@@ -29,7 +49,7 @@ it.each(["file", "recent"])(
 	"previews a local session via %s before sending only confirmed dialogue to private Chats",
 	async (source) => {
 		save.mockClear();
-		navigate.mockClear();
+		onSelect.mockClear();
 		const userAgent = vi
 			.spyOn(window.navigator, "userAgent", "get")
 			.mockReturnValue(source === "recent" ? "TedixRecentChats/1" : "browser");
@@ -42,7 +62,7 @@ it.each(["file", "recent"])(
 			await act(async () =>
 				root.render(
 					<QueryClientProvider client={client}>
-						<ChatImportApp />
+						<ChatImportApp onSelect={onSelect} />
 					</QueryClientProvider>,
 				),
 			);
@@ -102,8 +122,8 @@ it.each(["file", "recent"])(
 					messages: [{ role: "user", text: "Where?" }],
 				},
 			});
-			expect(navigate).toHaveBeenCalledWith(
-				expect.objectContaining({ to: "/chat" }),
+			expect(onSelect).toHaveBeenCalledWith(
+				expect.stringContaining("continued"),
 			);
 		} finally {
 			await act(async () => root.unmount());
@@ -117,7 +137,7 @@ it.each(["file", "recent"])(
 
 it("previews each part of a long conversation and resumes a failed import with the same chats", async () => {
 	save.mockClear();
-	navigate.mockClear();
+	onSelect.mockClear();
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -131,7 +151,7 @@ it("previews each part of a long conversation and resumes a failed import with t
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<ChatImportApp />
+					<ChatImportApp onSelect={onSelect} />
 				</QueryClientProvider>,
 			),
 		);
@@ -161,8 +181,10 @@ it("previews each part of a long conversation and resumes a failed import with t
 		await act(async () => {
 			input.dispatchEvent(new Event("change", { bubbles: true }));
 		});
-		expect(document.body.textContent).toContain(
-			`From ${chatImportProviderName(T3_CHAT_PROVIDER)}`,
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain(
+				`From ${chatImportProviderName(T3_CHAT_PROVIDER)}`,
+			),
 		);
 		expect(document.body.textContent).toContain("Part 1 of 2");
 		expect(document.body.textContent).not.toContain("Prompt 120.");
@@ -179,20 +201,148 @@ it("previews each part of a long conversation and resumes a failed import with t
 				"1 of 2 parts were imported",
 			),
 		);
-		expect(navigate).not.toHaveBeenCalled();
+		expect(onSelect).not.toHaveBeenCalled();
 		await act(async () => button("Import 2 linked chats").click());
-		await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
 		const calls = save.mock.calls as unknown as [
 			{
 				importId: string;
-				part: { previousImportId?: string; nextImportId?: string };
+				part: { previousImportId?: string; firstImportId?: string };
 			},
 		][];
 		const [first, second, again, last] = calls.map(([call]) => call);
 		expect(calls).toHaveLength(4);
 		expect([again, last]).toEqual([first, second]);
-		expect(first!.part.nextImportId).toBe(second!.importId);
+		expect(second!.part.firstImportId).toBe(first!.importId);
 		expect(second!.part.previousImportId).toBe(first!.importId);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("shows new messages and missing files of a newer thread file, then saves only those", async () => {
+	save.mockClear();
+	onSelect.mockClear();
+	find.mockResolvedValue({
+		workspaceId: "private",
+		imports: [
+			{
+				importId: "saved",
+				chats: [
+					{
+						conversationId: "saved",
+						title: "My garden",
+						number: 1,
+						messages: [
+							{
+								id: "m1",
+								role: "user",
+								digest: await chatImportDigest("Old question."),
+								size: 13,
+							},
+						],
+					},
+				],
+			},
+		],
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const button = (name: string) =>
+		Array.from(document.querySelectorAll("button")).find(
+			(b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+		)!;
+	const pick = async (input: HTMLInputElement, file: File) => {
+		Object.defineProperty(input, "files", {
+			value: [file],
+			configurable: true,
+		});
+		await act(async () => {
+			input.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+	};
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ChatImportApp onSelect={onSelect} />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => host.querySelector("button")!.click());
+		const thread = [
+			{ threadId: "t", environmentId: "e", title: "Garden" },
+			{
+				item: {
+					type: "user_message",
+					messageId: "m1",
+					text: "Old question.",
+					attachments: [{ id: "f1", name: "plan.txt", sizeBytes: 4 }],
+				},
+			},
+			{
+				item: {
+					type: "assistant_message",
+					messageId: "m2",
+					text: "New reply.",
+				},
+			},
+		];
+		await pick(
+			document.querySelector<HTMLInputElement>('input[type="file"]')!,
+			new File(
+				[thread.map((row) => JSON.stringify(row)).join("\n")],
+				"t.jsonl",
+			),
+		);
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("Update “My garden”"),
+		);
+		expect(document.body.textContent).toContain("1 new message will be added");
+		expect(document.body.textContent).toContain("1 file is not in the export");
+		const preview = document.querySelector("ol")!.textContent;
+		expect(preview).toContain("New reply.");
+		expect(preview).not.toContain("Old question.");
+		expect(upload).not.toHaveBeenCalled();
+		expect(refresh).not.toHaveBeenCalled();
+
+		await act(async () => button("Choose file for plan.txt").click());
+		const plan = new File(["fern"], "plan.txt");
+		await pick(
+			document.querySelector<HTMLInputElement>(
+				'input[aria-label="File for an imported message"]',
+			)!,
+			plan,
+		);
+		// The first try fails after the upload; the second does not send it again.
+		refresh.mockRejectedValueOnce(new Error("offline"));
+		await act(async () => button("Update and open chat").click());
+		await vi.waitFor(() =>
+			expect(document.querySelector('[role="alert"]')).not.toBeNull(),
+		);
+		await act(async () => button("Update and open chat").click());
+		await vi.waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
+		expect(upload).toHaveBeenCalledExactlyOnceWith("private", plan);
+		expect(refresh).toHaveBeenLastCalledWith({
+			conversationId: "saved",
+			savedMessages: 1,
+			messages: [
+				{ role: "assistant", text: "New reply.", source: { id: "m2" } },
+			],
+			files: [
+				{
+					messageId: "m1",
+					files: [{ id: "f1", name: "plan.txt", outputId: "uploaded" }],
+				},
+			],
+		});
+		expect(save).not.toHaveBeenCalled();
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

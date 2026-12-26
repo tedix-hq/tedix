@@ -1,6 +1,9 @@
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
-import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
+import type {
+	ChatImportConfirmInput,
+	ChatImportRefreshInput,
+} from "@tedix/api-contract/schemas/chat-import";
 import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
@@ -286,6 +289,24 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 		return workspaceStub(this.env, scope).hasConversation(
 			scope,
 			conversationId,
+		);
+	}
+	findChatImports(scope: WorkspaceScope, userId: string, threadId: string) {
+		return workspaceStub(this.env, scope).findChatImports(
+			scope,
+			userId,
+			threadId,
+		);
+	}
+	refreshChatImport(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportRefreshInput,
+	) {
+		return workspaceStub(this.env, scope).refreshChatImport(
+			scope,
+			userId,
+			input,
 		);
 	}
 	importExternalConversation(

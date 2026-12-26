@@ -97,6 +97,48 @@ where you can continue. **Previous part** and **Next part** in each chat lead to
 the others. Each chat is private to you, and a reply uses only the messages of
 the chat you send it in.
 
+Replies the T3 app was still writing when you saved the file are left out. Save
+the thread again later and update the chat to add them.
+
+### Add files
+
+The thread file names attached files but doesn't contain them. The preview lists
+each missing file with the message it belongs to. Select **Choose file** to add
+one from your computer, up to 5 for each message and 200 MiB for each file.
+Tedix never opens a path or a web address it finds in the thread. A file you
+don't choose is marked `[File not included]`, and you can add it later.
+
+Only a thread file (`.jsonl`) names attached files. `conversation.json` doesn't.
+
+### Update an imported thread
+
+1. Save the thread to a file again, the same way as the first time.
+2. Choose **Import conversation**, then choose the new file.
+3. Check the preview. It names the chat to update and shows only the new
+   messages and the files that are still missing.
+4. Select **Update and open chat**.
+
+New messages go to the end of the chat. Your replies, files, chat name and pin
+stay as they are, and choosing the same file twice adds nothing. If a message
+has different text in the new file, the chat keeps the text you imported.
+
+Tedix updates a chat only when every message it already has is in the new file,
+in the same order. An older file, a file with only the latest messages or a
+rewound thread doesn't qualify. You can then import the file as a separate chat.
+If two of your chats fit the file, delete the one you don't need first.
+
+A side conversation has its own thread, so it becomes its own chat and never
+changes the chat of the thread it started from.
+
+Updates go one way and only when you choose a file. Tedix doesn't watch the
+thread or send anything to the T3 app, so there is nothing to turn off.
+
+You can update a chat while it is in your private Chats workspace. Chats
+imported before this option existed can't be updated; import the thread again to
+get a chat that can.
+
+### Earlier imports
+
 If you imported a T3 thread earlier through the ChatGPT format, a chat that
 opens with that import's note now names the T3 app as its source. Its text, your
 replies and your pins don't change.

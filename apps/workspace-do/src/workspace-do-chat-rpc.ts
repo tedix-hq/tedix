@@ -3,7 +3,10 @@ import type {
 	AgentBrowserChatOperation,
 	AgentBrowserChatRuntime,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
-import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
+import type {
+	ChatImportConfirmInput,
+	ChatImportRefreshInput,
+} from "@tedix/api-contract/schemas/chat-import";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
@@ -98,12 +101,24 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		return this.svc.conversations.hasConversation(scope, conversationId);
 	}
 
+	findChatImports(scope: WorkspaceScope, userId: string, threadId: string) {
+		return this.svc.chatImports.findChatImports(scope, userId, threadId);
+	}
+
+	refreshChatImport(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportRefreshInput,
+	) {
+		return this.svc.chatImports.refreshChatImport(scope, userId, input);
+	}
+
 	importExternalConversation(
 		scope: WorkspaceScope,
 		userId: string,
 		input: ChatImportConfirmInput,
 	) {
-		return this.svc.conversations.importExternalConversation(
+		return this.svc.chatImports.importExternalConversation(
 			scope,
 			userId,
 			input,

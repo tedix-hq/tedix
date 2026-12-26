@@ -14,7 +14,12 @@ import {
 	WorkspaceChatTurnReadInputSchema,
 	WorkspaceChatTurnSchema,
 } from "../schemas/workspace-chat-turn";
-import { ChatImportConfirmInputSchema } from "../schemas/chat-import";
+import {
+	ChatImportConfirmInputSchema,
+	ChatImportFindInputSchema,
+	ChatImportFindResultSchema,
+	ChatImportRefreshInputSchema,
+} from "../schemas/chat-import";
 import {
 	OsConversationAddressSchema,
 	DeclineOsConversationMoveInputSchema,
@@ -27,6 +32,16 @@ export const conversationsContract = oc.router({
 	confirmImport: oc
 		.route({ method: "POST" })
 		.input(ChatImportConfirmInputSchema)
+		.output(OsConversationAddressSchema),
+	/** The caller's own chats that an earlier export of a thread became. */
+	findImport: oc
+		.route({ method: "GET" })
+		.input(ChatImportFindInputSchema)
+		.output(ChatImportFindResultSchema),
+	/** Adds newer messages and chosen files to one of the caller's own imports. */
+	refreshImport: oc
+		.route({ method: "POST" })
+		.input(ChatImportRefreshInputSchema)
 		.output(OsConversationAddressSchema),
 	readChatTurn: oc
 		.route({

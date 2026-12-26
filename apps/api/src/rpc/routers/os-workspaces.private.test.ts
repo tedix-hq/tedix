@@ -1208,6 +1208,50 @@ describe("a member's personal workspace", () => {
 		);
 	});
 
+	it("finds and updates an import only in the signed-in member's private Chats", async () => {
+		const env = await createEnv();
+		const findChatImports = vi.fn(async () => []);
+		const refreshChatImport = vi
+			.fn<() => Promise<"saved" | "changed">>()
+			.mockResolvedValueOnce("saved")
+			.mockResolvedValueOnce("changed");
+		Object.assign(env, {
+			WORKSPACE_RUNTIME: { findChatImports, refreshChatImport },
+		});
+		const input = {
+			conversationId: crypto.randomUUID(),
+			savedMessages: 1,
+			messages: [{ role: "user" as const, text: "A newer message." }],
+			files: [],
+		};
+		const gone = member(env, "member-gone").conversations;
+		await expect(gone.findImport({ threadId: "t" })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(gone.refreshImport(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(findChatImports).not.toHaveBeenCalled();
+		expect(refreshChatImport).not.toHaveBeenCalled();
+
+		const own = member(env, OWNER).conversations;
+		const { workspaceId } = await own.findImport({ threadId: "t" });
+		const scope = { organizationId: "org-1", workspaceId };
+		expect(findChatImports).toHaveBeenCalledExactlyOnceWith(scope, OWNER, "t");
+		await expect(own.refreshImport(input)).resolves.toEqual({
+			workspaceId,
+			conversationId: input.conversationId,
+		});
+		expect(refreshChatImport).toHaveBeenCalledExactlyOnceWith(
+			scope,
+			OWNER,
+			input,
+		);
+		await expect(own.refreshImport(input)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+	});
+
 	it("lists current Work offer projects only when linked and the person can accept", async () => {
 		const env = await createEnv();
 		const owner = member(env, OWNER);

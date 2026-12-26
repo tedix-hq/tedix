@@ -12,7 +12,7 @@ import {
 } from "./withheld-billing";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 18;
+export const WORKSPACE_SCHEMA_VERSION = 19;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -109,6 +109,16 @@ CREATE TABLE IF NOT EXISTS chat_schedules (
 );
 CREATE INDEX IF NOT EXISTS chat_schedules_due ON chat_schedules(due_at);
 CREATE INDEX IF NOT EXISTS chat_schedules_conversation ON chat_schedules(conversation_id, actor_id);
+CREATE TABLE IF NOT EXISTS chat_imports (
+	conversation_id TEXT PRIMARY KEY,
+	thread_id TEXT NOT NULL,
+	import_id TEXT NOT NULL,
+	environment_id TEXT,
+	provider TEXT NOT NULL,
+	number INTEGER NOT NULL,
+	messages TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_imports_thread ON chat_imports(thread_id);
 `;
 
 export function readWorkspaceSchemaVersion(storage: WorkspaceStorage): {

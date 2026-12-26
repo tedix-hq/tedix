@@ -67,29 +67,82 @@ export function chatImportSource(
 		: stored;
 }
 
+/** A saved message carries at most this many files, like any chat message. */
+export const CHAT_IMPORT_MAX_MESSAGE_FILES = 5;
+
+const SourceIdSchema = z.string().min(1).max(500);
+
+/**
+ * What the source app calls a message, to find it again in a newer export.
+ * An export without message IDs still names the run a message belongs to.
+ */
+const ChatImportMessageSourceSchema = z.object({
+	id: SourceIdSchema.optional(),
+	runId: SourceIdSchema.optional(),
+	/** Which piece of a message too long for one chat. */
+	piece: z.int().min(1).optional(),
+});
+
+/**
+ * A file the export names but does not contain. `outputId` is the upload a
+ * person chose for it; a path or address in the export is never followed.
+ */
+const ChatImportFileSchema = z.object({
+	id: SourceIdSchema,
+	name: z.string().trim().min(1).max(255),
+	size: z.int().min(0).optional(),
+	outputId: z.uuid().optional(),
+});
+export type ChatImportFile = z.infer<typeof ChatImportFileSchema>;
+
+const ChatImportMessageSchema = z
+	.object({
+		role: z.enum(["user", "assistant"]),
+		text: z.string().max(CHAT_IMPORT_MAX_TEXT),
+		/** Set when another agent, not a person, sent this prompt. */
+		sender: z.literal("agent").optional(),
+		source: ChatImportMessageSourceSchema.optional(),
+		files: z
+			.array(ChatImportFileSchema)
+			.min(1)
+			.max(100)
+			.refine(
+				(files) =>
+					files.filter((file) => file.outputId).length <=
+					CHAT_IMPORT_MAX_MESSAGE_FILES,
+			)
+			.optional(),
+	})
+	.refine(({ text, files }) => !!text.trim() || !!files);
+export type ChatImportMessage = z.infer<typeof ChatImportMessageSchema>;
+
+const ChatImportMessagesSchema = z
+	.array(ChatImportMessageSchema)
+	.max(CHAT_IMPORT_MAX_MESSAGES)
+	.refine(
+		(messages) =>
+			messages.reduce((size, message) => size + message.text.length, 0) <=
+			CHAT_IMPORT_MAX_TEXT,
+	);
+
+/** The conversation in the source app that an export was made from. */
+const ChatImportThreadSchema = z.object({
+	threadId: SourceIdSchema,
+	/** The installation the thread lives on, when the export names it. */
+	environmentId: SourceIdSchema.optional(),
+	/** A side conversation of another thread. It is always its own chat. */
+	side: z.literal(true).optional(),
+});
+export type ChatImportThread = z.infer<typeof ChatImportThreadSchema>;
+
 export const ChatImportTranscriptSchema = z
 	.object({
 		provider: ChatImportProviderSchema,
 		title: z.string().trim().min(1).max(80),
-		messages: z
-			.array(
-				z.object({
-					role: z.enum(["user", "assistant"]),
-					text: z
-						.string()
-						.max(CHAT_IMPORT_MAX_TEXT)
-						.refine((text) => !!text.trim()),
-					/** Set when another agent, not a person, sent this prompt. */
-					sender: z.literal("agent").optional(),
-				}),
-			)
-			.min(1)
-			.max(CHAT_IMPORT_MAX_MESSAGES)
-			.refine(
-				(messages) =>
-					messages.reduce((size, message) => size + message.text.length, 0) <=
-					CHAT_IMPORT_MAX_TEXT,
-			),
+		thread: ChatImportThreadSchema.optional(),
+		messages: ChatImportMessagesSchema.refine(
+			(messages) => messages.length > 0,
+		),
 	})
 	// A part of a long conversation can open in the middle of a reply.
 	.refine(
@@ -103,8 +156,9 @@ export const ChatImportPartSchema = z
 	.object({
 		number: z.int().min(1).max(CHAT_IMPORT_MAX_PARTS),
 		count: z.int().min(2).max(CHAT_IMPORT_MAX_PARTS),
+		/** The first chat of this conversation; all its parts share it. */
+		firstImportId: z.uuid().optional(),
 		previousImportId: z.uuid().optional(),
-		nextImportId: z.uuid().optional(),
 	})
 	.refine(({ number, count }) => number <= count);
 export type ChatImportPart = z.infer<typeof ChatImportPartSchema>;
@@ -137,8 +191,83 @@ export const ChatImportConfirmInputSchema = z
 		transcript: ChatImportTranscriptSchema,
 		part: ChatImportPartSchema.optional(),
 		section: ChatImportSectionSchema.optional(),
+		/** The person chose a second chat for a thread that is already imported. */
+		separate: z.literal(true).optional(),
 	})
-	.refine(({ part, section }) => !(part && section));
+	.refine(
+		({ part, section, transcript }) => !section || !(part || transcript.thread),
+	);
 export type ChatImportConfirmInput = z.infer<
 	typeof ChatImportConfirmInputSchema
 >;
+
+/** One message a chat already holds from its source, without its text. */
+const SavedChatImportMessageSchema = ChatImportMessageSourceSchema.extend({
+	role: z.enum(["user", "assistant"]),
+	/** `chatImportDigest` of the imported text. */
+	digest: z.string(),
+	size: z.int(),
+	/** Source IDs of the files a person added to this message. */
+	files: z.array(z.string()).optional(),
+});
+export type SavedChatImportMessage = z.infer<
+	typeof SavedChatImportMessageSchema
+>;
+
+/** One earlier import of a thread, with the chats that are left of it. */
+const SavedChatImportSchema = z.object({
+	importId: z.uuid(),
+	environmentId: z.string().optional(),
+	chats: z
+		.array(
+			z.object({
+				conversationId: z.uuid(),
+				title: z.string(),
+				number: z.int(),
+				messages: z.array(SavedChatImportMessageSchema),
+			}),
+		)
+		.min(1),
+});
+export type SavedChatImport = z.infer<typeof SavedChatImportSchema>;
+
+export const ChatImportFindInputSchema = z
+	.object({ threadId: SourceIdSchema })
+	.strict();
+export const ChatImportFindResultSchema = z.object({
+	workspaceId: z.uuid(),
+	imports: z.array(SavedChatImportSchema),
+});
+
+export const ChatImportRefreshInputSchema = z
+	.object({
+		conversationId: z.uuid(),
+		/** Imported messages the chat held when the update was worked out. */
+		savedMessages: z.int().min(0),
+		messages: ChatImportMessagesSchema,
+		/** Files a person chose for messages the chat already holds. */
+		files: z
+			.array(
+				z.object({
+					messageId: SourceIdSchema,
+					files: z
+						.array(ChatImportFileSchema.required({ outputId: true }))
+						.min(1)
+						.max(CHAT_IMPORT_MAX_MESSAGE_FILES),
+				}),
+			)
+			.max(CHAT_IMPORT_MAX_MESSAGES),
+	})
+	.refine(({ messages, files }) => messages.length + files.length > 0);
+export type ChatImportRefreshInput = z.infer<
+	typeof ChatImportRefreshInputSchema
+>;
+
+/** What the store did with an update; anything but `saved` left the chat as it was. */
+export type ChatImportRefreshOutcome =
+	| "saved"
+	| "not_private"
+	| "missing"
+	| "busy"
+	| "changed"
+	| "file_unavailable";
