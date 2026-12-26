@@ -374,8 +374,19 @@ describe("workspace file uploads", () => {
 			parts: receipts,
 			document: true,
 		};
+		const fileEvents = async () =>
+			(
+				await f.engine.query(
+					"SELECT seq FROM os_workspace_events WHERE workspace_id = $1 AND kind = 'files'",
+					[W],
+				)
+			).rows.length;
 		const first = await f.confirm(input);
+		const eventsOnceSaved = await fileEvents();
 		const second = await f.confirm(input);
+		// Open screens hear of the new file; a retry changes nothing to hear of.
+		expect(eventsOnceSaved).toBeGreaterThan(0);
+		expect(await fileEvents()).toBe(eventsOnceSaved);
 		expect(second.outputId).toBe(first.outputId);
 		const resources =
 			"SELECT id, metadata FROM os_workspace_resources ORDER BY id";
@@ -436,14 +447,7 @@ describe("workspace file uploads", () => {
 		await expect(
 			client.outputs.get({ outputId: ticket.resourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(
-			(
-				await f.engine.query(
-					"SELECT kind FROM os_workspace_events WHERE workspace_id = $1 AND kind = 'files'",
-					[W],
-				)
-			).rows,
-		).toHaveLength(1);
+		expect(await fileEvents()).toBe(eventsOnceSaved + 1);
 	});
 
 	it("attaches, lists, reopens and removes a local file on the resource alone, with audit evidence", async () => {

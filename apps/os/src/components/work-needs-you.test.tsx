@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import { runningWorkQueryOptions } from "@/lib/running-work";
 import { workHomeSearch } from "@/lib/work-home-search";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkPage } from "./work-page";
@@ -375,6 +376,17 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 			],
 		} as never,
 	);
+	// Running is counted from the live runs, not from the newest tasks above.
+	client.setQueryData(runningWorkQueryOptions(project).queryKey, {
+		data: [
+			{
+				workItem: { id: "active", title: "active" },
+				attempt: { startedAt: "2026-12-12T12:00:00Z" },
+			},
+		],
+		nextCursor: null,
+		hasMore: true,
+	} as never);
 	const search = workHomeSearch({ tab: "in-progress", show: "stuck", project });
 	const counts = () =>
 		Array.from(
