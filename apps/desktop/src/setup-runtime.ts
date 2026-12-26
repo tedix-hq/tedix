@@ -16,6 +16,8 @@ export interface StepRun {
 	/** The lines the step printed, for "Copy details". Never holds addresses or keys. */
 	details?: string;
 	done?: string;
+	/** Chosen permissions this step's Tedix sign-in went on without, by organization. */
+	leftOut?: string;
 	/** The sign-in address, to copy when the browser did not open. */
 	address?: string;
 	approval?: boolean;

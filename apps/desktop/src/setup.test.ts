@@ -454,6 +454,60 @@ test("a sign-in approved without Run tasks says so, and trying again signs in ag
 	}
 });
 
+const leftOutBy = (name: string) =>
+	`${name} does not offer reading from connected apps (connections.read), running tasks in connected apps (connections.execute).`;
+
+test("turning on an agent keeps what the sign-in left out, also when the step then fails", async () => {
+	const output = `${leftOutBy("Example")} The sign-in continues without them.\n${signedInMessage("example")}`;
+	for (const enrolled of [true, false]) {
+		const enabling = begin();
+		await loginStarted;
+		if (!enrolled) enrollOutputs.push("Enrollment failed.");
+		saved.set("example", "org_example");
+		current = "example";
+		approve({ ok: true, output });
+		await enabling;
+		const run = setupState().steps["run:codex"];
+		expect(Boolean(run?.done)).toBe(enrolled);
+		expect(run?.leftOut).toBe(leftOutBy("Example"));
+		expect(setupState().steps["sign-in"]?.done).toBe(
+			`This Mac is authorized for example. ${leftOutBy("Example")}`,
+		);
+	}
+});
+
+test("a sign-in to several organizations names each one that left something out", async () => {
+	for (const [without, expected] of [
+		[["Sample"], ` ${leftOutBy("Sample")}`],
+		[["Example", "Sample"], ` ${leftOutBy("Example")} ${leftOutBy("Sample")}`],
+		[[], ""],
+	] as const) {
+		saved.clear();
+		waitForLogin();
+		const adding = setupAction("add-organization", "", host);
+		await loginStarted;
+		saved.set("example", "org_example");
+		saved.set("sample", "org_sample");
+		current = "sample";
+		approve({
+			ok: true,
+			output: ["Example", "Sample"]
+				.flatMap((name) => [
+					`Resolving the gateway for organization "${name.toLowerCase()}"…`,
+					...(without.some((one) => one === name)
+						? [`${leftOutBy(name)} The sign-in continues without them.`]
+						: []),
+					signedInMessage(name.toLowerCase()),
+				])
+				.join("\n"),
+		});
+		await adding;
+		expect(setupState().steps["sign-in"]?.done).toBe(
+			`This Mac is authorized for example.${expected}`,
+		);
+	}
+});
+
 test("denied, unconfirmed and cancelled authorization never installs or starts a runner", async () => {
 	for (const result of [
 		{ ok: false, output: "Authorization denied" },

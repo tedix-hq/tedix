@@ -134,9 +134,13 @@ export async function enableTasks(
 			(!signedIn || !previous || sharedProfile(previous) || !tasksAllowed) &&
 			!resuming
 		)
-			await signInOnMac(runKey, say, {
-				org: previous?.org ?? settings().organization,
-			});
+			// Settings → This Mac shows this sign-in's result, whichever button
+			// started it and whether or not the rest of this step succeeds.
+			steps["sign-in"] = {
+				done: await signInOnMac(runKey, say, {
+					org: previous?.org ?? settings().organization,
+				}),
+			};
 		const profile = activeProfile;
 		const enrollment = runnerEnrollmentKey(tool);
 		if (

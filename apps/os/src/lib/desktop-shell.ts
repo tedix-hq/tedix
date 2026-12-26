@@ -73,6 +73,8 @@ export interface StepRun {
 	error?: string;
 	details?: string;
 	done?: string;
+	/** Chosen permissions this step's Tedix sign-in went on without, by organization. */
+	leftOut?: string;
 	address?: string;
 	approval?: boolean;
 }

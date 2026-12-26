@@ -93,6 +93,9 @@ export function ThisMacAccess({
 								(organizations.length
 									? organizations.map((org) => org.name).join(", ")
 									: "Sign in to receive work from your organization.")}
+							{signIn?.done ? (
+								<span className="block">{signIn.done}</span>
+							) : null}
 						</span>
 					}
 					tone={signIn?.error ? "warn" : undefined}

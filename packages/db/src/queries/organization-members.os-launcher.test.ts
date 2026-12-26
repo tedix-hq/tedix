@@ -163,6 +163,9 @@ describe("getOrganizationAggregatorGateways", () => {
 		const gateways = await getOrganizationAggregatorGateways(db, [
 			"org-gateway",
 		]);
-		expect(gateways.get("org-gateway")?.slug).toBe("team-gateway");
+		expect(gateways.get("org-gateway")).toMatchObject({
+			slug: "team-gateway",
+			mcpServerId: "MS-gateway",
+		});
 	});
 });

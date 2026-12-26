@@ -1,7 +1,10 @@
 import { getRequestOrganizationMembership } from "../org-membership";
 import { implement } from "@orpc/server";
 import { directoryContract } from "@tedix/api-contract/contracts/directory";
-import type { JWTPayload } from "@tedix/auth/types";
+import {
+	DESCOPE_MANAGEMENT_BASE_URL,
+	type JWTPayload,
+} from "@tedix/auth/types";
 import {
 	getOrganizationAggregatorGateways,
 	getUserOrganizationMemberships,
@@ -9,6 +12,7 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { getOrganizationSurfaceSignals } from "@tedix/db/queries/tenant-directory";
+import { loadDescopeSupportedScopes } from "@tedix/mcp-shared/well-known/oauth";
 import { buildSurfaceUrl, isSurfaceSlug } from "@tedix/tenant-directory";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -201,6 +205,63 @@ const listMyWorkspaces = authed.listMyWorkspaces
 		};
 	});
 
+const OFFERED_SCOPES_TIMEOUT_MS = 3_000;
+
+/**
+ * Reads what each organization's gateway offers from the same public document
+ * the gateway repeats to `tedix login`. Only the caller's own active
+ * memberships are answered; other ids are dropped, not refused.
+ */
+const listOfferedConnectionScopes = authed.listOfferedConnectionScopes
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires a human subject and answers only for organizations that subject is an active member of.",
+			},
+			"profile",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const { db, user, env } = context as BaseContext & { user?: JWTPayload };
+		if (!user?.sub) {
+			throw createError(
+				ErrorCodes.UNAUTHORIZED,
+				"User authentication required",
+			);
+		}
+		const requested = new Set(input.organizationIds);
+		const memberships = await getUserOrganizationMemberships(db, user.sub, {
+			activeOnly: true,
+		});
+		const organizationIds = memberships
+			.map((membership) => membership.organizationId)
+			.filter((id) => requested.has(id));
+		const gateways = await getOrganizationAggregatorGateways(
+			db,
+			organizationIds,
+		);
+		const data = await Promise.all(
+			organizationIds.map(async (organizationId) => {
+				const resourceId = gateways.get(organizationId)?.mcpServerId;
+				const scopes = resourceId
+					? await loadDescopeSupportedScopes({
+							projectId: env.DESCOPE_PROJECT_ID,
+							resourceId,
+							baseUrl: DESCOPE_MANAGEMENT_BASE_URL,
+							timeoutMs: OFFERED_SCOPES_TIMEOUT_MS,
+						}).catch(() => null)
+					: null;
+				return {
+					organizationId,
+					offered:
+						scopes?.filter((scope) => scope.startsWith("connections.")) ?? null,
+				};
+			}),
+		);
+		return { data };
+	});
+
 /**
  * Resolve a single workspace by UUID. Binds the caller's active membership to
  * the requested organization BEFORE returning anything; a non-member or unknown
@@ -261,5 +322,6 @@ const resolveWorkspace = authed.resolveWorkspace
 
 export const directoryContractRouter = directoryOs.router({
 	listMyWorkspaces,
+	listOfferedConnectionScopes,
 	resolveWorkspace,
 });

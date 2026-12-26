@@ -21,6 +21,7 @@ import {
 	cliLoginSelectedPermissions,
 	defaultCliLoginScopes,
 } from "@/account/cli-login-permissions";
+import { CliLoginUnavailablePermissions } from "@/account/cli-login-unavailable-permissions";
 import {
 	CliLoginMissingRequest,
 	CliLoginOnboardingFailed,
@@ -208,7 +209,15 @@ export function CliLoginPage() {
 	);
 	const selectedOrganizations = selectedSlugs.flatMap((slug) => {
 		const item = selectableItems.find(({ org }) => org.slug === slug);
-		return item ? [{ id: slug, name: item.org.name }] : [];
+		return item
+			? [
+					{
+						id: slug,
+						organizationId: item.org.organizationId,
+						name: item.org.name,
+					},
+				]
+			: [];
 	});
 	const searchTerm = organizationSearch.trim().toLowerCase();
 	const visibleItems =
@@ -288,6 +297,10 @@ export function CliLoginPage() {
 						onPresetChange={setPreset}
 						disabled={redirecting}
 					/>
+					<CliLoginUnavailablePermissions
+						organizations={selectedOrganizations}
+						scopes={scopes}
+					/>
 					<Button
 						disabled={scopes.length === 0 || redirecting}
 						onClick={() => setStep("organizations")}
@@ -306,15 +319,13 @@ export function CliLoginPage() {
 					<Text as="h2" role="body" weight="semibold">
 						Permissions
 					</Text>
+					<CliLoginUnavailablePermissions
+						organizations={selectedOrganizations}
+						scopes={scopes}
+					/>
 					<ConsentReviewPermissions
 						permissions={cliLoginSelectedPermissions(scopes)}
 					/>
-					{scopes.some((scope) => scope.startsWith("connections.")) ? (
-						<Text role="label" tone="secondary">
-							Not every organization offers the connected-app permissions. Where
-							one is not offered, the sign-in continues without it and names it.
-						</Text>
-					) : null}
 					<Alert>
 						<AlertTitle>The next page asks once more</AlertTitle>
 						<AlertDescription>

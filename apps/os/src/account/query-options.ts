@@ -26,3 +26,10 @@ export const cliWorkspacesDirectoryQueryOptions = () =>
 	accountQuery.directory.listMyWorkspaces.queryOptions({
 		input: { limit: 100, offset: 0 },
 	});
+
+export const offeredConnectionScopesQueryOptions = (
+	organizationIds: string[],
+) =>
+	accountQuery.directory.listOfferedConnectionScopes.queryOptions({
+		input: { organizationIds },
+	});

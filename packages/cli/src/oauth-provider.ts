@@ -65,6 +65,8 @@ export interface WorkspaceOAuthProviderOptions {
 	workspace?: string;
 	scopeProfile?: InteractiveOAuthScopeProfile;
 	requestedScopes?: readonly string[];
+	/** Names the organization when a chosen permission is not offered there. */
+	organizationName?: string;
 	/** Fresh Connect login: show optional choices; the browser selects reads. */
 	offerConsentChoices?: boolean;
 	mcpUrl: string;
@@ -138,7 +140,12 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 						)
 					: undefined;
 			if (chosen?.leftOut.length)
-				console.error(leftOutPermissionsNotice(chosen.leftOut));
+				console.error(
+					leftOutPermissionsNotice(
+						chosen.leftOut,
+						this.#options.organizationName,
+					),
+				);
 			const scope = options.scope
 				? selectInteractiveOAuthChallengeScope(
 						this.#tokens?.scope,

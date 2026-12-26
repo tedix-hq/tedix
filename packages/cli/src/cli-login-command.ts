@@ -105,6 +105,7 @@ export async function runLoginCommand(options: CliOptions) {
 		? selectedOrganizations
 		: [{ organization: orgSlugArg ?? "", tenant: tenant ?? "" }];
 	for (const [index, target] of targets.entries()) {
+		let organizationName: string | undefined;
 		if (selectedOrganizations.length) {
 			console.error(
 				`Resolving the gateway for organization "${target.organization}"…`,
@@ -112,6 +113,7 @@ export async function runLoginCommand(options: CliOptions) {
 			const match = await resolvePublicCliWorkspace({
 				slug: target.organization,
 			});
+			organizationName = match.name;
 			options.url = match.gatewayUrl;
 			options.urlExplicit = true;
 			options.workspace = requestedWorkspace
@@ -168,6 +170,7 @@ export async function runLoginCommand(options: CliOptions) {
 			offerConsentChoices:
 				multiOrganizationLogin && !options.oauthScopeProfile && !selectedScopes,
 			...(selectedScopes ? { requestedScopes: selectedScopes } : {}),
+			...(organizationName ? { organizationName } : {}),
 			mcpUrl: options.url,
 			workspace: provisionalWorkspace,
 			...(expectedTenant ? { tenant: expectedTenant } : {}),

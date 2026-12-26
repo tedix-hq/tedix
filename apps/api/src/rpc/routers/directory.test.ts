@@ -1,5 +1,12 @@
 import { createRouterClient } from "@orpc/server";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -196,6 +203,56 @@ describe("directory.listMyWorkspaces", () => {
 				{ surface: "mcp", ...disabledSurface },
 			],
 		});
+	});
+});
+
+describe("directory.listOfferedConnectionScopes", () => {
+	const discovery = vi.fn<typeof fetch>();
+	beforeEach(() => {
+		discovery.mockReset();
+		vi.stubGlobal("fetch", discovery);
+		mocks.getOrganizationAggregatorGateways.mockImplementation(
+			async (_db, ids: string[]) =>
+				new Map(ids.map((id) => [id, { ...gateway, mcpServerId: `RS-${id}` }])),
+		);
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("answers only for the caller's own organizations", async () => {
+		mocks.getUserOrganizationMemberships.mockResolvedValue([membership]);
+		discovery.mockResolvedValue(
+			Response.json({
+				scopes_supported: ["mcp:work.read", "connections.read"],
+			}),
+		);
+		await expect(
+			createClient().listOfferedConnectionScopes({
+				organizationIds: [ORG_A, ORG_B],
+			}),
+		).resolves.toEqual({
+			data: [{ organizationId: ORG_A, offered: ["connections.read"] }],
+		});
+		expect(discovery).toHaveBeenCalledTimes(1);
+	});
+
+	it("tells an empty offer from a list that could not be read", async () => {
+		mocks.getUserOrganizationMemberships.mockResolvedValue([
+			membership,
+			{ ...membership, organizationId: ORG_B },
+		]);
+		discovery.mockImplementation(async (url) => {
+			if (String(url).includes(ORG_B)) throw new Error("timed out");
+			return Response.json({ scopes_supported: ["mcp:work.read"] });
+		});
+		const { data } = await createClient().listOfferedConnectionScopes({
+			organizationIds: [ORG_A, ORG_B],
+		});
+		expect(data).toEqual([
+			{ organizationId: ORG_A, offered: [] },
+			{ organizationId: ORG_B, offered: null },
+		]);
 	});
 });
 

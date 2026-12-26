@@ -765,6 +765,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"descopeAih/repairStaleFgaRelation": { audience: "platform" },
 	"descopeAih/reconcileMcpAppServers": { audience: "platform" },
 	"directory/listMyWorkspaces": { fixedScope: "profile", scope: "profile" },
+	"directory/listOfferedConnectionScopes": { hidden: true },
 	"directory/resolveWorkspace": { scope: "mcp:apps.write" },
 	"dispatcherHealth/report": {
 		nameScopes: { report_dispatcher_health: "mcp:work" },

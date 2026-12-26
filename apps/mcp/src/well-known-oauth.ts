@@ -3,7 +3,7 @@ import { CAPABILITY_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { handleProtectedResource } from "@tedix/mcp-shared/well-known";
 import {
 	getDescopeAuthServerUrl,
-	getDescopeDiscoveryUrl,
+	loadDescopeSupportedScopes,
 } from "@tedix/mcp-shared/well-known/oauth";
 import { getApiClient } from "./lib/api-client";
 import { contentFreeMcpException, createMcpLogger } from "./log";
@@ -18,32 +18,16 @@ const log = createMcpLogger("mcp.well_known");
 
 const DESCOPE_SCOPES_TIMEOUT_MS = 3_000;
 
-async function loadDescopeSupportedScopes(params: {
+async function advertisedDescopeScopes(params: {
 	projectId: string;
 	resourceId: string;
 	baseUrl: string;
 }): Promise<string[] | null> {
-	const discoveryUrl = getDescopeDiscoveryUrl(
-		params.projectId,
-		params.resourceId,
-		params.baseUrl,
-	);
 	try {
-		const response = await fetch(discoveryUrl, {
-			headers: { Accept: "application/json" },
-			signal: AbortSignal.timeout(DESCOPE_SCOPES_TIMEOUT_MS),
+		return await loadDescopeSupportedScopes({
+			...params,
+			timeoutMs: DESCOPE_SCOPES_TIMEOUT_MS,
 		});
-		if (!response.ok) return null;
-
-		const metadata = (await response.json()) as {
-			scopes_supported?: unknown;
-		};
-		if (!Array.isArray(metadata.scopes_supported)) return null;
-
-		const scopes = metadata.scopes_supported.filter(
-			(scope): scope is string => typeof scope === "string" && scope.length > 0,
-		);
-		return scopes.length > 0 ? [...new Set(scopes)].sort() : null;
 	} catch (error) {
 		log.warn("Failed to load Descope AIH scopes; falling back to D1 metadata", {
 			event: "well_known.aih_scopes_failed",
@@ -214,7 +198,7 @@ export async function handleOAuthMetadata(
 		mcpConfig.descopeResourceId,
 		env.DESCOPE_AIH_BASE_URL,
 	);
-	const descopeScopes = await loadDescopeSupportedScopes({
+	const descopeScopes = await advertisedDescopeScopes({
 		projectId: env.DESCOPE_PROJECT_ID,
 		resourceId: mcpConfig.descopeResourceId,
 		baseUrl: env.DESCOPE_AIH_BASE_URL,

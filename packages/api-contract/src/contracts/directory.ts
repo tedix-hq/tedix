@@ -120,6 +120,39 @@ export const directoryContract = oc
 			.output(createPaginatedResponseSchema(DirectoryWorkspaceRecordSchema)),
 
 		/**
+		 * Which connected-app permissions a sign-in to each of the caller's
+		 * organizations can ask for. The browser cannot read an organization's
+		 * gateway list itself, and `tedix login` leaves out what is not on it.
+		 */
+		listOfferedConnectionScopes: oc
+			.route({
+				summary: "List the connected-app permissions my organizations offer",
+				description:
+					"For organizations the current user is an active member of, list the connected-app permissions a sign-in there can ask for.",
+				mcp: { hidden: true },
+			})
+			.input(
+				z.strictObject({
+					organizationIds: z.array(z.uuid()).min(1).max(100),
+				}),
+			)
+			.output(
+				z.object({
+					data: z.array(
+						z.object({
+							organizationId: z.string(),
+							offered: z
+								.array(z.string())
+								.nullable()
+								.describe(
+									"Offered connections.* permissions; null when the list could not be read, which says nothing about what is offered.",
+								),
+						}),
+					),
+				}),
+			),
+
+		/**
 		 * Resolve a single workspace the caller belongs to. Takes a UUID (never a
 		 * slug) and binds the caller's membership before returning; a non-member
 		 * or unknown org resolves to null (fail closed).

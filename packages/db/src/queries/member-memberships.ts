@@ -198,6 +198,12 @@ export async function getUserOsMemberships(
 	});
 }
 
+interface OrganizationGateway {
+	slug: string;
+	customMcpDomain: string | null;
+	mcpServerId: string | null;
+}
+
 /**
  * Resolve each organization's org-wide unified MCP gateway app (the Code Mode
  * aggregator), keyed by organization id. The gateway is an `apps` row whose own
@@ -206,16 +212,15 @@ export async function getUserOsMemberships(
  * `pickUnifiedGateway` decides which app it is.
  *
  * Returns the aggregator's slug + customMcpDomain so the API layer (which knows
- * the environment's MCP domain) can build the full gateway URL.
+ * the environment's MCP domain) can build the full gateway URL. `mcpServerId`
+ * is its registration at the identity provider; null when it has none, or when
+ * the gateway publishes its own sign-in metadata instead of the provider's.
  */
 export async function getOrganizationAggregatorGateways(
 	db: DbClient,
 	organizationIds: string[],
-): Promise<Map<string, { slug: string; customMcpDomain: string | null }>> {
-	const result = new Map<
-		string,
-		{ slug: string; customMcpDomain: string | null }
-	>();
+): Promise<Map<string, OrganizationGateway>> {
+	const result = new Map<string, OrganizationGateway>();
 	if (organizationIds.length === 0) return result;
 	const rows = await db
 		.select({
@@ -240,11 +245,16 @@ export async function getOrganizationAggregatorGateways(
 		const gateway = pickUnifiedGateway(
 			rows.filter((row) => row.organizationId === organizationId),
 		);
-		if (gateway)
-			result.set(organizationId, {
-				slug: gateway.slug,
-				customMcpDomain: gateway.customMcpDomain ?? null,
-			});
+		if (!gateway) continue;
+		const config = gateway.metadata?.mcpConfig;
+		const mcpServerId = config?.protectedResourceMetadata
+			? null
+			: config?.descopeResourceId;
+		result.set(organizationId, {
+			slug: gateway.slug,
+			customMcpDomain: gateway.customMcpDomain ?? null,
+			mcpServerId: typeof mcpServerId === "string" ? mcpServerId : null,
+		});
 	}
 	return result;
 }

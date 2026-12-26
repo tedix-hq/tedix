@@ -102,9 +102,12 @@ function permissionInWords(scope: string): string {
 	return `${named[scope] ?? scope.replace(/^mcp:/, "")} (${scope})`;
 }
 
-/** Tells the person which chosen permissions this sign-in goes on without. */
-export function leftOutPermissionsNotice(leftOut: readonly string[]): string {
-	return `This organization does not offer ${leftOut.map(permissionInWords).join(", ")}. The sign-in continues without ${leftOut.length === 1 ? "it" : "them"}.`;
+/** Tells the person which chosen permissions this organization's sign-in goes on without. */
+export function leftOutPermissionsNotice(
+	leftOut: readonly string[],
+	organization = "This organization",
+): string {
+	return `${organization} does not offer ${leftOut.map(permissionInWords).join(", ")}. The sign-in continues without ${leftOut.length === 1 ? "it" : "them"}.`;
 }
 
 /**

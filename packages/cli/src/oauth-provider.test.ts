@@ -14,7 +14,10 @@ import {
 	WorkspaceOAuthProvider,
 } from "./oauth-provider";
 import { TedixHomeClient } from "./home-client";
-import { selectRequestedOAuthScope } from "./oauth-scope-selection";
+import {
+	leftOutPermissionsNotice,
+	selectRequestedOAuthScope,
+} from "./oauth-scope-selection";
 import { refreshStoredSession } from "./stored-session-refresh";
 
 isolateRenewalTests();
@@ -256,5 +259,9 @@ describe("chosen sign-in permissions", () => {
 		expect(() =>
 			selectRequestedOAuthScope(offered, ["connections.execute"]),
 		).toThrow("offers none of the permissions you chose");
+		// The Mac app reads this line to repeat it: see keepLeftOut.
+		expect(leftOutPermissionsNotice(["connections.execute"], "Example")).toBe(
+			"Example does not offer running tasks in connected apps (connections.execute). The sign-in continues without it.",
+		);
 	});
 });

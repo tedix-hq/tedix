@@ -437,14 +437,16 @@ function classifySignIn(output: string): string {
 }
 
 /**
- * The command-line tool names chosen permissions the organization does not
- * offer. Its lines pass by while the browser is open, so the result repeats it.
+ * The command-line tool names chosen permissions an organization does not
+ * offer, one line per organization. Its lines pass by while the browser is
+ * open, so the step keeps them and the result repeats them.
  */
-function leftOutOfSignIn(output: string): string {
-	const notice = /^This organization does not offer [^\r\n]*?\)\./m.exec(
-		safe(output),
-	)?.[0];
-	return notice ? ` ${notice}` : "";
+function keepLeftOut(key: string, output: string): string {
+	const notices = safe(output).match(/^.+? does not offer .*?\)\./gm);
+	if (!notices) return "";
+	const leftOut = [...new Set(notices)].join(" ");
+	steps[key] = { ...steps[key], leftOut };
+	return ` ${leftOut}`;
 }
 
 export async function signInOnMac(
@@ -482,7 +484,7 @@ export async function signInOnMac(
 		finishLoginRecovery(target.workspace, Boolean(recovering));
 		delete stops[key];
 		delete steps[key]!.address;
-		return `This Mac is signed in again.${leftOutOfSignIn(result.output)}`;
+		return `This Mac is signed in again.${keepLeftOut(key, result.output)}`;
 	}
 	const workspace = / to workspace "([^"\r\n]+)" \(/.exec(result.output)?.[1];
 	if (!workspace)
@@ -510,7 +512,7 @@ export async function signInOnMac(
 	const noTasks = tasksAllowed
 		? ""
 		: " It can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent here and choose Run tasks on both pages in your browser.";
-	return `This Mac is authorized for ${profile.name}.${noTasks}${leftOutOfSignIn(result.output)}`;
+	return `This Mac is authorized for ${profile.name}.${noTasks}${keepLeftOut(key, result.output)}`;
 }
 
 /**

@@ -85,6 +85,24 @@ test("a bundled local workspace still allows linking after desktop sign-in", () 
 	expect(buttonNamed("Link this Mac")?.disabled).toBe(false);
 });
 
+test("the finished sign-in stays readable beside this Mac's organizations", () => {
+	const done =
+		"This Mac is authorized for example. Example does not offer running tasks in connected apps (connections.execute).";
+	for (const organizationProfiles of [
+		[],
+		[{ id: "org_example", name: "example" }],
+	]) {
+		const setup = {
+			...macState.setup,
+			signedIn: true,
+			organizationProfiles,
+			steps: { "sign-in": { done } },
+		};
+		render(<ThisMacAccess api={bridge()} state={{ ...macState, setup }} />);
+		expect(host.querySelector('[role="status"]')?.textContent).toContain(done);
+	}
+});
+
 test("This Mac announces runner action failures", () => {
 	const lastOutput = "Could not pause runners: Permission denied";
 	render(<ThisMacBody api={bridge()} state={{ ...macState, lastOutput }} />);
