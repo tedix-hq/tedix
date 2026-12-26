@@ -143,11 +143,11 @@ Mac**, expand **Advanced**, and find **Task details**. Turn **Let tedis edit
 files and run commands** on or off. When it is off, tedis can only read. This
 setting applies to that Mac only.
 
-**For your whole organization.** In Tedix OS, open **Connected computers**
-in the runner policy and turn off **Allow file changes and commands**. When
+**For your whole organization.** In Tedix OS, open **Settings → Routing**, find
+**Connected computers** and turn off **Allow file changes and commands**. When
 it is off, file changes and commands are blocked on every connected Mac, whatever
-each Mac's own setting says. Only people who can edit runner policy, such as
-admins with settings permission, can change this switch. When it is on, each
+each Mac's own setting says. Only people who can change these settings, such as
+admins with settings permission, can use this switch. When it is on, each
 Mac uses its own setting.
 
 Tedis can still read while your Mac accepts requests from your organization.

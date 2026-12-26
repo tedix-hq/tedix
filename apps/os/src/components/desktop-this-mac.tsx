@@ -23,6 +23,12 @@ import {
 import { ThisMacAccess } from "./desktop-this-mac-access";
 import { ThisMacAdvanced } from "./desktop-this-mac-advanced";
 
+const TASK_ALERTS = [
+	{ value: "all", label: "All task alerts" },
+	{ value: "attention", label: "Needs attention only" },
+	{ value: "off", label: "Off" },
+];
+
 export function ThisMacBody({
 	state,
 	api,
@@ -211,6 +217,7 @@ export function ThisMacBody({
 						title="Task notifications"
 					>
 						<KumoSelect
+							items={TASK_ALERTS}
 							aria-label="Task notifications"
 							value={state.taskNotificationMode}
 							onValueChange={(mode) => {
@@ -222,13 +229,7 @@ export function ThisMacBody({
 										"Could not change task notifications",
 									);
 							}}
-						>
-							<KumoSelect.Option value="all">All task alerts</KumoSelect.Option>
-							<KumoSelect.Option value="attention">
-								Needs attention only
-							</KumoSelect.Option>
-							<KumoSelect.Option value="off">Off</KumoSelect.Option>
-						</KumoSelect>
+						/>
 					</SettingsRow>
 				) : state.taskNotifications !== undefined && api.taskNotifications ? (
 					<SettingsRow
