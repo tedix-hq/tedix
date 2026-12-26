@@ -76,6 +76,8 @@ export function useCommandPaletteSources({
 	// One or two letters occur in almost every message and memory.
 	const canSearchChats = canSearchWork && lookupText.length >= 3;
 	const canSearchBrain = canSearchChats;
+	// The skill and app lists take at most 120 characters.
+	const canSearchNames = canSearchTerms && lookupText.length <= 120;
 	const searchingFiles = lookupReady && canSearchWork;
 	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	const workspaces = useInfiniteQuery({
@@ -96,6 +98,10 @@ export function useCommandPaletteSources({
 		...appListQueryOptions(PALETTE_LIST_LIMIT),
 		enabled: open && !currentWorkspaceId,
 		staleTime: 30_000,
+	});
+	const foundApps = useQuery({
+		...appListQueryOptions(PALETTE_LIST_LIMIT, lookupText),
+		enabled: lookupReady && canSearchNames && !currentWorkspaceId,
 	});
 	const workTitles = useQuery({
 		...workItemListQueryOptions({
@@ -188,6 +194,13 @@ export function useCommandPaletteSources({
 		enabled: open,
 		staleTime: 30_000,
 	});
+	const foundSkills = useQuery({
+		...skillCatalogQueryOptions({
+			limit: PALETTE_LIST_LIMIT,
+			query: lookupText,
+		}),
+		enabled: lookupReady && canSearchNames,
+	});
 	const runs = useQuery({
 		...skillRunHistoryQueryOptions(PALETTE_RUNS_LIMIT),
 		enabled: open,
@@ -210,6 +223,7 @@ export function useCommandPaletteSources({
 			),
 		[preferences.data],
 	);
+	const searchingNames = lookupReady && canSearchNames;
 	const resources = [
 		{ label: "Workspaces", query: workspaces },
 		{
@@ -219,11 +233,18 @@ export function useCommandPaletteSources({
 		...(currentWorkspaceId && searchingFiles
 			? [{ label: "Files in other workspaces", query: outputs }]
 			: []),
-		{ label: "Apps", query: currentWorkspaceId ? workspaceApps : apps },
+		{
+			label: "Apps",
+			query: currentWorkspaceId
+				? workspaceApps
+				: searchingNames
+					? foundApps
+					: apps,
+		},
 		...(currentWorkspaceId
 			? [{ label: "Workspace app bindings", query: workspaceResources }]
 			: []),
-		{ label: "Skills", query: skills },
+		{ label: "Skills", query: searchingNames ? foundSkills : skills },
 		{ label: "Recent runs", query: runs },
 		{ label: "Recent chats", query: recentChats },
 		...(lookupReady && canSearchChats
@@ -291,6 +312,8 @@ export function useCommandPaletteSources({
 		canSearchTerms,
 		canSearchChats,
 		canSearchBrain,
+		canSearchNames,
+		lookupText,
 		facts,
 		decisions,
 		chats,
@@ -299,6 +322,7 @@ export function useCommandPaletteSources({
 		workspaces,
 		outputs,
 		apps,
+		foundApps,
 		workTitles,
 		workIds,
 		tedis,
@@ -308,6 +332,7 @@ export function useCommandPaletteSources({
 		workspaceApps,
 		workspaceResources,
 		skills,
+		foundSkills,
 		runs,
 		lastOpenedAt,
 		resources,

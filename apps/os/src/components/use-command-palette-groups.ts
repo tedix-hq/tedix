@@ -68,15 +68,19 @@ export function useCommandPaletteGroups({
 		apps,
 		canSearchBrain,
 		canSearchChats,
+		canSearchNames,
 		canSearchTerms,
 		canSearchWork,
 		chats,
 		commandsOnly,
 		decisions,
 		facts,
+		foundApps,
+		foundSkills,
 		installedApps,
 		isWorkId,
 		lookupReady,
+		lookupText,
 		outputs,
 		people,
 		recentChats,
@@ -216,10 +220,17 @@ export function useCommandPaletteGroups({
 						fuzzyTitle: true,
 						run: () => openWorkspaceItem(currentWorkspaceId, "gadget", app.id),
 					}))
-			: (apps.data?.data ?? []).map((app) => ({
+			: (
+					(!lookupText
+						? apps.data?.data
+						: lookupReady && canSearchNames
+							? foundApps.data?.data
+							: undefined) ?? []
+				).map((app) => ({
 					id: `app-${app.id}`,
 					title: app.name,
 					description: `${app.slug} · app`,
+					serverMatch: !!lookupText,
 					icon: AppWindow,
 					run: () =>
 						void navigate({ to: "/apps/$appId", params: { appId: app.id } }),
@@ -333,14 +344,24 @@ export function useCommandPaletteGroups({
 						search: { tab: "members", q: member.email },
 					}),
 			}));
-		const skillEntries = skills.data?.entries ?? [];
+		// Typed words are matched by the server, so the opening list is left out.
+		const skillEntries =
+			(!lookupText
+				? skills.data?.entries
+				: lookupReady && canSearchNames
+					? foundSkills.data?.entries
+					: undefined) ?? [];
 		const skillTitles = new Map(
-			skillEntries.map((skill) => [skill.id, skill.title]),
+			[...(skills.data?.entries ?? []), ...skillEntries].map((skill) => [
+				skill.id,
+				skill.title,
+			]),
 		);
 		const skillCommands: PaletteCommand[] = skillEntries.map((skill) => ({
 			id: `skill-${skill.id}`,
 			title: skill.title,
 			description: skill.slug ? `${skill.slug} · skill` : "Skill",
+			serverMatch: !!lookupText,
 			icon: Lightning,
 			run: () =>
 				void navigate({
@@ -489,6 +510,7 @@ export function useCommandPaletteGroups({
 		apps.data,
 		canSearchBrain,
 		canSearchChats,
+		canSearchNames,
 		canSearchTerms,
 		canSearchWork,
 		chats.data,
@@ -496,9 +518,12 @@ export function useCommandPaletteGroups({
 		currentWorkspaceId,
 		decisions.data,
 		facts.data,
+		foundApps.data,
+		foundSkills.data,
 		installedApps.data,
 		isWorkId,
 		lookupReady,
+		lookupText,
 		navigate,
 		onMac,
 		pathname,

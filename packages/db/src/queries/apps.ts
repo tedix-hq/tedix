@@ -1,6 +1,10 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { pgTextArray } from "../core-store/pg-sql";
+import {
+	containsWords,
+	nameMatchRank,
+	pgTextArray,
+} from "../core-store/pg-sql";
 import { appCatalog, apps } from "../schema-pg/core";
 
 import * as appReferences from "./app-reference-metadata";
@@ -205,13 +209,30 @@ export function listPreviewSourceAppsByIds(
 // ============================================================================
 
 /**
- * Get all apps for an organization
+ * Get all apps for an organization. With `search`, only the apps whose name,
+ * slug or description hold every typed word, name matches first.
  */
 export async function getAppsByOrganization(
 	db: DbClient,
 	organizationId: string,
+	search?: string,
 ): Promise<App[]> {
-	return db.select().from(apps).where(eq(apps.organizationId, organizationId));
+	const inOrganization = eq(apps.organizationId, organizationId);
+	const typed = search?.trim();
+	if (!typed) return db.select().from(apps).where(inOrganization);
+	return db
+		.select()
+		.from(apps)
+		.where(
+			and(
+				inOrganization,
+				...containsWords(
+					sql`lower(concat_ws(' ', ${apps.name}, ${apps.slug}, ${apps.description}))`,
+					typed,
+				),
+			),
+		)
+		.orderBy(nameMatchRank(apps.name, typed), apps.name, apps.id);
 }
 
 // ============================================================================

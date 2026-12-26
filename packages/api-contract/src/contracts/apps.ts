@@ -92,6 +92,14 @@ export const appsContract = oc
 			.input(
 				PaginationSchema.extend({
 					organizationId: z.uuid().optional(),
+					query: z
+						.string()
+						.trim()
+						.max(120)
+						.optional()
+						.describe(
+							"Optional search of name, slug and description; every word must match",
+						),
 				}).optional(),
 			)
 			.output(

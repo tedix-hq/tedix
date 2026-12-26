@@ -1,8 +1,10 @@
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
 import { osQuery } from "@/lib/os-query-options";
 
-export const appListQueryOptions = (limit: number) =>
-	osQuery.apps.list.queryOptions({ input: { limit } });
+export const appListQueryOptions = (limit: number, query?: string) =>
+	osQuery.apps.list.queryOptions({
+		input: { limit, ...(query ? { query } : {}) },
+	});
 
 export const installedAppsQueryOptions = () =>
 	osQuery.apps.list.infiniteOptions({

@@ -87,6 +87,15 @@ export function containsWords(column: SQLWrapper, typed: string): SQL[] {
 	});
 }
 
+/** Sort key for a search: the typed name, then names holding every word. */
+export function nameMatchRank(name: SQLWrapper, typed: string): SQL {
+	const lower = sql`lower(${name})`;
+	return sql`case
+		when ${lower} = ${searchWords(typed).join(" ")} then 0
+		when ${sql.join(containsWords(lower, typed), sql` AND `)} then 1
+		else 2 end`;
+}
+
 /** Fold ASCII only, without locale-specific ILIKE. */
 export function likeText(column: SQLWrapper, pattern: string): SQL {
 	return sql`translate(${column}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${pattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`;

@@ -42,7 +42,7 @@ export const listApps = authedAppsOs.list
 				: requireOrgId(context);
 
 		// The primary: the OS refetches this list right after an app write.
-		const apps = await getAppsByOrganization(db, orgId);
+		const apps = await getAppsByOrganization(db, orgId, input?.query);
 		const total = apps.length;
 		const pagedApps = apps.slice(offset, offset + limit);
 		const inheritedLogos = await getInheritedAppLogos(db, pagedApps);

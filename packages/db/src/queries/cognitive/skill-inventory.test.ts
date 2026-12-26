@@ -99,6 +99,21 @@ describe("skill inventory search", () => {
 		});
 	});
 
+	it("finds a named skill by its words, ahead of newer matches on a short page", async () => {
+		await fixture.engine.exec(`
+			UPDATE skill_entries SET description = 'Follows the digest weekly'
+			WHERE id = 'skill-2';
+			UPDATE skill_entries SET updated_at = '2026-08-30T13:00:00.000Z'
+			WHERE id = 'skill-2';
+		`);
+		const page = await listAllSkillsForOrg(fixture.db, "org-1", {
+			query: "Digest weekly",
+			limit: 1,
+		});
+		expect(page.total).toBe(2);
+		expect(page.entries.map((entry) => entry.id)).toEqual(["skill-1"]);
+	});
+
 	it("searches only executable workflow skills within the tenant", async () => {
 		const result = await listExecutableSkillWorkflowsForOrg(
 			fixture.db,

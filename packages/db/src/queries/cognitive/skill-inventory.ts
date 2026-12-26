@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
+import { containsWords, nameMatchRank } from "../../core-store/pg-sql";
 import { skillEntries } from "../../schema-pg/core";
 
 import {
@@ -170,15 +171,14 @@ export async function listAllSkillsForOrg(
 				: eq(skillEntries.folderPath, folderPath),
 		);
 	}
-	const query = options?.query?.trim().toLowerCase();
+	const query = options?.query?.trim();
 	if (query) {
-		const pattern = `%${escapeLikePattern(query)}%`;
-		conditions.push(sql`(
-			lower(${skillEntries.title}) LIKE ${pattern} ESCAPE '\\'
-			OR lower(coalesce(${skillEntries.slug}, '')) LIKE ${pattern} ESCAPE '\\'
-			OR lower(coalesce(${skillEntries.description}, '')) LIKE ${pattern} ESCAPE '\\'
-			OR lower(coalesce(${skillEntries.folderPath}, '')) LIKE ${pattern} ESCAPE '\\'
-		)`);
+		conditions.push(
+			...containsWords(
+				sql`lower(concat_ws(' ', ${skillEntries.title}, ${skillEntries.slug}, ${skillEntries.description}, ${skillEntries.folderPath}))`,
+				query,
+			),
+		);
 	}
 	const whereClause = and(...conditions);
 	const [entries, total] = await Promise.all([
@@ -190,6 +190,8 @@ export async function listAllSkillsForOrg(
 			.where(whereClause)
 			// id breaks ties so offset pages never repeat or skip a skill.
 			.orderBy(
+				// A short page of search results must not cut off the named skill.
+				...(query ? [nameMatchRank(skillEntries.title, query)] : []),
 				...(options?.catalogView
 					? [
 							sql`case
