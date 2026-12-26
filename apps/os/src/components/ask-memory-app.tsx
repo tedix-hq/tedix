@@ -6,6 +6,7 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { errorMessage, orpcErrorReason } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 export function AskMemoryApp() {
@@ -13,6 +14,8 @@ export function AskMemoryApp() {
 	const labelId = `${fieldId}-label`;
 	const [question, setQuestion] = useState("");
 	const ask = useMutation(osQuery.memoryGraph.ask.mutationOptions());
+	// A reason means the organization's AI is off or used up, not a slow moment.
+	const refused = ask.isError && orpcErrorReason(ask.error) !== null;
 	const trimmedQuestion = question.trim();
 	return (
 		<section
@@ -68,8 +71,9 @@ export function AskMemoryApp() {
 				<div className="mt-3">
 					<LoadError
 						title="Memory could not answer"
-						error={ask.error}
-						onRetry={() => ask.mutate(ask.variables)}
+						help={refused ? errorMessage(ask.error, "") : undefined}
+						error={refused ? undefined : ask.error}
+						onRetry={refused ? undefined : () => ask.mutate(ask.variables)}
 						retrying={ask.isPending}
 					/>
 				</div>

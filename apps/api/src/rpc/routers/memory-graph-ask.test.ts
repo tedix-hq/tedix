@@ -70,6 +70,19 @@ it("is unavailable, not guessed, when Providers admits no model", async () => {
 	});
 });
 
+it("says that the credits are used up instead of asking to try again", async () => {
+	generateAdmittedObject.mockImplementation(async (_env, _run, input) => {
+		input.onDenied("monthly_credit_limit_reached");
+		return null;
+	});
+	const client = createRouterClient(ask, { context });
+
+	await expect(client({ question })).rejects.toMatchObject({
+		data: { reason: "monthly_credit_limit_reached" },
+		message: expect.stringContaining("credits are used up"),
+	});
+});
+
 it("rejects a model answer that cites an ID outside the recalled facts", async () => {
 	generateAdmittedObject.mockResolvedValue({
 		object: { answer: "Use staging.", factIds: [fact.id, "not-recalled"] },

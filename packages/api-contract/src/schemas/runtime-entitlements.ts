@@ -129,11 +129,18 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 		"Tedix credits are off for this organization, so Tedix runs no AI for it. Chat answers through Claude Code signed in on your own computer; for anything else, an organization owner can add the organization's own API key on Settings > Providers, or switch Tedix credits back on there.",
 };
 
+/** Why AI was refused, in words for a person. */
+export function runtimeInferenceDenialReason(
+	code: RuntimeEntitlementDenialCode,
+): string {
+	return RUNTIME_INFERENCE_DENIAL_REASONS[code];
+}
+
 /** Shared by turn notices and the billing console; the code identifies the exact gate. */
 export function runtimeInferenceDenialMessage(
 	code: RuntimeEntitlementDenialCode,
 ): string {
-	return `${RUNTIME_INFERENCE_DENIAL_REASONS[code]} (${code})`;
+	return `${runtimeInferenceDenialReason(code)} (${code})`;
 }
 
 /**

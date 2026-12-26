@@ -1,7 +1,10 @@
 import type { z } from "zod";
 import { ORPCError } from "@orpc/server";
 import { objectSpanTelemetry, tracedAi } from "../lib/traced-ai";
-import { billingPolicyDenialCode } from "../rpc/routers/kernel/billing-reservation";
+import {
+	billingPolicyDenialCode,
+	type BillingPolicyDenialCode,
+} from "../rpc/routers/kernel/billing-reservation";
 import {
 	kernelSpanContext,
 	type KernelGatewayContext,
@@ -36,6 +39,8 @@ export async function generateAdmittedObject<Schema extends z.ZodType>(
 		prompt: string;
 		maxOutputTokens: number;
 		modelRef?: string;
+		/** Why no model was admitted, when the result is null for that reason. */
+		onDenied?: (code: BillingPolicyDenialCode) => void;
 	},
 ): Promise<{ object: z.infer<Schema>; modelRef: string } | null> {
 	const abortSignal = AbortSignal.timeout(20_000);
@@ -68,6 +73,7 @@ export async function generateAdmittedObject<Schema extends z.ZodType>(
 			// Only server admission errors let us consider another source.
 			const denial = admissionDenial(error);
 			if (!denial) throw error;
+			input.onDenied?.(denial);
 			if (!sourceDenials.has(denial)) return null;
 		}
 	}
