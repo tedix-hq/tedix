@@ -154,21 +154,19 @@ test("a killed first install is released and finished with installer commands", 
 		if (!owner) throw new Error(refused.output);
 		await sql`UPDATE core_copy_schema_locks SET expires_at = now() - interval '1 second'`;
 		// Another test's index build on the same server also blocks a release.
-		await expect
-			.poll(
-				async () =>
-					(
-						await installer(
-							url,
-							"release",
-							"--owner",
-							owner,
-							"--verified-quiescent",
-						).done
-					).output,
-				{ timeout: 30_000 },
-			)
-			.toContain('"released":true');
+		// Releases run this suite on Bun 1.4.5, which has no expect.poll.
+		const release = () =>
+			installer(url, "release", "--owner", owner, "--verified-quiescent").done;
+		const deadline = Date.now() + 30_000;
+		let released = await release();
+		while (
+			!released.output.includes('"released":true') &&
+			Date.now() < deadline
+		) {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			released = await release();
+		}
+		expect(released.output).toContain('"released":true');
 
 		const resumed = await installer(url, ...postgres).done;
 		expect(resumed).toMatchObject({ code: 0 });
