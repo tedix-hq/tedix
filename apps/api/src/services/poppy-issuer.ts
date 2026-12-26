@@ -230,7 +230,7 @@ export async function exchangePoppyCode(
 	},
 ) {
 	const { issuer } = context;
-	const clientId = await authenticatePoppyClient(env, context, input);
+	const { clientId } = await authenticatePoppyClient(env, context, input);
 	return exchangePersonalAgentAuthorizationCode(
 		env.SECRETS_MASTER_KEY,
 		issuer,
@@ -255,7 +255,7 @@ export async function refreshPoppyTokens(
 		scope?: string;
 	},
 ) {
-	const clientId = await authenticatePoppyClient(env, context, input);
+	const { clientId } = await authenticatePoppyClient(env, context, input);
 	return exchangePersonalAgentRefreshToken(
 		env.SECRETS_MASTER_KEY,
 		context.issuer,
@@ -278,7 +278,7 @@ export async function revokePoppyToken(
 	context: PoppyIssuerContext,
 	input: ClientAssertion & { token: string },
 ) {
-	const clientId = await authenticatePoppyClient(env, context, input);
+	const { clientId } = await authenticatePoppyClient(env, context, input);
 	const grant = await readPersonalAgentRefreshToken(
 		env.SECRETS_MASTER_KEY,
 		context.issuer,

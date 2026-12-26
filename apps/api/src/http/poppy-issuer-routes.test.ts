@@ -78,7 +78,16 @@ function issuerFixture(databaseUrl: string) {
 			},
 			env,
 		);
-	return { env, request, post };
+	/** What the sign-in page asks before anyone is signed in. */
+	const summary = async (fields: Record<string, string>) => {
+		const response = await app.request(
+			`${issuer}/request`,
+			{ method: "POST", body: new URLSearchParams(fields) },
+			env,
+		);
+		return response.ok ? response.json() : response.status;
+	};
+	return { env, request, post, summary };
 }
 
 it("returns a non-cacheable OAuth server_error when the issuer database fails", async () => {
@@ -136,7 +145,7 @@ it("returns a typed 503 when enabling a Poppy identity without an encryption key
 
 it("exchanges a code once, enforces resource, tenant and scope boundaries, and rotates and revokes refresh grants", async () => {
 	const core = await migratedCoreFixture();
-	const { env, request: get, post } = issuerFixture(core.url);
+	const { env, request: get, post, summary } = issuerFixture(core.url);
 	const sql = (text: string, params?: unknown[]) =>
 		core.engine.query(text, params);
 	const db = core.db;
@@ -309,6 +318,13 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			};
 		}
 		const request = await openConsent();
+		const agentSummary = {
+			organization: "company",
+			clientName: "Test Agent",
+			clientDomain: "agent.example",
+		};
+		expect(await summary({ request: request.token })).toEqual(agentSummary);
+		expect(await summary({ request: "invented" })).toBe(404);
 		const machine = createRouterClient(poppyAgentContractRouter, {
 			interceptors,
 			context: apiKeyContext({
@@ -325,20 +341,35 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			browser("unaffiliated").previewConsent(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
-			browser().decideConsent({ ...request, approved: true }),
+			browser().decideConsent({
+				...request,
+				approvedScopes: scope.split(" "),
+			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		const preview = await browser().previewConsent(request);
 		expect(preview).toMatchObject({
-			clientName: "Test Agent",
+			...agentSummary,
 			clientId,
-			organization: "company",
-			scopes: expect.arrayContaining(["Read your orders"]),
+			accessDays: 30,
+			scopes: [
+				{
+					name: POPPY_SCOPES.mcp,
+					hints: { irreversible: true, personalData: true },
+				},
+				{ name: "orders:read", description: "Read your orders", hints: null },
+			],
 		});
 		const decision = {
 			...request,
 			token: preview.decisionToken,
-			approved: true,
+			approvedScopes: scope.split(" "),
 		};
+		await expect(
+			browser().decideConsent({
+				...decision,
+				approvedScopes: ["orders:read", POPPY_SCOPES.tasks],
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
 			browser("other-member", "subject-2").decideConsent(decision),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -359,16 +390,16 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			code: "CONFLICT",
 		});
 
-		async function decideFreshConsent(approved: boolean) {
+		async function decideFreshConsent(approvedScopes: string[]) {
 			const request = await openConsent();
 			const { decisionToken } = await browser().previewConsent(request);
 			return browser().decideConsent({
 				...request,
 				token: decisionToken,
-				approved,
+				approvedScopes,
 			});
 		}
-		const denial = await decideFreshConsent(false);
+		const denial = await decideFreshConsent([]);
 		expect(Object.fromEntries(new URL(denial.redirect!).searchParams)).toEqual({
 			iss: issuer,
 			state: "agent-state",
@@ -528,7 +559,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			"invalid_grant",
 		);
 
-		const secondApproval = await decideFreshConsent(true);
+		const secondApproval = await decideFreshConsent(["orders:read"]);
 		// Let the JWKS refresh cooldown pass while the original keys are still cached.
 		vi.setSystemTime(Date.now() + 60_000);
 		publishedKeys = [...publishedKeys, rsaPublicKey];
@@ -540,7 +571,20 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			"PS384",
 		);
 		expect(ps384.status).toBe(200);
-		const secondGrant = await ps384.json<{ refresh_token: string }>();
+		const secondGrant = await ps384.json<{
+			access_token: string;
+			refresh_token: string;
+			scope: string;
+		}>();
+		// Two scopes requested, one approved: only that one is granted and named.
+		expect(secondGrant.scope).toBe("orders:read");
+		await expect(
+			verifyPersonalAgentAccessToken(secret, config, {
+				token: secondGrant.access_token,
+				clientId,
+				resource,
+			}),
+		).resolves.toMatchObject({ scope: "orders:read" });
 		const revoke = (jti: string) =>
 			postOAuth(
 				{ token: secondGrant.refresh_token, token_type_hint: "refresh_token" },
@@ -607,11 +651,15 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		await expect(machine.previewConsent(verifyDevice)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		expect(await summary({ user_code: device.user_code })).toEqual(
+			agentSummary,
+		);
 		const devicePreview = await browser().previewConsent(verifyDevice);
+		expect(devicePreview.scopes.map(({ name }) => name).join(" ")).toBe(scope);
 		const approveDevice = {
 			organizationId: verifyDevice.organizationId,
 			token: devicePreview.decisionToken,
-			approved: true,
+			approvedScopes: ["orders:read"],
 		};
 		await expect(
 			browser("other-member", "subject-2").decideConsent(approveDevice),
@@ -637,19 +685,25 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			.json<{
 				access_token: string;
 				refresh_token: string;
+				scope: string;
 			}>();
+		expect(deviceTokens.scope).toBe("orders:read");
 		await expect(
 			verifyPersonalAgentAccessToken(secret, config, {
 				token: deviceTokens.access_token,
 				clientId,
 				resource,
 			}),
-		).resolves.toEqual({ subject: "fictional-member", clientId, scope });
+		).resolves.toEqual({
+			subject: "fictional-member",
+			clientId,
+			scope: "orders:read",
+		});
 		const deviceRefresh = await refresh(
 			deviceTokens.refresh_token,
 			"device-refresh",
 		);
-		expect(deviceRefresh.status).toBe(200);
+		expect(await deviceRefresh.json()).toMatchObject({ scope: "orders:read" });
 
 		const declinedDevice = await (
 			await startDevice("device-start-denied")
@@ -661,7 +715,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		await browser().decideConsent({
 			...approveDevice,
 			token: declinedPreview.decisionToken,
-			approved: false,
+			approvedScopes: [],
 		});
 		await expectOAuthError(
 			poll("device-denied", declinedDevice.device_code),

@@ -72,7 +72,7 @@ describe("Poppy OAuth client assertions", () => {
 			f.verify(input),
 		]);
 		expect(results.filter((result) => result.status === "fulfilled")).toEqual([
-			{ status: "fulfilled", value: clientId },
+			{ status: "fulfilled", value: { clientId } },
 		]);
 		expect(
 			results.filter((result) => result.status === "rejected"),

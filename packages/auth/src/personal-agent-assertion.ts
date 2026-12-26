@@ -45,7 +45,7 @@ export function createPersonalAgentAssertionVerifier(
 		assertionType: string;
 		clientId?: string;
 		policy?: PersonalAgentClientPolicy;
-	}): Promise<string> {
+	}): Promise<{ clientId: string; clientName?: string }> {
 		try {
 			requireAssertion(
 				input.assertionType === ASSERTION_TYPE &&
@@ -103,7 +103,7 @@ export function createPersonalAgentAssertionVerifier(
 					expiresAt: exp,
 				}),
 			);
-			return clientId;
+			return { clientId, clientName: metadata.clientName };
 		} catch {
 			throw new PersonalAgentAssertionFailure();
 		}

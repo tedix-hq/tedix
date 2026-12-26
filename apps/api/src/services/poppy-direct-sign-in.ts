@@ -2,6 +2,7 @@ import { createPersonalAgentIdentityResolver } from "@tedix/auth/personal-agent-
 import {
 	mintPersonalAgentAuthorizationCode,
 	openPersonalAgentConsent,
+	PERSONAL_AGENT_ACCESS_DAYS,
 	sealPersonalAgentConsent,
 } from "@tedix/auth/personal-agent-issuer";
 import { decidePersonalAgentDeviceGrant } from "@tedix/db/queries/personal-agent-sessions";
@@ -44,6 +45,9 @@ function scopeDescriptions(scopes: Record<string, string>, names: string[]) {
 		Object.hasOwn(scopes, name) ? scopes[name] : undefined,
 	);
 }
+
+const hashDescriptions = (descriptions: (string | undefined)[]) =>
+	sha256Hex(JSON.stringify(descriptions));
 
 function matchesCallback(
 	clientId: string,
@@ -187,7 +191,7 @@ export async function makePoppyConsent(
 		jti: crypto.randomUUID(),
 		exp: Math.floor(Date.now() / 1000) + POPPY_CONSENT_LIFETIME,
 		scopes,
-		scopeDescriptionsHash: await sha256Hex(JSON.stringify(descriptions)),
+		scopeDescriptionsHash: await hashDescriptions(descriptions),
 		resources,
 	};
 	return {
@@ -226,24 +230,49 @@ export async function readPoppyConsent(
 			(resource) => !issuer.resources.includes(resource),
 		) ||
 		!descriptions.every((description) => description !== undefined) ||
-		(await sha256Hex(JSON.stringify(descriptions))) !==
-			request.scopeDescriptionsHash
+		(await hashDescriptions(descriptions)) !== request.scopeDescriptionsHash
 	)
 		return null;
-	return { ...request, descriptions };
+	return request;
+}
+
+/** Who is asking. The agent picks its name; only the domain is verified. */
+export function describePoppyRequest(
+	context: PoppyIssuerContext,
+	request: ConsentRequest,
+) {
+	const clientDomain = new URL(request.clientId).hostname;
+	return {
+		organization: context.organizationName,
+		clientName: request.clientName ?? clientDomain,
+		clientDomain,
+	};
 }
 
 export async function previewPoppyConsent(
 	env: CloudflareEnv,
 	context: PoppyIssuerContext,
-	{ descriptions, ...request }: ConsentRequest & { descriptions: string[] },
+	request: ConsentRequest,
 	subject: string,
 ) {
+	const { scopes, scope_hints } = poppyDirectSignInScopes(context.policy);
 	return {
-		organization: context.organizationName,
+		...describePoppyRequest(context, request),
 		clientId: request.clientId,
-		clientName: request.clientName ?? new URL(request.clientId).hostname,
-		scopes: descriptions,
+		accessDays: PERSONAL_AGENT_ACCESS_DAYS,
+		scopes: request.scopes.map((name) => {
+			const hints = scope_hints[name];
+			return {
+				name,
+				description: scopes[name]!,
+				hints: hints
+					? {
+							irreversible: hints.changes === "irreversible",
+							personalData: hints.personal_data,
+						}
+					: null,
+			};
+		}),
 		decisionToken: await sealPersonalAgentConsent(
 			env.SECRETS_MASTER_KEY,
 			context.issuer.issuer,
@@ -255,20 +284,45 @@ export async function previewPoppyConsent(
 	};
 }
 
+/** Grant only `approvedScopes`; approving none declines the request. */
 export async function decidePoppyConsent(
 	env: CloudflareEnv,
 	context: PoppyIssuerContext,
 	request: ConsentRequest,
 	subject: string,
-	approved: boolean,
+	approvedScopes: string[],
 ) {
+	const scopes = request.scopes.filter((scope) =>
+		approvedScopes.includes(scope),
+	);
+	const approved = scopes.length > 0;
 	if ("deviceDigest" in request) {
 		const decided = await decidePersonalAgentDeviceGrant(context.db, {
 			organizationId: context.organizationId,
 			deviceDigest: request.deviceDigest,
 			clientId: request.clientId,
 			now: Date.now(),
-			subject: approved ? subject : null,
+			// The agent collects its tokens later, so the stored request must hold
+			// the approved scopes and no longer the requested ones.
+			approval: approved
+				? {
+						subject,
+						consent: await sealPersonalAgentConsent(
+							env.SECRETS_MASTER_KEY,
+							context.issuer.issuer,
+							{
+								...request,
+								scopes,
+								scopeDescriptionsHash: await hashDescriptions(
+									scopeDescriptions(
+										poppyDirectSignInScopes(context.policy).scopes,
+										scopes,
+									),
+								),
+							},
+						),
+					}
+				: null,
 		});
 		return decided ? { redirect: null } : null;
 	}
@@ -283,7 +337,7 @@ export async function decidePoppyConsent(
 						clientId: request.clientId,
 						redirectUri: request.redirectUri,
 						codeChallenge: request.codeChallenge,
-						scope: request.scopes.join(" "),
+						scope: scopes.join(" "),
 						resources: request.resources,
 					},
 				),

@@ -27,7 +27,11 @@ export async function beginPoppyDeviceSignIn(
 	client: ClientAssertion,
 	form: URLSearchParams,
 ) {
-	const clientId = await authenticatePoppyClient(env, context, client);
+	const { clientId, clientName } = await authenticatePoppyClient(
+		env,
+		context,
+		client,
+	);
 	const resources = form.getAll("resource");
 	if (resources.length > 1) return { error: "invalid_target" } as const;
 	form.set("resource", resources[0] ?? context.issuer.resources[0]);
@@ -41,7 +45,7 @@ export async function beginPoppyDeviceSignIn(
 		const consent = await makePoppyConsent(
 			env,
 			context,
-			{ clientId, deviceDigest },
+			{ clientId, clientName, deviceDigest },
 			form,
 		);
 		if (consent.error) return { error: consent.error } as const;
@@ -83,7 +87,7 @@ export function poppyDevicePage(env: CloudflareEnv, organizationId: string) {
 	return page.href;
 }
 
-export async function readPoppyDeviceConsent(
+async function readPoppyDeviceConsent(
 	context: PoppyIssuerContext,
 	code: string,
 ) {
@@ -97,12 +101,25 @@ export async function readPoppyDeviceConsent(
 	);
 }
 
+/** Open the request a sign-in link carries or a device code names. */
+export async function openPoppyRequest(
+	env: CloudflareEnv,
+	context: PoppyIssuerContext,
+	input: { token: string } | { userCode: string },
+) {
+	const token =
+		"token" in input
+			? input.token
+			: await readPoppyDeviceConsent(context, input.userCode);
+	return token ? readPoppyConsent(env, context, token) : null;
+}
+
 export async function exchangePoppyDeviceCode(
 	env: CloudflareEnv,
 	context: PoppyIssuerContext,
 	input: ClientAssertion & { code: string; resources: string[] },
 ) {
-	const clientId = await authenticatePoppyClient(env, context, input);
+	const { clientId } = await authenticatePoppyClient(env, context, input);
 	const key = {
 		organizationId: context.organizationId,
 		deviceDigest: await sha256Hex(input.code),

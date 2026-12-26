@@ -4,11 +4,10 @@ import {
 	getPoppyAgentIdentityView,
 	setPoppyAgentIdentityEnabled,
 } from "../../services/poppy-agent-identity";
-import { readPoppyDeviceConsent } from "../../services/poppy-device-sign-in";
+import { openPoppyRequest } from "../../services/poppy-device-sign-in";
 import {
 	decidePoppyConsent,
 	previewPoppyConsent,
-	readPoppyConsent,
 } from "../../services/poppy-direct-sign-in";
 import { loadPoppyIssuer } from "../../services/poppy-issuer";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
@@ -110,13 +109,8 @@ async function loadHumanConsent(
 		);
 	}
 	const issuer = await loadPoppyIssuer(context.env, organizationId);
-	const token =
-		"token" in input
-			? input.token
-			: issuer?.policy.directSignIn &&
-				(await readPoppyDeviceConsent(issuer, input.userCode));
 	const request =
-		issuer && token && (await readPoppyConsent(context.env, issuer, token));
+		issuer && (await openPoppyRequest(context.env, issuer, input));
 	if (!issuer || !request)
 		throw createError(
 			ErrorCodes.NOT_FOUND,
@@ -169,12 +163,17 @@ const decideConsent = poppyAgentOs.decideConsent
 				ErrorCodes.FORBIDDEN,
 				"This sign-in request belongs to another account.",
 			);
+		if (input.approvedScopes.some((scope) => !request.scopes.includes(scope)))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Approve only permissions this agent asked for.",
+			);
 		const result = await decidePoppyConsent(
 			context.env,
 			issuer,
 			request,
 			subject,
-			input.approved,
+			input.approvedScopes,
 		);
 		if (!result)
 			throw createError(

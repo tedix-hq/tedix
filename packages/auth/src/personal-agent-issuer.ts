@@ -15,7 +15,9 @@ import { derivePkceS256Challenge } from "./oauth-cimd-state";
 
 const CODE_LIFETIME = 120;
 const ACCESS_LIFETIME = 300;
-const REFRESH_LIFETIME = 30 * 24 * 60 * 60;
+/** Rotation keeps the first expiry, so this is how long an approval lasts. */
+export const PERSONAL_AGENT_ACCESS_DAYS = 30;
+const REFRESH_LIFETIME = PERSONAL_AGENT_ACCESS_DAYS * 24 * 60 * 60;
 const ACCESS_TYPE = "tedix-poppy-access+jwt";
 
 /** Dispatch hint only. The resource must still verify the complete token. */

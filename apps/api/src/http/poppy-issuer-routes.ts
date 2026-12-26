@@ -13,6 +13,7 @@ const ISSUER_PATH = `${POPPY_ISSUER_PATH}/:organizationId`;
 const METADATA_PATH = `/.well-known/oauth-authorization-server${ISSUER_PATH}`;
 const AUTHORIZE_PATH = `${ISSUER_PATH}/authorize`;
 const DEVICE_PATH = `${ISSUER_PATH}/device`;
+const REQUEST_PATH = `${ISSUER_PATH}/request`;
 const OAUTH_HEADERS = { "Cache-Control": "no-store", Pragma: "no-cache" };
 
 function redirectTo(location: string) {
@@ -81,6 +82,43 @@ export function registerPoppyIssuerRoutes(
 			await import("../services/poppy-device-sign-in");
 		return redirectTo(poppyDevicePage(c.env, context.organizationId));
 	});
+	// The sign-in page names the agent before anyone is signed in. The name comes
+	// from the sealed request, never from the link, so a link cannot invent one.
+	// authz: public — answers only for a sealed request or a live device code,
+	// with the agent's public name and domain and the organization's name.
+	app.post(
+		REQUEST_PATH,
+		rateLimit((env) => env.API_RATE_LIMITER, byIp),
+		bodyLimit({
+			maxSize: 16 * 1024,
+			onError: () => oauthError("invalid_request", 413),
+		}),
+		async (c) => {
+			if (new URL(c.req.url).origin !== new URL(c.env.API_URL).origin)
+				return c.notFound();
+			const form = new URLSearchParams(await c.req.text());
+			const token = form.get("request");
+			const userCode = form.get("user_code");
+			if (!token && !userCode) return oauthError("invalid_request");
+			const { loadPoppyIssuer } = await import("../services/poppy-issuer");
+			const context = await loadPoppyIssuer(
+				c.env,
+				c.req.param("organizationId"),
+			);
+			if (!context?.policy.directSignIn) return c.notFound();
+			const { openPoppyRequest } =
+				await import("../services/poppy-device-sign-in");
+			const { describePoppyRequest } =
+				await import("../services/poppy-direct-sign-in");
+			const request = await openPoppyRequest(
+				c.env,
+				context,
+				token ? { token } : { userCode: userCode! },
+			);
+			if (!request) return c.notFound();
+			return c.json(describePoppyRequest(context, request), 200, OAUTH_HEADERS);
+		},
+	);
 	for (const endpoint of ["device_authorization", "token", "revoke"] as const) {
 		app.post(
 			`${ISSUER_PATH}/${endpoint}`,

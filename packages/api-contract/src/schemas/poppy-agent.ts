@@ -56,14 +56,33 @@ export const PoppyConsentPreviewInputSchema = z.union([
 ]);
 
 export const PoppyConsentDecisionSchema = PoppyConsentRequestSchema.extend({
-	approved: z.boolean(),
+	/** The scope names the person approved. An empty list declines. */
+	approvedScopes: z.array(z.string().max(128)).max(20),
+});
+
+/** Who is asking, shown before the person signs in and again with the scopes. */
+export const PoppyRequestSummarySchema = z.object({
+	organization: z.string(),
+	/** Chosen by the agent. Show it with the domain, which is verified. */
+	clientName: z.string(),
+	clientDomain: z.string(),
 });
 
 export const PoppyConsentPreviewSchema = z.object({
-	organization: z.string(),
+	...PoppyRequestSummarySchema.shape,
 	clientId: z.string(),
-	clientName: z.string(),
-	scopes: z.array(z.string()),
+	/** How long an approval lasts before the agent must ask again. */
+	accessDays: z.number().int().positive(),
+	scopes: z.array(
+		z.object({
+			name: z.string(),
+			description: z.string(),
+			/** Null when nobody has said what the scope can change or show. */
+			hints: z
+				.object({ irreversible: z.boolean(), personalData: z.boolean() })
+				.nullable(),
+		}),
+	),
 	decisionToken: z.string(),
 });
 

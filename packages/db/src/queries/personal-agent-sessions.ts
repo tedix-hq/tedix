@@ -270,12 +270,16 @@ export async function getPersonalAgentDeviceGrant(
 
 export async function decidePersonalAgentDeviceGrant(
 	db: DbQueryClient,
-	input: DeviceGrantKey & { now: number; subject: string | null },
+	input: DeviceGrantKey & {
+		now: number;
+		/** Null declines. `consent` replaces the request with what was approved. */
+		approval: { subject: string; consent: string } | null;
+	},
 ) {
 	const grants = personalAgentDeviceGrants;
 	const [row] = await db
 		.update(grants)
-		.set({ decidedAt: input.now, subject: input.subject })
+		.set({ decidedAt: input.now, ...input.approval })
 		.where(
 			and(
 				deviceGrantWhere(grants, input),

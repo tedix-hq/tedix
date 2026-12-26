@@ -149,7 +149,12 @@ export function createPersonalAgentIdentityResolver(
 				jwksUri: jwks_uri,
 				clientName:
 					typeof client_name === "string"
-						? client_name.trim().slice(0, 100) || undefined
+						? // People read this name when they decide on a sign-in, so it
+							// may not reorder or break the text around it.
+							client_name
+								.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")
+								.trim()
+								.slice(0, 100) || undefined
 						: undefined,
 				redirectUris: Array.isArray(redirect_uris)
 					? redirect_uris.filter(
