@@ -13,6 +13,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
 import {
+	keepReplacedProposal,
 	loadRule,
 	resolveRuleCaller,
 	ruleMetadataRecord,
@@ -140,15 +141,16 @@ async function saveRule(
 	const adapter = new OrganizationMemoryAdapter(context.db, {
 		organizationId: context.organizationId!,
 	});
+	const kept = keepReplacedProposal(fact, updates, writtenAt);
 	await adapter.write(
 		{
 			key: fact.id,
-			value: updates.content ?? fact.content,
+			value: kept.content ?? fact.content,
 			provenance: ruleProvenance(context, who.actor),
-			review: factReviewState(updates.reviewStatus ?? fact.reviewStatus),
+			review: factReviewState(kept.reviewStatus ?? fact.reviewStatus),
 			writtenAt,
 		},
-		{ fact, updates },
+		{ fact, updates: kept },
 	);
 	return toRule(
 		await loadRule(context, context.organizationId!, who.userId, fact.id),
@@ -213,10 +215,15 @@ async function change(
 			ErrorCodes.CONFLICT,
 			"Restore a retired rule before changing it",
 		);
-	if (operation === "approve" && rule.state !== "pending" && !rule.proposal)
+	if (
+		operation === "approve" &&
+		rule.state !== "pending" &&
+		!rule.proposal &&
+		!rule.held
+	)
 		throw createError(
 			ErrorCodes.CONFLICT,
-			"Only a pending rule or a proposed change can be approved",
+			"Only a pending rule, a held rule or a proposed change can be approved",
 		);
 	const feed = ruleMetadataRecord(fact.metadata?.learningFeed);
 	const { proposal: _proposal, ...managed } = ruleMetadataRecord(
@@ -278,7 +285,11 @@ async function change(
 				memoryLifecycle: lifecycle,
 			},
 		});
-	const text = accepted?.text ?? input.text;
+	// Approving a held rule confirms its own text, which needs no evidence after.
+	const text =
+		accepted?.text ??
+		input.text ??
+		(operation === "approve" && rule.held ? fact.content : undefined);
 	const reason = input.reason ?? accepted?.reason;
 	const source = input.source ?? accepted?.source;
 	const updates: FactMutationUpdates = {

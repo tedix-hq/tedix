@@ -6,6 +6,7 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
+import type { FactMutationUpdates } from "@tedix/db/queries/memory-graph/fact-review";
 import { getRule } from "@tedix/db/queries/memory-graph/rules";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { auditActor } from "../audit-helpers";
@@ -27,9 +28,7 @@ function ruleTriggers(value: JsonValue | undefined): LessonTriggers | null {
 
 /** A change to a team rule in use; the current one stays until it is approved. */
 export function ruleProposal(fact: MemoryFact): Rule["proposal"] {
-	const proposal = ruleMetadataRecord(
-		ruleMetadataRecord(fact.metadata?.managedRule).proposal,
-	);
+	const proposal = ruleProposalRecord(fact.metadata);
 	const { text, reason, source } = proposal;
 	const triggers = ruleTriggers(proposal.triggers);
 	return typeof text === "string" || triggers
@@ -40,6 +39,66 @@ export function ruleProposal(fact: MemoryFact): Rule["proposal"] {
 				source: typeof source === "string" ? source : null,
 			}
 		: null;
+}
+
+/**
+ * The metadata to save, keeping whatever the write takes out of the waiting
+ * proposal. A part that becomes the rule's own was approved, not replaced.
+ */
+export function keepReplacedProposal(
+	fact: MemoryFact,
+	updates: FactMutationUpdates,
+	replacedAt: string,
+): FactMutationUpdates {
+	const before = ruleProposalRecord(fact.metadata);
+	const metadata = updates.metadata;
+	if (!metadata) return updates;
+	const after = ruleProposalRecord(metadata);
+	const key = (value: JsonValue | undefined) =>
+		JSON.stringify(ruleTriggers(value));
+	const text =
+		typeof before.text === "string" &&
+		before.text !== after.text &&
+		before.text !== (updates.content ?? fact.content)
+			? before.text
+			: null;
+	const triggers =
+		ruleTriggers(before.triggers) &&
+		key(before.triggers) !== key(after.triggers) &&
+		key(before.triggers) !==
+			key(ruleMetadataRecord(metadata.learningFeed).triggers)
+			? ruleTriggers(before.triggers)
+			: null;
+	if (text === null && !triggers) return updates;
+	const managed = ruleMetadataRecord(metadata.managedRule);
+	return {
+		...updates,
+		metadata: {
+			...metadata,
+			managedRule: {
+				...managed,
+				replacedProposals: [
+					...replacedProposals(fact),
+					{
+						text,
+						triggers,
+						reason: typeof before.reason === "string" ? before.reason : null,
+						source: typeof before.source === "string" ? before.source : null,
+						replacedAt,
+					},
+				],
+			},
+		},
+	};
+}
+
+function ruleProposalRecord(metadata: MemoryFact["metadata"]) {
+	return ruleMetadataRecord(ruleMetadataRecord(metadata?.managedRule).proposal);
+}
+
+function replacedProposals(fact: MemoryFact): Rule["replacedProposals"] {
+	return (ruleMetadataRecord(fact.metadata?.managedRule).replacedProposals ??
+		[]) as unknown as Rule["replacedProposals"];
 }
 
 export async function resolveRuleCaller(context: BaseContext) {
@@ -131,6 +190,8 @@ export function toRule(fact: MemoryFact): Rule {
 		source: typeof managed.source === "string" ? managed.source : fact.source,
 		triggers: ruleTriggers(feed.triggers),
 		proposal: ruleProposal(fact),
+		replacedProposals: replacedProposals(fact),
+		held: ruleMetadataRecord(feed.evidence).state === "held",
 		createdAt: fact.createdAt,
 		updatedAt: fact.updatedAt,
 		history,

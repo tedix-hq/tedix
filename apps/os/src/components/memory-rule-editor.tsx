@@ -3,11 +3,17 @@ import { useState } from "react";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
 import { lessonTriggerLines } from "@tedix/api-contract/utils/lesson-triggers";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { absoluteTime } from "@/lib/time";
 
 function useRuleRefresh() {
 	const queryClient = useQueryClient();
@@ -147,8 +153,17 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 		approve.isPending;
 	const newText = rule.proposal && rule.proposal.text !== rule.text;
 	const change = { ruleId: rule.id, expectedRevision: rule.revision };
+	const held = rule.held && rule.state === "active" && !rule.proposal;
 	return (
 		<div className="grid gap-3">
+			{rule.held && (
+				<Text tone="secondary">
+					Held: its evidence no longer stands, so agents do not get this rule.
+					{rule.scope === "organization"
+						? " An owner or admin can bring it back."
+						: " You can bring it back."}
+				</Text>
+			)}
 			{rule.proposal && (
 				<div className="grid gap-2">
 					{newText && (
@@ -217,6 +232,18 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 									: "Approve new triggers"}
 						</Button>
 					)}
+				{held && (
+					<Button
+						disabled={busy}
+						onClick={() =>
+							rule.scope === "organization"
+								? approve.mutate(change)
+								: update.mutate({ ...change, text: rule.text })
+						}
+					>
+						Bring back unchanged
+					</Button>
+				)}
 				{rule.proposal && (
 					<Button
 						variant="secondary"
@@ -258,6 +285,39 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 					</>
 				)}
 			</div>
+			{/* Absent from a response older than this build. */}
+			{!!rule.replacedProposals?.length && (
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="min-h-11">
+						Replaced or withdrawn proposals
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent keepMounted>
+						<div className="grid gap-3 pt-2">
+							{rule.replacedProposals.toReversed().map((entry, index) => (
+								<div
+									key={`${entry.replacedAt}:${index}`}
+									className="grid gap-1 border-l border-kumo-line pl-4"
+								>
+									{entry.text !== null && (
+										<Text className="whitespace-pre-wrap wrap-anywhere">
+											{entry.text}
+										</Text>
+									)}
+									{entry.triggers && (
+										<TriggerLines title="Triggers" triggers={entry.triggers} />
+									)}
+									{entry.reason && (
+										<Text tone="secondary">Why: {entry.reason}</Text>
+									)}
+									<Text role="caption" tone="secondary">
+										Replaced {absoluteTime(entry.replacedAt)}
+									</Text>
+								</div>
+							))}
+						</div>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			)}
 		</div>
 	);
 }

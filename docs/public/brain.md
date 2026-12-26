@@ -62,6 +62,13 @@ team rule in use, the current text stays in use until an owner or admin chooses
 rule up, wait the same way until they choose **Approve new triggers**. Only an owner or admin can retire a team rule. A personal
 rule applies only to you.
 
+Proposed text or triggers that were overwritten or withdrawn before approval
+stay under **Replaced or withdrawn proposals** in the rule's details.
+
+A rule marked **held** was learned from decisions that no longer support it, so
+agents do not get it. To use it again with the same text, an owner or admin
+chooses **Bring back unchanged**. For a personal rule, you choose it yourself.
+
 ## Ask Brain a question
 
 1. Open **Brain**. At the top, type your question in **Ask memory**. For

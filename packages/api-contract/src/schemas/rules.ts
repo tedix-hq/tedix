@@ -34,6 +34,20 @@ export const RuleSchema = z.object({
 		})
 		.nullable()
 		.default(null),
+	/** Proposals that were overwritten or withdrawn before anyone approved them. */
+	replacedProposals: z
+		.array(
+			z.object({
+				text: z.string().nullable(),
+				triggers: LessonTriggersSchema.nullable(),
+				reason: z.string().nullable(),
+				source: z.string().nullable(),
+				replacedAt: z.string(),
+			}),
+		)
+		.default([]),
+	/** Its evidence no longer stands, so agents do not get it until it is approved again. */
+	held: z.boolean().default(false),
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 	history: z.array(

@@ -116,6 +116,23 @@ export function formatRule(rule: Rule): string[] {
 				.split("\n")
 				.map((l) => `    ${l}`),
 		);
+	// Absent from a server older than this CLI.
+	if (rule.replacedProposals?.length) {
+		lines.push("  replaced or withdrawn proposals:");
+		for (const entry of rule.replacedProposals) {
+			lines.push(
+				`    ${entry.replacedAt}`,
+				...(entry.text === null
+					? []
+					: clean(entry.text)
+							.split("\n")
+							.map((l) => `      ${l}`)),
+				...(entry.triggers
+					? lessonTriggerLines(entry.triggers).map((l) => `      ${clean(l)}`)
+					: []),
+			);
+		}
+	}
 	if (rule.history.length) {
 		lines.push("  history:");
 		for (const entry of rule.history) {

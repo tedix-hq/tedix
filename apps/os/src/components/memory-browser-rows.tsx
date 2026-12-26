@@ -152,7 +152,8 @@ function MemoryRuleDetails({
 		<div className="grid gap-4">
 			<Text className="whitespace-pre-wrap wrap-anywhere">{lesson.text}</Text>
 			<Text tone="secondary">
-				{rule.scope === "personal" ? "Personal" : "Team"} rule · {rule.state} ·{" "}
+				{rule.scope === "personal" ? "Personal" : "Team"} rule ·{" "}
+				{rule.held && rule.state === "active" ? "held" : rule.state} ·{" "}
 				{rule.origin === "written" ? "written" : "mined"} · Revision{" "}
 				{rule.revision}
 			</Text>
@@ -210,7 +211,7 @@ export function ruleRow(
 	return {
 		id: rule.id,
 		body: rule.text,
-		source: `${rule.state} · ${rule.origin}${rule.proposal ? " · change waiting" : ""}`,
+		source: `${rule.held && rule.state === "active" ? "held" : rule.state} · ${rule.origin}${rule.proposal ? " · change waiting" : ""}`,
 		updated: rule.updatedAt ?? rule.createdAt,
 		confidence: null,
 		details: (

@@ -271,6 +271,70 @@ it("keeps a held rule out of memory search until a person confirms its new text"
 	expect(await found("queue script")).toEqual([id]);
 });
 
+it("keeps a proposal that is overwritten or withdrawn, and not an approved one", async () => {
+	const f = await fixture();
+	const owner = f.client();
+	const agent = f.client("owner-sub", { externalAgentPrincipalId: "agent-1" });
+	const rule = await owner.create({
+		scope: "organization",
+		text: "Keep reports short.",
+	});
+	const change = (client: typeof owner, revision: number, text: string) =>
+		client.update({ ruleId: rule.id, expectedRevision: revision, text });
+	const first = await change(agent, rule.revision, "First proposal.");
+	const second = await change(agent, first.revision, "Second proposal.");
+	const withdrawn = await change(agent, second.revision, rule.text);
+	expect(withdrawn.proposal).toBeNull();
+	const third = await change(agent, withdrawn.revision, "Third proposal.");
+	const approved = await owner.approve({
+		ruleId: rule.id,
+		expectedRevision: third.revision,
+	});
+	expect(approved.replacedProposals.map((entry) => entry.text)).toEqual([
+		"First proposal.",
+		"Second proposal.",
+	]);
+	const fourth = await change(agent, approved.revision, "Fourth proposal.");
+	const retired = await owner.retire({
+		ruleId: rule.id,
+		expectedRevision: fourth.revision,
+	});
+	expect(retired.replacedProposals.at(-1)?.text).toBe("Fourth proposal.");
+});
+
+it("lets only an owner or admin bring a held rule back with its text unchanged", async () => {
+	const f = await fixture();
+	const id = "10000000-0000-4000-8000-000000000002";
+	await f.db.insert(memoryFacts).values({
+		id,
+		organizationId: "org-1",
+		content: "Push releases with the queue script.",
+		factType: "preference",
+		topicKey: "learning-feed:lesson:general:general:held",
+		visibility: "org",
+		memoryScope: "org",
+		status: "active",
+		reviewStatus: "confirmed",
+		usePolicy: "can_use_as_instruction",
+		metadata: {
+			learningFeed: { evidenceEventIds: [], evidence: { state: "held" } },
+		},
+	});
+	const rule = await f.client().get({ ruleId: id });
+	expect(rule.held).toBe(true);
+	const change = { ruleId: id, expectedRevision: rule.revision };
+	await expect(
+		f
+			.client("owner-sub", { externalAgentPrincipalId: "agent-1" })
+			.approve(change),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(await f.client().approve(change)).toMatchObject({
+		held: false,
+		text: rule.text,
+	});
+	expect((await f.delivered()).map((l) => l.id)).toContain(id);
+});
+
 it("isolates private rules and other organizations, including writes", async () => {
 	const f = await fixture();
 	const rule = await f

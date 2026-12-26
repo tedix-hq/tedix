@@ -142,6 +142,8 @@ it("opens the rule editor with the latest text after a prop update", async () =>
 		source: null,
 		triggers: null,
 		proposal: null,
+		replacedProposals: [],
+		held: false,
 		createdAt: null,
 		updatedAt: null,
 		history: [],
