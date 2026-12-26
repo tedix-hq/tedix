@@ -34,6 +34,7 @@ let sharedLoginExpiresAt: string | undefined;
 let sharedLoginInvalidated = false;
 let sharedLoginFenced = false;
 const expiredWorkspaces = new Set<string>();
+let grantedScopes: string[] | undefined;
 const fixtureSignInCode = "a".repeat(90);
 let setupListOutput: string | undefined;
 let agentHosts: unknown[] | undefined;
@@ -143,6 +144,7 @@ mock.module("./shell", () => ({
 						? {
 								org,
 								loginId: "fixture-owner",
+								grantedScopes,
 								...(expired
 									? { refreshExpiresAt: "2000-01-01T00:00:00Z" }
 									: {}),
@@ -427,6 +429,29 @@ test("adding another organization enrolls the same tool under its own profile an
 		["example", "org_example", "example-rules"],
 	]);
 	expect(installs.every((args) => args.includes("--coordinated"))).toBe(true);
+});
+
+test("a sign-in approved without Run tasks says so, and trying again signs in again", async () => {
+	grantedScopes = ["offline_access"];
+	try {
+		const first = begin();
+		await loginStarted;
+		approveSignIn("example", "org_example");
+		await first;
+		expect(steps["run:codex"]?.error).toContain("can't do tasks yet");
+		expect(calls.some((args) => args.includes("enroll"))).toBe(false);
+
+		waitForLogin();
+		const second = setupAction("run-tasks", "codex", host);
+		await loginStarted;
+		grantedScopes = ["mcp:work.write"];
+		approveSignIn("example", "org_example");
+		await second;
+		expect(calls.some((args) => args.includes("enroll"))).toBe(true);
+		expect(starts).toBe(1);
+	} finally {
+		grantedScopes = undefined;
+	}
 });
 
 test("denied, unconfirmed and cancelled authorization never installs or starts a runner", async () => {

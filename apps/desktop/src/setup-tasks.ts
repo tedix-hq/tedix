@@ -22,6 +22,7 @@ import {
 	readSignIn,
 	signedIn,
 	signInOnMac,
+	tasksAllowed,
 } from "./setup-sign-ins";
 import { type Tool, TOOLS } from "./setup-tool-specs";
 import { toolRows } from "./setup-tools";
@@ -128,7 +129,11 @@ export async function enableTasks(
 		}
 		await readSignIn();
 		const previous = activeProfile;
-		if ((!signedIn || !previous || sharedProfile(previous)) && !resuming)
+		// Asking again is how a person changes a sign-in that allows no tasks.
+		if (
+			(!signedIn || !previous || sharedProfile(previous) || !tasksAllowed) &&
+			!resuming
+		)
 			await signInOnMac(runKey, say, {
 				org: previous?.org ?? settings().organization,
 			});
@@ -142,6 +147,10 @@ export async function enableTasks(
 			return "";
 		if (!profile || !enrollment)
 			throw new Error("Sign in again and choose an organization to work with.");
+		if (!tasksAllowed)
+			throw new Error(
+				"This Mac is signed in but can't do tasks yet, because the access you approved doesn't include Run tasks. Try again and choose Run tasks on both pages in your browser.",
+			);
 		const orgLabel = profile.name;
 		steps[runKey]!.organization = profile.org;
 		const selectors = [

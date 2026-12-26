@@ -23,11 +23,12 @@ export interface LoopbackResult {
 
 const returnTo =
 	process.env.TEDIX_DESKTOP_APP === "1" ? "the Tedix app" : "your terminal";
-const SUCCESS_HTML = renderLoopbackPage({
-	title: "Tedix Login",
-	heading: "You're signed in",
-	body: `Close this tab and return to ${returnTo}.`,
-});
+const SUCCESS_HTML = (message?: string) =>
+	renderLoopbackPage({
+		title: "Tedix Login",
+		heading: "You're signed in",
+		body: `${message ? `${message} ` : ""}Close this tab and return to ${returnTo}.`,
+	});
 
 const ERROR_HTML = (msg: string) =>
 	renderLoopbackPage({
@@ -208,7 +209,7 @@ export function runLoopbackCapture(
 					});
 					res.end(
 						result.ok
-							? SUCCESS_HTML
+							? SUCCESS_HTML(result.message)
 							: ERROR_HTML(
 									result.message ?? "The returned token was not valid.",
 								),

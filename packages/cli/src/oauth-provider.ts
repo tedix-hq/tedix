@@ -31,7 +31,9 @@ import { DEFAULT_OS_ORIGIN } from "./os-config";
 import {
 	isMultiOrganizationMcpUrl,
 	isTedixHostedMcpUrl,
+	issuedOAuthScopes,
 	leftOutPermissionsNotice,
+	macTasksNotice,
 	minimalScopeProfileFor,
 	OAuthConsentRequiredError,
 	selectConnectConsentRequestScope,
@@ -195,7 +197,10 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 				);
 			}
 			this.#credential = credential;
-			this.completeBrowserLogin({ ok: true });
+			this.completeBrowserLogin({
+				ok: true,
+				message: macTasksNotice(issuedOAuthScopes(credential)),
+			});
 		} catch (error) {
 			this.reloadCredential(this.#credential);
 			this.completeBrowserLogin({

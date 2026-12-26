@@ -194,6 +194,18 @@ export function issuedOAuthScopes(credential: {
 	return null;
 }
 
+/** The Mac app signs in to run tasks; say so when the approved access can't. */
+export function macTasksNotice(
+	granted: readonly string[] | null,
+	env: Record<string, string | undefined> = process.env,
+): string | undefined {
+	return env.TEDIX_DESKTOP_APP === "1" &&
+		granted &&
+		!granted.includes("mcp:work.write")
+		? "This Mac can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent in the app and choose Run tasks on both pages in your browser."
+		: undefined;
+}
+
 /** Whether a person can complete a browser consent for this process. */
 export function canPromptForConsent(
 	env: Record<string, string | undefined> = process.env,

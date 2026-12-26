@@ -5,6 +5,7 @@ import {
 	type McpSignIn,
 } from "@tedix/api-contract/schemas/mcp-grant";
 import {
+	allowsTasks,
 	type CliAuthStatus,
 	type CliProfile,
 	CONNECT_URL,
@@ -30,6 +31,8 @@ import { chatGptPlugin } from "./tool-connection";
 import { findTedix, lastLine } from "./shell";
 
 export let signedIn = false;
+/** False when the person approved less than Run tasks for this sign-in. */
+export let tasksAllowed = true;
 export let loginIdentity = "";
 export let profiles: CliProfile[] = [];
 export let activeProfile: CliProfile | undefined;
@@ -191,6 +194,7 @@ export async function readSignIn(
 	profiles = [...byOrg.values()];
 	activeProfile = selected;
 	signedIn = selected ? hasStoredProfileLogin(selectedStatus, selected) : false;
+	tasksAllowed = !signedIn || allowsTasks(selectedStatus);
 	loginIdentity = signedIn
 		? (login?.accessToken?.sub ?? login?.loginId ?? "")
 		: "";
@@ -503,7 +507,10 @@ export async function signInOnMac(
 	delete stops[key];
 	delete steps[key]!.address;
 	changed();
-	return `This Mac is authorized for ${profile.name}.${leftOutOfSignIn(result.output)}`;
+	const noTasks = tasksAllowed
+		? ""
+		: " It can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent here and choose Run tasks on both pages in your browser.";
+	return `This Mac is authorized for ${profile.name}.${noTasks}${leftOutOfSignIn(result.output)}`;
 }
 
 /**

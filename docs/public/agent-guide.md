@@ -108,6 +108,12 @@ or signed-in session, or the only eligible organization if there is no hint.
 If the organization is ambiguous, choose one first. You can change either
 selection before authorizing.
 
+Signing in from the Tedix command-line tool or Mac app shows two access pages.
+The first asks what to request, and the second, the consent page, asks you to
+approve it and starts on **Minimal** the first time. Choose the same access on
+both. If you approve less than **Run tasks** for the Mac app, it tells you that
+this Mac can't do tasks yet; turn on tasks for an agent again to change it.
+
 **Minimal** includes only these scopes: `openid` identifies the account, `profile` reads
 the profile and lists the caller's organizations and workspaces,
 `email` reads the email address, and `offline_access` keeps the host signed in.

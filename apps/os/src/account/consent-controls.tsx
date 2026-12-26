@@ -53,6 +53,10 @@ const PRESETS = {
 	custom: ["Custom", "Choose individual permissions below."],
 } as const;
 
+/** The name both access pages show for a choice. */
+export const consentPresetName = (preset: HumanConsentPreset) =>
+	PRESETS[preset][0];
+
 export function ConsentPresets({
 	options,
 	value,

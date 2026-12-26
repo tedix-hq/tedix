@@ -5,6 +5,7 @@ import {
 	ConsentOrganizationChips,
 	ConsentProgress,
 	ConsentReviewPermissions,
+	consentPresetName,
 	type ConsentStep,
 } from "@/account/consent-controls";
 import {
@@ -240,7 +241,7 @@ export function CliLoginPage() {
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.description
 					: step === "permissions"
 						? request.runTasks
-							? "Run tasks lets agents on this Mac view data, make changes and use connected apps in the organizations you choose. They need it to do assigned work. You review everything before you approve."
+							? "Run tasks lets agents on this Mac view data, make changes and use connected apps in the organizations you choose. They need it to do assigned work. A later page asks for the access level once more: choose Run tasks there too."
 							: "Choose what the CLI can request in each selected organization."
 						: step === "organizations"
 							? "Choose where the CLI will request access."
@@ -314,6 +315,18 @@ export function CliLoginPage() {
 							one is not offered, the sign-in continues without it and names it.
 						</Text>
 					) : null}
+					<Alert>
+						<AlertTitle>The next page asks once more</AlertTitle>
+						<AlertDescription>
+							{preset === "custom"
+								? "Choose Custom there and select the same permissions."
+								: `Choose ${consentPresetName(preset)} there.`}{" "}
+							A first sign-in starts on Minimal
+							{request.runTasks && preset === "tasks"
+								? ", and with Minimal this Mac can't do tasks."
+								: ", which doesn't include these permissions."}
+						</AlertDescription>
+					</Alert>
 					<div className="flex flex-col gap-2 border-kumo-line border-t pt-3 sm:flex-row sm:justify-between">
 						<Button
 							variant="outline"

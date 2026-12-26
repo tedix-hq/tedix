@@ -25,6 +25,7 @@ export interface CliAuthStatus {
 	storedLogin?: {
 		org?: string;
 		loginId?: string;
+		grantedScopes?: string[] | null;
 		hasRefreshToken?: boolean;
 		refreshInvalidated?: boolean;
 		refreshExpiresAt?: string;
@@ -112,6 +113,15 @@ export function hasStoredProfileLogin(
 	return sharedProfile(profile)
 		? connectOrganizations(status).includes(profile.org)
 		: (login.org ?? login.accessToken?.dct) === profile.org;
+}
+
+/**
+ * Whether a saved sign-in may hand tasks to agents on this Mac. Setting up an
+ * agent needs write access to work; an unreported list is not held against it.
+ */
+export function allowsTasks(status: CliAuthStatus): boolean {
+	const granted = status.storedLogin?.grantedScopes;
+	return !granted || granted.includes("mcp:work.write");
 }
 
 export function profileArgs(profile: CliProfile): string[] {
