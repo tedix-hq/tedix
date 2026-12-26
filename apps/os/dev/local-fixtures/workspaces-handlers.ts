@@ -59,6 +59,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"workspaceUnread/summary": () => ({ total: 0, workspaces: [] }),
 	"workspaceUnread/list": () => ({ total: 0, groups: [] }),
 	"workspaceUnread/recentChats": () => ({ chats: [] }),
+	"workspaceUnread/chatApprovals": () => ({ chats: [], partial: false }),
 	"workspaceUnread/workspace": (input: { workspaceId: string }) =>
 		emptyUnreadState(input.workspaceId),
 	"workspaceUnread/markRead": (input: { workspaceId: string }) =>
