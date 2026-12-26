@@ -7,7 +7,10 @@ import {
 } from "@tedix/auth/personal-agent-client";
 import { SIMULATED_PERSONAL_AGENT_IDENTITIES } from "@tedix/auth/personal-agent-client-identity";
 import { derivePkceS256Challenge } from "@tedix/auth/oauth-cimd-state";
-import { verifyPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
+import {
+	issueInitialPersonalAgentTokens,
+	verifyPersonalAgentAccessToken,
+} from "@tedix/auth/personal-agent-issuer";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	createIsolatedDatabase,
@@ -683,19 +686,20 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			path: string,
 			method: "GET" | "POST",
 			organization = "company",
+			accessToken = access_token,
 		) {
 			const url = `${resource}${path}`;
 			const proof = await client.sessionHeaders({
 				url,
 				method,
-				accessToken: access_token,
+				accessToken,
 				audience: `${origin}/poppy/issuer/org-${organization}`,
 				identity: SIMULATED_PERSONAL_AGENT_IDENTITIES[0]!,
 			});
 			return {
 				url,
 				method,
-				accessToken: access_token,
+				accessToken,
 				organizationId: `org-${organization}`,
 				appId: `app-${organization}`,
 				sessionToken: proof["Poppy-Session"]!,
@@ -716,23 +720,44 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				env,
 			),
 		).toEqual({ status: "invalid_token" });
-		const tasks = await signedRequest("/poppy/tasks", "GET");
-		expect(await personalAgentInterfaces(db, env, tasks)).toMatchObject({
-			status: "insufficient_scope",
-		});
-		expect(
-			await personalAgentInterfaces(db, env, {
-				...(await signedRequest("/poppy/feedback", "POST")),
-				report: { task: "Example", description: "Test feedback" },
-			}),
-		).toMatchObject({ status: "insufficient_scope" });
-		expect(
-			await personalAgentConversation(
-				db,
-				env,
-				await signedRequest("/poppy/conversations", "POST"),
-			),
-		).toEqual({ httpStatus: 403, body: { error: "insufficient_scope" } });
+		// The MCP token belongs to the MCP address only. The other endpoints take
+		// the default token, then check its scopes.
+		const { access_token: defaultToken } =
+			await issueInitialPersonalAgentTokens(secret, config, {
+				id: "default-grant",
+				subject: "fictional-member",
+				clientId,
+				resource: company,
+				scope: "poppy:mcp",
+				claim: async () => true,
+			});
+		for (const [accessToken, error, httpStatus] of [
+			[access_token, "invalid_token", 401],
+			[defaultToken, "insufficient_scope", 403],
+		] as const) {
+			const signed = (path: string, method: "GET" | "POST") =>
+				signedRequest(path, method, "company", accessToken);
+			expect(
+				await personalAgentInterfaces(
+					db,
+					env,
+					await signed("/poppy/tasks", "GET"),
+				),
+			).toMatchObject({ status: error });
+			expect(
+				await personalAgentInterfaces(db, env, {
+					...(await signed("/poppy/feedback", "POST")),
+					report: { task: "Example", description: "Test feedback" },
+				}),
+			).toMatchObject({ status: error });
+			expect(
+				await personalAgentConversation(
+					db,
+					env,
+					await signed("/poppy/conversations", "POST"),
+				),
+			).toEqual({ httpStatus, body: { error } });
+		}
 	} finally {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
