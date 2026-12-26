@@ -110,7 +110,7 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 		expect(first.data.map((event) => event.id)).toEqual(["recent"]);
 		expect(first.data[0]?.actorId).toBe(`hash:${archived.actorHash}`);
 		expect(first.data[0]?.metadata).not.toHaveProperty("toolArgument");
-		expect(first.pagination).toMatchObject({ total: 2, hasMore: true });
+		expect(first.pagination).toMatchObject({ total: null, hasMore: true });
 		expect(
 			(
 				await audit.search({

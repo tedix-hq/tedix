@@ -172,6 +172,12 @@ export const auditContract = oc
 				z.object({
 					data: z.array(AuditEventSchema),
 					pagination: PaginationMetaSchema.extend({
+						total: z
+							.number()
+							.nullable()
+							.describe(
+								"Null when the page is returned without an exact total.",
+							),
 						nextCursor: z.string().nullable().optional(),
 					}),
 				}),

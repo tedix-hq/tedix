@@ -21,14 +21,22 @@ import { chunkForBoundParams } from "../../utils/batch";
 import type { LogArchiveFilters } from "../../utils/log-archive";
 import { compareTimestampId, mergeLogStoreRows } from "../../utils/log-store";
 import { readAuditStores } from "../audit-delivery/read";
-import { auditReadColumns, auditReadTable } from "../audit-delivery/tables";
+import {
+	auditReadIndexedColumns,
+	auditReadTable,
+} from "../audit-delivery/tables";
 import { expandAuditMetadata } from "./metadata";
 import type { AuditActorType } from "./write";
+
+import { auditFilterCandidates } from "./filter-plan";
+import { retryLogRead } from "../../utils/retry-log-read";
 
 const AUDIT_METADATA_REFS = "_r";
 
 export interface SearchAuditEventsOptions {
 	organizationId: string;
+	/** Skip unbounded totals for interactive pages and exports. */
+	withTotal?: boolean;
 	actorId?: string;
 	actorType?: AuditActorType;
 	action?: string;
@@ -141,8 +149,25 @@ async function queryAuditEvents(
 	db: DbQueryClient,
 	options: SearchAuditEventsOptions,
 	dailyExport: boolean,
-): Promise<{ data: (typeof auditEvents.$inferSelect)[]; total: number }> {
+): Promise<{
+	data: (typeof auditEvents.$inferSelect)[];
+	total: number | null;
+}> {
+	return dailyExport || options.withTotal === false
+		? retryLogRead(db, () => queryAuditEventsOnce(db, options, dailyExport))
+		: queryAuditEventsOnce(db, options, dailyExport);
+}
+
+async function queryAuditEventsOnce(
+	db: DbQueryClient,
+	options: SearchAuditEventsOptions,
+	dailyExport: boolean,
+): Promise<{
+	data: (typeof auditEvents.$inferSelect)[];
+	total: number | null;
+}> {
 	const { organizationId, limit = 50, offset = 0 } = options;
+	const withTotal = !dailyExport && options.withTotal !== false;
 	const startMs = options.startDate ? Date.parse(options.startDate) : NaN;
 	const endMs = options.endDate ? Date.parse(options.endDate) : NaN;
 	const pages = await readAuditStores(
@@ -186,7 +211,7 @@ async function queryAuditEvents(
 						resource_type: options.resourceType || undefined,
 						resource_id: options.resourceId || undefined,
 					}),
-					withTotal: !dailyExport,
+					withTotal,
 					from: options.startDate,
 					// A whole-second end still includes that second's rows, also at a
 					// month's start, where the archive's own upper bound is exclusive.
@@ -223,7 +248,12 @@ async function queryAuditEvents(
 				},
 			),
 			total:
-				pages.reduce((total, page) => total + page.total, 0) + archiveTotal,
+				withTotal &&
+				pages.every((page) => page.total !== null) &&
+				archivePages.every((page) => page.total !== undefined)
+					? pages.reduce((total, page) => total + (page.total ?? 0), 0) +
+						archiveTotal
+					: null,
 		};
 	}
 
@@ -244,7 +274,11 @@ async function queryAuditEvents(
 	if (options.endDate)
 		conditions.push(lte(auditEvents.timestamp, new Date(options.endDate)));
 
-	const whereClause = and(...conditions);
+	const candidates = await auditFilterCandidates(db, {
+		...options,
+		actions: options.action ? [options.action] : undefined,
+	});
+	const whereClause = and(...conditions, candidates?.condition);
 	const cursor = options.cursor;
 	// Delivery can move a pending core row to a partition, truncating its timestamp.
 	// Page on whole seconds and use the same bytewise ID order in both stores.
@@ -274,9 +308,9 @@ async function queryAuditEvents(
 		: whereClause;
 
 	const page = db
-		.select(auditReadColumns(db))
-		.from(auditEvents)
-		.where(pageWhere)
+		.select(auditReadIndexedColumns(db, !!candidates))
+		.from(candidates?.table(pageWhere, limit + offset) ?? auditEvents)
+		.where(candidates?.filtered ? undefined : pageWhere)
 		.orderBy(
 			desc(orderTimestamp),
 			desc(exportFromPostgres ? postgresOrderId : auditEvents.id),
@@ -284,22 +318,30 @@ async function queryAuditEvents(
 		.limit(limit)
 		.offset(offset);
 
-	if (!dailyExport && isLogPartition(db)) {
-		// Keep the page and its unpaginated count in one call per partition.
-		const [data, totals] = await db.batch([
-			page,
-			db
-				.select({ total: count().as("total") })
-				.from(auditEvents)
-				.where(whereClause),
-		]);
+	// Interactive pages do not count. Other callers may count up to this many
+	// matching rows; above the cap return unknown, not an exact capped count.
+	const countLimit = 1000;
+	const boundedRows = db
+		.select({
+			id: candidates ? sql<string>`${auditEvents.id}`.as("id") : auditEvents.id,
+		})
+		.from(candidates?.table(whereClause, countLimit + 1) ?? auditEvents)
+		.where(candidates?.filtered ? undefined : whereClause)
+		.limit(countLimit + 1)
+		.as("bounded_audit_count");
+	const totalQuery = db
+		.select({ total: count().as("total") })
+		.from(boundedRows);
+	if (withTotal && isLogPartition(db)) {
+		const [data, totals] = await db.batch([page, totalQuery]);
 		return {
 			data: await expandAuditMetadataRefs(db, data),
-			total: totals[0]!.total,
+			total: totals[0]!.total <= countLimit ? totals[0]!.total : null,
 		};
 	}
 	const data = await page;
-	const total = dailyExport ? 0 : await db.$count(auditEvents, whereClause);
+	const counted = withTotal ? (await totalQuery)[0]!.total : null;
+	const total = counted !== null && counted <= countLimit ? counted : null;
 
 	return { data: await expandAuditMetadataRefs(db, data), total };
 }
@@ -353,18 +395,24 @@ export async function getAuditEventsByResource(
 		);
 	}
 	const auditEvents = auditReadTable(db);
+	const candidates = await auditFilterCandidates(db, {
+		organizationId,
+		resourceType,
+		resourceId,
+		actions,
+	});
+	const resourceWhere = and(
+		eq(auditEvents.organizationId, organizationId),
+		eq(auditEvents.resourceType, resourceType),
+		eq(auditEvents.resourceId, resourceId),
+		// bound-params: the audit contract caps actions at 20.
+		actions ? inArray(auditEvents.action, [...actions]) : undefined,
+		candidates?.condition,
+	);
 	const rows = await db
-		.select(auditReadColumns(db))
-		.from(auditEvents)
-		.where(
-			and(
-				eq(auditEvents.organizationId, organizationId),
-				eq(auditEvents.resourceType, resourceType),
-				eq(auditEvents.resourceId, resourceId),
-				// bound-params: the audit contract caps actions at 20
-				actions ? inArray(auditEvents.action, [...actions]) : undefined,
-			),
-		)
+		.select(auditReadIndexedColumns(db, !!candidates))
+		.from(candidates?.table(resourceWhere, limit) ?? auditEvents)
+		.where(resourceWhere)
 		.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))
 		.limit(limit);
 	return expandAuditMetadataRefs(db, rows);

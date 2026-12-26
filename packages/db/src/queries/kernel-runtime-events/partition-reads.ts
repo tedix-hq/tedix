@@ -30,6 +30,7 @@ import {
 	unindexedOrganizationId,
 } from "../../utils/tedi-runtime-event-predicates";
 import type { KernelMessageSearch } from "./message-search";
+import { literalPrefixRange } from "../../utils/literal-prefix";
 
 export type KernelRuntimeEventFilter = {
 	organizationId?: string;
@@ -175,11 +176,14 @@ export function listPartitionTediEvents(
 		input.order === "asc" ? asc : input.order === "desc" ? desc : null;
 	const runScoped = Boolean(input.runId || input.runIds) && !input.runIdPrefix;
 	const useRunKindIndex = runScoped && Boolean(input.kinds) && !order;
-	const source = useRunKindIndex
-		? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
-		: input.runIds
-			? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`
-			: undefined;
+	const source =
+		input.runIdPrefix && input.organizationId
+			? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_org_run_kind_cursor`
+			: useRunKindIndex
+				? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
+				: input.runIds || input.runIdPrefix
+					? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`
+					: undefined;
 	const columns = getColumns(tediRuntimeEvents);
 	// A raw INDEXED BY source needs SQL projections, with the column decoders
 	// retained so JSON and numeric fields keep their row contract.
@@ -210,7 +214,7 @@ export function listPartitionTediEvents(
 						? eq(tediRuntimeEvents.runId, input.runId)
 						: undefined,
 				input.runIdPrefix
-					? sql`${tediRuntimeEvents.runId} LIKE ${`${input.runIdPrefix}%`}`
+					? literalPrefixRange(tediRuntimeEvents.runId, input.runIdPrefix)
 					: undefined,
 				input.kinds
 					? runScoped && !useRunKindIndex

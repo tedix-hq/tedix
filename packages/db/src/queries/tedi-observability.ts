@@ -85,6 +85,7 @@ export async function listTediObservabilityRows(
 			if (!owner) return [];
 
 			const page = await searchAuditEvents(db, {
+				withTotal: false,
 				organizationId: input.organizationId,
 				actorId: input.tediId,
 				actorType: "tedi",

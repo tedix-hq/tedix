@@ -61,6 +61,7 @@ describe("audit router permissions", () => {
 
 		expect(result.pagination).toMatchObject({
 			hasMore: false,
+			total: null,
 			nextCursor: null,
 		});
 		expect(mocks.searchAuditEvents).toHaveBeenCalledWith(
@@ -112,6 +113,11 @@ it("returns a continuation cursor from the last visible row and ignores offset w
 	const first = await client.search({ limit: 1 });
 	expect(first.data.map((event) => event.id)).toEqual(["event-b"]);
 	expect(first.pagination.hasMore).toBe(true);
+	expect(first.pagination.total).toBeNull();
+	expect(mocks.searchAuditEvents).toHaveBeenLastCalledWith(
+		expect.anything(),
+		expect.objectContaining({ withTotal: false }),
+	);
 	const cursor = first.pagination.nextCursor!;
 	expect(cursor).toBeTruthy();
 	await client.search({ limit: 1, cursor, offset: 999 });

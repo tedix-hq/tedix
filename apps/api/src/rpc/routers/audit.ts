@@ -83,6 +83,7 @@ export const searchAuditEvents = authedOs.search
 		const [historical, archived] = await Promise.all([
 			searchAuditEventsQuery(context.db, {
 				...filters,
+				withTotal: false,
 				limit: limit + mergeOffset + 1,
 				offset: databaseOffset,
 				cursor,
@@ -110,7 +111,7 @@ export const searchAuditEvents = authedOs.search
 			pagination: {
 				limit,
 				offset,
-				total: historical.total + archived.length,
+				total: null,
 				hasMore: data.length > limit,
 				nextCursor:
 					data.length > limit && data[limit - 1]
@@ -154,6 +155,7 @@ export const exportAuditEvents = authedOs.export
 			const pageLimit = Math.min(AUDIT_EXPORT_PAGE_SIZE, input.limit - offset);
 			const { data } = await searchAuditEventsQuery(context.db, {
 				...filters,
+				withTotal: false,
 				limit: pageLimit,
 				offset,
 			});
@@ -171,6 +173,7 @@ export const exportAuditEvents = authedOs.export
 			(
 				await searchAuditEventsQuery(context.db, {
 					...filters,
+					withTotal: false,
 					limit: 1,
 					offset,
 				})

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { anyIds, likeText } from "../../core-store/pg-sql";
+import { anyIds } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
@@ -116,7 +116,7 @@ export async function listTediRuntimeEvents(
 				? [eq(tediRuntimeEvents.runId, input.runId)]
 				: []),
 		...(input.runIdPrefix
-			? [likeText(tediRuntimeEvents.runId, `${input.runIdPrefix}%`)]
+			? [sql`starts_with(${tediRuntimeEvents.runId}, ${input.runIdPrefix})`]
 			: []),
 		// bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
 		...(input.kinds ? [inArray(tediRuntimeEvents.kind, input.kinds)] : []),

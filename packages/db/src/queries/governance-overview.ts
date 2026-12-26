@@ -1,3 +1,5 @@
+import { retryLogRead } from "../utils/retry-log-read";
+import { auditFilterCandidates } from "./audit/filter-plan";
 /**
  * Governance overview reads (flywheel remodel P5 #3 — the Weill & Ross
  * one-pager). Every query here is org-scoped, windowed, and grouped so the
@@ -12,7 +14,10 @@
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { readAuditStores } from "./audit-delivery/read";
-import { auditReadTable } from "./audit-delivery/tables";
+import {
+	auditReadIndexedColumns,
+	auditReadTable,
+} from "./audit-delivery/tables";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -153,29 +158,35 @@ export async function listGovernanceAuditEvents(
 	organizationId: string,
 	limit = 10,
 ): Promise<GovernanceAuditEventRow[]> {
-	const read = async (store: DbQueryClient) => {
-		const auditEvents = auditReadTable(store);
-		return store
-			.select({
-				id: auditEvents.id,
-				action: auditEvents.action,
-				actorId: auditEvents.actorId,
-				actorType: auditEvents.actorType,
-				resourceType: auditEvents.resourceType,
-				resourceId: auditEvents.resourceId,
-				timestamp: auditEvents.timestamp,
-				metadata: auditEvents.metadata,
-			})
-			.from(auditEvents)
-			.where(
-				and(
-					eq(auditEvents.organizationId, organizationId),
-					inArray(auditEvents.action, [...GOVERNANCE_AUDIT_ACTIONS]),
-				),
-			)
-			.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))
-			.limit(limit);
-	};
+	const read = async (store: DbQueryClient) =>
+		retryLogRead(store, async () => {
+			const auditEvents = auditReadTable(store);
+			const candidates = await auditFilterCandidates(store, {
+				organizationId,
+				actions: [...GOVERNANCE_AUDIT_ACTIONS],
+			});
+			const columns = auditReadIndexedColumns(store, !!candidates);
+			const whereClause = and(
+				eq(auditEvents.organizationId, organizationId),
+				inArray(auditEvents.action, [...GOVERNANCE_AUDIT_ACTIONS]),
+				candidates?.condition,
+			);
+			return store
+				.select({
+					id: columns.id,
+					action: columns.action,
+					actorId: columns.actorId,
+					actorType: columns.actorType,
+					resourceType: columns.resourceType,
+					resourceId: columns.resourceId,
+					timestamp: columns.timestamp,
+					metadata: columns.metadata,
+				})
+				.from(candidates?.table(whereClause, limit) ?? auditEvents)
+				.where(whereClause)
+				.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))
+				.limit(limit);
+		});
 	const pages = await readAuditStores(db, read);
 	const rows = pages
 		? mergeLogStoreRows(pages, { compare: compareTimestampId("desc"), limit })

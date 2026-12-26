@@ -131,7 +131,7 @@ export function AuditPage({
 				<SectionEyebrow
 					variant="console"
 					title="Events"
-					count={activeQuery.data?.pagination.total}
+					count={activeQuery.data?.pagination.total ?? undefined}
 					// The facet filter composes into the heading row, mirroring the
 					// Activity status tabs. It only appears once there is something
 					// to narrow by.
@@ -214,8 +214,10 @@ export function AuditPage({
 										className="flex items-center justify-between gap-3 border-kumo-hairline border-t pt-3"
 									>
 										<Text role="caption">
-											{formatCount(data.pagination.total)} events · Page{" "}
-											{formatCount(search.page)}
+											{data.pagination.total === null
+												? "Total not counted"
+												: `${formatCount(data.pagination.total)} events`}{" "}
+											· Page {formatCount(search.page)}
 										</Text>
 										<div className="flex gap-2">
 											<Button
