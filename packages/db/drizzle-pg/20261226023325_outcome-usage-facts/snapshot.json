@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "67738a3c-cf2c-4c5a-b35f-19d5df3b7126",
+	"prevIds": ["542ae68d-6623-4fd6-9203-14ab82976e4c"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_attempt_usage_facts",
+				"outcome"
+			],
+			"writes": [
+				"s|col|public.work_attempt_usage_facts.outcome",
+				"n|col|public.work_attempt_usage_facts.outcome",
+				"e|col|public.work_attempt_usage_facts.outcome"
+			],
+			"reads": ["n|tbl|public.work_attempt_usage_facts", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_usage_facts",
+				"name": "outcome",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

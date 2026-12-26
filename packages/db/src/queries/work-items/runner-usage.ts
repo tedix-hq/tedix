@@ -88,9 +88,9 @@ type ProjectUsage = {
  * The report's two statements: usage groups, unpriced runs and projects of
  * the runs no plan paid for, and the plan runs that finished in a given time.
  *
- * Each statement unpacks a run's JSON once. The facts row and the outcome
- * metadata are often stored compressed out of line, and Postgres unpacks the
- * whole value again for every path read from it, over a hundred per run here.
+ * Each statement unpacks a run's JSON once. The facts row is often stored
+ * compressed, and Postgres unpacks the whole value again for every path read
+ * from it, over a hundred per run here.
  * `offset(0)` keeps the planner from folding those reads back together.
  */
 export function buildRunnerUsageQueries(
@@ -120,6 +120,7 @@ export function buildRunnerUsageQueries(
 				startedAt: attempts.startedAt,
 				finishedAt: attempts.finishedAt,
 				metadata: usageMetadata.as("metadata"),
+				outcomeFacts: sql`${workAttemptUsageFacts.outcome}`.as("outcome_facts"),
 			})
 			.from(attempts)
 			.leftJoin(workAttemptUsageFacts, factsOf)
@@ -219,14 +220,23 @@ export function buildRunnerUsageQueries(
 		.from(receiptCall)
 		.as("receipts");
 	const hasReceipt = sql`${receipts.calls} > 0`;
-	// One run's outcome under its own table name, with its metadata unpacked.
+	// One run's outcome under its own table name, from the copy its trigger keeps
+	// beside the usage facts, or from the full row when there is none. A metadata
+	// key read below must also be kept by work_attempt_outcome_facts().
 	const outcomeOf = (run: typeof report | PlanAttempts) =>
-		sql`LATERAL (SELECT ${outcomes.tool}, ${outcomes.model}, ${outcomes.tokensIn},
-			${outcomes.tokensOut}, ${outcomes.estimatedCostUsd},
-			${outcomes.metadata} || '{}'::jsonb AS metadata
-			FROM ${outcomes}
-			WHERE ${outcomes.orgId} = ${run.orgId} AND ${outcomes.attemptId} = ${run.id}
-				AND ${outcomes.workItemId} = ${run.workItemId}
+		sql`LATERAL (SELECT kept.value ->> 'tool' AS tool, kept.value ->> 'model' AS model,
+			(kept.value ->> 'tokensIn')::bigint AS tokens_in,
+			(kept.value ->> 'tokensOut')::bigint AS tokens_out,
+			(kept.value ->> 'estimatedCostUsd')::double precision AS estimated_cost_usd,
+			kept.value -> 'metadata' AS metadata
+			FROM (SELECT coalesce(${run.outcomeFacts}, (
+				SELECT work_attempt_outcome_facts(${outcomes.metadata}, ${outcomes.tool}, ${outcomes.model},
+					${outcomes.tokensIn}, ${outcomes.tokensOut}, ${outcomes.estimatedCostUsd})
+				FROM ${outcomes}
+				WHERE ${outcomes.orgId} = ${run.orgId} AND ${outcomes.attemptId} = ${run.id}
+					AND ${outcomes.workItemId} = ${run.workItemId}
+			)) || '{}'::jsonb AS value OFFSET 0) AS kept
+			WHERE kept.value IS NOT NULL
 			OFFSET 0) AS ${outcomes}`;
 	const usageOf = (a: typeof report | PlanAttempts) => {
 		const recoveredMetrics = sql`(${outcomes.metadata} -> 'recoveredRunnerMetrics')`;

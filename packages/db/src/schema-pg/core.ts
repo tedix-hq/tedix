@@ -14994,14 +14994,16 @@ export const workAttempts = pgTable(
 /**
  * The work_attempts.metadata fields the runner usage report and the agent
  * scorecard history read, at the same JSON paths. Attempt metadata runs to ~13 KB, stored out of line, so a report
- * over a month of Attempts read mostly TOAST. Triggers in the drizzle-pg
- * migration keep each row current; a missing row falls back to the metadata.
+ * over a month of Attempts read mostly TOAST. `outcome` keeps the same for the
+ * Attempt's work_attempt_outcomes row. Triggers in the drizzle-pg migrations
+ * keep both current; a missing value is read from the full row.
  */
 export const workAttemptUsageFacts = pgTable("work_attempt_usage_facts", {
 	attemptId: text("attempt_id")
 		.primaryKey()
 		.references(() => workAttempts.id, { onDelete: "cascade" }),
 	facts: jsonb("facts").notNull(),
+	outcome: jsonb("outcome"),
 });
 export const workBudgetEnvelopes = pgTable(
 	"work_budget_envelopes",

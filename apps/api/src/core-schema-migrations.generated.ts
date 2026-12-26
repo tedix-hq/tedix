@@ -189,4 +189,6 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261225225442_close_checkout_command_cards",
 	"20261226000016_withheld_records",
 	"20261226022810_rearm_attempt_lease_sweep",
+	"20261226023325_outcome-usage-facts",
+	"20261226023714_outcome-usage-facts-backfill",
 ];
