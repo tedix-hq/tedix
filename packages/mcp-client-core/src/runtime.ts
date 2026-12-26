@@ -8,6 +8,7 @@ import {
 	createAgentElicitationResolver,
 	type ElicitationModel,
 } from "./elicitation-resolver.js";
+import { LedgerSequence } from "./ledger-sequence.js";
 import {
 	callUnifiedTool,
 	collectionReadsFromError,
@@ -210,15 +211,6 @@ export interface TedixMcpRuntimeOptions {
 const DEFAULT_LEDGER_PAYLOAD_MAX_CHARS = 4_000;
 const DEFAULT_TOOL_TIMEOUT_MS = 15_000;
 const CODE_TOOL_TIMEOUT_MS = 25_000;
-const TOOL_SEQ_BASE = 100;
-
-/**
- * Cap on distinct runs whose tool-sequence counters are tracked concurrently on
- * a single shared runtime instance. Real tedi DOs run 2-3 overlapping turns; 32
- * is far above that and bounds memory on a long-lived instance via FIFO
- * eviction (Map preserves insertion order).
- */
-const MAX_TRACKED_TOOL_RUNS = 32;
 
 function timeoutFor(
 	policy: TedixMcpToolTimeoutPolicy | undefined,
@@ -243,17 +235,12 @@ export class TedixMcpRuntime {
 	private readonly logger: Pick<Console, "warn">;
 	private readonly toolCallLog: TedixMcpToolCallRecord[] = [];
 	private binding: TedixMcpRuntimeBinding | null = null;
-	private toolSeq = 0;
 	/**
-	 * Per-run tool-sequence counters. This runtime instance is SHARED across
-	 * concurrent turns on one tedi DO, so a single `toolSeq` field would be reset
-	 * to 0 by a sibling turn's `bindTurn` mid-flight — the later tool then reuses
-	 * `callIdx=0`, collides on the `${runId}:tool.0.*` event id, and the ledger's
-	 * idempotent insert silently drops it (the direct-path telemetry gap). Keying
-	 * the counter by the CALLING turn's runId keeps each turn's tool sequence
-	 * monotonic and collision-free regardless of concurrent bind/clear.
+	 * Numbers tool events. Shared by concurrent turns, and it never starts again
+	 * when a deploy restarts the object mid-turn: a reused event id is dropped by
+	 * the ledger, so the call would leave no record.
 	 */
-	private readonly toolSeqByRun = new Map<string, number>();
+	private readonly eventSequence = new LedgerSequence();
 
 	constructor(private readonly options: TedixMcpRuntimeOptions) {
 		this.manager =
@@ -299,40 +286,10 @@ export class TedixMcpRuntime {
 
 	bindTurn(binding: TedixMcpRuntimeBinding): void {
 		this.binding = { ...binding, embeddedSessionToken: undefined };
-		this.toolSeq = 0;
 	}
 
 	clearTurn(): void {
-		// Best-effort: drop the finishing turn's per-run counter. Threaded per-call
-		// bindings mean `this.binding` may already point at a sibling turn, so the
-		// FIFO cap in `nextToolSeq` is the real memory backstop — this just keeps
-		// the common single-turn case tidy.
-		if (this.binding) this.toolSeqByRun.delete(this.binding.runId);
 		this.binding = null;
-		this.toolSeq = 0;
-	}
-
-	/**
-	 * Next 0-based tool index for the CALLING turn. Keyed by `binding.runId` so
-	 * concurrent turns on this shared instance never reset each other's counter
-	 * (which produced duplicate `${runId}:tool.N.*` event ids that the ledger
-	 * deduped away). Falls back to the legacy shared counter for callers that run
-	 * without a binding.
-	 */
-	private nextToolSeq(binding: TedixMcpRuntimeBinding | null): number {
-		if (!binding) {
-			const idx = this.toolSeq;
-			this.toolSeq += 1;
-			return idx;
-		}
-		const cur = this.toolSeqByRun.get(binding.runId) ?? 0;
-		if (cur === 0 && this.toolSeqByRun.size >= MAX_TRACKED_TOOL_RUNS) {
-			// FIFO-evict the oldest tracked run to bound memory on a long-lived DO.
-			const oldest = this.toolSeqByRun.keys().next().value;
-			if (oldest !== undefined) this.toolSeqByRun.delete(oldest);
-		}
-		this.toolSeqByRun.set(binding.runId, cur + 1);
-		return cur;
 	}
 
 	private async projectSuccessfulResult(
@@ -527,9 +484,7 @@ export class TedixMcpRuntime {
 		const privateMeta = binding?.embeddedSessionToken
 			? { "tedix/embedded-session": binding.embeddedSessionToken }
 			: opts?.privateMeta;
-		const callIdx = this.nextToolSeq(binding);
-		const startSeq = TOOL_SEQ_BASE + callIdx * 2;
-		const endSeq = startSeq + 1;
+		const startSeq = this.eventSequence.next();
 		const startedAt = Date.now();
 
 		const toolTimeout = timeoutFor(this.toolTimeoutMs, name);
@@ -559,7 +514,7 @@ export class TedixMcpRuntime {
 		await this.emitToolEvent({
 			binding,
 			kind: "tool.started",
-			idSuffix: `tool.${callIdx}.started`,
+			idSuffix: `tool.${startSeq}.started`,
 			seq: startSeq,
 			payload: { name, arguments: args },
 		});
@@ -619,8 +574,8 @@ export class TedixMcpRuntime {
 			await this.emitToolEvent({
 				binding,
 				kind: "tool.completed",
-				idSuffix: `tool.${callIdx}.completed`,
-				seq: endSeq,
+				idSuffix: `tool.${startSeq}.completed`,
+				seq: this.eventSequence.next(),
 				payload: {
 					name,
 					result: truncatePayload(
@@ -675,8 +630,8 @@ export class TedixMcpRuntime {
 			await this.emitToolEvent({
 				binding,
 				kind: "tool.failed",
-				idSuffix: `tool.${callIdx}.failed`,
-				seq: endSeq,
+				idSuffix: `tool.${startSeq}.failed`,
+				seq: this.eventSequence.next(),
 				payload: {
 					name,
 					error,

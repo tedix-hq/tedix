@@ -25,7 +25,7 @@
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { LedgerSequence } from "./ledger-sequence";
+import { LedgerSequence } from "@tedix/mcp-client-core/ledger-sequence";
 import {
 	boundedRedactedValue,
 	executionOutcome,

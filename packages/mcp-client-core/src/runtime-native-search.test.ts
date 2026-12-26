@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { MCP_NATIVE_CATALOG_META_KEY } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { TedixMcpRuntime } from "./runtime";
 import type { McpToolInfo } from "./types";
@@ -33,7 +33,12 @@ function fixture(
 	],
 ) {
 	const calls: Call[] = [];
-	const events: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+	const events: Array<{
+		idSuffix: string;
+		sequence: number;
+		kind: string;
+		payload: Record<string, unknown>;
+	}> = [];
 	const runtime = new TedixMcpRuntime({
 		manager: {
 			listConnections: () => [
@@ -110,5 +115,26 @@ describe("native runtime tool search", () => {
 			"search_native_tools",
 		]);
 		expect(f.events.at(-1)?.kind).toBe("tool.failed");
+	});
+
+	it("keeps every tool record when a restart replaces the runtime mid-turn", async () => {
+		const reply = () => ({ structuredContent: { results: [] }, content: [] });
+		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 1));
+		try {
+			const before = fixture(reply);
+			await before.search();
+			await before.search();
+			clock.mockReturnValue(Date.UTC(2026, 11, 1) + 1);
+			const after = fixture(reply);
+			await after.search();
+			const events = [...before.events, ...after.events];
+			expect(events).toHaveLength(6);
+			// The ledger drops a repeated id without an error.
+			expect(new Set(events.map(({ idSuffix }) => idSuffix)).size).toBe(6);
+			const order = events.map(({ sequence }) => sequence);
+			expect(order).toEqual([...order].sort((a, b) => a - b));
+		} finally {
+			clock.mockRestore();
+		}
 	});
 });

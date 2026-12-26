@@ -8,6 +8,7 @@
 	"exports": {
 		"./client-manager": "./src/client-manager.ts",
 		"./elicitation-resolver": "./src/elicitation-resolver.ts",
+		"./ledger-sequence": "./src/ledger-sequence.ts",
 		"./runtime": "./src/runtime.ts",
 		"./runtime-credential-bound": "./src/runtime-credential-bound.ts",
 		"./runtime-result-retention": "./src/runtime-result-retention.ts",

@@ -97,7 +97,7 @@ import { FacetTurnAdmission } from "./facet-turn-admission";
 import { FacetWakeGate } from "./facet-wake-gate";
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
 import { buildRunId } from "./ledger-turn-identity";
-import { LedgerSequence } from "./ledger-sequence";
+import { LedgerSequence } from "@tedix/mcp-client-core/ledger-sequence";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { NativeToolLedger } from "./native-tool-ledger";
 import { RuntimeEventOutbox } from "./runtime-event-outbox";
