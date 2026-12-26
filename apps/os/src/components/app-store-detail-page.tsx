@@ -97,7 +97,11 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 			}
 			actions={
 				installable ? (
-					<CatalogInstallButton appId={app.id} name={app.name} />
+					<CatalogInstallButton
+						appId={app.id}
+						name={app.name}
+						requiresSignIn={(app.mcpSignInRequiredToolCount ?? 0) > 0}
+					/>
 				) : null
 			}
 			menu={

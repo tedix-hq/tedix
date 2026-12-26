@@ -86,7 +86,6 @@ function AppRowMain({
 	);
 }
 
-/** A pill marks a state to notice; "No account linked" stays quiet. */
 function AccountState({
 	connection,
 }: {

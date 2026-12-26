@@ -140,7 +140,7 @@ export function appConnectionStatus(
 		label: rows.length
 			? "Not checked"
 			: complete
-				? "No account linked"
+				? "No account setup listed"
 				: loading
 					? "Loading accounts…"
 					: "Status unavailable",

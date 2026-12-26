@@ -18,8 +18,10 @@ import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connect
 export function CatalogInstallButton({
 	appId,
 	name,
+	requiresSignIn,
 }: {
 	appId: string;
+	requiresSignIn: boolean;
 	name: string;
 }) {
 	const queryClient = useQueryClient();
@@ -87,7 +89,11 @@ export function CatalogInstallButton({
 				open={reviewOpen}
 				onOpenChange={setReviewOpen}
 				title={`Add ${name} for your organization?`}
-				description="You can connect the account it should use next."
+				description={
+					requiresSignIn
+						? "You’ll need to sign in to use some tools in this app."
+						: "You can review its tools in Installed apps after adding it."
+				}
 				confirmLabel="Add app"
 				pendingLabel="Adding…"
 				isPending={mutation.isPending}
