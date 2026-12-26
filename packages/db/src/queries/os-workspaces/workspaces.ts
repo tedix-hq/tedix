@@ -14,6 +14,7 @@ import {
 import type { BatchItem } from "drizzle-orm/batch";
 import { anyIds, containsText } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { getUserConfig, upsertUserConfig } from "../user-configs";
 import {
 	kernelConversations,
@@ -448,6 +449,9 @@ export async function updateOsWorkspace(
 			),
 		)
 		.returning();
+	// Making it private, archiving it or changing its owner changes who may open it.
+	if (row && (patch.visibility || patch.status || patch.ownerUserId))
+		await announceOsWorkspaceChange(db, row.id, "access");
 	return row;
 }
 

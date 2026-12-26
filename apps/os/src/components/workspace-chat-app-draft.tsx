@@ -1,3 +1,7 @@
+import {
+	useWorkspaceEventStreamOpen,
+	workspacePollMs,
+} from "@/lib/workspace-event-stream";
 import { errorMessage } from "@/lib/orpc-error";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,19 +30,20 @@ export function WorkspaceChatAppDraft({
 	const cache = useQueryClient();
 	const [review, setReview] = useState(false);
 	const [confirmDiscard, setConfirmDiscard] = useState(false);
+	const streamOpen = useWorkspaceEventStreamOpen();
 	const proposalQuery = useQuery({
 		...osQuery.osWorkspaces.collaboration.get.queryOptions({
 			input: { proposalId: draft.proposalId },
 		}),
 		// A decision made in the app pane or by someone else reaches the card on
-		// the next look at the window, and at most half a minute later while it
-		// is in front. Every undecided card in an open chat polls, so a short
-		// interval multiplies into steady load on the main database.
+		// the workspace's event stream, and on the next look at the window. Every
+		// undecided card in an open chat reads for itself, so the interval used
+		// without the stream stays long.
 		refetchOnWindowFocus: true,
 		refetchInterval: (query) =>
 			["merged", "rejected"].includes(query.state.data?.proposal.status ?? "")
 				? false
-				: 30_000,
+				: workspacePollMs(streamOpen, 30_000),
 	});
 	const proposal = proposalQuery.data?.proposal;
 	useEffect(() => {

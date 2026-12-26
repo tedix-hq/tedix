@@ -5,7 +5,15 @@ import { subscribeDecisionSourceRefresh } from "./decision-source-refresh";
 const refreshDecisionSources = vi.hoisted(() =>
 	vi.fn(async () => ({ created: 0, superseded: 0 })),
 );
+const live = vi.hoisted(() => ({ notice: (_notice: string) => {} }));
+vi.mock("@/lib/live-changes", () => ({
+	subscribeLiveChanges: (listener: { onNotice: (notice: string) => void }) => {
+		live.notice = listener.onNotice;
+		return () => {};
+	},
+}));
 vi.mock("@/lib/api", () => ({
+	OS_USES_FIXTURES: false,
 	osApi: { workInteractions: { refreshDecisionSources } },
 }));
 vi.mock("@/lib/os-query-options", () => ({ osQuery: {} }));
@@ -14,6 +22,26 @@ afterEach(() => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+	refreshDecisionSources.mockClear();
+});
+
+it("stays quiet while idle and refreshes once after a burst of changes", async () => {
+	vi.useFakeTimers();
+	vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+	const unsubscribe = subscribeDecisionSourceRefresh(new QueryClient());
+	live.notice("connected");
+	await vi.advanceTimersByTimeAsync(600_000);
+	expect(refreshDecisionSources).toHaveBeenCalledTimes(1);
+
+	live.notice("changed");
+	live.notice("changed");
+	await vi.advanceTimersByTimeAsync(0);
+	expect(refreshDecisionSources).toHaveBeenCalledTimes(2);
+	// A change inside the gap is not lost; it waits for the gap to end.
+	live.notice("changed");
+	await vi.advanceTimersByTimeAsync(600_000);
+	expect(refreshDecisionSources).toHaveBeenCalledTimes(3);
+	unsubscribe();
 });
 
 it("refreshes once on return to a stale tab while a subscriber remains", async () => {

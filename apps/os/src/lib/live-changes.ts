@@ -11,6 +11,7 @@
 import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
 import { matchQuery, type QueryClient } from "@tanstack/react-query";
 import { osSupervisorStream } from "@/lib/api";
+import { readEventStream, waitToReconnect } from "@/lib/event-stream";
 import { osQuery } from "@/lib/os-query-options";
 import { isCoolingDown, rateLimitRetryDelay } from "@/lib/work-refresh";
 
@@ -21,8 +22,6 @@ type Listener = {
 	onState?: (state: LiveState) => void;
 };
 
-/** The server ends a stream after ten minutes; give up a silent one after. */
-const STREAM_TIMEOUT_MS = 11 * 60_000;
 const MAX_RETRY_MS = 20_000;
 /** A stream that ends sooner than this is failing: keep backing off. */
 const SETTLED_STREAM_MS = 30_000;
@@ -41,18 +40,15 @@ async function follow(signal: AbortSignal) {
 	let retry = 1_000;
 	while (!signal.aborted) {
 		const wait = reconnectAfter - Date.now();
-		if (wait > 0) await waitForReconnect(signal, wait);
+		if (wait > 0) await waitToReconnect(signal, wait, { wakeOnline: false });
 		if (signal.aborted) return;
 		let connectedAt: number | undefined;
 		try {
-			const notices = await osSupervisorStream(undefined, {
-				signal: AbortSignal.any([
-					signal,
-					AbortSignal.timeout(STREAM_TIMEOUT_MS),
-				]),
-			});
-			for await (const notice of notices) {
-				if (signal.aborted) return;
+			for await (const notice of readEventStream(
+				(streamSignal) =>
+					osSupervisorStream(undefined, { signal: streamSignal }),
+				signal,
+			)) {
 				connectedAt ??= Date.now();
 				if (state !== "live") setState("live");
 				if (notice !== "heartbeat")
@@ -69,21 +65,9 @@ async function follow(signal: AbortSignal) {
 		if (connectedAt && Date.now() - connectedAt >= SETTLED_STREAM_MS)
 			retry = 1_000;
 		setState("reconnecting");
-		await waitForReconnect(signal, retry);
+		await waitToReconnect(signal, retry);
 		retry = Math.min(MAX_RETRY_MS, retry * 2);
 	}
-}
-
-function waitForReconnect(signal: AbortSignal, delay: number) {
-	return new Promise<void>((resolve) => {
-		const wake = () => {
-			clearTimeout(timer);
-			signal.removeEventListener("abort", wake);
-			resolve();
-		};
-		const timer = setTimeout(wake, delay);
-		signal.addEventListener("abort", wake, { once: true });
-	});
 }
 
 /** Hold the stream only while someone listens and the tab is on screen. */
@@ -118,7 +102,7 @@ export function subscribeLiveChanges(listener: Listener): () => void {
  * Collect notices and run at most one read at a time, `gapMs` apart, so a busy
  * organization does not make every screen read without pause.
  */
-function throttledNotices(
+export function throttledNotices(
 	run: (notices: ReadonlySet<LiveChangeNotice>) => Promise<unknown>,
 	gapMs: number,
 ) {
@@ -161,13 +145,17 @@ function throttledNotices(
 	};
 }
 
-/** Runs, their steps and revisions someone waits for; other reads are refreshed less often. */
-const STEPS_GAP_MS = 3_000;
-const STEP_NOTICES: ReadonlySet<LiveChangeNotice> = new Set([
+/** What someone waits for: runs, their steps and revisions, replies, approvals and the catch-up after a reconnect. */
+const AWAITED_GAP_MS = 3_000;
+const AWAITED_NOTICES: ReadonlySet<LiveChangeNotice> = new Set([
+	"connected",
 	"steps",
 	"runs",
 	"revisions",
+	"unread",
+	"approvals",
 ]);
+/** Other reads are refreshed less often. */
 const READS_GAP_MS = 30_000;
 /** A screen change removes and adds readers; do not reconnect for that. */
 const RELEASE_MS = 2_000;
@@ -176,13 +164,21 @@ const noticeKeys = {
 	runners: () => [osQuery.dispatcherHealth.list.key()],
 	steps: () => [osQuery.workItems.listAttemptSteps.key()],
 	approvals: () => [osQuery.tediApprovals.key()],
-	activity: () => [osQuery.osWorkspaces.workspaces.activity.key()],
+	activity: () => [
+		osQuery.osWorkspaces.workspaces.activity.key(),
+		osQuery.osWorkspaces.workspaces.readBrief.key(),
+	],
 	sessions: () => [
 		osQuery.workAgentSessions.key(),
 		osQuery.agentTurnTriage.key(),
 	],
-	runs: () => [osQuery.kernelRuntime.key(), osQuery.skills.key()],
+	runs: () => [
+		osQuery.kernelRuntime.key(),
+		osQuery.skills.key(),
+		osQuery.calendarCoordinator.status.key(),
+	],
 	revisions: () => [osQuery.osWorkspaces.outputs.key()],
+	unread: () => [osQuery.workspaceUnread.key()],
 };
 
 // A Work write can affect queues, rollups and dependent items. These reads
@@ -227,7 +223,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		});
 	};
 	const reads = throttledNotices(refresh, READS_GAP_MS);
-	const steps = throttledNotices(refresh, STEPS_GAP_MS);
+	const awaited = throttledNotices(refresh, AWAITED_GAP_MS);
 
 	function reconcile() {
 		const watched = cache
@@ -238,7 +234,7 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			release = undefined;
 			unsubscribe ??= subscribeLiveChanges({
 				onNotice: (notice) =>
-					(STEP_NOTICES.has(notice) ? steps : reads).add(notice),
+					(AWAITED_NOTICES.has(notice) ? awaited : reads).add(notice),
 			});
 		} else if (unsubscribe && !release) {
 			release = setTimeout(() => {
@@ -269,6 +265,6 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		clearTimeout(release);
 		unsubscribe?.();
 		reads.stop();
-		steps.stop();
+		awaited.stop();
 	};
 }

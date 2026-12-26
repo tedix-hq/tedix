@@ -6,6 +6,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { UnreadBadge } from "@/components/unread-badge";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	activeWorkspacesQueryOptions,
 	workspaceDetailQueryOptions,
@@ -15,7 +16,6 @@ import { groupWorkspaceLibrary } from "@/lib/workspace-library";
 import {
 	unreadListQueryOptions,
 	unreadSummaryQueryOptions,
-	UNREAD_RECHECK_MS,
 } from "@/lib/workspace-unread";
 
 type Topic = Pick<OsWorkspace, "id" | "name" | "visibility">;
@@ -26,7 +26,7 @@ export function useChatTopics(topicId: string | null, personal?: Topic) {
 	const unread = useQuery(unreadSummaryQueryOptions());
 	const unreadList = useQuery({
 		...unreadListQueryOptions(),
-		refetchInterval: UNREAD_RECHECK_MS,
+		meta: LIVE_QUERY_META,
 	});
 	const known = new Map<string, Topic>(
 		(workspaces.data?.items ?? []).map((workspace) => [

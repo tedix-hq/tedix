@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
+import { useWorkChangeTime } from "@/lib/use-work-change-time";
 import { workHomeSearch, type WorkHomeSearch } from "@/lib/work-home-search";
 import { WORK_INSIGHT_METRICS as metrics } from "@tedix/api-contract/schemas/work-activity";
 import { Button } from "./kumo/button";
@@ -61,13 +62,7 @@ function Watch({
 	view: WorkHomeSearch;
 	navigate: (s: WorkHomeSearch) => void;
 }) {
-	const [now, setNow] = useState(Date.now);
-	useEffect(() => {
-		const timer = setInterval(() => {
-			if (!document.hidden) setNow(Date.now());
-		}, 300000);
-		return () => clearInterval(timer);
-	}, []);
+	const now = useWorkChangeTime(300_000);
 	const metric = view.metric as keyof typeof metrics;
 	const result = useQuery({
 		...osQuery.workItems.listActivity.queryOptions({

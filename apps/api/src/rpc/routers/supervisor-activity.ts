@@ -4,8 +4,12 @@ import { createCoreStore } from "@tedix/db/core-store/client";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode/decisions";
 import { listLiveWorkDeployments } from "@tedix/db/queries/work-items/events";
+import { hasWorkspaceReadMarker } from "@tedix/db/queries/workspace-unread";
 import { sleep } from "@tedix/worker-kit/sleep";
-import { subscribeToChangeSignal } from "../../services/work-change-signal";
+import {
+	splitUnreadSignals,
+	subscribeToChangeSignal,
+} from "../../services/work-change-signal";
 import { readMemberOverrides } from "../descope-rbac-role";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";
@@ -15,8 +19,11 @@ import { os } from "./dispatcher-health-os";
 /** Changes arriving closer together than this go out as one set of notices. */
 const NOTICE_GAP_MS = 1_000;
 const HEARTBEAT_MS = 25_000;
-/** A member is rechecked on every notice, so their stream can stay open. */
-const MEMBER_STREAM_MS = 10 * 60_000;
+/**
+ * A member is rechecked on every notice, so their stream can stay open. Every
+ * screen reads again when it reconnects, so a short stream would be a timer.
+ */
+const MEMBER_STREAM_MS = 60 * 60_000;
 /** Without a membership row to recheck, sign-in is verified again sooner. */
 const STREAM_MS = 120_000;
 
@@ -52,6 +59,26 @@ async function mayStillFollow(
 			"tedis:read",
 		)
 	);
+}
+
+/** May this caller's own unread counts have moved? Nobody hears about others' reading. */
+async function unreadConcerns(
+	context: BaseContext,
+	organizationId: string,
+	membership: WatchMembership | undefined,
+	signals: { workspaceIds: string[]; userIds: string[] },
+): Promise<boolean> {
+	const { userId } = context;
+	if (!userId) return false;
+	if (signals.userIds.includes(userId)) return true;
+	if (!signals.workspaceIds.length) return false;
+	return membership
+		? hasWorkspaceReadMarker(
+				membership.db,
+				{ organizationId, userId },
+				signals.workspaceIds,
+			)
+		: true;
 }
 
 export const watchSupervisor = os.watchSupervisor
@@ -95,13 +122,17 @@ export const watchSupervisor = os.watchSupervisor
 				const wait = sentAt + NOTICE_GAP_MS - Date.now();
 				if (wait > 0) await sleep(wait, signal);
 				sentAt = Date.now();
-				const topics = subscription.takeTopics();
+				const { topics, ...unread } = splitUnreadSignals(
+					subscription.takeTopics(),
+				);
 				if (!(await mayStillFollow(context, organizationId, membership)))
 					return;
 				for (const topic of topics) {
 					const notice = LiveChangeNoticeSchema.safeParse(topic).data;
 					yield notice ?? ("changed" as const);
 				}
+				if (await unreadConcerns(context, organizationId, membership, unread))
+					yield "unread" as const;
 			}
 		} finally {
 			subscription.close();

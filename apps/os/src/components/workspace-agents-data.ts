@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { WORKSPACE_TEDI_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useContext, useEffect, useMemo, useState } from "react";
@@ -41,7 +42,7 @@ export function useWorkspaceAgents(
 	const runs = useQueries({
 		queries: skillIds.map((skillId) => ({
 			...skillRunsQueryOptions(skillId, undefined, RUNS_READ),
-			refetchInterval: MINUTE_MS,
+			meta: LIVE_QUERY_META,
 		})),
 	});
 	// "Today" and "5m ago" have to move on in a workspace where nothing changes.

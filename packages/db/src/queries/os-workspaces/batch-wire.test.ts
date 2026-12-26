@@ -11,6 +11,7 @@ import {
 	osBlueprints as pgOsBlueprints,
 	osGadgetRevisions as pgOsGadgetRevisions,
 	osGadgets as pgOsGadgets,
+	osWorkspaceEvents as pgOsWorkspaceEvents,
 	osWorkspaces as pgOsWorkspaces,
 	workspaceActivity as pgWorkspaceActivity,
 	workspaceFeedCursors as pgWorkspaceFeedCursors,
@@ -99,6 +100,7 @@ it(
 				pgOsBlueprintRevisions,
 				pgOsGadgets,
 				pgOsGadgetRevisions,
+				pgOsWorkspaceEvents,
 				pgWorkspaceFeedCursors,
 				pgWorkspaceActivity,
 				pgWorkspaceOutputIndex,
@@ -166,10 +168,12 @@ it(
 				createdById: "user-1",
 			});
 			expect(rev.ok).toBe(true);
-			expect(frontend.filter((t) => t === "S")).toHaveLength(1);
-			expect(backend.filter((t) => t === "Z")).toHaveLength(1);
+			// The write batch, then the change event for open screens.
+			expect(frontend.filter((t) => t === "S")).toHaveLength(2);
+			expect(backend.filter((t) => t === "Z")).toHaveLength(2);
 
-			// The projection reads the cursor before sending its write batch.
+			// The projection reads the cursor before sending its write batch, and
+			// records the change event after it.
 			frontend.length = backend.length = 0;
 			const applied = await applyWorkspaceChangeEvents(
 				db,
@@ -196,8 +200,8 @@ it(
 				{ appliedAt: "2026-11-28T18:00:01.000Z" },
 			);
 			expect(applied.applied).toBe(1);
-			expect(frontend.filter((t) => t === "S")).toHaveLength(2);
-			expect(backend.filter((t) => t === "Z")).toHaveLength(2);
+			expect(frontend.filter((t) => t === "S")).toHaveLength(3);
+			expect(backend.filter((t) => t === "Z")).toHaveLength(3);
 		} finally {
 			await core?.close();
 			for (const socket of sockets) socket.destroy();

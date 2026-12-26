@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import type { WorkspaceUploadKind } from "@tedix/api-contract/schemas/workspace-files";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
+import { FILE_LINK_FRESH_MS } from "@/lib/workspace-file-link";
 import { ResourceCard } from "@/components/resource-card";
 import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
 import { OutputPreview } from "@/components/output-preview";
@@ -18,7 +19,13 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { deliveryBadgeLabel } from "@/lib/canvas-deliverables";
 import { relativeTime } from "@/lib/time";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type SyntheticEvent,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 
 export function canvasFileLabel(
 	item: OsOutputLibraryItem,
@@ -74,14 +81,19 @@ function FileThumbnail({
 		observer.observe(region.current);
 		return () => observer.disconnect();
 	}, []);
-	const { data, isError } = useQuery({
+	const { data, isError, isStale, refetch } = useQuery({
 		...osQuery.osWorkspaces.resources.getFile.queryOptions({
 			input: { workspaceId, resourceId },
 		}),
 		enabled: visible,
-		refetchInterval: visible ? 240_000 : false,
+		staleTime: FILE_LINK_FRESH_MS,
 		retry: false,
 	});
+	const onError = (event: SyntheticEvent<HTMLElement>) => {
+		event.currentTarget.hidden = true;
+		// A picture first drawn after its link expired gets a new link.
+		if (isStale) void refetch();
+	};
 	const url = !isError && data?.url;
 	return (
 		<div
@@ -97,9 +109,7 @@ function FileThumbnail({
 						alt=""
 						loading="lazy"
 						className="h-full w-full object-cover"
-						onError={(event) => {
-							event.currentTarget.hidden = true;
-						}}
+						onError={onError}
 					/>
 				) : (
 					<video
@@ -110,9 +120,7 @@ function FileThumbnail({
 						preload="metadata"
 						tabIndex={-1}
 						className="h-full w-full object-cover"
-						onError={(event) => {
-							event.currentTarget.hidden = true;
-						}}
+						onError={onError}
 					>
 						<track kind="captions" />
 					</video>

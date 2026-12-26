@@ -39,7 +39,6 @@ export function FeedCardDiscussion({
 	const detail = useQuery({
 		...workItemDetailQueryOptions(itemId),
 		enabled: open,
-		refetchInterval: open ? 30_000 : false,
 	});
 	const directory = useContext(WorkActorDirectoryContext);
 	const replies = detail.data?.comments ?? [];

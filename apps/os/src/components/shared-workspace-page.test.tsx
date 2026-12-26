@@ -15,6 +15,10 @@ vi.mock("@/lib/api", () => ({
 		osAppRuntime: { client: api.client },
 	},
 	osAppRuntimeCall: vi.fn(),
+	// No event stream here, so the page keeps its own access check.
+	osWorkspaceEventStream: vi.fn(async () => {
+		throw new Error("Unreachable");
+	}),
 }));
 vi.mock("@/lib/workspace-presence", () => ({
 	useWorkspacePresence: () => [],

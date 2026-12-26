@@ -5,7 +5,10 @@
  * and the Work Item names retain their original organization scope.
  */
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import type { CoreChange } from "@tedix/db/core-store/work-change";
+import type {
+	CoreChange,
+	UnreadAudience,
+} from "@tedix/db/core-store/work-change";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
 import {
@@ -27,7 +30,9 @@ function signalStub(env: unknown, change: CoreChange) {
 			? `workspace-change:${change.workspaceId}`
 			: "supervisorOrgId" in change
 				? `supervisor-change:${change.supervisorOrgId}`
-				: `work-change:${change.orgId}:${change.workItemId}`,
+				: "unreadOrgId" in change
+					? `supervisor-change:${change.unreadOrgId}`
+					: `work-change:${change.orgId}:${change.workItemId}`,
 	);
 }
 
@@ -41,6 +46,31 @@ export async function subscribeConversationToWork(
 	});
 	if (!stub) throw new Error("Work event subscriptions are unavailable");
 	await stub.subscribeConversationToWork(link);
+}
+
+const UNREAD_IN_WORKSPACE = "unread-in:";
+const UNREAD_FOR_USER = "unread-for:";
+
+/** Unread changes share the organization's signal and name whom they concern. */
+function unreadSignal(audience: UnreadAudience): string {
+	return "userId" in audience
+		? `${UNREAD_FOR_USER}${audience.userId}`
+		: `${UNREAD_IN_WORKSPACE}${audience.inWorkspaceId}`;
+}
+
+/** Separate what a signal says about unread counts from its public topics. */
+export function splitUnreadSignals(signals: readonly string[]) {
+	const topics: string[] = [];
+	const workspaceIds: string[] = [];
+	const userIds: string[] = [];
+	for (const signal of signals) {
+		if (signal.startsWith(UNREAD_IN_WORKSPACE))
+			workspaceIds.push(signal.slice(UNREAD_IN_WORKSPACE.length));
+		else if (signal.startsWith(UNREAD_FOR_USER))
+			userIds.push(signal.slice(UNREAD_FOR_USER.length));
+		else topics.push(signal);
+	}
+	return { topics, workspaceIds, userIds };
 }
 
 /** Announce settled writes; a failed announcement only delays a waiter. */
@@ -60,7 +90,12 @@ export function announceCoreChanges(
 	]) {
 		const stub = signalStub(env, change);
 		if (!stub) return;
-		const topic = "supervisorOrgId" in change ? change.topic : undefined;
+		const topic =
+			"supervisorOrgId" in change
+				? change.topic
+				: "unreadOrgId" in change
+					? unreadSignal(change)
+					: undefined;
 		waitUntil(stub.announceWorkChange(topic).catch(() => undefined));
 	}
 }

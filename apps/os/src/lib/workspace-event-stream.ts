@@ -1,21 +1,22 @@
+import type { OsWorkspaceEventKind } from "@tedix/api-contract/schemas/os-collaborators";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState } from "react";
-import { osApi } from "@/lib/api";
+import { osWorkspaceEventStream } from "@/lib/api";
+import { readEventStream, waitToReconnect } from "@/lib/event-stream";
+import { subscribeLiveChanges } from "@/lib/live-changes";
 import { reconcileLiveWorkspace } from "@/lib/live-workspace-projection";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 
-/** Leave transport overhead below the OS client's 15s request timeout. */
-const WAIT_MS = 12_000;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
-const HELD_POLL_TIMEOUT_LIMIT = 3;
+/** A stream that ends sooner than this is failing: keep backing off. */
+const SETTLED_STREAM_MS = 30_000;
+/** Saves by several people come in bursts; read the files once per burst. */
+const FILES_GAP_MS = 3_000;
 
-/**
- * How often workspace reads recheck while the event stream is open. Events
- * normally refresh them at once; this only covers a hint that never arrived.
- */
-export const WORKSPACE_STREAM_FALLBACK_MS = 60_000;
+/** The server drops events after a day; past this, a hidden tab reads everything again. */
+const EVENTS_KEPT_MS = 12 * 60 * 60_000;
 
 const WorkspaceEventStreamOpenContext = createContext(false);
 export const WorkspaceEventStreamProvider =
@@ -27,131 +28,160 @@ export function useWorkspaceEventStreamOpen(): boolean {
 }
 
 /**
- * The interval a workspace read polls at: its own fast cadence until the
- * stream is open, then the slow fallback. `false` stays `false`.
+ * The interval a workspace read polls at: never while the stream is open,
+ * because its events say when to read, and at its own cadence without it.
  */
 export function workspacePollMs(
 	streamOpen: boolean,
-	fastMs: number | false,
+	fallbackMs: number | false,
 ): number | false {
-	if (fastMs === false) return false;
-	return streamOpen ? WORKSPACE_STREAM_FALLBACK_MS : fastMs;
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-	return new Promise((resolve) => {
-		const timer = setTimeout(resolve, ms);
-		signal.addEventListener(
-			"abort",
-			() => {
-				clearTimeout(timer);
-				resolve();
-			},
-			{ once: true },
-		);
-	});
+	return streamOpen ? false : fallbackMs;
 }
 
 /**
- * Follows one workspace's server events: access, proposals, runs and drafts.
- * Each hint refetches the canonical reads; it never carries data. A broken
- * stream reports closed (readers return to their fast polling), retries with
- * backoff, and refetches everything once it reconnects because events may
- * have been missed. A refused stream means access changed, so the access
- * check reruns at once.
+ * Follows one workspace's server events: access, files, proposals, runs and
+ * drafts. Each hint refetches the canonical reads; it never carries data. A
+ * broken stream reports closed (readers return to their own polling), retries
+ * with backoff, and refetches everything once it reconnects because events may
+ * have been missed. A stream the server ends on time resumes from its cursor,
+ * so nothing is missed and nothing is read again. A refused stream means
+ * access changed, so the access check reruns at once. A
+ * hidden tab holds no stream and resumes from its cursor when it is seen again.
  */
-export function useWorkspaceEventStream(workspaceId: string): boolean {
+export function useWorkspaceEventStream(workspaceId: string | null): boolean {
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
 	useEffect(() => {
-		const controller = new AbortController();
-		void followWorkspaceEvents({
-			queryClient,
-			workspaceId,
-			signal: controller.signal,
-			setOpen,
-		});
+		if (workspaceId === null) return;
+		const progress: Progress = { cursor: undefined, gap: false };
+		let controller: AbortController | undefined;
+		let hiddenAt = Date.now();
+		// A browser without HTTP/2, as on a local install, allows six connections
+		// for all tabs together, so a tab nobody sees must not keep one.
+		const sync = () => {
+			if (!document.hidden === Boolean(controller)) return;
+			if (document.hidden) {
+				controller?.abort();
+				controller = undefined;
+				hiddenAt = Date.now();
+				setOpen(false);
+				return;
+			}
+			if (Date.now() - hiddenAt > EVENTS_KEPT_MS) progress.gap = true;
+			controller = new AbortController();
+			void followWorkspaceEvents({
+				queryClient,
+				workspaceId,
+				progress,
+				signal: controller.signal,
+				setOpen,
+			});
+		};
+		sync();
+		document.addEventListener("visibilitychange", sync);
 		return () => {
-			controller.abort();
+			document.removeEventListener("visibilitychange", sync);
+			controller?.abort();
 			setOpen(false);
 		};
 	}, [queryClient, workspaceId]);
 	return open;
 }
 
-function isHeldPollTimeout(error: unknown): boolean {
-	if (!(error instanceof Error)) return false;
-	return (
-		error.name === "AbortError" ||
-		error.name === "TimeoutError" ||
-		/^API request timed out after \d+ms$/.test(error.message) ||
-		(error.cause !== error && isHeldPollTimeout(error.cause))
-	);
+function refreshFiles(queryClient: QueryClient, workspaceId: string) {
+	const input = { workspaceId };
+	for (const queryKey of [
+		osQueryKeys.outputs(),
+		osQuery.osWorkspaces.resources.list.key({ type: "query", input }),
+		osQuery.osWorkspaces.gadgets.list.key({ type: "query", input }),
+		osQuery.osWorkspaces.gadgets.get.key({ type: "query", input }),
+		osQuery.osAppRuntime.client.key({ type: "query", input }),
+	])
+		void queryClient.invalidateQueries({ queryKey });
 }
+
+/**
+ * A refused stream cannot say when access comes back, but the organization's
+ * stream can: an access change also moves the person's unread counts.
+ */
+async function waitForAccess(signal: AbortSignal, delay: number) {
+	const changed = new AbortController();
+	const unsubscribe = subscribeLiveChanges({
+		onNotice: (notice) => {
+			if (notice === "unread") changed.abort();
+		},
+	});
+	try {
+		await waitToReconnect(AbortSignal.any([signal, changed.signal]), delay);
+	} finally {
+		unsubscribe();
+	}
+}
+
+/** Where the stream left off, kept while the tab is hidden. */
+type Progress = {
+	cursor: number | undefined;
+	/** Events may have been missed since the last read. */
+	gap: boolean;
+};
 
 async function followWorkspaceEvents(params: {
 	queryClient: QueryClient;
 	workspaceId: string;
+	progress: Progress;
 	signal: AbortSignal;
 	setOpen: (open: boolean) => void;
 }): Promise<void> {
-	const { queryClient, workspaceId, signal } = params;
-	let cursor: number | undefined;
+	const { queryClient, workspaceId, progress, signal } = params;
 	let retryMs = RETRY_MIN_MS;
-	let consecutiveTimeouts = 0;
-	let gap = false;
-	function refreshFiles() {
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
-		void queryClient.invalidateQueries({
-			queryKey: osQuery.osWorkspaces.resources.list.key({
-				type: "query",
-				input: { workspaceId },
-			}),
-		});
-	}
-	while (!signal.aborted) {
-		try {
-			if (cursor === undefined) {
-				cursor = (
-					await osApi.osCollaborators.events({ workspaceId }, { signal })
-				).cursor;
-				params.setOpen(true);
-				retryMs = RETRY_MIN_MS;
-				if (gap) {
-					reconcileLiveWorkspace(queryClient, { workspaceId });
-					refreshFiles();
-				}
-				gap = false;
-				continue;
-			}
-			const next = await osApi.osCollaborators.events(
-				{ workspaceId, after: cursor, waitMs: WAIT_MS },
-				{ signal },
+	let refused = false;
+	let filesReadAt = -Infinity;
+	let filesTimer: ReturnType<typeof setTimeout> | undefined;
+	signal.addEventListener("abort", () => clearTimeout(filesTimer), {
+		once: true,
+	});
+	const readFiles = () => {
+		filesTimer = undefined;
+		filesReadAt = Date.now();
+		refreshFiles(queryClient, workspaceId);
+	};
+	const apply = (kinds: readonly OsWorkspaceEventKind[]) => {
+		if (kinds.includes("files"))
+			filesTimer ??= setTimeout(
+				readFiles,
+				Math.max(0, filesReadAt + FILES_GAP_MS - Date.now()),
 			);
-			if (signal.aborted) return;
-			cursor = next.cursor;
-			consecutiveTimeouts = 0;
-			if (next.kinds.length > 0) {
-				if (next.kinds.includes("files")) refreshFiles();
-				if (next.kinds.some((kind) => kind !== "files"))
-					reconcileLiveWorkspace(queryClient, { workspaceId });
+		if (kinds.some((kind) => kind !== "files"))
+			reconcileLiveWorkspace(queryClient, { workspaceId });
+	};
+	while (!signal.aborted) {
+		let openedAt: number | undefined;
+		try {
+			for await (const event of readEventStream(
+				(streamSignal) =>
+					osWorkspaceEventStream(
+						{ workspaceId, after: progress.cursor },
+						{ signal: streamSignal },
+					),
+				signal,
+			)) {
+				openedAt ??= Date.now();
+				if (signal.aborted) return;
+				progress.cursor = event.cursor;
+				refused = false;
+				params.setOpen(true);
+				if (progress.gap) {
+					progress.gap = false;
+					apply(["access", "files"]);
+				} else apply(event.kinds);
 			}
 		} catch (error) {
 			if (signal.aborted) return;
-			const accessDenied = isWorkspaceAccessDenied(error);
-			// Replay from the same cursor: an interrupted hold does not lose events.
-			if (cursor !== undefined && !accessDenied && isHeldPollTimeout(error)) {
-				consecutiveTimeouts += 1;
-				if (consecutiveTimeouts < HELD_POLL_TIMEOUT_LIMIT) {
-					await sleep(RETRY_MIN_MS, signal);
-					continue;
-				}
-			}
 			params.setOpen(false);
-			gap = true;
-			cursor = undefined;
-			consecutiveTimeouts = 0;
-			if (accessDenied) {
+			progress.gap = true;
+			progress.cursor = undefined;
+			if (isWorkspaceAccessDenied(error) && !refused) {
+				refused = true;
 				void queryClient.invalidateQueries({
 					queryKey: osQuery.osCollaborators.access.key({
 						type: "query",
@@ -159,8 +189,12 @@ async function followWorkspaceEvents(params: {
 					}),
 				});
 			}
-			await sleep(retryMs, signal);
-			retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
 		}
+		if (openedAt && Date.now() - openedAt >= SETTLED_STREAM_MS)
+			retryMs = RETRY_MIN_MS;
+		await (refused
+			? waitForAccess(signal, retryMs)
+			: waitToReconnect(signal, retryMs));
+		retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
 	}
 }

@@ -86,8 +86,6 @@ export function workspaceToasts(
 
 /** How long a question keeps waiting for its reply notice. */
 const ASK_KEPT_MS = 12 * 60 * 60_000;
-/** How long after a question the reply is looked for more often. */
-const ASK_FRESH_MS = 10 * 60_000;
 const SHOWN_LIMIT = 200;
 const ASKED_LIMIT = 50;
 const STORAGE_KEY = "tedix:workspace-toasts";
@@ -190,18 +188,4 @@ export function showConversationOnScreen(
 /** The conversation in front of the person, or null when the tab is hidden. */
 export function conversationOnScreen(): ConversationOnScreen | null {
 	return document.visibilityState === "visible" ? onScreen : null;
-}
-
-/**
- * True while the person recently asked something in a conversation they are
- * no longer looking at, so the reply is worth checking for more often.
- */
-export function waitingForReplyElsewhere(now = Date.now()): boolean {
-	const viewing = conversationOnScreen();
-	const viewed = viewing
-		? conversationKey(viewing.workspaceId, viewing.conversationId)
-		: null;
-	return Object.entries(recall().asked).some(
-		([key, at]) => key !== viewed && now - at < ASK_FRESH_MS,
-	);
 }

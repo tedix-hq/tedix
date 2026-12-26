@@ -8,6 +8,7 @@
  */
 
 import { and, asc, desc, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
+import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import {
 	userConfigs,
@@ -160,6 +161,7 @@ export async function saveWorkspaceReadMarker(
 	marker: WorkspaceReadMarker,
 ): Promise<void> {
 	await buildSaveWorkspaceReadMarkerStatement(db, scope, workspaceId, marker);
+	announceUnreadChange(scope.organizationId, { userId: scope.userId });
 }
 
 export async function saveWorkspaceReadMarkers(
@@ -175,6 +177,28 @@ export async function saveWorkspaceReadMarkers(
 			),
 		),
 	);
+	announceUnreadChange(scope.organizationId, { userId: scope.userId });
+}
+
+/** Whether the person has ever opened one of these workspaces, so it can hold something unread for them. */
+export async function hasWorkspaceReadMarker(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+	workspaceIds: readonly string[],
+): Promise<boolean> {
+	if (!workspaceIds.length) return false;
+	const rows = await db
+		.select({ key: userConfigs.key })
+		.from(userConfigs)
+		.where(
+			and(
+				eq(userConfigs.userId, scope.userId),
+				eq(userConfigs.namespace, markerNamespace(scope.organizationId)),
+				sql`${userConfigs.key} = ANY(${pgTextArray(workspaceIds)}::text[])`,
+			),
+		)
+		.limit(1);
+	return rows.length > 0;
 }
 
 /** The newest feed sequence number of each workspace that has one. */

@@ -2,6 +2,7 @@ import { osGadgetHasWorkNavigation } from "./gadget-navigation";
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import {
@@ -264,4 +265,5 @@ export async function installWorkspaceApp(
 				]
 			: []),
 	]);
+	await announceOsWorkspaceChange(db, params.gadget.workspaceId, "files");
 }

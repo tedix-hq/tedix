@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
@@ -42,7 +43,7 @@ export function WorkspaceChatBriefActivity({
 			input: { workspaceId, kinds: ["output"], limit: PREVIEW_LIMIT },
 		}),
 		staleTime: 15_000,
-		refetchInterval: 15_000,
+		meta: LIVE_QUERY_META,
 	});
 	const recent = conversations
 		.filter((row) => !row.archivedAt)

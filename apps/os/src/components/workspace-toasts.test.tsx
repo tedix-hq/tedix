@@ -24,13 +24,11 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
 	useRouter: () => ({ history: { push: vi.fn() } }),
-	useRouterState: () => "/",
 }));
 vi.mock("@/components/kumo/toast", () => ({
 	osToastManager: { add: state.addToast, close: vi.fn() },
 }));
 vi.mock("@/lib/workspace-unread", () => ({
-	UNREAD_RECHECK_MS: 60_000,
 	unreadListQueryOptions: () => ({}),
 	unreadSummaryQueryOptions: () => ({}),
 }));

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { osQuery } from "@/lib/os-query-options";
 import { goalListQueryOptions } from "@/lib/query-options/work";
 import { absoluteTime } from "@/lib/time";
+import { useWorkChangeTime } from "@/lib/use-work-change-time";
 import { insightWindow } from "@/lib/work-insight-window";
 import type { WorkHomeSearch } from "@/lib/work-home-search";
 import { WorkViewControls } from "./work-view-controls";
@@ -116,13 +117,7 @@ export function WorkInsights({
 	search: WorkHomeSearch;
 	navigate: (s: WorkHomeSearch) => void;
 }) {
-	const [now, setNow] = useState(Date.now);
-	useEffect(() => {
-		const timer = setInterval(() => {
-			if (!document.hidden) setNow(Date.now());
-		}, 60000);
-		return () => clearInterval(timer);
-	}, []);
+	const now = useWorkChangeTime(60_000);
 	const { key, followed, follow } = useInsightDevice();
 	const [visit, setVisit] = useState<{ key: string; at: number }>();
 	useEffect(() => {
@@ -150,7 +145,7 @@ export function WorkInsights({
 		? (search.metric as keyof typeof metrics)
 		: undefined;
 	const insights = range ? { ...range, actorId: search.actor } : undefined;
-	// A clock tick only moves the time range, so the last report stays on screen
+	// A Work change only moves the time range, so the last report stays on screen
 	// while the next one loads. A different view never shows another view's counts.
 	const view = JSON.stringify([
 		search.period,

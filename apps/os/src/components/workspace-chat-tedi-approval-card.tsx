@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { ShieldCheck } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -35,6 +36,7 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 			input: { id: request.approvalId },
 		}),
 		enabled: isGmailDraft,
+		meta: LIVE_QUERY_META,
 		refetchOnMount: "always",
 		refetchOnWindowFocus: "always",
 		refetchInterval: (query) => {
@@ -42,8 +44,6 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 			const execution = approval?.payload.execution;
 			const status = isRecord(execution) ? execution.status : undefined;
 			if (query.state.status === "error" || !approval) return false;
-			if (approval.status === "pending")
-				return Date.parse(approval.expiresAt) > Date.now() ? 15_000 : false;
 			return approval.status === "approved" &&
 				!approval.review.timeout.expired &&
 				(status === undefined || status === "queued" || status === "running")

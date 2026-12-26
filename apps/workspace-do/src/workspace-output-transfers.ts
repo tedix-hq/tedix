@@ -5,6 +5,7 @@ import {
 	type OutputQueryResult,
 	type OutputTransferResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import { announceOsWorkspaceChange } from "@tedix/db/queries/os-workspace-events";
 import { repointDocumentTransferIndex } from "@tedix/db/queries/workspace-feed/document-transfer";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
@@ -162,6 +163,12 @@ export function createWorkspaceOutputTransfers(host: Host) {
 				);
 			}
 			await documentTransfers.removeDocumentTransfer(pending.scope, transfer);
+			// The destination's file list heard of it through its feed entry.
+			await announceOsWorkspaceChange(
+				coreQueryDb(host.env),
+				pending.scope.workspaceId,
+				"files",
+			);
 			const transfers = outputTransfers();
 			delete transfers[outputId];
 			writePendingOutputTransfers(host.store, transfers);

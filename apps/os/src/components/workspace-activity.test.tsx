@@ -33,7 +33,7 @@ vi.mock("@/lib/api", () => ({
 	osSupervisorStream: async () => server.stream(),
 	osApi: {
 		osWorkspaces: {
-			workspaces: { activity },
+			workspaces: { activity, readBrief: async () => ({}) },
 			outputs: { list: async () => ({ items: [] }) },
 			inspections: { history: async () => ({ items: [] }) },
 		},

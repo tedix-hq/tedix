@@ -49,10 +49,8 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
 		enabled: canManageBilling,
-		// Every open tab polls this; at one minute it was ~46 billing reads a
-		// minute on 21 Nov 2026. The balance shown here moves slowly.
+		// Only the open menu shows this, so opening it reads again, not a timer.
 		staleTime: 300_000,
-		refetchInterval: canManageBilling ? 300_000 : false,
 	});
 	const balance = canManageBilling ? overview.data : undefined;
 	const usage = balance ? allowanceUsage(balance.credits) : null;
@@ -79,7 +77,12 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	return (
 		<SidebarMenu aria-label="Account" className="w-full">
 			<SidebarMenuItem className="relative flex flex-col gap-1">
-				<DropdownMenu>
+				<DropdownMenu
+					onOpenChange={(open) => {
+						if (open && canManageBilling && overview.isStale)
+							void overview.refetch();
+					}}
+				>
 					<DropdownMenuTrigger
 						render={
 							<SidebarMenuButton

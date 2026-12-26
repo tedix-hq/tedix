@@ -1,5 +1,6 @@
 import { implement } from "@orpc/server";
 import { osCollaboratorsContract } from "@tedix/api-contract/contracts/os-collaborators";
+import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { searchOrganizationPeople } from "@tedix/db/queries/os-collaborators/people";
 import { dismissOsSharedWorkspace } from "@tedix/db/queries/os-collaborators/shared-workspaces";
@@ -9,7 +10,10 @@ import {
 } from "@tedix/db/queries/os-workspace-events";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { sleep } from "@tedix/worker-kit/sleep";
-import { subscribeToChangeSignal } from "../../services/work-change-signal";
+import {
+	subscribeToChangeSignal,
+	type WorkChangeSubscription,
+} from "../../services/work-change-signal";
 
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
@@ -152,6 +156,94 @@ const events = collaborator.events
 			}
 		} finally {
 			subscription?.close();
+		}
+	});
+
+/** How often an open stream sends a sign of life and rechecks a quiet workspace. */
+const STREAM_HEARTBEAT_MS = 25_000;
+/** A screen resumes from its cursor when a stream ends, so none has to stay forever. */
+const STREAM_LIFETIME_MS = 60 * 60_000;
+
+/**
+ * The same hints as `events`, pushed over one open response. The first item
+ * says the stream is live. Each heartbeat also rechecks access and reads for
+ * hints whose signal was lost, so the screen itself never has to ask.
+ */
+const watchEvents = collaborator.watchEvents
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires a signed-in human and rechecks their workspace permission graph on every wake and heartbeat, so revoked access ends the stream.",
+			},
+			"apps:read",
+		),
+	)
+	.handler(async function* ({ input, context, signal }) {
+		if (context.authType !== "user")
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Live updates are for signed-in people",
+			);
+		const { workspaceId } = input;
+		const expiresAt = context.user?.exp;
+		let subscription: WorkChangeSubscription | null = null;
+		// The request's store closes after response headers, and this body runs
+		// once the response is read, so every read here uses the stream's own.
+		const store = await createCoreStore(context.env);
+		try {
+			const access = await requireWorkspaceCollaboratorAccess(
+				{ ...context, db: store.db },
+				workspaceId,
+				"metadata.read",
+			);
+			// External collaborators read the owner's hints, not their own org's.
+			const scope = {
+				organizationId: access.workspace.organizationId,
+				workspaceId,
+			};
+			let { role } = access;
+			subscription = await subscribeToChangeSignal(context.env, {
+				workspaceId,
+			});
+			let cursor =
+				input.after ?? (await getLatestOsWorkspaceEventCursor(store.db, scope));
+			yield { cursor, kinds: [] };
+			const deadline = Date.now() + STREAM_LIFETIME_MS;
+			while (Date.now() < deadline) {
+				if (expiresAt && expiresAt * 1000 <= Date.now()) return;
+				const found = await listOsWorkspaceEventsAfter(store.db, {
+					...scope,
+					after: cursor,
+					limit: EVENT_PAGE_LIMIT,
+				});
+				const current = await readWorkspaceSessionRole(
+					store.db,
+					workspaceId,
+					access.callerId,
+				);
+				if (!operationAllowed(current, "metadata.read"))
+					throw createError(
+						ErrorCodes.FORBIDDEN,
+						"You don't have access to this workspace",
+					);
+				const kinds = new Set(found.map((event) => event.kind));
+				// Leaving an organization changes a role without a workspace event.
+				if (current !== role) kinds.add("access");
+				role = current;
+				cursor = found.at(-1)?.cursor ?? cursor;
+				if (kinds.size) yield { cursor, kinds: [...kinds] };
+				if (found.length === EVENT_PAGE_LIMIT) continue;
+				let wake: "changed" | "closed" | "timeout" = "timeout";
+				if (subscription)
+					wake = await subscription.next(STREAM_HEARTBEAT_MS, signal);
+				else await sleep(EVENT_RECHECK_MS, signal);
+				if (wake === "closed") return;
+				if (wake === "timeout") yield { cursor, kinds: [] };
+			}
+		} finally {
+			subscription?.close();
+			await store.close();
 		}
 	});
 
@@ -356,6 +448,7 @@ const dismissShared = collaborator.dismissShared
 export const osCollaboratorsContractRouter = os.router({
 	access,
 	events,
+	watchEvents,
 	open,
 	presence,
 	list,

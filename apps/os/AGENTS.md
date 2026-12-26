@@ -88,6 +88,16 @@ A read updates this way only if its writer announces: Work Item records do
 already, and other writers call `announceCommittedSupervisorChange` from
 `@tedix/db/core-store/work-change` after their write commits.
 
+Unread counts use the same stream: writers call `announceUnreadChange`, and the
+server sends the notice only to people it concerns.
+
+An open workspace also follows its own event stream
+(`src/lib/workspace-event-stream.ts`) for access, files, proposals, runs and
+drafts. Writers call `announceOsWorkspaceChange`. Give such a read
+`refetchInterval: workspacePollMs(streamOpen, fallbackMs)`, so it polls only
+while the stream is down. An idle tab should make no periodic reads: renew
+signed links and sessions when they are used, not on a timer.
+
 ## The Cap'n Web lane must terminate in the stateless Worker
 
 `/capn` is the default browser transport for OS Chat. It is mounted from

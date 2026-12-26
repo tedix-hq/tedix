@@ -507,6 +507,7 @@ export const LIVE_CHANGE_TOPICS = [
 	"sessions",
 	"runs",
 	"revisions",
+	"unread",
 ] as const;
 export type LiveChangeTopic = (typeof LIVE_CHANGE_TOPICS)[number];
 
@@ -514,7 +515,8 @@ export type LiveChangeTopic = (typeof LIVE_CHANGE_TOPICS)[number];
  * One notice on the live change stream. It names what changed and carries no
  * data: the screen reads again through that read's own access check.
  * "connected" means the subscription is open, so reads made from now on
- * cannot miss a change. "changed" is a Work change.
+ * cannot miss a change. "changed" is a Work change. "unread" goes only to
+ * people whose own unread counts or recent chats may have moved.
  */
 export const LiveChangeNoticeSchema = z.enum([
 	"connected",

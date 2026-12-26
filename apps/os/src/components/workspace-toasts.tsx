@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { osToastManager } from "@/components/kumo/toast";
 import { unreadItemHref } from "@/components/unread-item-href";
@@ -9,21 +9,18 @@ import {
 	conversationOnScreen,
 	rememberHandled,
 	shownEvents,
-	waitingForReplyElsewhere,
 	type WorkspaceToast,
 	workspaceToasts,
 } from "@/lib/workspace-toasts";
 import {
-	UNREAD_RECHECK_MS,
 	unreadListQueryOptions,
 	unreadSummaryQueryOptions,
 } from "@/lib/workspace-unread";
 
-/** How often to look for a reply the person asked for a few minutes ago. */
-const REPLY_RECHECK_MS = 10_000;
 const TOAST_MS = 10_000;
 /** First wait before reading the unread list again after a failed read. */
 const LIST_RETRY_MS = 5_000;
+const LIST_RETRY_MAX_MS = 60_000;
 
 /** Show one notice with a button that opens the conversation it is about. */
 export function showWorkspaceToast(
@@ -63,14 +60,7 @@ export function showWorkspaceToast(
 export function WorkspaceToasts() {
 	const router = useRouter();
 	const queryClient = useQueryClient();
-	// Re-render on navigation: leaving a conversation with a question open
-	// switches the counts to the shorter recheck below.
-	useRouterState({ select: (state) => state.location.href });
-	const summary = useQuery({
-		...unreadSummaryQueryOptions(),
-		refetchInterval: () =>
-			waitingForReplyElsewhere() ? REPLY_RECHECK_MS : UNREAD_RECHECK_MS,
-	});
+	const summary = useQuery(unreadSummaryQueryOptions());
 	const chatCounts = summary.data
 		? summary.data.workspaces
 				.filter((entry) => entry.chat > 0)
@@ -113,7 +103,7 @@ export function WorkspaceToasts() {
 					if (stale) return;
 					retry = setTimeout(
 						() => read(attempt + 1),
-						Math.min(LIST_RETRY_MS * 2 ** attempt, UNREAD_RECHECK_MS),
+						Math.min(LIST_RETRY_MS * 2 ** attempt, LIST_RETRY_MAX_MS),
 					);
 				});
 		};

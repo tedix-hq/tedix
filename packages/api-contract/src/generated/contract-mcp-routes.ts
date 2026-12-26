@@ -1470,6 +1470,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "events_os_collaborators",
 		scope: "mcp:apps.read",
 	},
+	"osCollaborators/watchEvents": { hidden: true },
 	"osCollaborators/open": { scope: "mcp:apps.read" },
 	"osCollaborators/presence": {
 		tool: "authorize_workspace_presence",

@@ -31,6 +31,7 @@ import {
 	activeWorkspacesQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/query-options/workspaces";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -76,6 +77,7 @@ function useRecentItems() {
 	const chats = useQuery(
 		osQuery.workspaceUnread.recentChats.queryOptions({
 			input: { limit: PER_KIND_LIMIT },
+			meta: LIVE_QUERY_META,
 		}),
 	);
 	const files = useQuery(activeOutputLibraryQueryOptions());

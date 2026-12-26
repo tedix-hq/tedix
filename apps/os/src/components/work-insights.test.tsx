@@ -8,7 +8,16 @@ import { WorkInsights } from "./work-insights";
 
 const { listActivity } = vi.hoisted(() => ({ listActivity: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const live = vi.hoisted(() => ({ notice: (_notice: string) => {} }));
+vi.mock("@/lib/live-changes", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/live-changes")>()),
+	subscribeLiveChanges: (listener: { onNotice: (notice: string) => void }) => {
+		live.notice = listener.onNotice;
+		return () => {};
+	},
+}));
 vi.mock("@/lib/api", () => ({
+	OS_USES_FIXTURES: false,
 	osApi: {
 		workItems: { listActivity },
 		projects: { getPortfolio: async () => ({ data: [] }) },
@@ -88,7 +97,7 @@ it("applies a typed date when the field is left, not at each partial value", asy
 	);
 });
 
-it("keeps the report and its opened evidence while a clock tick reloads it", async () => {
+it("reads only after Work changes and keeps the report and its opened evidence meanwhile", async () => {
 	listActivity.mockReset().mockResolvedValue(report(1));
 	await withInsights({ period: "24h" }, async (container) => {
 		const details = container.querySelector("details")!;
@@ -97,7 +106,11 @@ it("keeps the report and its opened evidence while a clock tick reloads it", asy
 			() =>
 				new Promise((resolve) => setTimeout(() => resolve(report(2)), 5000)),
 		);
-		await act(async () => vi.advanceTimersByTimeAsync(61_000));
+		const reads = listActivity.mock.calls.length;
+		await act(async () => vi.advanceTimersByTimeAsync(600_000));
+		expect(listActivity).toHaveBeenCalledTimes(reads);
+		live.notice("changed");
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 		expect(container.textContent).toContain("One task closed.");
 		await act(async () => vi.advanceTimersByTimeAsync(6000));
 		expect(container.textContent).toContain("2 tasks closed.");

@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
@@ -124,7 +125,7 @@ export function useCalendarCoordinatorData({
 		}),
 		enabled: Boolean(configuration),
 		retry: false,
-		refetchInterval: configuration ? 15000 : false,
+		meta: LIVE_QUERY_META,
 	});
 	const tools = skill
 		? declaredCalendarTools(skill.files?.["SKILL.md"] ?? skill.content)

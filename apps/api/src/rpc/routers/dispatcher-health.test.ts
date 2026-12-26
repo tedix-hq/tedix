@@ -429,6 +429,7 @@ describe("dispatcher health router", () => {
 			env,
 			db: requestDb,
 			user: signedIn,
+			userId: "user-1",
 			organizationMembership: {
 				organizationId: "org-1",
 				subject: "user-1",
@@ -465,6 +466,26 @@ describe("dispatcher health router", () => {
 			const second = primary.next();
 			await vi.advanceTimersByTimeAsync(1_000);
 			expect((await second).value).toBe("changed");
+			// Unread counts are personal: only the named person hears about them.
+			announceCoreChanges(
+				env,
+				[
+					{ unreadOrgId: "org-1", userId: "someone-else" },
+					{ supervisorOrgId: "org-1", topic: "runs" },
+				],
+				() => {},
+			);
+			const othersReading = primary.next();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect((await othersReading).value).toBe("runs");
+			announceCoreChanges(
+				env,
+				[{ unreadOrgId: "org-1", userId: "user-1" }],
+				() => {},
+			);
+			const ownReading = primary.next();
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect((await ownReading).value).toBe("unread");
 			await vi.advanceTimersByTimeAsync(25_000);
 			expect(await otherNext).toBe("heartbeat");
 			// A member deactivated while the stream is open gets no further notice.

@@ -9,6 +9,7 @@ import type {
 	WorkspaceUnreadAnchor,
 	WorkspaceUnreadState,
 } from "@tedix/api-contract/schemas/workspace-unread";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
 import { showConversationOnScreen } from "@/lib/workspace-toasts";
@@ -17,27 +18,25 @@ import { showConversationOnScreen } from "@/lib/workspace-toasts";
  * What is new for the signed-in person: chat messages, agent results and file
  * changes by others, per workspace.
  *
- * Counts arrive live for the workspace on screen (its room and its chat
- * connection tell this tab when to look again). Everything else is checked
- * when the person comes back to the tab and on a slow timer while it is
- * visible, never in a hidden tab.
+ * The server says when any of it may have changed (the "unread" notice in
+ * `live-changes.ts`), after a reconnect everything is read again, and coming
+ * back to the tab reads it too. The workspace on screen also has its room and
+ * its chat connection. Nothing here runs on a timer.
  */
 
-/** How often a visible tab re-reads counts for workspaces it has no live connection to. */
-export const UNREAD_RECHECK_MS = 60_000;
 /** The activity feed trails a write by a moment; wait before re-reading. */
 const UNREAD_REFRESH_DELAY_MS = 1_200;
 
 export const unreadSummaryQueryOptions = () => ({
 	...osQuery.workspaceUnread.summary.queryOptions({ input: {} }),
+	meta: LIVE_QUERY_META,
 	staleTime: 15_000,
-	refetchInterval: UNREAD_RECHECK_MS,
-	refetchIntervalInBackground: false,
 	refetchOnWindowFocus: true,
 });
 
 export const workspaceUnreadQueryOptions = (workspaceId: string) => ({
 	...osQuery.workspaceUnread.workspace.queryOptions({ input: { workspaceId } }),
+	meta: LIVE_QUERY_META,
 	staleTime: 15_000,
 	refetchOnWindowFocus: true,
 });

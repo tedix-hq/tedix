@@ -14,6 +14,7 @@ import {
 	savePushConfig,
 	savePushVisibility,
 } from "@tedix/db/queries/web-push";
+import { announceUnreadChange } from "@tedix/db/core-store/work-change";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
@@ -143,6 +144,8 @@ export const webPushRouter = webPushOs.router({
 			),
 		};
 		await savePushConfig(context.db, scope, "preferences", preferences);
+		// A muted workspace leaves the unread counts.
+		announceUnreadChange(scope.organizationId, { userId: scope.userId });
 		return preferences;
 	}),
 	sendTest: os.sendTest.handler(async ({ context }) => {

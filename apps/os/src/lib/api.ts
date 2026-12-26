@@ -92,11 +92,13 @@ export const osApi: RouterContractClient<ApiContract> =
 	});
 
 /** Keep cancellation attached after the server sends the stream headers. */
-export const osSupervisorStream = getApiClient<ApiContract>(OS_API_URL, {
+const osStreamApi = getApiClient<ApiContract>(OS_API_URL, {
 	credentials: "include",
 	bookmarkSession: osBookmarkSession,
 	getHeaders: osProductHeaders,
-}).dispatcherHealth.watchSupervisor;
+});
+export const osSupervisorStream = osStreamApi.dispatcherHealth.watchSupervisor;
+export const osWorkspaceEventStream = osStreamApi.osCollaborators.watchEvents;
 
 // oRPC unwraps Function.prototype.call on recursive clients. Pin this leaf
 // explicitly so the app call targets the procedure, not its parent namespace.

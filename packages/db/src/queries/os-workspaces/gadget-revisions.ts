@@ -7,6 +7,7 @@ import {
 	osGadgets,
 } from "../../schema-pg/core";
 import type { OsGadgetRevisionRow } from "../../schema/os-gadgets";
+import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { osGadgetCodeSha256 } from "./gadget-code";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
@@ -190,7 +191,7 @@ export async function createOsGadgetRevision(
 		.select()
 		.from(inserted);
 	const lockQuery = db
-		.select({ id: osGadgets.id })
+		.select({ id: osGadgets.id, workspaceId: osGadgets.workspaceId })
 		.from(osGadgets)
 		.where(
 			and(
@@ -204,9 +205,12 @@ export async function createOsGadgetRevision(
 			for(strength: "update"): typeof lockQuery;
 		}
 	).for("update");
-	const [, revisionRows] = await db.batch([lock, write]);
+	const [lockedRows, revisionRows] = await db.batch([lock, write]);
 	const revision = revisionRows[0];
-	if (revision) return { ok: true, revision };
+	if (revision) {
+		await announceOsWorkspaceChange(db, lockedRows[0]?.workspaceId, "files");
+		return { ok: true, revision };
+	}
 	const gadget = await getOsGadget(db, params);
 	return {
 		ok: false,

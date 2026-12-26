@@ -22,7 +22,14 @@ export interface WorkItemChange {
 export type CoreChange =
 	| WorkItemChange
 	| { workspaceId: string }
-	| { supervisorOrgId: string; topic?: LiveChangeTopic };
+	| { supervisorOrgId: string; topic?: LiveChangeTopic }
+	| ({ unreadOrgId: string } & UnreadAudience);
+
+/**
+ * Whose unread counts may have moved: everyone who has opened a workspace, or
+ * one person on all their screens.
+ */
+export type UnreadAudience = { inWorkspaceId: string } | { userId: string };
 
 type CoreChangeSink = (changes: CoreChange[]) => void;
 
@@ -73,6 +80,14 @@ export function announceCommittedSupervisorChange(
 	topic?: LiveChangeTopic,
 ): void {
 	deliver([{ supervisorOrgId: orgId, ...(topic ? { topic } : {}) }]);
+}
+
+/** A workspace got something new, or a person read something or chose what to follow. */
+export function announceUnreadChange(
+	orgId: string,
+	audience: UnreadAudience,
+): void {
+	deliver([{ unreadOrgId: orgId, ...audience }]);
 }
 
 /**

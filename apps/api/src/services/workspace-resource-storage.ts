@@ -22,13 +22,8 @@ async function objectQuery(
 		query,
 	});
 	if (write && row) await resources.projectOsWorkspaceResource(db, row);
-	if (
-		(query.operation === "remove" || query.operation === "restore") &&
-		row?.providerId === "tedix" &&
-		row.resourceType === "file"
-	) {
+	if (write && row)
 		await announceOsWorkspaceChange(db, row.workspaceId, "files");
-	}
 	return row;
 }
 

@@ -21,6 +21,9 @@ import {
 const SSE_STREAM_PATH =
 	/^\/api\/kernel\/runtime\/conversations\/[^/]+\/events\/stream(?:\?|$)/;
 
+const WORKSPACE_EVENTS_PATH =
+	/^\/api\/rpc\/osCollaborators\/watchEvents(?:\?|$)/;
+
 const LOCAL_WIDGET_HTML = `<!doctype html>
 <html lang="en">
 	<head>
@@ -111,6 +114,23 @@ async function serveLocalApi(
 		});
 		res.write("retry: 60000\n\n");
 		res.end();
+		return;
+	}
+
+	if (WORKSPACE_EVENTS_PATH.test(url)) {
+		// Nothing changes behind the fixtures; the open stream keeps the screen
+		// from polling, as it does against the real API.
+		res.writeHead(200, {
+			"content-type": "text/event-stream",
+			"cache-control": "no-cache",
+		});
+		const send = () =>
+			res.write(
+				`event: message\ndata: ${JSON.stringify({ json: { cursor: 0, kinds: [] } })}\n\n`,
+			);
+		send();
+		const timer = setInterval(send, 25_000);
+		res.on("close", () => clearInterval(timer));
 		return;
 	}
 

@@ -134,6 +134,8 @@ function workspacePrefixQueryKeys(workspaceId: string): QueryKey[] {
 		osQuery.osCollaborators.access.key({ type: "query", input }),
 		workspaceCollaboratorsQueryOptions(workspaceId).queryKey,
 		osQuery.osWorkspaces.collaboration.list.key({ type: "query", input }),
+		// One proposal is read by its own id, without its workspace.
+		osQuery.osWorkspaces.collaboration.get.key(),
 		osQuery.osWorkspaces.executions.list.key({ type: "query", input }),
 	];
 }

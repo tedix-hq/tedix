@@ -28,6 +28,11 @@ import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
+import {
+	useWorkspaceEventStream,
+	useWorkspaceEventStreamOpen,
+	workspacePollMs,
+} from "@/lib/workspace-event-stream";
 import { useWorkspacePresence } from "@/lib/workspace-presence";
 
 type Opened = Awaited<ReturnType<typeof osApi.osCollaborators.open>>;
@@ -39,6 +44,8 @@ type PageState =
 	| { status: "denied" }
 	| { status: "archived"; workspace: ArchivedWorkspace }
 	| { status: "missing" };
+
+const SESSION_MARGIN_MS = 10_000;
 
 type ArchivedWorkspace = { id: string; name: string; updatedAt: string };
 
@@ -69,10 +76,10 @@ function SharedRuntimeApp({
 		osQuery.osAppRuntime.client.queryOptions({
 			input: scope,
 			staleTime: 0,
-			refetchInterval: 240_000,
 		}),
 	);
 	const data = client.data;
+	const { refetch } = client;
 	const callServer = useMemo(
 		() =>
 			data
@@ -103,19 +110,27 @@ function SharedRuntimeApp({
 					readOutput: async () => {
 						throw new Error("Use a granted app slot");
 					},
-					readSlot: (slot) =>
-						osApi.osAppRuntime.readOutput({
+					readSlot: async (slot) => {
+						// The signed session is renewed when the app needs it, so an
+						// idle app sends nothing.
+						const expired =
+							data.expiresAt * 1000 <= Date.now() + SESSION_MARGIN_MS;
+						const current = expired
+							? (await refetch({ throwOnError: true })).data
+							: data;
+						return osApi.osAppRuntime.readOutput({
 							...scope,
-							session: data.session,
+							session: (current ?? data).session,
 							slot,
-						}),
+						});
+					},
 					callServer,
 				},
 				method,
 				args,
 			);
 		},
-		[data, workspaceId, app.id, app.name, scope, callServer],
+		[data, workspaceId, app.id, app.name, scope, callServer, refetch],
 	);
 	const html = useMemo(
 		() =>
@@ -311,12 +326,17 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 		location: { surface: "canvas", selectionLabel: "Apps" },
 		enabled: state.status === "ready",
 	});
+	// Inside a workspace route the surrounding access check holds the stream.
+	const inheritedStream = useWorkspaceEventStreamOpen();
+	const ownStream = useWorkspaceEventStream(
+		state.status === "ready" && !inheritedStream ? workspaceId : null,
+	);
 	const access = useQuery(
 		osQuery.osCollaborators.access.queryOptions({
 			input: { workspaceId },
 			enabled: state.status === "ready",
 			staleTime: 0,
-			refetchInterval: 3_000,
+			refetchInterval: workspacePollMs(inheritedStream || ownStream, 3_000),
 			retry: false,
 		}),
 	);

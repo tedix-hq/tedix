@@ -4,6 +4,7 @@ import {
 	recentWorkspaceChatRows,
 	tediChatListRows,
 } from "@/lib/chat-tedi-conversations";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 
@@ -27,7 +28,7 @@ export function useChatListRows(
 	// Chats the person took part in inside their other workspaces.
 	const recentWorkspaceChats = useQuery({
 		...osQuery.workspaceUnread.recentChats.queryOptions({ input: {} }),
-		refetchInterval: 30_000,
+		meta: LIVE_QUERY_META,
 	});
 	const listRows = useMemo(
 		() => [

@@ -9,6 +9,7 @@ import type {
 	OsGadgetRow,
 } from "../../schema/os-gadgets";
 import type { OsWorkspaceRow } from "../../schema/os-workspaces";
+import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { buildBlueprintUpgradeGadgetStatements } from "./upgrade-gadgets";
 
 /**
@@ -164,6 +165,7 @@ export async function applyOsBlueprintUpgrade(
 		const rows = results[syncOffsets[index] as number] as OsGadgetRevisionRow[];
 		if (rows[0]) appendedRevisions.push(rows[0]);
 	});
+	await announceOsWorkspaceChange(db, workspace.id, "files");
 	return { ok: true, workspace, addedGadgets, appendedRevisions };
 }
 

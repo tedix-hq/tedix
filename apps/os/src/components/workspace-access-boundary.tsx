@@ -23,9 +23,9 @@ import { osQuery } from "@/lib/os-query-options";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { CanvasPending } from "@/routes/-pending";
 import {
-	WORKSPACE_STREAM_FALLBACK_MS,
 	WorkspaceEventStreamProvider,
 	useWorkspaceEventStream,
+	workspacePollMs,
 } from "@/lib/workspace-event-stream";
 
 const SharedWorkspacePage = lazy(async () => ({
@@ -35,11 +35,10 @@ const SharedWorkspacePage = lazy(async () => ({
 
 /**
  * A permission change must close the editors within a few seconds. While the
- * workspace event stream is open, the stream refetches the check the moment
- * access changes, and a refused stream rechecks at once, so the interval is
- * only a slow fallback (`WORKSPACE_STREAM_FALLBACK_MS`). Without the stream the
- * check stays frequent. It also runs on focus and when the browser comes back
- * online.
+ * workspace event stream is open, the server watches access on it: the stream
+ * refetches the check the moment access changes, and a refused stream rechecks
+ * at once, so nothing polls. Without the stream the check stays frequent. It
+ * also runs on focus and when the browser comes back online.
  */
 export const WORKSPACE_ACCESS_CHECK_MS = 3_000;
 
@@ -59,15 +58,17 @@ export function WorkspaceAccessBoundary({
 	// Workspace for it only after the gateway allowed the agent to read it, and
 	// it answers only the agent's own reads, so the Workspace opens read-only.
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
-	const streamOpen = useWorkspaceEventStream(workspaceId);
+	const streamOpen = useWorkspaceEventStream(agent ? null : workspaceId);
 	const access = useQuery(
 		osQuery.osCollaborators.access.queryOptions({
 			enabled: !agent,
 			input: { workspaceId },
 			staleTime: 0,
-			refetchInterval: streamOpen
-				? WORKSPACE_STREAM_FALLBACK_MS
-				: WORKSPACE_ACCESS_CHECK_MS,
+			// Once refused, the stream's own retries notice restored access.
+			refetchInterval: (query) =>
+				isWorkspaceAccessDenied(query.state.error)
+					? false
+					: workspacePollMs(streamOpen, WORKSPACE_ACCESS_CHECK_MS),
 			refetchOnWindowFocus: true,
 			refetchOnReconnect: true,
 			retry: (failures, error) =>
@@ -113,7 +114,9 @@ export function WorkspaceAccessBoundary({
 	if (denied || (!verified && refusedWorkspace.current === workspaceId))
 		return (
 			<Suspense fallback={<CanvasPending embedded />}>
-				<SharedWorkspacePage workspaceId={workspaceId} />
+				<WorkspaceEventStreamProvider value={streamOpen}>
+					<SharedWorkspacePage workspaceId={workspaceId} />
+				</WorkspaceEventStreamProvider>
 			</Suspense>
 		);
 	if (!verified && retainedWorkspace.current !== workspaceId) {

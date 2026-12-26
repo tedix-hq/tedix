@@ -1,3 +1,4 @@
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { dateTimeParts, formatDateTime } from "@/lib/time";
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import { LearnedToday } from "@/components/learned-today";
@@ -71,7 +72,8 @@ export function TodayPost({
 	} | null>(null);
 	const output = useQuery({
 		...options,
-		refetchInterval: awaiting ? 10_000 : 60_000,
+		meta: LIVE_QUERY_META,
+		refetchInterval: awaiting ? 10_000 : false,
 	});
 	// The same queue read as the Work bar and the sidebar badge, so all three agree.
 	const { apps } = useWorkApps();

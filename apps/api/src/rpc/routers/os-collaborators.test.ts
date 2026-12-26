@@ -24,6 +24,7 @@ import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
 import { announceCoreChanges } from "../../services/work-change-signal";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
+import { recordOsWorkspaceEvent } from "@tedix/db/queries/os-workspace-events";
 import { savePushConfig } from "@tedix/db/queries/web-push";
 import * as clock from "@tedix/worker-kit/sleep";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
@@ -131,6 +132,32 @@ async function seed(visibility: "private" | "org" = "private") {
 		visibility,
 	});
 	return { ...fixture, workspaceId: workspace.id };
+}
+
+/** Deliver committed changes to open waiters, as the change Durable Object does. */
+function signalInMemory(env: TestEnv) {
+	const sockets = new Map<string, Set<EventTarget>>();
+	const getByName = (name: string) => ({
+		fetch: async () => {
+			const socket = Object.assign(new EventTarget(), {
+				accept() {},
+				close() {
+					sockets.get(name)?.delete(socket);
+				},
+			});
+			sockets.set(name, (sockets.get(name) ?? new Set()).add(socket));
+			return { status: 101, webSocket: socket };
+		},
+		announceWorkChange: async () => {
+			for (const socket of sockets.get(name) ?? [])
+				socket.dispatchEvent(new Event("message"));
+		},
+	});
+	Object.assign(env, { MACHINE_CONNECTIONS: { getByName } });
+	installCoreChangeSink((changes) =>
+		announceCoreChanges(env, changes, () => {}),
+	);
+	return sockets;
 }
 
 function seedTedi(engine: PostgresTestEngine, organizationId = "org-1") {
@@ -565,27 +592,7 @@ describe("workspace collaborators", () => {
 	it("wakes on committed workspace events and rechecks access before returning hints", async () => {
 		const { env, workspaceId } = await seed();
 		onTestFinished(() => installCoreChangeSink());
-		const sockets = new Map<string, Set<EventTarget>>();
-		const getByName = (name: string) => ({
-			fetch: async () => {
-				const socket = Object.assign(new EventTarget(), {
-					accept() {},
-					close() {
-						sockets.get(name)?.delete(socket);
-					},
-				});
-				sockets.set(name, (sockets.get(name) ?? new Set()).add(socket));
-				return { status: 101, webSocket: socket };
-			},
-			announceWorkChange: async () => {
-				for (const socket of sockets.get(name) ?? [])
-					socket.dispatchEvent(new Event("message"));
-			},
-		});
-		Object.assign(env, { MACHINE_CONNECTIONS: { getByName } });
-		installCoreChangeSink((changes) =>
-			announceCoreChanges(env, changes, () => {}),
-		);
+		const sockets = signalInMemory(env);
 
 		const owner = as(env, ROBIN);
 		const { cursor } = await owner.events({ workspaceId });
@@ -615,6 +622,52 @@ describe("workspace collaborators", () => {
 		await expect(
 			as(env, STRANGER).events({ workspaceId }),
 		).rejects.toMatchObject(DENIED);
+	});
+
+	it("pushes workspace hints over one stream, resumes from its cursor and ends when access is removed", async () => {
+		const { env, workspaceId } = await seed();
+		onTestFinished(() => installCoreChangeSink());
+		signalInMemory(env);
+		const owner = as(env, ROBIN);
+		await owner.add({ workspaceId, email: "zoe@example.test", role: "use" });
+
+		// A stream also ends with its reader's sign-in, so this one is current.
+		const watch = (sub: string, after?: number) => {
+			const signedIn = context(env, sub);
+			signedIn.user!.exp = 4_000_000_000;
+			return createRouterClient(osCollaboratorsContractRouter, {
+				context: signedIn,
+				interceptors: [workspaceTestRequest],
+			}).watchEvents({ workspaceId, after });
+		};
+		const guest = await watch(ZOE);
+		const live = await guest.next();
+		expect(live.value).toEqual({ cursor: expect.any(Number), kinds: [] });
+		const resumeAt = live.value!.cursor;
+
+		// A file saved elsewhere arrives on the open stream.
+		await recordOsWorkspaceEvent(env.testDb, {
+			workspaceId,
+			kind: "files",
+		});
+		expect((await guest.next()).value).toEqual({
+			cursor: expect.any(Number),
+			kinds: ["files"],
+		});
+		// A stream opened later still delivers what its reader missed.
+		const resumed = await watch(ZOE, resumeAt);
+		expect((await resumed.next()).value?.kinds).toEqual([]);
+		expect((await resumed.next()).value?.kinds).toEqual(["files"]);
+
+		const removed = [guest.next(), resumed.next()].map((next) =>
+			expect(next).rejects.toMatchObject(DENIED),
+		);
+		await owner.remove({ workspaceId, target: { kind: "user", userId: ZOE } });
+		await Promise.all(removed);
+		const refused = await watch(STRANGER)
+			.then((events) => events.next())
+			.catch((error: unknown) => error);
+		expect(refused).toMatchObject(DENIED);
 	});
 
 	it("finds a missed workspace signal on the bounded fallback read", async () => {

@@ -5,6 +5,7 @@ import {
 	WORKSPACE_FILE_VIDEO_TYPES,
 	type WorkspaceChatFileLocation,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { FILE_LINK_FRESH_MS } from "@/lib/workspace-file-link";
 import { LoadingArea } from "@/components/loading-area";
 import { formatBytes } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
@@ -52,9 +53,11 @@ export function WorkspaceFilePreview({
 		...osQuery.osWorkspaces.resources.getFile.queryOptions({
 			input: { workspaceId, resourceId, ...(chat ? { chat } : {}) },
 		}),
-		staleTime: 0,
-		refetchInterval: 240_000,
+		staleTime: FILE_LINK_FRESH_MS,
 	});
+	const renewLink = () => {
+		if (query.isStale && !query.isFetching) void query.refetch();
+	};
 	if (query.isPending) {
 		return <LoadingArea className="h-60" label="Loading file" />;
 	}
@@ -75,6 +78,7 @@ export function WorkspaceFilePreview({
 			resourceId={resourceId}
 			file={query.data}
 			allowEditableCopy={!chat && !embedded}
+			onUse={renewLink}
 		/>
 	);
 }
@@ -112,11 +116,14 @@ function FilePreviewContent({
 	resourceId,
 	file,
 	allowEditableCopy,
+	onUse,
 }: {
 	workspaceId: string;
 	resourceId: string;
 	file: { filename: string; size: number; mimeType: string; url: string };
 	allowEditableCopy: boolean;
+	/** The person points at the file, focuses it, or it needs more data. */
+	onUse?: () => void;
 }) {
 	const fileKey = `${workspaceId}/${resourceId}`;
 	const playback = useRef({ fileKey, time: 0, playing: false });
@@ -133,7 +140,10 @@ function FilePreviewContent({
 		controls: true,
 		preload: "metadata",
 		"aria-label": file.filename,
-		onError: () => setFailedSource(src),
+		onError: () => {
+			setFailedSource(src);
+			onUse?.();
+		},
 		onTimeUpdate: ({ currentTarget: media }) => {
 			if (currentSourceLoaded(media) && media.readyState > 0)
 				playback.current.time = media.currentTime;
@@ -159,7 +169,11 @@ function FilePreviewContent({
 			? officeFileFormat(file.filename, file.mimeType)
 			: null;
 	return (
-		<figure className="m-0 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+		<figure
+			className="m-0 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
+			onPointerEnter={onUse}
+			onFocusCapture={onUse}
+		>
 			{(isVideo || isAudio) && failedSource !== src ? (
 				<Player
 					key={`${fileKey}/${src}`}

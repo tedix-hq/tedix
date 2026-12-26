@@ -17,12 +17,11 @@ const mocks = vi.hoisted(() => ({
 	retired: vi.fn(),
 }));
 vi.mock("@/lib/api", () => {
-	// Only the two collaborator reads are real here. Every other API path is a
+	// Only the access read and the event stream are real here. Every other API path is a
 	// callable stub so workspace-wide query keys (invalidated on each event)
 	// can still be built.
 	const overrides: Record<string, unknown> = {
 		"osCollaborators.access": mocks.access,
-		"osCollaborators.events": mocks.events,
 	};
 	const stub = (path: string[]): unknown =>
 		new Proxy(() => Promise.resolve({}), {
@@ -32,7 +31,7 @@ vi.mock("@/lib/api", () => {
 				return overrides[next.join(".")] ?? stub(next);
 			},
 		});
-	return { osApi: stub([]) };
+	return { osApi: stub([]), osWorkspaceEventStream: mocks.events };
 });
 vi.mock("@/lib/capability-lifecycle", () => ({
 	disposeOsCapabilities: mocks.dispose,

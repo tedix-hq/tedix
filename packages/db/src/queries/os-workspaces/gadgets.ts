@@ -7,6 +7,7 @@ import {
 	osWorkspaces,
 } from "../../schema-pg/core";
 import type { NewOsGadgetRow, OsGadgetRow } from "../../schema/os-gadgets";
+import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {
 	osWorkspaceVisibleToPredicate,
 	type OsWorkspaceViewer,
@@ -38,6 +39,7 @@ export async function createOsGadget(
 	if (!row) {
 		throw new Error("OS gadget insert returned no row");
 	}
+	await announceOsWorkspaceChange(db, row.workspaceId, "files");
 	return row;
 }
 
@@ -164,6 +166,7 @@ export async function updateOsGadget(
 			),
 		)
 		.returning();
+	await announceOsWorkspaceChange(db, row?.workspaceId, "files");
 	return row;
 }
 
@@ -182,6 +185,7 @@ export async function restoreOsGadget(
 			),
 		)
 		.returning();
+	await announceOsWorkspaceChange(db, row?.workspaceId, "files");
 	return row ?? getOsGadget(db, params);
 }
 
@@ -197,6 +201,7 @@ export async function deleteOsGadget(
 				eq(osGadgets.id, params.gadgetId),
 			),
 		)
-		.returning({ id: osGadgets.id });
+		.returning({ workspaceId: osGadgets.workspaceId });
+	await announceOsWorkspaceChange(db, result[0]?.workspaceId, "files");
 	return result.length > 0;
 }

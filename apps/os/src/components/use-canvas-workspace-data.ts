@@ -1,4 +1,8 @@
 import {
+	useWorkspaceEventStreamOpen,
+	workspacePollMs,
+} from "@/lib/workspace-event-stream";
+import {
 	workspaceOutputEditors,
 	workspaceMediaFiles,
 	workspaceUploadedFiles,
@@ -186,10 +190,12 @@ export function useCanvasWorkspaceData({
 		if (workspaceId) recordWorkspaceVisit(workspaceId);
 	}, [workspaceId]);
 
-	// Archive can come from another session that shares no chat stream.
-	const itemListRefresh = openedDocs.some((doc) => doc.type !== "repository")
-		? 30_000
-		: false;
+	// Archive can come from another session that shares no chat stream. The
+	// workspace event stream reports it; without that stream, look again.
+	const itemListRefresh = workspacePollMs(
+		useWorkspaceEventStreamOpen(),
+		openedDocs.some((doc) => doc.type !== "repository") ? 30_000 : false,
+	);
 	const gadgetPage = useQuery({
 		...canvasGadgetsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,

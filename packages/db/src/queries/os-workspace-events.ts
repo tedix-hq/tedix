@@ -1,5 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
-import { announceCommittedWorkspaceChange } from "../core-store/work-change";
+import {
+	announceCommittedWorkspaceChange,
+	announceUnreadChange,
+} from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import { type OsWorkspaceEventRow } from "../schema/os-collaborators";
 import { osWorkspaceEvents, osWorkspaces } from "../schema-pg/core";
@@ -61,9 +64,17 @@ export async function recordOsWorkspaceEvent(
 					),
 				),
 		)
-		.returning({ cursor: osWorkspaceEvents.seq });
+		.returning({
+			cursor: osWorkspaceEvents.seq,
+			organizationId: osWorkspaceEvents.organizationId,
+		});
 	if (!row) throw new Error("OS workspace event has no owning workspace");
 	announceCommittedWorkspaceChange(params.workspaceId);
+	// Unread counts and recent chats leave out a workspace the person lost.
+	if (params.kind === "access" && row.organizationId)
+		announceUnreadChange(row.organizationId, {
+			inWorkspaceId: params.workspaceId,
+		});
 	if (row.cursor % PRUNE_EVERY === 0) {
 		const expiredEvents = db
 			.select({ seq: osWorkspaceEvents.seq })
@@ -124,8 +135,9 @@ export async function listOsWorkspaceEventsAfter(
 
 /**
  * Producer entry point for query owners. The change already committed, so a
- * failed hint is dropped: readers also refetch on a slow fallback and on
- * reconnect, and a hint must never turn a good write into an error.
+ * failed hint is dropped: open screens recheck access on every heartbeat and
+ * read everything again on reconnect, and a hint must never turn a good write
+ * into an error.
  */
 export async function announceOsWorkspaceChange(
 	db: DbQueryClient,

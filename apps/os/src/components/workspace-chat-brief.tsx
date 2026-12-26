@@ -1,4 +1,5 @@
 import { Notebook } from "@phosphor-icons/react";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-revision";
@@ -72,7 +73,7 @@ export function WorkspaceChatBrief({
 	const brief = useQuery({
 		...briefOptions,
 		staleTime: 15_000,
-		refetchInterval: open ? 15_000 : false,
+		meta: LIVE_QUERY_META,
 	});
 	const review = useMutation({
 		mutationFn: (input: {

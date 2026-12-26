@@ -1,6 +1,6 @@
 import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
-import { oc } from "@orpc/contract";
+import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
@@ -95,6 +95,35 @@ export const osCollaboratorsContract = oc
 					cursor: z.number().int().nonnegative(),
 					kinds: z.array(OsWorkspaceEventKindSchema),
 				}),
+			),
+		watchEvents: oc
+			.route({
+				method: "GET",
+				path: "/workspaces/{workspaceId}/event-stream",
+				summary: "Follow workspace changes on an open screen",
+				// A live event stream for open Tedix OS screens; a tool call cannot hold it open. Agents use wait_for_workspace_events.
+				mcp: { hidden: true },
+			})
+			.input(
+				z
+					.object({
+						workspaceId,
+						after: z.coerce
+							.number()
+							.int()
+							.nonnegative()
+							.optional()
+							.describe("Cursor of the last event this screen received"),
+					})
+					.strict(),
+			)
+			.output(
+				eventIterator(
+					z.object({
+						cursor: z.number().int().nonnegative(),
+						kinds: z.array(OsWorkspaceEventKindSchema),
+					}),
+				),
 			),
 		open: oc
 			.route({

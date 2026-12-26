@@ -1,93 +1,176 @@
+import type { OsWorkspaceEventKind } from "@tedix/api-contract/schemas/os-collaborators";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { useWorkspaceEventStream } from "./workspace-event-stream";
 
-const { events, reconcile } = vi.hoisted(() => ({
-	events: vi.fn(),
+const { open, reconcile } = vi.hoisted(() => ({
+	open: vi.fn(),
 	reconcile: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({ osApi: { osCollaborators: { events } } }));
+vi.mock("@/lib/api", () => ({ osWorkspaceEventStream: open }));
+const live = vi.hoisted(() => ({ notice: (_notice: string) => {} }));
+vi.mock("@/lib/live-changes", () => ({
+	subscribeLiveChanges: (listener: { onNotice: (notice: string) => void }) => {
+		live.notice = listener.onNotice;
+		return () => {};
+	},
+}));
 vi.mock("@/lib/live-workspace-projection", () => ({
 	reconcileLiveWorkspace: reconcile,
 }));
-vi.mock("@/lib/os-query-options", () => ({
-	osQueryKeys: { outputs: () => ["outputs"] },
-	osQuery: {
-		osWorkspaces: {
-			resources: {
-				list: {
-					key: ({ input }: { input: { workspaceId: string } }) => [
-						"resources",
-						input.workspaceId,
-					],
-				},
+vi.mock("@/lib/os-query-options", () => {
+	const reads = (name: string) => ({
+		key: ({ input }: { input: { workspaceId: string } }) => [
+			name,
+			input.workspaceId,
+		],
+	});
+	return {
+		osQueryKeys: { outputs: () => ["outputs"] },
+		osQuery: {
+			osCollaborators: { access: reads("access") },
+			osAppRuntime: { client: reads("app") },
+			osWorkspaces: {
+				resources: { list: reads("resources") },
+				gadgets: { list: reads("gadgets"), get: reads("gadget") },
 			},
 		},
-	},
-}));
+	};
+});
 
-it("closes on the third consecutive held-poll timeout and reconciles on reconnect", async () => {
+type Hint = { cursor: number; kinds: OsWorkspaceEventKind[] };
+type Connection = {
+	send: (hint: Hint) => void;
+	end: () => void;
+	fail: (error: unknown) => void;
+};
+
+const workspaceId = "workspace-1";
+let connections: Connection[];
+beforeEach(() => {
 	vi.useFakeTimers();
-	const timeout = new Error("API request timed out after 15000ms");
-	events
-		.mockResolvedValueOnce({ cursor: 7, kinds: [] })
-		.mockRejectedValueOnce(timeout)
-		.mockResolvedValueOnce({ cursor: 8, kinds: ["files"] })
-		.mockRejectedValueOnce(timeout)
-		.mockRejectedValueOnce(timeout)
-		.mockRejectedValueOnce(timeout)
-		.mockResolvedValueOnce({ cursor: 9, kinds: [] })
-		.mockImplementation(() => new Promise(() => {}));
+	connections = [];
+	open.mockReset().mockImplementation(
+		async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+			new ReadableStream<Hint>({
+				start(controller) {
+					connections.push({
+						send: (hint) => controller.enqueue(hint),
+						end: () => controller.close(),
+						fail: (error) => controller.error(error),
+					});
+					signal.addEventListener("abort", () =>
+						controller.error(signal.reason),
+					);
+				},
+			}),
+	);
+	reconcile.mockReset();
+});
+afterEach(() => {
+	vi.useRealTimers();
+});
 
-	const workspaceId = "workspace-1";
-	const queryClient = new QueryClient();
-	queryClient.setQueryData(["outputs", "library"], ["photo"]);
-	queryClient.setQueryData(["resources", workspaceId], ["photo"]);
+const advance = (ms: number) =>
+	act(async () => {
+		await vi.advanceTimersByTimeAsync(ms);
+	});
+
+async function follow() {
+	const client = new QueryClient();
+	client.setQueryData(["resources", workspaceId], ["photo"]);
+	client.setQueryData(["access", workspaceId], { role: "build" });
 	const container = document.createElement("div");
 	const root = createRoot(container);
 	function StreamStatus() {
 		return String(useWorkspaceEventStream(workspaceId));
 	}
-	const advance = (ms: number) =>
-		act(async () => {
-			await vi.advanceTimersByTimeAsync(ms);
-		});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<StreamStatus />
+			</QueryClientProvider>,
+		),
+	);
+	connections[0]?.send({ cursor: 7, kinds: [] });
+	await advance(0);
+	return {
+		container,
+		stale: (name: string) =>
+			client.getQueryState([name, workspaceId])?.isInvalidated,
+		unmount: () => act(() => root.unmount()),
+	};
+}
 
-	try {
-		await act(async () => {
-			root.render(
-				<QueryClientProvider client={queryClient}>
-					<StreamStatus />
-				</QueryClientProvider>,
-			);
-		});
-		expect(container.textContent).toBe("true");
+it("reads files on a hint and resumes a stream the server ended without reading again", async () => {
+	const page = await follow();
+	expect(page.container.textContent).toBe("true");
+	expect(page.stale("resources")).toBe(false);
 
-		await advance(2_000);
-		expect(container.textContent).toBe("true");
-		expect(events.mock.calls[4]?.[0]).toMatchObject({ workspaceId, after: 8 });
-		expect(
-			queryClient.getQueryState(["outputs", "library"])?.isInvalidated,
-		).toBe(true);
-		expect(
-			queryClient.getQueryState(["resources", workspaceId])?.isInvalidated,
-		).toBe(true);
+	connections[0]?.send({ cursor: 8, kinds: ["files"] });
+	await advance(0);
+	expect(page.stale("resources")).toBe(true);
 
-		await advance(1_000);
-		expect(container.textContent).toBe("false");
-		expect(reconcile).not.toHaveBeenCalled();
+	connections[0]?.end();
+	await advance(1_000);
+	expect(open.mock.calls[1]?.[0]).toEqual({ workspaceId, after: 8 });
+	connections[1]?.send({ cursor: 8, kinds: [] });
+	await advance(0);
+	expect(page.container.textContent).toBe("true");
+	expect(reconcile).not.toHaveBeenCalled();
+	page.unmount();
+});
 
-		await advance(1_000);
-		expect(events.mock.calls[6]?.[0]).toEqual({ workspaceId });
-		expect(container.textContent).toBe("true");
-		expect(reconcile).toHaveBeenCalledExactlyOnceWith(queryClient, {
-			workspaceId,
-		});
-	} finally {
-		act(() => root.unmount());
-		vi.useRealTimers();
-	}
+it("notices a stream that went silent and reads everything again once it reconnects", async () => {
+	const page = await follow();
+	await advance(60_000);
+	expect(page.container.textContent).toBe("false");
+
+	await advance(1_000);
+	expect(open.mock.calls[1]?.[0]).toEqual({ workspaceId, after: undefined });
+	connections[1]?.send({ cursor: 9, kinds: [] });
+	await advance(0);
+	expect(page.container.textContent).toBe("true");
+	expect(page.stale("resources")).toBe(true);
+	expect(reconcile).toHaveBeenCalledTimes(1);
+	page.unmount();
+});
+
+it("rechecks access at once when the server refuses the stream, and again when access may be back", async () => {
+	const page = await follow();
+	connections[0]?.fail({ code: "FORBIDDEN", status: 403 });
+	await advance(0);
+	expect(page.stale("access")).toBe(true);
+	expect(page.container.textContent).toBe("false");
+
+	live.notice("unread");
+	await advance(0);
+	expect(open).toHaveBeenCalledTimes(2);
+	connections[1]?.send({ cursor: 9, kinds: [] });
+	await advance(0);
+	expect(page.container.textContent).toBe("true");
+	expect(reconcile).toHaveBeenCalledTimes(1);
+	page.unmount();
+});
+
+it("holds no stream while the tab is hidden and picks up missed events on return", async () => {
+	const page = await follow();
+	const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+	const signal = open.mock.calls[0]?.[1].signal as AbortSignal;
+	await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+	await advance(120_000);
+	expect(signal.aborted).toBe(true);
+	expect(open).toHaveBeenCalledTimes(1);
+
+	hidden.mockRestore();
+	await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+	expect(open.mock.calls[1]?.[0]).toEqual({ workspaceId, after: 7 });
+	connections[1]?.send({ cursor: 8, kinds: ["files"] });
+	await advance(0);
+	expect(page.container.textContent).toBe("true");
+	expect(page.stale("resources")).toBe(true);
+	page.unmount();
 });

@@ -1,6 +1,8 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { usePollingVisible } from "@/lib/use-polling-visible";
 import { createContext, useContext, type ReactNode } from "react";
 import {
 	DecisionDeckConfigSchema,
@@ -17,6 +19,7 @@ const SharedDeckInboxContext = createContext<{
 } | null>(null);
 
 function DesktopMachineApprovalNotices() {
+	const visible = usePollingVisible();
 	const approvals = useQuery({
 		...osQuery.tediApprovals.list.queryOptions({
 			input: {
@@ -25,7 +28,10 @@ function DesktopMachineApprovalNotices() {
 				decidableOnly: true,
 			},
 		}),
-		refetchInterval: 15_000,
+		meta: LIVE_QUERY_META,
+		// The change stream closes while the window is hidden, which is when the
+		// desktop app has to notify about a request.
+		refetchInterval: visible ? false : 15_000,
 		refetchIntervalInBackground: true,
 	});
 	return approvals.data?.data.map((approval) => (

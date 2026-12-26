@@ -1,4 +1,5 @@
-const OS_VERSION_POLL_MS = 10 * 60 * 1000;
+/** Returning to the window checks at once; this covers one that stays open. */
+const OS_VERSION_POLL_MS = 60 * 60 * 1000;
 
 export function installOsVersionChecks({
 	buildSha,

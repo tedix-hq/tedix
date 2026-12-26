@@ -7,6 +7,7 @@
  */
 
 import { and, desc, eq, sql } from "drizzle-orm";
+import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import { userConfigs } from "../schema-pg/core";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
@@ -99,6 +100,7 @@ export async function setWorkspaceChatFollow(
 		key: conversationId,
 		value: { state },
 	});
+	announceUnreadChange(scope.organizationId, { userId: scope.userId });
 }
 
 /**

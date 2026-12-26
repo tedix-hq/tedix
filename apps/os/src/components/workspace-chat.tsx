@@ -626,6 +626,9 @@ export function WorkspaceChat({
 							settledRunCount={
 								state.turns.filter((turn) => turn.status !== "running").length
 							}
+							lastFinishedAt={
+								state.turns.findLast((turn) => turn.finishedAt)?.finishedAt
+							}
 						/>
 					)
 				}

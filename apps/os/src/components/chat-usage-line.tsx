@@ -35,6 +35,9 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 /** Below this share the ring stays hidden, so a sliver never reads as a spinner. */
 const MIN_PERCENT = 10;
 
+/** A finished turn's charges settle over the next minutes; read them again then. */
+const SETTLE_READS_MS = [30_000, 120_000, 300_000, 900_000];
+
 /** The usage words, exported for tests. */
 function conversationUsageText(usage: AllowanceUsage): string {
 	return `${usage.label} of this month's credits used in this conversation`;
@@ -51,6 +54,7 @@ function conversationUsageText(usage: AllowanceUsage): string {
  */
 export function ConversationUsageRing({
 	conversationId,
+	lastFinishedAt = null,
 	settledRunCount,
 	workspaceId,
 }: {
@@ -58,6 +62,8 @@ export function ConversationUsageRing({
 	workspaceId?: string;
 	/** Runs that have finished; a change means new charges may have settled. */
 	settledRunCount: number;
+	/** When the newest run finished; its charges settle a little later. */
+	lastFinishedAt?: string | null;
 }) {
 	const canReadBilling = useCanReadBilling();
 	const context = useOsOperationalContext();
@@ -74,8 +80,6 @@ export function ConversationUsageRing({
 		),
 		enabled: canReadBilling && workspaceId !== undefined,
 		staleTime: 30_000,
-		// Workspace turns can finish before gateway reconciliation settles them.
-		refetchInterval: 30_000,
 	});
 	const myCredits = useQuery({
 		...myCreditsQueryOptions(),
@@ -99,6 +103,17 @@ export function ConversationUsageRing({
 		refetch,
 		refetchMyCredits,
 	]);
+	const settling =
+		canReadBilling && workspaceId !== undefined ? lastFinishedAt : null;
+	useEffect(() => {
+		if (!settling) return;
+		const timers = SETTLE_READS_MS.map(
+			(delay) => Date.parse(settling) + delay - Date.now(),
+		)
+			.filter((wait) => wait > 0)
+			.map((wait) => setTimeout(() => void refetch(), wait));
+		return () => timers.forEach(clearTimeout);
+	}, [settling, refetch]);
 	const allowance =
 		canReadMyCredits && !myCredits.isError ? myCredits.data : null;
 	const settled =
