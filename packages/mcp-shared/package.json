@@ -40,6 +40,7 @@
 		"./task-polling": "./src/task-polling.ts",
 		"./task-approval-input": "./src/task-approval-input.ts",
 		"./tasks": "./src/tasks.ts",
+		"./tool-address": "./src/tool-address.ts",
 		"./tool-result": "./src/tool-result.ts",
 		"./trace-context": "./src/observability/trace-context.ts",
 		"./transport-body": "./src/transport-body.ts",

@@ -12,8 +12,10 @@ import type {
 	ComplianceDecision,
 } from "@tedix/agent-governance/types";
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
+import { uncallableAddress } from "@tedix/mcp-shared/tool-address";
 import { enforceExpectedAnnotations } from "./annotation-enforcement";
 import { requireDestructiveToolApproval } from "./destructive-approval";
+import { approvalFailure as refusedCall } from "./governance";
 import type { SkillConsentCredential } from "./approval-skill-consent";
 import { readRetryAfter } from "./gateway-call-utils";
 import type { GatewayCallGates, GatewayRefusedCall } from "./gateway-adapters";
@@ -146,6 +148,20 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 					retryAfterSeconds: readRetryAfter(rateFailure),
 				},
 				approval: "not_required",
+			});
+		}
+		// Before any approval is requested or used up.
+		const addressProblem = uncallableAddress(tool.config, this.gates.args, {
+			isDev: agent.env?.ENVIRONMENT === "development",
+		});
+		if (addressProblem) {
+			this.failure = refusedCall(
+				`Action "${tool.toolId}" cannot be called: ${addressProblem}. No approval was requested or used, and nothing was sent.`,
+			);
+			return evaluateCall({
+				...base,
+				approval: "denied",
+				approvalReason: "tool_address_uncallable",
 			});
 		}
 		const approvalFailure = await timedStep(agent, "approval", () =>

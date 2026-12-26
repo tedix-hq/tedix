@@ -45,6 +45,8 @@ export function renderWriteDeclined(
 			return `${declined.preview}\nPreview only. No factory was created or activated; no approval was requested.`;
 		case "canonical_unavailable":
 			return "Home couldn't confirm the Work-creation tool for this workspace. No Work item was created. Retry, or ask the workspace owner to check the connection.";
+		case "address_uncallable":
+			return `That tool in ${app} has a web address that can't be called, so I didn't ask for approval and nothing was sent. Ask the app's owner to correct the tool's address.`;
 		case "no_provider":
 		case "no_write_tools":
 			return `I can't update ${app} from this chat yet. Ask me to delegate this to a tedi with access.`;

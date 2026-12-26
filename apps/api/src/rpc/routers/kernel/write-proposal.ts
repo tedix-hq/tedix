@@ -42,6 +42,7 @@ import {
 	wireDeclaredToolClass,
 	type DeclaredToolClass,
 } from "@tedix/api-contract/utils/tool-declared-class";
+import { TOOL_ADDRESS_PROBLEM_META } from "@tedix/mcp-shared/tool-address";
 import type { DbClient } from "@tedix/db/client";
 import type { LanguageModel } from "ai";
 import { buildMcpHost } from "../../../lib/mcp-client";
@@ -125,6 +126,7 @@ export interface KernelWriteProposalDeclined {
 		| "no_write_tools"
 		| "planner_declined"
 		| "canonical_unavailable"
+		| "address_uncallable"
 		| "validation_failed"
 		| "factory_preview"
 		| "error";
@@ -257,6 +259,12 @@ export async function planKernelWriteProposal(args: {
 			return decline({
 				stage: "validation_failed",
 				detail: "Selected write schema is unavailable",
+			});
+		const addressProblem = exactTool._meta?.[TOOL_ADDRESS_PROBLEM_META];
+		if (typeof addressProblem === "string")
+			return decline({
+				stage: "address_uncallable",
+				detail: `${exactTool.name}: ${addressProblem}`,
 			});
 		args.onStage?.("writeSchemaReady");
 		const editTarget = await editTargetPromise;

@@ -391,6 +391,21 @@ describe("runtime connection OS approval adapter", () => {
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
+	it("refuses a tool whose address cannot be called before asking for approval", async () => {
+		const app = surface();
+		Object.assign(app.tools[0]!.config, {
+			transport: "external",
+			baseUrl: "https://provider.example",
+			endpoint: "calendars/{calendarId}/{eventId}",
+		});
+		mocks.surface.mockResolvedValue(app);
+		await expect(appCall()).rejects.toThrow(
+			"Missing REST path parameter: eventId",
+		);
+		expect(mocks.create).not.toHaveBeenCalled();
+		expect(mocks.gateway).not.toHaveBeenCalled();
+	});
+
 	it("lets a plain workspace builder approve a collaborator's use of the shared account", async () => {
 		mocks.member.mockResolvedValue({ status: "active", role: "member" });
 		const options = { ...collaborator, slot: sharedSlot };

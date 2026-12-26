@@ -59,6 +59,7 @@ export function roleDiscoveryProbe(
 			scopes,
 		};
 		const context: CatalogMountContext = {
+			env: serverCtx.env,
 			app,
 			appMetadata,
 			appSlug,

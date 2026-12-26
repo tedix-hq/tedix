@@ -1,17 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import { validateUrl } from "@tedix/ssrf-guard";
 import type { ToolExecutionContext } from "./handler-types";
-
-/** Validate external URL — prevents SSRF against internal services */
-export function validateExternalUrl(
-	baseUrl: string,
-	isDev: boolean,
-): string | null {
-	// In dev, also allow tedix-owned hosts (e.g. retail-bench.tedix.tech) so
-	// external tools can reach our own tunnel'd dev services; prod stays locked
-	// (allowInternalHosts is false unless isDev). Private/loopback IPs always blocked.
-	return validateUrl(baseUrl, { allowHttp: isDev, allowInternalHosts: isDev });
-}
 
 export function attachExternalSourceProvenance(
 	data: unknown,

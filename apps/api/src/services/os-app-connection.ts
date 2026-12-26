@@ -17,6 +17,7 @@ import {
 	CREDENTIAL_MISSING_META_KEY,
 	readConnectionRecovery,
 } from "@tedix/mcp-shared/tool-result";
+import { uncallableAddress } from "@tedix/mcp-shared/tool-address";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { requestFirstPartyMcp } from "../lib/first-party-mcp";
 import { canonicalDigest } from "../lib/blueprint-digest";
@@ -170,6 +171,15 @@ export async function callWorkspaceResourceConnection(
 		refuseConnectionCall();
 	for (const path of binding.paths)
 		checkResourceBindingPath(args.arguments, path, resource.providerResourceId);
+	// Refuse here: below, a card asks for approval and a replay uses one up.
+	const addressProblem = uncallableAddress(config, args.arguments, {
+		isDev: context.env.ENVIRONMENT === "development",
+	});
+	if (addressProblem)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`This tool cannot be called: ${addressProblem}. No approval was requested or used.`,
+		);
 	const account = await resolveActingAccount(
 		context.db,
 		actingUserId,

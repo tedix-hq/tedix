@@ -99,7 +99,11 @@ export async function registerWidgetTool(
 			resolveWidgetAppSlug({ appSlug: appContext.slug }, tool),
 			widgetRoute,
 		);
-		const toolMeta: Record<string, unknown> = buildToolMeta(tool, resourceUris);
+		const toolMeta: Record<string, unknown> = buildToolMeta(
+			tool,
+			resourceUris,
+			serverCtx.env?.ENVIRONMENT === "development",
+		);
 		if (securitySchemes) {
 			toolMeta.securitySchemes = securitySchemes;
 		}

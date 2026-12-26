@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { joinToolAddress } from "@tedix/mcp-shared/tool-address";
 import { validateUrl } from "@tedix/ssrf-guard";
 import { buildQueryString } from "./utils/query-params";
 
@@ -38,7 +39,7 @@ export function exactEgressFetchUrl(
 	if (!/^[a-zA-Z0-9_\-/.]*$/.test(endpoint)) return null;
 	try {
 		const query = buildQueryString(args, config.queryArrayFormats);
-		const url = `${config.baseUrl}/${endpoint}${query ? `?${query}` : ""}`;
+		const url = `${joinToolAddress(config.baseUrl, endpoint)}${query ? `?${query}` : ""}`;
 		const parsed = new URL(url);
 		if (
 			parsed.protocol !== "https:" ||

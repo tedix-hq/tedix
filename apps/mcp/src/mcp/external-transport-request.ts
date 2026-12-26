@@ -1,4 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { joinToolAddress } from "@tedix/mcp-shared/tool-address";
 import { isPlainRecord } from "./handler-log-redaction";
 import {
 	ExternalRequestInputError,
@@ -107,6 +108,7 @@ export async function buildExternalTransportRequest(
 	method: string,
 	signal: AbortSignal,
 ): Promise<{ url: string; fetchInit: RequestInit }> {
+	const address = joinToolAddress(config.baseUrl ?? "", endpoint);
 	let url: string;
 	let fetchInit: RequestInit;
 
@@ -118,7 +120,7 @@ export async function buildExternalTransportRequest(
 			},
 			config.queryArrayFormats,
 		);
-		url = `${config.baseUrl}/${endpoint}${queryString ? `?${queryString}` : ""}`;
+		url = `${address}${queryString ? `?${queryString}` : ""}`;
 		fetchInit = { method, headers, signal };
 	} else {
 		const requestBodyParam =
@@ -158,7 +160,7 @@ export async function buildExternalTransportRequest(
 			},
 			config.queryArrayFormats,
 		);
-		url = `${config.baseUrl}/${endpoint}${queryString ? `?${queryString}` : ""}`;
+		url = `${address}${queryString ? `?${queryString}` : ""}`;
 		const requestContentType = config.requestContentType ?? "application/json";
 		let body: BodyInit;
 		if (requestContentType === "multipart/form-data") {

@@ -1,4 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { joinToolAddress } from "@tedix/mcp-shared/tool-address";
 import {
 	boundMcpResponse,
 	ResponseTooLargeError,
@@ -164,17 +165,23 @@ export async function executeGmailRfc2822(
 	let gmailUrl: string;
 	let gmailBody: string;
 	if (method === "PUT" && endpoint.includes("/drafts/")) {
-		gmailUrl = `${config.baseUrl}/${endpoint}`;
+		gmailUrl = joinToolAddress(config.baseUrl ?? "", endpoint);
 		gmailBody = JSON.stringify({
 			message: { raw, ...(threadId ? { threadId } : {}) },
 		});
 	} else if (isDraft) {
-		gmailUrl = `${config.baseUrl}/gmail/v1/users/me/drafts`;
+		gmailUrl = joinToolAddress(
+			config.baseUrl ?? "",
+			"gmail/v1/users/me/drafts",
+		);
 		gmailBody = JSON.stringify({
 			message: { raw, ...(threadId ? { threadId } : {}) },
 		});
 	} else {
-		gmailUrl = `${config.baseUrl}/gmail/v1/users/me/messages/send`;
+		gmailUrl = joinToolAddress(
+			config.baseUrl ?? "",
+			"gmail/v1/users/me/messages/send",
+		);
 		gmailBody = JSON.stringify({ raw, ...(threadId ? { threadId } : {}) });
 	}
 
@@ -234,7 +241,10 @@ export async function executeGmailDraftSend(
 			status: 400,
 		};
 	}
-	const sendUrl = `${config.baseUrl}/gmail/v1/users/me/drafts/send`;
+	const sendUrl = joinToolAddress(
+		config.baseUrl ?? "",
+		"gmail/v1/users/me/drafts/send",
+	);
 	const sendResp = await globalThis
 		.fetch(sendUrl, {
 			method: "POST",

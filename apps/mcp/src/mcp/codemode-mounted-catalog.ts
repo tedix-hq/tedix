@@ -39,6 +39,7 @@ export type Catalog = Record<string, Record<string, CatalogToolEntry>>;
 
 export type CatalogMountContext = Pick<
 	ServerContext,
+	| "env"
 	| "app"
 	| "appSlug"
 	| "appMetadata"
@@ -136,7 +137,10 @@ export function buildMountedCatalog(
 						),
 					),
 					annotations: wireAnnotations,
-					_meta: toolApprovalMetadata(tool),
+					_meta: toolApprovalMetadata(
+						tool,
+						serverCtx.env?.ENVIRONMENT === "development",
+					),
 					outputSchema: tool.outputSchema as
 						| Record<string, unknown>
 						| null

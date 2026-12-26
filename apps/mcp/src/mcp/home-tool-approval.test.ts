@@ -94,6 +94,7 @@ describe("Home approval at MCP dispatch", () => {
 it("delegates the claimed app connection only to its credential lookup", async () => {
 	const config = {
 		transport: "external",
+		baseUrl: "https://provider.example",
 		endpoint: "/record",
 		auth: {
 			type: "connection",
@@ -181,6 +182,56 @@ it("delegates the claimed app connection only to its credential lookup", async (
 		),
 	).toMatchObject({ token: "test-token" });
 	expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	{ baseUrl: "https://{tenant}.provider.example", endpoint: "/record" },
+	{ baseUrl: "https://provider.example?key=1", endpoint: "record" },
+	{ baseUrl: "http://provider.example", endpoint: "record" },
+	{ baseUrl: "https://provider.example", endpoint: "record?draft=1" },
+	{ baseUrl: "https://provider.example", endpoint: "record/{lineId}" },
+	{ endpoint: "record" },
+])("refuses %j before an approval is asked for or used", async (address) => {
+	const resolve = vi.fn();
+	const requestOwnerToolApproval = vi.fn();
+	const agent = context(resolve);
+	Object.assign(agent.apiClient!.mcpGovernance!, { requestOwnerToolApproval });
+	const admit = (approval: object, caller = agent) =>
+		admitGatewayCall({
+			agent: caller,
+			tool: {
+				toolId: "record_test_line",
+				title: "Record a line",
+				inputSchema: { type: "object" },
+				config: { transport: "external", ...address },
+			} as unknown as Parameters<typeof admitGatewayCall>[0]["tool"],
+			annotations: { destructiveHint: true },
+			args,
+			approval: approval as typeof options,
+		});
+	const replay = await admit(options);
+	const first = await admit(
+		{ ...options, extra: {} },
+		{
+			...agent,
+			callerIdentity: {
+				...agent.callerIdentity!,
+				kernel: false,
+				authType: "user",
+			},
+		},
+	);
+	for (const refused of [replay, first]) {
+		expect(refused.decision).toMatchObject({
+			verdict: "deny",
+			reason: "tool_address_uncallable",
+		});
+		expect(refused.failure?.content[0]).toMatchObject({
+			text: expect.stringContaining("No approval was requested or used"),
+		});
+	}
+	expect(resolve).not.toHaveBeenCalled();
+	expect(requestOwnerToolApproval).not.toHaveBeenCalled();
 });
 
 it("delegates memory admin to every approved graph maintenance call", () => {

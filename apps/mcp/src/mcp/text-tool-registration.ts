@@ -1,4 +1,4 @@
-import { HOME_CONNECTION_BINDING_META } from "./home-connection-binding";
+import { HOME_CALL_META_KEYS } from "./home-connection-binding";
 import {
 	boundedStep,
 	GatewayStepDeadlineError,
@@ -111,8 +111,11 @@ export async function registerTextOnlyTool(
 	meta["com.tedix/toolTypeId"] = tool.toolTypeId ?? "unknown";
 	// Provenance comes from the configured connection, never upstream _meta.
 	delete meta["com.tedix/connectedTool"];
-	delete meta[HOME_CONNECTION_BINDING_META];
-	Object.assign(meta, { ...toolApprovalMetadata(tool), ...meta });
+	for (const key of HOME_CALL_META_KEYS) delete meta[key];
+	Object.assign(meta, {
+		...toolApprovalMetadata(tool, agent.env?.ENVIRONMENT === "development"),
+		...meta,
+	});
 	setWireToolClassDeclaration(meta, tool);
 	const paymentPolicy = getToolPaymentPolicy(tool);
 	if (paymentPolicy) {

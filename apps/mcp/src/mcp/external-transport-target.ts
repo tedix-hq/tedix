@@ -1,4 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { resolveToolAddress } from "@tedix/mcp-shared/tool-address";
 
 import {
 	EMBEDDED_SESSION_REQUIRED_MESSAGE,
@@ -23,13 +24,6 @@ import { selectedConnectionInstanceId } from "./credential-identity";
 import type { fetchOrgConnectionToken } from "./credential-token-lookup";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
 import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
-
-import { stringParamsFromConfig } from "./handler-external-request";
-import { validateExternalUrl } from "./external-transport-validation";
-
-/** Only allow safe path characters in endpoint — no traversal, query strings, or fragments.
- * Allows : for path params (e.g., monitors/:id) which are interpolated before the request. */
-const SAFE_ENDPOINT_RE = /^[a-zA-Z0-9_\-/.:]+$/;
 
 export interface ExternalTransportCredentials {
 	fetchConnectionToken: typeof fetchConnectionToken;
@@ -56,34 +50,10 @@ export async function resolveExternalTransportTarget(
 	credentials: ExternalTransportCredentials,
 	isDev: boolean,
 ): Promise<ExternalTransportTarget | RpcToolResult> {
-	if (!config.baseUrl) {
-		return {
-			data: { error: "No baseUrl configured for external transport" },
-			status: 400,
-		};
-	}
-
-	// Validate endpoint characters — external endpoints hit third-party APIs
-	// so we restrict to safe path characters only
-	const endpointTemplate = endpoint.replace(
-		/\{[a-zA-Z_][\w-]*\}/g,
-		"path_parameter",
-	);
-	if (endpoint !== "" && !SAFE_ENDPOINT_RE.test(endpointTemplate)) {
-		return {
-			data: { error: "Invalid endpoint path characters" },
-			status: 400,
-		};
-	}
-
-	// SSRF protection
-	const urlError = validateExternalUrl(config.baseUrl, isDev);
-	if (urlError) {
-		return {
-			data: { error: `Invalid external URL: ${urlError}` },
-			status: 400,
-		};
-	}
+	const address = resolveToolAddress({ ...config, endpoint }, input, { isDev });
+	if ("error" in address)
+		return { data: { error: address.error }, status: 400 };
+	const { endpoint: resolvedEndpoint, params } = address;
 
 	let delegation: Awaited<ReturnType<typeof resolveEmbeddedHostDelegation>>;
 	try {
@@ -97,58 +67,6 @@ export async function resolveExternalTransportTarget(
 			data: { error: "Embedded host delegation denied" },
 			status: 403,
 		};
-	}
-
-	// Build params
-	const params: Record<string, unknown> = { ...config.staticParams };
-	if (config.paramMap) {
-		for (const [inputKey, targetKey] of Object.entries(config.paramMap)) {
-			const value = input[inputKey];
-			if (value !== undefined) params[targetKey] = value;
-		}
-	} else {
-		Object.assign(params, input);
-	}
-
-	// Signed host constraints and other runtime-only inputs belong to Tedix
-	// policy, not the provider's REST contract. Remove them before any path,
-	// header, query, or body projection can forward them.
-	for (const name of stringParamsFromConfig(config, "runtimeOnlyParams")) {
-		delete params[name];
-	}
-
-	// OpenAPI uses {parameter-name}; hand-authored tools also use :paramName.
-	// Consumed path params are removed from the params object so they don't appear in query string or body
-	let resolvedEndpoint = endpoint;
-	const pathParamRe = /\{([a-zA-Z_][\w-]*)\}|:([a-zA-Z_]\w*)/g;
-	for (const m of endpoint.matchAll(pathParamRe)) {
-		const paramName = (m[1] ?? m[2]) as string;
-		const value = params[paramName];
-		if (value !== undefined && value !== null) {
-			const caseRule = config.pathParamCase?.[paramName];
-			const pathValue =
-				caseRule === "lower"
-					? String(value).toLowerCase()
-					: caseRule === "upper"
-						? String(value).toUpperCase()
-						: String(value);
-			if (pathValue === "" || pathValue === "." || pathValue === "..") {
-				return {
-					data: { error: `Invalid REST path parameter: ${paramName}` },
-					status: 400,
-				};
-			}
-			resolvedEndpoint = resolvedEndpoint.replace(
-				m[0],
-				encodeURIComponent(pathValue),
-			);
-			delete params[paramName];
-		} else if (m[1]) {
-			return {
-				data: { error: `Missing REST path parameter: ${paramName}` },
-				status: 400,
-			};
-		}
 	}
 
 	// NOTE: Do not call enforceContextParams() here. External transport sends

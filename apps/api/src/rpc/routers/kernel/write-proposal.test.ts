@@ -1455,6 +1455,34 @@ describe("Tedix single-cell A1 coordinates", () => {
 	});
 });
 
+it("proposes nothing for a tool whose address cannot be called", async () => {
+	const request = invoiceRequest(
+		mcpService(() =>
+			toolList({
+				...invoiceTool,
+				_meta: { "com.tedix/addressProblem": "No endpoint configured" },
+			}),
+		),
+	);
+	const onDecline = vi.fn();
+	expect(
+		await planKernelWriteProposal({
+			...request,
+			model: objectModel({
+				toolName: invoiceTool.name,
+				args: { amount: 100 },
+				reasoning: "Create it",
+			}),
+			onDecline,
+		}),
+	).toBeNull();
+	const declined = onDecline.mock.lastCall![0];
+	expect(declined.stage).toBe("address_uncallable");
+	expect(renderWriteDeclined(declined, request.route)).toContain(
+		"I didn't ask for approval and nothing was sent",
+	);
+});
+
 describe("factory manual dispatch planning", () => {
 	it("plans the verified owner and a fresh cycle key behind approval without dispatching", async () => {
 		const service = mcpService(() =>

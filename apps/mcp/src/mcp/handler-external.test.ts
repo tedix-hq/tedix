@@ -104,6 +104,36 @@ describe("external REST path parameters", () => {
 	);
 });
 
+describe("external address", () => {
+	it.each([
+		["https://provider.example", "/writes", "https://provider.example/writes"],
+		["https://provider.example/", "writes", "https://provider.example/writes"],
+		[
+			"https://provider.example/v1/",
+			"/writes/{id}",
+			"https://provider.example/v1/writes/a%2Fb",
+		],
+		[
+			"https://provider.example/graphql/",
+			"",
+			"https://provider.example/graphql/",
+		],
+	])("joins %s and %j with one slash", async (baseUrl, endpoint, address) => {
+		const providerFetch = vi.fn(async (_url: string) =>
+			Response.json({ ok: true }),
+		);
+		vi.stubGlobal("fetch", providerFetch);
+		for (const method of ["GET", "POST"] as const)
+			await new ToolHandler().execute(
+				{ id: "a/b" },
+				ctx({ method, baseUrl, endpoint, runtimeOnlyParams: [] }),
+			);
+		expect(
+			providerFetch.mock.calls.map(([url]) => String(url).split("?")[0]),
+		).toEqual([address, address]);
+	});
+});
+
 describe("external static headers", () => {
 	it("names the missing token and rejects the request before sending Authorization", async () => {
 		const providerFetch = vi.fn();
