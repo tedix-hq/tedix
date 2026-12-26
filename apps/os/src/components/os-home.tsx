@@ -1,3 +1,4 @@
+import { useFirstStep } from "@/components/get-started";
 import {
 	ChatCenteredText,
 	File,
@@ -265,12 +266,23 @@ export function OsHome() {
 	const firstName = identity.name.trim().split(/\s+/)[0];
 	const salutation = greeting(new Date());
 	const openPalette = useOpenCommandPalette();
+	const start = useFirstStep();
 	return (
 		<PageShell
 			width="lg"
 			title={firstName ? `${salutation}, ${firstName}` : salutation}
-			description="See what needs you and pick up where you left off."
-			actions={openPalette ? <HomeSearch openPalette={openPalette} /> : null}
+			description={
+				start
+					? "Ask your first question, create a workspace or connect an app."
+					: "See what needs you and pick up where you left off."
+			}
+			actions={
+				start ? (
+					<Button onClick={start}>Get started</Button>
+				) : openPalette ? (
+					<HomeSearch openPalette={openPalette} />
+				) : null
+			}
 		>
 			<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 				<div className="grid min-w-0 gap-4">

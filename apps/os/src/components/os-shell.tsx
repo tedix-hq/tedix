@@ -1,3 +1,4 @@
+import { OpenGetStartedContext } from "@/components/get-started";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
@@ -299,7 +300,11 @@ export function OsShell({
 										>
 											<WorkActorDirectory>
 												<OsSettingsFrame pathname={pathname}>
-													{workspaceContent ?? <Outlet />}
+													<OpenGetStartedContext.Provider
+														value={() => setGetStarted("checklist")}
+													>
+														{workspaceContent ?? <Outlet />}
+													</OpenGetStartedContext.Provider>
 												</OsSettingsFrame>
 											</WorkActorDirectory>
 										</OsTopbarBreadcrumbsTargetContext.Provider>

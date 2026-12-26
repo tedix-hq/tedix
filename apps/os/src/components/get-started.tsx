@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { CheckCircle, Circle, ListChecks } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
@@ -138,6 +139,14 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 		},
 	];
 	return steps.every((step) => step.done) ? null : steps;
+}
+
+export const OpenGetStartedContext = createContext<(() => void) | null>(null);
+
+export function useFirstStep() {
+	const open = useContext(OpenGetStartedContext);
+	const steps = useGetStartedSteps();
+	return steps?.every((step) => !step.done) ? open : null;
 }
 
 /** The sidebar entry that reopens the list until every step is done. */
