@@ -67,6 +67,14 @@ const SORT_OPTIONS = {
 	lastSyncedAt: "Last synced",
 } as const;
 
+const hasCatalogFilters = (search: CatalogRouteSearch) =>
+	Boolean(
+		search.category ||
+		search.connectorType ||
+		search.healthStatus ||
+		search.sortBy,
+	);
+
 export function AppStorePage({
 	search,
 	updateSearch,
@@ -88,6 +96,19 @@ export function AppStorePage({
 			...catalogListQueryOptions(input),
 			placeholderData: keepPreviousData,
 		});
+	const browsing =
+		!search.search && !search.offset && !hasCatalogFilters(search);
+	// Most listings cannot be added yet, so the ones that can come first. The
+	// full list below still loads when this read fails.
+	const ready = useQuery({
+		...catalogListQueryOptions({
+			installable: true,
+			limit: CATALOG_PAGE_SIZE,
+			offset: 0,
+		}),
+		enabled: browsing,
+	});
+	const readyApps = browsing ? (ready.data?.apps ?? []) : [];
 	const categoriesQuery = useQuery(catalogCategoriesQueryOptions());
 	const categories = categoriesQuery.data ?? [];
 	const apps = data?.apps ?? [];
@@ -126,13 +147,7 @@ export function AppStorePage({
 			searchTimer.current = setTimeout(() => submitSearch(value), 250);
 		}
 	};
-	const hasFilters = Boolean(
-		search.search ||
-		search.category ||
-		search.connectorType ||
-		search.healthStatus ||
-		search.sortBy,
-	);
+	const hasFilters = Boolean(search.search) || hasCatalogFilters(search);
 	const clearFilters = () => {
 		clearTimeout(searchTimer.current);
 		setSearchDraft("");
@@ -313,6 +328,26 @@ export function AppStorePage({
 							</SelectContent>
 						</Select>
 					</div>
+				)}
+				{readyApps.length > 0 && (
+					<section
+						aria-labelledby="ready-apps-heading"
+						className="grid min-w-0 gap-3"
+					>
+						<Text as="h2" id="ready-apps-heading" role="section">
+							Ready to add
+						</Text>
+						<div className={catalogGridClass}>
+							{readyApps.map((app) => (
+								<AppCard key={app.id} app={app} />
+							))}
+						</div>
+					</section>
+				)}
+				{readyApps.length > 0 && (
+					<Text as="h2" role="section" className="mt-4">
+						All apps
+					</Text>
 				)}
 				{!isError && (
 					<Text as="p" role="label" tone="secondary" aria-live="polite">

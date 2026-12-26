@@ -280,6 +280,9 @@ export const ListCatalogAppsInputSchema = z.strictObject({
 	hasInteractive: QueryBooleanSchema.optional(),
 	hasWrites: QueryBooleanSchema.optional(),
 	healthStatus: HealthStatusSchema.optional(),
+	installable: QueryBooleanSchema.optional().describe(
+		"Pass true for only the apps an organization can add now.",
+	),
 	region: z.string().optional(),
 	source: SourceSchema.optional(),
 	tag: z.string().optional(),

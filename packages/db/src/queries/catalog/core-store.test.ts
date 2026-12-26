@@ -158,7 +158,7 @@ describe("catalog core store", () => {
 	it("reads the browse page with its primary listing and base app in one round trip", async () => {
 		const { db } = fixture;
 		await seedCatalog(
-			catalogApp("page-app"),
+			catalogApp("page-app", { baseUrl: "https://page.example/mcp" }),
 			catalogApp("page-tenant-only"),
 			catalogApp("page-hidden", { isDiscoverable: false }),
 		);
@@ -232,6 +232,12 @@ describe("catalog core store", () => {
 			total: 2,
 			roundTrips: 2,
 		});
+		// Only a prepared base app makes a listing addable; a tenant's copy does not.
+		const ready = await listCatalogBrowsePage(db, {
+			...options,
+			installable: true,
+		});
+		expect(ready).toMatchObject({ total: 1, apps: [{ id: "page-app" }] });
 	});
 
 	it("searches app text and active tools alike", async () => {

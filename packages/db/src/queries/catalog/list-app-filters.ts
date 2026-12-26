@@ -6,13 +6,14 @@ import type {
 	HealthStatus,
 	Source,
 } from "../../schema/catalog";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/core";
 import { catalogCategoryFilterValues } from "./category-filters";
 import type { DbClient as Database } from "../../client";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,
 } from "./catalog-visibility";
+import { catalogRunnableSql } from "./vendor-variant-sql";
 import {
 	asText,
 	lowerEq,
@@ -31,6 +32,8 @@ export interface ListCatalogAppsOptions {
 	hasInteractive?: boolean;
 	hasWrites?: boolean;
 	healthStatus?: string;
+	/** If true, only apps with a prepared base app that can be added now. */
+	installable?: boolean;
 	region?: string;
 	/** Filter by tag in the categories JSON array */
 	tag?: string;
@@ -100,6 +103,7 @@ export function buildCatalogListCriteria(
 		hasInteractive,
 		hasWrites,
 		healthStatus,
+		installable,
 		region,
 		tag,
 		sortBy,
@@ -203,6 +207,15 @@ export function buildCatalogListCriteria(
 		conditions.push(eq(appCatalog.healthStatus, healthStatus as HealthStatus));
 	}
 
+	// Mirrors the API's calculateCatalogInstallability. Base apps are few, so
+	// they narrow the catalog before its rows are read.
+	if (installable) {
+		conditions.push(
+			sql`${appCatalog.id} IN (SELECT ${apps.catalogAppId} FROM ${apps} WHERE ${apps.catalogAppId} IS NOT NULL AND ${apps.sourceAppId} IS NULL AND jsonb_path_exists(coalesce(${apps.metadata}, '{}'::jsonb), '$.mcpConfig.aggregateApps[0]') = false)`,
+			catalogRunnableSql(appCatalog),
+		);
+	}
+
 	// Tag filter - search within the categories JSON array
 	if (tag) {
 		conditions.push(sql`${asText(appCatalog.categories)} LIKE ${`%"${tag}"%`}`);
@@ -304,6 +317,7 @@ export function buildCatalogListCriteria(
 		hasInteractive === undefined &&
 		hasWrites === undefined &&
 		!healthStatus &&
+		!installable &&
 		!region &&
 		!tag;
 

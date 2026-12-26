@@ -65,7 +65,8 @@ export const appHandlers: Record<string, (input: never) => unknown> = {
 						.includes(input.search.toLowerCase())) &&
 				(!input.category || app.category === input.category) &&
 				(!input.connectorType || app.connectorType === input.connectorType) &&
-				(!input.healthStatus || app.healthStatus === input.healthStatus),
+				(!input.healthStatus || app.healthStatus === input.healthStatus) &&
+				(!input.installable || app.installability.installable),
 		);
 		const offset = input.offset ?? 0;
 		const limit = input.limit ?? 30;

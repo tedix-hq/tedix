@@ -75,7 +75,9 @@ it.each([
 		});
 
 		for (const read of Object.values(catalog)) {
-			expect(read).toHaveBeenCalledTimes(failed.includes(read) ? 2 : 1);
+			// The list is read twice anyway: the apps ready to add, then all apps.
+			const twice = read === catalog.list || failed.includes(read);
+			expect(read).toHaveBeenCalledTimes(twice ? 2 : 1);
 		}
 	} finally {
 		act(() => root.unmount());

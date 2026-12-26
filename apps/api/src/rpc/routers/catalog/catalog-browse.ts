@@ -105,6 +105,7 @@ export const listCatalog = browseCatalogOs.list
 			hasInteractive: input.hasInteractive,
 			hasWrites: input.hasWrites,
 			healthStatus: input.healthStatus,
+			installable: input.installable,
 			region: input.region,
 			source: input.source,
 			tag: input.tag,

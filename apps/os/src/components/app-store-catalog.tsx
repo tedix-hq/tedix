@@ -1,4 +1,4 @@
-import { Code, Globe, Wrench } from "@phosphor-icons/react";
+import { Wrench } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { AppLogo } from "@/components/app-logo";
 import { CatalogHealthBadge } from "@/components/app-store-shared";
@@ -111,25 +111,13 @@ export function AppCard({ app }: { app: CatalogApp }) {
 								{catalogCategoryLabel(app.category)}
 							</Badge>
 						) : null}
-						{app.connectorType === "MCP" ? (
-							<Badge variant="outline" className="gap-1">
-								<Code className="size-3" />
-								MCP
-							</Badge>
-						) : null}
-						{app.connectorType === "SERVICE" ? (
-							<Badge variant="outline" className="gap-1">
-								<Globe className="size-3" />
-								Service
-							</Badge>
-						) : null}
-						{!app.installability.installable ? (
-							<Badge variant="outline">
-								{app.installability.state === "listing_only"
-									? "Listing only"
-									: "Setup needed"}
-							</Badge>
-						) : null}
+						<Badge
+							variant={app.installability.installable ? "success" : "outline"}
+						>
+							{app.installability.installable
+								? "Ready to add"
+								: "Not available yet"}
+						</Badge>
 						{(app.mcpToolCount ?? 0) > 0 ? (
 							<Badge variant="secondary" className="gap-1">
 								<Wrench className="size-3" />
