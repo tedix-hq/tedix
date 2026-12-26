@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 const { getFile } = vi.hoisted(() => ({ getFile: vi.fn() }));
 vi.mock("@/lib/api", () => ({
 	osApi: {},
+	osDirectReadApi: {},
 	createOsInspectionApi: () => ({
 		osWorkspaces: {
 			workspaces: {
