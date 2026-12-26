@@ -161,6 +161,7 @@ interface WorkspaceTurnExecutionHost {
 	readonly runningTurnIn: (conversationId: string) => TurnRow | undefined;
 	readonly hasPendingWorkReports: (conversationId?: string) => boolean;
 	readonly scheduleAlarm: (due: number) => Promise<void>;
+	readonly coverPiTurn: (conversationId: string) => Promise<number>;
 }
 
 export class WorkspaceResumeAccessUnavailableError extends Error {
@@ -584,13 +585,14 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								reportIncludesRead,
 								selectionUsage,
 							} satisfies PiCheckpoint);
-						await host.scheduleAlarm(Date.now());
+						const wakeBy = await host.coverPiTurn(conversationId);
 						controller.signal.throwIfAborted();
 						const result = await Promise.resolve(
 							workspacePiFacet(host.ctx, conversationId).run(plan, {
 								onRunner,
 								report,
 								restart: !recoveredPi,
+								wakeBy,
 							}),
 						).catch((error: unknown) => {
 							keepPi = true;

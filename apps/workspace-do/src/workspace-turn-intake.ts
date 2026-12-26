@@ -25,6 +25,7 @@ import {
 	createWorkspaceMessageQueue,
 	queuedReceipt,
 } from "./workspace-message-queue";
+import { PI_WAKE_RETRY_MS } from "./workspace-pi-alarm";
 import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
@@ -54,7 +55,6 @@ interface Host {
 		| "hasConversation"
 	>;
 	readonly running: Map<string, AbortController>;
-	readonly keepaliveMs: number;
 	bindScope(scope: WorkspaceScope): void;
 	dispatchTask(
 		scope: WorkspaceScope,
@@ -361,7 +361,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 							.join("");
 			const controller = new AbortController();
 			host.running.set(turnId, controller);
-			await host.scheduleAlarm(Date.now() + host.keepaliveMs);
+			await host.scheduleAlarm(Date.now() + PI_WAKE_RETRY_MS);
 			// The turn opens its own core scope, so it is not tracked on this
 			// request's shorter-lived one.
 			host.ctx.waitUntil(

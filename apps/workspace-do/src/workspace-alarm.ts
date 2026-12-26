@@ -1,6 +1,7 @@
 import type { SqlActivityRecords } from "./activity-records";
 import type { SqlAccountabilityAdapter } from "./accountability-adapter";
 import {
+	PI_WAKE_RETRY_MS,
 	piApprovalKey,
 	workspacePiFacet,
 	type PiApprovalRegistration,
@@ -223,7 +224,8 @@ export function createWorkspaceAlarm(host: Host) {
 				Math.min(
 					nextCommandReport,
 					nextReportRetry,
-					Date.now() + host.keepaliveMs,
+					Date.now() +
+						(host.running.size > 0 ? PI_WAKE_RETRY_MS : host.keepaliveMs),
 				),
 			);
 			return;

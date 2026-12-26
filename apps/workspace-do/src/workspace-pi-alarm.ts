@@ -1,4 +1,4 @@
-import { type WorkspaceEnv, type WorkspaceScope } from "./env";
+import type { WorkspaceEnv } from "./env";
 import type { WorkspacePiFacet } from "./workspace-pi-facet";
 
 const workspaceDeadline = "workspace-alarm-deadline";
@@ -15,7 +15,8 @@ export type PiApprovalRegistration = PiApprovalWait & {
 	pending: boolean;
 	yieldedReply?: string;
 };
-const WAKE_RETRY_MS = 30_000;
+/** How long a turn can stay without a wake after a restart. */
+export const PI_WAKE_RETRY_MS = 30_000;
 
 export function workspacePiFacet(
 	ctx: DurableObjectState,
@@ -93,12 +94,14 @@ export function createWorkspaceAlarmDeadlines(
 ) {
 	const pending = new Set<string>();
 
+	/** Answers with the deadline that now holds. */
 	function setDeadline(key: string, due: number | null, earliestOnly = false) {
 		return ctx.storage.transaction(async (storage) => {
 			const prior = await storage.get<number>(key);
+			const keep =
+				earliestOnly && due !== null && prior !== undefined && prior <= due;
 			if (due === null) await storage.delete(key);
-			else if (!earliestOnly || prior === undefined || prior > due)
-				await storage.put(key, due);
+			else if (!keep) await storage.put(key, due);
 			const physical = await storage.getAlarm();
 			if (due !== null && (physical === null || physical > due)) {
 				// Remember an already armed alarm from before deadline tracking.
@@ -110,25 +113,31 @@ export function createWorkspaceAlarmDeadlines(
 					await storage.put(workspaceDeadline, physical);
 				await storage.setAlarm(due);
 			}
+			return keep ? prior : due;
 		});
 	}
 
-	async function dispatch(scope: WorkspaceScope | undefined) {
+	async function dispatch(turnRunning: boolean) {
 		const now = Date.now();
 		const due = await ctx.storage.transaction(async (storage) => {
 			const normal = await storage.get<number>(workspaceDeadline);
 			const deadlines = await storage.list<number>({ prefix: facetDeadline });
 			const wakes: string[] = [];
 			let next = normal !== undefined && normal > now ? normal : Infinity;
-			if (normal !== undefined && normal <= now)
+			if (turnRunning && next > now + PI_WAKE_RETRY_MS) {
+				// Set before this alarm's work, so a turn that starts meanwhile
+				// finds an alarm and does not wait for one.
+				next = now + PI_WAKE_RETRY_MS;
+				await storage.put(workspaceDeadline, next);
+			} else if (normal !== undefined && normal <= now)
 				await storage.delete(workspaceDeadline);
 			for (const [key, time] of deadlines) {
 				if (time <= now) {
 					wakes.push(key.slice(facetDeadline.length));
 					// Survive a reset before delivery or acknowledgement.
-					await storage.put(key, now + WAKE_RETRY_MS);
+					await storage.put(key, now + PI_WAKE_RETRY_MS);
 				}
-				next = Math.min(next, time <= now ? now + WAKE_RETRY_MS : time);
+				next = Math.min(next, time <= now ? now + PI_WAKE_RETRY_MS : time);
 			}
 			const physical = await storage.getAlarm();
 			if (Number.isFinite(next) && (physical === null || physical > next))
@@ -152,8 +161,22 @@ export function createWorkspaceAlarmDeadlines(
 
 	return {
 		dispatch,
-		scheduleAlarm: (due: number) => setDeadline(workspaceDeadline, due, true),
-		schedulePiWake: (conversationId: string, due: number | null) =>
-			setDeadline(facetDeadline + conversationId, due),
+		scheduleAlarm: async (due: number) => {
+			await setDeadline(workspaceDeadline, due, true);
+		},
+		schedulePiWake: async (conversationId: string, due: number | null) => {
+			await setDeadline(facetDeadline + conversationId, due);
+		},
+		/**
+		 * Store a chat's wake before its object gets work, and answer when it is.
+		 * While a turn runs an alarm is already set within this time, so this
+		 * moves none.
+		 */
+		coverPiTurn: async (conversationId: string) =>
+			(await setDeadline(
+				facetDeadline + conversationId,
+				Date.now() + PI_WAKE_RETRY_MS,
+				true,
+			))!,
 	};
 }

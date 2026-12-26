@@ -370,10 +370,33 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		return state;
 	}
 
-	/** Messages sent while this turn works, for its next model call. */
-	async workspacePiMessages(scope: WorkspaceScope, turnId: string) {
+	/**
+	 * A turn is about to call its model. Nothing is saved, shown or read for a
+	 * turn that is no longer admitted. Answers with the messages sent while it
+	 * worked, when asked.
+	 */
+	async beginWorkspacePiModelCall(
+		scope: WorkspaceScope,
+		turnId: string,
+		call: {
+			progress?: TurnProgress;
+			sequence?: number;
+			/** The model to name in the chat. */
+			model?: string;
+			takeMessages: boolean;
+		},
+	) {
 		await this.assertWorkspacePiTurn(scope, turnId);
-		return this.svc.queue.readQueuedMessages(scope, turnId);
+		if (call.progress)
+			this.saveTurnProgress(scope, turnId, call.progress, call.sequence);
+		if (call.model)
+			this.appendTurnEvent(scope, turnId, {
+				type: "model_started",
+				data: { model: call.model },
+			});
+		return call.takeMessages
+			? this.svc.queue.readQueuedMessages(scope, turnId)
+			: [];
 	}
 
 	async workspacePiRunnerQueue(
@@ -414,9 +437,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 	}
 
 	override async alarm(alarmInfo?: AlarmInvocationInfo) {
-		await this.svc.alarmDeadlines.dispatch(
-			this.svc.store.get<WorkspaceScope>("activity-scope"),
-		);
+		await this.svc.alarmDeadlines.dispatch(this.svc.running.size > 0);
 		return this.svc.alarm.alarm(alarmInfo);
 	}
 

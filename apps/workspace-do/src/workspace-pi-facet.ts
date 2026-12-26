@@ -7,7 +7,6 @@ import {
 	defineSignal,
 	defineTool,
 	Harness,
-	type EntryRecord,
 	type TaskId,
 } from "@earendil-works/pi-durable";
 import type {
@@ -19,6 +18,7 @@ import type {
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { str } from "@earendil-works/pi-schema";
 import type { PiApprovalWait } from "./workspace-pi-alarm";
+import { createFacetWake } from "./workspace-pi-wake";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
@@ -43,7 +43,13 @@ import { runnerTurnModel } from "./runner-model";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { INTERRUPTION_CHECK_SCRIPT } from "./test-chat-interruption";
 import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
-import { toTurnUsage, TURN_TOOLS, type TurnResult } from "./turn-result";
+import {
+	type AddedMessage,
+	toTurnUsage,
+	TURN_TOOLS,
+	type TurnProgress,
+	type TurnResult,
+} from "./turn-result";
 import { turnContext } from "./turn-recovery";
 import { summarizeHistory } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
@@ -89,23 +95,20 @@ const APPROVAL_RECHECK_MS = 60_000;
 const APPROVAL_ACCESS_RETRY_MS = 1_000;
 const addedMessages = "workspace-pi-added";
 const modelError = "workspace-pi-error";
+/** How long a turn waits for the one before it to end. */
+const SETTLE_MS = 3_000;
 const images = (callId: string) => `workspace-pi-images:${callId}`;
 
-/** Give the facet Lifecycle its SQLite and route its alarm operations to the workspace. */
+/** Give the facet Lifecycle its SQLite and route its alarm operations to `wake`. */
 function facetLifecycle(
 	ctx: DurableObjectState,
-	schedule: (time: number | null) => Promise<void>,
+	wake: Pick<ReturnType<typeof createFacetWake>, "get" | "set">,
 ) {
-	let deadline: number | null = null;
-	const set = async (time: number | null) => {
-		await schedule(time);
-		deadline = time;
-	};
 	const storage = new Proxy(ctx.storage, {
 		get(target, key) {
-			if (key === "getAlarm") return async () => deadline;
-			if (key === "setAlarm") return (time: number) => set(time);
-			if (key === "deleteAlarm") return () => set(null);
+			if (key === "getAlarm") return async () => wake.get();
+			if (key === "setAlarm") return (time: number) => wake.set(time);
+			if (key === "deleteAlarm") return () => wake.set(null);
 			const value = Reflect.get(target, key, target);
 			return typeof value === "function" ? value.bind(target) : value;
 		},
@@ -124,19 +127,29 @@ function facetLifecycle(
 
 export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	readonly #sandbox = createRunnerSandbox(this.env);
-	readonly #lifecycle = facetLifecycle(this.ctx, (due) => {
-		const { plan } = this.#turn();
-		return this.#parent(plan).scheduleWorkspacePiWake(
-			plan.scope,
-			plan.conversationId,
-			due,
-		);
+	readonly #wake = createFacetWake({
+		save: (due) => {
+			const { plan } = this.#turn();
+			return this.#parent(plan).scheduleWorkspacePiWake(
+				plan.scope,
+				plan.conversationId,
+				due,
+			);
+		},
+		run: async () => {
+			await this.#prepareModel();
+			await this.#lifecycle.alarm();
+		},
+		background: (work) => this.ctx.waitUntil(work),
 	});
+	readonly #lifecycle = facetLifecycle(this.ctx, this.#wake);
 	#active?: PiTurn;
 	#model?: { turnId: string; port: ModelPort };
 	#shownModel?: string;
 	#running?: Promise<WorkspacePiResult>;
-	#driving?: Promise<void>;
+	/** Reply text that waits for the call under way, then goes in one. */
+	#text = "";
+	#sendingText?: Promise<void>;
 	#waiting?: AbortController;
 	#compacting?: AbortController;
 	readonly #pi = new PiHarness({
@@ -151,8 +164,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 							(request, options, recovering) =>
 								this.#stream(request, options, recovering),
 							(event) => this.#observe(plan, event),
-							({ messages }, message) => {
+							async ({ messages }, message) => {
 								this.ctx.storage.kv.delete(modelError);
+								await this.#textShown();
 								return this.#showUsage([...messages, message]);
 							},
 							(error) => this.ctx.storage.kv.put(modelError, error),
@@ -252,11 +266,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		recovering: boolean,
 	) {
 		const { plan } = this.#turn();
-		await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
-		await this.#project(plan);
 		const port = this.#modelForTurn();
 		const own = request.messages.filter((message) => message.role !== "system");
-		await this.#takeAdded(own);
+		await this.#openModelCall(plan, port.id, own);
 		const context = turnContext({
 			model: port,
 			systemPrompt: plan.systemPrompt,
@@ -271,7 +283,6 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			plan.scope,
 			port.supportsImages === true,
 		);
-		await this.#showModel(plan, port.id);
 		return port.stream(
 			{
 				messages,
@@ -282,19 +293,39 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		);
 	}
 
-	/** What the person sent meanwhile joins after a round of tool results. */
-	async #takeAdded(own: Message[]) {
-		const { plan, report } = this.#turn();
-		if (
-			report ||
-			isLocalChatModelId(plan.modelId) ||
-			own.at(-1)?.role !== "toolResult"
-		)
-			return;
-		const sent = await this.#parent(plan).workspacePiMessages(
-			plan.scope,
-			plan.turnId,
+	/**
+	 * One call before each model call: the workspace checks the turn, and only
+	 * then saves what the turn produced and shows the model.
+	 */
+	async #openModelCall(plan: TurnPlan, model: string, own: Message[]) {
+		// What the person sent meanwhile joins after a round of tool results.
+		const takeMessages =
+			!this.#turn().report &&
+			!isLocalChatModelId(plan.modelId) &&
+			own.at(-1)?.role === "toolResult";
+		let sent: AddedMessage[] | undefined;
+		const open = async (progress?: TurnProgress, sequence?: number) => {
+			sent = await this.#parent(plan).beginWorkspacePiModelCall(
+				plan.scope,
+				plan.turnId,
+				{
+					progress,
+					sequence,
+					model: this.#namesModel(plan, model) ? model : undefined,
+					takeMessages,
+				},
+			);
+		};
+		await this.#project(plan, (progress, sequence) =>
+			sent
+				? this.#saveProgress(plan, progress, sequence)
+				: open(progress, sequence),
 		);
+		if (!sent) await open();
+		this.#addMessages(own, sent ?? []);
+	}
+
+	#addMessages(own: Message[], sent: AddedMessage[]) {
 		const held = this.ctx.storage.kv.get<Added[]>(addedMessages) ?? [];
 		const fresh = sent.filter(({ id }) => !held.some((item) => item.id === id));
 		if (fresh.length)
@@ -324,21 +355,53 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	/** Name the model once, and again when the provider reports another. */
-	async #showModel(plan: TurnPlan, model: string) {
+	#namesModel(plan: TurnPlan, model: string) {
 		const shown = `${plan.turnId}:${model}`;
-		if (this.#shownModel === shown) return;
+		if (this.#shownModel === shown) return false;
 		this.#shownModel = shown;
-		await this.#emit(plan, { type: "model_started", data: { model } });
+		return true;
+	}
+
+	/** Show reply text; what arrives during one call goes with the next. */
+	#showText(plan: TurnPlan, text: string) {
+		if (this.#turn().report) return;
+		this.#text += text;
+		if (this.#sendingText) return;
+		const send = async () => {
+			while (this.#text) {
+				const data = { text: this.#text };
+				this.#text = "";
+				await this.#parent(plan).appendTurnEvent(plan.scope, plan.turnId, {
+					type: "text_delta",
+					data,
+				});
+			}
+			this.#sendingText = undefined;
+		};
+		this.#sendingText = send();
+		// `#textShown` reports it.
+		this.#sendingText.catch(() => {});
+	}
+
+	/** All reply text so far is with the workspace, or this throws. */
+	async #textShown() {
+		try {
+			await this.#sendingText;
+		} catch (error) {
+			this.#sendingText = undefined;
+			this.#text = "";
+			throw error;
+		}
 	}
 
 	async #observe(plan: TurnPlan, event: AssistantMessageEvent) {
 		const port = this.#modelForTurn();
-		await this.#showModel(plan, port.responseMetadata?.().model ?? port.id);
-		if (event.type === "text_delta")
-			await this.#emit(plan, {
-				type: "text_delta",
-				data: { text: event.delta },
-			});
+		const model = port.responseMetadata?.().model ?? port.id;
+		if (this.#namesModel(plan, model))
+			await this.#emit(plan, { type: "model_started", data: { model } });
+		if (event.type === "text_delta") this.#showText(plan, event.delta);
+		else if (event.type === "done" || event.type === "error")
+			await this.#textShown();
 		else if (event.type === "toolcall_start") {
 			// Writing the code can take minutes; the chat shows the step from
 			// its first token instead of when the code is complete.
@@ -461,16 +524,29 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	async #emit(plan: TurnPlan, event: LoopEvent) {
-		if (this.#turn().report && event.type === "text_delta") return;
+		await this.#textShown();
 		return this.#parent(plan).appendTurnEvent(plan.scope, plan.turnId, event);
 	}
 
-	async #project(plan: TurnPlan, committed?: readonly EntryRecord[]) {
+	#saveProgress(plan: TurnPlan, progress: TurnProgress, sequence: number) {
+		return this.#parent(plan).saveTurnProgress(
+			plan.scope,
+			plan.turnId,
+			progress,
+			sequence,
+		);
+	}
+
+	async #project(
+		plan: TurnPlan,
+		save = (progress: TurnProgress, sequence: number): Promise<void> =>
+			this.#saveProgress(plan, progress, sequence),
+	) {
 		const saved = this.ctx.storage.kv.get<Projection>(projection) ?? {
 			sequence: 0,
 			entry: 0,
 		};
-		const entries = (committed ?? (await this.#pi.messages())).map((entry) => ({
+		const entries = (await this.#pi.messages()).map((entry) => ({
 			id: entry.id,
 			messages: (entry.model ?? []).filter(
 				(message) => message.role !== "system",
@@ -497,9 +573,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			if (start === end) continue;
 			const next = { sequence: receipt.sequence + 1, entry: through };
 			this.ctx.storage.kv.put(pendingProjection, next);
-			await this.#parent(plan).saveTurnProgress(
-				plan.scope,
-				plan.turnId,
+			await save(
 				{
 					messages: messages.slice(start, end),
 					...(next.sequence === 1 && compaction ? { compaction } : {}),
@@ -700,13 +774,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	async drive() {
-		// The workspace pre-arms a retry before dispatch. Clear or replace it
-		// after Lifecycle has recomputed this facet's next wake.
-		await (this.#driving ??= this.#prepareModel()
-			.then(() => this.#lifecycle.alarm())
-			.finally(() => {
-				this.#driving = undefined;
-			}));
+		await this.#wake.fired();
 	}
 
 	async notifyApproval(turnId: string, wait: PiApprovalWait) {
@@ -735,9 +803,25 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	 */
 	async run(
 		plan: TurnPlan,
-		options: { onRunner: boolean; report: boolean; restart: boolean },
+		options: {
+			onRunner: boolean;
+			report: boolean;
+			restart: boolean;
+			/** The wake the workspace stored for this run before it began. */
+			wakeBy: number;
+		},
 	) {
-		if (this.#running && this.#turn().plan.turnId !== plan.turnId)
+		await this.#wake.covered(options.wakeBy);
+		const settling = () =>
+			this.#running !== undefined && this.#turn().plan.turnId !== plan.turnId;
+		// A stopped turn needs about a second to end; its successor waits for it
+		// here instead of for the workspace's next retry.
+		if (settling())
+			await Promise.race([
+				this.#running!.catch(() => {}),
+				scheduler.wait(SETTLE_MS),
+			]);
+		if (settling())
 			throw new Error(
 				"Workspace Pi facet is still settling the preceding turn",
 			);
