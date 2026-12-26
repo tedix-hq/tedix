@@ -54,7 +54,7 @@ export function ChatConversations() {
 		requestAnimationFrame(() =>
 			activePanel.current
 				?.querySelector<HTMLButtonElement>(
-					'[aria-label="Toggle conversation list"]',
+					'[aria-controls="chat-conversation-directory"]',
 				)
 				?.focus(),
 		);

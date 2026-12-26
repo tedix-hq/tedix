@@ -12,12 +12,14 @@ export function ChatSidebarToggle({ onClick }: { onClick: () => void }) {
 		<Button
 			aria-controls="chat-conversation-directory"
 			aria-expanded={desktop && reading.desktopSidebarOpen}
-			aria-label="Toggle conversation list"
 			onClick={onClick}
-			size="icon-sm"
 			variant="ghost"
+			{...(desktop
+				? { size: "icon-sm", "aria-label": "Toggle conversation list" }
+				: { size: "sm" })}
 		>
 			<SidebarSimple aria-hidden />
+			{desktop ? null : "Chats"}
 		</Button>
 	);
 }
