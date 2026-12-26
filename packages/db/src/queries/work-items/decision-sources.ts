@@ -17,6 +17,7 @@ import {
 	DecisionSourcesSchema,
 	type DecisionSource,
 } from "@tedix/api-contract/schemas/os-decision-deck";
+import { outlivesClosedWork } from "@tedix/api-contract/utils/request-outlives-work";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
 
@@ -71,6 +72,30 @@ async function citedWork(
 		.where(and(eq(workItems.id, id), eq(workItems.orgId, orgId)))
 		.limit(1);
 	return row ?? null;
+}
+
+/**
+ * A request kept open past its Work cites the version before the Work closed;
+ * that one write is not a change of the facts it asks about.
+ */
+function onlyClosedSince(
+	request: DecisionSourceRequest,
+	source: { id: string; version: number },
+	work: { disposition: string; version: number },
+) {
+	return (
+		source.id === request.workItemId &&
+		(work.disposition === "completed" || work.disposition === "cancelled") &&
+		work.version === source.version + 1 &&
+		outlivesClosedWork({
+			kind: request.kind ?? "",
+			subject: request.subject,
+			prompt: request.prompt,
+			creatorType: request.creatorType ?? "",
+			creatorId: request.creatorId ?? "",
+			metadata: request.metadata,
+		})
+	);
 }
 
 export async function decisionSourcesReview(
@@ -212,7 +237,12 @@ async function decisionSourceMatches(
 	switch (source.kind) {
 		case "work": {
 			const work = await citedWork(db, orgId, source.id, prefetch);
-			if (!work || work.version !== source.version) return false;
+			if (
+				!work ||
+				(work.version !== source.version &&
+					!onlyClosedSince(request, source, work))
+			)
+				return false;
 			// Same answer as the full count below, without reading again.
 			const prefetched = prefetch?.commentCounts.get(source.id);
 			if (prefetched !== undefined) {

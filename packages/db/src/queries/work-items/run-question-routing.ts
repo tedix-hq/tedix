@@ -13,7 +13,7 @@ import {
 	requestTargetName,
 	supplierDetail,
 } from "./check-suppliers";
-import { checkPrerequisiteSubject } from "./run-block";
+import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
 import { buildBlockInteraction } from "./run-block-statements";
 import {
 	routeRunQuestion,

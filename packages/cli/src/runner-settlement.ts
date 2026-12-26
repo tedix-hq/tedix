@@ -160,10 +160,15 @@ export class RunnerSettlement {
 		)
 			receipt.outcome = "landed_unverified";
 
+		// Landed commits do not finish a run that stopped to wait: completing
+		// its Work would withdraw the question it is waiting on.
+		const waiting =
+			!!receipt.approvalWait ||
+			receipt.laneResult?.outcome === "blocked" ||
+			receipt.laneResult?.outcome === "deferred";
 		if (receipt.limitState?.reason) {
-			receipt.outcome = receipt.commits?.length
-				? "landed_unverified"
-				: "failed";
+			receipt.outcome =
+				receipt.commits?.length && !waiting ? "landed_unverified" : "failed";
 			receipt.note = receipt.limitState.reason;
 			receipt.failure = {
 				category: receipt.limitState.reason.includes("wall time")
@@ -178,11 +183,12 @@ export class RunnerSettlement {
 		if (
 			["failed", "cancelled"].includes(receipt.outcome ?? "") &&
 			!receipt.settlementRevisionConflict &&
-			receipt.laneResult?.outcome !== "blocked" &&
 			receipt.tediCommit?.state !== "needs_review" &&
 			!receipt.repoFree
 		) {
-			if (!(await recoverLandedCommits(this.host, receipt, path, lease)))
+			if (
+				!(await recoverLandedCommits(this.host, receipt, path, lease, waiting))
+			)
 				return;
 		}
 		// Reconcile any push and landed proof before handing the checkout to a

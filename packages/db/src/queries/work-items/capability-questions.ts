@@ -7,7 +7,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { closedRequestNote } from "./closed-work-requests";
-import { checkPrerequisiteSubject } from "./run-block";
+import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
 import { buildBlockInteraction } from "./run-block-statements";
 import { workVerificationTarget } from "./run-block-waits";
 

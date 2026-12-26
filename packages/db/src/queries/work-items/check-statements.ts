@@ -10,7 +10,7 @@ import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
-import { checkPrerequisiteSubject } from "./run-block";
+import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
 import { buildBlockInteraction } from "./run-block-statements";
 import {
 	deployWaitDetail,

@@ -1,3 +1,4 @@
+import { outlivesClosedWork } from "./request-outlives-work";
 import type { DeckAskKind } from "../schemas/attention";
 import type { DecisionEnvelope } from "../schemas/os-decision-deck";
 import { calendarDay } from "./card-schedule";
@@ -194,18 +195,40 @@ export function informationalCapture(metadata: Record<string, unknown>) {
 	);
 }
 
-/** The card's Work Item finished or was cancelled, so the ask was handled. */
+/**
+ * The card's Work Item finished or was cancelled, so the ask was handled,
+ * unless the open request still needs its answer (money, credentials, a
+ * protected effect).
+ */
 export function deckCardHandled(card: {
 	workItem?: { disposition?: string | null } | null;
 	request?: {
 		metadata?: Record<string, unknown> | null;
 		creatorType?: string | null;
+		creatorId?: string | null;
+		status?: string | null;
+		kind?: string | null;
+		subject?: string | null;
+		prompt?: string | null;
 	} | null;
 }): boolean {
 	if (agentDecisionReviewIds(card.request?.metadata, card.request?.creatorType))
 		return false;
 	const disposition = card.workItem?.disposition;
-	return disposition === "completed" || disposition === "cancelled";
+	if (disposition !== "completed" && disposition !== "cancelled") return false;
+	const request = card.request;
+	return !(
+		request &&
+		(request.status ?? "open") === "open" &&
+		outlivesClosedWork({
+			kind: request.kind ?? "",
+			subject: request.subject ?? "",
+			prompt: request.prompt ?? "",
+			creatorType: request.creatorType ?? "",
+			creatorId: request.creatorId ?? "",
+			metadata: request.metadata ?? {},
+		})
+	);
 }
 
 const stalePatterns = new Map<string, RegExp>();

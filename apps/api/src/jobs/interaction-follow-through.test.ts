@@ -12,6 +12,8 @@ import {
 	reviewWorkInteraction,
 } from "@tedix/db/queries/work-items/interaction-reviews";
 import { readWorkWaitPage } from "@tedix/db/queries/work-items/wait";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
+import { deckCardHandled } from "@tedix/api-contract/utils/deck-ask";
 import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
 import type { BaseContext } from "../rpc/orpc";
 import { refreshDecisionSourceCards } from "../services/decision-sources";
@@ -341,6 +343,42 @@ it.each([
 		expect(wake).toHaveBeenCalledTimes(byInbox ? 0 : 1);
 	},
 );
+
+it("keeps a protected question open and answerable after its Work completes", async () => {
+	const { db, engine, answer } = await fixture({
+		seed: seedAgent,
+		ask: {
+			creator: agent,
+			subject: "Cancel the duplicate question?",
+			metadata: {
+				protected: true,
+				decisionSources: [
+					{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+				],
+			},
+		},
+	});
+	await engine.query(
+		"UPDATE work_items SET version=2, disposition='completed' WHERE id=$1",
+		[WORK],
+	);
+	expect(await refreshDecisionSourceCards(db, ORG, "person")).toMatchObject({
+		scanned: 1,
+		superseded: 0,
+	});
+	const [row] = (
+		await listWorkInteractionInbox(db, {
+			orgId: ORG,
+			targetType: "user",
+			targetId: "person",
+			states: ["open"],
+			limit: 1,
+			observedAt: now,
+		})
+	).data;
+	expect(deckCardHandled(row!)).toBe(false);
+	await answer();
+});
 
 it("keeps a captured session question's words off its Work when it is withdrawn", async () => {
 	const { db, engine } = await fixture({

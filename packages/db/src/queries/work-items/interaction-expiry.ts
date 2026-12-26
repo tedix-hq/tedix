@@ -16,12 +16,14 @@ import {
 import {
 	closedRequestNote,
 	closedWorkReason,
-	declaresProtection,
 	notesClosedRequest,
-	outlivesClosedWork,
-	protectedExpiryRequest,
 	requestReplied,
 } from "./closed-work-requests";
+import {
+	declaresProtection,
+	outlivesClosedWork,
+	protectedExpiryRequest,
+} from "@tedix/api-contract/utils/request-outlives-work";
 import {
 	auditWriteTable,
 	auditReadColumns,

@@ -11,93 +11,10 @@ import { type WorkInteraction } from "../../schema/work-interactions";
 import { batchNonEmpty } from "../../utils/batch";
 import type { WorkDueRow } from "../work-due";
 import { interactionColumns } from "./interaction-store";
-import { checkPrerequisiteSubject } from "./run-block";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	DEFAULT_DECK_ROUTING,
-	DecisionEnvelopeSchema,
-	matchesDeckClass,
-} from "@tedix/api-contract/schemas/os-decision-deck";
-import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
-import {
-	humanOnlyAskReasons,
-	ownerOnlyAskClass,
-} from "@tedix/api-contract/utils/human-only-ask";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { outlivesClosedWork } from "@tedix/api-contract/utils/request-outlives-work";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-
-const criticalQuestionPatterns =
-	DEFAULT_DECK_ROUTING.criticalQuestionPatterns.map(
-		(pattern) => new RegExp(pattern, "i"),
-	);
-
-/** The request itself declares an effect or owner-only class, even malformed. */
-export function declaresProtection(row: WorkInteraction) {
-	const m = row.metadata;
-	const d = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
-	const classId = String(
-		(m.decisionDeck as Record<string, JsonValue> | undefined)?.classId ?? "",
-	);
-	return (
-		Boolean(m.protected) ||
-		Boolean(m.secureAction) ||
-		m.schema === "tedix.outbound.v1" ||
-		m.approvalOperation !== undefined ||
-		Boolean(m.localImport) ||
-		["high", "critical"].includes(String(m.riskLevel)) ||
-		(m.protectedEffects !== undefined &&
-			(!Array.isArray(m.protectedEffects) || m.protectedEffects.length > 0)) ||
-		(m.decisionDeck !== undefined &&
-			(!d.success ||
-				d.data.protectedEffects.length > 0 ||
-				["approval", "outbound"].includes(d.data.kind))) ||
-		matchesDeckClass(classId, DEFAULT_DECK_ROUTING.criticalClasses)
-	);
-}
-
-/** Effects and owner-only topics remain human decisions, including malformed declarations. */
-export function protectedExpiryRequest(row: WorkInteraction) {
-	const text = `${row.subject}\n${row.prompt}`;
-	return (
-		declaresProtection(row) ||
-		criticalQuestionPatterns.some((pattern) => pattern.test(text)) ||
-		humanReservedActionClasses(text).length > 0 ||
-		humanOnlyAskReasons(row.subject).length > 0 ||
-		credentialCard(text, row.metadata)
-	);
-}
-
-/**
- * Whether a request on completed or cancelled Work still needs its answer:
- * money, legal, credentials or a production change is decided on its own
- * terms. A runner's blocker only asked how that Work could go on, so its
- * wording ("signed-in session", "publish receipt") does not keep it open;
- * only a question the gate sent to the owner is read for such a decision.
- */
-export function outlivesClosedWork(row: WorkInteraction) {
-	if (declaresProtection(row)) return true;
-	const m = row.metadata;
-	if (
-		row.creatorType === "system" &&
-		row.creatorId === "tedix" &&
-		m.source === "work-run-block"
-	) {
-		const answerer = isRecord(m.triage) ? m.triage.answerer : undefined;
-		return (
-			row.kind === "question" &&
-			row.subject !== checkPrerequisiteSubject &&
-			m.checkPrerequisite !== true &&
-			answerer !== "delegate" &&
-			answerer !== "steward" &&
-			ownerOnlyAskClass({ subject: row.prompt }) !== null
-		);
-	}
-	// Set by the server only after it found no owner-only class in the request.
-	if (typeof m.leadQuestionOwner === "string") return false;
-	return protectedExpiryRequest(row);
-}
 
 export const requestReplied = sql<boolean>`EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
 

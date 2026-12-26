@@ -2489,6 +2489,41 @@ it("keeps the lease between a timed out Git proof read and the next settlement",
 	}
 });
 
+it("leaves Work open when a run waiting for an approval has commits on main", async () => {
+	const f = fixture();
+	const commit = "b".repeat(40);
+	const approvalWait = {
+		id: "55555555-5555-4555-8555-555555555555",
+		expiresAt: new Date(Date.now() + 60_000).toISOString(),
+	};
+	const { outcome: _, ...fence } = completedResult(f.items[0]!);
+	saveReceipt(f.dir, {
+		phase: "settling",
+		admissionState: "admitted",
+		attemptId: "99999999-9999-4999-8999-999999999999",
+		session: "codex:waiting",
+		executorKey: "key",
+		outcome: "cancelled",
+		approvalWait,
+		laneResult: {
+			...fence,
+			outcome: "deferred",
+			reason: `Waiting for exact-call approval ${approvalWait.id}`,
+		},
+		baseCommit: "a".repeat(40),
+		repo: f.dir,
+	});
+	f.deps.workCommits = async () => [commit];
+	const runner = f.restart();
+	await runner.settlement.settle(readReceipt(f.dir));
+	const { args } = f.events.find((event) => event.verb === "settle")!;
+	expect(args[args.indexOf("--outcome") + 1]).toBe("cancelled");
+	expect(JSON.parse(args[args.indexOf("--input") + 1]!).settlement).toEqual({
+		mode: "commit",
+		commitShas: [commit],
+	});
+});
+
 it.each(["succeeded", "expired"])(
 	"recovers a stopped run as %s without inventing a process exit",
 	async (outcome) => {

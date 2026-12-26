@@ -148,6 +148,8 @@ export async function recoverLandedCommits(
 	receipt: Receipt,
 	path: string,
 	lease: { stop: () => void },
+	/** A waiting run keeps its outcome, so its Work stays open. */
+	waiting: boolean,
 ): Promise<boolean> {
 	// Covers stopped children and lost result files, but only for commits
 	// this Attempt landed beyond its base; earlier Work commits on main
@@ -178,6 +180,7 @@ export async function recoverLandedCommits(
 	}
 	if (landed.length) {
 		receipt.commits = landed;
+		if (waiting) return true;
 		receipt.outcome = "landed_unverified";
 		delete receipt.localBranchProof;
 		delete receipt.skillRevisionProof;
