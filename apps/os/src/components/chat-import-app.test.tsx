@@ -12,7 +12,7 @@ import {
 	type ChatExportRequest,
 	inspectChatExport,
 } from "@/lib/chat-export-reader";
-import { getChatImport } from "@/lib/chat-import-store";
+import { getChatImport, openChatImport } from "@/lib/chat-import-store";
 import { ChatImportApp } from "./chat-import-app";
 
 const { save, find, refresh, upload, onSelect } = vi.hoisted(() => ({
@@ -483,6 +483,7 @@ it("imports several chosen conversations in one go and retries only the failed o
 		await act(async () => finishFirst());
 		await vi.waitFor(() => expect(getChatImport().batch?.running).toBe(false));
 		expect(leaving()).toBe(false);
+		openChatImport();
 		root = createRoot(host);
 		await act(async () =>
 			root.render(
@@ -491,7 +492,6 @@ it("imports several chosen conversations in one go and retries only the failed o
 				</QueryClientProvider>,
 			),
 		);
-		await act(async () => host.querySelector("button")!.click());
 		await vi.waitFor(() =>
 			expect(count()).toContain("1 imported, 1 already there, 2 failed"),
 		);

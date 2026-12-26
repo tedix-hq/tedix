@@ -6,8 +6,8 @@ import { Text } from "@/components/kumo/text";
 import {
 	chatImportTally,
 	conversationCount,
+	openChatImport,
 	resetChatImport,
-	setChatImport,
 	useChatImport,
 } from "@/lib/chat-import-store";
 import { formatCount } from "@/lib/format";
@@ -24,7 +24,7 @@ export function ChatImportProgressLine() {
 	const tally = chatImportTally(batch);
 
 	function show() {
-		setChatImport({ show: true });
+		openChatImport();
 		if (!onChat) void navigate({ to: "/chat" });
 	}
 

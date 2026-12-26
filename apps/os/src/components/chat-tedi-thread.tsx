@@ -8,7 +8,7 @@ import { Button } from "@/components/kumo/button";
 import { ChatRecipientMenu } from "./chat-message-box";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
-import { openChatImport } from "@/lib/chat-import-open";
+import { openChatImport } from "@/lib/chat-import-store";
 import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
 import {
 	workspaceDetailQueryOptions,

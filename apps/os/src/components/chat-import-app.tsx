@@ -57,7 +57,6 @@ import {
 	setChatImport,
 	useChatImport,
 } from "@/lib/chat-import-store";
-import { OPEN_CHAT_IMPORT } from "@/lib/chat-import-open";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -78,11 +77,6 @@ export function ChatImportApp({
 }) {
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
-	useEffect(() => {
-		const show = () => setOpen(true);
-		window.addEventListener(OPEN_CHAT_IMPORT, show);
-		return () => window.removeEventListener(OPEN_CHAT_IMPORT, show);
-	}, []);
 	const { chatExport, picked, batch, done, show } = useChatImport();
 	useEffect(() => {
 		if (!show) return;

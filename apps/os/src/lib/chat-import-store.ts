@@ -17,7 +17,7 @@ type ChatImportState = {
 	/** Every conversation handled since the file was chosen, by its place in it. */
 	done: ReadonlyMap<number, ChatImportOutcome>;
 	batch: ChatImportBatch | null;
-	/** The import window was asked for from another page. */
+	/** The import window was asked for, perhaps before it was there. */
 	show: boolean;
 };
 
@@ -51,6 +51,11 @@ export function setChatImport(patch: Partial<ChatImportState>) {
 			warnBeforeLeaving,
 		);
 	for (const listener of listeners) listener();
+}
+
+/** Opens the import window of the chat page, as soon as there is one. */
+export function openChatImport() {
+	setChatImport({ show: true });
 }
 
 /** Forgets the file and its results; a running import saves nothing further. */
