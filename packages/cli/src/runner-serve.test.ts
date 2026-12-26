@@ -1970,10 +1970,11 @@ describe("dispatcher admission", () => {
 				const { f, git, source, start, log } = await leftRun("codex");
 				const checkoutOf = (version: number) =>
 					join(f.dir, "runs", `${item().id}-${version}`, "repo");
-				for (const version of [3, 4, 5]) {
-					await provisionLaneWorktree(source, checkoutOf(version));
+				for (const version of [1, 3, 4, 5]) {
+					const checkout = checkoutOf(version);
+					git(["worktree", "add", "--detach", checkout, "origin/main"]);
 					writeFileSync(
-						join(checkoutOf(version), "unfinished.txt"),
+						join(checkout, "unfinished.txt"),
 						`revision ${version}\n`,
 					);
 				}
@@ -1999,6 +2000,12 @@ describe("dispatcher admission", () => {
 				await runner.tick();
 				await runner.drain();
 
+				const savedRefs = git([
+					"for-each-ref",
+					"--format=%(refname)",
+					`refs/lane-evicted/${item().id}-*/*`,
+				]).split("\n");
+				expect(savedRefs).toHaveLength(5);
 				const ref = `refs/lane-evicted/${item().id}-${revision}/repo`;
 				expect(git(["show", `${ref}:unfinished.txt`])).toBe("the last run");
 				expect(f.briefs[0]).toContain(
