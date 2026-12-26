@@ -73,6 +73,13 @@ export const MACHINE_ATTEMPT_CHECKOUT_TOOLS: readonly string[] = [
 ];
 /** A command that carries this comment goes to the owner instead of the sandbox. */
 export const MACHINE_ASK_OWNER_MARK = "# ask-owner";
+/**
+ * One step of a command that needs native modules: Vite+ tests or formatting.
+ * The server lets it pass without a card and the runner runs it in a container
+ * on a copy of the checkout, so both must read the same rule.
+ */
+export const MACHINE_CONTAINER_STEP =
+	/^bunx\s+vp\s+(?:test|fmt)(?=\s|$)|^bun\s+run\s+format(?::check)?(?=\s|$)/;
 const ATTEMPT_WORKSPACE =
 	/^lane-([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
 

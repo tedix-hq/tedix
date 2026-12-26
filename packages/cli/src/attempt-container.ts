@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MACHINE_CONTAINER_STEP } from "@tedix/api-contract/schemas/machine-grants";
 import {
 	CONTAINER_LABEL,
 	CONTAINER_LIMITS,
@@ -41,7 +42,6 @@ const LEFT_OUT = ":!packages/db/drizzle/*/snapshot.json";
 const LOADED = "/tmp/.checkout-loaded";
 const TAR = "/usr/bin/bsdtar";
 
-const NATIVE = /^bunx\s+vp\s+(?:test|fmt)\b|^bun\s+run\s+format(?::check)?\b/;
 const BESIDE =
 	/^(?:cat|cd|echo|grep|head|ls|pwd|sed|set|sort|tail|true|uniq|wc)\b/;
 
@@ -58,8 +58,10 @@ export function needsContainer(command: string): boolean {
 		.map((step) => step.trim().replace(/^(?:\w+=\S*\s+)+/, ""))
 		.filter(Boolean);
 	return (
-		steps.some((step) => NATIVE.test(step)) &&
-		steps.every((step) => NATIVE.test(step) || BESIDE.test(step))
+		steps.some((step) => MACHINE_CONTAINER_STEP.test(step)) &&
+		steps.every(
+			(step) => MACHINE_CONTAINER_STEP.test(step) || BESIDE.test(step),
+		)
 	);
 }
 

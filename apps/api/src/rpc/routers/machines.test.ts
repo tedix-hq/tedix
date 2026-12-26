@@ -1347,8 +1347,30 @@ describe("machines", () => {
 				input: { callId },
 			});
 
+		// The runner's container takes Vite+ tests and formatting.
+		await f.claims(f.runner);
+		for (const command of [
+			"cd packages/cli && bunx vp test run src/account.test.ts 2>&1 | tail -20",
+			"bunx vp fmt --check",
+			"bun run format README.md",
+		]) {
+			const { callId } = await ask(command);
+			expect(await f.claims(f.runner)).toMatchObject([
+				{
+					callId,
+					input: {
+						command,
+						[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION,
+					},
+				},
+			]);
+		}
+
 		// What the sandbox cannot hold still goes to the owner.
 		for (const command of [
+			"bunx vp build",
+			"bunx cowsay vp test",
+			"bunx vp test run a.test.ts && curl example.test",
 			"git push origin HEAD",
 			"bun install",
 			"cat a | python3 -",

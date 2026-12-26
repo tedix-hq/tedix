@@ -14,6 +14,7 @@ import {
 	MACHINE_ATTEMPT_ISOLATION,
 	MACHINE_ATTEMPT_ISOLATION_ENDED,
 	MACHINE_CHECKOUT_ISOLATION_KEY,
+	MACHINE_CONTAINER_STEP,
 	MACHINE_GRANT_ATTEMPT_CHECKOUT,
 	machineWorkspaceAttempt,
 } from "@tedix/api-contract/schemas/machine-grants";
@@ -90,7 +91,8 @@ export function commandAsksOwner(command: string): boolean {
 			);
 		if (program === "git")
 			return GIT_FOR_OWNER.test(rest.slice(0, 2).join(" "));
-		if (program === "bunx") return !/^(?:tsc)$/.test(rest[0] ?? "");
+		if (program === "bunx")
+			return rest[0] !== "tsc" && !MACHINE_CONTAINER_STEP.test(words.join(" "));
 		if (program !== "bun" && program !== "node") return false;
 		return (
 			BUN_FOR_OWNER.test(rest[0] ?? "") ||
