@@ -20,6 +20,11 @@ vi.mock("@tedix/db/queries/organization-sync", async (importOriginal) => ({
 	ensurePersonalOrg: mocks.ensurePersonalOrg,
 }));
 
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
+	hasPendingInvitation: async () => false,
+}));
+
 vi.mock("../../lib/tedi-provisioning", () => ({
 	autoProvisionFirstTedi: mocks.autoProvisionFirstTedi,
 }));

@@ -1,5 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { getDescopeManagement } from "../../lib/descope-management";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 
 export type TedixMemberRole = "owner" | "admin" | "member" | "viewer";
 
@@ -57,6 +58,34 @@ export function descopeTenantRolesForMemberRole(
 		return [role, DESCOPE_TENANT_ADMIN_ROLE];
 	}
 	return [role];
+}
+
+/**
+ * Whether Descope has verified this address for this user. An installation
+ * without a management key has only the token's email claim, which invitation
+ * links trust as well. A failed read is a "no": the next sign-in asks again.
+ */
+export async function isDescopeEmailVerified(
+	env: CloudflareEnv,
+	userId: string,
+	email: string,
+): Promise<boolean> {
+	const mgmt = getDescopeManagement(env);
+	if (!mgmt) return true;
+	try {
+		const { ok, data } = await mgmt.management.user.loadByUserId(userId);
+		return (
+			ok &&
+			data?.verifiedEmail === true &&
+			data.email?.trim().toLowerCase() === email.trim().toLowerCase()
+		);
+	} catch (error) {
+		console.warn(
+			"[Organizations] Failed to check the invited email in Descope",
+			{ exception: safeExceptionTopology(error) },
+		);
+		return false;
+	}
 }
 
 function isAlreadyPresentDescopeError(

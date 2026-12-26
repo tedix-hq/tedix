@@ -151,6 +151,7 @@ const postgresTests = [
 	"src/rpc/routers/organizations-inbound-client-inventory.test.ts",
 	"src/rpc/routers/organizations-list-pagination.test.ts",
 	"src/rpc/routers/organizations-mcp-authorizations.test.ts",
+	"src/rpc/routers/organizations-my-organization-invitation.test.ts",
 	"src/rpc/routers/orphan-sweep-window.test.ts",
 	"src/rpc/routers/os-app-runtime.test.ts",
 	"src/rpc/routers/os-approval-rules.test.ts",

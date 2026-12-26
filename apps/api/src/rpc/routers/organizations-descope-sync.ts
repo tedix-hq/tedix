@@ -4,6 +4,7 @@ import {
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
 import {
+	acceptPendingInvitations,
 	addMember,
 	updateMember,
 } from "@tedix/db/queries/organization-members";
@@ -106,7 +107,16 @@ export const syncFromDescopeContract = organizationsOs.syncFromDescope
 		// Find or create member
 		let member =
 			(await getMemberByCanonicalUserId(db, org.id, canonicalUser.id)) ??
-			(await getMemberByUserId(db, org.id, descopeUserId));
+			(await getMemberByUserId(db, org.id, descopeUserId)) ??
+			(
+				await acceptPendingInvitations(db, {
+					organizationId: org.id,
+					userId: canonicalUser.id,
+					descopeUserId,
+					email,
+					name,
+				})
+			)[0];
 
 		if (!member) {
 			// Add member to organization

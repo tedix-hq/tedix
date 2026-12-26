@@ -637,6 +637,16 @@ keeps its ordinary credential path. Aggregated tools carry
   credential lookup. Without it, the caller would get a misleading
   "Connection credential not found".
 
+## Accepting an invitation
+
+An invitation is a pending `organization_members` row that only its email
+identifies. The `/invite` link accepts it through `members.acceptInvitation`.
+Someone who signs in at `/login` instead is matched by
+`organizations.getMyOrganization`: once Descope reports the address as verified,
+every pending invitation for it becomes that person's membership with the
+invited role. An organization the person already belongs to keeps the existing
+membership and role, and its leftover invitation is removed.
+
 ## Membership reconciliation
 
 D1 is authoritative for organization membership. An invitation or role update

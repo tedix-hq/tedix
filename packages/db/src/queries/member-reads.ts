@@ -117,6 +117,24 @@ export async function getActiveMemberByEmail(
 	});
 }
 
+/** Whether any organization has an unaccepted invitation for this email. */
+export async function hasPendingInvitation(
+	db: DbQueryClient,
+	email: string,
+): Promise<boolean> {
+	const rows = await db
+		.select({ id: organizationMembers.id })
+		.from(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.email, email.trim().toLowerCase()),
+				eq(organizationMembers.status, "invited"),
+			),
+		)
+		.limit(1);
+	return rows.length > 0;
+}
+
 /** Resolve membership by the stable Tedix user id, independent of provider. */
 export async function getMemberByCanonicalUserId(
 	db: DbClient,

@@ -7,7 +7,11 @@ import { getTenantId, getTenantRoles } from "@tedix/auth/types";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
+import {
+	getMemberByCanonicalUserId,
+	hasPendingInvitation,
+} from "@tedix/db/queries/member-reads";
+import { acceptPendingInvitations } from "@tedix/db/queries/organization-members";
 import {
 	ensureOrgAndMember,
 	ensurePersonalOrg,
@@ -24,6 +28,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import {
 	ensurePersonalDescopeTenantMembership,
+	isDescopeEmailVerified,
 	memberRoleFromTenantRoles,
 	normalizeMemberRole,
 } from "./organizations-descope-membership";
@@ -180,6 +185,22 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 				),
 			},
 		);
+
+		// Someone invited by email can sign in without the invitation link. The
+		// session often names no organization then, so match every invitation.
+		const userId = personalResult.member.userId;
+		if (
+			userId &&
+			(await hasPendingInvitation(db, user.email)) &&
+			(await isDescopeEmailVerified(context.env, user.sub, user.email))
+		) {
+			await acceptPendingInvitations(db, {
+				userId,
+				descopeUserId: user.sub,
+				email: user.email,
+				name: user.name,
+			});
+		}
 
 		// If user has a tenant claim, sync org/member from the Descope tenant.
 		// Otherwise, fall back to the personal org (new user bootstrap).

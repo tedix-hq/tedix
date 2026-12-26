@@ -9,7 +9,7 @@ import { organizationMembers } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, like, sql } from "drizzle-orm";
 import type {
 	MemberRole,
 	NewOrganizationMember,
@@ -162,6 +162,74 @@ export async function acceptInvite(
 		throw new Error(`Member not found: ${memberId}`);
 	}
 	return updated;
+}
+
+/**
+ * Accept invitations addressed to a person who signed in without the link.
+ *
+ * A pending row carries a placeholder subject and no user id, so only its email
+ * can match it. Pass an email the identity provider has verified. The invited
+ * role stays. An organization the person already belongs to keeps that
+ * membership, and its leftover invitation is removed.
+ *
+ * @param db - Database client
+ * @param input - The signed-in person; `organizationId` limits this to one organization
+ * @returns The memberships this call activated
+ */
+export async function acceptPendingInvitations(
+	db: DbClient,
+	input: {
+		userId: string;
+		descopeUserId: string;
+		email: string;
+		name?: string | null;
+		organizationId?: string;
+	},
+): Promise<OrganizationMember[]> {
+	const now = new Date().toISOString();
+	const addressedToPerson = and(
+		eq(organizationMembers.email, input.email.trim().toLowerCase()),
+		eq(organizationMembers.status, "invited"),
+		input.organizationId
+			? eq(organizationMembers.organizationId, input.organizationId)
+			: undefined,
+	);
+	const personInSameOrganization = sql`SELECT 1 FROM organization_members AS person WHERE person.organization_id = ${organizationMembers.organizationId} AND person.id <> ${organizationMembers.id} AND (person.user_id = ${input.userId} OR person.descope_user_id = ${input.descopeUserId})`;
+	// Two invitations sent at once can leave two pending rows for one address.
+	const isNewestInvitation = sql`NOT EXISTS (SELECT 1 FROM organization_members AS newer WHERE newer.organization_id = ${organizationMembers.organizationId} AND newer.email = ${organizationMembers.email} AND newer.status = 'invited' AND (COALESCE(newer.invited_at, ''), newer.id) > (COALESCE(${organizationMembers.invitedAt}, ''), ${organizationMembers.id}))`;
+
+	const [accepted] = await db.batch([
+		db
+			.update(organizationMembers)
+			.set({
+				userId: input.userId,
+				descopeUserId: input.descopeUserId,
+				status: "active",
+				inviteAcceptedAt: now,
+				lastActiveAt: now,
+				...(input.name && { name: input.name }),
+				updatedAt: now,
+			})
+			.where(
+				and(
+					addressedToPerson,
+					isNewestInvitation,
+					sql`NOT EXISTS (${personInSameOrganization})`,
+				),
+			)
+			.returning(),
+		db
+			.delete(organizationMembers)
+			.where(
+				and(
+					addressedToPerson,
+					isNull(organizationMembers.userId),
+					like(organizationMembers.descopeUserId, "pending:%"),
+					sql`EXISTS (${personInSameOrganization} AND person.status = 'active')`,
+				),
+			),
+	]);
+	return accepted;
 }
 
 /**

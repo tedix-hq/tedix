@@ -17,7 +17,12 @@ import type {
 } from "../schema/organization-members";
 import type { Organization } from "../schema/organizations";
 import type { User } from "../schema/users";
-import { acceptInvite, addMember, updateMember } from "./organization-members";
+import {
+	acceptInvite,
+	acceptPendingInvitations,
+	addMember,
+	updateMember,
+} from "./organization-members";
 import { getMemberByCanonicalUserId, getMemberByUserId } from "./member-reads";
 import {
 	createOrganization,
@@ -99,7 +104,8 @@ function normalizeMemberRole(role: unknown): MemberRole | undefined {
  * - If org exists, returns it
  * - If org doesn't exist, creates it
  * - If member exists (active), returns it
- * - If member exists (invited), accepts invitation (sets status to active, records timestamp)
+ * - If the email has a pending invitation to this organization, accepts it with
+ *   its invited role, whether or not the person used the invitation link
  * - If member exists (deactivated), reactivates it
  * - If member doesn't exist, creates it
  *
@@ -202,14 +208,23 @@ export async function ensureOrgAndMember(
 	// 3. Find or create member
 	let member =
 		(await getMemberByCanonicalUserId(db, organization.id, user.id)) ??
-		(await getMemberByUserId(db, organization.id, descopeUserId));
+		(await getMemberByUserId(db, organization.id, descopeUserId)) ??
+		(
+			await acceptPendingInvitations(db, {
+				organizationId: organization.id,
+				userId: user.id,
+				descopeUserId,
+				email,
+				name,
+			})
+		)[0];
 
 	if (member) {
 		// Reactivate if deactivated
 		if (member.status === "deactivated") {
 			member = await updateMember(db, member.id, { status: "active" });
 		}
-		// Accept invitation if pending (user logged in via invitation link)
+		// A re-invited member keeps the identity of the earlier membership.
 		else if (member.status === "invited") {
 			member = await acceptInvite(db, member.id, descopeUserId, {
 				name: name ?? undefined,
