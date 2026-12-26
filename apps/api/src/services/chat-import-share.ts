@@ -153,7 +153,8 @@ export async function previewChatShare(input: string, fetchShare = fetch) {
 	let page: string;
 	try {
 		const response = await fetchShare(url, {
-			redirect: "error",
+			// Workers rejects `redirect: "error"`; a redirect comes back as non-ok.
+			redirect: "manual",
 			cache: "no-store",
 			signal: controller.signal,
 		});

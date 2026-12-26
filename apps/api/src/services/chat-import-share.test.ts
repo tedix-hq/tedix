@@ -56,7 +56,7 @@ describe("conversation share previews", () => {
 		});
 		expect(fetchShare).toHaveBeenCalledWith(
 			`https://chatgpt.com/share/${shareId}`,
-			expect.objectContaining({ redirect: "error", cache: "no-store" }),
+			expect.objectContaining({ redirect: "manual", cache: "no-store" }),
 		);
 	});
 
@@ -91,7 +91,7 @@ describe("conversation share previews", () => {
 		});
 	});
 
-	it("does not fetch an unsupported URL and offers export for blocked links", async () => {
+	it("does not fetch an unsupported URL and offers export for blocked or redirected links", async () => {
 		const fetchShare = vi.fn<typeof fetch>(
 			async () => new Response(null, { status: 403 }),
 		);
@@ -102,7 +102,16 @@ describe("conversation share previews", () => {
 		await expect(
 			previewChatShare(`https://claude.ai/share/${shareId}`, fetchShare),
 		).rejects.toThrow("choose a JSON export");
-		expect(fetchShare).toHaveBeenCalledTimes(1);
+		fetchShare.mockResolvedValueOnce(
+			new Response(
+				'{"name":"Moved","chat_messages":[{"sender":"human","text":"Hi"}]}',
+				{ status: 302, headers: { location: "https://elsewhere.example/" } },
+			),
+		);
+		await expect(
+			previewChatShare(`https://claude.ai/share/${shareId}`, fetchShare),
+		).rejects.toThrow("choose a JSON export");
+		expect(fetchShare).toHaveBeenCalledTimes(2);
 	});
 
 	it("explains how to recover from an unsupported export or unreadable share page", async () => {

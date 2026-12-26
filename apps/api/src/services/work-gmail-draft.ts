@@ -21,7 +21,8 @@ async function gmail(token: string, path: string, body?: unknown) {
 			"Content-Type": "application/json",
 		},
 		...(body ? { body: JSON.stringify(body) } : {}),
-		redirect: "error",
+		// Workers rejects `redirect: "error"`; a redirect comes back as non-ok.
+		redirect: "manual",
 		signal: AbortSignal.timeout(8_000),
 	});
 	if (!response.ok)
