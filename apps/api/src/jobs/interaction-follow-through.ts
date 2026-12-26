@@ -23,6 +23,13 @@ function interactionReviewPrompt(requestId: string, version: number): string {
 	return `You own an unanswered Needs-you ask. Read Interaction ${requestId} (observed version ${version}) and its current Work/source now. If already answered, act on the exact answer within existing authority and post a review_work_interaction continued receipt naming its responseId and an owner tool.completed event evidenceId. Otherwise re-check whether the ask is still needed: use review_work_interaction to close it with a note or reask once with a note. A second unanswered review may close, never nudge again. Do not create another ask or send a separate channel nudge. No new authority is granted.`;
 }
 
+function withdrawnQuestionPrompt(row: {
+	id: string;
+	workItemId: string | null;
+}) {
+	return `Your question ${row.id} to a person was withdrawn before they answered, so no answer will come. Stop waiting for it.${row.workItemId ? ` The note on Work Item ${row.workItemId} says why.` : ""} Read the current Work and sources. If the decision is still needed, create a new question whose metadata.decisionSources records the versions you read. This wake grants no new authority.`;
+}
+
 /**
  * Runs on the two-minute platform tick under its own
  * `interaction-review-dispatch` receipt, separate from the pure-D1 lease sweep
@@ -33,8 +40,9 @@ function interactionReviewPrompt(requestId: string, version: number): string {
  * failures then surface in one `PlatformCronPathError` so this path's receipt
  * records both the partial counts and the per-candidate diagnostics.
  *
- * `retire` receives claimed ids that can never be reviewed as they stand
- * (closed, expired, finished Work, inactive owner). Releasing those for the
+ * `retire` receives claimed ids that are done: a withdrawn question whose asker
+ * was told, or one that can never be reviewed as it stands (closed, expired,
+ * finished Work, inactive owner). Releasing those for the
  * next tick kept hundreds of timers due forever.
  */
 export async function dispatchInteractionReviews(
@@ -75,7 +83,9 @@ export async function dispatchInteractionReviews(
 			const key =
 				row.status === "resolved"
 					? `interaction-continuation:${row.id}:${row.version}:${follow.continuationWakeAt ?? "first"}`
-					: `interaction-review:${row.id}:${row.version}`;
+					: row.status === "expired"
+						? `interaction-withdrawn:${row.id}`
+						: `interaction-review:${row.id}:${row.version}`;
 			const change =
 				row.status === "open"
 					? await latestCardChangeRequest(db, row.orgId, row.id)
@@ -90,9 +100,17 @@ export async function dispatchInteractionReviews(
 				? `${change.body}\nChange request responseId=${change.id}. Read cardHistory and the current request version before calling workInteractions.reviseCard. Keep the same card; never approve or execute it.`
 				: row.status === "resolved"
 					? `Your Needs-you ask ${row.id} was answered, but has no verified continuation receipt. Read its exact latest answer and current Work/source; act within existing authority, then post review_work_interaction(action: continued, responseId, evidenceId, note). Use an owner tool.completed event or your exact-session succeeded Work Attempt after the answer as evidence. Do not re-ask the human or send another status message. This wake grants no new authority.`
-					: interactionReviewPrompt(row.id, row.version);
+					: row.status === "expired"
+						? withdrawnQuestionPrompt(row)
+						: interactionReviewPrompt(row.id, row.version);
 			let runId: string | null = null;
-			const ownerTediId = await cardOwningTedi({ db }, row);
+			// A withdrawal is news for the agent that asked, whoever owns the Work.
+			const ownerTediId =
+				row.status !== "expired"
+					? await cardOwningTedi({ db }, row)
+					: row.creatorType === "tedi"
+						? row.creatorId
+						: null;
 			if (ownerTediId) {
 				const tedi = await getTediByIdForOrganization(
 					db,
@@ -145,7 +163,10 @@ export async function dispatchInteractionReviews(
 						caseId: row.caseId,
 						projectId: row.projectId,
 						kind: "question",
-						subject: "Review your unanswered ask",
+						subject:
+							row.status === "expired"
+								? "Your question was withdrawn"
+								: "Review your unanswered ask",
 						prompt,
 						creator: { type: "system", id: "tedix" },
 						targetType: "external_agent",
@@ -158,7 +179,9 @@ export async function dispatchInteractionReviews(
 						now,
 					});
 			}
-			await recordWorkInteractionReviewWake(db, row, now, runId);
+			// An expired question takes no more writes; ending its timer is the receipt.
+			if (row.status === "expired") retire?.([row.id]);
+			else await recordWorkInteractionReviewWake(db, row, now, runId);
 			reviews++;
 		} catch (error) {
 			failures.push(error);

@@ -25,6 +25,7 @@ import { decisionRelevantWorkComment } from "./decision-continuation";
 import {
 	laneBlockerAsk,
 	type DecisionSourceRequest,
+	type WithdrawalCause,
 } from "./decision-source-request";
 import type { DecisionSourcePrefetch } from "./decision-source-prefetch";
 
@@ -43,13 +44,14 @@ export async function decisionSourcesCurrent(
 
 type SourceReview =
 	| { current: true }
+	| { current: false; cause: WithdrawalCause; reviewable?: undefined }
 	| {
 			current: false;
 			/**
 			 * Set when the only change is newer comments on a cited Work: the
 			 * person may read the latest and answer through its time.
 			 */
-			reviewable?: { through: string; note: string };
+			reviewable: { through: string; note: string };
 	  };
 
 async function citedWork(
@@ -78,21 +80,23 @@ export async function decisionSourcesReview(
 	options: { reviewedThrough?: string; prefetch?: DecisionSourcePrefetch } = {},
 ): Promise<SourceReview> {
 	const current = { current: true } as const;
-	const changed = { current: false } as const;
+	const withdraw = (cause: WithdrawalCause) =>
+		({ current: false, cause }) as const;
 	if (
 		request.status !== "open" ||
 		request.targetType !== "user" ||
 		request.kind === "coordination"
 	)
 		return current;
-	if (informationalCapture(request.metadata)) return changed;
+	if (informationalCapture(request.metadata)) return withdraw("informational");
 	const budgetCard = await creditBudgetCardCurrent(db, orgId, request.metadata);
-	if (budgetCard !== undefined) return budgetCard ? current : changed;
+	if (budgetCard !== undefined)
+		return budgetCard ? current : withdraw("budget");
 	const envelope = DecisionEnvelopeSchema.safeParse(
 		request.metadata.decisionDeck,
 	);
 	if (request.metadata.decisionDeck !== undefined && !envelope.success)
-		return changed;
+		return withdraw("deck");
 	const lane = laneBlockerAsk(request);
 	if (lane) {
 		// A runner's permission card cites one Work version. Its Allow is fenced
@@ -103,7 +107,7 @@ export async function decisionSourcesReview(
 			work.version === lane.workVersion &&
 			String(work.executorId ?? "") === lane.executor
 			? current
-			: changed;
+			: withdraw("lane");
 	}
 	const records = [
 		request.metadata.decisionSources,
@@ -127,7 +131,7 @@ export async function decisionSourcesReview(
 				outboundIsPending(state.status) &&
 				(!state.stageExpiresAt || Date.parse(state.stageExpiresAt) > Date.now())
 				? current
-				: changed;
+				: withdraw("outbound");
 		}
 		// Lane Done acknowledges a step the person performed; it approves no effect.
 		const follow = request.metadata.followThrough;
@@ -164,7 +168,7 @@ export async function decisionSourcesReview(
 					].includes(kind),
 			)
 		)
-			return changed;
+			return withdraw("missing_sources");
 		return !envelope.success ||
 			!(
 				envelope.data.reversibility === "one_way" ||
@@ -173,12 +177,12 @@ export async function decisionSourcesReview(
 				)
 			)
 			? current
-			: changed;
+			: withdraw("missing_sources");
 	}
 	let reviewable: { through: string; note: string } | undefined;
 	for (const raw of records) {
 		const sources = DecisionSourcesSchema.safeParse(raw);
-		if (!sources.success) return changed;
+		if (!sources.success) return withdraw("changed_sources");
 		for (const source of sources.data) {
 			const match = await decisionSourceMatches(
 				db,
@@ -188,7 +192,7 @@ export async function decisionSourcesReview(
 				options.reviewedThrough,
 				options.prefetch,
 			);
-			if (match === false) return changed;
+			if (match === false) return withdraw("changed_sources");
 			if (match !== true && (!reviewable || match.through > reviewable.through))
 				reviewable = match;
 		}

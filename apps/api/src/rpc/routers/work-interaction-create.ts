@@ -2,6 +2,8 @@ import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approv
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { refusedQuestionMessage } from "@tedix/db/queries/work-items/decision-source-request";
+import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import {
@@ -231,8 +233,64 @@ export const createProcedure = writeOs.create.handler(
 				});
 				if (existing) return requestOutput(existing);
 			}
+			const id = crypto.randomUUID();
+			const metadata = {
+				...creationMetadata,
+				...(toLeadAgent ? { leadQuestionOwner: input.requestedFrom.id } : {}),
+				...(delegated ? { delegatedApproval: delegated } : {}),
+				blockerRouting: blockerRoute
+					? {
+							reason: blockerRoute.reason,
+							evidenceRef: blockerRoute.evidenceRef,
+							ownerType: blockerRoute.target.type,
+							ownerId: blockerRoute.target.id,
+						}
+					: null,
+				// Client metadata cannot forge a server-owned autonomy receipt.
+				internalRouting: internalRoute
+					? {
+							...internalRoute,
+							recipientId: input.requestedFrom.id,
+							ownerType: actor.type,
+							ownerId: actor.id,
+						}
+					: null,
+				...(lessonRecall ? { lessonRecall } : {}),
+				...(gate?.receipt ? { createGate: gate.receipt } : {}),
+				...(actor.type === "external_agent"
+					? {
+							agentSession: actor.externalSessionKey,
+							agentHarness: actor.externalSessionKey.split(":")[0]!,
+						}
+					: {}),
+				...(input.reason ? { reason: input.reason } : {}),
+			};
+			// The session hook records a turn that already ended: it cannot add sources
+			// and no agent reads its refusal. A restore reopens the original question;
+			// this input's text is not saved.
+			if (!capturedTurn && creationMetadata.restoreExpiry === undefined) {
+				const sources = await decisionSourcesReview(context.db, orgId, {
+					id,
+					status: "open",
+					kind: input.kind,
+					workItemId: input.workItemId,
+					targetType: target.type,
+					targetId: target.id,
+					creatorType: actor.type,
+					creatorId: actor.id,
+					createdAt: requestedAt,
+					subject: input.subject,
+					prompt,
+					metadata,
+				});
+				if (!sources.current && !sources.reviewable)
+					throw createError(
+						ErrorCodes.UNPROCESSABLE_CONTENT,
+						refusedQuestionMessage(sources.cause),
+					);
+			}
 			const created = await createWorkInteraction(context.db, {
-				id: crypto.randomUUID(),
+				id,
 				orgId,
 				workItemId: input.workItemId,
 				caseId: input.caseId,
@@ -247,37 +305,7 @@ export const createProcedure = writeOs.create.handler(
 				targetId: target.id,
 				dueAt: input.dueAt,
 				expiresAt: effectiveExpiresAt,
-				metadata: {
-					...creationMetadata,
-					...(toLeadAgent ? { leadQuestionOwner: input.requestedFrom.id } : {}),
-					...(delegated ? { delegatedApproval: delegated } : {}),
-					blockerRouting: blockerRoute
-						? {
-								reason: blockerRoute.reason,
-								evidenceRef: blockerRoute.evidenceRef,
-								ownerType: blockerRoute.target.type,
-								ownerId: blockerRoute.target.id,
-							}
-						: null,
-					// Client metadata cannot forge a server-owned autonomy receipt.
-					internalRouting: internalRoute
-						? {
-								...internalRoute,
-								recipientId: input.requestedFrom.id,
-								ownerType: actor.type,
-								ownerId: actor.id,
-							}
-						: null,
-					...(lessonRecall ? { lessonRecall } : {}),
-					...(gate?.receipt ? { createGate: gate.receipt } : {}),
-					...(actor.type === "external_agent"
-						? {
-								agentSession: actor.externalSessionKey,
-								agentHarness: actor.externalSessionKey.split(":")[0]!,
-							}
-						: {}),
-					...(input.reason ? { reason: input.reason } : {}),
-				},
+				metadata,
 				now: requestedAt,
 			});
 			queueCapturedTurnAttention(context, created, input.metadata?.schema);

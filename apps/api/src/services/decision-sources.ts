@@ -36,17 +36,20 @@ export async function refreshDecisionSourceCards(
 			scanned++;
 			const handled = deckCardHandled({ request, workItem });
 			const review = handled
-				? { current: false, reviewable: undefined }
+				? ({
+						current: false,
+						cause: "work_closed",
+						reviewable: undefined,
+					} as const)
 				: await decisionSourcesReview(db, orgId, request, { prefetch });
 			// New comments can be reviewed in the answer flow. Retiring the card
 			// here would remove that opportunity before the person can read them.
 			if (review.current || review.reviewable) continue;
 			superseded += (
 				await retireDecisionSourceCard(db, {
-					orgId,
-					id: request.id,
-					version: request.version,
+					request,
 					targetId,
+					cause: review.cause,
 					now,
 				})
 			).length;

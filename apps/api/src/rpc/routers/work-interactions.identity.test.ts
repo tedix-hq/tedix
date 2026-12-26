@@ -271,6 +271,22 @@ describe("Work interaction canonical actor projections", () => {
 		});
 	});
 
+	it("refuses a question its source rule would withdraw and names decisionSources", async () => {
+		const { owner, target } = await fixture();
+		const { decisionSources, ...metadata } = deletionCard.metadata;
+		const stale = [{ ...decisionSources[0]!, version: 9 }];
+		for (const refused of [metadata, { ...metadata, decisionSources: stale }])
+			await expect(
+				ask(owner, { ...deletionCard, metadata: refused }),
+			).rejects.toMatchObject({
+				code: "UNPROCESSABLE_CONTENT",
+				message: expect.stringContaining("metadata.decisionSources"),
+			});
+		expect(await openIds(target)).toEqual([]);
+		const created = await ask(owner, deletionCard);
+		expect(await openIds(target)).toEqual([created.id]);
+	});
+
 	it("shows the Work held by an open question and its active dependency edges", async () => {
 		const { core, owner, target, other } = await fixture();
 		const request = await ask(owner);

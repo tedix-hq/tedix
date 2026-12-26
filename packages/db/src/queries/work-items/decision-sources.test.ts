@@ -114,7 +114,7 @@ it("reviews a page of changed Work citations with bounded reads", async () => {
 			reviewable: { through: "2026-01-05", note: "Answer record" },
 		},
 		...Array.from({ length: 95 }, () => updated),
-		{ current: false },
+		{ current: false, cause: "changed_sources" },
 	]);
 	for (const options of [{}, { prefetch }]) {
 		expect(

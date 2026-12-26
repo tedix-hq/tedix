@@ -11,9 +11,12 @@ import {
 	listDueWorkInteractionReviews,
 	reviewWorkInteraction,
 } from "@tedix/db/queries/work-items/interaction-reviews";
+import { readWorkWaitPage } from "@tedix/db/queries/work-items/wait";
 import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
 import type { BaseContext } from "../rpc/orpc";
+import { refreshDecisionSourceCards } from "../services/decision-sources";
 import { dispatchInteractionReviews } from "./interaction-follow-through";
+import { dispatchWorkDue } from "./work-due";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const WORK = "00000000-0000-4000-8000-000000000002";
@@ -97,7 +100,34 @@ async function fixture({
 		});
 	const dispatch = (at: number) =>
 		withCoreStore(env, () => dispatchInteractionReviews(env, at));
-	return { engine, db, dispatch, client, answer, wake };
+	const tick = (at: number) =>
+		withCoreStore(env, () =>
+			dispatchWorkDue(env, at, async (kind, run) => {
+				if (kind === "interaction-review-dispatch") await run();
+			}),
+		);
+	return { engine, db, dispatch, tick, client, answer, wake };
+}
+
+const agent = {
+	type: "external_agent",
+	id: "agent",
+	sessionId: "session-one",
+	externalSessionKey: "codex:session-one",
+} as const;
+
+async function seedAgent(
+	engine: Awaited<ReturnType<typeof migratedCoreFixture>>["engine"],
+) {
+	await engine.query(
+		"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',$1,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person',$2,$2)",
+		[ORG, createdAt],
+	);
+	for (const id of ["session-one", "session-two"])
+		await engine.query(
+			"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES ($1,$2,'agent',$3,'codex','fixture','fixture','fixture','fixture','explicit',$4,$4)",
+			[id, ORG, `codex:${id}`, createdAt],
+		);
 }
 
 afterEach(() => vi.useRealTimers());
@@ -175,25 +205,9 @@ it("requires evidence for the current answer and records a continuation only onc
 });
 
 it("keeps external-agent ownership fenced to the original session and directs its review there", async () => {
-	const owner = {
-		type: "external_agent",
-		id: "agent",
-		sessionId: "session-one",
-		externalSessionKey: "codex:session-one",
-	} as const;
 	const { engine, db, dispatch } = await fixture({
-		seed: async (engine) => {
-			await engine.query(
-				"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',$1,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person',$2,$2)",
-				[ORG, createdAt],
-			);
-			for (const id of ["session-one", "session-two"])
-				await engine.query(
-					"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES ($1,$2,'agent',$3,'codex','fixture','fixture','fixture','fixture','explicit',$4,$4)",
-					[id, ORG, `codex:${id}`, createdAt],
-				);
-		},
-		ask: { creator: owner },
+		seed: seedAgent,
+		ask: { creator: agent },
 	});
 	await dispatch(Date.parse(now));
 	const [directed] = (
@@ -217,14 +231,14 @@ it("keeps external-agent ownership fenced to the original session and directs it
 		reviewWorkInteraction(db, {
 			...review,
 			actor: {
-				...owner,
+				...agent,
 				sessionId: "session-two",
 				externalSessionKey: "codex:session-two",
 			},
 		}),
 	).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
 	await expect(
-		reviewWorkInteraction(db, { ...review, actor: owner }),
+		reviewWorkInteraction(db, { ...review, actor: agent }),
 	).resolves.toMatchObject({
 		status: "cancelled",
 	});
@@ -262,4 +276,86 @@ it("does not wake the executor for an answered delete card whose Work changed si
 			)
 		).rows,
 	).toHaveLength(0);
+});
+
+it.each([
+	{ asker: "agent session", creator: agent },
+	{ asker: "tedi", creator: { type: "tedi", id: TEDI } as const },
+])(
+	"notes a withdrawn question on its Work and wakes the $asker that asked, once",
+	async ({ creator }) => {
+		const { db, engine, tick, wake } = await fixture({
+			seed: seedAgent,
+			ask: {
+				creator,
+				subject: "Delete the paused copy?",
+				metadata: {
+					decisionSources: [
+						{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+					],
+				},
+			},
+		});
+		// The accountable tedi did not ask, so the news is not for it.
+		await engine.query(
+			"UPDATE work_items SET version=2, accountable_owner_type='tedi', accountable_owner_id='other' WHERE id=$1",
+			[WORK],
+		);
+		const wait = { orgId: ORG, workItemId: WORK };
+		const { cursor } = await readWorkWaitPage(db, wait);
+		expect(await refreshDecisionSourceCards(db, ORG, "person")).toMatchObject({
+			superseded: 1,
+		});
+
+		const notes = await engine.query<{ body: string }>(
+			"SELECT body FROM work_item_comments WHERE work_item_id=$1",
+			[WORK],
+		);
+		expect(notes.rows).toHaveLength(1);
+		expect(notes.rows[0]?.body).toContain("Delete the paused copy?");
+		expect(notes.rows[0]?.body).toContain("metadata.decisionSources");
+		expect((await readWorkWaitPage(db, { ...wait, cursor })).changes).toEqual([
+			expect.objectContaining({ kind: "event", type: "comment" }),
+		]);
+		const timer = () =>
+			engine.query("SELECT 1 FROM work_due WHERE object_id=$1", [ASK]);
+		expect((await timer()).rows).toHaveLength(1);
+
+		const at = Date.now() + 1_000;
+		// A failed wake keeps its timer and is tried again on the next tick.
+		if (creator.type === "tedi") {
+			wake.mockRejectedValueOnce(new Error("runtime unavailable"));
+			await expect(tick(at)).rejects.toThrow();
+			expect((await timer()).rows).toHaveLength(1);
+			wake.mockClear();
+		}
+		await tick(at + 120_000);
+		await tick(at + 240_000);
+		expect((await timer()).rows).toHaveLength(0);
+		const directed = await engine.query<{ prompt: string }>(
+			"SELECT prompt FROM work_interactions WHERE target_type='external_agent' AND target_id='agent' AND metadata->>'reviewRequestId'=$1",
+			[ASK],
+		);
+		const byInbox = creator.type === "external_agent";
+		expect(directed.rows).toHaveLength(byInbox ? 1 : 0);
+		expect(wake).toHaveBeenCalledTimes(byInbox ? 0 : 1);
+	},
+);
+
+it("keeps a captured session question's words off its Work when it is withdrawn", async () => {
+	const { db, engine } = await fixture({
+		seed: seedAgent,
+		ask: {
+			creator: agent,
+			subject: "Delete the private draft?",
+			metadata: { schema: "tedix.decision-capture.v1" },
+		},
+	});
+	await refreshDecisionSourceCards(db, ORG, "person");
+	const { rows } = await engine.query<{ body: string }>(
+		"SELECT body FROM work_item_comments WHERE work_item_id=$1",
+		[WORK],
+	);
+	expect(rows).toHaveLength(1);
+	expect(rows[0]?.body).not.toContain("private draft");
 });

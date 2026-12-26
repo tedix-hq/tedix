@@ -6,12 +6,12 @@ import {
 	jsonWrite,
 } from "../../core-store/pg-sql";
 import { workInteractions } from "../../schema-pg/core";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import { interactionColumns } from "./interaction-store";
 
-/** Global scheduler read. Finished Work and ended owner sessions never get nudged. */
+/** Global scheduler read. Finished Work and ended owner sessions never get nudged. A withdrawn question wakes its asker once. */
 export async function listDueWorkInteractionReviews(
 	db: DbQueryClient,
 	now: string,
@@ -26,7 +26,9 @@ export async function listDueWorkInteractionReviews(
 				dueIds ? anyIds(workInteractions.id, dueIds) : undefined,
 				eq(workInteractions.targetType, "user"),
 				sql`${workInteractions.kind}<>'coordination'`,
-				sql`((${workInteractions.status}='open'
+				or(
+					and(
+						sql`((${workInteractions.status}='open'
 					AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${now})
 					AND coalesce(${jsonRead(workInteractions.metadata, ["followThrough", "reviewAt"])},${sql`to_char((${workInteractions.createdAt}::timestamptz + interval '3 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`})<=${now}
 					AND coalesce(${jsonRead(workInteractions.metadata, ["followThrough", "reviewWakeVersion"], "number")},0)<>${workInteractions.version})
@@ -38,18 +40,39 @@ export async function listDueWorkInteractionReviews(
 						AND r.responded_at<=${new Date(Date.parse(now) - 300_000).toISOString()}
 						AND r.id ${sql`IS DISTINCT FROM`} ${jsonRead(workInteractions.metadata, ["followThrough", "receipt", "responseId"])}
 						AND NOT EXISTS (SELECT 1 FROM work_interaction_responses newer WHERE newer.org_id=r.org_id AND newer.interaction_id=r.interaction_id AND (newer.resolves_request=${booleanValue(true)} OR ${jsonRead(sql`newer.metadata`, ["corrects"])} IS NOT NULL) AND (newer.responded_at>r.responded_at OR (newer.responded_at=r.responded_at AND newer.id>r.id))))))`,
-				ownedOnLiveWork(workInteractions),
+						ownedOnLiveWork(workInteractions),
+					),
+					withdrawalWakeDue(workInteractions),
+				),
 			),
 		)
 		.orderBy(asc(workInteractions.createdAt), asc(workInteractions.id))
 		.limit(50);
 }
 
+function onLiveWork(workInteractions: typeof pgWorkInteractions) {
+	return sql`NOT EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.disposition IN ('completed','cancelled'))`;
+}
+
+function askerCanAct(workInteractions: typeof pgWorkInteractions) {
+	return sql`((${workInteractions.creatorType}='tedi' AND EXISTS (SELECT 1 FROM tedis t WHERE t.id=${workInteractions.creatorId} AND t.organization_id=${workInteractions.orgId} AND t.status='active')) OR
+		(${workInteractions.creatorType}='external_agent' AND EXISTS (SELECT 1 FROM external_agent_sessions s WHERE s.id=${workInteractions.creatorSessionId} AND s.organization_id=${workInteractions.orgId} AND s.principal_id=${workInteractions.creatorId} AND s.status='active')))`;
+}
+
+/** Only a withdrawal leaves a timer on an expired question; its wake clears it. */
+function withdrawalWakeDue(workInteractions: typeof pgWorkInteractions) {
+	return and(
+		eq(workInteractions.status, "expired"),
+		sql`EXISTS (SELECT 1 FROM work_due d WHERE d.org_id=${workInteractions.orgId} AND d.kind='interaction-review-dispatch' AND d.object_id=${workInteractions.id})`,
+		onLiveWork(workInteractions),
+		askerCanAct(workInteractions),
+	);
+}
+
 /** Its Work is still open and its asker (or the Work's owner tedi) can still act. */
 function ownedOnLiveWork(workInteractions: typeof pgWorkInteractions) {
-	return sql`NOT EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.disposition IN ('completed','cancelled'))
-		AND ((${workInteractions.creatorType}='tedi' AND EXISTS (SELECT 1 FROM tedis t WHERE t.id=${workInteractions.creatorId} AND t.organization_id=${workInteractions.orgId} AND t.status='active')) OR
-		(${workInteractions.creatorType}='external_agent' AND EXISTS (SELECT 1 FROM external_agent_sessions s WHERE s.id=${workInteractions.creatorSessionId} AND s.organization_id=${workInteractions.orgId} AND s.principal_id=${workInteractions.creatorId} AND s.status='active')) OR EXISTS (SELECT 1 FROM work_items w JOIN tedis t ON t.id=w.accountable_owner_id AND t.organization_id=w.org_id WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.accountable_owner_type='tedi' AND t.status='active' AND t.retired_at IS NULL))`;
+	return sql`${onLiveWork(workInteractions)}
+		AND (${askerCanAct(workInteractions)} OR EXISTS (SELECT 1 FROM work_items w JOIN tedis t ON t.id=w.accountable_owner_id AND t.organization_id=w.org_id WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.accountable_owner_type='tedi' AND t.status='active' AND t.retired_at IS NULL))`;
 }
 
 /**

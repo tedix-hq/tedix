@@ -348,16 +348,16 @@ describe("Work question and deck queries on Postgres", () => {
 		] as const)
 			expect(
 				await decisionSourcesReview(db, "orchard", request, { prefetch }),
-			).toEqual({ current: expected });
+			).toMatchObject({ current: expected });
 		expect(
 			await decisionSourcesReview(db, "river", current, {
 				prefetch: await prefetchDecisionSources(db, "river", [current]),
 			}),
-		).toEqual({ current: false });
+		).toMatchObject({ current: false });
 		await db
 			.insert(tediEmailMessages)
 			.values({ id: "delayed-message", ...message });
-		expect(await decisionSourcesReview(db, "orchard", current)).toEqual({
+		expect(await decisionSourcesReview(db, "orchard", current)).toMatchObject({
 			current: false,
 		});
 	});
