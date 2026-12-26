@@ -7,7 +7,7 @@
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
-import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { getColumns, getTableName, sql, type SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { withinStatementBudget } from "../core-store/statement-budget";
@@ -37,7 +37,7 @@ export interface BillingFigureStoreRow {
 	called?: number;
 	/** Of those, rows that also hold something that reads like a figure. */
 	withFigure?: number;
-	/** Of those, rows where one line names a read and quotes its figure. */
+	/** Of those, rows that quote the answer of a read. */
 	quoting?: number;
 	/** Distinct runs of those rows, summed over the counts a table took. */
 	runs?: number | null;
@@ -175,7 +175,7 @@ async function countCoreTable(
 		store: "core",
 		table: name,
 		...row,
-		quoting: figures.filter((record) => withoutQuotedReads(record) !== record)
+		quoting: figures.filter((record) => withoutQuotedAnswers(record) !== record)
 			.length,
 		runs: columns.includes("run_id") ? row.runs : null,
 	}));

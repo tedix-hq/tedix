@@ -1,7 +1,7 @@
 import {
 	type BillingReadPosition,
 	countBillingReads,
-} from "./billing-read-counts";
+} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
 import { countWithheldTitles } from "./withheld-billing";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";

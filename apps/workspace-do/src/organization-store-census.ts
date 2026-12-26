@@ -2,24 +2,16 @@ import {
 	durableObjectIdFromString,
 	durableObjectNamespace,
 } from "@tedix/worker-kit/durable-objects";
-import type {
-	BillingReadCount,
-	BillingReadPosition,
-	BillingReadSlice,
-} from "./billing-read-counts";
+import {
+	type BillingReadPage,
+	type BillingReadPosition,
+	type BillingReadSlice,
+	countInStores,
+	tableNames,
+} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
 import type { WorkspaceEnv } from "./env";
 
 type StoreCensus = ReturnType<typeof storeCensus>;
-
-export function tableNames(sql: SqlStorage) {
-	return sql
-		.exec<{ name: string }>(
-			`SELECT name FROM sqlite_master WHERE type = 'table'
-				AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`,
-		)
-		.toArray()
-		.map((row) => row.name);
-}
 
 /** Rows per table, plus the IDs whose state only this store may know. */
 export function storeCensus(sql: SqlStorage) {
@@ -76,57 +68,26 @@ export type CountedStore =
 	| "ORGANIZATION_INTERACTIONS"
 	| "ORGANIZATION_LOG";
 
-/** Leaves room for one more slice before the caller stops waiting. */
-const COUNT_BUDGET_MS = 3_000;
-
-export interface BillingReadPage {
-	/** One entry per store read, in the order asked for. */
-	stores: Array<{ counts: BillingReadCount[] } | Unavailable>;
-	/** The store that is not read to its end yet, and where it goes on. */
-	next?: { store: number; from: BillingReadPosition | null };
-}
-
-/**
- * Rows that name a billing read, in each store that holds data. A large store
- * is read in slices, so its other callers never wait for the whole count.
- */
-export async function readBillingReadCounts(
+/** Rows that name a billing read, in each store that holds data. */
+export function readBillingReadCounts(
 	env: WorkspaceEnv,
 	name: CountedStore,
 	objectIds: string[],
 	from?: BillingReadPosition,
 ): Promise<BillingReadPage> {
-	const deadline = Date.now() + COUNT_BUDGET_MS;
-	const stores: BillingReadPage["stores"] = [];
-	for (const [index, objectId] of objectIds.entries()) {
-		const counts: BillingReadCount[] = [];
-		let at = index === 0 ? from : undefined;
-		do {
-			if (Date.now() > deadline)
-				return {
-					stores: counts.length ? [...stores, { counts }] : stores,
-					next: { store: index, from: at ?? null },
-				};
-			const [slice] = await readStores(env, name, [objectId], (store) =>
-				(
-					store as {
-						billingReadCounts(
-							from?: BillingReadPosition,
-						): Promise<BillingReadSlice>;
-					}
-				).billingReadCounts(at),
-			);
-			if (!slice || "error" in slice) {
-				stores.push({ error: "unavailable" });
-				counts.length = 0;
-				break;
-			}
-			counts.push(...slice.counts);
-			at = slice.next;
-			if (!at) stores.push({ counts });
-		} while (at);
-	}
-	return { stores };
+	return countInStores(objectIds, from, async (objectId, at) => {
+		const [slice] = await readStores(env, name, [objectId], (store) =>
+			(
+				store as {
+					billingReadCounts(
+						from?: BillingReadPosition,
+					): Promise<BillingReadSlice>;
+				}
+			).billingReadCounts(at),
+		);
+		if (!slice || "error" in slice) throw new Error("Store unavailable");
+		return slice;
+	});
 }
 
 function readStores<T>(

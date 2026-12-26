@@ -1,4 +1,4 @@
-import type { BillingReadPosition } from "./billing-read-counts";
+import type { BillingReadPosition } from "@tedix/db/queries/durable-sqlite/billing-read-counts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { WorkspaceEnv } from "./env";

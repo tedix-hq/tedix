@@ -10,6 +10,7 @@ import {
 	publicWorkResponse,
 	workResponseWithFigures,
 } from "@tedix/api-contract/utils/work-billing-notes";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import {
 	hasPermission,
@@ -296,35 +297,36 @@ const VERBATIM_READS = new Set([
 	"listBudgetEnvelopes",
 ]);
 
+/** Saved text without quoted billing answers, whoever saved it and however. */
+const withoutSavedAnswers = (value: JsonValue) =>
+	withoutQuotedReads(withoutQuotedAnswers(value));
+
 /**
  * For Work and routing answers. A signed-in person with billing access gets
- * the amounts, in the fields that hold them. Agents, machine credentials,
- * chats and other people get the answer without them. Notes quote a figure to
- * nobody. Stored records stay whole for routing, admission and settlement.
+ * the amounts, in the fields that hold them. Everyone else, agents included,
+ * gets one and the same answer without them: a task is stored as it is shown,
+ * so an agent's task, an editor's copy and the settlement check agree. Notes
+ * quote a figure to nobody. Run receipts stay whole for routing and settlement.
  */
 export const withBillingFiguresPerReader = base.middleware(
 	async ({ context, next, path }) => {
 		const result = await next({ context });
 		if (VERBATIM_READS.has(path.at(-1) ?? "")) return result;
-		if (callerReceivesBillingFigures(context))
-			return { ...result, output: workResponseWithFigures(result.output) };
-		const output = publicWorkResponse(result.output);
 		return {
 			...result,
-			// An agent needs its task word for word; a person's copy loses a line of
-			// the title or description that quotes a billing read.
-			output:
-				context.authType === "user"
-					? (withoutQuotedReads(output as JsonValue) as never)
-					: output,
+			output: (callerReceivesBillingFigures(context)
+				? workResponseWithFigures(result.output)
+				: publicWorkResponse(
+						withoutQuotedAnswers(result.output as JsonValue),
+					)) as never,
 		};
 	},
 );
 
 /**
  * For Work requests, their card versions and answers. The store refuses to
- * change those rows, so a line that quotes a billing read is left out here for
- * everyone who does not receive the figures themselves.
+ * change those rows, so a quoted billing answer is left out here for everyone
+ * who does not receive the figures themselves.
  */
 export const withQuotedReadsWithheld = base.middleware(
 	async ({ context, next }) => {
@@ -333,7 +335,7 @@ export const withQuotedReadsWithheld = base.middleware(
 			? result
 			: {
 					...result,
-					output: withoutQuotedReads(result.output as JsonValue) as never,
+					output: withoutSavedAnswers(result.output as JsonValue) as never,
 				};
 	},
 );

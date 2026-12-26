@@ -1,3 +1,4 @@
+import { keepTaskText } from "./task-text-originals";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
 	organizations,
@@ -219,7 +220,7 @@ export async function createChildWorkItem(
 				AND (SELECT count(*) FROM work_items WHERE ${workTreeContains(parent.orgId, root.id, sql`id`)}) <= ${maxDescendants}
 				AND (SELECT coalesce(sum(${jsonRead(sql`allocation.payload`, ["taskContract", "budget", "maxTokens"], "number")}),0) FROM work_events allocation JOIN work_items child ON child.id=allocation.id AND child.org_id=allocation.org_id WHERE child.org_id=${parent.orgId} AND child.parent_work_item_id=${parent.id}) + ${childContract.budget.maxTokens} <= ${parentContract.budget.maxTokens}
 				AND (SELECT coalesce(sum(${jsonRead(sql`allocation.payload`, ["taskContract", "budget", "maxCostUsd"], "number")}),0) FROM work_events allocation JOIN work_items child ON child.id=allocation.id AND child.org_id=allocation.org_id WHERE child.org_id=${parent.orgId} AND child.parent_work_item_id=${parent.id}) + ${childContract.budget.maxCostUsd} <= ${parentContract.budget.maxCostUsd}
-				THEN ${input.title} ELSE NULL END`,
+				THEN ${sql.param(input.title, storeWorkItems.title)} ELSE NULL END`,
 					description: input.description,
 					workKind: input.workKind,
 					riskLevel:
@@ -334,6 +335,18 @@ export async function createChildWorkItem(
 				},
 				occurredAt: p.now,
 			}),
+			...keepTaskText(
+				db,
+				{
+					id,
+					orgId: parent.orgId,
+					title: input.title,
+					description: input.description,
+					doneLooksLike: childContract.goal,
+					createdAt: p.now,
+				},
+				p.now,
+			),
 		])
 		.catch(rethrowChildWorkItemInsertError);
 	announceCommittedWorkItemChange(parent.orgId, id);

@@ -1,3 +1,5 @@
+import { sameOutcome } from "@tedix/api-contract/utils/quoted-billing-answers";
+import { keepTaskText } from "./task-text-originals";
 import { workItems } from "../../schema-pg/core";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import {
@@ -93,8 +95,10 @@ export async function acceptWorkItem(
 	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
 	if (
 		prior.disposition === "accepted" &&
-		prior.acceptanceContract?.doneLooksLike !==
-			params.acceptanceContract.doneLooksLike
+		!sameOutcome(
+			prior.acceptanceContract?.doneLooksLike,
+			params.acceptanceContract.doneLooksLike,
+		)
 	)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -314,6 +318,11 @@ export async function acceptWorkItem(
 					),
 				]
 			: []),
+		...keepTaskText(
+			db,
+			{ ...prior, acceptanceContract: params.acceptanceContract },
+			acceptedAt,
+		),
 	] as const;
 	const acceptedRows = inbox
 		? (await db.batch([inbox.insert, ...acceptanceStatements]))[1]

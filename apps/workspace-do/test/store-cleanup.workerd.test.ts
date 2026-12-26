@@ -1,7 +1,7 @@
 import {
 	type BillingReadPosition,
 	countBillingReads,
-} from "../src/billing-read-counts";
+} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { expect, test } from "vite-plus/test";

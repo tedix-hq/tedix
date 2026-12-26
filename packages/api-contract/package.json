@@ -819,6 +819,7 @@
 		"./generated/tedix-delta-module": "./src/generated/tedix-delta-module.ts",
 		"./utils/agent-harness-name": "./src/utils/agent-harness-name.ts",
 		"./utils/allowance-figures": "./src/utils/allowance-figures.ts",
+		"./utils/quoted-billing-answers": "./src/utils/quoted-billing-answers.ts",
 		"./utils/billing-figure-tools": "./src/utils/billing-figure-tools.ts",
 		"./utils/billing-evidence": "./src/utils/billing-evidence.ts",
 		"./utils/work-billing-notes": "./src/utils/work-billing-notes.ts",

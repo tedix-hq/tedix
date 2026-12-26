@@ -1,3 +1,4 @@
+import { sameOutcome } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
@@ -200,8 +201,10 @@ export async function ownAttemptCompletionProblem(
 		result.workItemId === item.id &&
 		result.workVersion === admission.workItemVersion &&
 		result.contractVersion === item.acceptanceContract?.version &&
-		result.outcomeText ===
-			(item.acceptanceContract?.doneLooksLike ?? item.title);
+		sameOutcome(
+			result.outcomeText,
+			item.acceptanceContract?.doneLooksLike ?? item.title,
+		);
 	if (
 		metadata.dispatchVersion !== admission.workItemVersion ||
 		!declaredCompletion

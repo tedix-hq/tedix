@@ -1,3 +1,4 @@
+import { keepTaskText } from "./task-text-originals";
 import { booleanValue, jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import { workItems } from "../../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -63,8 +64,13 @@ export async function createAgentReviewWithinDailyCap(
 					orgId: sql<string>`${p.orgId}`.as("org_id"),
 					projectId: sql<string>`${p.projectId}`.as("project_id"),
 					objectiveId: sql<string>`${p.objectiveId}`.as("objective_id"),
-					title: sql<string>`${p.title}`.as("title"),
-					description: sql<string>`${p.description}`.as("description"),
+					title: sql<string>`${sql.param(p.title, workItems.title)}`.as(
+						"title",
+					),
+					description:
+						sql<string>`${sql.param(p.description, workItems.description)}`.as(
+							"description",
+						),
 					sourceIntentId: sql<string>`${p.sourceIntentId}`.as(
 						"source_intent_id",
 					),
@@ -100,7 +106,11 @@ export async function createAgentReviewWithinDailyCap(
 	const lock = db.run(
 		sql`SELECT pg_advisory_xact_lock(hashtextextended(${capKey}, 0))`,
 	);
-	const [, rows] = await db.batch([lock, insert]);
+	const [, rows] = await db.batch([
+		lock,
+		insert,
+		...keepTaskText(db, p, p.createdAt),
+	]);
 	return rows.length === 1;
 }
 

@@ -1,3 +1,4 @@
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -108,8 +109,9 @@ function samePreparedIntent(
 		item.projectId === input.projectId &&
 		item.accountableOwnerType === "tedi" &&
 		item.accountableOwnerId === input.tediId &&
-		item.description === input.task &&
-		item.acceptanceContract?.doneLooksLike === input.outcome &&
+		item.description === withoutQuotedAnswers(input.task) &&
+		item.acceptanceContract?.doneLooksLike ===
+			withoutQuotedAnswers(input.outcome, true) &&
 		provenance.source === "os.workspace.repository_work" &&
 		provenance.workspaceId === input.workspaceId &&
 		provenance.workspaceResourceId === input.resourceId &&

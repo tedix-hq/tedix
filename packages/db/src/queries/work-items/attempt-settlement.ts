@@ -1,3 +1,4 @@
+import { sameOutcome } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	WorkRunBlockSchema,
 	type WorkRunBlock,
@@ -131,7 +132,7 @@ export async function settleWorkItemAttempt(
 			result.workItemId === currentWork.id &&
 			result.workVersion === dispatchVersion &&
 			result.contractVersion === currentWork.acceptanceContract?.version &&
-			result.outcomeText === outcomeText;
+			sameOutcome(result.outcomeText, outcomeText);
 		const resultMatches =
 			resultMatchesOutcome &&
 			(result.outcome === "completed" ||
@@ -371,7 +372,7 @@ export async function settleWorkItemAttempt(
 				result.workItemId !== currentWork.id ||
 				result.workVersion !== currentWork.version ||
 				result.contractVersion !== currentWork.acceptanceContract?.version ||
-				result.outcomeText !== outcomeText
+				!sameOutcome(result.outcomeText, outcomeText)
 			)
 				throw new WorkFactoryError(
 					"NOT_READY",

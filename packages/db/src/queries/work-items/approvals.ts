@@ -1,3 +1,4 @@
+import { keepTaskText } from "./task-text-originals";
 import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	organizationMembers,
@@ -568,7 +569,16 @@ export async function decideWorkApproval(
 					),
 			);
 			// D1 executes the decision, acceptance and provenance as one transaction.
-			[decisions] = await db.batch([decisionInsert, acceptance, event]);
+			[decisions] = await db.batch([
+				decisionInsert,
+				acceptance,
+				event,
+				...keepTaskText(
+					db,
+					{ ...proposalWork, acceptanceContract: contract },
+					p.now,
+				),
+			]);
 		} else decisions = await decisionInsert;
 		if (!decisions[0]) throw new Error("lost race");
 		await recordDecisionResolutionEdges(db, {

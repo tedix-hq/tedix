@@ -13,6 +13,7 @@ import type {
 } from "../../schema/work-item-enums";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
+import { keepTaskText } from "./task-text-originals";
 import {
 	defaultWorkReviewPolicy,
 	normalizeWorkReviewPolicy,
@@ -162,6 +163,7 @@ export async function createWorkItem(
 			target: [storeWorkItems.orgId, storeWorkItems.sourceIntentId],
 		})
 		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
+	const originals = keepTaskText(db, params, params.createdAt);
 	const rows = createdBy
 		? (
 				await db.batch([
@@ -200,9 +202,10 @@ export async function createWorkItem(
 								),
 							),
 					),
+					...originals,
 				])
 			)[0]
-		: await insert;
+		: (await db.batch([insert, ...originals]))[0];
 	if (!rows[0] && params.sourceIntentId)
 		throw new WorkItemSourceIntentConflictError();
 	const row = rows[0];

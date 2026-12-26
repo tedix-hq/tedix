@@ -36,8 +36,8 @@ import type { WorkspaceEnv } from "./env";
 import {
 	type BillingReadPosition,
 	countBillingReads,
-} from "./billing-read-counts";
-import { tableNames } from "./organization-store-census";
+	tableNames,
+} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
 import {
 	archivedManifestKeys,
 	closeCheckpoints,

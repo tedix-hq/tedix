@@ -1,3 +1,4 @@
+import { keepTaskText } from "./work-items/task-text-originals";
 import type {
 	PersonalAgentContribution,
 	PersonalAgentEnrollment,
@@ -44,8 +45,13 @@ export async function capturePersonalAgentFinding(
 					.select({
 						id: sql<string>`${id}`.as("id"),
 						orgId: sql<string>`${e.orgId}`.as("org_id"),
-						title: sql<string>`${f.title}`.as("title"),
-						description: sql<string>`${f.body}`.as("description"),
+						title: sql<string>`${sql.param(f.title, workItems.title)}`.as(
+							"title",
+						),
+						description:
+							sql<string>`${sql.param(f.body, workItems.description)}`.as(
+								"description",
+							),
 						workKind: sql<"research">`'research'`.as("work_kind"),
 						disposition: sql<"proposed">`'proposed'`.as("disposition"),
 						riskLevel: sql<"low">`'low'`.as("risk_level"),
@@ -111,6 +117,17 @@ export async function capturePersonalAgentFinding(
 				})
 				.from(workItems)
 				.where(and(eq(workItems.id, id), eq(workItems.orgId, e.orgId))),
+		),
+		...keepTaskText(
+			db,
+			{
+				id,
+				orgId: e.orgId,
+				title: f.title,
+				description: f.body,
+				createdAt: c.capturedAt,
+			},
+			c.capturedAt,
 		),
 	]);
 	const work = await getWorkItemBySourceIntentId(db, {

@@ -442,6 +442,7 @@ import {
 	index,
 	check,
 } from "drizzle-orm/pg-core";
+import { taskContract, taskText } from "./work-text";
 import type { CatalogMcpSkillResources } from "../schema/catalog-mcp-content";
 import type { AppMetadata } from "../schema/apps";
 import {
@@ -15994,8 +15995,8 @@ export const workItems = pgTable(
 	{
 		id: text("id").primaryKey(),
 		orgId: text("org_id").notNull(),
-		title: text("title").notNull(),
-		description: text("description"),
+		title: taskText("title").notNull(),
+		description: taskText("description"),
 		disposition: text("disposition")
 			.$type<WorkItemDisposition>()
 			.notNull()
@@ -16020,9 +16021,7 @@ export const workItems = pgTable(
 		reviewRound: bigint("review_round", { mode: "number" })
 			.notNull()
 			.default(0),
-		acceptanceContract: jsonb("acceptance_contract").$type<
-			NonNullable<(typeof d1WorkItems.$inferSelect)["acceptanceContract"]>
-		>(),
+		acceptanceContract: taskContract("acceptance_contract"),
 		requiredCapabilities: jsonb("required_capabilities")
 			.$type<
 				NonNullable<(typeof d1WorkItems.$inferSelect)["requiredCapabilities"]>
@@ -16075,7 +16074,7 @@ export const workItems = pgTable(
 		delegationDepth: bigint("delegation_depth", { mode: "number" }),
 		maxAttempts: bigint("max_attempts", { mode: "number" }),
 		rootWorkItemId: text("root_work_item_id"),
-		rootGoal: text("root_goal"),
+		rootGoal: taskText("root_goal"),
 		budgetShareMicros: bigint("budget_share_micros", { mode: "number" }),
 		sourceSessionKey: text("source_session_key"),
 		sourceIntentId: text("source_intent_id"),
@@ -16087,7 +16086,7 @@ export const workItems = pgTable(
 			.$type<NonNullable<(typeof d1WorkItems.$inferSelect)["provenance"]>>()
 			.default({}),
 		repositoryObserver: bigint("repository_observer", { mode: "number" }),
-		report: text("report"),
+		report: taskText("report"),
 		observerWokenAt: text("observer_woken_at"),
 		metadataSource: text("metadata_source"),
 		delegationRootId: text("delegation_root_id"),

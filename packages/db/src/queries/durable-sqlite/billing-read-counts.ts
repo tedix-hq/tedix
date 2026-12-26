@@ -1,14 +1,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
-import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
-import { tableNames } from "./organization-store-census";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 
 /** Rows of one table that name a billing read. No text of a row leaves a store. */
 export interface BillingReadCount {
 	table: string;
 	/** Rows that name a billing read. */
 	rows: number;
-	/** Of those, rows where one line quotes the read with its figure. */
+	/** Of those, rows that quote the read's answer. */
 	quoting: number;
 	/** Set when the table could not be read; its counts say nothing then. */
 	failed?: true;
@@ -32,6 +31,16 @@ export interface BillingReadSlice {
 const SLICE_CHARS = 4_000_000;
 /** What a row costs besides its text. */
 const ROW_CHARS = 200;
+
+export function tableNames(sql: SqlStorage) {
+	return sql
+		.exec<{ name: string }>(
+			`SELECT name FROM sqlite_master WHERE type = 'table'
+				AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`,
+		)
+		.toArray()
+		.map((row) => row.name);
+}
 
 const KEY_VALUE = "key-value records";
 const NAMED = new RegExp(BILLING_FIGURE_TOOLS.join("|"));
@@ -115,7 +124,7 @@ export function countBillingReads(
 					const record: JsonValue = Object.fromEntries(
 						texts.map((text, column) => [`column${column}`, parsed(text)]),
 					);
-					if (withoutQuotedReads(record) !== record) total.quoting++;
+					if (withoutQuotedAnswers(record) !== record) total.quoting++;
 				}
 				if (left <= 0) return slice({ table, after: key });
 			}
@@ -133,4 +142,50 @@ function parsed(text: string): JsonValue {
 	} catch {
 		return text;
 	}
+}
+
+type Unavailable = { error: "unavailable" };
+
+export interface BillingReadPage {
+	/** One entry per store read, in the order asked for. */
+	stores: Array<{ counts: BillingReadCount[] } | Unavailable>;
+	/** The store that is not read to its end yet, and where it goes on. */
+	next?: { store: number; from: BillingReadPosition | null };
+}
+
+/** Leaves room for one more slice before the caller stops waiting. */
+const COUNT_BUDGET_MS = 3_000;
+
+/**
+ * Rows that name a billing read, in each of these stores. A large store is
+ * read in slices, so its other callers never wait for the whole count.
+ */
+export async function countInStores<Store>(
+	list: readonly Store[],
+	from: BillingReadPosition | undefined,
+	read: (store: Store, from?: BillingReadPosition) => Promise<BillingReadSlice>,
+): Promise<BillingReadPage> {
+	const deadline = Date.now() + COUNT_BUDGET_MS;
+	const stores: BillingReadPage["stores"] = [];
+	for (const [index, store] of list.entries()) {
+		const counts: BillingReadCount[] = [];
+		let at = index === 0 ? from : undefined;
+		do {
+			if (Date.now() > deadline)
+				return {
+					stores: counts.length ? [...stores, { counts }] : stores,
+					next: { store: index, from: at ?? null },
+				};
+			const slice = await read(store, at).catch(() => null);
+			if (!slice) {
+				stores.push({ error: "unavailable" });
+				counts.length = 0;
+				break;
+			}
+			counts.push(...slice.counts);
+			at = slice.next;
+			if (!at) stores.push({ counts });
+		} while (at);
+	}
+	return { stores };
 }

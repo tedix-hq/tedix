@@ -25,6 +25,7 @@ import type {
 } from "../../schema/work-item-enums";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
+import { keepTaskText, withoutAnswersIn } from "./task-text-originals";
 import {
 	ownerWorkApprovalStatements,
 	planningApprovalVersion,
@@ -118,7 +119,7 @@ function isPlanningOnlyUpdate(
 
 export async function updateWorkItemSpecification(
 	db: DbQueryClient,
-	params: {
+	submitted: {
 		orgId: string;
 		workItemId: string;
 		actor: WorkActor;
@@ -168,8 +169,24 @@ export async function updateWorkItemSpecification(
 ): Promise<WorkItem> {
 	const storeWorkAttempts = workAttempts;
 	const storeWorkItems = workItems;
-	const updatedAt = params.updatedAt ?? new Date().toISOString();
-	const prior = await getScopedWorkItem(db, params.orgId, params.workItemId);
+	const updatedAt = submitted.updatedAt ?? new Date().toISOString();
+	const stored = await getScopedWorkItem(
+		db,
+		submitted.orgId,
+		submitted.workItemId,
+	);
+	// Compared and stored as every reader sees them, so an editor that sends
+	// back the text it was shown changes nothing.
+	const params = { ...submitted, ...withoutAnswersIn(submitted) };
+	const prior = { ...stored, ...withoutAnswersIn(stored) };
+	const originals = [
+		...keepTaskText(db, { ...stored, id: params.workItemId }, updatedAt),
+		...keepTaskText(
+			db,
+			{ ...submitted, id: params.workItemId, createdAt: updatedAt },
+			updatedAt,
+		),
+	];
 	assertWorkReviewPolicyChange(prior, params.reviewPolicy, params.actor);
 	if (
 		params.doneLooksLike !== undefined &&
@@ -531,6 +548,7 @@ export async function updateWorkItemSpecification(
 	const [updatedRows] = await db.batch([
 		updateMutation,
 		updateEvent,
+		...originals,
 		// The caller has authorized this person's edit; Work can also belong to
 		// a tedi or be edited by another admin.
 		...(params.actor.type === "user" &&

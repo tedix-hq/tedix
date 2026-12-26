@@ -64,32 +64,44 @@ function lineOf(items: JsonValue[]): string | null {
 	return texts.every((text) => text !== null) ? texts.join(" ") : null;
 }
 
+const withoutQuotingLines = (text: string) =>
+	text
+		.split("\n")
+		.map((line) => (quotesRead(line) ? WITHHELD_QUOTE : line))
+		.join("\n");
+
 /**
  * Notes and documents, where a person or an agent wrote down what a billing
  * read returned: a line that names the read and holds a figure is replaced.
  */
-export function withoutQuotedReads<T extends JsonValue>(value: T): T;
-export function withoutQuotedReads(value: JsonValue): JsonValue {
+export const withoutQuotedReads = <T extends JsonValue>(value: T): T =>
+	withoutReadsIn(value, withoutQuotingLines, quotesRead) as T;
+
+export const namesBillingRead = (text: string): boolean => READ.test(text);
+
+/** Walks saved JSON, also JSON kept as text; `clean` gets each text that holds. */
+export function withoutReadsIn(
+	value: JsonValue,
+	clean: (text: string) => string,
+	holds: (text: string) => boolean,
+): JsonValue {
 	if (typeof value === "string") {
-		if (!quotesRead(value)) return value;
+		if (!holds(value)) return value;
 		if (/^\s*[[{]/.test(value))
 			try {
 				const parsed = JSON.parse(value) as JsonValue;
-				const next = withoutQuotedReads(parsed);
+				const next = withoutReadsIn(parsed, clean, holds);
 				return next === parsed ? value : JSON.stringify(next);
 			} catch {
 				// Not JSON after all: treat it as text.
 			}
-		return value
-			.split("\n")
-			.map((line) => (quotesRead(line) ? WITHHELD_QUOTE : line))
-			.join("\n");
+		return clean(value);
 	}
 	if (Array.isArray(value)) {
 		const next = value.map((item) => {
 			// A table row, whose first cell may name the read.
 			if (!Array.isArray(item) || !quotesRead(lineOf(item) ?? ""))
-				return withoutQuotedReads(item);
+				return withoutReadsIn(item, clean, holds);
 			return item.map((cell) =>
 				BILLING_FIGURE.test(JSON.stringify(cell)) ? WITHHELD_QUOTE : cell,
 			);
@@ -105,7 +117,7 @@ export function withoutQuotedReads(value: JsonValue): JsonValue {
 		)
 			return { ...value, content: [{ type: "text", text: WITHHELD_QUOTE }] };
 		const entries = Object.entries(value).map(
-			([key, item]) => [key, withoutQuotedReads(item)] as const,
+			([key, item]) => [key, withoutReadsIn(item, clean, holds)] as const,
 		);
 		return entries.some(([key, item]) => item !== value[key])
 			? Object.fromEntries(entries)
