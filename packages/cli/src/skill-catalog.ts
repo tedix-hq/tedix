@@ -31,7 +31,8 @@ export async function listSkills(
 				limit,
 				offset: rows.length,
 				summary: true,
-				...(query ? { query } : {}),
+				// Archived skills cannot run; searching for one still finds it.
+				...(query ? { query } : { excludeArchived: true }),
 			},
 			SKILL_ROW_FIELDS,
 			"entries",
@@ -66,67 +67,78 @@ export async function listSkills(
 	return 0;
 }
 
-/** Characters of one file per gateway call, well under the result cap. */
-const FILE_CHUNK = 12_000;
-
 /**
- * A bounded summary (metadata, a SKILL.md preview, file names and sizes), or
- * with `--file <path>` one file whole, read in chunks so a large skill never
- * hits the gateway's result cap.
+ * The skill as a person reads it: what it is, who uses it, then its SKILL.md.
+ * `--file <path>` prints one file alone, and `--json` returns a bounded summary.
  */
 export async function showSkill(
 	ctx: SkillContext,
 	id: string,
 ): Promise<number> {
 	const read = skillReadStatements(id, "show");
-	const notFound = () => new Error(`no skill ${id} in this organization`);
 	const path = ctx.flow.file?.trim();
 	if (path) {
-		let text = "";
-		for (let offset = 0; ; offset += FILE_CHUNK) {
-			const chunk = await runSkillProjection(
-				ctx,
-				`async () => { ${read} const path = ${codeModeLiteral(path)}; const text = path === "SKILL.md" ? e.content : files[path]; if (typeof text !== "string") return { missingFile: path, files: ["SKILL.md", ...Object.keys(files)] }; return { total: text.length, chunk: text.slice(${offset}, ${offset + FILE_CHUNK}) }; }`,
+		const file = await runSkillProjection(
+			ctx,
+			`async () => { ${read} const path = ${codeModeLiteral(path)}; const text = path === "SKILL.md" ? e.content : files[path]; return typeof text === "string" ? { text } : { files: ["SKILL.md", ...Object.keys(files)] }; }`,
+		);
+		if (file.missing) throw new Error(`no skill ${id} in this organization`);
+		if (typeof file.text !== "string")
+			throw new Error(
+				`skill ${id} has no file ${path}; files: ${(file.files as string[]).map(stripControlChars).join(", ")}`,
 			);
-			if (chunk.missing) throw notFound();
-			if (chunk.missingFile)
-				throw new Error(
-					`skill ${id} has no file ${path}; files: ${(chunk.files as string[]).map(stripControlChars).join(", ")}`,
-				);
-			text += String(chunk.chunk ?? "");
-			if (offset + FILE_CHUNK >= Number(chunk.total)) break;
-		}
 		console.log(
 			ctx.json
-				? JSON.stringify({ path, content: text })
-				: stripControlChars(text),
+				? JSON.stringify({ path, content: file.text })
+				: stripControlChars(file.text),
 		);
 		return 0;
 	}
-	const summary = await runSkillProjection(
+	const { content, ...summary } = await runSkillProjection(
 		ctx,
-		`async () => { ${read} return { id: e.id, slug: e.slug, title: e.title, description: e.description, lifecycleState: e.lifecycleState, revision: e.revision ?? e.version ?? null, tediId: e.tediId ?? null, contentChars: (e.content ?? "").length, contentPreview: (e.content ?? "").slice(0, 1500), files: Object.entries(files).map(([path, text]) => ({ path, chars: String(text).length })), usedBy: usedBy.map((u) => ({ key: u.key, label: u.label, blocksArchive: u.blocksArchive })) }; }`,
+		`async () => { ${read} const content = e.content ?? ""; return { id: e.id, slug: e.slug, title: e.title, description: e.description, lifecycleState: e.lifecycleState, revision: e.revision ?? e.version ?? null, tediId: e.tediId ?? null, contentChars: content.length, ${ctx.json ? "contentPreview: content.slice(0, 1500)" : "content"}, files: Object.entries(files).map(([path, text]) => ({ path, chars: String(text).length })), usedBy: usedBy.map((u) => ({ key: u.key, label: u.label, blocksArchive: u.blocksArchive })) }; }`,
 	);
-	if (summary.missing) throw notFound();
-	console.log(JSON.stringify(summary, null, ctx.json ? 0 : 2));
-	if (!ctx.json) {
-		const usedBy = (summary.usedBy ?? []) as { label: string }[];
-		console.log(
-			usedBy.length
-				? `\n  Used by:\n${usedBy.map((user) => `    ${stripControlChars(String(user.label))}`).join("\n")}`
-				: dim(
-						"\n  Used by: nothing has declared that it uses this skill",
-						ctx.color,
-					),
-		);
+	if (summary.missing) throw new Error(`no skill ${id} in this organization`);
+	if (ctx.json) {
+		console.log(JSON.stringify(summary));
+		return 0;
 	}
-	if (!ctx.json)
-		console.log(
+	const text = (value: unknown) => stripControlChars(String(value ?? ""));
+	const usedBy = [
+		...new Set(
+			((summary.usedBy ?? []) as { label: string }[]).map(({ label }) =>
+				text(label),
+			),
+		),
+	];
+	const files = (summary.files ?? []) as { path: string; chars: number }[];
+	console.log(
+		[
+			text(summary.title || summary.slug),
 			dim(
-				`\n  whole file: tedix skill show ${id} --file SKILL.md (or a path above)`,
+				[
+					text(summary.slug),
+					text(summary.lifecycleState),
+					...(summary.revision ? [`revision ${text(summary.revision)}`] : []),
+					text(summary.id),
+				].join(" · "),
 				ctx.color,
 			),
-		);
+			...(summary.description ? [text(summary.description)] : []),
+			"",
+			usedBy.length
+				? `Used by:\n${usedBy.map((label) => `  ${label}`).join("\n")}`
+				: "Used by: nothing has declared that it uses this skill",
+			...(files.length
+				? [
+						`Other files (add --file <path> to read one):\n${files.map((file) => `  ${text(file.path)}`).join("\n")}`,
+					]
+				: []),
+			"",
+			dim("── SKILL.md ──", ctx.color),
+			text(content),
+		].join("\n"),
+	);
 	return 0;
 }
 

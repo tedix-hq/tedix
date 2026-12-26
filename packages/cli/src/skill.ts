@@ -93,7 +93,9 @@ export async function runSkillCommand(
 				return await showReliability(ctx, target);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, revisions, schedule, pause, resume, edit, run, status, cancel, inspect, artifacts, runs, failed, or reliability`,
+					verb === "read"
+						? `unknown skill verb "read". To read a skill: tedix skill show ${target || "<slug>"}`
+						: `unknown skill verb "${verb}" — expected list, find, show, revisions, schedule, pause, resume, edit, run, status, cancel, inspect, artifacts, runs, failed, or reliability`,
 				);
 		}
 	} catch (error) {

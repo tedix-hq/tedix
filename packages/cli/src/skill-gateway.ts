@@ -1,5 +1,5 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
+import { resolveCodeResult, truncationErrorMessage } from "./code-result";
 import type { SkillContext } from "./skill-context";
 
 const UUID_RE =
@@ -36,7 +36,8 @@ export async function runSkillProjection(
 	ctx: SkillContext,
 	source: string,
 ): Promise<Record<string, unknown>> {
-	const normalized = normalizeCodeResult(await ctx.client.runCode(source));
+	const runCode = (code: string) => ctx.client.runCode(code);
+	const normalized = await resolveCodeResult(runCode, await runCode(source));
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	return (normalized.value ?? {}) as Record<string, unknown>;
 }
