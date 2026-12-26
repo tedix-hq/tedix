@@ -899,6 +899,17 @@
 	line-height: var(--text-tedix-label--line-height);
 }
 
+/* Buttons do not shrink by default, so a long place name ran past the row and
+   lost its first letter. It takes the room left and is cut at the end, and the
+   recipient's name stays whole unless it needs most of the row. */
+.workspace-chat-meta > .workspace-chat-meta-place {
+	flex-shrink: 1;
+}
+
+.workspace-chat-meta > .workspace-chat-meta-recipient {
+	max-width: min(12rem, 60%);
+}
+
 /* Plain text: no chevron after the name. */
 .workspace-chat-meta-button.workspace-chat-meta-button svg {
 	display: none;

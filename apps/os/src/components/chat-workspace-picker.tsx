@@ -69,7 +69,7 @@ export function ChatWorkspacePicker({
 							type="button"
 							size="sm"
 							variant="ghost"
-							className="workspace-chat-meta-button"
+							className="workspace-chat-meta-button workspace-chat-meta-place"
 							aria-label={`Workspace: ${name}`}
 						>
 							<span className="truncate">{name}</span>

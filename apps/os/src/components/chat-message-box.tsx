@@ -168,7 +168,7 @@ export function ChatRecipientMenu({
 						type="button"
 						size="sm"
 						variant="ghost"
-						className="workspace-chat-meta-button"
+						className="workspace-chat-meta-button workspace-chat-meta-recipient"
 						aria-label={loading ? name : `Send to ${name}`}
 					>
 						<span className="truncate">{name}</span>
