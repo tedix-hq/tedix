@@ -34,6 +34,8 @@ export const osQueryClient = new QueryClient({
 	},
 });
 
+let openedNewPage = false;
+
 export const osRouter = createRouter({
 	routeTree,
 	context: { queryClient: osQueryClient },
@@ -45,6 +47,18 @@ export const osRouter = createRouter({
 	// placeholder for 200 ms made every 300 to 500 ms read take 500 ms.
 	defaultPendingMinMs: 0,
 	scrollRestoration: true,
+	// Pages scroll inside the shell, not the window. A new page starts at the
+	// top; a changed filter or tab keeps the place.
+	scrollToTopSelectors: [
+		() =>
+			openedNewPage
+				? document.querySelector('.route-content [data-slot="page"]')
+				: null,
+	],
+});
+
+osRouter.subscribe("onBeforeNavigate", (event) => {
+	openedNewPage = event.pathChanged;
 });
 
 declare module "@tanstack/react-router" {

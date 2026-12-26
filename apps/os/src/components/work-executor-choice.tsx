@@ -25,12 +25,15 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { absoluteTime } from "@/lib/time";
 import { workStatusDetail } from "@/lib/work-display";
 import {
 	WORK_EXECUTOR_LABELS,
+	workExecutorAgents,
 	workExecutorLabel,
 } from "@tedix/api-contract/utils/work-executor-label";
+import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
 import { WorkExecutorSelect } from "./work-executor-select";
 
@@ -86,6 +89,31 @@ export function WorkExecutorChoice({
 		enabled: starting || Boolean(queued),
 		meta: LIVE_QUERY_META,
 	});
+	const health = useQuery({
+		...dispatcherHealthQueryOptions(),
+		enabled: starting || Boolean(queued),
+		meta: LIVE_QUERY_META,
+	});
+	const wanted = starting ? host : executor;
+	const noComputer =
+		health.data !== undefined &&
+		wanted !== null &&
+		wanted !== "local-model" &&
+		!reporting(health.data.data, Date.now()).some(
+			(report) =>
+				report.running &&
+				report.executor !== "supervisor" &&
+				(wanted === "any-local" ||
+					report.executor === "any-local" ||
+					report.executor === wanted),
+		);
+	const noComputerNote =
+		noComputer && wanted !== null ? (
+			<Text tone="secondary">
+				No computer that runs {workExecutorAgents(wanted)} is online. The task
+				waits until one connects.
+			</Text>
+		) : null;
 	const active =
 		latest &&
 		["queued", "running", "waiting", "retrying"].includes(latest.runtimeState);
@@ -189,9 +217,10 @@ export function WorkExecutorChoice({
 								The brief becomes the task description. A connected Mac starts a
 								fresh session when it has capacity.
 							</Text>
-							{readiness.data?.ready ? (
-								<Text tone="secondary">Ready to start.</Text>
-							) : null}
+							{noComputerNote ??
+								(readiness.data?.ready ? (
+									<Text tone="secondary">Ready to start.</Text>
+								) : null)}
 							{blocked
 								? readiness.data?.reasons.map((reason, index) => (
 										<Text key={`${reason.code}:${index}`} tone="error">
@@ -252,6 +281,7 @@ export function WorkExecutorChoice({
 									: workExecutorLabel(executor)}
 								.
 							</Text>
+							{starting ? null : noComputerNote}
 							{!starting && readiness.data && !readiness.isError
 								? readiness.data.reasons.map((reason, index) => (
 										<Text key={`${reason.code}:${index}`} tone="secondary">

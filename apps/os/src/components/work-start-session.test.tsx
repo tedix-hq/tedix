@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkExecutorChoice } from "./work-executor-choice";
 
 const mocks = vi.hoisted(() => ({
@@ -54,7 +55,7 @@ afterEach(async () => {
 	vi.resetAllMocks();
 });
 
-async function render({ seedStatus = true } = {}) {
+async function render({ seedStatus = true, noComputers = false } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, retryOnMount: false, staleTime: Infinity },
@@ -63,6 +64,10 @@ async function render({ seedStatus = true } = {}) {
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		id: "owner",
 	} as never);
+	if (noComputers)
+		client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
+			data: [],
+		} as never);
 	if (seedStatus) {
 		client.setQueryData(
 			osQuery.workItems.listAttempts.queryOptions({ input: { id, limit: 1 } })
@@ -107,6 +112,15 @@ const button = (container: HTMLElement, label: string) =>
 	);
 
 describe("Start session", () => {
+	it("says that no computer can pick the task up instead of ready to start", async () => {
+		const container = await render({ noComputers: true });
+		const note = "No computer that runs Claude Code is online";
+		expect(container.textContent).toContain(note);
+		await act(async () => button(container, "Start session")?.click());
+		expect(container.textContent).toContain(note);
+		expect(container.textContent).not.toContain("Ready to start.");
+	});
+
 	it("queues the assigned host with the edited brief on the current version", async () => {
 		mocks.updateSpecification.mockResolvedValue({});
 		const container = await render();
