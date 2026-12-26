@@ -15,6 +15,7 @@
 		"./queries/legacy-skill-display-reports": "./src/queries/legacy-skill-display-reports.ts",
 		"./queries/work-legacy-shapes-report": "./src/queries/work-legacy-shapes-report.ts",
 		"./queries/billing-figure-stores-report": "./src/queries/billing-figure-stores-report.ts",
+		"./queries/billing-figure-withholding": "./src/queries/billing-figure-withholding.ts",
 		"./queries/unused-table-counts-report": "./src/queries/unused-table-counts-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",
 		"./queries/organization-store-census": "./src/queries/organization-store-census.ts",

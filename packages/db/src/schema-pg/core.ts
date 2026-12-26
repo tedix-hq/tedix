@@ -19049,3 +19049,37 @@ export const personalAgentSessions = pgTable(
 			.onUpdate("no action"),
 	],
 );
+
+/**
+ * Originals of saved answers taken out of the tables readers use, because they
+ * held billing figures. Nothing serves these rows.
+ */
+export const withheldRecords = pgTable(
+	"withheld_records",
+	{
+		/** `<source>:<source key>`, so a repeated run keeps the first original. */
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		tediId: text("tedi_id"),
+		conversationId: text("conversation_id"),
+		runId: text("run_id"),
+		/** `<store>:<table>`, or `billing_read` for a run that read figures. */
+		source: text("source").notNull(),
+		sourceKey: text("source_key").notNull(),
+		record: jsonb("record").$type<Record<string, JsonValue>>().notNull(),
+		sourceCreatedAt: text("source_created_at").notNull(),
+		withheldAt: text("withheld_at").notNull(),
+	},
+	(t) => [
+		index("idx_withheld_records_org").on(t.organizationId),
+		index("idx_withheld_records_source").on(t.source, t.id),
+		index("idx_withheld_records_run").on(t.runId),
+		foreignKey({
+			name: "withheld_records_organization_id_organizations_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);

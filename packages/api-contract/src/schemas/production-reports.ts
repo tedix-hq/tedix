@@ -35,6 +35,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"organization_store_census",
 	"unused_table_counts",
 	"billing_figure_stores",
+	"billing_figures_withheld",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

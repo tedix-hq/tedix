@@ -1,0 +1,865 @@
+/**
+ * Takes billing figures out of agent runs saved before agents lost access to
+ * them (Work 053c8403). A run that used a billing read is found by its tool
+ * calls; its answers, and later text in the same conversation that repeats a
+ * figure, are replaced in every table a member can read. Work and Home answers
+ * that carried an old routing receipt or run cost lose only those figures. The
+ * original row goes to `withheld_records` first, which nothing serves.
+ */
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
+import {
+	callsBillingRead,
+	holdsBillingFigure,
+	holdsRoutingFigures,
+	ROUTING_RECEIPT_MARKERS,
+	withholdBillingFigures,
+	withoutRoutingFigures,
+	WITHHELD_ANSWER,
+} from "@tedix/api-contract/utils/withheld-billing";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	lt,
+	ne,
+	or,
+	sql,
+	type SQL,
+} from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
+import { anyIds, jsonParameter } from "../core-store/pg-sql";
+import { getLogStores } from "../log-stores";
+import type { DbQueryClient } from "../query-client";
+import {
+	kernelRuntimeEvents as logKernelEvents,
+	tediRuntimeEvents as logTediEvents,
+} from "../schema/runtime-event-ledgers";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	tediRuntimeEvents,
+	withheldRecords,
+} from "../schema-pg/core";
+
+/** One row per run that read figures, and per run that read a receipt. */
+const READ_SOURCE = "billing_read";
+const RECEIPT_SOURCE = "routing_receipt_read";
+const TEDI_EVENTS = "tedi_runtime_events";
+const KERNEL_EVENTS = "kernel_runtime_events";
+/** Rows one page rewrites, and rows one atomic write holds. */
+const PAGE_ROWS = 100;
+const WRITE_ROWS = 25;
+/** How long after a run its own notes and facts may still be written. */
+const AFTER_RUN_MS = 10 * 60_000;
+
+type Row = Record<string, JsonValue>;
+
+/** Rows hold ISO or space-separated times; compare them in one form. */
+const isoTime = (time: string) => time.replace(" ", "T");
+
+export interface EventStore {
+	/** `core` or the logs binding. */
+	name: string;
+	db: DbQueryClient;
+}
+
+export function eventStores(db: DbQueryClient): EventStore[] {
+	return [
+		{ name: "core", db },
+		...(getLogStores(db)?.partitions ?? []).map(({ binding, db }) => ({
+			name: binding,
+			db,
+		})),
+	];
+}
+
+const isCore = (store: EventStore) => store.name === "core";
+const tediEvents = (store: EventStore) =>
+	(isCore(store)
+		? tediRuntimeEvents
+		: logTediEvents) as typeof tediRuntimeEvents;
+const kernelEvents = (store: EventStore) =>
+	(isCore(store)
+		? kernelRuntimeEvents
+		: logKernelEvents) as typeof kernelRuntimeEvents;
+
+/** One bound list: a logs statement takes at most 100 parameters. */
+const oneOf = (store: EventStore, column: PgColumn, ids: string[]) =>
+	isCore(store)
+		? anyIds(column, ids)
+		: sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+
+/** First and last day a store holds run events for. */
+export async function readEventDays(store: EventStore) {
+	const table = tediEvents(store);
+	const edge = async (order: typeof asc) => {
+		const [row] = await store.db
+			.select({ at: table.createdAt })
+			.from(table)
+			.orderBy(order(table.createdAt))
+			.limit(1);
+		return row?.at.slice(0, 10);
+	};
+	// Read apart: one query for both ends walks the whole index.
+	const [first, last] = [await edge(asc), await edge(desc)];
+	return first && last ? { first, last } : null;
+}
+
+/** Saves which runs read figures between two days, and since when. */
+export async function recordBillingReads(
+	db: DbQueryClient,
+	store: EventStore,
+	range: { from: string; to: string },
+	now: Date,
+): Promise<number> {
+	const table = tediEvents(store);
+	const fields = {
+		organizationId: table.organizationId,
+		tediId: table.tediId,
+		conversationId: table.conversationId,
+		runId: table.runId,
+		createdAt: table.createdAt,
+	};
+	const during = (kind: "tool.started" | "tool.completed", names: string[]) =>
+		and(
+			eq(table.kind, kind),
+			gte(table.createdAt, range.from),
+			lt(table.createdAt, range.to),
+			or(
+				...names.map((name) =>
+					isCore(store)
+						? sql`strpos(${table.payload}::text, ${name}) > 0`
+						: sql`instr(${table.payload}, ${name}) > 0`,
+				),
+			),
+		);
+	const calls = await store.db
+		.select({ ...fields, payload: table.payload })
+		.from(table)
+		.where(during("tool.started", [...BILLING_FIGURE_TOOLS]));
+	const receipts = await store.db
+		.select(fields)
+		.from(table)
+		.where(during("tool.completed", ROUTING_RECEIPT_MARKERS));
+	const reads = new Map<string, typeof withheldRecords.$inferInsert>();
+	const add = (source: string, row: (typeof receipts)[number]) => {
+		if (!row.runId) return;
+		const id = `${source}:${row.runId}`;
+		const sourceCreatedAt = isoTime(row.createdAt);
+		const known = reads.get(id);
+		if (known && known.sourceCreatedAt <= sourceCreatedAt) return;
+		reads.set(id, {
+			id,
+			organizationId: row.organizationId,
+			tediId: row.tediId,
+			conversationId: row.conversationId,
+			runId: row.runId,
+			source,
+			sourceKey: row.runId,
+			record: {},
+			sourceCreatedAt,
+			withheldAt: now.toISOString(),
+		});
+	};
+	for (const call of calls)
+		if (callsBillingRead(call.payload ?? {})) add(READ_SOURCE, call);
+	for (const receipt of receipts) add(RECEIPT_SOURCE, receipt);
+	const rows = [...reads.values()];
+	for (let at = 0; at < rows.length; at += PAGE_ROWS)
+		await db
+			.insert(withheldRecords)
+			.values(rows.slice(at, at + PAGE_ROWS))
+			.onConflictDoUpdate({
+				target: withheldRecords.id,
+				set: {
+					sourceCreatedAt: sql`least(${withheldRecords.sourceCreatedAt}, excluded.source_created_at)`,
+				},
+			});
+	return rows.length;
+}
+
+export interface BillingConversation {
+	/** Page key: conversations are listed in this order. */
+	key: string;
+	organizationId: string;
+	tediId: string;
+	conversationId: string;
+	/** First receipt or figure read. */
+	since: string;
+	/** First billing read, if it had one: from then on any figure may be one. */
+	figuresSince: string | null;
+	/** When each run that used a billing read first did. */
+	reads: Record<string, string>;
+}
+
+export async function nextBillingConversation(
+	db: DbQueryClient,
+	after: string,
+): Promise<BillingConversation | null> {
+	// A run without a conversation is listed under an empty one.
+	const key = sql<string>`${withheldRecords.tediId} || ' ' || coalesce(${withheldRecords.conversationId}, '')`;
+	const isRead = eq(withheldRecords.source, READ_SOURCE);
+	const [row] = await db
+		.select({
+			key: key.as("conversation_key"),
+			organizationId: sql<string>`min(${withheldRecords.organizationId})`.as(
+				"conversation_org",
+			),
+			tediId: sql<string>`min(${withheldRecords.tediId})`.as(
+				"conversation_tedi",
+			),
+			conversationId:
+				sql<string>`coalesce(min(${withheldRecords.conversationId}), '')`.as(
+					"conversation_name",
+				),
+			since: sql<string>`min(${withheldRecords.sourceCreatedAt})`.as("since"),
+			figuresSince: sql<
+				string | null
+			>`min(${withheldRecords.sourceCreatedAt}) FILTER (WHERE ${isRead})`.as(
+				"figures_since",
+			),
+			reads: sql<
+				Record<string, string>
+			>`coalesce(jsonb_object_agg(${withheldRecords.runId}, ${withheldRecords.sourceCreatedAt}) FILTER (WHERE ${isRead}), '{}'::jsonb)`.as(
+				"reads",
+			),
+		})
+		.from(withheldRecords)
+		.where(
+			and(
+				inArray(withheldRecords.source, [READ_SOURCE, RECEIPT_SOURCE]),
+				sql`${key} > ${after}`,
+			),
+		)
+		.groupBy(key)
+		.orderBy(key)
+		.limit(1);
+	return row ?? null;
+}
+
+/** Fields of an event that hold what a tool or the agent said. */
+const ANSWER_FIELDS = [
+	"result",
+	"resultPreview",
+	"error",
+	"content",
+	"text",
+	"summary",
+	"delta",
+	"output",
+	"answer",
+];
+
+/** Everything after a read in its own run came from, or may repeat, figures. */
+function withoutAnswer(payload: Row): Row {
+	const next = { ...payload };
+	for (const field of ANSWER_FIELDS) {
+		const value = next[field];
+		if (value === undefined || !/\d/.test(JSON.stringify(value))) continue;
+		next[field] =
+			typeof value === "string"
+				? WITHHELD_ANSWER
+				: { withheld: WITHHELD_ANSWER };
+	}
+	return withholdBillingFigures(next);
+}
+
+interface EventText {
+	kind: string;
+	payload: Row | null;
+	delta: string | null;
+	runtimeMetadata: Row | null;
+}
+type EventAnswer = Omit<EventText, "kind">;
+
+/**
+ * How much of a row may be a figure: everything a run said after its own read
+ * (`answer`), any amount or share later in that conversation (`text`), or only
+ * what an old routing receipt carried (`receipt`).
+ */
+type FigureScope = "answer" | "text" | "receipt";
+
+/** The event without figures, or null when it holds none. */
+export function eventWithoutFigures(
+	event: EventText,
+	scope: FigureScope,
+): EventAnswer | null {
+	// What a person or a schedule asked is not an answer.
+	if (event.kind === "message.received") return null;
+	const { payload, delta, runtimeMetadata } = event;
+	// Of tool results, only those with a receipt: others may hold customer costs.
+	const receipt =
+		!event.kind.startsWith("tool.") ||
+		holdsRoutingFigures(JSON.stringify(payload));
+	let next: EventAnswer = receipt
+		? {
+				payload: withoutRoutingFigures(payload),
+				delta: withoutRoutingFigures(delta),
+				runtimeMetadata,
+			}
+		: { payload, delta, runtimeMetadata };
+	if (scope !== "receipt")
+		next = {
+			payload:
+				scope === "answer" && event.kind !== "tool.started"
+					? next.payload && withoutAnswer(next.payload)
+					: withholdBillingFigures(next.payload),
+			delta:
+				next.delta &&
+				(scope === "answer"
+					? /\d/.test(next.delta)
+					: holdsBillingFigure(next.delta))
+					? WITHHELD_ANSWER
+					: next.delta,
+			runtimeMetadata: withholdBillingFigures(runtimeMetadata),
+		};
+	return JSON.stringify(next) ===
+		JSON.stringify({ payload, delta, runtimeMetadata })
+		? null
+		: next;
+}
+
+interface Change {
+	key: string;
+	original: Row;
+	createdAt: string;
+	organizationId: string;
+	tediId: string | null;
+	conversationId: string | null;
+	runId: string | null;
+	/** Column values to store, with whether each is JSON. */
+	set: Record<string, { value: JsonValue; json: boolean }>;
+}
+
+/** Keeps the originals, then replaces the rows. */
+async function applyChanges(
+	db: DbQueryClient,
+	store: EventStore,
+	table: string,
+	changes: readonly Change[],
+	now: Date,
+): Promise<void> {
+	const source = `${store.name}:${table}`;
+	const update = ({ key, set }: Change) => sql`UPDATE ${sql.identifier(table)}
+		SET ${sql.join(
+			Object.entries(set).map(
+				([column, { value, json }]) =>
+					sql`${sql.identifier(column)} = ${
+						value === null || !json
+							? value
+							: isCore(store)
+								? jsonParameter(value)
+								: JSON.stringify(value)
+					}`,
+			),
+			sql`, `,
+		)}
+		WHERE id = ${key}`;
+	for (let at = 0; at < changes.length; at += WRITE_ROWS) {
+		const chunk = changes.slice(at, at + WRITE_ROWS);
+		const keep = db
+			.insert(withheldRecords)
+			.values(
+				chunk.map((change) => ({
+					id: `${source}:${change.key}`,
+					organizationId: change.organizationId,
+					tediId: change.tediId,
+					conversationId: change.conversationId,
+					runId: change.runId,
+					source,
+					sourceKey: change.key,
+					record: change.original,
+					sourceCreatedAt: change.createdAt,
+					withheldAt: now.toISOString(),
+				})),
+			)
+			.onConflictDoNothing({ target: withheldRecords.id });
+		if (isCore(store)) {
+			await db.batch([keep, ...chunk.map((change) => db.run(update(change)))]);
+			continue;
+		}
+		await keep;
+		for (const change of chunk) await store.db.run(update(change));
+	}
+}
+
+const eventChange = (
+	row: {
+		id: string;
+		createdAt: string;
+		organizationId: string;
+		conversationId: string | null;
+		runId: string | null;
+	} & EventText,
+	next: EventAnswer,
+	tediId: string | null,
+): Change => ({
+	key: row.id,
+	original: { ...row } as unknown as Row,
+	createdAt: row.createdAt,
+	organizationId: row.organizationId,
+	tediId,
+	conversationId: row.conversationId,
+	runId: row.runId,
+	set: {
+		payload: { value: next.payload, json: true },
+		delta: { value: next.delta, json: false },
+		runtime_metadata: { value: next.runtimeMetadata, json: true },
+	},
+});
+
+export interface WithholdOptions {
+	now: Date;
+	/** Count what is left and change nothing. */
+	countOnly: boolean;
+}
+
+/** One page of a conversation's events in one store, oldest first. */
+export async function withholdConversationEvents(
+	db: DbQueryClient,
+	store: EventStore,
+	conversation: BillingConversation,
+	after: { createdAt: string; id: string } | null,
+	options: WithholdOptions,
+) {
+	const table = tediEvents(store);
+	const from = after ?? {
+		// A space sorts before a T, so this includes that day in both forms.
+		createdAt: conversation.since.replace("T", " "),
+		id: "",
+	};
+	const rows = await store.db
+		.select()
+		.from(table)
+		.where(
+			and(
+				eq(table.tediId, conversation.tediId),
+				conversation.conversationId
+					? eq(table.conversationId, conversation.conversationId)
+					: oneOf(store, table.runId, Object.keys(conversation.reads)),
+				// One bound: with a second one on the day, SQLite picks the index of
+				// all the agent's events over the conversation's.
+				sql`(${table.createdAt}, ${table.id}) > (${from.createdAt}, ${from.id})`,
+			),
+		)
+		.orderBy(asc(table.createdAt), asc(table.id))
+		.limit(PAGE_ROWS);
+	const changes = rows.flatMap((row) => {
+		const at = isoTime(row.createdAt);
+		if (at < conversation.since) return [];
+		const { reads, figuresSince } = conversation;
+		const readAt = row.runId ? reads[row.runId] : undefined;
+		const next = eventWithoutFigures(
+			row as EventText,
+			readAt && at >= readAt
+				? "answer"
+				: figuresSince && at >= figuresSince
+					? "text"
+					: "receipt",
+		);
+		return next ? [eventChange(row, next, row.tediId)] : [];
+	});
+	if (!options.countOnly)
+		await applyChanges(db, store, TEDI_EVENTS, changes, options.now);
+	const last = rows.at(-1);
+	return {
+		matched: changes.length,
+		next:
+			last && rows.length === PAGE_ROWS
+				? { createdAt: last.createdAt, id: last.id }
+				: null,
+	};
+}
+
+/**
+ * Runs whose own words held figures: those that read them, and later runs of
+ * the conversation whose reply or summary repeated one.
+ */
+export async function nextFigureRuns(
+	db: DbQueryClient,
+	after: string,
+	limit = 50,
+) {
+	const { runId } = withheldRecords;
+	return db
+		.select({
+			runId: sql<string>`${runId}`.as("figure_run"),
+			since: sql<string>`min(${withheldRecords.sourceCreatedAt})`.as(
+				"run_since",
+			),
+			until: sql<string>`max(${withheldRecords.sourceCreatedAt})`.as(
+				"run_until",
+			),
+			tediId: sql<string>`min(${withheldRecords.tediId})`.as("run_tedi"),
+			organizationId: sql<string>`min(${withheldRecords.organizationId})`.as(
+				"run_org",
+			),
+			/** Whether its conversation used a billing read. */
+			figures:
+				sql<boolean>`bool_or(EXISTS (SELECT 1 FROM withheld_records AS read
+					WHERE read.source = ${READ_SOURCE} AND read.tedi_id = ${withheldRecords.tediId}
+						AND read.conversation_id IS NOT DISTINCT FROM ${withheldRecords.conversationId}))`.as(
+					"run_figures",
+				),
+		})
+		.from(withheldRecords)
+		.where(
+			and(
+				sql`${runId} > ${after}`,
+				or(
+					eq(withheldRecords.source, READ_SOURCE),
+					and(
+						sql`${withheldRecords.source} LIKE ${`%:${TEDI_EVENTS}`}`,
+						sql`${withheldRecords.record}->>'kind' IN ('message.completed', 'context.compacted')`,
+					),
+				),
+			),
+		)
+		.groupBy(runId)
+		.orderBy(runId)
+		.limit(limit);
+}
+
+export type FigureRun = Awaited<ReturnType<typeof nextFigureRuns>>[number];
+
+interface DerivedTable {
+	table: string;
+	/** Which rows came from a run. */
+	where: (runs: FigureRun[]) => SQL;
+	organization: string;
+	created: string;
+	text?: readonly string[];
+	json?: readonly string[];
+	/** Pointers to a stored body; without one, readers show no body. */
+	pointers?: readonly string[];
+}
+
+const anyOf = (column: string, values: string[]) =>
+	anyIds(sql.identifier(column) as unknown as SQL, [...new Set(values)]);
+
+/** Rows of a run; the owner column is what each table is indexed by. */
+const byRun =
+	(column: string, owner?: "tedi_id" | "organization_id") =>
+	(runs: FigureRun[]) => {
+		const rows = anyOf(
+			column,
+			runs.map(({ runId }) => runId),
+		);
+		if (!owner) return rows;
+		const owners = runs.map((run) =>
+			owner === "tedi_id" ? run.tediId : run.organizationId,
+		);
+		return sql`${anyOf(owner, owners)} AND ${rows}`;
+	};
+
+/** Rows the agent wrote while a run that read figures was going on. */
+const byAuthor =
+	(author: string, organization: string, created: string) =>
+	(runs: FigureRun[]) => {
+		// Tables store ISO or space-separated times; both start with the day.
+		const time = sql`replace(${sql.identifier(created)}, ' ', 'T')`;
+		return sql`(${sql.join(
+			runs.map(({ organizationId, tediId, since, until }) => {
+				const from = isoTime(since).slice(0, 19);
+				const to = new Date(utc(until) + AFTER_RUN_MS)
+					.toISOString()
+					.slice(0, 19);
+				return sql`(${sql.identifier(organization)} = ${organizationId}
+					AND ${sql.identifier(author)} = ${tediId}
+					AND ${sql.identifier(created)} >= ${from.slice(0, 10)}
+					AND ${time} >= ${from}
+					AND left(${time}, 19) <= ${to})`;
+			}),
+			sql` OR `,
+		)})`;
+	};
+
+/** Saved times are UTC, with or without the zone. */
+const utc = (time: string) =>
+	Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(time) ? time : `${isoTime(time)}Z`);
+
+/**
+ * Work runs and events are not here: Work reads take figures out for everyone,
+ * and settlement compares the stored rows.
+ */
+export const DERIVED_TABLES: readonly DerivedTable[] = [
+	{
+		table: "trace_bundles",
+		where: byRun("run_id", "tedi_id"),
+		organization: "org_id",
+		created: "created_at",
+		text: ["summary"],
+		json: ["metadata"],
+	},
+	{
+		table: "harness_subject_trace_bundles",
+		where: byRun("run_id"),
+		organization: "org_id",
+		created: "created_at",
+		text: ["summary"],
+		json: ["metadata"],
+	},
+	{
+		table: "tedi_rationale_records",
+		where: byRun("run_id", "tedi_id"),
+		organization: "org_id",
+		created: "created_at",
+		text: ["action", "rationale", "outcome"],
+		json: ["evidence"],
+	},
+	{
+		table: "tedi_provisional_outcomes",
+		where: byRun("run_id", "tedi_id"),
+		organization: "org_id",
+		created: "created_at",
+		text: ["title"],
+		json: ["payload"],
+	},
+	{
+		table: "learning_interaction_events",
+		where: byRun("run_id", "tedi_id"),
+		organization: "organization_id",
+		created: "created_at",
+		json: ["metadata"],
+	},
+	{
+		table: "tedi_artifacts",
+		where: byRun("run_id", "tedi_id"),
+		organization: "organization_id",
+		created: "created_at",
+		text: ["name"],
+		json: ["metadata"],
+		pointers: ["uri"],
+	},
+	{
+		table: "kernel_runtime_runs",
+		where: byRun("child_run_id", "organization_id"),
+		organization: "organization_id",
+		created: "created_at",
+		text: ["preview", "progress_detail"],
+		json: ["metadata"],
+	},
+	{
+		table: "memory_facts",
+		where: byAuthor("tedi_id", "organization_id", "created_at"),
+		organization: "organization_id",
+		created: "created_at",
+		text: ["content", "summary"],
+		json: ["metadata"],
+	},
+	{
+		table: "work_item_comments",
+		where: byAuthor("author_id", "org_id", "created_at"),
+		organization: "org_id",
+		created: "created_at",
+		text: ["body"],
+	},
+	{
+		table: "tedi_approval_requests",
+		where: byAuthor("tedi_id", "org_id", "created_at"),
+		organization: "org_id",
+		created: "created_at",
+		text: ["description"],
+		json: ["payload"],
+	},
+	{
+		table: "tedi_email_messages",
+		where: byAuthor("tedi_id", "organization_id", "created_at"),
+		organization: "organization_id",
+		created: "created_at",
+		text: ["subject", "body_preview", "text_body"],
+	},
+];
+
+type Clean = <T extends JsonValue>(value: T) => T;
+
+/** Runs that may repeat any figure, and runs that only read a receipt. */
+export function cleanupGroups(runs: FigureRun[]): Array<{
+	runs: FigureRun[];
+	scope: "text" | "receipt";
+	withoutFigures: Clean;
+}> {
+	return [
+		{
+			runs: runs.filter(({ figures }) => figures),
+			scope: "text",
+			withoutFigures: (value) =>
+				withholdBillingFigures(withoutRoutingFigures(value)),
+		},
+		{
+			runs: runs.filter(({ figures }) => !figures),
+			scope: "receipt",
+			withoutFigures: withoutRoutingFigures,
+		},
+	];
+}
+
+/** What was written from these runs elsewhere in the core store. */
+export async function withholdDerivedRows(
+	db: DbQueryClient,
+	{ table, where, organization, created, text, json, pointers }: DerivedTable,
+	runs: FigureRun[],
+	/** How this group's runs are cleaned; see `cleanupGroups`. */
+	withoutFigures: Clean,
+	options: WithholdOptions,
+): Promise<number> {
+	if (!runs.length) return 0;
+	const rows = (await db.all(
+		sql`SELECT to_jsonb(t) AS record FROM ${sql.identifier(table)} AS t WHERE ${where(runs)}`,
+	)) as Array<{ record: Row }>;
+	const changes = rows.flatMap(({ record }) => {
+		const set: Change["set"] = {};
+		for (const [columns, isJson] of [
+			[text, false],
+			[json, true],
+		] as const)
+			for (const column of columns ?? []) {
+				const value = record[column] ?? null;
+				const next = withoutFigures(value);
+				if (next !== value) set[column] = { value: next, json: isJson };
+			}
+		if (!/^(?:image|audio|video)\//.test(String(record.mime_type ?? "")))
+			for (const column of pointers ?? [])
+				if (record[column]) set[column] = { value: null, json: false };
+		return Object.keys(set).length
+			? [
+					{
+						key: String(record.id),
+						original: record,
+						createdAt: String(record[created]),
+						organizationId: String(record[organization]),
+						tediId: (record.tedi_id as string | null) ?? null,
+						conversationId: (record.conversation_id as string | null) ?? null,
+						runId: (record.run_id as string | null) ?? null,
+						set,
+					} satisfies Change,
+				]
+			: [];
+	});
+	if (!options.countOnly)
+		await applyChanges(db, { name: "core", db }, table, changes, options.now);
+	return changes.length;
+}
+
+/** Home's own record of a handoff to one of these runs, and its reply. */
+export async function withholdHomeEvents(
+	db: DbQueryClient,
+	store: EventStore,
+	runs: FigureRun[],
+	scope: "text" | "receipt",
+	options: WithholdOptions,
+): Promise<number> {
+	if (!runs.length) return 0;
+	const organizations = [...new Set(runs.map((run) => run.organizationId))];
+	const homeRuns = await db
+		.select({ id: kernelRuntimeRuns.id })
+		.from(kernelRuntimeRuns)
+		.where(
+			and(
+				anyIds(kernelRuntimeRuns.organizationId, organizations),
+				anyIds(
+					kernelRuntimeRuns.childRunId,
+					runs.map(({ runId }) => runId),
+				),
+			),
+		);
+	if (!homeRuns.length) return 0;
+	const table = kernelEvents(store);
+	const ids = homeRuns.map(({ id }) => id);
+	const rows = await store.db
+		.select({
+			id: table.id,
+			kind: table.kind,
+			payload: table.payload,
+			delta: table.delta,
+			runtimeMetadata: table.runtimeMetadata,
+			createdAt: table.createdAt,
+			organizationId: table.organizationId,
+			conversationId: table.conversationId,
+			runId: table.runId,
+		})
+		.from(table)
+		.where(
+			and(
+				oneOf(store, table.organizationId, organizations),
+				oneOf(store, table.runId, ids),
+				ne(table.kind, "message.received"),
+			),
+		);
+	const changes = rows.flatMap((row) => {
+		const next = eventWithoutFigures(row as EventText, scope);
+		return next ? [eventChange(row, next, null)] : [];
+	});
+	if (!options.countOnly)
+		await applyChanges(db, store, KERNEL_EVENTS, changes, options.now);
+	return changes.length;
+}
+
+/** Original replies of one conversation, for the agent runtime's own copies. */
+export async function listWithheldReplies(
+	db: DbQueryClient,
+	conversation: BillingConversation,
+	after: string,
+	limit = 40,
+) {
+	const rows = await db
+		.select({
+			id: withheldRecords.id,
+			text: sql<
+				string | null
+			>`${withheldRecords.record}->'payload'->>'content'`.as("reply"),
+			createdAt: withheldRecords.sourceCreatedAt,
+		})
+		.from(withheldRecords)
+		.where(
+			and(
+				sql`${withheldRecords.source} LIKE ${`%:${TEDI_EVENTS}`}`,
+				eq(withheldRecords.tediId, conversation.tediId),
+				eq(withheldRecords.conversationId, conversation.conversationId),
+				sql`${withheldRecords.record}->>'kind' = 'message.completed'`,
+				sql`${withheldRecords.id} > ${after}`,
+			),
+		)
+		.orderBy(asc(withheldRecords.id))
+		.limit(limit);
+	return {
+		replies: rows.flatMap(({ text, createdAt }) =>
+			text ? [{ text, day: createdAt.slice(0, 10) }] : [],
+		),
+		next: rows.length === limit ? rows.at(-1)!.id : null,
+	};
+}
+
+/** Rows moved out per source table. Counts only. */
+export function countWithheldRecords(db: DbQueryClient) {
+	return db
+		.select({
+			source: withheldRecords.source,
+			rows: sql<number>`count(*)::int`.as("withheld_rows"),
+			runs: sql<number>`count(DISTINCT ${withheldRecords.runId})::int`.as(
+				"withheld_runs",
+			),
+			agents: sql<number>`count(DISTINCT ${withheldRecords.tediId})::int`.as(
+				"withheld_agents",
+			),
+			organizations:
+				sql<number>`count(DISTINCT ${withheldRecords.organizationId})::int`.as(
+					"withheld_organizations",
+				),
+			oldestDay:
+				sql<string>`left(min(${withheldRecords.sourceCreatedAt}), 10)`.as(
+					"withheld_from",
+				),
+			newestDay:
+				sql<string>`left(max(${withheldRecords.sourceCreatedAt}), 10)`.as(
+					"withheld_to",
+				),
+		})
+		.from(withheldRecords)
+		.groupBy(withheldRecords.source)
+		.orderBy(withheldRecords.source);
+}

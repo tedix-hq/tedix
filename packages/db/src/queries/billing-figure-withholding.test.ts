@@ -1,0 +1,255 @@
+import { DatabaseSync } from "node:sqlite";
+import { sql } from "drizzle-orm";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../client";
+import { postgresClientView } from "../core-store/client";
+import { configureLogStore } from "../log-stores";
+import { LOGS_DB_TABLES } from "../schema/logs-db";
+import { createD1Facade } from "../test/d1-facade";
+import { createMigratedPGlite } from "../test/pglite-facade";
+import { tableDdl } from "../test/schema-ddl";
+import {
+	cleanupGroups,
+	DERIVED_TABLES,
+	eventStores,
+	listWithheldReplies,
+	nextBillingConversation,
+	nextFigureRuns,
+	readEventDays,
+	recordBillingReads,
+	withholdConversationEvents,
+	withholdDerivedRows,
+	withholdHomeEvents,
+} from "./billing-figure-withholding";
+
+const NOW = new Date("2026-01-04T00:00:00.000Z");
+
+it("withholds saved figures of a run that read billing, and keeps the originals", async () => {
+	const pg = await createMigratedPGlite();
+	onTestFinished(pg.close);
+	await pg.db.run(sql`SET session_replication_role = replica`);
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(
+		LOGS_DB_TABLES.flatMap((table) =>
+			tableDdl(table, { foreignKeys: false }),
+		).join("\n"),
+	);
+	sqlite.exec(`INSERT INTO log_partition (id, state, from_ts, to_ts, created_at)
+		VALUES ('2026-01-01', 'sealed', '2026-01-01', '2026-01-03', '2026-01-01')`);
+	const moved = sqlite.prepare(`INSERT INTO tedi_runtime_events
+		(id, organization_id, tedi_id, kind, conversation_id, run_id, payload, runtime_backend, created_at)
+		VALUES (?, 'org_a', 'tedi_a', ?, ?, ?, ?, 'tedi-runtime', ?)`);
+	const old = (
+		id: string,
+		kind: string,
+		payload: object,
+		conversation = "chat",
+		run = "run_read",
+	) =>
+		moved.run(
+			id,
+			kind,
+			conversation,
+			run,
+			JSON.stringify(payload),
+			`2026-01-02 10:00:0${id.slice(0, 1)}`,
+		);
+	old("0-before", "tool.completed", { result: { sprint: 7 } });
+	old("1-call", "tool.started", {
+		name: "tedix_mcp_code",
+		arguments: { code: "return tools.billing.get_org_usage({})" },
+	});
+	old("2-result", "tool.completed", { result: { rows: [{ v: 4177 }] } });
+	old("3-reply", "message.completed", { content: "You used 4177 so far." });
+	old("4-other", "message.completed", { content: "Up 12%" }, "sales", "run_s");
+	old(
+		"5-lookup",
+		"tool.started",
+		{
+			name: "tedix_mcp_code",
+			arguments: { code: 'discover.describe("get_org_usage")' },
+		},
+		"sales",
+		"run_s",
+	);
+
+	old(
+		"6-receipt",
+		"tool.completed",
+		{
+			result: {
+				title: "Import stock",
+				settledCharge: { credits: 5288 },
+				text: JSON.stringify({ remainingUsd: 52.88, state: "done" }),
+			},
+		},
+		"work",
+		"run_w",
+	);
+	old(
+		"7-repeat",
+		"message.completed",
+		{ content: "Stock is imported. The run cost $52.88." },
+		"work",
+		"run_w",
+	);
+	old(
+		"8-customer",
+		"tool.completed",
+		{ result: "Invoice total $64, spent on parts" },
+		"work",
+		"run_w",
+	);
+
+	const recent = (id: string, kind: string, payload: object) =>
+		pg.db.run(sql`INSERT INTO tedi_runtime_events
+			(id, organization_id, tedi_id, kind, conversation_id, run_id, payload, runtime_backend, created_at)
+			VALUES (${id}, 'org_a', 'tedi_a', ${kind}, 'chat', 'run_echo',
+				${JSON.stringify(payload)}::jsonb, 'tedi-runtime', '2026-01-03 09:00:00')`);
+	await recent("asked", "message.received", { content: "Is it still 41.77%?" });
+	await recent("echo", "message.completed", { content: "Yes, 41.77%." });
+	// The same day in the other time form.
+	await pg.db.run(sql`INSERT INTO tedi_runtime_events
+		(id, organization_id, tedi_id, kind, conversation_id, run_id, payload, runtime_backend, created_at)
+		VALUES ('earlier', 'org_a', 'tedi_a', 'message.completed', 'chat', 'run_early',
+			${JSON.stringify({ content: "Coverage is 81%" })}::jsonb, 'tedi-runtime', '2026-01-02T09:00:00.000Z')`);
+	await recent("plain", "message.completed", { content: "Closed 3 tasks." });
+	await pg.db.run(sql`INSERT INTO tedi_artifacts
+		(id, organization_id, tedi_id, kind, name, uri, mime_type, run_id, created_at)
+		VALUES ('deliverable', 'org_a', 'tedi_a', 'report', 'Briefing',
+			'r2://tedi_a/artifacts/briefing.md', 'text/markdown', 'run_read', '2026-01-02 10:00:05')`);
+	await pg.db.run(sql`INSERT INTO kernel_runtime_runs
+		(id, organization_id, conversation_id, child_run_id, status, preview, created_at)
+		VALUES ('home_run', 'org_a', 'home', 'run_read', 'completed', 'Used 41.77%', '2026-01-02 10:00:05')`);
+	await pg.db.run(sql`INSERT INTO kernel_runtime_events
+		(id, organization_id, kind, conversation_id, run_id, payload, runtime_backend, created_at)
+		VALUES ('home_reply', 'org_a', 'message.completed', 'home', 'home_run',
+			${JSON.stringify({ content: "Used 41.77%" })}::jsonb, 'custom', '2026-01-02 10:00:06')`);
+
+	const comment = (id: string, body: string, at: string) =>
+		pg.db.run(sql`INSERT INTO work_item_comments
+			(id, org_id, work_item_id, author_type, author_id, body, created_at)
+			VALUES (${id}, 'org_a', 'work_a', 'tedi', 'tedi_a', ${body}, ${at})`);
+	await comment("during", "Used 41.77% of it", "2026-01-02T10:03:00.000Z");
+	await comment("later", "Coverage rose 9%", "2026-01-02T15:00:00.000Z");
+
+	const db = pg.db as unknown as DbClient;
+	configureLogStore(
+		db,
+		{ LOGS_DB: createD1Facade(sqlite) },
+		[],
+		postgresClientView(db),
+	);
+	const stores = eventStores(db);
+	const [core, logs] = stores;
+	expect(await readEventDays(logs!)).toEqual({
+		first: "2026-01-02",
+		last: "2026-01-02",
+	});
+	for (const store of stores)
+		await recordBillingReads(
+			db,
+			store,
+			{ from: "2026-01-01", to: "2026-01-04" },
+			NOW,
+		);
+	const conversation = (await nextBillingConversation(db, ""))!;
+	const receipts = (await nextBillingConversation(db, conversation.key))!;
+	expect(receipts).toMatchObject({
+		conversationId: "work",
+		figuresSince: null,
+		reads: {},
+	});
+	expect(conversation).toMatchObject({
+		conversationId: "chat",
+		reads: { run_read: "2026-01-02T10:00:01" },
+	});
+	expect(await nextBillingConversation(db, receipts.key)).toBeNull();
+
+	const pass = async (countOnly: boolean) => {
+		const options = { now: NOW, countOnly };
+		const counts: Record<string, number> = {};
+		const add = (name: string, count: number) => {
+			counts[name] = (counts[name] ?? 0) + count;
+		};
+		for (const read of [conversation, receipts])
+			for (const store of stores) {
+				const page = await withholdConversationEvents(
+					db,
+					store,
+					read,
+					null,
+					options,
+				);
+				add(store.name, page.matched);
+			}
+		for (const group of cleanupGroups(await nextFigureRuns(db, ""))) {
+			for (const table of DERIVED_TABLES)
+				add(
+					table.table,
+					await withholdDerivedRows(
+						db,
+						table,
+						group.runs,
+						group.withoutFigures,
+						options,
+					),
+				);
+			add(
+				"home",
+				await withholdHomeEvents(db, core!, group.runs, group.scope, options),
+			);
+		}
+		return Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0));
+	};
+	expect(await pass(false)).toEqual({
+		core: 1,
+		LOGS_DB: 4,
+		tedi_artifacts: 1,
+		kernel_runtime_runs: 1,
+		work_item_comments: 1,
+		home: 1,
+	});
+	expect(await pass(true)).toEqual({});
+
+	const readable = JSON.stringify([
+		sqlite.prepare("SELECT id, payload FROM tedi_runtime_events").all(),
+		await db.all(sql`SELECT id, payload FROM tedi_runtime_events`),
+		await db.all(sql`SELECT preview, metadata FROM kernel_runtime_runs`),
+		await db.all(sql`SELECT payload FROM kernel_runtime_events`),
+		await db.all(sql`SELECT body FROM work_item_comments`),
+	]);
+	expect(readable).not.toMatch(/4177|5288|52\.88|Yes, 41\.77|Used 41\.77/);
+	for (const kept of [
+		"sprint",
+		"Up 12%",
+		"Is it still",
+		"Closed 3 tasks",
+		"Coverage rose",
+	])
+		expect(readable).toContain(kept);
+	expect(await db.all(sql`SELECT uri FROM tedi_artifacts`)).toEqual([
+		{ uri: null },
+	]);
+	expect(
+		await db.all(
+			sql`SELECT DISTINCT jsonb_typeof(payload) AS shape FROM tedi_runtime_events`,
+		),
+	).toEqual([{ shape: "object" }]);
+	const originals = JSON.stringify(
+		await db.all(sql`SELECT record FROM withheld_records`),
+	);
+	for (const kept of [
+		"4177",
+		"5288",
+		"52.88",
+		"Yes, 41.77%",
+		"Used 41.77%",
+		"briefing.md",
+	])
+		expect(originals).toContain(kept);
+	expect((await listWithheldReplies(db, conversation, "")).replies).toEqual([
+		{ text: "You used 4177 so far.", day: "2026-01-02" },
+		{ text: "Yes, 41.77%.", day: "2026-01-03" },
+	]);
+}, 120_000);

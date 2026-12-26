@@ -136,6 +136,20 @@ export async function dispatchInstallationTick(
 	backgroundPaths.push(snapshots);
 	ctx.waitUntil(snapshots);
 
+	// Pages through saved events for most of a tick until its checkpoint is done.
+	const withholding = trackPlatformCronPath(
+		env,
+		event,
+		"billing-figure-withholding",
+		async () => {
+			const { withholdSavedBillingFigures } =
+				await import("./billing-figure-withholding");
+			return withholdSavedBillingFigures(env);
+		},
+	);
+	backgroundPaths.push(withholding);
+	ctx.waitUntil(withholding);
+
 	if (env.TEDI_SERVICE) {
 		// Each tick reads one bounded slice; the checkpoint carries unfinished
 		// scope counts to later ticks instead of draining the whole inventory.

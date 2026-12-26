@@ -4,7 +4,10 @@ import {
 	type ProductionReportRow,
 } from "@tedix/api-contract/schemas/production-reports";
 import type { BaseContext } from "../rpc/context";
-import { runBillingFigureStores } from "./production-reports-billing-figures";
+import {
+	runBillingFigureStores,
+	runBillingFiguresWithheld,
+} from "./production-reports-billing-figures";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
@@ -148,6 +151,7 @@ const RUNNERS: Record<
 	organization_store_census: runOrganizationStoreCensus,
 	unused_table_counts: runUnusedTableCounts,
 	billing_figure_stores: runBillingFigureStores,
+	billing_figures_withheld: runBillingFiguresWithheld,
 };
 
 export async function runProductionReport(
