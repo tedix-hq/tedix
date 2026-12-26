@@ -25,6 +25,8 @@ export const FILE_BUCKETS = [
 ] as const;
 export type FileBucket = (typeof FILE_BUCKETS)[number];
 const LISTED_FILES = 1_000;
+/** A whole listing of archived rows can take minutes to decode. */
+const ARCHIVE_PAGE_BYTES = 8 * 1024 * 1024;
 /** A listed page is read in parts of this size, each by a job runner. */
 const PART_FILES = 100;
 /** One job opens six connections at a time, whatever it asks for. */
@@ -298,13 +300,25 @@ export async function countFiles(
 			include: ["httpMetadata"],
 		});
 		const inRange = end ? objects.filter(({ key }) => key < end) : objects;
-		const keys = inRange.flatMap(({ key, uploaded, httpMetadata }) =>
-			uploaded.getTime() < from ||
-			(NOT_TEXT.test(key) && !isRowFile(key)) ||
-			NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
-				? []
-				: [key],
-		);
+		const keys: string[] = [];
+		let archiveBytes = 0;
+		let resumeAfter: string | undefined;
+		for (const { key, uploaded, httpMetadata, size } of inRange) {
+			if (
+				uploaded.getTime() < from ||
+				NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
+			)
+				continue;
+			if (isRowFile(key)) {
+				// Always admit the first file, even if it alone exceeds the budget.
+				if (keys.length && archiveBytes + size > ARCHIVE_PAGE_BYTES) {
+					resumeAfter = keys.at(-1);
+					break;
+				}
+				archiveBytes += size;
+			} else if (NOT_TEXT.test(key)) continue;
+			keys.push(key);
+		}
 		const parts: string[][] = [];
 		while (keys.length) parts.push(keys.splice(0, PART_FILES));
 		for (const { counts, quoting } of await Promise.all(
@@ -320,6 +334,11 @@ export async function countFiles(
 				);
 				if (result) addCounts(total, { [folder(key)]: { [result]: 1 } });
 			}
+		}
+		// Save progress before asking for the remainder of this listing.
+		if (resumeAfter) {
+			cursor = resumeAfter;
+			break;
 		}
 		cursor =
 			truncated && inRange.length === objects.length

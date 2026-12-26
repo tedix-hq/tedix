@@ -85,6 +85,46 @@ it("reads every saved text file once, over several pages and calls", async () =>
 	]);
 });
 
+it("resumes within a listing when an archive exceeds the page budget", async () => {
+	const files = [
+		"a.txt",
+		"pg-archive/large.parquet",
+		"pg-archive/next.parquet",
+		"z.txt",
+	];
+	const bucket = {
+		list: async ({ startAfter }: { startAfter: string }) => ({
+			objects: files
+				.filter((key) => key > startAfter)
+				.map((key) => ({
+					key,
+					uploaded: new Date(),
+					size: key.includes("large") ? 16 * 1024 * 1024 : 1,
+				})),
+			truncated: false,
+		}),
+	};
+	const seen: string[][] = [];
+	let cursor: string | null = "";
+	for (let i = 0; i < 4 && cursor !== null; i++) {
+		const page = await countFiles(
+			{
+				cursor,
+				context: { env: { R2_BUCKET: bucket } },
+				deadline: Date.now() + 10000,
+			} as unknown as ProductionReportRunInput,
+			"R2_BUCKET",
+			async (_, keys) => {
+				seen.push(keys);
+				return { counts: {}, quoting: [] };
+			},
+		);
+		cursor = page.nextCursor;
+	}
+	expect(cursor).toBeNull();
+	expect(seen).toEqual([files.slice(0, 1), files.slice(1, 2), files.slice(2)]);
+});
+
 it("finds a quoted answer in archived rows, over any chunk of the file", async () => {
 	const file = (details: string) =>
 		encodeParquet(
