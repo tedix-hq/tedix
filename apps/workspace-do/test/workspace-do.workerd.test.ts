@@ -551,6 +551,9 @@ test("a repeating chat task runs as the workspace service and only its owner can
 	const { id } = schedule!;
 	const scheduledTurn = `chat-schedule:${id}:${dueAt}`;
 	await expectFinished(ws, scope, scheduledTurn, "No changes.");
+	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
+		{ id, lastResult: { status: "completed", at: expect.any(String) } },
+	]);
 	await runInDurableObject(ws, (_instance, state) => {
 		expect(
 			state.storage.sql

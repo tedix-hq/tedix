@@ -75,7 +75,7 @@ export function demoSendingBlock(
 		)
 			return block("send");
 	}
-	if (parts.includes("schedules") && leaf !== "list") {
+	if (parts.includes("schedules") && leaf !== "list" && leaf !== "listAll") {
 		const dryRun = object(input).dryRun;
 		const isWorkspaceSkillPreview =
 			parts.join("/") === "osWorkspaces/schedules/linkFactorySkills" &&

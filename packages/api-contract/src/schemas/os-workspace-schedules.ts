@@ -54,6 +54,26 @@ const scheduleRow = {
 	cron: z.string().nullable(),
 	nextRunAt: z.string().nullable(),
 	canManage: z.boolean(),
+	lastResult: z
+		.strictObject({
+			status: z.enum([
+				"queued",
+				"running",
+				"paused",
+				"completed",
+				"failed",
+				"canceled",
+				"denied",
+				"awaiting_approval",
+				"budget_blocked",
+				"delivered",
+				"reminder_posted",
+			]),
+			at: z.string().nullable(),
+			skillRunId: z.string().optional(),
+		})
+		.nullable()
+		.optional(),
 };
 
 export const OsScheduleRowSchema = z.discriminatedUnion("kind", [

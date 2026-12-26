@@ -60,6 +60,37 @@ export async function getSkillRun(
 	return rows[0];
 }
 
+/** Read only the statuses of the runs recorded by the scheduler. */
+export async function listScheduledSkillRunResults(
+	db: DbClient,
+	organizationId: string,
+	runtimeEnvironment: SkillRunRuntimeEnvironment,
+	runIds: string[],
+) {
+	if (runIds.length === 0) return [];
+	return db
+		.select({
+			id: skillRuns.id,
+			skillId: skillRuns.skillId,
+			status: skillRuns.status,
+			at: sql<
+				string | null
+			>`coalesce(${skillRuns.completedAt}, ${skillRuns.startedAt})`.as(
+				"result_at",
+			),
+		})
+		.from(skillRuns)
+		.where(
+			and(
+				eq(skillRuns.organizationId, organizationId),
+				skillRunEnvironmentCondition(runtimeEnvironment),
+				eq(skillRuns.createdBy, "schedule"),
+				// bound-params: the last run of each schedule on one ten-row page
+				inArray(skillRuns.id, runIds),
+			),
+		);
+}
+
 /** Attribute provider receipts by exact workflow run and organization, across restarts. */
 export async function listScheduledWorkflowUsageBySkill(
 	db: DbClient,

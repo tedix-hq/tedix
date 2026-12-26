@@ -152,6 +152,8 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		["change_records", "record_digest", "TEXT"],
 		["change_records", "chain_hash", "TEXT"],
 		["turns", "progress_seq", "INTEGER NOT NULL DEFAULT 0"],
+		["chat_schedules", "last_turn_id", "TEXT"],
+		["chat_schedules", "last_fired_at", "TEXT"],
 	] as const) {
 		if (
 			!storage

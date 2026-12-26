@@ -57,6 +57,9 @@ export function useUpdateSkillSchedule(
 		onSuccess: (result) => onSuccess?.(result),
 		onSettled: () => {
 			void queryClient.invalidateQueries({
+				queryKey: osQuery.osWorkspaces.schedules.key(),
+			});
+			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.skillSchedules(),
 			});
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() });

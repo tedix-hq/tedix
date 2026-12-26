@@ -5,6 +5,7 @@ import type {
 	UpdateOsTediScheduleInputSchema,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { listLatestNamedTediCronResults } from "@tedix/db/queries/flywheel/cron-executions";
 import {
 	listProviderEventSubscriptions,
 	listSentProviderEventDeliveries,
@@ -69,6 +70,9 @@ async function readTediEventTriggers(
 			source: tedi.displayName ?? tedi.name,
 			filter: row.resourceKey,
 			checkInWakeAt: sentAtByTrigger.get(row.id) ?? undefined,
+			lastResult: row.lastDispatchAt
+				? { status: "delivered", at: row.lastDispatchAt }
+				: null,
 			enabled: row.status === "active",
 			cron: null,
 			nextRunAt: null,
@@ -91,20 +95,54 @@ export async function readTediSchedules(
 		body?.ok === true && Array.isArray(body.schedules) ? body.schedules : null;
 	const owner =
 		ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update");
-	const events = await readTediEventTriggers(context, tedi, actor).catch(
-		(): OsScheduleRow[] => [],
-	);
+	const visible = (schedules ?? []).flatMap((raw) => {
+		const row = projectTediSchedule(
+			raw,
+			tedi,
+			actor && { userId: actor.userId, ownsTedi: owner },
+			context.tediId === tedi.id,
+		);
+		if (!row) return [];
+		// The runtime records results by logical name. Guest reminders must not
+		// expose the owner's execution receipts alongside their private prompt.
+		const name =
+			isRecord(raw) && !raw.guestReminder && typeof raw.name === "string"
+				? raw.name.trim()
+				: "";
+		return [{ row, name }];
+	});
+	const [events, runs] = await Promise.all([
+		readTediEventTriggers(context, tedi, actor).catch(
+			(): OsScheduleRow[] => [],
+		),
+		listLatestNamedTediCronResults(
+			context.db,
+			{
+				orgId: tedi.organizationId,
+				tediId: tedi.id,
+			},
+			[...new Set(visible.flatMap(({ name }) => (name ? [name] : [])))],
+		),
+	]);
+	const runsByName = new Map(runs.map((run) => [run.name, run]));
 	return {
 		unavailable: !schedules || Boolean(body?.error),
 		items: events.concat(
-			(schedules ?? []).flatMap((raw) => {
-				const row = projectTediSchedule(
-					raw,
-					tedi,
-					actor && { userId: actor.userId, ownsTedi: owner },
-					context.tediId === tedi.id,
-				);
-				return row ? [row] : [];
+			visible.map(({ row, name }) => {
+				const run = runsByName.get(name);
+				if (!run) return row;
+				return {
+					...row,
+					lastResult: {
+						status:
+							run.status === "success"
+								? "completed"
+								: run.status === "failure"
+									? "failed"
+									: "running",
+						at: run.finishedAt ?? run.startedAt,
+					},
+				};
 			}),
 		),
 	};

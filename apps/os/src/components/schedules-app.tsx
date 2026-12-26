@@ -121,7 +121,7 @@ export function SchedulesApp() {
 		: null;
 
 	return (
-		<section className="grid gap-4" aria-label="Schedules">
+		<section className="grid grid-cols-1 gap-4" aria-label="Schedules">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div>
 					<Text as="h2" role="section" weight="semibold">
@@ -131,9 +131,15 @@ export function SchedulesApp() {
 						Reminders and automatic runs you can access.
 					</Text>
 				</div>
-				<div className="flex gap-2">
+				<div className="flex flex-wrap gap-2">
+					<Button
+						variant="secondary"
+						render={<Link href="/skills" variant="plain" />}
+					>
+						Choose a skill to schedule
+					</Button>
 					<Button variant="secondary" onClick={() => setCreating(true)}>
-						New trigger
+						Add event trigger
 					</Button>
 					<Button
 						variant="secondary"

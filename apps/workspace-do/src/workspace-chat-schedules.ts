@@ -1,3 +1,4 @@
+import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { ChatScheduleRow } from "./chat-schedules";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -21,13 +22,33 @@ interface Host {
 	sendTurn: WorkspaceDoHost["sendTurn"];
 }
 
+const turnResults = {
+	running: "running",
+	finished: "completed",
+	failed: "failed",
+	cancelled: "canceled",
+	waiting: "awaiting_approval",
+} as const satisfies Record<
+	TurnRow["status"],
+	NonNullable<OsScheduleRow["lastResult"]>["status"]
+>;
+
 /** Reminders and recurring tasks set in a chat: listing, cancelling and delivering them when due. */
 export function createWorkspaceChatSchedules(host: Host) {
 	function listPersonSchedules(scope: WorkspaceScope, userId: string) {
 		host.bindScope(scope);
 		return host.store
-			.exec<Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at">>(
-				"SELECT id, kind, text, due_at FROM chat_schedules WHERE actor_id = ? ORDER BY due_at, id",
+			.exec<
+				Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at"> & {
+					last_fired_at: string | null;
+					turn_status: TurnRow["status"] | null;
+					finished_at: string | null;
+				}
+			>(
+				`SELECT s.id, s.kind, s.text, s.due_at, s.last_fired_at, t.status AS turn_status, t.finished_at
+				 FROM chat_schedules s
+				 LEFT JOIN turns t ON t.turn_id = s.last_turn_id AND t.conversation_id = s.conversation_id
+				 WHERE s.actor_id = ? ORDER BY s.due_at, s.id`,
 				userId,
 			)
 			.map((row) => ({
@@ -35,6 +56,14 @@ export function createWorkspaceChatSchedules(host: Host) {
 				kind: row.kind,
 				text: row.text,
 				nextRunAt: new Date(row.due_at).toISOString(),
+				lastResult: row.turn_status
+					? {
+							status: turnResults[row.turn_status],
+							at: row.finished_at ?? row.last_fired_at,
+						}
+					: row.kind === "reminder" && row.last_fired_at
+						? { status: "reminder_posted" as const, at: row.last_fired_at }
+						: null,
 			}));
 	}
 
@@ -134,8 +163,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 					const periods =
 						Math.floor((Date.now() - schedule.due_at) / schedule.repeat_ms) + 1;
 					host.store.run(
-						"UPDATE chat_schedules SET due_at = ? WHERE id = ?",
+						"UPDATE chat_schedules SET due_at = ?, last_turn_id = ?, last_fired_at = ? WHERE id = ?",
 						schedule.due_at + periods * schedule.repeat_ms,
+						schedule.kind === "task" ? turnId : null,
+						new Date().toISOString(),
 						schedule.id,
 					);
 				} else {

@@ -3,7 +3,6 @@ import type {
 	WorkflowDefinition,
 	WorkflowDefinitionHealth,
 } from "@tedix/api-contract/contracts/workflows";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { ComponentType } from "react";
 import { type CardRunLinkProps, RunLinkChip } from "@/components/chat-cards";
 import {
@@ -19,14 +18,11 @@ import { SkillChip } from "@/components/skill-chip";
 import {
 	driftTone,
 	healthTone,
-	scheduleSummary,
 	workflowMetaLabel,
 	workflowSummaryLabel,
 } from "@/components/skills-page-labels";
 import {
 	humanize,
-	osLocale,
-	osTimeZone,
 	sentenceCase,
 	useOsFormattingPreferences,
 } from "@/lib/format";
@@ -35,22 +31,16 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 export function WorkflowRow({
 	definition,
 	health,
-	schedules = [],
 	tediNames = {},
 	LinkComponent,
 }: {
 	definition: WorkflowDefinition;
 	/** undefined = the health read has not resolved; render no health chips. */
 	health?: WorkflowDefinitionHealth;
-	schedules?: readonly SkillSchedule[];
 	tediNames?: Record<string, string>;
 	LinkComponent?: ComponentType<CardRunLinkProps>;
 }) {
 	useOsFormattingPreferences();
-	const schedule = scheduleSummary(schedules, {
-		timeZone: osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-		locale: osLocale(),
-	});
 	const latestRun = health?.latestRun ?? null;
 	const latestRunAt = latestRun?.completedAt ?? latestRun?.startedAt ?? null;
 	return (
@@ -83,11 +73,6 @@ export function WorkflowRow({
 							{sentenceCase(health.driftStatus)}
 						</SkillChip>
 					) : null}
-					{schedule ? (
-						<SkillChip tone={schedule.tone}>
-							{sentenceCase(schedule.label)}
-						</SkillChip>
-					) : null}
 				</span>
 				<Text
 					as="span"
@@ -100,11 +85,6 @@ export function WorkflowRow({
 						title={workflowMetaLabel(definition, tediNames)}
 					>
 						{workflowSummaryLabel(definition, tediNames)}
-						{definition.triggers.length > 0
-							? ` · ${definition.triggers.length} ${
-									definition.triggers.length === 1 ? "trigger" : "triggers"
-								}`
-							: ""}
 						{latestRun ? (
 							<>
 								{" · last run "}
@@ -146,10 +126,10 @@ export function WorkflowsEmpty() {
 				<EmptyMedia variant="icon">
 					<FlowArrow size={20} />
 				</EmptyMedia>
-				<EmptyTitle>No automations yet</EmptyTitle>
+				<EmptyTitle>No workflows yet</EmptyTitle>
 				<EmptyDescription>
-					A skill becomes an automation when a tedi adds a script to it. Its
-					runs appear in Activity.
+					A skill becomes a workflow when a tedi adds a script to it. Its runs
+					appear in Activity.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>

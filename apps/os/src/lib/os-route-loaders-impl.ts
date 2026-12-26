@@ -51,9 +51,7 @@ import {
 	skillReliabilityQueryOptions,
 	skillRevisionsQueryOptions,
 	skillRunsQueryOptions,
-	skillSchedulesQueryOptions,
 	skillSpecificSchedulesQueryOptions,
-	SKILL_SCHEDULES_LIMIT,
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
 	WORKFLOW_DEFINITIONS_LIMIT,
@@ -217,9 +215,6 @@ export async function prefetchSkillsRoute(
 			queryClient.ensureQueryData(
 				workflowDefinitionHealthQueryOptions(WORKFLOW_DEFINITIONS_LIMIT),
 			),
-			queryClient.ensureQueryData(
-				skillSchedulesQueryOptions(SKILL_SCHEDULES_LIMIT),
-			),
 		]);
 		return;
 	}
@@ -241,18 +236,16 @@ export async function prefetchSkillsRoute(
 						}),
 					),
 				]
-			: search.section === "triggers"
-				? [queryClient.ensureQueryData(skillSchedulesQueryOptions(input))]
-				: search.section === "workflows"
-					? [
-							queryClient.ensureQueryData(
-								workflowDefinitionsQueryOptions({
-									...input,
-									excludeImprovements: true,
-								}),
-							),
-						]
-					: [];
+			: search.section === "workflows"
+				? [
+						queryClient.ensureQueryData(
+							workflowDefinitionsQueryOptions({
+								...input,
+								excludeImprovements: true,
+							}),
+						),
+					]
+				: [];
 	await Promise.allSettled(reads);
 }
 

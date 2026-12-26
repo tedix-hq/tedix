@@ -3,8 +3,12 @@ import { appTriggerEnabled } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { listTriggeredRuntimeApps } from "@tedix/db/queries/os-workspaces/app-triggers";
+import {
+	lastOsAppTriggerRuns,
+	listTriggeredRuntimeApps,
+} from "@tedix/db/queries/os-workspaces/app-triggers";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
+import { listScheduledSkillRunResults } from "@tedix/db/queries/skill-runs/reports";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { listTediRoster } from "@tedix/db/queries/tedi-roster";
@@ -68,17 +72,41 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				)
 			: [],
 	]);
-	const items: OsScheduleRow[] = skills.schedules.map((skill) => ({
-		kind: "skill",
-		id: skill.skillId,
-		name: skill.skillTitle ?? skill.skillId,
-		source: "Skill",
-		enabled: skill.enabled,
-		cron: skill.cron,
-		runsAt: readRunsAt({}, skill.skillContent ?? "") ?? undefined,
-		nextRunAt: skill.enabled ? skill.nextFireAt : null,
-		canManage: actor !== null && userHoldsPermission(context, "tedis:update"),
-	}));
+	const runs = await listScheduledSkillRunResults(
+		context.db,
+		organizationId,
+		context.env.ENVIRONMENT,
+		skills.schedules.flatMap((skill) =>
+			skill.lastRunId ? [skill.lastRunId] : [],
+		),
+	);
+	const runsById = new Map(runs.map((run) => [run.id, run]));
+	const items: OsScheduleRow[] = skills.schedules.map((skill) => {
+		const run = skill.lastRunId ? runsById.get(skill.lastRunId) : undefined;
+		const lastResult: OsScheduleRow["lastResult"] = skill.lastBudgetBlockedAt
+			? { status: "budget_blocked", at: skill.lastBudgetBlockedAt }
+			: skill.lastError
+				? { status: "failed", at: null }
+				: run?.skillId === skill.skillId
+					? {
+							status: run.status,
+							at: run.at ?? skill.lastFireAt,
+							skillRunId: run.id,
+						}
+					: null;
+		return {
+			kind: "skill",
+			id: skill.skillId,
+			name: skill.skillTitle ?? skill.skillId,
+			source: "Skill",
+			enabled: skill.enabled,
+			cron: skill.cron,
+			runsAt: readRunsAt({}, skill.skillContent ?? "") ?? undefined,
+			nextRunAt: skill.enabled ? skill.nextFireAt : null,
+			lastResult,
+			canManage: actor !== null && userHoldsPermission(context, "tedis:update"),
+		};
+	});
 	const access = new Map<string, Promise<boolean>>();
 	for (const { gadget, revision } of apps.slice(0, PAGE_SIZE)) {
 		if (!gadget.workspaceId) continue;
@@ -106,9 +134,19 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			access.set(workspaceId, builder);
 		}
 		if (!(await builder)) continue;
+		const appRuns = await lastOsAppTriggerRuns(coreQueryDb(context.env), {
+			organizationId,
+			workspaceId,
+			gadgetId: gadget.id,
+			runtimeEnvironment: context.env.ENVIRONMENT,
+		});
 		for (const trigger of triggersOf(revision.manifest)) {
-			if (trigger.kind !== "schedule") continue;
 			const enabled = appTriggerEnabled(trigger, gadget.triggerEnabled);
+			const cron = trigger.kind === "schedule" ? trigger.cron : null;
+			const run = appRuns.find(
+				(item) =>
+					item.triggerId === trigger.id && item.triggerKind === trigger.kind,
+			);
 			items.push({
 				kind: "app",
 				id: trigger.id,
@@ -117,10 +155,13 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				name: trigger.id,
 				source: gadget.name,
 				enabled,
-				cron: trigger.cron,
-				nextRunAt: enabled
-					? nextSkillScheduleFireAt(trigger.cron, Date.now())
-					: null,
+				cron,
+				nextRunAt:
+					enabled && cron
+						? (gadget.triggerEnabled[trigger.id]?.nextRunAt ??
+							nextSkillScheduleFireAt(cron, Date.now()))
+						: null,
+				lastResult: run ? { status: run.status, at: run.lastRunAt } : null,
 				canManage: actor !== null && userHoldsPermission(context, "os:author"),
 			});
 		}

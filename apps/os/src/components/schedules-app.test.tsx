@@ -21,7 +21,12 @@ const row = {
 	source: "Digest skill",
 	enabled: true,
 	cron: "0 9 * * *",
-	nextRunAt: null,
+	nextRunAt: "2099-12-27T09:00:00Z",
+	lastResult: {
+		status: "failed",
+		at: "2099-12-26T09:00:00Z",
+		skillRunId: "last-run",
+	},
 	canManage: false,
 };
 
@@ -67,6 +72,17 @@ describe("Schedules empty state", () => {
 		expect(view.node.textContent).not.toContain("Daily digest");
 		await act(async () => view.button("Clear filters")?.click());
 		expect(view.node.textContent).toContain("Daily digest");
+		await view.close();
+	});
+
+	it("shows the recorded result and next run on the same row", async () => {
+		const view = await mount([row]);
+		const result = view.node.querySelector('a[href="/work/runs/last-run"]');
+		expect(result?.textContent).toBe("Failed");
+		expect(
+			result?.closest("tr")?.querySelector(`time[datetime="${row.nextRunAt}"]`),
+		).not.toBeNull();
+		expect(view.button("Add event trigger")).toBeDefined();
 		await view.close();
 	});
 

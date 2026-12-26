@@ -10,7 +10,14 @@ type ChatRuntime = {
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,
-	): Promise<Array<{ id: string; text: string; nextRunAt: string }>>;
+	): Promise<
+		Array<{
+			id: string;
+			text: string;
+			nextRunAt: string;
+			lastResult?: OsScheduleRow["lastResult"];
+		}>
+	>;
 	cancelPersonSchedule(
 		scope: WorkspaceScope,
 		userId: string,
@@ -67,6 +74,7 @@ export async function readChatSchedules(
 		enabled: true,
 		cron: null,
 		nextRunAt: row.nextRunAt,
+		lastResult: row.lastResult,
 		canManage: true,
 	}));
 }

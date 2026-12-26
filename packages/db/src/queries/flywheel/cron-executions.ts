@@ -3,7 +3,7 @@ import {
 	GOVERNED_LEARNING_SCHEDULES,
 	GOVERNED_LEARNING_SKILL_SLUGS,
 } from "@tedix/api-contract/utils/governed-learning";
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	skillEntries,
@@ -11,6 +11,7 @@ import {
 	skillSchedules,
 	tediCronExecutions,
 } from "../../schema-pg/core";
+import { batchNonEmpty } from "../../utils/batch";
 
 import {
 	buildCronHealthEntry,
@@ -136,6 +137,39 @@ export async function recordCronExecutionFinish(
 				...(stamp.runId ? { runId: stamp.runId } : {}),
 			},
 		});
+}
+
+/** Newest recorded fire of each named schedule. One index seek per name. */
+export async function listLatestNamedTediCronResults(
+	db: DbClient,
+	access: FlywheelAccess,
+	names: string[],
+) {
+	if (names.length === 0) return [];
+	const results = await db.batch(
+		batchNonEmpty(
+			names.map((name) =>
+				db
+					.select({
+						name: tediCronExecutions.cronName,
+						status: tediCronExecutions.status,
+						startedAt: tediCronExecutions.startedAt,
+						finishedAt: tediCronExecutions.finishedAt,
+					})
+					.from(tediCronExecutions)
+					.where(
+						and(
+							eq(tediCronExecutions.orgId, access.orgId),
+							eq(tediCronExecutions.tediId, access.tediId),
+							eq(tediCronExecutions.cronName, name),
+						),
+					)
+					.orderBy(desc(tediCronExecutions.startedAt))
+					.limit(1),
+			),
+		),
+	);
+	return results.flat();
 }
 
 /**

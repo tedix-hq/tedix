@@ -55,9 +55,26 @@ Each row shows the skill's **Kind** (**Script** or **Instructions**), its
 it was **Last used** and its **Status**, such as **Active**, **Proven** or
 **Draft**. The list shows 20 skills per page.
 
-The other tabs at the top are **Triggers**, **Automations** and **Tool
-coverage**. Open **Automations** to see the skills that run on their own. Only
-owners and admins see **Tool coverage**.
+The other tabs at the top are **Schedules**, **Workflows** and **Tool
+coverage**. **Workflows** lists the skills that include a script. Only owners
+and admins see **Tool coverage**.
+
+## See everything that runs on its own
+
+Open **Schedules**. One list shows scheduled skills, tedi and workspace chat
+reminders, workspace apps that run by themselves and tedis that start when an
+event arrives, such as a new email. You see the ones you have access to. The
+Schedules app in a workspace shows the same list.
+
+- **Runs** says when it runs, in your time zone.
+- **Last result** says how the last run ended and when. For a skill, choose
+  the result to open that run.
+- **Next run** says when it runs next, or that it waits for an event.
+
+Use the buttons on a row to change it. Which ones you see depends on what the
+row is and on your role: **Change time** and **Run now** for a skill,
+**Pause** or **Resume**, and **Delete**. To start a tedi when something
+arrives, choose **Add event trigger**.
 
 ## Read a skill
 

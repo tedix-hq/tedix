@@ -1,3 +1,4 @@
+import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	ChangeRecord,
 	MemoryRevision,
@@ -206,6 +207,7 @@ export interface WorkspaceRpc
 			kind: "reminder" | "task";
 			text: string;
 			nextRunAt: string;
+			lastResult?: OsScheduleRow["lastResult"];
 		}>
 	>;
 	cancelPersonSchedule(

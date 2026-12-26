@@ -14,6 +14,7 @@ import type {
 	OsWorkspaceProject,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
+import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	emptyUnreadState,
 	fid,
@@ -38,7 +39,12 @@ import {
 } from "./lookups";
 import { localShareLinks } from "./sharing";
 import { state } from "./state";
-import { FIXTURE_SCHEDULED_SKILLS, fixtureSkillLinks, SKILLS } from "./tedis";
+import {
+	FIXTURE_SCHEDULED_SKILLS,
+	fixtureSkillLinks,
+	SCHEDULES,
+	SKILLS,
+} from "./tedis";
 import { localProject } from "./work";
 
 // The dev operator's private workspace, created on first request.
@@ -566,6 +572,35 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		resource.updatedAt = resource.removedAt;
 		return { resource };
 	},
+	"osWorkspaces/schedules/listAll": () => ({
+		items: SCHEDULES.map((schedule): OsScheduleRow => {
+			const run = state.skillRuns.find((row) => row.id === schedule.lastRunId);
+			return {
+				kind: "skill",
+				id: schedule.skillId,
+				name:
+					SKILLS.find((skill) => skill.id === schedule.skillId)?.title ??
+					schedule.skillId,
+				source: "Skill",
+				enabled: schedule.enabled,
+				cron: schedule.cron,
+				runsAt: schedule.runsAt,
+				nextRunAt: schedule.enabled ? schedule.nextFireAt : null,
+				lastResult: schedule.lastBudgetBlockedAt
+					? { status: "budget_blocked", at: schedule.lastBudgetBlockedAt }
+					: run
+						? {
+								status: run.status,
+								at: run.completedAt ?? run.startedAt,
+								skillRunId: run.id,
+							}
+						: null,
+				canManage: true,
+			};
+		}),
+		nextPage: null,
+		warnings: [],
+	}),
 	"osWorkspaces/schedules/list": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
 		const links = fixtureSkillLinks(input.workspaceId);

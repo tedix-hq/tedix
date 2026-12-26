@@ -13,6 +13,7 @@ import { Text } from "@/components/kumo/text";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { scheduleText } from "@/lib/skill-schedule-words";
 import { formatDateTime } from "@/lib/time";
+import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
 
 export const scheduleKinds = {
 	tedi: "Tedi",
@@ -23,7 +24,7 @@ export const scheduleKinds = {
 };
 
 export const scheduleStatuses = {
-	scheduled: "Scheduled",
+	scheduled: "Active",
 	paused: "Paused",
 	finished: "Finished",
 } as const;
@@ -33,6 +34,69 @@ export function scheduleStatus(
 ): keyof typeof scheduleStatuses {
 	if (row.enabled) return "scheduled";
 	return row.kind === "event" && row.checkInWakeAt ? "finished" : "paused";
+}
+
+const resultLabels: Record<
+	NonNullable<OsScheduleRow["lastResult"]>["status"],
+	string
+> = {
+	queued: "Queued",
+	running: "Running",
+	paused: "Paused",
+	completed: "Completed",
+	failed: "Failed",
+	canceled: "Canceled",
+	denied: "Denied",
+	awaiting_approval: "Awaiting approval",
+	budget_blocked: "Held by spending limit",
+	delivered: "Event delivered",
+	reminder_posted: "Reminder posted",
+};
+
+function eventDriven(row: OsScheduleRow) {
+	return row.kind === "event" || (row.kind === "app" && row.cron === null);
+}
+
+function ScheduleTime({ at }: { at: string }) {
+	return (
+		<time dateTime={at}>
+			{formatDateTime(new Date(at), {
+				dateStyle: "medium",
+				timeStyle: "short",
+			})}
+		</time>
+	);
+}
+
+function LastResult({ row }: { row: OsScheduleRow }) {
+	const result =
+		row.lastResult ??
+		(row.kind === "event" && row.checkInWakeAt
+			? {
+					status: "delivered" as const,
+					at: row.checkInWakeAt,
+					skillRunId: undefined,
+				}
+			: null);
+	if (!result)
+		return row.lastResult === undefined
+			? "No result available"
+			: "No recorded result";
+	const label = resultLabels[result.status];
+	return (
+		<>
+			{result.skillRunId ? (
+				<Link href={`/work/runs/${result.skillRunId}`}>{label}</Link>
+			) : (
+				label
+			)}
+			{result.at ? (
+				<Text as="p" tone="secondary">
+					<ScheduleTime at={result.at} />
+				</Text>
+			) : null}
+		</>
+	);
 }
 
 function rowKey(row: OsScheduleRow) {
@@ -65,6 +129,7 @@ export function SchedulesTable({
 						<TableHead>Schedule</TableHead>
 						<TableHead>Type</TableHead>
 						<TableHead>Runs</TableHead>
+						<TableHead>Last result</TableHead>
 						<TableHead>Next run</TableHead>
 						<TableHead>Status</TableHead>
 						<TableHead>Actions</TableHead>
@@ -94,20 +159,11 @@ export function SchedulesTable({
 											: row.source}
 									</Text>
 								) : null}
-								{row.kind === "event" && row.checkInWakeAt ? (
-									<Text as="p" tone="secondary">
-										History · Check-in wake ·{" "}
-										{formatDateTime(new Date(row.checkInWakeAt), {
-											dateStyle: "medium",
-											timeStyle: "short",
-										})}
-									</Text>
-								) : null}
 							</TableCell>
 							<TableCell>{scheduleKinds[row.kind]}</TableCell>
 							<TableCell>
-								{row.kind === "event"
-									? "When it happens"
+								{eventDriven(row)
+									? "When an event arrives"
 									: row.cron?.trim()
 										? scheduleText(
 												row.cron,
@@ -118,17 +174,42 @@ export function SchedulesTable({
 										: "—"}
 							</TableCell>
 							<TableCell>
-								{row.nextRunAt
-									? formatDateTime(new Date(row.nextRunAt), {
-											dateStyle: "medium",
-											timeStyle: "short",
-										})
-									: "—"}
+								<LastResult row={row} />
+							</TableCell>
+							<TableCell>
+								{!row.enabled ? (
+									"—"
+								) : row.nextRunAt ? (
+									<ScheduleTime at={row.nextRunAt} />
+								) : eventDriven(row) ? (
+									"On the next event"
+								) : (
+									"Unavailable"
+								)}
 							</TableCell>
 							<TableCell>{scheduleStatuses[scheduleStatus(row)]}</TableCell>
 							<TableCell>
 								{row.canManage ? (
-									<div className="flex flex-wrap gap-2">
+									<div className="flex min-w-56 flex-wrap gap-2">
+										{row.kind === "skill" ? (
+											<>
+												<Button
+													variant="secondary"
+													render={
+														<Link
+															href={`/skills/${row.id}/settings#skill-schedules-title`}
+															variant="plain"
+														/>
+													}
+												>
+													Change time
+												</Button>
+												<RunScheduledSkillButton
+													skillId={row.id}
+													disabled={changing}
+												/>
+											</>
+										) : null}
 										{row.kind === "tedi" || row.kind === "chat" ? null : (
 											<Button
 												variant="secondary"

@@ -1,6 +1,6 @@
 import { Plus, UploadSimple } from "@phosphor-icons/react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
+import { SCHEDULES_APP_ENTRY } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { WorkflowDefinitionHealth } from "@tedix/api-contract/contracts/workflows";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -42,7 +42,6 @@ import {
 	type SkillListFilter,
 	executableSkillIds,
 } from "@/components/skills-page-labels";
-import { TriggersPanel } from "@/components/triggers-panel";
 import { useSkillsWebMcpTools } from "@/components/use-skills-webmcp";
 import { SKILL_LOW_QUALITY_ENTRY } from "@/components/skill-diagnostic-app-entries";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
@@ -52,9 +51,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { getOsSurface } from "@/lib/os-surfaces";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	SKILL_SCHEDULES_LIMIT,
 	skillCatalogQueryOptions,
-	skillSchedulesQueryOptions,
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
 } from "@/lib/query-options/skills";
@@ -155,13 +152,6 @@ export function SkillsPage({
 		enabled: section === "workflows",
 		staleTime: 60_000,
 	});
-	const schedules = useQuery({
-		// Schedule state enriches the displayed definitions and therefore must
-		// not inherit the independent definition page offset.
-		...skillSchedulesQueryOptions(SKILL_SCHEDULES_LIMIT),
-		enabled: section === "workflows",
-		staleTime: 60_000,
-	});
 	const tediNames = useTediNames();
 
 	const executableIds = useMemo(
@@ -174,13 +164,6 @@ export function SkillsPage({
 			map[entry.definitionId] = entry;
 		return map;
 	}, [health.data]);
-	const schedulesBySkillId = useMemo(() => {
-		const map: Record<string, SkillSchedule[]> = {};
-		for (const schedule of schedules.data?.schedules ?? []) {
-			(map[schedule.skillId] ??= []).push(schedule);
-		}
-		return map;
-	}, [schedules.data]);
 
 	const skillEntries = skills.data?.entries ?? [];
 	const listHandlers: SkillListHandlers = {
@@ -209,7 +192,7 @@ export function SkillsPage({
 		<PageShell
 			width="xl"
 			title={surface.label}
-			description="Reusable instructions and scheduled automations your tedis can run."
+			description="Reusable instructions and workflows your tedis can run, and what runs on its own."
 			tabs={
 				<KumoTabs
 					aria-label="Skills sections"
@@ -229,7 +212,7 @@ export function SkillsPage({
 					className: "block lg:block",
 				}}
 				toolbar={
-					section === "coverage" ? undefined : (
+					section === "coverage" || section === "schedules" ? undefined : (
 						<Collapsible
 							defaultOpen={
 								search.groupBy !== "none" || search.catalogView !== "reusable"
@@ -419,11 +402,11 @@ export function SkillsPage({
 									skills.data &&
 									skillEntries.length > 0 && (
 										<EnrichmentErrorNote
-											label="automation details"
+											label="workflow details"
 											retry={linkageDefinitions.refetch}
 											retrying={linkageDefinitions.isFetching}
 										>
-											Automation details are unavailable right now. Skills are
+											Workflow details are unavailable right now. Skills are
 											listed without their kind.
 										</EnrichmentErrorNote>
 									)}
@@ -455,10 +438,13 @@ export function SkillsPage({
 
 				{section === "coverage" ? <SkillToolCoverage /> : null}
 
-				{section === "triggers" ? (
-					<TriggersPanel
-						search={search}
-						onPageChange={(page) => onSearchChange({ page })}
+				{section === "schedules" ? (
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: SCHEDULES_APP_ENTRY,
+							capabilities: [],
+							config: { version: 1 },
+						}}
 					/>
 				) : null}
 
@@ -466,13 +452,13 @@ export function SkillsPage({
 					<PageSection>
 						<ListState
 							query={definitions}
-							label="automations"
+							label="workflows"
 							isEmpty={workflowDefinitions.length === 0}
 							empty={
 								search.q ? (
 									<ListEmpty
-										title="No matching automations"
-										description="Try another search, or clear it to see every automation."
+										title="No matching workflows"
+										description="Try another search, or clear it to see every workflow."
 									/>
 								) : (
 									<WorkflowsEmpty />
@@ -485,11 +471,6 @@ export function SkillsPage({
 										key={definition.id}
 										definition={definition}
 										health={healthById[definition.id]}
-										schedules={
-											definition.kind === "dynamic_skill"
-												? (schedulesBySkillId[definition.skillId] ?? [])
-												: []
-										}
 										tediNames={tediNames}
 									/>
 								))}
@@ -510,17 +491,6 @@ export function SkillsPage({
 								>
 									Health evaluation is unavailable right now. Definitions are
 									listed without health and drift chips.
-								</EnrichmentErrorNote>
-							)}
-						{schedules.isError &&
-							definitions.data &&
-							workflowDefinitions.length > 0 && (
-								<EnrichmentErrorNote
-									label="schedules"
-									retry={schedules.refetch}
-									retrying={schedules.isFetching}
-								>
-									Schedules are unavailable right now.
 								</EnrichmentErrorNote>
 							)}
 					</PageSection>

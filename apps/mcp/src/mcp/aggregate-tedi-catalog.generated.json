@@ -25469,6 +25469,42 @@
 									"canManage": {
 										"type": "boolean"
 									},
+									"lastResult": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "string",
+														"enum": [
+															"queued",
+															"running",
+															"paused",
+															"completed",
+															"failed",
+															"canceled",
+															"denied",
+															"awaiting_approval",
+															"budget_blocked",
+															"delivered",
+															"reminder_posted"
+														]
+													},
+													"at": {
+														"type": ["string", "null"]
+													},
+													"skillRunId": {
+														"type": "string"
+													}
+												},
+												"required": ["status", "at"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"kind": {
 										"type": "string",
 										"const": "tedi"
@@ -25515,6 +25551,42 @@
 									},
 									"canManage": {
 										"type": "boolean"
+									},
+									"lastResult": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "string",
+														"enum": [
+															"queued",
+															"running",
+															"paused",
+															"completed",
+															"failed",
+															"canceled",
+															"denied",
+															"awaiting_approval",
+															"budget_blocked",
+															"delivered",
+															"reminder_posted"
+														]
+													},
+													"at": {
+														"type": ["string", "null"]
+													},
+													"skillRunId": {
+														"type": "string"
+													}
+												},
+												"required": ["status", "at"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
 									},
 									"kind": {
 										"type": "string",
@@ -25588,6 +25660,42 @@
 									"canManage": {
 										"type": "boolean"
 									},
+									"lastResult": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "string",
+														"enum": [
+															"queued",
+															"running",
+															"paused",
+															"completed",
+															"failed",
+															"canceled",
+															"denied",
+															"awaiting_approval",
+															"budget_blocked",
+															"delivered",
+															"reminder_posted"
+														]
+													},
+													"at": {
+														"type": ["string", "null"]
+													},
+													"skillRunId": {
+														"type": "string"
+													}
+												},
+												"required": ["status", "at"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"kind": {
 										"type": "string",
 										"const": "event"
@@ -25644,6 +25752,42 @@
 									"canManage": {
 										"type": "boolean"
 									},
+									"lastResult": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "string",
+														"enum": [
+															"queued",
+															"running",
+															"paused",
+															"completed",
+															"failed",
+															"canceled",
+															"denied",
+															"awaiting_approval",
+															"budget_blocked",
+															"delivered",
+															"reminder_posted"
+														]
+													},
+													"at": {
+														"type": ["string", "null"]
+													},
+													"skillRunId": {
+														"type": "string"
+													}
+												},
+												"required": ["status", "at"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"kind": {
 										"type": "string",
 										"const": "chat"
@@ -25690,6 +25834,42 @@
 									},
 									"canManage": {
 										"type": "boolean"
+									},
+									"lastResult": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"status": {
+														"type": "string",
+														"enum": [
+															"queued",
+															"running",
+															"paused",
+															"completed",
+															"failed",
+															"canceled",
+															"denied",
+															"awaiting_approval",
+															"budget_blocked",
+															"delivered",
+															"reminder_posted"
+														]
+													},
+													"at": {
+														"type": ["string", "null"]
+													},
+													"skillRunId": {
+														"type": "string"
+													}
+												},
+												"required": ["status", "at"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
 									},
 									"kind": {
 										"type": "string",

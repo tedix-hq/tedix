@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { booleanValue, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
@@ -119,23 +119,48 @@ export async function setOsAppScheduleNextRun(
 
 export async function lastOsAppTriggerRuns(
 	db: DbQueryClient,
-	params: OsGadgetScopeParams,
+	params: OsGadgetScopeParams & {
+		workspaceId?: string;
+		runtimeEnvironment?: string;
+	},
 ) {
 	const triggerId = sql<string>`${osGadgetExecutions.policyDecision}::jsonb #>> '{trigger,id}'`;
-	return db
+	const triggerKind = sql<string>`${osGadgetExecutions.policyDecision}::jsonb #>> '{trigger,kind}'`;
+	const ranked = db
 		.select({
-			triggerId,
-			lastRunAt: sql<string>`max(${osGadgetExecutions.createdAt})`,
+			triggerId: triggerId.as("trigger_id"),
+			triggerKind: triggerKind.as("trigger_kind"),
+			lastRunAt: sql<string>`${osGadgetExecutions.createdAt}`.as("last_run_at"),
+			status: osGadgetExecutions.status,
+			rank: sql<number>`row_number() over (
+				partition by ${triggerId}, ${triggerKind}
+				order by ${desc(osGadgetExecutions.createdAt)}, ${desc(osGadgetExecutions.id)}
+			)`.as("result_rank"),
 		})
 		.from(osGadgetExecutions)
 		.where(
 			and(
 				eq(osGadgetExecutions.organizationId, params.organizationId),
 				eq(osGadgetExecutions.gadgetId, params.gadgetId),
+				params.workspaceId
+					? eq(osGadgetExecutions.workspaceId, params.workspaceId)
+					: undefined,
+				params.runtimeEnvironment
+					? eq(osGadgetExecutions.runtimeEnvironment, params.runtimeEnvironment)
+					: undefined,
 				sql`${triggerId} IS NOT NULL`,
 			),
 		)
-		.groupBy(triggerId);
+		.as("ranked_trigger_runs");
+	return db
+		.select({
+			triggerId: ranked.triggerId,
+			triggerKind: ranked.triggerKind,
+			lastRunAt: ranked.lastRunAt,
+			status: ranked.status,
+		})
+		.from(ranked)
+		.where(eq(ranked.rank, 1));
 }
 
 /**

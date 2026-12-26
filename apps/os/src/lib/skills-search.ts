@@ -3,7 +3,7 @@ import * as z from "zod/mini";
 
 export const SKILLS_SECTION_IDS = [
 	"skills",
-	"triggers",
+	"schedules",
 	"workflows",
 	"coverage",
 ] as const;
@@ -16,8 +16,8 @@ export type SkillsSection = (typeof SKILLS_SECTION_IDS)[number];
 export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
 	[
 		{ id: "skills", label: "Skills" },
-		{ id: "triggers", label: "Triggers" },
-		{ id: "workflows", label: "Automations" },
+		{ id: "schedules", label: "Schedules" },
+		{ id: "workflows", label: "Workflows" },
 		{ id: "coverage", label: "Tool coverage" },
 	];
 

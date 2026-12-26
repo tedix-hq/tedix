@@ -187,9 +187,9 @@ export function NewTriggerDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>New trigger</DialogTitle>
+					<DialogTitle>Add event trigger</DialogTitle>
 					<DialogDescription>
-						Run a tedi workflow when something new arrives.
+						Run a tedi workflow when an event arrives, such as a new email.
 					</DialogDescription>
 				</DialogHeader>
 				<form

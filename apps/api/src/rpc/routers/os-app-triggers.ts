@@ -27,7 +27,10 @@ export const listTriggers = read.listTriggers.handler(
 				trigger,
 				enabled: appTriggerEnabled(trigger, gadget.triggerEnabled),
 				lastRunAt:
-					runs.find((run) => run.triggerId === trigger.id)?.lastRunAt ?? null,
+					runs.find(
+						(run) =>
+							run.triggerId === trigger.id && run.triggerKind === trigger.kind,
+					)?.lastRunAt ?? null,
 			})),
 		};
 	},

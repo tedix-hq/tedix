@@ -124,11 +124,6 @@ export const skillSpecificSchedulesQueryOptions = (skillId: string) =>
 		input: { skillId, limit: SKILL_SCHEDULES_LIMIT },
 	});
 
-export const skillSchedulesQueryOptions = (input: number | PagedSearchInput) =>
-	osQuery.skills.listWorkflowSchedules.queryOptions({
-		input: normalizePagedSearch(input),
-	});
-
 type WorkflowCatalogInput = PagedSearchInput &
 	Pick<
 		ClientInput<typeof osApi.workflows.listDefinitions>,

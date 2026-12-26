@@ -1,6 +1,5 @@
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillLifecycleState } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
-import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type {
 	WorkflowDefinition,
 	WorkflowDefinitionDriftStatus,
@@ -8,7 +7,6 @@ import type {
 } from "@tedix/api-contract/contracts/workflows";
 import type { ChipTone } from "@/components/skill-chip";
 import { formatCount, humanize, sentenceCase } from "@/lib/format";
-import { localScheduleText, scheduleInWords } from "@/lib/skill-schedule-words";
 import type { SkillsSearch } from "@/lib/skills-search";
 
 export const CATALOG_VIEW_LABELS: Record<SkillsSearch["catalogView"], string> =
@@ -177,45 +175,6 @@ export function skillDetailLabel(skill: SkillEntry): string {
 	];
 	if (skill.paceLayer) parts.push(`${humanize(skill.paceLayer)} layer`);
 	return parts.join(" · ");
-}
-
-/**
- * One chip summarizing a workflow's manifest-owned schedules: enabled beats
- * disabled, and a lastError/budget block on an enabled schedule warns.
- */
-export function scheduleSummary(
-	schedules: readonly SkillSchedule[],
-	options: { timeZone?: string; locale?: string } = {},
-): { tone: ChipTone; label: string } | null {
-	if (schedules.length === 0) return null;
-	const enabled = schedules.filter((schedule) => schedule.enabled);
-	if (enabled.length === 0) {
-		return {
-			tone: "neutral",
-			label:
-				schedules.length === 1
-					? "schedule off"
-					: `${schedules.length} schedules off`,
-		};
-	}
-	const failing = enabled.some(
-		(schedule) =>
-			schedule.lastError != null || schedule.lastBudgetBlockedAt != null,
-	);
-	const first = enabled[0];
-	// The stored expression stays out of the chip; the cadence reads in words.
-	const cadence = first
-		? first.runsAt
-			? localScheduleText(first.runsAt, options.locale ?? "en-US")
-			: scheduleInWords(first.cron, options.timeZone ?? "UTC", {
-					locale: options.locale ?? "en-US",
-				}).text
-		: null;
-	const label =
-		enabled.length === 1 && first
-			? `scheduled${cadence ? ` · ${cadence}` : ""}`
-			: `${enabled.length} schedules`;
-	return { tone: failing ? "warn" : "active", label };
 }
 
 /** Share of recorded uses that succeeded, or null when none are recorded. */
