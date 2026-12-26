@@ -47,6 +47,8 @@ const TEDI_EVENTS = "tedi_runtime_events";
 const KERNEL_EVENTS = "kernel_runtime_events";
 /** Rows one page rewrites, and rows one atomic write holds. */
 const PAGE_ROWS = 100;
+/** Each comparison holds both records and their serialized JSON in memory. */
+const COMPARISON_ROWS = 4;
 const WRITE_ROWS = 25;
 /** Rows one search page reads; each may hold a large result. */
 const FIND_ROWS = 250;
@@ -1578,7 +1580,7 @@ export async function compareOriginals(
 			),
 		)
 		.orderBy(asc(withheldRecords.id))
-		.limit(PAGE_ROWS);
+		.limit(COMPARISON_ROWS);
 	const counts: Record<string, number> = {};
 	const add = (name: string) => {
 		counts[name] = (counts[name] ?? 0) + 1;
@@ -1622,7 +1624,7 @@ export async function compareOriginals(
 	}
 	return {
 		counts,
-		next: page.length === PAGE_ROWS ? page.at(-1)!.id : null,
+		next: page.length === COMPARISON_ROWS ? page.at(-1)!.id : null,
 	};
 }
 

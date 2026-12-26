@@ -380,17 +380,26 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		}),
 	);
 
-	const compared = await compareOriginals(db, "");
+	const compareAll = async () => {
+		const counts: Record<string, number> = {};
+		let after = "";
+		for (;;) {
+			const page = await compareOriginals(db, after);
+			for (const [key, count] of Object.entries(page.counts))
+				counts[key] = (counts[key] ?? 0) + count;
+			if (page.next === null) return counts;
+			expect(page.next).not.toBe(after);
+			after = page.next;
+		}
+	};
+	const compared = await compareAll();
 	expect(compared).toMatchObject({
-		counts: {
-			"LOGS_DB:tedi_runtime_events:originals": 6,
-			"core:tedi_runtime_events:originals": 1,
-			"core:work_item_comments:originals": 2,
-		},
-		next: null,
+		"LOGS_DB:tedi_runtime_events:originals": 6,
+		"core:tedi_runtime_events:originals": 1,
+		"core:work_item_comments:originals": 2,
 	});
 	expect(
-		Object.keys(compared.counts).filter((name) => !name.endsWith(":originals")),
+		Object.keys(compared).filter((name) => !name.endsWith(":originals")),
 	).toEqual([]);
 	const unkept = async () => {
 		let missing = 0;
@@ -438,7 +447,7 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		),
 	]);
 	expect(await unkept()).toBe(1);
-	expect((await compareOriginals(db, "")).counts).toMatchObject({
+	expect(await compareAll()).toMatchObject({
 		"core:work_item_comments:gone": 1,
 		"core:work_item_comments:unchanged": 1,
 		"core:tedi_runtime_events:broken": 1,
