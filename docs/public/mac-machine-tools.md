@@ -315,9 +315,11 @@ container has no network, passwords or files of your Mac. Changes to files the
 task already has come back, so formatting works. This needs Docker running on
 the Mac, and the first run takes about five minutes while packages install.
 
-Everything else still asks you: `git push`, installing packages, Node.js,
-Python, compiled programs and any command that needs the network. Tests that
-need one of these do too. A command you approve on a card runs outside these
+The plain `node` command runs with Bun inside the task's copy without asking
+you. Everything else still asks you: a Node.js program named by its path,
+`npm`, `npx`, Python, Perl, Ruby, `git push`, installing packages, compiled
+programs and any command that needs the network. Tests that need one of these
+do too. A command you approve on a card runs outside these
 limits, with your normal rights, so read it first. The card closes by itself
 when the task's run ends, and a command approved too late does not run.
 
