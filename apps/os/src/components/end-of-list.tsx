@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * Marks the end of a scrolling list. While it is on screen, `onReach` runs
@@ -7,17 +7,20 @@ import { useEffect, useRef, useState } from "react";
  */
 export function EndOfList({ onReach }: { onReach: (() => void) | null }) {
 	const mark = useRef<HTMLDivElement>(null);
-	const [visible, setVisible] = useState(false);
+	// Observed afresh after each render: a remembered "on screen" from before
+	// the rows arrived would load a page nobody scrolled to.
 	useEffect(() => {
-		if (!mark.current || typeof IntersectionObserver === "undefined") return;
-		const observer = new IntersectionObserver((entries) =>
-			setVisible(entries.some((entry) => entry.isIntersecting)),
-		);
+		if (
+			!onReach ||
+			!mark.current ||
+			typeof IntersectionObserver === "undefined"
+		)
+			return;
+		const observer = new IntersectionObserver((entries) => {
+			if (entries.at(-1)?.isIntersecting) onReach();
+		});
 		observer.observe(mark.current);
 		return () => observer.disconnect();
-	}, []);
-	useEffect(() => {
-		if (visible) onReach?.();
 	});
 	return (
 		<div aria-hidden className="h-px" data-slot="end-of-list" ref={mark} />
