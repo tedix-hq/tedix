@@ -199,12 +199,9 @@ export class RunnerOffers {
 				providerPicks: load["t3"]?.providerPicks,
 				providerRecent: (executor, provider) =>
 					load[executor]?.providerRecent?.[provider],
-				picks:
-					executor === "any-local"
-						? Object.fromEntries(
-								Object.entries(load).map(([id, row]) => [id, row.picks]),
-							)
-						: undefined,
+				picks: Object.fromEntries(
+					Object.entries(load).map(([id, row]) => [id, row.picks]),
+				),
 			},
 		);
 	}
@@ -432,9 +429,7 @@ export class RunnerOffers {
 				item.version,
 				executor,
 				Date.now(),
-				provider && tier
-					? { provider, tier, workKind: item.workKind }
-					: undefined,
+				provider ? { provider, tier, workKind: item.workKind } : undefined,
 			);
 		} catch (error) {
 			this.host.log("tool-pick-record-failed", item.id, String(error));

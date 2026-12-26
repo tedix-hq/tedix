@@ -1002,8 +1002,9 @@ little is left unused at the reset. A reserve you set tapers too.
   T3 executor setting.
 
 A plan under its pace line stays open, even after a burst of use. When several
-are open, routing prefers the one with the most allowance to lose for the hours
-left before its reset. A plan over the line or at its floor takes no new Work,
+are open, routing shares picks by how much allowance each plan has per hour
+until reset. Picks from the past day and older runs still open count toward
+each plan's share. A plan over the line or at its floor takes no new Work,
 also not on a smaller model or at lower effort. When no route is open, ready Work waits and starts by itself; the runner
 log and the note on the Work say which plan it waits for and about when it opens.
 Provider backoffs and exact Work model requirements still apply. Agents & models

@@ -23,7 +23,8 @@ import {
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
-import { routeOffer } from "./lane-route-pool";
+import { agentTraits } from "./agent-traits";
+import { routeOffer, t3RouteProvider } from "./lane-route-pool";
 import { type Receipt } from "./lane-receipts";
 import { assignedExecutor, dispatchPlan } from "./lane-dispatch-assignment";
 import { failedRoutingAttempt } from "./lane-dispatch-attempts";
@@ -610,7 +611,14 @@ export class RunnerToolChoice {
 			item.id,
 			updated ? `${detail}; moved from ${from}` : detail,
 		);
-		this.host.offers.recordPick(item, executor);
+		this.host.offers.recordPick(
+			item,
+			executor,
+			model && agentTraits(executor).hostedMultiProvider
+				? t3RouteProvider(model)
+				: undefined,
+			settings?.difficulty,
+		);
 		remember(pick);
 		return updated ?? false;
 	}

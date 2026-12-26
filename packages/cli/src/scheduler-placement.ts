@@ -1,4 +1,4 @@
-import { allowanceToLose } from "@tedix/api-contract/utils/routing-allowance";
+import { allowancePerPick } from "@tedix/api-contract/utils/routing-allowance";
 import { vendorModelName } from "@tedix/api-contract/utils/routing-route";
 import { LocalExecutorSchema as executorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
@@ -39,28 +39,29 @@ import {
 import type { ExecutorBudgets } from "./scheduler-budget";
 
 /**
- * Between plans under their pace line, the first route on the one with the most
- * allowance to lose for the hours left before its reset. Undefined with fewer than two plans.
+ * Share picks across plans under their pace line by allowance per hour until reset.
+ * Leave ordinary route ordering in place when only one plan can run.
  */
-function planWithMostToLose<T extends PlacementCandidate>(
+function pickPlan<T extends PlacementCandidate>(
 	candidates: readonly T[],
+	picksFor: (candidate: T) => number,
 	now: number,
 ) {
 	const plans = candidates.flatMap((candidate) => {
 		const allowance = candidate.providerCapacity?.allowance;
 		if (!candidate.pace || !allowance?.windows.length) return [];
-		const lost = allowanceToLose(allowance.windows, now);
+		const share = allowancePerPick(allowance.windows, picksFor(candidate), now);
 		return [
 			{
 				candidate,
 				plan: candidate.provider ?? candidate.route.executor,
 				// Recent fast failures lower a plan that cannot use what it has left.
-				toLose: lost * (1 - fastFailureShare(candidate.recent)),
+				share: share * (1 - fastFailureShare(candidate.recent)),
 			},
 		];
 	});
 	if (new Set(plans.map(({ plan }) => plan)).size < 2) return;
-	return plans.reduce((best, row) => (row.toLose > best.toLose ? row : best))
+	return plans.reduce((best, row) => (row.share > best.share ? row : best))
 		.candidate;
 }
 
@@ -372,8 +373,12 @@ export function routeLocalWork(
 	const canBalance =
 		tiered ||
 		(work.executor === "any-local" && !pins.length && !work.keepsTool);
+	const picksFor = ({ provider, route }: PlacementCandidate) =>
+		(provider
+			? options?.providerPicks?.[provider]
+			: options?.picks?.[route.executor]) ?? 0;
 	const planPick =
-		!preference && canBalance ? planWithMostToLose(candidates, now) : undefined;
+		!preference && canBalance ? pickPlan(candidates, picksFor, now) : undefined;
 	preference ??= planPick;
 	const providers =
 		tiered && !preference
@@ -452,12 +457,15 @@ export function routeLocalWork(
 		...(agentTraits(route.executor).hostedMultiProvider
 			? { headroom: headroom ?? null }
 			: {}),
-		providerCapacity: pick.providerCapacity,
+		providerCapacity: pick.providerCapacity && {
+			...pick.providerCapacity,
+			...(pace && { planPicks: picksFor(pick) }),
+		},
 		pace,
 		...(creditPace ? { creditPace } : {}),
 		rule: rule.name,
 		difficulty,
 		balance,
-		reason: `${route.tier ?? difficulty} task; ${preferCreditPace ? "Selected a route within its startup-credit pace." : planPick ? "Its plan has the most allowance to lose for the hours left before its reset." : preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}`,
+		reason: `${route.tier ?? difficulty} task; ${preferCreditPace ? "Selected a route within its startup-credit pace." : planPick ? "Its plan is due for the next pick based on allowance per hour until reset and recent picks." : preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}`,
 	};
 }

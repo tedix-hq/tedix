@@ -64,6 +64,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 										backoffUntil: z.iso.datetime().nullable(),
 										recentAttempts: z.number().int().nonnegative(),
 										fastOrLimitFailureShare: z.number().min(0).max(1),
+										planPicks: z.number().int().nonnegative().optional(),
 										allowance: RouteAllowanceSchema.optional().describe(
 											"The route's subscription forecast to reset, or its startup credits",
 										),

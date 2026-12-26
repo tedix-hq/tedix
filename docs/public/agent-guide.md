@@ -1461,8 +1461,9 @@ only that model, and the plan's shared window still applies. Among routes
 within five percentage points of the best expected success, Clef uses the
 first provider credit pool that covers the run if the runner lists it before
 the first subscription with spare allowance. Otherwise, when several plans are
-under their pace line, Clef takes the one with the most allowance to lose for
-the hours left before its reset. It then picks in this order:
+under their pace line, Clef shares picks by how much allowance each plan has
+per hour until reset. It counts picks from the past day and any older runs
+still open. Within the selected plan, it picks in this order:
 
 1. Subscription allowance that would otherwise expire unused at reset. Early
    in the week, a Claude route also counts here, ahead of credit pools, when

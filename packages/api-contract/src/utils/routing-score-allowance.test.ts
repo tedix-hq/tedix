@@ -384,16 +384,18 @@ describe("allowance pacing", () => {
 		});
 	});
 
-	it("prefers the plan that would lose more allowance at its reset", () => {
+	it("shares picks between open plans by their allowance per hour until reset", () => {
 		const plan = (
 			route: ScoringChoice,
 			name: string,
 			window: Partial<ChoiceAllowance["windows"][number]>,
+			planPicks = 0,
 		): ScoringChoice => ({
 			...route,
 			allowance: {
 				...opus.allowance,
 				plan: name,
+				planPicks,
 				windows: [{ ...weekly, reservePercent: 15, ...window }],
 			},
 		});
@@ -423,6 +425,26 @@ describe("allowance pacing", () => {
 			choose([plan(chatGpt, "codex", later), plan(opus, "claudeAgent", soon)])
 				.chosen,
 		).toBe(opus.key);
+
+		let claudePicks = 0;
+		let chatGptPicks = 0;
+		for (let index = 0; index < 12; index++) {
+			const claude = plan(
+				opus,
+				"claudeAgent",
+				{ usedPercent: 10, resetsAt: inHours(48) },
+				claudePicks,
+			);
+			const chat = plan(
+				chatGpt,
+				"codex",
+				{ usedPercent: 10, resetsAt: inHours(96) },
+				chatGptPicks,
+			);
+			if (choose([claude, chat]).chosen === opus.key) claudePicks++;
+			else chatGptPicks++;
+		}
+		expect([claudePicks, chatGptPicks]).toEqual([8, 4]);
 	});
 
 	it("prefers allowance that would expire at reset", () => {

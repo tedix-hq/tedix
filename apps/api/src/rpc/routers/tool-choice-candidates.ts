@@ -363,6 +363,7 @@ export async function normalizeToolCandidates({
 							state: reported.state,
 							summary: reported.summary,
 							windows: reported.windows,
+							planPicks: capacity?.planPicks,
 							...(reported.credits && {
 								credits: {
 									balanceUsd: reported.credits.balanceUsd,

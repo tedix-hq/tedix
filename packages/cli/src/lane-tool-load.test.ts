@@ -35,6 +35,38 @@ it("prunes tool picks older than two UTC days when a new daily log is created", 
 	expect(readToolLoad(root, now, true, ["opencode"]).opencode.picks).toBe(1);
 });
 
+it("counts recent plan picks and older open runs once per Work item", () => {
+	const root = mkdtempSync(join(tmpdir(), "tool-load-"));
+	directories.push(root);
+	const now = Date.parse("2026-12-26T02:00:00Z");
+	recordToolPick(root, "recent", 1, "t3", now - 60_000, {
+		provider: "codex",
+		workKind: "coding",
+	});
+	for (const [itemId, phase, providerKey, at] of [
+		["recent", "running", "codex", now - 60_000],
+		["open", "admitted", "claudeAgent", now - 90_000_000],
+		["done", "settled", "claudeAgent", now - 90_000_000],
+	] as const) {
+		writeFileSync(
+			join(root, `${itemId}.json`),
+			JSON.stringify({
+				itemId,
+				phase,
+				routing: {
+					executor: "t3",
+					at: new Date(at).toISOString(),
+					providerKey,
+				},
+			}),
+		);
+	}
+	expect(readToolLoad(root, now, true, ["t3"]).t3.providerPicks).toEqual({
+		codex: 1,
+		claudeAgent: 1,
+	});
+});
+
 it("excludes capacity refusals and credential failures from recent run counts", () => {
 	const root = mkdtempSync(join(tmpdir(), "tool-load-"));
 	directories.push(root);

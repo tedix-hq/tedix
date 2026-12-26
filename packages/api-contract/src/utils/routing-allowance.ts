@@ -25,6 +25,8 @@ export interface ChoiceAllowance {
 	subscription: boolean;
 	/** Names the plan in briefings, such as "claudeAgent". */
 	plan?: string;
+	/** Picks in the past day, including runs still open from earlier. */
+	planPicks?: number;
 	state: RouteAllowanceState | null;
 	summary: string | null;
 	windows: readonly (Pick<
@@ -197,8 +199,19 @@ export const allowanceToLose = (
 		}),
 	);
 
-/** Keep the routes of the subscription with the most allowance to lose; all when there is one plan. */
-function planWithMostToLose(
+/** Compare the allowance per hour and per pick if the next run goes to this plan. */
+export function allowancePerPick(
+	windows: ChoiceAllowance["windows"],
+	picks: number,
+	now: number,
+) {
+	if (!windows.length) return -Infinity;
+	// A route's own model window does not change the rate for its shared plan.
+	const shared = windows.filter((window) => !window.modelSpecific);
+	return allowanceToLose(shared.length ? shared : windows, now) / (picks + 1);
+}
+
+function routesOnPlanDueForWork(
 	candidates: readonly AllowanceCandidate[],
 	now: number,
 ) {
@@ -207,17 +220,13 @@ function planWithMostToLose(
 		allowance?.plan ?? choice.tool;
 	for (const candidate of candidates) {
 		const windows = candidate.allowance?.windows ?? [];
-		// A route's own model window says nothing about the plan it shares.
-		const shared = windows.filter((window) => !window.modelSpecific);
-		plans.set(
-			planOf(candidate),
-			Math.max(
-				plans.get(planOf(candidate)) ?? -Infinity,
-				windows.length
-					? allowanceToLose(shared.length ? shared : windows, now)
-					: -Infinity,
-			),
+		const plan = planOf(candidate);
+		const share = allowancePerPick(
+			windows,
+			candidate.allowance?.planPicks ?? 0,
+			now,
 		);
+		plans.set(plan, Math.max(plans.get(plan) ?? -Infinity, share));
 	}
 	if (plans.size < 2) return candidates;
 	const most = Math.max(...plans.values());
@@ -293,7 +302,7 @@ const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
 /**
  * Among routes within the success margin of the best, honor a spendable
  * provider pool offered before the first subscription with spare allowance.
- * Otherwise take the open plan that would lose the most allowance at its reset,
+ * Otherwise share picks among the open plans by their allowance per hour left,
  * or the lowest allowance tier when none is open. Subscription routes then prefer
  * a model's own window when the Work fits it and the most slack in today's
  * share; credit routes prefer
@@ -353,7 +362,7 @@ export function allowancePick(
 			? comparable.slice(0, firstSpare).find(fundedPool)
 			: undefined;
 	const open = comparable.filter((candidate) => allowanceTier(candidate) <= 1);
-	const plan = planWithMostToLose(open, now);
+	const plan = routesOnPlanDueForWork(open, now);
 	const field = policyCredit ? [policyCredit] : plan.length ? plan : comparable;
 	const tier = Math.min(...field.map(allowanceTier));
 	const pool = field.filter((candidate) => allowanceTier(candidate) === tier);
@@ -391,7 +400,7 @@ export function allowancePick(
 			: "";
 	const reset =
 		!policyCredit && plan.length < open.length
-			? "; of the open plans, it has the most allowance to lose for the hours left before its reset"
+			? "; it is due for the next pick based on allowance per hour until reset and recent picks"
 			: "";
 	const duration = pick.choice.expectedDurationMs;
 	const speed =

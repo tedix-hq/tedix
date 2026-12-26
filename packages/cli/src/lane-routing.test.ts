@@ -365,7 +365,7 @@ it("resumes a run on the weekly pace of its own subscription", () => {
 	});
 });
 
-it("picks the plan with the most allowance to lose and waits when both are over the line", () => {
+it("shares picks by allowance per hour and waits when both plans are over the line", () => {
 	const now = Date.parse("2026-12-25T23:07:00Z");
 	const plan = (id: string, usedPercent: number, hoursLeft: number) => ({
 		id,
@@ -396,6 +396,7 @@ it("picks the plan with the most allowance to lose and waits when both are over 
 		...testRoutingPolicy,
 		rules: [{ name: "general", tags: [], sizes: [], risks: [], routes }],
 	});
+	const providerPicks: Record<string, number> = {};
 	const pick = (...providers: ReturnType<typeof plan>[]) =>
 		routeLocalWork(
 			{ executor: "t3" },
@@ -408,6 +409,7 @@ it("picks the plan with the most allowance to lose and waits when both are over 
 			},
 			{},
 			now,
+			{ providerPicks },
 		).model;
 	expect(pick(plan("codex", 1, 167), plan("claudeAgent", 32, 53))).toBe(
 		"claudeAgent/claude-opus-5-6",
@@ -415,6 +417,12 @@ it("picks the plan with the most allowance to lose and waits when both are over 
 	expect(pick(plan("codex", 32, 53), plan("claudeAgent", 1, 167))).toBe(
 		"codex/gpt-6.2-sol",
 	);
+	for (let index = 0; index < 12; index++) {
+		const model = pick(plan("codex", 10, 96), plan("claudeAgent", 10, 48));
+		const provider = model!.split("/")[0]!;
+		providerPicks[provider] = (providerPicks[provider] ?? 0) + 1;
+	}
+	expect(providerPicks).toEqual({ codex: 4, claudeAgent: 8 });
 	expect(pick(plan("codex", 60, 120), plan("claudeAgent", 32, 53))).toBe(
 		"claudeAgent/claude-opus-5-6",
 	);

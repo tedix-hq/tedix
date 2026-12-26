@@ -55,7 +55,7 @@ export function recordToolPick(
 	version: number,
 	executor: LocalExecutor,
 	now = Date.now(),
-	routing?: { provider: string; tier: string; workKind: string },
+	routing?: { provider: string; tier?: string; workKind: string },
 ) {
 	const day = new Date(now).toISOString().slice(0, 10);
 	const path = join(directory, `tool-picks-${day}.jsonl`);
@@ -197,12 +197,29 @@ export function readToolLoad(
 				if (!tool) continue;
 				const pickedAt = Date.parse(receipt.routing?.at ?? "");
 				const key = receipt.itemId;
+				const provider =
+					receipt.routing?.providerKey ?? receipt.routing?.modelProvider;
+				const prior = picks.get(key);
 				if (
 					pickedAt <= now &&
 					now - pickedAt < 86_400_000 &&
-					pickedAt > (picks.get(key)?.at ?? 0)
-				)
-					picks.set(key, { executor, at: pickedAt });
+					pickedAt > (prior?.at ?? 0)
+				) {
+					picks.set(key, { executor, at: pickedAt, provider });
+				} else if (
+					(receipt.phase === "running" ||
+						receipt.phase === "admitted" ||
+						receipt.phase === "preparing") &&
+					!prior
+				) {
+					picks.set(key, { executor, at: pickedAt || modifiedAt, provider });
+				} else if (
+					provider &&
+					prior?.executor === executor &&
+					!prior.provider
+				) {
+					prior.provider = provider;
+				}
 				if (receipt.phase === "running" || receipt.phase === "admitted")
 					tool.running++;
 				else if (receipt.phase === "preparing") tool.waiting++;
@@ -224,8 +241,6 @@ export function readToolLoad(
 						if (finished) tool.recent.finished++;
 						else tool.recent.failed++;
 					}
-					const provider =
-						receipt.routing?.providerKey ?? receipt.routing?.modelProvider;
 					if (!provider || !receipt.attemptId) continue;
 					const endedAt =
 						Date.parse(receipt.telemetry?.finishedAt ?? "") ||
