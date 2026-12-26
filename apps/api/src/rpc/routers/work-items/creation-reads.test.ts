@@ -87,7 +87,7 @@ it("returns the first Attempt start on the Work row, outside the latest Attempt 
 	]);
 });
 
-it("keeps the run blocker visible without publishing its internal request id", async () => {
+it("keeps the run blocker visible without publishing internal request IDs", async () => {
 	const blocker = {
 		kind: "person",
 		version: 3,
@@ -98,7 +98,12 @@ it("keeps the run blocker visible without publishing its internal request id", a
 		orgId,
 		metadata: {
 			runnerCapabilities: ["workspace:read"],
-			runBlock: { ...blocker, interactionId: "private-request" },
+			runBlock: {
+				...blocker,
+				interactionId: "private-request",
+				expiryRetryOf: "private-original-request",
+				expiryClosedBy: "private-follow-up-request",
+			},
 		},
 	};
 	mocks.listPage.mockResolvedValue({ data: [item], total: 1 });
@@ -127,7 +132,11 @@ it("keeps the run blocker visible without publishing its internal request id", a
 	for (const projected of [list.data[0], bulk.items[0], detail.workItem])
 		expect(projected?.metadata).toEqual({
 			runnerCapabilities: ["workspace:read"],
-			runBlock: blocker,
+			runBlock: {
+				...blocker,
+				expiryRetried: true,
+				closedAfterRequestExpiry: true,
+			},
 		});
 });
 

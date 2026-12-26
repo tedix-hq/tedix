@@ -185,10 +185,10 @@ export async function buildRunBlockExpiry(
 				actor: { type: "system", id: "tedix" },
 				occurredAt: now,
 				after: closed,
-				payload: { reason, requestId },
+				payload: { reason },
 			}),
 			systemComment(db, {
-				id: `${requestId}:work-outdated`,
+				id: crypto.randomUUID(),
 				item: { orgId, id: workItemId },
 				at: now,
 				after: closed,

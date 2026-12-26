@@ -36,8 +36,25 @@ export function workItemReadOutput<T extends { metadata: unknown }>(
 ): T {
 	const metadata = item.metadata;
 	if (!isRecord(metadata) || !isRecord(metadata.runBlock)) return item;
-	const { interactionId: _interactionId, ...runBlock } = metadata.runBlock;
-	return { ...item, metadata: { ...metadata, runBlock } };
+	const {
+		interactionId: _interactionId,
+		expiryRetryOf,
+		expiryClosedBy,
+		...runBlock
+	} = metadata.runBlock;
+	return {
+		...item,
+		metadata: {
+			...metadata,
+			runBlock: {
+				...runBlock,
+				...(typeof expiryRetryOf === "string" ? { expiryRetried: true } : {}),
+				...(typeof expiryClosedBy === "string"
+					? { closedAfterRequestExpiry: true }
+					: {}),
+			},
+		},
+	};
 }
 
 const workList = authOs.list.use((options, input, done) =>
