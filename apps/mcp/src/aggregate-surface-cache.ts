@@ -92,8 +92,11 @@ export function aggregateSurfaceRetainedRows(): number {
 }
 
 /** Shard-backed requests fetch individual definitions and need no full schema graphs. */
-export function releaseAggregateSchemaCaches(): void {
+export function releaseAggregateSchemaCaches(
+	reason: "evict" | "discard" = "evict",
+): void {
 	aggregateSurfaceCache.clear();
+	for (const entry of internalToolCache.values()) entry.releaseWrite?.(reason);
 	internalToolCache.clear();
 }
 

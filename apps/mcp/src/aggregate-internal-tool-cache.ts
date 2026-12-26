@@ -13,7 +13,6 @@ import type {
 	InternalResolveResult,
 	InternalToolSelection,
 } from "./aggregate-types";
-import { setBoundedCacheEntry } from "./lib/bounded-cache";
 import {
 	StepBudgetExceededError,
 	trackInFlightLoad,
@@ -24,10 +23,16 @@ import {
 	requestPhaseTimings,
 } from "./mcp/phase-timings";
 
-export const internalToolCache = new Map<
-	string,
-	{ result: InternalResolveResult; expiresAt: number; invalidated?: boolean }
->();
+type WriteRelease = "evict" | "discard";
+
+interface SourceEntry {
+	result: InternalResolveResult;
+	expiresAt: number;
+	invalidated?: boolean;
+	releaseWrite?: (reason: WriteRelease) => void;
+}
+
+export const internalToolCache = new Map<string, SourceEntry>();
 export const internalToolInFlight = new Map<
 	string,
 	Promise<InternalResolveResult>
@@ -81,22 +86,54 @@ function rememberInternalTools(
 ): void {
 	// Index rebuilds visit organizations sequentially; retaining their source
 	// schemas must not accumulate the entire selection behind the index.
+	internalToolCache.get(cacheKey)?.releaseWrite?.("discard");
 	internalToolCache.delete(cacheKey);
 	if (result.tools.length > MAX_INTERNAL_TOOL_CACHE_ROWS) return;
 	let rows = result.tools.length;
 	for (const cached of internalToolCache.values())
 		rows += cached.result.tools.length;
 	for (const [key, cached] of internalToolCache) {
-		if (rows <= MAX_INTERNAL_TOOL_CACHE_ROWS) break;
+		if (
+			rows <= MAX_INTERNAL_TOOL_CACHE_ROWS &&
+			internalToolCache.size < MAX_INTERNAL_TOOL_CACHE_ENTRIES
+		)
+			break;
+		// Capacity eviction must still warm the durable cache.
+		cached.releaseWrite?.("evict");
 		internalToolCache.delete(key);
 		rows -= cached.result.tools.length;
 	}
-	setBoundedCacheEntry(
-		internalToolCache,
-		cacheKey,
-		{ result, expiresAt: Date.now() + INTERNAL_TOOL_CACHE_TTL_MS },
-		MAX_INTERNAL_TOOL_CACHE_ENTRIES,
-	);
+	internalToolCache.set(cacheKey, {
+		result,
+		expiresAt: Date.now() + INTERNAL_TOOL_CACHE_TTL_MS,
+	});
+}
+
+/** Release the writer in its owning request. The response promise only
+ * retains the race's resolver after eviction, never the source schemas. */
+async function persistSource(
+	cacheKey: string,
+	slug: string,
+	payload: UpstreamAppWithTools,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+) {
+	const readAt = Date.now();
+	const entry = internalToolCache.get(cacheKey);
+	const response = ctx && foregroundResponseReady(ctx);
+	if (entry && response) {
+		const release = Promise.withResolvers<WriteRelease>();
+		entry.releaseWrite = release.resolve;
+		const reason = await Promise.race([response, release.promise]);
+		delete entry.releaseWrite;
+		if (
+			reason === "discard" ||
+			entry.invalidated ||
+			entry.expiresAt <= Date.now() ||
+			(reason !== "evict" && internalToolCache.get(cacheKey) !== entry)
+		)
+			return;
+	}
+	return writeToolDefinitionsL2(cacheKey, payload, slug, ctx, readAt);
 }
 
 /** Scope changes refresh definitions without discarding the fallback. */
@@ -104,6 +141,7 @@ export function invalidateToolDefinitionsByScope(): void {
 	for (const entry of internalToolCache.values()) {
 		entry.expiresAt = 0;
 		entry.invalidated = true;
+		entry.releaseWrite?.("discard");
 	}
 }
 
@@ -177,33 +215,7 @@ export async function loadInternalTools(
 			const resolved = toInternalResolveResult(upstreamSlug, result);
 			rememberInternalTools(cacheKey, resolved);
 			if (result.app) {
-				// waitUntil alone starts serialization during catalog hydration.
-				// Keep the upstream read time even when the response is slow.
-				const readAt = Date.now();
-				const write = (async () => {
-					// Oversized sources have no L1 copy. Keep warming their durable tier.
-					const foreground =
-						ctx &&
-						internalToolCache.has(cacheKey) &&
-						foregroundResponseReady(ctx);
-					if (foreground) {
-						await foreground;
-						const current = internalToolCache.get(cacheKey);
-						if (
-							current?.result !== resolved ||
-							current.invalidated ||
-							current.expiresAt <= Date.now()
-						)
-							return;
-					}
-					await writeToolDefinitionsL2(
-						cacheKey,
-						result,
-						upstreamSlug,
-						ctx,
-						readAt,
-					);
-				})();
+				const write = persistSource(cacheKey, upstreamSlug, result, ctx);
 				ctx?.waitUntil(write);
 			}
 			return resolved;

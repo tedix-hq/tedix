@@ -43,6 +43,7 @@ import {
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	MAX_AGGREGATE_SURFACE_RETAINED_ROWS,
 	rememberAggregateSurface,
+	releaseAggregateSchemaCaches,
 } from "./aggregate-surface-cache";
 import { serializeAggregateSnapshot } from "./aggregate-surface-snapshot";
 import {
@@ -211,6 +212,46 @@ describe("aggregate snapshot memory", () => {
 	const settleBackground = async () => {
 		while (pending.length) await Promise.all(pending.splice(0));
 	};
+	it.each([
+		[5, 1000, 4],
+		[70, 1, 64],
+		[49, 100, 40],
+	])(
+		"warms all %i sources with %i rows while bounding deferred definitions",
+		async (count, rows, retained) => {
+			const serialized: string[] = [];
+			await deferRefreshUntilResponse(ctx, async () => {
+				for (let i = 0; i < count; i++) {
+					const slug = "source-" + i;
+					await loadInternalTools(
+						slug,
+						slug,
+						async () =>
+							({
+								app: { id: slug, slug, metadata: null },
+								tools: Array.from({ length: rows }, () => ({ enabled: true })),
+								toJSON() {
+									serialized.push(slug);
+									return { slug };
+								},
+							}) as never,
+						ctx,
+					);
+				}
+				expect(internalToolCache.size).toBe(retained);
+				await vi.waitFor(() =>
+					expect(serialized).toHaveLength(count - retained),
+				);
+				releaseAggregateSchemaCaches();
+				await vi.waitFor(() => expect(serialized).toHaveLength(count));
+				return new Response();
+			});
+			await settleBackground();
+			expect(colo.store.size).toBe(count);
+			expect(new Set(serialized).size).toBe(count);
+			expect(colo.cache.put).toHaveBeenCalledTimes(count);
+		},
+	);
 	it("keeps cold definition writes behind the response and drops invalidated rows", async () => {
 		const readAt = Date.now();
 		const fetchSource = async () =>
@@ -219,6 +260,8 @@ describe("aggregate snapshot memory", () => {
 				tools: [],
 			}) as never;
 		await deferRefreshUntilResponse(ctx, async () => {
+			await loadInternalTools("purged", "source", fetchSource, ctx);
+			releaseAggregateSchemaCaches("discard");
 			await loadInternalTools("old", "source", fetchSource, ctx);
 			invalidateToolDefinitionsByScope();
 			await loadInternalTools("current", "source", fetchSource, ctx);

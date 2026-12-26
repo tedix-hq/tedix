@@ -58,6 +58,6 @@ export async function purgeAggregateSurfaceCaches(env: CloudflareEnv) {
 		}
 	}
 	const localEntries = aggregateSurfaceCache.size + internalToolCache.size;
-	releaseAggregateSchemaCaches();
+	releaseAggregateSchemaCaches("discard");
 	return { deleted, l2Deleted, localEntries, activationEpoch };
 }
