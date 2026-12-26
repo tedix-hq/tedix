@@ -1,5 +1,6 @@
 import { MEMORY_RERANK_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import type { DbClient } from "@tedix/db/client";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import {
 	graphRecall,
 	hydrateRecall,
@@ -106,6 +107,8 @@ export async function recallMemoryFacts(
 		topK?: number;
 		env?: RecallEnvironment;
 		budgetMs?: number;
+		/** False keeps the fused order: no model call, no wait for one. */
+		rerank?: boolean;
 	},
 ): Promise<HybridRecallResult[]> {
 	if (!params.query.trim()) return [];
@@ -167,7 +170,7 @@ export async function recallMemoryFacts(
 			: [];
 	});
 	const ai = params.env?.AI;
-	if (params.env && ranked.length > 1) {
+	if (params.env && params.rerank !== false && ranked.length > 1) {
 		const shortlist = ranked.slice(0, 30);
 		const tail = ranked.slice(30);
 		const reranked = await boundRecall(
@@ -208,16 +211,20 @@ export async function recallMemoryFacts(
 						: await ai!.run(MEMORY_RERANK_MODEL, input);
 					return response.response;
 				} finally {
-					await recordRetrievalUsage(
-						db,
-						env as Parameters<typeof recordRetrievalUsage>[1],
-						admission,
-						{
-							sent: true,
-							inputTokens,
-							callDurationMs: Date.now() - startedAt,
-						},
-					).catch(() => undefined);
+					// The new order must not wait for its usage row: those writes
+					// counted against the budget and most reranks ran out of it.
+					trackCoreStoreWork(
+						recordRetrievalUsage(
+							db,
+							env as Parameters<typeof recordRetrievalUsage>[1],
+							admission,
+							{
+								sent: true,
+								inputTokens,
+								callDurationMs: Date.now() - startedAt,
+							},
+						).catch(() => undefined),
+					);
 				}
 			},
 			Math.min(RERANK_BUDGET_MS, left()),

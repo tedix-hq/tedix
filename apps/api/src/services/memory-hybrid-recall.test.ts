@@ -36,6 +36,7 @@ vi.mock("./runtime-entitlement-admission", () => ({
 vi.mock("@tedix/db/queries/provider-executions", () => ({
 	getProviderExecutionsByIds: vi.fn(async () => []),
 }));
+import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { recallContextMemoryFacts } from "./memory-context-recall";
 import { recallMemoryFacts } from "./memory-hybrid-recall";
 import { DataResidencyError } from "./data-residency";
@@ -148,6 +149,29 @@ describe("memory rerank admission", () => {
 				requestModel: "@cf/baai/bge-reranker-base",
 			},
 		});
+	});
+
+	it("sends and reserves nothing when the caller skips the rerank", async () => {
+		const env = environment();
+		const rows = await recallMemoryFacts(db, {
+			...rerankScope,
+			env,
+			rerank: false,
+		});
+		expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
+		expect(authorizeRuntimeInference).not.toHaveBeenCalled();
+		expect(env.AI.run).not.toHaveBeenCalled();
+	});
+
+	it("uses the new order without waiting for the usage row", async () => {
+		vi.mocked(authorizeRuntimeInference).mockResolvedValue(allowed());
+		vi.mocked(getProviderExecutionsByIds).mockReturnValueOnce(
+			new Promise(() => {}),
+		);
+		const env = environment();
+		const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+		expect(getProviderExecutionsByIds).toHaveBeenCalledOnce();
+		expect(rows.map((row) => row.factId)).toEqual(["b", "a"]);
 	});
 
 	it("keeps the fused order and sends nothing for a restricted organization", async () => {

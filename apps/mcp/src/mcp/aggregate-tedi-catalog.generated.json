@@ -977,6 +977,11 @@
 						"type": "boolean",
 						"const": false
 					},
+					"rerank": {
+						"description": "Skip the model that reorders the results; faster, and the matching facts keep their combined ranking",
+						"type": "boolean",
+						"const": false
+					},
 					"query": {
 						"description": "Natural language search query",
 						"type": "string",
@@ -16036,6 +16041,11 @@
 				"properties": {
 					"recordAccess": {
 						"description": "Skip optional recall access metrics; results and access checks are unchanged",
+						"type": "boolean",
+						"const": false
+					},
+					"rerank": {
+						"description": "Skip the model that reorders the results; faster, and the matching facts keep their combined ranking",
 						"type": "boolean",
 						"const": false
 					},
