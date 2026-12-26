@@ -4,7 +4,11 @@
 	"minify": true,
 	"upload_source_maps": false,
 	"logpush": true,
-	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public",
+		"new_module_registry"
+	],
 	"limits": {
 		"cpu_ms": 300000,
 		"subrequests": 10000000
