@@ -320,11 +320,13 @@ export function SkillAnatomySection({
 					</li>
 				) : null}
 			</ul>
-			<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+			<div className="-ms-2 flex flex-wrap items-center gap-1">
 				{evidence ? (
-					<Link href={runHref(evidence.id)}>Latest recorded run</Link>
+					<Link variant="navigation" href={runHref(evidence.id)}>
+						Latest recorded run
+					</Link>
 				) : null}
-				<Link href={`/skills/${skill.id}/runs`}>
+				<Link variant="navigation" href={`/skills/${skill.id}/runs`}>
 					{runs.length > 0 ? "All recorded runs" : "Runs"}
 				</Link>
 			</div>

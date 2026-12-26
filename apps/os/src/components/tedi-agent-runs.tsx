@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentRun } from "@tedix/api-contract/schemas/work-agent-runs";
 import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { OsRouterLink } from "@/components/kumo/link-provider";
+import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osQuery } from "@/lib/os-query-options";
@@ -28,9 +31,7 @@ export function TediAgentRuns({ tediId }: { tediId: string }) {
 	});
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Runs">
-			<Text role="body" weight="semibold">
-				Runs
-			</Text>
+			<SectionTitle>Runs</SectionTitle>
 			<ListState
 				query={list}
 				label="runs"
@@ -40,9 +41,13 @@ export function TediAgentRuns({ tediId }: { tediId: string }) {
 						title="No runs yet"
 						description={`This tedi has not started any runs in the last ${list.data?.windowDays} days. Ask it to do something in a chat and its runs appear here.`}
 						action={
-							<OsRouterLink to="/chat" search={{}} className="underline">
+							<Button
+								variant="outline"
+								size="sm"
+								render={<OsRouterLink to="/chat" search={{}} />}
+							>
 								Open chat
-							</OsRouterLink>
+							</Button>
 						}
 					/>
 				}
@@ -54,18 +59,18 @@ export function TediAgentRuns({ tediId }: { tediId: string }) {
 							<li key={run.workItemId} className="grid gap-1">
 								<div className="flex flex-wrap items-center gap-2">
 									<Badge variant="secondary">{STATE_LABEL[run.state]}</Badge>
-									<OsRouterLink
-										to="/work/items/$workItemId"
-										params={{ workItemId: run.workItemId }}
-										className="underline"
+									<Link
+										variant="record"
+										href={`/work/items/${run.workItemId}`}
+										className="type-tedix-body"
 									>
 										{run.title || "Agent run"}
-									</OsRouterLink>
+									</Link>
 									{conversation ? (
 										<OsRouterLink
 											to="/chat"
 											search={{ conversation }}
-											className="underline"
+											className="text-kumo-subtle no-underline type-tedix-label hover:underline"
 										>
 											Chat
 										</OsRouterLink>

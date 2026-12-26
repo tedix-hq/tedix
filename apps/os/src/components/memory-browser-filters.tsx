@@ -5,7 +5,7 @@ import {
 } from "@/lib/memory-browser";
 import { curiosityStatusText } from "./memory-browser-rows";
 import { Button } from "./kumo/button";
-import { Input } from "./kumo/input";
+import { SearchInput } from "./kumo/search-input";
 import {
 	Select,
 	SelectContent,
@@ -109,7 +109,7 @@ export function MemoryBrowserFilters({
 		<>
 			<div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-5">
 				<div className="col-span-2">
-					<Input
+					<SearchInput
 						aria-label={`Search ${label.toLowerCase()}`}
 						placeholder="Search memories…"
 						value={search.q}

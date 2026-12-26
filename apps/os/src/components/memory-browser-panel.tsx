@@ -134,7 +134,7 @@ export function MemoryBrowserPanel({
 											variant="ghost"
 											multiline
 											aria-label={`Open details: ${line}`}
-											className="w-full min-w-0 justify-start !p-0 text-left"
+											className="w-full min-w-0 justify-start !p-0 text-left font-normal"
 											onClick={() => onSearch({ detail: row.id })}
 										>
 											<span className="min-w-0">

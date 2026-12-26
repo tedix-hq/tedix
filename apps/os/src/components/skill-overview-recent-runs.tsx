@@ -10,6 +10,7 @@ import {
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
 import {
+	Collection,
 	PageSection,
 	SectionHeader,
 	SectionHeading,
@@ -205,14 +206,11 @@ export function SkillRecentRuns({ skillId }: { skillId: string }) {
 					/>
 				}
 			>
-				<ul
-					aria-label="Recent runs"
-					className="m-0 grid list-none divide-y divide-kumo-line border-kumo-line border-y p-0"
-				>
+				<Collection aria-label="Recent runs">
 					{rows.map((run) => (
 						<RecentRunRow key={run.id} run={run} />
 					))}
-				</ul>
+				</Collection>
 			</ListState>
 		</PageSection>
 	);

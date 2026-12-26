@@ -11,6 +11,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { CopyableId } from "@/components/kumo/page-shell";
+import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -51,7 +52,7 @@ function ArtifactSource({
 			<OsRouterLink
 				to="/work/runs/$runId"
 				params={{ runId }}
-				className="underline"
+				className="text-kumo-subtle no-underline type-tedix-label hover:underline"
 			>
 				Open run
 			</OsRouterLink>
@@ -59,7 +60,11 @@ function ArtifactSource({
 	}
 	if (conversation) {
 		return (
-			<OsRouterLink to="/chat" search={{ conversation }} className="underline">
+			<OsRouterLink
+				to="/chat"
+				search={{ conversation }}
+				className="text-kumo-subtle no-underline type-tedix-label hover:underline"
+			>
 				Open chat
 			</OsRouterLink>
 		);
@@ -88,7 +93,7 @@ function ArtifactDetail({
 	);
 	const artifact = query.data?.artifact;
 	return (
-		<div className="grid min-w-0 gap-2 rounded border p-3">
+		<div className="grid min-w-0 gap-2 rounded-lg border border-kumo-hairline p-3">
 			<div className="flex items-center justify-between gap-2">
 				<Text role="body" weight="semibold">
 					{artifact?.name ?? "Artifact"}
@@ -168,9 +173,7 @@ export function TediArtifacts({ tediId }: { tediId: string }) {
 	);
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Artifacts">
-			<Text role="body" weight="semibold">
-				Artifacts
-			</Text>
+			<SectionTitle>Artifacts</SectionTitle>
 			<ListState
 				query={list}
 				label="artifacts"
@@ -180,9 +183,13 @@ export function TediArtifacts({ tediId }: { tediId: string }) {
 						title="No artifacts yet"
 						description="Files and reports this tedi produces are saved here. Ask it for one in a chat."
 						action={
-							<OsRouterLink to="/chat" search={{}} className="underline">
+							<Button
+								variant="outline"
+								size="sm"
+								render={<OsRouterLink to="/chat" search={{}} />}
+							>
 								Open chat
-							</OsRouterLink>
+							</Button>
 						}
 					/>
 				}

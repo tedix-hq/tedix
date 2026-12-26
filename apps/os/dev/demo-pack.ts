@@ -274,6 +274,8 @@ export function applyDemoPack(
 			displayName: tedi.name,
 			slug: tedi.name.toLowerCase().replaceAll(" ", "-"),
 			personality: tedi.personality,
+			// The template's picture is Nova's own "N"; without one, each tedi shows its glyph.
+			avatar: null,
 			timezone: "Europe/Berlin",
 			language: "en",
 			lastActivityAt: stamp(),

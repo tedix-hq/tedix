@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { SectionTitle } from "@/components/kumo/page";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
@@ -44,12 +45,12 @@ export function MemoryMaintenanceTasks() {
 	if (!tasks.data || tasks.data.tasks.length === 0) return null;
 	return (
 		<section aria-label="Running memory maintenance" className="grid gap-3">
-			<Text weight="medium">Memory maintenance in progress</Text>
+			<SectionTitle>Memory maintenance in progress</SectionTitle>
 			<ul className="m-0 grid list-none gap-2 p-0">
 				{tasks.data.tasks.map((task) => (
 					<li
 						key={task.id}
-						className="flex flex-wrap items-center gap-3 border-b border-kumo-line pb-2"
+						className="flex flex-wrap items-center gap-3 border-b border-kumo-hairline pb-2"
 					>
 						<Badge>Graph refresh</Badge>
 						<Text>{STAGE[task.status] ?? task.status}</Text>

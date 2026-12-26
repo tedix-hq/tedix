@@ -42,15 +42,17 @@ export type SkillListHandlers = {
 	restoringId: string | null;
 };
 
-/** One skill on phones: the same name, facts, status and '⋯' menu as the table. */
+/** One skill on phones with the same facts and actions as the table. */
 function SkillCollectionRow({
 	skill,
 	selectRow,
 	handlers,
+	showStatus,
 }: {
 	skill: SkillEntry;
 	selectRow: ReactNode;
 	handlers: SkillListHandlers;
+	showStatus: boolean;
 }) {
 	useOsFormattingPreferences();
 	return (
@@ -66,15 +68,10 @@ function SkillCollectionRow({
 			>
 				<span className="grid min-w-0 flex-1 gap-1">
 					<span className="flex min-w-0 flex-wrap items-center gap-2">
-						<Text
-							as="strong"
-							role="body"
-							weight="medium"
-							className="min-w-0 truncate"
-						>
+						<Text as="span" role="body" className="min-w-0 truncate">
 							{skillCatalogTitle(skill.title, handlers.catalogView)}
 						</Text>
-						<SkillStatusChip skill={skill} />
+						{showStatus && <SkillStatusChip skill={skill} />}
 					</span>
 					<Text
 						as="span"
@@ -126,10 +123,13 @@ export function SkillTable({
 	selectable: boolean;
 	label: string;
 }) {
+	const showStatus =
+		entries.length < 2 ||
+		entries.some((skill) => skill.lifecycleState !== "proven");
 	return (
 		<DataTable
 			data={entries}
-			columns={skillColumns(handlers)}
+			columns={skillColumns(handlers, showStatus)}
 			rowKey={(skill) => skill.id}
 			scrollLabel={label}
 			rowActions={(skill) => (
@@ -161,6 +161,7 @@ export function SkillTable({
 					skill={skill}
 					selectRow={selectRow}
 					handlers={handlers}
+					showStatus={showStatus}
 				/>
 			)}
 			collectionLabel={label}

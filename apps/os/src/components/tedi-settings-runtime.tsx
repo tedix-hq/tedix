@@ -60,6 +60,7 @@ export function TediRuntimeActions({
 			<div className="flex flex-wrap gap-2">
 				<Button
 					size="sm"
+					variant="outline"
 					disabled={!canManage || run.isPending}
 					onClick={() => run.mutate("wake")}
 				>

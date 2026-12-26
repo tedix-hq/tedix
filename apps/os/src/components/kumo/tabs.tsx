@@ -91,7 +91,7 @@ function KumoTabs({
 						TOUCH_TAB,
 						isUnderline
 							? "h-full justify-center rounded-none px-3 py-0 type-tedix-control text-kumo-subtle hover:bg-transparent hover:text-kumo-default aria-selected:text-kumo-default"
-							: "py-0",
+							: "py-0 type-tedix-control",
 						tab.className,
 					),
 				}))}

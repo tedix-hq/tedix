@@ -90,14 +90,14 @@ function MemoryVitals({ health }: { health: MemoryHealth }) {
 		<div className="grid gap-2">
 			<Text
 				id={provenanceId}
-				role="caption"
+				role="label"
 				tone="secondary"
 				className="m-0"
 				data-slot="metric-provenance"
 			>
 				Right now, across the organization
 			</Text>
-			<MetricGrid aria-label="Memory overview" columns={4}>
+			<MetricGrid appearance="bounded" aria-label="Memory overview" columns={4}>
 				{vitals.map((vital) => (
 					<MetricTile
 						key={vital.id}

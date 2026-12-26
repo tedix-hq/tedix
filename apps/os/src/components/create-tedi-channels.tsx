@@ -140,7 +140,7 @@ export function CreateTediChannelFields({
 						/>
 					</div>
 
-					<div className="grid gap-4 md:grid-cols-2">
+					<div className="grid items-start gap-4 md:grid-cols-2">
 						<FormField
 							form={form}
 							name="telegramDmPolicy"

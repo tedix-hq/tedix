@@ -70,7 +70,7 @@ export function SkillMetricsSection({ skillId }: { skillId: string }) {
 			/>
 			{metrics ? (
 				<>
-					<MetricGrid aria-label="Run counts" columns={4}>
+					<MetricGrid appearance="bounded" aria-label="Run counts" columns={4}>
 						<MetricItem label="Runs" value={formatCount(metrics.runs)} />
 						<MetricItem
 							label="Success rate"
@@ -137,7 +137,11 @@ export function SkillRetrievalOutcomes({ skillId }: { skillId: string }) {
 				empty={null}
 			>
 				{counts ? (
-					<MetricGrid aria-label="Retrieval outcomes" columns={3}>
+					<MetricGrid
+						appearance="bounded"
+						aria-label="Retrieval outcomes"
+						columns={3}
+					>
 						<MetricItem
 							label="Succeeded"
 							value={formatCount(counts.succeeded)}

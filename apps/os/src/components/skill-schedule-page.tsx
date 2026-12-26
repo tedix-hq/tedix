@@ -209,8 +209,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 									{schedule.lastRunId ? (
 										<Link
 											href={`/work/runs/${schedule.lastRunId}`}
-											variant="inline"
-											className="flex min-h-11 min-w-11 w-fit items-center"
+											variant="navigation"
 											title={
 												schedule.lastFireAt
 													? absoluteTime(schedule.lastFireAt)

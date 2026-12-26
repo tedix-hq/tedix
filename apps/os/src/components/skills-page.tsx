@@ -196,6 +196,7 @@ export function SkillsPage({
 			tabs={
 				<KumoTabs
 					aria-label="Skills sections"
+					variant="underline"
 					value={section}
 					onValueChange={(section) =>
 						onSearchChange({

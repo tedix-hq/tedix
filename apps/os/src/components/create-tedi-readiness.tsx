@@ -79,15 +79,15 @@ export function CreateTediReadiness({
 	return (
 		<PageSection
 			aria-labelledby="launch-readiness-title"
-			className="grid gap-4 border-kumo-line border-t pt-5 sm:grid-cols-2"
+			className="grid gap-4 border-kumo-hairline border-t pt-6 sm:grid-cols-2"
 		>
 			<div className="sm:col-span-2">
 				<SectionTitle id="launch-readiness-title">
 					Ready to add your tedi?
 				</SectionTitle>
 				<Text role="body" tone="secondary" className="mt-1">
-					Confirm the model, connection, and authority checks before creating
-					this durable worker.
+					Check the model, connection, and channel details before you add this
+					tedi.
 				</Text>
 			</div>
 			<div className="grid gap-3">

@@ -23,6 +23,9 @@ function SelectField<Value, Multiple extends boolean | undefined = false>({
 		<StyledSelect<Value, Multiple>
 			className={cn(
 				"w-full min-w-0 max-sm:min-h-11 coarse:min-h-11",
+				props.size && props.size !== "base" && props.size !== "lg"
+					? "type-tedix-control"
+					: "type-tedix-body",
 				className,
 			)}
 			{...props}

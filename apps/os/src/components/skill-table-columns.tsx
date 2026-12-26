@@ -111,7 +111,17 @@ export function SkillRowActions({
 
 export function skillColumns(
 	handlers: SkillListHandlers,
+	showStatus: boolean,
 ): TableColumn<SkillEntry>[] {
+	const statusColumns: TableColumn<SkillEntry>[] = showStatus
+		? [
+				{
+					header: "Status",
+					width: "8rem",
+					accessor: (skill) => <SkillStatusChip skill={skill} />,
+				},
+			]
+		: [];
 	return [
 		{
 			header: "Name",
@@ -121,9 +131,10 @@ export function skillColumns(
 				return (
 					<span className="grid min-w-0 gap-0.5">
 						<Link
+							variant="record"
 							href={`/skills/${skill.id}`}
 							title={skillDetailLabel(skill)}
-							className="min-w-0 truncate font-medium text-kumo-strong"
+							className="min-w-0 truncate"
 						>
 							{skillCatalogTitle(skill.title, handlers.catalogView)}
 						</Link>
@@ -142,11 +153,7 @@ export function skillColumns(
 				);
 			},
 		},
-		{
-			header: "Status",
-			width: "8rem",
-			accessor: (skill) => <SkillStatusChip skill={skill} />,
-		},
+		...statusColumns,
 		{
 			header: "Details",
 			width: "12rem",

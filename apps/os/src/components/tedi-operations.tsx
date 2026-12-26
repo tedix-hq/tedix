@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { TediOperationsSummary } from "@tedix/api-contract/contracts/tedis";
 import { LoadError } from "@/components/kumo/alert";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { humanize, sentenceCase } from "@/lib/format";
 import { tediOperationsSummaryQueryOptions } from "@/lib/query-options/tedis";
@@ -119,9 +120,7 @@ export function TediOperations({ tediId }: { tediId: string }) {
 
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Recent activity">
-			<Text role="body" weight="semibold">
-				Recent activity
-			</Text>
+			<SectionTitle>Recent activity</SectionTitle>
 			{query.isPending && <ListSkeleton rows={3} rowClassName="h-10" />}
 			{query.isError && (
 				<LoadError

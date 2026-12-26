@@ -92,7 +92,13 @@ function TreeNodes({
 								<File size={14} />
 							)}
 							{node.type === "directory" ? <Folder size={14} /> : null}
-							<span className="min-w-0 truncate">{node.name}</span>
+							<Text
+								as="span"
+								weight={node.path === selected ? "medium" : "normal"}
+								className="min-w-0 truncate"
+							>
+								{node.name}
+							</Text>
 						</Button>
 						{node.type === "directory" && !collapsed ? (
 							<div className="ml-4">

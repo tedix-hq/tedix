@@ -75,6 +75,9 @@ export function CreateTediModelField({
 							field={field}
 							{...meta}
 							disabled={models.length === 0}
+							placeholder={
+								models.length === 0 ? "No models available" : "Choose a model"
+							}
 							items={modelOptions}
 						>
 							{modelOptions.map((model) => (

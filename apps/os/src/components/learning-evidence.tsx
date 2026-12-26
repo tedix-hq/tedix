@@ -1,7 +1,7 @@
 import { GraduationCap } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { GrowthSnapshot } from "@tedix/api-contract/contracts/growth-snapshots";
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import {
@@ -133,7 +133,14 @@ function ExpertiseEmpty() {
 	);
 }
 
-function GrowthSnapshotPanel({ snapshot }: { snapshot: GrowthSnapshot }) {
+function GrowthSnapshotPanel({
+	snapshot,
+	provenanceId,
+}: {
+	snapshot: GrowthSnapshot;
+	/** The dated line under the grid, so every tile need not repeat it. */
+	provenanceId: string;
+}) {
 	useOsFormattingPreferences();
 	return (
 		<MetricGrid
@@ -142,7 +149,12 @@ function GrowthSnapshotPanel({ snapshot }: { snapshot: GrowthSnapshot }) {
 			columns={4}
 		>
 			{growthMetricRows(snapshot).map((row) => (
-				<MetricTile key={row.id} tile={row.tile} data-metric={row.id} />
+				<MetricTile
+					key={row.id}
+					tile={row.tile}
+					sharedProvenanceId={provenanceId}
+					data-metric={row.id}
+				/>
 			))}
 		</MetricGrid>
 	);
@@ -161,6 +173,7 @@ function GrowthSnapshotPanel({ snapshot }: { snapshot: GrowthSnapshot }) {
  */
 export function LearningEvidence({ tediId }: { tediId: string }) {
 	useOsFormattingPreferences();
+	const provenanceId = useId();
 	const expertise = useQuery({
 		...tediExpertiseQueryOptions(tediId),
 		staleTime: 60_000,
@@ -255,8 +268,16 @@ export function LearningEvidence({ tediId }: { tediId: string }) {
 				)}
 				{snapshot.data && (
 					<>
-						<GrowthSnapshotPanel snapshot={snapshot.data} />
-						<Text role="label" tone="secondary" className="m-0">
+						<GrowthSnapshotPanel
+							snapshot={snapshot.data}
+							provenanceId={provenanceId}
+						/>
+						<Text
+							id={provenanceId}
+							role="label"
+							tone="secondary"
+							className="m-0"
+						>
 							Snapshot taken {absoluteDate(snapshot.data.snapshotDate)}. It is a
 							dated photo, not a live read.
 							{drift?.drifted

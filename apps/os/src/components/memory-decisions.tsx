@@ -33,6 +33,9 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 	});
 	const rationaleRefused = isAuthorizationError(rationale.error);
 	const records = rationale.data?.data ?? [];
+	const allSuccessful =
+		records.length > 1 &&
+		records.every((record) => record.outcomeStatus === "success");
 
 	return (
 		<PageSection>
@@ -69,7 +72,7 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 			)}
 			{records.length > 0 && (
 				<>
-					<ul className="m-0 grid list-none gap-1 p-0">
+					<ul className="m-0 grid list-none gap-2 p-0">
 						{records.map((record) => (
 							<Surface
 								render={<li />}
@@ -77,19 +80,21 @@ export function MemoryDecisions({ tediId }: { tediId: string }) {
 								className="grid min-w-0 gap-1 overflow-hidden border-kumo-hairline px-3 py-2.5"
 							>
 								<span className="flex flex-wrap items-center gap-1.5">
-									<Badge
-										variant={
-											record.outcomeStatus === "success"
-												? "success"
-												: record.outcomeStatus === "failure"
-													? "error"
-													: record.outcomeStatus === "pending"
-														? "info"
-														: "warning"
-										}
-									>
-										{sentenceCase(record.outcomeStatus)}
-									</Badge>
+									{allSuccessful ? null : (
+										<Badge
+											variant={
+												record.outcomeStatus === "success"
+													? "success"
+													: record.outcomeStatus === "failure"
+														? "error"
+														: record.outcomeStatus === "pending"
+															? "info"
+															: "warning"
+											}
+										>
+											{sentenceCase(record.outcomeStatus)}
+										</Badge>
+									)}
 									<Text as="span" role="label" tone="secondary">
 										{humanize(record.category)} ·{" "}
 										{formatPercent(record.confidence)} confident

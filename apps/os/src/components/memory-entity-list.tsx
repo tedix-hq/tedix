@@ -11,6 +11,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "@/components/kumo/empty";
+import { SectionTitle } from "@/components/kumo/page";
 import {
 	Select,
 	SelectContent,
@@ -117,7 +118,7 @@ export function MemoryEntityList() {
 	const rows = entities.data?.pages.flatMap((page) => page.entities) ?? [];
 	return (
 		<section aria-label="Governed entities" className="grid gap-3">
-			<Text weight="medium">Entities</Text>
+			<SectionTitle>Entities</SectionTitle>
 			<div className="grid gap-2 sm:flex">
 				<FilterSelect
 					label="Entity type"
@@ -160,7 +161,7 @@ export function MemoryEntityList() {
 						{rows.map((entity) => (
 							<li
 								key={entity.id}
-								className="grid gap-2 border-b border-kumo-line pb-2"
+								className="grid gap-2 border-b border-kumo-hairline pb-2"
 							>
 								<div className="flex flex-wrap items-center gap-2">
 									<Text className="wrap-anywhere">{entity.displayName}</Text>

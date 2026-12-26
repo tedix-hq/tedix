@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { SectionTitle } from "@/components/kumo/page";
 import {
 	Table,
 	TableBody,
@@ -104,10 +105,8 @@ export function MemoryProducerQuality() {
 	const roster = useQuery({ ...tediNamesQueryOptions(), staleTime: 60_000 });
 	const tedi = roster.data?.data.find((tedi) => tedi.status === "active");
 	return (
-		<section className="grid gap-2">
-			<Text as="h2" weight="medium" className="m-0">
-				What writes into memory
-			</Text>
+		<section className="grid gap-3">
+			<SectionTitle>What writes into memory</SectionTitle>
 			{roster.isPending && (
 				<div role="status" aria-label="Loading tedi list">
 					<ListSkeleton rows={3} />

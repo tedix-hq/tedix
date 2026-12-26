@@ -40,8 +40,8 @@ export function CoreMemoryNotes({
 	if (!canEdit && notes.length === 0) return null;
 
 	return (
-		<div className="grid gap-1">
-			<Text as="h3" role="label" tone="strong" className="m-0">
+		<div className="mt-3 grid gap-2">
+			<Text as="h3" role="body" tone="strong" weight="medium" className="m-0">
 				Notes
 			</Text>
 			{canEdit && (
@@ -53,7 +53,7 @@ export function CoreMemoryNotes({
 				/>
 			)}
 			{notes.length > 0 && (
-				<ul className="m-0 grid list-none gap-1 p-0">
+				<ul className="m-0 grid list-none gap-2 p-0">
 					{notes.map((note) => (
 						<NoteRow
 							key={note.name}
@@ -148,7 +148,7 @@ function AddNote({
 					name="description"
 					maxLength={TEDI_MEMORY_NOTE_DESCRIPTION_LIMIT}
 				/>
-				<label className="grid gap-1">
+				<label className="grid gap-1 type-tedix-body">
 					Note text
 					<Textarea
 						name="content"

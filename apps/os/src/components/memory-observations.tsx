@@ -22,7 +22,7 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 	if (!parsed.success) return null;
 	const meta = parsed.data;
 	return (
-		<article className="space-y-2 border-b border-kumo-line pb-4">
+		<article className="space-y-2 border-b border-kumo-hairline pb-4">
 			<div className="flex flex-wrap items-center gap-2">
 				<Badge>
 					{meta.kind === "standing_summary"

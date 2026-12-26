@@ -113,12 +113,12 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 					/>
 				) : null}
 				{workspaces.isSuccess && !workspaces.data.items.length ? (
-					<p className="text-kumo-subtle">
+					<p className="m-0 text-kumo-subtle type-tedix-body">
 						No active Workspaces are available. Console access needs at least
 						one Workspace when enabled.
 					</p>
 				) : null}
-				<div className="space-y-2 [&_label]:min-h-11! [&_label]:min-w-0 [&_label]:break-words">
+				<div className="grid justify-items-start gap-1 [&_label]:min-h-11! [&_label]:min-w-0 [&_label]:break-words">
 					{workspaces.data?.items.map((workspace) => (
 						<Checkbox
 							key={workspace.id}

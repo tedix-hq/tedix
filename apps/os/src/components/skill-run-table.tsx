@@ -158,18 +158,14 @@ export function SkillRunTable({
 									</div>
 								) : null}
 								<SensitiveDataLock runId={run.id} canClear={canClearLock} />
-								{stuck && canCancel ? (
-									<div className="mt-1">
+								<div className="mt-1.5 flex flex-wrap gap-2 empty:hidden max-md:justify-end">
+									{stuck && canCancel ? (
 										<CancelStuckRun runId={run.id} />
-									</div>
-								) : null}
-								{canCancel && canDeleteSkillRunData(run) ? (
-									<div className="mt-1">
+									) : null}
+									{canCancel && canDeleteSkillRunData(run) ? (
 										<DeleteRunData run={run} />
-									</div>
-								) : null}
-								{onRunAgain ? (
-									<div className="mt-1">
+									) : null}
+									{onRunAgain ? (
 										<Button
 											variant="secondary"
 											size="sm"
@@ -177,8 +173,8 @@ export function SkillRunTable({
 										>
 											Run again
 										</Button>
-									</div>
-								) : null}
+									) : null}
+								</div>
 							</TableCell>
 						</TableRow>
 					);

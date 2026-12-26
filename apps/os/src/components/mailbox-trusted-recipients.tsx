@@ -161,7 +161,7 @@ export function TrustedRecipientsCard({ tediId }: { tediId: string }) {
 						add.mutate({ tediId, address });
 					}}
 				>
-					<div className="min-w-0 flex-1 space-y-1">
+					<div className="grid min-w-0 flex-1 gap-1.5">
 						<Label htmlFor="mailbox-trusted-recipient">Email address</Label>
 						<Input
 							id="mailbox-trusted-recipient"
@@ -186,7 +186,7 @@ export function TrustedRecipientsCard({ tediId }: { tediId: string }) {
 					<Button
 						type="submit"
 						variant="secondary"
-						className="mt-6"
+						className="mt-[calc(1lh+0.375rem)] type-tedix-body"
 						disabled={add.isPending || value.trim() === ""}
 					>
 						Trust address

@@ -186,7 +186,7 @@ export function TediDetailPage() {
 								to="/team/$tediId/learning"
 								params={{ tediId }}
 								hash="harness-history"
-								className="text-kumo-link underline"
+								className="no-underline hover:underline"
 							>
 								Harness version {activeVersion.version}
 							</Link>
@@ -278,7 +278,7 @@ function TediWiringView({
 						key={section.id}
 						className="grid min-w-0 content-start gap-1 [overflow-wrap:anywhere]"
 					>
-						<Text role="body" weight="semibold">
+						<Text role="body" weight="medium">
 							{section.title}
 						</Text>
 						<ul className="grid gap-0.5">
@@ -331,10 +331,13 @@ export function TediOverview({
 			<TediSessions tediId={tediId} />
 			<TediArtifacts tediId={tediId} />
 			<TediCodeExecutions />
-			<MachineToolCallHistoryPanel
-				search={machineCalls}
-				onSearchChange={onMachineCallsChange}
-			/>
+			<PageSection>
+				<SectionTitle>Computer tool calls</SectionTitle>
+				<MachineToolCallHistoryPanel
+					search={machineCalls}
+					onSearchChange={onMachineCallsChange}
+				/>
+			</PageSection>
 			<MachineGrantsPanel tediId={tediId} />
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>

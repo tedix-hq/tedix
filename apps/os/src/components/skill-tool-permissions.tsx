@@ -8,6 +8,7 @@ import {
 	SectionDescription,
 } from "@/components/kumo/page";
 import { KumoSelect } from "@/components/kumo/select";
+import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
@@ -45,7 +46,9 @@ export function SkillToolPermissions({ skill }: { skill: SkillEntry }) {
 				permission ends it sooner.
 			</SectionDescription>
 			{skill.tediId ? (
-				<p>Tedi: {names[skill.tediId] ?? skill.tediId}</p>
+				<Text role="body" className="m-0">
+					Tedi: {names[skill.tediId] ?? skill.tediId}
+				</Text>
 			) : (
 				<KumoSelect<string>
 					label="Tedi"
@@ -139,11 +142,19 @@ function PermissionRows({
 	});
 	const query = manage ? reviews : summary;
 	const tools = manage ? reviews.data?.tools : summary.data?.toolStatuses;
-	if (query.isPending) return <p role="status">Checking permissions…</p>;
+	if (query.isPending)
+		return (
+			<p role="status" className="m-0 text-kumo-subtle type-tedix-body">
+				Checking permissions…
+			</p>
+		);
 	if (query.isError || !tools)
 		return (
-			<p role="alert">
-				Could not read these permissions.{" "}
+			<div
+				role="alert"
+				className="flex flex-wrap items-center gap-x-3 gap-y-2 type-tedix-body"
+			>
+				Could not read these permissions.
 				<Button
 					variant="outline"
 					size="sm"
@@ -151,13 +162,17 @@ function PermissionRows({
 				>
 					Try again
 				</Button>
-			</p>
+			</div>
 		);
 	if (!tools.length)
-		return <p>No destructive tools found for this revision.</p>;
+		return (
+			<Text role="body" tone="secondary" className="m-0">
+				No destructive tools found for this revision.
+			</Text>
+		);
 	return (
 		<>
-			<ul className="grid gap-3">
+			<ul className="m-0 grid list-none gap-3 p-0 type-tedix-body">
 				{tools.map((tool) => {
 					const review =
 						manage && "mountDigest" in tool ? (tool as Review) : null;
@@ -206,7 +221,11 @@ function PermissionRows({
 					);
 				})}
 			</ul>
-			{change.isError && <p role="alert">{change.error.message}</p>}
+			{change.isError && (
+				<p role="alert" className="m-0 text-kumo-danger type-tedix-body">
+					{change.error.message}
+				</p>
+			)}
 		</>
 	);
 }

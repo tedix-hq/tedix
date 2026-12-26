@@ -50,7 +50,7 @@ export function MachineGrantsPanel({
 	return (
 		<Surface className="grid gap-0 overflow-hidden">
 			<div className="grid gap-0.5 border-b border-kumo-hairline px-4 py-3">
-				<Text as="h3" role="section">
+				<Text as="h3" role="section" tone="strong" weight="semibold">
 					Machine grants
 				</Text>
 				<Text as="span" role="label" tone="secondary">

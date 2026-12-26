@@ -7,6 +7,7 @@ import { Input } from "@/components/kumo/input";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
@@ -142,9 +143,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Sessions">
-			<Text role="body" weight="semibold">
-				Sessions
-			</Text>
+			<SectionTitle>Sessions</SectionTitle>
 			<ListState
 				query={list}
 				label="sessions"
@@ -154,9 +153,13 @@ export function TediSessions({ tediId }: { tediId: string }) {
 						title="No sessions yet"
 						description="A session starts when someone chats with this tedi. Open a chat to start one."
 						action={
-							<OsRouterLink to="/chat" search={{}} className="underline">
+							<Button
+								variant="outline"
+								size="sm"
+								render={<OsRouterLink to="/chat" search={{}} />}
+							>
 								Open chat
-							</OsRouterLink>
+							</Button>
 						}
 					/>
 				}

@@ -94,7 +94,7 @@ export function SkillTypicalRun({ skill }: { skill: SkillEntry }) {
 					far; at least 3 are needed).
 				</Text>
 			) : (
-				<MetricGrid aria-label="Typical run" columns={3}>
+				<MetricGrid appearance="bounded" aria-label="Typical run" columns={3}>
 					<MetricItem
 						label="Typical time"
 						value={formatDurationMs(data.durationMs.median) ?? "—"}

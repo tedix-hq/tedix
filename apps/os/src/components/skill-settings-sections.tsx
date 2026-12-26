@@ -30,7 +30,7 @@ export function SkillOwnerSection({ skill }: { skill: SkillEntry }) {
 		>
 			{skill.tediId ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-					<Text as="strong" role="body" className="wrap-anywhere">
+					<Text as="span" role="body" className="wrap-anywhere">
 						{owner ?? "A tedi"}
 					</Text>
 					<Button
@@ -105,18 +105,20 @@ export function SkillUsedBySection({
 									className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
 								>
 									<span className="grid min-w-0 gap-0.5">
-										<Text role="body" className="wrap-anywhere">
-											{user.label}
-										</Text>
+										<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+											<Text as="span" role="body" className="wrap-anywhere">
+												{user.label}
+											</Text>
+											{user.blocksArchive ? (
+												<Badge variant="warning">Stops if archived</Badge>
+											) : null}
+										</span>
 										{cadence ? (
 											<Text as="span" role="label" tone="secondary">
 												{cadence}
 											</Text>
 										) : null}
 									</span>
-									{user.blocksArchive ? (
-										<Badge variant="warning">Stops if archived</Badge>
-									) : null}
 								</li>
 							);
 						})}

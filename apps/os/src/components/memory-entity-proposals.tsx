@@ -6,6 +6,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { SectionTitle } from "@/components/kumo/page";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
@@ -72,7 +73,7 @@ function ProposalCard({
 		);
 	const blocked = note.trim() === "" || review.isPending;
 	return (
-		<li className="grid gap-2 border-b border-kumo-line pb-4">
+		<li className="grid gap-2 border-b border-kumo-hairline pb-4">
 			<div className="flex flex-wrap items-center gap-2">
 				<Badge>{decision.operation.replaceAll("_", " ")}</Badge>
 				<Text role="caption">
@@ -156,7 +157,7 @@ export function MemoryEntityProposals() {
 		);
 	return (
 		<section aria-label="Entity resolution proposals" className="grid gap-3">
-			<Text weight="medium">Entity proposals waiting for review</Text>
+			<SectionTitle>Entity proposals waiting for review</SectionTitle>
 			{proposals.data.proposals.length === 0 ? (
 				<Text tone="secondary">No proposals are waiting for review.</Text>
 			) : (

@@ -65,20 +65,15 @@ export function TediPermissionList({
 		);
 	}
 	return (
-		<ul className="m-0 grid list-none gap-2 p-0">
+		<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
 			{permissions.map((permission) => (
 				<li
 					key={permission.activity.id}
-					className="flex min-w-0 items-start gap-3"
+					className="flex min-w-0 items-start gap-3 py-3"
 				>
 					<span className="grid min-w-0 flex-1 gap-0.5">
 						<span className="flex min-w-0 flex-wrap items-center gap-1.5">
-							<Text
-								as="span"
-								role="label"
-								weight="medium"
-								className="min-w-0 break-words text-kumo-default"
-							>
+							<Text as="span" role="body" className="min-w-0 break-words">
 								{permission.activity.name}
 							</Text>
 							<Badge
@@ -180,7 +175,7 @@ export function TediPermissionToggles({
 					retrying={permissions.isFetching}
 				/>
 			) : (
-				<Surface className="px-4 py-3">
+				<Surface className="px-4">
 					<TediPermissionList
 						permissions={permissions.data.permissions}
 						tediName={tediName}

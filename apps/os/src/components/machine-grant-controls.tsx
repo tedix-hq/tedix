@@ -266,11 +266,7 @@ export function NewGrantForm({
 						);
 					})}
 					<Input
-						label={
-							profile.requiresFolder
-								? "Approved folder name"
-								: "Approved folder name (optional)"
-						}
+						label="Approved folder name"
 						value={folder}
 						onChange={(event) => setFolder(event.target.value)}
 						required={profile.requiresFolder}

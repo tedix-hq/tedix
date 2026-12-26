@@ -285,7 +285,7 @@ export function CreateTediPage({
 					disabled={!canLaunch || createMutation.isPending}
 					title={!canCreateTedis ? TEDIS_CREATE_DENIED_REASON : undefined}
 				>
-					<RocketLaunch aria-hidden className="mr-2 h-4 w-4" />
+					<RocketLaunch aria-hidden size={14} />
 					{createMutation.isPending ? "Adding…" : "Add a tedi"}
 				</Button>
 			}
@@ -313,7 +313,7 @@ export function CreateTediPage({
 					<SectionTitle id="tedi-settings-title">Tedi settings</SectionTitle>
 					<CreateTediNameFields form={form} />
 
-					<div className="grid gap-4 md:grid-cols-2">
+					<div className="grid items-start gap-4 md:grid-cols-2">
 						<CreateTediModelField form={form} {...models} />
 						<CreateTediChannelSelect
 							form={form}
