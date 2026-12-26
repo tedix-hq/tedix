@@ -61,7 +61,7 @@ async function countSavedAnswers(
 	env: CloudflareEnv,
 	db: DbClient,
 	deadline: number,
-	/** The clean-up is over: counts go on until one finds nothing to take out. */
+	/** Nothing is left to clean: counts go on until one finds nothing either. */
 	cleaned: boolean,
 ): Promise<void> {
 	const saved = await getPlatformCronCheckpoint(db, CENSUS_CHECKPOINT);
@@ -72,6 +72,8 @@ async function countSavedAnswers(
 		if (!cleaned || (state.closing && !hasCleaned(state))) return;
 		state = firstCensusState(new Date(), true);
 	}
+	// The check found something, so rows change again under this count.
+	if (!cleaned) state.closing = false;
 	const context = createContext(
 		new Request("https://api.internal/billing-answer-census"),
 		env,
@@ -94,11 +96,12 @@ export async function withholdSavedBillingFigures(
 		getPlatformCronCheckpoint(db, ANSWERS_CHECKPOINT),
 		getPlatformCronCheckpoint(db, WITHHOLDING_CHECKPOINT),
 	]);
+	// Its check only reads, so the count need not wait for that.
+	const phase = state && parseWithholdingState(state).phase;
 	const cleaned =
 		answersState !== null &&
 		parseAnswersState(answersState).phase === "finished" &&
-		state !== null &&
-		parseWithholdingState(state).phase === "finished";
+		(phase === "check" || phase === "finished");
 	const [totals] = await Promise.all([
 		withholdFigures(env, db, deadline),
 		countSavedAnswers(env, db, deadline, cleaned),
@@ -126,10 +129,11 @@ async function withholdFigures(
 		for (const [name, count] of Object.entries(step.counts))
 			if (count) totals[name] = (totals[name] ?? 0) + count;
 		if (state.phase === "retry") break;
-		// Leave the stores at least as much time for everyone else. The files of
-		// skill runs are nearly all object storage, which nobody waits for.
+		// Leave the stores at least as much time for everyone else. Files are
+		// nearly all object storage, which nobody waits for.
 		const { phase } = state.phase === "check" ? state.at : state;
-		if (phase !== "skillFiles") await scheduler.wait(Date.now() - startedAt);
+		if (phase !== "skillFiles" && phase !== "files")
+			await scheduler.wait(Date.now() - startedAt);
 	}
 	return totals;
 }
