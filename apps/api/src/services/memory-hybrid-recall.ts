@@ -13,6 +13,7 @@ import type {
 } from "@tedix/db/queries/memory-graph/recall-types";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
+import { withoutNearCopies } from "./memory-near-copies";
 import {
 	admitRetrievalCall,
 	recordRetrievalUsage,
@@ -259,5 +260,6 @@ export async function recallMemoryFacts(
 			}
 		}
 	}
-	return ranked.slice(0, topK);
+	// Hydration has already dropped what the asker may not read.
+	return withoutNearCopies(ranked, (item) => item.fact.content, topK);
 }

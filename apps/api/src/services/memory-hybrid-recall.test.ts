@@ -272,3 +272,40 @@ describe("memory rerank admission", () => {
 		}
 	});
 });
+
+it("shows rewordings as one result, judged only on what the asker may read", async () => {
+	const rule =
+		"For a red Ship, inspect the failed step and logs before retrying the deployment";
+	const texts: Record<string, string> = {
+		hidden: rule,
+		first: rule,
+		again:
+			"Inspect logs and the failed step of a red Ship before any deployment retry",
+		other:
+			"Operational plans and private runbooks live in the private ops repository",
+		report: `${rule}, record 11111111-1111-4111-8111-111111111111`,
+		another: `${rule}, record 22222222-2222-4222-8222-222222222222`,
+		short: "Deploys need approval",
+		negated: "Deploys need review",
+	};
+	mocks.lexical.mockResolvedValue(
+		Object.keys(texts).map((factId, index) => ({ factId, score: 9 - index })),
+	);
+	// Hydration drops "hidden", another tedi's private copy of the same rule.
+	mocks.hydrate.mockResolvedValue(
+		Object.entries(texts)
+			.filter(([id]) => id !== "hidden")
+			.map(([id, content]) => ({ ...fact(id), content })),
+	);
+	const ids = async (topK: number) =>
+		(await recallMemoryFacts(db, { ...scope, topK })).map((row) => row.factId);
+	expect(await ids(2)).toEqual(["first", "other"]);
+	// Short texts and reports naming different records stay apart.
+	mocks.hydrate.mockResolvedValue(
+		["report", "another", "short", "negated"].map((id) => ({
+			...fact(id),
+			content: texts[id]!,
+		})),
+	);
+	expect(await ids(10)).toEqual(["report", "another", "short", "negated"]);
+});
