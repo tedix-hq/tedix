@@ -55,7 +55,16 @@ export function WorkspaceShareDialog(props: {
 
 	return (
 		<TooltipProvider>
-			<Dialog open={props.open} onOpenChange={props.onOpenChange}>
+			<Dialog
+				open={props.open}
+				onOpenChange={props.onOpenChange}
+				onOpenChangeComplete={(open) => {
+					if (!open)
+						setScope(
+							props.initialScope === "item" && item ? "item" : "workspace",
+						);
+				}}
+			>
 				<DialogContent data-share-dialog finalFocus={props.opener}>
 					<DialogHeader>
 						<DialogTitle>

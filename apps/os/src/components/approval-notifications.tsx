@@ -1,6 +1,6 @@
 import { ShieldCheck } from "@phosphor-icons/react";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
 import { useUnreadTotal } from "@/lib/workspace-unread";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
@@ -20,50 +20,64 @@ import { WORK_COUNT_DEFINITIONS } from "@/lib/work-counts";
 export function ApprovalNotifications({
 	conversationId = null,
 	workspaceId = null,
+	overflow,
 }: {
 	conversationId?: string | null;
 	workspaceId?: string | null;
+	overflow?: {
+		anchor: RefObject<HTMLButtonElement | null>;
+		open: boolean;
+		onOpenChange: (open: boolean) => void;
+	};
 }) {
 	const [open, setOpen] = useState(false);
 	const needsYou = useNeedsYou();
 	const count = needsYou.ready ? needsYou.count : 0;
-	const [tab, setTab] = useState<ActivityTab>("review");
+	const [tab, setTab] = useState<ActivityTab>();
 	const unread = useUnreadTotal();
 	// Nothing to decide but something new: open on what is new.
 	const openPanel = (next: boolean) => {
 		if (next && count === 0 && unread > 0) setTab("unread");
-		setOpen(next);
+		if (overflow) overflow.onOpenChange(next);
+		else setOpen(next);
 	};
 
 	return (
-		<PopoverRoot open={open} onOpenChange={openPanel}>
-			<WithTooltip
-				label={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
-			>
-				<PopoverTrigger
-					render={
-						<Button
-							aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} need you${unread > 0 ? `, ${unread} unread notices` : ""}`}
-							className="relative"
-							size="icon-sm"
-							variant={count > 0 ? "secondary" : "ghost"}
-						>
-							<ShieldCheck size={16} weight={count > 0 ? "bold" : "regular"} />
-							{count > 0 ? (
-								<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
-									{needsYouLabel(count, needsYou.more)}
-								</Badge>
-							) : unread > 0 ? (
-								// Notices ask nothing of the person: a quiet dot, never a count.
-								<span className="absolute -right-0.5 -top-0.5">
-									<UnreadDot label="Unread notices" />
-								</span>
-							) : null}
-						</Button>
-					}
-				/>
-			</WithTooltip>
+		<PopoverRoot open={overflow?.open ?? open} onOpenChange={openPanel}>
+			{!overflow && (
+				<WithTooltip
+					label={`Activity and approvals. ${WORK_COUNT_DEFINITIONS.approvals}`}
+				>
+					<PopoverTrigger
+						render={
+							<Button
+								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} need you${unread > 0 ? `, ${unread} unread notices` : ""}`}
+								className="relative"
+								size="icon-sm"
+								variant={count > 0 ? "secondary" : "ghost"}
+							>
+								<ShieldCheck
+									size={16}
+									weight={count > 0 ? "bold" : "regular"}
+								/>
+								{count > 0 ? (
+									<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
+										{needsYouLabel(count, needsYou.more)}
+									</Badge>
+								) : unread > 0 ? (
+									// Notices ask nothing of the person: a quiet dot, never a count.
+									<span className="absolute -right-0.5 -top-0.5">
+										<UnreadDot label="Unread notices" />
+									</span>
+								) : null}
+							</Button>
+						}
+					/>
+				</WithTooltip>
+			)}
 			<PopoverContent
+				anchor={overflow?.anchor}
+				finalFocus={overflow?.anchor}
 				align="end"
 				className="flex w-[min(28rem,calc(100vw-2rem))] max-h-[min(40rem,var(--available-height))] flex-col gap-0 overflow-hidden p-0"
 				data-approvals-popover=""
@@ -81,9 +95,9 @@ export function ApprovalNotifications({
 							</PopoverDescription>
 						</>
 					)}
-					onClose={() => setOpen(false)}
+					onClose={() => openPanel(false)}
 					onTabChange={setTab}
-					tab={tab}
+					tab={tab ?? (count === 0 && unread > 0 ? "unread" : "review")}
 					workspaceId={workspaceId}
 				/>
 			</PopoverContent>

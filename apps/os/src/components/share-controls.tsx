@@ -14,7 +14,7 @@ import {
 import { Toolbar } from "@/components/kumo/toolbar";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { ShareNetwork } from "@phosphor-icons/react";
-import { useState } from "react";
+import { type Ref, useState } from "react";
 
 type ShareControlsProps = ShareLinksPanelProps & {
 	resourceName?: string;
@@ -28,6 +28,7 @@ type ShareControlsProps = ShareLinksPanelProps & {
  * sheets, slides, apps and workspaces. Compact is the icon alone.
  */
 export function ShareButton(props: {
+	buttonRef?: Ref<HTMLButtonElement>;
 	compact?: boolean;
 	/** Render as a Toolbar.Button so roving tabindex controls focus. */
 	inToolbar?: boolean;
@@ -42,6 +43,7 @@ export function ShareButton(props: {
 	if (props.inToolbar) {
 		return props.compact ? (
 			<Toolbar.Button
+				ref={props.buttonRef}
 				type="button"
 				icon={<ShareNetwork size={16} />}
 				aria-label={label}
@@ -53,6 +55,7 @@ export function ShareButton(props: {
 			/>
 		) : (
 			<Toolbar.Button
+				ref={props.buttonRef}
 				type="button"
 				aria-haspopup="dialog"
 				aria-expanded={props.expanded}
@@ -67,6 +70,7 @@ export function ShareButton(props: {
 	return props.compact ? (
 		<WithTooltip label={props.title ?? label}>
 			<Button
+				ref={props.buttonRef}
 				type="button"
 				tabIndex={0}
 				variant="ghost"
@@ -83,6 +87,7 @@ export function ShareButton(props: {
 		</WithTooltip>
 	) : (
 		<Button
+			ref={props.buttonRef}
 			type="button"
 			tabIndex={0}
 			variant="secondary"

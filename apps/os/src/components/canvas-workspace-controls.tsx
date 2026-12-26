@@ -9,7 +9,7 @@ import {
 	Plus,
 } from "@phosphor-icons/react";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -40,6 +40,8 @@ export function CanvasWorkspaceControls({
 	workspace,
 	showCreate = true,
 	compactActions = false,
+	phone = false,
+	menuTriggerRef,
 	openItem,
 	menuItems,
 	onSelected,
@@ -48,6 +50,8 @@ export function CanvasWorkspaceControls({
 	workspace?: OsWorkspace;
 	showCreate?: boolean;
 	compactActions?: boolean;
+	phone?: boolean;
+	menuTriggerRef?: Ref<HTMLButtonElement>;
 	/** The open app or file; Share also offers a link to it alone. */
 	openItem?: WorkspaceShareItem;
 	/** The host's own entries, listed first in the workspace menu. */
@@ -59,6 +63,7 @@ export function CanvasWorkspaceControls({
 	const [editOpen, setEditOpen] = useState(false);
 	const [archiveOpen, setArchiveOpen] = useState(false);
 	const [shareOpen, setShareOpen] = useState(false);
+	const shareTrigger = useRef<HTMLButtonElement>(null);
 	const [blueprintOpen, setBlueprintOpen] = useState(false);
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const blueprintUpdate = useBlueprintUpdate(workspace);
@@ -69,7 +74,7 @@ export function CanvasWorkspaceControls({
 
 	const workspaceToolbar = workspace ? (
 		<Toolbar aria-label="Workspace controls" size="sm">
-			{blueprintUpdate ? (
+			{blueprintUpdate && !phone ? (
 				<BlueprintUpdateButton
 					compact={compactActions}
 					inToolbar
@@ -79,9 +84,10 @@ export function CanvasWorkspaceControls({
 				/>
 			) : null}
 			<ShareButton
+				buttonRef={shareTrigger}
 				compact={compactActions}
 				inToolbar
-				title="Share workspace"
+				title={openItem ? "Share" : "Share workspace"}
 				expanded={shareOpen}
 				onClick={() => setShareOpen(true)}
 			/>
@@ -120,6 +126,7 @@ export function CanvasWorkspaceControls({
 				<DropdownMenuTrigger
 					render={
 						<Toolbar.Button
+							ref={menuTriggerRef}
 							aria-label="Workspace actions"
 							icon={<DotsThree size={16} weight="bold" />}
 						/>
@@ -223,16 +230,15 @@ export function CanvasWorkspaceControls({
 							onChoose={mute.mute}
 						/>
 					) : null}
-					{shareOpen ? (
-						<WorkspaceShareDialog
-							workspaceId={workspace.id}
-							workspaceName={workspace.name}
-							visibility={workspace.visibility}
-							item={openItem}
-							open
-							onOpenChange={setShareOpen}
-						/>
-					) : null}
+					<WorkspaceShareDialog
+						workspaceId={workspace.id}
+						workspaceName={workspace.name}
+						visibility={workspace.visibility}
+						item={openItem}
+						open={shareOpen}
+						opener={shareTrigger}
+						onOpenChange={setShareOpen}
+					/>
 					<WorkspaceFormDialog
 						mode="edit"
 						open={editOpen}

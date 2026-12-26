@@ -1,3 +1,4 @@
+import { type RefObject, useState } from "react";
 import type { CollabParticipant } from "@/collab/presence";
 import { Avatar, AvatarFallback } from "@/components/kumo/avatar";
 import { Badge } from "@/components/kumo/badge";
@@ -128,15 +129,22 @@ export function CanvasPresence({
 	participants,
 	openItem,
 	onOpenDoc,
+	overflow,
 }: {
 	participants: CollabParticipant[];
 	openItem?: CanvasPresenceOpenItem | null;
 	/** Opens the file a row's person is in; rows without one stay inert text. */
 	onOpenDoc?: (doc: CanvasDocSelection) => void;
+	overflow?: {
+		anchor: RefObject<HTMLButtonElement | null>;
+		open: boolean;
+		onOpenChange: (open: boolean) => void;
+	};
 }) {
+	const [open, setOpen] = useState(false);
 	if (participants.length === 0) return null;
 	const visible = participants.slice(0, MAX_VISIBLE);
-	const overflow = participants.length - visible.length;
+	const extraParticipants = participants.length - visible.length;
 	const collaborators = participants.filter(
 		(participant) => !participant.isSelf,
 	).length;
@@ -145,45 +153,52 @@ export function CanvasPresence({
 		: OTHER_TAB_LABEL;
 
 	return (
-		<Popover>
-			<Popover.Trigger
-				render={
-					<Button
-						className="canvas-presence-trigger !w-auto !px-1"
-						aria-label={`${label}. Open collaborator details.`}
-						size="icon-sm"
-						variant="ghost"
-					>
-						<span className="canvas-presence-stack">
-							{visible.map((participant) => (
-								<span
-									key={participant.key}
-									className="canvas-presence-pop"
-									title={
-										participant.isSelf
-											? OTHER_TAB_LABEL
-											: `${participant.displayName} · ${sentenceCase(participant.kind)}`
-									}
-								>
-									{avatar(participant, "small")}
-								</span>
-							))}
-							{overflow > 0 && (
-								<Avatar
-									size="sm"
-									className="size-(--tedix-topbar-avatar-size) flex-none ring-0"
-								>
-									<AvatarFallback className="font-semibold text-kumo-default type-tedix-caption">
-										+{overflow}
-									</AvatarFallback>
-								</Avatar>
-							)}
-							<span className="canvas-presence-online" aria-hidden="true" />
-						</span>
-					</Button>
-				}
-			/>
+		<Popover
+			open={overflow?.open ?? open}
+			onOpenChange={overflow?.onOpenChange ?? setOpen}
+		>
+			{!overflow && (
+				<Popover.Trigger
+					render={
+						<Button
+							className="canvas-presence-trigger !w-auto !px-1"
+							aria-label={`${label}. Open collaborator details.`}
+							size="icon-sm"
+							variant="ghost"
+						>
+							<span className="canvas-presence-stack">
+								{visible.map((participant) => (
+									<span
+										key={participant.key}
+										className="canvas-presence-pop"
+										title={
+											participant.isSelf
+												? OTHER_TAB_LABEL
+												: `${participant.displayName} · ${sentenceCase(participant.kind)}`
+										}
+									>
+										{avatar(participant, "small")}
+									</span>
+								))}
+								{extraParticipants > 0 && (
+									<Avatar
+										size="sm"
+										className="size-(--tedix-topbar-avatar-size) flex-none ring-0"
+									>
+										<AvatarFallback className="font-semibold text-kumo-default type-tedix-caption">
+											+{extraParticipants}
+										</AvatarFallback>
+									</Avatar>
+								)}
+								<span className="canvas-presence-online" aria-hidden="true" />
+							</span>
+						</Button>
+					}
+				/>
+			)}
 			<PopoverContent
+				anchor={overflow?.anchor}
+				finalFocus={overflow?.anchor}
 				align="end"
 				sideOffset={6}
 				/* The adapter layers the positioner above the editor toolbar. Keep

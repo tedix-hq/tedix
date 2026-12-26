@@ -4,15 +4,23 @@ import {
 	ChatCircle,
 	FolderOpen,
 	ListChecks,
+	MagnifyingGlass,
+	ShieldCheck,
+	Users,
 	Plugs,
 } from "@phosphor-icons/react";
+import { Link } from "@tanstack/react-router";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { CanvasPresence } from "@/components/canvas-presence";
 import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
 import { CanvasWorkspaceControls } from "@/components/canvas-workspace-controls";
 import { ApprovalNotifications } from "@/components/approval-notifications";
 import { ShellPageChrome } from "@/components/kumo/page-shell";
-import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+} from "@/components/kumo/dropdown-menu";
+import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import { useOutputArchiveAction } from "@/components/output-file-actions";
 import {
 	WorkspaceItemRenameInput,
@@ -27,6 +35,7 @@ import {
 import {
 	useEffect,
 	useRef,
+	useState,
 	type SetStateAction,
 	type Dispatch,
 	type ReactNode,
@@ -142,6 +151,7 @@ function WorkspaceBreadcrumbTitle({
 }
 
 export function CanvasHeader({
+	phone,
 	chatCollapsed,
 	toggleChatCollapsed,
 	outputsPanelExpanded,
@@ -166,6 +176,7 @@ export function CanvasHeader({
 	selectedShareItem,
 	workspaceMenuItems,
 }: {
+	phone: boolean;
 	chatCollapsed: boolean;
 	toggleChatCollapsed: () => void;
 	outputsPanelExpanded: boolean;
@@ -194,6 +205,14 @@ export function CanvasHeader({
 	>["selectedShareItem"];
 	workspaceMenuItems: ReactNode;
 }) {
+	const menuTrigger = useRef<HTMLButtonElement>(null);
+	const [openPanel, setOpenPanel] = useState<"activity" | "people" | null>(
+		null,
+	);
+	const openSearch = useOpenCommandPalette();
+	const compact = phone && Boolean(selectedWorkspace);
+	const workspaceHref =
+		selectedWorkspace && `/workspace/${selectedWorkspace.id}`;
 	const itemTitle =
 		workspaceId && breadcrumbItem && breadcrumbItemKey ? (
 			<WorkspaceBreadcrumbTitle
@@ -206,21 +225,24 @@ export function CanvasHeader({
 				}
 			/>
 		) : undefined;
+	const workspaceCrumb = {
+		label: selectedWorkspace?.name ?? "Workspace",
+		href: breadcrumbTitle ? workspaceHref : undefined,
+	};
+	const itemCrumb = breadcrumbTitle
+		? { label: breadcrumbTitle, content: itemTitle }
+		: undefined;
 	const chrome = (
 		<ShellPageChrome
-			breadcrumbs={[
-				{ label: "Workspaces", href: "/workspaces" },
-				{
-					label: selectedWorkspace?.name ?? "Workspace",
-					href:
-						selectedWorkspace && breadcrumbTitle
-							? `/workspace/${selectedWorkspace.id}`
-							: undefined,
-				},
-				...(breadcrumbTitle
-					? [{ label: breadcrumbTitle, content: itemTitle }]
-					: []),
-			]}
+			breadcrumbs={
+				phone
+					? [itemCrumb ?? workspaceCrumb]
+					: [
+							{ label: "Workspaces", href: "/workspaces" },
+							workspaceCrumb,
+							...(itemCrumb ? [itemCrumb] : []),
+						]
+			}
 			leading={
 				selectedWorkspace ? (
 					<EntityAvatar
@@ -240,6 +262,16 @@ export function CanvasHeader({
 				<>
 					<CanvasPresence
 						participants={workspaceParticipants}
+						overflow={
+							compact
+								? {
+										anchor: menuTrigger,
+										open: openPanel === "people",
+										onOpenChange: (open) =>
+											setOpenPanel(open ? "people" : null),
+									}
+								: undefined
+						}
 						onOpenDoc={openOutputsPanelItem}
 						openItem={
 							selectedApp
@@ -252,6 +284,16 @@ export function CanvasHeader({
 					{/* Activity and approvals: their one entry point. */}
 					<ApprovalNotifications
 						conversationId={activeConversationId}
+						overflow={
+							compact
+								? {
+										anchor: menuTrigger,
+										open: openPanel === "activity",
+										onOpenChange: (open) =>
+											setOpenPanel(open ? "activity" : null),
+									}
+								: undefined
+						}
 						workspaceId={workspaceId}
 					/>
 					{/* Phones switch panes from the bottom switcher. */}
@@ -306,7 +348,48 @@ export function CanvasHeader({
 						showCreate={false}
 						compactActions
 						openItem={selectedShareItem}
-						menuItems={workspaceMenuItems}
+						phone={phone}
+						menuTriggerRef={menuTrigger}
+						menuItems={
+							compact ? (
+								<>
+									{selectedWorkspace && itemCrumb && (
+										<DropdownMenuLinkItem
+											render={
+												<Link
+													to="/workspace/$workspaceId"
+													params={{ workspaceId: selectedWorkspace.id }}
+													search={{}}
+												/>
+											}
+										>
+											<FolderOpen size={14} /> Open workspace
+										</DropdownMenuLinkItem>
+									)}
+									{openSearch && (
+										<DropdownMenuItem onClick={openSearch}>
+											<MagnifyingGlass size={14} /> Search
+										</DropdownMenuItem>
+									)}
+									<DropdownMenuItem onClick={() => setOpenPanel("activity")}>
+										<ShieldCheck size={14} /> Activity and approvals
+									</DropdownMenuItem>
+									{workspaceParticipants.length > 0 && (
+										<DropdownMenuItem onClick={() => setOpenPanel("people")}>
+											<Users size={14} /> Collaborators
+										</DropdownMenuItem>
+									)}
+									{canvasView === "doc" && stageOpen && (
+										<DropdownMenuItem onClick={enterFocusMode}>
+											<ArrowsOut size={14} /> Focus
+										</DropdownMenuItem>
+									)}
+									{workspaceMenuItems}
+								</>
+							) : (
+								workspaceMenuItems
+							)
+						}
 						onSelected={selectWorkspace}
 						onArchived={() => selectWorkspace()}
 					/>

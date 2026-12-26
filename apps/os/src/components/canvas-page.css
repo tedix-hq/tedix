@@ -890,12 +890,6 @@
 }
 
 @media (max-width: 639px) {
-	.topbar[data-workspace-header]
-		.canvas-presence-stack
-		> :nth-child(n + 2):not(.canvas-presence-online) {
-		display: none;
-	}
-
 	.canvas-workpiece-bar {
 		height: auto;
 		flex: none;
@@ -930,7 +924,6 @@
 		padding-block: 0;
 	}
 
-	/* The open file's Share keeps the row's 44px height. */
 	.canvas-workpiece-actions .canvas-document-actions {
 		padding: 0;
 	}

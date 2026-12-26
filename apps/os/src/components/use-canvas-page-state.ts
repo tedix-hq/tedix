@@ -199,6 +199,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 				layout.transitionEnabled && !stageLayout.resizingPanel,
 		},
 		header: {
+			phone: layout.phone,
 			chatCollapsed: layout.chatCollapsed,
 			toggleChatCollapsed: layout.toggleChatCollapsed,
 			outputsPanelExpanded: layout.outputsPanelExpanded,
@@ -225,6 +226,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		},
 		chat: chatPanel.chat,
 		stage: {
+			phone: layout.phone,
 			queryClient,
 			navigate,
 			canvasSearch,

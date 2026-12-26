@@ -192,10 +192,14 @@ export function OsShellHeader({
 						</Suspense>
 					</>
 				)}
-				<TopbarSearch
-					onOpenPalette={onOpenPalette}
-					settingsOpen={settingsOpen}
-				/>
+				<div
+					className={workspaceWorkbench ? "contents max-sm:hidden" : "contents"}
+				>
+					<TopbarSearch
+						onOpenPalette={onOpenPalette}
+						settingsOpen={settingsOpen}
+					/>
+				</div>
 				{workspaceWorkbench ? (
 					<div className="max-sm:hidden">
 						<TransportStatus />

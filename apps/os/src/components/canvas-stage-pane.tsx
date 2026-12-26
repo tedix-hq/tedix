@@ -88,6 +88,7 @@ const WorkspaceAgentsPanel = lazy(async () => ({
 }));
 
 export function CanvasStagePane({
+	phone,
 	queryClient,
 	navigate,
 	canvasSearch,
@@ -173,6 +174,7 @@ export function CanvasStagePane({
 	focusMode: boolean;
 	setFocusMode: Dispatch<SetStateAction<boolean>>;
 	setFocusShareOpen: Dispatch<SetStateAction<boolean>>;
+	phone: boolean;
 	mobilePane: CanvasMobilePane;
 	setMobilePane: Dispatch<SetStateAction<CanvasMobilePane>>;
 	openedDocs: CanvasWorkpieceSelection[];
@@ -245,6 +247,10 @@ export function CanvasStagePane({
 	showSelectedGadget: boolean;
 	workpieceViewControls: ReactNode;
 }) {
+	const shareItem =
+		selectedWorkspace && (!phone || focusMode)
+			? () => setFocusShareOpen(true)
+			: undefined;
 	return (
 		<section
 			aria-label="Side panel"
@@ -418,11 +424,7 @@ export function CanvasStagePane({
 											focus: focused ? true : undefined,
 										});
 									}}
-									onShare={
-										selectedWorkspace
-											? () => setFocusShareOpen(true)
-											: undefined
-									}
+									onShare={shareItem}
 									sharesFile={fileEditorIds.has(doc.id)}
 									onShowResources={showCanvasResources}
 									onWidgetFollowUp={sendWidgetFollowUp}
@@ -453,9 +455,7 @@ export function CanvasStagePane({
 										focus: focused ? true : undefined,
 									});
 								}}
-								onShare={
-									selectedWorkspace ? () => setFocusShareOpen(true) : undefined
-								}
+								onShare={shareItem}
 							/>
 						</Suspense>
 					) : unresolvedWorkpiece ? (
