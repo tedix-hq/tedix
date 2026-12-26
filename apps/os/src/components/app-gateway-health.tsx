@@ -11,6 +11,8 @@ import {
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
+import { isLocalSession } from "@/lib/local-inference";
 import { osDirectReadApi } from "@/lib/api";
 import { formatCount, formatPercentPoints } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
@@ -109,16 +111,29 @@ export function GatewayHealth({ app }: { app: App }) {
 						}
 						aria-live="polite"
 					>
-						{gatewayHealthSentence(health)}
+						{isLocalSession() ? (
+							<>
+								To check this local gateway, copy the connection address above
+								into an MCP client on this computer. Use{" "}
+								<code>{LOCAL_DEMO_TOKEN}</code> as the bearer token for
+								localhost only. Connect and list the tools. If you see{" "}
+								<code>code</code> and <code>ask</code>, the gateway is
+								responding.
+							</>
+						) : (
+							gatewayHealthSentence(health)
+						)}
 					</Text>
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => void check()}
-						disabled={health?.status === "checking"}
-					>
-						{health?.status === "checking" ? "Checking…" : "Check connection"}
-					</Button>
+					{!isLocalSession() && (
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => void check()}
+							disabled={health?.status === "checking"}
+						>
+							{health?.status === "checking" ? "Checking…" : "Check connection"}
+						</Button>
+					)}
 				</div>
 				{usage ? (
 					<Text as="p" role="body" tone="secondary" className="m-0">
