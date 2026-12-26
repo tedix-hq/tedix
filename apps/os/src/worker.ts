@@ -107,6 +107,9 @@ export interface DurableObjectNamespaceLike {
 
 export interface OsRouterEnv extends OsSessionBrokerEnv {
 	readonly ASSETS: { fetch(request: Request): Promise<Response> };
+	readonly OS_SCRIPTS?: {
+		get(key: string): Promise<{ body: ReadableStream } | null>;
+	};
 	/**
 	 * Service binding to apps/api. Present in every deployed environment;
 	 * absent only in the zero-account local lane, where every slug is a local

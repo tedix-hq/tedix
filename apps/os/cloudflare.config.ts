@@ -41,6 +41,9 @@ export default defineConfig(({ mode }) => {
 	// Live production values when Ship sets TEDIX_DEPLOY_VALUES; otherwise
 	// every lookup returns the placeholder beside it.
 	const live = deployValues({ mode });
+	const scriptBucketKey = live.vars("os", "OS_SCRIPTS_BUCKET_KEY", "", {
+		optional: true,
+	});
 	const service = (surface: string, name: string) =>
 		production ? live.worker(surface, worker(name)) : name;
 	// Development uses a distinct Worker name to isolate its deployment.
@@ -88,6 +91,16 @@ export default defineConfig(({ mode }) => {
 			},
 			env: {
 				ASSETS: bindings.assets(),
+				...(scriptBucketKey
+					? {
+							OS_SCRIPTS: bindings.r2({
+								...live.r2(scriptBucketKey, {
+									name: "public-installation-bucket",
+								}),
+								dev: { remote: false },
+							}),
+						}
+					: {}),
 				// Live OT session state only; canonical truth stays in D1 via apps/api.
 				COLLAB_ROOM: bindings.durableObject({
 					worker: workerName,

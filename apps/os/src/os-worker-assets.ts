@@ -27,8 +27,9 @@ const SHARE_SIGN_IN_PARAM = "sign-in";
 /** A gallery blueprint's shareable landing page and the one public read it makes. */
 const BLUEPRINT_DOCUMENT_PATH = /^\/blueprint\/[0-9a-f-]{36}$/i;
 
-/** A content-hashed build chunk: `/assets/<name>-<hash>.js` or `.css`. */
-const HASHED_BUILD_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/;
+/** Only the flat, content-hashed client files published before activation. */
+const HASHED_BUILD_ASSET =
+	/^\/assets\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8,}\.(js|css|woff2)$/;
 
 function missingBuildAsset(): Response {
 	return withSecurityHeaders(
@@ -143,22 +144,38 @@ export async function serveOsAsset({
 		assetRequest = new Request(request, { headers });
 	}
 	const isHashedBuildAsset = HASHED_BUILD_ASSET.test(url.pathname);
-	let asset: Response;
+	let asset: Response | undefined;
 	try {
 		asset = await env.ASSETS.fetch(assetRequest);
 	} catch (error) {
 		if (!isHashedBuildAsset) throw error;
-		return missingBuildAsset();
 	}
-	// A tab from the previous build asks for a chunk this release no longer
-	// has. The SPA fallback answers such a name with the shell document; answer
-	// 404 instead so the browser's import fails and the client reloads once.
+	// During propagation either version can receive the other build's imports.
+	// Only read published assets, never a document, cookie or tenant object.
 	if (
-		isHashedBuildAsset &&
-		(asset.status === 404 ||
-			(asset.ok && asset.headers.get("Content-Type")?.includes("text/html")))
+		!asset ||
+		(isHashedBuildAsset &&
+			(asset.status === 404 ||
+				(asset.ok && asset.headers.get("Content-Type")?.includes("text/html"))))
 	) {
-		return missingBuildAsset();
+		if (
+			!env.OS_SCRIPTS ||
+			(request.method !== "GET" && request.method !== "HEAD") ||
+			!isHashedBuildAsset
+		)
+			return missingBuildAsset();
+		const stored = await env.OS_SCRIPTS.get(url.pathname.slice(1)).catch(
+			() => null,
+		);
+		if (!stored) return missingBuildAsset();
+		const contentType = url.pathname.endsWith(".woff2")
+			? "font/woff2"
+			: url.pathname.endsWith(".css")
+				? "text/css; charset=utf-8"
+				: "text/javascript; charset=utf-8";
+		asset = new Response(request.method === "HEAD" ? null : stored.body, {
+			headers: { "Content-Type": contentType },
+		});
 	}
 	// authz: public Static install metadata contains no tenant data; ordinary host gates above still apply.
 	if (
@@ -195,7 +212,8 @@ export async function serveOsAsset({
 		isHashedBuildAsset &&
 		(assetType === "text/javascript" ||
 			assetType === "application/javascript" ||
-			assetType === "text/css")
+			assetType === "text/css" ||
+			assetType === "font/woff2")
 	) {
 		stamped.headers.set(
 			"Cache-Control",

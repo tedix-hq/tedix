@@ -751,6 +751,38 @@ describe("Tedix OS origin router", () => {
 		}
 	});
 
+	it("serves another release's assets on a shell fallback without looking up data or unversioned paths", async () => {
+		const get = vi.fn(async (key: string) =>
+			key.startsWith("assets/route-12345678.")
+				? { body: new Response("export {}").body! }
+				: null,
+		);
+		const load = (path: string) =>
+			handleOsRequest(
+				new Request("https://tedix.os.tedix.dev/assets/" + path),
+				{ ...assetsReturning(), OS_SCRIPTS: { get } },
+			);
+		const script = await load("route-12345678.js");
+		expect(await script.text()).toBe("export {}");
+		expect(script.headers.get("Content-Type")).toContain("javascript");
+		expect((await load("gone-12345678.js")).status).toBe(404);
+		await load("main.js");
+		await load("private/route-12345678.js");
+		await load("main-12345678.html");
+		expect(
+			(await load("route-12345678.css")).headers.get("Content-Type"),
+		).toContain("text/css");
+		expect(
+			(await load("route-12345678.woff2")).headers.get("Content-Type"),
+		).toBe("font/woff2");
+		expect(get.mock.calls).toEqual([
+			["assets/route-12345678.js"],
+			["assets/gone-12345678.js"],
+			["assets/route-12345678.css"],
+			["assets/route-12345678.woff2"],
+		]);
+	});
+
 	it("answers a missing hashed build asset with 404, never the shell or a 500", async () => {
 		for (const fetchAsset of [
 			assetsReturning().ASSETS.fetch,
