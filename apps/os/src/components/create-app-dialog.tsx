@@ -205,8 +205,41 @@ export function CreateAppDialog({
 	const created = useRef(new Map<string, OsGadget>());
 	const sampleSheets = useRef(new Map<string, OsOutput>());
 
+	// A retry reuses the sheet an earlier try made.
+	const sampleSheet = async (
+		starter: AppStarter,
+		slot: string,
+		label: string,
+	) => {
+		const key = `${starter.id}:${slot}`;
+		const made =
+			sampleSheets.current.get(key) ??
+			(
+				await osApi.osWorkspaces.outputs.create({
+					workspaceId,
+					kind: "sheet",
+					title: `${label} (sample)`,
+					content: starterSampleSheet(
+						starterSlotColumns(starter.app.manifest).get(slot) ?? [],
+						new Date(),
+					),
+				})
+			).output;
+		sampleSheets.current.set(key, made);
+		return made;
+	};
+
 	const create = useMutation({
 		mutationFn: async (chosen: AppStarter) => {
+			// A new file is connected to its workspace as it is made, so the
+			// sample sheets come before the list of what is connected.
+			const samples = new Map<string, OsOutput>();
+			for (const { slot, label, resourceType } of chosen.slots)
+				if (
+					resourceType === "output" &&
+					sheetFor(chosen, slot) === SAMPLE_SHEET
+				)
+					samples.set(slot, await sampleSheet(chosen, slot, label));
 			// Every slot ever used in this workspace, removed ones included:
 			// slot names stay reserved after a sheet is disconnected.
 			const existing = await osApi.osWorkspaces.resources.list({
@@ -235,37 +268,15 @@ export function CreateAppDialog({
 				slotMap.set(projectSlot, assigned);
 				projectId = area.providerResourceId;
 			}
-			for (const { slot, label, resourceType } of chosen.slots) {
+			for (const { slot, resourceType } of chosen.slots) {
 				if (resourceType !== "output") continue;
-				const outputId = sheetFor(chosen, slot);
 				const sheet =
-					outputId === SAMPLE_SHEET
-						? await sampleSheet(slot, label)
-						: sheets.find((row) => row.id === outputId);
+					samples.get(slot) ??
+					sheets.find((row) => row.id === sheetFor(chosen, slot));
 				const target = sheet ? await bindSheet(sheet, slot) : null;
 				const assigned = target ?? freeSlot(slot, taken);
 				taken.add(assigned);
 				slotMap.set(slot, assigned);
-			}
-
-			// A retry reuses the sheet an earlier try made.
-			async function sampleSheet(slot: string, label: string) {
-				const key = `${chosen.id}:${slot}`;
-				const made =
-					sampleSheets.current.get(key) ??
-					(
-						await osApi.osWorkspaces.outputs.create({
-							workspaceId,
-							kind: "sheet",
-							title: `${label} (sample)`,
-							content: starterSampleSheet(
-								starterSlotColumns(chosen.app.manifest).get(slot) ?? [],
-								new Date(),
-							),
-						})
-					).output;
-				sampleSheets.current.set(key, made);
-				return made;
 			}
 
 			async function bindExisting(row: OsWorkspaceResource, preferred: string) {
