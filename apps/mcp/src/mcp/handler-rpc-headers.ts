@@ -1,6 +1,10 @@
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import {
+	isTerminalUsageEndpoint,
+	PERSON_TERMINAL_HEADER,
+} from "@tedix/api-contract/utils/billing-figure-tools";
+import {
 	WORKSPACE_VIEWER_HEADER,
 	WORKSPACE_VIEWER_META_KEY,
 } from "@tedix/auth/workspace-viewer-token";
@@ -84,7 +88,11 @@ export async function buildRpcToolHeaders(
 		if (ctx.callerIdentity?.ownerHostSessionId) {
 			headers[OWNER_HOST_SESSION_HEADER] =
 				ctx.callerIdentity.ownerHostSessionId;
-		}
+		} else if (
+			ctx.callerIdentity?.personTerminal &&
+			isTerminalUsageEndpoint(endpoint)
+		)
+			headers[PERSON_TERMINAL_HEADER] = "1";
 	}
 	if (forwardActingUser && ctx.callerIdentity?.userId) {
 		headers["X-Tedix-Acting-User"] = ctx.callerIdentity.userId;

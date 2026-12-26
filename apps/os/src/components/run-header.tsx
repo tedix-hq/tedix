@@ -102,6 +102,8 @@ export function RunHeader({
 		],
 		["Tokens", telemetry.usageLabel],
 		["Estimated cost", telemetry.costValueLabel],
+		["Expected cost before the run", telemetry.expectedCostLabel],
+		["Plan allowance", telemetry.planAllowanceLabel],
 	];
 	const next = run.live
 		? null

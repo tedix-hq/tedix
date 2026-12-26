@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
+import { publicWorkResponse } from "@tedix/api-contract/utils/work-billing-notes";
 import * as z from "zod";
 import type {
 	WebMcpToolDef,
@@ -63,7 +64,8 @@ export interface WorkItemWebMcpDeps {
 }
 
 function summarizePayload(payload: unknown): string {
-	const text = JSON.stringify(payload) ?? "";
+	// A browser agent reads this, so it gets no billing figure the person may see.
+	const text = JSON.stringify(publicWorkResponse(payload)) ?? "";
 	return text.length > EVENT_PAYLOAD_SUMMARY_LENGTH
 		? `${text.slice(0, EVENT_PAYLOAD_SUMMARY_LENGTH)}…`
 		: text;

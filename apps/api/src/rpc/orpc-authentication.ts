@@ -184,6 +184,7 @@ export async function authenticateUserJwt(
 					},
 				},
 			);
+			context.identityIsRemembered = servedLastIdentity;
 			if (servedLastIdentity)
 				(context.serverTiming ??= []).push(
 					'auth-identity-source;desc="last-known"',

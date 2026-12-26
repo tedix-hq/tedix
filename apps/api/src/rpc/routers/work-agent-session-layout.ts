@@ -5,7 +5,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import {
 	withAuthorization,
-	withoutBillingFiguresInReads,
+	withBillingFiguresPerReader,
 } from "../orpc-authorization";
 import {
 	AGENT_SESSION_READ_SCOPE,
@@ -17,7 +17,7 @@ export const sessionsOs = implement(
 ).$context<BaseContext>();
 export const authenticatedOs = sessionsOs
 	.use(withAuth)
-	.use(withoutBillingFiguresInReads);
+	.use(withBillingFiguresPerReader);
 
 export const writeOs = authenticatedOs.use(
 	withAuthorization(

@@ -236,7 +236,7 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 	});
 });
 
-it("keeps balances, allowance and route costs out of routing history for every reader", async () => {
+it("shows allowance, balances and route costs in routing history only with billing access", async () => {
 	const at = "2026-10-01T10:00:00.000Z";
 	// Synthetic figures.
 	const choice = {
@@ -326,7 +326,13 @@ it("keeps balances, allowance and route costs out of routing history for every r
 		userRole: "member",
 		userPermissionOverrides: ["settings:manage"],
 	});
-	for (const answer of [owner, chat, member]) {
+	const [history] = JSON.parse(owner);
+	expect(history.data[0].reason).not.toMatch(/41\.7|7\.19/);
+	expect(history.data[0].detail.scoring.choices).toMatchObject([
+		{ expectedCostUsd: 7.19, allowance: { summary: "41.7% used" } },
+		{ expectedCostUsd: 7.19, creditPool: { remainingUsd: 612.44 } },
+	]);
+	for (const answer of [chat, member]) {
 		expect(answer).toContain("Allowance pacing chose codex plan");
 		expect(answer).toContain('"expectedSuccess":0.8');
 		expect(answer).not.toMatch(/41\.7|7\.19|612\.44|within_pace/);
@@ -429,8 +435,8 @@ it("reports tenant-scoped outcomes for the last 7 and 30 days", async () => {
 	);
 	const { outcomes } = await api.get({});
 	expect(outcomes.windows).toMatchObject([
-		{ days: 7, attempts: 2, successRate: 0.5, costPerSuccessUsd: null },
-		{ days: 30, attempts: 3, landedItems: 2, costPerSuccessUsd: null },
+		{ days: 7, attempts: 2, successRate: 0.5, costPerSuccessUsd: 4 },
+		{ days: 30, attempts: 3, landedItems: 2, costPerSuccessUsd: 3 },
 	]);
 	expect(outcomes.agents).toMatchObject([{ executor: "codex", model: "gpt" }]);
 });

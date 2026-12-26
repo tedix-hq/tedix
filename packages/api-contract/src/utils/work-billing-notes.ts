@@ -245,6 +245,29 @@ export function publicWorkResponse(value: unknown): unknown {
 	);
 }
 
+/**
+ * The same response for a signed-in person with billing access. Amounts stay
+ * in the fields that hold them. Notes lose any figure they quote, as for
+ * everyone else, because people copy notes to readers without that access.
+ */
+export function workResponseWithFigures<T>(value: T): T;
+export function workResponseWithFigures(value: unknown): unknown {
+	if (typeof value === "string") return publicWorkText(value);
+	if (Array.isArray(value))
+		return value.map((entry) => workResponseWithFigures(entry));
+	if (!isPlainRecord(value)) return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, entry]) => [
+			key,
+			RESPONSE_REQUEST_KEYS.has(key) ||
+			DECISION_KEYS.has(key) ||
+			isFigureKey(key)
+				? entry
+				: workResponseWithFigures(entry),
+		]),
+	);
+}
+
 const CUT_JSON_ESCAPE = /\\+(["n])/g;
 /** A number that stands alone: not part of a model name, version or time taken. */
 const LOOSE_NUMBER = /(?<![\w./-])\d[\d.,]*(?!\s?ms\b|[\w.,-]|% likely)/;

@@ -200,6 +200,10 @@ function RoutingDecision({
 }) {
 	const { detail } = decision;
 	const scoring = detail?.scoring;
+	// Present only for a reader with billing access.
+	const showsAllowance = scoring?.choices.some(
+		(choice) => choice.allowance?.summary,
+	);
 	const route = [decision.executor, detail?.selectedModel, detail?.effort]
 		.filter(Boolean)
 		.join(" / ");
@@ -289,6 +293,7 @@ function RoutingDecision({
 									<TableHead>Confidence</TableHead>
 								)}
 								<TableHead>Expected cost</TableHead>
+								{showsAllowance && <TableHead>Plan allowance</TableHead>}
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -324,6 +329,9 @@ function RoutingDecision({
 										</TableCell>
 									)}
 									<TableCell>{formatUsd(choice.expectedCostUsd)}</TableCell>
+									{showsAllowance && (
+										<TableCell>{choice.allowance?.summary ?? "—"}</TableCell>
+									)}
 								</TableRow>
 							))}
 						</TableBody>

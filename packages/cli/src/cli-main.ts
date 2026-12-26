@@ -39,6 +39,7 @@ import { runAgentCommand } from "./cli-agent-command";
 import { runLoginCommand } from "./cli-login-command";
 import { prepareCliThread } from "./cli-threads-command";
 import { dispatchGatewayCommand } from "./cli-gateway-commands";
+import { personTerminalHeaders } from "./person-terminal";
 import { requireCommitCheckout } from "./local-context";
 
 export async function runGatewayCommand() {
@@ -302,7 +303,11 @@ export async function runGatewayCommand() {
 				auth.headers.Authorization?.replace(/^Bearer\s+/i, ""),
 		});
 		client = new TedixHomeClient({
-			headers: { ...auth.headers, ...organizationContext.headers },
+			headers: {
+				...auth.headers,
+				...organizationContext.headers,
+				...personTerminalHeaders(command, auth),
+			},
 			credentialProvider: auth.credentialProvider,
 			oauthProvider: auth.oauthProvider,
 			url: options.url,

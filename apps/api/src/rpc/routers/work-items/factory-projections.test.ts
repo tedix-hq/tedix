@@ -11,7 +11,7 @@ import {
 	getAttemptOutcomeSummaryProcedure,
 } from "./factory-projections";
 
-it("excludes another member's personal Work from the outcome report, and every cost", async () => {
+it("excludes another member's personal Work and its cost from the outcome report", async () => {
 	const core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, "org");
 	await core.engine.exec(
@@ -73,9 +73,11 @@ it("excludes another member's personal Work from the outcome report, and every c
 		},
 	);
 	expect(report.rows).toMatchObject([
-		{ model: "common-model", attempts: 2, costUsd: null },
+		{ model: "common-model", attempts: 2, costUsd: 3 },
 	]);
-	expect(report.costVariance).toBeUndefined();
+	expect(report.costVariance?.byAgentAndModel).toMatchObject([
+		{ actualCostMicros: 3_000_000 },
+	]);
 });
 
 describe("attempt projection summaries", () => {

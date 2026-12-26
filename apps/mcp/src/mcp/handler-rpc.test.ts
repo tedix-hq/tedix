@@ -513,6 +513,39 @@ describe("RPC authorization forwarding", () => {
 		expect(request.headers.get("X-Tedix-Caller-Type")).toBeNull();
 	});
 
+	it("marks a person's terminal on usage reads only, never for an agent session", async () => {
+		const marked = async (
+			endpoint: string,
+			caller: Partial<ToolExecutionContext["callerIdentity"]> = {},
+		) => {
+			const apiFetch = vi.fn((_request: Request) =>
+				Response.json({ json: {} }),
+			);
+			await new ToolHandler().execute(
+				{},
+				{
+					...ctx({ endpoint }, apiFetch),
+					callerIdentity: {
+						authType: "oauth",
+						userId: "user_1",
+						organizationId: "org_1",
+						personTerminal: true,
+						...caller,
+					},
+					bearerToken: "user.jwt.token",
+				},
+			);
+			return apiFetch.mock.calls[0]![0].headers.get("X-Tedix-Person-Terminal");
+		};
+		expect(await marked("billing/getAgentUsage")).toBe("1");
+		expect(await marked("workItems/getById")).toBeNull();
+		for (const caller of [
+			{ personTerminal: undefined },
+			{ ownerHostSessionId: "session_1" },
+		])
+			expect(await marked("billing/getAgentUsage", caller)).toBeNull();
+	});
+
 	it("binds a matching verified tedi credential and ignores spoofed actor input", async () => {
 		const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
 		await new ToolHandler().execute(

@@ -1,3 +1,5 @@
+import { PERSON_TERMINAL_HEADER } from "@tedix/api-contract/utils/billing-figure-tools";
+import { TEDIX_CLI_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { readTediEndpointCeiling } from "../tedi-tool-ceiling";
 import { CALLER_AUTH_TYPES, type CallerIdentity } from "./caller-identity";
 
@@ -73,6 +75,13 @@ export function extractCallerIdentity(
 				: undefined,
 		clientComponent: tokenHeader("x-tedix-component"),
 		cliVersion: tokenHeader("x-tedix-cli-version"),
+		personTerminal:
+			(authType === "oauth" &&
+				request.headers.get(PERSON_TERMINAL_HEADER) === "1" &&
+				request.headers.get("x-tedix-auth-client-id") ===
+					TEDIX_CLI_OAUTH_CLIENT_ID &&
+				request.headers.get("x-tedix-auth-credential-mode") !== "aih-m2m") ||
+			undefined,
 		userId: request.headers.get("x-tedix-auth-user-id") ?? undefined,
 		organizationId: request.headers.get("x-tedix-auth-org-id") ?? undefined,
 		email: request.headers.get("x-tedix-auth-email") ?? undefined,

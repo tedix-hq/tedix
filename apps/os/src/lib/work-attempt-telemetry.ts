@@ -1,6 +1,6 @@
 import { RouteReasonSchema } from "@tedix/api-contract/schemas/work-tool-choice";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { formatCount, formatUsd } from "@/lib/format";
+import { formatCount, formatPercent, formatUsd } from "@/lib/format";
 import { runnerExecutorName } from "@/lib/runner-names";
 
 export type WorkAttemptTelemetrySource = {
@@ -27,6 +27,10 @@ export type WorkAttemptTelemetrySummary = {
 	estimatedCostUsd: number | null;
 	costValueLabel: string | null;
 	costLabel: string | null;
+	/** What the route picker expected this run to cost before it started. */
+	expectedCostLabel: string | null;
+	/** How far the run moved the plan's allowance, such as "Weekly: 40% to 42% used". */
+	planAllowanceLabel: string | null;
 	summaryLine: string | null;
 };
 
@@ -49,6 +53,15 @@ function nonNegativeNumber(value: unknown): number | null {
 	return typeof value === "number" && Number.isFinite(value) && value >= 0
 		? value
 		: null;
+}
+
+function planAllowanceLabel(value: unknown): string | null {
+	if (!isRecord(value)) return null;
+	const before = nonNegativeNumber(value.before);
+	const after = nonNegativeNumber(value.after);
+	if (before === null || after === null) return null;
+	const window = nonEmptyText(value.window);
+	return `${window ? `${window}: ` : ""}${formatPercent(before / 100)} to ${formatPercent(after / 100)} used`;
 }
 
 export function formatAttemptCostUsd(
@@ -204,6 +217,12 @@ export function readWorkAttemptTelemetry(
 		estimatedCostUsd,
 		costValueLabel,
 		costLabel,
+		expectedCostLabel: formatAttemptCostUsd(
+			nonNegativeNumber(metadata.expectedCostUsd),
+		),
+		planAllowanceLabel: planAllowanceLabel(
+			metadata.runnerSubscription ?? runnerMetrics.subscription,
+		),
 		summaryLine: summaryParts.length > 0 ? summaryParts.join(" · ") : null,
 	};
 }

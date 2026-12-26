@@ -5,6 +5,7 @@ import {
 	publicWorkResponse,
 	publicWorkText,
 	withoutWorkFigures,
+	workResponseWithFigures,
 } from "./work-billing-notes";
 
 // Every figure in these fixtures is invented.
@@ -99,6 +100,27 @@ describe("billing figures in Work notes", () => {
 		});
 		expect(response.description).toBe("Keep model spend under $43.21");
 		expect(JSON.stringify(response.comments)).not.toMatch(FIGURE);
+	});
+
+	it("leaves amounts in their fields for a reader with billing access, not in notes", () => {
+		const run = {
+			costUsd: 98765,
+			metadata: {
+				expectedCostUsd: 98765,
+				runnerSubscription: { window: "Weekly", before: 61, after: 61 },
+				routing: {
+					clef: { scoring: { choices: [{ expectedCostUsd: 98765 }] } },
+				},
+			},
+		};
+		const shown = workResponseWithFigures({
+			run,
+			body: NOTE,
+			metadata: { routing: { reason: "Codex: 61% remaining" } },
+		});
+		expect(shown.run).toEqual(run);
+		expect(shown.body).toBe(publicWorkText(NOTE));
+		expect(JSON.stringify(shown.metadata)).not.toMatch(FIGURE);
 	});
 
 	it("tells a saved figure from a receipt that only names the pick", () => {

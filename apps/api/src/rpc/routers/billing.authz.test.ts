@@ -18,6 +18,8 @@ import {
 	seedCoreOrganizations,
 	seedUnchecked,
 } from "../../../test/core-postgres";
+import { PERSON_TERMINAL_HEADER } from "@tedix/api-contract/utils/billing-figure-tools";
+import { TEDIX_CLI_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import type { BaseContext } from "../orpc";
 
 const cloudflareCosts = vi.hoisted(() => vi.fn());
@@ -549,6 +551,64 @@ describe("billing figures never go to an answer other people can read", () => {
 			expect(usageResetStorage.listUsageResetGrants).not.toHaveBeenCalled();
 			expect(resolveEnvironment).not.toHaveBeenCalled();
 		});
+});
+
+describe("tedix usage in a person's own terminal", () => {
+	const terminal = (extra: Partial<BaseContext> = {}): BaseContext => {
+		const ctx = context(["billing:read"], true);
+		return {
+			...ctx,
+			serviceBindingPrincipal: "mcp-edge",
+			user: { ...ctx.user!, azp: TEDIX_CLI_OAUTH_CLIENT_ID },
+			headers: new Headers({
+				"X-Tedix-Mcp-Tool-Id": "billing__get_agent_usage",
+				[PERSON_TERMINAL_HEADER]: "1",
+			}),
+			...extra,
+		};
+	};
+	beforeEach(() => {
+		creditStorage.getCreditPoolSnapshot.mockImplementation(() => {
+			throw new Error("authorized read reached storage");
+		});
+	});
+	it("reads usage for a person with billing access", async () => {
+		await expect(client(terminal()).getOverview()).rejects.toThrow(
+			"authorized read reached storage",
+		);
+	});
+	it.each<[string, () => BaseContext]>([
+		[
+			"no terminal header",
+			() =>
+				terminal({
+					headers: new Headers({ "X-Tedix-Mcp-Tool-Id": "billing__usage" }),
+				}),
+		],
+		[
+			"another app's sign-in",
+			() =>
+				terminal({ user: { ...terminal().user!, azp: "someone-elses-app" } }),
+		],
+		[
+			"a request that skipped the gateway",
+			() => terminal({ serviceBindingPrincipal: undefined }),
+		],
+		["an agent session", () => terminal({ ownerHostSessionId: "session-1" })],
+		["a chat turn", () => terminal({ workspaceAgentTurnId: "turn-1" })],
+		[
+			"a member without billing access",
+			() =>
+				terminal({
+					userRole: "member",
+					user: { ...terminal().user!, permissions: [] },
+				}),
+		],
+	])("refuses %s", async (_, ctx) => {
+		await expect(client(ctx()).getOverview()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
 });
 
 describe("own-organization billing authorization", () => {

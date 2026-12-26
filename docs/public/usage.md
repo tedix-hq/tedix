@@ -120,13 +120,19 @@ why. Earlier answers that used these figures now show a short note in their
 place.
 
 The same applies to a coding agent you connect with your own account, such as
-Codex or Claude Code, and to `tedix usage` in a terminal: Tedix replies with a
-link to this page instead of the figures.
+Codex or Claude Code: Tedix replies with a link to this page instead of the
+figures.
 
-Work Items follow the same rule for everyone. Runs, comments and routing
-history leave out plan allowance, credit balances and run costs, and show
-`[see /usage]` where a note quoted one. You still see the model, tokens and run
-time.
+You can also read the figures in your own terminal. Sign in with
+`tedix login`, then run `tedix usage`. It needs billing access, and it replies
+with a link to this page when a coding agent or a script runs it.
+
+On a Work Item, people with billing access see what each run cost, what it was
+expected to cost and how much plan allowance it used. Routing history and
+success tables show costs to them too. Everyone else, and every agent, sees the
+same records without those amounts, but with the model, tokens and run time.
+Comments and notes never show an amount to anyone: they say `[see /usage]`
+where one was quoted.
 
 ## Budgets
 

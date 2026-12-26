@@ -1,9 +1,15 @@
-import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
+import {
+	BILLING_FIGURES_PATH,
+	PERSON_TERMINAL_HEADER,
+} from "@tedix/api-contract/utils/billing-figure-tools";
 import {
 	withoutBillingFigures,
 	withoutHomeRunCosts,
 } from "@tedix/api-contract/utils/work-billing-figures";
-import { publicWorkResponse } from "@tedix/api-contract/utils/work-billing-notes";
+import {
+	publicWorkResponse,
+	workResponseWithFigures,
+} from "@tedix/api-contract/utils/work-billing-notes";
 import {
 	hasPermission,
 	isTenantGrantablePermission,
@@ -11,6 +17,7 @@ import {
 } from "@tedix/auth/rbac";
 import type { Permission } from "@tedix/auth/rbac-definitions";
 import { isOAuthClientToken } from "@tedix/auth/jwt";
+import { TEDIX_CLI_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import {
 	extractJwtScopes,
 	getTenantRoles,
@@ -180,21 +187,43 @@ function isChatOrTedi(context: BaseContext): boolean {
 	);
 }
 
-/**
- * Whether what this caller reads can end up in an answer other people open.
- * That is every agent: chats and tedis, connected coding agents, and anything
- * that reads through MCP on a person's behalf. None may receive billing
- * figures, whatever scope the agent or the person holds. Only the signed-in
- * Usage page is left.
- */
-function answersCanBeShared(context: BaseContext): boolean {
+/** Any agent: a chat, a tedi, or a coding agent with its own session. */
+function isAgent(context: BaseContext): boolean {
 	return Boolean(
 		isChatOrTedi(context) ||
 		context.externalAgentSessionId ||
 		context.externalAgentPrincipalId ||
 		context.externalAgentClientRecordId ||
 		context.ownerHostSessionId ||
-		context.headers?.has("X-Tedix-Mcp-Tool-Id"),
+		context.userMembershipKind === "external_agent",
+	);
+}
+
+/**
+ * A person running `tedix usage` in their own terminal. The gateway stamps the
+ * header only on the reads behind that command, for a person's CLI sign-in.
+ */
+function isPersonAtTerminal(context: BaseContext): boolean {
+	return (
+		context.authType === "user" &&
+		context.serviceBindingPrincipal === "mcp-edge" &&
+		context.headers.get(PERSON_TERMINAL_HEADER) === "1" &&
+		(context.user?.azp ?? context.user?.client_id) === TEDIX_CLI_OAUTH_CLIENT_ID
+	);
+}
+
+/**
+ * Whether what this caller reads can end up in an answer other people open.
+ * That is every agent: chats and tedis, connected coding agents, and anything
+ * that reads through MCP on a person's behalf. None may receive billing
+ * figures, whatever scope the agent or the person holds. That leaves a person
+ * signed in to Tedix OS, and one running `tedix usage` themselves.
+ */
+function answersCanBeShared(context: BaseContext): boolean {
+	return (
+		isAgent(context) ||
+		(Boolean(context.headers?.has("X-Tedix-Mcp-Tool-Id")) &&
+			!isPersonAtTerminal(context))
 	);
 }
 
@@ -230,11 +259,14 @@ export function withholdsRoutingFigures(context: BaseContext): boolean {
 
 /**
  * For reads that carry billing figures next to other data: whether this caller
- * receives the figures. Only a signed-in person with billing access does.
+ * receives the figures. Only a signed-in person with billing access does, and
+ * only on a membership read for this request: a remembered one can be older
+ * than a change to their access.
  */
 export function callerReceivesBillingFigures(context: BaseContext): boolean {
 	return (
 		context.authType === "user" &&
+		!context.identityIsRemembered &&
 		!answersCanBeShared(context) &&
 		holdsBillingRead(context)
 	);
@@ -263,16 +295,21 @@ const VERBATIM_READS = new Set([
 ]);
 
 /**
- * For Work and routing answers: nobody gets billing figures from them, because
- * people and agents quote these answers. Usage shows the figures. Stored
- * records stay whole for routing, admission and settlement.
+ * For Work and routing answers. A signed-in person with billing access gets
+ * the amounts, in the fields that hold them. Agents, machine credentials,
+ * chats and other people get the answer without them. Notes quote a figure to
+ * nobody. Stored records stay whole for routing, admission and settlement.
  */
-export const withoutBillingFiguresInReads = base.middleware(
+export const withBillingFiguresPerReader = base.middleware(
 	async ({ context, next, path }) => {
 		const result = await next({ context });
-		return VERBATIM_READS.has(path.at(-1) ?? "")
-			? result
-			: { ...result, output: publicWorkResponse(result.output) };
+		if (VERBATIM_READS.has(path.at(-1) ?? "")) return result;
+		return {
+			...result,
+			output: callerReceivesBillingFigures(context)
+				? workResponseWithFigures(result.output)
+				: publicWorkResponse(result.output),
+		};
 	},
 );
 

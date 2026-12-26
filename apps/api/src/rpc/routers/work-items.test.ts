@@ -1912,7 +1912,7 @@ describe("bounded CLI projections", () => {
 			c.listAttemptCliProjection({ id, limit: 1, cursor: a.nextCursor! }),
 		).resolves.toMatchObject({ data: [{ id: failed }], nextCursor: null });
 	});
-	it("shows run costs, plan readings and routing figures to no caller, whatever their billing access", async () => {
+	it("shows run costs, estimates and plan readings only to a signed-in person with billing access", async () => {
 		const id = "00000000-0000-4000-8000-000000000010";
 		const attempt = "00000000-0000-4000-8000-000000000011";
 		await seed({ id, disposition: "accepted", workKind: "coding" });
@@ -1992,10 +1992,27 @@ describe("bounded CLI projections", () => {
 			userId: "member-1",
 			userRole: "member",
 		} as BaseContext;
+		const owner = context("owner");
+		const [runs, , , , comments, , , outcomes] = JSON.parse(await read(owner));
+		expect(runs.data[0].metadata).toMatchObject(metadata);
+		expect(outcomes).toBeDefined();
+		// A note is copied to other readers, so it quotes a figure to nobody.
+		expect(comments.comments[0].body).toContain("Clef chose Codex");
+		expect(JSON.stringify(comments)).not.toMatch(figures);
+		const granted = {
+			...member,
+			userPermissionOverrides: ["billing:read"],
+		} as BaseContext;
+		expect(await read(granted)).toMatch(figures);
 		for (const caller of [
 			member,
-			context("owner"),
-			{ ...context("owner"), workspaceAgentTurnId: "turn-1" },
+			// A remembered membership can be older than a change to billing access.
+			{ ...owner, identityIsRemembered: true },
+			{ ...owner, userRole: "member" },
+			{ ...owner, workspaceAgentTurnId: "turn-1" },
+			{ ...owner, ownerHostSessionId: "session-1" },
+			{ ...owner, headers: new Headers({ "X-Tedix-Mcp-Tool-Id": "work" }) },
+			context("api"),
 			gateway(`${scopes} billing:read`, { "X-Tedix-Tedi-Id": "tedi-nova" }),
 			gateway(scopes, connected),
 			gateway(`${scopes} billing:read`, connected),
@@ -2264,7 +2281,7 @@ describe("epic owner controls", () => {
 	});
 });
 
-it("withholds billing figures from every Work read and leaves the stored records whole", async () => {
+it("withholds figures quoted in Work notes from everyone and leaves the stored records whole", async () => {
 	await seed({ id: ITEM, disposition: "accepted" });
 	await allowDirectAttemptSeeds();
 	const note =
@@ -2301,10 +2318,15 @@ it("withholds billing figures from every Work read and leaves the stored records
 			reader.listAttemptProjection({ workItemId: ITEM }),
 			reader.listActivity({ workItemId: ITEM }),
 		]);
-		for (const [index, read] of reads.entries())
-			expect(JSON.stringify(read), `${kind} read ${index}`).not.toContain(
-				"98765",
+		// The owner has billing access, so a run's own cost field stays.
+		const notes = (value: unknown) =>
+			JSON.stringify(value, (key, entry) =>
+				kind === "owner" && /^(?:clef|estimatedCostUsd|costMicros)$/.test(key)
+					? undefined
+					: entry,
 			);
+		for (const [index, read] of reads.entries())
+			expect(notes(read), `${kind} read ${index}`).not.toContain("98765");
 		expect(reads[0].workItem.metadata).toMatchObject({
 			status: "kept",
 			routing: { executor: "codex" },

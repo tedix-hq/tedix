@@ -122,6 +122,8 @@ export interface BaseContext {
 			| import("@tedix/api-contract/schemas/user-settings").OrganizationPermission[]
 			| null;
 	};
+	/** The identity read timed out, so an earlier request's answer stands in. */
+	identityIsRemembered?: boolean;
 	/** User role within the organization */
 	userRole?: string;
 	/** Gateway-verified approver, restricted to this exact tool dispatch. */

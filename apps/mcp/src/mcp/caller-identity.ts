@@ -16,6 +16,12 @@ export interface CallerIdentity {
 	/** Unverified diagnostic labels; never used for authorization. */
 	clientComponent?: string;
 	cliVersion?: string;
+	/**
+	 * A person's own Tedix CLI sign-in, sent by `tedix usage` from a terminal no
+	 * agent runs. The API gives its billing reads figures for it, and checks the
+	 * person's billing access.
+	 */
+	personTerminal?: boolean;
 	userId?: string;
 	organizationId?: string;
 	email?: string;

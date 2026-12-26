@@ -48,6 +48,27 @@ export const BILLING_FIGURE_TOOLS = [
 	"list_usage_resets",
 ] as const;
 
+/**
+ * `tedix usage` sends this when a person runs it in their own terminal. The
+ * gateway drops it unless the request carries that person's CLI sign-in, and
+ * passes it on only for the reads below. It never widens what the person may
+ * read: the API still checks their billing access.
+ */
+export const PERSON_TERMINAL_HEADER = "X-Tedix-Person-Terminal";
+
+const TERMINAL_USAGE_ENDPOINTS = new Set([
+	"billing/getAgentUsage",
+	"billing/getDailyUsage",
+	"orgUsage/getBillingLedger",
+	"orgUsage/getCostDrilldown",
+	"orgUsage/getOrgUsage",
+]);
+
+/** The billing reads behind `tedix usage`. */
+export function isTerminalUsageEndpoint(endpoint: string): boolean {
+	return TERMINAL_USAGE_ENDPOINTS.has(endpoint);
+}
+
 /** Matches a tool by its own name, with or without its group's prefix. */
 export function toolReturnsBillingFigures(tool: string): boolean {
 	const name = tool.split(/\.|__/).at(-1);

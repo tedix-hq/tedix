@@ -3,6 +3,7 @@ import {
 	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	OWNER_HOST_SESSION_HEADER,
 } from "@tedix/api-contract/contracts/external-agent-session-schemas";
+import { PERSON_TERMINAL_HEADER } from "@tedix/api-contract/utils/billing-figure-tools";
 import { decodeTokenUnsafe, isUserToken } from "@tedix/auth/jwt";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
 import { extractJwtScopes } from "@tedix/auth/types";
@@ -17,6 +18,7 @@ import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "./context";
 import { createError, ErrorCodes } from "./orpc";
 import { resolveCanonicalUserId } from "./descope-identity-resolution";
+import { readMemberOverrides } from "./descope-rbac-role";
 import { bindForwardedOwnerHostSession } from "./owner-host-session-binding";
 
 export const FORWARDED_AUTH_HEADER = "X-Forwarded-Authorization";
@@ -246,6 +248,10 @@ export async function authenticateForwardedMcpUserJwt(
 	if (forwardedContext.userRole) {
 		context.userRole = forwardedContext.userRole;
 	}
+	// `tedix usage` follows the same billing access as the Usage page, which a
+	// member can also hold as a grant of their own.
+	if (member && context.headers.get(PERSON_TERMINAL_HEADER) === "1")
+		context.userPermissionOverrides = readMemberOverrides(member);
 	if (forwardedContext.activeTenantId) {
 		context.user.dct = forwardedContext.activeTenantId;
 	}
