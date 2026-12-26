@@ -46,8 +46,8 @@ import {
 	PROGRESS_VIEW_GROUPS,
 	type InProgressGroup,
 	type InProgressRow,
-	type QueuedCheck,
 } from "./work-in-progress-rows";
+import type { QueuedCheck } from "./work-wait-reasons";
 
 export type {
 	InProgressGroup,
@@ -115,15 +115,15 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 	const viewer = useQuery(userProfileQueryOptions());
 	const running = useRunningWork(search.project ? [search.project] : undefined);
 	const runningIds = new Set(running.rows.map((row) => row.workItem.id));
-	const queuedIds = query.data
+	const checkedIds = query.data
 		? inProgressRows(query.data, viewer.data?.id, runningIds)
-				.filter((row) => row.group === "queued")
+				.filter((row) => row.checked)
 				.map((row) => row.id)
 				.sort()
 		: [];
 	const chunks: string[][] = [];
-	for (let start = 0; start < queuedIds.length; start += 50)
-		chunks.push(queuedIds.slice(start, start + 50));
+	for (let start = 0; start < checkedIds.length; start += 50)
+		chunks.push(checkedIds.slice(start, start + 50));
 	const checks = useQueries({
 		queries: chunks.map((ids) => ({
 			...workItemsReadinessQueryOptions(ids),

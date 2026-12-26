@@ -3,7 +3,8 @@ import type {
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
 import { describe, expect, it } from "vite-plus/test";
-import { inProgressRows, type QueuedCheck } from "./work-in-progress-rows";
+import { inProgressRows } from "./work-in-progress-rows";
+import type { QueuedCheck } from "./work-wait-reasons";
 
 function item(id: string, fields: Partial<WorkMapItem> = {}): WorkMapItem {
 	return {
@@ -44,6 +45,23 @@ describe("inProgressRows", () => {
 			),
 		).toBe("Scheduled to start Tue Dec 1 2099.");
 		expect(
+			reason(
+				"not_before",
+				"Waiting until 2099-12-01T09:00:00.000Z. The provider limit resets then.",
+			),
+		).toBe(
+			"Will be tried again on Tue Dec 1 2099: The provider limit resets then.",
+		);
+		expect(
+			reason(
+				"not_before",
+				"Waiting. EU database credentials are missing. Update the Work when the blocker clears.",
+			),
+		).toBe("Paused: EU database credentials are missing.");
+		expect(reason("not_before", "The EU database is not ordered")).toBe(
+			"Paused: The EU database is not ordered.",
+		);
+		expect(
 			reason("not_before", "Waiting for Work 1f2e (Order the EU database)"),
 		).toBe("Waiting for “Order the EU database” to finish.");
 		expect(
@@ -52,6 +70,44 @@ describe("inProgressRows", () => {
 				"Reassignment is waiting on question 1f2e. To withdraw it, run tedix work interaction-cancel 1f2e",
 			),
 		).toBe("Waiting for someone to answer a question.");
+	});
+
+	it("names the owner's pause, and the review when held work is finished", () => {
+		const pause = "Its owner paused it, so no agent will start it.";
+		const held: WorkMapSignal = {
+			kind: "held",
+			reason: pause,
+			since: null,
+			actor: { type: "unassigned" },
+		};
+		const row = (check?: QueuedCheck) =>
+			inProgressRows(
+				{ items: [item("task", { signals: [held] })] },
+				undefined,
+				new Set(),
+				check && new Map([["task", check]]),
+			)[0]!;
+
+		expect(row()).toMatchObject({ reason: pause, summary: pause });
+		expect(
+			row(
+				notReady(
+					"evaluation_required",
+					"A dispatch plan holds this Work; its coordinator or a new dispatch plan releases it.",
+				),
+			),
+		).toMatchObject({ reason: pause, summary: pause });
+		expect(
+			row(
+				notReady(
+					"evaluation_required",
+					"Handed in. Waiting on 1f2e for approval by 2099-12-01T09:00:00.000Z.",
+				),
+			),
+		).toMatchObject({
+			reason: "Finished and waiting for approval.",
+			summary: undefined,
+		});
 	});
 
 	it("counts as running exactly the work in the running list", () => {
@@ -124,7 +180,7 @@ describe("inProgressRows", () => {
 			{
 				id: "blocked",
 				group: "queued",
-				reason: "Waiting for an agent with the access it needs.",
+				reason: "Waiting for an agent with this access: gpu.",
 			},
 			{
 				id: "ready",
