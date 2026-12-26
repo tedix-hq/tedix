@@ -89,7 +89,9 @@ export function buildWorkMapReads(db: DbQueryClient, p: WorkMapReadParams) {
 				lastComment: sql<string | null>`(${db
 					.select({ body: sql`substr(${c.body}, 1, 400)` })
 					.from(c)
-					.where(eq(c.workItemId, workItems.id))
+					.where(
+						and(eq(c.orgId, workItems.orgId), eq(c.workItemId, workItems.id)),
+					)
 					.orderBy(desc(c.createdAt))
 					.limit(1)})`.as("last_comment"),
 				attemptState: sql<string | null>`(${db
