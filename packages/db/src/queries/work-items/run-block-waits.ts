@@ -24,7 +24,8 @@ import {
 /**
  * Shared by the Work board, dispatcher selection and atomic Attempt start.
  * A block holds only the Work version it was recorded on: any later edit
- * releases it, whether or not its request is still open.
+ * releases it, whether or not its request is still open. Accepting its request
+ * makes the block `answered`, which holds nothing.
  */
 export function workRunBlockWait(db: DbQueryClient, now: string) {
 	const item = workItems;

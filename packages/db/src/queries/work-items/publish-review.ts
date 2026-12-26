@@ -688,7 +688,8 @@ export async function closeAcceptedReviewStatements(
 	];
 }
 
-function systemComment(
+/** A comment Tedix writes on a Work Item when `after` holds in the same batch. */
+export function systemComment(
 	db: DbQueryClient,
 	params: {
 		id: string;

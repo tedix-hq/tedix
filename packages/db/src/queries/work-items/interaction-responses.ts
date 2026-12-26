@@ -50,6 +50,7 @@ import {
 } from "../../utils/d1-retry";
 import { validateActor } from "./interaction-creation";
 import { closeAcceptedReviewStatements } from "./publish-review";
+import { acceptsRunBlock, runBlockAnswerStatements } from "./run-block-answers";
 
 export interface RespondWorkInteractionParams {
 	id: string;
@@ -201,6 +202,7 @@ export async function respondToWorkInteraction(
 					after: sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolves_request=${booleanValue(true)})`,
 				})
 			: [];
+	const answer = { ...p, resolvesRequest };
 	const resolutionFence = crypto.randomUUID();
 	const resolvedVersion = p.expectedVersion + 1;
 	const responseInsert = db
@@ -369,11 +371,13 @@ export async function respondToWorkInteraction(
 						),
 					]
 				: []),
+			// The next run reads this answer first. An agent's answer counts only
+			// when it releases the Work a run stopped on.
 			...(request.workItemId &&
 			request.kind !== "coordination" &&
 			resolvesRequest &&
-			p.responder.type === "user" &&
-			p.metadata?.delivery !== "none"
+			((p.responder.type === "user" && p.metadata?.delivery !== "none") ||
+				acceptsRunBlock(request, answer))
 				? [
 						buildWorkDecisionContinuationStatement(
 							db,
@@ -392,6 +396,7 @@ export async function respondToWorkInteraction(
 				: []),
 			...(accessGrants?.statements ?? []),
 			...closesReview,
+			...runBlockAnswerStatements(db, request, answer),
 			...(p.metadata?.cardAction === "ask_changes"
 				? [
 						db

@@ -5,6 +5,7 @@ import {
 } from "../../test/test-postgres";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../../client";
@@ -24,6 +25,7 @@ import {
 } from "./interaction-transitions";
 import { createWorkInteraction } from "./interaction-creation";
 import { respondToWorkInteraction } from "./interaction-responses";
+import { getWorkRunBlockWait } from "./run-block-waits";
 import {
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,
@@ -626,6 +628,115 @@ describe("question delegation", () => {
 				body: "Yes",
 			},
 		});
+	});
+	it("ends only the hold an accepted request for help caused and hands the answer to the next run", async () => {
+		const { db, engine } = await postgresQuestion();
+		const startAt = "2027-01-04T08:00:00.000Z";
+		const detail = "Waiting for an executor with demo-web";
+		const ask = async (id: string, kind = "capability") => {
+			await engine.query(
+				`INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at,disposition,start_at,metadata)
+				VALUES ($1,'org','Work','test',$2,'accepted',$3,$4)`,
+				[
+					id,
+					NOW,
+					startAt,
+					{
+						runBlock: {
+							kind,
+							capability: "demo-web",
+							version: 1,
+							reroute: false,
+							interactionId: `${id}-ask`,
+							detail,
+						},
+					},
+				],
+			);
+			await engine.query(
+				`INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+				VALUES ($1,'org',$2,'handoff','Review a Work blocker',$3,'system','tedix','tedi','worker',$4,$5)`,
+				[`${id}-ask`, id, detail, NOW, { source: "work-run-block" }],
+			);
+		};
+		const answer = (
+			id: string,
+			responseKind: "handoff_accepted" | "handoff_declined",
+			body: string,
+		) =>
+			respondToWorkInteraction(db, {
+				id: `${id}-answer`,
+				orgId: "org",
+				interactionId: `${id}-ask`,
+				expectedVersion: 1,
+				responder: { type: "tedi", id: "worker" },
+				responseKind,
+				body,
+				resolvesRequest: true,
+				now: NOW,
+			});
+		const wait = (id: string) => getWorkRunBlockWait(db, "org", id, NOW);
+		const row = async (id: string) =>
+			(
+				await engine.query<{ start_at: string; metadata: object }>(
+					"SELECT start_at,metadata FROM work_items WHERE id=$1",
+					[id],
+				)
+			).rows[0]!;
+		const released = (id: string) => ({
+			start_at: startAt,
+			metadata: {
+				runBlock: { kind: "answered", answeredKind: "capability" },
+				decisionContinuation: {
+					requestId: `${id}-ask`,
+					responseId: `${id}-answer`,
+					body: "Use the test account.",
+				},
+			},
+		});
+
+		await ask("accepted");
+		await ask("untouched");
+		await ask("finished", "done");
+		expect(await wait("accepted")).toBe(detail);
+		await answer("accepted", "handoff_accepted", "Use the test account.");
+		await answer("finished", "handoff_accepted", "Confirmed.");
+		expect(await wait("accepted")).toBeNull();
+		expect(await wait("finished")).toBeNull();
+		expect(await wait("untouched")).toBe(detail);
+		expect(await row("accepted")).toMatchObject(released("accepted"));
+
+		await ask("refused");
+		await answer("refused", "handoff_declined", "No browser for this one.");
+		expect(await wait("refused")).toContain("No browser for this one.");
+		expect(
+			await count(
+				engine,
+				"work_item_comments WHERE work_item_id='refused' AND body LIKE '%refused: No browser%stays on hold%'",
+			),
+		).toBe(1);
+
+		// Work answered before the release existed: saved answer, hold still set.
+		const before = await row("untouched");
+		await answer("untouched", "handoff_accepted", "Use the test account.");
+		await engine.query(
+			"UPDATE work_items SET metadata=$1 WHERE id='untouched'",
+			[before.metadata],
+		);
+		expect(await wait("untouched")).toBe(detail);
+		const refused = await row("refused");
+		await engine.exec(
+			readFileSync(
+				new URL(
+					"../../../drizzle-pg/20261226045439_release_answered_run_blocks/migration.sql",
+					import.meta.url,
+				),
+				"utf8",
+			),
+		);
+		expect(await wait("untouched")).toBeNull();
+		expect(await row("untouched")).toMatchObject(released("untouched"));
+		expect(await row("refused")).toEqual(refused);
 	});
 	it("keeps the question identity and attributes the actual tedi reply", async () => {
 		const { db } = await postgresQuestion();

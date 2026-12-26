@@ -179,7 +179,8 @@ export async function buildWorkRunBlockStatements(
 				!(
 					isRecord(previous) &&
 					previous.version === item.version &&
-					previous.kind === "capability"
+					(previous.kind === "capability" ||
+						previous.answeredKind === "capability")
 				);
 			if (!reroute)
 				review = `${detail}. Review routing or arrange access before another run.`;
