@@ -177,6 +177,7 @@ it("returns 502 for an upstream MCP tool error and preserves the error text and 
 	expect(result).toEqual({
 		status: 502,
 		data: { error: "Edit rejected.\nThe record is locked." },
+		upstreamAnswered: true,
 		credentialReceipt: {
 			scope: "organization",
 			providerId: "provider",

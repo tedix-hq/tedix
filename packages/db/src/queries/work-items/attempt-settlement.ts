@@ -14,6 +14,7 @@ import { workEvents, workItems } from "../../schema-pg/core";
 import type { WorkItem } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
 import {
+	attemptSessionEditedWork,
 	getAuthoritativeWorkItemAttempt,
 	workEditsPreservedOutcome,
 } from "./attempt-authority";
@@ -136,7 +137,8 @@ export async function settleWorkItemAttempt(
 			(result.outcome === "completed" ||
 				result.outcome === "already_satisfied");
 		// Record the Attempt against its dispatch revision. A result can hand in
-		// the edited Work only when the admitted outcome still applies.
+		// the edited Work only when the admitted outcome still applies: this
+		// session made every edit itself, or no edit changed what done means.
 		const earlierResultApplies =
 			earlierRevision &&
 			resultMatchesOutcome &&
@@ -144,12 +146,18 @@ export async function settleWorkItemAttempt(
 				result.outcome === "landed_unverified") &&
 			(await getWorkAttemptRepositoryAdmission(db, prior))?.workItemVersion ===
 				dispatchVersion &&
-			(await workEditsPreservedOutcome(
+			((await attemptSessionEditedWork(
 				db,
 				prior,
 				dispatchVersion,
 				currentWork.version,
-			));
+			)) ||
+				(await workEditsPreservedOutcome(
+					db,
+					prior,
+					dispatchVersion,
+					currentWork.version,
+				)));
 		const recordsEarlierResultOnly = earlierRevision && !earlierResultApplies;
 		if (earlierRevision) settlementMetadata.dispatchVersion = dispatchVersion;
 		if (recordsEarlierResultOnly)
