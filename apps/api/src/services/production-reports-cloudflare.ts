@@ -770,7 +770,7 @@ const workspaceStore =
 	};
 
 const runtimeStore =
-	(store: "computers" | "apps" | "agents"): CountStores =>
+	(store: "computers" | "apps" | "agents" | "calls"): CountStores =>
 	async (context, objects, from) => {
 		const names = await readTediObjectNames(context.db);
 		if (!names.edgeSlug) throw new Error("No live tedi to route the count by");
@@ -817,6 +817,16 @@ const roomStore: CountStores = ({ env }, ids, from) => {
 	});
 };
 
+/** Spoken calls with Home. */
+const homeCallStore: CountStores = ({ env }, ids, from) => {
+	const calls = env.KERNEL_VOICE;
+	return countInStores(ids, from, (id, at) =>
+		durableObjectNamespace(calls, env)
+			.get(durableObjectIdFromString(calls, env, id))
+			.billingReadCounts(at),
+	);
+};
+
 /** Every kind of store that keeps text of people, agents or apps. */
 const BILLING_READ_STORES: readonly {
 	className: string;
@@ -836,6 +846,8 @@ const BILLING_READ_STORES: readonly {
 	{ className: "WorkspaceAppHostDO", read: runtimeStore("apps") },
 	{ className: "CollabRoom", read: roomStore },
 	{ className: "KernelDOv4", read: homeStore },
+	{ className: "KernelVoiceDO", read: homeCallStore },
+	{ className: "VoiceCallDO", read: runtimeStore("calls") },
 ];
 export const OWN_STORES_CURSOR = "stores:";
 const COUNTED_STORES = 25;

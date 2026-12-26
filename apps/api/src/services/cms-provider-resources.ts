@@ -1,7 +1,11 @@
 import { cmsSiteHeaders } from "@tedix/worker-kit/request-auth";
 import { SiteThemeCandidateSchema } from "@tedix/api-contract/schemas/site-theme-candidate";
+import type {
+	BillingReadPosition,
+	BillingReadSlice,
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
-import type * as z from "zod";
+import * as z from "zod";
 export type CmsProviderResourceState = "present" | "missing" | "unknown";
 
 export interface CmsProviderResourceInspection {
@@ -180,4 +184,39 @@ export async function readCmsContentRows(
 	)
 		throw cmsRuntimeError(response, data.error);
 	return { tables, rows };
+}
+
+const BillingReadSliceSchema = z.object({
+	counts: z.array(
+		z.object({
+			table: z.string(),
+			rows: z.int(),
+			withFigure: z.int(),
+			quoting: z.int(),
+			failed: z.literal(true).optional(),
+		}),
+	),
+	next: z.object({ table: z.string(), after: z.string() }).optional(),
+});
+
+/** Rows of a site that name a billing read, counted inside its own store. */
+export async function countCmsBillingReads(
+	env: CmsResourceEnv,
+	slug: string,
+	from?: BillingReadPosition,
+): Promise<BillingReadSlice> {
+	const url = new URL(
+		`https://cms.internal/api/internal/deployments/${encodeURIComponent(slug)}/content-rows`,
+	);
+	url.searchParams.set("count", "billing-reads");
+	if (from) url.searchParams.set("from", JSON.stringify(from));
+	const response = await env.CMS.fetch(
+		new Request(url, {
+			headers: {
+				Authorization: `Bearer ${env.PLATFORM_SERVICE_TOKEN}`,
+				...cmsSiteHeaders(slug),
+			},
+		}),
+	);
+	return BillingReadSliceSchema.parse(await readCmsRuntimeReply(response));
 }

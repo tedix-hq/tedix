@@ -36,7 +36,7 @@ const From = z.strictObject({
 });
 const Input = z.discriminatedUnion("store", [
 	z.strictObject({
-		store: z.enum(["computers", "apps"]),
+		store: z.enum(["computers", "apps", "calls"]),
 		objects: z.array(z.string().min(1)).max(100),
 		from: From.optional(),
 	}),
@@ -141,10 +141,11 @@ function countPage(
 			).billingReadCounts(from);
 		});
 	}
-	const binding =
-		input.store === "apps"
-			? env.WORKSPACE_APP_HOST
-			: env.TEDI_COMPUTER_WORKSPACE;
+	const binding = {
+		apps: env.WORKSPACE_APP_HOST,
+		computers: env.TEDI_COMPUTER_WORKSPACE,
+		calls: env.VOICE_CALL,
+	}[input.store];
 	return countInStores(input.objects, input.from, (id, from) =>
 		(
 			durableObjectNamespace(binding as typeof env.WORKSPACE_APP_HOST, env).get(

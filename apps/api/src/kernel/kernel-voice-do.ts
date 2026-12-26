@@ -12,6 +12,10 @@
  */
 
 import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import {
 	createInstrumentedVoiceTranscriber,
 	filterVoiceUtterance,
 	installVoiceWireGuard,
@@ -62,6 +66,11 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		installVoiceWireGuard(this, {
 			log: (event, fields) => this.#vlog(event, fields),
 		});
+	}
+
+	/** Read-only operator RPC: the saved words of past calls. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
 	}
 
 	#vlog(event: string, fields?: Record<string, unknown>): void {

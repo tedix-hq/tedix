@@ -1,3 +1,7 @@
+import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { cmsQueryDb } from "./core-store";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { PublicRestorePermits } from "./public-restore-permits";
@@ -405,6 +409,11 @@ export class EmDashDB extends EmdashSqlDB {
 			}
 			throw error;
 		}
+	}
+
+	/** Read-only operator RPC; only counts leave the site's store. */
+	async billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
 	}
 
 	async deleteTenantData(): Promise<void> {

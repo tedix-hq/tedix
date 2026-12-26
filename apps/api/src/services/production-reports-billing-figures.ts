@@ -26,6 +26,7 @@ import {
 	FILES_CURSOR,
 	GRAPH_CURSOR,
 } from "./billing-answer-files";
+import { countSites, SITES_CURSOR } from "./billing-answer-sites";
 import {
 	countStoredBillingReads,
 	OWN_STORES_CURSOR,
@@ -265,7 +266,7 @@ export interface BillingReadsPage {
 /**
  * One page of the count: core store and logs databases, the archived event
  * tables, every other kind of store, the chats those events point to, saved
- * files, and the knowledge graph.
+ * files, published sites, and the knowledge graph.
  */
 export async function countBillingReadsPage(
 	input: ProductionReportRunInput,
@@ -279,6 +280,10 @@ export async function countBillingReadsPage(
 	if (cursor?.startsWith(CHATS_CURSOR)) return readChats(input, chats);
 	if (cursor?.startsWith(FILES_CURSOR)) {
 		const page = await countFiles(input);
+		return { ...page, nextCursor: page.nextCursor ?? SITES_CURSOR };
+	}
+	if (cursor?.startsWith(SITES_CURSOR)) {
+		const page = await countSites(input);
 		return { ...page, nextCursor: page.nextCursor ?? GRAPH_CURSOR };
 	}
 	if (cursor === GRAPH_CURSOR) return countGraph(input);

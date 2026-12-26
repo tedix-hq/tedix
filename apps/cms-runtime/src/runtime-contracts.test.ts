@@ -781,6 +781,29 @@ describe("CMS deprovisioning", () => {
 		});
 	});
 
+	test("counts quoted billing answers in a site without returning a row", async () => {
+		const stub = await seedTenantStorage(`
+			CREATE TABLE ec_posts (id INTEGER PRIMARY KEY, body TEXT);
+			INSERT INTO ec_posts (body) VALUES
+				('get_org_usage returned 4177 credits.'),
+				('Call get_org_usage first.'),
+				('Nothing here.');
+		`);
+		const count = (token?: string) =>
+			databaseContentRowsAdminResponse(
+				adminArgs("database-runtime/content-rows?count=billing-reads", {
+					token,
+					stub,
+				}),
+			);
+		expect((await count("wrong"))?.status).toBe(401);
+		const body = await (await count())?.text();
+		expect(JSON.parse(body!)).toMatchObject({
+			counts: [{ table: "ec_posts", rows: 2, withFigure: 1, quoting: 1 }],
+		});
+		expect(body).not.toContain("4177");
+	});
+
 	test("rewinds an emptied tenant object to before its finished deprovision", async () => {
 		const slug = `recover-${crypto.randomUUID().slice(0, 8)}`;
 		let rows: unknown[] = [];

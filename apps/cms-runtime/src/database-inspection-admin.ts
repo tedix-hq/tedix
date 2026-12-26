@@ -1,3 +1,4 @@
+import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { EmDashDBStub } from "./emdash-db";
 import type { Env } from "./env";
@@ -36,6 +37,16 @@ export async function databaseContentRowsAdminResponse(args: {
 			env,
 			slug,
 		) as unknown as EmDashDBStub;
+		if (url.searchParams.get("count") === "billing-reads") {
+			const from = url.searchParams.get("from");
+			return jsonResponse({
+				ok: true,
+				slug,
+				...(await stub.billingReadCounts(
+					from ? (JSON.parse(from) as BillingReadPosition) : undefined,
+				)),
+			});
+		}
 		// Every table is counted; rows are returned only for content tables, never
 		// for users, sessions or credentials.
 		const all = (

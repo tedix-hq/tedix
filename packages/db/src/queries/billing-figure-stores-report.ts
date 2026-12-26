@@ -23,7 +23,7 @@ import {
 import { tediEmailEvents } from "../schema/tedi-email";
 import { workAttemptSteps } from "../schema/work-attempt-activity";
 import { workflowRunLedger } from "../schema/workflow-runs";
-import { organizations } from "../schema-pg/core";
+import { cmsSites, organizations } from "../schema-pg/core";
 import { readLogPartition } from "./log-partitions";
 
 export interface BillingFigureStoreRow {
@@ -335,6 +335,15 @@ function parsedText(value: JsonValue): JsonValue {
 export async function listOrganizationIds(db: DbQueryClient) {
 	const rows = await db.select({ id: organizations.id }).from(organizations);
 	return rows.map(({ id }) => id);
+}
+
+/** Every site, in an order a later page can go on in. */
+export async function listSiteSlugs(db: DbQueryClient) {
+	const rows = await db
+		.select({ slug: cmsSites.slug })
+		.from(cmsSites)
+		.orderBy(cmsSites.slug);
+	return rows.map(({ slug }) => slug);
 }
 
 /** Codes of a statement that was cut off or refused for its size. */

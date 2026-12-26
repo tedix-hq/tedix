@@ -1,4 +1,8 @@
 import type {
+	BillingReadPosition,
+	BillingReadSlice,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import type {
 	CollectionDeletionGuardInput,
 	CollectionDeletionGuardResult,
 } from "emdash";
@@ -18,6 +22,7 @@ export interface DoQueryStatement {
 }
 
 export interface EmDashDBStub {
+	billingReadCounts(from?: BillingReadPosition): Promise<BillingReadSlice>;
 	captureThemePreviewSnapshot(
 		identity: CmsRestoreFenceIdentity,
 	): Promise<DoQueryStatement[]>;
