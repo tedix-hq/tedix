@@ -33,6 +33,8 @@ export function createSessionRegistration(host: RegistrationHost) {
 		receipt: Receipt;
 		path: string;
 		adopted?: Receipt;
+		/** The version the adopted session was registered with. */
+		admittedVersion?: string;
 		resumed: boolean;
 		previousSession?: string;
 		heldThread?: string;
@@ -43,10 +45,12 @@ export function createSessionRegistration(host: RegistrationHost) {
 			receipt,
 			path,
 			adopted,
+			admittedVersion,
 			resumed,
 			previousSession,
 			heldThread,
 		} = input;
+		const version = (adopted && admittedVersion) ?? thread.thread.cliVersion;
 		let queue = queues.get(executor);
 		if (!queue) {
 			queue = serialCalls();
@@ -71,13 +75,13 @@ export function createSessionRegistration(host: RegistrationHost) {
 						"--agent-harness",
 						sessionHarness,
 						"--agent-harness-version",
-						thread.thread.cliVersion,
+						version,
 						"--model-provider",
 						thread.modelProvider,
 						"--model-id",
 						thread.model,
 						"--model-version",
-						`unpinned:${thread.model}@${sessionHarness}/${thread.thread.cliVersion}`,
+						`unpinned:${thread.model}@${sessionHarness}/${version}`,
 					],
 					receipt.session,
 				);

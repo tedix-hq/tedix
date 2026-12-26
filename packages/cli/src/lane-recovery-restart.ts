@@ -1,3 +1,4 @@
+import { agentDirectory } from "./agent-traits";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { requestedRun } from "./lane-dispatch-calls";
 import { reapLaneProcess } from "./lane-process-recovery";
@@ -24,7 +25,8 @@ export async function stopForResume(
 			row.pid,
 			row.session!,
 			row.processIdentity,
-			row.repo,
+			row.repo &&
+				agentDirectory(receiptSessionExecutor(row.session)!, row.repo),
 		))
 	)
 		return false;

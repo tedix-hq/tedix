@@ -1,3 +1,4 @@
+import { agentDirectory } from "./agent-traits";
 import { basename, dirname } from "node:path";
 import { toolAvailability } from "./scheduler-placement-routing";
 import { reapLaneProcess } from "./lane-process-recovery";
@@ -326,7 +327,8 @@ export async function takeOverRetainedRuns(
 							row.pid!,
 							row.session,
 							row.processIdentity,
-							row.repo,
+							row.repo &&
+								agentDirectory(receiptSessionExecutor(row.session)!, row.repo),
 						)))
 				) {
 					if (!row.held && !row.t3Turn?.abandoned)

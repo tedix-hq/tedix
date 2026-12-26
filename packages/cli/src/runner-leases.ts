@@ -41,6 +41,8 @@ type LeaseHost = {
 	path: (item: Pick<DispatchItem, "id" | "version">) => string;
 	maintenance: Pick<RunMaintenance, "scheduleCleanup">;
 	watchLease: LeaseWatch;
+	/** Keeps the checkout a tedi works in open for as long as its lease. */
+	extendCheckout: (attemptId: string, expiresAt: number) => Promise<void>;
 };
 
 export function leaseWritesStopped(receipt: Receipt) {
@@ -140,11 +142,14 @@ export class RunnerLeases {
 				} else this.rejectLease(row);
 			};
 			cancel = this.keepLease(row, lost);
-			this.host.renewLease(this.leaseIdentity(row)).catch((error) => {
-				if (isAttemptRefusal(error, "heartbeat"))
-					lost(isMissingAgentSession(error));
-				this.host.log("lease-bridge-failed", row.itemId, String(error));
-			});
+			this.host.renewLease(this.leaseIdentity(row)).then(
+				({ expiresAt }) => this.extendCheckout(row, Date.parse(expiresAt)),
+				(error) => {
+					if (isAttemptRefusal(error, "heartbeat"))
+						lost(isMissingAgentSession(error));
+					this.host.log("lease-bridge-failed", row.itemId, String(error));
+				},
+			);
 			this.host.log(
 				"lease-bridged",
 				row.itemId,
@@ -268,7 +273,9 @@ export class RunnerLeases {
 	async renewRun(receipt: Receipt) {
 		if (receipt.leaseRejected) throw new Error("Attempt lease expired");
 		try {
-			return await this.host.renewLease(this.leaseIdentity(receipt));
+			const renewed = await this.host.renewLease(this.leaseIdentity(receipt));
+			this.extendCheckout(receipt, Date.parse(renewed.expiresAt));
+			return renewed;
 		} catch (error) {
 			if (isMissingAgentSession(error)) this.missingSession(receipt);
 			else if (isAttemptRefusal(error, "heartbeat")) this.rejectLease(receipt);
@@ -299,8 +306,34 @@ export class RunnerLeases {
 				if (event.kind === "lost") lost(event.missingSession);
 				else if (event.kind === "log")
 					this.host.log(event.event, receipt.itemId, event.detail);
+				else this.extendCheckout(receipt, event.expiry);
 			},
 		).stop;
+	}
+
+	/**
+	 * A tedi goes on working while its runner restarts, but its checkout takes
+	 * no command past the end last written for it. On 26 Dec 2026 a restart
+	 * took seven minutes and that end passed two minutes before the resume.
+	 */
+	private extendCheckout(receipt: Receipt, expiresAt: number) {
+		if (
+			!receipt.tediTurn ||
+			!receipt.attemptId ||
+			(receipt.phase !== "running" && receipt.phase !== "admitted") ||
+			leaseWritesStopped(receipt) ||
+			!Number.isFinite(expiresAt)
+		)
+			return;
+		void this.host
+			.extendCheckout(receipt.attemptId, expiresAt)
+			.catch((error) =>
+				this.host.log(
+					"attempt-checkout-register-failed",
+					receipt.itemId,
+					String(error),
+				),
+			);
 	}
 
 	leaseIdentity(receipt: Receipt): {

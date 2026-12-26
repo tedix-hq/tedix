@@ -46,6 +46,8 @@ import { RunnerSettlement } from "./runner-settlement";
 import { settlementKey } from "./runner-settlement-helpers";
 import { RunnerAdmission } from "./runner-admission";
 import { createLaneStorage } from "./lane-storage";
+import { extendAttemptCheckout } from "./attempt-checkout";
+import { tedixConfigDir } from "./lane-retention-config";
 import { createLaneRecovery } from "./lane-recovery";
 import { createLaneServeLifecycle } from "./lane-serve-lifecycle";
 import { runDispatchPass } from "./runner-tick";
@@ -393,6 +395,10 @@ export class WorkRunner {
 			path: this.path.bind(this),
 			maintenance: this.maintenance,
 			watchLease: this.watchLease,
+			extendCheckout: extendAttemptCheckout.bind(
+				undefined,
+				tedixConfigDir(this.ownerEnv),
+			),
 		});
 		this.settlement = new RunnerSettlement(this.settlementHost());
 		this.admission = new RunnerAdmission(this.admissionHost());

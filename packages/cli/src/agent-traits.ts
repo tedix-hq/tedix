@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import type { AgentTraits } from "./agent-trait-types";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
@@ -449,6 +450,15 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 
 export function agentTraits(executor: string): AgentTraits {
 	return { ...DEFAULTS, ...TRAITS[executor] };
+}
+
+/**
+ * The folder an agent's process starts in. A tedi works through the Mac's
+ * tools, not in this process. Bun starts scripts a folder's settings name, so
+ * its process stays outside the checkout.
+ */
+export function agentDirectory(executor: string, repo: string): string {
+	return agentTraits(executor).remoteTurn ? dirname(repo) : repo;
 }
 
 /** The executor a `--host` value names; Codex when it names none. */

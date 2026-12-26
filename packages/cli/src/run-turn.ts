@@ -1,5 +1,4 @@
-import { dirname } from "node:path";
-import { agentTraits } from "./agent-traits";
+import { agentDirectory } from "./agent-traits";
 import { rememberUsageTurn } from "./runner-usage-recovery";
 import { contextCostMonitor } from "./run-context-cost";
 import type { OwnKeyCredential } from "./own-key-credential";
@@ -168,9 +167,7 @@ export function createRunTurn(
 						? receipt.limitState?.startedAt
 						: undefined,
 					label: item.title,
-					// A tedi works through the Mac's tools, not in this process. Bun
-					// starts scripts a folder's settings name, so stay outside it.
-					cwd: agentTraits(executor).remoteTurn ? dirname(repo) : repo,
+					cwd: agentDirectory(executor, repo),
 					childScope,
 					detachedChild: true,
 					detachedOutputDirectory: outputDirectory,
@@ -382,7 +379,12 @@ export function createRunTurn(
 						if (receipt.pid !== pid || !receipt.processIdentity) {
 							receipt.pid = pid;
 							receipt.processIdentity = undefined;
-							runner.captureIdentityLater(path, receipt, pid, repo);
+							runner.captureIdentityLater(
+								path,
+								receipt,
+								pid,
+								agentDirectory(executor, repo),
+							);
 						}
 						receipt.phase = "running";
 						// Urgent Work may pause this run: its agent process can be

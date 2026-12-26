@@ -88,6 +88,33 @@ export async function registerAttemptCheckout(
 	);
 }
 
+/**
+ * Moves the end of an open registration to the lease's new end. Between two
+ * runners nobody else does, and the tedi goes on working meanwhile. A closed
+ * registration stays closed.
+ */
+export async function extendAttemptCheckout(
+	configDir: string,
+	attemptId: string,
+	expiresAt: number,
+) {
+	const text = await readFile(
+		join(
+			attemptDirectory(configDir, machineAttemptWorkspace(attemptId)),
+			REGISTRATION,
+		),
+		"utf8",
+	).catch(() => undefined);
+	if (text === undefined) return;
+	const registration = RegistrationSchema.parse(JSON.parse(text));
+	if (
+		registration.attemptId !== attemptId ||
+		registration.expiresAt >= expiresAt
+	)
+		return;
+	await registerAttemptCheckout(configDir, { ...registration, expiresAt });
+}
+
 /** Opens the Attempt's log before the turn starts, preserving any existing steps. */
 export async function setAttemptStepLog(
 	configDir: string,

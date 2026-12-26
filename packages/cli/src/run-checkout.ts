@@ -21,6 +21,13 @@ import { UUID_RE } from "./work-identity";
 import { RestartResumeFallback } from "./lane-receipt-schema";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import { retainedLaneWorktree } from "./lane-retained-checkout";
+import { releaseMachineWorkspace } from "./lane-machine-workspace-lifecycle";
+import { tedixConfigDir } from "./lane-retention-config";
+import {
+	saveCheckoutWork,
+	savedWorkBrief,
+	savedWorkOf,
+} from "./lane-saved-work";
 import { liveCheckout } from "./runner-live-checkouts";
 import { sharesHistoryWithMain, laneCheckoutInterrupted } from "./lane-git";
 import type { runCheckoutHost } from "./runner-run-hosts";
@@ -65,8 +72,6 @@ export async function prepareRunCheckout(
 	const rules = await runner.rules.forRun();
 	const runs = join(runner.directory, "runs");
 	const dir = join(runs, `${item.id}-${item.version}`);
-	// A checkout evicted to free disk left its work under a Git ref.
-	const evicted: string[] = [];
 	const missing: Array<{
 		repo: string;
 		attemptId: string;
@@ -159,9 +164,32 @@ export async function prepareRunCheckout(
 			item.id,
 			`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
 		);
+	const { reviewedBrief, published } = publishReviewBrief(item);
+	// A lost run never closed its workspace. Close it first, so nothing the
+	// earlier turn started still writes here.
+	const closed =
+		adopted || !previousLane?.tediTurn
+			? true
+			: await releaseMachineWorkspace(
+					tedixConfigDir(runner.ownerEnv),
+					previousLane.tediTurn.workspace,
+				).then(
+					() => true,
+					(error: unknown) => {
+						runner.log(
+							"machine-workspace-release-failed",
+							item.id,
+							String(error),
+						);
+						return false;
+					},
+				);
 	// What a tedi changed without approval for each step may include files the
 	// next agent or the runner would start by itself, such as its settings.
-	const ownCheckout =
+	// Another tedi run starts nothing from it: its process stays outside, the
+	// runner installs nothing there, and its commands go through the Mac's
+	// tools. So a tedi gets its unfinished work back in place.
+	const tediWorked =
 		!adopted &&
 		!live &&
 		!abandonedCheckout &&
@@ -169,6 +197,13 @@ export async function prepareRunCheckout(
 		!!previousLane?.repo &&
 		!previousLane.repoFree &&
 		(await isOwnCheckout(previousLane.repo));
+	const continuesOwnWork =
+		tediWorked &&
+		closed &&
+		!published &&
+		executorTraits.machineWorkspace &&
+		!!(await saveCheckoutWork(previousLane!.repo!).catch(() => undefined));
+	const ownCheckout = tediWorked && !continuesOwnWork;
 	const separateCheckout =
 		!!live || abandonedCheckout || wedgedLane || ownCheckout;
 	const checkoutReason = abandonedCheckout
@@ -183,7 +218,6 @@ export async function prepareRunCheckout(
 		)
 			continue;
 		const ref = await runner.deps.evictedWork(source, repo);
-		if (ref) evicted.push(ref);
 		// A preparation that stops before launch leaves the receipt naming
 		// the same gone checkout; each later try is not a new loss.
 		const loss = `${attemptId}:${repo}`;
@@ -234,11 +268,20 @@ export async function prepareRunCheckout(
 		UUID_RE.test(runBlock.interactionId)
 			? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
 			: "";
-	const { reviewedBrief, published } = publishReviewBrief(item);
+	const retainedRepo = separateCheckout ? undefined : previousLane?.repo;
+	const saved = adopted
+		? []
+		: await savedWorkOf(source, runs, item.id, {
+				skip: [
+					...(retainedRepo ? [retainedRepo] : []),
+					...(retainedLane?.liveCheckouts ?? []).map(({ repo }) => repo),
+				],
+				log: (event, detail) => runner.log(event, item.id, detail),
+			});
 	const separateCheckoutBrief = live
 		? `A later turn of the earlier agent session still uses the earlier checkout ${live.repo}. It held no work to recover. Do not read, change or stop anything there; do this check from the start in your own checkout.`
 		: separateCheckout
-			? `The earlier checkout ${previousLane?.repo} ${checkoutReason} and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. ${published ? "Its commit is already published, so bring nothing over from it." : `Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are objects in this repository. Review and import this task's changes into your checkout with supported Git operations, then commit and push normally.`}`
+			? `The earlier checkout ${previousLane?.repo} ${checkoutReason} and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. ${published ? "Its commit is already published, so do not bring that over." : saved.length ? "Its work is saved as named below." : `Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are objects in this repository. Review and import this task's changes into your checkout with supported Git operations, then commit and push normally.`}`
 			: "";
 	const resume =
 		decisionBrief +
@@ -246,13 +289,13 @@ export async function prepareRunCheckout(
 		reviewedBrief +
 		answerBrief +
 		(failedAttempt
-			? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${separateCheckoutBrief || (previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found.")}\n\n`
-			: separateCheckoutBrief && `${separateCheckoutBrief}\n\n`);
+			? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${separateCheckoutBrief || (previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}${continuesOwnWork ? " Commits an earlier session made here end with its Agent-Session; give them yours before you finish." : ""}` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : saved.length ? "Its work is saved as named below." : "No retained local worktree was found.")}\n\n`
+			: separateCheckoutBrief && `${separateCheckoutBrief}\n\n`) +
+		savedWorkBrief(saved);
 	receipt.repoFree =
 		wantsRepoFree && (!previousLane || previousLane.repoFree === true);
 	const checkoutLog = (detail: string) =>
 		runner.log("checkout-prepared", item.id, detail);
-	const retainedRepo = separateCheckout ? undefined : previousLane?.repo;
 	if (!retainedRepo && !receipt.repoFree) {
 		const diskHold = runner.admission.diskHoldReason(
 			existsSync(dir) ? dir : existsSync(runs) ? runs : runner.directory,
@@ -299,6 +342,12 @@ export async function prepareRunCheckout(
 		liveHere.retryRepo = repo;
 		runner.saveRetained(retainedLane!);
 	}
+	if (!adopted && !receipt.repoFree)
+		runner.log(
+			"run-checkout",
+			item.id,
+			`${retainedRepo ? `Continues in the earlier checkout ${repo} with its commits and uncommitted files` : `Uses the new checkout ${repo}`}${saved.length ? `; the brief names saved work ${saved.map(({ ref }) => ref).join(", ")}` : ""}`,
+		);
 	receipt.repo = repo;
 	receipt.sourceRepo = receipt.repoFree ? undefined : source;
 	const checkoutName =
@@ -549,6 +598,7 @@ export async function prepareRunCheckout(
 		dir,
 		repo,
 		resume,
+		retainedRepo,
 	};
 }
 

@@ -3,6 +3,7 @@ import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contrac
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import { describe, expect, it, spyOn } from "bun:test";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
 	existsSync,
@@ -10,11 +11,16 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	realpathSync,
 	rmdirSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { machineAttemptWorkspace } from "@tedix/api-contract/schemas/machine-grants";
+import { registerAttemptCheckout } from "./attempt-checkout";
+import { markOwnCheckout } from "./attempt-mark";
+import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { serveWork } from "./runner-serve";
 import { tickTakeoverHost } from "./runner-tick";
 import { takeOverRetainedRuns } from "./tick-takeover";
@@ -1668,7 +1674,7 @@ describe("dispatcher admission", () => {
 		}
 	});
 
-	it.each(["missing session", "CLI version change"] as const)(
+	it.each(["missing session", "model change"] as const)(
 		"re-admits a restarted run after a %s in the same checkout, with its commits",
 		async (cause) => {
 			const f = fixture({
@@ -1695,21 +1701,19 @@ describe("dispatcher admission", () => {
 					return thread(...args);
 				};
 			} else {
-				f.deps.thread = async (...args) => {
-					const prepared = await thread(...args);
-					prepared.thread.cliVersion = "1.2.4";
-					return prepared;
+				f.control.history.data[0]!.metadata = {
+					dispatchVersion: 2,
+					harnessVersion: "1.2.3",
 				};
 				const cli = f.deps.cli!;
 				f.deps.cli = async (args, env) => {
 					if (
 						args[4] === "agent" &&
 						args[5] === "start" &&
-						env.TEDIX_AGENT_SESSION === saved.session &&
-						args[args.indexOf("--agent-harness-version") + 1] === "1.2.4"
+						env.TEDIX_AGENT_SESSION === saved.session
 					)
 						throw new CliReadError(
-							"A session key is immutable: harness version changed",
+							"A session key is immutable: model changed",
 							"immutable_session_conflict",
 						);
 					return cli(args, env);
@@ -1749,6 +1753,211 @@ describe("dispatcher admission", () => {
 			}
 		},
 	);
+
+	describe("a tedi's run", () => {
+		const oldAttempt = "99999999-9999-4999-8999-999999999999";
+		const oldWorkspace = machineAttemptWorkspace(oldAttempt);
+		const session = "tedi:44444444-4444-4444-8444-444444444444";
+
+		/** A run the previous runner left in a checkout with unfinished files. */
+		async function leftRun(executor: "tedi" | "codex" = "tedi") {
+			const f = fixture({ executor });
+			const config = mkdtempSync(join(tmpdir(), "lane-config-"));
+			dirs.push(config);
+			const { repo: source, git } = gitFixture();
+			f.config.repo = source;
+			f.deps.provision = provisionLaneWorktree;
+			f.deps.baseCommit = (repo) => git(["rev-parse", "HEAD"], repo);
+			f.deps.hasRepository = (repo) => existsSync(join(repo, ".git"));
+			f.control.uniqueAttempts = true;
+			f.control.heartbeatExpiry = true;
+			const cli = f.deps.cli!;
+			f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				const reply = await cli<T>(args, env);
+				// A tedi's workspace is named after its Attempt's UUID.
+				if (args[4] === "work" && args[5] === "start")
+					(reply as { attempt: { id: string } }).attempt.id = randomUUID();
+				return reply;
+			};
+			const work = f.items[0]!;
+			Object.assign(work, {
+				workKind: "coding",
+				executorType: "external_agent",
+				executorId: executor,
+			});
+			const repo = join(f.dir, "runs", `${work.id}-${work.version}`, "repo");
+			await provisionLaneWorktree(source, repo);
+			writeFileSync(join(repo, "unfinished.txt"), "unfinished\n");
+			writeFileSync(join(dirname(repo), "brief.txt"), "The first brief");
+			await markOwnCheckout(git(["rev-parse", "--absolute-git-dir"], repo));
+			await adoptMachineWorkspace(config, repo, oldWorkspace);
+			const registration = {
+				attemptId: oldAttempt,
+				workItemId: work.id,
+				session,
+				checkout: realpathSync(repo),
+				expiresAt: Date.now() + 60_000,
+			};
+			await registerAttemptCheckout(config, registration);
+			saveReceipt(f.dir, {
+				phase: "running",
+				admissionState: "admitted",
+				attemptId: oldAttempt,
+				session,
+				executorKey: "local-acme",
+				model: "cto",
+				routing: { executor: "tedi", configuredModel: "cto" },
+				repo,
+				sourceRepo: source,
+				baseCommit: git(["rev-parse", "HEAD"], repo),
+				tediTurn: { followUpTurns: 0, workspace: oldWorkspace },
+			});
+			const attempt = {
+				id: oldAttempt,
+				externalSessionKey: session,
+				outcome: null as string | null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: work.version, harnessVersion: "1.2.2" },
+			};
+			f.control.history.data = [attempt];
+			const start = () => {
+				const before = process.env.TEDIX_CONFIG_DIR;
+				process.env.TEDIX_CONFIG_DIR = config;
+				try {
+					const runner = f.restart();
+					runner.offers.tediStatus = () => ({ available: true });
+					return runner;
+				} finally {
+					if (before === undefined) delete process.env.TEDIX_CONFIG_DIR;
+					else process.env.TEDIX_CONFIG_DIR = before;
+				}
+			};
+			/** The run ended without a result, as a lost session settles. */
+			const lose = () => {
+				attempt.outcome = "expired";
+				saveReceipt(f.dir, {
+					...readReceipt(f.dir),
+					phase: "deferred",
+					outcome: "expired",
+					interrupted: true,
+				});
+			};
+			const log = () => readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+			return { f, git, source, repo, config, registration, start, lose, log };
+		}
+
+		it("goes on under the same Attempt when the runner restarts on a new CLI", async () => {
+			const { f, repo, config, registration, start, log } = await leftRun();
+			const file = join(
+				config,
+				"machine-workspaces",
+				oldWorkspace,
+				"attempt.json",
+			);
+			const identityFolders: Array<string | undefined> = [];
+			f.deps.waitForIdentity = async (_pid, _session, folder) => {
+				identityFolders.push(folder);
+				return undefined;
+			};
+			// The first pass reads for minutes; the tedi works on meanwhile.
+			const blocked = Promise.withResolvers<void>();
+			f.deps.budgets = async () => {
+				await blocked.promise;
+				return {};
+			};
+			const runner = start();
+			const tick = runner.tick();
+			try {
+				await until(
+					() =>
+						JSON.parse(readFileSync(file, "utf8")).expiresAt >
+						registration.expiresAt,
+					1_000,
+				);
+			} finally {
+				blocked.resolve();
+			}
+			await tick;
+			await until(() => f.releases.length === 1, 1_000);
+			const registered = f.events.find(
+				({ args, verb }) => args[4] === "agent" && verb === "start",
+			)!.args;
+			expect(
+				registered[registered.indexOf("--agent-harness-version") + 1],
+			).toBe("1.2.2");
+			expect(readReceipt(f.dir)).toMatchObject({
+				attemptId: oldAttempt,
+				session,
+				repo,
+			});
+			expect(workStarts(f.events)).toHaveLength(0);
+			expect(log()).not.toContain("restart-session-lost");
+			// The process starts outside the checkout; its identity must match.
+			expect(identityFolders).toEqual([dirname(repo)]);
+			f.releases[0]!();
+			await runner.drain();
+		});
+
+		it("gets its uncommitted files back in the same checkout after a lost run", async () => {
+			const { f, git, repo, config, start, lose, log } = await leftRun();
+			lose();
+			const runner = start();
+			await runner.tick();
+			await until(() => f.releases.length === 1, 1_000);
+			const receipt = readReceipt(f.dir);
+			expect(receipt.attemptId).not.toBe(oldAttempt);
+			expect(receipt.repo).toBe(repo);
+			expect(readFileSync(join(repo, "unfinished.txt"), "utf8")).toBe(
+				"unfinished\n",
+			);
+			expect(f.briefs[0]).toContain(`Reuse the retained worktree ${repo}`);
+			expect(log()).toContain(`Continues in the earlier checkout ${repo}`);
+			// Nothing the lost turn left running can still write there.
+			expect(existsSync(join(config, "machine-workspaces", oldWorkspace))).toBe(
+				false,
+			);
+			expect(
+				git(["show", `refs/lane-evicted/${item().id}-2/repo:unfinished.txt`]),
+			).toBe("unfinished");
+			f.releases[0]!();
+			await runner.drain();
+		});
+
+		it("names the saved files to another agent, also after its receipt moved on", async () => {
+			const { f, git, repo, start, lose, log } = await leftRun("codex");
+			lose();
+			const ref = `refs/lane-evicted/${item().id}-2/repo`;
+			f.control.releaseTurnsImmediately = true;
+			const runner = start();
+			await runner.tick();
+			await runner.drain();
+			const next = readReceipt(f.dir);
+			expect(next.repo).not.toBe(repo);
+			expect(f.briefs[0]).toContain(
+				`${ref} (commit ${git(["rev-parse", ref])})`,
+			);
+			expect(git(["show", `${ref}:unfinished.txt`])).toBe("unfinished");
+			expect(git(["status", "--porcelain"], repo)).toBe("?? unfinished.txt");
+			expect(log()).toContain(`Uses the new checkout ${next.repo}`);
+
+			// The receipt now names the second checkout only.
+			f.control.history.data = [
+				{
+					id: next.attemptId,
+					externalSessionKey: next.session,
+					outcome: "failed",
+					metadata: { dispatchVersion: 2 },
+				},
+				...f.control.history.data,
+			];
+			saveReceipt(f.dir, { ...next, phase: "deferred", outcome: "failed" });
+			const later = start();
+			await later.tick();
+			await later.drain();
+			expect(f.briefs).toHaveLength(2);
+			expect(f.briefs[1]).toContain(ref);
+		});
+	});
 
 	it.each(["approval wait", "missing capability"] as const)(
 		"rarely reads a retained run whose session is gone, then re-admits it with its commits (%s)",

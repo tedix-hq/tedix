@@ -343,10 +343,11 @@ When the task's run ends, or when you turn the switch off, your other grants
 work as before. Grants on another Mac are not affected.
 
 Publishing, production changes and spending keep their own approvals, and Tedix
-never publishes these commits by itself. If the task runs again later, the new
-run gets a fresh copy and brings the commits over. These limits decide what a
-command can reach, not whether the tedi's work is right, so review its commits
-as usual.
+never publishes these commits by itself. If the task runs again later, the tedi
+continues in the same copy, with its commits and unfinished files. When another
+agent takes the task over, it gets a fresh copy, and its instructions name the
+Git ref that holds the tedi's work. These limits decide what a command can
+reach, not whether the tedi's work is right, so review its commits as usual.
 
 Every command and changed file appears in the log of the task's run. If the log
 cannot be written, nothing runs.

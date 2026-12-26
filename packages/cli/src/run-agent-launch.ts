@@ -54,6 +54,7 @@ export async function launchRunAgent(
 	input: PrepareRunCheckoutResult,
 ) {
 	const {
+		adopt,
 		adopted,
 		adoptedExpiry,
 		candidate,
@@ -72,7 +73,9 @@ export async function launchRunAgent(
 		previousLane,
 		previousSession,
 		receipt,
+		repo,
 		required,
+		retainedRepo,
 		rules,
 		savedResult,
 		selectedProvider,
@@ -307,6 +310,12 @@ export async function launchRunAgent(
 			item.id,
 			`Retained ${executor} session ${previousSession} is gone; started a fresh session before admission`,
 		);
+	// A session keeps the version it was admitted with. The runner updates
+	// itself about every hour; the same session goes on under a newer CLI.
+	const admittedVersion =
+		typeof adopt?.metadata?.harnessVersion === "string"
+			? adopt.metadata.harnessVersion
+			: undefined;
 	const registerSession = () =>
 		runner.registerSession({
 			executor,
@@ -314,6 +323,7 @@ export async function launchRunAgent(
 			receipt,
 			path,
 			adopted,
+			admittedVersion,
 			resumed,
 			previousSession,
 			heldThread,
@@ -331,14 +341,14 @@ export async function launchRunAgent(
 					throw error;
 				if (adopted)
 					throw new RestartSessionLost(
-						`${executor}'s CLI version or model changed for the admitted session`,
+						`${executor}'s model${admittedVersion ? "" : " or CLI version"} is not the one the session was admitted with`,
 					);
 				if (runner.stopping) throw new RunnerStoppingError();
 				// The permission policy and Work bridge both bind to the native ID.
 				// Allocate a new native session without changing the old identity.
 				const replacement = await fresh();
 				if (replacement.thread.id === thread.thread.id) throw error;
-				laneState.sessionRecovery = `${executor} session ${thread.thread.id} was registered with a different CLI version or model. Started a fresh session in the same checkout before admission.`;
+				laneState.sessionRecovery = `${executor} session ${thread.thread.id} was registered with a different CLI version or model. Started a fresh session before admission in the ${retainedRepo ? "earlier" : "new"} checkout ${repo}.`;
 				runner.log("session-replaced", item.id, laneState.sessionRecovery);
 				thread = replacement;
 				resumed = false;

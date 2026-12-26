@@ -24,7 +24,7 @@ export async function evictedLaneWork(
 		: undefined;
 }
 
-const EVICTION_IDENTITY = [
+export const EVICTION_IDENTITY = [
 	"-c",
 	"user.name=Tedix runner",
 	"-c",
