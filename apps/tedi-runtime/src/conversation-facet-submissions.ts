@@ -26,7 +26,8 @@ import {
 	MODEL_TURN_FAILED_PREFIX,
 } from "./runtime-error-settlement";
 import { logTediFinalReportFailure } from "./pi-report-log";
-import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
+import { budgetStopAllowsClosingAnswer } from "./delegation-budget";
+import { isTurnTimeLimitStop } from "./turn-time-limit";
 import type { ConversationFacet } from "./conversation-facet";
 import type {
 	ConfiguredConversationTurn,
@@ -328,7 +329,15 @@ export const conversationSubmissions = {
 				recoveryBlockedRunId: this.state.runId,
 			});
 		await this["checkDelegationBudget"]();
-		const stop = this.state.budgetStop;
+		const ownsFinalAnswer =
+			text.trim().length > 0 &&
+			this.state.lastToolsOffAnswer?.runId === pending.configuration.runId &&
+			this.state.lastToolsOffAnswer.textSha256 === (await sha256Hex(text));
+		// The answer was complete before the time ran out: nothing was cut off.
+		const stop =
+			ownsFinalAnswer && isTurnTimeLimitStop(this.state.budgetStop?.reason)
+				? null
+				: this.state.budgetStop;
 		const modelError = emptyTurnModelError({
 			assistantText: text,
 			lastModelError: this.state.lastModelError,
@@ -336,11 +345,7 @@ export const conversationSubmissions = {
 		if (modelError && stop?.kind !== "delegation_budget")
 			throw new Error(modelError);
 		let report = "";
-		const alreadyFinal =
-			stop?.kind === "step_ceiling" &&
-			text.trim().length > 0 &&
-			this.state.lastToolsOffAnswer?.runId === pending.configuration.runId &&
-			this.state.lastToolsOffAnswer.textSha256 === (await sha256Hex(text));
+		const alreadyFinal = stop?.kind === "step_ceiling" && ownsFinalAnswer;
 		const reportReason = finalReportReason({
 			stopReason: alreadyFinal ? null : (stop?.reason ?? null),
 			assistantText: text,
@@ -353,7 +358,7 @@ export const conversationSubmissions = {
 		if (
 			reportReason &&
 			(stop?.kind !== "delegation_budget" ||
-				isDelegatedToolCallBudgetStop(stop.reason))
+				budgetStopAllowsClosingAnswer(stop.reason))
 		) {
 			const finalReportStop: FinalReportStop = finalReportStopFor({
 				reason: reportReason,

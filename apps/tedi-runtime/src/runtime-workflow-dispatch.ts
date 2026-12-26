@@ -29,6 +29,7 @@ export const runtimeWorkflowDispatch = {
 			userText: string;
 			userTs: number;
 			workItemId?: string;
+			runUntil?: number;
 			/** Cron execution-stamp identity for cron-fired turns (see onCronFire). */
 			cron?: WorkflowDispatchContext["cron"];
 		},

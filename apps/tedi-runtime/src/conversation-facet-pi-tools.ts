@@ -15,6 +15,7 @@ import { computerReadToolModelOutput } from "./computer-read-model-output";
 import { computerExecutionModelOutput } from "./computer-execution-model-output";
 import { browserScreenshotModelOutput } from "./browser-interaction-program";
 import { DelegationBudgetGate } from "./delegation-budget";
+import { toolCallDeadline } from "./turn-time-limit";
 import type { ConversationFacet } from "./conversation-facet";
 
 /** Preserve projected JSON/text/media rather than passing raw receipts to Pi. */
@@ -164,7 +165,7 @@ export function createConversationPiTools(this: ConversationFacet) {
 								runId: this["requireRunId"](),
 								tool: descriptor.name,
 								toolCallId: api.callId,
-								deadlineAt: this.state.delegationBudget?.deadlineAt,
+								deadlineAt: toolCallDeadline(this.state.delegationBudget),
 							});
 					const releaseResult = this["heapProxy"].holdToolResult(result);
 					try {

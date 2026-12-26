@@ -61,7 +61,10 @@ export const facetWorkflowTurns = {
 		input: FacetWorkflowTurnInput,
 		completionText?: string,
 	): Promise<FacetWorkflowTurnResult> {
-		const workflowDeadlineAt = Date.now() + WORKFLOW_FACET_TIMEOUT_MS;
+		// A turn with its own time limit is stopped by that limit alone.
+		const workflowDeadlineAt = input.delegationBudget?.closing
+			? Infinity
+			: Date.now() + WORKFLOW_FACET_TIMEOUT_MS;
 		await this.ensureIdentity();
 		if (!isBlindVerificationSession(input.sessionKey)) {
 			await this.ensureModelPolicy();

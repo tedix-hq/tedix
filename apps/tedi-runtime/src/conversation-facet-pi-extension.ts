@@ -171,7 +171,11 @@ export const conversationPiExtension = {
 									toolCallId: call.id,
 									toolName: call.name,
 									status: "pending",
-									expiresAt: Date.now() + 30 * 60 * 1000,
+									// Leave time to report when nobody decides.
+									expiresAt: Math.min(
+										Date.now() + 30 * 60 * 1000,
+										this.state.delegationBudget?.deadlineAt ?? Infinity,
+									),
 								};
 								await this["ctx"].storage.put(
 									`pi-tool-approval:${approvalId}`,
@@ -221,6 +225,21 @@ export const conversationPiExtension = {
 						}
 						await this["accounting"].beforeToolCall(call.id, call.name);
 					},
+					// Pi never sends an interrupted call again; the model must not either
+					// before it knows what the first one did.
+					afterTool: (call, result) =>
+						result.diagnostics?.some(({ code }) => code === "interrupted")
+							? {
+									...result,
+									output: [
+										...(result.output ?? []),
+										{
+											type: "text",
+											text: `A restart interrupted ${call.name}. It may have run in full or in part, and it was not sent again. Check its effect before you decide to repeat it.`,
+										},
+									],
+								}
+							: undefined,
 				}),
 				hook(CompactionTask, {
 					beforeCompact: async (compaction, api, context) => {
@@ -238,7 +257,12 @@ export const conversationPiExtension = {
 									const lane =
 										compaction.reason === "overflow" ? "overflow" : "threshold";
 									if (budget[lane].includes(api.taskId)) return true;
-									if (budget[lane].length >= (lane === "overflow" ? 2 : 8))
+									// A long turn fills its context several times over.
+									const scale = this.state.delegationBudget?.closing ? 4 : 1;
+									if (
+										budget[lane].length >=
+										(lane === "overflow" ? 2 : 8) * scale
+									)
 										return false;
 									budget[lane].push(api.taskId);
 									await tx.put(key, budget);

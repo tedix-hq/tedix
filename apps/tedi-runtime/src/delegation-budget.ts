@@ -1,10 +1,15 @@
 import { DelegationBudgetSchema } from "@tedix/api-contract/schemas/kernel-delegation";
+import { deadlineStopReason, isTurnTimeLimitStop } from "./turn-time-limit";
 
 export interface DelegatedTurnBudget {
 	maxToolCalls?: number;
 	maxTokens?: number;
 	maxUsd?: number;
+	/** Tools and ordinary model steps stop here. */
 	deadlineAt?: number;
+	/** Only a turn that asked for a longer time: when to warn the model, and how
+	 * long its tool-free closing report may take after `deadlineAt`. */
+	closing?: { noticeAt: number; until: number };
 }
 type BudgetRecord = DelegatedTurnBudget & {
 	calls: string[];
@@ -37,11 +42,17 @@ export async function runWithDelegationDeadline<T>(
 
 const TOOL_CALL_BUDGET_STOP = "delegated tool-call budget reached";
 
-/** Only the tool-call cap leaves room for a tool-free closing answer. */
 export function isDelegatedToolCallBudgetStop(
 	reason: string | null | undefined,
 ): boolean {
 	return reason?.startsWith(TOOL_CALL_BUDGET_STOP) === true;
+}
+
+/** The other delegation stops leave no budget for a tool-free closing answer. */
+export function budgetStopAllowsClosingAnswer(
+	reason: string | null | undefined,
+): boolean {
+	return isDelegatedToolCallBudgetStop(reason) || isTurnTimeLimitStop(reason);
 }
 
 export function delegationBudgetForMetadata(
@@ -109,7 +120,7 @@ export class DelegationBudgetGate {
 		const inferenceStop = this.inferenceStop(budget);
 		if (inferenceStop) return inferenceStop;
 		if (budget?.deadlineAt !== undefined && this.now() >= budget.deadlineAt)
-			return "delegated wall-clock deadline reached";
+			return deadlineStopReason(budget);
 		if (
 			budget?.maxToolCalls !== undefined &&
 			budget.calls.length >= budget.maxToolCalls
@@ -195,7 +206,7 @@ export class DelegationBudgetGate {
 			const inferenceStop = this.inferenceStop(budget);
 			if (inferenceStop) return inferenceStop;
 			if (budget.deadlineAt !== undefined && this.now() >= budget.deadlineAt)
-				return "delegated wall-clock deadline reached";
+				return deadlineStopReason(budget);
 			if (budget.calls.includes(callId))
 				return "delegated tool call already admitted; replay is fenced";
 			if (

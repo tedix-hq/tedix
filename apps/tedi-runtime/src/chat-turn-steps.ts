@@ -42,6 +42,16 @@ export const DELEGATED_FACET_STEP_RETRY = {
 } satisfies WorkflowStepConfig;
 
 /**
+ * A turn that asked for up to an hour. Deploys restart its object several times
+ * in that time and each restart may cost one try, so the tries are many and
+ * evenly spaced; the turn's own deadline ends it.
+ */
+export const LONG_FACET_STEP_RETRY = {
+	retries: { limit: 20, delay: "15 seconds", backoff: "constant" },
+	timeout: "65 minutes",
+} satisfies WorkflowStepConfig;
+
+/**
  * Ceiling on admission tries for one segment: 15–30 minutes in the queue.
  * Every deferral opens a new checkpoint with a fresh retry budget, so without
  * a ceiling a turn that fails each time it is admitted never ends. On 20 Nov
@@ -71,6 +81,8 @@ export interface ChatTurnStepOps {
 	retryKey?: string;
 	/** Derived from the persisted Home/Work tuple, never model metadata. */
 	supervised?: boolean;
+	/** The turn carries its own longer time limit. */
+	timeLimited?: boolean;
 	/** `markChatWorkflowStarted` — the admission watchdog's first checkpoint. */
 	markStarted(): Promise<boolean | void>;
 	/**
@@ -127,9 +139,13 @@ export async function driveChatTurnSteps(
 	// memory effects, final broadcast) — runs as ONE durable step on the DO.
 	// Idempotent; `step.do` memoizes the result so a post-settlement resume
 	// never re-runs the model.
-	const facetConfig = ops.supervised
+	const facetConfig: WorkflowStepConfig & {
+		retries: NonNullable<WorkflowStepConfig["retries"]>;
+	} = ops.supervised
 		? DELEGATED_FACET_STEP_RETRY
-		: IDEMPOTENT_STEP_RETRY;
+		: ops.timeLimited
+			? LONG_FACET_STEP_RETRY
+			: IDEMPOTENT_STEP_RETRY;
 	const retryConfig = ops.retryKey
 		? {
 				...facetConfig,

@@ -6,7 +6,7 @@ import {
 } from "./facet-turn-stop";
 import {
 	DelegationBudgetGate,
-	isDelegatedToolCallBudgetStop,
+	budgetStopAllowsClosingAnswer,
 } from "./delegation-budget";
 import type {
 	ConversationFacet,
@@ -82,12 +82,12 @@ export const conversationBudgets = {
 		});
 	},
 
-	/** A spent tool-call budget still admits the tool-free closing answer. */
+	/** A spent tool-call or time budget still admits the tool-free closing answer. */
 	toolBudgetFinalReport(this: ConversationFacet): boolean {
 		return (
 			finalReportIsToolFree(this.state.finalReportStop) &&
 			this.state.budgetStop?.kind === "delegation_budget" &&
-			isDelegatedToolCallBudgetStop(this.state.budgetStop.reason)
+			budgetStopAllowsClosingAnswer(this.state.budgetStop.reason)
 		);
 	},
 

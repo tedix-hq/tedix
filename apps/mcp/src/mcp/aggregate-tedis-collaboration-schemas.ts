@@ -7,6 +7,10 @@ import {
 	RecordLearningInteractionInputSchema,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
+import {
+	MAX_TEDI_TURN_MINUTES,
+	MIN_TEDI_TURN_MINUTES,
+} from "@tedix/api-contract/schemas/tedi-turn-time-limit";
 import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn-execution-restriction";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
@@ -116,6 +120,13 @@ export const MESSAGES_SEND_SCHEMA: ToolInputJsonSchema = {
 		session_key: { type: "string" },
 		text: { type: "string" },
 		client_request_id: { type: "string" },
+		time_limit_minutes: {
+			type: "integer",
+			minimum: MIN_TEDI_TURN_MINUTES,
+			maximum: MAX_TEDI_TURN_MINUTES,
+			description:
+				"For a long task you wait for: minutes the tedi may work. It is told to finish shortly before the end and closes with a report. Leave out for ordinary messages.",
+		},
 		attachments: {
 			type: "array",
 			items: MESSAGE_ATTACHMENT_SCHEMA,

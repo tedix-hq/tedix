@@ -333,7 +333,8 @@ registered in `apps/tedi-runtime/src/platform-tools.ts` (conversation tools,
 `cron`, approvals). Scopes follow `tedi:<category>.<action>`.
 
 - Transcript reads come from `tedi_runtime_events`, not runtime-local buffers.
-  `run_tedi_turn` is idempotent on `client_request_id`.
+  `run_tedi_turn` is idempotent on `client_request_id`. A member can pass
+  `time_limit_minutes` (10 to 60) for a long task they wait for.
 - With `LOADER`, all tools collapse into one `code` tool under `codemode`;
   without it, or if discovery fails, they register individually.
 - Memory, Work Item, email, browser, and provider tools are not static edge

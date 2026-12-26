@@ -1,5 +1,6 @@
 import { finalStepToolChoice } from "./turn-model-selection";
 import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
+import { isTurnTimeLimitStop, TURN_TIME_LIMIT_REPORT } from "./turn-time-limit";
 
 /** Why a facet turn's loop was stopped early by a per-turn ceiling. */
 export type FacetBudgetStopReason = "step_ceiling" | "delegation_budget";
@@ -109,6 +110,7 @@ export function finalReportIsToolFree(
 }
 
 export function finalReportPrompt(stop: FinalReportStop): string {
+	if (isTurnTimeLimitStop(stop.reason)) return TURN_TIME_LIMIT_REPORT;
 	return stop.continueWithTools
 		? "Your last response ended without a written answer, but the task is not finished. " +
 				"Continue it now with your tools. When it is done, or if you cannot go further, " +
@@ -202,6 +204,7 @@ const FACET_BUDGET_GUIDANCE = {
 		"Ask the person who set the delegation budget to allow more time on a new run.",
 	delegation_usd:
 		"Ask the person who set the delegation budget to review the USD limit; this run requires cost tracking before it can use a model.",
+	turn_time_limit: "Start a new turn to continue the remaining work.",
 	delegation_budget: "",
 } satisfies Record<string, string>;
 
@@ -212,6 +215,7 @@ export function facetBudgetName(stop: {
 	reason: string;
 }): FacetBudgetName {
 	if (stop.kind === "step_ceiling") return "step_ceiling";
+	if (isTurnTimeLimitStop(stop.reason)) return "turn_time_limit";
 	if (isDelegatedToolCallBudgetStop(stop.reason))
 		return "delegation_tool_calls";
 	if (stop.reason.startsWith("delegated token budget"))

@@ -50,6 +50,7 @@ export async function configureConversationTurn(
 				maxTokens: retainedBudget.maxTokens,
 				maxUsd: retainedBudget.maxUsd,
 				deadlineAt: retainedBudget.deadlineAt,
+				...(retainedBudget.closing ? { closing: retainedBudget.closing } : {}),
 			},
 		};
 	if (

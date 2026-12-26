@@ -20,6 +20,8 @@ import {
 	workflowTerminalReconcileDelaySeconds,
 } from "./workflow-terminal-reconciliation";
 
+const LONG_TURN_WATCH_GRACE_MS = 10 * 60_000;
+
 export async function reconcileChatWorkflowTerminalInner(
 	this: RuntimeWorkflowHost,
 	input: WorkflowTerminalPoll,
@@ -80,7 +82,11 @@ export async function reconcileChatWorkflowTerminalInner(
 	// alarm still owns the first poll of the new series.
 	const attempt =
 		(input.redriveCount ?? 0) === redriveCount ? input.attempt + 1 : 0;
-	if (attempt > WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS) {
+	if (
+		attempt > WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS &&
+		// Keep watching a long turn until shortly after its own end.
+		Date.now() >= (context.runUntil ?? 0) + LONG_TURN_WATCH_GRACE_MS
+	) {
 		console.warn(
 			`[isolate.workflow] terminal reconciliation remains nonterminal id=${input.workflowInstanceId} status=${nativeStatus?.status ?? "lookup-failed"}; retaining dispatch context`,
 		);

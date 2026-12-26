@@ -13,6 +13,10 @@ import {
 } from "../../src/conversation-facet";
 import type { ConversationTurnConfiguration } from "../../src/conversation-facet-configuration";
 import { FacetDispatchJournal } from "../../src/facet-dispatch-journal";
+import {
+	type DelegatedTurnBudget,
+	runWithDelegationDeadline,
+} from "../../src/delegation-budget";
 export interface ConversationStats {
 	requests: number;
 	effects: number;
@@ -21,6 +25,8 @@ export interface ConversationStats {
 	mode:
 		| "text"
 		| "tool"
+		| "hung-tool"
+		| "late-settle"
 		| "stall"
 		| "overflow"
 		| "request-ceiling"
@@ -288,6 +294,14 @@ export class PiConversationFixture extends ProductionConversationFacet {
 					...stats,
 					modelSteps: [...(stats.modelSteps ?? []), input.payload],
 				});
+				// The answer is complete, and the deadline passes before the turn settles.
+				if (stats.mode === "late-settle")
+					await new Promise((resolve) =>
+						setTimeout(
+							resolve,
+							(this.state.delegationBudget?.deadlineAt ?? 0) - Date.now() + 5,
+						),
+					);
 			},
 			executeFacetTool: async (input) => {
 				if ((await this.stats()).cancelled)
@@ -299,6 +313,11 @@ export class PiConversationFixture extends ProductionConversationFacet {
 					...stats,
 					effects: stats.effects + 1,
 				});
+				if (stats.mode === "hung-tool")
+					await runWithDelegationDeadline(
+						input.deadlineAt,
+						() => new Promise(() => {}),
+					).catch(() => undefined);
 				await this.dispatch.markReturned(input, "completed");
 				return { ok: true };
 			},
@@ -357,7 +376,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 					if (message.role === "user") lastUser = index;
 				});
 				const tool =
-					stats.mode === "tool" &&
+					(stats.mode === "tool" || stats.mode === "hung-tool") &&
 					options.toolChoice?.type !== "none" &&
 					!options.prompt
 						.slice(lastUser + 1)
@@ -646,7 +665,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			modelRef?: string;
 			maxSteps?: number;
 			freshHistory?: boolean;
-			delegationBudget?: { maxToolCalls?: number; deadlineAt?: number };
+			delegationBudget?: DelegatedTurnBudget;
 		} = {},
 		deadlineAt?: number,
 	) {

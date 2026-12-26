@@ -34,6 +34,7 @@ describe("caller trust tier", () => {
 		const params = Object.freeze({
 			text: "hi",
 			learning_mode: "off",
+			time_limit_minutes: 60,
 			metadata: { a: 1 },
 		});
 		expect(stripMemberOnlyInjectFields(params, "member")).toEqual(params);

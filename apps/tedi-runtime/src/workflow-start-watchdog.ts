@@ -11,6 +11,8 @@ export interface WorkflowDispatchContext {
 	sessionKey: string;
 	userText: string;
 	userTs: number;
+	/** End of a turn that carries its own longer time limit. */
+	runUntil?: number;
 	admittedAt: number;
 	startedAt?: number;
 	restartCount: number;

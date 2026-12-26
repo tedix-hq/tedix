@@ -164,6 +164,7 @@ export class ChatTurnWorkflow extends AgentWorkflow<
 		return driveChatTurnSteps(step, {
 			retryKey: params.runId,
 			supervised: Boolean(params.workItemId && params.homeRunId),
+			timeLimited: Boolean(params.delegationBudget?.closing),
 			// First durable callback: proves the Workflow instance progressed beyond
 			// admission/queueing and reached user code. The Agent-side watchdog
 			// restarts the same instance id only when this checkpoint never lands.

@@ -248,6 +248,43 @@ const IMAGE = {
 	assert.equal("images" in dispatched[0]!, false);
 	assert.ok(store.objects.size > 0);
 }
+// A caller can ask for a longer turn. Its first delivery fixes the end; a retry
+// (also from an older or newer caller) neither extends the turn nor is refused.
+{
+	const dispatched: Array<Record<string, unknown>> = [];
+	const agent = injectAgent({
+		name: "isolate-acme",
+		async runWorkflow(_name: string, params: Record<string, unknown>) {
+			dispatched.push(params);
+		},
+		async getPlatformClient() {
+			return { async recordRuntimeEvent() {} };
+		},
+	});
+	const send = (extra: object) => {
+		const request = post("/__internal/inject", {
+			async: true,
+			text: "build it",
+			client_request_id: "long",
+			...extra,
+		});
+		request.headers.set("x-tedix-caller-trust", "member");
+		return agent.onRequest(request);
+	};
+	assert.equal((await send({ time_limit_minutes: 600 })).status, 400);
+	assert.equal((await send({ time_limit_minutes: 60 })).status, 202);
+	assert.equal((await send({})).status, 202);
+	const start = dispatched[0]?.userTs as number;
+	const minutes = (value: number) => start + value * 60_000;
+	const budget = {
+		deadlineAt: minutes(57),
+		closing: { noticeAt: minutes(47), until: minutes(59) },
+	};
+	assert.deepEqual(
+		dispatched.map((params) => params.delegationBudget),
+		dispatched.map(() => budget),
+	);
+}
 // Source-only parent fixture accepts the original upload, then persists the
 // independent immutable cleanup claim before any R2 write. Native custody and
 // eviction are tested separately under workerd.

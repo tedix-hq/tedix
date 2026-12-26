@@ -644,6 +644,7 @@
 		"./schemas/tedi-runtime-meta": "./src/schemas/tedi-runtime-meta.ts",
 		"./schemas/tedi-runtime-projection": "./src/schemas/tedi-runtime-projection.ts",
 		"./schemas/tedi-sessions": "./src/schemas/tedi-sessions.ts",
+		"./schemas/tedi-turn-time-limit": "./src/schemas/tedi-turn-time-limit.ts",
 		"./schemas/tedi-durable-code": "./src/schemas/tedi-durable-code.ts",
 		"./schemas/tenant-behavioral-evals": "./src/schemas/tenant-behavioral-evals.ts",
 		"./schemas/tedi-app-assignments": "./src/schemas/tedi-app-assignments.ts",

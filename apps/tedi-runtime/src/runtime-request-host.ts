@@ -110,6 +110,7 @@ export interface RuntimeRequestHost {
 			userText: string;
 			userTs: number;
 			workItemId?: string;
+			runUntil?: number;
 			cron?: WorkflowDispatchContext["cron"];
 		},
 	) => Promise<boolean>;

@@ -89,6 +89,13 @@ execution. Durable Code Mode lives in `AgentTediDO`, not the stateless MCP
 gateway, because state, approval, and replay must belong to one tedi identity
 ([codemode.md](../mcp/codemode.md)).
 
+A workflow turn gets 9 minutes, and a turn Home delegated gets 29. A caller that
+waits longer, such as the Mac runner, passes `time_limit_minutes` (10 to 60).
+`src/turn-time-limit.ts` turns it into one absolute end that retries keep: a
+notice asks the model to commit and report up to 10 minutes before, then tools
+stop and one tool-free closing report ends the turn. The caller still receives a
+completed run with the partial result.
+
 ## Recovery
 
 - Workflow retries are for recoverable failures only; tool failure, exhausted
@@ -97,6 +104,10 @@ gateway, because state, approval, and replay must belong to one tedi identity
   tombstone; every provider dispatch rechecks cancellation.
 - A delegated facet fails only when its heartbeat is rejected **and** a fresh
   read confirms the Attempt is terminal.
+- Native recovery of one run ends 15 minutes after its first restart, or at the
+  end of a turn that carries its own time limit.
+- A tool call cut off by a restart is never sent again. The model reads that it
+  may have run and has to check its effect first.
 - After a parent reset, a facet tool call waits up to 90 seconds (and never
   past the delegation deadline) for the workflow re-drive to reinstall the
   run's tool registry (`src/facet-registry-rebuild.ts`). If no registry
@@ -108,9 +119,10 @@ receipt before reconciling the budget, keyed by run and attempt so retries do
 not double-debit; missing usage is unknown, not zero. Before a mutating tool
 runs, its call id is journaled as an effect fence
 (`src/facet-dispatch-journal.ts`). A fence without a terminal marker blocks
-recovery (`Interrupted tool effects require reconciliation before recovery`);
-the model is told to inspect state rather than replay. Read-only tools create
-no fence.
+recovery (`Interrupted tool effects require reconciliation before recovery`)
+when the usage receipt of its model step is missing too. Otherwise the turn goes
+on and the model is told to inspect state rather than replay. Read-only tools
+create no fence.
 
 **Non-guarantees.** The journal is local accounting, not D1 settlement or
 provider idempotency; fences prevent automatic replay but do not make external

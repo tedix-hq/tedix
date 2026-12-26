@@ -6571,6 +6571,12 @@
 					"client_request_id": {
 						"type": "string"
 					},
+					"time_limit_minutes": {
+						"type": "integer",
+						"minimum": 10,
+						"maximum": 60,
+						"description": "For a long task you wait for: minutes the tedi may work. It is told to finish shortly before the end and closes with a report. Leave out for ordinary messages."
+					},
 					"attachments": {
 						"type": "array",
 						"items": {

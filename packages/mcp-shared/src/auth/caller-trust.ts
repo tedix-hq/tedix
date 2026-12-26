@@ -16,7 +16,11 @@ export const CALLER_TRUST_TIERS = ["member", "tedi", "foreign"] as const;
 export type CallerTrustTier = (typeof CALLER_TRUST_TIERS)[number];
 
 /** Caller-supplied inject fields only a `member` may set. */
-export const MEMBER_ONLY_INJECT_FIELDS = ["learning_mode", "metadata"] as const;
+export const MEMBER_ONLY_INJECT_FIELDS = [
+	"learning_mode",
+	"metadata",
+	"time_limit_minutes",
+] as const;
 
 export interface CallerTrustInput {
 	authType?: string;

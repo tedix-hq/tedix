@@ -5,6 +5,7 @@ import {
 } from "./turn-execution-restriction";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { TediTurnTimeLimitMinutesSchema } from "@tedix/api-contract/schemas/tedi-turn-time-limit";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { stripMemberOnlyInjectFields } from "@tedix/mcp-shared/auth/caller-trust";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
@@ -30,6 +31,7 @@ import { actingMemberForRequest } from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import { parseOperatorConsent } from "./operator-consent";
 import { delegationBudgetForMetadata } from "./delegation-budget";
+import { turnTimeBudget } from "./turn-time-limit";
 import {
 	prepareAsyncInjectContext,
 	prepareInjectWorkContext,
@@ -93,6 +95,8 @@ export async function injectTurn(
 		learning_mode?: AdaptiveLearningMode;
 		executionRestriction?: unknown;
 		metadata?: Record<string, unknown>;
+		/** Minutes the caller waits; a delegated turn uses its work order instead. */
+		time_limit_minutes?: unknown;
 		/**
 		 * Async-supervised inject (kernel delegation). When true the DO
 		 * accepts the message, dispatches ChatTurnWorkflow, and returns
@@ -126,6 +130,20 @@ export async function injectTurn(
 	if (!text) {
 		return Response.json(
 			{ ok: false, success: false, error: "text is required" },
+			{ status: 400 },
+		);
+	}
+	const timeLimit = TediTurnTimeLimitMinutesSchema.optional().safeParse(
+		payload.time_limit_minutes,
+	);
+	if (!timeLimit.success || (timeLimit.data && payload.async !== true)) {
+		return Response.json(
+			{
+				ok: false,
+				success: false,
+				error:
+					"time_limit_minutes must be a whole number from 10 to 60, on an async turn",
+			},
 			{ status: 400 },
 		);
 	}
@@ -240,7 +258,12 @@ export async function injectTurn(
 				const operatorConsent = parseOperatorConsent(request.headers);
 
 				// A request trace identifies one delivery, not the accepted turn input.
-				const { trace_id: _deliveryTraceId, ...admittedPayload } = payload;
+				// The first delivery also fixes the time limit.
+				const {
+					trace_id: _deliveryTraceId,
+					time_limit_minutes: _timeLimit,
+					...admittedPayload
+				} = payload;
 				await host.acceptRuntimeTurn(runId, sessionKey, {
 					kind: "inject",
 					payload: admittedPayload,
@@ -325,7 +348,11 @@ export async function injectTurn(
 					: traceId;
 				const delegationBudget = homeRunId
 					? delegationBudgetForMetadata(metadata, injectUserTs)
-					: undefined;
+					: originalDispatch
+						? originalDispatch.params.delegationBudget
+						: timeLimit.data === undefined
+							? undefined
+							: turnTimeBudget(timeLimit.data, injectUserTs);
 				const learningMode =
 					payload.learning_mode ?? adaptiveLearningModeForTurn({ userText });
 				const recorded = await host.recordWorkflowDispatch(workflowInstanceId, {
@@ -335,6 +362,9 @@ export async function injectTurn(
 					sessionKey,
 					userText,
 					userTs: injectUserTs,
+					...(delegationBudget?.closing
+						? { runUntil: delegationBudget.closing.until }
+						: {}),
 				});
 				if (!recorded)
 					throw new Error(

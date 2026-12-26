@@ -30,6 +30,7 @@ import {
 	reservedFinalStepConfig,
 	finalReportIsToolFree,
 } from "./facet-turn-stop";
+import { turnTimeNotice } from "./turn-time-limit";
 import { explicitPromptCacheConfig } from "./prompt-cache";
 import type { ConversationFacet } from "./conversation-facet";
 
@@ -155,7 +156,12 @@ export const conversationProjection = {
 						call,
 					});
 				},
-				deadlineAt: () => this.state.delegationBudget?.deadlineAt,
+				deadlineAt: () => {
+					const budget = this.state.delegationBudget;
+					return finalReportIsToolFree(this.state.finalReportStop)
+						? (budget?.closing?.until ?? budget?.deadlineAt)
+						: budget?.deadlineAt;
+				},
 				catalog: () => [this["selectedPiModel"]()],
 				resolveModel: () => {
 					this["selected"] = this["selectModelForTurn"]();
@@ -216,6 +222,13 @@ export const conversationProjection = {
 						(this.state.imageRefs ?? []).map(workflowImageUri),
 					);
 					const prompt = [...translated.prompt];
+					// Only in this request: the transcript keeps what people and tools said.
+					const timeNotice = turnTimeNotice(this.state.delegationBudget);
+					if (timeNotice)
+						prompt.push({
+							role: "user",
+							content: [{ type: "text", text: timeNotice }],
+						});
 					this["heapProxy"].promptChars = payloadSize(prompt).chars;
 					const { ordinal, providerAttempt } = await this[
 						"accounting"
@@ -386,8 +399,9 @@ export const conversationProjection = {
 					const settledText = assistantMessageText(
 						message.content.filter((part) => part.type === "text"),
 					);
+					// A long turn can also finish by itself just as its time runs out.
 					if (
-						receipt.toolsOff &&
+						(receipt.toolsOff || this.state.delegationBudget?.closing) &&
 						message.stopReason === "stop" &&
 						settledText.trim() &&
 						!message.content.some((part) => part.type === "toolCall")

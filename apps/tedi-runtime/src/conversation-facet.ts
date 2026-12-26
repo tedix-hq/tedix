@@ -218,7 +218,11 @@ export class ConversationFacet extends PiAgent<
 		const admission = await admitTediNativeRecovery(
 			this.ctx.storage,
 			runId,
-			{ createdAt, progress: fingerprint },
+			{
+				createdAt,
+				progress: fingerprint,
+				runUntil: this.state.delegationBudget?.closing?.until,
+			},
 			async () => {
 				try {
 					this.assertToolRegistryAvailable();

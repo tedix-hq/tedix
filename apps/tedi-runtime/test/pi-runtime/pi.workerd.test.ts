@@ -277,6 +277,72 @@ describe("Production ConversationFacet on native Pi", () => {
 		expect(await restart.turn("delegated-limit", input)).toEqual(turn);
 		expect((await inspect(restart)).stats.requests).toBe(2);
 	});
+	it("warns a long turn near its end and keeps its answer when the time runs out as it finishes", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("late-settle");
+		const deadlineAt = Date.now() + 2_000;
+		const turn = await agent.turn("long-finished", {
+			delegationBudget: {
+				deadlineAt,
+				closing: { noticeAt: Date.now() - 1, until: deadlineAt + 30_000 },
+			},
+		});
+		expect(Date.now()).toBeGreaterThanOrEqual(deadlineAt);
+		expect(turn.result.assistantText).toBe("owned answer 1");
+		expect(turn.result.stopReason).toBeUndefined();
+		const { stats } = await inspect(agent);
+		expect(stats.requests).toBe(1);
+		expect(JSON.stringify((stats.prompts[0] as unknown[]).at(-1))).toContain(
+			"Commit the work that is ready",
+		);
+	});
+	it("ends a long turn that ran out of time with one tool-free report", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("hung-tool");
+		await agent.enableFacetTool();
+		const deadlineAt = Date.now() + 1_500;
+		const turn = await agent.turn("long-expired", {
+			delegationBudget: {
+				deadlineAt,
+				closing: { noticeAt: deadlineAt, until: deadlineAt + 30_000 },
+			},
+		});
+		expect(turn.result).toMatchObject({
+			stopReason: "delegation_budget",
+			budgetName: "turn_time_limit",
+		});
+		expect(turn.result.assistantText).toMatch(
+			/^owned answer 2\n\n\[Turn stopped early: the turn's time limit was reached/,
+		);
+		const { stats } = await inspect(agent);
+		expect(stats).toMatchObject({ requests: 2, effects: 1 });
+		expect(stats.toolChoices.at(-1)).toEqual({ type: "none" });
+	});
+	it("continues a turn after a restart cut off a tool call, without sending the call again", async () => {
+		const name = crypto.randomUUID();
+		const agent = await fixture(name);
+		await agent.setup("hung-tool");
+		await agent.enableFacetTool();
+		const deadlineAt = Date.now() + 60_000;
+		const input = {
+			delegationBudget: {
+				deadlineAt,
+				closing: { noticeAt: deadlineAt, until: deadlineAt + 30_000 },
+			},
+		};
+		const cut = agent.turn("long-restart", input).catch(() => undefined);
+		await expect.poll(async () => (await inspect(agent)).stats.effects).toBe(1);
+		await abortAllDurableObjects();
+		await cut;
+		const restarted = await fixture(name);
+		const turn = await restarted.turn("long-restart", input);
+		expect(turn.result.assistantText).toBe("owned answer 2");
+		const { stats } = await inspect(restarted);
+		expect(stats).toMatchObject({ requests: 2, effects: 1 });
+		expect(JSON.stringify(stats.prompts.at(-1))).toContain(
+			"it was not sent again",
+		);
+	});
 	it("returns a terminal partial receipt without inference after the delegated deadline", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("tool");

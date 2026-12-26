@@ -106,9 +106,10 @@ export const facetConversationTurns = {
 			: (workflowDeadlineAt ?? t0 + CONVERSATION_TURN_TIMEOUT_MS);
 		// The facet stops dispatch at the delegation deadline. Give it a short
 		// window to account for the last step and return the existing budget stop.
+		const budget = input.delegationBudget;
 		const deadlineAt = Math.min(
 			turnDeadlineAt,
-			(input.delegationBudget?.deadlineAt ?? Infinity) +
+			(budget?.closing?.until ?? budget?.deadlineAt ?? Infinity) +
 				DELEGATION_SETTLEMENT_GRACE_MS,
 		);
 		const deadline = new AbortController();

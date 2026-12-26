@@ -25,6 +25,8 @@ export interface NativeRecoveryObservation {
 	progress: string;
 	oom?: boolean;
 	now?: number;
+	/** A long turn may resume until its own end, across several deploys. */
+	runUntil?: number;
 }
 export interface NativeRecoveryBudget {
 	createdAt: number;
@@ -106,7 +108,9 @@ export async function admitTediNativeRecovery(
 					budget.progress = observation.progress;
 					budget.lastProgressAt = now;
 				}
-				if (now - budget.createdAt >= 900_000)
+				if (
+					now >= Math.max(budget.createdAt + 900_000, observation.runUntil ?? 0)
+				)
 					return { allowed: false, reason: "age", budget };
 				if (now - budget.lastProgressAt >= 300_000)
 					return { allowed: false, reason: "no_progress", budget };

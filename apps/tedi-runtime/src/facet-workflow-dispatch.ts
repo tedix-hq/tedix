@@ -237,9 +237,14 @@ export const facetWorkflowDispatch = {
 								// session acting for them) may use the overflow slot. A task
 								// Home handed over also goes before waiting scheduled turns,
 								// but only within the ordinary slots.
+								// So does a long turn: its caller waits, but it must not
+								// keep a chat message out of the overflow slot for an hour.
 								{
-									direct: origin.trigger === "person",
+									direct:
+										origin.trigger === "person" &&
+										!input.delegationBudget?.closing,
 									person:
+										Boolean(input.delegationBudget?.closing) ||
 										input.personalRequest === true ||
 										Boolean(input.personChatConversationId) ||
 										Boolean(input.workItemId && input.homeRunId),
