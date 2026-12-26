@@ -303,16 +303,33 @@ export function ChatImportApp({
 		const all = kept?.rows ?? rows;
 		const outcomes = new Map(kept?.outcomes);
 		for (const { start } of rows) outcomes.delete(start);
-		const show = (running: boolean) =>
-			setBatch({ rows: all, outcomes: new Map(outcomes), running });
+		const show = (running: boolean, stopped?: ChatImportBatch["stopped"]) =>
+			setBatch({ rows: all, outcomes: new Map(outcomes), running, stopped });
 		show(true);
+		let stopped: ChatImportBatch["stopped"];
+		let failedInARow = 0;
 		// Oldest first, so the chat list ends up in the order of the export.
 		for (const row of rows.toReversed()) {
-			if (stopBatch.current) break;
-			outcomes.set(row.start, await importRow(chatExport.file, row));
+			if (stopBatch.current) {
+				stopped = "person";
+				break;
+			}
+			const outcome = await importRow(chatExport.file, row);
+			const failed = outcome.status === "failed" && !outcome.final;
+			// Without a connection every further conversation would fail at once.
+			if (failed && !navigator.onLine) {
+				stopped = "connection";
+				break;
+			}
+			outcomes.set(row.start, outcome);
 			show(true);
+			failedInARow = failed ? failedInARow + 1 : 0;
+			if (failedInARow === 3) {
+				stopped = "failures";
+				break;
+			}
 		}
-		show(false);
+		show(false, stopped);
 		setDone((before) => new Map([...before, ...outcomes]));
 		setPicked(new Set());
 		refreshChats();

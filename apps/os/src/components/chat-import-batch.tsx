@@ -20,6 +20,8 @@ export type ChatImportBatch = {
 	rows: ChatExportRow[];
 	outcomes: ReadonlyMap<number, ChatImportOutcome>;
 	running: boolean;
+	/** Why it ended before the last conversation. */
+	stopped?: "person" | "connection" | "failures";
 };
 
 /** An export can hold thousands of conversations; draw this many at a time. */
@@ -157,7 +159,7 @@ export function ChatImportChoice({
 
 /** Shows how far an import is, then what happened to each conversation. */
 export function ChatImportResults({
-	batch: { rows, outcomes, running },
+	batch: { rows, outcomes, running, stopped },
 	disabled,
 	onOpen,
 	onPreview,
@@ -204,7 +206,13 @@ export function ChatImportResults({
 				)}
 				{notStarted > 0 && (
 					<Text role="body">
-						You stopped the import. {conversationCount(notStarted)} not started.
+						{stopped === "connection"
+							? "The connection was lost, so the import stopped."
+							: stopped === "failures"
+								? "Three conversations in a row failed, so the import stopped."
+								: "You stopped the import."}{" "}
+						{conversationCount(notStarted)} not started.
+						{stopped !== "person" && " Try again continues where it stopped."}
 					</Text>
 				)}
 			</div>
