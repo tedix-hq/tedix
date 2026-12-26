@@ -38,8 +38,10 @@ export async function withholdSavedBillingFigures(
 		for (const [name, count] of Object.entries(step.counts))
 			if (count) totals[name] = (totals[name] ?? 0) + count;
 		if (state.phase === "retry") break;
-		// Leave the stores at least as much time for everyone else.
-		await scheduler.wait(Date.now() - startedAt);
+		// Leave the stores at least as much time for everyone else. The files of
+		// skill runs are nearly all object storage, which nobody waits for.
+		const { phase } = state.phase === "check" ? state.at : state;
+		if (phase !== "skillFiles") await scheduler.wait(Date.now() - startedAt);
 	}
 	return totals;
 }

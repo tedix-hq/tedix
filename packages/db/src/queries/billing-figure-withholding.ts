@@ -922,8 +922,8 @@ export async function withholdSkillRuns(
 }
 
 const SKILL_FILE_ROWS = 200;
-/** Stored bodies read side by side from one store's page. */
-const SKILL_BODY_READS = 3;
+/** Bodies read side by side: as many as one Worker can have open. */
+const SKILL_BODY_READS = 6;
 /** A cleaned body above this size gives way to the notice alone. */
 const SKILL_INLINE_CHARS = 200_000;
 
