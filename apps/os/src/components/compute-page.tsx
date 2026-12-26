@@ -86,9 +86,17 @@ export function ComputePage({
 					)
 				}
 				tabs={
-					<TabsList aria-label="Usage sections" variant="line">
+					<TabsList
+						aria-label="Usage sections"
+						variant="line"
+						className="max-sm:flex-wrap max-sm:data-[variant=line]:h-auto max-sm:[&>[data-rendered]]:hidden"
+					>
 						{usageSections.map((value) => (
-							<TabsTrigger key={value} value={value}>
+							<TabsTrigger
+								key={value}
+								value={value}
+								className="max-sm:group-data-[variant=line]/tabs-list:h-11 max-sm:aria-selected:bg-kumo-tint"
+							>
 								{value}
 							</TabsTrigger>
 						))}
