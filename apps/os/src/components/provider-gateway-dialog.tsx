@@ -201,7 +201,21 @@ export function ProviderGatewayDialog({
 									headers: parsed.headers,
 									...(value("model") ? { model: value("model") } : {}),
 								});
-								setSaved(result);
+								const { call, models } = result.test;
+								if (call.ok) setSaved(result);
+								else
+									setError(
+										[
+											call.error ?? "The gateway refused the call.",
+											replacing ? "Your current key is unchanged." : null,
+											models.length
+												? `The gateway lists ${models.slice(0, 3).join(", ")}${models.length > 3 ? ` and ${models.length - 3} more` : ""}.`
+												: null,
+											"Correct the details and try again.",
+										]
+											.filter(Boolean)
+											.join(" "),
+									);
 							} catch (failure) {
 								setError(
 									errorMessage(
@@ -311,7 +325,12 @@ export function ProviderGatewayDialog({
 							</Text>
 						)}
 						{error && (
-							<Alert variant="destructive">
+							<Alert
+								ref={(outcome: HTMLElement | null) =>
+									outcome?.scrollIntoView({ block: "center" })
+								}
+								variant="destructive"
+							>
 								<AlertTitle>Not saved</AlertTitle>
 								<AlertDescription>{error}</AlertDescription>
 							</Alert>

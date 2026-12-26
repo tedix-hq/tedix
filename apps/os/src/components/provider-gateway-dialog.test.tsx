@@ -70,6 +70,16 @@ it("refuses a keyed or blocked address or reserved or extra headers before any s
 			expect(document.body.textContent).toContain(message);
 		}
 		expect(onSave).not.toHaveBeenCalled();
+		// A refused test keeps the form, so the details can be corrected.
+		await type("Extra headers", "");
+		onSave.mockResolvedValue({
+			id: "gateway/example",
+			test: { models: ["m-1"], call: { ok: false, model: null, error: "No" } },
+		});
+		await act(async () => document.querySelector("form")!.requestSubmit());
+		expect(onSave).toHaveBeenCalledOnce();
+		expect(document.querySelector("form")).not.toBeNull();
+		expect(document.body.textContent).toContain("The gateway lists m-1.");
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

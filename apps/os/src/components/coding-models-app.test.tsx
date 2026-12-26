@@ -886,7 +886,7 @@ async function saveProviderKey(
 	await submit();
 	await vi.waitFor(() =>
 		expect(document.body.textContent).toMatch(
-			/Test call (passed|failed)|Revision conflict/,
+			/Test call (passed|failed)|Not saved|Revision conflict/,
 		),
 	);
 	return {
@@ -934,13 +934,14 @@ it.each([
 );
 
 it.each([true, false])(
-	"adds a gateway with enabled=%s when its test returns that result",
+	"adds a gateway, on, only when its test passes (%s)",
 	async (ok) => {
-		const { provider } = await saveProviderKey(
+		const { provider, secrets } = await saveProviderKey(
 			{ ok, model: "example-model" },
 			{ mode: "add gateway" },
 		);
-		expect(provider?.enabled).toBe(ok);
+		expect(provider?.enabled).toBe(ok ? true : undefined);
+		expect(secrets).toHaveLength(ok ? 1 : 0);
 	},
 );
 

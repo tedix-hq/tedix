@@ -10,6 +10,7 @@ import type { GatewayTest } from "./provider-gateway-types";
 
 const MODELS_SHOWN = 30;
 
+/** Shown once the test call passed and the gateway is saved. */
 export function ProviderGatewayTestResult({
 	test,
 	replacing,
@@ -23,16 +24,13 @@ export function ProviderGatewayTestResult({
 }) {
 	const { call, models, modelsError } = test;
 	const [picked, setPicked] = useState(
-		() => new Set(call.ok && call.model ? [call.model] : []),
+		() => new Set(call.model ? [call.model] : []),
 	);
 	const [filter, setFilter] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [modelsSaved, setModelsSaved] = useState(false);
-	const canOfferModels = call.ok || !replacing;
-	const listed = canOfferModels
-		? [...new Set([...(call.model ? [call.model] : []), ...models])]
-		: [];
+	const listed = [...new Set([...(call.model ? [call.model] : []), ...models])];
 	const needle = filter.trim().toLowerCase();
 	const matching = needle
 		? listed.filter((model) => model.toLowerCase().includes(needle))
@@ -40,35 +38,23 @@ export function ProviderGatewayTestResult({
 
 	return (
 		<div className="grid gap-4">
-			<Alert variant={call.ok ? "default" : "destructive"}>
-				<AlertTitle>
-					{call.ok
-						? "Test call passed"
-						: replacing
-							? "Test call failed; your current key is unchanged"
-							: "Test call failed"}
-				</AlertTitle>
+			<Alert>
+				<AlertTitle>Test call passed</AlertTitle>
 				<AlertDescription>
-					{call.ok
-						? `${call.model ?? "The model"} answered. ${
-								replacing
-									? "The replacement key is saved. The gateway's on/off setting is unchanged."
-									: "The gateway is saved and on."
-							}`
-						: replacing
-							? (call.error ?? "The gateway refused the call.")
-							: `${call.error ?? "The gateway refused the call."} The gateway is saved but off until a test passes.`}
+					{`${call.model ?? "The model"} answered. ${
+						replacing
+							? "The replacement key is saved. The gateway's on/off setting is unchanged."
+							: "The gateway is saved and on."
+					}`}
 				</AlertDescription>
 			</Alert>
-			{canOfferModels && (
-				<Text role="caption" tone="secondary">
-					{models.length
-						? `${picked.size} selected · ${listed.length} available`
-						: call.ok && call.model
-							? "The gateway doesn’t list models. You can use the tested model below and add more by ID later."
-							: (modelsError ?? "Add model IDs in the Models tab.")}
-				</Text>
-			)}
+			<Text role="caption" tone="secondary">
+				{models.length
+					? `${picked.size} selected · ${listed.length} available`
+					: call.model
+						? "The gateway doesn’t list models. You can use the tested model below and add more by ID later."
+						: (modelsError ?? "Add model IDs in the Models tab.")}
+			</Text>
 			{listed.length > MODELS_SHOWN && (
 				<Input
 					size="sm"

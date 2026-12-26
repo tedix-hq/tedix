@@ -162,9 +162,9 @@ export function createCodingModelProviderMutations({
 		return result;
 	};
 	/**
-	 * List the gateway's models and test one call before saving. A new gateway
-	 * turns on only if the call passes. A replacement leaves the current key
-	 * until it passes and keeps the gateway's enabled state.
+	 * List the gateway's models and test one call before saving. When the call
+	 * fails nothing is saved, so the same form can be corrected and sent again.
+	 * A replacement keeps the gateway's enabled state.
 	 */
 	const saveGateway = async (
 		input: {
@@ -218,7 +218,7 @@ export function createCodingModelProviderMutations({
 				: {}),
 			...(input.model ? { model: input.model } : {}),
 		});
-		if (existing && !result.call.ok) return { id, test: result };
+		if (!result.call.ok) return { id, test: result };
 		const written: string[] = [];
 		try {
 			for (const header of input.headers)
@@ -249,7 +249,7 @@ export function createCodingModelProviderMutations({
 			id,
 			name: input.name,
 			gateway,
-			enabled: listed[id]?.enabled ?? result.call.ok,
+			enabled: listed[id]?.enabled ?? true,
 			models: result.call.model ? [result.call.model] : [],
 		});
 		try {

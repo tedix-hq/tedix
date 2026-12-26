@@ -336,8 +336,7 @@ export function useCodingModels(onSaved: () => void) {
 			saveKey,
 			saveGateway: async (...args: Parameters<typeof saveGateway>) => {
 				const saved = await saveGateway(...args);
-				if (!args[1] || saved.test.call.ok)
-					recordCheck(saved.id, saved.test.call.ok);
+				if (saved.test.call.ok) recordCheck(saved.id, true);
 				return saved;
 			},
 			remove,

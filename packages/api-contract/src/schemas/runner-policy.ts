@@ -213,6 +213,9 @@ const claudeFamilies = {
 		"large, long-running changes that need deep reasoning across the codebase",
 };
 
+/** Who pays for models Tedix runs, from the organization's side. */
+export const INCLUDED_BILLING = "Tedix, from your credits";
+
 const opencodeNamespace = (
 	name: string,
 	priceList: RunnerProvider["priceList"],
@@ -221,7 +224,7 @@ const opencodeNamespace = (
 	name,
 	kind: "local",
 	enabled: true,
-	billing: "Azure startup credits",
+	billing: "The account your OpenCode uses",
 	efforts: [],
 	executor: "opencode",
 	priceList,
@@ -264,7 +267,7 @@ const platformProviders: RunnerProviders = {
 		name: "OpenCode",
 		kind: "local",
 		enabled: true,
-		billing: "Azure startup credits",
+		billing: "The account your OpenCode uses",
 		efforts: [],
 		executor: "opencode",
 		priceList: {
@@ -277,14 +280,18 @@ const platformProviders: RunnerProviders = {
 	"opencode/azure": opencodeNamespace(
 		"Azure OpenAI",
 		{ provider: "azure-openai", fallback: ["openai"] },
-		{ kind: "tedix_included", chatProviders: ["azure-openai"] },
+		{
+			kind: "tedix_included",
+			billing: INCLUDED_BILLING,
+			chatProviders: ["azure-openai"],
+		},
 	),
 	"opencode/amazon-bedrock": opencodeNamespace(
 		"Amazon Bedrock",
 		{ provider: "aws-bedrock" },
 		{
 			kind: "tedix_included",
-			billing: "AWS startup credits",
+			billing: INCLUDED_BILLING,
 			chatProviders: ["aws-bedrock"],
 			families: claudeFamilies,
 		},
@@ -293,7 +300,7 @@ const platformProviders: RunnerProviders = {
 		name: "Cloudflare Workers AI",
 		kind: "tedix_included",
 		enabled: true,
-		billing: "Cloudflare credits",
+		billing: INCLUDED_BILLING,
 		efforts: [],
 		chatProviders: ["workers-ai", "cloudflare"],
 		models: {},
@@ -306,7 +313,7 @@ const platformProviders: RunnerProviders = {
 	"opencode/google-vertex": opencodeNamespace(
 		"OpenCode on Google Vertex",
 		{ provider: "google-vertex", fallback: ["google"] },
-		{ billing: "Google Cloud credits" },
+		{ billing: "Your Google Cloud account" },
 	),
 	"opencode/google": opencodeNamespace(
 		"OpenCode on Google",

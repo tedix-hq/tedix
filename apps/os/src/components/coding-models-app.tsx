@@ -54,8 +54,10 @@ export function CodingModelsApp() {
 				toolbar={
 					<>
 						<Text role="caption" tone="secondary">
-							Tedix tries providers in order, skipping disabled providers and
-							hidden models.{" "}
+							For a model you choose, your own key for its vendor comes first.
+							When Tedix chooses, it tries providers in this order and skips
+							disabled providers and hidden models. New providers are added
+							last.{" "}
 							{current
 								? `Revision #${current.revision}.`
 								: "Not customized yet."}

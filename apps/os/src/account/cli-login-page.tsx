@@ -240,7 +240,7 @@ export function CliLoginPage() {
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.description
 					: step === "permissions"
 						? request.runTasks
-							? "The Tedix app needs Run tasks so agents on this Mac can do assigned work. You review everything before you approve."
+							? "Run tasks lets agents on this Mac view data, make changes and use connected apps in the organizations you choose. They need it to do assigned work. You review everything before you approve."
 							: "Choose what the CLI can request in each selected organization."
 						: step === "organizations"
 							? "Choose where the CLI will request access."

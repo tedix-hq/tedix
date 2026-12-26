@@ -61,7 +61,11 @@ Hover over the status to see what it is based on.
 Chat and coding use only providers that are on and models that are not
 hidden. When more than one provider can serve a call, Tedix tries them from
 the top. To change the order, open a provider's **⋯** menu and choose
-**Move up** or **Move down**.
+**Move up** or **Move down**. A key or gateway you add starts at the bottom.
+
+The order counts when Tedix chooses the model, and between two keys from the
+same vendor. For a model you choose yourself, your own key for that vendor
+comes before Tedix's included account, wherever it is in the list.
 
 The **History** tab lists every saved change to this page: who made it,
 when, and what changed.
@@ -77,7 +81,7 @@ adds no fee and no credits move. Tedix still estimates what each call costs,
 so it can show your spend and enforce your spend limit.
 
 You can use both: keep Tedix credits on and add your own keys, and Tedix
-tries the providers in the order the page shows.
+tries them in the order explained above.
 
 An owner can turn **Tedix credits** off to stop all AI that Tedix bills to
 your credits. Then:
@@ -243,7 +247,8 @@ Only owners can use **Your gateway**. Signed-in owners and admins can use
 3. If your gateway needs extra HTTP headers, add them under
    **Extra headers (optional)**, one `Name: value` per line.
 4. Choose **Save and test**. Tedix lists the gateway's models and makes one
-   short test call.
+   short test call. If the call fails, nothing is saved: correct the details
+   and try again.
 5. Pick the models chat should offer and choose **Offer _n_ in chat**, for
    example **Offer 3 in chat**. You can add more models by id later.
 

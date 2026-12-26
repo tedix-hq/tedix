@@ -19,6 +19,12 @@ import { saveSettings, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import { windowFile } from "./window-bounds";
 
+/** Whether the page shows an open dialog or menu, for Escape. */
+const OPEN_OVERLAY = `[...document.querySelectorAll(
+	'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+)].some((overlay) => !overlay.closest('[inert], [aria-hidden="true"]') &&
+	overlay.checkVisibility({ visibilityProperty: true }))`;
+
 export function createDesktopWindows({
 	root,
 	localPage,
@@ -185,11 +191,26 @@ export function createDesktopWindows({
 				if (windowState.os && !windowState.os.webContents.isDestroyed())
 					contents.setZoomLevel(windowState.os.webContents.getZoomLevel());
 			});
+			// An open dialog or menu gets Escape first; otherwise it closes
+			// Settings. The key is held while the page answers, then sent on.
+			let sendingEscape = false;
 			contents.on("before-input-event", (event, input) => {
-				if (input.type === "keyDown" && input.key === "Escape") {
-					event.preventDefault();
-					closeSettings();
+				if (input.type !== "keyDown" || input.key !== "Escape") return;
+				if (sendingEscape) {
+					sendingEscape = false;
+					return;
 				}
+				event.preventDefault();
+				void contents
+					.executeJavaScript(OPEN_OVERLAY)
+					.catch(() => false)
+					.then((overlay) => {
+						if (contents.isDestroyed()) return;
+						if (!overlay) return closeSettings();
+						sendingEscape = true;
+						contents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+						contents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+					});
 			});
 			navigation.configureWindowOpen(contents);
 			// Remembered so the next launch opens the same organization.

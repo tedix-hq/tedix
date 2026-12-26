@@ -1,3 +1,4 @@
+import { INCLUDED_BILLING } from "@tedix/api-contract/schemas/runner-policy";
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -78,7 +79,12 @@ export function OverviewTab({
 				/>
 			)}
 			<dl className="grid gap-3">
-				<Fact term="Paid by">{provider.billing}</Fact>
+				<Fact term="Paid by">
+					{/* A saved policy keeps the text it was saved with. */}
+					{provider.kind === "tedix_included"
+						? INCLUDED_BILLING
+						: provider.billing}
+				</Fact>
 				<Fact term="Chat">
 					{supportsChat(provider)
 						? provider.enabled
