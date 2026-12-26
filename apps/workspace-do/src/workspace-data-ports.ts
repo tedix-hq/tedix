@@ -275,7 +275,6 @@ export function createWorkspaceDataPorts(host: Host) {
 					{
 						db: coreQueryDb(host.env),
 						rooms: host.env.COLLAB_ROOM,
-						env: host.env,
 						development: host.env.ENVIRONMENT === "development",
 					},
 					scope,

@@ -248,7 +248,6 @@ export async function createOsOutputRevision(
 			{
 				db,
 				rooms: env.APP_DRAFT_ROOM,
-				env,
 				development: env.ENVIRONMENT === "development",
 			},
 			output,
@@ -302,7 +301,6 @@ export async function mergeOsCollaborationProposal(
 				{
 					db,
 					rooms: env.APP_DRAFT_ROOM,
-					env,
 					development: env.ENVIRONMENT === "development",
 				},
 				output,

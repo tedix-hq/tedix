@@ -50,7 +50,6 @@ function warnNoticeFailure(reason: string, errorName: string, status?: number) {
 
 async function postRoomNotice(
 	rooms: DurableObjectNamespace,
-	env: unknown,
 	roomName: string,
 	path: string,
 	body: string,
@@ -58,7 +57,10 @@ async function postRoomNotice(
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), NOTICE_TIMEOUT_MS);
 	try {
-		const response = await durableObjectStubByName(rooms, env, roomName).fetch(
+		// People join this room through Tedix OS, which opens it without a
+		// jurisdiction. The sender's own DO_JURISDICTION must not apply: the same
+		// name under a jurisdiction is a different room, with nobody in it.
+		const response = await durableObjectStubByName(rooms, {}, roomName).fetch(
 			new Request(`https://room.internal${path}`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -82,7 +84,6 @@ async function postRoomNotice(
 interface NoticeDeps {
 	db: DbQueryClient;
 	rooms: DurableObjectNamespace | undefined;
-	env: unknown;
 	/** Local development serves every organization under one "local" host. */
 	development?: boolean;
 }
@@ -145,7 +146,6 @@ async function notifyWorkspaceRoom(
 		tenantSlugs.map((tenantSlug) =>
 			postRoomNotice(
 				rooms,
-				deps.env,
 				workspaceRoomName({ tenantSlug, workspaceId }),
 				path,
 				body,

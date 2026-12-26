@@ -362,7 +362,9 @@ For an existing installation:
 3. Deploy API and MCP with `WORKSPACE_RUNTIME` pointing at that Worker, and OS
    with `WORKSPACE` pointing at its `WorkspaceDO` class. Set
    `WORKSPACE_JURISDICTION` on OS to the workspace Worker's `DO_JURISDICTION`
-   value. If they differ, chats open empty.
+   value. If they differ, chats open empty. Do not set `DO_JURISDICTION` on
+   API or OS: people would then edit in a different live room from the one that
+   gets the "file saved" notices, and open files would stop updating.
    Configure model access separately for chat; adding storage does not
    configure an AI Gateway or choose models.
 4. Verify document reads, saves, and workspace chat against your deployed

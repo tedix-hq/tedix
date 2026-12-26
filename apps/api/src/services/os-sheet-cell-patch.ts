@@ -276,7 +276,6 @@ export async function saveSheetCellPatch(
 					{
 						db,
 						rooms: env.APP_DRAFT_ROOM,
-						env,
 						development: env.ENVIRONMENT === "development",
 					},
 					output,

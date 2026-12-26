@@ -38,7 +38,7 @@ describe("telling a workspace that a file has a new revision", () => {
 				async (_request: Request) => new Response(null, { status: 204 }),
 			);
 			await notifyOutputRevision(
-				{ db, rooms: roomsWithFetch(fetch), env: {} },
+				{ db, rooms: roomsWithFetch(fetch) },
 				output,
 				notice,
 			);
@@ -76,7 +76,7 @@ describe("telling a workspace that a file has a new revision", () => {
 			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 			try {
 				await notifyOutputRevision(
-					{ db, rooms: roomsWithFetch(fetch), env: {} },
+					{ db, rooms: roomsWithFetch(fetch) },
 					output,
 					notice,
 				);
