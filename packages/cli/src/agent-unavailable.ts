@@ -5,6 +5,12 @@
  */
 export class AgentUnavailable extends Error {}
 
+/**
+ * Exit code of a remote turn's local process that lost contact with the turn.
+ * The runner records an interruption, not a failure of the agent.
+ */
+export const CONTACT_LOST_EXIT = 75;
+
 /** Pauses before another preparation attempt after an unavailable agent. */
 export const PREPARE_RETRY_WAITS_MS = [10_000, 30_000];
 

@@ -33,9 +33,9 @@ test("recovers and completes a turn whose reply is followed by a newer message",
 		deadline: AbortSignal.timeout(1_000),
 		wait: async () => {},
 		readTurn: async (id) => messages.find((m) => m.runId === id),
-		call: async (_method, input) => ({
-			messages: messages.slice(-(input as { limit: number }).limit),
-		}),
+		sendTurn: async () => ({}),
+		findRun: async (id) =>
+			messages.find((m) => m.runId.endsWith(`:mcp:${id}`))?.runId,
 	}).openSession(options);
 	try {
 		expect(await session.recover(marker)).toBe("delivered");
@@ -54,10 +54,8 @@ test("emits a failed terminal when the deadline interrupts a message read", asyn
 		sessionKey: "tedi-session",
 		deadline: deadline.signal,
 		wait: async () => {},
-		call: async (method) => {
-			if (method === "run_tedi_turn") return { accepted: true, run_id: runId };
-			return { messages: [] };
-		},
+		sendTurn: async () => ({ accepted: true, run_id: runId }),
+		findRun: async () => undefined,
 		readTurn: async (_id, signal) => {
 			const pending = sleep(10_000, undefined, { signal });
 			deadline.abort();
@@ -83,8 +81,8 @@ test("starts another turn in the same session after the provider rejects", async
 		sessionKey: "test-session",
 		deadline: new AbortController().signal,
 		readTurn: async () => null,
-		async call(method, input) {
-			if (method === "messages_read") return { messages: [] };
+		findRun: async () => undefined,
+		async sendTurn(input) {
 			starts.push(input);
 			if (starts.length === 1) throw rejection;
 			return { accepted: true, run_id: runId };
@@ -108,8 +106,17 @@ test("starts another turn in the same session after the provider rejects", async
 });
 
 /** One durable cloud turn behind two CLI processes. Counts every send. */
-function fakeCloud(reads: { fail: number; pendingReads: number }) {
+function fakeCloud(reads: {
+	fail: number;
+	pendingReads: number;
+	error?: string;
+}) {
 	const sends: string[] = [];
+	const failRead = () => {
+		if (reads.fail <= 0) return;
+		reads.fail--;
+		throw new Error(reads.error ?? "Execution error: unusable reply");
+	};
 	return {
 		sends,
 		provider(deadline: AbortSignal) {
@@ -119,23 +126,17 @@ function fakeCloud(reads: { fail: number; pendingReads: number }) {
 				wait: async () => {
 					await sleep(1);
 				},
-				call: async (method: string, input: object, signal?: AbortSignal) => {
-					if (method === "run_tedi_turn") {
-						const id = (input as { client_request_id: string })
-							.client_request_id;
-						if (!sends.includes(id)) sends.push(id);
-						return { accepted: true, run_id: `tedi:mcp:${id}` };
-					}
-					signal?.throwIfAborted();
-					return { messages: sends.map((id) => ({ runId: `tedi:mcp:${id}` })) };
+				sendTurn: async (input: object) => {
+					const id = (input as { client_request_id: string }).client_request_id;
+					if (!sends.includes(id)) sends.push(id);
+					return { accepted: true, run_id: `tedi:mcp:${id}` };
+				},
+				findRun: async (id: string): Promise<string | undefined> => {
+					failRead();
+					return sends.includes(id) ? `tedi:mcp:${id}` : undefined;
 				},
 				readTurn: async (runId: string) => {
-					if (reads.fail > 0) {
-						reads.fail--;
-						throw Object.assign(new Error("socket hang up"), {
-							code: "ECONNRESET",
-						});
-					}
+					failRead();
 					if (reads.pendingReads-- > 0) return null;
 					return { runId, status: "completed", text: "Done" };
 				},
@@ -177,7 +178,7 @@ test("a restarted process reattaches to the same cloud turn through read failure
 			noPause,
 		);
 		const session = await runtime.openSession({ ...options, resume });
-		reads.fail = 2;
+		reads.fail = 6;
 		await runtime.startTurn(
 			session,
 			{ text: "Run this", marker },
@@ -202,9 +203,13 @@ test("a resume under another model, settings or session is refused before any ca
 	const runtime = new AgentRuntime(
 		createTediAgentAdapter({
 			...provider,
-			call: (method, input, signal) => {
-				calls.push(method);
-				return provider.call(method, input, signal);
+			sendTurn: (input) => {
+				calls.push("sendTurn");
+				return provider.sendTurn(input);
+			},
+			findRun: (id) => {
+				calls.push("findRun");
+				return provider.findRun(id);
 			},
 		}),
 		noPause,
@@ -285,4 +290,53 @@ test("a wait that hits its deadline fails the watch but leaves the cloud turn to
 	expect(cloud.sends).toHaveLength(1);
 	expect(later.sends).toEqual(cloud.sends);
 	await reopened.close();
+});
+
+test("a refused read ends the watch at once and is not the tedi's failure", async () => {
+	const reads = {
+		fail: Infinity,
+		pendingReads: 0,
+		error: "FORBIDDEN: this tool is unavailable to you",
+	};
+	const cloud = fakeCloud(reads);
+	const runtime = new AgentRuntime(
+		createTediAgentAdapter(cloud.provider(new AbortController().signal)),
+		noPause,
+	);
+	const session = await runtime.openSession(options);
+	await runtime.startTurn(
+		session,
+		{ text: "Run this", marker },
+		async () => {},
+	);
+	expect((await readThroughTerminal(session)).at(-1)).toMatchObject({
+		status: "failed",
+		failure: { kind: "transport_interrupted" },
+	});
+	await session.close();
+});
+
+test("a refused send is not recovered, even when an earlier run exists", async () => {
+	const cloud = fakeCloud({ fail: 0, pendingReads: 0 });
+	const provider = cloud.provider(new AbortController().signal);
+	const found: string[] = [];
+	const runtime = new AgentRuntime(
+		createTediAgentAdapter({
+			...provider,
+			sendTurn: async () => {
+				throw new Error("UNAUTHORIZED: sign in again");
+			},
+			findRun: async (id) => {
+				found.push(id);
+				return runId;
+			},
+		}),
+		noPause,
+	);
+	const session = await runtime.openSession(options);
+	await expect(
+		runtime.startTurn(session, { text: "Run this", marker }, async () => {}),
+	).rejects.toThrow("UNAUTHORIZED");
+	expect(found).toEqual([]);
+	await session.close();
 });

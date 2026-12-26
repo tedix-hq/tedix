@@ -6,13 +6,39 @@ import type {
 	AgentCapabilities,
 	AgentSessionSnapshot,
 } from "./agent-adapter";
-import { agentFailure } from "./agent-failure";
+import { agentFailure, credentialExpired } from "./agent-failure";
 import { AgentEvents } from "./agent-runtime";
-import { AgentUnavailable } from "./agent-unavailable";
-import { transientReadFailure } from "./read-retry";
 
 function tediRequestId(marker: string) {
 	return createHash("sha256").update(marker).digest("hex");
+}
+
+/** Sign-in and permission refusals: trying again cannot change the answer. */
+export function tediAccessRefused(error: unknown): boolean {
+	for (let cause = error; cause instanceof Error; cause = cause.cause)
+		if (
+			agentFailure(cause, "turn").kind === "auth" ||
+			credentialExpired.test(cause.message) ||
+			/\b(?:FORBIDDEN|UNAUTHORIZED|insufficient_scope|permission denied|not authorized|tedix login)\b|\((?:401|403)\)/i.test(
+				cause.message,
+			)
+		)
+			return true;
+	return false;
+}
+
+/**
+ * This process may no longer read the turn, or could not until its own time ran
+ * out. The tedi may still be working, so this is not a failure of the task.
+ */
+export class TediContactLost extends Error {
+	readonly kind = "transport_interrupted";
+	constructor(turn: string, cause: unknown) {
+		super(
+			`Lost contact with ${turn}: ${cause instanceof Error ? cause.message : String(cause)}`,
+			{ cause },
+		);
+	}
 }
 
 export function tediCapabilities(): AgentCapabilities {
@@ -31,30 +57,22 @@ export function tediCapabilities(): AgentCapabilities {
 export function createTediAgentAdapter(provider: {
 	sessionKey: string;
 	deadline: AbortSignal;
-	call(
-		method: "run_tedi_turn" | "messages_read",
-		input: object,
-		signal?: AbortSignal,
-	): Promise<unknown>;
+	/** The server starts one turn per `client_request_id`, however often it is sent. */
+	sendTurn(input: object): Promise<unknown>;
+	/** The run a request started, or undefined when the server has none. */
+	findRun(requestId: string, signal: AbortSignal): Promise<string | undefined>;
 	readTurn(runId: string, signal: AbortSignal): Promise<unknown>;
 	wait(ms: number, signal: AbortSignal): Promise<unknown>;
 }): AgentAdapter {
 	return {
 		capabilities: tediCapabilities,
 		probe: async () => {
-			await provider.call("messages_read", {
-				session_key: provider.sessionKey,
-				limit: 1,
-			});
+			await provider.findRun(tediRequestId("probe"), provider.deadline);
 			return { installed: true, signedIn: null, models: null, quota: null };
 		},
 		async openSession(options) {
 			if (options.resume && options.resume.sessionId !== provider.sessionKey)
 				throw new Error("Tedi resume belongs to a different session");
-			await provider.call("messages_read", {
-				session_key: provider.sessionKey,
-				limit: 1,
-			});
 			const snapshot: AgentSessionSnapshot = structuredClone(
 				options.resume ?? {
 					version: 1,
@@ -70,19 +88,35 @@ export function createTediAgentAdapter(provider: {
 			let watching: string | undefined;
 			let busy = false;
 			let done: Promise<void> | undefined;
-			const read = () =>
-				provider.call(
-					"messages_read",
-					{
-						session_key: snapshot.sessionId,
-						limit: 20,
-					},
-					signal,
-				);
-			const messages = (value: unknown) => {
-				if (!isRecord(value) || !Array.isArray(value.messages))
-					throw new AgentUnavailable("Tedi messages are unavailable");
-				return value.messages.filter(isRecord);
+			let refused: { marker: string; error: unknown } | undefined;
+			// A failed or unusable read says nothing about the cloud turn, which
+			// works on in the checkout this process keeps open. On 26 Dec 2026 one
+			// such read after a restart closed the checkout under a working tedi.
+			const untilRead = async <T>(
+				turn: string,
+				read: () => Promise<T>,
+			): Promise<T> => {
+				let delay = 3_000;
+				let unread: { error: unknown } | undefined;
+				try {
+					for (;;) {
+						signal.throwIfAborted();
+						try {
+							return await read();
+						} catch (error) {
+							signal.throwIfAborted();
+							if (tediAccessRefused(error))
+								throw new TediContactLost(turn, error);
+							unread = { error };
+						}
+						await provider.wait(delay, signal);
+						delay = Math.min(delay * 2, 15_000);
+					}
+				} catch (error) {
+					if (unread && provider.deadline.aborted)
+						throw new TediContactLost(turn, unread.error);
+					throw error;
+				}
 			};
 			const observe = (turnId: string, marker: string) => {
 				if (watching === turnId) return;
@@ -90,34 +124,19 @@ export function createTediAgentAdapter(provider: {
 				busy = true;
 				events.push({ type: "turn_started", turnId, marker });
 				done = (async () => {
-					let delay = 3_000;
 					for (;;) {
 						signal.throwIfAborted();
-						await provider.wait(delay, signal);
+						await provider.wait(3_000, signal);
+						const reply = await untilRead(`Tedi turn ${turnId}`, async () => {
+							const read = await provider.readTurn(turnId, signal);
+							if (read === null) return null;
+							if (!isRecord(read) || read.runId !== turnId)
+								throw new Error("Invalid Tedi turn observation");
+							return read;
+						});
 						signal.throwIfAborted();
-						let reply: unknown;
-						try {
-							reply = await provider.readTurn(turnId, signal);
-						} catch (error) {
-							signal.throwIfAborted();
-							const failure = agentFailure(error, "turn");
-							if (
-								!transientReadFailure(error) &&
-								!["unavailable", "transient", "rate_limit"].includes(
-									failure.kind,
-								)
-							)
-								throw error;
-							// Observation is unavailable; the cloud turn has not failed.
-							delay = Math.min(delay * 2, 15_000);
-							continue;
-						}
-						signal.throwIfAborted();
-						delay = 3_000;
 						events.push({ type: "session_status", status: "running" });
 						if (reply === null) continue;
-						if (!isRecord(reply) || reply.runId !== turnId)
-							throw new Error("Invalid Tedi turn observation");
 						if (reply.status === "canceled") {
 							events.push({
 								type: "turn_terminal",
@@ -147,7 +166,8 @@ export function createTediAgentAdapter(provider: {
 								turnId,
 								status: "failed",
 								failure: agentFailure(
-									provider.deadline.aborted
+									provider.deadline.aborted &&
+										!(error instanceof TediContactLost)
 										? new Error(
 												`Timed out waiting for Tedi turn ${turnId} reply`,
 											)
@@ -162,19 +182,16 @@ export function createTediAgentAdapter(provider: {
 			};
 			const recover = async (marker: string) => {
 				signal.throwIfAborted();
-				const turnId =
-					snapshot.pending?.marker === marker
-						? snapshot.pending.turnId
-						: undefined;
+				if (refused?.marker === marker) throw refused.error;
 				const recovered =
-					turnId ??
-					messages(await read()).find(
-						(m) =>
-							typeof m.runId === "string" &&
-							m.runId.endsWith(`:mcp:${tediRequestId(marker)}`),
-					)?.runId;
+					(snapshot.pending?.marker === marker
+						? snapshot.pending.turnId
+						: undefined) ??
+					(await untilRead("the Tedi turn just sent", () =>
+						provider.findRun(tediRequestId(marker), signal),
+					));
 				signal.throwIfAborted();
-				if (typeof recovered !== "string") return "unknown" as const;
+				if (!recovered) return "unknown" as const;
 				snapshot.pending = { marker, turnId: recovered };
 				observe(recovered, marker);
 				return "delivered" as const;
@@ -189,9 +206,10 @@ export function createTediAgentAdapter(provider: {
 						throw new Error("Tedi does not support steering an active turn");
 					busy = true;
 					snapshot.pending = { marker };
+					refused = undefined;
 					try {
 						const requestId = tediRequestId(marker);
-						const accepted = await provider.call("run_tedi_turn", {
+						const accepted = await provider.sendTurn({
 							session_key: snapshot.sessionId,
 							client_request_id: requestId,
 							text,
@@ -199,7 +217,8 @@ export function createTediAgentAdapter(provider: {
 						});
 						if (
 							!isRecord(accepted) ||
-							accepted.accepted !== true ||
+							// A turn that ended while no process watched answers `ok` alone.
+							(accepted.accepted !== true && accepted.ok !== true) ||
 							typeof accepted.run_id !== "string" ||
 							!accepted.run_id.endsWith(`:mcp:${requestId}`)
 						)
@@ -210,6 +229,7 @@ export function createTediAgentAdapter(provider: {
 						observe(accepted.run_id, marker);
 					} catch (error) {
 						busy = false;
+						if (tediAccessRefused(error)) refused = { marker, error };
 						throw error;
 					}
 				},

@@ -8,8 +8,8 @@ it("allows a retry without duplicate delivery when saving the send intent fails"
 		sessionKey: "test",
 		deadline: new AbortController().signal,
 		readTurn: async () => null,
-		async call(method, input) {
-			if (method === "messages_read") return { messages: [] };
+		findRun: async () => undefined,
+		async sendTurn(input) {
 			sends++;
 			const { client_request_id } = input as { client_request_id: string };
 			return { accepted: true, run_id: `test:mcp:${client_request_id}` };

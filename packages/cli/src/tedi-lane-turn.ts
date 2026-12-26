@@ -25,9 +25,14 @@ import {
 	resolveCliSelectors,
 	resolveCliTarget,
 } from "./organization-target";
-import { createTediAgentAdapter } from "./tedi-agent-adapter";
+import {
+	createTediAgentAdapter,
+	TediContactLost,
+	tediAccessRefused,
+} from "./tedi-agent-adapter";
 import { AgentRuntime } from "./agent-runtime";
-import { AgentUnavailable } from "./agent-unavailable";
+import { AgentUnavailable, CONTACT_LOST_EXIT } from "./agent-unavailable";
+import { transientReadFailure } from "./read-retry";
 
 const TURN_DEADLINE_MS = MAX_TEDI_TURN_MINUTES * 60_000;
 const RUNTIME_EVENTS_INTERVAL_MS = 3_000;
@@ -52,7 +57,7 @@ export function tediTurnObservationCode(
 		const scope = ${codeModeLiteral(scope)};
 		const read = async (kind, fields) => {
 			const r = await ${callable}({ ...scope, kind, _fields: ["events.kind", "events.runId", "events.conversationId", ...fields] });
-			if (!Array.isArray(r?.events)) throw new Error("Invalid Tedi event response for " + kind);
+			if (!Array.isArray(r?.events)) throw new Error("Invalid Tedi event response for " + kind + ": " + (r?.error ?? "no events"));
 			const e = r.events[0];
 			if (e && (e.kind !== kind || e.runId !== scope.runId || e.conversationId !== scope.conversationId)) throw new Error("Mismatched Tedi event");
 			return e;
@@ -65,8 +70,32 @@ export function tediTurnObservationCode(
 		if (!completed) return null;
 		const reply = await read("message.completed", ["events.payload.role", "events.payload.content", "events.payload.text"]);
 		const text = reply?.payload?.content ?? reply?.payload?.text;
-		if (reply?.payload?.role !== "assistant" || typeof text !== "string") throw new Error("Completed Tedi run has no assistant answer");
-		return { runId: scope.runId, status: "completed", text, model: completed.usage?.model, provider: completed.usage?.provider, usage: completed.usage };
+		return { runId: scope.runId, status: "completed", text: reply?.payload?.role === "assistant" ? text : undefined, model: completed.usage?.model, provider: completed.usage?.provider, usage: completed.usage };
+	}`;
+}
+
+/**
+ * Find a run by its ID in the event log. Its messages are no use here: while a
+ * turn runs, the newest one is the whole brief, which the gateway cuts off.
+ */
+function tediRunLookupCode(
+	callable: string,
+	conversationId: string,
+	runId: string,
+) {
+	if (!RUNTIME_EVENTS_CALLABLE.test(callable))
+		throw new Error("Invalid runtime events callable");
+	const input = {
+		conversationId,
+		runId,
+		tediId: runId.split(":")[0],
+		limit: 1,
+		_fields: ["events.runId"],
+	};
+	return `async () => {
+		const r = await ${callable}(${codeModeLiteral(input)});
+		if (!Array.isArray(r?.events)) throw new Error("Invalid Tedi event response: " + (r?.error ?? "no events"));
+		return r.events.some((e) => e.runId === ${codeModeLiteral(runId)});
 	}`;
 }
 
@@ -274,6 +303,12 @@ export function createRuntimeStepPoller(
 	};
 }
 
+/** The tedi did nothing wrong: this process never reached it or stopped hearing from it. */
+function contactLost(reason: string) {
+	process.stderr.write(`${reason}\n`);
+	return CONTACT_LOST_EXIT;
+}
+
 export async function runTediLaneTurn(scope: string[], args: string[]) {
 	const fields = ["--tedi", "--session", "--workspace", "--machine"];
 	const optional = ["--request-id"];
@@ -324,7 +359,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 		organization,
 	});
 	if (unserved)
-		throw new Error(`The machine workspace is not serving: ${unserved}`);
+		return contactLost(`The machine workspace is not serving: ${unserved}`);
 	await machineWorkspaceFolder(configDir, values.get("--workspace")!);
 	// Commands that need no approval run only while this log records them.
 	if (process.env.TEDIX_LANE_STEP_LOG)
@@ -337,7 +372,9 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 		consentPrompt: false,
 	});
 	if (!auth)
-		throw new Error(loginError ?? "tedi-turn needs a stored workspace login");
+		return contactLost(
+			loginError ?? "tedi-turn needs a stored workspace login",
+		);
 	const url = options.urlExplicit ? options.url : (auth.mcpUrl ?? options.url);
 	const target = resolveCliTarget({
 		url,
@@ -374,19 +411,49 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	let session: Awaited<ReturnType<AgentRuntime["openSession"]>> | undefined;
 	let runId: string | undefined;
 	let observed: unknown;
+	let sent = false;
+	let lost = false;
 	const startedAt = new Date().toISOString();
-	try {
-		const eventsCallable = await run(
-			"discover_runtime_events",
-			`async () => { const r = await discover.search({ query: "list_cognitive_runtime_events", limit: 3 }); return r.results.find(item => item.callable.endsWith(".list_cognitive_runtime_events") && item.authorized !== false)?.callable; }`,
+	const discover = async (tool: string, callSignal = signal) => {
+		const callable = await run(
+			`discover_${tool}`,
+			`async () => { const r = await discover.search({ query: ${codeModeLiteral(tool)}, limit: 3 }); if (!Array.isArray(r?.results)) throw new Error("Invalid discovery response"); return r.results.find(item => item.callable.endsWith(${codeModeLiteral(`.${tool}`)}) && item.authorized !== false)?.callable ?? null; }`,
+			callSignal,
 		);
 		if (
-			typeof eventsCallable !== "string" ||
-			!RUNTIME_EVENTS_CALLABLE.test(eventsCallable)
+			typeof callable !== "string" ||
+			!/^[A-Za-z_$][\w$]*\.[a-z_]+$/.test(callable)
 		)
 			throw new Error(
-				"Cannot observe tedi turns: list_cognitive_runtime_events is required",
+				`Cannot observe tedi turns: not authorized to use ${tool}`,
 			);
+		return callable;
+	};
+	try {
+		let eventsCallable: string | undefined;
+		const events = async (callSignal?: AbortSignal) =>
+			(eventsCallable ??= await discover(
+				"list_cognitive_runtime_events",
+				callSignal,
+			));
+		// Without this tool no turn may start. A failed read proves nothing: the
+		// turn may be running already, and each later read asks again.
+		await events().catch((error) => {
+			if (tediAccessRefused(error)) throw error;
+		});
+		let listedId: string | undefined;
+		const tedi = async (callSignal: AbortSignal) => {
+			if (listedId) return listedId;
+			const list = await discover("list_tedis", callSignal);
+			const found = await run(
+				"list_tedis",
+				`async () => { const r = await ${list}({ limit: 100, _fields: ["data.id", "data.slug"] }); if (!Array.isArray(r?.data)) throw new Error("Invalid tedi list response: " + (r?.error ?? "no data")); return r.data.find(t => t.slug === ${codeModeLiteral(slug)})?.id ?? null; }`,
+				callSignal,
+			);
+			if (typeof found !== "string")
+				throw new Error(`Tedi ${slug} is missing from the tedi list`);
+			return (listedId = found);
+		};
 		const conversationId = buildTediConversationId({
 			tediRef: slug,
 			sessionKey,
@@ -398,17 +465,25 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			readTurn: async (turnId, signal) =>
 				(observed = await run(
 					"read_turn",
-					tediTurnObservationCode(eventsCallable, conversationId, turnId),
+					tediTurnObservationCode(await events(signal), conversationId, turnId),
 					signal,
 				)),
-			call: (method, input, callSignal) =>
-				run(
-					method,
-					method === "messages_read"
-						? `async () => { const r = await ${namespace}.read_messages(${codeModeLiteral(input)}); if (!r || r.__tedix_truncated || !Array.isArray(r.messages)) throw new Error("Tedi messages unavailable"); return { messages: r.messages.map(m => ({ role: m.role, runId: m.runId, status: m.status, error: m.error, text: m.role === "assistant" ? m.text : undefined })) }; }`
-						: `async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
+			sendTurn: (input) => {
+				sent = true;
+				return run(
+					"run_tedi_turn",
+					`async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
+				);
+			},
+			findRun: async (requestId, callSignal) => {
+				const runId = `${await tedi(callSignal)}:mcp:${requestId}`;
+				const found = await run(
+					"find_run",
+					tediRunLookupCode(await events(callSignal), conversationId, runId),
 					callSignal,
-				),
+				);
+				return found === true ? runId : undefined;
+			},
 		});
 		const runtime = new AgentRuntime(adapter);
 		session = await runtime.openSession({
@@ -429,11 +504,11 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 		const pollRuntimeSteps =
 			stepLogPath && tediId
 				? createRuntimeStepPoller(
-						(before, stepSignal) =>
+						async (before, stepSignal) =>
 							run(
 								"list_cognitive_runtime_events",
 								`async () => {
-									const r = await ${eventsCallable}(${codeModeLiteral({ tediId, runId, limit: 100, before })});
+									const r = await ${await events(stepSignal)}(${codeModeLiteral({ tediId, runId, limit: 100, before })});
 									const items = (r && (r.events || r.items)) || (Array.isArray(r) ? r : []);
 									const events = items.map((e) => {
 										if (!e || typeof e !== "object") return null;
@@ -463,7 +538,10 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			if (event.type === "message" && event.role === "assistant")
 				answer = event.text;
 			if (event.type === "turn_terminal") {
-				if (event.status === "failed") throw new Error(event.failure.message);
+				if (event.status === "failed") {
+					lost = event.failure.kind === "transport_interrupted";
+					throw new Error(event.failure.message);
+				}
 				if (event.status !== "completed")
 					throw new Error(`Tedi turn ${runId} was interrupted`);
 				const finalMessage = boundLaneResultMessage(answer);
@@ -484,6 +562,15 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 		}
 		throw new Error(`Tedi turn ${runId} ended without a terminal receipt`);
 	} catch (error) {
+		if (
+			lost ||
+			!sent ||
+			error instanceof TediContactLost ||
+			(!runId && (transientReadFailure(error) || tediAccessRefused(error)))
+		)
+			return contactLost(
+				error instanceof Error ? error.message : String(error),
+			);
 		if (signal.aborted)
 			throw new Error(
 				`Timed out waiting for tedi ${slug}${runId ? ` turn ${runId}` : ""}`,

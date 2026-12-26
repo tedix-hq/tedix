@@ -1,3 +1,4 @@
+import { CONTACT_LOST_EXIT } from "./agent-unavailable";
 import { recordRouteResult } from "./lane-route-health";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
@@ -1985,8 +1986,16 @@ describe("dispatcher admission", () => {
 			expect(log()).not.toContain("restart-session-lost");
 			// The process starts outside the checkout; its identity must match.
 			expect(identityFolders).toEqual([dirname(repo)]);
+			// Losing contact with the tedi is not a failure of its task.
+			f.control.exitCode = CONTACT_LOST_EXIT;
+			f.control.telemetryOutcome = "failed";
+			f.control.finalMessage = "Lost contact with Tedi turn run-1";
 			f.releases[0]!();
 			await runner.drain();
+			expect(readReceipt(f.dir)).toMatchObject({
+				outcome: "failed",
+				failure: { category: "transport_interrupted", source: "runner" },
+			});
 		});
 
 		it("gets its uncommitted files back in the same checkout after a lost run", async () => {

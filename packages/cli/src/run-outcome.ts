@@ -19,6 +19,7 @@ import {
 import type { runSettlementHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
 import type { SteerRunResult } from "./run-steering";
+import { CONTACT_LOST_EXIT } from "./agent-unavailable";
 import { queueRunCommitLanding } from "./run-commit-proof";
 
 export function createRunResultReader(
@@ -160,6 +161,7 @@ export function mapRunOutcome(
 	receipt.transportInterrupted =
 		exit !== 0 &&
 		(receipt.transportInterrupted === true ||
+			(executorTraits.remoteTurn && exit === CONTACT_LOST_EXIT) ||
 			(!executorTraits.ignoresTransportDisconnectText &&
 				/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
 					finalMessage,
