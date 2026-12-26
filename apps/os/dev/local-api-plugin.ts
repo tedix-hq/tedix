@@ -7,6 +7,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { workspaceChatFixtureUpgrade } from "./workspace-chat-fixture";
 import {
 	enableDemoPack,
 	handleLocalGuestShare,
@@ -224,6 +225,7 @@ export function localApiPlugin(): Plugin {
 			// client or the process ends them.
 			if (server.httpServer && "keepAliveTimeout" in server.httpServer)
 				server.httpServer.keepAliveTimeout = 0;
+			server.httpServer?.on("upgrade", workspaceChatFixtureUpgrade());
 			server.middlewares.use((req, res, next) => {
 				const url = req.url ?? "";
 				if (url.split("?")[0] === "/health") {

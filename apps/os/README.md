@@ -127,6 +127,8 @@ local lane has no workspace objects, so start the stand-in next to `run-local`:
 `bun run --cwd apps/os dev:workspace-mock`. It answers on port 8793 with the
 same event stream (steps, tokens, approvals) and the OS Worker forwards the
 socket to it.
+The sample-data server (`bun run --cwd apps/os dev`) needs no stand-in: it
+answers every workspace chat as empty and refuses messages.
 
 ### Test email sign-in
 
