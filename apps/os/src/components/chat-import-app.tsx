@@ -365,40 +365,41 @@ export function ChatImportApp({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Import conversations</DialogTitle>
-					<DialogDescription>
-						{preview ? (
-							"Only the title, the messages shown here and the files you choose are saved to your private Chats when you confirm."
-						) : batch ? (
-							"Imported conversations appear in your private Chats."
-						) : chatExport ? (
-							"Select what to save to your private Chats. A conversation you imported before only gets its new messages."
-						) : (
-							<>
-								Choose the .zip file from your{" "}
-								<Link
-									href={CHATGPT_EXPORT_HELP}
-									target="_blank"
-									rel="noreferrer noopener"
-									title="How to export from ChatGPT"
-									className={INLINE_LINK}
-								>
-									ChatGPT export
-								</Link>{" "}
-								or{" "}
-								<Link
-									href={CLAUDE_EXPORT_HELP}
-									target="_blank"
-									rel="noreferrer noopener"
-									title="How to export from Claude"
-									className={INLINE_LINK}
-								>
-									Claude export
-								</Link>
-								.
-							</>
-						)}
-					</DialogDescription>
 				</DialogHeader>
+				{/* Outside the pinned header, so it scrolls away on a phone. */}
+				<DialogDescription className="-mt-3.5">
+					{preview ? (
+						"Only the title, the messages shown here and the files you choose are saved to your private Chats when you confirm."
+					) : batch ? (
+						"Imported conversations appear in your private Chats."
+					) : chatExport ? (
+						"Select what to save to your private Chats. A conversation you imported before only gets its new messages."
+					) : (
+						<>
+							Choose the .zip file from your{" "}
+							<Link
+								href={CHATGPT_EXPORT_HELP}
+								target="_blank"
+								rel="noreferrer noopener"
+								title="How to export from ChatGPT"
+								className={INLINE_LINK}
+							>
+								ChatGPT export
+							</Link>{" "}
+							or{" "}
+							<Link
+								href={CLAUDE_EXPORT_HELP}
+								target="_blank"
+								rel="noreferrer noopener"
+								title="How to export from Claude"
+								className={INLINE_LINK}
+							>
+								Claude export
+							</Link>
+							.
+						</>
+					)}
+				</DialogDescription>
 				{preview && provider ? (
 					<section
 						aria-label="Conversation preview"
