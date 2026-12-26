@@ -147,6 +147,28 @@ export async function readRoutingOutcomes(
 }
 
 /**
+ * Logs how long each summary read took, failed ones included. Scope logs name
+ * only their slowest statement, so a fast summary never shows up there.
+ */
+async function timedSummary<T>(read: Promise<T>): Promise<T> {
+	const started = Date.now();
+	let outcome = "failed";
+	try {
+		const summary = await read;
+		outcome = "succeeded";
+		return summary;
+	} finally {
+		console.info(
+			JSON.stringify({
+				event: "routing_outcome_summary_read",
+				outcome,
+				summaryMs: Date.now() - started,
+			}),
+		);
+	}
+}
+
+/**
  * Recomputes the summaries choices asked for, one at a time. Runs from the
  * two-minute cron path, so no choice waits on it.
  */
@@ -175,12 +197,14 @@ export async function refreshRoutingOutcomeSnapshots(
 		try {
 			if (!scope) throw new Error("Unreadable routing outcome scope key");
 			const latestFinishedAt = await readLatestRoutingOutcomeFinish(db, key);
-			const summary = await summarizeRoutingOutcomes(db, {
-				...scope,
-				since: new Date(at - WINDOW_MS).toISOString(),
-				until: atIso,
-				budgetMs: REFRESH_BUDGET_MS,
-			});
+			const summary = await timedSummary(
+				summarizeRoutingOutcomes(db, {
+					...scope,
+					since: new Date(at - WINDOW_MS).toISOString(),
+					until: atIso,
+					budgetMs: REFRESH_BUDGET_MS,
+				}),
+			);
 			await saveRoutingOutcomeSnapshot(db, {
 				...key,
 				summary,
