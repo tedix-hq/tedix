@@ -63,6 +63,32 @@ it("enforces the configured endpoint ceiling on Code Mode calls even with broad 
 	);
 });
 
+it("requires content read for external agents inspecting mounted Docs build history", () => {
+	const tool = {
+		toolId: "docs_tenant__list_docs_builds",
+		toolTypeId: "mcp",
+		config: {
+			transport: "mcp",
+			mcpToolName: "list_docs_builds",
+			_aggregateNamespace: "docs_tenant",
+		},
+	};
+	const check = (scopes: string[]) =>
+		evaluateMcpToolScopeAuthorization(
+			{
+				...ctx({}, scopes),
+				callerIdentity: { authType: "external_agent", scopes },
+			},
+			tool,
+			"docs_tenant",
+		);
+	expect(check(["mcp:work.read"])).toMatchObject({
+		authorized: false,
+		missingScopes: ["mcp:content.read"],
+	});
+	expect(check(["mcp:content.read"]).authorized).toBe(true);
+});
+
 describe("Code Mode inner-tool authorization", () => {
 	it("rejects policy-mode callers that only have the outer code-tool scope", () => {
 		expect(() =>

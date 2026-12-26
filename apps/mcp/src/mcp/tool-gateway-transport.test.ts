@@ -187,6 +187,45 @@ it("returns 502 for an upstream MCP tool error and preserves the error text and 
 	});
 });
 
+it("delegates the Docs read with the verified external actor, without treating its credential as a human JWT", async () => {
+	upstreamCall.mockReset().mockRejectedValue(new Error("stop here"));
+	const { ctx } = gatewayContext({ gateway: null }, { body: {} });
+	const env = {
+		...ctx.env,
+		PLATFORM_SERVICE_TOKEN: "service",
+		DOCS: { fetch: vi.fn() },
+	} as unknown as CloudflareEnv;
+	await executeMcpTransport(
+		{},
+		{
+			...ctx,
+			env,
+			bearerToken: "agent-credential",
+			callerIdentity: {
+				authType: "external_agent",
+				externalAgentPrincipalId: "agent-a",
+				externalAgentSessionId: "session-a",
+				organizationId: "org-a",
+				scopes: ["mcp:content.read"],
+			},
+		},
+		{
+			endpoint: "",
+			transport: "mcp",
+			mcpServerUrl: "https://docs-admin.tedix.dev/mcp?org=acme",
+			mcpToolName: "list_docs_builds",
+		},
+		{ fetchConnectionToken: vi.fn() },
+	).catch(() => {});
+	const headers = new Headers(upstreamCall.mock.calls[0]![0].headers);
+	expect(headers.get("Authorization")).toBe("Bearer service");
+	expect(headers.get("X-Tedix-Delegated-Scope")).toBe("mcp:content.read");
+	expect(headers.get("X-Tedix-Actor-Type")).toBe("external_agent");
+	expect(headers.get("X-Tedix-Actor-Id")).toBe("agent-a");
+	expect(headers.get("X-Tedix-Agent-Session-Id")).toBe("session-a");
+	expect(headers.has("X-Forwarded-Authorization")).toBe(false);
+});
+
 describe("CMS and docs site header", () => {
 	it.each([
 		{

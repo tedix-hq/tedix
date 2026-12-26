@@ -43,7 +43,10 @@ export function applyPlatformServiceAuthHeaders(
 		bearerToken &&
 		(callerIdentity?.authType === "oauth" ||
 			callerIdentity?.authType === "user" ||
-			callerIdentity?.authType === "external_agent" ||
+			// Docs verifies forwarded bearers as user JWTs. Its service binding
+			// already carries the verified agent, session and delegated scope.
+			(callerIdentity?.authType === "external_agent" &&
+				serviceBinding !== env.DOCS) ||
 			(isCms &&
 				callerIdentity?.authType === "service" &&
 				callerIdentity.kernel === true &&

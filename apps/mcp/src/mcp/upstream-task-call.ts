@@ -213,7 +213,8 @@ export async function upstreamTaskCallTarget(
 				input.bearerToken &&
 				(input.callerIdentity?.authType === "oauth" ||
 					input.callerIdentity?.authType === "user" ||
-					input.callerIdentity?.authType === "external_agent")
+					(input.callerIdentity?.authType === "external_agent" &&
+						binding !== env.DOCS))
 			) {
 				headers["X-Forwarded-Authorization"] = `Bearer ${input.bearerToken}`;
 			}
