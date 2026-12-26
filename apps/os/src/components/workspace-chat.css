@@ -186,12 +186,12 @@
 	display: flex;
 	flex-direction: column;
 	align-items: flex-end;
+	gap: 4px;
 }
 
 .workspace-chat-message-actions.workspace-chat-user-actions {
 	justify-content: flex-end;
 	gap: 8px;
-	margin-top: 4px;
 	padding-inline-end: 4px;
 	min-height: 28px;
 }
@@ -410,6 +410,7 @@
 .workspace-chat-reply-hover:has([aria-expanded="false"]),
 .workspace-chat-turn:hover .workspace-chat-reply-hover,
 .workspace-chat-user:hover .workspace-chat-message-actions,
+.workspace-chat-user-actions[data-status],
 :is(.workspace-chat-reply-hover, .workspace-chat-message-actions):focus-within {
 	opacity: 1;
 }
@@ -1035,12 +1036,15 @@ body:has(.workspace-chat-composer-input) [data-os-toast-outlet] > div {
 }
 
 @media (hover: none) and (pointer: coarse) {
-	.workspace-chat-turn {
+	.workspace-chat-turn,
+	li[data-role="user"] {
 		cursor: pointer;
 	}
 
 	.workspace-chat-turn:has(~ .workspace-chat-turn):not(:hover, :focus-within)
-		:is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
+		:is(.workspace-chat-reply-hover, .workspace-chat-message-actions),
+	li[data-role="user"]:has(~ li[data-role="user"]):not(:hover, :focus-within)
+		.workspace-chat-user-actions:not([data-status]) {
 		display: none;
 	}
 }

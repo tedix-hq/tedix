@@ -1,4 +1,4 @@
-import { FolderSimple } from "@phosphor-icons/react";
+import { FileText, FolderSimple } from "@phosphor-icons/react";
 import { BrowserAgentSeatSchema } from "@tedix/api-contract/schemas/browser-agent-seat";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
@@ -8,7 +8,8 @@ import {
 } from "@/components/chat-direct-read";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { ChatInsightReply } from "@/components/chat-insight-reply";
-import { MessageCopyButton } from "./workspace-chat-step-detail";
+import { UserBubble } from "./chat-user-message";
+import { StartSideChatButton } from "./start-side-chat-button";
 import { ChatMessageActions } from "@/components/chat-message-actions";
 import { StructuredChatContent } from "@/components/chat-structured-content";
 import { StructuredReadResult } from "@/components/chat-structured-read-result";
@@ -30,10 +31,9 @@ import { Text } from "@/components/kumo/text";
 import { chatWidgetTargetsFromMetadata } from "@/lib/chat-widget-targets";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
-import { cn } from "@/lib/utils";
 
 /**
- * One transcript entry. User turns are right-aligned bubbles; assistant
+ * One transcript entry. User turns are the sent message workspace chat shows; assistant
  * turns render directly on the canvas at full column width.
  */
 export function ChatMessageBubble({
@@ -45,6 +45,7 @@ export function ChatMessageBubble({
 	runActive = false,
 	onRegenerate,
 	regenerateDisabled = false,
+	onStartSideChat,
 }: {
 	message: HomeMessage;
 	/** Set only on the latest assistant message; re-sends the prior user message. */
@@ -56,28 +57,93 @@ export function ChatMessageBubble({
 	workspaceId?: string;
 	/** The message's run (or a run it delegated to) is still active. */
 	runActive?: boolean;
+	/** Offered on a person's own message, beside Copy. */
+	onStartSideChat?: (text: string) => void;
 }) {
 	useOsFormattingPreferences();
-	const isUser = message.role === "user";
 	const author = message.metadata?.author as
 		| Record<string, unknown>
 		| undefined;
 	const seat = BrowserAgentSeatSchema.safeParse(author?.browserAgentSeat);
 	const decoded = decodeChatContext(message.content);
+	const contextBadge =
+		decoded.context &&
+		!(
+			(decoded.context.kind === "workspace" &&
+				decoded.context.id === workspaceId) ||
+			(decoded.context.kind === context?.kind &&
+				decoded.context.id === context.id)
+		) ? (
+			<Badge variant="outline" className="w-fit gap-1.5">
+				<FolderSimple size={13} aria-hidden />
+				{decoded.context.kind}: {decoded.context.label}
+			</Badge>
+		) : null;
+	if (message.role === "user") {
+		const files = message.attachments?.length ? (
+			<SentFiles files={message.attachments} />
+		) : null;
+		const seatLabel = seat.success ? (
+			<Text role="label" tone="secondary">
+				{`${seat.data.displayName} (agent for ${seat.data.representedUserName})`}
+			</Text>
+		) : null;
+		const empty =
+			!decoded.content && !files ? (
+				<Text role="label" tone="secondary" className="m-0">
+					{emptyMessageLabel(message, runActive)}
+				</Text>
+			) : null;
+		return (
+			<li
+				data-chat-find-id={message.id}
+				data-role={message.role}
+				className="w-full min-w-0 max-w-full"
+			>
+				<UserBubble
+					text={decoded.content}
+					sentAt={Date.parse(message.createdAt)}
+					files={files}
+					header={
+						seatLabel || contextBadge || empty ? (
+							<>
+								{seatLabel}
+								{contextBadge}
+								{empty}
+							</>
+						) : null
+					}
+					actions={
+						onStartSideChat && decoded.content ? (
+							<StartSideChatButton
+								onClick={() => onStartSideChat(decoded.content)}
+							/>
+						) : null
+					}
+					status={
+						message.status === "failed" ? (
+							<span className="type-tedix-label text-kumo-danger">Failed</span>
+						) : message.status === "canceled" ? (
+							<span className="type-tedix-label text-kumo-subtle">
+								Canceled
+							</span>
+						) : null
+					}
+				/>
+			</li>
+		);
+	}
 	const structuredResult = directReadResult(message);
 	const readFailure = directReadError(message);
-	const ownKeyFallback = isUser
-		? null
-		: ownKeyFallbackOfMessage(
-				message.metadata?.ownKeyFallback ??
-					asRecord(message.metadata?.metadata)?.ownKeyFallback,
-			);
+	const ownKeyFallback = ownKeyFallbackOfMessage(
+		message.metadata?.ownKeyFallback ??
+			asRecord(message.metadata?.metadata)?.ownKeyFallback,
+	);
 	const emptyLabel = emptyMessageLabel(message, runActive);
 	// The server blanks Home prose that only restates its delegation card
 	// ("On it — delegating to …"). The card already shows that state, so an
 	// empty-text label here would read as a second, stuck reply.
 	if (
-		!isUser &&
 		!decoded.content &&
 		(message.metadata?.homeNarration ??
 			asRecord(message.metadata?.metadata)?.homeNarration) != null &&
@@ -92,121 +158,77 @@ export function ChatMessageBubble({
 		<li
 			data-chat-find-id={message.id}
 			data-role={message.role}
-			className={cn(
-				"group/message flex w-full min-w-0 max-w-full",
-				isUser ? "justify-end" : "justify-start",
-			)}
+			className="group/message flex w-full min-w-0 max-w-full justify-start"
 		>
-			<div
-				className={cn(
-					"flex min-w-0 max-w-full flex-col gap-1",
-					isUser ? "w-full items-end" : "py-0.5",
-				)}
-			>
-				{/* The time sits under a person's bubble, not inside it. */}
-				<div
-					className={
-						isUser
-							? "chat-user-bubble flex flex-col gap-1 bg-kumo-fill"
-							: "contents"
-					}
-				>
-					{isUser && seat.success ? (
-						<Text role="label" tone="secondary">
-							{`${seat.data.displayName} (agent for ${seat.data.representedUserName})`}
-						</Text>
-					) : null}
-					{decoded.context &&
-					!(
-						(decoded.context.kind === "workspace" &&
-							decoded.context.id === workspaceId) ||
-						(decoded.context.kind === context?.kind &&
-							decoded.context.id === context.id)
-					) ? (
-						<Badge variant="outline" className="w-fit gap-1.5">
-							<FolderSimple size={13} aria-hidden />
-							{decoded.context.kind}: {decoded.context.label}
-						</Badge>
-					) : null}
-					{decoded.content ? (
-						isUser ? (
-							<ChatMarkdown content={decoded.content} preserveLineBreaks />
-						) : latest &&
-						  message.role === "assistant" &&
-						  message.status === "completed" &&
-						  decoded.content.includes("/work?") ? (
-							<ChatInsightReply key={decoded.content}>
-								<StructuredChatContent content={decoded.content} />
-							</ChatInsightReply>
-						) : (
+			<div className="flex min-w-0 max-w-full flex-col gap-1 py-0.5">
+				{contextBadge}
+				{decoded.content ? (
+					latest &&
+					message.role === "assistant" &&
+					message.status === "completed" &&
+					decoded.content.includes("/work?") ? (
+						<ChatInsightReply key={decoded.content}>
 							<StructuredChatContent content={decoded.content} />
-						)
+						</ChatInsightReply>
 					) : (
-						<Text role="label" tone="secondary" className="m-0">
-							{emptyLabel}
-						</Text>
-					)}
-					{structuredResult !== null ? (
-						<Surface className="mt-2 p-3">
-							<StructuredReadResult value={structuredResult} />
-						</Surface>
-					) : null}
-					<HomeToolResult
-						conversationId={message.conversationId}
-						reference={
-							message.metadata?.directReadResultReference ??
-							asRecord(message.metadata?.metadata)?.directReadResultReference
+						<StructuredChatContent content={decoded.content} />
+					)
+				) : (
+					<Text role="label" tone="secondary" className="m-0">
+						{emptyLabel}
+					</Text>
+				)}
+				{structuredResult !== null ? (
+					<Surface className="mt-2 p-3">
+						<StructuredReadResult value={structuredResult} />
+					</Surface>
+				) : null}
+				<HomeToolResult
+					conversationId={message.conversationId}
+					reference={
+						message.metadata?.directReadResultReference ??
+						asRecord(message.metadata?.metadata)?.directReadResultReference
+					}
+				/>
+				{readFailure ? (
+					<Alert
+						variant="destructive"
+						className="mt-2"
+						title={
+							readFailure.kind === "connection_required"
+								? "Connection required"
+								: "Connected app read failed"
+						}
+						description={
+							readFailure.retryable
+								? "This failure is safe to retry with the same request."
+								: "Review the connection or tool policy before trying again."
+						}
+						action={
+							readFailure.connectProviderId && (
+								<Button
+									size="sm"
+									variant="outline"
+									render={
+										<Link
+											href={`/admin/connections?status=used&connect=${encodeURIComponent(readFailure.connectProviderId)}`}
+										/>
+									}
+								>
+									Connect app
+								</Button>
+							)
 						}
 					/>
-					{readFailure ? (
-						<Alert
-							variant="destructive"
-							className="mt-2"
-							title={
-								readFailure.kind === "connection_required"
-									? "Connection required"
-									: "Connected app read failed"
-							}
-							description={
-								readFailure.retryable
-									? "This failure is safe to retry with the same request."
-									: "Review the connection or tool policy before trying again."
-							}
-							action={
-								readFailure.connectProviderId && (
-									<Button
-										size="sm"
-										variant="outline"
-										render={
-											<Link
-												href={`/admin/connections?status=used&connect=${encodeURIComponent(readFailure.connectProviderId)}`}
-											/>
-										}
-									>
-										Connect app
-									</Button>
-								)
-							}
-						/>
-					) : null}
-					{ownKeyFallback ? (
-						<OwnKeyFallbackNotice fallback={ownKeyFallback} />
-					) : null}
-				</div>
+				) : null}
+				{ownKeyFallback ? (
+					<OwnKeyFallbackNotice fallback={ownKeyFallback} />
+				) : null}
 				<Text
 					as="span"
 					role="label"
 					tone="secondary"
-					className={cn(
-						"flex flex-wrap items-center gap-2 tabular-nums",
-						isUser && "justify-end pe-1",
-						// A sent message shows its time on hover or keyboard focus;
-						// touch screens and failed or canceled messages always show it.
-						isUser &&
-							message.status !== "failed" &&
-							message.status !== "canceled" &&
-							"opacity-0 transition-opacity group-focus-within/message:opacity-100 group-hover/message:opacity-100 motion-reduce:transition-none coarse:opacity-100",
-					)}
+					className="flex flex-wrap items-center gap-2 tabular-nums"
 				>
 					<time
 						dateTime={message.createdAt}
@@ -214,25 +236,53 @@ export function ChatMessageBubble({
 					>
 						{relativeTime(message.createdAt)}
 					</time>
-					{isUser && decoded.content ? (
-						<MessageCopyButton text={decoded.content} label="Copy message" />
-					) : null}
 					{message.status === "failed" ? (
 						<span className="text-kumo-danger">failed</span>
 					) : null}
 					{message.status === "canceled" ? <span>canceled</span> : null}
-					{!isUser ? (
-						<ChatMessageActions
-							content={decoded.content}
-							runId={showExecutionLink ? message.runId : undefined}
-							latest={latest}
-							onRegenerate={onRegenerate}
-							regenerateDisabled={regenerateDisabled}
-						/>
-					) : null}
+					<ChatMessageActions
+						content={decoded.content}
+						runId={showExecutionLink ? message.runId : undefined}
+						latest={latest}
+						onRegenerate={onRegenerate}
+						regenerateDisabled={regenerateDisabled}
+					/>
 				</Text>
 			</div>
 		</li>
+	);
+}
+
+/** A sent message's files: the picture when its bytes came along, else its name. */
+function SentFiles({
+	files,
+}: {
+	files: NonNullable<HomeMessage["attachments"]>;
+}) {
+	return (
+		<ul
+			aria-label="Message files"
+			className="m-0 grid list-none justify-items-end gap-1 p-0"
+		>
+			{files.map((file, index) => (
+				<li key={index}>
+					{file.type === "image" && file.content.startsWith("data:") ? (
+						<img
+							alt={file.fileName}
+							className="workspace-chat-image-preview"
+							src={file.content}
+						/>
+					) : (
+						<span className="inline-flex items-center gap-1">
+							<FileText aria-hidden size={14} />
+							<Text as="span" role="caption">
+								{file.fileName}
+							</Text>
+						</span>
+					)}
+				</li>
+			))}
+		</ul>
 	);
 }
 

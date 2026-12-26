@@ -9,20 +9,34 @@ import {
 } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
+import "./workspace-chat.css";
 import { MessageCopyButton } from "./workspace-chat-step-detail";
+/**
+ * A sent message, the same in workspace chat and Home chat: the bubble, its
+ * files under it, then the time and actions, shown on hover.
+ */
 export function UserBubble({
 	text,
 	sentAt,
 	onEdit,
 	actions,
+	header,
 	children,
+	files,
+	status,
 }: {
 	text: string;
 	sentAt?: number;
 	/** Puts this message back in the composer to change and resend. */
 	onEdit?: (() => void) | null;
 	actions?: ReactNode;
+	/** In the bubble, above and below the text. */
+	header?: ReactNode;
 	children?: ReactNode;
+	/** Sent files, under the bubble. */
+	files?: ReactNode;
+	/** Sending, failed or canceled: it keeps the time row on screen. */
+	status?: ReactNode;
 }) {
 	const time =
 		sentAt !== undefined && Number.isFinite(sentAt)
@@ -48,39 +62,47 @@ export function UserBubble({
 		const observer = new ResizeObserver(measure);
 		observer.observe(node);
 		return () => observer.disconnect();
-	}, []);
-	if (!text && !children) return null;
+	}, [text]);
+	const bubble = Boolean(text || header || children);
+	if (!bubble && !files && !status) return null;
 	return (
 		<div className="workspace-chat-user">
-			<div className="chat-user-bubble bg-kumo-fill">
-				<div
-					id={bodyId}
-					className={
-						tallEnough && !expanded ? "workspace-chat-user-folded" : undefined
-					}
-				>
-					<div ref={content}>
-						<ChatMarkdown content={text} preserveLineBreaks />
+			{bubble ? (
+				<div className="chat-user-bubble bg-kumo-fill">
+					{header}
+					<div
+						id={bodyId}
+						className={
+							tallEnough && !expanded ? "workspace-chat-user-folded" : undefined
+						}
+					>
+						<div ref={content}>
+							{text ? <ChatMarkdown content={text} preserveLineBreaks /> : null}
+						</div>
 					</div>
+					{tallEnough ? (
+						<div className="workspace-chat-user-fold-control">
+							<Button
+								aria-controls={bodyId}
+								aria-expanded={expanded}
+								onClick={() => setExpanded((value) => !value)}
+								size="xs"
+								type="button"
+								variant="ghost"
+							>
+								{expanded ? "Show less" : "Show more"}
+							</Button>
+						</div>
+					) : null}
+					{children}
 				</div>
-				{tallEnough ? (
-					<div className="workspace-chat-user-fold-control">
-						<Button
-							aria-controls={bodyId}
-							aria-expanded={expanded}
-							onClick={() => setExpanded((value) => !value)}
-							size="xs"
-							type="button"
-							variant="ghost"
-						>
-							{expanded ? "Show less" : "Show more"}
-						</Button>
-					</div>
-				) : null}
-				{children}
-			</div>
-			{sentAt !== undefined && text ? (
-				<div className="workspace-chat-message-actions workspace-chat-user-actions">
+			) : null}
+			{files}
+			{sentAt !== undefined || status ? (
+				<div
+					className="workspace-chat-message-actions workspace-chat-user-actions"
+					data-status={status ? true : undefined}
+				>
 					{time ? (
 						<time
 							className="type-tedix-label text-kumo-subtle tabular-nums"
@@ -90,8 +112,11 @@ export function UserBubble({
 							{relativeTime(time)}
 						</time>
 					) : null}
+					{status}
 					{actions}
-					<MessageCopyButton text={text} label="Copy message" />
+					{text && sentAt !== undefined ? (
+						<MessageCopyButton text={text} label="Copy message" />
+					) : null}
 					{onEdit ? (
 						<Button
 							aria-label="Edit message"

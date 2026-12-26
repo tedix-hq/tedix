@@ -95,9 +95,12 @@ export function WorkspaceChatMessageFiles({
 	if (!files?.length) return null;
 	return (
 		<>
-			<ul aria-label="Message files" className="m-0 grid list-none gap-1 p-0">
+			<ul
+				aria-label="Message files"
+				className="m-0 grid list-none justify-items-end gap-1 p-0"
+			>
 				{files.map((file) => (
-					<li key={file.outputId}>
+					<li key={file.outputId} className="flex flex-col items-end gap-1">
 						{file.chatOnly ? (
 							chat ? (
 								<ChatUpload
@@ -185,7 +188,7 @@ export function PendingChatFiles({
 			data-testid="pending-chat-files"
 		>
 			{files.map((file) => (
-				<li key={file.outputId}>
+				<li key={file.outputId} className="flex flex-col items-end gap-1">
 					<PendingFileItem workspaceId={workspaceId} file={file} />
 				</li>
 			))}
@@ -266,7 +269,7 @@ function WorkspaceFile({
 				title={file.title}
 				onOpen={onOpen}
 			/>
-			<div className="flex flex-wrap items-center gap-2">
+			<div className="flex flex-wrap items-center justify-end gap-2">
 				{uploaded || resource.isPending ? (
 					<>
 						<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
@@ -334,7 +337,7 @@ function ChatUpload({
 				title={file.title}
 				onOpen={onOpen}
 			/>
-			<div className="flex flex-wrap items-center gap-2">
+			<div className="flex flex-wrap items-center justify-end gap-2">
 				<Button variant="ghost" size="sm" onClick={onOpen}>
 					{file.title}
 				</Button>

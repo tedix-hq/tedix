@@ -60,10 +60,9 @@ export function ChatThreadMessageRow({
 	const text = decodeChatContext(message.content).content;
 	const canFold =
 		readingMode && message.role === "assistant" && !runActive && Boolean(text);
+	// A person's own message offers it in its time row.
 	const canStartSideChat =
-		onStartSideChat &&
-		text &&
-		(message.role === "user" || message.role === "assistant");
+		onStartSideChat && text && message.role === "assistant";
 	const canCarryAnswer =
 		onCarryAnswer && message.role === "assistant" && !runActive && text;
 	const folded = canFold && foldedReply;
@@ -72,7 +71,7 @@ export function ChatThreadMessageRow({
 		<>
 			{canFold || canStartSideChat || canCarryAnswer ? (
 				<li
-					className={`flex gap-1 text-kumo-subtle ${folded ? "" : "-mb-3 opacity-0"} transition-opacity duration-tedix-fast focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none coarse:opacity-100 [&:has(+*:hover)]:opacity-100 ${message.role === "user" ? "justify-end" : ""}`}
+					className={`flex gap-1 text-kumo-subtle ${folded ? "" : "-mb-3 opacity-0"} transition-opacity duration-tedix-fast focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none coarse:opacity-100 [&:has(+*:hover)]:opacity-100`}
 				>
 					{canFold ? (
 						<ChatReplyDisclosure
@@ -100,6 +99,7 @@ export function ChatThreadMessageRow({
 					onRegenerate={onRegenerate}
 					regenerateDisabled={regenerateDisabled}
 					runActive={runActive}
+					onStartSideChat={onStartSideChat}
 				/>
 			)}
 			<ChatMessageWidgets message={message} onFollowUp={onFollowUp} />

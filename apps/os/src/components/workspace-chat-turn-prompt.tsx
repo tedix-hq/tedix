@@ -6,7 +6,7 @@ import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
-import { UserBubble } from "./workspace-chat-user-message";
+import { UserBubble } from "./chat-user-message";
 
 export function TurnPrompt({
 	turn,
@@ -30,13 +30,30 @@ export function TurnPrompt({
 	const own =
 		turn.authorKind === "person" &&
 		(turn.authorId === "" || turn.authorId === viewerId);
+	const report = turn.handedFrom || turn.runReport || turn.commandReport;
+	const files =
+		showPrompt && turn.attachments?.length ? (
+			<WorkspaceChatMessageFiles
+				workspaceId={workspaceId}
+				files={turn.attachments}
+				chat={
+					turn.attachmentSeq
+						? { conversationId: turn.conversationId, seq: turn.attachmentSeq }
+						: undefined
+				}
+				canSave={canSaveFiles}
+			/>
+		) : null;
 	return (
 		<>
-			{turn.handedFrom || turn.runReport || turn.commandReport ? (
-				<Text role="caption" tone="secondary">
-					{turn.text}
-				</Text>
-			) : showPrompt && (turn.text || turn.attachments?.length) ? (
+			{report ? (
+				<>
+					<Text role="caption" tone="secondary">
+						{turn.text}
+					</Text>
+					{files}
+				</>
+			) : showPrompt && (turn.text || files) ? (
 				<>
 					{turn.authorId && !own ? (
 						<WorkspaceChatAuthor
@@ -45,20 +62,19 @@ export function TurnPrompt({
 							tediNames={tediNames}
 						/>
 					) : null}
-					{turn.text ? (
-						<UserBubble
-							text={turn.text}
-							sentAt={own ? Date.parse(turn.startedAt) : undefined}
-							onEdit={own ? onEdit : null}
-							actions={
-								own && onStartSideChat ? (
-									<StartSideChatButton
-										onClick={() => onStartSideChat(turn.text)}
-									/>
-								) : null
-							}
-						/>
-					) : null}
+					<UserBubble
+						text={turn.text}
+						files={files}
+						sentAt={own ? Date.parse(turn.startedAt) : undefined}
+						onEdit={own && turn.text ? onEdit : null}
+						actions={
+							own && turn.text && onStartSideChat ? (
+								<StartSideChatButton
+									onClick={() => onStartSideChat(turn.text)}
+								/>
+							) : null
+						}
+					/>
 					{!own && turn.text && onStartSideChat ? (
 						<div className="self-end">
 							<StartSideChatButton onClick={() => onStartSideChat(turn.text)} />
@@ -70,16 +86,6 @@ export function TurnPrompt({
 					<WorkspaceChatFocusChip focus={turn.focus} />
 				</>
 			) : null}
-			<WorkspaceChatMessageFiles
-				workspaceId={workspaceId}
-				files={showPrompt ? turn.attachments : undefined}
-				chat={
-					turn.attachmentSeq
-						? { conversationId: turn.conversationId, seq: turn.attachmentSeq }
-						: undefined
-				}
-				canSave={canSaveFiles}
-			/>
 		</>
 	);
 }

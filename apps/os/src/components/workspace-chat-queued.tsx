@@ -4,7 +4,7 @@ import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 
-import { UserBubble } from "./workspace-chat-user-message";
+import { UserBubble } from "./chat-user-message";
 
 /** Written by the person reading, so it carries no name. */
 export function ownMessage(
@@ -48,21 +48,25 @@ export function AddedMessages({
 						sentAt={
 							ownMessage(message, viewerId) ? Date.parse(message.at) : undefined
 						}
+						files={
+							message.attachments?.length ? (
+								<WorkspaceChatMessageFiles
+									workspaceId={workspaceId}
+									files={message.attachments}
+									chat={
+										message.conversationId && message.attachmentSeq
+											? {
+													conversationId: message.conversationId,
+													seq: message.attachmentSeq,
+												}
+											: undefined
+									}
+									canSave={canSaveFiles}
+								/>
+							) : null
+						}
 					/>
 					<WorkspaceChatFocusChip focus={message.focus} />
-					<WorkspaceChatMessageFiles
-						workspaceId={workspaceId}
-						files={message.attachments}
-						chat={
-							message.conversationId && message.attachmentSeq
-								? {
-										conversationId: message.conversationId,
-										seq: message.attachmentSeq,
-									}
-								: undefined
-						}
-						canSave={canSaveFiles}
-					/>
 				</div>
 			))}
 		</>

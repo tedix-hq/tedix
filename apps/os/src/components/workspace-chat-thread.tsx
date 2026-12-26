@@ -3,7 +3,7 @@ import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspac
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowDown } from "@phosphor-icons/react";
 import { useState } from "react";
-import { UserBubble } from "./workspace-chat-user-message";
+import { UserBubble } from "./chat-user-message";
 import { chatCaption } from "@/lib/workspace-chat-caption";
 import { Button } from "@/components/kumo/button";
 import { Empty, EmptyTitle } from "@/components/kumo/empty";
@@ -324,12 +324,16 @@ export function Thread({
 									attachments: pendingSend.files,
 								})}
 								sentAt={pendingSend.sentAt}
+								files={
+									pendingSend.files?.length ? (
+										<PendingChatFiles
+											workspaceId={workspaceId}
+											files={pendingSend.files}
+										/>
+									) : null
+								}
 							>
 								<WorkspaceChatFocusChip focus={pendingSend.focus} />
-								<PendingChatFiles
-									workspaceId={workspaceId}
-									files={pendingSend.files}
-								/>
 							</UserBubble>
 						)}
 						<Working

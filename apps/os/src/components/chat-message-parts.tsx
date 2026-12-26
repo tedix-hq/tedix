@@ -22,6 +22,8 @@ import {
 	type ProvisionalSend,
 } from "@/lib/provisional-send";
 import { decodeChatContext } from "@/components/chat-transcript";
+import { UserBubble } from "@/components/chat-user-message";
+import { cn } from "@/lib/utils";
 
 /**
  * Three starter suggestions for an empty chat. Each new chat shows the next
@@ -87,8 +89,8 @@ export function ChatStarterPrompts({
  * The provisional user turn: the operator's own message, rendered the instant
  * Send is pressed and retired the moment its durable row lands.
  *
- * It is visibly provisional, never dressed as durable. The bubble is muted and
- * dashed, carries `aria-busy` while the call is in flight, and states its own
+ * It is visibly provisional, never dressed as durable. It is dimmed while the
+ * call is in flight, carries `aria-busy`, and states its own
  * status in an `aria-live` region — "Sending…" claims nothing about the server,
  * and "Delivery unconfirmed" is neither a success nor a failure, which is the
  * only honest reading of a transport that died mid-send.
@@ -112,36 +114,32 @@ export function ProvisionalUserBubble({
 			data-provisional-state={send.state}
 			data-provisional-key={send.idempotencyKey}
 			aria-busy={pending || undefined}
-			className="flex w-full min-w-0 max-w-full justify-end"
+			className={cn("w-full min-w-0 max-w-full", pending && "opacity-85")}
 		>
-			<div className="chat-user-bubble flex min-w-0 flex-col gap-1 border border-kumo-hairline border-dashed bg-kumo-tint">
-				<Text
-					role="body"
-					tone="secondary"
-					className="m-0 whitespace-pre-wrap break-words tracking-[-0.25px]"
-				>
-					{decodeChatContext(send.content).content}
-				</Text>
-				<span
-					className="flex items-center justify-end gap-1.5 text-kumo-subtle type-tedix-caption"
-					// Polite, not assertive: the send status is progress information,
-					// and an assertive region would interrupt the transcript log the
-					// operator is already reading.
-					aria-live="polite"
-					role="status"
-				>
-					{/* Decorative: this span is already the live region. */}
-					{pending ? (
-						<span aria-hidden="true" className="flex items-center">
-							<Loader aria-label="Sending" size={12} />
-						</span>
-					) : null}
-					{pending && held
-						? "Reconnecting… will send"
-						: PROVISIONAL_SEND_LABEL[send.state]}
-					{send.attempts > 1 ? " · retrying" : ""}
-				</span>
-			</div>
+			<UserBubble
+				text={decodeChatContext(send.content).content}
+				status={
+					<span
+						className="flex items-center gap-1.5 text-kumo-subtle type-tedix-label"
+						// Polite, not assertive: the send status is progress information,
+						// and an assertive region would interrupt the transcript log the
+						// operator is already reading.
+						aria-live="polite"
+						role="status"
+					>
+						{/* Decorative: this span is already the live region. */}
+						{pending ? (
+							<span aria-hidden="true" className="flex items-center">
+								<Loader aria-label="Sending" size={12} />
+							</span>
+						) : null}
+						{pending && held
+							? "Reconnecting… will send"
+							: PROVISIONAL_SEND_LABEL[send.state]}
+						{send.attempts > 1 ? " · retrying" : ""}
+					</span>
+				}
+			/>
 		</li>
 	);
 }
