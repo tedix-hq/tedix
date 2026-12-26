@@ -20,6 +20,7 @@ import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
 import { RestartResumeFallback } from "./lane-receipt-schema";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
+import { readLaneReceipts } from "./lane-receipt-io";
 import { retainedLaneWorktree } from "./lane-retained-checkout";
 import { releaseMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { tedixConfigDir } from "./lane-retention-config";
@@ -269,6 +270,13 @@ export async function prepareRunCheckout(
 			? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
 			: "";
 	const retainedRepo = separateCheckout ? undefined : previousLane?.repo;
+	// Read here, not from the retained checkout: that one can belong to an older
+	// run when the last run's checkout is gone.
+	const checkouts = new Map(
+		readLaneReceipts(runner.directory, undefined, item.id)
+			.receipts.filter((row) => row.repo)
+			.map((row) => [row.attemptId ?? row.retainedAttemptId, row.repo]),
+	);
 	const saved = adopted
 		? []
 		: await savedWorkOf(source, runs, item.id, {
@@ -276,6 +284,7 @@ export async function prepareRunCheckout(
 					...(retainedRepo ? [retainedRepo] : []),
 					...(retainedLane?.liveCheckouts ?? []).map(({ repo }) => repo),
 				],
+				last: history.data.map(({ id }) => checkouts.get(id)).find(Boolean),
 				log: (event, detail) => runner.log(event, item.id, detail),
 			});
 	const separateCheckoutBrief = live
@@ -323,11 +332,17 @@ export async function prepareRunCheckout(
 	// Provisioning can reuse a clean destination. An unreferenced checkout
 	// may still belong to an abandoned turn whose receipt has been replaced.
 	// An earlier Work revision left its checkout in its own run folder.
+	// A path is not used again while a ref holds the work of a checkout removed
+	// from it: saving the new checkout would overwrite that ref.
 	const liveHere = retainedLane?.version === receipt.version ? live : undefined;
 	const destination =
 		liveHere?.retryRepo ??
 		(!retainedRepo &&
-		(liveHere || abandonedCheckout || (!prepared && existsSync(defaultRepo)))
+		(liveHere ||
+			abandonedCheckout ||
+			(!prepared &&
+				(existsSync(defaultRepo) ||
+					!!(await runner.deps.evictedWork(source, defaultRepo)))))
 			? join(dir, `repo-${Date.now()}`)
 			: (prepared ?? defaultRepo));
 	mkdirSync(dir, { recursive: true, mode: 0o700 });

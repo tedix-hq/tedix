@@ -93,9 +93,14 @@ export async function saveCheckoutWork(
 
 /**
  * Saves what earlier runs of this Work left in checkouts the next run does not
- * get, and lists everything saved for the Work that `origin/main` lacks,
+ * get, and lists what is saved for the Work and missing on `origin/main`,
  * newest first. A receipt names only the latest checkout, so an older one with
  * unfinished files is found by its folder.
+ *
+ * `last` is the checkout of the run before this one. Its work comes first: that
+ * run may have continued in the checkout of an older Work revision. The rest
+ * follow by revision and checkout number, not by commit date, because saving an
+ * old checkout again just now gives it the newest date.
  */
 export async function savedWorkOf(
 	source: string,
@@ -103,8 +108,13 @@ export async function savedWorkOf(
 	itemId: string,
 	{
 		skip,
+		last,
 		log,
-	}: { skip: string[]; log: (event: string, detail: string) => void },
+	}: {
+		skip: string[];
+		last?: string;
+		log: (event: string, detail: string) => void;
+	},
 ): Promise<Array<{ ref: string; commit: string }>> {
 	const skipped = new Set(skip.map((path) => resolve(path)));
 	const names = existsSync(runs) ? readdirSync(runs) : [];
@@ -133,13 +143,18 @@ export async function savedWorkOf(
 	const skippedRefs = new Set(skip.map(evictedLaneRef));
 	const listed = await gitOutput(source, [
 		"for-each-ref",
-		"--sort=-committerdate",
+		"--sort=-version:refname",
 		"--format=%(refname) %(objectname)",
 		`refs/lane-evicted/${itemId}-*/*`,
 	]).catch(() => "");
+	const lastRef = last && evictedLaneRef(last);
+	const refs = listed
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => line.split(" ") as [string, string])
+		.sort(([a], [b]) => Number(b === lastRef) - Number(a === lastRef));
 	const saved: Array<{ ref: string; commit: string }> = [];
-	for (const line of listed.split("\n").filter(Boolean)) {
-		const [ref, commit] = line.split(" ") as [string, string];
+	for (const [ref, commit] of refs) {
 		if (saved.length === NAMED_REFS) break;
 		// Commits handed to a review are named by that review.
 		if (!RUN_CHECKOUT_NAME.test(basename(ref)) || skippedRefs.has(ref))

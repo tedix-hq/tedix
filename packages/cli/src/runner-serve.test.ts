@@ -12,6 +12,7 @@ import {
 	readFileSync,
 	readdirSync,
 	realpathSync,
+	rmSync,
 	rmdirSync,
 	writeFileSync,
 } from "node:fs";
@@ -55,6 +56,7 @@ import {
 	item,
 	options,
 	readReceipt,
+	receiptFile,
 	runTurn,
 	saveReceipt,
 	until,
@@ -1957,6 +1959,58 @@ describe("dispatcher admission", () => {
 			expect(f.briefs).toHaveLength(2);
 			expect(f.briefs[1]).toContain(ref);
 		});
+
+		it.each([
+			["its own revision's folder", 5, 6],
+			["an older revision's folder", 2, 6],
+			["the folder of the next run", 5, 5],
+		] as const)(
+			"names the last run's removed checkout before older ones saved again (%s)",
+			async (_where, revision, next) => {
+				const { f, git, source, start, log } = await leftRun("codex");
+				const checkoutOf = (version: number) =>
+					join(f.dir, "runs", `${item().id}-${version}`, "repo");
+				for (const version of [3, 4, 5]) {
+					await provisionLaneWorktree(source, checkoutOf(version));
+					writeFileSync(
+						join(checkoutOf(version), "unfinished.txt"),
+						`revision ${version}\n`,
+					);
+				}
+				const last = checkoutOf(revision);
+				writeFileSync(join(last, "unfinished.txt"), "the last run\n");
+				const lastReceipt = { ...readReceipt(f.dir), version: 5, repo: last };
+				rmSync(receiptFile(f.dir, item()));
+				saveReceipt(
+					f.dir,
+					{ ...lastReceipt, phase: "deferred", outcome: "failed" },
+					{ ...item(), version: 5 },
+				);
+				Object.assign(f.control.history.data[0]!, {
+					outcome: "failed",
+					metadata: { dispatchVersion: 5 },
+				});
+				expect(
+					await cleanupLaneWorktree(source, last, () => false, "completed"),
+				).toBe(true);
+				f.items[0]!.version = next;
+				f.control.releaseTurnsImmediately = true;
+				const runner = start();
+				await runner.tick();
+				await runner.drain();
+
+				const ref = `refs/lane-evicted/${item().id}-${revision}/repo`;
+				expect(git(["show", `${ref}:unfinished.txt`])).toBe("the last run");
+				expect(f.briefs[0]).toContain(
+					`newest first: ${ref} (commit ${git(["rev-parse", ref])})`,
+				);
+				expect(log()).toContain(`the brief names saved work ${ref}`);
+				// A checkout on the same path would later be saved over that ref.
+				expect(readReceipt(f.dir, { ...item(), version: next }).repo).not.toBe(
+					last,
+				);
+			},
+		);
 	});
 
 	it.each(["approval wait", "missing capability"] as const)(
