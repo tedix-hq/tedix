@@ -348,6 +348,9 @@ export class SettlementPush {
 					"stopped",
 					"origin/main cannot publish a tedi's commit yet",
 				);
+			// If this ticket is deferred too, its reason counts and it waits again.
+			delete pending.retryAt;
+			this.host.save(path, receipt);
 		} catch (error) {
 			if (error instanceof PublishTimeout) throw error;
 			this.host.log("publish-failed", itemId, String(error));

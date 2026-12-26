@@ -1,4 +1,5 @@
 import {
+	TediCommitSchema,
 	WorkAttemptCompletionSchema,
 	WorkAttemptSettlementSchema,
 } from "@tedix/api-contract/schemas/work-attempts";
@@ -65,17 +66,27 @@ export async function workSettle(
 	const { metadata } = input;
 	if (
 		Object.keys(input).some(
-			(key) => !["metadata", "settlement", "complete"].includes(key),
+			(key) =>
+				!["metadata", "settlement", "complete", "tediCommit"].includes(key),
 		) ||
 		(metadata !== undefined && !isRecord(metadata))
 	)
-		throw new Error("settle --input accepts metadata, settlement and complete");
+		throw new Error(
+			"settle --input accepts metadata, settlement, complete and tediCommit",
+		);
 	const completion = WorkAttemptCompletionSchema.optional().safeParse(
 		input.complete,
 	);
 	if (!completion.success)
 		throw new Error(
 			"settle --input complete must contain a positive integer expectedWorkItemVersion",
+		);
+	const tediCommit = TediCommitSchema.optional().safeParse(input.tediCommit);
+	if (!tediCommit.success)
+		throw new Error(
+			`settle --input tediCommit is not valid: ${tediCommit.error.issues
+				.map(({ path, message }) => [...path, message].join(": "))
+				.join("; ")}`,
 		);
 	const commits = resolveSettlementCommits(ctx.work.commit);
 	if (commits && input.settlement !== undefined)
@@ -114,6 +125,7 @@ export async function workSettle(
 			...(ctx.work.note?.trim() ? { summary: ctx.work.note.trim() } : {}),
 			...(settlement ? { settlement } : {}),
 			...(completion.data === undefined ? {} : { complete: completion.data }),
+			...(tediCommit.data ? { tediCommit: tediCommit.data } : {}),
 			...(metadata ? { metadata } : {}),
 		}),
 		undefined,

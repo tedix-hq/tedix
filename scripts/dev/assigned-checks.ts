@@ -16,7 +16,9 @@
  * The checks judge the change, so the change may not edit the checks. A commit
  * that touches their scripts, manifests or configuration goes to review, and
  * therefore every check script in the container equals the one on origin/main.
- * Anything that cannot run here is a review too, never a pass.
+ * A check that cannot judge the change is a review too, never a pass. A sandbox
+ * that breaks says nothing about the change: it is tried again, and then the
+ * commit waits for the runner's next pass.
  *
  * What this cannot prove: a test run, a build and the few lints that load the
  * change run its code, so that code can fake that one result. It reaches no
@@ -41,6 +43,9 @@ import {
 	lastLines,
 	mustDocker,
 	requireDocker,
+	retrySandbox,
+	sandboxBroke,
+	sandboxFailure,
 	SandboxUnavailable,
 	trustedGit,
 } from "./assigned-container";
@@ -86,14 +91,17 @@ exec bun scripts/dev/assigned-private-scan.ts /tmp/candidate "$1" "$2"
 
 export type AssignedCheck = {
 	name: string;
-	outcome: "passed" | "failed" | "review";
+	outcome: "passed" | "failed" | "review" | "unavailable";
 	ms: number;
 	/** The end of the check's output. Written by the candidate's code: only show it. */
 	output?: string;
 };
 export type AssignedChecksResult = {
-	/** Only "passed" may ever publish; "failed" is the change's own fault. */
-	outcome: "passed" | "failed" | "review";
+	/**
+	 * Only "passed" may ever publish; "failed" is the change's own fault.
+	 * "unavailable" is no verdict: the sandbox broke, so try again later.
+	 */
+	outcome: "passed" | "failed" | "review" | "unavailable";
 	reason?: string;
 	checks: AssignedCheck[];
 	/** Until the first check could start; includes the one-time image build. */
@@ -103,7 +111,10 @@ export type AssignedChecksResult = {
 type Planned = { name: string; cwd: string; cmd: string[] };
 
 /** A reason to hand the change to a reviewer instead of judging it here. */
-class NeedsReview extends SandboxUnavailable {}
+class NeedsReview extends Error {}
+
+/** The sandbox worked, but Git could not check the commit out in it. */
+class CannotUnpack extends SandboxUnavailable {}
 
 /** `process.exit(0)` in one test file ends Bun's run before the others report. */
 const stoppedEarly = (output: string) =>
@@ -139,15 +150,16 @@ export async function assignedChecks(input: {
 	});
 	const git = trustedGit(repo);
 	/** One throwaway container with the given image; the only place checks run. */
-	const contained = async (
+	const containedOnce = async (
 		image: string,
 		cwd: string,
 		cmd: string[],
 		mounts: string[] = [],
 	) => {
 		const name = `tedix-check-${crypto.randomUUID()}`;
+		const limit = checkTimeoutMs + 30_000;
 		try {
-			return await docker(
+			const result = await docker(
 				[
 					"run",
 					"--rm",
@@ -164,13 +176,22 @@ export async function assignedChecks(input: {
 					String(Math.ceil(checkTimeoutMs / 1000)),
 					...cmd,
 				],
-				checkTimeoutMs + 30_000,
+				limit,
 			);
+			if (await sandboxBroke(result))
+				throw sandboxFailure(
+					"The sandbox broke during the checks",
+					result,
+					limit,
+				);
+			return result;
 		} finally {
 			// Killing the client does not stop its container.
 			await docker(["rm", "--force", name], 30_000);
 		}
 	};
+	const contained = (...args: Parameters<typeof containedOnce>) =>
+		retrySandbox(() => containedOnce(...args));
 
 	try {
 		if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha)))
@@ -203,13 +224,10 @@ export async function assignedChecks(input: {
 				throw new NeedsReview(`The change edits what the checks run: ${path}`);
 		}
 
-		await requireDocker();
-		const dependencies = await dependencyImage({
-			git,
-			base,
-			stage,
-			target: "checks",
-		});
+		await retrySandbox(requireDocker);
+		const dependencies = await retrySandbox(() =>
+			dependencyImage({ git, base, stage, target: "checks" }),
+		);
 
 		// Only this history: no remotes, hooks, settings or other lanes' commits.
 		const objects = join(stage, "input");
@@ -225,11 +243,10 @@ export async function assignedChecks(input: {
 			`${head}:refs/heads/candidate`,
 		);
 		/** An image with one commit of this history checked out. */
-		const checkedOut = async (commit: string) => {
+		const checkedOutOnce = async (commit: string) => {
 			const name = `tedix-check-${crypto.randomUUID()}`;
 			try {
-				await mustDocker(
-					"The change could not be unpacked in the sandbox",
+				const unpacked = await docker(
 					[
 						"run",
 						"--pull=never",
@@ -250,6 +267,16 @@ export async function assignedChecks(input: {
 					],
 					120_000,
 				);
+				if (unpacked.status !== 0) {
+					const failure = sandboxFailure(
+						"The change could not be unpacked in the sandbox",
+						unpacked,
+						120_000,
+					);
+					throw (await sandboxBroke(unpacked))
+						? failure
+						: new CannotUnpack(failure.message, failure.summary);
+				}
 				const image = await mustDocker(
 					"The sandbox image could not be saved",
 					["commit", `--change=LABEL ${LABEL}=${run}`, name],
@@ -261,7 +288,14 @@ export async function assignedChecks(input: {
 				await docker(["rm", "--force", name], 30_000);
 			}
 		};
-		const candidate = await checkedOut(head);
+		const checkedOut = (commit: string) =>
+			retrySandbox(() => checkedOutOnce(commit));
+		const candidate = await checkedOut(head).catch(async (error: unknown) => {
+			if (!(error instanceof CannotUnpack)) throw error;
+			// The change is to blame only if origin/main can be unpacked here.
+			await checkedOut(base);
+			throw new NeedsReview(error.message);
+		});
 
 		const planned = await contained(candidate, WORK, [
 			"bun",
@@ -278,7 +312,12 @@ export async function assignedChecks(input: {
 			throw new NeedsReview(
 				`The checks could not be selected: ${lastLines(planned.output).slice(-600)}`,
 			);
-		const plan = JSON.parse(planned.output) as Planned[];
+		let plan: Planned[] = [];
+		try {
+			plan = JSON.parse(planned.output);
+		} catch {
+			// The empty list below says it.
+		}
 		if (!plan.some(({ name }) => name === SCAN) || plan.length < 2)
 			throw new NeedsReview("The list of checks is incomplete");
 		prepareMs = Date.now() - started;
@@ -369,7 +408,7 @@ export async function assignedChecks(input: {
 				await judge(next).catch((error: unknown) =>
 					checks.push({
 						name: next!.name,
-						outcome: "review",
+						outcome: "unavailable",
 						ms: 0,
 						output: error instanceof Error ? error.message : String(error),
 					}),
@@ -382,23 +421,28 @@ export async function assignedChecks(input: {
 			work(typeChecks),
 			...Array.from({ length: CONCURRENCY - 1 }, () => work(others)),
 		]);
-		const worst = (["failed", "review"] as const).find((outcome) =>
-			checks.some((check) => check.outcome === outcome),
+		const worst = (["failed", "review", "unavailable"] as const).find(
+			(outcome) => checks.some((check) => check.outcome === outcome),
 		);
 		if (!worst && checks.length === plan.length) return finish("passed");
 		const names = checks
 			.filter((check) => check.outcome === worst)
 			.map((check) => check.name)
 			.join(", ");
-		return worst === "failed"
-			? finish("failed", `The change fails: ${names}`)
+		if (worst === "failed")
+			return finish("failed", `The change fails: ${names}`);
+		return worst === "unavailable"
+			? finish("unavailable", "The sandbox broke during the checks")
 			: finish("review", `Could not be checked in the sandbox: ${names}`);
 	} catch (error) {
+		if (error instanceof NeedsReview) return finish("review", error.message);
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(`push: ${message}`);
 		return finish(
-			"review",
+			"unavailable",
 			error instanceof SandboxUnavailable
-				? error.message
-				: `The checks stopped: ${error instanceof Error ? error.message : String(error)}`,
+				? error.summary
+				: "The checks stopped before they could judge the change",
 		);
 	} finally {
 		for (const image of images)

@@ -12,8 +12,10 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { PublishTimeout } from "../../../scripts/dev/push-timeout";
 import { markOwnCheckout } from "./attempt-mark";
+import { runWorkCommand } from "./cli-work-command";
 import { landedLaneCommits } from "./lane-landing";
 import { unpushedLaneCommits } from "./lane-unpushed";
+import { parseOptions } from "./options";
 import {
 	completedResult,
 	fixture,
@@ -21,13 +23,23 @@ import {
 	readReceipt,
 	receiptFile,
 } from "./runner-serve.test-support";
+import { nativeClientFixture } from "./work-native.test-support";
 
 // The runner, the queue, its hook and Git are the real ones and push to a bare
 // repository. Two things are stand-ins on the fixture's own main: the checks in
 // containers (scripts/dev/assigned-checks.test.ts runs those) and Tedix.
 const scripts = resolve(import.meta.dir, "../../../scripts");
-const checks = `import { spawnSync } from "node:child_process";
+const checks = (
+	sandboxBroken: string,
+) => `import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 export async function assignedChecks({ repo, base, head }) {
+	const file = ${JSON.stringify(sandboxBroken)};
+	const broken = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+	if (broken) {
+		writeFileSync(file, String(broken - 1));
+		return { outcome: "unavailable", reason: "The sandbox image could not be saved", checks: [] };
+	}
 	const { stdout } = spawnSync("git", ["diff", base, head], { cwd: repo, encoding: "utf8" });
 	const failed = stdout.includes("broken");
 	return {
@@ -50,6 +62,7 @@ async function publishFixture() {
 	const bin = join(g.root, "bin");
 	const switches = join(g.root, "switches-off");
 	const hookRan = join(g.root, "normal-hook-ran");
+	const sandboxBroken = join(g.root, "sandbox-broken");
 	mkdirSync(bin);
 	const grants = JSON.stringify({
 		grants: ["attempt_checkout", "attempt_publish"].map((tool) => ({
@@ -68,7 +81,10 @@ async function publishFixture() {
 		cpSync(join(scripts, folder), join(g.repo, "scripts", folder), {
 			recursive: true,
 		});
-	writeFileSync(join(g.repo, "scripts/dev/assigned-checks.ts"), checks);
+	writeFileSync(
+		join(g.repo, "scripts/dev/assigned-checks.ts"),
+		checks(sandboxBroken),
+	);
 	const write = (repo: string, path: string, text: string) => {
 		mkdirSync(dirname(join(repo, path)), { recursive: true });
 		writeFileSync(join(repo, path), text);
@@ -161,6 +177,7 @@ async function publishFixture() {
 		main,
 		start: main(),
 		turns,
+		sandboxBroken,
 		write: (path: string, text: string) => write(repo, path, text),
 		git: (...args: string[]) => g.git(args, repo),
 		switchOff: () => writeFileSync(switches, ""),
@@ -194,6 +211,62 @@ function moveMain(f: Awaited<ReturnType<typeof publishFixture>>, css: string) {
 	return f.g.git(["rev-parse", "HEAD"]);
 }
 
+/**
+ * What Tedix receives when the runner's own settle arguments go through the
+ * real command. The runner's calls end at a stand-in for the `tedix` program,
+ * so a key the command refuses would otherwise go unnoticed.
+ */
+async function sentToTedix(f: Awaited<ReturnType<typeof publishFixture>>) {
+	const { args, env } = f.events.find(({ verb }) => verb === "settle")!;
+	const attempt = { id: crypto.randomUUID(), externalSessionKey: "" };
+	const { client, sources } = nativeClientFixture((source) =>
+		source.includes("start_work_attempt") ? { attempt } : {},
+	);
+	const isolated = {
+		TEDIX_CONFIG_DIR: join(f.g.root, "command"),
+		TEDIX_AGENT_SESSION: env.TEDIX_AGENT_SESSION,
+		TEDIX_EXTERNAL_AGENT: undefined,
+		TEDIX_LANE_AGENT_STORE: undefined,
+	};
+	const before = Object.fromEntries(
+		Object.keys(isolated).map((key) => [key, process.env[key]]),
+	);
+	const setEnv = (values: Record<string, string | undefined>) => {
+		for (const [key, value] of Object.entries(values))
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+	};
+	setEnv(isolated);
+	try {
+		// The command settles the Attempt that `start` left in its store.
+		const work = args.indexOf("work");
+		for (const argv of [
+			[...args.slice(0, work), "work", "start", args[work + 2]!],
+			args,
+		])
+			await runWorkCommand(
+				client,
+				parseOptions([...argv, "--json"]).options,
+				{ enabled: false },
+				"test",
+				"test",
+				{ source: "test" } as Parameters<typeof runWorkCommand>[5],
+				false,
+				new AbortController().signal,
+			);
+		expect(process.exitCode).toBe(0);
+	} finally {
+		process.exitCode = 0;
+		setEnv(before);
+	}
+	const settle = "work.settle_work_attempt(";
+	return JSON.parse(
+		sources
+			.find((source) => source.startsWith(settle))!
+			.slice(settle.length, -1),
+	);
+}
+
 it("publishes a tedi's clean commit in the tedi's name on the same Attempt", async () => {
 	const f = await publishFixture();
 	let other = "";
@@ -214,9 +287,9 @@ it("publishes a tedi's clean commit in the tedi's name on the same Attempt", asy
 		outcome: "landed_unverified",
 		text: expect.stringContaining(landed),
 	});
-	expect(reported(f).tediCommit).toEqual({
-		state: "published",
-		commits: [landed],
+	expect(await sentToTedix(f)).toMatchObject({
+		outcome: "landed_unverified",
+		tediCommit: { state: "published", commits: [landed] },
 	});
 	const history = f.comments().join("\n");
 	expect(history).toContain(`The runner published this change to main`);
@@ -252,6 +325,7 @@ it("keeps a sensitive commit and asks for a review instead of publishing", async
 	});
 	// The tedi declared a landed change; that claim must not reach the Work.
 	expect(input.metadata.laneResult).toBeUndefined();
+	expect((await sentToTedix(f)).tediCommit).toEqual(input.tediCommit);
 	expect(keptCommit(f)).toBe("Example Tedi");
 }, 60_000);
 
@@ -337,6 +411,37 @@ it("stops after the second return and keeps the Work open", async () => {
 	});
 }, 60_000);
 
+/** A restarted runner looks at the run again until it settles. */
+async function laterPasses(
+	f: Omit<Awaited<ReturnType<typeof publishFixture>>, "run">,
+) {
+	const work = f.items[0]!;
+	const held = readReceipt(f.dir, work);
+	// Tedix still names this Attempt as the live one.
+	f.control.history.data = [
+		{
+			id: held.attemptId,
+			externalSessionKey: held.session,
+			metadata: { dispatchVersion: held.version },
+			expiresAt: new Date(Date.now() + 300_000).toISOString(),
+		},
+	];
+	const restarted = f.restart();
+	// Main moves shortly before the push records its result, so look again.
+	for (let looks = 0; looks < 40; looks++) {
+		const receipt = readReceipt(f.dir, work);
+		if (receipt.assignedPublish) receipt.assignedPublish.retryAt &&= 1;
+		writeFileSync(
+			receiptFile(f.dir, work),
+			JSON.stringify({ ...receipt, recheckAt: 0 }),
+		);
+		await restarted.tick();
+		await restarted.drain();
+		if (f.events.some(({ verb }) => verb === "settle")) break;
+		await Bun.sleep(250);
+	}
+}
+
 /** Another session holds the queue, so the tedi's checked commit waits there. */
 async function waitingPush() {
 	const f = await publishFixture();
@@ -366,29 +471,7 @@ it("lands and records a waiting push after the runner restarts", async () => {
 	expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
 	f.release();
 	await wait(() => f.main() !== f.start, "landed commit");
-	const file = receiptFile(f.dir, f.items[0]);
-	const receipt = readReceipt(f.dir, f.items[0]);
-	// Tedix still names this Attempt as the live one.
-	f.control.history.data = [
-		{
-			id: receipt.attemptId,
-			externalSessionKey: receipt.session,
-			metadata: { dispatchVersion: receipt.version },
-			expiresAt: new Date(Date.now() + 300_000).toISOString(),
-		},
-	];
-	const restarted = f.restart();
-	// Main moves shortly before the push records its result, so look again.
-	for (let looks = 0; looks < 20; looks++) {
-		writeFileSync(
-			file,
-			JSON.stringify({ ...readReceipt(f.dir, f.items[0]), recheckAt: 0 }),
-		);
-		await restarted.tick();
-		await restarted.drain();
-		if (f.events.some(({ verb }) => verb === "settle")) break;
-		await Bun.sleep(250);
-	}
+	await laterPasses(f);
 	expect(f.briefs).toHaveLength(1);
 	expect(f.settled()).toMatchObject({
 		outcome: "landed_unverified",
@@ -422,27 +505,33 @@ it("publishes the retained commit on the next pass after a Git timeout", async (
 	expect(f.main()).toBe(f.start);
 
 	slow = false;
-	f.control.history.data = [
-		{
-			id: held.attemptId,
-			externalSessionKey: held.session,
-			metadata: { dispatchVersion: held.version },
-			expiresAt: new Date(Date.now() + 300_000).toISOString(),
-		},
-	];
-	const resumed = f.restart();
-	for (let look = 0; look < 20; look++) {
-		const receipt = readReceipt(f.dir, work);
-		if (receipt.assignedPublish) receipt.assignedPublish.retryAt = 0;
-		writeFileSync(
-			receiptFile(f.dir, work),
-			JSON.stringify({ ...receipt, recheckAt: 0 }),
-		);
-		await resumed.tick();
-		await resumed.drain();
-		if (f.events.some(({ verb }) => verb === "settle")) break;
-		await Bun.sleep(200);
-	}
+	await laterPasses(f);
+	expect(f.briefs).toHaveLength(1);
+	expect(f.main()).toBe(head);
+	expect(f.settled()).toMatchObject({ outcome: "landed_unverified" });
+}, 60_000);
+
+it("keeps an everyday commit out of review while the sandbox is broken, then publishes it", async () => {
+	const f = await publishFixture();
+	f.turns.push(() => {
+		f.write(SCREEN, ".a { color: blue }\n");
+		// Also on the first later pass.
+		writeFileSync(f.sandboxBroken, "2");
+	});
+	await f.run();
+	const held = readReceipt(f.dir, f.items[0]!);
+	expect(held.tediCommit).toBeUndefined();
+	expect(held.assignedPublish?.retryAt).toBeGreaterThan(Date.now());
+	const note =
+		"Publishing will try again with the same commit. The checks could not run, so nothing was published: The sandbox image could not be saved.";
+	expect(f.comments()).toContain(note);
+	expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+	expect(f.main()).toBe(f.start);
+
+	const head = f.git("rev-parse", "HEAD");
+	await laterPasses(f);
+	expect(readFileSync(f.sandboxBroken, "utf8")).toBe("0");
+	expect(f.comments().filter((body) => body === note)).toHaveLength(1);
 	expect(f.briefs).toHaveLength(1);
 	expect(f.main()).toBe(head);
 	expect(f.settled()).toMatchObject({ outcome: "landed_unverified" });

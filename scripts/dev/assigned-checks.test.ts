@@ -84,32 +84,100 @@ test("a change to its own checks goes to review before anything runs", async () 
 	expect(await judged()).toContain("A link instead of a file");
 }, 60_000);
 
-test("a Mac without Docker sends the change to review", () => {
-	const { repo, base, commit, write } = repository("no-docker");
+/** Runs the checks in a process of their own, with only these programs. */
+async function judgedWith(
+	name: string,
+	docker: string | undefined,
+	env: Record<string, string> = {},
+) {
+	const { repo, commit, write } = repository(name);
+	write("package.json", '{ "packageManager": "bun@1.4.2" }\n');
+	const base = commit("Add the manifest");
 	write("docs/note.md", "A note.\n");
 	const head = commit("Add a note");
-	const bin = join(stage, "bin");
+	const bin = join(stage, `${name}-bin`);
 	mkdirSync(bin);
 	symlinkSync(Bun.which("git")!, join(bin, "git"));
-	const result = spawnSync(
-		process.execPath,
-		[join(import.meta.dir, "assigned-checks.ts"), repo, base, head, remoteUrl],
+	if (docker) writeFileSync(join(bin, "docker"), docker, { mode: 0o755 });
+	const child = Bun.spawn(
+		[
+			process.execPath,
+			join(import.meta.dir, "assigned-checks.ts"),
+			...[repo, base, head, remoteUrl],
+		],
 		{
-			encoding: "utf8",
+			stdout: "pipe",
+			stderr: "pipe",
 			env: {
 				...detachedGitEnv(),
-				PATH: bin,
+				PATH: docker ? `${bin}:/usr/bin:/bin` : bin,
 				DOCKER_HOST: "unix:///nonexistent/docker.sock",
+				FAKE_LOG: join(bin, "calls"),
+				...env,
 			},
 		},
 	);
-	expect(result.status).toBe(1);
-	expect(JSON.parse(result.stdout)).toMatchObject({
-		outcome: "review",
+	const [stdout, stderr] = await Promise.all([
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+	]);
+	return { status: await child.exited, stderr, result: JSON.parse(stdout) };
+}
+
+test.concurrent("a Mac without Docker lets the change wait", async () => {
+	const { status, result } = await judgedWith("no-docker", undefined);
+	expect(status).toBe(1);
+	expect(result).toMatchObject({
+		outcome: "unavailable",
 		reason: expect.stringContaining("Docker is not installed or not running"),
 		checks: [],
 	});
 }, 60_000);
+
+/** Docker as seen from outside: saving an image or running a check can break. */
+const fakeDocker = `#!/bin/sh
+broken() { echo "Error response from daemon: $1: rename /ingest/$$: no such file or directory" >&2; }
+case "$1" in
+version) echo linux ;;
+build) for arg; do case "$arg" in --iidfile=*) echo dependencies > "\${arg#*=}" ;; esac; done ;;
+commit)
+	echo commit >> "$FAKE_LOG"
+	if [ "$(grep -c commit "$FAKE_LOG")" -le "\${BROKEN_COMMITS:-0}" ]; then broken "failed to export layer"; exit 1; fi
+	echo candidate ;;
+run)
+	case "$*" in
+	*--plan*) echo '[{"name":"OSS secret and customer-identity scan","cwd":"/work","cmd":[]},{"name":"format","cwd":"/work","cmd":["format"]}]' ;;
+	*assigned-private-scan*) exit "\${SCAN_STATUS:-0}" ;;
+	*with-postgres*) [ "\${FORMAT_STATUS:-0}" = 0 ] || { broken "cannot start"; exit "$FORMAT_STATUS"; } ;;
+	esac ;;
+esac
+`;
+
+test.concurrent.each([
+	["saves the image on the second try", { BROKEN_COMMITS: "1" }, "passed"],
+	["never saves the image", { BROKEN_COMMITS: "99" }, "unavailable"],
+	["cannot run a check", { FORMAT_STATUS: "125" }, "unavailable"],
+	[
+		"cannot run a check beside one that fails",
+		{ FORMAT_STATUS: "125", SCAN_STATUS: "3" },
+		"failed",
+	],
+] as const)(
+	"a sandbox that %s is tried again and is never a verdict",
+	async (name, env, outcome) => {
+		const { status, stderr, result } = await judgedWith(
+			name.replaceAll(" ", "-"),
+			fakeDocker,
+			env,
+		);
+		expect(result.outcome).toBe(outcome);
+		expect(status).toBe(outcome === "passed" ? 0 : 1);
+		expect(stderr).toContain("trying the sandbox again");
+		// Docker's own words differ on every try, so the Work never sees them.
+		expect(result.reason ?? "").not.toContain("ingest");
+	},
+	60_000,
+);
 
 /**
  * The real checks on real containers. Needs Docker and takes minutes, so it

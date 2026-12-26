@@ -14,7 +14,8 @@ export type PublishReport = {
 	/**
 	 * "failed" and "conflict" are the change's own fault and go back to the
 	 * tedi. "review" needs another agent. "stopped" says nothing about the change.
-	 * "deferred" asks the runner to publish the same commit on a later pass.
+	 * "deferred" asks the runner to publish the same commit on a later pass: the
+	 * Mac was too slow or the sandbox for the checks broke.
 	 */
 	result: "landed" | "failed" | "conflict" | "review" | "stopped" | "deferred";
 	reason?: string;

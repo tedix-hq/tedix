@@ -44,10 +44,25 @@ export const CONTAINER_LIMITS = [
 		.map((key) => `--env=${key}=`),
 ];
 
-/** Why nothing could run in the container. */
-export class SandboxUnavailable extends Error {}
+/** Why nothing could run in the container. It says nothing about the change. */
+export class SandboxUnavailable extends Error {
+	constructor(
+		message: string,
+		/** The message without Docker's own words, which differ on every try. */
+		readonly summary = message,
+		readonly timedOut = false,
+	) {
+		super(message);
+	}
+}
 
-export type Exit = { status: number | null; output: string; ms: number };
+export type Exit = {
+	status: number | null;
+	output: string;
+	ms: number;
+	/** Docker itself gave no answer in time. */
+	stalled?: true;
+};
 
 // Built from origin/main's manifests and lockfile alone, with the network on,
 // before any of the candidate's bytes are in reach.
@@ -123,6 +138,7 @@ export function docker(
 				status: timedOut ? TIMED_OUT : status,
 				output,
 				ms: Date.now() - started,
+				...(timedOut ? { stalled: true } : {}),
 			});
 		};
 		child.on("error", (error) => {
@@ -158,35 +174,72 @@ export const trustedGit =
 		return result.stdout;
 	};
 
+export function sandboxFailure(what: string, result: Exit, timeoutMs: number) {
+	if (result.stalled)
+		return new SandboxUnavailable(
+			`${what}: Docker timed out after ${(result.ms / 1000).toFixed(1)} s (limit ${timeoutMs / 1000} s)`,
+			what,
+			true,
+		);
+	return new SandboxUnavailable(
+		`${what}: ${
+			lastLines(result.output)
+				.split("\n")
+				.filter((line) => /error|denied|space/i.test(line))
+				.pop() ?? "Docker gave no reason"
+		}`,
+		what,
+	);
+}
+
 export async function mustDocker(
 	what: string,
 	args: string[],
 	timeoutMs: number,
 ) {
 	const result = await docker(args, timeoutMs);
-	if (result.status === TIMED_OUT)
-		throw new SandboxUnavailable(
-			`${what}: Docker timed out after ${(result.ms / 1000).toFixed(1)} s (limit ${timeoutMs / 1000} s)`,
-		);
-	if (result.status !== 0)
-		throw new SandboxUnavailable(
-			`${what}: ${
-				lastLines(result.output)
-					.split("\n")
-					.filter((line) => /error|denied|space/i.test(line))
-					.pop() ?? "Docker gave no reason"
-			}`,
-		);
+	if (result.status !== 0) throw sandboxFailure(what, result, timeoutMs);
 	return result.output.trim();
 }
 
-/** Fails without a usable Docker and removes what an interrupted run left behind. */
-export async function requireDocker() {
+/**
+ * Tries a broken sandbox twice more; most breaks are gone a moment later. A
+ * Docker that gave no answer in time is left to the runner's next pass.
+ */
+export async function retrySandbox<T>(run: () => Promise<T>): Promise<T> {
+	for (const pauseMs of [1_000, 5_000])
+		try {
+			return await run();
+		} catch (error) {
+			if (!(error instanceof SandboxUnavailable) || error.timedOut) throw error;
+			console.error(`push: ${error.message}; trying the sandbox again.`);
+			await Bun.sleep(pauseMs);
+		}
+	return run();
+}
+
+const dockerAnswers = async () => {
 	const engine = await docker(
 		["version", "--format", "{{.Server.Os}}"],
 		15_000,
 	);
-	if (engine.status !== 0 || engine.output.trim() !== "linux")
+	return engine.status === 0 && engine.output.trim() === "linux";
+};
+
+/**
+ * Whether `docker run` ended because the sandbox broke, not the command in it.
+ * Docker exits with 125 when it cannot run a container, and so do `timeout`
+ * and with-postgres when they cannot start the command.
+ */
+export const sandboxBroke = async (exit: Exit) =>
+	exit.stalled === true ||
+	exit.status === null ||
+	exit.status === 125 ||
+	(exit.status !== 0 && !(await dockerAnswers()));
+
+/** Fails without a usable Docker and removes what an interrupted run left behind. */
+export async function requireDocker() {
+	if (!(await dockerAnswers()))
 		throw new SandboxUnavailable(
 			"Docker is not installed or not running on this Mac, so there is no sandbox for this",
 		);

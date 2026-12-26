@@ -326,6 +326,11 @@ export function assignedPublish(options: {
 				`push: ${name}: ${outcome} in ${Math.round(ms / 1000)} s${output ? `\n${output}` : ""}`,
 			);
 		const names = result.checks.map(({ name }) => name);
+		if (result.outcome === "unavailable")
+			throw new NotPublished(
+				"deferred",
+				`The checks could not run, so nothing was published: ${result.reason}`,
+			);
 		if (result.outcome === "failed")
 			throw new NotPublished(
 				"failed",
