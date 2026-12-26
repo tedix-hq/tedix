@@ -131,13 +131,24 @@ function liveSummary(
 	)
 		return `Reading ${nameFiles(files)}`;
 	const done = steps.filter(
-		(step) => step.status === "ok" && step.kind !== "code",
+		(step) => step.status === "ok" && step.kind !== "code" && !isListing(step),
 	);
 	return (
 		acting.at(-1)?.label ||
 		countSteps(done, waiting) ||
+		(running.some(opensFiles) && "Opening the workspace's files") ||
 		running.at(-1)?.label ||
 		"Working"
+	);
+}
+
+/** A script takes a moment to start; its code already shows it wants files. */
+function opensFiles(step: ChatStep): boolean {
+	const { code } = (step.input ?? {}) as { code?: unknown };
+	return (
+		step.kind === "code" &&
+		typeof code === "string" &&
+		/\b(?:outputs|documents|sheets|presentations)\.\w+\(/.test(code)
 	);
 }
 

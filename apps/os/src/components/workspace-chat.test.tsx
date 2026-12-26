@@ -1364,10 +1364,13 @@ describe("WorkspaceChat", () => {
 					label: "Running a script",
 					kind: "code",
 					tool: "run_code",
+					input: { code: "async (env) => env.outputs.list()" },
 				},
-				read(4, "a", "budget.csv"),
-				read(5, "b", "notes.md"),
 			]),
+		);
+		expect(activity()).toBe("Opening the workspace's files");
+		act(() =>
+			fake.feed([read(4, "a", "budget.csv"), read(5, "b", "notes.md")]),
 		);
 		expect(activity()).toBe("Reading budget.csv and notes.md");
 		act(() => fake.feed([done(6, "a")]));
