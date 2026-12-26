@@ -7,6 +7,7 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
+	accountsAppUses,
 	accountToConnect,
 	appConnectionStatus,
 	appGatewayStatus,
@@ -46,15 +47,16 @@ function buildAppRow({
 			...(connectionRowsByApp.get(app.slug) ?? []),
 		]),
 	);
+	const accounts = accountsAppUses(connectionRows, app);
 	return {
 		app,
 		connection: appConnectionStatus(
-			connectionRows,
+			accounts,
 			connectionsComplete,
 			connectionsLoading,
 		),
 		gateway: appGatewayStatus(gatewayState),
-		connectAccount: accountToConnect(connectionRows) ?? null,
+		connectAccount: accountToConnect(accounts) ?? null,
 		service: appServiceStatus(serviceCheck),
 		check: serviceCheck,
 		providerLogoUrl:

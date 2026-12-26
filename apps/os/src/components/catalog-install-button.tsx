@@ -5,7 +5,11 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { accountToConnect, appConnectHref } from "@/components/apps-page-model";
+import {
+	accountsAppUses,
+	accountToConnect,
+	appConnectHref,
+} from "@/components/apps-page-model";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
@@ -55,11 +59,11 @@ export function CatalogInstallButton({
 		...installedAppConnectionsQueryOptions("organization"),
 		enabled: Boolean(addedId),
 	});
-	const account = accountToConnect(
-		[personal, shared]
-			.flatMap((query) => query.data?.pages.flatMap((page) => page.rows) ?? [])
-			.filter((row) => row.references.some((use) => use.appId === addedId)),
-	);
+	const accounts = [personal, shared]
+		.flatMap((query) => query.data?.pages.flatMap((page) => page.rows) ?? [])
+		.filter((row) => row.references.some((use) => use.appId === addedId));
+	const account =
+		addedId && accountToConnect(accountsAppUses(accounts, { id: addedId }));
 	return (
 		<>
 			{mutation.isSuccess && account ? (

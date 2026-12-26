@@ -99,17 +99,31 @@ export async function assembleInventoryPage(
 			),
 		],
 	);
-	const withHealth = (
+	const describeUse = (
 		reference: ConnectionInventoryRow["references"][number],
+		providerId: string,
 	) => {
 		const health = upstreamHealth.get(reference.appId);
-		return health ? { ...reference, upstreamHealth: health } : reference;
+		const scopes = references.accountScopes
+			.get(providerId)
+			?.get(reference.appId);
+		return {
+			...reference,
+			...(scopes && { accountScopes: [...scopes] }),
+			...(health && { upstreamHealth: health }),
+		};
 	};
 	const page = rawPage.map((row) => ({
 		...row,
-		references: row.references.map(withHealth),
+		references: row.references.map((reference) =>
+			describeUse(reference, row.provider.appId),
+		),
 		...(row.bindingTargets
-			? { bindingTargets: row.bindingTargets.map(withHealth) }
+			? {
+					bindingTargets: row.bindingTargets.map((reference) =>
+						describeUse(reference, row.provider.appId),
+					),
+				}
 			: {}),
 	}));
 	return {

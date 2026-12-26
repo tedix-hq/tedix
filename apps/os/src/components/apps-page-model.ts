@@ -124,6 +124,41 @@ function needsAccountSetup(row: ConnectionInventoryRow): boolean {
 }
 
 /**
+ * The accounts an app depends on. A shared account says nothing about an app
+ * that uses each person's own one, or the other way round, and an app that
+ * accepts either needs only one of them.
+ */
+export function accountsAppUses(
+	rows: readonly ConnectionInventoryRow[],
+	app: { id: string; slug?: string },
+): ConnectionInventoryRow[] {
+	const byProvider = Map.groupBy(rows, (row) => row.provider.appId);
+	return [...byProvider.values()].flatMap((accounts) => {
+		const scopes = new Set(
+			accounts.flatMap((row) =>
+				row.references
+					.filter(
+						({ appId, appSlug }) => appId === app.id || appSlug === app.slug,
+					)
+					.flatMap((reference) => reference.accountScopes ?? []),
+			),
+		);
+		// With one kind of account to offer, that is the one to connect.
+		if (!scopes.size || accounts[0]!.provider.supportedScopes.length < 2)
+			return accounts;
+		const usable = accounts.filter((row) => !needsAccountSetup(row));
+		const either = scopes.has("hybrid")
+			? usable.length
+				? usable
+				: accounts
+			: [];
+		return accounts.filter(
+			(row) => scopes.has(row.scope) || either.includes(row),
+		);
+	});
+}
+
+/**
  * An app's account as Tedix last recorded it. An account that nothing is
  * recorded about is neither connected nor in need of setup.
  */

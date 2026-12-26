@@ -53,6 +53,7 @@ vi.mock("../rpc/routers/connections/provider-references", () => ({
 		references: new Map(),
 		personalAccountReferences: new Map(),
 		personalOnlyApps: new Map(),
+		accountScopes: new Map(),
 		complete: true,
 		toolCapabilities: new Map([
 			["example", [{ id: "read", label: "Read records", riskTier: "read" }]],

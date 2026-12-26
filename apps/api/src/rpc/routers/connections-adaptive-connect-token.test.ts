@@ -57,6 +57,7 @@ it("keeps connection initiation diagnostics in the server log", async () => {
 		complete: true,
 		personalAccountReferences: new Map(),
 		personalOnlyApps: new Map(),
+		accountScopes: new Map(),
 		ids: new Set(["example"]),
 		credentialProfiles: new Map(),
 		connectionScopes: new Map(),
@@ -111,6 +112,7 @@ it.each([
 			complete: true,
 			personalAccountReferences: new Map(),
 			personalOnlyApps: new Map(),
+			accountScopes: new Map(),
 			ids: new Set(["google-gmail"]),
 			credentialProfiles: new Map([
 				[

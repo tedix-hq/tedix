@@ -3,6 +3,7 @@ import {
 	ConnectionCredentialProfileSchema,
 	type ConnectionToolCapability,
 } from "@tedix/api-contract/schemas/connections";
+import type { CredentialScope } from "./connection-candidates";
 import { normalizeRequestedScopes } from "./url-and-scopes";
 
 export type ReferencedProviders = {
@@ -19,6 +20,8 @@ export type ReferencedProviders = {
 	personalAccountReferences: Map<string, Set<string | null>>;
 	/** Per provider, the apps that work only on a personal account, with their pins. */
 	personalOnlyApps: Map<string, Map<string, Set<string | null>>>;
+	/** Per provider and app, the accounts the app uses. */
+	accountScopes: Map<string, Map<string, Set<CredentialScope>>>;
 	ids: Set<string>;
 	credentialProfiles: Map<string, ConnectionCredentialProfile>;
 	connectionScopes: Map<string, string[]>;

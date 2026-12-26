@@ -1,3 +1,4 @@
+import * as z from "zod";
 import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	listAppReferenceMetadataByOrganization,
@@ -12,6 +13,8 @@ import {
 	type ReferencedProviders,
 	rememberReferencedProvider,
 } from "./provider-credential-profiles";
+
+const CredentialScopeSchema = z.enum(["tenant", "user", "hybrid"]);
 
 /**
  * Walk the org's apps + their tools (recursively through `aggregateApps`),
@@ -38,6 +41,7 @@ export async function collectReferencedProviders(
 		complete: true,
 		personalAccountReferences: new Map(),
 		personalOnlyApps: new Map(),
+		accountScopes: new Map(),
 		ids: new Set(),
 		credentialProfiles: new Map(),
 		connectionScopes: new Map(),
@@ -64,6 +68,17 @@ export async function collectReferencedProviders(
 		const apps = referenced.personalOnlyApps.get(providerId) ?? new Map();
 		apps.set(appId, (apps.get(appId) ?? new Set()).add(account));
 		referenced.personalOnlyApps.set(providerId, apps);
+	};
+	const recordAccountScope = (
+		appId: string,
+		providerId: unknown,
+		value: unknown,
+	) => {
+		const scope = CredentialScopeSchema.safeParse(value);
+		if (typeof providerId !== "string" || !providerId || !scope.success) return;
+		const apps = referenced.accountScopes.get(providerId) ?? new Map();
+		apps.set(appId, (apps.get(appId) ?? new Set()).add(scope.data));
+		referenced.accountScopes.set(providerId, apps);
 	};
 	const visitedAppIds = new Set<string>();
 	try {
@@ -138,6 +153,11 @@ export async function collectReferencedProviders(
 						entry.connectionScope ?? mcpConfig?.connectionScope,
 						entry.connectionInstanceId ?? mcpConfig?.connectionInstanceId,
 					);
+					recordAccountScope(
+						app.id,
+						entry.connectionProviderId ?? mcpConfig?.connectionProviderId,
+						entry.connectionScope ?? mcpConfig?.connectionScope,
+					);
 					rememberReferencedProvider(
 						referenced,
 						entry.connectionProviderId,
@@ -185,6 +205,14 @@ export async function collectReferencedProviders(
 								mcpConfig?.connectionInstanceId ??
 								openApiSync?.connectionInstanceId,
 						);
+						recordAccountScope(
+							app.id,
+							providerId,
+							tool.connectionScope ??
+								mcpConfig?.connectionScope ??
+								openApiSync?.connectionScope ??
+								"tenant",
+						);
 						if (tool.authType === "connection") {
 							const refs = referenced.references.get(providerId) ?? [];
 							if (!refs.some((r) => r.appId === app.id && r.source === "tool"))
@@ -219,6 +247,28 @@ export async function collectReferencedProviders(
 							referenced.toolCapabilitiesComplete.set(providerId, true);
 					}
 				}
+			}
+
+			// An app's own setting counts only when nothing in it says otherwise.
+			for (const app of currentApps) {
+				const mcpConfig = (app.metadata as Record<string, unknown> | null)
+					?.mcpConfig as Record<string, unknown> | undefined;
+				const openApiSync = mcpConfig?.openApiSync as
+					| Record<string, unknown>
+					| undefined;
+				const providerId =
+					mcpConfig?.connectionProviderId ?? openApiSync?.connectionProviderId;
+				if (
+					typeof providerId === "string" &&
+					!referenced.accountScopes.get(providerId)?.has(app.id)
+				)
+					recordAccountScope(
+						app.id,
+						providerId,
+						mcpConfig?.connectionScope ??
+							openApiSync?.connectionScope ??
+							"tenant",
+					);
 			}
 
 			const slugRows = await listAppReferenceMetadataBySlugs(

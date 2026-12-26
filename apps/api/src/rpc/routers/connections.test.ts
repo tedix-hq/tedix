@@ -275,6 +275,38 @@ describe("connection credential scope resolution", () => {
 		]);
 	});
 
+	it("reads which accounts an app uses from its tools before its own setting", async () => {
+		const app = (id: string, connectionScope?: string) => ({
+			id,
+			slug: id,
+			organizationId: "org-1",
+			metadata: {
+				mcpConfig: { connectionProviderId: "example", connectionScope },
+			},
+		});
+		const db = makeSequentialReadDb([
+			[app("no-setting"), app("personal", "user"), app("tool-decides", "user")],
+			[
+				{
+					appId: "tool-decides",
+					authType: "connection",
+					connectionId: "example",
+					connectionScope: "hybrid",
+				},
+			],
+		]);
+
+		const { accountScopes } = await collectReferencedProviders(db, "org-1");
+
+		expect(accountScopes.get("example")).toEqual(
+			new Map([
+				["no-setting", new Set(["tenant"])],
+				["personal", new Set(["user"])],
+				["tool-decides", new Set(["hybrid"])],
+			]),
+		);
+	});
+
 	it("finds OAuth scopes in OpenAPI provisioning metadata", async () => {
 		const referenced = await collectReferencedProviders(
 			makeSequentialReadDb([[generatedProvider], []]),

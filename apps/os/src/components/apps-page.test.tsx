@@ -11,6 +11,7 @@ import { connectionProvidersQueryOptions } from "@/lib/query-options/connections
 import { mcpEndpointUrl } from "./app-widget-preview";
 import { AppsPage } from "./apps-page";
 import {
+	accountsAppUses,
 	accountToConnect,
 	appConnectionStatus,
 	appMcpHost,
@@ -98,6 +99,37 @@ it.each([
 	expect(appConnectionStatus(rows, true).label).toBe(label);
 	expect(accountToConnect(rows)).toBe(connect ? rows[0] : undefined);
 });
+
+it.each([
+	["tenant", "connected", "missing", "Connected", undefined],
+	["tenant", "missing", "connected", "Needs setup", "tenant"],
+	["user", "missing", "connected", "Connected", undefined],
+	["user", "connected", "missing", "Needs setup", "user"],
+	["hybrid", "connected", "missing", "Connected", undefined],
+	["hybrid", "missing", "connected", "Connected", undefined],
+	["hybrid", "missing", "missing", "Needs setup", "user"],
+])(
+	"judges an app that uses the %s account with shared %s and personal %s",
+	(accountScope, shared, personal, label, connect) => {
+		const row = (scope: string, state: string) => ({
+			scope,
+			provider: { appId: "example", supportedScopes: ["tenant", "user"] },
+			hasStoredGrant: state === "connected",
+			references: [
+				{ appId: "app-1", appSlug: "example", accountScopes: [accountScope] },
+			],
+		});
+		const accounts = accountsAppUses(
+			[
+				row("tenant", shared),
+				row("user", personal),
+			] as unknown as ConnectionInventoryRow[],
+			{ id: "app-1" },
+		);
+		expect(appConnectionStatus(accounts, true).label).toBe(label);
+		expect(accountToConnect(accounts)?.scope).toBe(connect);
+	},
+);
 
 it("checks accounts only when asked, and re-enables Reconnect when OAuth rejects", async () => {
 	const checkAccounts = vi.spyOn(osApi.connections, "getUserConnections");

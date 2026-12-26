@@ -169,6 +169,12 @@ vi.mock("./provider-references", () => ({
 					new Map([["app-1", new Set([null])]]),
 				]),
 			),
+			accountScopes: new Map(
+				mocks.providers.map((id) => [
+					id,
+					new Map([["app-1", new Set(["user"])]]),
+				]),
+			),
 			complete: true,
 			personalAccountReferences:
 				organizationId === "org-1"
@@ -515,7 +521,7 @@ it("keeps the account an app without a chosen one uses, beside a named account",
 		{
 			connectionInstanceId: named([]).id,
 			hasStoredGrant: true,
-			references: [{ appId: "app-1" }],
+			references: [{ appId: "app-1", accountScopes: ["user"] }],
 		},
 	]);
 	expect(mocks.fetchToken).not.toHaveBeenCalled();

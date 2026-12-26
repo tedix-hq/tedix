@@ -69,6 +69,12 @@ export const ConnectionReferenceSchema = z.object({
 	/** Human app name for display; the slug stays the stable identifier. */
 	appName: z.string().optional(),
 	source: z.enum(["app", "tool", "aggregate"]),
+	accountScopes: z
+		.array(z.enum(["tenant", "user", "hybrid"]))
+		.optional()
+		.describe(
+			"The accounts of this provider the app uses: tenant is the shared one, user is each person's own, hybrid is either of the two.",
+		),
 	/** Recent calls to this app's upstream MCP server; absent when never called. */
 	upstreamHealth: UpstreamHealthSchema.optional(),
 });
