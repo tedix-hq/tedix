@@ -37,11 +37,31 @@ export function managedRequestSamples(
 	total: Sample,
 	env: NodeJS.ProcessEnv = process.env,
 ): Sample[] | undefined {
-	if (
-		total.granularity !== "aggregate" ||
-		!/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/.test(sessionId)
-	)
-		return;
+	if (total.granularity !== "aggregate") return;
+	return readRequests(workItemId, cwd, sessionId, total.model, env, total);
+}
+
+/** Live counters may lead the host's totals. Only warnings may use them. */
+export function liveContextSamples(
+	workItemId: string,
+	cwd: string | undefined,
+	sessionId: string,
+	model: string,
+	env: NodeJS.ProcessEnv = process.env,
+) {
+	if (!cwd) return;
+	return readRequests(workItemId, cwd, sessionId, model, env);
+}
+
+function readRequests(
+	workItemId: string,
+	cwd: string,
+	sessionId: string,
+	model: string,
+	env: NodeJS.ProcessEnv,
+	total?: Sample,
+): Sample[] | undefined {
+	if (!/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/.test(sessionId)) return;
 	const root = join(
 		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
 		"dispatchers",
@@ -86,9 +106,11 @@ export function managedRequestSamples(
 				AND (SELECT count(*) FROM session_message u WHERE u.session_id = s.id AND u.type = 'user') = 1
 				AND m.type = 'assistant'
 			ORDER BY m.seq LIMIT 10001`)
-			.all(total.model, sessionId, cwd);
+			.all(model, sessionId, cwd);
 		if (!rows.length || rows.length > 10000) return;
 		const samples: Sample[] = [];
+		// An assistant row can appear before its final counters are written.
+		if (!total && rows.at(-1)?.input == null) rows.pop();
 		for (const {
 			matches,
 			input,
@@ -105,7 +127,7 @@ export function managedRequestSamples(
 			)
 				return;
 			samples.push({
-				model: total.model,
+				model,
 				granularity: "request",
 				input: input + cached + cacheWrite,
 				output: output + reasoning,
@@ -114,6 +136,7 @@ export function managedRequestSamples(
 				reasoning,
 			});
 		}
+		if (!total) return samples;
 		for (const key of [
 			"input",
 			"output",

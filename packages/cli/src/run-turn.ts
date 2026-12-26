@@ -422,6 +422,7 @@ export function createRunTurn(
 						);
 						runner.save(path, receipt);
 					},
+					onContextSamples: monitor,
 					onRunnerSample: (sample) => {
 						sampleRunner(sample);
 						monitor?.(sample.usageSamples);

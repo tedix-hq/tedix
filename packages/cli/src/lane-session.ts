@@ -58,6 +58,7 @@ export async function runSessionTurn(
 		onUsage?: (
 			usage: AgentTurnTelemetry["usage"],
 			samples: AgentTurnTelemetry["usageSamples"],
+			nativeSession?: string,
 		) => void;
 		onNativeActivity?: (value: NativeProviderActivity) => void;
 		providerStallMs?: number;
@@ -275,7 +276,11 @@ export async function runSessionTurn(
 			if (event.type === "turn_snapshot") {
 				options.onAgentEvent?.(Date.now());
 				telemetry = event.telemetry;
-				options.onUsage?.(telemetry.usage, telemetry.usageSamples);
+				options.onUsage?.(
+					telemetry.usage,
+					telemetry.usageSamples,
+					telemetry.nativeUsageSession,
+				);
 				state.turns = baseTurns + telemetry.turns;
 				state.tokens =
 					baseTokens +

@@ -4,7 +4,10 @@ import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-tex
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
-import { managedTurnSamples } from "./managed-request-samples";
+import {
+	liveContextSamples,
+	managedTurnSamples,
+} from "./managed-request-samples";
 import type { hostedAgentAdapters } from "./t3";
 import type { SessionRunDeps } from "./session-run-options";
 import { sessionRunUsage } from "./session-run-usage";
@@ -117,6 +120,8 @@ export async function runHostedLane(
 		}
 	};
 	let observation: Promise<unknown> | undefined;
+	let poll: ReturnType<typeof setInterval> | undefined;
+	let watched: string | undefined;
 	if (!workItemId && identity?.link) console.log(identity.link);
 	let result: Awaited<ReturnType<typeof runSessionTurn>>;
 	try {
@@ -132,7 +137,20 @@ export async function runHostedLane(
 			},
 			{
 				...deps,
-				onUsage: (usage, usageSamples) => {
+				onUsage: (usage, usageSamples, nativeSession) => {
+					if (nativeSession !== watched) {
+						clearInterval(poll);
+						watched = nativeSession;
+						const model = observed.model;
+						const warn = deps.onContextSamples;
+						if (workItemId && deps.admitted && nativeSession && model && warn) {
+							const cwd = session.snapshot().cwd;
+							const check = () =>
+								warn(liveContextSamples(workItemId, cwd, nativeSession, model));
+							check();
+							poll = setInterval(check, 5000);
+						}
+					}
 					if (usage || usageSamples?.length)
 						deps.onRunnerSample?.({
 							model: observed.model,
@@ -151,6 +169,8 @@ export async function runHostedLane(
 			finalMessage: String(error),
 		});
 		throw error;
+	} finally {
+		clearInterval(poll);
 	}
 	if (!workItemId) console.log(result.message);
 	if (workItemId && deps.admitted && result.usageSamples) {

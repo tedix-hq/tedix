@@ -1,6 +1,8 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
+import { contextCostMonitor } from "../../run-context-cost";
 import {
+	liveContextSamples,
 	managedRequestSamples,
 	managedTurnSamples,
 } from "../../managed-request-samples";
@@ -80,7 +82,11 @@ it("uses only an isolated managed session with exactly matching request counters
 			CREATE TABLE session_message(session_id TEXT,seq INTEGER,type TEXT,data TEXT);`);
 		db.run("INSERT INTO session_v2 VALUES(?,?,NULL,NULL)", [session, cwd]);
 		db.run("INSERT INTO session_message VALUES(?,1,'user',NULL)", [session]);
-		for (const seq of [2, 3])
+		const warnings: string[] = [];
+		const monitor = contextCostMonitor(undefined, (m) => warnings.push(m));
+		const tick = () =>
+			monitor(liveContextSamples("work", cwd, session, "azure/test", env));
+		for (const seq of [2, 3]) {
 			db.run("INSERT INTO session_message VALUES(?,?,'assistant',?)", [
 				session,
 				seq,
@@ -88,12 +94,18 @@ it("uses only an isolated managed session with exactly matching request counters
 					model: { providerID: "azure", id: "test" },
 					tokens: {
 						input: 1,
-						cache: { read: 149999, write: 10000 },
+						cache: { read: 119999, write: 40000 },
 						output: 40,
 						reasoning: 3,
 					},
 				}),
 			]);
+			tick();
+			tick();
+			expect(
+				warnings.filter((m) => m.includes("Repeated cache writes")),
+			).toHaveLength(seq - 2);
+		}
 		const state = threadState({ model: "azure/test" });
 		state.attempts = [
 			{ id: "attempt", runId: "run-1", nativeThreadId: session },
@@ -104,8 +116,8 @@ it("uses only an isolated managed session with exactly matching request counters
 				runAttemptId: "attempt",
 				turnTokenUsage: {
 					inputTokens: 320000,
-					cachedInputTokens: 299998,
-					cacheCreationTokens: 20000,
+					cachedInputTokens: 239998,
+					cacheCreationTokens: 80000,
 					outputTokens: 86,
 					reasoningTokens: 6,
 				},
