@@ -18,7 +18,7 @@ vi.mock("@/lib/connections-actions", () => ({
 }));
 vi.mock("@/lib/connections-permissions", () => ({
 	useCanManageConnections: () => false,
-	useCanManagePersonalOauthConnections: () => oauth.personal,
+	useCanManagePersonalConnections: () => oauth.personal,
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {

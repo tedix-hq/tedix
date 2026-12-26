@@ -6,11 +6,11 @@ import { ConnectionResourceLimitsEditor } from "@/components/connection-resource
 export function renderAccountGrants({
 	scope,
 	canManageConnections,
-	canManagePersonalOauthConnections,
+	canManagePersonalConnections,
 }: {
 	scope: "organization" | "personal";
 	canManageConnections: boolean;
-	canManagePersonalOauthConnections: boolean;
+	canManagePersonalConnections: boolean;
 }) {
 	return scope === "organization"
 		? (row: ConnectionInventoryRow) => (
@@ -34,7 +34,7 @@ export function renderAccountGrants({
 						providerId={row.provider.appId}
 						connectionInstanceId={row.connectionInstanceId}
 						accountLabel={accountDisplayLabel(row)}
-						canManage={canManagePersonalOauthConnections}
+						canManage={canManagePersonalConnections}
 					/>
 				) : null;
 }

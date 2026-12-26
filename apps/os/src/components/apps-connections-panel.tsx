@@ -35,9 +35,9 @@ import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
 	CONNECTIONS_MANAGE_DENIED_REASON,
 	effectiveConnectionScope,
-	PERSONAL_OAUTH_MANAGE_DENIED_REASON,
+	PERSONAL_CONNECTION_MANAGE_DENIED_REASON,
 	useCanManageConnections,
-	useCanManagePersonalOauthConnections,
+	useCanManagePersonalConnections,
 } from "@/lib/connections-permissions";
 import {
 	connectionProvidersQueryOptions,
@@ -133,8 +133,7 @@ export function ConnectionsPanel({
 		enabled: manage,
 	});
 	const canManageOrganizationConnections = useCanManageConnections();
-	const canManagePersonalOauthConnections =
-		useCanManagePersonalOauthConnections();
+	const canManagePersonalConnections = useCanManagePersonalConnections();
 	const [reconnecting, setReconnecting] = useState<Pick<
 		UserConnection,
 		"appId" | "tokenScope"
@@ -157,13 +156,12 @@ export function ConnectionsPanel({
 		const provider = providers.data?.data.find(
 			(candidate) => candidate.appId === connection.appId,
 		);
-		const isPersonalOauth =
-			connection.tokenScope === "user" && provider?.connectionType === "oauth";
-		const canManage = isPersonalOauth
-			? canManagePersonalOauthConnections
+		const personal = connection.tokenScope === "user";
+		const canManage = personal
+			? canManagePersonalConnections
 			: canManageOrganizationConnections;
-		const manageDeniedReason = isPersonalOauth
-			? PERSONAL_OAUTH_MANAGE_DENIED_REASON
+		const manageDeniedReason = personal
+			? PERSONAL_CONNECTION_MANAGE_DENIED_REASON
 			: CONNECTIONS_MANAGE_DENIED_REASON;
 		return (
 			<>

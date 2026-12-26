@@ -4,10 +4,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 /**
  * Whether the caller may actually connect or disconnect.
  *
- * Shared credentials and API keys are organization resources, so they require
- * `integrations:manage`. A user-scoped OAuth credential belongs only to the
- * signed-in person; the API permits it with `apps:read` plus that human's
- * subject-bound session.
+ * Shared credentials are organization resources and require `integrations:manage`.
  */
 export function useCanManageConnections(): boolean {
 	const context = useOsOperationalContext();
@@ -27,8 +24,8 @@ export function useCanAuditProviderSettings(): boolean {
 	);
 }
 
-/** Whether the signed-in human may connect or remove their own OAuth grant. */
-export function useCanManagePersonalOauthConnections(): boolean {
+/** Whether the signed-in person may manage their own credentials. */
+export function useCanManagePersonalConnections(): boolean {
 	const context = useOsOperationalContext();
 	return context.data?.authority.permissions.includes("apps:read") ?? false;
 }
@@ -39,10 +36,10 @@ export function useCanBindPersonalAccounts(): boolean {
 }
 
 export const CONNECTIONS_MANAGE_DENIED_REASON =
-	"Organization connections and API keys require the Manage integrations permission.";
+	"Shared accounts require the Manage integrations permission.";
 
-export const PERSONAL_OAUTH_MANAGE_DENIED_REASON =
-	"Managing your personal OAuth connection requires workspace access.";
+export const PERSONAL_CONNECTION_MANAGE_DENIED_REASON =
+	"Managing your own account requires workspace access.";
 
 /**
  * The credential scope an OAuth connect should request when the caller did not

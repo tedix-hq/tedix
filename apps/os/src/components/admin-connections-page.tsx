@@ -61,10 +61,12 @@ import { osApi } from "@/lib/api";
 import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
 	effectiveConnectionScope,
+	CONNECTIONS_MANAGE_DENIED_REASON,
+	PERSONAL_CONNECTION_MANAGE_DENIED_REASON,
 	useCanAuditProviderSettings,
 	useCanManageConnections,
 	useCanBindPersonalAccounts,
-	useCanManagePersonalOauthConnections,
+	useCanManagePersonalConnections,
 } from "@/lib/connections-permissions";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
 import {
@@ -113,8 +115,9 @@ export function AdminConnectionsPage({
 	const canManageConnections = useCanManageConnections();
 	const canAuditProviderSettings = useCanAuditProviderSettings();
 	const canBindPersonalAccounts = useCanBindPersonalAccounts();
-	const canManagePersonalOauthConnections =
-		useCanManagePersonalOauthConnections();
+	const canManagePersonalConnections = useCanManagePersonalConnections();
+	const canManageScope = (tokenScope: "tenant" | "user") =>
+		tokenScope === "user" ? canManagePersonalConnections : canManageConnections;
 	const queryClient = useQueryClient();
 	const operationalContext = useOsOperationalContext();
 	const { q, status: statusFilter, connect: autoConnectAppId } = search;
@@ -182,10 +185,7 @@ export function AdminConnectionsPage({
 		null,
 	);
 	const canConfirmConnect =
-		pendingConnect?.scope === "user" &&
-		pendingConnect.provider.connectionType === "oauth"
-			? canManagePersonalOauthConnections
-			: canManageConnections;
+		pendingConnect !== null && canManageScope(pendingConnect.scope);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [addMcpOpen, setAddMcpOpen] = useState(false);
 	const [manageCustomOpen, setManageCustomOpen] = useState(false);
@@ -213,18 +213,13 @@ export function AdminConnectionsPage({
 	// One list for both owners: filter exact rows, then group by provider.
 	// ---------------------------------------------------------------------------
 	const accountScope = scope === "organization" ? "tenant" : "user";
-	const canManageAccounts =
-		accountScope === "tenant"
-			? canManageConnections
-			: canManagePersonalOauthConnections;
+	const canManageAccounts = canManageScope(accountScope);
 	const canManageRow = (row: ConnectionInventoryRow) =>
-		row.scope === "user" && row.provider.connectionType === "oauth"
-			? canManagePersonalOauthConnections
-			: canManageConnections;
+		canManageScope(row.scope);
 	const deniedReason = (row: ConnectionInventoryRow) =>
-		row.scope === "user" && row.provider.connectionType === "oauth"
-			? "Managing your own account requires workspace access."
-			: "Only an organization admin can change shared accounts and API keys.";
+		row.scope === "user"
+			? PERSONAL_CONNECTION_MANAGE_DENIED_REASON
+			: CONNECTIONS_MANAGE_DENIED_REASON;
 	const filteredAccounts = filterAccountRows(inventory, q, statusFilter);
 	const accountGroups = groupAccounts(inventory);
 	const totalFiltered = filteredAccounts.length;
@@ -307,14 +302,9 @@ export function AdminConnectionsPage({
 		const provider =
 			inventory.find((row) => row.provider.appId === appId)?.provider ??
 			(reviewedProvider?.appId === appId ? reviewedProvider : null);
-		const isPersonalOauth = connectionType === "oauth" && tokenScope === "user";
-		if (
-			isPersonalOauth
-				? !canManagePersonalOauthConnections
-				: !canManageConnections
-		)
-			return;
+		if (!canManageScope(tokenScope ?? "tenant")) return;
 		if (connectionType === "api_key") {
+			storeApiKeyMutation.reset();
 			setApiKeyFlowAppId(appId);
 			setApiKeyFlowScope(tokenScope ?? "tenant");
 			return;
@@ -362,11 +352,7 @@ export function AdminConnectionsPage({
 			disconnectMutation.isPending
 		)
 			return false;
-		const permitted =
-			row.scope === "user" && row.provider.connectionType === "oauth"
-				? canManagePersonalOauthConnections
-				: canManageConnections;
-		if (!permitted) return false;
+		if (!canManageRow(row)) return false;
 		if (action === "connect") {
 			setReviewedProvider(row.provider);
 			setPendingConnect(row);
@@ -626,7 +612,7 @@ export function AdminConnectionsPage({
 							renderConsumerGrants={renderAccountGrants({
 								scope,
 								canManageConnections,
-								canManagePersonalOauthConnections,
+								canManagePersonalConnections,
 							})}
 							serviceHealth={serviceHealthByApp}
 							onCheckService={handleCheckService}
@@ -690,6 +676,14 @@ export function AdminConnectionsPage({
 					key={apiKeyFlowAppId}
 					provider={apiKeyFlowProvider}
 					isPending={storeApiKeyMutation.isPending}
+					failure={
+						storeApiKeyMutation.error
+							? errorMessage(
+									storeApiKeyMutation.error,
+									"Failed to save API key",
+								)
+							: undefined
+					}
 					onCancel={() => {
 						if (!storeApiKeyMutation.isPending) setApiKeyFlowAppId(null);
 					}}

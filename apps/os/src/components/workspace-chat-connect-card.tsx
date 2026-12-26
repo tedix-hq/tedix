@@ -9,7 +9,7 @@ import { ChatCard } from "@/components/workspace-chat-card";
 import { startOauthConnect } from "@/lib/connections-actions";
 import {
 	useCanManageConnections,
-	useCanManagePersonalOauthConnections,
+	useCanManagePersonalConnections,
 } from "@/lib/connections-permissions";
 import {
 	connectionProvidersQueryOptions,
@@ -48,7 +48,7 @@ export function ConnectionRequestCard({
 	const personal = request.connectionScope === "personal";
 	const scope = personal ? "user" : "tenant";
 	const verb = request.reconnect ? "Reconnect" : "Connect";
-	const canManagePersonal = useCanManagePersonalOauthConnections();
+	const canManagePersonal = useCanManagePersonalConnections();
 	const canManageShared = useCanManageConnections();
 	const canManage = personal ? canManagePersonal : canManageShared;
 	const providers = useQuery({

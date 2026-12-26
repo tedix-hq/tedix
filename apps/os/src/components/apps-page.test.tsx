@@ -29,7 +29,7 @@ vi.mock("@/lib/connections-actions", () => ({
 vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/connections-permissions")>()),
 	useCanManageConnections: () => false,
-	useCanManagePersonalOauthConnections: () => true,
+	useCanManagePersonalConnections: () => true,
 }));
 
 it.each([

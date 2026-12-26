@@ -2,6 +2,7 @@ import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections
 import { useForm, useStore } from "@tanstack/react-form";
 import { isImeComposing } from "@/lib/keyboard";
 import { FormInput } from "@/components/forms/form-input";
+import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -18,11 +19,13 @@ import { Text } from "@/components/kumo/text";
 export function ApiKeyConnectDialog({
 	provider,
 	isPending,
+	failure,
 	onCancel,
 	onSave,
 }: {
 	provider: ConnectionProvider | null;
 	isPending: boolean;
+	failure?: string;
 	onCancel: () => void;
 	onSave: (
 		payload: { apiKey: string } | { credentialFields: Record<string, string> },
@@ -176,6 +179,11 @@ export function ApiKeyConnectDialog({
 							</Text>
 						) : null}
 					</div>
+					{failure && (
+						<Alert variant="destructive">
+							<AlertDescription>{failure}</AlertDescription>
+						</Alert>
+					)}
 					<DialogFooter>
 						<Button
 							type="submit"

@@ -90,9 +90,6 @@ export function useConnectionAccountMutations({
 				queryKey: osQueryKeys.connections(),
 			});
 		},
-		onError: (error) => {
-			setActionError(errorMessage(error, "Failed to save credential"));
-		},
 	});
 	return {
 		accountMutation,
