@@ -28,15 +28,19 @@ import { state } from "./state";
 
 const usageResetGrants: Array<{
 	id: string;
+	organizationId: string;
 	grantedAt: string;
 	expiresAt: string;
 	reason: string | null;
 	usedAt: string | null;
 }> = [];
 
-function usageResetsView() {
+function usageResetsView(organizationId: string = ORG_ID) {
 	const now = new Date().toISOString();
-	const resets = usageResetGrants.map((row) => ({
+	const rows = usageResetGrants.filter(
+		(row) => row.organizationId === organizationId,
+	);
+	const resets = rows.map(({ organizationId: _, ...row }) => ({
 		...row,
 		status: row.usedAt
 			? ("used" as const)
@@ -427,24 +431,35 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		}
 		return structuredClone(creditUsage);
 	},
-	"billing/listUsageResets": () => usageResetsView(),
+	"billing/listUsageResets": (input?: { organizationId?: string }) =>
+		usageResetsView(input?.organizationId),
 	"billing/grantUsageReset": (input: {
+		organizationId?: string;
 		expiresAt: string;
 		reason?: string;
+		idempotencyKey?: string;
 	}) => {
+		const organizationId = input.organizationId ?? ORG_ID;
+		const id = input.idempotencyKey
+			? `${organizationId}:${input.idempotencyKey}`
+			: crypto.randomUUID();
+		if (usageResetGrants.some((row) => row.id === id))
+			return usageResetsView(organizationId);
 		usageResetGrants.push({
-			id: crypto.randomUUID(),
+			id,
+			organizationId,
 			grantedAt: new Date().toISOString(),
 			expiresAt: new Date(input.expiresAt).toISOString(),
 			reason: input.reason ?? null,
 			usedAt: null,
 		});
-		return usageResetsView();
+		return usageResetsView(organizationId);
 	},
 	"billing/useUsageReset": () => {
 		const now = new Date().toISOString();
 		const grant = usageResetGrants.find(
-			(row) => !row.usedAt && row.expiresAt > now,
+			(row) =>
+				row.organizationId === ORG_ID && !row.usedAt && row.expiresAt > now,
 		);
 		if (!grant) throw new RpcError("CONFLICT", "No usage reset is available");
 		grant.usedAt = now;

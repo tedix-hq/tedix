@@ -329,11 +329,21 @@ it and what was cleared. Agents connected to Tedix can use one with the
 `use_usage_reset` tool, even while the organization is out of credits, and
 list resets with `list_usage_resets`.
 
-Tedix platform admins grant a reset from the organization's **Billing → Limit
-resets** with **Grant reset**: pick the last day it can be used and, if you
-like, a reason. Agents with platform administration can call
-`platform.grant_usage_reset` with `organizationId` and `expiresAt`. A reset can expire
-at most a year after it is granted. A platform admin signed in to Tedix OS is
+Tedix platform admins can give a reset to any organization, also one they do
+not belong to:
+
+1. Open **Billing → Limit resets** in your own organization and choose
+   **Grant reset**.
+2. Choose the organization by name. The dialog shows the resets it can still
+   use, and nothing else about its billing.
+3. Pick the last day the reset can be used and, if you like, a reason. The
+   organization's admins see the reason.
+4. Choose **Grant reset**. Clicking twice still gives one reset. To give
+   another, open **Grant reset** again.
+
+Agents with platform administration can call `platform.grant_usage_reset` with
+`organizationId` and `expiresAt`, for organizations they belong to. A reset can
+expire at most a year after it is granted. A platform admin signed in to Tedix OS is
 recognized from their Tedix account, so **Grant reset** appears for them
 without a separate sign-in.
 

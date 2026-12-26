@@ -61,6 +61,9 @@ export const osQueryKeys = {
 	approvalRules: () => osQuery.osApprovalRules.key({ type: "query" }),
 	/** The canonical read changed by subscription and capacity checkouts. */
 	billingOverview: () => osQuery.billing.getOverview.key({ type: "query" }),
+	/** Limit resets of the open organization and of any a platform admin chose. */
+	billingUsageResets: () =>
+		osQuery.billing.listUsageResets.key({ type: "query" }),
 	expiringApiKeys: () =>
 		osQuery.organizations.getExpiringKeys.key({ type: "query" }),
 	approvals: () => osQuery.tediApprovals.key({ type: "query" }),

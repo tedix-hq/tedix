@@ -919,6 +919,14 @@ describe("usage resets", () => {
 			}),
 		);
 	});
+	it("refuses an organization owner another organization's resets", async () => {
+		await expect(
+			client(context(["billing:read", "billing:manage"], true)).listUsageResets(
+				{ organizationId: "7a11c0de-0000-4000-8000-000000000077" },
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(usageResetStorage.listUsageResetGrants).not.toHaveBeenCalled();
+	});
 	it("derives one grant id per organization and idempotency key", async () => {
 		const c = client(platformRoleHuman());
 		for (const idempotencyKey of ["grant-key-1", "grant-key-1", "grant-key-2"])

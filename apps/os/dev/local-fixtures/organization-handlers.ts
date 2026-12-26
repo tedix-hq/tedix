@@ -651,6 +651,25 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 			"mcp:work.admin",
 		],
 	}),
+	"organizations/list": (input: Pagination) =>
+		paginate(
+			[
+				{
+					id: ORG_ID,
+					name: ORG_MEMBERSHIP.organizationName,
+					slug: ORG_MEMBERSHIP.organizationSlug,
+				},
+				{ id: fid("0a", 2), name: "Harbor Bakery", slug: "harbor-bakery" },
+				{ id: fid("0a", 3), name: "Northwind Legal", slug: "northwind-legal" },
+			].map((organization) => ({
+				...organization,
+				type: "organization" as const,
+				logoUrl: null,
+				appsCount: 0,
+				createdAt: T0,
+			})),
+			input,
+		),
 	"organizations/listAllMine": () => paginate([ORG_MEMBERSHIP]),
 	"organizations/listOsMine": () =>
 		paginate([

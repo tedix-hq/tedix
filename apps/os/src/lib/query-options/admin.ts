@@ -90,6 +90,10 @@ export const expiringApiKeysQueryOptions = (
 export const organizationDetailQueryOptions = (organizationId: string) =>
 	osQuery.organizations.get.queryOptions({ input: { organizationId } });
 
+/** One page of every organization on Tedix; platform admins only. */
+export const organizationListQueryOptions = (limit: number, offset: number) =>
+	osQuery.organizations.list.queryOptions({ input: { limit, offset } });
+
 /** Outside apps seen for the organization and its stored inbound client list. */
 export const organizationInboundClientsQueryOptions = (
 	organizationId: string,

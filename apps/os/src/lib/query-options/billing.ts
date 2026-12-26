@@ -68,9 +68,14 @@ export const billingPlansQueryOptions = () =>
 export const billingOverviewQueryOptions = () =>
 	osQuery.billing.getOverview.queryOptions({});
 
-/** Usage limit resets the organization can use, and their history; no `.input()`. */
-export const billingUsageResetsQueryOptions = () =>
-	osQuery.billing.listUsageResets.queryOptions({});
+/**
+ * Usage limit resets an organization can use, and their history. Without an
+ * id it reads the open organization; only platform admins may name another.
+ */
+export const billingUsageResetsQueryOptions = (organizationId?: string) =>
+	osQuery.billing.listUsageResets.queryOptions(
+		organizationId ? { input: { organizationId } } : {},
+	);
 
 /** The signed-in member's own cap and renewal; needs no billing access. */
 export const myCreditsQueryOptions = () =>
