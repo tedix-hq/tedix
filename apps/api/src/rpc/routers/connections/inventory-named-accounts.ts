@@ -86,13 +86,14 @@ export async function readNamedInventoryAccounts(
 						// Leaves the row "unknown"; isInventoryVerified reports it.
 					}
 				checked.set(instance.id, credential.state);
-				// A personal account without a grant is missing without any check.
-				const recordedState =
-					check || !userId
-						? undefined
-						: instance.tokenIds.length
+				// An account without a grant is missing without any check.
+				const recordedState = check
+					? undefined
+					: !instance.tokenIds.length
+						? "missing"
+						: userId
 							? problems?.get(instance.id)
-							: "missing";
+							: instance.problem;
 				const appReferences: ConnectionInventoryRow["references"] = [];
 				const bindingTargets: ConnectionInventoryRow["references"] = [];
 				for (const reference of references.references.get(provider.appId) ??
@@ -158,6 +159,11 @@ export async function readNamedInventoryAccounts(
 			}
 		}),
 	);
-	if (check && userId) await saveNamedChecks(context, userId, checked);
+	if (check)
+		await saveNamedChecks(
+			context,
+			userId ? { userId } : { organizationId },
+			checked,
+		);
 	return rows;
 }

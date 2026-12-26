@@ -105,7 +105,7 @@ export const ConnectionInventoryRowSchema = z.object({
 		.enum(["missing", "expired"])
 		.optional()
 		.describe(
-			"With accountChecks later, the problem Tedix last recorded for this personal account. It can be hours old; absent means no problem was recorded.",
+			"With accountChecks later, the problem Tedix last recorded for this account. It can be hours old; absent means no problem was recorded.",
 		),
 	accountLabel: z
 		.string()

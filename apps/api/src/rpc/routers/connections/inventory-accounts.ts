@@ -20,6 +20,8 @@ export function foldDefaultAccounts<T extends InventoryAccount>(
 			tokenIds: readonly string[];
 		}[];
 		defaultTokenIds: ReadonlyMap<string, string>;
+		/** The named account recorded as using a provider's default login. */
+		sharedWith?: ReadonlyMap<string, string>;
 		pins: ReadonlyMap<string, AppPin>;
 	},
 ): T[] {
@@ -53,7 +55,10 @@ export function foldDefaultAccounts<T extends InventoryAccount>(
 						instance.tokenIds.includes(tokenId) &&
 						listed.has(instance.id),
 				)
-			: undefined;
+			: input.instances.find(
+					({ id }) =>
+						id === input.sharedWith?.get(row.provider.appId) && listed.has(id),
+				);
 		if (adopter) adopted.set(adopter.id, own);
 		else result.push(own);
 	}

@@ -17,6 +17,8 @@ export type ReferencedProviders = {
 	>;
 	complete: boolean;
 	personalAccountReferences: Map<string, Set<string | null>>;
+	/** Per provider, the apps that work only on a personal account, with their pins. */
+	personalOnlyApps: Map<string, Map<string, Set<string | null>>>;
 	ids: Set<string>;
 	credentialProfiles: Map<string, ConnectionCredentialProfile>;
 	connectionScopes: Map<string, string[]>;

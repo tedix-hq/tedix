@@ -7,9 +7,10 @@ import {
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
+	type PersonalAccountOutcome,
 	createPersonalConnections,
 	listPeopleDueForAccountCheck,
-	readPersonalAccountProblems,
+	readPersonalAccountOutcomes,
 	readPersonalConnections,
 	recordPersonalAccountChecks,
 	updatePersonalConnections,
@@ -51,9 +52,11 @@ it("keeps each account's last problem until a check or a reconnect clears it", a
 		for (const table of [userConfigs, organizationMembers, connectionInstances])
 			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
 		const problems = async (userId: string) =>
-			Object.fromEntries((await readPersonalAccountProblems(db, userId)) ?? []);
+			Object.fromEntries(
+				(await readPersonalAccountOutcomes(db, userId)).problems,
+			);
 		await recordPersonalAccountChecks(db, "user-1", new Map([["a", null]]));
-		expect(await readPersonalAccountProblems(db, "user-1")).toBeNull();
+		expect(await db.select().from(userConfigs)).toEqual([]);
 
 		await recordPersonalAccountChecks(
 			db,
@@ -80,6 +83,23 @@ it("keeps each account's last problem until a check or a reconnect clears it", a
 		await updatePersonalConnections(db, "user-1", { connected: ["github"] });
 		expect(await problems("user-1")).toEqual({ notion: "expired" });
 		expect(await problems("user-2")).toEqual({});
+
+		// An unnamed sign-in is missing, or a named account's, never both.
+		const unnamed = async () => {
+			const { problems, sharedWith } = await readPersonalAccountOutcomes(
+				db,
+				"user-1",
+			);
+			return [problems.get("gmail"), sharedWith.get("gmail")];
+		};
+		const found = (outcome: PersonalAccountOutcome) =>
+			recordPersonalAccountChecks(db, "user-1", new Map([["gmail", outcome]]));
+		await found("missing");
+		expect(await unnamed()).toEqual(["missing", undefined]);
+		await found({ namedAccountId: "work-account" });
+		expect(await unnamed()).toEqual([undefined, "work-account"]);
+		await updatePersonalConnections(db, "user-1", { connected: ["gmail"] });
+		expect(await unnamed()).toEqual([undefined, undefined]);
 
 		for (const [id, userId, status] of [
 			["1", "user-1", "active"],

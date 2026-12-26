@@ -1,0 +1,1 @@
+ALTER TABLE "connection_instances" ADD COLUMN "problem" text;

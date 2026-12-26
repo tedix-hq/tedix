@@ -13,7 +13,7 @@ import {
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { readPersonalAccountProblems } from "@tedix/db/queries/personal-connection-records";
+import { readPersonalAccountOutcomes } from "@tedix/db/queries/personal-connection-records";
 import {
 	getDescopeManagement,
 	isLocalWithoutDescope,
@@ -54,7 +54,7 @@ export async function readConnectionsOverview(
 	const check = input.accountChecks !== "later";
 	const referencesRead = collectReferencedProviders(context.db, organizationId);
 	const templatesRead = listConnectionProviders(context.db);
-	const [catalog, references, org, templates, instances, problems] =
+	const [catalog, references, org, templates, instances, outcomes] =
 		await Promise.all([
 			descope
 				? readConnectionProviders(context, {
@@ -70,8 +70,9 @@ export async function readConnectionsOverview(
 				context.db,
 				userId ? { userId } : { organizationId },
 			),
-			!check && userId ? readPersonalAccountProblems(context.db, userId) : null,
+			!check && userId ? readPersonalAccountOutcomes(context.db, userId) : null,
 		]);
+	const problems = outcomes?.problems ?? null;
 	const { byDescopeAppId: templateByAppId } =
 		buildConnectionProviderMaps(templates);
 	const client = descope ? getDescopeManagement(context.env, true) : null;
@@ -149,8 +150,8 @@ export async function readConnectionsOverview(
 				: [],
 		),
 	);
-	// A personal default sign-in can be adopted by a named account, and the
-	// record does not say so: beside a connected named account it is unknown.
+	// A personal default sign-in can be adopted by a named account. Until a check
+	// recorded whether it is, beside a connected named account it is unknown.
 	// Shared defaults are separate from named accounts even before a live check.
 	const listedDefaults =
 		check || scope === "tenant"
@@ -161,17 +162,37 @@ export async function readConnectionsOverview(
 							instance.providerId === row.provider.appId &&
 							instance.tokenIds.length > 0,
 					);
-					if (!named.length || row.recordedState) return row;
-					const { hasStoredGrant, ...unknown } = row;
+					if (!named.length) return row;
+					// It says nothing about apps that use a shared or a chosen account.
+					const apps = references.personalOnlyApps.get(row.provider.appId);
+					const own = {
+						...row,
+						references: row.references.filter(
+							({ appId }) =>
+								!row.provider.supportedScopes.includes("tenant") ||
+								[...(apps?.get(appId) ?? [])].some(
+									(pin) => !pin || !instances.some(({ id }) => id === pin),
+								),
+						),
+					};
+					if (
+						row.recordedState ||
+						row.hasStoredGrant ||
+						outcomes?.sharedWith.has(row.provider.appId)
+					)
+						return own;
+					const { hasStoredGrant: _unrecorded, ...unknown } = own;
 					const found = named.map(({ id }) => problems?.get(id));
 					// Adopted or not, it does not work when no named account does.
-					const recordedState =
-						hasStoredGrant || found.includes(undefined) ? undefined : found[0];
+					const recordedState = found.includes(undefined)
+						? undefined
+						: found[0];
 					return { ...unknown, ...(recordedState && { recordedState }) };
 				});
 	const accounts = foldDefaultAccounts([...listedDefaults, ...namedRows], {
 		instances,
 		defaultTokenIds,
+		sharedWith: outcomes?.sharedWith,
 		pins: new Map(
 			await Promise.all(
 				[...defaultReferenceAppIds].map(
@@ -182,8 +203,8 @@ export async function readConnectionsOverview(
 	});
 	return assembleInventoryPage(context, input, {
 		organizationId,
-		// Beside a named account, an unknown default sign-in is listed only for
-		// the apps of this organization that use it.
+		// Beside a named account, a default sign-in that is unknown or missing is
+		// listed only for the apps of this organization that use it.
 		accounts:
 			check || scope === "tenant"
 				? accounts
@@ -192,7 +213,7 @@ export async function readConnectionsOverview(
 							row.connectionInstanceId ||
 							row.hasStoredGrant ||
 							!namedProviders.has(row.provider.appId) ||
-							problems?.has(row.provider.appId) ||
+							problems?.get(row.provider.appId) === "expired" ||
 							(input.scope === "personal" && row.references.length > 0),
 					),
 		references,

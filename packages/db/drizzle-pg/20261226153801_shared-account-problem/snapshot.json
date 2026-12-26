@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "e3f1b623-2fdb-48d1-979c-5a9ad0b09491",
+	"prevIds": ["8292b45e-09d7-4032-8be9-e94ffbc58d19"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"connection_instances",
+				"problem"
+			],
+			"writes": [
+				"s|col|public.connection_instances.problem",
+				"n|col|public.connection_instances.problem",
+				"e|col|public.connection_instances.problem"
+			],
+			"reads": ["n|tbl|public.connection_instances", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "connection_instances",
+				"name": "problem",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

@@ -1,10 +1,15 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { fetchConnectionToken } from "@tedix/auth/connections";
-import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import {
-	readPersonalAccountProblems,
+	listConnectionInstances,
+	recordSharedAccountChecks,
+} from "@tedix/db/queries/connection-instances";
+import {
+	readPersonalAccountOutcomes,
+	readPersonalConnections,
 	recordPersonalAccountChecks,
+	type PersonalAccountOutcome,
 	type PersonalAccountProblem,
 } from "@tedix/db/queries/personal-connection-records";
 import { sleep } from "@tedix/worker-kit/sleep";
@@ -24,7 +29,7 @@ type AccountState = ConnectionInventoryRow["accountState"];
 /** Save what a check found for named accounts, by account ID. */
 export async function saveNamedChecks(
 	context: Pick<BaseContext, "db">,
-	userId: string,
+	owner: { userId: string } | { organizationId: string },
 	checked: ReadonlyMap<string, AccountState>,
 ) {
 	const outcomes = new Map<string, PersonalAccountProblem | null>();
@@ -34,7 +39,14 @@ export async function saveNamedChecks(
 		else if (state === "missing" || state === "expired")
 			outcomes.set(id, state);
 	try {
-		await recordPersonalAccountChecks(context.db, userId, outcomes);
+		if ("userId" in owner)
+			await recordPersonalAccountChecks(context.db, owner.userId, outcomes);
+		else
+			await recordSharedAccountChecks(
+				context.db,
+				owner.organizationId,
+				outcomes,
+			);
 	} catch (error) {
 		logUnsaved(error);
 	}
@@ -47,35 +59,80 @@ function logUnsaved(error: unknown) {
 }
 
 /**
- * A request just found that this personal account must be reconnected. Record
- * it, so the person sees it on their next page. Never fails the request.
+ * A request just found that this unnamed personal account must be reconnected.
+ * Record it, so the person sees it on their next page. Never fails the request.
  */
 export async function noteExpiredPersonalAccount(
 	context: BaseContext,
 	input: {
 		userId: string;
 		providerId: string;
-		connectionInstanceId?: string;
 		tokenId?: string;
 	},
 ) {
 	try {
 		// A named account can share the person's unnamed sign-in.
-		const account =
-			input.connectionInstanceId ??
-			(
-				await listConnectionInstances(context.db, { userId: input.userId })
-			).find(
-				(instance) =>
-					instance.providerId === input.providerId &&
-					input.tokenId !== undefined &&
-					instance.tokenIds.includes(input.tokenId),
-			)?.id ??
-			input.providerId;
+		const named = (
+			await listConnectionInstances(context.db, { userId: input.userId })
+		).find(
+			(instance) =>
+				instance.providerId === input.providerId &&
+				input.tokenId !== undefined &&
+				instance.tokenIds.includes(input.tokenId),
+		);
 		await recordPersonalAccountChecks(
 			context.db,
 			input.userId,
-			new Map([[account, "expired"]]),
+			new Map<string, PersonalAccountOutcome>(
+				named
+					? [
+							[named.id, "expired"],
+							[input.providerId, { namedAccountId: named.id }],
+						]
+					: [[input.providerId, "expired"]],
+			),
+		);
+	} catch (error) {
+		logUnsaved(error);
+	}
+}
+
+/**
+ * A request found no unnamed personal sign-in. Beside a connected named account
+ * pages cannot tell that from the record, so save it. Never fails the request.
+ */
+export async function noteMissingPersonalAccount(
+	context: BaseContext,
+	{
+		userId,
+		providerId,
+		scoped,
+	}: { userId: string; providerId: string; scoped: boolean },
+) {
+	try {
+		const instances = await listConnectionInstances(context.db, { userId });
+		if (
+			!instances.some(
+				(row) => row.providerId === providerId && row.tokenIds.length > 0,
+			)
+		)
+			return;
+		// A lookup by scope also finds nothing when the sign-in lacks one.
+		if (
+			scoped &&
+			(await fetchConnectionToken(
+				getDescopeManagement(context.env, true),
+				providerId,
+				userId,
+			))
+		)
+			return;
+		await saveChecks(
+			context,
+			{ userId, instances },
+			await readPersonalConnections(context.db, userId),
+			new Map([[providerId, { state: "missing" }]]),
+			false,
 		);
 	} catch (error) {
 		logUnsaved(error);
@@ -125,15 +182,21 @@ export async function checkPersonalAccounts(
 ): Promise<{ failed: number }> {
 	const client = getDescopeManagement(context.env, true);
 	const instances = await listConnectionInstances(context.db, { userId });
-	const [recorded, problems] = await Promise.all([
+	const [recorded, { problems }] = await Promise.all([
 		readOrListPersonalConnections(context, client, userId, instances),
-		readPersonalAccountProblems(context.db, userId),
+		readPersonalAccountOutcomes(context.db, userId),
 	]);
 	const instanceIds = new Set(instances.map(({ id }) => id));
-	const unnamed = [
-		...new Set([...(recorded ?? []), ...(problems?.keys() ?? []), ...alsoAsk]),
-	].filter((entry) => !entry.includes(":") && !instanceIds.has(entry));
 	const named = instances.filter(({ tokenIds }) => tokenIds.length > 0);
+	const unnamed = [
+		...new Set([
+			...(recorded ?? []),
+			...problems.keys(),
+			// Only asking tells whether apps without a chosen account have one.
+			...named.map(({ providerId }) => providerId),
+			...alsoAsk,
+		]),
+	].filter((entry) => !entry.includes(":") && !instanceIds.has(entry));
 	const results = await runTokenChecks(
 		[
 			...unnamed.map((appId) => ({
@@ -166,26 +229,21 @@ export async function checkPersonalAccounts(
 			? "unknown"
 			: summarizeToken(result.token).state;
 	};
-	const namedTokenIds = new Set(named.flatMap(({ tokenIds }) => tokenIds));
 	await saveChecks(
 		context,
-		{ userId },
+		{ userId, instances },
 		recorded,
 		new Map(
-			unnamed.map((appId, index) => {
-				const tokenId = results[index]?.token?.id;
-				// The sign-in of a named account is recorded with that account.
-				return [
-					appId,
-					tokenId && namedTokenIds.has(tokenId) ? "missing" : state(index),
-				];
-			}),
+			unnamed.map((appId, index) => [
+				appId,
+				{ state: state(index), tokenId: results[index]?.token?.id },
+			]),
 		),
 		false,
 	);
 	await saveNamedChecks(
 		context,
-		userId,
+		{ userId },
 		new Map(named.map(({ id }, index) => [id, state(unnamed.length + index)])),
 	);
 	if (!lookups.refused)

@@ -6,7 +6,12 @@ import { organizations, connectionInstances } from "../schema-pg/core";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { ConnectionInstanceRow } from "../schema/connection-instances";
-import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
+import {
+	anyIds,
+	jsonParameter,
+	jsonRead,
+	jsonWrite,
+} from "../core-store/pg-sql";
 
 /** Missing, foreign and mismatched pairs are omitted; callers must deny missing slots. */
 export async function listOrganizationConnectionInstances(
@@ -239,6 +244,7 @@ export async function recordConnectionGrant(
 						tokenSub: sql`coalesce(${connectionInstances.tokenSub}, ${params.tokenSub})`,
 					}
 				: {}),
+			problem: null,
 			updatedAt: new Date().toISOString(),
 		})
 		.where(
@@ -265,9 +271,32 @@ export async function clearConnectionGrants(
 	// Keep the slot and subject pin so reconnect cannot silently switch identities.
 	return db
 		.update(connectionInstances)
-		.set({ tokenIds: [], updatedAt: new Date().toISOString() })
+		.set({ tokenIds: [], problem: null, updatedAt: new Date().toISOString() })
 		.where(and(eq(connectionInstances.id, id), ownerPredicate(owner)))
 		.returning();
+}
+
+/**
+ * Save the outcome of a check per shared account; null means no problem. Leave
+ * out an account whose check failed, so it keeps its last known state.
+ */
+export async function recordSharedAccountChecks(
+	db: DbQueryClient,
+	organizationId: string,
+	checked: ReadonlyMap<string, "missing" | "expired" | null>,
+) {
+	if (!checked.size) return;
+	const problem = sql`(${jsonParameter(Object.fromEntries(checked))} ->> ${connectionInstances.id})`;
+	await db
+		.update(connectionInstances)
+		.set({ problem })
+		.where(
+			and(
+				eq(connectionInstances.organizationId, organizationId),
+				anyIds(connectionInstances.id, [...checked.keys()]),
+				sql`${connectionInstances.problem} IS DISTINCT FROM ${problem}`,
+			),
+		);
 }
 
 /** Provider limits also cover default API-key connections and every named account. */

@@ -1,7 +1,7 @@
 import { SESSION_ACTIVITY_RESOURCE } from "@tedix/api-contract/schemas/agent-session-requests";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
-import { readPersonalAccountProblems } from "@tedix/db/queries/personal-connection-records";
+import { readPersonalAccountOutcomes } from "@tedix/db/queries/personal-connection-records";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
 import type { BaseContext } from "../rpc/orpc";
 import {
@@ -41,7 +41,7 @@ export function createPersonalDelegationLapseCheck(
 			row: PersonalResourceDelegationRow,
 		): Promise<PersonalDelegationLapse | null> {
 			const session = row.providerId === SESSION_ACTIVITY_RESOURCE.providerId;
-			const [resource, connected, problems] = await Promise.all([
+			const [resource, connected, outcomes] = await Promise.all([
 				once(`resource:${row.workspaceId}:${row.resourceId}`, () =>
 					getOsWorkspaceResource(context.db, {
 						organizationId: owner.organizationId,
@@ -53,7 +53,7 @@ export function createPersonalDelegationLapseCheck(
 				session
 					? null
 					: once("problems", () =>
-							readPersonalAccountProblems(context.db, owner.ownerUserId),
+							readPersonalAccountOutcomes(context.db, owner.ownerUserId),
 						),
 			]);
 			let lapse: PersonalDelegationLapse | null;
@@ -66,7 +66,9 @@ export function createPersonalDelegationLapseCheck(
 			// The last check found the sign-in gone or expired: no run can read it.
 			return (
 				lapse ??
-				(problems?.has(row.connectionInstanceId) ? "disconnected" : null)
+				(outcomes?.problems.has(row.connectionInstanceId)
+					? "disconnected"
+					: null)
 			);
 		},
 	};

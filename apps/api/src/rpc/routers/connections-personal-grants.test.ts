@@ -8,6 +8,7 @@ import {
 	getPersonalConnectionConsumerGrants,
 	setPersonalConnectionConsumerGrants,
 } from "@tedix/db/queries/personal-connection-grants";
+import { readPersonalAccountOutcomes } from "@tedix/db/queries/personal-connection-records";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connection-credentials";
@@ -276,6 +277,61 @@ describe("credential selection identity", () => {
 		);
 		const noSubject = await resolveNamed();
 		expect(noSubject.selectedCredential.accountRevisionDigest).toBeUndefined();
+	});
+
+	it("records an expired named shared account until it works again", async () => {
+		const f = await fixture("tenant");
+		f.context.tediId = undefined;
+		await f.seedAccount(["vault-grant"], "provider-subject");
+		let expiry = "1000";
+		f.fetch.mockImplementation(async () =>
+			Response.json({
+				token: {
+					id: "vault-grant",
+					accessToken: "opaque",
+					accessTokenExpiry: expiry,
+					appId: "example",
+					tenantId: "tenant-1",
+					externalIdentifier: `tedix_${instanceId}`,
+					tokenSub: "provider-subject",
+				},
+			}),
+		);
+		const problem = async () =>
+			(await f.engine.query("SELECT problem FROM connection_instances")).rows;
+		const resolveNamed = () => f.resolve({ connectionInstanceId: instanceId });
+		await expect(resolveNamed()).rejects.toMatchObject({
+			code: "UNPROCESSABLE_CONTENT",
+		});
+		expect(await problem()).toEqual([{ problem: "expired" }]);
+		expiry = "4102444800";
+		await resolveNamed();
+		expect(await problem()).toEqual([{ problem: null }]);
+	});
+
+	it("records a missing unnamed sign-in, not one that only lacks a scope", async () => {
+		const f = await fixture();
+		f.context.tediId = undefined;
+		await f.set(allowed);
+		await f.seedAccount(["named-grant"], "owner-subject");
+		const resolveUnnamed = () =>
+			expect(
+				f.resolve({ callerUserId: "owner-sub", scopes: ["write"] }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const problems = async () =>
+			(await readPersonalAccountOutcomes(f.context.db, "owner-sub")).problems;
+		f.fetch.mockImplementation(async (input, init) =>
+			new URL(new Request(input, init).url).pathname.endsWith("/latest")
+				? Response.json({
+						token: { id: "default", accessToken: "opaque", scopes: ["read"] },
+					})
+				: personalMiss(),
+		);
+		await resolveUnnamed();
+		expect(await problems()).toEqual(new Map());
+		f.fetch.mockImplementation(async () => personalMiss());
+		await resolveUnnamed();
+		expect(await problems()).toEqual(new Map([["example", "missing"]]));
 	});
 
 	describe("a personal account pinned on a shared app", () => {

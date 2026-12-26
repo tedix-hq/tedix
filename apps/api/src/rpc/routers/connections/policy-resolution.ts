@@ -38,7 +38,10 @@ import {
 	assertNamedOrganizationAccount,
 	resolveNamedCredential,
 } from "./named-credential-resolution";
-import { noteExpiredPersonalAccount } from "./personal-account-problems";
+import {
+	noteExpiredPersonalAccount,
+	noteMissingPersonalAccount,
+} from "./personal-account-problems";
 
 export const connectionsOs =
 	implement(connectionsContract).$context<BaseContext>();
@@ -166,6 +169,13 @@ export async function resolveCredentialChain(
 					.filter(Boolean)
 					.join(":"),
 			);
+		const [target] = targets;
+		if (args.scope === "user" && target?.kind === "user")
+			await noteMissingPersonalAccount(context, {
+				userId: target.userId,
+				providerId: args.providerId,
+				scoped: Boolean(args.scopes?.length),
+			});
 		throw createError(
 			ErrorCodes.NOT_FOUND,
 			await connectToUseMessage(context, {

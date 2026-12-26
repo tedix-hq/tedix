@@ -37,6 +37,7 @@ export async function collectReferencedProviders(
 		references: new Map(),
 		complete: true,
 		personalAccountReferences: new Map(),
+		personalOnlyApps: new Map(),
 		ids: new Set(),
 		credentialProfiles: new Map(),
 		connectionScopes: new Map(),
@@ -44,6 +45,7 @@ export async function collectReferencedProviders(
 		toolCapabilitiesComplete: new Map(),
 	};
 	const recordPersonalReference = (
+		appId: string,
 		providerId: unknown,
 		scope: unknown,
 		pin: unknown,
@@ -53,10 +55,15 @@ export async function collectReferencedProviders(
 			(scope !== "user" && scope !== "hybrid")
 		)
 			return;
+		const account = typeof pin === "string" && pin ? pin : null;
 		const pins =
 			referenced.personalAccountReferences.get(providerId) ?? new Set();
-		pins.add(typeof pin === "string" && pin ? pin : null);
+		pins.add(account);
 		referenced.personalAccountReferences.set(providerId, pins);
+		if (scope !== "user") return;
+		const apps = referenced.personalOnlyApps.get(providerId) ?? new Map();
+		apps.set(appId, (apps.get(appId) ?? new Set()).add(account));
+		referenced.personalOnlyApps.set(providerId, apps);
 	};
 	const visitedAppIds = new Set<string>();
 	try {
@@ -101,6 +108,7 @@ export async function collectReferencedProviders(
 					"app",
 				);
 				recordPersonalReference(
+					app.id,
 					mcpConfig?.connectionProviderId ?? openApiSync?.connectionProviderId,
 					mcpConfig?.connectionScope ?? openApiSync?.connectionScope,
 					mcpConfig?.connectionInstanceId ?? openApiSync?.connectionInstanceId,
@@ -125,6 +133,7 @@ export async function collectReferencedProviders(
 				for (const entry of aggregateApps ?? []) {
 					recordReference(entry.connectionProviderId, "aggregate");
 					recordPersonalReference(
+						app.id,
 						entry.connectionProviderId ?? mcpConfig?.connectionProviderId,
 						entry.connectionScope ?? mcpConfig?.connectionScope,
 						entry.connectionInstanceId ?? mcpConfig?.connectionInstanceId,
@@ -167,6 +176,7 @@ export async function collectReferencedProviders(
 									openApiSync?.connectionProviderId);
 					if (typeof providerId === "string" && providerId) {
 						recordPersonalReference(
+							app.id,
 							providerId,
 							tool.connectionScope ??
 								mcpConfig?.connectionScope ??

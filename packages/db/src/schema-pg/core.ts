@@ -4012,6 +4012,11 @@ export const connectionInstances = pgTable(
 					(typeof d1ConnectionInstances.$inferSelect)["allowedResources"]
 				>
 			>(),
+		/**
+		 * What the last check of a shared account found wrong with it. Problems
+		 * of a person's accounts are kept with that person instead.
+		 */
+		problem: text("problem").$type<"missing" | "expired">(),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},

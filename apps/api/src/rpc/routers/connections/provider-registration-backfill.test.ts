@@ -170,6 +170,7 @@ describe("provider registration and account mode", () => {
 			references: new Map(),
 			complete: true,
 			personalAccountReferences: new Map(),
+			personalOnlyApps: new Map(),
 			ids: new Set(),
 			credentialProfiles: new Map(),
 			connectionScopes: new Map(),

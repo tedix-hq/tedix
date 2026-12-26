@@ -7,7 +7,7 @@ import {
 	type CredentialResolutionTarget,
 } from "./connection-candidates";
 import { enforceConnectionConsumerGrants } from "./consumer-grant-resolution";
-import { noteExpiredPersonalAccount } from "./personal-account-problems";
+import { saveNamedChecks } from "./personal-account-problems";
 import type {
 	AuthorizeTenantProvider,
 	CredentialChainArgs,
@@ -122,12 +122,12 @@ export async function resolveNamedCredential(
 					selected.expiresAt > 0 &&
 					selected.expiresAt * 1000 <= Date.now()))
 		) {
-			if (target.kind === "user")
-				await noteExpiredPersonalAccount(context, {
-					userId: target.userId,
-					providerId: args.providerId,
-					connectionInstanceId,
-				});
+			// The person sees it on their next page.
+			await saveNamedChecks(
+				context,
+				owner,
+				new Map([[connectionInstanceId, "expired"]]),
+			);
 			throw createError(
 				ErrorCodes.UNPROCESSABLE_CONTENT,
 				`Reconnect ${args.providerId} in ${target.kind === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
@@ -140,6 +140,13 @@ export async function resolveNamedCredential(
 				connectionInstanceId,
 				args.providerId,
 			);
+			// It works again, for example after the provider's outage ended.
+			if (pinned?.problem)
+				await saveNamedChecks(
+					context,
+					owner,
+					new Map([[connectionInstanceId, "present"]]),
+				);
 			let accountRevisionDigest: string | undefined;
 			const masterKey = context.env.SECRETS_MASTER_KEY;
 			if (

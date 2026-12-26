@@ -96,9 +96,20 @@ export async function updatePersonalConnections(
 export type PersonalAccountProblem = "missing" | "expired";
 
 /**
+ * A check's outcome for one account; null means no problem. An unnamed sign-in
+ * can instead turn out to be the one a named account uses.
+ */
+export type PersonalAccountOutcome =
+	| PersonalAccountProblem
+	| { namedAccountId: string }
+	| null;
+
+/**
  * Accounts that need the person's attention, so pages can say so without
  * asking the sign-in provider. A named account is kept under its own ID, an
- * unnamed one under its entry above.
+ * unnamed one under its entry above. An unnamed sign-in is recorded as missing
+ * only beside a connected named account: otherwise not being in the record
+ * above says so.
  */
 const problemsKey = (userId: string) => ({
 	userId,
@@ -106,47 +117,69 @@ const problemsKey = (userId: string) => ({
 	key: "account",
 });
 
-/** Null until something was recorded for this person. */
-export async function readPersonalAccountProblems(
+/** Problems by account, and the named account that uses an unnamed sign-in. */
+export async function readPersonalAccountOutcomes(
 	db: DbQueryClient,
 	userId: string,
-): Promise<Map<string, PersonalAccountProblem> | null> {
-	const row = await getUserConfig(db, problemsKey(userId));
-	return row
-		? new Map(
-				Object.entries(
-					row.value.accounts as Record<string, PersonalAccountProblem>,
-				),
-			)
-		: null;
+): Promise<{
+	problems: Map<string, PersonalAccountProblem>;
+	sharedWith: Map<string, string>;
+}> {
+	const value = (await getUserConfig(db, problemsKey(userId)))?.value;
+	return {
+		problems: new Map(
+			Object.entries(
+				(value?.accounts ?? {}) as Record<string, PersonalAccountProblem>,
+			),
+		),
+		sharedWith: new Map(
+			Object.entries((value?.sharedWith ?? {}) as Record<string, string>),
+		),
+	};
 }
 
 /**
- * Save the outcome of a check per account; null means no problem. Leave out an
- * account whose check failed, so it keeps its last known state. `complete`
- * marks a check of all the person's accounts, with the providers that gave no
- * answer and must be asked again.
+ * Save the outcome of a check per account. Leave out an account whose check
+ * failed, so it keeps its last known state. `complete` marks a check of all the
+ * person's accounts, with the providers that gave no answer and must be asked
+ * again.
  */
 export async function recordPersonalAccountChecks(
 	db: DbQueryClient,
 	userId: string,
-	checked: ReadonlyMap<string, PersonalAccountProblem | null>,
+	checked: ReadonlyMap<string, PersonalAccountOutcome>,
 	complete?: { checkedAt: string; unchecked: readonly string[] },
 ) {
 	if (!checked.size && !complete) return;
 	const problems = Object.fromEntries(
 		[...checked].flatMap(([account, problem]) =>
-			problem ? [[account, problem]] : [],
+			typeof problem === "string" ? [[account, problem]] : [],
 		),
 	);
-	const stored = jsonRead(userConfigs.value, ["accounts"], "json");
-	const next = sql`((${stored}) - ${pgTextArray([...checked.keys()])}::text[]) || ${jsonParameter(problems)}`;
-	const value = sql`${userConfigs.value} || jsonb_build_object('accounts', ${next}) || ${jsonParameter({ ...complete })}`;
+	const sharedWith = Object.fromEntries(
+		[...checked].flatMap(([account, outcome]) =>
+			outcome && typeof outcome === "object"
+				? [[account, outcome.namedAccountId]]
+				: [],
+		),
+	);
+	const updated = (field: string, found: Record<string, string>) => {
+		const stored = sql`coalesce(${jsonRead(userConfigs.value, [field], "json")}, '{}'::jsonb)`;
+		const next = sql`((${stored} - ${pgTextArray([...checked.keys()])}::text[]) || ${jsonParameter(found)})`;
+		return { next, changed: sql`${stored} IS DISTINCT FROM ${next}` };
+	};
+	const accounts = updated("accounts", problems);
+	const shared = updated("sharedWith", sharedWith);
+	const value = sql`${userConfigs.value} || jsonb_build_object('accounts', ${accounts.next}, 'sharedWith', ${shared.next}) || ${jsonParameter({ ...complete })}`;
 	const changed = complete
 		? undefined
-		: sql`(${stored}) IS DISTINCT FROM (${next})`;
+		: sql`(${accounts.changed} OR ${shared.changed})`;
 	const key = problemsKey(userId);
-	if (!complete && !Object.keys(problems).length) {
+	if (
+		!complete &&
+		!Object.keys(problems).length &&
+		!Object.keys(sharedWith).length
+	) {
 		// Nothing to report, so a person without a record needs none.
 		await db
 			.update(userConfigs)
@@ -171,6 +204,7 @@ export async function recordPersonalAccountChecks(
 			...key,
 			value: {
 				accounts: problems,
+				sharedWith,
 				...(complete && {
 					checkedAt: complete.checkedAt,
 					unchecked: [...complete.unchecked],

@@ -247,7 +247,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 		if (redeemed.scope === "user")
 			await saveNamedChecks(
 				context,
-				userId,
+				{ userId },
 				new Map([[instance.id, "present"]]),
 			);
 		return { ...result, recorded: true };

@@ -7,6 +7,7 @@ import {
 	listConnectedAccounts,
 	listConnectionInstances,
 	recordConnectionGrant,
+	recordSharedAccountChecks,
 	renameConnectionInstance,
 	setConnectionAllowedResources,
 } from "./connection-instances";
@@ -85,6 +86,48 @@ it("scopes slot reads and writes to their owner and provider", async () => {
 		label: "Work account",
 		tokenIds: ["shared-grant"],
 	});
+});
+
+it("keeps a shared account's last problem until a check or a new grant clears it", async () => {
+	const { db, addSlot } = await fixture();
+	await addSlot("mail", org);
+	await addSlot("files", org);
+	await addSlot("other-org", otherOrg);
+	const problems = async (owner: typeof org) =>
+		(await listConnectionInstances(db, owner)).map(({ id, problem }) => [
+			id,
+			problem,
+		]);
+	await recordSharedAccountChecks(
+		db,
+		"org-a",
+		new Map([
+			["mail", "expired"],
+			["files", "missing"],
+			["other-org", "expired"],
+		]),
+	);
+	expect(await problems(org)).toEqual([
+		["mail", "expired"],
+		["files", "missing"],
+	]);
+	expect(await problems(otherOrg)).toEqual([["other-org", null]]);
+	// An account left out of a check keeps its state.
+	await recordSharedAccountChecks(db, "org-a", new Map([["files", null]]));
+	expect(await problems(org)).toEqual([
+		["mail", "expired"],
+		["files", null],
+	]);
+	await recordConnectionGrant(db, {
+		owner: org,
+		id: "mail",
+		providerId: "microsoft",
+		tokenId: "new-grant",
+	});
+	expect(await problems(org)).toEqual([
+		["mail", null],
+		["files", null],
+	]);
 });
 
 it("deduplicates grant receipts and keeps the verified subject pinned after disconnect", async () => {

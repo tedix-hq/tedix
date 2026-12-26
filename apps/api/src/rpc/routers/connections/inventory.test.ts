@@ -35,7 +35,9 @@ const mocks = vi.hoisted(() => ({
 	createPersonal: vi.fn(),
 	updatePersonal: vi.fn(),
 	problems: vi.fn(),
+	sharedWith: vi.fn(),
 	recordChecks: vi.fn(),
+	recordShared: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -76,6 +78,7 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	listConnectionInstances: mocks.instances,
+	recordSharedAccountChecks: mocks.recordShared,
 }));
 vi.mock("@tedix/db/queries/shared-connection-records", () => ({
 	readSharedConnections: mocks.recorded,
@@ -89,7 +92,10 @@ vi.mock("@tedix/db/queries/personal-connection-records", async (original) => ({
 	readPersonalConnections: mocks.personalRecord,
 	createPersonalConnections: mocks.createPersonal,
 	updatePersonalConnections: mocks.updatePersonal,
-	readPersonalAccountProblems: mocks.problems,
+	readPersonalAccountOutcomes: async () => ({
+		problems: (await mocks.problems()) ?? new Map(),
+		sharedWith: (await mocks.sharedWith()) ?? new Map(),
+	}),
 	recordPersonalAccountChecks: mocks.recordChecks,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
@@ -151,7 +157,16 @@ vi.mock("./provider-references", () => ({
 			references: new Map(
 				mocks.providers.map((id) => [
 					id,
-					[{ appId: "app-1", appSlug: "example", source: "app" }],
+					[
+						{ appId: "app-1", appSlug: "example", source: "app" },
+						{ appId: "app-2", appSlug: "shared-example", source: "app" },
+					],
+				]),
+			),
+			personalOnlyApps: new Map(
+				mocks.providers.map((id) => [
+					id,
+					new Map([["app-1", new Set([null])]]),
 				]),
 			),
 			complete: true,
@@ -172,6 +187,7 @@ beforeEach(() => {
 	mocks.recorded.mockResolvedValue(null);
 	mocks.personalRecord.mockResolvedValue(new Set());
 	mocks.problems.mockResolvedValue(null);
+	mocks.sharedWith.mockResolvedValue(null);
 	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
@@ -464,8 +480,9 @@ it("keeps the account an app without a chosen one uses, beside a named account",
 	};
 	// The named sign-in was never finished, so nothing is connected.
 	mocks.instances.mockResolvedValue([named([])]);
-	expect(await unnamed()).toEqual([[1, false, undefined]]);
-	// The connected named account may or may not be the unnamed sign-in.
+	expect(await unnamed()).toEqual([[2, false, undefined]]);
+	// The connected named account may or may not be the unnamed sign-in. An app
+	// that uses a shared account is not affected.
 	mocks.instances.mockResolvedValue([named(["fictional-grant"])]);
 	expect(await unnamed()).toEqual([[1, undefined, undefined]]);
 	// Once that account expired, the app has no working sign-in either way.
@@ -475,7 +492,104 @@ it("keeps the account an app without a chosen one uses, beside a named account",
 	expect(await unnamed("my_accounts")).toEqual([]);
 	// Unless a separate unnamed sign-in is on record.
 	mocks.personalRecord.mockResolvedValue(new Set(["present"]));
-	expect(await unnamed()).toEqual([[1, undefined, undefined]]);
+	expect(await unnamed()).toEqual([[1, true, undefined]]);
+
+	// A check found none: the app needs one, but the person lost no account.
+	mocks.personalRecord.mockResolvedValue(new Set());
+	mocks.problems.mockResolvedValue(new Map([["present", "missing"]]));
+	expect(await unnamed()).toEqual([[1, false, "missing"]]);
+	expect(await unnamed("my_accounts")).toEqual([]);
+
+	// A check found that the named account uses it: one account, for this app too.
+	mocks.problems.mockResolvedValue(null);
+	mocks.sharedWith.mockResolvedValue(new Map([["present", named([]).id]]));
+	const { rows } = await readConnectionsOverview(
+		userContext({ userId: "user-1", permissions: ["apps:read"] }),
+		ConnectionInventoryInputSchema.parse({
+			scope: "personal",
+			providerId: "present",
+			accountChecks: "later",
+		}),
+	);
+	expect(rows).toMatchObject([
+		{
+			connectionInstanceId: named([]).id,
+			hasStoredGrant: true,
+			references: [{ appId: "app-1" }],
+		},
+	]);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+});
+
+it("records whether a named account uses the unnamed sign-in or none exists", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	const id = "00000000-0000-4000-8000-000000000001";
+	mocks.instances.mockResolvedValue([
+		{ id, providerId: "present", label: "Work", tokenIds: ["vault"] },
+	]);
+	// The hourly check asks even though neither sign-in is on record.
+	const recorded = async () => {
+		mocks.recordChecks.mockClear();
+		await checkPersonalAccounts(
+			context,
+			"user-1",
+			["unused"],
+			"2026-01-01",
+			pacedLookups(0),
+		);
+		return mocks.recordChecks.mock.calls[0]?.[2];
+	};
+	mocks.fetchToken.mockResolvedValue({ ok: false, code: 404 });
+	expect(await recorded()).toEqual(
+		new Map([
+			["present", "missing"],
+			["unused", null],
+		]),
+	);
+	mocks.fetchToken.mockImplementation(async (appId: string) =>
+		appId === "present"
+			? { ok: true, data: { id: "vault", accessToken: "fictional" } }
+			: { ok: false, code: 404 },
+	);
+	expect(await recorded()).toEqual(
+		new Map([
+			["present", { namedAccountId: id }],
+			["unused", null],
+		]),
+	);
+});
+
+it("lists an expired named shared account from the record", async () => {
+	const context = userContext({ permissions: ["apps:read"] });
+	const account = (id: string, tokenIds: string[], problem: string | null) => ({
+		id: `00000000-0000-4000-8000-00000000000${id}`,
+		providerId: "present",
+		label: id,
+		tokenIds,
+		problem,
+	});
+	mocks.instances.mockResolvedValue([
+		account("1", ["vault"], "expired"),
+		account("2", ["vault"], null),
+		account("3", [], null),
+	]);
+	const { rows } = await readConnectionsOverview(
+		context,
+		ConnectionInventoryInputSchema.parse({
+			scope: "organization",
+			accountChecks: "later",
+		}),
+	);
+	expect(
+		rows
+			.filter((row) => row.connectionInstanceId)
+			.map((row) => [row.instanceLabel, row.recordedState]),
+	).toEqual([
+		["1", "expired"],
+		["2", undefined],
+		["3", "missing"],
+	]);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
 });
 
 it("corrects the personal record after a check, per organization for API keys", async () => {

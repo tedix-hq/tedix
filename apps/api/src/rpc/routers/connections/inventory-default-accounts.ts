@@ -3,6 +3,7 @@ import { listUserConnectedAppIds } from "@tedix/auth/stored-connection-tokens";
 import {
 	createPersonalConnections,
 	personalConnectionEntry,
+	type PersonalAccountOutcome,
 	type PersonalAccountProblem,
 	readPersonalConnections,
 	recordPersonalAccountChecks,
@@ -39,6 +40,7 @@ import { mapConnectionRecord } from "./url-and-scopes";
 const MISSING_SECONDS = { user: 3_600, tenant: 15 };
 
 type NamedAccounts = readonly {
+	id: string;
 	providerId: string;
 	tokenIds: readonly string[];
 }[];
@@ -74,14 +76,36 @@ function logUnsavedRecord(error: unknown) {
 	});
 }
 
+/** What a check found for an unnamed account, with the sign-in it returned. */
+type UnnamedCheck = {
+	state: InventoryAccount["accountState"];
+	tokenId?: string;
+};
+
 /** Save what a check found, so later pages can list the accounts without one. */
 export async function saveChecks(
 	context: Pick<BaseContext, "db">,
-	owner: { organizationId: string } | { userId: string },
+	owner:
+		| { organizationId: string }
+		| { userId: string; instances: NamedAccounts },
 	recorded: ReadonlySet<string> | null,
-	checked: ReadonlyMap<string, InventoryAccount["accountState"]>,
+	checks: ReadonlyMap<string, UnnamedCheck>,
 	everyProvider: boolean,
 ) {
+	const instances = "userId" in owner ? owner.instances : [];
+	const sharedWith = new Map<string, string>();
+	const checked = new Map(
+		[...checks].map(
+			([id, { state, tokenId }]): [string, UnnamedCheck["state"]] => {
+				const named =
+					tokenId && instances.find((row) => row.tokenIds.includes(tokenId));
+				if (!named) return [id, state];
+				// The sign-in of a named account is recorded with that account.
+				sharedWith.set(id, named.id);
+				return [id, "missing"];
+			},
+		),
+	);
 	const inState = (...states: InventoryAccount["accountState"][]) =>
 		[...checked].flatMap(([id, state]) => (states.includes(state) ? [id] : []));
 	const connected = inState("present");
@@ -112,11 +136,17 @@ export async function saveChecks(
 			await recordPersonalAccountChecks(
 				context.db,
 				owner.userId,
-				new Map([
-					...[...connected, ...inState("missing")].map(
-						(id) => [id, null] as const,
-					),
+				new Map<string, PersonalAccountOutcome>([
+					...connected.map((id) => [id, null] as const),
 					...inState("expired").map((id) => [id, "expired"] as const),
+					...inState("missing").map((id) => {
+						const namedAccountId = sharedWith.get(id);
+						if (namedAccountId) return [id, { namedAccountId }] as const;
+						const besideNamed = instances.some(
+							(row) => row.providerId === id && row.tokenIds.length > 0,
+						);
+						return [id, besideNamed ? "missing" : null] as const;
+					}),
 				]),
 			);
 	} catch (error) {
@@ -171,7 +201,6 @@ export async function readDefaultInventoryAccounts(
 				: tenantId
 					? readSharedConnections(context.db, organizationId)
 					: null;
-	const namedTokenIds = new Set(instances.flatMap((row) => row.tokenIds));
 	const [missing, connectedApps] =
 		check && client && account
 			? await Promise.all([
@@ -184,7 +213,7 @@ export async function readDefaultInventoryAccounts(
 				])
 			: [undefined, null];
 	const recorded = await recordedRead;
-	const checked = new Map<string, InventoryAccount["accountState"]>();
+	const checked = new Map<string, UnnamedCheck>();
 	// The list names only valid tokens: an app outside it may hold an expired
 	// one, so it is skipped only when it was recently seen to hold none.
 	const knownMissing = (appId: string) =>
@@ -275,13 +304,7 @@ export async function readDefaultInventoryAccounts(
 				}
 				// A remembered miss can be older than a new connection's record.
 				if (!remembered)
-					checked.set(
-						entry,
-						// The sign-in of a named account is recorded with that account.
-						userId && grantId && namedTokenIds.has(grantId)
-							? "missing"
-							: credential.state,
-					);
+					checked.set(entry, { state: credential.state, tokenId: grantId });
 				const recordedConnected = check ? undefined : recorded?.has(entry);
 				const recordedState = problems?.get(entry);
 				const appReferences = references.references.get(provider.appId) ?? [];
@@ -363,7 +386,7 @@ export async function readDefaultInventoryAccounts(
 	if (check && recordedRead)
 		await saveChecks(
 			context,
-			userId ? { userId } : { organizationId },
+			userId ? { userId, instances } : { organizationId },
 			recorded,
 			checked,
 			everyProvider,
