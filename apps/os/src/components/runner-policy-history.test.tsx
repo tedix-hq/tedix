@@ -47,7 +47,7 @@ it.each([
 			const buttons = host.querySelectorAll("button");
 			expect(buttons[0]?.textContent).toBe("1 change");
 			expect(host.textContent).toContain(
-				"Coordinated supervision across connected Macs: off → on",
+				"Share unassigned tasks across Macs: off → on",
 			);
 			expect(host.textContent).toContain(`Revision #${oldest}`);
 			if (oldest === 1) {

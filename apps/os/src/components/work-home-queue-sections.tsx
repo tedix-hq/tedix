@@ -109,8 +109,8 @@ export function WorkHomeQueueSections() {
 					.map((signal) =>
 						signal === "dispatch_held"
 							? row.dispatchHoldReason?.trim()
-								? `The runner stopped: ${row.dispatchHoldReason.trim()}`
-								: "The runner stopped"
+								? `Work stopped: ${row.dispatchHoldReason.trim()}`
+								: "Work stopped"
 							: recoveryReason[signal],
 					)
 					.filter((reason): reason is string => Boolean(reason))

@@ -174,7 +174,7 @@ export function runtimeApprovalItem(
 	return {
 		key: approval.id,
 		title,
-		kind: enrollment ? "Runner enrollment" : "Action",
+		kind: enrollment ? "App setup" : "Action",
 		tedi:
 			tediId && name && !isRecord(payload.requestingAgent)
 				? { id: tediId, name }

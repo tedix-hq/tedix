@@ -5139,13 +5139,15 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 	const queuedWith = (patch: Partial<DispatcherHealthReportRow>) =>
 		projectConversationWorkStatus({ ...base, reports: [{ ...lane, ...patch }] })
 			.explanation;
-	expect(queuedWith({})).toContain("A matching runner is online");
+	expect(queuedWith({})).toContain("The app is online");
 	// A stale report and another tool's runner both leave this runner unknown.
 	for (const patch of [
 		{ observedAt: "2026-12-19T00:00:00.000Z" },
 		{ executor: "opencode" },
 	])
-		expect(queuedWith(patch)).toContain("No matching runner has reported");
+		expect(queuedWith(patch)).toContain(
+			"No computer with this app has reported",
+		);
 	const troubled = queuedWith({
 		topReason: "network.provider_reachability failed for private-host",
 		topReasonCount: 1,

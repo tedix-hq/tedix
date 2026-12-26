@@ -179,8 +179,8 @@ export async function reviewHomeMachineWrite(
 				{ organizationId: orgId, userId: owner.id },
 				keys,
 				{
-					title: "Machine write needs approval",
-					body: "A tedi is waiting for approval to use your computer.",
+					title: "Review a request to change your computer",
+					body: "A tedi wants to change files or run a command. Review the request before allowing it.",
 					url: `/work?tab=needs-you&type=approvals&approval=${id}`,
 					tag: `machine-approval:${id}`,
 					conversationId: `machine-approval:${id}`,

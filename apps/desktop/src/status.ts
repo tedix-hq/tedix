@@ -243,7 +243,9 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 	try {
 		report = JSON.parse(runnerList.output);
 	} catch {
-		status.notes.push("Could not read the runner list from the CLI");
+		status.notes.push(
+			"Could not read the list of apps from the Tedix command-line tool",
+		);
 	}
 	const listed = (report.runners ?? []) as Record<string, unknown>[];
 	const duties = (report.duties ?? []) as Record<string, unknown>[];

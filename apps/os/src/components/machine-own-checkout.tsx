@@ -119,7 +119,7 @@ export function OwnCheckoutSwitches({
 			<Text as="span" role="label" tone="secondary">
 				When this is on, the tedi can edit, test and commit without asking you,
 				but only inside the copy of the project made for its task and only until
-				that task’s run ends. During the run, its other machine grants on this
+				that task’s run ends. During the run, its other permissions on this
 				computer do not count: anything else that needs your permission asks you
 				each time or is refused. A command you approve runs with your normal
 				rights.

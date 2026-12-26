@@ -122,7 +122,7 @@ test("a Mac with no agent turned on is not reported as broken", () => {
 	const app = {
 		...macState.app,
 		runnerState: "attention" as const,
-		problem: "Tedix is not running this Mac’s runners.",
+		problem: "Tedix isn’t receiving work on this Mac.",
 	};
 	const setup = {
 		...macState.setup,

@@ -253,7 +253,7 @@ export async function autoApproveOwnerEnrollment(
 	) {
 		const organizationName = organization.name || organization.slug;
 		const reason = OWNER_MACHINE_ENROLLMENT_REASON;
-		const description = `Enroll this runner in ${organizationName} for ${requester.name || "the requesting organization member"}. ${reason}`;
+		const description = `Let an app on ${requester.name || "the requesting organization member"}’s computer do work assigned in ${organizationName}. ${reason}`;
 		const anchor = await getApprovalAnchor(context.db, input.organizationId);
 		const id = crypto.randomUUID();
 		if (anchor)

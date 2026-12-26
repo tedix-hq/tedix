@@ -235,7 +235,8 @@ Homebrew installs and the Tedix app's copy, which their own updaters own. Set
 `TEDIX_AUTO_UPDATE=0` for the host agent to update only by hand. After an
 install the host agent restarts onto the new version too: the Tedix app starts
 it again, and a login service reloads it. A host agent started by an older
-CLI that lacks this keeps its version until you choose Restart Runners.
+CLI that lacks this keeps its version until it restarts, for example when you
+quit and reopen the Tedix app.
 
 When a runner detects a newer CLI, it pauses new starts and keeps renewing
 active Attempts for up to four minutes while they finish. Requests made in

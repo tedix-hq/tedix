@@ -183,7 +183,7 @@ export function AgentRunCardView({
 	const waitReason =
 		(needsPerson ? question : permissionHold)?.trim() ||
 		(waiting && !stale
-			? "No runner has started this task yet."
+			? "No app has started this task yet."
 			: "Reason unknown.");
 	let status = "Loading the run…";
 	if (readDenied) status = "You don’t have permission to view this run.";
@@ -193,7 +193,7 @@ export function AgentRunCardView({
 		if (waiting)
 			status = permissionHold
 				? "Waiting for permission"
-				: "Queued for a runner";
+				: "Waiting for an app to start";
 		else if (needsPerson) status = "Waiting on a person";
 		else if (attempt?.runtimeState === "paused") status = "Paused";
 		else if (live && !hasExecution) status = "Preparing to run";

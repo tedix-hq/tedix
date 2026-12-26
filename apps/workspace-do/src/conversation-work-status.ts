@@ -34,8 +34,8 @@ function runnerHold(detail: string): State {
 		return {
 			state,
 			reason: "runner_paused",
-			explanation: "The runner is paused.",
-			nextAction: "Ask the machine owner to resume when ready.",
+			explanation: "Work on this computer is paused.",
+			nextAction: "Ask the computer’s owner to resume work when ready.",
 		};
 	if (
 		/^Free disk space|disk (?:space|pressure|floor)|^Storage preflight/i.test(
@@ -45,14 +45,14 @@ function runnerHold(detail: string): State {
 		return {
 			state,
 			reason: "disk_hold",
-			explanation: "The runner needs more disk space to start this Work.",
+			explanation: "The computer needs more disk space to start this task.",
 			nextAction: "Ask the machine owner to check available disk space.",
 		};
 	if (/^Machine run cap reached| is at its run limit/i.test(detail))
 		return {
 			state,
 			reason: "capacity_hold",
-			explanation: "The runner has no free slots for this Work.",
+			explanation: "The computer is already running as many tasks as it can.",
 			nextAction: "Wait for a slot to open.",
 			availableSlots: 0,
 		};
@@ -60,14 +60,14 @@ function runnerHold(detail: string): State {
 		return {
 			state,
 			reason: "memory_hold",
-			explanation: "The runner needs more free memory.",
+			explanation: "The computer needs more free memory.",
 			nextAction: "Wait for memory to become available.",
 		};
 	if (/usage (?:pace floor|limit)|weekly allowance|budget/i.test(detail))
 		return {
 			state,
 			reason: "budget_hold",
-			explanation: "The runner reports a usage or budget hold.",
+			explanation: "The app has reached a usage or spending limit.",
 			nextAction: openWork,
 		};
 	if (/network\.provider_reachability/i.test(detail))
@@ -75,21 +75,21 @@ function runnerHold(detail: string): State {
 			state,
 			reason: "runner_hold",
 			explanation:
-				"The runner cannot reach its AI provider, so it has not started this task.",
-			nextAction: "The runner checks again by itself. Do not start it twice.",
+				"The app cannot reach its AI provider, so it has not started this task.",
+			nextAction: "Tedix checks again by itself. Do not start it twice.",
 		};
 	if (/^Waiting for an eligible routing decision/i.test(detail))
 		return {
 			state,
 			reason: "runner_hold",
-			explanation: "The runner has no AI model it may use for this task yet.",
+			explanation: "The app has no AI model it may use for this task yet.",
 			nextAction:
-				"The runner tries again by itself. Open Work to see why or choose another runner.",
+				"Tedix tries again by itself. Open Work to see why or choose another app.",
 		};
 	return {
 		state,
 		reason: "runner_hold",
-		explanation: "A runner reported a hold for this Work.",
+		explanation: "An app reported that this task must wait.",
 		nextAction: openWork,
 	};
 }
@@ -114,19 +114,20 @@ function queuedForRunner(
 				? report.executor !== "supervisor"
 				: report.executor === executor),
 	);
-	const queued = "Queued for a runner. No run has started yet.";
+	const queued =
+		"Waiting for an app to start this task. No run has started yet.";
 	if (!lanes.length)
 		return {
-			explanation: `${queued} No matching runner has reported recently.`,
+			explanation: `${queued} No computer with this app has reported recently.`,
 			nextAction:
-				"Check that the runner’s computer is awake and Tedix is open. The task stays queued.",
+				"Check that the computer is awake and Tedix is open. The task stays queued.",
 		};
 	const running = lanes.filter((report) => report.running);
 	if (!running.length)
 		return {
-			explanation: `${queued} The matching runner is turned off.`,
+			explanation: `${queued} The app is turned off in Tedix.`,
 			nextAction:
-				"Turn the runner on, or open Work to choose another. The task stays queued.",
+				"In the Tedix app, turn it on in Settings → Agents, or open Work to choose another app. The task stays queued.",
 		};
 	const troubled = (report: DispatcherHealthReportRow) =>
 		Boolean(
@@ -142,13 +143,12 @@ function queuedForRunner(
 		);
 	return running.every(troubled)
 		? {
-				explanation: `${queued} The matching runner is online but reports a problem. It is not confirmed as the reason this task waits.`,
-				nextAction:
-					"Open Computers to check the runner. The task stays queued.",
+				explanation: `${queued} The app is online but reports a problem. It is not confirmed as the reason this task waits.`,
+				nextAction: "Open Computers to check the app. The task stays queued.",
 			}
 		: {
-				explanation: `${queued} A matching runner is online.`,
-				nextAction: "The runner picks it up by itself. Do not start it twice.",
+				explanation: `${queued} The app is online.`,
+				nextAction: "The app starts it by itself. Do not start it twice.",
 			};
 }
 
@@ -322,7 +322,7 @@ export function projectConversationWorkStatus({
 			state: "blocked",
 			reason: "lease_expired",
 			explanation:
-				"The runner’s lease expired. The run can no longer be confirmed active.",
+				"The app stopped reporting. The run can no longer be confirmed active.",
 			nextAction:
 				"Check Work for a result or a newer run before starting again.",
 		};
@@ -363,7 +363,7 @@ export function projectConversationWorkStatus({
 		status = {
 			state: "blocked",
 			reason: "lease_unknown",
-			explanation: "The runner’s current lease is unknown.",
+			explanation: "Tedix can’t confirm that the app is still working.",
 			nextAction: openWork,
 		};
 		progress = "The run started";
@@ -371,7 +371,7 @@ export function projectConversationWorkStatus({
 	} else if (attempt?.runtimeState === "running") {
 		status = {
 			state: "running",
-			explanation: "A runner has started this task.",
+			explanation: "An app has started this task.",
 			nextAction: "Use Run controls to send a follow-up without interrupting.",
 		};
 		const labels = {
@@ -380,9 +380,9 @@ export function projectConversationWorkStatus({
 			tool_pending: "A tool is queued",
 			tool_running: "A tool is running",
 			approval_wait: "Waiting for approval",
-			provider_stall_warning: "The runner reported a slow model response",
-			provider_stall_stopped: "The runner paused after a stalled response",
-			provider_stalled: "The runner reported a stalled model response",
+			provider_stall_warning: "The app reported a slow model response",
+			provider_stall_stopped: "The app paused after a stalled response",
+			provider_stalled: "The app reported a stalled model response",
 		} satisfies Record<NonNullable<typeof native>["state"], string>;
 		progress = native ? labels[native.state] : "The run started";
 		progressAt = utc(native?.observedAt) ?? startedAt;
@@ -390,8 +390,8 @@ export function projectConversationWorkStatus({
 			status = {
 				state: "blocked",
 				reason: "runner_hold",
-				explanation: "The runner needs approval to continue.",
-				nextAction: "Review the request on the runner’s computer.",
+				explanation: "The app needs approval to continue.",
+				nextAction: "Review the request on the computer doing this task.",
 			};
 		} else if (
 			native?.state === "provider_stalled" ||
@@ -400,7 +400,7 @@ export function projectConversationWorkStatus({
 			status = {
 				state: "blocked",
 				reason: "runner_hold",
-				explanation: "The runner still holds this task.",
+				explanation: "The app still has this task.",
 				nextAction:
 					"Check the latest steps in Run controls before deciding whether to stop.",
 			};
@@ -419,14 +419,14 @@ export function projectConversationWorkStatus({
 	} else if (starting) {
 		status = {
 			state: "preparing",
-			explanation: "A runner is preparing this Work.",
-			nextAction: "Wait for the runner to finish preparing.",
+			explanation: "An app is preparing this task.",
+			nextAction: "Wait for the app to finish preparing.",
 		};
-		progress = "A runner started preparing";
+		progress = "An app started preparing";
 		// The lane snapshot timestamps the observation, not the preparation itself.
 	} else if (hold) {
 		status = runnerHold(hold.reason);
-		progress = "A runner reported a hold";
+		progress = "An app reported that it must wait";
 		progressAt = utc(hold.since);
 	} else if (item.dispatchState === "held") {
 		status = {
@@ -447,8 +447,8 @@ export function projectConversationWorkStatus({
 				item.disposition !== "accepted"
 					? "Work is waiting to be accepted."
 					: queued
-						? "Queued for a runner. No run has started yet."
-						: "Waiting for a runner. The wait reason is unknown.",
+						? "Waiting for an app to start this task. No run has started yet."
+						: "Waiting for an app. The wait reason is unknown.",
 			nextAction: openWork,
 			...(queued &&
 				describeRunners &&

@@ -108,7 +108,7 @@ export async function createOwnerApprovalRequest(
 			description: egress
 				? `Fetch ${egress.url} once for this turn. This run read sensitive data at ${egress.latchedAt}. The sensitive-data lock stays on; other egress remains blocked.`
 				: enrollment
-					? `Enroll this runner in ${organizationName} for ${requestedFor}. After approval, run the same tedix agent start command again to finish enrollment on that machine.`
+					? `Let an app on ${requestedFor}’s computer do work assigned in ${organizationName}. If you started setup in the Tedix app, it continues there after approval. If you used a terminal, run the same tedix agent start command again.`
 					: `${title}. In ${app} for ${requestedFor} (${organizationName}). ${input.target.requiredRole === "owner" ? "Only an owner can run this tool. " : input.target.requiredRole === "admin_or_owner" ? "Only an owner or admin can run this tool. " : ""}Nothing has run yet; approving runs this exact call once.`,
 			payload: {
 				kind: "mcp_tool_call",

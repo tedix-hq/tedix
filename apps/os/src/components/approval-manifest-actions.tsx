@@ -84,7 +84,7 @@ export function ApprovalManifestActions({
 						? [
 								{
 									value: "approve_for_grant" as const,
-									label: "Always for this grant",
+									label: "Keep allowing this",
 									disabled: !decidable,
 								},
 							]

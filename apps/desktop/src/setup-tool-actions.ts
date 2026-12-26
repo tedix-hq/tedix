@@ -58,7 +58,7 @@ export async function runToolAction(
 				options,
 			);
 			await installDesktopPlugin("codex", command, options);
-			return `${toolName} now has the Tedix plugin with hooks. Allow them in ${toolName} under Settings → Hooks.`;
+			return `The Tedix plugin in ${toolName} can now add team instructions and task details to chats. To allow this, go to Settings → Hooks in ${toolName}.`;
 		});
 		return refreshSetup(true);
 	}

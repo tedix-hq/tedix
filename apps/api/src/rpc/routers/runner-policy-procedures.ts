@@ -275,7 +275,7 @@ export const setRunnerPolicy = os.setRunnerPolicy
 			if (role === "admin" && !administratorMayApply(current?.policy, policy))
 				throw baseErrorConstructors.FORBIDDEN({
 					message:
-						"Administrators can add key providers and change machine write tools.",
+						"Administrators can add key providers and choose whether to allow file changes and commands.",
 				});
 		}
 		const revision = await appendRunnerPolicyRevision(context.db, {

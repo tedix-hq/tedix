@@ -111,7 +111,7 @@ it("switches assigned-task work on and off for one tedi on one Mac", async () =>
 			expect(toggle().getAttribute("aria-checked")).toBe("true"),
 		);
 		// It is a switch, not one more row in the list of grants.
-		expect(host.textContent).toContain("No active grants.");
+		expect(host.textContent).toContain("No permissions yet.");
 		await act(async () => toggle().click());
 		expect(osApi.machines.revokeGrant).toHaveBeenCalledExactlyOnceWith({
 			grantId: grant.grantId,

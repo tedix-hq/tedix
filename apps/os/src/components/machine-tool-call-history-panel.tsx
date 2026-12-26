@@ -72,12 +72,12 @@ function MachineToolCallHistory({
 	if (calls.length === 0)
 		return (
 			<Text role="label" tone="secondary">
-				No machine tool calls in the last 24 hours.
+				No requests to use a computer in the last 24 hours.
 			</Text>
 		);
 	return (
 		<ul
-			aria-label="Recent machine tool calls"
+			aria-label="Recent computer requests"
 			className="m-0 flex min-w-0 list-none flex-col p-0"
 		>
 			{calls.map((call) => {
@@ -158,11 +158,11 @@ export function MachineToolCallHistoryPanel({
 		}),
 	);
 	if (query.isPending)
-		return <WorkListSkeleton rows={4} label="Loading machine calls" />;
+		return <WorkListSkeleton rows={4} label="Loading computer requests" />;
 	if (query.isError)
 		return (
 			<LoadError
-				title="Machine calls are unavailable"
+				title="Couldn’t load computer requests"
 				error={query.error}
 				onRetry={() => void query.refetch()}
 			/>
@@ -212,13 +212,13 @@ export function MachineToolCallHistoryPanel({
 					</SelectContent>
 				</Select>
 				<SegmentedControl
-					ariaLabel="Tool kind"
+					ariaLabel="Request type"
 					compact
 					value={search.kind}
 					onValueChange={(kind) => onSearchChange({ ...search, kind })}
 					options={[
 						{ value: "all", label: "All" },
-						{ value: "writes", label: "Writes" },
+						{ value: "writes", label: "Changes" },
 					]}
 				/>
 			</div>

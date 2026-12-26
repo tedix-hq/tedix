@@ -120,7 +120,7 @@ export function MachineProfileSuggestions({
 		if (dismissed.has(oldest.id)) return null;
 		return (
 			<section
-				aria-label="Machine profile suggestion"
+				aria-label="Suggested computer permissions"
 				className="grid gap-2 border-b border-kumo-hairline px-4 py-3"
 				key={oldest.id}
 			>

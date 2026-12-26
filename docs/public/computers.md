@@ -153,8 +153,9 @@ which `tedix host-agent install` runs at login.
 The Computers page does not have a pause switch. Choose the way that matches
 how the Mac runs Tedix:
 
-- **Stop all tasks on the Mac:** in the Tedix app, switch off every agent in
-  **Settings → Agents**, or quit Tedix. Switching off the last agent turns off
+- **Stop all tasks on the Mac:** choose **Pause Work on This Mac** from the Tedix
+  menu bar icon. Choose **Resume Work on This Mac** to start again. You can also
+  switch off every agent in **Settings → Agents**, or quit Tedix. Switching off the last agent turns off
   **Open at login** too. Tedix stops taking new tasks; an agent that is midway
   through a task may take a few minutes to stop.
 - **Stop one runner:** run `tedix host-agent runners disable <key>`, where

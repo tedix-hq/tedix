@@ -188,7 +188,7 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 		account(
 			"Agents on this Mac",
 			"/account/settings/coding-tools",
-			"Choose which agents on this Mac take tasks.",
+			"Choose which apps can do work on this Mac.",
 		),
 		account(
 			"Providers and routing",
@@ -243,11 +243,11 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			? [
 					{
 						section: "advanced" as const,
-						title: "Runners",
-						note: app.problem ?? "Restart the agents that take tasks here.",
+						title: "Work on this Mac",
+						note: app.problem ?? "Reconnect the apps that do work here.",
 						control: [
 							button(
-								"Restart",
+								app.problem ? "Retry" : "Restart",
 								"plain",
 								() => tedixShell.action("restart"),
 								false,

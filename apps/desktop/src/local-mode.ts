@@ -169,7 +169,7 @@ async function saveKey(provider: ApiKeyProvider, key: string) {
 		});
 	void showKeys(
 		problem ??
-			`Saved your ${apiKeyLabel(provider)} in the Keychain. Open your folder again, then choose it under Run with in Tasks.`,
+			`Saved your ${apiKeyLabel(provider)} in the Keychain. Open your folder again, then choose it in Tasks, under “Who should do this task?”.`,
 	);
 }
 

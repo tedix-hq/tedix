@@ -120,7 +120,7 @@ export function ApprovalDecisionCard({
 		return (
 			<>
 				{notice}
-				<section aria-label="Machine approval">
+				<section aria-label="Review request">
 					<Text as="h3" role="section" weight="semibold" tone="strong">
 						{approval.review.operatorQuestion || approval.description}
 					</Text>

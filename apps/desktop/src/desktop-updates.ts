@@ -201,7 +201,7 @@ export function createDesktopUpdates({
 		const names = parts.join(" and ");
 		reportUpdateResult(
 			`${names[0]!.toUpperCase()}${names.slice(1)} ${parts.length > 1 ? "are" : "is"} in use.${
-				cliProgress().reloadedAt >= from ? " Runners restarted." : ""
+				cliProgress().reloadedAt >= from ? " Apps on this Mac reconnected." : ""
 			}`,
 		);
 	}

@@ -33,7 +33,7 @@ export function machineToolAuditPath(configDir: string) {
 /**
  * While this file exists the machine answers no new call: each one it is
  * handed fails at once, so the caller learns it is paused. The desktop app's
- * Pause machine tools control writes it and Resume removes it.
+ * Pause remote requests control writes it and Resume removes it.
  */
 export function machineToolsPausePath(configDir: string) {
 	return join(configDir, "machine-tools", "paused.json");
@@ -44,7 +44,7 @@ export function machineToolsPaused(configDir: string) {
 }
 
 export const MACHINE_TOOLS_PAUSED_MESSAGE =
-	"The owner paused machine tools on this machine. Ask them to resume machine tools in the Tedix app";
+	"The owner paused remote requests on this computer. Ask them to choose Resume remote requests in the Tedix app";
 
 export function machineToolInputHash(input: unknown) {
 	return createHash("sha256")

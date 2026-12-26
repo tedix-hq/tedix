@@ -73,7 +73,7 @@ export function readRunnerFile(path = runnersPath()): {
 	) {
 		return {
 			entries: [],
-			problem: `Could not read ${path}: The file does not contain a valid runner list.`,
+			problem: `Could not read ${path}: The file does not contain a valid list of apps.`,
 		};
 	}
 	const entries = runners.map((runner: Record<string, unknown>, index) => ({

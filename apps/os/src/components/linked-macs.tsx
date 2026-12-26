@@ -114,7 +114,7 @@ function LinkedMacRow({ device, now }: { device: MachineDevice; now: number }) {
 				open={confirming}
 				onOpenChange={setConfirming}
 				title={`Revoke ${name}?`}
-				description="Agents can no longer use this Mac's tools, and its runner is refused until someone links it again from the Tedix app on that Mac."
+				description="Tedis and team members can no longer ask this Mac to read files or run commands until someone links it again in the Tedix app on that Mac."
 				confirmLabel="Revoke"
 				pendingLabel="Revoking…"
 				destructive

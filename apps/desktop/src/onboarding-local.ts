@@ -60,7 +60,7 @@ export function localScreen(now: PanelState): Screen {
 				image: appId && now.setup.appIcons?.[appId],
 				title: named.name,
 				status: "Found",
-				sub: "In Tasks, choose this app under Run with to use your current account and plan.",
+				sub: "In Tasks, choose this app under “Who should do this task?” to use your current account and plan.",
 				note: !local
 					? undefined
 					: configured
@@ -83,7 +83,7 @@ export function localScreen(now: PanelState): Screen {
 	return {
 		headline: "AI on this Mac",
 		sentence:
-			"Choose Me to work without AI. You can choose an app later under Run with in Tasks. Apps can edit files in this folder and send their contents to an AI provider, which may charge you.",
+			"Choose Me to work without AI. You can choose an app later in Tasks, under “Who should do this task?”. Apps can edit files in this folder and send their contents to an AI provider, which may charge you.",
 		rows: [
 			heading("AI models on this Mac"),
 			...models,

@@ -26,7 +26,7 @@ const GRANT_TOOLS: { value: MachineGrantTool; label: string }[] = [
 	{ value: "terminal_open", label: "Live terminals" },
 	{
 		value: MACHINE_GRANT_WRITE_TOOLS,
-		label: "Every write tool except live terminals",
+		label: "All file changes and commands, except live terminals",
 	},
 	{ value: "write_file", label: "Write files" },
 	{ value: "edit_file", label: "Edit files" },
@@ -116,7 +116,7 @@ export function GrantRow({
 				open={confirming}
 				onOpenChange={setConfirming}
 				title={`Revoke ${label}?`}
-				description={`Remove ${members ? "this profile assignment" : "this permission"} for ${tediName} on ${grant.machine}.${grant.tool === "terminal_open" ? ` Every terminal ${tediName} has open there closes within about a minute.` : ""} Other grants stay active.`}
+				description={`Remove ${members ? "this profile assignment" : "this permission"} for ${tediName} on ${grant.machine}.${grant.tool === "terminal_open" ? ` Every terminal ${tediName} has open there closes within about a minute.` : ""} Other permissions stay active.`}
 				confirmLabel="Revoke"
 				pendingLabel="Revoking…"
 				retryLabel="Try again"
@@ -196,10 +196,10 @@ export function NewGrantForm({
 			<div className="grid gap-2 sm:grid-cols-2">
 				{machine === undefined ? (
 					<KumoSelect<string>
-						label="Machine"
+						label="Computer"
 						items={machines.map((name) => ({ value: name, label: name }))}
 						value={machineChoice || null}
-						placeholder="Choose a machine"
+						placeholder="Choose a computer"
 						onValueChange={(next) => setMachineChoice(next ?? "")}
 					/>
 				) : null}
@@ -305,7 +305,7 @@ export function NewGrantForm({
 						(profile?.requiresFolder && !folder.trim())
 					}
 				>
-					Grant
+					Allow
 				</Button>
 			</div>
 		</form>

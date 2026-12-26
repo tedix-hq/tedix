@@ -65,8 +65,8 @@ saw running on this Mac finishes, lands and still needs a check, needs your
 answer, or fails to finish. These alerts stay quiet while a Tedix window is
 in front. Select a task alert to open its Work Item.
 
-In Tedix Desktop, open **Settings → This Mac** and use **Notify about tasks**
-to turn these alerts on or off. This setting is separate from web push. If
+In Tedix Desktop, open **Settings → This Mac** and use **Task notifications**
+to choose which alerts you get or turn them off. This setting is separate from web push. If
 Mac task alerts are on but you don't see them, check **System Settings →
 Notifications** on your Mac and allow notifications for Tedix.
 

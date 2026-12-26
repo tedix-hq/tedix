@@ -172,7 +172,7 @@ export function MachineActivity({
 		: [];
 	const rows = (
 		<ul
-			aria-label="Actions on the machine"
+			aria-label="Actions on the computer"
 			className="m-0 flex min-w-0 list-none flex-col p-0"
 		>
 			{actions.map((action) => (
@@ -198,7 +198,7 @@ export function MachineActivity({
 			className="mt-1.5 flex w-full min-w-0 flex-wrap items-center gap-3 px-3.5 py-2.5"
 		>
 			<Text as="span" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-				{action.machine || "The machine"} is offline or asleep, so nothing ran.
+				{action.machine || "The computer"} is offline or asleep, so nothing ran.
 			</Text>
 			<Button
 				size="sm"
@@ -222,7 +222,7 @@ export function MachineActivity({
 						<CollapsibleTrigger className="flex w-full min-w-0 flex-wrap gap-x-2 gap-y-0 px-1.5">
 							<span className="flex min-w-0 flex-1 basis-full sm:basis-40 items-center gap-2">
 								{running ? (
-									<Loader aria-label="Working on the machine" size={15} />
+									<Loader aria-label="Working on the computer" size={15} />
 								) : (
 									<Desktop size={15} aria-hidden className="shrink-0" />
 								)}

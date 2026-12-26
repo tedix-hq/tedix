@@ -76,7 +76,7 @@ export function liveRunUpdate(
 			(block.handoff || block.reroute === false)
 		)
 			return {
-				text: `${title} cannot continue until a runner has the access it is missing.`,
+				text: `${title} cannot continue until an app has the access it needs.`,
 				links: step,
 				details: [`Missing access: ${block.capability}`],
 			};

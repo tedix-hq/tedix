@@ -51,7 +51,7 @@ test("loadStatus returns when the version and runner-list children hang", async 
 	const status = await loadStatus(true);
 	assert.equal(status.cliVersion, "");
 	assert.deepEqual(status.notes, [
-		"Could not read the runner list from the CLI",
+		"Could not read the list of apps from the Tedix command-line tool",
 	]);
 });
 
@@ -61,7 +61,7 @@ test("the runner file allows first run and explains malformed or unreadable sett
 
 	for (const [contents, message] of [
 		['{"runners":', "The file is not in the expected format."],
-		['{"runners":[null]}', "The file does not contain a valid runner list."],
+		['{"runners":[null]}', "The file does not contain a valid list of apps."],
 	] as const) {
 		writeFileSync(path, contents);
 		assert.deepEqual(readRunnerFile(path), {

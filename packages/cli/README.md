@@ -906,7 +906,7 @@ native mode, and limits.
   Pi has no native runner adapter. The runner refuses constrained routes on
   either harness.
 
-Machine grants and owner decisions still follow their own policy. A route
+Computer permissions and owner decisions still follow their own policy. A route
 boundary grants no machine permission, provider consent, or external approval.
 
 When a runner detects a newer CLI or receives a restart request from

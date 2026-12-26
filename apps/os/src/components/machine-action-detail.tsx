@@ -137,12 +137,12 @@ export function MachineActionDetail({
 			) : null}
 			{waitSeconds >= 1 ? (
 				<Text role="label" tone="secondary" className="m-0">
-					Waited {waitSeconds} s for the machine to pick up the call.
+					Waited {waitSeconds} s for the computer to respond.
 				</Text>
 			) : null}
 			{waiting ? (
 				<Text role="label" tone="secondary" className="m-0">
-					The machine has not answered yet.
+					The computer has not answered yet.
 				</Text>
 			) : !text && !error && !action.change ? (
 				<Text role="label" tone="secondary" className="m-0">

@@ -62,7 +62,7 @@ describe("machine approval review", () => {
 				payload={{ kind: "home_machine_write", call: { input: {} } }}
 			/>,
 		);
-		expect(markup).toContain("Machine: Unknown");
+		expect(markup).toContain("Computer: Unknown");
 		expect(markup).toContain("Tool: Unknown");
 		expect(markup).toContain("Operation: Unknown");
 	});

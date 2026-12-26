@@ -153,9 +153,7 @@ export function ApprovalCard({
 			) : null}
 			<SectionActions>
 				{machineWriteId ? (
-					<Button onClick={() => setLinkedOpen(true)}>
-						Review machine write
-					</Button>
+					<Button onClick={() => setLinkedOpen(true)}>Review request</Button>
 				) : (
 					<ApprovalCardActions
 						busy={busy}

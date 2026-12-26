@@ -88,7 +88,7 @@ export function diffRunnerPolicies(
 
 	if (Boolean(previous.coordinated) !== Boolean(next.coordinated)) {
 		lines.push(
-			`Coordinated supervision across connected Macs: ${previous.coordinated ? "on" : "off"} → ${next.coordinated ? "on" : "off"}`,
+			`Share unassigned tasks across Macs: ${previous.coordinated ? "on" : "off"} → ${next.coordinated ? "on" : "off"}`,
 		);
 	}
 	if (

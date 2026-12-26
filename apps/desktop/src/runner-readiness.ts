@@ -62,7 +62,7 @@ export function runnerReadiness({
 	if (!running)
 		return {
 			state: "attention",
-			problem: supervisorProblem ?? "Tedix is not running this Mac’s runners.",
+			problem: supervisorProblem ?? "Tedix isn’t receiving work on this Mac.",
 		};
 	const pending = runners.filter(
 		(runner) => runner.enabled && !currentRunnerReady(runner),
@@ -83,7 +83,7 @@ export function runnerReadiness({
 			state: "attention",
 			problem:
 				previous ??
-				"A runner has not completed its first task check. Its log is in ~/.tedix/supervisor.log.",
+				"An app on this Mac hasn’t checked for work yet. Details are in ~/.tedix/supervisor.log.",
 		};
 	return {
 		state: "starting",

@@ -46,7 +46,7 @@ const SAVED: {
 			/^A runner needs (.+) to continue\. Review the missing capability at /,
 		step: "Open Check",
 		read: (access) => ({
-			text: "This task cannot continue until a runner has the access it is missing.",
+			text: "This task cannot continue until an app has the access it needs.",
 			details: [`Missing access: ${access}`],
 		}),
 	},

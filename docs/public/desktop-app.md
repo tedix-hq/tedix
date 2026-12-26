@@ -46,7 +46,7 @@ to install software from identified developers.
    **Use folder**. Choose **Cancel** to go back. The first launch can take a
    few minutes. You need no account, AI app or API key.
 2. In the **Tasks** app, enter “Check the delivery date before we order again.”
-   Under **Run with**, choose **Me**, then **Post task**.
+   Under **Who should do this task?**, choose **Me**, then **Post task**.
 3. Look for your task under the form. Choose **Change folder** and open the
    same folder again. Your task should still be there. You can stop here.
    Choosing **Me** keeps the task for you, even if an agent is available.
@@ -59,7 +59,7 @@ Enter a second task using these sample facts.
 > question for the supplier. Use only these numbers. Do not send anything
 > or change files.
 
-Check **Run with** before you post. Tedix saves the workspace and tasks on
+Check **Who should do this task?** before you post. Tedix saves the workspace and tasks on
 your Mac. What the agent can read and where it sends data depends on your
 choice.
 

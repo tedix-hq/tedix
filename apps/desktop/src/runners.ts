@@ -210,11 +210,11 @@ export async function startRunners({
 	if (process.platform !== "darwin")
 		return fail("Run tedix supervise yourself on this system.");
 	if (isolatedDesktop)
-		return fail("This edition leaves the Mac’s runners to Tedix.");
+		return fail("Manage work on this Mac in Tedix (Stable).");
 	// Like `tedix://` links, the runners belong to the installed app.
 	if (!app.isPackaged && process.env.TEDIX_DEV_RUNNERS !== "1")
 		return fail(
-			"Tedix Dev leaves this Mac's runners to the installed app. Start it with TEDIX_DEV_RUNNERS=1 to run them from here.",
+			"The installed Tedix app manages work on this Mac. To receive work in Tedix Dev, start it with TEDIX_DEV_RUNNERS=1.",
 		);
 	wanted = true;
 	if (!retry) quickExits = 0;
@@ -232,7 +232,7 @@ export async function startRunners({
 	const other = otherSupervisor();
 	if (other)
 		return fail(
-			`Another tedix supervise (process ${other}) runs this Mac's runners. Stop it, then choose Restart Runners.`,
+			`Tedix is already receiving work on this Mac outside this app (tedix supervise, process ${other}). Stop that process, then choose Retry in Settings → This Mac.`,
 		);
 	const tedix = findTedix();
 	if (!tedix) return fail("The Tedix command-line tool was not found.");
@@ -255,7 +255,7 @@ export async function startRunners({
 	log(`runners: started tedix supervise (pid ${started.pid})`);
 	const exited = new Promise<number | null>((resolve) => {
 		started.once("error", (error) => {
-			runnerState.problem = `tedix supervise did not start: ${error.message}`;
+			runnerState.problem = `Tedix couldn’t start receiving work (tedix supervise): ${error.message}`;
 			resolve(null);
 		});
 		started.once("exit", (code) => resolve(code));
@@ -267,7 +267,8 @@ export async function startRunners({
 	return {
 		ok: false,
 		output:
-			runnerState.problem ?? `tedix supervise ended at once (exit ${early}).`,
+			runnerState.problem ??
+			`Tedix stopped receiving work as soon as it started (tedix supervise, exit ${early}).`,
 	};
 }
 
@@ -291,15 +292,15 @@ function onExit(ended: ChildProcess, code: number | null): void {
 			: 0;
 	const lastFailure =
 		runnerState.problem ??
-		`tedix supervise ended (exit ${code}). Its output is in ~/.tedix/supervisor.app.log.`;
+		`Tedix stopped receiving work (tedix supervise, exit ${code}). Details are in ~/.tedix/supervisor.app.log.`;
 	runnerState.lastFailure = lastFailure;
 	if (quickExits > MAX_QUICK_EXITS) {
-		runnerState.problem = `${lastFailure} It ended ${quickExits} times in a row while starting, so Tedix stopped retrying. Choose Retry after fixing the cause.`;
+		runnerState.problem = `${lastFailure} This happened ${quickExits} times in a row, so Tedix stopped trying. Fix the cause, then choose Retry in Settings → This Mac.`;
 		log(`runners: ${runnerState.problem}`);
 		return notifyRunnersChange();
 	}
 	const delay = Math.min(5_000 * 2 ** Math.max(0, quickExits - 1), 5 * 60_000);
-	runnerState.problem = `${lastFailure} It starts again in ${Math.round(delay / 1000)} seconds.`;
+	runnerState.problem = `${lastFailure} Tedix tries again in ${Math.round(delay / 1000)} seconds.`;
 	log(`runners: ${runnerState.problem}`);
 	runnerState.restartTimer = setTimeout(() => {
 		runnerState.restartTimer = undefined;

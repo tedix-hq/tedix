@@ -4,11 +4,11 @@ sidebar:
 title: "Let tedis use your Mac"
 topic: "Guide"
 resource_type: guide
-description: "See what a tedi can read and change on your Mac, turn machine tools on or off, find the local record of what it ran, and know which rules apply."
-summary: "Machine tools: what tedis can do on a linked Mac, how to switch them off, where to see calls, and the approvals that apply"
+description: "See what a tedi can read and change on your Mac, pause or limit remote requests, find the local record of what it ran, and know which rules apply."
+summary: "What tedis can do on a linked Mac, how to pause remote requests, where to see them, and the approvals that apply"
 read_when:
   - Deciding whether a tedi may read or edit files on your Mac
-  - Turning machine tools on or off for one Mac or for your organization
+  - Pausing remote requests, or turning file changes and commands on or off
   - Checking what a tedi ran on your Mac
   - Letting a tedi keep a live terminal open on your Mac
 visibility: public
@@ -17,26 +17,26 @@ visibility: public
 # Let tedis use your Mac
 
 A **tedi** is a Tedix assistant that does tasks for your organization. Sometimes
-a tedi needs to look at code or files that live on your Mac. **Machine tools**
-are the tools that let it do that. Each Mac you link to Tedix answers those
-calls.
+a tedi needs to look at code or files that live on your Mac. When it does, it
+sends your Mac a **remote request**, such as “read this file”. Each Mac you
+link to Tedix answers the requests sent to it.
 
-This guide covers the tools a tedi can use on your Mac, how to switch them
-off, where to see what it did, and which rules still apply.
+This guide covers what a tedi can ask your Mac to do, how to pause its
+requests, where to see what it did, and which rules still apply.
 
 ## What a tedi can do on your Mac
 
-Machine tools have two levels.
+Remote requests have two levels.
 
-**Read tools** are on whenever your Mac serves machine tools for your
-organization. They let a tedi:
+**Reading** is on whenever your Mac accepts remote requests from your
+organization. It lets a tedi:
 
 - read a file (`read_file`) and search code or find files (`search_code`,
   `find_files`);
 - read commits and history (`list_commits`, `read_commit`);
 - read CI runs and their logs (`read_ci_runs`, `read_ci_job_log`);
-- check the state of the runners on the Mac (`read_runner_state`): live
-  and held runs, and how many runs were routed, admitted, settled and
+- check the state of the runners, the background programs that start assigned
+  tasks on the Mac (`read_runner_state`): live and held runs, and how many runs were routed, admitted, settled and
   failed in the last 30 minutes, with each failure's reason, plus a count of
   every dispatcher event by type, or of one event you name, such as
   `disk-low`, over any window up to 2 hours; it also shows the queue of
@@ -59,12 +59,11 @@ organization. They let a tedi:
 - wake the Mac's runner to check one Work Item (`dispatch_work_item`).
 
 Repository reads use the Git checkout the runner keeps for your organization.
-`read_file` can also open a file under your home folder, but only when write
-tools are on (see below).
+`read_file` can also open a file under your home folder, but only when file
+changes and commands are on (see below).
 
-**Write tools** change files and run commands. They are off until you
-switch them on for that Mac, and they also need your organization to allow
-them. They let a tedi:
+**File changes and commands** are off until you switch them on for that Mac,
+and your organization must allow them too. They let a tedi:
 
 - open and close a work folder for a task (`open_workspace`, `close_workspace`);
 - write or edit a file, or apply a patch (`write_file`, `edit_file`,
@@ -77,15 +76,15 @@ them. They let a tedi:
   `terminal_read`, `terminal_close`). See
   [Let a tedi keep a terminal open](#let-a-tedi-keep-a-terminal-open).
 
-When write tools are on, a tedi can also list folders (`list_folder`), read
+When file changes and commands are on, a tedi can also list folders (`list_folder`), read
 images (`read_image`) and read files (`read_file`) under your home folder, such
 as `~/Downloads`. It may do this in a chat with a signed-in person, or with a
-grant from you. Paths outside your home folder, such as `/etc`, are refused.
+permission from you. Paths outside your home folder, such as `/etc`, are refused.
 
 Commands run as you, with the rights your Mac account has, so a command can
 reach anything your account can reach. They start in your home folder unless
 the tedi is given a work folder or an approved folder. Tedix refuses the
-actions listed below even when write tools are on; this is a short list of
+actions listed below even when file changes and commands are on; this is a short list of
 refusals, not a sandbox.
 
 ### What a tedi is never allowed to do on your Mac
@@ -94,7 +93,7 @@ refusals, not a sandbox.
 - Run `git push` directly. Pushes go through the repository's own push command.
 - Sign in or out of a tool such as `tedix`, `gh`, `wrangler`, `npm`, `codex` or
   `claude`. Signing in stays with you.
-- Read or change the Tedix runner's own settings and credentials.
+- Read or change the settings and credentials Tedix uses on this Mac.
 - Read or change credential files and stores, such as `~/.ssh`, `~/.aws`,
   `~/.gnupg`, `~/.netrc`, `.env` files, the GitHub CLI config and the macOS
   Keychain.
@@ -103,17 +102,17 @@ refusals, not a sandbox.
 
 In the Tedix Desktop app, sign in, open **Settings → This Mac**, and choose
 **Link this Mac**. Tedix records the Mac as a device of your organization,
-with who linked it and when. From then on only that Mac's runner, with the key
-Tedix gave it at linking, can answer its machine tool calls.
+with who linked it and when. From then on only that Mac, with the key Tedix
+gave it at linking, can answer requests sent to it.
 
 Each linked Mac is its own device. If another linked Mac already uses the same
-name, the new one gets a number, such as **Studio (2)**, so calls always reach
+name, the new one gets a number, such as **Studio (2)**, so requests always reach
 the Mac they were meant for.
 
 Linked Macs appear in Tedix OS under **Computers → Linked Macs**. The person
 who linked a Mac, or an owner or admin, can choose **Revoke**. Tedix then
-removes the Mac from the list, queues no more calls for it, and refuses its
-runner until someone links it again from the Desktop app on that Mac.
+removes the Mac from the list and sends it no more requests until someone links
+it again from the Desktop app on that Mac.
 
 ## Ask a tedi to use the browser or screen on your Mac
 
@@ -122,8 +121,8 @@ where to save the screenshot. For example: “On my linked Studio Mac, open the
 public status page in a browser, tell me whether it says Operational, and save
 a screenshot in the Status workspace.”
 
-The Mac must be online with machine writes enabled, and a local agent route
-must be configured for `browser` or `computer-use`, as appropriate. The agent
+The Mac must be online with file changes and commands turned on, and a local
+agent route must be configured for `browser` or `computer-use`, as appropriate. The agent
 needs permission to upload to the chosen workspace, and the tedi needs access
 to read it. Use a workspace appropriate for what the screenshot contains.
 Sign-in, MFA and consent stay with you.
@@ -134,10 +133,10 @@ attaches the screenshot as Work evidence. The tedi uses `read_agent_run` to read
 the answer and then passes the screenshot's evidence ID as `screenshotEvidenceId`
 to the same tool to see the image.
 
-## Turn machine tools on or off
+## Allow or pause remote requests
 
-You can switch machine tools off in two places. Either one is enough to stop
-writes.
+You can turn off file changes and commands in two places. Either one is enough
+to stop them.
 
 **On one Mac.** In the Tedix Desktop app on that Mac, open **Settings → This
 Mac**, expand **Advanced**, and find **Task details**. Turn **Let tedis edit
@@ -146,18 +145,18 @@ setting applies to that Mac only.
 
 **For your whole organization.** In Tedix OS, open **Connected computers**
 in the runner policy and turn off **Allow file changes and commands**. When
-it is off, writes and commands are blocked on every connected Mac, whatever
+it is off, file changes and commands are blocked on every connected Mac, whatever
 each Mac's own setting says. Only people who can edit runner policy, such as
 admins with settings permission, can change this switch. When it is on, each
 Mac uses its own setting.
 
-Read tools stay on as long as a Mac serves machine tools for your organization.
-To stop all machine tool calls on a Mac, open **Settings → This Mac** in the
+Tedis can still read while your Mac accepts requests from your organization.
+To stop all remote requests on a Mac, open **Settings → This Mac** in the
 Tedix Desktop app and choose **Pause remote requests**, or choose it from the
-menu bar icon. While it is paused, the Mac runs no new call, and each call
-that arrives fails at once with a note that you paused it. Choose **Resume
-remote requests** to allow calls again. The app writes
-`~/.tedix/machine-tools/paused.json` while machine tools are paused.
+menu bar icon. While they are paused, the Mac rejects each new request at once
+with a note that you paused them. Choose **Resume
+remote requests** to allow them again. The app writes
+`~/.tedix/machine-tools/paused.json` while remote requests are paused.
 To stop assigned work separately, choose **Pause Work on This Mac** in the Tedix menu bar. Tasks run
 only while Tedix is open. For more about a Mac's agents, see
 [Computers and shared limits](./computers.md).
@@ -173,7 +172,7 @@ Mac answered, with:
 - `tool`: the tool name, for example `run_command`;
 - `inputSha256`: a hash of the input. The input itself is not written here; it
   stays in Tedix;
-- `write`: whether the tool is a write tool;
+- `write`: whether the tool can change files or run commands;
 - `requestedBy`: who asked for the call, a tedi or a member, by ID;
 - `ok` and `error`: whether it worked, and why not;
 - `startedAt` and `durationMs`: when it started and how long it took.
@@ -182,9 +181,9 @@ The file is created when the first call is answered. When it grows past 2 MB,
 it is renamed to `audit.jsonl.1` and a new file starts. Only one older copy is
 kept. You can read the file with any text editor or with `tail`.
 
-**In the Tedix Desktop app: Settings → This Mac → Machine tools.** It lists the
-calls this Mac answered most recently, from the same file, with who asked and
-whether each call worked. Machine writes that wait for your approval are listed
+**In the Tedix Desktop app: Settings → This Mac → Remote requests.** It lists the
+requests this Mac answered most recently, from the same file, with who asked and
+whether each one worked. Requests that wait for your approval are listed
 there too; choose **Review** to approve or decline one.
 
 **In Tedix: `tedix machines calls`.** From a terminal, run:
@@ -203,7 +202,7 @@ from there.
 login. Reading a single call is limited to the person who queued it and
 organization admins.
 
-To see which machines report in and which machine tools each one accepts, run
+To see which computers report in and which tools each one accepts, run
 `tedix machines list`. Use `-w <profile>` or your usual workspace selector if
 you have more than one profile.
 
@@ -212,39 +211,40 @@ For the organization-wide record of who did what, see
 
 ## Approvals and rules that apply
 
-- **Your switches come first.** Writes need the Mac's own switch and the
-  organization's switch to be on. Turning either one off stops writes at once.
-- **A write from a tedi chat waits for the Mac's owner.** When a tedi asks to
-  write or run a command during a Tedix OS Home chat, the request appears as
-  **Review machine write** in Work approvals, and the Desktop app shows a
+- **Your switches come first.** File changes and commands need the Mac's own
+  switch and the organization's switch to be on. Turning either one off stops
+  them at once.
+- **A change asked for in a tedi chat waits for the Mac's owner.** When a tedi
+  asks to change a file or run a command during a Tedix OS Home chat, the
+  request appears in Work approvals with **Review request**, and the Desktop app shows a
   notification, **Review a request to change this Mac**. Only the computer's owner can
   approve it. Nothing runs until they do. Check this on your own Mac before you
   rely on it, because this approval path has not been confirmed in a live
   check yet.
-- **A grant lets one tedi skip the wait for one kind of call.** Under
-  **Machine grants**, in the Desktop app's This Mac settings (Advanced) or on a
+- **A permission lets one tedi skip the wait for one kind of request.** Under
+  **Computer permissions**, in the Desktop app's This Mac settings (Advanced) or on a
   tedi's page in Tedix OS, the Mac's owner can let one tedi use one tool on
   that Mac for 2 hours (the default), 8 hours, 24 hours, 7 days or 30 days. For
   commands, name the command: `git status`
   allows only that command, and `git status:*` also allows arguments, such as
   `git status --short`. A command that chains or redirects, such as
-  `git status; rm -rf ~`, is never covered by one grant. Any other call still
-  needs a chat with you or your approval. The grant ends on its own, or when
+  `git status; rm -rf ~`, is never covered by one permission. Any other request still
+  needs a chat with you or your approval. The permission ends on its own, or when
   you select **Revoke**. Organization owners and admins can see and revoke
-  every grant.
-- **Granted checks can run together.** A tedi may join granted commands with
+  every permission.
+- **Allowed checks can run together.** A tedi may join allowed commands with
   `&&`, `;` or a line break, such as
   `cd ~/.tedix/dispatchers/<lane>/repo && pwd && git status --short`. The
-  whole command runs without a card only when a grant covers each part. If one
-  part is not granted, or any part pipes, redirects, substitutes, quotes or
+  whole command runs without a card only when a permission covers each part. If one
+  part is not allowed, or any part pipes, redirects, substitutes, quotes or
   starts with a setting such as `TEDIX_AGENT_SESSION=…`, the whole command
-  waits for your approval as before. Revoking any one of the grants stops the
-  combined command too. The machine's change record names every grant used.
-- **Live terminals need their own grant.** A grant to run commands, to use
-  every write tool or to work on assigned tasks does not let a tedi open a
+  waits for your approval as before. Revoking any one of the permissions stops the
+  combined command too. The computer's change record names every permission used.
+- **Live terminals need their own permission.** Permission to run commands, to
+  make all file changes or to work on assigned tasks does not let a tedi open a
   terminal. Only **Live terminals** does.
-- **Refused actions stay refused.** The list above applies even when write
-  tools are on. Those actions need you to do them yourself.
+- **Refused actions stay refused.** The list above applies even when file
+  changes and commands are on. Those actions need you to do them yourself.
 - **Tedi approval rules still apply.** A tedi's changes to Work, workspaces and
   apps follow the approval rules your organization has set. See
   [What an agent may do and who approves](./workers-and-governance.md).
@@ -256,22 +256,22 @@ For the organization-wide record of who did what, see
 Use this when a tedi, such as your CTO tedi, checks the folders of temporary
 runs on your Mac and you do not want an approval card for each check.
 
-1. Open **Machine grants** in the Desktop app's This Mac settings (Advanced) or
+1. Open **Computer permissions** in the Desktop app's This Mac settings (Advanced) or
    on the tedi's page in Tedix OS.
-2. Choose the machine, the tedi and **Routine inspection**. The profile
+2. Choose the computer, the tedi and **Routine inspection**. The profile
    covers four exact commands: `pwd`, `git status --short`, `git rev-parse HEAD`
    and `tedix -w connect work --help`. Uncheck any the tedi doesn't need.
 3. Choose how long access lasts, up to 30 days. To limit checks to one
-   approved folder, enter its name. Select **Grant**.
+   approved folder, enter its name. Select **Allow**.
 4. Open **Review or remove permissions** to remove one check. Select
    **Revoke** beside the profile name to remove the whole assignment.
-   Permissions you granted separately keep their own expiry.
+   Permissions you gave separately keep their own expiry.
 
 For example, `pwd && git status --short` can run when both checks are
 selected. The profile does not cover `git push` or a command piped to another
 program. To let a tedi edit files instead, choose **Folder development** and
-name a folder already approved on the Mac. That profile grants file tools
-only; it does not grant a command shell.
+name a folder already approved on the Mac. That profile allows file changes
+only; it does not allow commands.
 
 Choose **Scoped development** to let a tedi edit files and run the selected
 checks in an approved Git checkout. Every command starts at that checkout's
@@ -288,13 +288,13 @@ the project for that task. The **Assigned tasks** switch lets the tedi edit
 files, run tests and commit in that copy without an approval card for each
 step. It is off until you turn it on, and only the Mac's owner can.
 
-1. Open **Machine grants** in the Desktop app's This Mac settings (Advanced) or
+1. Open **Computer permissions** in the Desktop app's This Mac settings (Advanced) or
    on the tedi's page in Tedix OS.
 2. Under **Assigned tasks**, choose the tedi or the computer, then turn the
    switch on. It covers that one tedi on that one Mac and turns itself off after
    30 days.
 3. Turn it off at any time. The next command is then refused or asks you again,
-   unless another machine grant covers it. A command that is already running
+   unless another permission covers it. A command that is already running
    finishes; to stop it, cancel the task's run.
 
 While the switch is on, macOS keeps each command that runs without a card
@@ -335,23 +335,23 @@ when the task's run ends, and a command approved too late does not run.
 Other permissions do not widen this. While the switch is on and the tedi has a
 task running on this Mac:
 
-- The tedi's other machine grants on this Mac do not count, however broad they
-  are. With a grant for `cat:*`, for example, `cat` still cannot read your home
+- The tedi's other permissions on this Mac do not count, however broad they
+  are. With permission for `cat:*`, for example, `cat` still cannot read your home
   folder from the task's copy.
 - A command or file change outside the task's copy asks you each time, also in
-  a Home chat with the same tedi. An earlier **Always for this grant** does
+  a Home chat with the same tedi. An earlier **Keep allowing this** does
   not count, and the card offers only **Approve once**. Where no card can
   be shown, the call is refused.
 - Reading files in your home folder and opening or closing another work folder
   are refused.
 - The tedi can still read and stop commands it started, and read and close
-  terminals it opened, including those from before the task. The read tools for
-  the repository, CI and the runners work as usual.
+  terminals it opened, including those from before the task. Reading the
+  repository, CI results and the state of the runners works as usual.
 - When you ask the tedi for something in a workspace chat, that chat's own
   approvals apply, except in the task's copy, where only the commands above run.
 
-When the task's run ends, or when you turn the switch off, your other grants
-work as before. Grants on another Mac are not affected.
+When the task's run ends, or when you turn the switch off, your other permissions
+work as before. Permissions on another Mac are not affected.
 
 Publishing, production changes and spending keep their own approvals, and Tedix
 never publishes these commits by itself. If the task runs again later, the tedi
@@ -385,13 +385,13 @@ give it in two ways:
   typing for the rest of the chat, that covers the one terminal on the card and
   no other. In a workspace chat, opening a terminal follows the chat's approval
   mode.
-- **For a while.** Open **Machine grants**, choose the Mac and the tedi, pick
+- **For a while.** Open **Computer permissions**, choose the Mac and the tedi, pick
   **Live terminals** and how long it lasts. The tedi can then open terminals
-  without a card, also in a workspace chat. You can limit the grant to terminals
+  without a card, also in a workspace chat. You can limit the permission to terminals
   that start in one approved folder; opening one anywhere else still asks.
 
-In a Home chat or a run without a person, the grant also covers typing. A
-workspace chat is stricter, with or without the grant:
+In a Home chat or a run without a person, the permission also covers typing. A
+workspace chat is stricter, with or without the permission:
 
 - everything the tedi types asks you first, also when the chat is set to
   **Auto**;
@@ -400,7 +400,7 @@ workspace chat is stricter, with or without the grant:
 - a chat set to **Read only** opens no terminal.
 
 While **Assigned tasks** is on and the tedi has a task running on this Mac, the
-grant does not count, as described above.
+permission does not count, as described above.
 
 Reading and closing a terminal never needs a card, because nothing is typed.
 
@@ -433,15 +433,15 @@ Do not ask a tedi to type a password. What it types is stored with the call.
 - A terminal closes after 2 hours without use, and always after 24 hours.
 - The Mac keeps the last 4 MiB of a terminal's output. When a tedi asks for
   older output, the answer says how much is gone.
-- **Revoking a Live terminals grant closes every terminal that tedi has open on
+- **Revoking a Live terminals permission closes every terminal that tedi has open on
   that Mac** within about a minute, including those you allowed with an approval
-  card and those another grant would still cover. Terminals of other tedis and
+  card and those another permission would still cover. Terminals of other tedis and
   people stay open. If you approve a new terminal afterwards, it stays open.
-- When a grant runs out by itself, only the terminals opened under it close.
+- When a permission runs out by itself, only the terminals opened under it close.
   Those you allowed with a card stay open.
 - Tedix also closes a tedi's terminals when the tedi is retired or the Mac gets
   another owner. A person's terminals close when that person leaves the
-  organization. Turning off write tools, on the Mac or for the organization,
+  organization. Turning off file changes and commands, on the Mac or for the organization,
   closes all of them.
 - Closing happens while Tedix is running on the Mac. If Tedix is not running,
   nobody can use the terminals, and each one still ends after 24 hours.

@@ -130,7 +130,9 @@ export function ApprovalManifestReview({
 				render={
 					<section
 						aria-label={
-							homeMachineWrite ? "Review machine write" : "Review exact files"
+							homeMachineWrite
+								? "Review request to change this computer"
+								: "Review exact files"
 						}
 					/>
 				}
@@ -158,7 +160,7 @@ export function ApprovalManifestReview({
 								disabled={query.isFetching}
 								onClick={() => submit("approve_for_grant")}
 							>
-								Always for this grant
+								Keep allowing this
 							</Button>
 						)}
 					<Button

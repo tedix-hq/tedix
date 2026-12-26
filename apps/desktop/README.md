@@ -54,9 +54,9 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   need an account under Account, and diagnostics folded under Advanced.
   Press / to search. Escape clears a search. Press Escape again or choose
   **Close** to return to the window you were using.
-- **See and pause machine tools.** On a Mac that serves machine tools, the
+- **See and pause remote requests.** On a Mac that accepts them, the
   menu bar menu has **Pause Remote Requests** (or **Resume Remote Requests**) and
-  a line for machine writes waiting for your approval. **Settings → This
+  a line for requests to change this Mac that wait for your approval. **Settings → This
   Mac → Remote requests** lists the latest calls from
   `~/.tedix/machine-tools/audit.jsonl` with who asked, and the waiting
   approvals. Pausing writes `~/.tedix/machine-tools/paused.json`; the CLI then
@@ -138,7 +138,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   unavailable, save the bundled plugin ZIP for Claude's upload screen.
   In **Settings → Agents**, choose **Check plugin** under Codex to read your
   Tedix profile through the workspace plugin using your preferred account.
-  The local plugin with hooks is listed separately. Under **ChatGPT (Chat)**,
+  The plugin installed on this Mac is listed separately. Under **ChatGPT (Chat)**,
   **Check again** looks for a ChatGPT authorization for the selected organization
   and a successful Tedix call in the past day. To test it, ask ChatGPT to
   show your Tedix account, then check again. Use **Open Plugins** to set it up.
@@ -187,21 +187,21 @@ commands. The shared shell CLI and background runners are managed by Tedix.
 - **Go back, and see what is wrong.** The app keeps the command-line tool
   from before. **Settings → This Mac** offers **Go back** after an update that failed, which swaps the two and restarts the runners. The
   app never goes back by itself. If `tedix supervise` or every runner stays
-  down after a restart, the app says that this Mac's
-  runners are down, shows one notification, and offers **Restart runners**.
+  down after a restart, the app says that it
+  couldn’t resume work on this Mac, shows one notification, and points to
+  **Retry** in Settings → This Mac.
   If some sessions could not be reopened because macOS does not let Tedix
   read their folder, the app says which folder; it does not treat that as
   runners being down. Keep checkouts outside Documents, Desktop and
   Downloads. `tedix update`
   and `tedix rollback` in a terminal work on the app's copy too; the runners
-  use the new version after **Restart** in Settings → This Mac or the next
-  start of the app.
+  use the new version after the next start of the app.
 - **Hear when a task ends.** When a task this app saw running on this Mac
   finishes, lands waiting for a check, fails or needs your answer, macOS
   shows one notification with its title; clicking it opens the Work Item.
   The app reads how the task ended from the runner's receipt, so tasks that
   ended before the app started stay quiet. Nothing shows while a Tedix
-  window is in front. **Settings → This Mac → Notify about tasks** turns
+  window is in front. **Settings → This Mac → Task notifications** turns
   this off.
 - **Change every setting in one place.** **Tedix → Settings…** (`Cmd+,`)
   shows the same Settings page as the web, inside the app window; Escape or

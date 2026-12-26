@@ -43,7 +43,7 @@ export function machineApprovalData(payload: unknown) {
 			principal: typeof machine === "string" ? machine : "Unknown",
 			tool: toolName,
 			operation: toolName.replaceAll("_", " "),
-			risk: "machine write",
+			risk: "can change files or run commands",
 			args: redactMachineApproval(payload.call.input),
 		};
 	}
@@ -155,12 +155,10 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 	const ownerReview =
 		isRecord(payload) && payload.kind === "home_machine_write";
 	return (
-		<section
-			aria-label={skillCall ? "Skill call details" : "Machine action details"}
-		>
+		<section aria-label={skillCall ? "Skill call details" : "Request details"}>
 			{ownerReview ? (
 				<p>
-					Only the computer’s owner can approve this request. No active grant
+					Only the computer’s owner can approve this request. No permission
 					covered the whole action when the agent asked. The timer shows how
 					long you have to respond. It does not indicate urgency.
 				</p>
@@ -170,7 +168,7 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 				<CollapsibleDefaultTrigger>Action details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<p>
-						{skillCall ? "Skill" : "Machine"}: {data.principal}
+						{skillCall ? "Skill" : "Computer"}: {data.principal}
 					</p>
 					<p>Tool: {data.tool}</p>
 					<p>Operation: {data.operation}</p>
@@ -183,9 +181,9 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 			</Collapsible>
 			{isRecord(payload) && payload.kind === "home_machine_write" ? (
 				<p>
-					Approve once to run these exact arguments. A grant also allows future
-					calls with this tool from this chat on this computer and in the same
-					workspace or folder until the time shown.
+					Approve once allows only this exact action. If you also see Keep
+					allowing this, it lets this chat use the same tool again on this
+					computer, in the same workspace or folder, until the time shown.
 				</p>
 			) : (
 				<p>Permission applies once, to this exact action.</p>

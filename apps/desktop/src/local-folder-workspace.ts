@@ -16,7 +16,7 @@ export type FolderWorkspace = {
 
 type TaskChoices = NonNullable<WorkDispatchConfig["choices"]>;
 
-/** What the workspace's Tasks app offers under "Run with", in order. */
+/** What the workspace's Tasks app offers under "Who should do this task?", in order. */
 function taskChoices(sources: readonly TaskChoices[number][]): TaskChoices {
 	return [
 		// The first choice is preselected. Let the person choose before sharing a task.
