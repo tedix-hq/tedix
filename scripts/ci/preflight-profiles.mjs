@@ -27,7 +27,7 @@ export function procedureParityGates(files) {
 	const apiParityRunner =
 		/^apps\/api\/(?:package\.json|test\/(?:procedure-parity-preload|stubs\/cloudflare-workers)\.ts|scripts\/(?:check-)?lazy-imports\.ts)$/;
 	const nativeMcp =
-		/^apps\/mcp\/src\/mcp\/(?:home-surface-tools|aggregate-tedis|aggregate-tedi-catalog)/;
+		/^(?:apps\/mcp\/src\/mcp\/(?:home-surface-(?:tools|.+-tools)|aggregate-tedis|aggregate-tedi-catalog)|packages\/api-contract\/src\/generated\/curated-mcp-tool-names\.ts$|scripts\/mcp\/generate-aggregate-tedi-catalog\.ts$)/;
 	// The generated catalog embeds contract input schemas, so any schema or
 	// util change can make it stale.
 	const contractSchemas = /^packages\/api-contract\/src\/(?:schemas|utils)\//;

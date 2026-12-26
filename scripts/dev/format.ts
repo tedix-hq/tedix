@@ -34,7 +34,7 @@ if (
 
 const toolDir = resolve(import.meta.dir, "../../apps/mcp/src/mcp");
 const toolSources = new Bun.Glob(
-	"{aggregate-tedis*,aggregate-tedi-catalog-source,home-surface-tools}.ts",
+	"{aggregate-tedis*,aggregate-tedi-catalog-source,home-surface-tools,home-surface-*-tools}.ts",
 );
 const includes = positionals.filter((path) => !path.startsWith("!"));
 const includePatterns = (includes.length ? includes : ["."]).map(

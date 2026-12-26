@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
+import { CURATED_MCP_TOOL_NAMES } from "@tedix/api-contract/generated/curated-mcp-tool-names";
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import { readStoredToolReferences } from "@tedix/db/queries/stored-tool-references-report";
@@ -195,7 +196,7 @@ export async function runStoredToolReferences(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
 	const page = await readStoredToolReferences(input.context.db, {
-		names: [...CONTRACT_TOOL_NAMES],
+		names: [...new Set([...CONTRACT_TOOL_NAMES, ...CURATED_MCP_TOOL_NAMES])],
 		cursor: input.cursor,
 		deadline: input.deadline,
 	});

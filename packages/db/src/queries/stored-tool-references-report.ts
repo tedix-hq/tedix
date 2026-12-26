@@ -32,7 +32,10 @@ const SOURCES: readonly {
 		table: "tenant_tool_policies",
 		columns: ["tool_row_id", "mounted_tool_id", "policy_set"],
 	},
-	{ table: "tedis", columns: ["tool_policy", "mcp_capability_profile"] },
+	{
+		table: "tedis",
+		columns: ["tool_policy", "mcp_capability_profile", "personality"],
+	},
 	{ table: "tedi_muscle_memory", columns: ["description", "code_module"] },
 	{ table: "role_templates", columns: ["capability_profile", "persona"] },
 	{ table: "runtime_profiles", columns: ["config"] },
@@ -79,6 +82,14 @@ export async function readStoredToolReferences(
 	nextCursor: string | null;
 }> {
 	const rows: StoredToolReferenceRow[] = [];
+	const singleWordNames = input.names
+		.filter((name) => /^[a-z][a-z0-9]*$/.test(name))
+		.join("|");
+	// One-word tool names can also occur in prose. These counts locate
+	// candidate references for review.
+	const tokenPattern = singleWordNames.length
+		? `(${TOKEN}|(?:\\m|(?<=__))(?:${singleWordNames})\\M)`
+		: `(${TOKEN})`;
 	const start = Number(input.cursor ?? 0);
 	if (!Number.isSafeInteger(start) || start < 0 || start >= SOURCES.length)
 		throw new Error("Invalid cursor");
@@ -115,7 +126,7 @@ export async function readStoredToolReferences(
 							WHERE ${source.where ?? sql`true`}
 						), tokens AS (
 							SELECT DISTINCT source.row, m[1] AS token
-							FROM source, regexp_matches(source.body, ${`(${TOKEN})`}, 'g') AS m
+							FROM source, regexp_matches(source.body, ${tokenPattern}, 'g') AS m
 						)
 						SELECT known.name, count(DISTINCT tokens.row)::int AS total
 							FROM tokens JOIN known USING (token) GROUP BY known.name

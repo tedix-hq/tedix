@@ -423,6 +423,7 @@
 		"./utils/generated-reply-spec": "./src/utils/generated-reply-spec.ts",
 		"./generated/layout-catalog-prompt": "./src/generated/layout-catalog-prompt.ts",
 		"./generated/contract-mcp-routes": "./src/generated/contract-mcp-routes.ts",
+		"./generated/curated-mcp-tool-names": "./src/generated/curated-mcp-tool-names.ts",
 		"./schemas/adapter-binding-slots": "./src/schemas/adapter-binding-slots.ts",
 		"./schemas/adapter-bindings": "./src/schemas/adapter-bindings.ts",
 		"./schemas/adapter-config-fields": "./src/schemas/adapter-config-fields.ts",
