@@ -1,3 +1,4 @@
+import type { BillingReadPosition } from "./billing-read-counts";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { WorkspaceEnv } from "./env";
@@ -67,8 +68,12 @@ export abstract class OrganizationServiceRpc
 	}
 
 	/** Rows that name a billing read, per existing store and table. */
-	storedBillingReadCounts(store: CountedStore, objectIds: string[]) {
-		return readBillingReadCounts(this.env, store, objectIds);
+	storedBillingReadCounts(
+		store: CountedStore,
+		objectIds: string[],
+		from?: BillingReadPosition,
+	) {
+		return readBillingReadCounts(this.env, store, objectIds, from);
 	}
 
 	leaseRevisionBackup(

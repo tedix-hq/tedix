@@ -1,3 +1,7 @@
+import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "../src/billing-read-counts";
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { expect, test } from "vite-plus/test";
@@ -193,15 +197,36 @@ test("counts rows that quote a billing read, except the kept originals", async (
 			ws.id.toString(),
 			"invalid",
 		]),
-	).toEqual([
-		{
-			counts: [
-				{ table: "conversations", rows: 2, quoting: 1 },
-				{ table: "key-value records", rows: 1, quoting: 1 },
-			],
-		},
-		{ error: "unavailable" },
-	]);
+	).toEqual({
+		stores: [
+			{
+				counts: [
+					{ table: "conversations", rows: 2, quoting: 1 },
+					{ table: "key-value records", rows: 1, quoting: 1 },
+				],
+			},
+			{ error: "unavailable" },
+		],
+	});
+	// A large store hands back control and goes on behind the last row read.
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		for (const id of ["large 1", "large 2", "large 3"])
+			storage.sql.exec(
+				"INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, 'now', 'now')",
+				id,
+				`get_org_usage ${"x".repeat(1_900_000)}`,
+			);
+		let slices = 0;
+		let rows = 0;
+		let next: BillingReadPosition | undefined;
+		do {
+			const slice = countBillingReads(storage, next);
+			for (const count of slice.counts) rows += count.rows;
+			next = slice.next;
+			slices++;
+		} while (next);
+		expect({ slices, rows }).toEqual({ slices: 2, rows: 6 });
+	});
 });
 
 test("a failed version write rolls back the schema upgrade", async () => {

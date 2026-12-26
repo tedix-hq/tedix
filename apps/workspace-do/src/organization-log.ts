@@ -33,7 +33,10 @@ import type {
 	OrganizationLogRetentionQuery,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
 import type { WorkspaceEnv } from "./env";
-import { countBillingReads } from "./billing-read-counts";
+import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "./billing-read-counts";
 import { tableNames } from "./organization-store-census";
 import {
 	archivedManifestKeys,
@@ -353,8 +356,8 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 	}
 
 	/** Counts only, for the inventory of saved billing answers. */
-	billingReadCounts() {
-		return countBillingReads(this.ctx.storage);
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
 	}
 
 	#live<T>(organizationId: string, read: () => T): OrganizationLogRead<T> {

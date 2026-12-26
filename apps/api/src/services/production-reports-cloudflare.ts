@@ -709,12 +709,18 @@ export const OWN_STORES_CURSOR = "stores:";
 const COUNTED_STORES = 25;
 const COUNT_STORES_TIMEOUT_MS = 6_000;
 
+interface BillingReadPosition {
+	table: string;
+	after: string;
+}
+
 interface StoredBillingReads {
 	storedBillingReadCounts(
 		store: (typeof BILLING_READ_STORES)[number]["store"],
 		objectIds: string[],
-	): Promise<
-		Array<
+		from?: BillingReadPosition,
+	): Promise<{
+		stores: Array<
 			| {
 					counts: {
 						table: string;
@@ -724,11 +730,16 @@ interface StoredBillingReads {
 					}[];
 			  }
 			| { error: "unavailable" }
-		>
-	>;
+		>;
+		next?: { store: number; from: BillingReadPosition | null };
+	}>;
 }
 
-/** Rows that name a billing read, in the stores outside the core database. */
+/**
+ * Rows that name a billing read, in the stores outside the core database.
+ * The cursor holds the kind of store, its namespace, the listing page and,
+ * for a store left unfinished, its object with the table and row to go on from.
+ */
 export async function countStoredBillingReads(
 	input: ProductionReportRunInput,
 ): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
@@ -738,9 +749,12 @@ export async function countStoredBillingReads(
 		input.context.env as unknown as { WORKSPACE_RUNTIME?: StoredBillingReads }
 	).WORKSPACE_RUNTIME;
 	if (!runtime) throw new Error("Workspace runtime binding unavailable");
-	const [index = "0", namespaceId, objectCursor = ""] = (input.cursor ?? "")
+	const [index = "0", namespaceId, objectCursor = "", object, table, after] = (
+		input.cursor ?? ""
+	)
 		.slice(OWN_STORES_CURSOR.length)
-		.split("|");
+		.split("|")
+		.map(decodeURIComponent);
 	const at = BILLING_READ_STORES[Number(index)];
 	if (!at) throw new Error("Unknown billing figure report cursor");
 	const namespace =
@@ -752,7 +766,11 @@ export async function countStoredBillingReads(
 		complete: read.storesUnavailable === 0,
 		nextCursor,
 	});
+	const cursorAt = (...parts: string[]) =>
+		OWN_STORES_CURSOR +
+		[index, namespace, ...parts].map(encodeURIComponent).join("|");
 	let cursor = objectCursor;
+	let open = object;
 	while (
 		Date.now() + CF_TIMEOUT_MS + COUNT_STORES_TIMEOUT_MS <
 		input.deadline
@@ -771,48 +789,65 @@ export async function countStoredBillingReads(
 				? [entry.id]
 				: [],
 		);
-		const stores = ids.length
+		if (open) {
+			const first = ids.indexOf(open);
+			if (first < 0) throw new Error("The unfinished store is not listed");
+			ids.splice(0, first);
+		}
+		const counted = ids.length
 			? await Promise.race([
-					runtime.storedBillingReadCounts(at.store, ids),
+					runtime.storedBillingReadCounts(
+						at.store,
+						ids,
+						open && table && after !== undefined ? { table, after } : undefined,
+					),
 					new Promise<null>((resolve) =>
 						setTimeout(() => resolve(null), COUNT_STORES_TIMEOUT_MS),
 					),
 				])
-			: [];
+			: { stores: [] };
 		// Nothing of this page is counted; the caller retries the same cursor.
-		if (!stores) throw new Error("Counting stored billing reads timed out");
-		for (const store of stores) {
+		if (!counted) throw new Error("Counting stored billing reads timed out");
+		open = undefined;
+		const { stores, next } = counted;
+		for (const [position, store] of stores.entries()) {
 			if ("error" in store) {
 				read.storesUnavailable++;
 				continue;
 			}
-			read.storesRead++;
+			if (position !== next?.store) read.storesRead++;
 			for (const { table, rows, quoting, failed } of store.counts) {
 				const total = tables.get(table) ?? {
 					store: at.className,
 					table,
 					rows: 0,
 					quoting: 0,
-					stores: 0,
 					failed: 0,
 				};
 				total.rows = Number(total.rows) + rows;
 				total.quoting = Number(total.quoting) + quoting;
-				total.stores = Number(total.stores) + 1;
 				total.failed = Number(total.failed) + (failed ? 1 : 0);
 				tables.set(table, total);
 			}
 		}
+		if (next)
+			return page(
+				cursorAt(
+					cursor,
+					ids[next.store]!,
+					...(next.from ? [next.from.table, next.from.after] : []),
+				),
+			);
 		const info = isRecord(json.result_info) ? json.result_info : null;
 		cursor = typeof info?.cursor === "string" ? info.cursor : "";
 		if (!cursor || json.result.length === 0) {
-			const next = Number(index) + 1;
+			const following = Number(index) + 1;
 			return page(
-				next < BILLING_READ_STORES.length
-					? `${OWN_STORES_CURSOR}${next}`
+				following < BILLING_READ_STORES.length
+					? `${OWN_STORES_CURSOR}${following}`
 					: null,
 			);
 		}
 	}
-	return page(`${OWN_STORES_CURSOR}${index}|${namespace}|${cursor}`);
+	return page(cursorAt(cursor));
 }
