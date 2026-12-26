@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import {
+	RuntimeEntitlementDenialCodeSchema,
+	runtimeInferenceDenialMessage,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { z } from "zod";
 import {
 	callFailureText,
@@ -91,9 +95,21 @@ test.each([
 });
 
 test("a failed reply keeps a reason already written for a person", () => {
-	const reason =
-		"This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached) Credits and caps renew on January 1, 2027 (UTC).";
+	const reason = "This chat was moved. Open it in its new workspace.";
 	expect(turnFailure(reason)).toEqual({ error: reason, errorKind: "other" });
+});
+
+test.each(RuntimeEntitlementDenialCodeSchema.options)(
+	"a reply refused with %s says why, not that the model is busy",
+	(code) => {
+		const reason = `${runtimeInferenceDenialMessage(code)} An organization owner can add one on Settings > Providers.`;
+		expect(turnFailure(reason)).toEqual({ error: reason, errorKind: "other" });
+	},
+);
+
+test("a refused reply leaves out detail not written for a person", () => {
+	const reason = runtimeInferenceDenialMessage("provider_key_unavailable");
+	expect(turnFailure(`${reason} 401: {"message":"bad"}`).error).toBe(reason);
 });
 
 test("a failed step sends a database error only as its detail", () => {

@@ -206,10 +206,12 @@ results and rules, and a drafted reply waits for your review.
    says why.
 
 If the test call passes, the key is saved and on, and the model that answered
-joins your chat model list. If it fails, the key is saved but off, with the
-vendor's reason. Fix the problem, then choose **Test connection** from the
-key's **⋯** menu. **Test connection** never switches a provider on: if the
-provider is off, turn it on with its switch.
+joins your chat model list. If it fails, nothing is saved. Tedix shows the
+vendor's reason, and you can correct the key in the same form.
+
+To check a saved key later, choose **Test connection** from its **⋯** menu.
+**Test connection** never switches a provider on: if the provider is off, turn
+it on with its switch.
 
 Tedix never shows the key again, only its last four characters. To change it,
 choose **Replace key** from the **⋯** menu.

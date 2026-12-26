@@ -1,3 +1,7 @@
+import {
+	readRuntimeInferenceDenial,
+	runtimeInferenceDenialMessage,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { TurnErrorKind } from "./wire-events";
 
 const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
@@ -68,13 +72,24 @@ function turnErrorKind(error: string): TurnErrorKind {
 /**
  * Why a reply failed, as the chat shows it. A provider or database error
  * becomes one plain sentence by its kind; the recorded error stays on the
- * turn row, never in the event. A reason already written for a person, such
- * as a credit limit, is kept.
+ * turn row, never in the event. A refusal by credits, plan or provider key is
+ * kept with its code, which the chat reads to link to the page that helps.
  */
 export function turnFailure(error: string): {
 	error: string;
 	errorKind: TurnErrorKind;
 } {
+	const denial = readRuntimeInferenceDenial(error);
+	if (denial) {
+		const message = runtimeInferenceDenialMessage(denial.code);
+		return {
+			error:
+				denial.detail && readsAsPlainText(denial.detail.replaceAll(" > ", " "))
+					? `${message} ${denial.detail}`
+					: message,
+			errorKind: "other",
+		};
+	}
 	const errorKind = readsAsPlainText(error) ? "other" : turnErrorKind(error);
 	return {
 		error: readsAsPlainText(error) ? error : TURN_ERROR_TEXT[errorKind],

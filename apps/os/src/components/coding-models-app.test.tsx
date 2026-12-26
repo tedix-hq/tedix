@@ -653,12 +653,13 @@ it("tells the person when a provider link names a provider the organization does
 	expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
-it("an admin can retry a failed Bedrock setup without overwriting existing providers or keys", async () => {
+it("a failed key setup saves nothing, and correcting it in the same form adds one provider", async () => {
 	const first = { ...bedrock, monthlySpendLimitUsd: 12 };
 	let policy = runnerPolicy({ [bedrockId]: first });
 	let revision = 1;
 	const euModel = "eu.amazon.nova-micro-v1:0";
-	const setSecret = vi.fn(() => ({}));
+	const setSecret = vi.fn((secret: { name: string }) => ({ id: secret.name }));
+	const deleteSecret = vi.fn(() => ({ success: true }));
 	const testKey = vi
 		.fn(() => ({
 			ok: true,
@@ -684,10 +685,13 @@ it("an admin can retry a failed Bedrock setup without overwriting existing provi
 		"userSettings.getContext": adminContext,
 		"routingMode.get": { canEdit: false },
 		"secrets.set": setSecret,
+		"secrets.delete": deleteSecret,
 	});
 	await click("button", "Add provider");
 	await click('[role="menuitem"] span', "Your key");
-	await get('input[aria-label="Provider name"]');
+	await click('button[aria-label="Vendor"]');
+	await click('[role="option"]', "Amazon Bedrock");
+	await get('input[aria-label="Region"]');
 	for (const [label, value] of [
 		["Provider name", "Bedrock Europe"],
 		["Region", "eu-west-1"],
@@ -701,19 +705,22 @@ it("an admin can retry a failed Bedrock setup without overwriting existing provi
 		expect(document.body.textContent).toContain("Test call failed"),
 	);
 	expect(input("Secret access key").value).toBe("");
-	const failed = Object.entries(policy.providers ?? {}).find(
-		([, provider]) => provider.name === "Bedrock Europe",
-	);
-	expect(failed?.[1].enabled).toBe(false);
+	expect(revision).toBe(1);
+	expect(deleteSecret).toHaveBeenCalledExactlyOnceWith({
+		organizationId: "org-test",
+		secretId: setSecret.mock.calls[0]![0].name,
+	});
 
 	await enter("Secret access key", "corrected-secret");
 	await submit();
-	await vi.waitFor(() => expect(revision).toBe(3));
+	await vi.waitFor(() => expect(revision).toBe(2));
 	expect(policy.providers?.[bedrockId]).toEqual(first);
-	expect(policy.providers?.[failed![0]]).toEqual(failed![1]);
-	const second = Object.values(policy.providers ?? {}).find(
-		(provider) => provider.name === "Bedrock Europe" && provider.enabled,
+	const added = Object.values(policy.providers ?? {}).filter(
+		(provider) => provider.name === "Bedrock Europe",
 	);
+	expect(added).toHaveLength(1);
+	const [second] = added;
+	expect(second?.enabled).toBe(true);
 	expect(second).toMatchObject({
 		apiKey: { region: "eu-west-1", accountId: first.apiKey.accountId },
 		models: { [euModel]: {} },
@@ -721,7 +728,6 @@ it("an admin can retry a failed Bedrock setup without overwriting existing provi
 	const ref = second?.apiKey?.secretRef;
 	expect(ref).toBeTruthy();
 	expect(ref).not.toBe(first.apiKey.secretRef);
-	expect(ref).not.toBe(failed![1].apiKey?.secretRef);
 	expect(setSecret).toHaveBeenLastCalledWith({
 		organizationId: "org-test",
 		name: ref,

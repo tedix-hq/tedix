@@ -109,6 +109,11 @@ credits stops. Work starts again when:
 - an owner buys a credit pack, or
 - an owner turns on pay-as-you-go.
 
+You can also keep going without credits. In a chat, the stopped reply links to
+**Settings → Providers**, where an owner can add your organization's
+[own API key](./providers.md#add-your-own-key) or switch Tedix credits off, so
+chat uses Claude Code on your own computer.
+
 ## Switch Tedix credits off
 
 An owner can switch off all AI that Tedix runs and bills to your credits. Open

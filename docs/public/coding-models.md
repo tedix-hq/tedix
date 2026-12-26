@@ -78,7 +78,8 @@ The fields for each key and gateway are in
 [Add your own gateway](./providers.md#add-your-own-gateway). When you save a
 key, Tedix stores it encrypted and makes one short test call. If the call
 passes, the provider is on and the model that answered is added. If it fails,
-the provider is saved but off, with the vendor's reason.
+Tedix shows the vendor's reason: a key is not saved, and a gateway is saved but
+off.
 
 For **Subscription** and **Local**, pick the plan or model source, give it a
 name and choose **Add provider**. Someone then signs in on the runner machine;
@@ -157,8 +158,8 @@ Who can do what depends on the role:
 
 For a coding run to use a model, an owner or admin must make sure that:
 
-1. **The provider exists and is on.** An admin can add a key; an owner turns it
-   on if its test call failed.
+1. **The provider exists and is on.** An admin can add a key that passes its
+   test call; an owner turns on a provider that is off.
 2. **The model is on.** An owner turns it on in the **Models** tab.
 3. **The key is stored.** The **Overview** tab shows **Missing** when the key
    is gone. Choose **Replace key**.

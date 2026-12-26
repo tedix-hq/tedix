@@ -1,3 +1,4 @@
+import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -1696,6 +1697,35 @@ describe("WorkspaceChat", () => {
 		expect(host.textContent).toContain(
 			"Something went wrong, so this reply stopped. Try again.",
 		);
+	});
+
+	it("links a reply refused for lack of credits to an own key and Billing", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() =>
+			fake.feed([
+				started,
+				{
+					seq: 2,
+					at,
+					conversationId: "c1",
+					type: "turn.finished",
+					turnId: "t1",
+					status: "error",
+					error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} Credits and caps renew on January 8, 2027 (UTC).`,
+					errorKind: "other",
+					durationMs: 1000,
+				},
+			]),
+		);
+		const stopped = host.querySelector(
+			'[data-testid="workspace-chat-turn-stopped"]',
+		)!;
+		expect(stopped.textContent).toContain("renew on January 8, 2027");
+		expect(stopped.textContent).not.toContain("monthly_credit_limit_reached");
+		expect(
+			[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+		).toEqual(["/account/settings/models", "/admin/billing"]);
 	});
 
 	it("restores the selected conversation draft before the socket connects", () => {

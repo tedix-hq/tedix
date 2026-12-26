@@ -111,12 +111,20 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 	],
 };
 
-const VENDORS = Object.keys(VENDOR_FIELDS) as ApiKeyVendor[];
+/** The vendors that need only a key come first. */
+const VENDORS: ApiKeyVendor[] = [
+	"openai",
+	"anthropic",
+	"google",
+	"azure-openai",
+	"aws-bedrock",
+	"workers-ai",
+];
 
 /**
  * Add or replace the organization's own key for a model vendor. Saving stores
- * the key as an encrypted organization secret, runs one short live call with
- * it and saves the provider; the key is never shown again, only its hint.
+ * the key as an encrypted organization secret and runs one short live call with
+ * it. Only a key that passes is kept; it is never shown again, only its hint.
  */
 export function ProviderKeyDialog({
 	open,
@@ -138,7 +146,7 @@ export function ProviderKeyDialog({
 	}) => Promise<ProviderKeyTest>;
 }) {
 	const [vendor, setVendor] = useState<ApiKeyVendor>(
-		replacing?.vendor ?? "aws-bedrock",
+		replacing?.vendor ?? "openai",
 	);
 	const [name, setName] = useState(initialName ?? "");
 	const [testModel, setTestModel] = useState("");
@@ -366,7 +374,7 @@ export function ProviderKeyDialog({
 										}`
 									: replacing
 										? (result.error ?? "The vendor refused the call.")
-										: `${result.error ?? "The vendor refused the call."} The key is saved but off until a test passes.`}
+										: `${result.error ?? "The vendor refused the call."} Nothing was saved. Check the key and try again.`}
 							</AlertDescription>
 						</Alert>
 					)}

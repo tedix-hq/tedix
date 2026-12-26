@@ -118,6 +118,18 @@ describe("failed key tests", () => {
 		expect(result.error).toContain("slow down");
 	});
 
+	it("shows the vendor's message, not its JSON", async () => {
+		vi.stubGlobal("fetch", async () =>
+			Response.json(
+				{ error: { message: "Incorrect API key provided.", param: null } },
+				{ status: 401 },
+			),
+		);
+		expect((await run()).error).toMatch(
+			/refused this key: check it is active\. Incorrect API key provided\.$/,
+		);
+	});
+
 	it("names the model a 404 cannot use", async () => {
 		vi.stubGlobal("fetch", async () => new Response("nope", { status: 404 }));
 		const result = await testProviderKey({

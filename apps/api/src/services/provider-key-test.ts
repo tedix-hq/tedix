@@ -6,7 +6,7 @@ import {
 	azureKeyResource,
 	parseAwsKeySecret,
 } from "@tedix/api-contract/utils/runner-providers";
-import type { z } from "zod";
+import { z } from "zod";
 import { readBytesCapped, readTextPrefix } from "@tedix/worker-kit/capped-body";
 import type { ResidencyDestination } from "./data-residency";
 import { listProviderKeyModels } from "./provider-key-models";
@@ -42,6 +42,12 @@ function failedStatus(http: number): ProviderKeyTestResult["status"] {
 	return http === 404 ? "no_models" : "unreachable";
 }
 
+/** `error.message` at OpenAI, Azure, Anthropic and Google; `errors` at Cloudflare. */
+const VendorErrorSchema = z.object({
+	error: z.object({ message: z.string().min(1) }).optional(),
+	errors: z.array(z.object({ message: z.string().min(1) })).optional(),
+});
+
 const VENDOR_NAMES: Record<RunnerProviderApiKey["vendor"], string> = {
 	anthropic: "Anthropic",
 	openai: "OpenAI",
@@ -65,6 +71,19 @@ function failureSentence(
 	if (http === 429)
 		return `The key is valid but rate-limited or out of credit with ${name}`;
 	return `${name} did not answer the test call`;
+}
+
+/** The message inside a vendor's JSON error body, or null for any other text. */
+function vendorMessage(body: string): string | null {
+	try {
+		const parsed: unknown = JSON.parse(body);
+		const found = VendorErrorSchema.safeParse(
+			Array.isArray(parsed) ? parsed[0] : parsed,
+		).data;
+		return found?.error?.message ?? found?.errors?.[0]?.message ?? null;
+	} catch {
+		return null;
+	}
 }
 
 /** The sentence first, then the vendor's own words with the key removed. */
@@ -116,7 +135,8 @@ async function failure(
 		status: failedStatus(response.status),
 		error: describeFailure(
 			failureSentence(vendor, response.status, model),
-			`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
+			vendorMessage(detail) ??
+				`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
 			secrets,
 		),
 	};

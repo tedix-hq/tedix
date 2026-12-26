@@ -111,7 +111,7 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	subscription_inactive: "Your subscription needs attention.",
 	billing_period_inactive: "Your billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing.",
+		"This month's Tedix credits are used up. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a top-up or turn on pay-as-you-go.",
 	tedi_monthly_credit_cap_reached:
 		"This tedi reached its monthly credit cap. An organization owner or admin can raise it in Billing > Usage > Usage by tedi and member.",
 	member_monthly_credit_cap_reached:
@@ -142,6 +142,23 @@ export function runtimeInferenceDenialMessage(
 	code: RuntimeEntitlementDenialCode,
 ): string {
 	return `${runtimeInferenceDenialReason(code)} (${code})`;
+}
+
+/**
+ * The refusal in a message `runtimeInferenceDenialMessage` started: which gate
+ * refused, and the words without its code. Null for any other text.
+ */
+export function readRuntimeInferenceDenial(
+	message: string,
+): {
+	code: RuntimeEntitlementDenialCode;
+	reason: string;
+	detail: string;
+} | null {
+	const marker = /^(.+?) \(([a-z_]+)\)(?: (.+))?$/s.exec(message);
+	const code = RuntimeEntitlementDenialCodeSchema.safeParse(marker?.[2]);
+	if (!marker?.[1] || !code.success) return null;
+	return { code: code.data, reason: marker[1], detail: marker[3] ?? "" };
 }
 
 /**

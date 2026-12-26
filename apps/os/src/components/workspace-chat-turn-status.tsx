@@ -1,3 +1,7 @@
+import {
+	readRuntimeInferenceDenial,
+	type RuntimeEntitlementDenialCode,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { ReactNode } from "react";
 import { CaretRight } from "@phosphor-icons/react";
 import { Badge } from "@/components/kumo/badge";
@@ -11,6 +15,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
+import { settingsPagePath } from "@/lib/os-settings-pages";
 import { useNow } from "@/lib/use-now";
 import {
 	elapsedLabel,
@@ -166,11 +171,40 @@ function withoutRetryAdvice(line: string): string {
 	return kept.join(" ") || "This reply stopped.";
 }
 
+/** The pages where a refused reply can be put right, most direct first. */
+function refusalLinks(
+	code: RuntimeEntitlementDenialCode,
+): Array<{ label: string; href: string }> {
+	const providers = {
+		label: "Use your own key or plan",
+		href: settingsPagePath("models"),
+	};
+	const billing = { label: "Open Billing", href: "/admin/billing" };
+	switch (code) {
+		case "monthly_credit_limit_reached":
+			return [providers, billing];
+		case "tedix_credits_off":
+			return [providers];
+		case "provider_key_unavailable":
+		case "provider_spend_limit_reached":
+			return [{ ...providers, label: "Open Providers" }];
+		case "tedi_monthly_credit_cap_reached":
+		case "member_monthly_credit_cap_reached":
+		case "subscription_inactive":
+		case "billing_period_inactive":
+		case "billing_not_configured":
+			return [billing];
+		default:
+			return [];
+	}
+}
+
 /**
  * A reply that stopped: one plain line with Continue or Retry. A failed reply
  * keeps the step it stopped on and a reference to quote to support behind
  * "Details"; the line already says what went wrong, and the recorded error
- * stays with the workspace.
+ * stays with the workspace. A refusal by credits, plan or provider key links
+ * to the pages that help.
  */
 function TurnStopped({
 	turn,
@@ -183,11 +217,15 @@ function TurnStopped({
 }) {
 	const failed = turn.status === "error";
 	// Only the workspace's own sorting makes the text safe to show as it is.
+	const reason = failed && turn.errorKind ? turn.error : undefined;
+	const denial = reason ? readRuntimeInferenceDenial(reason) : null;
 	const said = !failed
 		? "Stopped."
-		: turn.errorKind && turn.error
-			? turn.error
-			: "Something went wrong, so this reply stopped. Try again.";
+		: denial
+			? `${denial.reason} ${denial.detail}`.trim()
+			: reason
+				? reason
+				: "Something went wrong, so this reply stopped. Try again.";
 	const line = onRetry || onContinue ? said : withoutRetryAdvice(said);
 	const lastStep = turn.steps.at(-1);
 	const failedStep = lastStep?.status === "error" ? lastStep : null;
@@ -210,6 +248,13 @@ function TurnStopped({
 						Retry
 					</Button>
 				) : null}
+				{denial
+					? refusalLinks(denial.code).map(({ label, href }) => (
+							<Text as="span" role="caption" key={href}>
+								<Link href={href}>{label}</Link>
+							</Text>
+						))
+					: null}
 			</div>
 			{failed ? (
 				<Collapsible>

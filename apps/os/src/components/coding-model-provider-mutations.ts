@@ -83,9 +83,9 @@ export function createCodingModelProviderMutations({
 		);
 	};
 	/**
-	 * Test the key before saving. A new provider turns on only if the test
-	 * passes. A replacement leaves the current key until it passes and keeps
-	 * the provider's enabled state.
+	 * Test the key before saving. A key that fails is deleted again: a new
+	 * provider is not added, and a replacement leaves the current key. A
+	 * replacement keeps the provider's enabled state.
 	 */
 	const saveKey = async (
 		input: {
@@ -133,7 +133,7 @@ export function createCodingModelProviderMutations({
 			await dropSecrets([written.id]);
 			throw error;
 		}
-		if (replacement && !result.ok) {
+		if (!result.ok) {
 			await dropSecrets([written.id]);
 			return result;
 		}
@@ -143,13 +143,9 @@ export function createCodingModelProviderMutations({
 			apiKey: result.accountId
 				? { ...apiKey, accountId: result.accountId }
 				: apiKey,
-			enabled: listed[id]?.enabled ?? result.ok,
+			enabled: listed[id]?.enabled ?? true,
 		});
-		if (
-			result.ok &&
-			result.model &&
-			(!replacement || input.settings.vendor === "google")
-		)
+		if (result.model && (!replacement || input.settings.vendor === "google"))
 			next = addCustomModel(next, id, result.model);
 		try {
 			await savePolicy({
