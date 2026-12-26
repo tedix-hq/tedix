@@ -317,7 +317,7 @@ export function WorkRightNow({
 									{row.title}
 								</Link>
 								<Text as="p" role="caption" tone="secondary">
-									{row.reason}
+									{row.summary ?? row.reason}
 								</Text>
 							</li>
 						))}

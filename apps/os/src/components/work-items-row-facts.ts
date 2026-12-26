@@ -100,6 +100,13 @@ export type RowContext = {
 	capabilityLinks?: Record<string, string>;
 };
 
+/** The date a readiness reason says the Work waits for. */
+export function waitDate(detail: string): string | undefined {
+	return /^(?:Waits for its start date, |Waiting until )(\S+?)\.(?:\s|$)/.exec(
+		detail,
+	)?.[1];
+}
+
 export function waitingForDetails(item: WorkItemRow, context: RowContext) {
 	const wait = item.readiness;
 	if (!wait || wait.ready) return null;
@@ -134,10 +141,7 @@ export function waitingForDetails(item: WorkItemRow, context: RowContext) {
 			break;
 		}
 		case "start_date": {
-			const date =
-				/^(?:Waits for its start date, |Waiting until )(\S+?)\.(?:\s|$)/.exec(
-					detail,
-				)?.[1] ?? item.startAt;
+			const date = waitDate(detail) ?? item.startAt;
 			if (date) label = workDate(date, true);
 			break;
 		}

@@ -17,11 +17,18 @@ export function plainWorkText(text: string): string {
 export function workDate(value: string, withTime = false): string {
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return "Date unavailable";
+	const zone = value.length === 10 ? { timeZone: "UTC" } : {};
+	const year = { year: "numeric" } as const;
 	return formatDateTime(date, {
-		...(value.length === 10 ? { timeZone: "UTC" } : {}),
+		...zone,
 		weekday: "short",
 		day: "numeric",
 		month: "short",
+		// Without it, a date in another year reads as one in this year.
+		...(formatDateTime(date, { ...zone, ...year }) !==
+		formatDateTime(new Date(), year)
+			? year
+			: {}),
 		...(withTime
 			? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const }
 			: {}),

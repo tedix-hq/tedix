@@ -44,6 +44,7 @@ import {
 	PROGRESS_VIEW_GROUPS,
 	type InProgressGroup,
 	type InProgressRow,
+	type QueuedCheck,
 } from "./work-in-progress-rows";
 
 export type {
@@ -126,19 +127,12 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 		})),
 	});
 	// A failed check falls back to the Work map's own reason, never to "ready".
-	const readiness = new Map<
-		string,
-		{ ready: boolean; reason: string | null }
-	>();
+	const readiness = new Map<string, QueuedCheck | null>();
 	checks.forEach((check, index) => {
 		if (!check.data && !check.isError) return;
-		for (const id of chunks[index] ?? [])
-			readiness.set(id, { ready: false, reason: null });
+		for (const id of chunks[index] ?? []) readiness.set(id, null);
 		for (const { workItem, readiness: value } of check.data?.data ?? [])
-			readiness.set(workItem.id, {
-				ready: value.ready,
-				reason: value.ready ? null : (value.reasons[0]?.detail ?? null),
-			});
+			readiness.set(workItem.id, value);
 	});
 	const allRows = query.data
 		? inProgressRows(query.data, viewer.data?.id, readiness)
