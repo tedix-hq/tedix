@@ -187,7 +187,7 @@ function RecentCard() {
 											size={16}
 										/>
 										<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
-											<span className="truncate text-kumo-default type-tedix-control">
+											<span className="text-kumo-default type-tedix-control max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate">
 												{title}
 											</span>
 											<span className="truncate text-kumo-subtle type-tedix-caption">
