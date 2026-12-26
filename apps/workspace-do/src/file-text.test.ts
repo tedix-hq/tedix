@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import { SqlComplianceAdapter } from "./adapters";
@@ -128,11 +128,17 @@ describe("the agent's file reads", () => {
 	long.push("renewal date: 14 March 2031");
 	const texts: Record<string, WorkspaceFileText> = {
 		long: { status: "text", text: long.join("\n") },
+		budget: { status: "text", text: "Budget approved." },
+		schedule: { status: "text", text: "Kickoff is Thursday." },
+		staffing: { status: "text", text: "Two people are available." },
 		scan: { status: "no_text", text: "" },
 		binary: { status: "unsupported", text: "" },
 	};
 	const outputs: OutputDetail[] = [
 		fileOutput("long"),
+		fileOutput("budget"),
+		fileOutput("schedule"),
+		fileOutput("staffing"),
 		fileOutput("scan"),
 		{ ...fileOutput("binary"), title: "photo.txt" },
 		fileOutput("old"),
@@ -143,6 +149,9 @@ describe("the agent's file reads", () => {
 	];
 	function bindings() {
 		const adapters = createInMemoryAdapters();
+		const readFileText = mock(
+			async (file: { resourceId: string }) => texts[file.resourceId] ?? null,
+		);
 		// The workspace's own rule: writes by the agent wait for a person.
 		const compliance = new SqlComplianceAdapter(
 			{ run: () => {}, exec: () => [] } as unknown as WorkspaceStorage,
@@ -152,8 +161,7 @@ describe("the agent's file reads", () => {
 			data: {
 				getOutput: async (id: string) =>
 					outputs.find((output) => output.id === id) ?? null,
-				readFileText: async (file: { resourceId: string }) =>
-					texts[file.resourceId] ?? null,
+				readFileText,
 			} as WorkspaceDataPort,
 			...adapters,
 			compliance,
@@ -162,13 +170,44 @@ describe("the agent's file reads", () => {
 		});
 		return {
 			adapters,
+			readFileText,
+			documents: env.documents as {
+				read(input: { outputId: string }): Promise<unknown>;
+			},
 			outputs: env.outputs as {
+				get(outputId: string): Promise<unknown>;
 				readFileText(input: unknown): Promise<Record<string, unknown>>;
 				searchFileText(input: unknown): Promise<Record<string, unknown>>;
 				revise(input: unknown): Promise<unknown>;
 			},
 		};
 	}
+
+	test("one batch of opens returns the full text of three small uploads", async () => {
+		const { documents, outputs: files, readFileText } = bindings();
+		const opened = await Promise.all([
+			files.get("budget"),
+			documents.read({ outputId: "schedule" }),
+			files.get("staffing"),
+		]);
+		expect(opened).toMatchObject(
+			["budget", "schedule", "staffing"].map((id) => ({
+				id,
+				fileText: {
+					readable: true,
+					text: texts[id]!.text,
+					nextStartLine: null,
+				},
+			})),
+		);
+		expect(
+			readFileText.mock.calls.map(([file]) => file.resourceId).sort(),
+		).toEqual(["budget", "schedule", "staffing"]);
+		const rendered = renderRun({ ok: true, result: opened, logs: [] });
+		expect(rendered).not.toContain("[truncated");
+		for (const id of ["budget", "schedule", "staffing"])
+			expect(rendered).toContain(texts[id]!.text);
+	});
 
 	test("file reads and searches run without write approval; read parts fit the tool result", async () => {
 		const { outputs: files, adapters } = bindings();

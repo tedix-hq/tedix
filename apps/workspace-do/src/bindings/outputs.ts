@@ -28,6 +28,8 @@ import {
 import { bindingCommon, fileActionFor } from "./common";
 
 const DATA_URL = /^data:(image\/[a-z.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i;
+// Leave space for three small files and their metadata in one code result.
+const OPEN_FILE_TEXT_CHARS = 8_000;
 
 function requiredTitle(title: unknown) {
 	if (typeof title !== "string" || !title.trim())
@@ -78,6 +80,34 @@ export function buildOutputsBindings(deps: BindingDeps) {
 	const data = deps.data;
 	const fileAction = fileActionFor(deps);
 
+	const uploadedText = async (
+		file: Parameters<typeof data.readFileText>[0],
+	) => {
+		const content = await data.readFileText(file);
+		return content?.status === "text"
+			? { lines: fileTextLines(content.text) }
+			: { reason: fileTextUnavailable(content) };
+	};
+	const withFileText = async <T extends OutputDetail>(output: T) => {
+		const file = output.content?.kind === "document" && output.content.file;
+		if (!file) return output;
+		const text = await uploadedText(file);
+		return {
+			...output,
+			fileText: text.lines
+				? {
+						readable: true as const,
+						...readTextPart(
+							text.lines,
+							{},
+							OPEN_FILE_TEXT_CHARS,
+							encodedLength,
+						),
+					}
+				: { readable: false as const, reason: text.reason },
+		};
+	};
+
 	// The lines of an uploaded file's text, or the reason it has none.
 	const fileText = async (input: { outputId?: unknown }) => {
 		if (typeof input?.outputId !== "string" || !input.outputId)
@@ -101,14 +131,11 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			throw new CallNotApplied(
 				"This is not an uploaded file. Read it with env.outputs.get(outputId).",
 			);
-		const content = await data.readFileText(file);
 		const named = {
 			outputId: input.outputId,
 			title: output?.title ?? chatFile?.filename ?? input.outputId,
 		};
-		return content?.status === "text"
-			? { named, lines: fileTextLines(content.text) }
-			: { named, reason: fileTextUnavailable(content) };
+		return { named, ...(await uploadedText(file)) };
 	};
 	// A saved or generated picture goes under the answer too. The file is
 	// already saved, so running out of picture room does not undo that.
@@ -133,7 +160,10 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			kind?: OutputSummary["kind"];
 			status?: OutputSummary["status"];
 		}) => data.listOutputs(options),
-		get: (outputId: string) => data.getOutput(outputId),
+		get: async (outputId: string) => {
+			const output = await data.getOutput(outputId);
+			return output ? withFileText(output) : output;
+		},
 		viewImage: async (input: { outputId: string }) => {
 			if (typeof input?.outputId !== "string" || !input.outputId)
 				throw new CallNotApplied("Name the image by its outputId");
@@ -248,7 +278,8 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		return { ...output, content: output.content };
 	};
 	const documents = {
-		read: readDocument,
+		read: async (input: { outputId: string }) =>
+			withFileText(await readDocument(input)),
 		replace: async (input: {
 			outputId: string;
 			expectedRevision: number;

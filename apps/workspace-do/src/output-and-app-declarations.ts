@@ -7,6 +7,7 @@ export const OUTPUT_AND_APP_DECLARATIONS = {
 	documents: `
 /** Typed document operations on the same canonical outputs used by Doc apps. */
 interface Documents {
+  /** Uploaded files include their text in fileText. For a longer file, continue with outputs.readFileText. */
   read(input: { outputId: string }): Promise<DocumentDetail>;
   /** Replaces content. Applied at once in Auto (the person can undo it); in the asking modes it is staged and returns the staged document with a "staged" note. */
   replace(input: { outputId: string; expectedRevision: number; content: DocumentContent }): Promise<DocumentDetail>;
@@ -28,7 +29,7 @@ interface Outputs {
   duplicate(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
   /** Every output, newest first. Read-only. */
   list(options?: { kind?: OutputKind; status?: "active" | "archived" }): Promise<OutputSummary[]>;
-  /** One output with its current body. Read-only. */
+  /** One output with its current body. Uploaded files include their text in fileText. For a longer file, continue with readFileText. Read-only. */
   get(outputId: string): Promise<OutputDetail | null>;
   /**
    * View an active PNG, JPEG or WebP Output by ID, even if it is not attached.
@@ -59,8 +60,7 @@ interface Outputs {
    * { startLine: endLine, startChar: nextStartChar } until nextStartChar is absent. startChar counts from 1 within startLine.
    */
   readFileText(input: { outputId: string; startLine?: number; lineCount?: number; startChar?: number }): Promise<
-    | { readable: true; outputId: string; title: string; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string }
-    | { readable: false; outputId: string; title: string; reason: string }>;
+    UploadedFileText & { outputId: string; title: string }>;
   /**
    * Find the lines of an uploaded file that contain some text, ignoring case, so you can read just that part. Read-only.
    * At most 100 matching lines a call, each shown as up to 240 characters around the match; when nextStartLine is set, search again from it.

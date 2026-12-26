@@ -27,13 +27,16 @@ type DocumentBlock = { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
   | { type: "code"; language?: string; text: string };
 /** Preserve richText/file fields when replacing a body; edit() rebuilds rich text from semantic blocks. */
 interface DocumentContent { kind:"document"; blocks:DocumentBlock[]; richText?:{type:"doc";content:unknown[]}; file?:{workspaceId:string;resourceId:string} }
-interface DocumentDetail extends OutputSummary {content:DocumentContent}
+interface DocumentDetail extends OutputSummary {content:DocumentContent; fileText?: UploadedFileText}
 type SheetCell = string | number | boolean | null;
 type OutputContent =
   | DocumentContent
   | { kind: "sheet"; columns: string[]; rows: SheetCell[][] }
   | { kind: "presentation"; slides: Array<{ title: string; bullets?: string[]; notes?: string }> };
-interface OutputDetail extends OutputSummary { content: OutputContent | null }
+type UploadedFileText =
+  | { readable: true; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string }
+  | { readable: false; reason: string };
+interface OutputDetail extends OutputSummary { content: OutputContent | null; fileText?: UploadedFileText }
 `.trim();
 
 export const BINDING_DECLARATIONS: Record<BindingName, string> = {
