@@ -1,7 +1,7 @@
 import { Badge } from "@/components/kumo/badge";
 import { Text } from "@/components/kumo/text";
 import type { AppDraft } from "@/lib/app-runtime-drafts";
-import { relativeTime } from "@/lib/time";
+import { normalizeD1Timestamp, relativeTime } from "@/lib/time";
 
 /** Where a suggested change came from, as a person would say it. */
 const DRAFT_ORIGIN: Record<AppDraft["proposal"]["sourceKind"], string> = {
@@ -25,7 +25,7 @@ export function AppDraftStatus({
 	needsCombine: boolean;
 }) {
 	const approved = proposal.status === "accepted";
-	const made = relativeTime(proposal.updatedAt);
+	const made = relativeTime(normalizeD1Timestamp(proposal.updatedAt));
 	return (
 		<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 			<Text as="h3" role="body" weight="semibold" className="m-0">

@@ -244,28 +244,31 @@ export function OpenChangedFile({
 /**
  * Opens the app an approved change created. Inside a workspace it opens in
  * the workspace's own pane; elsewhere it goes to the app in its workspace.
- * With a change waiting it opens the app with that change, not the live app.
+ * With a change waiting it reads that change and opens the app with it, not the
+ * live app.
  */
 export function OpenCreatedApp({
 	workspaceId,
 	appId,
 	name,
-	waitingChange = false,
+	readWaitingChange,
 }: {
 	workspaceId: string;
 	appId: string;
 	name: string;
-	waitingChange?: boolean;
+	readWaitingChange?: () => Promise<unknown>;
 }) {
 	const { openEditor } = useContext(ChatOutputLinkContext);
 	return (
 		<Button
 			aria-label={`Open preview for ${name}`}
-			onClick={() => {
-				if (openEditor) openEditor(appId, waitingChange ? "edit" : undefined);
+			onClick={async () => {
+				await readWaitingChange?.();
+				if (openEditor)
+					openEditor(appId, readWaitingChange ? "edit" : undefined);
 				else
 					window.location.assign(
-						`/workspace/${encodeURIComponent(workspaceId)}?workpiece=gadget:${encodeURIComponent(appId)}&pane=workpiece${waitingChange ? "&view=edit" : ""}`,
+						`/workspace/${encodeURIComponent(workspaceId)}?workpiece=gadget:${encodeURIComponent(appId)}&pane=workpiece${readWaitingChange ? "&view=edit" : ""}`,
 					);
 			}}
 			size="sm"

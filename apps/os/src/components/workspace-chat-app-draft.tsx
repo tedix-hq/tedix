@@ -103,6 +103,15 @@ export function WorkspaceChatAppDraft({
 			]);
 		},
 	});
+	// The app's pane may have read its waiting changes before this one arrived.
+	const readWaitingChange = () =>
+		cache.invalidateQueries({
+			queryKey: osQuery.osWorkspaces.collaboration.list.key({
+				type: "query",
+				input: { workspaceId, documentId: draft.appId },
+			}),
+			refetchType: "all",
+		});
 	const discardError = decide.variables === "discard" ? decide.error : null;
 	const cardError = decide.variables === "discard" ? null : decide.error;
 	return (
@@ -135,7 +144,7 @@ export function WorkspaceChatAppDraft({
 						workspaceId={workspaceId}
 						appId={draft.appId}
 						name={draft.name}
-						waitingChange={pending}
+						readWaitingChange={pending ? readWaitingChange : undefined}
 					/>
 					{pending && (
 						<Button

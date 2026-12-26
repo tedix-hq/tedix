@@ -1,5 +1,6 @@
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { WorkspaceAppRunsInfo } from "@/components/workspace-app-runs-info";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { gadgetExecutionToolResult } from "@/components/canvas-gadget-execution-result";
 import { CanvasGadgetExecutions } from "@/components/canvas-gadget-executions";
@@ -109,6 +110,7 @@ export function CanvasDocPanel({
 		setCodeShown,
 		isRuntimeApp,
 		appDrafts,
+		codeHidden,
 		effectiveGadgetView,
 		showRuntimePreview,
 		openingFile,
@@ -131,6 +133,17 @@ export function CanvasDocPanel({
 		builtinAppView,
 		flushView,
 	} = d;
+	// Published or discarded elsewhere, as from the chat's card: the review is
+	// over, so the app comes back and not the code the review kept folded away.
+	const reviewing = useRef(false);
+	useEffect(() => {
+		const decided =
+			reviewing.current &&
+			gadgetViewOverride === "source" &&
+			appDrafts.length === 0;
+		reviewing.current = codeHidden;
+		if (decided) onAppDraftMerged?.();
+	}, [codeHidden, gadgetViewOverride, appDrafts.length, onAppDraftMerged]);
 	const gadgetActionsInSlot = !focusMode && actionsSlot ? actionsSlot : null;
 	const documentStatusActions = (
 		<CanvasDocStatusActions
