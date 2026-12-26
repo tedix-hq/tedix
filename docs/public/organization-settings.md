@@ -174,6 +174,7 @@ right away.
 | Invite people, change roles, remove members                       | Yes   | Yes   |
 | Change or remove an owner                                         | No    | No    |
 | **Fetch approvals**                                               | Yes   | Yes   |
+| **Agent request approvals**                                       | Yes   | No    |
 | **Delegated approvals**, **Work proposals**, **Project sections** | Yes   | No    |
 | **Danger**: retire the organization                               | Yes   | No    |
 

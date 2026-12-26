@@ -21,7 +21,10 @@ import {
 	resolveInstallationEntitlementGrants,
 } from "../../lib/billing-settlement-mode";
 import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
-import { withAuthorization } from "../orpc-authorization";
+import {
+	isPersonWithCurrentRole,
+	withAuthorization,
+} from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { descopeTenantRolesForMemberRole } from "./organizations-descope-membership";
 import { authedOrganizationsOs, mapOrgToContract } from "./organizations-base";
@@ -113,8 +116,8 @@ async function createOrganizationResources(
 			"Enable exact fetch approvals in organization settings after creation so the decision is audited",
 		);
 	if (
-		input.metadata?.agentRequestApprovals &&
-		(context.authType !== "user" || context.externalAgentPrincipalId)
+		input.metadata?.agentRequestApprovals !== undefined &&
+		!isPersonWithCurrentRole(context)
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,

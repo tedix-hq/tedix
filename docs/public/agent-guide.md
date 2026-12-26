@@ -1756,10 +1756,11 @@ when it stops, the schedule and the runners keep running.
 
 ## Request an agent or connection
 
-When an installation has released the agent-request path, its organization
-owner can enable `metadata.agentRequestApprovals: { approver: "org_admin" }`
-through `organizations.update`. Omission or `null` keeps it disabled. This
-setting records the owner's choice of approver; an agent cannot enable it.
+When your installation supports agent requests, open **Organization** in
+Tedix OS and go to **Agent request approvals**. The organization owner can
+turn **Allow agent request approvals** on or off. With it on, an agent can
+submit a request for an independent owner or admin to approve. Only the
+owner can change the switch directly in Tedix OS.
 
 Use the existing Work approval tools. Discover the proposal tool and its
 current schema before calling it. Bind the request to an open Work Item and

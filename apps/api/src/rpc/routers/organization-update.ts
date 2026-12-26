@@ -126,9 +126,7 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 		}
 		if (
 			updates.metadata?.agentRequestApprovals !== undefined &&
-			(context.authType !== "user" ||
-				context.userRole !== "owner" ||
-				context.externalAgentPrincipalId)
+			(context.userRole !== "owner" || !isPersonWithCurrentRole(context))
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,

@@ -47,6 +47,27 @@ describe("organizations authorization-plane composition", () => {
 		await expect(
 			machine.create({ name: "Example", metadata }),
 		).rejects.toMatchObject(forbidden);
+
+		const ownerAgent = clientFor({
+			...userContext({ userRole: "owner" }),
+			ownerHostSessionId: "owner-agent-session",
+		});
+		const ownerDecisionRequired = {
+			...forbidden,
+			message: expect.stringContaining("human organization owner's decision"),
+		};
+		await expect(
+			ownerAgent.create({ name: "Example", metadata }),
+		).rejects.toMatchObject(ownerDecisionRequired);
+		await expect(
+			ownerAgent.update({ ...organization, metadata }),
+		).rejects.toMatchObject(ownerDecisionRequired);
+		await expect(
+			ownerAgent.update({
+				...organization,
+				metadata: { agentRequestApprovals: null },
+			}),
+		).rejects.toMatchObject(ownerDecisionRequired);
 	});
 
 	it("reserves workstation GitHub App authority to the platform", async () => {

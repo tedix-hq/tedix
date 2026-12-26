@@ -119,6 +119,11 @@ const FetchApprovalSettingsApp = lazy(() =>
 		default: m.FetchApprovalSettingsApp,
 	})),
 );
+const AgentRequestApprovalSettingsApp = lazy(() =>
+	import("./agent-request-approval-settings-app").then((m) => ({
+		default: m.AgentRequestApprovalSettingsApp,
+	})),
+);
 const DelegatedApprovalSettingsApp = lazy(() =>
 	import("./delegated-approval-settings-app").then((m) => ({
 		default: m.DelegatedApprovalSettingsApp,
@@ -451,6 +456,16 @@ function InstalledApp({
 	)
 		return (
 			<FetchApprovalSettingsApp
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
+		);
+	if (
+		entry === "tedix:app/agent-request-approval-settings" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<AgentRequestApprovalSettingsApp
 				key={manifest.config.organizationId}
 				organizationId={manifest.config.organizationId}
 			/>
