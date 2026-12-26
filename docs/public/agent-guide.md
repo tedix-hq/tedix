@@ -352,6 +352,9 @@ Set `limit: 1` for one supporting record; the totals still cover the full range.
 Pass `eventTypes` to count only selected events and use `insightTotals` for
 event types that have no Desktop card. An item can appear several times.
 Scope the report with `projectId`, `objectiveId` or `insights.actorId`.
+`insights.actorId` also takes the name of a tedi, a member or an outside agent.
+If several match, the call lists them so you can ask which one is meant. If
+nobody matches, it says so instead of returning zeros.
 Each reader sees the records their account can access.
 
 Discover the callable in the same Connect session you will use to call it.

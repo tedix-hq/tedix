@@ -201,17 +201,22 @@ export const listActivityProcedure = authOs.listActivity.handler(
 		let input = request;
 		if (request.insights?.actorId) {
 			const actor = request.insights.actorId;
-			const [match, other] = await findInsightActorMatches(
+			const matches = await findInsightActorMatches(
 				context.db,
 				orgId,
 				actor,
 				context.tediId,
 				context.authType === "user" ? context.userId : undefined,
 			);
+			const [match, other] = matches;
 			if (other && match?.id !== actor)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"More than one actor matches. Use the actor's ID.",
+					`More than one match, so nothing was counted. Ask the person which one they mean, by name, then use that ID: ${matches
+						.map(
+							({ id, name, kind }) => `${name.slice(0, 40)} (${kind}, ${id})`,
+						)
+						.join("; ")}.`,
 				);
 			if (
 				!match &&
@@ -225,7 +230,7 @@ export const listActivityProcedure = authOs.listActivity.handler(
 			)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"No matching actor found. Check the name or use the actor's ID.",
+					"No tedi, member or outside agent has this name, so nothing was counted. Say that the name was not found; do not report zeros.",
 				);
 			input = {
 				...request,

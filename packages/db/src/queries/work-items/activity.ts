@@ -144,7 +144,13 @@ export interface ListWorkActivityParams {
 const ACTIVITY_DEFAULT_LIMIT = 100;
 const ACTIVITY_MAX_LIMIT = 300;
 
-/** Resolve display text to the same principal IDs that Work writes to events. */
+/** How many matches a "which one?" question names. */
+const INSIGHT_ACTOR_MATCH_LIMIT = 5;
+
+/**
+ * Resolve display text to the same principal IDs that Work writes to events.
+ * An exact ID sorts first. More than one row means the name is ambiguous.
+ */
 export function findInsightActorMatches(
 	db: DbQueryClient,
 	orgId: string,
@@ -170,9 +176,17 @@ export function findInsightActorMatches(
 				),
 			),
 		);
-	const memberName = sql`coalesce(nullif(trim(${members.name}), ''), ${users.name})`;
+	// Sign-in fills a missing name with the part of the address before the @.
+	// That is not a name: cto@ must not answer for the CTO tedi.
+	const realName = (name: SQLWrapper) =>
+		sql`nullif(nullif(trim(${name}), ''), split_part(${members.email}, '@', 1))`;
+	const memberName = sql`coalesce(${realName(members.name)}, ${realName(users.name)})`;
 	const people = db
-		.select({ id: sql<string>`${members.userId}`.as("id") })
+		.select({
+			id: sql<string>`${members.userId}`.as("id"),
+			name: sql<string>`coalesce(${memberName}, 'Unnamed member')`.as("name"),
+			kind: sql<string>`'person'`.as("kind"),
+		})
 		.from(members)
 		.leftJoin(users, eq(users.id, members.userId))
 		.where(
@@ -185,12 +199,16 @@ export function findInsightActorMatches(
 					memberName,
 					sql`split_part(${memberName}, ' ', 1)`,
 					members.email,
-					sql`split_part(${members.email}, '@', 1)`,
 				),
 			),
 		);
+	const tediName = sql`coalesce(${tedis.displayName}, ${tedis.name})`;
 	const workers = db
-		.select({ id: tedis.id })
+		.select({
+			id: tedis.id,
+			name: sql<string>`${tediName}`.as("name"),
+			kind: sql<string>`'tedi'`.as("kind"),
+		})
 		.from(tedis)
 		.where(
 			and(
@@ -206,11 +224,18 @@ export function findInsightActorMatches(
 					tedis.slug,
 					tedis.name,
 					tedis.displayName,
+					sql`'@' || ${tedis.slug}`,
+					sql`${tedis.slug} || ' tedi'`,
+					sql`${tediName} || ' tedi'`,
 				),
 			),
 		);
 	const external = db
-		.select({ id: agents.id })
+		.select({
+			id: agents.id,
+			name: sql<string>`${agents.displayName}`.as("name"),
+			kind: sql<string>`'outside agent'`.as("kind"),
+		})
 		.from(agents)
 		.where(
 			and(
@@ -225,10 +250,10 @@ export function findInsightActorMatches(
 		);
 	const matches = people.union(workers).union(external).as("actors");
 	return db
-		.select({ id: matches.id })
+		.select({ id: matches.id, name: matches.name, kind: matches.kind })
 		.from(matches)
-		.orderBy(desc(sql`${matches.id} = ${actor}`))
-		.limit(2);
+		.orderBy(desc(sql`${matches.id} = ${actor}`), matches.name, matches.id)
+		.limit(INSIGHT_ACTOR_MATCH_LIMIT);
 }
 
 function activityScope(db: DbQueryClient, params: ListWorkActivityParams) {

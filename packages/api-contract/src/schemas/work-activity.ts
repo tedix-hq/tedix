@@ -141,7 +141,7 @@ const InsightRangeSchema = z
 			.max(300)
 			.optional()
 			.describe(
-				"Actor ID, unique organization member name, tedi name or slug, or external agent name or key. If the actor cannot be identified, clarify the actor rather than reporting zeros.",
+				"Who the report is about: an actor ID, a tedi's name or slug, a member's name or full email address, or an external agent's name or key. Pass the name the person used; insightReportUrl then carries the resolved ID. A name that matches several is refused with the names and IDs: ask one short question with those names. A name that matches nobody is refused: say so and never report zeros.",
 			),
 	})
 	.refine(({ from, until }) => {

@@ -1289,10 +1289,19 @@ describe("Work Item router collaboration ledgers", () => {
 			userId: "member-id",
 			userRole: "member",
 		};
+		// Sign-in names a person without a name after their address.
+		await exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,role,status)
+			VALUES ('m4','${ORG_ID}','nova-person','nova-sub','nova@test','nova','admin','active')`);
 		const reply = await ask(token, {
 			insights: { ...input.insights, actorId: "Nova Lead" },
 		});
 		expect(reply).toEqual(await clientFor(member).listActivity(input));
+		for (const name of ["nova", "NOVA", "@nova", "Nova tedi"])
+			expect(
+				await ask(token, {
+					insights: { ...input.insights, actorId: name },
+				}),
+			).toEqual(reply);
 		expect(reply.events.map(({ id }) => id)).toEqual(["open-event"]);
 		expect(reply.insightReportUrl).toContain("actor=%22tedi-nova%22");
 
@@ -1313,9 +1322,17 @@ describe("Work Item router collaboration ledgers", () => {
 		await exec(
 			`UPDATE organization_members SET name='River Jones' WHERE id='m1'`,
 		);
-		for (const name of ["River", "no such actor"]) {
+		for (const [name, message] of [
+			[
+				"River",
+				/River Jones \(person, .+\); River Smith \(person, member-id\)/,
+			],
+			["former", /name was not found/],
+			["no such actor", /name was not found/],
+		] as const) {
 			await expect(ask(token, actorReport(name))).rejects.toMatchObject({
 				code: "BAD_REQUEST",
+				message: expect.stringMatching(message),
 			});
 		}
 

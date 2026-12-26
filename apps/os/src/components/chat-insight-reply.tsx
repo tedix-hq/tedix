@@ -82,8 +82,17 @@ function InsightPreview({ report }: { report: Report }) {
 	});
 	const confirmed =
 		query.data?.insightReportUrl && datedReport(query.data.insightReportUrl);
+	// A link may name the actor; the report comes back with the resolved ID.
+	const requested =
+		confirmed && search.actor && confirmed.search.actor
+			? workHref({
+					...search,
+					metric: undefined,
+					actor: confirmed.search.actor,
+				})
+			: report.scope;
 	const cards =
-		!query.isError && confirmed && confirmed.scope === report.scope
+		!query.isError && confirmed && confirmed.scope === requested
 			? query.data?.insightCards
 			: undefined;
 	const max = Math.max(1, ...(cards ?? []).map((card) => card.count));

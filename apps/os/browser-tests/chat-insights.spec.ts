@@ -15,6 +15,7 @@ try {
 	const chat = `${server.origin}/chat?conversation=ws:${WORKSPACE_REVENUE}:${conversationId}`;
 	let reply = `[Read report](${report.slice(server.origin.length)})`;
 	let available = true;
+	let named = false;
 	let reads = 0;
 	await page.route("**/api/rpc/workItems/listActivity", (route) => {
 		const input = route.request().postDataJSON().json;
@@ -24,7 +25,7 @@ try {
 			assert.deepEqual(input.insights, {
 				from: "2026-01-01T00:00:00.000Z",
 				until: "2026-01-03T00:00:00.000Z",
-				actorId: "123",
+				actorId: named ? "cto" : "123",
 			});
 		}
 		return route.fulfill({
@@ -135,6 +136,12 @@ try {
 	await page.keyboard.press("Enter");
 	await page.waitForURL(report);
 	await page.getByText("7 tasks closed.", { exact: true }).waitFor();
+	reply = `[Read report](${report.slice(server.origin.length).replace("%22123%22", "cto")})`;
+	named = true;
+	await page.goto(chat);
+	await chart.getByRole("listitem").getByText("7").waitFor();
+	named = false;
+	reply = `[Read report](${report.slice(server.origin.length)})`;
 	available = false;
 	await page.goto(chat);
 	await chart.getByText("Insights unavailable.").waitFor();
