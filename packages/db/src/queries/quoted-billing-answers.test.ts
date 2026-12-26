@@ -25,18 +25,24 @@ async function fixture() {
 }
 
 it("stores a task without the answer it quotes, and an editor sending it back loses nothing", async () => {
-	const { db, originals } = await fixture();
+	const { db, engine, originals } = await fixture();
 	await createWorkItem(db, {
 		id: "w",
 		orgId: "org",
 		title: "Item",
 		description: TASK,
+		acceptanceContract: { version: 1, doneLooksLike: "It is fixed." },
 		createdAt: NOW.toISOString(),
 	} as Parameters<typeof createWorkItem>[1]);
 	const shown = (await getWorkItemById(db, "w"))!.description!;
 	expect(shown).toContain("Fix it.");
 	expect(shown).not.toContain("4177");
 	expect(await originals()).toEqual([["w", TASK]]);
+	// Readiness and settlement read keys of the contract in SQL.
+	const { rows } = await engine.query(
+		"SELECT acceptance_contract->>'doneLooksLike' AS done FROM work_items",
+	);
+	expect(rows).toEqual([{ done: "It is fixed." }]);
 
 	await updateWorkItemSpecification(db, {
 		orgId: "org",
