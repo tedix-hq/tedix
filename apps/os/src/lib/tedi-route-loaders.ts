@@ -62,13 +62,12 @@ export async function prefetchTeamRoute(
 ) {
 	const reads: Promise<unknown>[] = [];
 	if (deps.tab === "tedis") {
-		reads.push(
-			queryClient.ensureQueryData(
-				tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
-					offset: (deps.page - 1) * TEDI_ROSTER_LIMIT,
-					...tediRosterSortInput(deps),
-				}),
-			),
+		// Let Team render its tabs and loading state while the roster loads.
+		void queryClient.prefetchQuery(
+			tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
+				offset: (deps.page - 1) * TEDI_ROSTER_LIMIT,
+				...tediRosterSortInput(deps),
+			}),
 		);
 	}
 	if (deps.tab === "members") {

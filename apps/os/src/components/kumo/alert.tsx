@@ -151,8 +151,7 @@ function AlertDescription({ className, ...props }: ComponentProps<"div">) {
 }
 
 const LOAD_ERROR_HELP: Record<string, string> = {
-	SERVICE_UNAVAILABLE:
-		"This is taking longer than usual. Try again in a moment.",
+	SERVICE_UNAVAILABLE: "Try again in a moment.",
 	TIMEOUT: "This is taking longer than usual. Try again in a moment.",
 	GATEWAY_TIMEOUT: "This is taking longer than usual. Try again in a moment.",
 	TOO_MANY_REQUESTS:
@@ -160,8 +159,7 @@ const LOAD_ERROR_HELP: Record<string, string> = {
 	INTERNAL_SERVER_ERROR:
 		"Something went wrong while loading. Try again in a moment.",
 	UNAUTHORIZED: "Your session may have ended. Sign in again to continue.",
-	FORBIDDEN:
-		"You don't have access to this. Ask an organization admin for help.",
+	FORBIDDEN: "Ask an organization admin for access, then check again.",
 	NOT_FOUND: "This may have been removed, or the link may have changed.",
 };
 
@@ -185,7 +183,7 @@ function LoadError({
 	details,
 	traceId,
 	onRetry,
-	retryLabel = "Retry",
+	retryLabel,
 	retrying = false,
 	retryDisabled = false,
 	className,
@@ -214,7 +212,10 @@ function LoadError({
 						disabled={retrying || retryDisabled}
 						aria-busy={retrying}
 					>
-						{retrying ? "Trying again…" : retryLabel}
+						{retrying
+							? "Trying again…"
+							: (retryLabel ??
+								(code === "FORBIDDEN" ? "Check access" : "Retry"))}
 					</Button>
 				)
 			}

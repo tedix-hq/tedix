@@ -177,6 +177,7 @@ export function AppsPage({
 								? { ...apps, refetch: apps.fetchNextPage }
 								: apps
 						}
+						loadingLabel="Loading installed apps…"
 						label={apps.isFetchNextPageError ? "some apps" : "apps"}
 						isEmpty={!apps.hasNextPage && filteredRows.length === 0}
 						empty={

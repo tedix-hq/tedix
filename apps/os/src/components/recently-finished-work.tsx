@@ -50,6 +50,8 @@ export function RecentlyFinishedWork({
 					<LoadError
 						className="m-3 w-auto"
 						title="Finished work could not be loaded"
+						error={completed.error}
+						retrying={completed.isFetching}
 						onRetry={completed.refetch}
 					/>
 				) : completed.isPending ? (
@@ -58,6 +60,9 @@ export function RecentlyFinishedWork({
 						aria-label="Loading finished work"
 						className="px-4 py-3"
 					>
+						<Text as="p" tone="secondary" role="caption">
+							Loading finished work…
+						</Text>
 						<ListSkeleton rows={2} rowClassName="h-8" />
 					</div>
 				) : completed.data.data.length === 0 ? (

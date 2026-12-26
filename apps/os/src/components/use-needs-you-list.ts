@@ -312,6 +312,10 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			!queue.queuePending &&
 			(!inGroupOrProject || !scope.isPending) &&
 			(!mayDecideProposed || !proposalsQuery.isPending),
+		error:
+			queue.queueError ??
+			(inGroupOrProject ? scope.error : null) ??
+			(mayDecideProposed ? proposalsQuery.error : null),
 		failed:
 			(!pending && !config.success) ||
 			queue.queueFailed ||

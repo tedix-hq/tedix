@@ -1,3 +1,5 @@
+import { Text } from "@/components/kumo/text";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import type { ReactNode } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Empty } from "@/components/kumo/empty";
@@ -70,6 +72,7 @@ export function ListState({
 	isEmpty,
 	empty,
 	errorHelp,
+	loadingLabel,
 	rows = 3,
 	rowClassName,
 	children,
@@ -79,6 +82,7 @@ export function ListState({
 	isEmpty: boolean;
 	empty: ReactNode;
 	errorHelp?: string;
+	loadingLabel?: string;
 	rows?: number;
 	rowClassName?: string;
 	children?: ReactNode | (() => ReactNode);
@@ -91,11 +95,19 @@ export function ListState({
 				aria-label={`Loading ${label}`}
 				data-list-state="loading"
 			>
+				{loadingLabel && (
+					<Text as="p" tone="secondary">
+						{loadingLabel}
+					</Text>
+				)}
 				<ListSkeleton rows={rows} rowClassName={rowClassName} />
 			</div>
 		);
 	}
-	const loaded = query.data !== undefined;
+	// A denied refresh must not keep showing rows the person can no longer read.
+	const loaded =
+		query.data !== undefined &&
+		!(query.isError && orpcErrorCode(query.error) === "FORBIDDEN");
 	const failure = query.isError ? (
 		<LoadError
 			data-list-state="error"

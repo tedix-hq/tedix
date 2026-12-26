@@ -127,13 +127,14 @@ function useRecentItems() {
 		items,
 		pending: items.length === 0 && sources.some((query) => query.isPending),
 		failed: failed.length > 0,
+		error: failed[0]?.error,
 		retrying: failed.some((query) => query.isFetching),
 		retry: () => Promise.all(failed.map((query) => query.refetch())),
 	};
 }
 
 function RecentCard() {
-	const { items, pending, failed, retrying, retry } = useRecentItems();
+	const { items, pending, failed, error, retrying, retry } = useRecentItems();
 	return (
 		<LayerCard>
 			<LayerCardSecondary className="flex min-w-0 items-center justify-between gap-2">
@@ -149,6 +150,7 @@ function RecentCard() {
 					<LoadError
 						className="m-3 w-auto"
 						title="Couldn't load all recent activity"
+						error={error}
 						onRetry={retry}
 						retrying={retrying}
 					/>

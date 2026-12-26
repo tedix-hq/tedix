@@ -177,6 +177,7 @@ export function TediRosterPanel({
 				<ListState
 					query={tedis}
 					label="tedis"
+					loadingLabel="Loading your team…"
 					rows={4}
 					isEmpty={total === 0}
 					empty={

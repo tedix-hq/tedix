@@ -1,3 +1,4 @@
+import { LoadError } from "@/components/kumo/alert";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
@@ -172,8 +173,7 @@ export function WorkRightNow({
 	].filter(Boolean);
 
 	const notes: ReactNode[] = [];
-	if (failed) notes.push("Running and stuck tasks could not be read.");
-	else if (rows && (query.isError || running.error))
+	if (rows && (query.isError || running.error))
 		notes.push("Tasks could not be refreshed. These counts may be old.");
 	if (rows && truncated)
 		notes.push("Only the newest tasks are counted, so there may be more.");
@@ -214,17 +214,37 @@ export function WorkRightNow({
 						}
 					/>
 				</div>
-				<Button
-					variant="ghost"
-					size="icon"
-					aria-label="Refresh counts"
-					title="Refresh counts"
-					loading={refreshing}
-					onClick={() => void refresh()}
-				>
-					<ArrowClockwise aria-hidden />
-				</Button>
+				{!failed && (
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label="Refresh counts"
+						title="Refresh counts"
+						loading={refreshing}
+						onClick={() => void refresh()}
+					>
+						<ArrowClockwise aria-hidden />
+					</Button>
+				)}
 			</div>
+			{failed ? (
+				<LoadError
+					title="Task counts could not be loaded"
+					error={query.error ?? viewer.error ?? running.error}
+					onRetry={refresh}
+					retrying={refreshing}
+				/>
+			) : !rows ? (
+				<Text
+					as="p"
+					tone="secondary"
+					role="caption"
+					className="px-2"
+					aria-live="polite"
+				>
+					Checking task progress…
+				</Text>
+			) : null}
 			<div className="grid min-w-0 grid-cols-3 gap-1">
 				<CountLink
 					label="Running"

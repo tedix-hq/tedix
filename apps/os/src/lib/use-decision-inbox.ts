@@ -246,6 +246,13 @@ export function useDecisionInbox(
 		count: requests.length + work.length + runtime.length + factories.count,
 		queuePending,
 		queueFailed,
+		queueError:
+			inbox.error ??
+			(earlierFailed ? earlier.error : null) ??
+			approvalRequests?.error ??
+			workApprovals.error ??
+			(config?.projectId ? null : approvals.error) ??
+			learning.error,
 		pending: factories.pending || learning.isPending || queuePending,
 		failed: factories.failed || learning.isError || queueFailed,
 		more: Boolean(

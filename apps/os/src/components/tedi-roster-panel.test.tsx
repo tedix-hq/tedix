@@ -25,7 +25,9 @@ vi.mock("@/components/kumo/link-provider", () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function mountRoster(check: (host: HTMLElement) => Promise<void>) {
+async function mountRoster(
+	check: (host: HTMLElement, client: QueryClient) => Promise<void>,
+) {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -42,7 +44,7 @@ async function mountRoster(check: (host: HTMLElement) => Promise<void>) {
 				</QueryClientProvider>,
 			);
 		});
-		await check(host);
+		await check(host, client);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -147,5 +149,35 @@ it("keeps the search box when no tedi matches, and hides it when there are none"
 		expect(host.querySelector('a[href="/team/new"]')?.textContent).toBe(
 			"Add a tedi",
 		);
+	});
+});
+
+it("hides previously loaded agents after access is denied and can recheck access", async () => {
+	getEntitlement.mockResolvedValue({ entitlement: { active: true } });
+	listTedis.mockResolvedValue({
+		data: [
+			{
+				id: "agent-1",
+				name: "scout",
+				displayName: "Scout",
+				scope: "personal",
+				status: "active",
+			},
+		],
+		pagination: { total: 1 },
+	});
+	await mountRoster(async (host, client) => {
+		await vi.waitFor(() => expect(host.textContent).toContain("Scout"));
+		listTedis.mockRejectedValueOnce({ code: "FORBIDDEN", message: "Denied" });
+		await act(async () => {
+			await client.invalidateQueries();
+		});
+		await vi.waitFor(() => expect(host.textContent).not.toContain("Scout"));
+		const check = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Check access",
+		);
+		expect(check).toBeDefined();
+		await act(async () => check!.click());
+		await vi.waitFor(() => expect(host.textContent).toContain("Scout"));
 	});
 });

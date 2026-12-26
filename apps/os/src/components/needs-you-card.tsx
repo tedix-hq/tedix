@@ -74,10 +74,22 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
+				{pending && !failed && (
+					<Text
+						as="p"
+						role="caption"
+						tone="secondary"
+						className="px-4 py-2"
+						aria-live="polite"
+					>
+						Checking for requests…
+					</Text>
+				)}
 				{failed && (
 					<LoadError
 						className="m-3 w-auto"
 						title="Some requests could not be loaded"
+						error={chatApprovals.error ?? list.error}
 						onRetry={() => Promise.all([list.retry(), chatApprovals.refetch()])}
 					/>
 				)}
