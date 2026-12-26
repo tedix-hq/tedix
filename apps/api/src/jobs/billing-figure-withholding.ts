@@ -14,6 +14,7 @@ import { createContext } from "../rpc/context";
 import { runCensus } from "../services/billing-answer-census";
 import {
 	CENSUS_CHECKPOINT,
+	type CensusState,
 	firstCensusState,
 	hasCleaned,
 	parseCensusState,
@@ -68,19 +69,22 @@ async function countSavedAnswers(
 	let state = saved
 		? parseCensusState(saved)
 		: firstCensusState(new Date(), cleaned);
+	const save = (next: CensusState) =>
+		putPlatformCronCheckpoint(db, CENSUS_CHECKPOINT, JSON.stringify(next));
+	// The check found something: rows change again under, or after, this count.
+	if (!cleaned && state.closing) {
+		state.closing = false;
+		await save(state);
+	}
 	if (state.finishedAt) {
 		if (!cleaned || (state.closing && !hasCleaned(state))) return;
 		state = firstCensusState(new Date(), true);
 	}
-	// The check found something, so rows change again under this count.
-	if (!cleaned) state.closing = false;
 	const context = createContext(
 		new Request("https://api.internal/billing-answer-census"),
 		env,
 	);
-	await runCensus(context, state, deadline, (next) =>
-		putPlatformCronCheckpoint(db, CENSUS_CHECKPOINT, JSON.stringify(next)),
-	);
+	await runCensus(context, state, deadline, save);
 }
 
 /**
