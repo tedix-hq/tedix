@@ -87,7 +87,7 @@ export function SitesPage() {
 						</AlertDescription>
 					</Alert>
 				) : null}
-				<SiteHealthAlerts />
+				{sites.data ? <SiteHealthAlerts /> : null}
 				{sites.isError ? (
 					<LoadError
 						title="Sites are unavailable"
