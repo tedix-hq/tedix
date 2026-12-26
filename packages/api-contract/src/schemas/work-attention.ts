@@ -55,6 +55,7 @@ export const AttentionCardSchema = z.strictObject({
 	]),
 });
 export const AttentionInputSchema = z.strictObject({
+	view: z.enum(["activity", "filing-count"]).optional(),
 	workspaceId: z.string().optional(),
 	utcOffsetMinutes: z.number().int().min(-840).max(840).default(0),
 });

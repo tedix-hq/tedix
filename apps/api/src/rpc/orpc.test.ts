@@ -961,6 +961,24 @@ describe("logProcedureCall", () => {
 		expect(JSON.stringify(enteredSpans)).not.toContain("private result");
 	});
 
+	it("records full Attention successes separately from narrow reads", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		for (const view of [undefined, "activity", "filing-count"]) {
+			await logProcedureCall({
+				context,
+				path: ["workAgentSessions", "attention"],
+				input: { view, workspaceId: "private-workspace" },
+				next: async () => ({}),
+			});
+		}
+		expect(log.mock.calls.map(([, event]) => event)).toEqual(
+			["panel", "activity", "filing-count"].map((attentionView) =>
+				expect.objectContaining({ attentionView, status: "ok", sampleRate: 1 }),
+			),
+		);
+		expect(JSON.stringify(log.mock.calls)).not.toContain("private-workspace");
+	});
+
 	it("caps flattened validation issues and omits nested messages and values", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const privateValue = "private-validation-value";

@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { eq, sql } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore } from "./client";
+import { withQuerySignal } from "./query-signal";
 import { auditEvents, workDue } from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createIsolatedDatabase, testPostgresUrl } from "../test/test-postgres";
@@ -13,6 +14,25 @@ function openCore(connectionString = testPostgresUrl()) {
 		CORE_HYPERDRIVE: { connectionString },
 	});
 }
+
+it("stops an active Attention batch and lets the next read use the store", async () => {
+	const { db, close, stats } = await openCore();
+	const controller = new AbortController();
+	const aborted = new Error("Page closed");
+	try {
+		const pending = withQuerySignal(controller.signal, () =>
+			db.batch([db.run(sql`select pg_sleep(20)`), db.run(sql`select 2`)]),
+		);
+		const rejected = expect(pending).rejects.toBe(aborted);
+		await vi.waitFor(() => expect(stats?.queries).toBe(2));
+		controller.abort(aborted);
+		await rejected;
+		expect(await db.get(sql`select 3 as value`)).toEqual({ value: 3 });
+	} finally {
+		controller.abort(aborted);
+		await close();
+	}
+});
 
 it("logs Postgres failures once, with the original diagnostic and without values", async () => {
 	const { db, close } = await openCore();

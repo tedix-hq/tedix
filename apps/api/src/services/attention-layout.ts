@@ -16,6 +16,12 @@ export async function readAttentionLayout(
 		namespace: ATTENTION_LAYOUT_NAMESPACE,
 		key: organizationId,
 	});
+	return parseAttentionLayout(row);
+}
+
+export function parseAttentionLayout(
+	row: { value: unknown; revision: number } | null | undefined,
+) {
 	const parsed = AttentionLayoutSchema.safeParse(row?.value);
 	return {
 		layout: parsed.success ? parsed.data : DEFAULT_ATTENTION_LAYOUT,

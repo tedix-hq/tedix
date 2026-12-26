@@ -47,8 +47,11 @@ export function readContinuityScopeSlicePostgres(
 		recoveryOnly = false,
 		historyScopeKeys,
 		continuations,
-	}: ContinuitySliceParams & { continuations?: ContinuityScopeSlice[] },
-): Promise<ContinuityScopeSlice[]> {
+	}: Omit<ContinuitySliceParams, "workLimit"> & {
+		workLimit: number | null;
+		continuations?: ContinuityScopeSlice[];
+	},
+) {
 	const objectives = tediObjectives;
 	const work = workItems;
 	const attempts = workAttempts;
@@ -75,6 +78,18 @@ export function readContinuityScopeSlicePostgres(
 					? eq(column, only.slice(kind.length + 1))
 					: lt(column, ""),
 		);
+	// Only projects without a lead need their objective's tedi. Keep the
+	// project page ordered and bounded before looking up that fallback.
+	const objectiveLead = db
+		.select({ tediId: objectives.tediId })
+		.from(objectives)
+		.where(
+			and(
+				eq(objectives.id, projects.objectiveId),
+				eq(objectives.orgId, projects.orgId),
+				eq(objectives.status, "active"),
+			),
+		);
 	const projectPage = db.$with("project_page").as(
 		db
 			.select({
@@ -87,18 +102,10 @@ export function readContinuityScopeSlicePostgres(
 				createdAt: projects.createdAt,
 				owner: sql<
 					string | null
-				>`coalesce(${projects.leadTediId},${objectives.tediId})`.as("owner"),
+				>`coalesce(${projects.leadTediId},(${objectiveLead}))`.as("owner"),
 				objectiveId: projects.objectiveId,
 			})
 			.from(projects)
-			.leftJoin(
-				objectives,
-				and(
-					eq(objectives.id, projects.objectiveId),
-					eq(objectives.orgId, projects.orgId),
-					eq(objectives.status, "active"),
-				),
-			)
 			.where(
 				and(
 					eq(projects.status, "active"),
@@ -305,7 +312,7 @@ export function readContinuityScopeSlicePostgres(
 			)
 			.orderBy(asc(work.id))
 			.limit(1)
-			.offset(workLimit - 1);
+			.offset((workLimit ?? 1) - 1);
 	const page = db.$with("page").as(
 		db
 			.select({
@@ -319,11 +326,14 @@ export function readContinuityScopeSlicePostgres(
 				owner: scopePage.owner,
 				objectiveId: scopePage.objectiveId,
 				workAfter: scopePage.workAfter,
-				workEnd: sql<
-					string | null
-				>`CASE WHEN ${includeHistory(scopePage.key) ?? sql`true`} THEN
-					CASE ${scopePage.kind} WHEN 'project' THEN (${workEnd(work.projectId)}) ELSE (${workEnd(work.objectiveId)}) END
-				END`.as("workEnd"),
+				workEnd: (workLimit === null
+					? sql<string | null>`null::text`
+					: sql<
+							string | null
+						>`CASE WHEN ${includeHistory(scopePage.key) ?? sql`true`} THEN
+							CASE ${scopePage.kind} WHEN 'project' THEN (${workEnd(work.projectId)}) ELSE (${workEnd(work.objectiveId)}) END
+						END`
+				).as("workEnd"),
 			})
 			.from(scopePage),
 	);

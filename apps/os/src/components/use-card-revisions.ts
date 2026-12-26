@@ -15,7 +15,7 @@ import type { CardFeedbackAnchor } from "@tedix/api-contract/schemas/card-revisi
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { osApi } from "@/lib/api";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
-import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
+import { workAttentionQueryFilter } from "@/lib/query-options/work-operations";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	CARD_SECRET_MESSAGE,
@@ -213,7 +213,9 @@ export function useCardRevisions({
 			client.invalidateQueries({ queryKey: osQuery.workInteractions.key() }),
 			client.invalidateQueries({ queryKey: osQuery.attention.key() }),
 			client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
-			client.invalidateQueries(workAttentionQueryOptions()),
+			client.invalidateQueries(workAttentionQueryFilter(), {
+				cancelRefetch: false,
+			}),
 		]);
 	const prepareChanges = (): ClientInput<
 		typeof osApi.workInteractions.requestCardChanges

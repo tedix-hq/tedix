@@ -9,7 +9,15 @@ export async function getUserConfig(
 	db: DbQueryClient,
 	input: { userId: string; namespace: string; key: string },
 ): Promise<UserConfig | null> {
-	const rows = await db
+	const rows = await buildUserConfigStatement(db, input);
+	return rows[0] ?? null;
+}
+
+export function buildUserConfigStatement(
+	db: DbQueryClient,
+	input: { userId: string; namespace: string; key: string },
+) {
+	return db
 		.select()
 		.from(userConfigs)
 		.where(
@@ -20,8 +28,6 @@ export async function getUserConfig(
 			),
 		)
 		.limit(1);
-
-	return rows[0] ?? null;
 }
 
 /** Read a bounded set of keys in one namespace for one user in one statement. */

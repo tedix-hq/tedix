@@ -151,6 +151,13 @@ export async function listAgentSessionRequests(
 	db: DbQueryClient,
 	params: ListAgentSessionRequestsParams,
 ): Promise<AgentSessionRequestRow[]> {
+	return buildAgentSessionRequestsStatement(db, params);
+}
+
+export function buildAgentSessionRequestsStatement(
+	db: DbQueryClient,
+	params: ListAgentSessionRequestsParams,
+) {
 	return db
 		.select()
 		.from(agentSessionRequests)

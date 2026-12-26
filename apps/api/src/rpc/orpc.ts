@@ -252,6 +252,18 @@ export async function logProcedureCall(options: {
 	const route = path.join(".");
 	const measuresSessionAuth =
 		route === "externalAgentIdentity.resolveSessionAuth";
+	// Keep the full-panel latency sample distinct from cheaper projections.
+	const input = options.input;
+	const view =
+		input && typeof input === "object" && "view" in input
+			? input.view
+			: undefined;
+	const attentionView =
+		route === "workAgentSessions.attention"
+			? view === "activity" || view === "filing-count"
+				? view
+				: "panel"
+			: undefined;
 	const start = Date.now();
 	const before = context.dbMetrics ? { ...context.dbMetrics } : undefined;
 	const correlation = requestCorrelation(context.headers);
@@ -263,6 +275,7 @@ export async function logProcedureCall(options: {
 			durationMs: Date.now() - start,
 			...correlation,
 			...(measuresSessionAuth && { serverTiming: context.serverTiming }),
+			...(attentionView && { attentionView }),
 			...(current && before
 				? {
 						d1Queries: current.queries - before.queries,
@@ -275,6 +288,7 @@ export async function logProcedureCall(options: {
 	};
 	const sampled =
 		!isDev &&
+		!attentionView &&
 		(measuresSessionAuth || Boolean(context.dbMetrics)) &&
 		Math.random() < 0.01;
 	if (isDev) console.log(`[oRPC] ${route} - Started`);
@@ -297,7 +311,7 @@ export async function logProcedureCall(options: {
 				(current.d1Queries ?? 0) >= 25 ||
 				(current.d1KnownRowsRead ?? 0) >= 5_000 ||
 				current.durationMs >= 2_000;
-			if (sampled || (heavy && context.dbMetrics))
+			if (attentionView || sampled || (heavy && context.dbMetrics))
 				console.log("[oRPC] procedure", {
 					...current,
 					status: "ok",

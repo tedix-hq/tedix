@@ -2,9 +2,12 @@ import type { DbClient } from "@tedix/db/client";
 import { type ContinuityScope } from "@tedix/db/queries/work-items/stall-recovery";
 import {
 	listStallReceipts,
-	listContinuityHumanAsks,
+	readAttentionContinuityInputs,
 } from "@tedix/db/queries/work-items/stall-receipts";
-import { listContinuityScopes } from "@tedix/db/queries/work-items/continuity-history";
+import {
+	listAttentionContinuityScopes,
+	listContinuityScopes,
+} from "@tedix/db/queries/work-items/continuity-history";
 import { assessContinuityPage } from "../jobs/stall-recovery";
 
 /** How long a page read or an agent's attention read may reuse an inventory. */
@@ -30,26 +33,23 @@ async function continuityScopes(
 	reuseMs: number,
 	historyScopeKeys?: string[],
 ): Promise<ContinuityScope[]> {
-	if (reuseMs <= 0)
-		return listContinuityScopes(
-			db,
-			after,
-			orgId,
-			environment,
-			historyScopeKeys,
-		);
+	const read = () =>
+		historyScopeKeys
+			? listAttentionContinuityScopes(
+					db,
+					after,
+					orgId,
+					environment,
+					historyScopeKeys,
+				)
+			: listContinuityScopes(db, after, orgId, environment);
+	if (reuseMs <= 0) return read();
 	const key = JSON.stringify([orgId, environment, after, historyScopeKeys]);
 	const recent = recentInventories.get(key);
 	// Callers add to a scope while assessing it, so each gets its own copy.
 	if (recent && now >= recent.at && now - recent.at < reuseMs)
 		return structuredClone(recent.scopes);
-	const scopes = await listContinuityScopes(
-		db,
-		after,
-		orgId,
-		environment,
-		historyScopeKeys,
-	);
+	const scopes = await read();
 	if (recentInventories.size >= 500) recentInventories.clear();
 	recentInventories.set(key, { at: now, scopes: structuredClone(scopes) });
 	return scopes;
@@ -72,10 +72,13 @@ export async function readContinuity(
 	// Attention only shows stalls backed by accepted recoveries. It can count
 	// kept cadence promises using the scope's creation time and completed Work.
 	const [attentionReceipts, asks] = userId
-		? await Promise.all([
-				listStallReceipts(db, orgId, undefined, environment),
-				listContinuityHumanAsks(db, orgId, userId, now.toISOString()),
-			])
+		? await readAttentionContinuityInputs(
+				db,
+				orgId,
+				userId,
+				now.toISOString(),
+				environment,
+			)
 		: ([undefined, []] as const);
 	const scopes = await continuityScopes(
 		db,

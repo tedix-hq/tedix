@@ -104,7 +104,15 @@ export async function countUnfiledRequests(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner,
 ) {
-	const [row] = await db
+	const [row] = await buildUnfiledRequestCountStatement(db, owner);
+	return row?.total ?? 0;
+}
+
+export function buildUnfiledRequestCountStatement(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner,
+) {
+	return db
 		.select({ total: sql<number>`count(*)`.mapWith(Number) })
 		.from(agentSessionRequests)
 		.where(
@@ -115,5 +123,4 @@ export async function countUnfiledRequests(
 				sql`${agentSessionRequests.status} not in ('done', 'cancelled')`,
 			),
 		);
-	return row?.total ?? 0;
 }

@@ -6,7 +6,10 @@ import {
 	readStallRecoveryPage,
 	type StallRecoveryCursor,
 } from "./stall-recovery-checkpoints";
-import { listContinuityScopes } from "./continuity-history";
+import {
+	listAttentionContinuityScopes,
+	listContinuityScopes,
+} from "./continuity-history";
 
 async function postgres() {
 	const fixture = await createMigratedPostgres();
@@ -81,11 +84,13 @@ describe("migrated stall recovery", () => {
 			INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','fictional-orchard','Owner','owner','active');
 			INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01','tedi','owner'),('covered','fictional-orchard','owner','Covered','2026-10-01','tedi','owner');
 			INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
-		expect((await listContinuityScopes(db)).map((s) => s.key)).toEqual([
+		const scopes = await listContinuityScopes(db);
+		expect(scopes.map((s) => s.key)).toEqual([
 			"objective:a",
 			"project:a",
 			"project:z",
 		]);
+		expect(scopes[1]).toMatchObject({ tediId: "owner", hasOwner: 1 });
 		expect(
 			(await listContinuityScopes(db, "objective:a")).map((s) => s.key),
 		).toEqual(["project:a", "project:z"]);
@@ -134,6 +139,23 @@ describe("migrated stall recovery", () => {
 			["project:shared-b", "2026-11-12T12:30:00.000Z"],
 			["project:unlinked", "2026-10-01T00:00:00.000Z"],
 		]);
+
+		const receipts = [
+			"project:session",
+			"project:shared-a",
+			"project:shared-b",
+		];
+		expect(
+			await listAttentionContinuityScopes(
+				db,
+				"",
+				"orchard",
+				"production",
+				receipts,
+			),
+		).toEqual(
+			await listContinuityScopes(db, "", "orchard", "production", receipts),
+		);
 
 		await engine.exec(`UPDATE os_gadget_executions
 			SET created_at = '2026-11-14 08:00:00' WHERE id = 'running'`);

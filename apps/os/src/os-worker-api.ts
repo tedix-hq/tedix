@@ -199,6 +199,7 @@ async function proxyApiRequest(
 			method: request.method,
 			headers,
 			body,
+			signal: request.signal,
 			redirect: "manual",
 			// Required by Node's fetch for streamed bodies; accepted by workerd.
 			duplex: "half",

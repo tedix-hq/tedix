@@ -13,6 +13,14 @@ export async function emptyAutoCreatedProjects(
 	orgId: string,
 	now: string,
 ) {
+	return buildEmptyAutoCreatedProjectsStatement(db, orgId, now);
+}
+
+export function buildEmptyAutoCreatedProjectsStatement(
+	db: DbQueryClient,
+	orgId: string,
+	now: string,
+) {
 	const cutoff = new Date(Date.parse(now) - 14 * 86400000).toISOString();
 	return db
 		.select({ id: projects.id, name: projects.name })
@@ -32,6 +40,14 @@ export async function emptyAutoCreatedProjects(
 }
 
 export async function emptyAutoCreatedWorkspaces(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
+	now: string,
+) {
+	return buildEmptyAutoCreatedWorkspacesStatement(db, owner, now);
+}
+
+export function buildEmptyAutoCreatedWorkspacesStatement(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
 	now: string,

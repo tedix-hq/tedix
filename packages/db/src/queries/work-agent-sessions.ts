@@ -227,6 +227,13 @@ export async function listWorkAgentSessions(
 	db: DbQueryClient,
 	params: ListWorkAgentSessionsParams,
 ): Promise<WorkProjectSessionReport[]> {
+	return buildWorkAgentSessionsStatement(db, params);
+}
+
+export function buildWorkAgentSessionsStatement(
+	db: DbQueryClient,
+	params: ListWorkAgentSessionsParams,
+) {
 	const endedCutoff = new Date(
 		Date.parse(params.now) - WORK_AGENT_SESSION_ENDED_RETENTION_MS,
 	).toISOString();

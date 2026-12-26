@@ -19,7 +19,7 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
-import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
+import { workAttentionQueryFilter } from "@/lib/query-options/work-operations";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -160,7 +160,9 @@ export function OutboundReviewCard({
 					queryKey: osQuery.workItems.key(),
 				}),
 				client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
-				client.invalidateQueries(workAttentionQueryOptions()),
+				client.invalidateQueries(workAttentionQueryFilter(), {
+					cancelRefetch: false,
+				}),
 			]);
 		// A refused Gmail send reopens the card at a newer version; reload it either way.
 		const result = await osApi.workInteractions.outbound

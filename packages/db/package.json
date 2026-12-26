@@ -26,6 +26,7 @@
 		"./core-store/deletion-ledger": "./src/core-store/deletion-ledger.ts",
 		"./core-store/client-kind": "./src/core-store/client-kind.ts",
 		"./core-store/scope": "./src/core-store/scope.ts",
+		"./core-store/query-signal": "./src/core-store/query-signal.ts",
 		"./utils/query-failure": "./src/utils/query-failure.ts",
 		"./core-store/work-change": "./src/core-store/work-change.ts",
 		"./schema-pg/core": "./src/schema-pg/core.ts",

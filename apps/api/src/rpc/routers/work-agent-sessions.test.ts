@@ -719,6 +719,40 @@ describe("Attention composition", () => {
 		await expect(inCoreScope(() => grace.attention(view))).rejects.toThrow();
 	});
 
+	it("keeps activity cards for owners and members and skips continuity for narrow reads", async () => {
+		const { ada, owner, db, seed, inCoreScope } = await fixture();
+		await seed.project("supply");
+		await db.insert(workItems).values(
+			workItem({
+				id: "item-supply",
+				title: "Supply",
+				projectId: "supply",
+				disposition: "accepted",
+			}),
+		);
+		for (const viewer of [ada, owner]) {
+			const full = await inCoreScope(() => viewer.attention({}));
+			const continuityReads = continuity.read.mock.calls.length;
+			const activity = await inCoreScope(() =>
+				viewer.attention({ view: "activity" }),
+			);
+			const count = await inCoreScope(() =>
+				viewer.attention({ view: "filing-count" }),
+			);
+			expect(full.cards.map((card) => card.title)).toContain("Supply");
+			expect(activity.cards).toEqual(full.cards);
+			expect(activity.projects).toEqual(full.projects);
+			expect(count).toEqual({
+				cards: [],
+				projects: [],
+				unfiled: [],
+				truncated: false,
+				pendingFilingCount: full.pendingFilingCount,
+			});
+			expect(continuity.read.mock.calls).toHaveLength(continuityReads);
+		}
+	});
+
 	it("lets an active personal tedi edit only its owner's layout and rejects a revoked owner", async () => {
 		const { ada, tediClient, engine, seed } = await fixture();
 		await seed.org();

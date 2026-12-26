@@ -1,7 +1,7 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
 import {
-	getUserConfig,
+	buildUserConfigStatement,
 	upsertUserConfig,
 } from "@tedix/db/queries/user-configs";
 
@@ -9,11 +9,7 @@ export async function requestFilingSettings(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner,
 ) {
-	const config = await getUserConfig(db, {
-		userId: owner.userId,
-		namespace: `organization:${owner.organizationId}`,
-		key: "request-auto-filing",
-	});
+	const [config] = await buildRequestFilingSettingsStatement(db, owner);
 	return {
 		enabled: config?.value.enabled === true,
 		intakeProjectId:
@@ -22,6 +18,17 @@ export async function requestFilingSettings(
 				: null,
 	};
 }
+export function buildRequestFilingSettingsStatement(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner,
+) {
+	return buildUserConfigStatement(db, {
+		userId: owner.userId,
+		namespace: `organization:${owner.organizationId}`,
+		key: "request-auto-filing",
+	});
+}
+
 export async function automaticFilingEnabled(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner,

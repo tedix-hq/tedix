@@ -1,3 +1,4 @@
+import { withoutJit } from "../../core-store/statement-budget";
 import { alias } from "drizzle-orm/pg-core";
 import {
 	osGadgetExecutions,
@@ -173,18 +174,12 @@ function latestInIndex<
  */
 export function readContinuityHistory(
 	db: DbQueryClient,
-	scopes: ContinuityScopeSlice[],
+	scopes: Pick<ContinuityScope, "key" | "orgId" | "kind" | "id">[],
 	environment: string,
 	seenWorkspaces: ContinuityHistorySeen,
-): Promise<ContinuityHistoryRow[]> {
+) {
 	const page = JSON.stringify(
-		scopes.map((scope) => [
-			scope.key,
-			scope.orgId,
-			scope.kind,
-			scope.id,
-			scope.objectiveId,
-		]),
+		scopes.map((scope) => [scope.key, scope.orgId, scope.kind, scope.id]),
 	);
 	const scopePage = () => sql`jsonb_array_elements(${page}::text::jsonb) AS s`;
 	const key = sql<string>`${sql`s.value ->> 0`}`;
@@ -293,6 +288,75 @@ export function readContinuityHistory(
 		);
 }
 
+function continuityHistoryByScope(
+	historyRows: ContinuityHistoryRow[],
+	workspaceActivity: ContinuityHistorySeen,
+) {
+	const history = new Map<string, Array<string | null>>();
+	const note = (key: string, activity: string | null) =>
+		history.set(key, [...(history.get(key) ?? []), activity]);
+	const links: Array<{ key: string; owner: string }> = [];
+	for (const row of historyRows) {
+		if (row.source === "session") note(row.key!, row.activity);
+		else if (row.source === "link")
+			links.push({ key: row.key!, owner: historyOwner(row.orgId!, row.id!) });
+		else
+			workspaceActivity.set(
+				historyOwner(row.orgId!, row.id!),
+				laterActivity(row.activity, row.startedActivity),
+			);
+	}
+	// A workspace is not read again for this page, whether or
+	// not it had history.
+	for (const { key, owner } of links) {
+		if (!workspaceActivity.has(owner)) workspaceActivity.set(owner, null);
+		note(key, workspaceActivity.get(owner)!);
+	}
+	return history;
+}
+
+/** One bounded page and one external-history read for the scopes with receipts. */
+export async function listAttentionContinuityScopes(
+	db: DbQueryClient,
+	after: string,
+	orgId: string,
+	environment: string,
+	historyScopeKeys: readonly string[],
+): Promise<ContinuityScope[]> {
+	const scopes = readContinuityScopeSlicePostgres(db, {
+		after,
+		orgId,
+		environment,
+		scopeLimit: CONTINUITY_SCOPE_BATCH_SIZE,
+		workAfter: null,
+		workLimit: null,
+		historyScopeKeys,
+	});
+	const workspaceActivity: ContinuityHistorySeen = new Map();
+	const projects = historyScopeKeys
+		.filter((key) => key.startsWith("project:") && key > after)
+		.map((key) => ({ key, orgId, kind: "project" as const, id: key.slice(8) }));
+	// The receipt-scoped read includes aggregates across all matching Work.
+	// Disable JIT compilation for this request's bounded scope page.
+	const base = [withoutJit(db), scopes] as const;
+	const [, page, rows = []] = await (projects.length
+		? db.batch([
+				...base,
+				readContinuityHistory(db, projects, environment, workspaceActivity),
+			])
+		: db.batch(base));
+	const history = continuityHistoryByScope(rows, workspaceActivity);
+	return page.map(
+		({ workEnd: _workEnd, objectiveId: _objectiveId, ...scope }) => ({
+			...scope,
+			lastActivityAt: (history.get(scope.key) ?? []).reduce(
+				(latest, activity) => laterActivity(latest, activity),
+				scope.lastActivityAt as string | null,
+			)!,
+		}),
+	);
+}
+
 /**
  * One page of up to CONTINUITY_SCOPE_BATCH_SIZE scopes after `after`, in key
  * order, with each scope's counts and latest activity over all of its history.
@@ -342,11 +406,6 @@ export async function listContinuityScopes(
 		});
 		if (slices.length === 0) break;
 
-		// Latest activity outside Work, per scope key.
-		const history = new Map<string, Array<string | null>>();
-		const note = (key: string, activity: string | null) =>
-			history.set(key, [...(history.get(key) ?? []), activity]);
-		const links: Array<{ key: string; owner: string }> = [];
 		const historyScopes = historyKeys
 			? slices.filter((scope) => historyKeys.has(scope.key))
 			: slices;
@@ -358,22 +417,8 @@ export async function listContinuityScopes(
 					workspaceActivity,
 				)
 			: [];
-		for (const row of historyRows) {
-			if (row.source === "session") note(row.key!, row.activity);
-			else if (row.source === "link")
-				links.push({ key: row.key!, owner: historyOwner(row.orgId!, row.id!) });
-			else
-				workspaceActivity.set(
-					historyOwner(row.orgId!, row.id!),
-					laterActivity(row.activity, row.startedActivity),
-				);
-		}
-		// A workspace is not read again for this page, whether or
-		// not it had history.
-		for (const { key, owner } of links) {
-			if (!workspaceActivity.has(owner)) workspaceActivity.set(owner, null);
-			note(key, workspaceActivity.get(owner)!);
-		}
+		const history = continuityHistoryByScope(historyRows, workspaceActivity);
+
 		const byKey = new Map(slices.map((scope) => [scope.key, scope]));
 		let pending = slices.filter((scope) => scope.workEnd !== null);
 		while (pending.length) {

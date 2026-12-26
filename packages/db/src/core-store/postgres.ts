@@ -17,6 +17,7 @@ import {
 	ScopePool,
 } from "./postgres-pool";
 import { RAW_TYPES } from "./postgres-types";
+import { currentQuerySignal } from "./query-signal";
 
 export interface CoreStoreStats {
 	queries: number;
@@ -53,6 +54,8 @@ export function createPostgresStore(
 		}
 		override query(...args: unknown[]): never {
 			// pg.Pool calls this only after acquiring a connected client.
+			const signal = currentQuerySignal();
+			signal?.throwIfAborted();
 			if (firstQueryTimingStart !== undefined && stats.queries === 0)
 				stats.firstStatementDispatchedMs = Date.now() - firstQueryTimingStart;
 			const config = args[0];
@@ -68,7 +71,14 @@ export function createPostgresStore(
 					stats.maxDispatchWaitMs ?? 0,
 					sentAt - queuedAt,
 				);
+			// This client is checked out for this read. Ending it discards the
+			// active statement and any remaining statements on the connection.
+			const abort = () => {
+				void this.end().catch(() => undefined);
+			};
+			signal?.addEventListener("abort", abort, { once: true });
 			const settled = () => {
+				signal?.removeEventListener("abort", abort);
 				const ms = Date.now() - sentAt;
 				if (ms <= (stats.slowestStatementMs ?? -1)) return;
 				stats.slowestStatementMs = ms;
@@ -85,7 +95,9 @@ export function createPostgresStore(
 			if (typeof callback === "function")
 				args[args.length - 1] = (...result: unknown[]) => {
 					settled();
-					return callback(...result);
+					return signal?.aborted
+						? callback(signal.reason)
+						: callback(...result);
 				};
 			const result = (
 				super.query as (...a: unknown[]) => Promise<unknown> | undefined
@@ -100,6 +112,8 @@ export function createPostgresStore(
 	const queuedAtByQuery = new WeakMap<object, number>();
 	class ObservedPgPool extends ScopePool {
 		override query(...args: unknown[]): never {
+			const signal = currentQuerySignal();
+			signal?.throwIfAborted();
 			if (typeof args[0] === "object" && args[0])
 				queuedAtByQuery.set(args[0], Date.now());
 			const timingStart =
@@ -130,7 +144,7 @@ export function createPostgresStore(
 					: queryWithConnectRetry(
 							() => run.apply(this, args),
 							text,
-							() => !this.ending,
+							() => !this.ending && !signal?.aborted,
 						),
 			).catch((error: unknown) => {
 				if (timingStart !== undefined)
@@ -162,6 +176,8 @@ export function createPostgresStore(
 	};
 	const native = drizzle({ client, relations: getPostgresRelations() });
 	const run: RunAtomicBatch = async (statements) => {
+		const signal = currentQuerySignal();
+		signal?.throwIfAborted();
 		if (statements.length === 1) {
 			const [statement] = statements;
 			const result = (await client.query({
@@ -187,7 +203,7 @@ export function createPostgresStore(
 							new AtomicBatch(statements) as unknown as pg.QueryConfig,
 						) as unknown as Promise<BatchResult[]>,
 					undefined,
-					() => !client.ending,
+					() => !client.ending && !signal?.aborted,
 					false,
 				),
 			);

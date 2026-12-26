@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
-	workAttentionQueryOptions,
+	workAttentionQueryFilter,
 	workSchedulerQueryOptions,
 } from "@/lib/query-options/work-operations";
 import { connectorApproval } from "@/lib/interaction-card-kind";
@@ -125,7 +125,9 @@ export function useRefreshDecisionLists() {
 			client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
 			}),
-			client.invalidateQueries(workAttentionQueryOptions()),
+			client.invalidateQueries(workAttentionQueryFilter(), {
+				cancelRefetch: false,
+			}),
 			client.invalidateQueries({
 				queryKey: osQueryKeys.agentSessionRequests(),
 			}),

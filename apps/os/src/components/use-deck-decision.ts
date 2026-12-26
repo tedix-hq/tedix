@@ -117,13 +117,16 @@ export function useDeckDecision() {
 								osQuery.workItems.key(),
 								osQuery.workFleet.key(),
 								osQuery.workScheduler.key(),
-								osQuery.workAgentSessions.attention.key(),
 								osQueryKeys.agentSessionRequests(),
 							];
 							void client.invalidateQueries({
 								predicate: (query) =>
 									keys.some((queryKey) => matchQuery({ queryKey }, query)),
 							});
+							void client.invalidateQueries(
+								{ queryKey: osQuery.workAgentSessions.attention.key() },
+								{ cancelRefetch: false },
+							);
 						}
 					}
 				}

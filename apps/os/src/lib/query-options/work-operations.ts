@@ -174,9 +174,20 @@ export const officeOperationsQueryOptions = () =>
 export const attentionLayoutQueryOptions = () =>
 	osQuery.workAgentSessions.getAttentionLayout.queryOptions({ input: {} });
 
-export const workAttentionQueryOptions = (workspaceId?: string) =>
+export const workAttentionQueryFilter = () => ({
+	queryKey: osQuery.workAgentSessions.attention.key({ type: "query" }),
+});
+
+export const workAttentionQueryOptions = (
+	workspaceId?: string,
+	view?: "activity",
+) =>
 	osQuery.workAgentSessions.attention.queryOptions({
-		input: { utcOffsetMinutes: new Date().getTimezoneOffset(), workspaceId },
+		input: {
+			utcOffsetMinutes: new Date().getTimezoneOffset(),
+			workspaceId,
+			view,
+		},
 		staleTime: 0,
 	});
 

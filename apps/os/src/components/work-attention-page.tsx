@@ -14,31 +14,17 @@ import {
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Text } from "@/components/kumo/text";
-import { osApi, OS_USES_FIXTURES } from "@/lib/api";
+import { osApi } from "@/lib/api";
 import {
 	workAttentionQueryOptions,
 	attentionLayoutQueryOptions,
 } from "@/lib/query-options/work-operations";
 import { osQueryKeys } from "@/lib/os-query-options";
-import {
-	getSharedCapnSessionHub,
-	type CapnSessionLeaseHandle,
-} from "@/lib/capn-session-hub";
-import { connectCapnSocket } from "@/lib/capn-socket";
 import type { AttentionLayout } from "@tedix/api-contract/schemas/attention-layout";
 
 export function AttentionApp({ workspaceId }: { workspaceId?: string }) {
 	const cache = useQueryClient();
-	const [lease, setLease] = useState<CapnSessionLeaseHandle | null>(null);
 	const [previousVisitAt, setPreviousVisitAt] = useState<string | null>(null);
-	useEffect(() => {
-		if (OS_USES_FIXTURES) return;
-		const current = getSharedCapnSessionHub({
-			connect: connectCapnSocket,
-		}).lease();
-		setLease(current);
-		return () => current.release();
-	}, []);
 	useEffect(() => {
 		let alive = true;
 		let hiddenAt = 0;
@@ -70,17 +56,6 @@ export function AttentionApp({ workspaceId }: { workspaceId?: string }) {
 	}, []);
 	const query = useQuery({
 		...workAttentionQueryOptions(workspaceId),
-		queryFn: async () => {
-			if (OS_USES_FIXTURES)
-				return osApi.workAgentSessions.attention({
-					utcOffsetMinutes: new Date().getTimezoneOffset(),
-					workspaceId,
-				});
-			if (!lease) throw new Error(ATTENTION_COPY.connectionStarting);
-			const { root } = await lease.session();
-			return root.readAttention(new Date().getTimezoneOffset(), workspaceId);
-		},
-		enabled: OS_USES_FIXTURES || !!lease,
 		...workRefreshOptions,
 		retry: false,
 	});
@@ -115,7 +90,9 @@ export function AttentionApp({ workspaceId }: { workspaceId?: string }) {
 			osApi.workAgentSessions.fileRequest({ id, projectId }),
 		onSuccess: async () => {
 			await Promise.all([
-				cache.invalidateQueries(workAttentionQueryOptions(workspaceId)),
+				cache.invalidateQueries(workAttentionQueryOptions(workspaceId), {
+					cancelRefetch: false,
+				}),
 				cache.invalidateQueries({
 					queryKey: osQueryKeys.agentSessionRequests(),
 				}),
@@ -139,7 +116,7 @@ export function AttentionApp({ workspaceId }: { workspaceId?: string }) {
 					title={ATTENTION_COPY.updatesPaused}
 					error={query.error}
 					onRetry={() => {
-						void query.refetch();
+						void query.refetch({ cancelRefetch: false });
 					}}
 					retrying={query.isFetching}
 				/>

@@ -91,7 +91,7 @@ export function ActivityOwnerOverview({
 		...workRefreshOptions,
 	});
 	const attention = useQuery({
-		...workAttentionQueryOptions(),
+		...workAttentionQueryOptions(undefined, "activity"),
 		...workRefreshOptions,
 	});
 	const deck = useQuery({

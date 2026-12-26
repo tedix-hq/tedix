@@ -2,36 +2,36 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
 import {
-	emptyAutoCreatedProjects,
-	emptyAutoCreatedWorkspaces,
+	buildEmptyAutoCreatedProjectsStatement,
+	buildEmptyAutoCreatedWorkspacesStatement,
 } from "@tedix/db/queries/request-filings/cleanup";
 import {
-	listRequestFilings,
-	weeklyFilingDigest,
+	buildRequestFilingsStatement,
+	buildFilingDigestStatement,
 } from "@tedix/db/queries/request-filings/events";
-import { countUnfiledRequests } from "@tedix/db/queries/request-filings/unfiled";
-import { automaticFilingEnabled } from "./request-filing-settings";
+import { buildUnfiledRequestCountStatement } from "@tedix/db/queries/request-filings/unfiled";
+import { buildRequestFilingSettingsStatement } from "./request-filing-settings";
 
 export async function readFilingReview(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
 	now: string,
+	{ workspaceScoped = false }: { workspaceScoped?: boolean } = {},
 ) {
-	const [
-		history,
-		emptyProjects,
-		filingDigest,
-		emptyWorkspaces,
-		enabled,
-		pendingFilingCount,
-	] = await Promise.all([
-		listRequestFilings(db, owner),
-		emptyAutoCreatedProjects(db, owner.organizationId, now),
-		weeklyFilingDigest(db, owner, now),
-		emptyAutoCreatedWorkspaces(db, owner, now),
-		automaticFilingEnabled(db, owner),
-		countUnfiledRequests(db, owner),
-	]);
+	const since = new Date(Date.parse(now) - 7 * 86_400_000).toISOString();
+	const review = [
+		buildRequestFilingsStatement(db, owner),
+		buildEmptyAutoCreatedProjectsStatement(db, owner.organizationId, now),
+		buildFilingDigestStatement(db, owner, now, since),
+		buildEmptyAutoCreatedWorkspacesStatement(db, owner, now),
+		buildRequestFilingSettingsStatement(db, owner),
+	] as const;
+	const [history, emptyProjects, [digest], emptyWorkspaces, [settings], count] =
+		await (workspaceScoped
+			? db.batch(review)
+			: db.batch([...review, buildUnfiledRequestCountStatement(db, owner)]));
+	const total = digest?.total ?? 0;
+	const corrected = digest?.corrected ?? 0;
 	const latest = new Map<string, (typeof history)[number]>();
 	for (const event of history)
 		if (event.targetId && !latest.has(event.targetId))
@@ -60,13 +60,18 @@ export async function readFilingReview(
 		};
 	});
 	return {
-		automaticFilingEnabled: enabled,
-		pendingFilingCount,
+		automaticFilingEnabled: settings?.value.enabled === true,
+		pendingFilingCount: count?.[0]?.total ?? 0,
 		filings,
 		emptyAutoCreated: [
 			...emptyProjects.map((p) => ({ ...p, kind: "project" as const })),
 			...emptyWorkspaces.map((w) => ({ ...w, kind: "workspace" as const })),
 		],
-		filingDigest,
+		filingDigest: {
+			since,
+			total,
+			corrected,
+			correctionRate: total ? corrected / total : null,
+		},
 	};
 }

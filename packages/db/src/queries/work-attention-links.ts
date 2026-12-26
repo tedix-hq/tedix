@@ -91,7 +91,7 @@ export async function listUnattendedObjectives(
 		.orderBy(page.priority);
 }
 
-export async function readAttentionFactoryLinks(
+export function buildAttentionFactoryLinksStatement(
 	db: DbQueryClient,
 	organizationId: string,
 	descopeUserId: string,

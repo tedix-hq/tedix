@@ -138,7 +138,15 @@ export async function listStallReceipts(
 	environment: string,
 ) {
 	if (keys?.length === 0) return [];
+	return buildStallReceiptsStatement(db, orgId, keys, environment);
+}
 
+function buildStallReceiptsStatement(
+	db: DbQueryClient,
+	orgId: string,
+	keys: string[] | undefined,
+	environment: string,
+) {
 	const target = sql<string>`${learningInteractionEvents.targetType} || ':' || ${learningInteractionEvents.targetId}`;
 	const receipts = db.$with("receipts").as(
 		db
@@ -202,7 +210,7 @@ export async function hasContinuityFix(
 }
 
 /** Only the viewer's explicit open decisions; never another person's session capture. */
-export async function listContinuityHumanAsks(
+function buildContinuityHumanAsksStatement(
 	db: DbQueryClient,
 	orgId: string,
 	userId: string,
@@ -243,6 +251,19 @@ export async function listContinuityHumanAsks(
 		)
 		.orderBy(i.createdAt, i.id)
 		.limit(200);
+}
+
+export function readAttentionContinuityInputs(
+	db: DbQueryClient,
+	orgId: string,
+	userId: string,
+	now: string,
+	environment: string,
+) {
+	return db.batch([
+		buildStallReceiptsStatement(db, orgId, undefined, environment),
+		buildContinuityHumanAsksStatement(db, orgId, userId, now),
+	]);
 }
 
 /** Native detector incidents, independent of user/tedi feedback on the same issue. */

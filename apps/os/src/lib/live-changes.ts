@@ -9,7 +9,11 @@
  * tab coming back into view.
  */
 import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
-import { matchQuery, type QueryClient } from "@tanstack/react-query";
+import {
+	matchQuery,
+	type Query,
+	type QueryClient,
+} from "@tanstack/react-query";
 import { osSupervisorStream } from "@/lib/api";
 import { readEventStream, waitToReconnect } from "@/lib/event-stream";
 import { osQuery } from "@/lib/os-query-options";
@@ -209,18 +213,28 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		const keys = (Object.keys(noticeKeys) as (keyof typeof noticeKeys)[])
 			.filter((topic) => notices.has(topic))
 			.flatMap((topic) => noticeKeys[topic]());
-		return client.invalidateQueries({
-			predicate: (query) => {
-				if (!live.has(query.queryHash) || isCoolingDown(query)) return false;
-				const matches = (queryKey: typeof query.queryKey) =>
-					matchQuery({ queryKey }, query);
-				return (
-					reconnect ||
-					(workKeys !== undefined && !workKeys.some(matches)) ||
-					keys.some(matches)
-				);
-			},
-		});
+		const shouldRefresh = (query: Query) => {
+			if (!live.has(query.queryHash) || isCoolingDown(query)) return false;
+			const matches = (queryKey: typeof query.queryKey) =>
+				matchQuery({ queryKey }, query);
+			return (
+				reconnect ||
+				(workKeys !== undefined && !workKeys.some(matches)) ||
+				keys.some(matches)
+			);
+		};
+		const attentionKey = osQuery.workAgentSessions.attention.key();
+		return Promise.all([
+			client.invalidateQueries({
+				predicate: (query) =>
+					shouldRefresh(query) &&
+					!matchQuery({ queryKey: attentionKey }, query),
+			}),
+			client.invalidateQueries(
+				{ queryKey: attentionKey, predicate: shouldRefresh },
+				{ cancelRefetch: false },
+			),
+		]);
 	};
 	const reads = throttledNotices(refresh, READS_GAP_MS);
 	const awaited = throttledNotices(refresh, AWAITED_GAP_MS);

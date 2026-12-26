@@ -13,6 +13,13 @@ export async function listRequestFilings(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
 ) {
+	return buildRequestFilingsStatement(db, owner);
+}
+
+export function buildRequestFilingsStatement(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner,
+) {
 	return db
 		.select()
 		.from(learningInteractionEvents)
@@ -31,13 +38,13 @@ export async function listRequestFilings(
 }
 
 /** Cohort rate: this week's auto-filings that were subsequently corrected. */
-export async function weeklyFilingDigest(
+export function buildFilingDigestStatement(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
 	now: string,
+	since: string,
 ) {
-	const since = new Date(Date.parse(now) - 7 * 86400000).toISOString();
-	const [counts] = await db
+	return db
 		.select({
 			total: sql<number>`count(*)`.mapWith(Number),
 			corrected:
@@ -56,14 +63,6 @@ export async function weeklyFilingDigest(
 				sql`${learningInteractionEvents.occurredAt} <= ${now}`,
 			),
 		);
-	const total = counts?.total ?? 0;
-	const corrected = counts?.corrected ?? 0;
-	return {
-		since,
-		total,
-		corrected,
-		correctionRate: total ? corrected / total : null,
-	};
 }
 
 /** Durable repair after a filing committed but proposed Work creation was interrupted. */
