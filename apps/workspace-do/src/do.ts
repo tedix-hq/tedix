@@ -1,3 +1,4 @@
+import { countBillingReads } from "./billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
@@ -107,6 +108,11 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			...readWorkspaceSchemaVersion(this.svc.store),
 			unrecordedAlarm: await unrecordedAlarm(this.ctx.storage),
 		};
+	}
+
+	/** Counts only, for the inventory of saved billing answers. */
+	billingReadCounts() {
+		return countBillingReads(this.ctx.storage);
 	}
 
 	exportChangeRecords(

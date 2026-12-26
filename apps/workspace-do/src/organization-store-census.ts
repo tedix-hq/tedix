@@ -2,6 +2,7 @@ import {
 	durableObjectIdFromString,
 	durableObjectNamespace,
 } from "@tedix/worker-kit/durable-objects";
+import type { BillingReadCount } from "./billing-read-counts";
 import type { WorkspaceEnv } from "./env";
 
 type StoreCensus = ReturnType<typeof storeCensus>;
@@ -51,7 +52,9 @@ export function readOrganizationStoreCensus(
 	env: WorkspaceEnv,
 	objectIds: string[],
 ): Promise<Array<StoreCensus | Unavailable>> {
-	return readStores<StoreCensus>(env, "ORGANIZATION_INTERACTIONS", objectIds);
+	return readStores(env, "ORGANIZATION_INTERACTIONS", objectIds, (store) =>
+		(store as { census(): Promise<StoreCensus> }).census(),
+	);
 }
 
 /** Table names of each organization log store. Opening one applies its schema. */
@@ -59,13 +62,34 @@ export function readOrganizationLogCensus(
 	env: WorkspaceEnv,
 	objectIds: string[],
 ): Promise<Array<{ tables: string[] } | Unavailable>> {
-	return readStores<{ tables: string[] }>(env, "ORGANIZATION_LOG", objectIds);
+	return readStores(env, "ORGANIZATION_LOG", objectIds, (store) =>
+		(store as { census(): Promise<{ tables: string[] }> }).census(),
+	);
+}
+
+export type CountedStore =
+	| "WORKSPACE"
+	| "ORGANIZATION_INTERACTIONS"
+	| "ORGANIZATION_LOG";
+
+/** Rows that name a billing read, in each store that holds data. */
+export function readBillingReadCounts(
+	env: WorkspaceEnv,
+	name: CountedStore,
+	objectIds: string[],
+): Promise<Array<{ counts: BillingReadCount[] } | Unavailable>> {
+	return readStores(env, name, objectIds, async (store) => ({
+		counts: await (
+			store as { billingReadCounts(): Promise<BillingReadCount[]> }
+		).billingReadCounts(),
+	}));
 }
 
 function readStores<T>(
 	env: WorkspaceEnv,
-	name: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG",
+	name: CountedStore,
 	objectIds: string[],
+	read: (store: unknown) => Promise<T>,
 ): Promise<Array<T | Unavailable>> {
 	if (objectIds.length > 100)
 		throw new Error("The store census accepts at most 100 object IDs");
@@ -77,10 +101,9 @@ function readStores<T>(
 	return Promise.all(
 		objectIds.map(async (objectId) => {
 			try {
-				const stub = namespace.get(
-					durableObjectIdFromString(binding, env, objectId),
-				) as unknown as { census(): Promise<T> };
-				return await stub.census();
+				return await read(
+					namespace.get(durableObjectIdFromString(binding, env, objectId)),
+				);
 			} catch {
 				return { error: "unavailable" as const };
 			}

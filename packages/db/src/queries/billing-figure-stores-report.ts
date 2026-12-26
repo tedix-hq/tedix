@@ -109,6 +109,12 @@ async function listCoreTables(db: DbQueryClient): Promise<CoreTable[]> {
 	});
 }
 
+const coreTableName = ({
+	schema,
+	table,
+}: Pick<CoreTable, "schema" | "table">) =>
+	schema === "public" ? table : `${schema}.${table}`;
+
 function corePatterns(): SQL {
 	return sql.join(
 		BILLING_FIGURE_TOOLS.map((tool) => sql`${`%${tool}%`}`),
@@ -162,8 +168,9 @@ async function countCoreTable(
 			)
 			.groupBy(sql`m.kind`),
 		budgetMs,
+		{ serial: true, noJit: true },
 	);
-	const name = schema === "public" ? table : `${schema}.${table}`;
+	const name = coreTableName({ schema, table });
 	return matches.map(({ figures, ...row }) => ({
 		store: "core",
 		table: name,
@@ -249,34 +256,72 @@ function errorCode(error: unknown): string | undefined {
 	return undefined;
 }
 
-/** Halves a range that is too large to read at once, down to one block. */
+/**
+ * Where a count that ran out of time goes on, and in pieces of how many blocks.
+ * A log table is read whole, so there `at` is the number of the attempt.
+ */
+interface Resume {
+	at: number;
+	size: number;
+}
+
+interface Counted {
+	rows: BillingFigureStoreRow[];
+	resume?: Resume;
+}
+
+/** A sleeping or busy log database answers when the next page asks again. */
+const LOG_ATTEMPTS = 4;
+
+/** Shortest time in which one block says something about its size. */
+const LEAST_BUDGET_MS = 500;
+
+/**
+ * Counts a range in pieces, each half as large after one that took too long.
+ * What is left at the deadline is handed back, so the next page goes on there.
+ * Only a single block that needs the whole budget and more is an error.
+ */
 async function countBlocks(
 	db: DbQueryClient,
 	table: CoreTable,
 	deadline: number,
-	from: number,
-	to: number | null,
-): Promise<BillingFigureStoreRow[]> {
-	const blocks = (to ?? table.blocks) - from;
-	const left = deadline - Date.now();
-	if (left < 250)
-		throw new Error("Count timed out", { cause: { code: "57014" } });
-	try {
-		// Half the time, so that the two halves still have some.
-		return await countCoreTable(
-			db,
-			table,
-			blocks > 1 ? left / 2 : left,
-			from,
-			to,
-		);
-	} catch (error) {
-		if (blocks <= 1 || !TOO_LARGE.has(errorCode(error) ?? "")) throw error;
-		const middle = from + Math.ceil(blocks / 2);
-		return [
-			...(await countBlocks(db, table, deadline, from, middle)),
-			...(await countBlocks(db, table, deadline, middle, to)),
-		];
+	range: { from: number; to: number },
+	resume: Resume = { at: range.from, size: range.to - range.from },
+): Promise<Counted> {
+	const rows: BillingFigureStoreRow[] = [];
+	let { at, size } = resume;
+	const budgetMs = deadline - Date.now();
+	for (;;) {
+		const left = deadline - Date.now();
+		const whole = left >= budgetMs * 0.9;
+		if (left < LEAST_BUDGET_MS) return { rows, resume: { at, size } };
+		const end = Math.min(at + size, range.to);
+		try {
+			rows.push(
+				...(await countCoreTable(
+					db,
+					table,
+					size > 1 ? left / 2 : left,
+					at,
+					end < table.blocks ? end : null,
+				)),
+			);
+			size = Math.min(size * 2, range.to - range.from);
+		} catch (error) {
+			if (!TOO_LARGE.has(errorCode(error) ?? "")) throw error;
+			if (size > 1) {
+				size = Math.ceil(size / 2);
+				continue;
+			}
+			if (!whole) return { rows, resume: { at, size } };
+			rows.push({
+				store: "core",
+				table: coreTableName(table),
+				error: "timeout",
+			});
+		}
+		at = end;
+		if (at >= range.to) return { rows };
 	}
 }
 
@@ -284,7 +329,7 @@ interface Step {
 	key: string;
 	store: string;
 	table: string;
-	run: (budgetMs: number) => Promise<BillingFigureStoreRow[]>;
+	run: (budgetMs: number, resume?: Resume) => Promise<Counted>;
 }
 
 function days(from: number, to: number) {
@@ -303,17 +348,14 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 			list.push({
 				key: `core:${entry.schema}.${entry.table}:${from}`,
 				store: "core",
-				table:
-					entry.schema === "public"
-						? entry.table
-						: `${entry.schema}.${entry.table}`,
-				run: (budgetMs) =>
+				table: coreTableName(entry),
+				run: (budgetMs, resume) =>
 					countBlocks(
 						db,
 						entry,
 						Date.now() + budgetMs,
-						from,
-						to < entry.blocks ? to : null,
+						{ from, to: Math.min(to, entry.blocks) },
+						resume,
 					),
 			});
 		}
@@ -332,11 +374,20 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 					key: `${binding}:${getTableName(table)}:${range?.from ?? ""}`,
 					store: binding,
 					table: getTableName(table),
-					run: (budgetMs) =>
-						withinTime(
-							countLogTable(partition, binding, table, range),
-							budgetMs,
-						),
+					run: async (budgetMs, resume) => {
+						const attempt = resume?.at ?? 1;
+						try {
+							return {
+								rows: await withinTime(
+									countLogTable(partition, binding, table, range),
+									budgetMs,
+								),
+							};
+						} catch (error) {
+							if (attempt >= LOG_ATTEMPTS) throw error;
+							return { rows: [], resume: { at: attempt + 1, size: 1 } };
+						}
+					},
 				});
 		}
 	}
@@ -396,21 +447,28 @@ export async function readBillingFigureStores(
 	input: { deadline: number; now: Date; cursor?: string },
 ): Promise<BillingFigureStorePage> {
 	const all = await steps(db, input.now);
-	const start = input.cursor
-		? all.findIndex(({ key }) => key === input.cursor)
-		: 0;
+	// `<step>` or, inside a block range, `<step>+<block>+<blocks per piece>`.
+	const [key, block, size] = (input.cursor ?? all[0]?.key ?? "").split("+");
+	const start = all.findIndex((step) => step.key === key);
 	if (start < 0) throw new Error("Unknown billing figure report cursor");
+	let resume: Resume | undefined =
+		block && size ? { at: Number(block), size: Number(size) } : undefined;
 	const rows: BillingFigureStoreRow[] = [];
 	let read = 0;
 	let at = start;
 	while (at < all.length && input.deadline - Date.now() > COUNT_BUDGET_MS) {
 		const batch = all.slice(at, at + CONCURRENCY);
+		const from = resume;
 		const results = await Promise.all(
-			batch.map(async ({ store, table, run }) => {
+			batch.map(async ({ store, table, run }, index): Promise<Counted> => {
 				try {
-					const matched = await run(COUNT_BUDGET_MS);
-					read++;
-					return matched.length ? matched : [{ store, table, rows: 0 }];
+					const counted = await run(
+						COUNT_BUDGET_MS,
+						index === 0 ? from : undefined,
+					);
+					return counted.rows.length
+						? counted
+						: { ...counted, rows: [{ store, table, rows: 0 }] };
 				} catch (error) {
 					const code = errorCode(error);
 					console.warn("[production-report] billing figure count failed", {
@@ -418,21 +476,36 @@ export async function readBillingFigureStores(
 						table,
 						code,
 					});
-					return [
-						{
-							store,
-							table,
-							error:
-								code === "57014"
-									? ("timeout" as const)
-									: ("read_failed" as const),
-						},
-					];
+					return {
+						rows: [
+							{
+								store,
+								table,
+								error:
+									code === "57014"
+										? ("timeout" as const)
+										: ("read_failed" as const),
+							},
+						],
+					};
 				}
 			}),
 		);
-		rows.push(...results.flat());
-		at += batch.length;
+		// Steps after an unfinished one are read again with the next page.
+		const open = results.findIndex((result) => result.resume);
+		const done = open < 0 ? results.length : open;
+		for (const result of results.slice(0, done + 1)) rows.push(...result.rows);
+		read += results
+			.slice(0, done)
+			.filter((result) => !result.rows[0]!.error).length;
+		at += done;
+		resume = results[open]?.resume;
+		if (resume)
+			return {
+				rows: merged(rows),
+				read,
+				nextCursor: `${all[at]!.key}+${resume.at}+${resume.size}`,
+			};
 	}
 	return { rows: merged(rows), read, nextCursor: all[at]?.key ?? null };
 }

@@ -290,7 +290,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:
-			"For Work 053c8403: per core store table, logs database table and archived event table, how many saved rows name a billing figure tool. Core rows also report how many hold code calling a billing read and how many contain figure-like text, and in how many one line quotes a read with its figure. Successful reads with no matches return zero. Failed reads have no match count and must be resolved before treating the inventory as complete. Counts only. Pages by table, in blocks of a large one.",
+			"For Work 053c8403: per core store table, logs database table, archived event table, and table of each organization's and workspace's own stores, how many saved rows name a billing figure tool. Core rows also report how many hold code calling a billing read and how many contain figure-like text, and in how many one line quotes a read with its figure. Successful reads with no matches return zero. Failed reads have no match count and must be resolved before treating the inventory as complete. Counts only. Pages by table, in blocks of a large one, then by store.",
 		scope: "platform",
 		source: "core_store",
 		// Leave time for admission and the Work receipt within the 15s gateway call.

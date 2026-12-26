@@ -11,6 +11,10 @@ import {
 	parseWithholdingState,
 	WITHHOLDING_CHECKPOINT,
 } from "./billing-figure-withholding";
+import {
+	countStoredBillingReads,
+	OWN_STORES_CURSOR,
+} from "./production-reports-cloudflare";
 import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
@@ -97,7 +101,7 @@ async function readArchives(
 		return {
 			rows: [{ store: "archive", error: "binding_unavailable" }],
 			complete: false,
-			nextCursor: null,
+			nextCursor: `${OWN_STORES_CURSOR}0`,
 		};
 	const source = createR2ParquetLogArchiveSource(bucket);
 	const objects = await listArchivedObjects(bucket, source);
@@ -151,21 +155,29 @@ async function readArchives(
 			{ store: "archive", tablesRead: read, archivedObjects: objects.length },
 		],
 		complete,
-		nextCursor: at < objects.length ? `${ARCHIVE_CURSOR}${at}` : null,
+		nextCursor:
+			at < objects.length ? `${ARCHIVE_CURSOR}${at}` : `${OWN_STORES_CURSOR}0`,
 	};
 }
 
-/** Core store and logs databases first, then the archived event tables. */
+/**
+ * Core store and logs databases first, then the archived event tables, then
+ * the stores each organization and workspace has of its own.
+ */
 export async function runBillingFigureStores(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
-	if (input.cursor?.startsWith(ARCHIVE_CURSOR)) {
-		const page = await readArchives(input);
+	if (input.cursor?.startsWith(OWN_STORES_CURSOR)) {
+		const page = await countStoredBillingReads(input);
 		return {
 			...page,
 			complete: page.complete && page.nextCursor === null,
-			store: "r2",
+			store: null,
 		};
+	}
+	if (input.cursor?.startsWith(ARCHIVE_CURSOR)) {
+		const page = await readArchives(input);
+		return { ...page, complete: false, store: "r2" };
 	}
 	const page = await readBillingFigureStores(input.context.db, input);
 	return {

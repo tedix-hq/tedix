@@ -14,6 +14,7 @@ import {
 	MACHINE_STATE_SCHEMA,
 } from "./organization-machine-schema";
 import type { WorkstationLeaseRefs } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
+import { countBillingReads } from "./billing-read-counts";
 import { storeCensus } from "./organization-store-census";
 
 export interface InteractionStoreHost {
@@ -62,6 +63,11 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 	/** Counts only, without applying the schema or naming the organization. */
 	census() {
 		return storeCensus(this.ctx.storage.sql);
+	}
+
+	/** Counts only, for the inventory of saved billing answers. */
+	billingReadCounts() {
+		return countBillingReads(this.ctx.storage);
 	}
 
 	machineCallCreate(input: Parameters<typeof machines.machineCallCreate>[1]) {

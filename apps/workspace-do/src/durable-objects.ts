@@ -18,6 +18,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		archiveConversation: true,
 		assertWorkspacePiTurn: true,
 		awaitTurn: true,
+		billingReadCounts: true,
 		callBinding: true,
 		cancelPersonSchedule: true,
 		cancelTurn: true,
@@ -109,6 +110,7 @@ export class OrganizationLogStore extends deferredObject<LogStore>(
 	async () => (await import("./organization-log")).OrganizationLogStore,
 	{
 		alarm: true,
+		billingReadCounts: true,
 		census: true,
 		organizationAuditAppend: true,
 		organizationAuditGet: true,
@@ -126,6 +128,7 @@ export class OrganizationInteractionStore extends deferredObject<InteractionStor
 		(await import("./organization-interaction-store"))
 			.OrganizationInteractionStore,
 	{
+		billingReadCounts: true,
 		census: true,
 		copyInlineLeaseBodies: true,
 		leaseRevisionBackup: true,

@@ -792,7 +792,7 @@ describe("Work id prefixes on the ledger reads", () => {
 			const owner = person("owner-subject");
 			const prefix = work.slice(0, 8).toUpperCase();
 			const read = (id: string) =>
-				call(procedure, owner, { id }).then((result) => ({
+				call(procedure, owner, { id, limit: 100 }).then((result) => ({
 					...result,
 					derivedAt: undefined,
 				}));

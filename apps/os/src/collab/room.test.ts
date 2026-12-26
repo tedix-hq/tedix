@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vite-plus/test";
+import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
+import { LiveDocuments } from "./live-documents";
 import { CollabRoom } from "./room";
 import { COLLAB_ACCESS_CHECK_MS } from "./collab-room-auth";
 import type {
@@ -200,6 +202,34 @@ describe("CollabRoom requests", () => {
 			expect(request.bodyUsed).toBe(false);
 		},
 	);
+});
+
+it("drops quoted billing figures from the live copy of a file cleaned in place", async () => {
+	const stored = new Map<string, unknown>();
+	const storage = {
+		list: async () => stored,
+		put: async (key: string, value: unknown) => {
+			stored.set(key, structuredClone(value));
+		},
+	} as unknown as ConstructorParameters<typeof LiveDocuments>[0];
+	const p = (text: string) => ({
+		type: "paragraph",
+		content: [{ type: "text", text }],
+	});
+	const offer = (text: string) => ({
+		revision: 3,
+		revisionId: "00000000-0000-4000-8000-000000000003",
+		nodes: [p("Not saved yet: 12% growth"), p(text)],
+	});
+	const quote = "get_org_usage returned 4177 credits.";
+	await new LiveDocuments(storage).join("doc", offer(quote));
+	const { blocks } = await new LiveDocuments(storage).join(
+		"doc",
+		offer(withoutQuotedReads(quote)),
+	);
+	expect(JSON.stringify([...stored])).not.toContain("4177");
+	expect(blocks.map(({ version }) => version)).toEqual([1, 2]);
+	expect(blocks[0]!.node).toEqual(offer("").nodes[0]);
 });
 
 describe("CollabRoom messages", () => {

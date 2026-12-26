@@ -13,6 +13,8 @@ import type {
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { organizationLog } from "./organization-log-stub";
 import {
+	type CountedStore,
+	readBillingReadCounts,
 	readOrganizationLogCensus,
 	readOrganizationStoreCensus,
 } from "./organization-store-census";
@@ -62,6 +64,11 @@ export abstract class OrganizationServiceRpc
 	/** Table names of existing log stores, by object ID. */
 	organizationLogCensus(objectIds: string[]) {
 		return readOrganizationLogCensus(this.env, objectIds);
+	}
+
+	/** Rows that name a billing read, per existing store and table. */
+	storedBillingReadCounts(store: CountedStore, objectIds: string[]) {
+		return readBillingReadCounts(this.env, store, objectIds);
 	}
 
 	leaseRevisionBackup(

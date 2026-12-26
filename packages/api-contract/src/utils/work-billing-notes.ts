@@ -1,4 +1,7 @@
-import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
+import {
+	BILLING_FIGURE_TOOLS,
+	BILLING_FIGURES_PATH,
+} from "./billing-figure-tools";
 import type { JsonValue } from "../schemas/common";
 import {
 	type FigureContext,
@@ -277,13 +280,33 @@ export function publicRoutingNote(text: string): string | null {
 const IDS_AND_TIMES =
 	/^(?:(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)(?:\n(?!$)|$))+$/;
 
+const READ = new RegExp(`(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`);
+const READ_FIGURE = new RegExp(
+	String.raw`[$€£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:%|(?:[kmb]\s?)?(?:usd|eur|credits?|tokens?)\b)`,
+	"gi",
+);
+
+/**
+ * What a listed billing read returned, on the line that names the read. Its
+ * figures need no other sign: a token count or an invoice line is one here.
+ */
+const withoutReadFigures = (text: string): string =>
+	READ.test(text)
+		? text
+				.split("\n")
+				.map((line) =>
+					READ.test(line) ? line.replace(READ_FIGURE, WITHHELD) : line,
+				)
+				.join("\n")
+		: text;
+
 /** A note as anyone may read it: billing figures replaced, the words kept. */
 export function publicWorkText(text: string): string {
 	if (!/\d/.test(text) || IDS_AND_TIMES.test(text)) return text;
 	const routing = publicRoutingNote(text);
 	if (routing !== null) return routing;
 	const result = withoutRunnerNoteFigures(
-		withoutSplitReadings(text, withoutFigures, (line) =>
+		withoutSplitReadings(withoutReadFigures(text), withoutFigures, (line) =>
 			isSpecialLine(line) ? withoutLineFigures(line) : undefined,
 		),
 	);

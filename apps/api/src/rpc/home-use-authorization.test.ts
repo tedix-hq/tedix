@@ -1,6 +1,10 @@
 import { call, os } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { AUTHZ, withQuotedReadsWithheld } from "./orpc-authorization";
+import {
+	AUTHZ,
+	withBillingFiguresPerReader,
+	withQuotedReadsWithheld,
+} from "./orpc-authorization";
 import { type BaseContext } from "./orpc";
 
 const useHome = os
@@ -95,5 +99,25 @@ describe("a Work request that quotes a billing read", () => {
 			expect(answer.prompt).not.toContain("4177");
 		}
 		expect(request.prompt).toContain("4177");
+	});
+
+	it("leaves the figures out of a Work Item, but keeps an agent's task whole", async () => {
+		const item = {
+			description: "Fix it.\nget_org_usage returned 4177 credits.",
+			summary: "Read list_invoices: €4177, then get_org_usage: 4177 tokens.",
+		};
+		const readItem = os
+			.$context<BaseContext>()
+			.use(withBillingFiguresPerReader)
+			.handler(() => item);
+		const shown = (context: BaseContext) =>
+			call(readItem, undefined, { context });
+		const member = await shown(person("member"));
+		expect(JSON.stringify(member)).not.toContain("4177");
+		expect(member.description).toContain("Fix it.");
+		expect(member.summary).toContain("Read list_invoices: ");
+		const agent = await shown({ authType: "service-binding" } as BaseContext);
+		expect(agent.description).toBe(item.description);
+		expect(agent.summary).not.toContain("4177");
 	});
 });

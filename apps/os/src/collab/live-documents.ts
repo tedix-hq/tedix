@@ -16,6 +16,11 @@ import type {
 	LiveOpResult,
 	LiveRecovery,
 } from "@tedix/api-contract/utils/live-document-types";
+import {
+	WITHHELD_NOTICES,
+	withoutQuotedReads,
+} from "@tedix/api-contract/utils/withheld-billing";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 
 /**
@@ -45,6 +50,9 @@ export class LiveDocumentTooLargeError extends Error {
 		super(LiveDocumentTooLargeError.publicMessage);
 	}
 }
+
+const withoutReads = (node: LiveNode) =>
+	withoutQuotedReads(node as unknown as JsonValue) as unknown as LiveNode;
 
 const tooLarge = (node: LiveNode) =>
 	JSON.stringify(node).length > LIVE_MAX_BLOCK_BYTES;
@@ -128,7 +136,12 @@ export class LiveDocuments {
 		offer: { revision: number; revisionId: string | null; nodes: LiveNode[] },
 	): Promise<LiveDocumentView> {
 		const existing = await this.#load(outputId);
-		if (existing) return LiveDocuments.view(existing);
+		if (existing) {
+			const saved = JSON.stringify(offer.nodes);
+			if (WITHHELD_NOTICES.some((notice) => saved.includes(notice)))
+				this.#withholdReads(outputId, existing);
+			return LiveDocuments.view(existing);
+		}
 		if (offer.nodes.length > LIVE_MAX_BLOCKS || offer.nodes.some(tooLarge))
 			throw new LiveDocumentTooLargeError();
 		const doc = seedLiveDocument(offer);
@@ -137,6 +150,31 @@ export class LiveDocuments {
 		this.#writeOrder(outputId, doc);
 		this.#writeMeta(outputId, doc);
 		return LiveDocuments.view(doc);
+	}
+
+	/**
+	 * Billing figures were taken out of the saved file in place, under the same
+	 * revision, so no tab would bring this copy up to date. Other edits stay.
+	 */
+	#withholdReads(outputId: string, doc: LiveDocumentState): void {
+		let changed = false;
+		for (const block of doc.blocks) {
+			const node = withoutReads(block.node);
+			if (node === block.node) continue;
+			block.node = node;
+			block.version++;
+			changed = true;
+			this.#writeBlock(outputId, block);
+		}
+		for (const recovery of doc.recoveries) {
+			const node = recovery.node && withoutReads(recovery.node);
+			if (node === recovery.node) continue;
+			recovery.node = node;
+			void this.storage.put(`live:${outputId}:r:${recovery.id}`, recovery);
+		}
+		if (!changed) return;
+		doc.seq++;
+		this.#writeMeta(outputId, doc);
 	}
 
 	/** Apply a tab's ops in order. `null` when the room has no copy to apply them to. */

@@ -698,3 +698,121 @@ export async function runOrganizationStoreCensus(
 		store: null,
 	};
 }
+
+/** Each organization's and workspace's own stores, and their binding there. */
+const BILLING_READ_STORES = [
+	{ className: ORGANIZATION_STORE_CLASS, store: "ORGANIZATION_INTERACTIONS" },
+	{ className: ORGANIZATION_LOG_CLASS, store: "ORGANIZATION_LOG" },
+	{ className: WORKSPACE_CLASS, store: "WORKSPACE" },
+] as const;
+export const OWN_STORES_CURSOR = "stores:";
+const COUNTED_STORES = 25;
+const COUNT_STORES_TIMEOUT_MS = 6_000;
+
+interface StoredBillingReads {
+	storedBillingReadCounts(
+		store: (typeof BILLING_READ_STORES)[number]["store"],
+		objectIds: string[],
+	): Promise<
+		Array<
+			| {
+					counts: {
+						table: string;
+						rows: number;
+						quoting: number;
+						failed?: true;
+					}[];
+			  }
+			| { error: "unavailable" }
+		>
+	>;
+}
+
+/** Rows that name a billing read, in the stores outside the core database. */
+export async function countStoredBillingReads(
+	input: ProductionReportRunInput,
+): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const runtime = (
+		input.context.env as unknown as { WORKSPACE_RUNTIME?: StoredBillingReads }
+	).WORKSPACE_RUNTIME;
+	if (!runtime) throw new Error("Workspace runtime binding unavailable");
+	const [index = "0", namespaceId, objectCursor = ""] = (input.cursor ?? "")
+		.slice(OWN_STORES_CURSOR.length)
+		.split("|");
+	const at = BILLING_READ_STORES[Number(index)];
+	if (!at) throw new Error("Unknown billing figure report cursor");
+	const namespace =
+		namespaceId || (await findNamespaceId(credentials, at.className));
+	const read = { store: at.className, storesRead: 0, storesUnavailable: 0 };
+	const tables = new Map<string, ProductionReportRow>();
+	const page = (nextCursor: string | null) => ({
+		rows: [...tables.values(), read],
+		complete: read.storesUnavailable === 0,
+		nextCursor,
+	});
+	let cursor = objectCursor;
+	while (
+		Date.now() + CF_TIMEOUT_MS + COUNT_STORES_TIMEOUT_MS <
+		input.deadline
+	) {
+		const json = await cloudflareGet(
+			credentials,
+			`/workers/durable_objects/namespaces/${encodeURIComponent(namespace)}/objects`,
+			{ limit: String(COUNTED_STORES), ...(cursor ? { cursor } : {}) },
+		);
+		if (!Array.isArray(json.result))
+			throw new Error("Cloudflare object listing is incomplete");
+		const ids = json.result.flatMap((entry) =>
+			isRecord(entry) &&
+			entry.hasStoredData === true &&
+			typeof entry.id === "string"
+				? [entry.id]
+				: [],
+		);
+		const stores = ids.length
+			? await Promise.race([
+					runtime.storedBillingReadCounts(at.store, ids),
+					new Promise<null>((resolve) =>
+						setTimeout(() => resolve(null), COUNT_STORES_TIMEOUT_MS),
+					),
+				])
+			: [];
+		// Nothing of this page is counted; the caller retries the same cursor.
+		if (!stores) throw new Error("Counting stored billing reads timed out");
+		for (const store of stores) {
+			if ("error" in store) {
+				read.storesUnavailable++;
+				continue;
+			}
+			read.storesRead++;
+			for (const { table, rows, quoting, failed } of store.counts) {
+				const total = tables.get(table) ?? {
+					store: at.className,
+					table,
+					rows: 0,
+					quoting: 0,
+					stores: 0,
+					failed: 0,
+				};
+				total.rows = Number(total.rows) + rows;
+				total.quoting = Number(total.quoting) + quoting;
+				total.stores = Number(total.stores) + 1;
+				total.failed = Number(total.failed) + (failed ? 1 : 0);
+				tables.set(table, total);
+			}
+		}
+		const info = isRecord(json.result_info) ? json.result_info : null;
+		cursor = typeof info?.cursor === "string" ? info.cursor : "";
+		if (!cursor || json.result.length === 0) {
+			const next = Number(index) + 1;
+			return page(
+				next < BILLING_READ_STORES.length
+					? `${OWN_STORES_CURSOR}${next}`
+					: null,
+			);
+		}
+	}
+	return page(`${OWN_STORES_CURSOR}${index}|${namespace}|${cursor}`);
+}

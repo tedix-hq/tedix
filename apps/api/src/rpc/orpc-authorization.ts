@@ -306,11 +306,17 @@ export const withBillingFiguresPerReader = base.middleware(
 	async ({ context, next, path }) => {
 		const result = await next({ context });
 		if (VERBATIM_READS.has(path.at(-1) ?? "")) return result;
+		if (callerReceivesBillingFigures(context))
+			return { ...result, output: workResponseWithFigures(result.output) };
+		const output = publicWorkResponse(result.output);
 		return {
 			...result,
-			output: callerReceivesBillingFigures(context)
-				? workResponseWithFigures(result.output)
-				: publicWorkResponse(result.output),
+			// An agent needs its task word for word; a person's copy loses a line of
+			// the title or description that quotes a billing read.
+			output:
+				context.authType === "user"
+					? (withoutQuotedReads(output as JsonValue) as never)
+					: output,
 		};
 	},
 );

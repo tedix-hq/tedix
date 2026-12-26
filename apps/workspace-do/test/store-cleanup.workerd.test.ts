@@ -3,7 +3,10 @@ import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { expect, test } from "vite-plus/test";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import type { WorkspaceEnv } from "../src/env";
-import { readOrganizationLogCensus } from "../src/organization-store-census";
+import {
+	readBillingReadCounts,
+	readOrganizationLogCensus,
+} from "../src/organization-store-census";
 import { sweepWorkspaceSchemaVersions } from "../src/schema-sweep";
 import {
 	migrateWorkspaceSchema,
@@ -160,6 +163,45 @@ test("counts an organization log store by its tables", async () => {
 		tables: expect.arrayContaining(["change_records", "log_meta"]),
 	});
 	expect(invalid).toEqual({ error: "unavailable" });
+});
+
+test("counts rows that quote a billing read, except the kept originals", async () => {
+	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
+		organizationId: "org_test",
+		workspaceId: crypto.randomUUID(),
+	});
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		const quote = "get_org_usage returned 4177 credits.";
+		storage.sql.exec(
+			"INSERT INTO withheld_records (conversation_id, source, source_key, record, withheld_at) VALUES ('chat', 'events', '1', ?, 'now')",
+			quote,
+		);
+		for (const [id, text] of [
+			["quote", quote],
+			["name", "Call get_org_usage first."],
+			["other", "4177 credits"],
+		])
+			storage.sql.exec(
+				"INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, 'now', 'now')",
+				id,
+				text,
+			);
+		storage.kv.put("note", { text: quote });
+	});
+	expect(
+		await readBillingReadCounts(testEnv, "WORKSPACE", [
+			ws.id.toString(),
+			"invalid",
+		]),
+	).toEqual([
+		{
+			counts: [
+				{ table: "conversations", rows: 2, quoting: 1 },
+				{ table: "key-value records", rows: 1, quoting: 1 },
+			],
+		},
+		{ error: "unavailable" },
+	]);
 });
 
 test("a failed version write rolls back the schema upgrade", async () => {
