@@ -78,6 +78,7 @@ export function WorkItemPage({
 	const attemptPaging = useCursorPaging<WorkFactoryCursor>();
 	const evidencePaging = useCursorPaging<WorkFactoryCursor>();
 	const commentPaging = useCursorPaging<WorkFactoryCursor>();
+	const eventPaging = useCursorPaging<number>();
 	const detail = useQuery(workItemDetailQueryOptions(itemId));
 	const olderComments = useQuery(
 		workItemCommentsQueryOptions(itemId, commentPaging.cursor),
@@ -89,7 +90,9 @@ export function WorkItemPage({
 	const evidence = useQuery(
 		workItemEvidenceQueryOptions(itemId, evidencePaging.cursor),
 	);
-	const events = useQuery(workItemEventsQueryOptions(itemId));
+	const events = useQuery(
+		workItemEventsQueryOptions(itemId, eventPaging.cursor),
+	);
 	const children = useQuery(workItemChildrenQueryOptions(itemId));
 	const proposalVerdict = useQuery(workProposalVerdictQueryOptions(itemId));
 	const workDetail = detail.data;
@@ -270,6 +273,7 @@ export function WorkItemPage({
 					olderComments={olderComments}
 					commentPaging={commentPaging}
 					events={events}
+					eventPaging={eventPaging}
 					canUndoFiling={canUndoFiling}
 				/>
 			) : tab === "evidence" ? (

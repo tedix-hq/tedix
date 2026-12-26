@@ -2122,6 +2122,27 @@ describe("bounded CLI projections", () => {
 				{ id: observationEventId, payload: { kind: "verification" } },
 				{ id: outboundEventId },
 			],
+			nextSequence: null,
+		});
+		const newest = await pgClient.listEvents({
+			id: workItemId,
+			order: "newest_first",
+			limit: 2,
+		});
+		expect(newest.events.map(({ id }) => id)).toEqual([
+			outboundEventId,
+			observationEventId,
+		]);
+		await expect(
+			pgClient.listEvents({
+				id: workItemId,
+				order: "newest_first",
+				beforeSequence: newest.nextSequence!,
+				limit: 1,
+			}),
+		).resolves.toMatchObject({
+			events: [{ id: uuidEventId }],
+			nextSequence: null,
 		});
 
 		const activityFirst = await pgClient.listActivity({

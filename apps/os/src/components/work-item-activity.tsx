@@ -37,6 +37,7 @@ export function WorkItemActivity({
 	olderComments,
 	commentPaging,
 	events,
+	eventPaging,
 	canUndoFiling,
 }: {
 	item: WorkItem;
@@ -47,6 +48,7 @@ export function WorkItemActivity({
 	events: UseQueryResult<
 		Awaited<ReturnType<typeof osApi.workItems.listEvents>>
 	>;
+	eventPaging: ReturnType<typeof useCursorPaging<number>>;
 	canUndoFiling: boolean;
 }) {
 	const commentPage = commentPaging.cursor
@@ -150,10 +152,24 @@ export function WorkItemActivity({
 			) : (
 				<WorkHistory
 					events={events.data.events}
-					filingUndoItem={canUndoFiling ? { ...item } : undefined}
+					// A later move may sit on a newer page, so only the newest page offers undo.
+					filingUndoItem={
+						canUndoFiling && !eventPaging.hasPrevious ? { ...item } : undefined
+					}
 					principalNames={principalNames}
 				/>
 			)}
+			<PageControls
+				label="history"
+				hasPrevious={eventPaging.hasPrevious}
+				hasNext={Boolean(events.data?.nextSequence)}
+				onPrevious={eventPaging.reset}
+				onBack={eventPaging.previous}
+				onNext={() => {
+					if (events.data?.nextSequence)
+						eventPaging.next(events.data.nextSequence);
+				}}
+			/>
 		</>
 	);
 }

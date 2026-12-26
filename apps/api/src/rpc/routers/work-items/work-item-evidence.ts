@@ -188,18 +188,19 @@ export const listEventsProcedure = factoryOs.listEvents.handler(
 			context,
 			await resolveWorkItemId(context, input.id),
 		);
-		const events = await listWorkItemEvents(context.db, {
+		// One extra row tells whether another page exists.
+		const rows = await listWorkItemEvents(context.db, {
 			orgId: workItem.orgId,
 			workItemId: workItem.id,
 			afterSequence: input.afterSequence,
-			limit: input.limit,
+			beforeSequence: input.beforeSequence,
+			newestFirst: input.order === "newest_first",
+			limit: input.limit + 1,
 		});
+		const events = rows.slice(0, input.limit);
 		return {
 			events,
-			nextSequence:
-				events.length === input.limit
-					? events[events.length - 1]!.sequence
-					: null,
+			nextSequence: rows.length > input.limit ? events.at(-1)!.sequence : null,
 		};
 	},
 );

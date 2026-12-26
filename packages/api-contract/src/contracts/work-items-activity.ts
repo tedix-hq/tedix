@@ -158,7 +158,21 @@ export const workItemActivityProcedures = {
 					.nonnegative()
 					.optional()
 					.describe(
-						"Return only events with a sequence greater than this. Omit to start from the first event; pass the previous page's nextSequence to read the next page.",
+						"Return only events with a sequence greater than this. Omit to start from the first event; when reading oldest first, pass the previous page's nextSequence to read the next page.",
+					),
+				beforeSequence: z
+					.number()
+					.int()
+					.positive()
+					.optional()
+					.describe(
+						"Return only events with a sequence smaller than this. When reading newest first, pass the previous page's nextSequence to read the next, older page.",
+					),
+				order: z
+					.enum(["oldest_first", "newest_first"])
+					.default("oldest_first")
+					.describe(
+						"Order of the events. Use newest_first to see the latest events of a long history (default oldest_first).",
 					),
 				limit: z
 					.number()
@@ -178,7 +192,7 @@ export const workItemActivityProcedures = {
 					.positive()
 					.nullable()
 					.describe(
-						"Pass this as afterSequence to read the next page. Null means the page was not full, so there are no more events yet.",
+						"Pass this as afterSequence, or as beforeSequence when reading newest first, to read the next page. Null means there are no more events in that direction.",
 					),
 			}),
 		),

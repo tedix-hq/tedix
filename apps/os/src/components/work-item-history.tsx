@@ -20,7 +20,7 @@ type WorkEventRow = {
 	occurredAt: string;
 };
 
-/** Lifecycle events, newest move undoable while it still applies. */
+/** Lifecycle events, newest first; the newest move is undoable while it still applies. */
 export function WorkHistory({
 	events,
 	filingUndoItem,
@@ -37,14 +37,12 @@ export function WorkHistory({
 	const eventActorName = (type: string, id: string) =>
 		workPrincipalTooltip(type, id, principalNames);
 	// Only the newest project move can be undone, and only while the item still
-	// sits where that move put it; events arrive newest first or last, so pick by time.
-	const newestMove = events
-		.filter(
-			(event) =>
-				event.eventType === "work.specification_updated" &&
-				isRecord(event.payload?.projectMove),
-		)
-		.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
+	// sits where that move put it; events arrive newest first.
+	const newestMove = events.find(
+		(event) =>
+			event.eventType === "work.specification_updated" &&
+			isRecord(event.payload?.projectMove),
+	);
 	const move = newestMove?.payload?.projectMove as
 		| { from: string | null; to: string | null }
 		| undefined;
@@ -55,7 +53,7 @@ export function WorkHistory({
 	return (
 		<SectionCollection
 			title="History"
-			description="Lifecycle changes recorded for this Work Item."
+			description="Lifecycle changes recorded for this Work Item, newest first."
 			empty="No lifecycle events recorded."
 		>
 			{events.length

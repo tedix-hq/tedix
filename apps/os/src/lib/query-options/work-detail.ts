@@ -183,10 +183,14 @@ export const workEvidencePreviewQueryOptions = (
 export const workItemRoutingModeQueryOptions = (workItemId: string) =>
 	osQuery.routingMode.resolve.queryOptions({ input: { workItemId } });
 
-export const workItemEventsQueryOptions = (id: string) =>
+/** One page of history, newest first. Pages before a sequence never change. */
+export const workItemEventsQueryOptions = (
+	id: string,
+	beforeSequence?: number,
+) =>
 	osQuery.workItems.listEvents.queryOptions({
-		meta: LIVE_QUERY_META,
-		input: { id, limit: 100 },
+		...(beforeSequence === undefined ? { meta: LIVE_QUERY_META } : {}),
+		input: { id, order: "newest_first", beforeSequence, limit: 100 },
 	});
 
 /** Outgoing links from a Work Item, including links beyond the detail preview. */

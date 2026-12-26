@@ -13277,10 +13277,22 @@
 						"description": "Canonical Work UUID or an unambiguous UUID prefix of at least eight hex characters. Never pad or invent a UUID; ambiguous prefixes return candidates."
 					},
 					"afterSequence": {
-						"description": "Return only events with a sequence greater than this. Omit to start from the first event; pass the previous page's nextSequence to read the next page.",
+						"description": "Return only events with a sequence greater than this. Omit to start from the first event; when reading oldest first, pass the previous page's nextSequence to read the next page.",
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991
+					},
+					"beforeSequence": {
+						"description": "Return only events with a sequence smaller than this. When reading newest first, pass the previous page's nextSequence to read the next, older page.",
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"order": {
+						"default": "oldest_first",
+						"description": "Order of the events. Use newest_first to see the latest events of a long history (default oldest_first).",
+						"type": "string",
+						"enum": ["oldest_first", "newest_first"]
 					},
 					"limit": {
 						"default": 100,

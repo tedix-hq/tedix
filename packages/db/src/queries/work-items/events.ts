@@ -12,6 +12,7 @@ import {
 	gte,
 	inArray,
 	isNotNull,
+	lt,
 	lte,
 	max,
 	or,
@@ -130,6 +131,8 @@ export async function listWorkItemEvents(
 		orgId: string;
 		workItemId: string;
 		afterSequence?: number;
+		beforeSequence?: number;
+		newestFirst?: boolean;
 		limit?: number;
 	},
 ): Promise<WorkEvent[]> {
@@ -143,9 +146,14 @@ export async function listWorkItemEvents(
 				params.afterSequence === undefined
 					? undefined
 					: gt(workEvents.sequence, params.afterSequence),
+				params.beforeSequence === undefined
+					? undefined
+					: lt(workEvents.sequence, params.beforeSequence),
 			),
 		)
-		.orderBy(asc(workEvents.sequence))
+		.orderBy(
+			params.newestFirst ? desc(workEvents.sequence) : asc(workEvents.sequence),
+		)
 		.limit(params.limit ?? 100);
 }
 
