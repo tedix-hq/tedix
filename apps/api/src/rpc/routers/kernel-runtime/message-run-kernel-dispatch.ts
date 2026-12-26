@@ -7,6 +7,7 @@ import {
 	type KernelTurnWorkResult,
 	runKernelTurnWork,
 } from "../kernel/turn-work";
+import { isStartedByPerson } from "../kernel/conversation-origin";
 import type { KernelTurnWorkInput } from "../kernel/turn-work-contracts";
 import { homeRunProgress } from "../kernel/runtime-shared";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -85,6 +86,7 @@ export async function dispatchMessageKernelTurn(
 		// Preserve the authenticated actor for org context and authority
 		// assembly in the pure routing pass.
 		descopeUserId: context.descopeUserId ?? context.user?.sub,
+		...(isStartedByPerson(context) ? { startedByPerson: true as const } : {}),
 		canReadWorkItems: callerCanReadWorkItems(context),
 		...(context.externalAgentPrincipalId
 			? { externalAgentPrincipalId: context.externalAgentPrincipalId }

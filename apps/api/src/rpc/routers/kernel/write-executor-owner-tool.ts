@@ -54,6 +54,11 @@ export interface HomeToolWritePayload {
 	initiatedByUserId: string | null;
 	/** Starting agent for apply-time access checks; the receipt stays approver-bound. */
 	initiatedByAgentPrincipalId?: string;
+	/**
+	 * `initiatedByUserId` asked for this write in their own session, so it may
+	 * use their own connected account. Absent when an agent carried their id.
+	 */
+	startedByPerson?: true;
 	/** Missing on pre-Code-Mode approvals and therefore normalized to direct. */
 	transport?: KernelWriteTransport;
 	connectionBinding?: string;
@@ -152,6 +157,9 @@ export function parseHomeToolWritePayload(
 		conversationId,
 		initiatedByUserId,
 		...(initiatedByAgentPrincipalId ? { initiatedByAgentPrincipalId } : {}),
+		...(initiatedByUserId && payload.startedByPerson === true
+			? { startedByPerson: true as const }
+			: {}),
 		...(transport ? { transport } : {}),
 		...(connectionBinding !== undefined ? { connectionBinding } : {}),
 	};

@@ -163,6 +163,50 @@ describe("home approved-write layer (v1)", () => {
 	});
 
 	it.each([
+		["the signed-in person", {}, true],
+		["a tedi carrying their id", { authType: "tedi", tediId: "tedi-1" }, false],
+		["a tedi on their session", { tediId: "tedi-1" }, false],
+		[
+			"a service call carrying their id",
+			{ authType: "service-binding", user: undefined },
+			false,
+		],
+		[
+			"a skill run on their session",
+			{ headers: new Headers({ "X-Tedix-Skill-Run-Id": "run-1" }) },
+			false,
+		],
+	] as const)(
+		"records whether %s asked for the write",
+		async (_name, caller, startedByPerson) => {
+			const db = await createKernelRuntimeDb();
+			const { result } = await enqueueWriteProposalTurn(
+				db,
+				"home-write-1",
+				PROPOSAL,
+				{
+					...createContext(db),
+					authType: "user",
+					user: { sub: "person-sub", permissions: ["os:run"] },
+					tediScopes: ["tedis:write"],
+					descopeUserId: "person-sub",
+					...caller,
+				} as BaseContext,
+			);
+			const [approval] = await db.read(pgTables.tediApprovalRequests);
+			const payload = approval?.payload as Record<string, unknown>;
+			expect(payload.initiatedByUserId).toBe("person-sub");
+			expect(payload.startedByPerson === true).toBe(startedByPerson);
+			// A run restarted from its saved input keeps the same answer.
+			const saved = result.run.metadata?.redriveInput as Record<
+				string,
+				unknown
+			>;
+			expect(saved.startedByPerson === true).toBe(startedByPerson);
+		},
+	);
+
+	it.each([
 		{
 			name: "a different trusted tool",
 			tool: PROPOSAL,

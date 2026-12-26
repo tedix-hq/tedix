@@ -201,6 +201,18 @@ export async function fetchOrgConnectionToken(
 		if (verifiedHomeConnection && callerUserId) {
 			// This authority is only forwarded to the one credential lookup.
 			orgHeaders["X-Tedix-Tedi-Scopes"] = "connections.execute";
+			// A write the person asked for themselves is their own use of their
+			// account. One started by an agent still needs the owner's grant.
+			const caller = ctx.callerIdentity;
+			if (
+				caller?.verifiedHomeConnection?.startedByPerson &&
+				!caller.tediId &&
+				!caller.externalAgentPrincipalId &&
+				!caller.approvedHomeAgentPrincipalId &&
+				!caller.skillRunId &&
+				!caller.requestRunId
+			)
+				orgHeaders["X-Tedix-Caller-Type"] = "mcp-edge-personal-owner";
 		}
 		if (
 			ctx.requestedConnectionInstanceId &&

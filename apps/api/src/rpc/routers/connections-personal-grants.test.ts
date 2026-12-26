@@ -187,7 +187,10 @@ describe("credential selection identity", () => {
 
 	it("records the organization account after the preferred personal account is absent", async () => {
 		const f = await fixture();
-		f.fetch.mockResolvedValueOnce(personalMiss());
+		// This organization's personal key, then a plain personal grant.
+		f.fetch
+			.mockResolvedValueOnce(personalMiss())
+			.mockResolvedValueOnce(personalMiss());
 		const result = await f.resolve({
 			scope: "hybrid",
 			preference: "user-first",
@@ -198,7 +201,7 @@ describe("credential selection identity", () => {
 			providerId: "example",
 			scope: "tenant",
 		});
-		expect(f.fetch).toHaveBeenCalledTimes(2);
+		expect(f.fetch).toHaveBeenCalledTimes(3);
 	});
 
 	it.each([
@@ -351,10 +354,12 @@ describe("credential selection identity", () => {
 				scope: "user",
 				userId: "other-sub",
 			});
-			expect(f.fetch).toHaveBeenCalledOnce();
-			const request = JSON.parse(String(f.fetch.mock.calls[0]?.[1]?.body));
-			expect(request.userId).toBe("other-sub");
-			expect(request).not.toHaveProperty("externalIdentifier");
+			expect(f.fetch).toHaveBeenCalled();
+			for (const [, init] of f.fetch.mock.calls) {
+				const request = JSON.parse(String(init?.body));
+				expect(request.userId).toBe("other-sub");
+				expect(request).not.toHaveProperty("externalIdentifier");
+			}
 		});
 
 		it("names the real cause when a tedi reads a pinned account it cannot use", async () => {
@@ -393,6 +398,32 @@ it("keeps verified owner consent usable without bypassing a stored consumer rest
 	await expect(
 		enforceConnectionConsumerGrants(f.context, input, "verified-owner-consent"),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+it("lets a person's approved Home write use their own key that nobody else may use", async () => {
+	const f = await fixture();
+	Object.assign(f.context, {
+		tediId: undefined,
+		serviceBindingPrincipal: "mcp-edge",
+		gatewayEndUserId: "owner-sub",
+	});
+	const lookup = () =>
+		f.resolve({
+			scope: "hybrid",
+			ownerUserId: undefined,
+			callerUserId: "owner-sub",
+		});
+	expect(await f.read()).toEqual(denied);
+	// The person's id alone is what an agent acting for them also carries.
+	await expect(lookup()).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		data: { reason: "connection_consumer_not_granted" },
+	});
+	f.context.headers.set("X-Tedix-Caller-Type", "mcp-edge-personal-owner");
+	await expect(lookup()).resolves.toMatchObject({
+		selectedCredential: { scope: "user", userId: "owner-sub" },
+	});
+	expect(await f.read()).toEqual(denied);
 });
 
 it.each(["user", "tenant"] as const)(
@@ -544,11 +575,13 @@ it.each([
 it("still requires organization permission after a confirmed personal miss", async () => {
 	const f = await fixture();
 	await setConnectionConsumerGrants(f.db, "org-1", "example", denied);
-	f.fetch.mockResolvedValueOnce(personalMiss());
+	f.fetch
+		.mockResolvedValueOnce(personalMiss())
+		.mockResolvedValueOnce(personalMiss());
 	await expect(f.resolve({ scope: "hybrid" })).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
-	expect(f.fetch).toHaveBeenCalledTimes(1);
+	expect(f.fetch).toHaveBeenCalledTimes(2);
 });
 
 it("lets a member choose only their own personal grants and refuses machine edits", async () => {

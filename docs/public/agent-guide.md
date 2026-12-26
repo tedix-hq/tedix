@@ -1819,7 +1819,9 @@ person's policy in the current organization; omitted scope means organization
 credentials. Only the person can change their personal policy. A provider's
 policy and a named account's policy must both allow the consumer. These limits
 apply before credential lookup, including labeled providers and personal
-fallbacks. The person's own direct use remains available.
+fallbacks. The person's own direct use remains available. That includes a change
+they ask Home for themselves, once it is approved. A change that a tedi, a skill
+or a connected agent asks for still needs the grant.
 
 When a tedi is refused, Tedix puts an access request in the connection owner's
 existing inbox. Retries reuse one card for the same tedi, exact skill revision

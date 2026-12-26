@@ -1,6 +1,7 @@
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { ErrorCodes, createError } from "../../orpc";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
+import { isStartedByPerson } from "../kernel/conversation-origin";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { persistKernelTurnStart } from "../kernel/run-store";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
@@ -136,6 +137,7 @@ export async function persistMessageRunStart(
 			content: turnContent,
 			...(chatModelRef ? { modelRef: chatModelRef } : {}),
 			descopeUserId: context.descopeUserId ?? context.user?.sub,
+			...(isStartedByPerson(context) ? { startedByPerson: true as const } : {}),
 			...(context.externalAgentPrincipalId
 				? { externalAgentPrincipalId: context.externalAgentPrincipalId }
 				: {}),

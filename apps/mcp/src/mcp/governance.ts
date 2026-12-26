@@ -52,6 +52,7 @@ export interface DestructiveApprovalOptions {
 	onHomeConnectionVerified?: (connection: {
 		binding: string;
 		organizationId: string;
+		startedByPerson?: true;
 	}) => void;
 	onOwnerToolVerified?: (userId: string) => void;
 	onSkillConsentVerified?: (credential: SkillConsentCredential) => void;

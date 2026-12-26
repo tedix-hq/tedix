@@ -374,6 +374,8 @@ export async function startKernelTurn(
 		conversationId: string;
 		content: string;
 		descopeUserId?: string;
+		/** Set only by a caller that authenticated `descopeUserId` itself. */
+		startedByPerson?: true;
 		/** Idempotency key; a re-send with the same runId reuses every row. */
 		runId?: string;
 		metadata?: Record<string, unknown>;
@@ -498,6 +500,9 @@ export async function startKernelTurn(
 		assistantMessageId,
 		content: input.content,
 		descopeUserId: input.descopeUserId,
+		...(input.descopeUserId && input.startedByPerson
+			? { startedByPerson: true as const }
+			: {}),
 		canReadWorkItems: callerCanReadWorkItems(context),
 		createdAt,
 		assistantAt,

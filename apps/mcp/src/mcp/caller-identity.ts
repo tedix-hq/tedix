@@ -112,7 +112,12 @@ export interface CallerIdentity {
 	 */
 	homeApprovedCall?: boolean;
 	/** Installed connection verified against the consumed Home call receipt. */
-	verifiedHomeConnection?: { binding: string; organizationId: string };
+	verifiedHomeConnection?: {
+		binding: string;
+		organizationId: string;
+		/** The acting user asked for this write in their own session. */
+		startedByPerson?: true;
+	};
 	/** Active approver from this dispatch's consumed exact-call receipt. */
 	approvedToolUserId?: string;
 	/** Creator from this call's consumed receipt; never an authenticated session. */

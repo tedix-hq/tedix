@@ -123,6 +123,7 @@ export async function replayHomeApprovalStage(
 					options?.onHomeConnectionVerified?.({
 						binding: connectionBinding,
 						organizationId: agent.app.organizationId,
+						...(approval.startedByPerson ? { startedByPerson: true } : {}),
 					});
 				if (approval.initiatingAgentPrincipalId)
 					options?.onHomeAgentVerified?.(approval.initiatingAgentPrincipalId);

@@ -202,6 +202,25 @@ describe("Home approval dispatch receipt", () => {
 			organizationId: input.organizationId,
 		});
 	});
+	it("says the person asked for the write only when the request recorded it", async () => {
+		const connectionBinding = "a".repeat(64);
+		const resolve = async (stored: object) => {
+			mocks.approval.mockResolvedValue({
+				...approval,
+				payload: { ...payload, connectionBinding, ...stored },
+			});
+			return client().resolveHomeToolApproval({ ...input, connectionBinding });
+		};
+		expect(await resolve({ startedByPerson: true })).toMatchObject({
+			approved: true,
+			startedByPerson: true,
+		});
+		expect(await resolve({})).not.toHaveProperty("startedByPerson");
+		mocks.consume.mockResolvedValue(false);
+		expect(await resolve({ startedByPerson: true })).toEqual({
+			approved: false,
+		});
+	});
 	it("rejects a suspended initiator", async () => {
 		mocks.member.mockImplementation(async (_db, _org, userId) =>
 			userId === input.userId ? { ...owner, status: "suspended" } : owner,

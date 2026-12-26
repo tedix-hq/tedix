@@ -49,6 +49,8 @@ export const ResolveHomeToolApprovalInputSchema = z.object({
 export const ResolveHomeToolApprovalResponseSchema = z.object({
 	approved: z.boolean(),
 	connectionAuthorized: z.literal(true).optional(),
+	/** The named user asked for this write in their own session, not through an agent. */
+	startedByPerson: z.literal(true).optional(),
 	/** Accountable creator from the consumed receipt, not a delegated session. */
 	initiatingAgentPrincipalId: z.uuid().optional(),
 	/** Present when the receipt was consumed by this call. */

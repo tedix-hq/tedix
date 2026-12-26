@@ -330,7 +330,12 @@ export const resolveHomeToolApproval =
 		return {
 			approved,
 			...(approved && input.connectionBinding
-				? { connectionAuthorized: true as const }
+				? {
+						connectionAuthorized: true as const,
+						...(input.credential === "user" && payload.startedByPerson
+							? { startedByPerson: true as const }
+							: {}),
+					}
 				: {}),
 			...(approved && payload.initiatedByAgentPrincipalId
 				? { initiatingAgentPrincipalId: payload.initiatedByAgentPrincipalId }

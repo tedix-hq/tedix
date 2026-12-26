@@ -90,6 +90,41 @@ export function resolveKernelConversationOrigin(
 	return "human";
 }
 
+/**
+ * Whether the signed-in person started this Home turn themselves, in Tedix OS
+ * or from their own coding plugin. A tedi, a skill run or an agent seat can
+ * carry a person's id without being that person, so each of them is refused.
+ * Unlike {@link resolveKernelConversationOrigin}, anything unclear is `false`:
+ * this decides whether a write may use the person's own connected account.
+ */
+export function isStartedByPerson(
+	context: Pick<
+		BaseContext,
+		| "authType"
+		| "user"
+		| "tediId"
+		| "externalAgentPrincipalId"
+		| "externalAgentSessionId"
+		| "browserAgentSeat"
+		| "workspaceAgentTurnId"
+		| "userMembershipKind"
+	> & { headers?: Headers },
+): boolean {
+	return (
+		context.authType === "user" &&
+		Boolean(context.user?.sub) &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		!context.externalAgentSessionId &&
+		!context.browserAgentSeat &&
+		!context.workspaceAgentTurnId &&
+		context.userMembershipKind !== "external_agent" &&
+		context.userMembershipKind !== "browser_agent" &&
+		!context.headers?.has("X-Tedix-Skill-Run-Id") &&
+		!context.headers?.has("X-Tedix-Request-Run-Id")
+	);
+}
+
 /** The org's durable main Home thread — the operator's own conversation. */
 export const MAIN_HOME_CONVERSATION_ID = "home:main";
 

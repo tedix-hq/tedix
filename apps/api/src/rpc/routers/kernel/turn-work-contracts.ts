@@ -454,6 +454,8 @@ export interface KernelTurnWorkInput {
 	modelRefIsDefault?: boolean;
 	/** Acting user (`context.descopeUserId ?? context.user?.sub`). */
 	descopeUserId?: string;
+	/** The acting user started this turn in their own session, not an agent. */
+	startedByPerson?: true;
 	/** Gateway-verified external agent principal that started the turn. */
 	externalAgentPrincipalId?: string;
 	/**

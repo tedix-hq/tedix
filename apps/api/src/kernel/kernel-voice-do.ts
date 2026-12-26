@@ -256,6 +256,8 @@ export class KernelVoiceDO extends VoiceAgentBase {
 				conversationId: ctx.conversationKey,
 				content: transcript,
 				descopeUserId: ctx.descopeUserId ?? undefined,
+				// The voice route admits only the person's own verified session.
+				startedByPerson: true,
 				runId,
 				source: "kernelVoice.onTurn",
 			});

@@ -135,6 +135,9 @@ export async function planAndParkKernelWriteProposal(
 					homeRunId: runId,
 					conversationId,
 					initiatedByUserId: input.descopeUserId ?? null,
+					...(input.descopeUserId && input.startedByPerson
+						? { startedByPerson: true as const }
+						: {}),
 					...(!input.descopeUserId && input.externalAgentPrincipalId
 						? { initiatedByAgentPrincipalId: input.externalAgentPrincipalId }
 						: {}),
