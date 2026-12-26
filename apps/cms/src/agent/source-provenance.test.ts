@@ -112,6 +112,16 @@ const exec = promisify(execFile);
 const blank = TEMPLATE_SNAPSHOTS.blank!;
 const pagePath = "src/pages/index.astro";
 const manifestPath = "src/theme-source.json";
+// Astro stops a build when a listed font file cannot be downloaded. With no font
+// list, fetched or cached, it uses fallback fonts and needs no font service.
+const buildWithoutFonts = `import config from "./astro.config.mjs";
+const request = globalThis.fetch;
+globalThis.fetch = (input, init) =>
+	new URL(input.url ?? input).hostname.startsWith("fonts.")
+		? Promise.reject(new Error("No font service in tests"))
+		: request(input, init);
+export default { ...config, cacheDir: "./.astro-cache" };
+`;
 
 async function write(path: string, content: string) {
 	await mkdir(dirname(path), { recursive: true });
@@ -276,7 +286,8 @@ describe("editable CMS source from a Git commit", () => {
 				join(workspace, "node_modules"),
 				"dir",
 			);
-			await exec("bun", ["run", "build"], {
+			await write(join(workspace, "test.config.mjs"), buildWithoutFonts);
+			await exec("bun", ["run", "build", "--config", "test.config.mjs"], {
 				cwd: workspace,
 				timeout: 90_000,
 				maxBuffer: 8 * 1024 * 1024,
