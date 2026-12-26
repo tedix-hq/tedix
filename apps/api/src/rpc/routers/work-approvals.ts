@@ -207,7 +207,7 @@ const listInboxProcedure = readOs.listInbox.handler(
 		if (actor.type === "external_agent") {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Work approval inboxes require an eligible user or tedi approver credential",
+				"An agent session cannot approve Work, so it has no approval inbox. To see whether something is waiting for approval, use list_tedi_approvals. A person decides in Tedix OS, on the Work page under Needs you.",
 			);
 		}
 		const page = await listWorkApprovalInbox(context.db, {

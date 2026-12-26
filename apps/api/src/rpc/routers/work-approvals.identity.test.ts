@@ -376,7 +376,7 @@ it("requires Work write for external requests and reserves decisions and inboxes
 	});
 	await expect(messaging.listInbox({})).rejects.toMatchObject({
 		code: "FORBIDDEN",
-		message: /eligible user or tedi approver credential/,
+		message: /list_tedi_approvals/,
 	});
 });
 

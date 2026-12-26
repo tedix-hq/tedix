@@ -47,6 +47,12 @@ async function canAcceptStewardshipItem(
 	);
 }
 
+const REFUSED_STEP = {
+	specification: "change",
+	completion: "complete",
+	cancellation: "cancel",
+} as const;
+
 export async function workItemStewardActor(
 	context: BaseContext,
 	item: WorkItem,
@@ -173,7 +179,11 @@ export async function workItemStewardActor(
 		ErrorCodes.FORBIDDEN,
 		action === "completion" && actor.type === "external_agent"
 			? "Work Item completion requires its owner or steward; an agent may complete only its own latest succeeded Attempt (coding Work requires delivery proof; dispatched Work requires its full outcome declaration) or, as the owner's configured lead agent, Work whose latest Attempt settled succeeded (with or without a commit) or landed_unverified with a commit, and not accepted credentials, payment or messaging actions"
-			: `Work Item ${action} requires its owner or steward; tedi cancellation requires a stale item in its led project and a reason`,
+			: `Only this Work Item's owner or steward can ${REFUSED_STEP[action]} it. Ask them in a comment with add_work_item_comment and say why.${
+					action === "cancellation" && actor.type === "tedi"
+						? " A tedi can also cancel an item in a project it leads after seven days without a change, with a reason."
+						: ""
+				}`,
 	);
 }
 
