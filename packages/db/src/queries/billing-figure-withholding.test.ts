@@ -10,6 +10,7 @@ import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	cleanupGroups,
+	countWithheldRecords,
 	DERIVED_TABLES,
 	eventStores,
 	listWithheldReplies,
@@ -271,6 +272,13 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 			)
 			.all(),
 	).toEqual([{ id: "skill_other_file" }]);
+	expect(await countWithheldRecords(db)).toContainEqual(
+		expect.objectContaining({
+			source: "LOGS_DB:tedi_runtime_events",
+			rows: 4,
+			days: ["2026-01-02"],
+		}),
+	);
 	const originals = JSON.stringify(
 		await db.all(sql`SELECT record FROM withheld_records`),
 	);

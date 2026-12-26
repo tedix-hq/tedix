@@ -1113,14 +1113,12 @@ export function countWithheldRecords(db: DbQueryClient) {
 				sql<number>`count(DISTINCT ${withheldRecords.organizationId})::int`.as(
 					"withheld_organizations",
 				),
-			oldestDay:
-				sql<string>`left(min(${withheldRecords.sourceCreatedAt}), 10)`.as(
-					"withheld_from",
-				),
-			newestDay:
-				sql<string>`left(max(${withheldRecords.sourceCreatedAt}), 10)`.as(
-					"withheld_to",
-				),
+			/** Every day the original rows were created on. */
+			days: sql<
+				string[]
+			>`array_agg(DISTINCT left(${withheldRecords.sourceCreatedAt}, 10))`.as(
+				"withheld_days",
+			),
 		})
 		.from(withheldRecords)
 		.groupBy(withheldRecords.source)
