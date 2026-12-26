@@ -165,6 +165,30 @@ describe("probeGateway", () => {
 		expect(cancel).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		["a refusal", 405, "m"],
+		["a success", 200, "m"],
+		["no named model", 404, undefined],
+	] as const)(
+		"says a web page is no model gateway on %s, without page code",
+		async (_, status, model) => {
+			const result = await probeGateway({
+				baseUrl: "https://llm.example.com/v1",
+				apiKey: "test-key",
+				model,
+				fetchImpl: async () =>
+					new Response("<!doctype html><html></html>", {
+						status,
+						headers: { "content-type": "text/html; charset=utf-8" },
+					}),
+			});
+			expect(result.call).toMatchObject({
+				ok: false,
+				error: `The address did not answer like a model gateway (HTTP ${status}). Check the gateway address.`,
+			});
+		},
+	);
+
 	it("never echoes an extra header value", async () => {
 		const failed = await probeGateway({
 			baseUrl: "https://llm.example.com/v1",

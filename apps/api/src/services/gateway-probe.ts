@@ -50,6 +50,15 @@ const scrub = (
 	return short(scrubbed);
 };
 
+/** An address that serves a web page is not a model gateway, whatever its status. */
+const isWebPage = (response: Response, body = "") =>
+	/^text\/html\b/i.test(response.headers.get("content-type") ?? "") ||
+	body.trimStart().startsWith("<");
+
+/** Says it in words: the page's own code means nothing to the person. */
+const notAGateway = (http: number) =>
+	`The address did not answer like a model gateway (HTTP ${http}). Check the gateway address.`;
+
 async function readGatewayJson(response: Response): Promise<unknown> {
 	const bytes = await readBytesCapped(response, MAX_JSON_BYTES);
 	if (!bytes) {
@@ -187,7 +196,7 @@ export async function probeGatewayConnection(input: {
 			const sent = await sendTestChat(fetchImpl, input, model);
 			if ("refused" in sent) return "refused";
 			if (!sent.response.bodyUsed) await sent.response.body?.cancel();
-			return sent.response.ok ? "ok" : "failed";
+			return sent.response.ok && !isWebPage(sent.response) ? "ok" : "failed";
 		}
 		const response = await send(
 			fetchImpl,
@@ -234,6 +243,7 @@ export async function probeGateway(input: {
 	let modelsError: string | undefined;
 	let listed = false;
 	let listStatus: Status | undefined;
+	let listedPage: number | undefined;
 	try {
 		const response = await send(
 			fetchImpl,
@@ -241,6 +251,7 @@ export async function probeGateway(input: {
 			input.apiKey,
 			input.extraHeaders ?? {},
 		);
+		if (isWebPage(response)) listedPage = response.status;
 		if (response.ok) {
 			const modelList = await readGatewayModels(response);
 			if (modelList === null) {
@@ -277,7 +288,9 @@ export async function probeGateway(input: {
 				ok: false,
 				model: null,
 				latencyMs: 0,
-				error: "Name a model to test the gateway with",
+				error: listedPage
+					? notAGateway(listedPage)
+					: "Name a model to test the gateway with",
 			},
 		};
 	const started = Date.now();
@@ -297,9 +310,11 @@ export async function probeGateway(input: {
 			};
 		const { response } = sent;
 		const latencyMs = Date.now() - started;
-		if (!response.ok) {
+		const body = response.ok ? "" : await readGatewayError(response);
+		const webPage = isWebPage(response, body);
+		if (!response.ok || webPage) {
+			if (!response.bodyUsed) await response.body?.cancel();
 			const status = failedStatus(response.status);
-			const body = await readGatewayError(response);
 			return {
 				status,
 				models,
@@ -308,11 +323,13 @@ export async function probeGateway(input: {
 					ok: false,
 					model,
 					latencyMs,
-					error: scrub(
-						`${status === "auth_failed" ? "The gateway refused the key" : "The gateway refused the call"} (HTTP ${response.status}). ${vendorMessage(body) ?? body}`,
-						input.apiKey,
-						input.extraHeaders,
-					),
+					error: webPage
+						? notAGateway(response.status)
+						: scrub(
+								`${status === "auth_failed" ? "The gateway refused the key" : "The gateway refused the call"} (HTTP ${response.status}). ${vendorMessage(body) ?? body}`,
+								input.apiKey,
+								input.extraHeaders,
+							),
 				},
 			};
 		}
