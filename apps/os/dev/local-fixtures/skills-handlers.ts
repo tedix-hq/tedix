@@ -12,6 +12,7 @@ import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-worksp
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import {
 	memoryBrowseFixture,
+	memoryLifecycleFixture,
 	memoryDomainFixture,
 } from "../memory-page-fixtures";
 import {
@@ -925,6 +926,52 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 				}
 			: { answer: null, citations: [] };
 	},
+	"memoryEntities/listEntities": () => ({ entities: [], nextCursor: null }),
+	"memoryEntities/listResolutionProposals": () => ({
+		proposals: [],
+		nextCursor: null,
+	}),
+	"memoryGraph/graph/maintenanceTaskList": () => ({ tasks: [] }),
+	"flywheelHealth/factLifecycle": memoryLifecycleFixture,
+	"flywheelHealth/producerQuality": ({
+		windowDays = 14,
+	}: {
+		windowDays?: number;
+	}) => ({
+		windowDays,
+		since: new Date(Date.now() - windowDays * 86400000).toISOString(),
+		producers: [],
+		summary: {
+			producerCount: 0,
+			factsLearned: 0,
+			healthyProducers: 0,
+			thinProducers: 0,
+			missingProducers: 0,
+		},
+	}),
+	"flywheelHealth/getKnowledgeMarketReport": ({
+		windowDays = 14,
+	}: {
+		windowDays?: number;
+	}) => ({
+		orgId: ORG_ID,
+		window: {
+			days: windowDays,
+			since: new Date(Date.now() - windowDays * 86400000).toISOString(),
+			generatedAt: now(),
+		},
+		orgRollup: {
+			totalSkillExecutions: 0,
+			tediActorExecutions: 0,
+			crossUseShare: null,
+			commonsUtilization: null,
+			commons: { totalSkills: 0, usedSkills: 0, deadSkills: 0 },
+			isolates: [],
+			pairFlows: [],
+		},
+		tedis: [],
+		caveats: ["Sample data has no recorded skill usage."],
+	}),
 	"memoryGraph/browse": memoryBrowseFixture,
 	"memoryGraph/listDomains": () => memoryDomainFixture,
 	"memoryGraph/optimize/backlog": () => ({

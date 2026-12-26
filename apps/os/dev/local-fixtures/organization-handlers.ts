@@ -242,6 +242,12 @@ function sampleProfile(target: RoutingProfileTarget): RoutingProfileState {
 }
 
 export const organizationHandlers: Record<string, (input: never) => unknown> = {
+	"sites/list": () => ({
+		sites: [],
+		cmsCustomDomainsEnabled: false,
+		cmsSiteQuota: { used: 0, limit: 5 },
+	}),
+	"sites/getReconciliation": () => null,
 	"userProfile/getMine": () => ({
 		id: "local-owner",
 		name: "Local Owner",

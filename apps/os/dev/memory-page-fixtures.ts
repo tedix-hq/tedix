@@ -38,6 +38,32 @@ const facts: Fact[] = Array.from({ length: 47 }, (_, i) => ({
 	},
 }));
 
+export function memoryLifecycleFixture() {
+	// All sample facts are active, with two reads each and no probation records.
+	return {
+		totalFacts: facts.length,
+		goldCount: 0,
+		probationCount: 0,
+		tiers: (["active_mid", "active_high"] as const).map((tier) => {
+			const high = tier === "active_high";
+			const rows = facts.filter((fact) => fact.confidence >= 0.7 === high);
+			return {
+				tier,
+				label: high ? "Active (high confidence)" : "Active (moderate)",
+				count: rows.length,
+				avgConfidence:
+					rows.reduce((total, row) => total + row.confidence, 0) / rows.length,
+			};
+		}),
+		confidenceHistogram: Array.from({ length: 10 }, (_, index) => ({
+			bucket: `${index * 10}-${(index + 1) * 10}%`,
+			count: facts.filter(
+				({ confidence }) => Math.min(9, Math.floor(confidence * 10)) === index,
+			).length,
+		})),
+	};
+}
+
 export function memoryBrowseFixture(
 	input: z.input<typeof MemoryBrowseInputSchema>,
 ) {

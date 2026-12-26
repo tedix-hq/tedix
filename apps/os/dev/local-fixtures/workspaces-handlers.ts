@@ -224,6 +224,25 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		conversation.updatedAt = now();
 		return { workspace, movedOutputIds: [] };
 	},
+	"osWorkspaces/workspaces/readBrief": ({
+		workspaceId,
+	}: {
+		workspaceId: string;
+	}) => {
+		findWorkspace(workspaceId);
+		return {
+			memoryMode: "manual",
+			canManageMemory: false,
+			memoryDigest: [],
+			memoryLessons: [],
+			memoryPolicy: null,
+			activeLessonCount: 0,
+			approvedBrief: null,
+			approvedKeys: 0,
+			pendingCount: 0,
+			pending: [],
+		};
+	},
 	"osWorkspaces/workspaces/get": (input: { workspaceId: string }) => ({
 		workspace: findWorkspace(input.workspaceId),
 		url: `${globalThis.location?.origin ?? "http://localhost:5173"}/workspace/${input.workspaceId}`,
