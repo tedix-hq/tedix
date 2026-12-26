@@ -26,6 +26,11 @@ export type ApprovalOutcome = {
 	message: string;
 };
 
+function sentence(text: string) {
+	const trimmed = text.trimEnd();
+	return /[.!?…。！？]$/.test(trimmed) ? trimmed : trimmed + ".";
+}
+
 /**
  * What to tell the person who decided. An approved tool call ran during the
  * decision, so its recorded result ("Done" / "Failed") replaces the promise;
@@ -38,15 +43,17 @@ function approvalOutcome(
 ): ApprovalOutcome {
 	const item = row[0]!;
 	const count = row.length;
-	const subject = count > 1 ? `${count} requests: ${item.title}` : item.title;
+	const subject = sentence(
+		count > 1 ? `${count} requests: ${item.title}` : item.title,
+	);
 	const base = { status, count, title: item.title };
 	if (status === "rejected")
-		return { ...base, message: `Rejected: ${subject}. Nothing ran.` };
+		return { ...base, message: `Rejected: ${subject} Nothing ran.` };
 	const ran = executions.filter(
 		(execution): execution is OwnerToolExecutionRecord => execution !== null,
 	);
 	if (ran.length === 0)
-		return { ...base, message: `Approved: ${subject}. ${item.afterApprove}` };
+		return { ...base, message: `Approved: ${subject} ${item.afterApprove}` };
 	const failed = ran.filter((execution) => execution.status === "failed");
 	if (
 		failed.length === 0 &&
@@ -54,13 +61,13 @@ function approvalOutcome(
 	)
 		return {
 			...base,
-			message: `Approved: ${subject}. Queued or running; Tedix will retry tool limits automatically.`,
+			message: `Approved: ${subject} Queued or running; Tedix will retry tool limits automatically.`,
 		};
 	if (failed.length === 0) {
 		const summary = count === 1 ? ran[0]?.summary : undefined;
 		return {
 			...base,
-			message: `Done: ${subject}.${summary ? ` ${summary}.` : ""}`,
+			message: `Done: ${subject}${summary ? ` ${sentence(summary)}` : ""}`,
 		};
 	}
 	const error = failed[0]?.error;
@@ -73,9 +80,9 @@ function approvalOutcome(
 		...base,
 		message: `Failed: ${
 			count > 1
-				? `${failed.length} of ${count} requests: ${item.title}`
+				? `${failed.length} of ${count} requests: ${sentence(item.title)}`
 				: subject
-		}.${error ? ` ${error}.` : ""}${retry}`,
+		}${error ? ` ${sentence(error)}` : ""}${retry}`,
 	};
 }
 

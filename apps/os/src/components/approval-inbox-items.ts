@@ -213,7 +213,7 @@ export function runtimeApprovalItem(
 								? "It runs once now."
 								: payload.kind === "home_tool_write"
 									? "The change runs now."
-									: "The tedi continues.",
+									: "The agent can now continue with this request.",
 		technical: approval.description,
 		raw: {
 			description: approval.description,
