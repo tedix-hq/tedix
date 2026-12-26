@@ -202,7 +202,7 @@ export async function dispatchGatewayCommand({
 		process.exitCode = await spec.handler(options.prompt?.trim() ?? "", ctx);
 		return;
 	}
-	if (options.prompt) {
+	if (options.prompt && (command !== "ask" || options.prompt.trim())) {
 		// Resolve a slash command or refuse it before sending a prompt to Home.
 		const slash = parseSlashPrompt(options.prompt);
 		if (slash) {
@@ -217,5 +217,5 @@ export async function dispatchGatewayCommand({
 		return;
 	}
 	const { runInteractive } = await import("./interactive");
-	await runInteractive(ctx, options.conversationId, options);
+	await runInteractive(ctx, options.conversationId, options, command === "ask");
 }

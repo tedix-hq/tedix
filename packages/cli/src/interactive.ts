@@ -169,6 +169,7 @@ export async function runInteractive(
 	ctx: CommandContext,
 	conversationId: string,
 	options?: CliOptions,
+	requireInput = false,
 ) {
 	const isTty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
@@ -515,10 +516,15 @@ export async function runInteractive(
 			// EVERY line. A `rl.question` loop only ever yields the FIRST line over a
 			// pipe and silently drops the rest (exit 0) — the structural bug behind
 			// scripted multi-turn chat and inline approvals failing.
+			let receivedInput = false;
 			for await (const rawLine of rl) {
 				const line = rawLine.trim();
 				if (!line) continue;
+				receivedInput = true;
 				if ((await runLine(line)) === "exit") break;
+			}
+			if (requireInput && !receivedInput) {
+				throw new Error('Run `tedix ask "your message"` to send a message.');
 			}
 		}
 	} finally {

@@ -1,3 +1,4 @@
+import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import { runAppsCommand } from "./apps-stats";
 import { runAuditCommand } from "./audit";
 import { runConnectionsCommand } from "./connections";
@@ -5,6 +6,7 @@ import { runGrowthCommand } from "./growth";
 import { runHarnessCommand } from "./harness";
 import type { TedixHomeClient } from "./home-client";
 import { runModelsCommand } from "./models";
+import { osOrigin } from "./open";
 import { runOrgUsageCommand } from "./org-usage";
 import { runResidencyCommand } from "./residency";
 import type { CliOptions } from "./shared";
@@ -99,14 +101,28 @@ export async function runGatewayUsage(
 	client: TedixHomeClient,
 	options: CliOptions,
 ) {
-	console.log(
-		await runOrgUsageCommand(client, options.positionals ?? [], {
-			json: options.json,
-			period: options.usagePeriod,
-			tediId: options.usageTedi,
-			source: options.usageSource,
-			model: options.usageModel,
-			limit: options.limit,
-		}),
-	);
+	try {
+		console.log(
+			await runOrgUsageCommand(client, options.positionals ?? [], {
+				json: options.json,
+				period: options.usagePeriod,
+				tediId: options.usageTedi,
+				source: options.usageSource,
+				model: options.usageModel,
+				limit: options.limit,
+			}),
+		);
+	} catch (error) {
+		if (
+			!options.json &&
+			error instanceof Error &&
+			/"reason"\s*:\s*"billing_figures_private"/.test(error.message)
+		) {
+			const origin = osOrigin(options.organization, process.env);
+			throw new Error(
+				`Ask someone with billing access to open ${new URL(BILLING_FIGURES_PATH, origin).href} to see usage.`,
+			);
+		}
+		throw error;
+	}
 }

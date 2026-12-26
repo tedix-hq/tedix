@@ -1678,6 +1678,44 @@ describe("canonical work lifecycle", () => {
 });
 
 describe("canonical board errors and credentials", () => {
+	test("work start reports an unknown item in one line and keeps runner logs", async () => {
+		const component = process.env.TEDIX_CLI_COMPONENT;
+		const run = () => {
+			const { ctx } = makeContext(
+				{},
+				undefined,
+				() => ({
+					code: "NOT_FOUND",
+					status: 404,
+					message: "Work Item not found",
+				}),
+				{ json: false },
+			);
+			return capture(`start ${ITEM}`, ctx);
+		};
+		const refusal =
+			"That Work Item was not found, so run `tedix work list` to find its ID.";
+		try {
+			delete process.env.TEDIX_CLI_COMPONENT;
+			expect(await run()).toMatchObject({
+				code: WORK_EXIT_FAIL,
+				out: [],
+				err: [refusal],
+			});
+			process.env.TEDIX_CLI_COMPONENT = "dispatcher";
+			const result = await run();
+			expect(result.code).toBe(WORK_EXIT_FAIL);
+			expect(
+				result.err.map((line) =>
+					line === refusal ? line : JSON.parse(line).event,
+				),
+			).toEqual(["read-budget", "read-succeeded", refusal]);
+		} finally {
+			if (component === undefined) delete process.env.TEDIX_CLI_COMPONENT;
+			else process.env.TEDIX_CLI_COMPONENT = component;
+		}
+	});
+
 	test("strips terminal control characters from Work failure stderr", () => {
 		const { ctx } = makeContext({}, undefined, undefined, { json: false });
 		const details = spyOn(workError, "workErrorDetails").mockReturnValue({

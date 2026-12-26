@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
+import { cliTrafficComponent } from "./gateway-traffic";
 import { NATIVE_DESCRIPTOR_CACHE_TTL_MS } from "./native-bootstrap-cache";
 import { retryRead } from "./read-retry";
 import type { NativeToolContext } from "./work";
@@ -320,6 +321,7 @@ export async function resolveNativeTool(
 			},
 			{
 				operation: "work.claim-discovery",
+				log: cliTrafficComponent() === "cli" ? () => {} : undefined,
 				budgetMs,
 				attemptMs: Math.min(20_000, budgetMs / 3),
 				signal: ctx.signal,

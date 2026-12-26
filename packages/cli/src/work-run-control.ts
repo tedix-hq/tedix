@@ -2,8 +2,10 @@ import { dim, green } from "./format-colors";
 import { errorText } from "./format-trace-inspect";
 import { provisionAttemptWorktree } from "./worktree-adapter";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { isWorkNotFound } from "./work-error";
 import {
 	mutationCallable,
+	WORK_EXIT_FAIL,
 	workAttemptKey,
 	executorIdentityHint,
 	withSession,
@@ -63,6 +65,12 @@ export async function workStart(
 	);
 
 	if (call.error) {
+		if (!ctx.json && isWorkNotFound(call.error)) {
+			console.error(
+				"That Work Item was not found, so run `tedix work list` to find its ID.",
+			);
+			return WORK_EXIT_FAIL;
+		}
 		if (call.error.code === "CONFLICT") {
 			// Admission returns CONFLICT for every reason it refuses, not only a
 			// live attempt: a reserved resource key, a stale specification
