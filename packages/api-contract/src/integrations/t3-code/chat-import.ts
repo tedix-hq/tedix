@@ -303,15 +303,10 @@ export function chatTranscripts(
 export function chatImportSections({
 	provider,
 	title,
+	thread,
 	messages,
-}: {
-	provider: ChatImportProvider;
-	title: string;
-	messages: Message[];
-}): ChatImportTranscript[] {
-	const pieces = messages.flatMap((message) =>
-		textPieces(message.text).map((text) => ({ ...message, text })),
-	);
+}: TranscriptSource & { messages: Message[] }): ChatImportTranscript[] {
+	const pieces = messages.flatMap(messagePieces);
 	if (!pieces.length)
 		throw new Error("This conversation has no messages to import.");
 	// The last request is what a follow-up question sends to the model.
@@ -337,6 +332,7 @@ export function chatImportSections({
 		const transcript = ChatImportTranscriptSchema.safeParse({
 			provider,
 			title,
+			...(thread ? { thread } : {}),
 			messages: section,
 		});
 		if (!transcript.success)

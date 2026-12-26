@@ -31,6 +31,8 @@ export type ChatImportPreview =
 	| {
 			kind: "update";
 			transcripts: ChatImportTranscript[];
+			/** Every new message goes to the chat that exists. */
+			oneChat?: true;
 			workspaceId: string;
 			plan: ChatRefreshPlan;
 	  };
@@ -65,13 +67,19 @@ function linkedInputs(
 /** One chat, filled over several requests; the newest messages come last. */
 function oneChatInputs(
 	transcripts: ChatImportTranscript[],
+	separate?: true,
 ): ChatImportConfirmInput[] {
 	const importId = crypto.randomUUID();
 	let before = 0;
 	return transcripts.map((transcript, index) => {
 		const section = { number: index + 1, count: transcripts.length, before };
 		before += transcript.messages.length;
-		return { importId, transcript, section };
+		return {
+			importId,
+			transcript,
+			...(transcripts.length > 1 ? { section } : {}),
+			...(separate ? { separate } : {}),
+		};
 	});
 }
 
@@ -80,23 +88,26 @@ export async function previewChatImport(
 	transcripts: ChatImportTranscript[],
 	oneChat?: true,
 ): Promise<ChatImportPreview> {
-	if (oneChat && transcripts.length > 1)
-		return {
-			kind: "new",
-			transcripts,
-			inputs: oneChatInputs(transcripts),
-			oneChat,
-		};
+	const inputs = (separate?: true) =>
+		oneChat
+			? oneChatInputs(transcripts, separate)
+			: linkedInputs(transcripts, undefined, separate);
+	const shape = oneChat && transcripts.length > 1 ? { oneChat } : {};
 	const thread = transcripts[0]?.thread;
-	if (!thread)
-		return { kind: "new", transcripts, inputs: linkedInputs(transcripts) };
+	if (!thread) return { kind: "new", transcripts, inputs: inputs(), ...shape };
 	const { workspaceId, imports } =
 		await osApi.osWorkspaces.conversations.findImport({
 			threadId: thread.threadId,
 		});
-	const refresh = await planChatRefresh(imports, transcripts);
+	const refresh = await planChatRefresh(imports, transcripts, oneChat);
 	if (refresh.status === "ready")
-		return { kind: "update", transcripts, workspaceId, plan: refresh.plan };
+		return {
+			kind: "update",
+			transcripts,
+			workspaceId,
+			plan: refresh.plan,
+			...(oneChat ? { oneChat } : {}),
+		};
 	if (refresh.status === "refused" && !refresh.separate)
 		throw new Error(refresh.reason);
 	const separate = refresh.status === "refused" ? true : undefined;
@@ -104,11 +115,17 @@ export async function previewChatImport(
 		kind: "new",
 		transcripts,
 		workspaceId,
-		inputs: linkedInputs(transcripts, undefined, separate),
-		notice:
-			refresh.status === "refused"
-				? refresh.reason
-				: "Tedix found no chat to update for this thread, so this becomes a new chat.",
+		inputs: inputs(separate),
+		...shape,
+		// A ChatGPT or Claude conversation is usually imported once.
+		...(refresh.status === "refused"
+			? { notice: refresh.reason }
+			: oneChat
+				? {}
+				: {
+						notice:
+							"Tedix found no chat to update for this thread, so this becomes a new chat.",
+					}),
 		...(separate ? { separate } : {}),
 	};
 }
@@ -118,9 +135,10 @@ export function chatImportPages(
 	preview: ChatImportPreview,
 ): { title: string; messages: ChatImportMessage[] }[] {
 	if (preview.kind === "new") return preview.transcripts;
-	const { last, messages, chats } = preview.plan;
+	const { last, messages, more, chats } = preview.plan;
 	return [
 		...(messages.length ? [{ title: last.title, messages }] : []),
+		...more.map((messages) => ({ title: last.title, messages })),
 		...chats,
 	];
 }
@@ -222,6 +240,7 @@ export async function saveChatImport(
 	const current = await planChatRefresh(
 		imports.filter(({ importId }) => importId === shown.importId),
 		transcripts,
+		preview.oneChat,
 	);
 	if (current.status !== "ready")
 		throw new Error(
@@ -229,7 +248,7 @@ export async function saveChatImport(
 				? current.reason
 				: "This chat is no longer in your private Chats. Choose the file again.",
 		);
-	const { last, messages, chats, savedFiles, importId, nextNumber } =
+	const { last, messages, more, chats, savedFiles, importId, nextNumber } =
 		current.plan;
 
 	const updates = new Map<string, ChatImportRefreshInput>();
@@ -256,6 +275,16 @@ export async function saveChatImport(
 	}
 	for (const update of updates.values())
 		await osApi.osWorkspaces.conversations.refreshImport(update);
+	let savedMessages = last.savedMessages + messages.length;
+	for (const next of more) {
+		await osApi.osWorkspaces.conversations.refreshImport({
+			conversationId: last.conversationId,
+			savedMessages,
+			messages: await withFiles(next),
+			files: [],
+		});
+		savedMessages += next.length;
+	}
 	if (chats.length)
 		return saveChats(
 			linkedInputs(

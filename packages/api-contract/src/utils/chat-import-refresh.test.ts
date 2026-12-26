@@ -156,4 +156,15 @@ it("lists files nobody added yet and continues a full chat in the next part", as
 			savedFiles: [{ messageId: "u0", file: { id: "f2" } }],
 		},
 	});
+	// A ChatGPT or Claude conversation stays one chat however long it gets.
+	expect(
+		await planChatRefresh(
+			[before],
+			[transcript!, ...file(["u500:New", "a500:Reply"])],
+			true,
+		),
+	).toMatchObject({
+		status: "ready",
+		plan: { messages: [{ text: "New" }, { text: "Reply" }], chats: [] },
+	});
 });

@@ -194,9 +194,7 @@ export const ChatImportConfirmInputSchema = z
 		/** The person chose a second chat for a thread that is already imported. */
 		separate: z.literal(true).optional(),
 	})
-	.refine(
-		({ part, section, transcript }) => !section || !(part || transcript.thread),
-	);
+	.refine(({ part, section }) => !(part && section));
 export type ChatImportConfirmInput = z.infer<
 	typeof ChatImportConfirmInputSchema
 >;

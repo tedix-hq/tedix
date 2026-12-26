@@ -116,7 +116,7 @@ export function ChatImportApp({
 		if (signal?.aborted) return;
 		setOmitted(recentOnly);
 		setShownPart(
-			next.kind === "new" && next.oneChat ? transcripts.length - 1 : 0,
+			next.kind === "new" && next.oneChat ? next.transcripts.length - 1 : 0,
 		);
 		setChosen(new Map());
 		setPreview(next);
@@ -207,7 +207,7 @@ export function ChatImportApp({
 	const pages = preview ? chatImportPages(preview) : [];
 	const shown = pages[shownPart];
 	const missing = preview ? missingImportFiles(preview) : [];
-	const oneChat = preview?.kind === "new" && preview.oneChat;
+	const oneChat = preview?.oneChat;
 	const update = preview?.kind === "update" ? preview.plan : null;
 	const newCount = pages.reduce((sum, page) => sum + page.messages.length, 0);
 	const upToDate = update !== null && !newCount && !chosen.size;
@@ -324,7 +324,9 @@ export function ChatImportApp({
 							<>
 								<Text role="body">
 									{update
-										? `The new messages don't fit in one chat, so they are saved in ${pages.length} linked chats.`
+										? oneChat
+											? `The new messages are shown here in ${pages.length} parts.`
+											: `The new messages don't fit in one chat, so they are saved in ${pages.length} linked chats.`
 										: oneChat
 											? `This conversation is long. All ${newCount} messages are saved in one chat, shown here in ${pages.length} parts with the newest last.`
 											: `This conversation is long, so it is saved as ${pages.length} linked chats.`}
@@ -431,10 +433,10 @@ export function ChatImportApp({
 						</Text>
 						<T3ChatImportHelp />
 						<Text role="caption" tone="secondary">
-							Files are read on this device. Choose a newer file of a{" "}
-							{chatImportProviderName(T3_CHAT_PROVIDER)} thread to update the
-							chat you imported before; Tedix looks that chat up by the thread
-							ID.
+							Files are read on this device. Choose a conversation you imported
+							before to open that chat, or to add the messages that are new in
+							the file. Tedix finds the chat by the ID the conversation has in
+							ChatGPT, Claude or {chatImportProviderName(T3_CHAT_PROVIDER)}.
 						</Text>
 						{readingFile ? (
 							<LoadingArea

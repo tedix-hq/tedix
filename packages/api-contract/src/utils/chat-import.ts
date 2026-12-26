@@ -28,9 +28,13 @@ export function chatImportCandidate(value: unknown) {
 			: (data.update_time ?? data.create_time);
 	const time =
 		typeof changed === "number" ? changed * 1000 : Date.parse(String(changed));
+	// What the source app calls this conversation, to find an earlier import.
+	const id =
+		provider === "claude" ? data.uuid : (data.conversation_id ?? data.id);
 	return {
 		data,
 		provider,
+		id: typeof id === "string" && id ? id.slice(0, 500) : undefined,
 		updatedAt: Number.isFinite(time) ? new Date(time).toISOString() : undefined,
 		title:
 			(typeof name === "string" ? name.trim().slice(0, 80) : "") ||
@@ -58,6 +62,13 @@ export function readChatExport(source: string): Candidate[] {
 			"This JSON file is not a supported ChatGPT or Claude conversation export.",
 		);
 	return candidates;
+}
+
+/** The source app's ID of a message, to find it again in a newer export. */
+function messageSource(id: unknown) {
+	return typeof id === "string" && id
+		? { source: { id: id.slice(0, 500) } }
+		: {};
 }
 
 function chatGptBranch(data: Record<string, unknown>): unknown[] {
@@ -96,7 +107,7 @@ function chatGptMessages(data: Record<string, unknown>): unknown[] {
 				typeof part === "string" ? part : "[Attachment omitted]",
 			)
 			.join("\n\n");
-		return text.trim() ? [{ role, text }] : [];
+		return text.trim() ? [{ role, text, ...messageSource(message?.id) }] : [];
 	});
 }
 
@@ -120,21 +131,30 @@ function claudeMessages(data: Record<string, unknown>): unknown[] {
 			);
 			const text =
 				blockText || fallback || (attachment ? "[Attachment omitted]" : "");
-			return text.trim() ? [{ role, text }] : [];
+			return text.trim()
+				? [{ role, text, ...messageSource(message.uuid) }]
+				: [];
 		},
 	);
 }
+
+type HistoryMessage = {
+	role: "user" | "assistant";
+	text: string;
+	source?: { id: string };
+};
 
 /** The visible messages of one exported conversation, however long. */
 export function chatImportHistory(candidate: Candidate): {
 	provider: ChatImportProvider;
 	title: string;
-	messages: { role: "user" | "assistant"; text: string }[];
+	thread?: { threadId: string };
+	messages: HistoryMessage[];
 } {
-	const { data, provider, title } = candidate;
+	const { data, provider, title, id } = candidate;
 	const messages = (
 		provider === "chatgpt" ? chatGptMessages(data) : claudeMessages(data)
-	) as { role: "user" | "assistant"; text: string }[];
+	) as HistoryMessage[];
 	const first = messages[0];
 	return {
 		provider: chatImportSource(
@@ -142,6 +162,7 @@ export function chatImportHistory(candidate: Candidate): {
 			first?.role === "user" ? first.text : "",
 		),
 		title,
+		...(id ? { thread: { threadId: id } } : {}),
 		messages,
 	};
 }

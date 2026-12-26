@@ -7537,9 +7537,11 @@ test("a long import fills one chat over several requests and gives the model onl
 		transcript: {
 			provider: "claude" as const,
 			title: "Long chat",
+			thread: { threadId: "fictional-claude-conversation" },
 			messages: texts.map((text, index) => ({
 				role: index % 2 ? ("assistant" as const) : ("user" as const),
 				text,
+				source: { id: text },
 			})),
 		},
 		section: { number, count: 2, before },
@@ -7561,6 +7563,32 @@ test("a long import fills one chat over several requests and gives the model onl
 	expect(forModel).toContain("new answer");
 	expect(forModel).toContain("2 earlier ones");
 	expect(forModel).not.toContain("old answer");
+	// The chat is found again by the conversation's ID, with every message, so
+	// choosing the same conversation later opens it instead of copying it.
+	expect(
+		await ws.findChatImports(scope, "u1", "fictional-claude-conversation"),
+	).toMatchObject([
+		{
+			importId,
+			chats: [
+				{
+					conversationId: importId,
+					messages: [
+						{ id: "old question" },
+						{ id: "old answer" },
+						{ id: "new question" },
+						{ id: "new answer" },
+					],
+				},
+			],
+		},
+	]);
+	expect(
+		await ws.importExternalConversation(scope, "u1", {
+			...earlier,
+			importId: crypto.randomUUID(),
+		}),
+	).toBe("already_imported");
 });
 
 /** The source whose earlier imports were stored as ChatGPT. */

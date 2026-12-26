@@ -40,6 +40,8 @@ export type ChatRefreshPlan = {
 	last: { conversationId: string; title: string; savedMessages: number };
 	/** New messages for the last chat; may be empty. */
 	messages: ChatImportMessage[];
+	/** Further requests for the last chat, when it takes any number of messages. */
+	more: ChatImportMessage[][];
 	/** Chats for the messages that no longer fit in the last one. */
 	chats: ChatImportTranscript[];
 	/** The place of the first of `chats` in the conversation. */
@@ -104,6 +106,7 @@ function planFor(
 	saved: SavedChatImport,
 	transcript: ChatImportTranscript,
 	file: FileMessage[],
+	oneChat: boolean,
 ): ChatRefreshPlan | "ambiguous" | "missing" | "elsewhere" {
 	const { thread } = transcript;
 	if (
@@ -140,10 +143,12 @@ function planFor(
 
 	const [messages = [], ...rest] = chatParts(
 		added.map(({ digest: _, ...message }) => message),
-		{
-			count: last.messages.length,
-			size: last.messages.reduce((sum, { size }) => sum + size, 0),
-		},
+		oneChat
+			? undefined
+			: {
+					count: last.messages.length,
+					size: last.messages.reduce((sum, { size }) => sum + size, 0),
+				},
 	);
 	return {
 		importId: saved.importId,
@@ -153,7 +158,8 @@ function planFor(
 			savedMessages: last.messages.length,
 		},
 		messages,
-		chats: chatTranscripts(transcript, rest, last.number),
+		more: oneChat ? rest : [],
+		chats: oneChat ? [] : chatTranscripts(transcript, rest, last.number),
 		nextNumber: last.number + 1,
 		changed,
 		savedFiles,
@@ -162,11 +168,13 @@ function planFor(
 
 /**
  * Compares an export with the chats its thread was imported into. It only
- * reads; `none` means the thread has no earlier import to update.
+ * reads; `none` means the thread has no earlier import to update. With
+ * `oneChat` every new message goes to the chat that exists.
  */
 export async function planChatRefresh(
 	imports: SavedChatImport[],
 	transcripts: ChatImportTranscript[],
+	oneChat = false,
 ): Promise<ChatRefresh> {
 	const first = transcripts[0];
 	if (!first || !imports.length) return { status: "none" };
@@ -197,7 +205,9 @@ export async function planChatRefresh(
 			false,
 		);
 
-	const plans = imports.map((saved) => planFor(saved, transcript, file));
+	const plans = imports.map((saved) =>
+		planFor(saved, transcript, file, oneChat),
+	);
 	const ready = plans.filter((plan) => typeof plan !== "string");
 	if (ready.length === 1) return { status: "ready", plan: ready[0]! };
 	if (ready.length > 1)

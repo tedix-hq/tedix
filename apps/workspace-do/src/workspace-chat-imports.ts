@@ -356,9 +356,12 @@ export function createWorkspaceChatImports(host: Host) {
 					).length
 				)
 					return "already_imported";
+				// A later request of one chat adds to what the first one recorded.
+				const continued = !!section?.before;
 				// Two updates at once must not both add the next part.
 				if (
 					thread &&
+					!continued &&
 					host.store.exec(
 						"SELECT 1 FROM chat_imports WHERE import_id = ? AND number = ? LIMIT 1",
 						group,
@@ -413,7 +416,21 @@ export function createWorkspaceChatImports(host: Host) {
 				});
 				if (part?.previousImportId)
 					linkNextPart(scope, part.previousImportId, importId);
-				if (thread)
+				if (thread && continued) {
+					const [row] = host.store.exec<Pick<ImportRow, "messages">>(
+						"SELECT messages FROM chat_imports WHERE conversation_id = ?",
+						importId,
+					);
+					if (row)
+						host.store.run(
+							"UPDATE chat_imports SET messages = ? WHERE conversation_id = ?",
+							JSON.stringify([
+								...(JSON.parse(row.messages) as StoredMessage[]),
+								...saved,
+							]),
+							importId,
+						);
+				} else if (thread)
 					host.store.run(
 						"INSERT INTO chat_imports (conversation_id, thread_id, import_id, environment_id, provider, number, messages) VALUES (?, ?, ?, ?, ?, ?, ?)",
 						importId,

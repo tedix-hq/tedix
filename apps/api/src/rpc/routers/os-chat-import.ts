@@ -90,7 +90,7 @@ const REFUSALS = {
 	not_private:
 		"Your Chats workspace must be private to you before you can import a conversation.",
 	already_imported:
-		"This thread was just imported. Choose the file again to update that chat.",
+		"This conversation was just imported. Choose the file again to update that chat.",
 	missing:
 		"This chat is no longer in your private Chats. Choose the file again.",
 	busy: "Wait until the reply in this chat is finished, then update it again.",
