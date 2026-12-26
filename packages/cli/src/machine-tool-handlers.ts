@@ -1,3 +1,4 @@
+import { desktopBrowser } from "./machine-browser";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -76,6 +77,7 @@ export function machineToolHandlers(options: {
 		...(options.write
 			? {
 					...workspaces.handlers,
+					browser_tab: desktopBrowser(options.organization),
 					...options.terminals?.handlers(workspaces.location),
 					clean_storage,
 					list_folder: (input: MachineToolInput) =>

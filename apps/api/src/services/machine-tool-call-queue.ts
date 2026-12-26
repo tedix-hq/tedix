@@ -441,12 +441,15 @@ export async function queueMachineToolCall(
 	});
 	const chat = params.workspaceCommandChat ?? input.commandChat;
 	const commandSession =
-		input.tool === "run_command" && chat
+		(input.tool === "run_command" || input.tool === "browser_tab") && chat
 			? await sha256Hex(
 					JSON.stringify([
 						orgId,
 						requester.type,
 						requester.id,
+						...(input.tool === "browser_tab"
+							? ["browser_tab", params.workspacePerson ?? approval?.approverId]
+							: []),
 						params.workspaceCommandChat ? "workspace" : "direct",
 						chat,
 					]),

@@ -125,6 +125,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"read_machine_tool_result",
 	"run_machine_command",
 	"stop_machine_command",
+	"use_machine_browser",
 	"write_machine_terminal",
 ]);
 

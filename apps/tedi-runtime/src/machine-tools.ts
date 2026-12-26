@@ -491,6 +491,15 @@ export function machineTools(input: {
 			execute: ({ machine, callId }) =>
 				call(machine, "stop_command", { callId }),
 		}),
+		use_machine_browser: tool({
+			description:
+				"Use a visible, fresh Tedix Desktop tab with the Mac owner's permission. Open an HTTPS URL, then snapshot for current target IDs, click or type ordinary text on that origin. Never send secrets. Request handoff for sign-in or sensitive input. Wait for the person to hand back, then snapshot again. Close when finished.",
+			inputSchema: z.strictObject({
+				machine,
+				request: MACHINE_TOOL_INPUT_SCHEMAS.browser_tab,
+			}),
+			execute: ({ machine, request }) => call(machine, "browser_tab", request),
+		}),
 		open_machine_terminal: tool({
 			description: [
 				"Open a live terminal on a Mac. It stays open between your calls and messages, also after the runner on the Mac restarts, for up to 24 hours or until nobody uses it for two hours.",
@@ -702,6 +711,7 @@ export function machineTools(input: {
 		run_machine_command: writeTools.run_machine_command,
 		read_machine_command_output: writeTools.read_machine_command_output,
 		stop_machine_command: writeTools.stop_machine_command,
+		use_machine_browser: writeTools.use_machine_browser,
 		open_machine_terminal: writeTools.open_machine_terminal,
 		write_machine_terminal: writeTools.write_machine_terminal,
 		read_machine_terminal: writeTools.read_machine_terminal,

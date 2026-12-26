@@ -38,7 +38,10 @@ type Handler = (
 
 export interface MachineWorkspaces {
 	handlers: Record<
-		Exclude<WriteToolName, "clean_storage" | `terminal_${string}`>,
+		Exclude<
+			WriteToolName,
+			"clean_storage" | "browser_tab" | `terminal_${string}`
+		>,
 		Handler
 	>;
 	/** The checkout or approved folder a call names. */

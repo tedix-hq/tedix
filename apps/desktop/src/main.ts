@@ -1,3 +1,4 @@
+import { startDesktopBrowser } from "./desktop-browser";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor } from "electron";
@@ -242,6 +243,8 @@ else {
 		});
 	});
 	void app.whenReady().then(async () => {
+		if (app.isPackaged && !isolatedDesktop && process.platform === "darwin")
+			startDesktopBrowser(() => windowState.mainWindow, log);
 		log(`start: version ${app.getVersion()}`);
 		applyAppearance(settings().appearance ?? "system");
 		const localLaunch = process.argv.some(

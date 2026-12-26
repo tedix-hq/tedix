@@ -1,3 +1,4 @@
+import { desktopBrowserAvailable } from "./machine-browser";
 import { readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -93,9 +94,11 @@ export function machineToolsIdentity(
 								...MACHINE_HOME_TOOL_NAMES.filter(
 									(name) => name !== "read_image" || supportsMachineImageRead,
 								),
-								...MACHINE_WRITE_TOOL_NAMES.filter(
-									(name) =>
-										!isMachineTerminalTool(name) || supportsMachineTerminals(),
+								...MACHINE_WRITE_TOOL_NAMES.filter((name) =>
+									name === "browser_tab"
+										? desktopBrowserAvailable()
+										: !isMachineTerminalTool(name) ||
+											supportsMachineTerminals(),
 								),
 							]
 						: []),

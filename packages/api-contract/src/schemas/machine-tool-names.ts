@@ -38,6 +38,7 @@ export const MACHINE_WRITE_TOOL_NAMES = [
 	"run_command",
 	"read_command_output",
 	"stop_command",
+	"browser_tab",
 	"terminal_open",
 	"terminal_write",
 	"terminal_read",
@@ -87,6 +88,7 @@ export const HOME_MACHINE_WRITE_TOOLS = [
 	"apply_patch",
 	"run_command",
 	"push_branch",
+	"browser_tab",
 	"terminal_open",
 	"terminal_write",
 ] as const;

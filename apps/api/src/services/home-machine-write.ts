@@ -113,11 +113,13 @@ export async function reviewHomeMachineWrite(
 	const id = crypto.randomUUID();
 	const workflowId = `approval-${id}`;
 	const action =
-		call.tool === "terminal_open"
-			? "open a live terminal"
-			: call.tool === "terminal_write"
-				? "type into its live terminal"
-				: call.tool.replaceAll("_", " ");
+		call.tool === "browser_tab"
+			? "use a visible browser tab"
+			: call.tool === "terminal_open"
+				? "open a live terminal"
+				: call.tool === "terminal_write"
+					? "type into its live terminal"
+					: call.tool.replaceAll("_", " ");
 	const description = `Allow this tedi to ${action} on ${call.machine}?`;
 	// Omit undefined optional input fields from the persisted JSON.
 	const { commandChat, replyConversationId, ...request } = call;

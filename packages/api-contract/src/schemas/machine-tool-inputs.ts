@@ -108,7 +108,39 @@ const MachineChatTurnSchema = z.strictObject({
 });
 export const LocalChatServerSchema = z.enum(["lmstudio", "ollama"]);
 
+const tab = z.uuid();
+const target = z.uuid();
+export const BrowserActionSchema = z.discriminatedUnion("action", [
+	z.strictObject({
+		action: z.literal("open"),
+		url: z
+			.url({ protocol: /^https$/ })
+			.max(2048)
+			.refine((value) => {
+				const url = URL.parse(value);
+				return url && !url.username && !url.password;
+			}),
+	}),
+	z.strictObject({ action: z.enum(["snapshot", "handoff", "close"]), tab }),
+	z.strictObject({ action: z.literal("click"), tab, target }),
+	z.strictObject({
+		action: z.literal("type"),
+		tab,
+		target,
+		text: z.string().min(1).max(1024),
+	}),
+]);
+export type BrowserAction = z.infer<typeof BrowserActionSchema>;
+const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);
+export const BrowserCallSchema = z.strictObject({
+	organization: identity,
+	chat: z.string().regex(/^[a-f0-9]{64}$/),
+	requestedBy: z.strictObject({ type: z.literal("tedi"), id: identity }),
+	request: BrowserActionSchema,
+});
+export const browserSocketName = ".tedix-browser.sock";
 export const MACHINE_TOOL_INPUT_SCHEMAS = {
+	browser_tab: BrowserActionSchema,
 	read_file: z
 		.strictObject({
 			path: ReadFilePathSchema,

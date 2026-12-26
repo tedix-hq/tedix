@@ -23,6 +23,10 @@ import { useActiveTedis } from "@/lib/use-tedi-names";
 
 const GRANT_TOOLS: { value: MachineGrantTool; label: string }[] = [
 	{ value: "run_command", label: "Run a command" },
+	{
+		value: "browser_tab",
+		label: "Visible browser tabs (each tab asks on this Mac)",
+	},
 	{ value: "terminal_open", label: "Live terminals" },
 	{
 		value: MACHINE_GRANT_WRITE_TOOLS,

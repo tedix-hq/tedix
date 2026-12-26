@@ -14,7 +14,7 @@ import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
  * runs and reads from the organization's machines.
  *
  * A run Home delegated has no person in the chat, but a person asked for the
- * work. It may run commands on the organization's machines and read their
+ * work. It may request visible browser tabs, run commands and read machine
  * status, nothing else there: no workspace, no file tool, no agent-run tools.
  * The API requires the computer owner to approve commands; status reads
  * change nothing and need no approval.

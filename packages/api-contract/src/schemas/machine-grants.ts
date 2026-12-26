@@ -232,6 +232,10 @@ export function machineGrantCovers(
 		grant.tool === MACHINE_GRANT_ATTEMPT_PUBLISH
 	)
 		return false;
+	if (tool === "browser_tab")
+		return (
+			grant.tool === tool && grant.command === null && grant.folder === null
+		);
 	if (isMachineTerminalTool(tool))
 		return (
 			grant.tool === "terminal_open" &&
