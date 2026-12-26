@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { countSites, SITES_CURSOR } from "./billing-answer-sites";
+import { countSites } from "./billing-answer-sites";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
 const SLUGS = Array.from(
@@ -33,7 +33,7 @@ it("counts every site once, also a large one in slices, and reports one it canno
 		},
 	};
 	const totals = { rows: 0, storesRead: 0, storesUnavailable: 0 };
-	let cursor: string | null = SITES_CURSOR;
+	let cursor: string | null = "";
 	while (cursor !== null) {
 		const page = await countSites({
 			cursor,
@@ -45,7 +45,13 @@ it("counts every site once, also a large one in slices, and reports one it canno
 		cursor = page.nextCursor;
 	}
 	expect(calls).toEqual(
-		SLUGS.flatMap((slug) => (slug === "site-b" ? [slug, `${slug}+`] : [slug])),
+		SLUGS.flatMap((slug) =>
+			slug === "site-b"
+				? [slug, `${slug}+`]
+				: slug === "site-c"
+					? [slug, slug]
+					: [slug],
+		),
 	);
 	expect(totals).toEqual({ rows: 12, storesRead: 11, storesUnavailable: 1 });
 });

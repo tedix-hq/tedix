@@ -11,17 +11,13 @@ import { listSiteSlugs } from "@tedix/db/queries/billing-figure-stores-report";
 import { countCmsBillingReads } from "./cms-provider-resources";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
-export const SITES_CURSOR = "sites:";
 const SITES_PER_PAGE = 10;
 
 export async function countSites({
 	context,
-	cursor = SITES_CURSOR,
+	cursor = "",
 }: ProductionReportRunInput) {
-	const [open = "", from] = cursor
-		.slice(SITES_CURSOR.length)
-		.split("|")
-		.map(decodeURIComponent);
+	const [open = "", from] = cursor.split("|").map(decodeURIComponent);
 	const slugs = (await listSiteSlugs(context.db)).filter(
 		(slug) => slug >= open,
 	);
@@ -52,8 +48,7 @@ export async function countSites({
 		nextCursor:
 			following === undefined
 				? null
-				: SITES_CURSOR +
-					[following, ...(next?.from ? [JSON.stringify(next.from)] : [])]
+				: [following, ...(next?.from ? [JSON.stringify(next.from)] : [])]
 						.map(encodeURIComponent)
 						.join("|"),
 	};

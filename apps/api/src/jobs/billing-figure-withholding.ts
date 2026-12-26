@@ -11,7 +11,7 @@ import {
 	WITHHOLDING_CHECKPOINT,
 } from "../services/billing-figure-withholding";
 import { createContext } from "../rpc/context";
-import { runCensusStep } from "../services/billing-answer-census";
+import { runCensus } from "../services/billing-answer-census";
 import {
 	CENSUS_CHECKPOINT,
 	firstCensusState,
@@ -56,31 +56,28 @@ async function withholdQuotedAnswersOnce(
 	);
 }
 
-/** The part of a tick that counts what every store holds. */
-const CENSUS_BUDGET_MS = 25_000;
-
 async function countSavedAnswers(
 	env: CloudflareEnv,
 	db: DbClient,
-	budgetMs: number,
+	deadline: number,
+	/** Nothing is left to clean, so a count from now on is the last one. */
+	cleaned: boolean,
 ): Promise<void> {
 	const saved = await getPlatformCronCheckpoint(db, CENSUS_CHECKPOINT);
-	let state = saved ? parseCensusState(saved) : firstCensusState(new Date());
+	let state = saved
+		? parseCensusState(saved)
+		: firstCensusState(new Date(), cleaned);
+	if (state.finishedAt) {
+		if (state.closing || !cleaned) return;
+		state = firstCensusState(new Date(), true);
+	}
 	const context = createContext(
 		new Request("https://api.internal/billing-answer-census"),
 		env,
 	);
-	const deadline = Date.now() + budgetMs;
-	while (!state.finishedAt && Date.now() < deadline) {
-		const failures = state.failures;
-		state = await runCensusStep(context, state);
-		await putPlatformCronCheckpoint(
-			db,
-			CENSUS_CHECKPOINT,
-			JSON.stringify(state),
-		);
-		if (state.failures > failures) break;
-	}
+	await runCensus(context, state, deadline, (next) =>
+		putPlatformCronCheckpoint(db, CENSUS_CHECKPOINT, JSON.stringify(next)),
+	);
 }
 
 /**
@@ -92,16 +89,30 @@ export async function withholdSavedBillingFigures(
 ): Promise<Record<string, number>> {
 	const db = coreDb(env);
 	const deadline = Date.now() + TICK_BUDGET_MS;
-	const answers = await withholdQuotedAnswersOnce(db);
+	const [answersState, state] = await Promise.all([
+		getPlatformCronCheckpoint(db, ANSWERS_CHECKPOINT),
+		getPlatformCronCheckpoint(db, WITHHOLDING_CHECKPOINT),
+	]);
+	const cleaned =
+		answersState !== null &&
+		parseAnswersState(answersState).phase === "finished" &&
+		state !== null &&
+		parseWithholdingState(state).phase === "finished";
+	const [totals] = await Promise.all([
+		withholdFigures(env, db, deadline),
+		countSavedAnswers(env, db, deadline, cleaned),
+	]);
+	return totals;
+}
+
+async function withholdFigures(
+	env: CloudflareEnv,
+	db: DbClient,
+	deadline: number,
+): Promise<Record<string, number>> {
+	const totals = await withholdQuotedAnswersOnce(db);
 	const saved = await getPlatformCronCheckpoint(db, WITHHOLDING_CHECKPOINT);
 	let state = saved ? parseWithholdingState(saved) : FIRST_WITHHOLDING_STATE;
-	await countSavedAnswers(
-		env,
-		db,
-		state.phase === "finished" ? deadline - Date.now() : CENSUS_BUDGET_MS,
-	);
-	if (state.phase === "finished") return answers;
-	const totals: Record<string, number> = { ...answers };
 	while (state.phase !== "finished" && Date.now() < deadline) {
 		const startedAt = Date.now();
 		const step = await runWithholdingJobStep({ env, db }, state, new Date());

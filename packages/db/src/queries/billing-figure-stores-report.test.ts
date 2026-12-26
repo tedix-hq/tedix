@@ -8,7 +8,11 @@ import { LOGS_DB_TABLES } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
-import { readBillingFigureStores } from "./billing-figure-stores-report";
+import {
+	listLogStoreNames,
+	readBillingFigureLogs,
+	readBillingFigureStores,
+} from "./billing-figure-stores-report";
 
 it("counts rows that name a billing tool in core and logs tables", async () => {
 	const pg = await createMigratedPGlite();
@@ -58,13 +62,20 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 	do {
 		const page = await readBillingFigureStores(db, {
 			deadline: Date.now() + 15_000,
-			now,
 			cursor,
 		});
 		rows.push(...page.rows);
-		chats.push(...page.chats);
 		cursor = page.nextCursor ?? undefined;
 	} while (cursor);
+	expect(listLogStoreNames(db)).toEqual(["LOGS_DB"]);
+	// One row at a time at first, so the pages have to join without a gap.
+	const logs = await readBillingFigureLogs(db, "LOGS_DB", {
+		deadline: Date.now() + 15_000,
+		cursor: "tedi_runtime_events|0|1",
+	});
+	expect(logs.nextCursor).toBeNull();
+	rows.push(...logs.rows);
+	chats.push(...logs.chats);
 	expect(rows.filter((row) => row.rows !== 0)).toEqual([
 		expect.objectContaining({
 			store: "core",
@@ -79,14 +90,9 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		expect.objectContaining({
 			store: "LOGS_DB",
 			table: "tedi_runtime_events",
-			kind: "tool.started",
 			rows: 2,
-			runs: 1,
-			oldestDay: "2026-01-02",
+			quoting: 1,
 		}),
-	]);
-	expect(rows.filter((row) => row.store === "LOGS_DB" && row.quoting)).toEqual([
-		expect.objectContaining({ table: "tedi_runtime_events", quoting: 1 }),
 	]);
 	expect(chats).toEqual([{ tediId: "tedi_a", conversationId: "chat_b" }]);
 	expect(rows).toContainEqual(

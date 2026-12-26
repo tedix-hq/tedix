@@ -10,17 +10,14 @@ import { namesBillingRead } from "@tedix/api-contract/utils/withheld-billing";
 import { runCypherWithParams } from "../integrations/graph-db/client";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
-export const FILES_CURSOR = "files:";
-export const GRAPH_CURSOR = "graph:";
-
-const BUCKETS = [
+export const FILE_BUCKETS = [
 	"R2_BUCKET",
 	"TEDI_R2_BUCKET",
 	"SKILL_ARTIFACTS",
 	"CONTENT_CMS_BUCKET",
 ] as const;
 const LISTED_FILES = 500;
-const FILE_READS = 8;
+const FILE_READS = 4;
 /** Larger text is not read; it is counted as skipped. */
 const FILE_BYTES = 4 * 1024 * 1024;
 const FILE_RESERVE_MS = 3_000;
@@ -37,30 +34,24 @@ const folder = (key: string) => {
 		: "by owner";
 };
 
-export async function countFiles(input: ProductionReportRunInput) {
+export async function countFiles(
+	input: ProductionReportRunInput,
+	name: string,
+) {
 	const env = input.context.env as unknown as Record<
 		string,
 		R2Bucket | undefined
 	>;
-	const [index = "0", startAfter] = (input.cursor ?? "")
-		.slice(FILES_CURSOR.length)
-		.split("|")
-		.map(decodeURIComponent);
-	const name = BUCKETS[Number(index)]!;
-	const following =
-		Number(index) + 1 < BUCKETS.length
-			? `${FILES_CURSOR}${Number(index) + 1}`
-			: null;
 	const bucket = env[name];
 	if (!bucket)
 		return {
 			rows: [{ store: `files ${name}`, failed: 1 }],
 			complete: false,
-			nextCursor: following,
+			nextCursor: null,
 		};
 	const { objects, truncated } = await bucket.list({
 		limit: LISTED_FILES,
-		startAfter,
+		startAfter: input.cursor,
 		include: ["httpMetadata"],
 	});
 	const tables = new Map<string, Record<string, number>>();
@@ -102,12 +93,7 @@ export async function countFiles(input: ProductionReportRunInput) {
 			...counts,
 		})),
 		complete: true,
-		nextCursor:
-			more && at > 0
-				? `${FILES_CURSOR}${index}|${encodeURIComponent(objects[at - 1]!.key)}`
-				: more
-					? (input.cursor ?? null)
-					: following,
+		nextCursor: more ? (objects[at - 1]?.key ?? input.cursor ?? "") : null,
 	};
 }
 

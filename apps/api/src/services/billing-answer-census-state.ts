@@ -3,14 +3,23 @@ import type { ProductionReportRow } from "@tedix/api-contract/schemas/production
 import * as z from "zod";
 
 /** Raise the number to count again. */
-export const CENSUS_CHECKPOINT = "billing-answer-census:pass-1";
+export const CENSUS_CHECKPOINT = "billing-answer-census:pass-2";
 
-const StateSchema = z.object({
+const TrackSchema = z.object({
 	cursor: z.string().nullable(),
-	startedAt: z.string(),
-	finishedAt: z.string().nullable(),
 	/** Pages in a row that failed at this cursor. */
 	failures: z.int(),
+	done: z.boolean(),
+});
+export type CensusTrack = z.infer<typeof TrackSchema>;
+
+const StateSchema = z.object({
+	/** Where each kind of store is; one that is left out has not begun. */
+	tracks: z.record(z.string(), TrackSchema),
+	startedAt: z.string(),
+	finishedAt: z.string().nullable(),
+	/** Whether it began after the last clean-up had finished. */
+	closing: z.boolean(),
 	/** Counts per store and table, added up over all pages. */
 	totals: z.record(z.string(), z.record(z.string(), z.number())),
 	/** `<agent>|<conversation>` of chats whose events quote an answer. */
@@ -18,11 +27,11 @@ const StateSchema = z.object({
 });
 export type CensusState = z.infer<typeof StateSchema>;
 
-export const firstCensusState = (now: Date): CensusState => ({
-	cursor: null,
+export const firstCensusState = (now: Date, closing: boolean): CensusState => ({
+	tracks: {},
 	startedAt: now.toISOString(),
 	finishedAt: null,
-	failures: 0,
+	closing,
 	totals: {},
 	chats: [],
 });
@@ -82,13 +91,18 @@ export function censusRows(state: CensusState): ProductionReportRow[] {
 			store: "count",
 			startedAt: state.startedAt,
 			finishedAt: state.finishedAt,
-			at: state.cursor?.split(":")[0] ?? "core",
-			failures: state.failures,
+			closing: state.closing,
 			chats: state.chats.length,
 		},
+		...Object.entries(state.tracks).map(([track, { done, failures }]) => ({
+			store: "count",
+			track,
+			done,
+			failures,
+		})),
 		...stores.values(),
 		...tables
 			.sort((a, b) => Number(b.quoting ?? 0) - Number(a.quoting ?? 0))
-			.slice(0, 150),
+			.slice(0, 120),
 	];
 }

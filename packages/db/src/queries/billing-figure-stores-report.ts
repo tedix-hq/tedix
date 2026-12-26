@@ -24,7 +24,6 @@ import { tediEmailEvents } from "../schema/tedi-email";
 import { workAttemptSteps } from "../schema/work-attempt-activity";
 import { workflowRunLedger } from "../schema/workflow-runs";
 import { cmsSites, organizations } from "../schema-pg/core";
-import { readLogPartition } from "./log-partitions";
 
 export interface BillingFigureStoreRow {
 	[key: string]: string | number | null | undefined;
@@ -68,15 +67,12 @@ export interface BillingFigureStorePage {
 const COUNT_BUDGET_MS = 6_000;
 /** Stored bytes one count reads, side-stored values included. */
 const CHUNK_BYTES = 12 * 1024 * 1024;
-const DAY_MS = 86_400_000;
 
 const FIGURE_PATTERN =
 	"[0-9] ?%|[$€£] ?[0-9]|[0-9] ?([KMB] ?)?(USD|EUR|credits?|tokens?)|(usd|credits|cents|amount|spend|cost)[a-z_]*[\"']* ?: ?[\"']*-?[0-9]";
 
 /** The tool's name followed by an argument list: a call, not a mention. */
 const CALL_PATTERN = `(${BILLING_FIGURE_TOOLS.join("|")})\\s*\\(`;
-
-const day = (value: number) => new Date(value).toISOString().slice(0, 10);
 
 interface CoreTable {
 	schema: string;
@@ -218,107 +214,65 @@ const LOG_TABLES: readonly SQLiteTable[] = [
 	tediRuntimeEvents,
 ];
 
-/** Rows of a log table, and of one day in the largest, that name a read. */
-function namesRead(table: SQLiteTable, range?: { from: string; to: string }) {
-	// The largest table is read by its payload alone, which holds every result.
+/** Rows one read of a log table covers at first, at least and at most. */
+const LOG_ROWS = { first: 2_000, least: 1, most: 32_000 };
+/** A read in this range is a good size: a longer one keeps others waiting. */
+const LOG_READ_MS = { short: 1_000, long: 3_000 };
+
+/** The next rows of a log table in stored order, and which of them name a read. */
+async function namedLogRows(
+	db: DbQueryClient,
+	table: SQLiteTable,
+	after: number,
+	size: number,
+): Promise<{ last: number; read: number; named: number[] } | null> {
 	const body = sql.join(
-		(table === tediRuntimeEvents
-			? [tediRuntimeEvents.payload]
-			: Object.values(getColumns(table))
-		).map((column) => sql`coalesce(${column}, '')`),
+		Object.values(getColumns(table)).map(
+			(column) => sql`coalesce(${column}, '')`,
+		),
 		sql` || ' ' || `,
 	);
-	return sql`${
-		range
-			? sql`kind IN ('tool.started', 'tool.completed', 'context.compacted', 'message.completed') AND created_at >= ${range.from} AND created_at < ${range.to} AND`
-			: sql``
-	} (${sql.join(
-		BILLING_FIGURE_TOOLS.map((tool) => sql`instr(${body}, ${tool}) > 0`),
+	const names = sql.join(
+		BILLING_FIGURE_TOOLS.map((tool) => sql`instr(p.body, ${tool}) > 0`),
 		sql` OR `,
-	)})`;
+	);
+	const [page] = (await db.all(sql`SELECT max(p.at) AS last, count(*) AS read,
+			json_group_array(p.at) FILTER (WHERE ${names}) AS named
+		FROM (SELECT rowid AS at, ${body} AS body FROM ${table}
+			WHERE rowid > ${after} ORDER BY rowid LIMIT ${size}) AS p`)) as Array<{
+		last: number | null;
+		read: number;
+		named: string;
+	}>;
+	return page?.last == null
+		? null
+		: {
+				last: page.last,
+				read: page.read,
+				named: JSON.parse(page.named) as number[],
+			};
 }
 
 /** Rows judged at a time; each may hold a large result. */
 const JUDGED_ROWS = 10;
 
-/** Which of those rows quote an answer, from the `at`th of them on. */
-async function judgeLogTable(
+/** These rows, without the ones that quote no answer. */
+async function quotingLogRows(
 	db: DbQueryClient,
-	binding: string,
 	table: SQLiteTable,
-	range: { from: string; to: string } | undefined,
-	deadline: number,
-	at: number,
-): Promise<Counted> {
-	const matches = (await db.all(
-		sql`SELECT id FROM ${table} WHERE ${namesRead(table, range)} ORDER BY id`,
-	)) as Array<{ id: string }>;
-	const quoting: JsonValue[] = [];
-	let next = at;
-	while (next < matches.length && Date.now() < deadline) {
-		const ids = matches.slice(next, next + JUDGED_ROWS).map(({ id }) => id);
-		const records = (await db.all(
-			sql`SELECT * FROM ${table} WHERE id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
-		)) as JsonValue[];
-		quoting.push(
-			...records.filter((record) => {
-				const saved = Object.fromEntries(
-					Object.entries(record as Record<string, JsonValue>).map(
-						([name, value]) => [name, parsedText(value)],
-					),
-				);
-				return withoutQuotedAnswers(saved) !== saved;
-			}),
+	named: readonly number[],
+): Promise<JsonValue[]> {
+	const records = (await db.all(
+		sql`SELECT * FROM ${table} WHERE rowid IN (SELECT value FROM json_each(${JSON.stringify(named)}))`,
+	)) as JsonValue[];
+	return records.filter((record) => {
+		const saved = Object.fromEntries(
+			Object.entries(record as Record<string, JsonValue>).map(
+				([name, value]) => [name, parsedText(value)],
+			),
 		);
-		next += ids.length;
-	}
-	return {
-		rows: [
-			{
-				store: binding,
-				table: getTableName(table),
-				rows: 0,
-				quoting: quoting.length,
-			},
-		],
-		chats: table === tediRuntimeEvents ? chatsOf(quoting) : [],
-		...(next < matches.length && { resume: { at: next, size: 1 } }),
-	};
-}
-
-async function countLogTable(
-	db: DbQueryClient,
-	binding: string,
-	table: SQLiteTable,
-	range?: { from: string; to: string },
-): Promise<BillingFigureStoreRow[]> {
-	const columns = Object.values(getColumns(table));
-	const has = (name: string) => columns.some((column) => column.name === name);
-	const created = has("created_at")
-		? sql`substr(created_at, 1, 10)`
-		: sql`NULL`;
-	const rows = await db
-		.select({
-			kind: (has("kind") ? sql`kind` : sql`NULL`)
-				.mapWith(String)
-				.as("event_kind"),
-			rows: sql<number>`count(*)`.as("matched"),
-			runs: (has("run_id") ? sql<number>`count(DISTINCT run_id)` : sql`NULL`)
-				.mapWith(Number)
-				.as("runs"),
-			oldestDay: sql<string | null>`min(${created})`.as("oldest_day"),
-			newestDay: sql<string | null>`max(${created})`.as("newest_day"),
-		})
-		.from(table)
-		.where(namesRead(table, range))
-		.groupBy(sql`event_kind`);
-	return rows.map((row) => ({
-		...row,
-		store: binding,
-		table: getTableName(table),
-		kind: has("kind") ? row.kind : null,
-		runs: has("run_id") ? row.runs : null,
-	}));
+		return withoutQuotedAnswers(saved) !== saved;
+	});
 }
 
 /** JSON kept as text says which part names the read. */
@@ -361,7 +315,6 @@ function errorCode(error: unknown): string | undefined {
 
 /**
  * Where a count that ran out of time goes on, and in pieces of how many blocks.
- * A log table is read whole, so there `at` is the number of the attempt.
  */
 interface Resume {
 	at: number;
@@ -373,9 +326,6 @@ interface Counted {
 	chats?: QuotingChat[];
 	resume?: Resume;
 }
-
-/** A sleeping or busy log database answers when the next page asks again. */
-const LOG_ATTEMPTS = 4;
 
 /** Shortest time in which one block says something about its size. */
 const LEAST_BUDGET_MS = 500;
@@ -432,27 +382,17 @@ async function countBlocks(
 
 interface Step {
 	key: string;
-	store: string;
 	table: string;
 	run: (budgetMs: number, resume?: Resume) => Promise<Counted>;
 }
 
-function days(from: number, to: number) {
-	const slices: { from: string; to: string }[] = [];
-	for (let at = from; at <= to; at += DAY_MS)
-		slices.push({ from: day(at), to: day(at + DAY_MS) });
-	return slices;
-}
-
-async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
+async function steps(db: DbQueryClient): Promise<Step[]> {
 	const list: Step[] = [];
-	const today = Date.parse(day(now.getTime()));
 	for (const entry of await listCoreTables(db))
 		for (let from = 0; from < entry.blocks; from += entry.chunk) {
 			const to = from + entry.chunk;
 			list.push({
 				key: `core:${entry.schema}.${entry.table}:${from}`,
-				store: "core",
 				table: coreTableName(entry),
 				run: (budgetMs, resume) =>
 					countBlocks(
@@ -464,65 +404,6 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 					),
 			});
 		}
-	for (const { binding, db: partition } of getLogStores(db)?.partitions ?? []) {
-		const row = await readLogPartition(partition);
-		// The first partition's directory row starts at the epoch, before any event.
-		const [first] = await partition
-			.select({ day: sql<string | null>`min(created_at)`.as("first_day") })
-			.from(tediRuntimeEvents);
-		const from = Date.parse((first?.day ?? day(today)).slice(0, 10));
-		const to = Date.parse((row?.toTs ?? day(today)).slice(0, 10));
-		for (const table of LOG_TABLES) {
-			const ranges = table === tediRuntimeEvents ? days(from, to) : [undefined];
-			for (const range of ranges) {
-				list.push({
-					key: `${binding}:${getTableName(table)}:${range?.from ?? ""}`,
-					store: binding,
-					table: getTableName(table),
-					run: async (budgetMs, resume) => {
-						const attempt = resume?.at ?? 1;
-						try {
-							return {
-								rows: await withinTime(
-									countLogTable(partition, binding, table, range),
-									budgetMs,
-								),
-							};
-						} catch (error) {
-							if (attempt >= LOG_ATTEMPTS) throw error;
-							return { rows: [], resume: { at: attempt + 1, size: 1 } };
-						}
-					},
-				});
-				list.push({
-					key: `${binding}:${getTableName(table)}:${range?.from ?? ""}:quotes`,
-					store: binding,
-					table: getTableName(table),
-					run: async (budgetMs, resume = { at: 0, size: 1 }) => {
-						try {
-							return await withinTime(
-								judgeLogTable(
-									partition,
-									binding,
-									table,
-									range,
-									Date.now() + budgetMs / 2,
-									resume.at,
-								),
-								budgetMs,
-							);
-						} catch (error) {
-							if (resume.size >= LOG_ATTEMPTS) throw error;
-							return {
-								rows: [],
-								resume: { at: resume.at, size: resume.size + 1 },
-							};
-						}
-					},
-				});
-			}
-		}
-	}
 	return list;
 }
 
@@ -569,18 +450,20 @@ function merged(rows: readonly BillingFigureStoreRow[]) {
 }
 
 const CONCURRENCY = 3;
-/** A log database refuses every reader once ten seconds of work pile up. */
-const LOG_CONCURRENCY = 1;
+
+/** A lost connection says nothing about a table: the page is asked for again. */
+const isLostConnection = (code: string | undefined) =>
+	code === undefined || /^(?:08|57P)/.test(code);
 
 /**
- * Reads tables from `cursor` on until the deadline; a table that cannot be
+ * Reads core tables from `cursor` on until the deadline; a table that cannot be
  * read is reported as such, never as empty.
  */
 export async function readBillingFigureStores(
 	db: DbQueryClient,
-	input: { deadline: number; now: Date; cursor?: string },
+	input: { deadline: number; cursor?: string },
 ): Promise<BillingFigureStorePage> {
-	const all = await steps(db, input.now);
+	const all = await steps(db);
 	// `<step>` or, inside a block range, `<step>+<block>+<blocks per piece>`.
 	const [key, block, size] = (input.cursor ?? all[0]?.key ?? "").split("+");
 	const start = all.findIndex((step) => step.key === key);
@@ -592,13 +475,11 @@ export async function readBillingFigureStores(
 	let read = 0;
 	let at = start;
 	while (at < all.length && input.deadline - Date.now() > COUNT_BUDGET_MS) {
-		const batch = all.slice(
-			at,
-			at + (all[at]!.store === "core" ? CONCURRENCY : LOG_CONCURRENCY),
-		);
+		const batch = all.slice(at, at + CONCURRENCY);
 		const from = resume;
 		const results = await Promise.all(
-			batch.map(async ({ store, table, run }, index): Promise<Counted> => {
+			batch.map(async ({ table, run }, index): Promise<Counted> => {
+				const store = "core";
 				try {
 					const counted = await run(
 						COUNT_BUDGET_MS,
@@ -609,6 +490,7 @@ export async function readBillingFigureStores(
 						: { ...counted, rows: [{ store, table, rows: 0 }] };
 				} catch (error) {
 					const code = errorCode(error);
+					if (isLostConnection(code)) throw error;
 					console.warn("[production-report] billing figure count failed", {
 						store,
 						table,
@@ -650,4 +532,98 @@ export async function readBillingFigureStores(
 			};
 	}
 	return { rows: merged(rows), chats, read, nextCursor: all[at]?.key ?? null };
+}
+
+/** Log databases there are, by binding. */
+export const listLogStoreNames = (db: DbQueryClient): string[] =>
+	(getLogStores(db)?.partitions ?? []).map(({ binding }) => binding);
+
+/**
+ * Reads one log database in stored order, from `cursor` on until the deadline.
+ * One read at a time, of a size it answers fast: it refuses every reader once
+ * ten seconds of work pile up. The cursor is `<table>|<row>|<rows per read>`.
+ */
+export async function readBillingFigureLogs(
+	db: DbQueryClient,
+	binding: string,
+	input: { deadline: number; cursor?: string },
+): Promise<BillingFigureStorePage & { busy?: true }> {
+	const partition = getLogStores(db)?.partitions.find(
+		(entry) => entry.binding === binding,
+	)?.db;
+	if (!partition) throw new Error("Unknown log database");
+	const [name, after, rows] = (input.cursor ?? "").split("|");
+	let at = name
+		? LOG_TABLES.findIndex((table) => getTableName(table) === name)
+		: 0;
+	if (at < 0) throw new Error("Unknown billing figure report cursor");
+	let from = Number(after ?? 0);
+	let size = Number(rows ?? LOG_ROWS.first);
+	const chats: QuotingChat[] = [];
+	const totals = new Map<string, BillingFigureStoreRow>();
+	let read = 0;
+	const page = (nextCursor: string | null) => ({
+		rows: [...totals.values()],
+		chats,
+		read,
+		nextCursor,
+	});
+	const here = () => `${getTableName(LOG_TABLES[at]!)}|${from}|${size}`;
+	while (at < LOG_TABLES.length) {
+		if (input.deadline - Date.now() < COUNT_BUDGET_MS) return page(here());
+		const table = LOG_TABLES[at]!;
+		const tableName = getTableName(table);
+		const total = totals.get(tableName) ?? {
+			store: binding,
+			table: tableName,
+			rows: 0,
+			quoting: 0,
+		};
+		totals.set(tableName, total);
+		const startedAt = Date.now();
+		try {
+			const found = await withinTime(
+				namedLogRows(partition, table, from, size),
+				COUNT_BUDGET_MS,
+			);
+			const tookMs = Date.now() - startedAt;
+			read++;
+			if (!found) {
+				at++;
+				from = 0;
+				continue;
+			}
+			for (let next = 0; next < found.named.length; next += JUDGED_ROWS) {
+				const named = found.named.slice(next, next + JUDGED_ROWS);
+				const quoting = await quotingLogRows(partition, table, named);
+				total.rows = Number(total.rows) + named.length;
+				total.quoting = Number(total.quoting) + quoting.length;
+				if (table === tediRuntimeEvents) chats.push(...chatsOf(quoting));
+				from = named.at(-1)!;
+				if (input.deadline < Date.now()) return page(here());
+			}
+			from = found.last;
+			if (tookMs < LOG_READ_MS.short) size = Math.min(size * 2, LOG_ROWS.most);
+			if (tookMs > LOG_READ_MS.long)
+				size = Math.max(Math.ceil(size / 2), LOG_ROWS.least);
+		} catch (error) {
+			console.warn("[production-report] billing figure count failed", {
+				store: binding,
+				table: tableName,
+				code: errorCode(error),
+				rows: size,
+			});
+			if (size > LOG_ROWS.least) {
+				size = Math.max(Math.ceil(size / 4), LOG_ROWS.least);
+				return { ...page(here()), busy: true };
+			}
+			// One row that cannot be read on its own is reported and passed.
+			const [row] = (await partition.all(
+				sql`SELECT min(rowid) AS next FROM ${table} WHERE rowid > ${from}`,
+			)) as Array<{ next: number | null }>;
+			total.counts = Number(total.counts ?? 0) + 1;
+			from = row?.next ?? from + 1;
+		}
+	}
+	return page(null);
 }

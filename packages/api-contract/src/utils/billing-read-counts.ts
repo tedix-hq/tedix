@@ -250,7 +250,10 @@ export async function countInStores<Store>(
 					stores: counts.length ? [...stores, { counts }] : stores,
 					next: { store: index, from: at ?? null },
 				};
-			const slice = await read(store, at).catch(() => null);
+			// A release restarts a store once; the second read finds it again.
+			const slice = await read(store, at)
+				.catch(() => read(store, at))
+				.catch(() => null);
 			if (!slice) {
 				stores.push({ error: "unavailable" });
 				counts.length = 0;

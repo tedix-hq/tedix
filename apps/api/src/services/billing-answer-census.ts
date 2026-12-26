@@ -2,27 +2,81 @@
  * Counts saved rows that name a billing read, or quote its answer, in every
  * store there is (Work bb615848). It takes hours of small pages, so a job runs
  * it and `billing_figure_stores` reports the totals. Counts only.
+ *
+ * Each kind of store is a track with its own place, so a slow or failing one
+ * holds up no other.
  */
 import type { BaseContext } from "../rpc/context";
-import { addRows, type CensusState } from "./billing-answer-census-state";
-import { countBillingReadsPage } from "./production-reports-billing-figures";
+import {
+	addRows,
+	type CensusState,
+	type CensusTrack,
+} from "./billing-answer-census-state";
+import {
+	countBillingReadsPage,
+	countTracks,
+} from "./production-reports-billing-figures";
 
 const PAGE_MS = 12_000;
+/** Tracks read at the same time. */
+const CONCURRENCY = 5;
 
-/** One page, and the state to go on from. A failed page is asked for again. */
-export async function runCensusStep(
+const NEW_TRACK: CensusTrack = { cursor: null, failures: 0, done: false };
+
+/** Reads pages of the open tracks until the deadline. Each page is saved. */
+export async function runCensus(
 	context: BaseContext,
 	state: CensusState,
-): Promise<CensusState> {
+	deadline: number,
+	save: (state: CensusState) => Promise<void>,
+): Promise<void> {
+	// One write after the other, each with all that is known by then.
+	let saving = Promise.resolve();
+	const saved = () => (saving = saving.then(() => save(state)));
+	/** Kinds of store in the order they are read; chats wait for the events. */
+	const { first, last } = countTracks(context);
+	const open = (names: readonly string[]) =>
+		names.filter((name) => !state.tracks[name]?.done);
+	const readAll = async (names: readonly string[]) => {
+		const queue = open(names);
+		const worker = async () => {
+			for (
+				let name = queue.shift();
+				name && Date.now() < deadline;
+				name = queue.shift()
+			)
+				if (await readPage(context, state, name)) {
+					await saved();
+					if (!state.tracks[name]!.done) queue.push(name);
+				} else await saved();
+		};
+		await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+	};
+	await readAll(first);
+	if (!open(first).length) await readAll(last);
+	if (!open([...first, ...last]).length) {
+		state.finishedAt = new Date().toISOString();
+		await saved();
+	}
+}
+
+/** One page of a track. A failed page is asked for again in the next tick. */
+async function readPage(
+	context: BaseContext,
+	state: CensusState,
+	name: string,
+): Promise<boolean> {
+	const track = state.tracks[name] ?? NEW_TRACK;
 	try {
 		const page = await countBillingReadsPage(
 			{
 				context,
 				organizationId: "",
-				cursor: state.cursor ?? undefined,
+				cursor: track.cursor ?? undefined,
 				deadline: Date.now() + PAGE_MS,
 				now: new Date(state.startedAt),
 			},
+			name,
 			state.chats.map((chat) => {
 				const at = chat.indexOf("|");
 				return {
@@ -31,26 +85,31 @@ export async function runCensusStep(
 				};
 			}),
 		);
-		return {
-			...state,
+		state.tracks[name] = {
 			cursor: page.nextCursor,
-			failures: 0,
-			finishedAt: page.nextCursor === null ? new Date().toISOString() : null,
-			totals: addRows(state.totals, page.rows),
-			chats: [
-				...new Set([
-					...state.chats,
-					...(page.chats ?? []).map(
-						(chat) => `${chat.tediId}|${chat.conversationId}`,
-					),
-				]),
-			],
+			failures: page.busy ? track.failures + 1 : 0,
+			done: page.nextCursor === null,
 		};
+		state.totals = addRows(state.totals, page.rows);
+		state.chats = [
+			...new Set([
+				...state.chats,
+				...(page.chats ?? []).map(
+					(chat) => `${chat.tediId}|${chat.conversationId}`,
+				),
+			]),
+		];
+		return !page.busy;
 	} catch (error) {
-		console.warn("[billing-answer-census] page failed", {
-			at: state.cursor?.split(":")[0] ?? "core",
-			error: error instanceof Error ? error.message : String(error),
-		});
-		return { ...state, failures: state.failures + 1 };
+		console.warn(
+			JSON.stringify({
+				event: "billing_answer_census.page_failed",
+				track: name,
+				failures: track.failures + 1,
+				error: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+			}),
+		);
+		state.tracks[name] = { ...track, failures: track.failures + 1 };
+		return false;
 	}
 }

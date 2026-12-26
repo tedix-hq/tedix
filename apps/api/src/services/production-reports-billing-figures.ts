@@ -1,7 +1,9 @@
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import {
+	listLogStoreNames,
 	type QuotingChat,
+	readBillingFigureLogs,
 	readBillingFigureStores,
 } from "@tedix/db/queries/billing-figure-stores-report";
 import {
@@ -20,16 +22,11 @@ import {
 	censusRows,
 	parseCensusState,
 } from "./billing-answer-census-state";
+import { countFiles, countGraph, FILE_BUCKETS } from "./billing-answer-files";
+import { countSites } from "./billing-answer-sites";
 import {
-	countFiles,
-	countGraph,
-	FILES_CURSOR,
-	GRAPH_CURSOR,
-} from "./billing-answer-files";
-import { countSites, SITES_CURSOR } from "./billing-answer-sites";
-import {
+	BILLING_READ_STORES,
 	countStoredBillingReads,
-	OWN_STORES_CURSOR,
 	runtimeBillingReads,
 } from "./production-reports-cloudflare";
 import {
@@ -47,13 +44,11 @@ import {
 } from "./r2-log-archive";
 
 const ARCHIVED_TABLES = ["kernel_runtime_events", "tedi_runtime_events"];
-const ARCHIVE_CURSOR = "archive:";
 const ARCHIVE_CONCURRENCY = 4;
 /** Time one archived object may take before the page has to end. */
 const ARCHIVE_RESERVE_MS = 4_000;
 
 interface ArchivedObject {
-	key: string;
 	table: string;
 	ownerId: string;
 	partitionId: string;
@@ -82,7 +77,6 @@ async function listArchivedObjects(
 		for (const ownerId of owners.sort())
 			for (const partition of await source.listPartitions({ table, ownerId }))
 				objects.push({
-					key: `${ARCHIVE_CURSOR}${objects.length}`,
 					table,
 					ownerId,
 					partitionId: partition.id,
@@ -123,11 +117,11 @@ async function readArchives(
 		return {
 			rows: [{ store: "archive", error: "binding_unavailable" }],
 			complete: false,
-			nextCursor: `${OWN_STORES_CURSOR}0`,
+			nextCursor: null,
 		};
 	const source = createR2ParquetLogArchiveSource(bucket);
 	const objects = await listArchivedObjects(bucket, source);
-	const start = Number(input.cursor?.slice(ARCHIVE_CURSOR.length) || 0);
+	const start = Number(input.cursor ?? 0);
 	const totals = new Map<string, ProductionReportRow>();
 	let complete = true;
 	let read = 0;
@@ -177,12 +171,10 @@ async function readArchives(
 			{ store: "archive", tablesRead: read, archivedObjects: objects.length },
 		],
 		complete,
-		nextCursor:
-			at < objects.length ? `${ARCHIVE_CURSOR}${at}` : `${OWN_STORES_CURSOR}0`,
+		nextCursor: at < objects.length ? String(at) : null,
 	};
 }
 
-const CHATS_CURSOR = "chats:";
 /** Chats one call of the agents' runtime looks up. */
 const CHATS_PER_CALL = 50;
 
@@ -200,8 +192,7 @@ async function readChats(
 		const agentName = agents.get(tediId);
 		return agentName ? [{ agentName, conversationId }] : [];
 	});
-	const [at, table, after] = (input.cursor ?? "")
-		.slice(CHATS_CURSOR.length)
+	const [at = "0", table, after] = (input.cursor ?? "0")
 		.split("|")
 		.map(decodeURIComponent);
 	const start = Number(at);
@@ -210,7 +201,7 @@ async function readChats(
 		return {
 			rows: [{ store: "agent chats", storesRead: 0 }],
 			complete: true,
-			nextCursor: `${FILES_CURSOR}0`,
+			nextCursor: null,
 		};
 	const { stores, next } = await runtimeBillingReads(
 		input.context,
@@ -246,12 +237,12 @@ async function readChats(
 	return {
 		rows: [total, { store: "agent chats", storesRead, storesUnavailable }],
 		complete: storesUnavailable === 0,
-		nextCursor: `${CHATS_CURSOR}${[
+		nextCursor: [
 			start + (next?.store ?? batch.length),
 			...(next?.from ? [next.from.table, next.from.after] : []),
 		]
 			.map(encodeURIComponent)
-			.join("|")}`,
+			.join("|"),
 	};
 }
 
@@ -261,39 +252,59 @@ export interface BillingReadsPage {
 	chats?: QuotingChat[];
 	complete: boolean;
 	nextCursor: string | null;
+	/** The store took too long; the next page asks for less, later. */
+	busy?: true;
 }
 
+const LOGS_TRACK = "logs ";
+const STORES_TRACK = "stores ";
+const FILES_TRACK = "files ";
+
 /**
- * One page of the count: core store and logs databases, the archived event
- * tables, every other kind of store, the chats those events point to, saved
- * files, published sites, and the knowledge graph.
+ * Every kind of store there is, each read on its own: the core store, each log
+ * database, the archived events, the stores of agents, apps and workspaces,
+ * saved files, published sites and the knowledge graph. The chats those events
+ * point to come last.
  */
+export const countTracks = (context: ProductionReportRunInput["context"]) => ({
+	first: [
+		...BILLING_READ_STORES.map(({ className }) => STORES_TRACK + className),
+		"sites",
+		"graph",
+		"core",
+		...listLogStoreNames(context.db).map((name) => LOGS_TRACK + name),
+		"archive",
+		...FILE_BUCKETS.map((name) => FILES_TRACK + name),
+	],
+	last: ["chats"],
+});
+
+/** One page of one kind of store. */
 export async function countBillingReadsPage(
 	input: ProductionReportRunInput,
+	track: string,
 	chats: readonly QuotingChat[],
 ): Promise<BillingReadsPage> {
-	const { cursor } = input;
-	if (cursor?.startsWith(OWN_STORES_CURSOR)) {
-		const page = await countStoredBillingReads(input);
-		return { ...page, nextCursor: page.nextCursor ?? `${CHATS_CURSOR}0` };
-	}
-	if (cursor?.startsWith(CHATS_CURSOR)) return readChats(input, chats);
-	if (cursor?.startsWith(FILES_CURSOR)) {
-		const page = await countFiles(input);
-		return { ...page, nextCursor: page.nextCursor ?? SITES_CURSOR };
-	}
-	if (cursor?.startsWith(SITES_CURSOR)) {
-		const page = await countSites(input);
-		return { ...page, nextCursor: page.nextCursor ?? GRAPH_CURSOR };
-	}
-	if (cursor === GRAPH_CURSOR) return countGraph(input);
-	if (cursor?.startsWith(ARCHIVE_CURSOR)) return readArchives(input);
-	const page = await readBillingFigureStores(input.context.db, input);
+	const { db } = input.context;
+	if (track.startsWith(STORES_TRACK))
+		return countStoredBillingReads(input, track.slice(STORES_TRACK.length));
+	if (track.startsWith(FILES_TRACK))
+		return countFiles(input, track.slice(FILES_TRACK.length));
+	if (track === "sites") return countSites(input);
+	if (track === "graph") return countGraph(input);
+	if (track === "archive") return readArchives(input);
+	if (track === "chats") return readChats(input, chats);
+	const page = track.startsWith(LOGS_TRACK)
+		? await readBillingFigureLogs(db, track.slice(LOGS_TRACK.length), input)
+		: await readBillingFigureStores(db, input);
 	return {
+		...page,
 		rows: [
 			...page.rows,
 			{
-				store: "core and logs",
+				store: track.startsWith(LOGS_TRACK)
+					? track.slice(LOGS_TRACK.length)
+					: "core",
 				blocksRead: page.read,
 				failedBlocks: page.rows.reduce(
 					(total, row) => total + (row.counts ?? 0),
@@ -301,9 +312,7 @@ export async function countBillingReadsPage(
 				),
 			},
 		] as ProductionReportRow[],
-		chats: page.chats,
 		complete: true,
-		nextCursor: page.nextCursor ?? `${ARCHIVE_CURSOR}0`,
 	};
 }
 

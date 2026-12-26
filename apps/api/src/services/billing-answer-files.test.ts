@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { countFiles, FILES_CURSOR } from "./billing-answer-files";
+import { countFiles } from "./billing-answer-files";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
 it("reads every saved text file once, also when it stops in the middle of a page", async () => {
@@ -26,17 +26,20 @@ it("reads every saved text file once, also when it stops in the middle of a page
 		},
 	};
 	const totals: Record<string, number> = {};
-	let cursor: string | null = `${FILES_CURSOR}0`;
-	while (cursor?.startsWith(`${FILES_CURSOR}0`)) {
+	let cursor: string | null = "";
+	while (cursor !== null) {
 		const stopAt = read + 1;
-		const page = await countFiles({
-			cursor,
-			context: { env: { R2_BUCKET: bucket } },
-			// Time runs out after the first batch of each page.
-			get deadline() {
-				return read >= stopAt ? 0 : Date.now() + 10_000;
-			},
-		} as unknown as ProductionReportRunInput);
+		const page = await countFiles(
+			{
+				cursor,
+				context: { env: { R2_BUCKET: bucket } },
+				// Time runs out after the first batch of each page.
+				get deadline() {
+					return read >= stopAt ? 0 : Date.now() + 10_000;
+				},
+			} as unknown as ProductionReportRunInput,
+			"R2_BUCKET",
+		);
 		for (const row of page.rows)
 			for (const name of ["filesRead", "rows", "quoting"])
 				totals[`${row.table} ${name}`] =
@@ -52,5 +55,4 @@ it("reads every saved text file once, also when it stops in the middle of a page
 		"evidence rows": 1,
 		"evidence quoting": 0,
 	});
-	expect(cursor).toBe(`${FILES_CURSOR}1`);
 });

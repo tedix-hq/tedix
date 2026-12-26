@@ -828,7 +828,7 @@ const homeCallStore: CountStores = ({ env }, ids, from) => {
 };
 
 /** Every kind of store that keeps text of people, agents or apps. */
-const BILLING_READ_STORES: readonly {
+export const BILLING_READ_STORES: readonly {
 	className: string;
 	read: CountStores;
 }[] = [
@@ -849,7 +849,6 @@ const BILLING_READ_STORES: readonly {
 	{ className: "KernelVoiceDO", read: homeCallStore },
 	{ className: "VoiceCallDO", read: runtimeStore("calls") },
 ];
-export const OWN_STORES_CURSOR = "stores:";
 const COUNTED_STORES = 25;
 const COUNT_STORES_TIMEOUT_MS = 6_000;
 
@@ -862,29 +861,23 @@ interface StoredBillingReads {
 }
 
 /**
- * Rows that name a billing read, in the stores outside the core database.
- * The cursor holds the kind of store, its namespace, the listing page and,
- * for a store left unfinished, its object with the table and row to go on from.
+ * Rows that name a billing read, in one kind of store outside the core
+ * database. The cursor holds its namespace, the listing page and, for a store
+ * left unfinished, its object with the table and row to go on from.
  */
 export async function countStoredBillingReads(
 	input: ProductionReportRunInput,
+	className: string,
 ): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const [
-		index = "0",
-		namespaceId,
-		objectCursor = "",
-		object,
-		table,
-		after,
-		part,
-	] = (input.cursor ?? "")
-		.slice(OWN_STORES_CURSOR.length)
+	const [namespaceId, objectCursor = "", object, table, after, part] = (
+		input.cursor ?? ""
+	)
 		.split("|")
 		.map(decodeURIComponent);
-	const at = BILLING_READ_STORES[Number(index)];
-	if (!at) throw new Error("Unknown billing figure report cursor");
+	const at = BILLING_READ_STORES.find((store) => store.className === className);
+	if (!at) throw new Error("Unknown kind of store");
 	const namespace =
 		namespaceId || (await findNamespaceId(credentials, at.className));
 	const read = { store: at.className, storesRead: 0, storesUnavailable: 0 };
@@ -895,8 +888,7 @@ export async function countStoredBillingReads(
 		nextCursor,
 	});
 	const cursorAt = (...parts: string[]) =>
-		OWN_STORES_CURSOR +
-		[index, namespace, ...parts].map(encodeURIComponent).join("|");
+		[namespace, ...parts].map(encodeURIComponent).join("|");
 	let cursor = objectCursor;
 	let open = object;
 	while (
@@ -980,14 +972,7 @@ export async function countStoredBillingReads(
 			);
 		const info = isRecord(json.result_info) ? json.result_info : null;
 		cursor = typeof info?.cursor === "string" ? info.cursor : "";
-		if (!cursor || json.result.length === 0) {
-			const following = Number(index) + 1;
-			return page(
-				following < BILLING_READ_STORES.length
-					? `${OWN_STORES_CURSOR}${following}`
-					: null,
-			);
-		}
+		if (!cursor || json.result.length === 0) return page(null);
 	}
 	return page(cursorAt(cursor));
 }
