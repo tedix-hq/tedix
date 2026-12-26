@@ -14,15 +14,56 @@ export function createSheetMenus(ctx: MenusContext) {
 	const { popover, openMenu } = createSheetMenuPopover(ctx);
 	const items = createSheetMenuDefinitions(ctx, structure, clipboard);
 
-	q("#more").onclick = (event) =>
-		openMenu(event.currentTarget as HTMLElement, "More actions", items.more());
-	q("#help").onclick = (event) =>
+	const more = q("#more");
+	const shortcuts = (anchor: HTMLElement) =>
+		popover(anchor, "Keyboard shortcuts", "dialog", renderSheetShortcuts);
+	const formatting = () =>
 		popover(
-			event.currentTarget as HTMLElement,
-			"Keyboard shortcuts",
+			more,
+			"Formatting options",
 			"dialog",
-			renderSheetShortcuts,
+			(panel, close) => {
+				panel.classList.add("format-options");
+				const fields = [
+					"#font-size",
+					"#text-color",
+					"#fill-color",
+					"#number-format",
+				];
+				const restore = fields.map((selector) => {
+					const field = q(selector);
+					const placeholder = document.createComment("");
+					field.replaceWith(placeholder);
+					const label = document.createElement("label");
+					label.textContent = field.getAttribute("aria-label");
+					label.append(field);
+					panel.append(label);
+					return () => placeholder.replaceWith(field);
+				});
+				const done = document.createElement("button");
+				done.type = "button";
+				done.textContent = "Done";
+				done.onclick = () => {
+					close();
+					more.focus();
+				};
+				panel.append(done);
+				return () => {
+					if (panel.contains(document.activeElement))
+						(document.activeElement as HTMLElement).blur();
+					for (const putBack of restore) putBack();
+				};
+			},
+			{ form: true },
 		);
+
+	more.onclick = () =>
+		openMenu(
+			more,
+			"More actions",
+			items.more(formatting, () => shortcuts(more)),
+		);
+	q("#help").onclick = (event) => shortcuts(event.currentTarget as HTMLElement);
 	q("#download").onclick = (event) =>
 		openMenu(event.currentTarget as HTMLElement, "Download", items.download());
 

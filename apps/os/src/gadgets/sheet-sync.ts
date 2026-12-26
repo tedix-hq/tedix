@@ -139,7 +139,8 @@ export function createSheetSync(ctx: SyncContext) {
 		for (const node of toolControls) node.disabled = !on;
 		historyButtons();
 		tabs.disabled = state.busy || !state.available;
-		q<HTMLButtonElement>("#download").disabled = state.busy || !state.available;
+		for (const id of ["#more", "#download"])
+			q<HTMLButtonElement>(id).disabled = state.busy || !state.available;
 		grid.hidden = !state.available;
 		table.setAttribute("aria-readonly", String(!on));
 	}

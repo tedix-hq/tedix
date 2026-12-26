@@ -20,7 +20,8 @@ export function createSheetMenuPopover({
 		at: HTMLElement | { x: number; y: number },
 		label: string,
 		role: string,
-		fill: (panel: HTMLElement, close: () => void) => void,
+		fill: (panel: HTMLElement, close: () => void) => (() => void) | void,
+		{ form = false } = {},
 	) {
 		state.closeMenu?.();
 		const anchor = at instanceof HTMLElement ? at : undefined;
@@ -36,6 +37,7 @@ export function createSheetMenuPopover({
 		panel.setAttribute("role", role);
 		panel.setAttribute("aria-label", label);
 		const close = () => {
+			cleanUp?.();
 			panel.remove();
 			document.removeEventListener("mousedown", outside, true);
 			window.removeEventListener("blur", close);
@@ -48,20 +50,25 @@ export function createSheetMenuPopover({
 				reopenGuard = { anchor, until: Date.now() + 400 };
 			close();
 		};
-		fill(panel, close);
+		const cleanUp = fill(panel, close);
 		panel.addEventListener("keydown", (event) => {
-			const items = [
-				...panel.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-			];
-			const index = items.indexOf(document.activeElement as HTMLButtonElement);
-			if (event.key === "Escape" || event.key === "Tab") {
+			if (event.key === "Escape" || (!form && event.key === "Tab")) {
 				event.preventDefault();
 				event.stopPropagation();
 				close();
 				(anchor ?? grid).focus();
-			} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			} else if (
+				!form &&
+				(event.key === "ArrowDown" || event.key === "ArrowUp")
+			) {
 				event.preventDefault();
 				event.stopPropagation();
+				const items = [
+					...panel.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+				];
+				const index = items.indexOf(
+					document.activeElement as HTMLButtonElement,
+				);
 				items[
 					(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
 						items.length
@@ -80,12 +87,13 @@ export function createSheetMenuPopover({
 			"px";
 		anchor?.setAttribute("aria-expanded", "true");
 		document.addEventListener("mousedown", outside, true);
-		window.addEventListener("blur", close);
+		if (!form) window.addEventListener("blur", close);
 		state.closeMenu = close;
 		panel.tabIndex = -1;
-		(panel.querySelector<HTMLElement>("button:not(:disabled)") ?? panel).focus({
-			preventScroll: true,
-		});
+		const firstButton = form
+			? null
+			: panel.querySelector<HTMLElement>("button:not(:disabled)");
+		(firstButton ?? panel).focus({ preventScroll: true });
 	}
 	function openMenu(
 		at: HTMLElement | { x: number; y: number },

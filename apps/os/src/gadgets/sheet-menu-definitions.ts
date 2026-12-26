@@ -116,18 +116,29 @@ export function createSheetMenuDefinitions(
 		}));
 	/** Tools the toolbar had no room for stay reachable from More actions. */
 	const overflowItems = (): MenuItem[] =>
-		[
-			...toolbar.querySelectorAll<HTMLButtonElement>(
-				".group[hidden] button[title]",
-			),
-		].map((button) => ({
-			label: button.title.replace(/ \(.*\)$/, ""),
-			action: "tool-" + (button.id || button.dataset.format || button.title),
-			disabled: button.disabled,
-			run: () => button.click(),
-		}));
+		[...toolbar.querySelectorAll<HTMLButtonElement>("button[title]")]
+			.filter((button) => button.getClientRects().length === 0)
+			.map((button) => ({
+				label: button.title.replace(/ \(.*\)$/, ""),
+				action: "tool-" + (button.id || button.dataset.format || button.title),
+				disabled: button.disabled,
+				run: () => button.click(),
+			}));
 
-	const more = (): MenuItem[] => [
+	const more = (
+		openFormatting: () => void,
+		openShortcuts: () => void,
+	): MenuItem[] => [
+		...(ctx.q("#font-size").getClientRects().length === 0
+			? [
+					{
+						label: "Formatting options",
+						action: "format-options",
+						run: openFormatting,
+						disabled: !ctx.editable(),
+					},
+				]
+			: []),
 		...overflowItems(),
 		"-",
 		...rowItems(),
@@ -146,6 +157,16 @@ export function createSheetMenuDefinitions(
 		"-",
 		act("Add sheet", "add-sheet"),
 		...sheetItems(),
+		...(ctx.q("#help").getClientRects().length === 0
+			? [
+					"-" as const,
+					{
+						label: "Keyboard shortcuts",
+						action: "shortcuts",
+						run: openShortcuts,
+					},
+				]
+			: []),
 	];
 	const download = (): MenuItem[] => [
 		{ label: "CSV file", action: "csv", run: () => void ctx.download("csv") },
