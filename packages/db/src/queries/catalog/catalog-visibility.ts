@@ -4,6 +4,7 @@ import { appCatalog } from "../../schema-pg/core";
 import {
 	catalogAlias,
 	catalogInventorySql,
+	catalogPreparedSql,
 	catalogRunnableSql,
 	catalogVendorKeySql,
 } from "./vendor-variant-sql";
@@ -41,7 +42,8 @@ export function catalogVisibilityConditions(
 }
 
 /**
- * A row is shadowed when it is non-runnable beside a runnable visible sibling,
+ * A row teams can add hides every same-vendor row they cannot. Otherwise a
+ * row is shadowed when it is non-runnable beside a runnable visible sibling,
  * has no inventory beside a stocked sibling, or is a stocked row that is not
  * its vendor's first card (plain slug first, then most stocked). A NULL vendor
  * key (no website or name) never matches.
@@ -54,7 +56,8 @@ function shadowedCatalogIdsQuery(
 	options: CatalogVisibilityOptions = {},
 ) {
 	const sibling = catalogAlias(appCatalog, "vendor_sibling");
-	const key = catalogVendorKeySql(sibling);
+	const prepared = sql`(CASE WHEN ${catalogPreparedSql(sibling)} THEN 1 ELSE 0 END)`;
+	const vendorKey = catalogVendorKeySql(sibling);
 	const inventory = catalogInventorySql(sibling);
 	const runnable = sql`(CASE WHEN ${catalogRunnableSql(sibling)} THEN 1 ELSE 0 END)`;
 	const stocked = sql`(CASE WHEN ${inventory} > 0 THEN 1 ELSE 0 END)`;
@@ -63,23 +66,29 @@ function shadowedCatalogIdsQuery(
 	const grouped = db
 		.select({
 			id: sql<string>`${sibling.id}`.as("grouped_id"),
+			prepared: sql<number>`${prepared}`.as("grouped_prepared"),
+			groupPrepared:
+				sql<number>`max(${prepared}) OVER (PARTITION BY ${vendorKey})`.as(
+					"group_prepared",
+				),
 			runnable: sql<number>`${runnable}`.as("grouped_runnable"),
 			stocked: sql<number>`${stocked}`.as("grouped_stocked"),
 			groupRunnable:
-				sql<number>`max(${runnable}) OVER (PARTITION BY ${key})`.as(
+				sql<number>`max(${runnable}) OVER (PARTITION BY ${vendorKey}, ${prepared})`.as(
 					"group_runnable",
 				),
-			groupStocked: sql<number>`max(${stocked}) OVER (PARTITION BY ${key})`.as(
-				"group_stocked",
-			),
-			rank: sql<number>`row_number() OVER (PARTITION BY ${key} ORDER BY ${stocked} DESC, ${slugPattern} ASC NULLS FIRST, ${inventory} DESC, ${sibling.id} ASC)`.as(
+			groupStocked:
+				sql<number>`max(${stocked}) OVER (PARTITION BY ${vendorKey}, ${prepared})`.as(
+					"group_stocked",
+				),
+			rank: sql<number>`row_number() OVER (PARTITION BY ${vendorKey}, ${prepared} ORDER BY ${stocked} DESC, ${slugPattern} ASC NULLS FIRST, ${inventory} DESC, ${sibling.id} ASC)`.as(
 				"group_rank",
 			),
 		})
 		.from(sibling)
 		.where(
 			and(
-				sql`${key} IS NOT NULL`,
+				sql`${vendorKey} IS NOT NULL`,
 				...catalogVisibilityConditions(sibling, options),
 			),
 		)
@@ -88,7 +97,7 @@ function shadowedCatalogIdsQuery(
 		.select({ id: grouped.id })
 		.from(grouped)
 		.where(
-			sql`(${grouped.runnable} = 0 AND ${grouped.groupRunnable} = 1) OR (${grouped.stocked} = 0 AND ${grouped.groupStocked} = 1) OR (${grouped.stocked} = 1 AND ${grouped.rank} > 1)`,
+			sql`(${grouped.prepared} = 0 AND ${grouped.groupPrepared} = 1) OR (${grouped.runnable} = 0 AND ${grouped.groupRunnable} = 1) OR (${grouped.stocked} = 0 AND ${grouped.groupStocked} = 1) OR (${grouped.stocked} = 1 AND ${grouped.rank} > 1)`,
 		);
 }
 

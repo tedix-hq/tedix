@@ -383,6 +383,11 @@ export const appCatalog = sqliteTable(
 			enrichmentFailedAt?: string | null;
 			enrichmentSkipped?: boolean | null;
 			enrichmentExempt?: boolean | null;
+			// Set by catalog operators. Feed syncs never write these two.
+			/** Shown instead of the feed's description. */
+			operatorDescription?: string | null;
+			/** Why teams cannot add this app yet, in plain words. */
+			unavailableReason?: string | null;
 			examplePrompts?: Array<{
 				raw: string;
 				cleanPrompt: string;

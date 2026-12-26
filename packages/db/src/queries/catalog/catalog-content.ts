@@ -70,7 +70,18 @@ export function mergeRichContent(
 		enrichmentSkipped: incoming.enrichmentSkipped ?? existing.enrichmentSkipped,
 		enrichmentExempt: incoming.enrichmentExempt ?? existing.enrichmentExempt,
 		examplePrompts: incoming.examplePrompts ?? existing.examplePrompts,
+		// Operator text always wins over a feed.
+		operatorDescription: existing.operatorDescription,
+		unavailableReason: existing.unavailableReason,
 	};
+}
+
+/** The operator's description when there is one, else the feed's. */
+export function catalogAppDescription(app: {
+	description?: string | null;
+	richContent?: Pick<RichContent, "operatorDescription"> | null;
+}): string | null {
+	return app.richContent?.operatorDescription ?? app.description ?? null;
 }
 
 export function mergeCatalogRawData(

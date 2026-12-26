@@ -1,7 +1,6 @@
-import { ArrowSquareOut, Globe, Shield } from "@phosphor-icons/react";
+import { Globe, Shield } from "@phosphor-icons/react";
 import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
 import { CatalogQualityPanel } from "@/components/catalog-quality-panel";
-import { Button } from "@/components/kumo/button";
 import { Card } from "@/components/kumo/card";
 import {
 	Collapsible,
@@ -18,7 +17,6 @@ import {
 } from "@/components/kumo/page";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
-import { catalogSourceLabel } from "@/lib/catalog-search";
 import { formatPercentPoints } from "@/lib/format";
 
 export function CatalogAppOverview({ app }: { app: CatalogAppDetail }) {
@@ -80,7 +78,7 @@ function CatalogAppFacts({ app }: { app: CatalogAppDetail }) {
 			<DetailFact label="Installability">
 				{app.installability.installable
 					? "Installable"
-					: app.installability.reason}
+					: (app.installability.note ?? app.installability.reason)}
 			</DetailFact>
 			<DetailFact label="Connector">{app.connectorType ?? "—"}</DetailFact>
 			<DetailFact label="Developer type">{app.developerType ?? "—"}</DetailFact>
@@ -116,75 +114,17 @@ function CatalogAppFacts({ app }: { app: CatalogAppDetail }) {
 }
 
 function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
-	const listings = app.storeListings ?? [];
 	const variants = app.variants ?? [];
 	const hasLinks = Boolean(
 		app.website || app.privacyPolicy || app.termsOfService,
 	);
-	if (!listings.length && !variants.length && !hasLinks) return null;
+	if (!variants.length && !hasLinks) return null;
 	return (
 		<Card
 			size="sm"
-			aria-label="Catalog listings and links"
+			aria-label="Related apps and links"
 			className="gap-0 overflow-hidden p-0"
 		>
-			{listings.length ? (
-				<section
-					aria-labelledby="store-listings-heading"
-					className="border-kumo-line border-t p-4 first:border-t-0"
-				>
-					<Text
-						as="h2"
-						id="store-listings-heading"
-						role="section"
-						weight="semibold"
-						className="m-0 mb-3 flex items-center gap-2"
-					>
-						<Globe className="size-4" />
-						Store listings ({listings.length})
-					</Text>
-					<Collection appearance="inline" aria-label="Store listings">
-						{listings.map((listing) => (
-							<li
-								key={listing.id}
-								className="flex min-w-0 items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
-							>
-								<div className="min-w-0">
-									<Text as="p" role="body" weight="medium">
-										{catalogSourceLabel(listing.source)}
-									</Text>
-									{listing.regions?.length ? (
-										<Text
-											as="p"
-											role="label"
-											tone="secondary"
-											className="[overflow-wrap:anywhere]"
-										>
-											{listing.regions.join(", ")}
-										</Text>
-									) : null}
-								</div>
-								{listing.storeUrl ? (
-									<Button
-										variant="ghost"
-										size="sm"
-										aria-label={`Open ${catalogSourceLabel(listing.source)} store listing`}
-										render={
-											<a
-												href={listing.storeUrl}
-												target="_blank"
-												rel="noopener noreferrer"
-											/>
-										}
-									>
-										<ArrowSquareOut className="size-3" />
-									</Button>
-								) : null}
-							</li>
-						))}
-					</Collection>
-				</section>
-			) : null}
 			{variants.length ? (
 				<section
 					aria-labelledby="app-variants-heading"
@@ -210,9 +150,6 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 									className="min-w-0 [overflow-wrap:anywhere]"
 								>
 									{variant.name}
-									{variant.source ? (
-										<span> · {catalogSourceLabel(variant.source)}</span>
-									) : null}
 								</KumoLink>
 								<Text as="span" role="label" tone="secondary">
 									{variantSummary(variant)}

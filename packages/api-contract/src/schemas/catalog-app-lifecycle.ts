@@ -186,6 +186,24 @@ export const UpdateCatalogAppInputSchema = z.object({
 	description: z.string().max(2000).optional(),
 	modelDescription: z.string().max(2000).optional(),
 	seoDescription: z.string().max(500).optional(),
+	operatorDescription: z
+		.string()
+		.min(1)
+		.max(2000)
+		.nullable()
+		.optional()
+		.describe(
+			"Shown to teams instead of `description`. Catalog syncs never overwrite it. Null clears it.",
+		),
+	unavailableReason: z
+		.string()
+		.min(1)
+		.max(300)
+		.nullable()
+		.optional()
+		.describe(
+			"Why teams cannot add this app yet, in plain words. Shown until the app can be added. Null clears it.",
+		),
 	status: AppStatusSchema.optional(),
 	category: CategorySchema.optional(),
 	developer: z.string().max(300).optional(),

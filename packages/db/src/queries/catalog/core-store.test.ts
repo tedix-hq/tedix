@@ -19,6 +19,7 @@ import {
 } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listCatalogBrowsePage } from "./browse-page";
+import { mergeRichContent } from "./catalog-content";
 import { collectStaleLastSeenIssues } from "./catalog-quality-issues";
 import { listCatalogApps } from "./list-apps";
 import {
@@ -153,6 +154,63 @@ describe("catalog core store", () => {
 			"vendor-card",
 			"vendor-run",
 		]);
+	});
+
+	it("puts an app teams can add ahead of partial matches and its own duplicates", async () => {
+		const { db } = fixture;
+		await seedCatalog(
+			catalogApp("suite", {
+				name: "Tracker Suite",
+				website: "https://suite.example",
+				keywordsForDiscovery: ["Tickets"],
+				baseUrl: "https://suite.example/mcp",
+			}),
+			catalogApp("helper", { name: "Tickets Helper", mcpToolCount: 9 }),
+			catalogApp("exact", { name: "Tickets" }),
+			// Same vendor as the suite, with tools but no prepared base app.
+			catalogApp("suite-copy", {
+				name: "Tracker Suite",
+				website: "https://suite.example",
+				baseUrl: "https://copy.example/mcp",
+				mcpToolCount: 12,
+			}),
+		);
+		await db
+			.insert(organizations)
+			.values({ id: "suite-fleet", name: "Fleet", slug: "suite-fleet" });
+		await db.insert(apps).values({
+			id: "suite-base",
+			organizationId: "suite-fleet",
+			name: "Suite",
+			slug: "suite-base",
+			catalogAppId: "suite",
+		});
+		await refreshCatalogShadowedVariantsForApps(db, ["suite", "suite-copy"]);
+
+		const ids = async (options: Parameters<typeof listCatalogApps>[1]) =>
+			(await listCatalogApps(db, options)).apps.map((app) => app.id);
+		await expect(
+			ids({ search: "tickets", hideShadowedVariants: true }),
+		).resolves.toEqual(["exact", "suite", "helper"]);
+		await expect(
+			ids({ search: "tracker", hideShadowedVariants: true }),
+		).resolves.toEqual(["suite"]);
+		await expect(
+			ids({ search: "tracker", hideShadowedVariants: true, includeAll: true }),
+		).resolves.toEqual(["suite"]);
+	});
+
+	it("keeps operator text when a feed updates the listing", () => {
+		expect(
+			mergeRichContent(
+				{ operatorDescription: "Ours", unavailableReason: "Not yet" },
+				{ serverLabel: "feed", operatorDescription: "Theirs" },
+			),
+		).toMatchObject({
+			serverLabel: "feed",
+			operatorDescription: "Ours",
+			unavailableReason: "Not yet",
+		});
 	});
 
 	it("reads the browse page with its primary listing and base app in one round trip", async () => {

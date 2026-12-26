@@ -7,6 +7,7 @@ import {
 	updateCatalogApp,
 	updateCatalogStoreListing,
 } from "@tedix/db/queries/catalog/get-app";
+import { catalogAppDescription } from "@tedix/db/queries/catalog/catalog-content";
 import { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog/list-with-relations";
 import {
 	hashMcpEndpoint,
@@ -97,7 +98,11 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			updateData.scanConnectionHeader = fields.scanConnectionHeader;
 		if (fields.scanConnectionTemplate !== undefined)
 			updateData.scanConnectionTemplate = fields.scanConnectionTemplate;
-		if (fields.examplePrompts !== undefined) {
+		if (
+			fields.examplePrompts !== undefined ||
+			fields.operatorDescription !== undefined ||
+			fields.unavailableReason !== undefined
+		) {
 			const { getCatalogAppById } =
 				await import("@tedix/db/queries/catalog/get-app");
 			const existing = await getCatalogAppById(db, id);
@@ -105,11 +110,19 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 				(existing?.richContent as Record<string, unknown>) ?? {};
 			updateData.richContent = {
 				...richContent,
-				examplePrompts: fields.examplePrompts.map((p) => ({
-					raw: p,
-					cleanPrompt: p,
-					appMention: "",
-				})),
+				...(fields.examplePrompts !== undefined && {
+					examplePrompts: fields.examplePrompts.map((p) => ({
+						raw: p,
+						cleanPrompt: p,
+						appMention: "",
+					})),
+				}),
+				...(fields.operatorDescription !== undefined && {
+					operatorDescription: fields.operatorDescription,
+				}),
+				...(fields.unavailableReason !== undefined && {
+					unavailableReason: fields.unavailableReason,
+				}),
 			};
 		}
 		if (Object.keys(updateData).length === 0) {
@@ -141,7 +154,7 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			id: result.id,
 			slug: result.slug,
 			name: result.name,
-			description: sanitizePublicText(result.description),
+			description: sanitizePublicText(catalogAppDescription(result)),
 			modelDescription: sanitizePublicText(result.modelDescription),
 			baseUrl: result.baseUrl,
 			mcpEndpointNormalized: result.mcpEndpointNormalized,

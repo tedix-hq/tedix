@@ -140,7 +140,8 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				>
 					<AlertTitle>{`You can't add ${app.name} yet`}</AlertTitle>
 					<AlertDescription>
-						Tedix lists this app but can't connect to it so far.
+						{app.installability.note ??
+							"Tedix lists this app but can't connect to it so far."}
 					</AlertDescription>
 				</Alert>
 			)}

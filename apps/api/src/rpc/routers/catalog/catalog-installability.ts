@@ -10,9 +10,19 @@ export type CatalogInstallabilityApp = {
 	mcpToolCount?: number | null;
 	mcpResourceCount?: number | null;
 	mcpPromptCount?: number | null;
+	richContent?: { unavailableReason?: string | null } | null;
 };
 
 export function calculateCatalogInstallability(
+	app: CatalogInstallabilityApp,
+	baseApp?: Pick<BaseAppSummary, "metadata"> | null,
+): CatalogInstallability {
+	const result = installabilityState(app, baseApp);
+	const note = app.richContent?.unavailableReason;
+	return note && !result.installable ? { ...result, note } : result;
+}
+
+function installabilityState(
 	app: CatalogInstallabilityApp,
 	baseApp?: Pick<BaseAppSummary, "metadata"> | null,
 ): CatalogInstallability {

@@ -514,6 +514,7 @@
 		"./queries/catalog/app-mcp-config": "./src/queries/catalog/app-mcp-config.ts",
 		"./queries/catalog/catalog-assets": "./src/queries/catalog/catalog-assets.ts",
 		"./queries/catalog/catalog-auto-sync": "./src/queries/catalog/catalog-auto-sync.ts",
+		"./queries/catalog/catalog-content": "./src/queries/catalog/catalog-content.ts",
 		"./queries/catalog/catalog-integrity": "./src/queries/catalog/catalog-integrity.ts",
 		"./queries/catalog/catalog-mcp-auth": "./src/queries/catalog/catalog-mcp-auth.ts",
 		"./queries/catalog/catalog-provenance-backfill": "./src/queries/catalog/catalog-provenance-backfill.ts",

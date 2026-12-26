@@ -6,14 +6,14 @@ import type {
 	HealthStatus,
 	Source,
 } from "../../schema/catalog";
-import { appCatalog, apps } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/core";
 import { catalogCategoryFilterValues } from "./category-filters";
 import type { DbClient as Database } from "../../client";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,
 } from "./catalog-visibility";
-import { catalogRunnableSql } from "./vendor-variant-sql";
+import { catalogPreparedSql } from "./vendor-variant-sql";
 import {
 	asText,
 	lowerEq,
@@ -207,13 +207,9 @@ export function buildCatalogListCriteria(
 		conditions.push(eq(appCatalog.healthStatus, healthStatus as HealthStatus));
 	}
 
-	// Mirrors the API's calculateCatalogInstallability. Base apps are few, so
-	// they narrow the catalog before its rows are read.
+	// Base apps are few, so they narrow the catalog before its rows are read.
 	if (installable) {
-		conditions.push(
-			sql`${appCatalog.id} IN (SELECT ${apps.catalogAppId} FROM ${apps} WHERE ${apps.catalogAppId} IS NOT NULL AND ${apps.sourceAppId} IS NULL AND jsonb_path_exists(coalesce(${apps.metadata}, '{}'::jsonb), '$.mcpConfig.aggregateApps[0]') = false)`,
-			catalogRunnableSql(appCatalog),
-		);
+		conditions.push(catalogPreparedSql(appCatalog));
 	}
 
 	// Tag filter - search within the categories JSON array
@@ -240,6 +236,8 @@ export function buildCatalogListCriteria(
 			const contains = `%${normalizedSearch}%`;
 			const toolNameMatch = sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_NAME_TEXT, contains)})`;
 			const toolDescriptionMatch = sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_DESCRIPTION_TEXT, contains)})`;
+			// An app teams can add beats a partial name match they cannot, so
+			// "Jira" finds Atlassian. An exact name still beats a mention.
 			const lexicalRank = sql`(
 				CASE
 					WHEN ${lowerEq(appCatalog.name, exact)} THEN 1000
@@ -262,6 +260,7 @@ export function buildCatalogListCriteria(
 				END
 				+ CASE WHEN ${appCatalog.healthStatus} IN ('healthy', 'degraded', 'requires_auth') THEN 30 ELSE 0 END
 				+ CASE WHEN COALESCE(${appCatalog.mcpToolCount}, 0) > 0 THEN 20 ELSE 0 END
+				+ CASE WHEN ${catalogPreparedSql(appCatalog)} THEN 600 ELSE 0 END
 			)`;
 			// Postgres looks each id up in one object instead of scanning the
 			// candidate array once per matching app.

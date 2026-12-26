@@ -3,6 +3,7 @@ import {
 	SourceSchema,
 } from "@tedix/api-contract/schemas/catalog";
 import type { CatalogAppVariant } from "@tedix/api-contract/schemas/catalog-apps";
+import { catalogAppDescription } from "@tedix/db/queries/catalog/catalog-content";
 import { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog/list-with-relations";
 import { catalogFeedKey } from "@tedix/db/queries/catalog/sync-logs";
 import {
@@ -115,29 +116,36 @@ export const getBySlugCatalog = browseCatalogOs.getBySlug
 			result.baseApp,
 		);
 		const variantRows = vendorVariants?.rows ?? [];
-		// Point a shadowed row (non-runnable, or runnable with nothing
-		// discovered) at the sibling explore shows instead.
+		// Point a shadowed row (not addable beside an addable sibling,
+		// non-runnable, or runnable with nothing discovered) at the sibling
+		// explore shows instead.
+		const addableSlug = vendorVariants?.variants.find(
+			(variant) =>
+				variant.installabilityState === "installable" && variant.slug,
+		)?.slug;
 		const inventory =
 			(result.mcpToolCount ?? 0) +
 			(result.mcpResourceCount ?? 0) +
 			(result.mcpPromptCount ?? 0);
-		const canonicalSlug = NON_RUNNABLE_INSTALLABILITY_STATES.has(
-			installability.state,
-		)
-			? (variantRows.find((variant) => variant.runnable && variant.slug)
-					?.slug ?? null)
-			: inventory === 0
-				? (variantRows.find(
-						(variant) => (variant.mcpToolCount ?? 0) > 0 && variant.slug,
-					)?.slug ?? null)
-				: /-\d+$/.test(result.slug ?? "")
-					? (variantRows.find(
-							(variant) =>
-								(variant.mcpToolCount ?? 0) > 0 &&
-								variant.slug &&
-								!/-\d+$/.test(variant.slug),
-						)?.slug ?? null)
-					: null;
+		const canonicalSlug = installability.installable
+			? null
+			: addableSlug
+				? addableSlug
+				: NON_RUNNABLE_INSTALLABILITY_STATES.has(installability.state)
+					? (variantRows.find((variant) => variant.runnable && variant.slug)
+							?.slug ?? null)
+					: inventory === 0
+						? (variantRows.find(
+								(variant) => (variant.mcpToolCount ?? 0) > 0 && variant.slug,
+							)?.slug ?? null)
+						: /-\d+$/.test(result.slug ?? "")
+							? (variantRows.find(
+									(variant) =>
+										(variant.mcpToolCount ?? 0) > 0 &&
+										variant.slug &&
+										!/-\d+$/.test(variant.slug),
+								)?.slug ?? null)
+							: null;
 
 		// Map to detail schema with relations
 		// Unpack JSON blob columns (systemHints, healthData, scores, mcpMetadata,
@@ -147,7 +155,7 @@ export const getBySlugCatalog = browseCatalogOs.getBySlug
 			id: result.id,
 			slug: result.slug,
 			name: result.name,
-			description: sanitizePublicText(result.description),
+			description: sanitizePublicText(catalogAppDescription(result)),
 			modelDescription: sanitizePublicText(result.modelDescription),
 			// MCP Endpoint
 			baseUrl: result.baseUrl,
@@ -200,7 +208,10 @@ export const getBySlugCatalog = browseCatalogOs.getBySlug
 			healthErrorMessage: result.healthData?.errorMessage ?? null,
 			// Listing content (from richContent blob)
 			screenshotUrl: result.richContent?.screenshotUrl ?? null,
-			seoDescription: catalogSeoDescription(result),
+			// Feed text would repeat what the operator's description replaced.
+			seoDescription: result.richContent?.operatorDescription
+				? null
+				: catalogSeoDescription(result),
 			socialLinks: result.richContent?.socialLinks ?? null,
 			examplePrompts: result.richContent?.examplePrompts ?? null,
 			categories: publicCategories(result.categories),

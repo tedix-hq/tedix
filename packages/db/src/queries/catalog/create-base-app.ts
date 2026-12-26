@@ -17,6 +17,7 @@ import {
 } from "./app-mcp-config";
 import type { DbClient as Database } from "../../client";
 import { renderableLogoUrl } from "./catalog-assets";
+import { catalogAppDescription } from "./catalog-content";
 
 // =============================================================================
 // CREATE BASE APP FROM CATALOG (catalog → new platform base app + sync tools)
@@ -243,7 +244,7 @@ export async function createBaseAppFromCatalog(
 			organizationId,
 			name: appName,
 			slug: appSlug,
-			description: catalogApp.description || null,
+			description: catalogAppDescription(catalogApp),
 			customMcpDomain: null,
 			openaiChallengeToken: null,
 			openaiAppId: null,

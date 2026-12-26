@@ -105,6 +105,11 @@ export function AppCard({ app }: { app: CatalogApp }) {
 							</Text>
 						</>
 					) : null}
+					{app.installability.note ? (
+						<Text as="p" role="body" className="[overflow-wrap:anywhere]">
+							{app.installability.note}
+						</Text>
+					) : null}
 					<div className="flex flex-wrap items-center gap-1.5">
 						{app.category ? (
 							<Badge variant="secondary">

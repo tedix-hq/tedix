@@ -1,6 +1,7 @@
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/browse-page";
 import { getCatalogCategories } from "@tedix/db/queries/catalog/categories-stats";
+import { catalogAppDescription } from "@tedix/db/queries/catalog/catalog-content";
 import { semanticSearchCatalogApps } from "@tedix/db/queries/catalog/semantic-search";
 import { createCatalogVectorClient } from "@tedix/db/vector/catalog";
 import { CATALOG_SEARCH_MAX_RESULTS } from "@tedix/db/vector/catalog-search";
@@ -146,7 +147,7 @@ export const listCatalog = browseCatalogOs.list
 				slug: app.slug ?? null,
 				regions: primaryListing?.regions ?? null,
 				name: app.name,
-				description: sanitizePublicText(app.description),
+				description: sanitizePublicText(catalogAppDescription(app)),
 				logoUrl: publicLogoUrl(app.logoUrl),
 				svgLogo: null,
 				category: publicCategory(app.category),

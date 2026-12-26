@@ -72,6 +72,8 @@ export const CatalogInstallabilitySchema = z.object({
 		"disabled",
 	]),
 	reason: z.string(),
+	/** Why teams cannot add the app yet, in an operator's plain words. */
+	note: z.string().optional(),
 });
 export type CatalogInstallability = z.infer<typeof CatalogInstallabilitySchema>;
 

@@ -1,5 +1,6 @@
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias, type PgTable } from "drizzle-orm/pg-core";
+import { apps } from "../../schema-pg/core";
 
 type Columns<K extends string> = Record<K, SQLWrapper>;
 type VendorIdentityColumns = Columns<"website" | "name">;
@@ -53,6 +54,17 @@ export function catalogRunnableSql(table: CatalogRunnableColumns): SQL {
 	const inventory = catalogInventorySql(table);
 	const hasEndpoint = sql`(coalesce(${table.mcpEndpointNormalized}, '') <> '' OR coalesce(${table.baseUrl}, '') <> '')`;
 	return sql`(${connector} <> 'FIRST_PARTY_ECOSYSTEM' AND (${inventory} > 0 OR (${connector} = 'MCP' AND ${hasEndpoint})))`;
+}
+
+/**
+ * True when a team can add the row now: it is runnable and has a prepared base
+ * app. Base apps are few and the subquery is uncorrelated, so it runs once per
+ * statement. Mirrors the API's `calculateCatalogInstallability`.
+ */
+export function catalogPreparedSql(
+	table: CatalogRunnableColumns & Columns<"id">,
+): SQL {
+	return sql`(${table.id} IN (SELECT ${apps.catalogAppId} FROM ${apps} WHERE ${apps.catalogAppId} IS NOT NULL AND ${apps.sourceAppId} IS NULL AND jsonb_path_exists(coalesce(${apps.metadata}, '{}'::jsonb), '$.mcpConfig.aggregateApps[0]') = false) AND ${catalogRunnableSql(table)})`;
 }
 
 export function catalogAlias<T extends object>(table: T, name: string): T {

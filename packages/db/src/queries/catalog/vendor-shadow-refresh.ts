@@ -5,6 +5,7 @@ import { catalogVisibilityConditions } from "./catalog-visibility";
 import {
 	catalogAlias,
 	catalogInventorySql,
+	catalogPreparedSql,
 	catalogRunnableSql,
 	catalogVendorKeySql,
 } from "./vendor-variant-sql";
@@ -43,6 +44,9 @@ function buildRefreshCatalogShadowedVariantsStatements(
 	const inventory = catalogInventorySql(appCatalog);
 	const siblingInventory = catalogInventorySql(sibling);
 	// A NULL slug ranks before a plain slug.
+	// A row teams can add stays visible and hides the siblings they cannot.
+	const prepared = catalogPreparedSql(appCatalog);
+	const siblingPrepared = catalogPreparedSql(sibling);
 	const slugRank = sql`coalesce((${appCatalog.slug} ~ '-[0-9]')::int, -1)`;
 	const siblingSlugRank = sql`coalesce((${sibling.slug} ~ '-[0-9]')::int, -1)`;
 	// The old two window scans read 393k rows for a 12k-row catalog. Seek only
@@ -56,7 +60,7 @@ function buildRefreshCatalogShadowedVariantsStatements(
 				and(
 					eq(sibling.vendorKey, appCatalog.vendorKey),
 					...catalogVisibilityConditions(sibling),
-					sql`(
+					sql`((${siblingPrepared} AND NOT ${prepared}) OR (${siblingPrepared} = ${prepared} AND (
 						(NOT ${catalogRunnableSql(appCatalog)} AND ${catalogRunnableSql(sibling)})
 						OR (${inventory} <= 0 AND ${siblingInventory} > 0)
 						OR (${inventory} > 0 AND ${siblingInventory} > 0 AND (
@@ -66,7 +70,7 @@ function buildRefreshCatalogShadowedVariantsStatements(
 								OR (${siblingInventory} = ${inventory} AND ${sibling.id} < ${appCatalog.id})
 							))
 						))
-					)`,
+					)))`,
 				),
 			),
 	);

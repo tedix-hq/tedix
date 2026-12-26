@@ -15,6 +15,7 @@ import {
 } from "./app-mcp-config";
 import type { DbClient as Database } from "../../client";
 import { renderableLogoUrl } from "./catalog-assets";
+import { catalogAppDescription } from "./catalog-content";
 
 // =============================================================================
 // INSTALL FROM CATALOG
@@ -163,7 +164,7 @@ export async function installFromCatalog(
 	const now = new Date().toISOString();
 	const appSlug = slug || `${baseApp.slug}-${organizationId.slice(0, 8)}`;
 	const appName = name || catalogApp.name;
-	const appDescription = description || catalogApp.description || null;
+	const appDescription = description || catalogAppDescription(catalogApp);
 	const appLogoUrl =
 		renderableLogoUrl(baseApp.logoUrl) ?? renderableLogoUrl(catalogApp.logoUrl);
 
