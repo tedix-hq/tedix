@@ -3,6 +3,17 @@ import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
 import { workRunChanges } from "./workspace-chat-run-updates";
 import type { ChatTurn } from "./workspace-chat-state";
 
+function importedFields(
+	event: Extract<WorkspaceChatLedgerEvent, { type: "turn.started" }>,
+): Partial<ChatTurn> {
+	return {
+		...(event.importedFrom ? { importedFrom: event.importedFrom } : {}),
+		...(event.importedSender ? { importedSender: event.importedSender } : {}),
+		...(event.importPart ? { importPart: event.importPart } : {}),
+		...(event.importNextPart ? { importNextPart: event.importNextPart } : {}),
+	};
+}
+
 function newTurn(
 	event: Extract<WorkspaceChatLedgerEvent, { type: "turn.started" }>,
 ): ChatTurn {
@@ -13,7 +24,7 @@ function newTurn(
 		authorId: event.authorId,
 		authorKind: event.authorKind,
 		respondingTediId: event.respondingTediId ?? null,
-		...(event.importedFrom ? { importedFrom: event.importedFrom } : {}),
+		...importedFields(event),
 		...(event.answererNote ? { answererNote: event.answererNote } : {}),
 		...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
 		...(event.runReport ? { runReport: event.runReport } : {}),
@@ -104,7 +115,7 @@ export function startChatTurn(
 			authorId: event.authorId,
 			authorKind: event.authorKind,
 			respondingTediId: event.respondingTediId ?? null,
-			...(event.importedFrom ? { importedFrom: event.importedFrom } : {}),
+			...importedFields(event),
 			...(event.answererNote ? { answererNote: event.answererNote } : {}),
 			...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
 		}),

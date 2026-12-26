@@ -2,6 +2,7 @@ import type {
 	AgentBrowserChatOperation,
 	AgentBrowserChatRuntime,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { chatImportSource } from "@tedix/api-contract/schemas/chat-import";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
@@ -17,7 +18,10 @@ import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 
 interface Host {
 	readonly store: WorkspaceStorage;
-	readonly events: Pick<SqlEventLedger, "replay" | "history" | "ofTurn">;
+	readonly events: Pick<
+		SqlEventLedger,
+		"replay" | "history" | "ofTurn" | "firstTurnText"
+	>;
 	readonly queue: Pick<
 		ReturnType<typeof createWorkspaceMessageQueue>,
 		"queuedMessages"
@@ -64,8 +68,18 @@ export function createWorkspaceTurnReads(host: Host) {
 			.map((event) => withTurnAuthors(event));
 	}
 
-	function withTurnAuthors(event: WireEvent): WireEvent {
-		if (event.type !== "turn.started") return event;
+	function withTurnAuthors(stored: WireEvent): WireEvent {
+		if (stored.type !== "turn.started") return stored;
+		// Only the label can differ from what is stored, never the saved message.
+		const event = stored.importedFrom
+			? {
+					...stored,
+					importedFrom: chatImportSource(
+						stored.importedFrom,
+						host.events.firstTurnText(stored.conversationId) ?? "",
+					),
+				}
+			: stored;
 		const turn = host.turn(event.turnId);
 		if (!turn) return event;
 		const authors = {

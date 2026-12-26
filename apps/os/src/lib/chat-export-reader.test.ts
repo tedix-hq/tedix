@@ -22,11 +22,13 @@ it("indexes and previews by byte range across a chunk boundary inside an escaped
 		"Second chat",
 	]);
 	expect(await inspectChatExport({ file, range: result.rows[0]! })).toEqual({
-		transcript: {
-			provider: "claude",
-			title: "Crème ☕",
-			messages: [{ role: "user", text: 'What about [this], "Jane"?' }],
-		},
+		transcripts: [
+			{
+				provider: "claude",
+				title: "Crème ☕",
+				messages: [{ role: "user", text: 'What about [this], "Jane"?' }],
+			},
+		],
 	});
 });
 

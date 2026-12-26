@@ -1,15 +1,12 @@
 import type { ChatImportTranscript } from "@tedix/api-contract/schemas/chat-import";
-import {
-	chatImportCandidate,
-	readChatImportConversation,
-} from "@tedix/api-contract/utils/chat-import";
+import { chatExportEntry } from "@tedix/api-contract/utils/chat-import-file";
 
 type ExportRange = { start: number; end: number };
 export type ChatExportRow = ExportRange & { title: string };
 export type ChatExportRequest = { file: File; range?: ExportRange };
 export type ChatExportResult =
 	| { rows: ChatExportRow[] }
-	| { transcript: ChatImportTranscript };
+	| { transcripts: ChatImportTranscript[] };
 export type ChatExportResponse = ChatExportResult | { error: string };
 
 const CHUNK_BYTES = 1024 * 1024;
@@ -90,7 +87,7 @@ async function* conversationRanges(
 	if (!closedArray) throw new Error(INVALID_JSON);
 }
 
-async function readCandidate(
+async function readEntry(
 	file: Blob,
 	{ start, end }: ExportRange,
 	buffered?: Uint8Array<ArrayBuffer>,
@@ -108,7 +105,7 @@ async function readCandidate(
 	} catch {
 		throw new Error(INVALID_JSON);
 	}
-	return chatImportCandidate(data);
+	return chatExportEntry(data);
 }
 
 export async function inspectChatExport({
@@ -116,15 +113,15 @@ export async function inspectChatExport({
 	range,
 }: ChatExportRequest): Promise<ChatExportResult> {
 	if (range) {
-		const candidate = await readCandidate(file, range);
-		if (!candidate) throw new Error(UNSUPPORTED_JSON);
-		return { transcript: readChatImportConversation(candidate) };
+		const entry = await readEntry(file, range);
+		if (!entry) throw new Error(UNSUPPORTED_JSON);
+		return { transcripts: entry.read() };
 	}
 
 	const rows: ChatExportRow[] = [];
-	for await (const { range: entry, buffered } of conversationRanges(file)) {
-		const candidate = await readCandidate(file, entry, buffered);
-		if (candidate) rows.push({ ...entry, title: candidate.title });
+	for await (const { range: position, buffered } of conversationRanges(file)) {
+		const entry = await readEntry(file, position, buffered);
+		if (entry) rows.push({ ...position, title: entry.title });
 	}
 	if (!rows.length) throw new Error(UNSUPPORTED_JSON);
 	if (rows.length === 1) return inspectChatExport({ file, range: rows[0]! });

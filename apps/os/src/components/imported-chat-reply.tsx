@@ -71,3 +71,25 @@ export function ImportedChatReply({ text }: { text: string }) {
 	parts.push(text.slice(end));
 	return <>{parts}</>;
 }
+
+/** Opens another part of a conversation that was saved as several chats. */
+export function ImportedPartLink({
+	workspaceId,
+	conversationId,
+	children,
+}: {
+	workspaceId: string;
+	conversationId: string;
+	children: string;
+}) {
+	return (
+		<Link
+			href={`/chat?${new URLSearchParams({
+				workspace: workspaceId,
+				conversation: tediChatConversationId(workspaceId, conversationId),
+			})}`}
+		>
+			{children}
+		</Link>
+	);
+}

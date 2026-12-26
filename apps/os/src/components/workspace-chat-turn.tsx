@@ -2,12 +2,15 @@ import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-ca
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
 import { InvestigationBlockCard } from "@/components/workspace-chat-investigation-card";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
-import { chatImportSpeaker } from "@tedix/api-contract/schemas/chat-import";
+import { chatImportCaption } from "@tedix/api-contract/schemas/chat-import";
 import { RegisteredAppSchedule } from "./workspace-app-triggers";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { ChatInsightReply } from "@/components/chat-insight-reply";
-import { ImportedChatReply } from "@/components/imported-chat-reply";
+import {
+	ImportedChatReply,
+	ImportedPartLink,
+} from "@/components/imported-chat-reply";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -212,12 +215,32 @@ export function TurnView({
 				data-testid="workspace-chat-turn"
 			>
 				{unreadDivider}
+				{turn.importPart && (
+					<div className="flex flex-wrap items-center gap-x-3">
+						<Text role="caption" tone="secondary">
+							Part {turn.importPart.number} of {turn.importPart.count}
+						</Text>
+						{turn.importPart.previousConversationId && (
+							<ImportedPartLink
+								workspaceId={turn.importPart.workspaceId}
+								conversationId={turn.importPart.previousConversationId}
+							>
+								Previous part
+							</ImportedPartLink>
+						)}
+					</div>
+				)}
 				<Text role="caption" tone="secondary">
-					{chatImportSpeaker(turn.importedFrom, role)} · Imported
+					{chatImportCaption(turn.importedFrom, role, turn.importedSender)}
 				</Text>
 				<p className="whitespace-pre-wrap break-words type-tedix-body">
 					{turn.text || <ImportedChatReply text={turn.reply} />}
 				</p>
+				{turn.importNextPart && (
+					<ImportedPartLink {...turn.importNextPart}>
+						Next part
+					</ImportedPartLink>
+				)}
 			</article>
 		);
 	}

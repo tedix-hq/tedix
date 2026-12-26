@@ -179,7 +179,7 @@ export function createWorkspaceConversationHelpers(
 	async function importExternalConversation(
 		scope: WorkspaceScope,
 		userId: string,
-		{ importId, transcript }: ChatImportConfirmInput,
+		{ importId, transcript, part }: ChatImportConfirmInput,
 	): Promise<boolean> {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			if (!(await host.onlyOpenableBy(scope, userId))) return false;
@@ -210,7 +210,7 @@ export function createWorkspaceConversationHelpers(
 					},
 					at,
 				);
-				for (const [index, { role, text }] of messages.entries()) {
+				for (const [index, { role, text, sender }] of messages.entries()) {
 					const turnId = crypto.randomUUID();
 					const timestamp = now.getTime() - messages.length + index;
 					const turnAt = new Date(timestamp).toISOString();
@@ -220,6 +220,27 @@ export function createWorkspaceConversationHelpers(
 							turnId,
 							text: role === "user" ? text : "",
 							importedFrom: provider,
+							...(sender ? { importedSender: sender } : {}),
+							...(part && index === 0
+								? {
+										importPart: {
+											number: part.number,
+											count: part.count,
+											workspaceId: scope.workspaceId,
+											...(part.previousImportId
+												? { previousConversationId: part.previousImportId }
+												: {}),
+										},
+									}
+								: {}),
+							...(part?.nextImportId && index === messages.length - 1
+								? {
+										importNextPart: {
+											workspaceId: scope.workspaceId,
+											conversationId: part.nextImportId,
+										},
+									}
+								: {}),
 							authorId: userId,
 							authorKind: "person",
 							respondingTediId: null,
@@ -251,9 +272,34 @@ export function createWorkspaceConversationHelpers(
 						reply,
 						started.seq,
 					);
+					const appendMessage = (message: Message) =>
+						host.store.run(
+							"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
+							importId,
+							turnId,
+							turnAt,
+							JSON.stringify(message),
+						);
+					// Tells the model what it cannot see, and keeps a history that opens
+					// in the middle of a reply in the order models accept.
+					if (index === 0 && (part || role === "assistant"))
+						appendMessage({
+							role: "user",
+							content: part
+								? `[Part ${part.number} of ${part.count} of a conversation imported from ${chatImportProviderName(provider)}. The other parts are separate chats.]`
+								: `[Conversation imported from ${chatImportProviderName(provider)}.]`,
+							timestamp,
+						});
 					const message: Message =
 						role === "user"
-							? { role, content: text, timestamp }
+							? {
+									role,
+									content:
+										sender === "agent"
+											? `[Message from another agent]\n${text}`
+											: text,
+									timestamp,
+								}
 							: {
 									role,
 									content: [{ type: "text", text }],
@@ -277,13 +323,7 @@ export function createWorkspaceConversationHelpers(
 										},
 									},
 								};
-					host.store.run(
-						"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
-						importId,
-						turnId,
-						turnAt,
-						JSON.stringify(message),
-					);
+					appendMessage(message);
 				}
 				host.markPersonChats([userId]);
 				return updated;

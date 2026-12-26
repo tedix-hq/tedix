@@ -73,6 +73,34 @@ Imported replies are labelled ChatGPT or Claude; attachments and tool activity
 aren't imported. Choose an organization model and send a follow-up when
 you're ready. Tedix doesn't collect conversation history from your device.
 
+## Continue a T3 thread
+
+On the computer that runs the T3 app, save the thread to a file. Find its ID
+with `t3 thread list`, then run:
+
+```sh
+t3 thread show <thread id> --messages 100000 --json > conversation.json
+```
+
+Keep `--messages`: without it, the file holds only the latest 10 messages.
+Choose **Import conversation** beside **New**, then choose `conversation.json`.
+A thread file (`.jsonl`) that the T3 app attached to a message works too.
+
+The preview names the T3 app as the source and shows who wrote each message: a
+person, another agent, or the app itself. Tool activity and hidden messages are
+left out. Keys and passwords that Tedix recognizes are replaced with
+`[Secret removed]`. It can miss some, so read the preview before you import.
+
+A long thread is saved as several chats, numbered `1/3`, `2/3` and so on. Look
+through each part in the preview. After the import, Tedix opens the last part,
+where you can continue. **Previous part** and **Next part** in each chat lead to
+the others. Each chat is private to you, and a reply uses only the messages of
+the chat you send it in.
+
+If you imported a T3 thread earlier through the ChatGPT format, a chat that
+opens with that import's note now names the T3 app as its source. Its text, your
+replies and your pins don't change.
+
 ## Pick a tedi or model
 
 - **Who answers:** Select the send-target button and choose **Home (picks for

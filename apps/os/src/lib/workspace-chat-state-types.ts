@@ -1,6 +1,9 @@
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
+import type {
+	ChatImportPartLink,
+	ChatImportProvider,
+} from "@tedix/api-contract/schemas/chat-import";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -147,6 +150,12 @@ export type ChatQueuedMessage = {
 export type ChatTurn = {
 	retryOfTurnId?: string;
 	importedFrom?: ChatImportProvider;
+	/** Another agent, not a person, sent this imported prompt. */
+	importedSender?: "agent";
+	/** On the first message of one part of a long imported conversation. */
+	importPart?: ChatImportPartLink;
+	/** On the last message of a part, when another part follows. */
+	importNextPart?: { workspaceId: string; conversationId: string };
 	turnId: string;
 	conversationId: string;
 	/** Set while the turn is only known locally (sent, not yet accepted). */

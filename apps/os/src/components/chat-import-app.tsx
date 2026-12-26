@@ -6,9 +6,11 @@ import {
 	ChatImportTranscriptSchema,
 	type ChatImportConfirmInput,
 	type ChatImportTranscript,
+	chatImportProviderName,
 	chatImportSpeaker,
+	T3_CHAT_PROVIDER,
 } from "@tedix/api-contract/schemas/chat-import";
-import { readLocalChat } from "@tedix/api-contract/utils/local-chat-import";
+import { readSessionFile } from "@tedix/api-contract/utils/chat-import-file";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -25,6 +27,7 @@ import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import { T3ChatImportHelp } from "@/integrations/t3-code/chat-import-help";
 import { osApi } from "@/lib/api";
 import type {
 	ChatExportRequest,
@@ -82,16 +85,38 @@ export function ChatImportApp() {
 		rows: ChatExportRow[];
 	} | null>(null);
 	const [selected, setSelected] = useState("");
-	const [preview, setPreview] = useState<ChatImportConfirmInput | null>(null);
+	// One chat, or the linked parts of a conversation too long for one.
+	const [preview, setPreview] = useState<ChatImportConfirmInput[] | null>(null);
+	const [shownPart, setShownPart] = useState(0);
 	const [failure, setFailure] = useState("");
 	const [readingFile, setReadingFile] = useState(false);
 	const reading = useRef<AbortController | null>(null);
 	useEffect(() => () => reading.current?.abort(), []);
 
 	const [omitted, setOmitted] = useState(false);
-	function showPreview(transcript: ChatImportTranscript, recentOnly = false) {
+	function showPreview(
+		transcripts: ChatImportTranscript[],
+		recentOnly = false,
+	) {
+		const ids = transcripts.map(() => crypto.randomUUID());
 		setOmitted(recentOnly);
-		setPreview({ importId: crypto.randomUUID(), transcript });
+		setShownPart(0);
+		setPreview(
+			transcripts.map((transcript, index) => ({
+				importId: ids[index]!,
+				transcript,
+				...(ids.length > 1
+					? {
+							part: {
+								number: index + 1,
+								count: ids.length,
+								previousImportId: ids[index - 1],
+								nextImportId: ids[index + 1],
+							},
+						}
+					: {}),
+			})),
+		);
 		setFailure("");
 	}
 
@@ -104,15 +129,28 @@ export function ChatImportApp() {
 				event.detail?.transcript,
 			);
 			if (parsed.success)
-				showPreview(parsed.data, event.detail.omitted === true);
+				showPreview([parsed.data], event.detail.omitted === true);
 		}
 		window.addEventListener("tedix-recent-chat", receive);
 		return () => window.removeEventListener("tedix-recent-chat", receive);
 	}, [desktop, open, preview, readingFile]);
 	const confirm = useMutation({
 		gcTime: 0,
-		mutationFn: (input: ChatImportConfirmInput) =>
-			osApi.osWorkspaces.conversations.confirmImport(input),
+		mutationFn: async ([first, ...rest]: ChatImportConfirmInput[]) => {
+			const save = osApi.osWorkspaces.conversations.confirmImport;
+			// A part that was saved before is left as it is, so a retry is safe.
+			let saved = await save(first!);
+			for (const [index, input] of rest.entries()) {
+				try {
+					saved = await save(input);
+				} catch (error) {
+					throw new Error(
+						`${index + 1} of ${rest.length + 1} parts were imported. Choose Import again to finish. ${errorMessage(error, "")}`.trim(),
+					);
+				}
+			}
+			return saved;
+		},
 		onSuccess: ({ conversationId, workspaceId }) => {
 			setOpen(false);
 			void queryClient.invalidateQueries({
@@ -158,18 +196,16 @@ export function ChatImportApp() {
 		return readFile(async (signal) => {
 			if (file.name.toLowerCase().endsWith(".jsonl")) {
 				if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
-					throw new Error(
-						"Choose a Claude Code or Codex session file up to 32 MB.",
-					);
+					throw new Error("Choose a session file up to 32 MB.");
 				const source = await file.text();
 				if (signal.aborted) return;
-				const local = readLocalChat(source);
-				showPreview(local.transcript, local.omitted);
+				const { transcripts, omitted } = readSessionFile(source);
+				showPreview(transcripts, omitted);
 				return;
 			}
 			const result = await readExport({ file }, signal);
 			if (signal.aborted) return;
-			if ("transcript" in result) showPreview(result.transcript);
+			if ("transcripts" in result) showPreview(result.transcripts);
 			else setChatExport({ file, rows: result.rows });
 		});
 	}
@@ -180,10 +216,12 @@ export function ChatImportApp() {
 		if (!range) return;
 		void readFile(async (signal) => {
 			const result = await readExport({ file: chatExport.file, range }, signal);
-			if (!signal.aborted && "transcript" in result)
-				showPreview(result.transcript);
+			if (!signal.aborted && "transcripts" in result)
+				showPreview(result.transcripts);
 		});
 	}
+
+	const shown = preview?.[shownPart];
 
 	return (
 		<Dialog
@@ -214,17 +252,57 @@ export function ChatImportApp() {
 				<DialogHeader>
 					<DialogTitle>Import a conversation</DialogTitle>
 					<DialogDescription>
-						Preview a ChatGPT, Claude, Claude Code or Codex conversation. Only
-						the title and messages shown here are saved to your private Chats
+						Preview a ChatGPT, Claude, Claude Code, Codex or{" "}
+						{chatImportProviderName(T3_CHAT_PROVIDER)} conversation. Only the
+						title and messages shown here are saved to your private Chats
 						workspace when you confirm.
 					</DialogDescription>
 				</DialogHeader>
-				{preview ? (
+				{preview && shown ? (
 					<section
 						aria-label="Conversation preview"
 						className="my-4 flex flex-col gap-3"
 					>
-						<Text role="section">{preview.transcript.title}</Text>
+						<Text role="section">{shown.transcript.title}</Text>
+						<Text role="caption" tone="secondary">
+							From {chatImportProviderName(shown.transcript.provider)}
+						</Text>
+						{shown.transcript.provider === T3_CHAT_PROVIDER && (
+							<Text role="body">
+								Tool activity and hidden messages are left out. Keys and
+								passwords Tedix recognizes are replaced with [Secret removed];
+								check the text for others before you import.
+							</Text>
+						)}
+						{preview.length > 1 && (
+							<>
+								<Text role="body">
+									This conversation is long, so it is saved as {preview.length}{" "}
+									linked chats.
+								</Text>
+								<div className="flex flex-wrap items-center gap-2">
+									<Button
+										variant="secondary"
+										size="sm"
+										disabled={shownPart === 0}
+										onClick={() => setShownPart(shownPart - 1)}
+									>
+										Previous part
+									</Button>
+									<Text role="label">
+										Part {shownPart + 1} of {preview.length}
+									</Text>
+									<Button
+										variant="secondary"
+										size="sm"
+										disabled={shownPart === preview.length - 1}
+										onClick={() => setShownPart(shownPart + 1)}
+									>
+										Next part
+									</Button>
+								</div>
+							</>
+						)}
 						{omitted && (
 							<Text role="body">
 								Earlier messages were left out. Only the recent turns below will
@@ -232,16 +310,22 @@ export function ChatImportApp() {
 							</Text>
 						)}
 						<ol className="flex flex-col gap-4">
-							{preview.transcript.messages.map(({ role, text }, index) => (
-								<li key={index} className="border-l border-kumo-line pl-3">
-									<Text role="label" tone="secondary">
-										{chatImportSpeaker(preview.transcript.provider, role)}
-									</Text>
-									<p className="whitespace-pre-wrap break-words type-tedix-body">
-										{text}
-									</p>
-								</li>
-							))}
+							{shown.transcript.messages.map(
+								({ role, text, sender }, index) => (
+									<li key={index} className="border-l border-kumo-line pl-3">
+										<Text role="label" tone="secondary">
+											{chatImportSpeaker(
+												shown.transcript.provider,
+												role,
+												sender,
+											)}
+										</Text>
+										<p className="whitespace-pre-wrap break-words type-tedix-body">
+											{text}
+										</p>
+									</li>
+								),
+							)}
 						</ol>
 					</section>
 				) : (
@@ -297,6 +381,7 @@ export function ChatImportApp() {
 							⌘⇧G in the file picker and enter ~/.claude/projects or
 							~/.codex/sessions.
 						</Text>
+						<T3ChatImportHelp />
 						<Text role="caption" tone="secondary">
 							Files are read on this device.
 						</Text>
@@ -368,7 +453,11 @@ export function ChatImportApp() {
 									confirm.mutate(preview);
 								}}
 							>
-								{confirm.isPending ? "Importing…" : "Import and open chat"}
+								{confirm.isPending
+									? "Importing…"
+									: preview.length > 1
+										? `Import ${preview.length} linked chats`
+										: "Import and open chat"}
 							</Button>
 						</>
 					) : null}

@@ -231,6 +231,16 @@ export class SqlEventLedger {
 			.map(rowToEvent);
 	}
 
+	/** The first message of a conversation still in the ledger. */
+	firstTurnText(conversationId: string): string | undefined {
+		const [row] = this.storage.exec<{ text: string | null }>(
+			`SELECT json_extract(body, '$.text') AS text FROM events
+			 WHERE conversation_id = ? AND type = 'turn.started' ORDER BY seq LIMIT 1`,
+			conversationId,
+		);
+		return row?.text ?? undefined;
+	}
+
 	/** The last notice a follow of this Work Item posted in a conversation. */
 	lastFollowNotice(
 		conversationId: string,

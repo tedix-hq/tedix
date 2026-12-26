@@ -1,6 +1,7 @@
 import {
 	ChatImportTranscriptSchema,
 	chatImportProviderName,
+	chatImportSource,
 	type ChatImportTranscript,
 } from "../schemas/chat-import";
 
@@ -123,8 +124,12 @@ export function readChatImportConversation(
 	const { data, provider, title } = candidate;
 	const messages =
 		provider === "chatgpt" ? chatGptMessages(data) : claudeMessages(data);
+	const first = jsonObject(messages[0]);
 	const result = ChatImportTranscriptSchema.safeParse({
-		provider,
+		provider: chatImportSource(
+			provider,
+			first?.role === "user" ? String(first.text) : "",
+		),
 		title,
 		messages,
 	});

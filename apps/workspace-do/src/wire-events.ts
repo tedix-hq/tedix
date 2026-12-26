@@ -1,4 +1,7 @@
-import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
+import type {
+	ChatImportPartLink,
+	ChatImportProvider,
+} from "@tedix/api-contract/schemas/chat-import";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
@@ -33,6 +36,12 @@ export type WireEventBody =
 			memberChat?: true;
 			turnId: string;
 			importedFrom?: ChatImportProvider;
+			/** Another agent, not a person, sent this imported prompt. */
+			importedSender?: "agent";
+			/** On the first message of one part of a long imported conversation. */
+			importPart?: ChatImportPartLink;
+			/** On the last message of a part, when another part follows. */
+			importNextPart?: { workspaceId: string; conversationId: string };
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
 			resumedWork?: true;

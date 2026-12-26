@@ -15,7 +15,10 @@
  * ends together.
  */
 
-import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
+import type {
+	ChatImportPartLink,
+	ChatImportProvider,
+} from "@tedix/api-contract/schemas/chat-import";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -268,6 +271,12 @@ export type WorkspaceChatLedgerEvent =
 			type: "turn.started";
 			turnId: string;
 			importedFrom?: ChatImportProvider;
+			/** Another agent, not a person, sent this imported prompt. */
+			importedSender?: "agent";
+			/** On the first message of one part of a long imported conversation. */
+			importPart?: ChatImportPartLink;
+			/** On the last message of a part, when another part follows. */
+			importNextPart?: { workspaceId: string; conversationId: string };
 			retryOfTurnId?: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];

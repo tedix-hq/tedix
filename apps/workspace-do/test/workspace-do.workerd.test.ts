@@ -80,6 +80,10 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import { createWorkspaceRunReports } from "../src/workspace-run-reports";
 import {
+	chatImportProviderName,
+	T3_CHAT_PROVIDER,
+} from "@tedix/api-contract/schemas/chat-import";
+import {
 	readChatExport,
 	readChatImportConversation,
 } from "@tedix/api-contract/utils/chat-import";
@@ -7521,6 +7525,125 @@ test.each([
 			followUp.turnId,
 			`The code word is ${answer}.`,
 		);
+	},
+);
+
+/** The source whose earlier imports were stored as ChatGPT. */
+const threadSourceName = chatImportProviderName(T3_CHAT_PROVIDER);
+
+test("an imported part keeps its source, senders and links on reload and continues", async () => {
+	const selectedScope = await newWorkspaceScope();
+	const ws = workspace(selectedScope);
+	await privateTo(selectedScope, "u1");
+	const [previousImportId, importId, nextImportId] = [
+		crypto.randomUUID(),
+		crypto.randomUUID(),
+		crypto.randomUUID(),
+	];
+	const input = {
+		importId,
+		transcript: {
+			provider: T3_CHAT_PROVIDER,
+			title: "Fictional garden · 2/3",
+			messages: [
+				{ role: "assistant" as const, text: "Silver Fern" },
+				{
+					role: "user" as const,
+					text: "Check the soil.",
+					sender: "agent" as const,
+				},
+				{ role: "assistant" as const, text: "It is dry." },
+			],
+		},
+		part: { number: 2, count: 3, previousImportId, nextImportId },
+	};
+	expect(await ws.importExternalConversation(selectedScope, "u1", input)).toBe(
+		true,
+	);
+	await ws.scriptModel(selectedScope, [
+		{
+			expectedPreviousReply: `[Reply from ${threadSourceName}]\nIt is dry.`,
+			text: "Water it.",
+		},
+	]);
+	const followUp = await sendUserTurn(ws, selectedScope, "What now?", {
+		conversationId: importId,
+		modelId: "faux",
+	});
+	await expectFinished(ws, selectedScope, followUp.turnId, "Water it.");
+	// Importing the same part again keeps the chat and the reply added since.
+	expect(await ws.importExternalConversation(selectedScope, "u1", input)).toBe(
+		true,
+	);
+	const started = ofType(
+		await conversationEvents(ws, selectedScope, importId),
+		"turn.started",
+	);
+	const { workspaceId } = selectedScope;
+	expect(started).toHaveLength(4);
+	expect(started[0]).toMatchObject({
+		importedFrom: T3_CHAT_PROVIDER,
+		importPart: {
+			number: 2,
+			count: 3,
+			workspaceId,
+			previousConversationId: previousImportId,
+		},
+	});
+	expect(started[1]).toMatchObject({ importedSender: "agent" });
+	expect(started[2]).toMatchObject({
+		importNextPart: { workspaceId, conversationId: nextImportId },
+	});
+	expect(started[3]).not.toHaveProperty("importedFrom");
+	const history = await ws.readMessages(selectedScope, importId);
+	expect(history.slice(0, 3)).toMatchObject([
+		{ role: "user", content: expect.stringMatching(/^\[Part 2 of 3 /) },
+		{ role: "assistant" },
+		{
+			role: "user",
+			content: "[Message from another agent]\nCheck the soil.",
+		},
+	]);
+});
+
+test.each([
+	{ opening: "", source: T3_CHAT_PROVIDER },
+	{ opening: "Someone wrote: ", source: "chatgpt" },
+])(
+	"shows an earlier converted import as $source on every history page without rewriting it",
+	async ({ opening, source }) => {
+		const selectedScope = await newWorkspaceScope();
+		const ws = workspace(selectedScope);
+		await privateTo(selectedScope, "u1");
+		const importId = crypto.randomUUID();
+		await ws.importExternalConversation(selectedScope, "u1", {
+			importId,
+			transcript: {
+				provider: "chatgpt",
+				title: "EXAMPLE",
+				messages: [
+					{
+						role: "user",
+						text: `${opening}${threadSourceName} · EXAMPLE · 1/2\n\nPrivate history imported from ${threadSourceName} using the ChatGPT export format. Speaker labels reflect the import format.`,
+					},
+					{ role: "assistant", text: "Silver Fern" },
+				],
+			},
+		});
+		// The newest page alone, as a long chat opens: the note is not on it.
+		const page = await ws.readLedger(selectedScope, importId, { limit: 3 });
+		expect(ofType(page, "turn.started")).toMatchObject([
+			{ importedFrom: source, text: "" },
+		]);
+		const stored = await runInDurableObject(ws, (_instance, state) =>
+			state.storage.sql
+				.exec<{ source: string }>(
+					"SELECT json_extract(body, '$.importedFrom') AS source FROM events WHERE conversation_id = ? AND type = 'turn.started'",
+					importId,
+				)
+				.toArray(),
+		);
+		expect(stored).toEqual([{ source: "chatgpt" }, { source: "chatgpt" }]);
 	},
 );
 
