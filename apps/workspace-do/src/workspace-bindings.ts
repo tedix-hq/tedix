@@ -2,11 +2,7 @@ import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import type { Actor, Source } from "@tedix/agent-governance/types";
-import {
-	actionClass,
-	MACHINE_WRITE_RESOURCE,
-	TEDI_TOOL_RESOURCE,
-} from "./approval-modes";
+import { actionClass, MACHINE_WRITE_RESOURCE } from "./approval-modes";
 import {
 	type StagedCapture,
 	stagingAccountability,
@@ -138,17 +134,9 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 							host.store.put("activity-scope", scope);
 							const record = await host.ledger.append(input);
 							await host.scheduleAlarm(Date.now() + host.keepaliveMs);
-							const projection = host.activity.flushActivity();
-							// The chat card comes from the local ledger. Publishing
-							// the activity elsewhere must not delay asking the person.
-							if (
-								input.outcome === "needs_approval" &&
-								(input.resource === TEDI_TOOL_RESOURCE ||
-									(input.resource === "chat" &&
-										input.operation === "cancelSchedule"))
-							)
-								trackWorkspaceWaitUntil(host.ctx, projection);
-							else await projection;
+							// The record is saved here and the alarm retries its
+							// publication, so no call waits for the shared feed.
+							trackWorkspaceWaitUntil(host.ctx, host.activity.flushActivity());
 							return record;
 						},
 						list: (query) => host.ledger.list(query),

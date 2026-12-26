@@ -139,6 +139,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 			throw new Error("Injected lost transfer reply");
 		}
 	}
+	#actionHold: PromiseWithResolvers<void> | null = null;
 	#actionFailure: "before" | "after" | null = null;
 	#eventFailure: "before" | "after" | null = null;
 
@@ -173,6 +174,17 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		this.#projectionFailures = 1;
 	}
 
+	/** Keep action publication waiting until `releaseActionProjection`. */
+	holdActionProjection(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		this.#actionHold = Promise.withResolvers<void>();
+	}
+
+	releaseActionProjection() {
+		this.#actionHold?.resolve();
+		this.#actionHold = null;
+	}
+
 	failActionProjection(scope: WorkspaceScope, when: "before" | "after") {
 		this.bindScope(scope);
 		this.#actionFailure = when;
@@ -183,6 +195,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		record: ChangeRecord,
 	) {
 		if (await this.ctx.storage.get("test:disableActivityProjection")) return;
+		await this.#actionHold?.promise;
 		const failure = this.#actionFailure;
 		this.#actionFailure = null;
 		if (failure === "before")

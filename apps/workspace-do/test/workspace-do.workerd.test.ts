@@ -2468,7 +2468,7 @@ test("a machine file read reaches the original turn as its addressed tedi after 
 });
 
 /** Every synthetic billing figure the fixtures and scripts below use. */
-const FIGURES = /27\.31|72\.69|412\.77/;
+const FIGURES = /(?<!:)(?:27\.31|72\.69|412\.77)/;
 
 /** Everything a reader, search or the model gets from one chat, as text. */
 async function chatText(
@@ -7700,6 +7700,22 @@ test.each(["before", "after"] as const)(
 		]);
 	},
 );
+
+test("a turn finishes while its action still waits to reach the activity feed", async () => {
+	const heldScope = await newWorkspaceScope();
+	const ws = workspace(heldScope);
+	await ws.holdActionProjection(heldScope);
+	await runCode(
+		ws,
+		heldScope,
+		"List open Work",
+		"export default async (env) => env.work.listOpen()",
+	);
+	expect((await ws.reconcileActivity(heldScope)).missing).toHaveLength(1);
+	await ws.releaseActionProjection();
+	await ws.retryProjections(heldScope);
+	expect((await ws.reconcileActivity(heldScope)).missing).toEqual([]);
+});
 
 test("merged activity replay pages both streams and rebuilds the same rows after the projection is lost", async () => {
 	const mergedScope = await newWorkspaceScope();
