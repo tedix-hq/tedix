@@ -122,7 +122,8 @@ export function SkillsPage({
 	});
 	const archived = useQuery({
 		...skillCatalogQueryOptions({
-			limit: 0,
+			// Only the total is shown; the read takes at least one row.
+			limit: 1,
 			offset: 0,
 			query: input.query,
 			lifecycleState: "archived",
