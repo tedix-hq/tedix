@@ -182,8 +182,8 @@ export function resolveScopeMetadata(
 	} catch (error) {
 		if (
 			error instanceof Error &&
-			error.message ===
-				`Missing MCP capability mapping for tool: ${tool.toolId}`
+			// The resolver can report either the stored ID or its unprefixed name.
+			error.message.startsWith("Missing MCP capability mapping for tool: ")
 		)
 			return { scopeMappingMissing: true };
 		throw error;

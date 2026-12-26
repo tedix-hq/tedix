@@ -188,34 +188,45 @@ describe("app-tools list", () => {
 		expect((await list(500)).response?.status).toBe(200);
 	});
 
-	it("marks an unmapped tool without turning unknown scope into an empty grant", async () => {
-		const { client } = makeHarness();
-		const mapped = makeToolRow({
-			id: OTHER_ID,
-			toolId: "list_app_tools",
-			config: { endpoint: "appTools/list" },
-			annotations: { readOnlyHint: true },
-			writeCapability: "read",
-		});
-		mocks.listToolsPage.mockResolvedValue({
-			rows: [makeToolRow(unmappedTool), mapped],
-			total: 2,
-			inventoryTotal: 2,
-		});
+	it.each([
+		unmappedTool,
+		{
+			...unmappedTool,
+			toolId: "example__retrieve",
+			toolTypeId: "mcp",
+			config: { transport: "mcp", mcpToolName: "retrieve" },
+		},
+	])(
+		"marks $toolId as unmapped without turning unknown scope into an empty grant",
+		async (tool) => {
+			const { client } = makeHarness();
+			const mapped = makeToolRow({
+				id: OTHER_ID,
+				toolId: "list_app_tools",
+				config: { endpoint: "appTools/list" },
+				annotations: { readOnlyHint: true },
+				writeCapability: "read",
+			});
+			mocks.listToolsPage.mockResolvedValue({
+				rows: [makeToolRow(tool), mapped],
+				total: 2,
+				inventoryTotal: 2,
+			});
 
-		const result = await client.list({ appId: APP_ID, limit: 25, offset: 0 });
+			const result = await client.list({ appId: APP_ID, limit: 25, offset: 0 });
 
-		expect(result.data[0]).toMatchObject({
-			toolId: "resolve_mcp_credentials",
-			scopeMappingMissing: true,
-		});
-		expect(result.data[0]).not.toHaveProperty("requiredScopes");
-		expect(result.data[1]).toMatchObject({
-			toolId: "list_app_tools",
-			requiredScopes: [],
-		});
-		expect(result.data[1]).not.toHaveProperty("scopeMappingMissing");
-	});
+			expect(result.data[0]).toMatchObject({
+				toolId: tool.toolId,
+				scopeMappingMissing: true,
+			});
+			expect(result.data[0]).not.toHaveProperty("requiredScopes");
+			expect(result.data[1]).toMatchObject({
+				toolId: "list_app_tools",
+				requiredScopes: [],
+			});
+			expect(result.data[1]).not.toHaveProperty("scopeMappingMissing");
+		},
+	);
 
 	it("does not catch unrelated scope resolver failures", async () => {
 		const { client } = makeHarness();
