@@ -159,9 +159,22 @@ export function AdminConnectionsPage({
 	});
 	const firstCheck =
 		providersQuery.isPending && Boolean(uncheckedQuery.data?.rows.length);
+	const recordedRows = firstCheck ? (uncheckedQuery.data?.rows ?? []) : [];
+	// Until the check, a personal sign-in that may be one of the named accounts
+	// below would be listed twice.
 	const inventory =
-		(providersQuery.data ?? (firstCheck ? uncheckedQuery.data : undefined))
-			?.rows ?? [];
+		providersQuery.data?.rows ??
+		recordedRows.filter(
+			(row) =>
+				row.scope === "tenant" ||
+				row.connectionInstanceId ||
+				row.hasStoredGrant !== undefined ||
+				!recordedRows.some(
+					(other) =>
+						other.connectionInstanceId &&
+						other.provider.appId === row.provider.appId,
+				),
+		);
 	const providers = [
 		...new Map(
 			inventory.map((row) => [row.provider.appId, row.provider]),

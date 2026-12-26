@@ -149,22 +149,26 @@ export async function readConnectionsOverview(
 				: [],
 		),
 	);
-	const connectedNamedProviders = new Set(
-		instances.flatMap((instance) =>
-			instance.tokenIds.length ? [instance.providerId] : [],
-		),
-	);
-	// A personal default sign-in can be adopted by a named account. Shared
-	// defaults are separate from named accounts even before a live check.
+	// A personal default sign-in can be adopted by a named account, and the
+	// record does not say so: beside a connected named account it is unknown.
+	// Shared defaults are separate from named accounts even before a live check.
 	const listedDefaults =
 		check || scope === "tenant"
 			? defaultRows
-			: defaultRows.filter(
-					({ provider, hasStoredGrant, recordedState }) =>
-						!namedProviders.has(provider.appId) ||
-						recordedState !== undefined ||
-						(hasStoredGrant && !connectedNamedProviders.has(provider.appId)),
-				);
+			: defaultRows.map((row) => {
+					const named = instances.filter(
+						(instance) =>
+							instance.providerId === row.provider.appId &&
+							instance.tokenIds.length > 0,
+					);
+					if (!named.length || row.recordedState) return row;
+					const { hasStoredGrant, ...unknown } = row;
+					const found = named.map(({ id }) => problems?.get(id));
+					// Adopted or not, it does not work when no named account does.
+					const recordedState =
+						hasStoredGrant || found.includes(undefined) ? undefined : found[0];
+					return { ...unknown, ...(recordedState && { recordedState }) };
+				});
 	const accounts = foldDefaultAccounts([...listedDefaults, ...namedRows], {
 		instances,
 		defaultTokenIds,
@@ -178,7 +182,19 @@ export async function readConnectionsOverview(
 	});
 	return assembleInventoryPage(context, input, {
 		organizationId,
-		accounts,
+		// Beside a named account, an unknown default sign-in is listed only for
+		// the apps of this organization that use it.
+		accounts:
+			check || scope === "tenant"
+				? accounts
+				: accounts.filter(
+						(row) =>
+							row.connectionInstanceId ||
+							row.hasStoredGrant ||
+							!namedProviders.has(row.provider.appId) ||
+							problems?.has(row.provider.appId) ||
+							(input.scope === "personal" && row.references.length > 0),
+					),
 		references,
 		ownedInstances: new Set(instances.map((instance) => instance.id)),
 		instancesTruncated: instances.length === 100,

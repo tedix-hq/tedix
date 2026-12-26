@@ -361,6 +361,7 @@ it("reports stored grants without checking the sign-in provider", async () => {
 		}),
 	);
 	expect(overview.rows).toMatchObject([
+		{ isDefault: true, accountState: "unknown", connection: null },
 		{
 			instanceLabel: "Work",
 			hasStoredGrant: true,
@@ -409,6 +410,7 @@ it("lists unnamed personal sign-ins from the record, asking once to start it", a
 		data: ["present", "unused"],
 	});
 	expect(await listed()).toEqual([
+		["present", undefined, undefined],
 		["present", named([]).id, true],
 		["unused", undefined, true],
 	]);
@@ -436,6 +438,44 @@ it("lists unnamed personal sign-ins from the record, asking once to start it", a
 	mocks.connectedApps.mockResolvedValue({ ok: false });
 	await listed();
 	expect(mocks.createPersonal).not.toHaveBeenCalled();
+});
+
+it("keeps the account an app without a chosen one uses, beside a named account", async () => {
+	const named = (tokenIds: string[]) => ({
+		id: "00000000-0000-4000-8000-000000000001",
+		providerId: "present",
+		label: "Work",
+		tokenIds,
+	});
+	const unnamed = async (scope: "personal" | "my_accounts" = "personal") => {
+		const page = await readConnectionsOverview(
+			userContext({ userId: "user-1", permissions: ["apps:read"] }),
+			ConnectionInventoryInputSchema.parse({ scope, accountChecks: "later" }),
+		);
+		return page.rows
+			.filter(
+				(row) => row.provider.appId === "present" && !row.connectionInstanceId,
+			)
+			.map((row) => [
+				row.references.length,
+				row.hasStoredGrant,
+				row.recordedState,
+			]);
+	};
+	// The named sign-in was never finished, so nothing is connected.
+	mocks.instances.mockResolvedValue([named([])]);
+	expect(await unnamed()).toEqual([[1, false, undefined]]);
+	// The connected named account may or may not be the unnamed sign-in.
+	mocks.instances.mockResolvedValue([named(["fictional-grant"])]);
+	expect(await unnamed()).toEqual([[1, undefined, undefined]]);
+	// Once that account expired, the app has no working sign-in either way.
+	mocks.problems.mockResolvedValue(new Map([[named([]).id, "expired"]]));
+	expect(await unnamed()).toEqual([[1, undefined, "expired"]]);
+	// The count beside Connections must not see that one account twice.
+	expect(await unnamed("my_accounts")).toEqual([]);
+	// Unless a separate unnamed sign-in is on record.
+	mocks.personalRecord.mockResolvedValue(new Set(["present"]));
+	expect(await unnamed()).toEqual([[1, undefined, undefined]]);
 });
 
 it("corrects the personal record after a check, per organization for API keys", async () => {

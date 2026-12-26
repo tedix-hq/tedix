@@ -30,7 +30,9 @@ organization; connecting an account gives it access to a provider such as Notion
 ## Connect an account
 
 1. On **Installed apps**, select **Needs setup** to find apps waiting for an
-   account. Choose **Connect** beside the app.
+   account. Choose **Connect** beside the app. The list shows what Tedix last
+   recorded about each account; **Not checked** means nothing is recorded yet.
+   Open the app to check its account now.
 2. Check whose account you’re connecting. The **Only you** tab is for your
    personal connection. Use the **Organization** tab if you’re authorized to
    connect a shared account. Then select **Continue**.

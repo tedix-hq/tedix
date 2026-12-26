@@ -26,6 +26,7 @@ export const mcpNetworkConfigQueryOptions = (organizationId: string) =>
 		retry: false,
 	});
 
+/** The recorded accounts of installed apps, listed without checking any. */
 export const installedAppConnectionsQueryOptions = (
 	scope: "organization" | "personal",
 ) =>
@@ -34,6 +35,7 @@ export const installedAppConnectionsQueryOptions = (
 			scope,
 			q: "",
 			status: "all",
+			accountChecks: "later",
 			limit: 100,
 			offset,
 		}),

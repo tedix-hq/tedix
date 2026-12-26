@@ -123,15 +123,15 @@ export const CONNECTIONS_UNAVAILABLE_MESSAGE =
 
 export type AppStatus = { label: string; tone: ChipTone };
 
-export function needsAccountSetup(row: ConnectionInventoryRow): boolean {
-	return (
-		["missing", "expired"].includes(row.accountState) ||
-		row.connection?.status === "expired" ||
-		row.connection?.status === "reconnect_needed" ||
-		row.connection?.status === "revoked"
-	);
+/** Recorded as not connected, or found missing or expired by the last check. */
+function needsAccountSetup(row: ConnectionInventoryRow): boolean {
+	return row.recordedState !== undefined || row.hasStoredGrant === false;
 }
 
+/**
+ * An app's account as Tedix last recorded it. An account that nothing is
+ * recorded about is neither connected nor in need of setup.
+ */
 export function appConnectionStatus(
 	rows: readonly ConnectionInventoryRow[],
 	complete: boolean,
@@ -139,21 +139,15 @@ export function appConnectionStatus(
 ): AppStatus {
 	if (rows.some(needsAccountSetup))
 		return { label: "Needs setup", tone: "warn" };
-	if (
-		rows.some(
-			(row) =>
-				row.accountState === "present" &&
-				row.connection?.status === "connected",
-		)
-	)
+	if (rows.some((row) => row.hasStoredGrant))
 		return { label: "Connected", tone: "done" };
 	return {
 		label: rows.length
-			? "Account not confirmed"
+			? "Not checked"
 			: complete
 				? "No account linked"
 				: loading
-					? "Checking accounts…"
+					? "Loading accounts…"
 					: "Status unavailable",
 		tone: "neutral",
 	};

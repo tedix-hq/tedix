@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import type { UserConnection } from "@tedix/api-contract/schemas/connections";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +10,12 @@ import { osApi } from "@/lib/api";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 import { mcpEndpointUrl } from "./app-widget-preview";
 import { AppsPage } from "./apps-page";
-import { appMcpHost, filterInstalledApps } from "./apps-page-model";
+import {
+	accountToConnect,
+	appConnectionStatus,
+	appMcpHost,
+	filterInstalledApps,
+} from "./apps-page-model";
 
 vi.mock("@/hooks/use-installed-apps", () => ({
 	useInstalledApps: () => ({
@@ -71,6 +77,21 @@ it.each([
 		}
 	},
 );
+
+it.each([
+	[{ hasStoredGrant: true }, "Connected", false],
+	[{ hasStoredGrant: false }, "Needs setup", true],
+	[{ hasStoredGrant: true, recordedState: "expired" }, "Needs setup", true],
+	[{ recordedState: "missing" }, "Needs setup", true],
+	[{}, "Not checked", false],
+])("shows an account recorded as %o as %s", (recorded, label, connect) => {
+	// The recorded list never says whether an account works now.
+	const rows = [
+		{ scope: "user", accountState: "unknown", connection: null, ...recorded },
+	] as ConnectionInventoryRow[];
+	expect(appConnectionStatus(rows, true).label).toBe(label);
+	expect(accountToConnect(rows)).toBe(connect ? rows[0] : undefined);
+});
 
 it("checks accounts only when asked, and re-enables Reconnect when OAuth rejects", async () => {
 	const checkAccounts = vi.spyOn(osApi.connections, "getUserConnections");

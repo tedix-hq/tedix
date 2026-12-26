@@ -127,15 +127,20 @@ export const appHandlers: Record<string, (input: never) => unknown> = {
 			organizationId: ORG_ID,
 			scope: input.scope,
 			observedAt: "2026-08-28T00:00:00Z",
-			rows: rows
-				.slice(input.offset, input.offset + input.limit)
-				.map((row) =>
-					input.accountChecks === "later" &&
-					row.scope === "user" &&
-					(row.accountState === "missing" || row.accountState === "expired")
-						? { ...row, recordedState: row.accountState }
-						: row,
-				),
+			rows: rows.slice(input.offset, input.offset + input.limit).map((row) =>
+				input.accountChecks === "later"
+					? {
+							...row,
+							accountState: "unknown" as const,
+							connection: null,
+							...(row.scope === "user" &&
+								(row.accountState === "missing" ||
+									row.accountState === "expired") && {
+									recordedState: row.accountState,
+								}),
+						}
+					: row,
+			),
 			total: rows.length,
 			hasMore: input.offset + input.limit < rows.length,
 			verificationComplete,
