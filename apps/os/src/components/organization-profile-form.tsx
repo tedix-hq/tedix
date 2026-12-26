@@ -21,6 +21,11 @@ import { FormInput } from "@/components/forms/form-input";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import {
@@ -71,12 +76,9 @@ const OrganizationProfileSchema = z.object({
 	name: z.string().min(1, "Name is required").max(100),
 	slug: z
 		.string()
-		.min(1, "Slug is required")
+		.min(1, "Web address is required")
 		.max(100)
-		.regex(
-			/^[a-z0-9-]+$/,
-			"Slug must be lowercase letters, numbers, and hyphens only",
-		),
+		.regex(/^[a-z0-9-]+$/, "Use only lowercase letters, numbers, and hyphens"),
 	description: z
 		.string()
 		.max(500, "Description must be 500 characters or less")
@@ -223,8 +225,8 @@ export function OrganizationProfileForm({
 					<FormField
 						form={form}
 						name="slug"
-						label="Slug"
-						description="URL-friendly identifier for your organization. Changing it moves this organization's *.os.tedix.dev address."
+						label="Web address"
+						description="Changing this moves your organization to a new Tedix address."
 					>
 						{(field, meta) => (
 							<FormInput
@@ -305,37 +307,41 @@ export function OrganizationProfileForm({
 					</FormField>
 
 					<Separator />
-					<Text as="h3" role="section" weight="semibold" tone="strong">
-						Runner health alarms
-					</Text>
-					{HEALTH_FIELDS.map(([name, label, description]) => (
-						<FormField
-							key={name}
-							form={form}
-							name={name}
-							label={label}
-							description={description}
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									id={meta.id}
-									type="number"
-									min={name === "alarmIntervalMinutes" ? 2 : 1}
-									max={
-										name === "staleAfterMinutes"
-											? 10080
-											: name === "reportStaleAfterSeconds"
-												? 604800
-												: 1440
-									}
-									step={name === "alarmIntervalMinutes" ? 2 : 1}
-									descriptionId={meta.descriptionId}
-									errorId={meta.errorId}
-								/>
-							)}
-						</FormField>
-					))}
+					<Collapsible>
+						<CollapsibleDefaultTrigger>Runner alerts</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent keepMounted>
+							<div className="grid gap-4 py-2">
+								{HEALTH_FIELDS.map(([name, label, description]) => (
+									<FormField
+										key={name}
+										form={form}
+										name={name}
+										label={label}
+										description={description}
+									>
+										{(field, meta) => (
+											<FormInput
+												field={field}
+												id={meta.id}
+												type="number"
+												min={name === "alarmIntervalMinutes" ? 2 : 1}
+												max={
+													name === "staleAfterMinutes"
+														? 10080
+														: name === "reportStaleAfterSeconds"
+															? 604800
+															: 1440
+												}
+												step={name === "alarmIntervalMinutes" ? 2 : 1}
+												descriptionId={meta.descriptionId}
+												errorId={meta.errorId}
+											/>
+										)}
+									</FormField>
+								))}
+							</div>
+						</CollapsibleDefaultContent>
+					</Collapsible>
 
 					{updateOrganization.isError ? (
 						<Alert variant="destructive">
