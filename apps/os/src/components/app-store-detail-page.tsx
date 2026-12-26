@@ -100,7 +100,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 					<CatalogInstallButton
 						appId={app.id}
 						name={app.name}
-						requiresSignIn={(app.mcpSignInRequiredToolCount ?? 0) > 0}
+						authTypes={app.authTypes}
 					/>
 				) : null
 			}

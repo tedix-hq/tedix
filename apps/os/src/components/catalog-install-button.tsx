@@ -19,13 +19,33 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connections";
 
+export function catalogSetupHint(authTypes: readonly string[] | null): string {
+	const methods = new Set(authTypes?.map((type) => type.toUpperCase()));
+	const oauth = methods.has("OAUTH");
+	const key = methods.has("API_KEY");
+	if (oauth || key) {
+		const action =
+			oauth && key
+				? "sign in or provide an API key"
+				: oauth
+					? "sign in"
+					: "provide an API key";
+		return methods.has("NONE")
+			? `Some features may ask you to ${action}.`
+			: `After adding this app, you’ll need to ${action} to use it.`;
+	}
+	if (methods.size === 1 && methods.has("NONE"))
+		return "You can use this app without signing in.";
+	return "You can review its tools and account requirements in Installed apps.";
+}
+
 export function CatalogInstallButton({
 	appId,
 	name,
-	requiresSignIn,
+	authTypes,
 }: {
 	appId: string;
-	requiresSignIn: boolean;
+	authTypes: readonly string[] | null;
 	name: string;
 }) {
 	const queryClient = useQueryClient();
@@ -93,11 +113,7 @@ export function CatalogInstallButton({
 				open={reviewOpen}
 				onOpenChange={setReviewOpen}
 				title={`Add ${name} for your organization?`}
-				description={
-					requiresSignIn
-						? "You’ll need to sign in to use some tools in this app."
-						: "You can review its tools in Installed apps after adding it."
-				}
+				description={catalogSetupHint(authTypes)}
 				confirmLabel="Add app"
 				pendingLabel="Adding…"
 				isPending={mutation.isPending}

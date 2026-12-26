@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { catalogSetupHint } from "./catalog-install-button";
 import { AppStorePage } from "./app-store-page";
 
 const catalog = vi.hoisted(() => ({
@@ -84,4 +85,11 @@ it.each([
 		host.remove();
 		client.clear();
 	}
+});
+
+it("keeps declared account requirements visible before any tools are listed", () => {
+	expect(catalogSetupHint(["OAUTH"])).toContain("sign in");
+	expect(catalogSetupHint(["API_KEY"])).toContain("API key");
+	expect(catalogSetupHint(["NONE"])).toContain("without signing in");
+	expect(catalogSetupHint(null)).not.toBe(catalogSetupHint(["NONE"]));
 });
