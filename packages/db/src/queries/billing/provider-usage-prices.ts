@@ -16,6 +16,21 @@ const rateSnapshots = new WeakMap<
 	{ expiresAt: number; rows: Promise<RateRows> }
 >();
 
+export function providerModelRatesQuery(db: DbQueryClient) {
+	return db.select().from(providerModelRateVersions);
+}
+
+/** Let this client's next rate lookups use a read already in flight. */
+export function primeProviderModelRates(
+	db: DbQueryClient,
+	rows: Promise<RateRows>,
+) {
+	rateSnapshots.set(getD1BindingKey(db.$client), {
+		expiresAt: Date.now() + 60_000,
+		rows,
+	});
+}
+
 /** Share the complete rate table for 60 seconds across ingestion calls in this isolate. */
 export function createProviderModelRateLookup(db: DbQueryClient) {
 	const key = getD1BindingKey(db.$client);
@@ -34,10 +49,7 @@ export function createProviderModelRateLookup(db: DbQueryClient) {
 		if (!snapshot || snapshot.expiresAt <= Date.now()) {
 			snapshot = {
 				expiresAt: Date.now() + 60_000,
-				rows: db
-					.select()
-					.from(providerModelRateVersions)
-					.then((rows) => rows),
+				rows: providerModelRatesQuery(db).then((rows) => rows),
 			};
 			rateSnapshots.set(key, snapshot);
 		}

@@ -24,6 +24,10 @@ const mocks = vi.hoisted(() => ({
 	residencyPolicy: vi.fn(),
 	recall: vi.fn(),
 }));
+// These cases fake each read; the combined read has its own database test.
+vi.mock("@tedix/db/queries/billing/inference-reads", () => ({
+	startInferenceReads: () => ({}),
+}));
 vi.mock("./memory-hybrid-recall", () => ({ recallMemoryFacts: mocks.recall }));
 vi.mock("@tedix/db/queries/rationale-records/list", () => ({
 	findRationaleRecordsForQuestion: async () => [],

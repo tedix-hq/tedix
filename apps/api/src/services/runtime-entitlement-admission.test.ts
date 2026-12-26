@@ -45,6 +45,14 @@ const mocks = vi.hoisted(() => ({
 	providerKey: vi.fn(),
 	actualProviderKey: undefined as unknown as (...args: never[]) => unknown,
 }));
+// These cases fake each read; the combined read has its own database test.
+vi.mock("@tedix/db/queries/billing/inference-reads", () => ({
+	startInferenceReads: () => ({
+		runnerPolicy: mocks
+			.providers()
+			.then((providers: unknown) => ({ providers })),
+	}),
+}));
 vi.mock("@tedix/db/queries/data-residency", () => ({
 	getOrganizationResidencyPolicy: mocks.residencyPolicy,
 	listResidencyProviders: mocks.residencyPool,

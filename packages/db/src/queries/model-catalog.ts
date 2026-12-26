@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbQueryClient } from "../query-client";
 import { getActiveSystemPolicyDefinition } from "./control-plane/system-policy";
 import { getOrganizationRunnerPolicy } from "./runner-policy";
@@ -15,6 +16,15 @@ import { organizations } from "../schema-pg/core";
  */
 export async function getPublishedModelCatalog(db: DbQueryClient) {
 	const definition = await getActiveSystemPolicyDefinition(db, "model-catalog");
+	return parsePublishedCatalog(definition);
+}
+
+/** The catalog in the active published definition; throws without a valid one. */
+export function parsePublishedCatalog(
+	definition:
+		| Awaited<ReturnType<typeof getActiveSystemPolicyDefinition>>
+		| undefined,
+) {
 	return ModelCatalogConfigSchema.parse(definition?.modelCatalog);
 }
 
@@ -39,13 +49,18 @@ export async function getModelCatalogWithRunnerPolicy(
 		getPublishedModelCatalog(db),
 		getOrganizationRunnerPolicy(db, organizationId),
 	]);
+	return { catalog: catalogForRunnerPolicy(catalog, policy), policy };
+}
+
+/** The published catalog narrowed to the providers one runner policy enables. */
+export function catalogForRunnerPolicy(
+	catalog: Awaited<ReturnType<typeof getPublishedModelCatalog>>,
+	policy: OrganizationRunnerPolicy | undefined,
+) {
 	const providers = Object.fromEntries(
 		orderedProviders(effectiveProviders(policy), policy?.sourceOrder),
 	);
-	return {
-		catalog: organizationModelCatalog(catalog, providers, policy),
-		policy,
-	};
+	return organizationModelCatalog(catalog, providers, policy);
 }
 
 async function readOrganizationModelMetadata(

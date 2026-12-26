@@ -17,6 +17,8 @@ import type { ProviderExecutionAdmissionGuard } from "@tedix/db/queries/provider
 import type { NewProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import type { DbClient } from "@tedix/db/client";
 import { getInferenceAdmissionReads } from "@tedix/db/queries/billing/inference-admission";
+import type { InferenceReads } from "@tedix/db/queries/billing/inference-reads";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import {
 	estimateAiCredits,
 	estimateProviderCostMicros,
@@ -84,6 +86,8 @@ async function decideRuntimeBudget(input: {
 	tenantPaid?: boolean;
 	nowMs?: number;
 	preflightOnly?: boolean;
+	/** Reads already started for this organization, tedi and settlement mode. */
+	reads?: InferenceReads;
 }): Promise<RuntimeBudgetDecision> {
 	const mode = resolveBillingSettlementMode(input.env);
 	if (mode !== input.request.settlementMode) {
@@ -122,12 +126,16 @@ async function decideRuntimeBudget(input: {
 	// The organization's catalog: a model whose provider the organization has
 	// not enabled is absent, so the gateway refuses it rather than running it.
 	const catalogRead = settle(
-		getModelCatalogConfig(input.db, input.request.organizationId),
+		input.reads?.catalog ??
+			getModelCatalogConfig(input.db, input.request.organizationId),
 	);
 	// An organization with Tedix credits off pays for every call itself.
 	const creditsOffRead = input.tenantPaid
 		? null
-		: settle(getTedixCreditsOff(input.db, input.request.organizationId));
+		: settle(
+				input.reads?.runnerPolicy.then(tedixCreditsOff) ??
+					getTedixCreditsOff(input.db, input.request.organizationId),
+			);
 	const estimateRead =
 		mode === "managed" && !input.preflightOnly && !input.tenantPaid
 			? settle(
@@ -145,12 +153,13 @@ async function decideRuntimeBudget(input: {
 		entitlement,
 		policies: policySources,
 		billingPlan: plan,
-	} = await getInferenceAdmissionReads(
-		input.db,
-		input.request.organizationId,
-		input.request.tediId,
-		{ billingPlan: mode === "managed" && !input.preflightOnly },
-	);
+	} = await (input.reads?.admission ??
+		getInferenceAdmissionReads(
+			input.db,
+			input.request.organizationId,
+			input.request.tediId,
+			{ billingPlan: mode === "managed" && !input.preflightOnly },
+		));
 	readMs = Date.now() - readAt;
 	if (creditsOffRead && unwrap(await creditsOffRead)) {
 		done("tedix_credits_off");

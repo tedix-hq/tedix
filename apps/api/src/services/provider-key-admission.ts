@@ -85,6 +85,8 @@ export async function admitProviderKey(input: {
 	identity: ProviderExecutionIdentity;
 	now: number;
 	pin?: string | null;
+	/** The organization's current runner policy, when already being read. */
+	runnerPolicy?: ReturnType<typeof getOrganizationRunnerPolicy>;
 }): Promise<ProviderKeyAdmission> {
 	const vendor = input.identity.provider;
 	const keyVendor = KEY_VENDORS[vendor];
@@ -96,10 +98,8 @@ export async function admitProviderKey(input: {
 	)
 		return { kind: "none" };
 	const keyOnlyName = KEY_ONLY_VENDOR_NAMES[vendor];
-	const policy = await getOrganizationRunnerPolicy(
-		input.db,
-		input.organizationId,
-	);
+	const policy = await (input.runnerPolicy ??
+		getOrganizationRunnerPolicy(input.db, input.organizationId));
 	const providers = Object.fromEntries(
 		orderedProviders(effectiveProviders(policy), policy?.sourceOrder),
 	);

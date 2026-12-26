@@ -46,12 +46,19 @@ export function buildProviderExecutionInsertStatement(
 }
 
 export async function findProviderExecutionAdmission(
+	...args: Parameters<typeof providerExecutionAdmissionQuery>
+) {
+	const [row] = await providerExecutionAdmissionQuery(...args);
+	return row ?? null;
+}
+
+export function providerExecutionAdmissionQuery(
 	db: DbQueryClient,
 	organizationId: string,
 	idempotencyKey: string,
 	guard?: ProviderExecutionAdmissionGuard,
 ) {
-	const [row] = await db
+	return db
 		.select()
 		.from(providerExecutionAttempts)
 		.where(
@@ -62,7 +69,6 @@ export async function findProviderExecutionAdmission(
 			),
 		)
 		.limit(1);
-	return row ?? null;
 }
 
 export function assertProviderExecutionMatches(

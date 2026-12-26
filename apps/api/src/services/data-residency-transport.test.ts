@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
 	rate: vi.fn(),
 	persisted: null as Record<string, unknown> | null,
 }));
+// These cases fake each read; the combined read has its own database test.
+vi.mock("@tedix/db/queries/billing/inference-reads", () => ({
+	startInferenceReads: () => ({}),
+}));
 vi.mock("./provider-model-pricing", () => ({
 	resolveProviderModelRate: mocks.rate,
 }));

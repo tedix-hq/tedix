@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
 	insert: vi.fn(),
 	call: vi.fn(),
 }));
+// These cases fake each read; the combined read has its own database test.
+vi.mock("@tedix/db/queries/billing/inference-reads", () => ({
+	startInferenceReads: () => ({}),
+}));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/tools/output-inference", () => ({
 	inferCatalogToolOutputSchemas: vi.fn(),

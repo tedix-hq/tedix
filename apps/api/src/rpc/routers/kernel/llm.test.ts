@@ -13,6 +13,7 @@ import {
 import * as publishedCatalog from "@tedix/db/queries/model-catalog";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { buildProviderExecutionInsertStatement } from "@tedix/db/queries/provider-executions";
+import * as inferenceReads from "@tedix/db/queries/billing/inference-reads";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
 import * as runtimeBudget from "../../../services/runtime-budget-admission";
 import * as gatewayUsage from "../../../services/gateway-usage";
@@ -541,6 +542,9 @@ describe("kernel background payer", () => {
 			});
 			vi.spyOn(runnerPolicy, "getOrganizationRunnerPolicy").mockResolvedValue(
 				policy,
+			);
+			vi.spyOn(inferenceReads, "startInferenceReads").mockReturnValue(
+				{} as never,
 			);
 			vi.spyOn(runnerPolicy, "getOrganizationProviders").mockResolvedValue(
 				providers,

@@ -33,12 +33,9 @@ export async function getOrganizationResidencyPolicy(
 	if (!snapshot || snapshot.expiresAt <= Date.now()) {
 		snapshot = {
 			expiresAt: Date.now() + 60_000,
-			row: db
-				.select()
-				.from(organizationResidencyPolicies)
-				.where(eq(organizationResidencyPolicies.organizationId, organizationId))
-				.limit(1)
-				.then((rows) => rows[0] ?? null),
+			row: residencyPolicyQuery(db, organizationId).then(
+				(rows) => rows[0] ?? null,
+			),
 		};
 		policies.set(organizationId, snapshot);
 	}
@@ -49,6 +46,29 @@ export async function getOrganizationResidencyPolicy(
 			policies.delete(organizationId);
 		throw error;
 	}
+}
+
+export function residencyPolicyQuery(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return db
+		.select()
+		.from(organizationResidencyPolicies)
+		.where(eq(organizationResidencyPolicies.organizationId, organizationId))
+		.limit(1);
+}
+
+/** Let this client's next policy reads use a read already in flight. */
+export function primeOrganizationResidencyPolicy(
+	db: DbQueryClient,
+	organizationId: string,
+	row: Promise<ResidencyPolicyRow | null>,
+) {
+	const key = getD1BindingKey(db.$client);
+	const policies = policySnapshots.get(key) ?? new Map();
+	policySnapshots.set(key, policies);
+	policies.set(organizationId, { expiresAt: Date.now() + 60_000, row });
 }
 
 export async function setOrganizationResidencyPolicy(

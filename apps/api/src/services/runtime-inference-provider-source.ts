@@ -19,6 +19,7 @@ import {
 	tedixFallbackAllowed,
 } from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
+import type { InferenceReads } from "@tedix/db/queries/billing/inference-reads";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import type { BedrockEnv } from "@tedix/workers-ai/gateway-transport";
 import { authorizeDataResidency } from "./data-residency";
@@ -58,6 +59,7 @@ export async function resolveRuntimeInferenceProvider(
 			"organizationId" | "idempotencyKey" | "metadata"
 		>;
 		now: number;
+		reads?: InferenceReads;
 		enterPhase: (phase: "provider_key") => void;
 	} & (
 		| { plane: "remote_runtime" }
@@ -173,6 +175,7 @@ export async function resolveRuntimeInferenceProvider(
 					organizationId: input.request.organizationId,
 					identity,
 					now,
+					runnerPolicy: input.reads?.runnerPolicy,
 					expectedBaseUrl:
 						input.plane !== "remote_runtime"
 							? input.providerSource?.gatewayBaseUrl

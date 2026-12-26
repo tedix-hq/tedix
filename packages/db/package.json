@@ -849,6 +849,7 @@
 		"./queries/billing/provider-key-spend": "./src/queries/billing/provider-key-spend.ts",
 		"./queries/billing/active-agents": "./src/queries/billing/active-agents.ts",
 		"./queries/billing/inference-admission": "./src/queries/billing/inference-admission.ts",
+		"./queries/billing/inference-reads": "./src/queries/billing/inference-reads.ts",
 		"./queries/billing/inference-policies": "./src/queries/billing/inference-policies.ts",
 		"./queries/billing/health": "./src/queries/billing/health.ts",
 		"./queries/billing/provider-reconciliation": "./src/queries/billing/provider-reconciliation.ts",

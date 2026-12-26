@@ -30,6 +30,7 @@ import {
 	prepareProviderExecutionAdmission,
 	prepareKernelAutoRoutingAdmission,
 } from "@tedix/db/queries/provider-executions";
+import { startInferenceReads } from "@tedix/db/queries/billing/inference-reads";
 import type { NewProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
 import {
@@ -46,7 +47,10 @@ import {
 	resolveRuntimeInferenceProvider,
 	type InferenceProviderSource,
 } from "./runtime-inference-provider-source";
-import { readProviderExecutionReplay } from "./runtime-inference-replay";
+import {
+	readProviderExecutionReplay,
+	readReplay,
+} from "./runtime-inference-replay";
 import {
 	safeErrorClassification,
 	safeExceptionTopology,
@@ -164,16 +168,26 @@ export async function authorizeRuntimeInference(
 		// Prefer the request's own core client over one the caller captured.
 		const residencyDb = scopedCoreQueryDb() ? coreDb(input.env) : input.db;
 		// Residency and grant failures take precedence over a parallel replay-read failure.
-		const existingRead = readProviderExecutionReplay(
-			input.db,
-			input.request.organizationId,
-			input.request.idempotencyKey,
+		const reads = startInferenceReads(residencyDb, {
+			organizationId: input.request.organizationId,
+			tediId: input.request.tediId,
+			idempotencyKey: input.request.idempotencyKey,
+			billingPlan: mode === "managed",
+		});
+		const existingRead = readReplay(
+			() =>
+				findProviderExecutionAdmission(
+					input.db,
+					input.request.organizationId,
+					input.request.idempotencyKey,
+				),
+			reads.execution,
 		).then(
 			(value) => ({ ok: true, value }) as const,
 			(error: unknown) => ({ ok: false, error }) as const,
 		);
 		const provider = await resolveRuntimeInferenceProvider(
-			{ ...input, residencyDb, now, enterPhase },
+			{ ...input, residencyDb, now, reads, enterPhase },
 			identity,
 		);
 		if (!provider.allowed) return provider;
@@ -341,6 +355,7 @@ export async function authorizeRuntimeInference(
 			execution: mode === "managed" ? execution : undefined,
 			executionGuard: prepared?.guard,
 			executionPersisted: Boolean(existing),
+			reads,
 			workItemId: input.request.workItemId ?? null,
 		});
 		if (!decision.allowed) return decision;

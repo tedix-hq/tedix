@@ -55,44 +55,68 @@ export interface InferenceAdmissionReads {
 	policies: EffectiveInferencePolicies | null;
 }
 
+interface InferenceAdmissionSubject {
+	organizationId: string;
+	tediId?: string | null;
+	/** Also read the plan a managed hold is priced from. */
+	billingPlan?: boolean;
+}
+
 export async function getInferenceAdmissionReads(
 	db: DbClient,
 	organizationId: string,
 	tediId?: string | null,
 	options: { billingPlan?: boolean } = {},
 ): Promise<InferenceAdmissionReads> {
-	const entitlementStatement = runtimeEntitlementQuery(db, organizationId);
-	const organizationStatement = inferencePolicyQuery(
-		db,
-		organizationId,
-		"organization",
-		"organization",
+	const subject = { organizationId, tediId, ...options };
+	return inferenceAdmissionFromRows(
+		subject,
+		(await db.batch(
+			inferenceAdmissionStatements(db, subject),
+		)) as unknown as unknown[][],
 	);
-	// A null tediId means "organization scope only". Batching the tedi reads
-	// anyway would send a statement whose parameter does not exist.
-	const planStatements = options.billingPlan
-		? ([billingPlanStatement(db, organizationId)] as const)
-		: ([] as const);
-	const [entitlementRows, organizationRows, tediRows, tediPolicyRows, plans] =
-		tediId == null
-			? await db
-					.batch([
-						entitlementStatement,
-						organizationStatement,
-						...planStatements,
-					])
-					.then(
-						([entitlement, organization, plans]) =>
-							[entitlement, organization, [], [], plans] as const,
-					)
-			: await db.batch([
-					entitlementStatement,
-					organizationStatement,
+}
+
+/** The statements of one admission, in the order {@link inferenceAdmissionFromRows} reads them. */
+export function inferenceAdmissionStatements(
+	db: DbClient,
+	{ organizationId, tediId, billingPlan }: InferenceAdmissionSubject,
+) {
+	return [
+		runtimeEntitlementQuery(db, organizationId),
+		inferencePolicyQuery(db, organizationId, "organization", "organization"),
+		...(billingPlan ? [billingPlanStatement(db, organizationId)] : []),
+		// A null tediId means "organization scope only". Batching the tedi reads
+		// anyway would send a statement whose parameter does not exist.
+		...(tediId == null
+			? []
+			: [
 					tediOwnershipQuery(db, organizationId, tediId),
 					inferencePolicyQuery(db, organizationId, "tedi", tediId),
-					...planStatements,
-				]);
-	const plan = options.billingPlan ? { billingPlan: plans?.[0] } : {};
+				]),
+	] as const;
+}
+
+export function inferenceAdmissionFromRows(
+	{ tediId, billingPlan }: InferenceAdmissionSubject,
+	results: readonly unknown[][],
+): InferenceAdmissionReads {
+	const [entitlementRows, organizationRows, ...rest] = results as [
+		Awaited<ReturnType<typeof runtimeEntitlementQuery>>,
+		Awaited<ReturnType<typeof inferencePolicyQuery>>,
+		...unknown[][],
+	];
+	const plan = billingPlan
+		? {
+				billingPlan: (
+					rest.shift() as Awaited<ReturnType<typeof billingPlanStatement>>
+				)[0],
+			}
+		: {};
+	const [tediRows, tediPolicyRows] = rest as [
+		Awaited<ReturnType<typeof tediOwnershipQuery>>?,
+		Awaited<ReturnType<typeof inferencePolicyQuery>>?,
+	];
 
 	const entitlement = runtimeEntitlementFromRow(entitlementRows[0]);
 	if (!entitlement) return { entitlement: null, policies: null, ...plan };
@@ -104,7 +128,7 @@ export async function getInferenceAdmissionReads(
 			policies: { organization, tediFound: true },
 			...plan,
 		};
-	if (!tediRows[0])
+	if (!tediRows?.[0])
 		return {
 			entitlement,
 			policies: { organization, tediFound: false },
@@ -115,7 +139,7 @@ export async function getInferenceAdmissionReads(
 		entitlement,
 		policies: {
 			organization,
-			tedi: tediInferencePolicy(tediPolicyRows[0]),
+			tedi: tediInferencePolicy(tediPolicyRows?.[0]),
 			tediFound: true,
 		},
 	};

@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
 	spend: vi.fn(),
 	residency: vi.fn(),
 }));
+// These cases fake each read; the combined read has its own database test.
+vi.mock("@tedix/db/queries/billing/inference-reads", () => ({
+	startInferenceReads: () => ({}),
+}));
 vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
 		await import("@tedix/api-contract/test/model-catalog");
