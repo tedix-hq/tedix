@@ -18,7 +18,7 @@ export const FILE_BUCKETS = [
 	"CONTENT_CMS_BUCKET",
 ] as const;
 export type FileBucket = (typeof FILE_BUCKETS)[number];
-const LISTED_FILES = 500;
+const LISTED_FILES = 1_000;
 /** A listed page is read in parts of this size, each by a job runner. */
 const PART_FILES = 50;
 /** One job opens six connections at a time, whatever it asks for. */
