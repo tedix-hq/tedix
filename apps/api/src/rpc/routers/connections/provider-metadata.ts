@@ -8,6 +8,7 @@ import {
 import { deleteConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";
 import { requireProviderManagement } from "./provider-ownership";
 import { authedOs } from "./policy-resolution";
+import { forgetShownProviderApps } from "./saved-provider-apps";
 
 /**
  * Update non-secret display metadata for an existing Descope outbound app.
@@ -30,6 +31,7 @@ export const updateProviderMetadata = authedOs.updateProviderMetadata
 			},
 			context.env,
 		);
+		await forgetShownProviderApps(context.env);
 		console.log(`[Connections] Updated provider metadata: appId=${result.id}`);
 		return {
 			appId: result.id,
@@ -58,6 +60,7 @@ export const deleteProvider = authedOs.deleteProvider
 			const client = getDescopeManagement(context.env, true);
 			await deleteConnectionProvider(client, input.appId);
 			await deleteConnectionProviderOwnership(context.db, input.appId);
+			await forgetShownProviderApps(context.env);
 			console.log(`[Connections] Deleted provider: appId=${input.appId}`);
 			return {
 				success: true as const,

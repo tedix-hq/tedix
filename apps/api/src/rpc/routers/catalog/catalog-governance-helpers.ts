@@ -12,6 +12,7 @@ import {
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { upsertConnectionProviderWithId } from "@tedix/auth/connection-providers";
+import { forgetShownProviderApps } from "../connections/saved-provider-apps";
 import { TenantMcpInstallResult, fleetCatalogOs } from "./policy-quality";
 import { queueOpenApiSyncWorkflow } from "./catalog-openapi-sync";
 import { installTenantMcpAppFromCatalog } from "./catalog-install";
@@ -143,6 +144,7 @@ export const createTenantOpenApiMcpAppProcedure =
 						context.env,
 					)
 				).status;
+				await forgetShownProviderApps(context.env);
 			}
 			const effectiveConnectionProvider = input.connectionProviderId
 				? {

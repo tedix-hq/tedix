@@ -55,6 +55,7 @@ export async function readConnectionsOverview(
 	const [catalog, references, org, templates, instances] = await Promise.all([
 		descope
 			? readConnectionProviders(context, {
+					forDisplay: input.accountChecks === "later",
 					references: referencesRead,
 					templates: templatesRead,
 				})

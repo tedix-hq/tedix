@@ -15,6 +15,7 @@ import {
 	type ProviderCreateTarget,
 } from "./provider-mcp-discovery";
 import { buildProviderProvisioning } from "./provider-provisioning";
+import { forgetShownProviderApps } from "./saved-provider-apps";
 
 type ProviderConfig = Parameters<typeof upsertConnectionProviderWithId>[1];
 
@@ -24,16 +25,19 @@ async function storeProviderConfig(
 	providerId: string,
 	config: ProviderConfig,
 ) {
-	return (input.upsertExisting ?? true)
-		? await upsertConnectionProviderWithId(providerId, config, context.env)
-		: {
-				...(await createConnectionProviderWithId(
-					providerId,
-					config,
-					context.env,
-				)),
-				status: "created" as const,
-			};
+	const stored =
+		(input.upsertExisting ?? true)
+			? await upsertConnectionProviderWithId(providerId, config, context.env)
+			: {
+					...(await createConnectionProviderWithId(
+						providerId,
+						config,
+						context.env,
+					)),
+					status: "created" as const,
+				};
+	await forgetShownProviderApps(context.env);
+	return stored;
 }
 
 export async function createApiKeyProvider(

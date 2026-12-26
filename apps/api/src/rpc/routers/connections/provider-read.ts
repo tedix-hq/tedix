@@ -11,6 +11,7 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { userHoldsPermission } from "../../orpc-authorization";
 import { auditOutboundAppRecord } from "./provider-audit";
+import { loadShownProviderApps } from "./saved-provider-apps";
 import { discoverOutboundAppMetadataForAudit } from "./provider-discovery";
 import { collectReferencedProviders } from "./provider-references";
 import {
@@ -27,17 +28,23 @@ import {
  *
  * Calls the Descope Management SDK loadAllApplications() to list
  * outbound apps configured for the project. Providers are configured
- * in the Descope console.
+ * in the Descope console. `forDisplay` may answer from a list saved within
+ * the last minutes; leave it out before acting on a provider.
  */
 export async function readConnectionProviders(
 	context: BaseContext,
-	inventoryReads?: {
-		references: ReturnType<typeof collectReferencedProviders>;
-		templates: ReturnType<typeof listConnectionProviders>;
+	options?: {
+		forDisplay?: boolean;
+		references?: ReturnType<typeof collectReferencedProviders>;
+		templates?: ReturnType<typeof listConnectionProviders>;
 	},
 ) {
 	const orgId = requireOrgId(context);
 	const client = getDescopeManagement(context.env, true);
+	const ownedAppsRead = listConnectionProviderOwnershipAppIds(
+		context.db,
+		orgId,
+	);
 
 	// Compute the set of provider IDs this org's apps actually reference,
 	// and fetch every known provider template — both cheap to do in
@@ -45,12 +52,13 @@ export async function readConnectionProviders(
 	try {
 		const [response, referencedProviders, providers, settings, ownedAppIds] =
 			await Promise.all([
-				client.management.outboundApplication.loadAllApplications(),
-				inventoryReads?.references ??
-					collectReferencedProviders(context.db, orgId),
-				inventoryReads?.templates ?? listConnectionProviders(context.db),
+				options?.forDisplay
+					? loadShownProviderApps(context, ownedAppsRead)
+					: client.management.outboundApplication.loadAllApplications(),
+				options?.references ?? collectReferencedProviders(context.db, orgId),
+				options?.templates ?? listConnectionProviders(context.db),
 				listConnectionProviderSettings(context.db, orgId),
-				listConnectionProviderOwnershipAppIds(context.db, orgId),
+				ownedAppsRead,
 			]);
 		const ownedApps = new Set(ownedAppIds);
 		const managesProviders =

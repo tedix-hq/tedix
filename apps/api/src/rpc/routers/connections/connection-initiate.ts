@@ -44,7 +44,7 @@ export const getUserConnections = authedOs.getUserConnections
 		const client = getDescopeManagement(context.env);
 		if (!client) return { data: [] };
 		const [{ data: apps }, org] = await Promise.all([
-			readConnectionProviders(context),
+			readConnectionProviders(context, { forDisplay: true }),
 			getOrganizationById(context.db, orgId),
 		]);
 		const descopeTenantId = org?.descopeTenantId;
