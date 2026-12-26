@@ -22,6 +22,8 @@ import type { WorkspaceModelChoice } from "./model-catalog";
 /** The verified principal kept on a socket, and the chat it follows. */
 export type WorkspaceSocketAttachment = WorkspaceSession & {
 	conversationId: string | null;
+	/** The chat sent while the socket opened, until its own subscribe arrives. */
+	openedConversationId?: string;
 };
 
 export interface WorkspaceSocketHost {

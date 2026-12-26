@@ -125,11 +125,15 @@ export function establish(core: WorkspaceChatCore): void {
 	const from = resumeCursor(core);
 	let candidate: SocketLike;
 	try {
-		// The cursor rides on the URL too, so the object can start its replay
-		// before the first frame arrives.
-		candidate = core.createSocket(
-			from === null ? core.url : `${core.url}?after=${from}`,
-		);
+		// The cursor, or the chat to open, rides on the URL too, so the object
+		// can start sending before the first frame arrives.
+		const query =
+			from !== null
+				? `?after=${from}`
+				: core.conversationId
+					? `?conversation=${encodeURIComponent(core.conversationId)}`
+					: "";
+		candidate = core.createSocket(core.url + query);
 	} catch {
 		scheduleReconnect(core);
 		return;

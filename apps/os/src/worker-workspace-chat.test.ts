@@ -50,9 +50,9 @@ function chatEnv(role = "build", presenceWorkspaceId = workspaceId) {
 	return { env, apiRequests, objectNames, objectRequests };
 }
 
-function chatRequest() {
+function chatRequest(query = "after=7") {
 	return new Request(
-		`https://acme.os.tedix.dev/workspace/${workspaceId}/chat?after=7`,
+		`https://acme.os.tedix.dev/workspace/${workspaceId}/chat?${query}`,
 		{
 			headers: {
 				Upgrade: "websocket",
@@ -131,6 +131,20 @@ describe("workspace chat organization routing", () => {
 		expect(forwarded.headers.get("X-Tedix-Workspace-Role")).toBe("build");
 		expect(forwarded.headers.has("Authorization")).toBe(false);
 		expect(new URL(forwarded.url).searchParams.get("after")).toBe("7");
+	});
+
+	it("passes on the chat a page opens, and nothing that is not a chat id", async () => {
+		const { env, objectRequests } = chatEnv();
+		for (const query of ["conversation=chat-1", "conversation=a%26after%3D0"])
+			await handleOsRequest(chatRequest(query), env, async () => ({
+				provisioned: true,
+				organizationId,
+				descopeTenantId: "auth-tenant-acme",
+			}));
+		expect(objectRequests.map(({ url }) => new URL(url).search)).toEqual([
+			"?conversation=chat-1",
+			"",
+		]);
 	});
 
 	it("refuses a missing canonical organization instead of addressing an auth-tenant object", async () => {

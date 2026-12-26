@@ -1,6 +1,6 @@
 import { WorkspaceChatActionSchema } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { readTextCapped } from "@tedix/worker-kit/capped-body";
-import { withWorkspaceCoreStore } from "./core-store";
+import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { ActorKind, WorkspaceScope } from "./env";
 import {
 	assertWorkspaceGuestTedi,
@@ -80,16 +80,15 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				host.ctx.acceptWebSocket(server);
 				// Keep the verified principal, never its credentials or a cached role.
 				server.serializeAttachment({ ...session, conversationId: null });
+				const conversationId = url.searchParams.get("conversation");
 				const cursor = Number(url.searchParams.get("after") ?? "");
-				if (Number.isFinite(cursor) && url.searchParams.has("after")) {
+				const open = async (
+					opening: WorkspaceSession &
+						Pick<WorkspaceSocketAttachment, "openedConversationId">,
+					from: number | null,
+				): Promise<void> => {
 					try {
-						await subscribe(
-							server,
-							session,
-							url.searchParams.get("conversation"),
-							cursor,
-							accessMs,
-						);
+						await subscribe(server, opening, conversationId, from, accessMs);
 					} catch (error) {
 						// The socket is accepted: say what failed instead of dropping it.
 						workspaceLog.warn("Workspace chat frame failed", {
@@ -106,7 +105,16 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 								"This chat's history could not be loaded. Reload the page; if it keeps happening, tell your workspace owner.",
 						});
 					}
-				}
+				};
+				if (Number.isFinite(cursor) && url.searchParams.has("after"))
+					await open(session, cursor);
+				// The history of a newly opened chat travels while the socket opens,
+				// instead of one round trip later.
+				else if (conversationId)
+					trackWorkspaceWaitUntil(
+						host.ctx,
+						open({ ...session, openedConversationId: conversationId }, null),
+					);
 				workspaceLog.info("Workspace chat socket accepted", {
 					event: "workspace.socket_accepted",
 					workspaceId: scope.workspaceId,
@@ -236,15 +244,27 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				});
 			try {
 				switch (frame?.type) {
-					case "subscribe":
+					case "subscribe": {
+						// Read again: another frame may have come during the access check.
+						const { openedConversationId, ...session } =
+							ws.deserializeAttachment() as WorkspaceSocketAttachment;
+						ws.serializeAttachment(session);
+						// Already sent while the socket opened; a later one is answered.
+						if (
+							openedConversationId !== undefined &&
+							openedConversationId === frame.conversationId &&
+							(frame.cursor ?? null) === null
+						)
+							return;
 						await subscribe(
 							ws,
-							attachment,
+							session,
 							frame.conversationId,
 							frame.cursor ?? null,
 							accessMs,
 						);
 						return;
+					}
 					case "send_turn":
 						await chat.sendTurn(ws, attachment, frame);
 						return;

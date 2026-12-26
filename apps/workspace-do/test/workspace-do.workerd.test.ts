@@ -7286,9 +7286,9 @@ test("a chat whose history is tens of megabytes replays in bounded pages", async
 	}
 
 	// A new tab on the conversation: its newest page, then earlier on request.
-	const fresh = await open("");
+	// The page comes with the socket, before the tab asks for it.
+	const fresh = await open(`?conversation=${conversationId}`);
 	onTestFinished(() => fresh.socket.close(1000, "test complete"));
-	fresh.send({ type: "subscribe", conversationId, cursor: null });
 	const done = await fresh.until(0, "caught_up");
 	const first = fresh.frames.slice(0, done);
 	// The opening history is one frame, not one per event.
@@ -7316,6 +7316,16 @@ test("a chat whose history is tens of megabytes replays in bounded pages", async
 	expect(JSON.stringify(earlier.events).length).toBeLessThan(pageLimit);
 	expect(earlier.events.at(-1)?.seq).toBe(shown[0]! - 1);
 	expect(earlier.hasMore).toBe(true);
+	// The tab's own first subscribe brings no second copy; a later one is
+	// answered, as when the person comes back to this chat.
+	const asked = fresh.frames.length;
+	fresh.send({ type: "subscribe", conversationId, cursor: null });
+	fresh.send({ type: "subscribe", conversationId, cursor: null });
+	await fresh.until(asked, "caught_up");
+	const copies = fresh.frames
+		.slice(asked)
+		.filter((frame) => frame.type === "ledger.page");
+	expect(copies).toHaveLength(1);
 });
 
 test.each([

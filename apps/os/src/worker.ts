@@ -588,6 +588,7 @@ export async function handleOsRequest(
 			hostTenantId,
 			hostOrganizationId,
 			url.searchParams.get("after"),
+			url.searchParams.get("conversation"),
 			resolver,
 			tenantResolvedAt - startedAt,
 			url.searchParams.get("inspect") === "1",
