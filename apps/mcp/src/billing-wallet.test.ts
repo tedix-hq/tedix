@@ -311,42 +311,4 @@ describe("billing wallet", () => {
 		expect(deliverCreditBudgetAlert).not.toHaveBeenCalled();
 		getCreditBudgetsForWorkItem.mockResolvedValue([]);
 	});
-	it("adopts the migration chain in wallets made before it, keeping their charges", async () => {
-		// A wallet from 23 Nov before the model-call columns, with one
-		// unsettled run, and its budget spend as the old constructor made them.
-		const db = new DatabaseSync(":memory:");
-		db.exec(`CREATE TABLE wallet_events (
-			event_id TEXT PRIMARY KEY, tedi_id TEXT, user_id TEXT,
-			credits INTEGER NOT NULL, micro_usd_per_eur INTEGER NOT NULL,
-			anonymous_loads INTEGER NOT NULL DEFAULT 0, named_loads INTEGER NOT NULL DEFAULT 0,
-			settled INTEGER NOT NULL DEFAULT 0, period_start TEXT NOT NULL, period_end TEXT NOT NULL,
-			at INTEGER NOT NULL, flush_id TEXT, flushed_at INTEGER);
-			CREATE TABLE wallet_budget_spend (budget_id TEXT PRIMARY KEY, micro_credits INTEGER NOT NULL);
-			INSERT INTO wallet_events (event_id, user_id, credits, micro_usd_per_eur, period_start, period_end, at)
-			VALUES ('old-run', 'member-1', 1, 1100000, '2026-11-01', '2026-12-01', ${Date.now()});
-			INSERT INTO wallet_budget_spend VALUES ('budget-1', 2000000);`);
-		const { checkStoreBaseline } =
-			await import("@tedix/db/queries/durable-sqlite/store-baseline");
-		expect(checkStoreBaseline(fakeStorage(db), "wallet")).toBe("upgraded");
-		expect(checkStoreBaseline(fakeStorage(db), "wallet")).toBe("current");
-		const adopted = new BillingWallet(fakeStorage(db), {
-			CORE_DATABASE_URL: "postgres://unused/tedix",
-		});
-		expect(
-			adopted.settle({ eventId: "old-run", anonymousLoads: 1, namedLoads: 0 }),
-		).toEqual({ ok: true });
-		const reopened = new BillingWallet(fakeStorage(db), {
-			CORE_DATABASE_URL: "postgres://unused/tedix",
-		});
-		expect(reopened.budgetSpend({ budgetIds: ["budget-1"] })).toEqual({
-			"budget-1": 2000000,
-		});
-		expect(
-			db
-				.prepare(
-					"SELECT kind, settled FROM wallet_events WHERE event_id = 'old-run'",
-				)
-				.get(),
-		).toEqual({ kind: "code_run", settled: 1 });
-	});
 });

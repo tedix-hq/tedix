@@ -1,4 +1,3 @@
-import { checkStoreBaseline } from "@tedix/db/queries/durable-sqlite/store-baseline";
 import { assertFreshCustomHost, CustomHostMismatchError } from "./custom-host";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -72,9 +71,6 @@ export class SessionIntentOwner extends DurableObject<Cloudflare.Env> {
 	private store?: SessionIntentStoreDb;
 	private get db() {
 		return (this.store ??= openSessionIntentStore(this.ctx.storage));
-	}
-	inspectBaseline() {
-		return checkStoreBaseline(this.ctx.storage, "intent");
 	}
 
 	async initialize(intent: SessionBrokerIntent): Promise<boolean> {

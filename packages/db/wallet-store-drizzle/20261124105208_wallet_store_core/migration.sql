@@ -1,6 +1,5 @@
 -- Baseline for wallets that already hold these tables: IF NOT EXISTS lets
--- them adopt the chain unchanged. Wallets created before 23 Nov 15:02 get
--- their later columns from adoptLegacyWalletColumns() first.
+-- them adopt the chain unchanged.
 CREATE TABLE IF NOT EXISTS `wallet_budget_alerts` (
 	`budget_id` text NOT NULL,
 	`limit_micros` integer NOT NULL,

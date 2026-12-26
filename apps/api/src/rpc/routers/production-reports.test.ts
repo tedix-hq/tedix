@@ -16,12 +16,8 @@ import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
-import { PRODUCTION_REPORTS } from "../../services/production-reports-catalog";
 import { runProductionReport } from "../../services/production-reports";
-import {
-	runStoreInspection,
-	runWorkspaceStoreLegacyShapes,
-} from "../../services/production-reports-cloudflare";
+import { runWorkspaceStoreLegacyShapes } from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
 import * as admin from "./tedis/runtime-admin";
@@ -486,104 +482,6 @@ describe("production reports", () => {
 		});
 	});
 
-	it("rejects changed store counts before either owner opens and counts verified stores only", async () => {
-		let savedId = "saved";
-		let intentCount = 1;
-		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
-			const path = new URL(String(request)).pathname;
-			return Response.json({
-				success: true,
-				result: path.endsWith("/objects")
-					? Array.from(
-							{ length: path.includes("/intent/") ? intentCount : 1 },
-							(_, i) => ({ id: savedId + i, hasStoredData: true }),
-						)
-					: [
-							{ id: "intent", class: "SessionIntentOwner" },
-							{ id: "wallet", class: "McpSubscriptionDurableObject" },
-						],
-				result_info: { page: 1, total_pages: 1 },
-			});
-		});
-		const inspect = vi.fn().mockResolvedValue("upgraded");
-		const open = vi.fn(() => ({ fetch: async () => Response.json("current") }));
-		const input = {
-			context: {
-				env: {
-					PRODUCTION_REPORT_CF_API_TOKEN: "token",
-					CF_ACCOUNT_ID: "account",
-					INTENT_STORE_INSPECTION: { inspect },
-					WALLET: { idFromString: (id: string) => id, get: open },
-				},
-			} as unknown as BaseContext,
-			organizationId: ORG_ID,
-			deadline: Date.now() + 10000,
-			now: new Date(),
-		};
-		const progress = new Map<string, string>();
-		Object.assign(input.context.env, {
-			IDENTITY_ROUTING_KV: {
-				get: async (key: string) => progress.get(key),
-				put: async (key: string, value: string) => progress.set(key, value),
-			},
-		});
-		const limits = { maxIntents: 13, maxSubscriptions: 1 };
-		await expect(
-			runStoreInspection(input, { ...limits, maxSubscriptions: 0 }, "approval"),
-		).rejects.toThrow("inventory changed");
-		const first = await runStoreInspection(input, limits, "approval");
-		expect(open).not.toHaveBeenCalled();
-		expect(inspect).not.toHaveBeenCalled();
-		savedId = "replacement";
-		await expect(
-			runStoreInspection(
-				{ ...input, cursor: first.nextCursor! },
-				limits,
-				"approval",
-			),
-		).rejects.toThrow("Previously seen store missing");
-		savedId = "saved";
-		intentCount = 12;
-		const started = Date.now();
-		const clock = vi.spyOn(Date, "now").mockReturnValue(started);
-		inspect.mockClear().mockImplementation(async () => {
-			clock.mockReturnValue(started + 8000);
-			return "current";
-		});
-		const budget = PRODUCTION_REPORTS.inspect_signin_wallet_stores.timeLimitMs;
-		const page = await runStoreInspection(
-			{ ...input, deadline: started + budget, cursor: first.nextCursor! },
-			limits,
-			"approval",
-		);
-		expect(page.complete).toBe(false);
-		clock.mockRestore();
-		const last = await runStoreInspection(
-			{ ...input, deadline: Date.now() + budget, cursor: page.nextCursor! },
-			limits,
-			"approval",
-		);
-		expect(last.complete).toBe(false);
-		intentCount = 13;
-		const added = await runStoreInspection(
-			{ ...input, cursor: last.nextCursor! },
-			limits,
-			"approval",
-		);
-		expect(added.rows).toMatchObject([{ inspected: 1, through: 14 }]);
-		expect(added.complete).toBe(false);
-		const verified = await runStoreInspection(
-			{ ...input, cursor: added.nextCursor! },
-			limits,
-			"approval",
-		);
-		expect(verified.complete).toBe(true);
-		expect(open).toHaveBeenCalledTimes(1);
-		expect(inspect).toHaveBeenCalledTimes(intentCount);
-		expect(new Set(inspect.mock.calls.map(([id]) => id)).size).toBe(
-			intentCount,
-		);
-	});
 	it("resumes namespace listing after the page cap and requires Cloudflare exhaustion metadata", async () => {
 		const { clientFor } = await fixture();
 		const client = clientFor({

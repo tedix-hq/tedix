@@ -117,7 +117,6 @@ export const productionReportsContractRouter = {
 					context,
 					organizationId,
 					executorId: agent.executor.id,
-					workItemId: input.workItemId,
 				});
 				if (refused) throw createError(ErrorCodes.FORBIDDEN, refused);
 			}

@@ -1,6 +1,5 @@
 -- Baseline for intents that already hold this table: IF NOT EXISTS lets them
--- adopt the chain unchanged. Older intents get their later columns from
--- adoptLegacyIntentColumns() first.
+-- adopt the chain unchanged.
 CREATE TABLE IF NOT EXISTS `session_intent` (
 	`singleton` integer PRIMARY KEY,
 	`intent_json` text NOT NULL,

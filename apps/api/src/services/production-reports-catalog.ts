@@ -85,17 +85,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		writes: true,
 	},
-	inspect_signin_wallet_stores: {
-		title: "Check sign-in and subscription store baselines (writes)",
-		description:
-			"Writes. Follow each cursor until a fresh inventory finds no unchecked stores. New stores join the sweep. Missing stores, exceeded limits or failed preservation checks stop it. Returns counts only.",
-		scope: "platform",
-		source: "cloudflare_api",
-		// Leave room for admission and the receipt inside the 15 s MCP call.
-		timeLimitMs: 11000,
-		pages: true,
-		writes: true,
-	},
 	migrate_nonlive_session_stores: {
 		title: "Migrate older retired and unmatched session tables (writes)",
 		description:

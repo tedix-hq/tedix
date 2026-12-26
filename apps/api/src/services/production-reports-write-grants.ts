@@ -15,13 +15,6 @@ const WriteGrantsSchema = z.record(
 	z.strictObject({
 		approvalRequestId: z.uuid(),
 		executorId: z.string().min(1),
-		stores: z
-			.strictObject({
-				liveSweep: z.literal(true),
-				maxIntents: z.int().positive().max(10000),
-				maxSubscriptions: z.int().nonnegative().max(100),
-			})
-			.optional(),
 		migration: z
 			.strictObject({
 				retired: z.int().nonnegative(),
@@ -60,7 +53,6 @@ export async function productionWriteRefusal(input: {
 	context: BaseContext;
 	organizationId: string;
 	executorId: string;
-	workItemId: string;
 }): Promise<string | null> {
 	const grant = productionWriteGrant(input.id, input.context.env);
 	if (!grant || grant.executorId !== input.executorId)
@@ -70,11 +62,6 @@ export async function productionWriteRefusal(input: {
 		interactionId: grant.approvalRequestId,
 	};
 	const request = await getWorkInteraction(input.context.db, scope);
-	if (
-		input.id === "inspect_signin_wallet_stores" &&
-		request?.workItemId !== input.workItemId
-	)
-		return "Store inspection requires approval on this Work Item.";
 	const approved =
 		request?.status === "resolved" &&
 		(await listWorkInteractionResponses(input.context.db, scope)).some(
