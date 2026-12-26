@@ -623,19 +623,20 @@ export function AdminConnectionsPage({
 			{scope === "organization" &&
 			!showAccess &&
 			operationalContext.data?.organization.id ? (
-				<PageSection aria-label="Advanced">
+				<PageSection aria-label="Connection checks">
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
-							Advanced: network boundary
-							{canManageConnections ? " and setup audit" : ""}
+							{canManageConnections
+								? "Find sign-in problems or check MCP traffic"
+								: "See MCP traffic settings"}
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<div className="mt-2 flex flex-col gap-6">
+								{canManageConnections ? <ProviderAuditPanel /> : null}
 								<NetworkBoundarySection
 									organizationId={operationalContext.data.organization.id}
 									canManage={canManageConnections}
 								/>
-								{canManageConnections ? <ProviderAuditPanel /> : null}
 							</div>
 						</CollapsibleDefaultContent>
 					</Collapsible>

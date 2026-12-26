@@ -46,7 +46,7 @@ it("shows a readable provider audit failure and retries the read", async () => {
 			issues: [],
 			summary: { total: 1, critical: 0, warning: 0, info: 0 },
 		});
-	await act(async () => button("Run audit").click());
+	await act(async () => button("Check settings").click());
 	await vi.waitFor(() => {
 		const alert = container.querySelector('[role="alert"]');
 		expect(alert?.textContent).toContain(
@@ -95,7 +95,7 @@ it("summarizes findings and lists the affected providers in severity order", asy
 		],
 		summary: { total: 3, critical: 1, warning: 2, info: 1 },
 	});
-	await act(async () => button("Run audit").click());
+	await act(async () => button("Check settings").click());
 	await vi.waitFor(() => {
 		expect(container.textContent).toContain("1 critical · 2 warnings · 1 info");
 		const rows = container.querySelectorAll('[aria-label="Audit findings"] li');

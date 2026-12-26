@@ -1,5 +1,5 @@
 /**
- * Admin › Connections › Network boundary
+ * Admin › Connections › Check MCP traffic
  *
  * Shows and sets the Cloudflare One MCP network boundary
  * (`mcpNetworkSecurity.*`). Saving always stores observe-only mode; switching
@@ -45,6 +45,16 @@ const DISPOSITION_LABELS = {
 	z.infer<typeof McpNetworkFindingSchema>["disposition"],
 	string
 >;
+
+/** Says when to use the save and switch buttons offered in each saved mode. */
+const MODE_HELP = {
+	not_set_up:
+		"“Report only” marks requests that skip the portal when you check traffic. It doesn’t change Cloudflare.",
+	observe_only:
+		"Keep “Report only” while you find out what skips the portal. Switch to “Portal only” when all MCP traffic should use it; checks then mark other requests as “Would be blocked”. Neither one changes Cloudflare.",
+	portal_only:
+		"Checks mark requests that skip the portal as “Would be blocked”. Saving here goes back to “Report only”. Neither one changes Cloudflare.",
+} satisfies Record<McpNetworkControlConfig["mode"] | "not_set_up", string>;
 
 function parseHostnames(text: string): string[] {
 	return text
@@ -116,13 +126,15 @@ export function NetworkBoundarySection({
 			try {
 				detections = JSON.parse(detectionsText);
 			} catch {
-				setError("Detections must be valid JSON.");
+				setError("Gateway records must be valid JSON.");
 				return;
 			}
 		}
 		const parsed = z.array(McpGatewayDetectionSchema).safeParse(detections);
 		if (!parsed.success) {
-			setError("Detections must be a list of Gateway detection records.");
+			setError(
+				"Gateway records must be a JSON list, and each one needs requestId, observedAt, destinationUrl and trafficSource.",
+			);
 			return;
 		}
 		reconcile.mutate(parsed.data);
@@ -136,18 +148,19 @@ export function NetworkBoundarySection({
 	const result = reconcile.data;
 
 	return (
-		<section aria-label="Network boundary" className="flex flex-col gap-3">
+		<section aria-label="Check MCP traffic" className="flex flex-col gap-3">
 			<div>
-				<Text role="section">Network boundary</Text>
+				<Text role="section">Check MCP traffic</Text>
 				<Text role="body" tone="secondary">
-					Tell Tedix which Cloudflare One MCP Portal hostnames are approved.
-					Observe-only mode reports servers reached outside the Portal; it does
-					not block anything.
+					Use this only if your organization sends MCP traffic through a
+					Cloudflare One MCP portal and you want to find servers people reach
+					without it. You don’t need it to connect accounts or add an MCP
+					server.
 				</Text>
 			</div>
 			{query.isError ? (
 				<LoadError
-					title="Network boundary is unavailable"
+					title="MCP traffic settings are unavailable"
 					error={query.error}
 					onRetry={() => query.refetch()}
 					retrying={query.isFetching}
@@ -155,7 +168,7 @@ export function NetworkBoundarySection({
 			) : query.isPending ? (
 				<div
 					role="status"
-					aria-label="Loading network boundary"
+					aria-label="Loading MCP traffic settings"
 					className="flex flex-col gap-3"
 				>
 					<Skeleton aria-hidden className="h-5 w-40" />
@@ -167,26 +180,26 @@ export function NetworkBoundarySection({
 				<>
 					<Text role="body">
 						{saved
-							? `Current mode: ${saved.mode === "portal_only" ? "Portal-only" : "Observe-only"}`
-							: "Not configured yet."}
+							? `Current mode: ${saved.mode === "portal_only" ? "Portal only" : "Report only"}`
+							: "Not set up yet."}
 					</Text>
 					<Input
-						aria-label="Cloudflare account ID"
-						placeholder="Cloudflare account ID"
+						label="Cloudflare account ID"
+						description="The account that runs your MCP portal."
 						value={accountId}
 						disabled={!canManage}
 						onChange={(event) => setAccountId(event.target.value)}
 					/>
 					<Input
-						aria-label="Cloudflare connection ID"
-						placeholder="Cloudflare connection ID"
+						label="Cloudflare connection ID"
+						description="The Tedix connection to that account. Keep “cloudflare” unless yours has another ID."
 						value={connectionId}
 						disabled={!canManage}
 						onChange={(event) => setConnectionId(event.target.value)}
 					/>
 					<Textarea
-						aria-label="Portal hostnames"
-						placeholder="Portal hostnames, one per line"
+						label="Portal hostnames"
+						description="The approved portal addresses, one per line, such as mcp.example.com."
 						className="min-h-20"
 						value={hostnames}
 						disabled={!canManage}
@@ -198,13 +211,16 @@ export function NetworkBoundarySection({
 							<AlertDescription>{error}</AlertDescription>
 						</Alert>
 					)}
+					<Text role="body" tone="secondary">
+						{MODE_HELP[saved?.mode ?? "not_set_up"]}
+					</Text>
 					<div className="flex flex-wrap gap-2">
 						<Button
 							disabled={!canSave}
 							loading={configure.isPending && !confirming}
 							onClick={() => configure.mutate(observeOnlyDraft())}
 						>
-							Save (observe-only)
+							Save as report only
 						</Button>
 						{saved?.mode === "observe_only" && (
 							<Button
@@ -212,13 +228,13 @@ export function NetworkBoundarySection({
 								disabled={!canManage || configure.isPending}
 								onClick={() => setConfirming(true)}
 							>
-								Switch to portal-only…
+								Switch to portal only…
 							</Button>
 						)}
 					</div>
 					<Textarea
-						aria-label="Gateway detections (JSON, optional)"
-						placeholder="Gateway detections as a JSON list (optional)"
+						label="Cloudflare Gateway records (JSON)"
+						description="After saving, paste MCP requests from your Gateway logs to see which ones skipped the portal. Each record needs requestId, observedAt, destinationUrl and trafficSource."
 						value={detectionsText}
 						disabled={!canManage}
 						onChange={(event) => setDetectionsText(event.target.value)}
@@ -230,14 +246,11 @@ export function NetworkBoundarySection({
 							loading={reconcile.isPending}
 							onClick={runReconcile}
 						>
-							Reconcile
+							Check traffic
 						</Button>
 					</div>
 					{result && (
-						<div
-							aria-label="Reconcile findings"
-							className="flex flex-col gap-1"
-						>
+						<div aria-label="Traffic findings" className="flex flex-col gap-1">
 							<Text role="body">
 								{result.findings.length} finding
 								{result.findings.length === 1 ? "" : "s"} against{" "}
@@ -267,11 +280,12 @@ export function NetworkBoundarySection({
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Switch to portal-only?</DialogTitle>
+						<DialogTitle>Switch to portal only?</DialogTitle>
 						<DialogDescription>
-							This records portal-only mode using the saved settings and is
-							audited. Unsaved edits won’t be applied. It does not change
-							Cloudflare by itself; applying the block rule is a separate step.
+							Traffic checks will mark requests that skip the portal as “Would
+							be blocked”. This uses the saved settings, not unsaved edits, and
+							is recorded in the audit log. It does not change Cloudflare;
+							applying the block rule is a separate step.
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
@@ -287,7 +301,7 @@ export function NetworkBoundarySection({
 								}
 							}}
 						>
-							Confirm portal-only
+							Confirm portal only
 						</Button>
 					</DialogFooter>
 				</DialogContent>

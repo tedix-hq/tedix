@@ -22,12 +22,14 @@ export function ProviderAuditPanel() {
 	const audit = useMutation(providerAuditMutationOptions());
 	const result = audit.data;
 	return (
-		<section aria-label="Provider setup audit" className="space-y-3">
+		<section aria-label="Find sign-in problems" className="space-y-3">
 			<div className="flex items-center justify-between gap-3">
 				<div>
-					<Text weight="semibold">Provider setup audit</Text>
-					<Text tone="secondary">
-						Finds missing scopes and redirect problems in provider settings.
+					<Text role="section">Find sign-in problems</Text>
+					<Text role="body" tone="secondary">
+						Use this when a service won’t connect or its sign-in fails. It
+						checks the saved sign-in settings of every service and lists what
+						looks wrong. It doesn’t change anything.
 					</Text>
 				</div>
 				<Button
@@ -35,7 +37,7 @@ export function ProviderAuditPanel() {
 					loading={audit.isPending}
 					onClick={() => audit.mutate()}
 				>
-					Run audit
+					Check settings
 				</Button>
 			</div>
 			{audit.isError ? (

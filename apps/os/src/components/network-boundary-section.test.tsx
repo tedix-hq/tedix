@@ -21,6 +21,13 @@ vi.mock("@/lib/api", () => ({
 
 afterEach(() => vi.resetAllMocks());
 
+function labelledField(host: HTMLElement, label: string) {
+	const element = [...host.querySelectorAll("label")].find(
+		({ textContent }) => textContent === label,
+	);
+	return element?.control as HTMLTextAreaElement | null | undefined;
+}
+
 it("loads the settings, retries a failed read, and describes the resulting findings", async () => {
 	const firstRead = Promise.withResolvers<never>();
 	mocks.getConfig.mockReturnValueOnce(firstRead.promise).mockResolvedValue({
@@ -72,9 +79,7 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 			),
 		);
 	const detections = () =>
-		host.querySelector<HTMLTextAreaElement>(
-			'textarea[aria-label="Gateway detections (JSON, optional)"]',
-		);
+		labelledField(host, "Cloudflare Gateway records (JSON)");
 	try {
 		await render(false);
 		expect(host.querySelector('[role="status"]')).not.toBeNull();
@@ -84,12 +89,12 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
 		await act(async () => button("Retry")?.click());
 		await vi.waitFor(() => expect(detections()?.disabled).toBe(true));
-		expect(button("Reconcile")?.disabled).toBe(true);
+		expect(button("Check traffic")?.disabled).toBe(true);
 		expect(mocks.configure).not.toHaveBeenCalled();
 
 		await render(true);
 		expect(detections()?.disabled).toBe(false);
-		await act(async () => button("Reconcile")?.click());
+		await act(async () => button("Check traffic")?.click());
 		await vi.waitFor(() => {
 			const findings = [...host.querySelectorAll("li")].map(
 				(item) => item.textContent,
@@ -143,9 +148,7 @@ it("confirms portal-only using saved settings even when the form has unsaved edi
 				</QueryClientProvider>,
 			),
 		);
-		const hostnames = host.querySelector<HTMLTextAreaElement>(
-			'[aria-label="Portal hostnames"]',
-		)!;
+		const hostnames = labelledField(host, "Portal hostnames")!;
 		expect(hostnames.value.split(/\s+/)).toEqual(saved.portalHostnames);
 
 		await act(async () => {
@@ -155,11 +158,11 @@ it("confirms portal-only using saved settings even when the form has unsaved edi
 			)!.set!.call(hostnames, "");
 			hostnames.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		expect(button("Save (observe-only)")?.disabled).toBe(true);
+		expect(button("Save as report only")?.disabled).toBe(true);
 
-		await act(async () => button("Switch to portal-only…")!.click());
+		await act(async () => button("Switch to portal only…")!.click());
 		expect(mocks.configure).not.toHaveBeenCalled();
-		await act(async () => button("Confirm portal-only")!.click());
+		await act(async () => button("Confirm portal only")!.click());
 		expect(mocks.configure).toHaveBeenCalledExactlyOnceWith({
 			organizationId: "test-org",
 			config: { ...saved, mode: "portal_only" },
