@@ -337,6 +337,10 @@ export function ChatConversations() {
 												: null,
 										);
 									}}
+									onDirectReadCreated={(id) => {
+										if (currentDraft.current === draftInstance)
+											selectConversation(id);
+									}}
 									onConversationCreated={(conversationId) => {
 										if (currentDraft.current !== draftInstance) return;
 										const id = tediChatConversationId(

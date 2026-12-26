@@ -9,7 +9,8 @@ import {
 } from "react";
 import type { ProvisionalSendAction } from "@/lib/provisional-send";
 import type { ChatTransportActions } from "@/lib/use-chat-transport";
-import { parseDirectReadCommand } from "@/components/chat-direct-read";
+import { toast } from "@/components/kumo/toast";
+import { directReadIntent } from "@/components/chat-direct-read";
 import type { FirstSendInFlight } from "@/components/chat-polling";
 import {
 	type ChatContext,
@@ -175,7 +176,12 @@ export function useChatThreadSend({
 		// offer: that send goes to Home on its own, leaving the draft, the
 		// attachments and the picked tedi as they are.
 		async (content: string, offeredWorkflowSlug?: string) => {
-			if (localAiUnavailable && !parseDirectReadCommand(content)) return;
+			const directCommand = directReadIntent(content, attachments.length > 0);
+			if (typeof directCommand === "string") {
+				toast.error(directCommand);
+				return;
+			}
+			if (localAiUnavailable && !directCommand) return;
 			if (
 				(!content.trim() && attachments.length === 0) ||
 				preparingAttachments ||
@@ -190,10 +196,6 @@ export function useChatThreadSend({
 				!tediTargetKnown
 			)
 				return;
-			const directCommand =
-				attachments.length === 0 && !offeredWorkflowSlug
-					? parseDirectReadCommand(content)
-					: null;
 			const contextualContent =
 				context && !offeredWorkflowSlug
 					? encodeChatContext(context, content)

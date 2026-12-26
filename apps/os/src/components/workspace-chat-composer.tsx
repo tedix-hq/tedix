@@ -1,3 +1,8 @@
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "@/components/kumo/toast";
+import { osDirectReadApi } from "@/lib/api";
+import { directReadIntent, type DirectReadRequest } from "./chat-direct-read";
+import { newHomeConversationId } from "./chat-draft";
 import {
 	type ReactNode,
 	useEffect,
@@ -64,6 +69,7 @@ export function Composer({
 	placeholder = "Ask this workspace…",
 	label = "Message the workspace",
 	onSend,
+	onDirectReadCreated,
 	disabledReason,
 	autoFocus,
 	busy,
@@ -73,6 +79,7 @@ export function Composer({
 	usage,
 	fillRef,
 }: {
+	onDirectReadCreated?: (id: string) => void;
 	/** Updates the message box without submitting it. */
 	fillRef?: { current: FillComposer | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
@@ -298,7 +305,40 @@ export function Composer({
 	// Every change to the held messages also draws the composer again.
 	useEffect(() => setWaitingCount(waitingToSend.current.length));
 
+	const read = useMutation({
+		mutationFn: (input: DirectReadRequest) =>
+			osDirectReadApi.kernelRuntime.executeReadOnlyTool(input),
+		retry: false,
+	});
+	const command = directReadIntent(draft, selected.length > 0);
 	const submit = () => {
+		if (read.isPending) return;
+		if (command) {
+			if (typeof command === "string") {
+				toast.error(command);
+				return;
+			}
+			if (!onDirectReadCreated || draftConversationId || submitted || busy) {
+				toast.error("Start a new private chat to use /read. Nothing was sent.");
+				return;
+			}
+			if (disabledReason || uploads.busy) return;
+			const conversationId = newHomeConversationId();
+			read.mutate(
+				{ ...command, conversationId, idempotencyKey: crypto.randomUUID() },
+				{
+					onSuccess: () => {
+						setDraft("");
+						onDirectReadCreated(conversationId);
+					},
+					onError: () =>
+						toast.error(
+							"The direct read failed. Check the tool name, arguments and access. Nothing was sent to an agent.",
+						),
+				},
+			);
+			return;
+		}
 		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
 			return;
 		const answerer = resolveComposerAnswerer(draft, recipientPicker);
@@ -338,6 +378,8 @@ export function Composer({
 					onPickTedi: setPickedTediId,
 				}}
 				dictation={dictation}
+				readOnly={read.isPending}
+				sendBlocked={read.isPending}
 				disabledReason={disabledReason}
 				hasAttachments={selected.length > 0}
 				uploadsBusy={uploads.busy}
@@ -386,6 +428,7 @@ export function Composer({
 						/>
 						{draft.trim() &&
 						!disabledReason &&
+						!command &&
 						!submitted &&
 						!uploads.busy &&
 						!selected.length &&

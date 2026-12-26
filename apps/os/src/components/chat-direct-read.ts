@@ -51,6 +51,16 @@ export function parseDirectReadCommand(
 	return { appSlug: match[1], toolName: match[2], arguments: args };
 }
 
+/** Only ordinary messages may fall through to an agent. */
+export function directReadIntent(content: string, hasAttachments: boolean) {
+	if (!/^\/read(?:\s|$)/i.test(content.trimStart())) return null;
+	if (hasAttachments) return "Remove attachments before using /read.";
+	return (
+		parseDirectReadCommand(content) ??
+		'Use /read app.tool followed by an optional JSON object, for example /read app.list {"limit":1}.'
+	);
+}
+
 type ReadTool = HomeReadOnlyApp["tools"][number];
 type JsonSchemaField = {
 	type?: string | string[];

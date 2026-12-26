@@ -1,6 +1,6 @@
 import type { HomeReadOnlyApp } from "@tedix/api-contract/schemas/kernel-runtime";
 import { expect, test, vi } from "vite-plus/test";
-import { buildReadArguments } from "./chat-direct-read";
+import { buildReadArguments, directReadIntent } from "./chat-direct-read";
 
 vi.mock("@/lib/api", () => ({ osDirectReadApi: {} }));
 
@@ -44,4 +44,13 @@ test.each([
 			score: "1.5",
 		}),
 	).toEqual({ limit: 2, includeArchived: expected, score: 1.5 });
+});
+
+test("reserves /read even when the command cannot be executed", () => {
+	expect(directReadIntent(" /read app.list {bad}", false)).toEqual(
+		expect.any(String),
+	);
+	expect(directReadIntent("/read app.list", true)).toEqual(expect.any(String));
+	expect(directReadIntent("Please explain /read", false)).toBeNull();
+	expect(directReadIntent("/reader", false)).toBeNull();
 });

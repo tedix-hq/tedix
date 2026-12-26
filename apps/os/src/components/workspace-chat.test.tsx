@@ -29,6 +29,11 @@ import {
 	conversationWorkReport,
 	type WorkChange,
 } from "../../../workspace-do/src/conversation-work-report";
+const executeReadOnlyTool = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async (original) => ({
+	...(await original<typeof import("@/lib/api")>()),
+	osDirectReadApi: { kernelRuntime: { executeReadOnlyTool } },
+}));
 const notifyChatPosted = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -205,6 +210,35 @@ function mount(
 
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
+
+it("routes a new private /read directly even with a pinned agent", async () => {
+	const fake = fakeClient(null);
+	const opened = vi.fn();
+	writeWorkspaceChatDraft(
+		"ws-1",
+		null,
+		'/read twilio.twilio__search {"query":"message","limit":1}',
+	);
+	executeReadOnlyTool.mockResolvedValueOnce({});
+	mount(fake, undefined, undefined, {
+		conversationId: null,
+		tediId: "cto",
+		onDirectReadCreated: opened,
+	});
+	await act(async () =>
+		host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+	);
+	await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+	expect(executeReadOnlyTool).toHaveBeenCalledWith(
+		expect.objectContaining({
+			appSlug: "twilio",
+			toolName: "twilio__search",
+			arguments: { query: "message", limit: 1 },
+			conversationId: opened.mock.calls[0]![0],
+		}),
+	);
+	expect(sendTurns(fake)).toEqual([]);
+});
 
 it("selects the linked task once while sending and clears it when the workspace changes", () => {
 	const fake = fakeClient("c1");

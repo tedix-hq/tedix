@@ -56,6 +56,7 @@ export type WorkspaceChatProps = {
 	onFreshChat?: () => void;
 	/** The object assigned an id to this pane's first turn. */
 	onConversationCreated?: (conversationId: string) => void;
+	onDirectReadCreated?: (id: string) => void;
 	/** Lets an adjacent control enqueue a message through this chat. */
 	onSendMessageReady?: (send: (content: string) => void) => void;
 	onBrowseResources?: () => void;
@@ -136,6 +137,7 @@ export function WorkspaceChat({
 	onSelectConversation,
 	onFreshChat,
 	onConversationCreated,
+	onDirectReadCreated,
 	onSendMessageReady,
 	onBrowseResources,
 	stagedPreviewTarget,
@@ -254,6 +256,7 @@ export function WorkspaceChat({
 	) : null;
 	const [movingChat, setMovingChat] = useState(false);
 	const composerProps = {
+		onDirectReadCreated,
 		client,
 		draftConversationId: conversationId ?? state.conversationId,
 		state,

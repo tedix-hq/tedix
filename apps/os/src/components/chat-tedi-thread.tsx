@@ -60,6 +60,7 @@ export function ChatTediThread({
 	draftSkill,
 	onFreshChat,
 	onSelectConversation,
+	onDirectReadCreated,
 	onConversationCreated,
 	onConversations,
 }: {
@@ -84,6 +85,7 @@ export function ChatTediThread({
 	draftSkill?: true;
 	onFreshChat: (tediId: string | null | undefined) => void;
 	onSelectConversation: (conversationId: string | null) => void;
+	onDirectReadCreated?: (id: string) => void;
 	onConversationCreated: (conversationId: string) => void;
 	onConversations: (conversations: readonly ConversationSummary[]) => void;
 }) {
@@ -249,6 +251,11 @@ export function ChatTediThread({
 				}
 				onFreshChat={() => onFreshChat(tediId)}
 				onSelectConversation={onSelectConversation}
+				onDirectReadCreated={
+					conversationId === null && defaultWorkspace?.id === workspaceId
+						? onDirectReadCreated
+						: undefined
+				}
 				onConversationCreated={(id) => {
 					if (picked) setSelection({ ...picked, conversationId: id });
 					onConversationCreated(id);
