@@ -53,6 +53,7 @@ import {
 import {
 	answerMachineToolCall,
 	createMachineToolsLoop,
+	MACHINE_ANSWER_CONFIRM_MS,
 	MACHINE_CLAIM_ARRIVAL_MS,
 	type MachineSocket,
 	type MachineToolClaimInput,
@@ -561,6 +562,59 @@ test("a leaving process answers the call it already asked for and asks for no mo
 		const asked = sent.length;
 		receive(MACHINE_CALLS_PENDING_MESSAGE);
 		expect(sent).toHaveLength(asked);
+	} finally {
+		vi.useRealTimers();
+		runner.close();
+	}
+});
+
+test("an answer the server never confirms goes with a claim, so the process can leave", async () => {
+	const listeners = new Map<string, (event: { data?: unknown }) => void>();
+	const socket: MachineSocket = {
+		send: () => {},
+		close: () => {},
+		addEventListener: (type, listener) => listeners.set(type, listener),
+	};
+	const claimed: MachineToolClaimInput["results"][] = [];
+	const running: (number | undefined)[] = [];
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async (input) => {
+			claimed.push(input.results);
+			return {
+				calls: [],
+				connection: { url: "wss://example.test", ticket: "ticket" },
+			};
+		},
+		handlers: { read_file: async () => "text" },
+		log: () => {},
+		openSocket: () => socket,
+		onRunningChange: (startedAt) => running.push(startedAt),
+	});
+	vi.useFakeTimers();
+	try {
+		await runner.cycle();
+		listeners.get("open")!({});
+		listeners.get("message")!({
+			data: JSON.stringify({
+				callId: "one",
+				tool: "read_file",
+				input: { path: "a.txt" },
+			}),
+		});
+		await runner.inFlight();
+		expect(running).toEqual([expect.any(Number), undefined]);
+		await runner.cycle();
+		expect(claimed.at(-1)).toBeUndefined();
+		vi.advanceTimersByTime(MACHINE_ANSWER_CONFIRM_MS);
+		await runner.cycle();
+		expect(claimed.at(-1)).toEqual([
+			{ callId: "one", ok: true, result: "text" },
+		]);
+		const left = runner.leave();
+		vi.advanceTimersByTime(MACHINE_CLAIM_ARRIVAL_MS);
+		expect(await left).toBe(true);
 	} finally {
 		vi.useRealTimers();
 		runner.close();

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	isMachineTerminalTool,
 	isMachineWriteTool,
@@ -123,6 +123,11 @@ export function machineServingPath(env: NodeJS.ProcessEnv) {
 		"machine-tools",
 		"serving.json",
 	);
+}
+
+/** Where the serving process says it is running a call, for the supervisor. */
+export function machineRunningCallPath(env: NodeJS.ProcessEnv) {
+	return join(dirname(machineServingPath(env)), "running-call.json");
 }
 
 export type MachineWritePolicy = "allow" | "off" | "unavailable";

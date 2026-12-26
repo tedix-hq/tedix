@@ -53,6 +53,8 @@ export const MACHINE_TOOL_FAILURE_LOG_MS = 60_000;
 /** A call claimed over the connection arrives well within this time. */
 export const MACHINE_CLAIM_ARRIVAL_MS = 3_000;
 export const MACHINE_CONNECTION_PING_MS = 30_000;
+/** An answer sent on the connection is confirmed well within this time. */
+export const MACHINE_ANSWER_CONFIRM_MS = 30_000;
 /** This many pings in a row without an answer mean the connection is dead. */
 const MACHINE_CONNECTION_MISSED_PINGS = 3;
 const MACHINE_CONNECTION_RETRY_MAX_MS = 60_000;
@@ -247,9 +249,12 @@ export function createMachineToolsLoop(options: {
 	onConnectionClosed?: () => void;
 	/** Move up the next poll while a command can be stopped. */
 	onCommandStarted?: () => void;
+	/** When the newest call still running started; undefined once none runs. */
+	onRunningChange?: (newestStartedAt: number | undefined) => void;
 }) {
 	const running = new Set<Promise<void>>();
-	const runningCallIds = new Set<string>();
+	/** When each running call started. */
+	const runningCalls = new Map<string, number>();
 	const commands = new Map<string, Promise<void>>();
 	const shutdown = new AbortController();
 	let finished: MachineToolOutcome[] = [];
@@ -270,12 +275,25 @@ export function createMachineToolsLoop(options: {
 	/** Set while this process is about to leave: it asks for no more calls. */
 	let leaving = false;
 	/** Answers sent on the socket that the server has not confirmed yet. */
-	const unconfirmed = new Map<string, MachineToolOutcome>();
+	const unconfirmed = new Map<
+		string,
+		{ outcome: MachineToolOutcome; sentAt: number }
+	>();
 	let dialFailures = 0;
 	let nextDialAt = Number.NEGATIVE_INFINITY;
 
+	function runningChanged() {
+		try {
+			options.onRunningChange?.(
+				runningCalls.size ? Math.max(...runningCalls.values()) : undefined,
+			);
+		} catch {
+			// A report that fails must not stop the call.
+		}
+	}
+
 	function answer(call: Record<string, unknown>, callId: string) {
-		if (runningCallIds.has(callId) || shutdown.signal.aborted) return;
+		if (runningCalls.has(callId) || shutdown.signal.aborted) return;
 		const localChat = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
 		let lastUpdate = 0;
 		const onChatText = (text: string) => {
@@ -296,7 +314,8 @@ export function createMachineToolsLoop(options: {
 		lastCallAt = Date.now();
 		const startedAt = lastCallAt;
 		const tool = String(call.tool);
-		runningCallIds.add(callId);
+		runningCalls.set(callId, startedAt);
+		runningChanged();
 		const run = async () => {
 			const write = isMachineWriteTool(tool);
 			const held =
@@ -324,7 +343,7 @@ export function createMachineToolsLoop(options: {
 				pendingChatText.delete(callId);
 				const result = { callId, ...outcome };
 				if (connected && socket) {
-					unconfirmed.set(callId, result);
+					unconfirmed.set(callId, { outcome: result, sentAt: Date.now() });
 					try {
 						socket.send(JSON.stringify(result));
 					} catch {
@@ -356,7 +375,8 @@ export function createMachineToolsLoop(options: {
 				}
 			})
 			.finally(() => {
-				runningCallIds.delete(callId);
+				runningCalls.delete(callId);
+				runningChanged();
 				running.delete(work);
 				commands.delete(callId);
 			});
@@ -393,7 +413,7 @@ export function createMachineToolsLoop(options: {
 			if (socket !== opened) return;
 			socket = undefined;
 			// An answer the server never confirmed goes with the next claim.
-			finished.push(...unconfirmed.values());
+			for (const { outcome } of unconfirmed.values()) finished.push(outcome);
 			unconfirmed.clear();
 			dialFailed();
 			const wasConnected = connected;
@@ -483,6 +503,13 @@ export function createMachineToolsLoop(options: {
 	}
 
 	async function cycle(): Promise<number> {
+		// The server never confirms an answer it refused or failed to store. The
+		// claim takes it instead, so it cannot keep this process from leaving.
+		for (const [callId, { outcome, sentAt }] of unconfirmed) {
+			if (Date.now() - sentAt < MACHINE_ANSWER_CONFIRM_MS) continue;
+			unconfirmed.delete(callId);
+			finished.push(outcome);
+		}
 		const sending = [...finished, ...pendingChatText.values()].slice(0, 20);
 		let value: unknown;
 		try {

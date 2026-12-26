@@ -1,3 +1,4 @@
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +22,7 @@ import {
 } from "./machine-tools-audit";
 import {
 	MACHINE_TOOL_CONNECTED_MS,
+	machineRunningCallPath,
 	machineServingPath,
 	machineToolsIdentity,
 	type MachineWritePolicy,
@@ -197,6 +199,18 @@ export async function serveMachineTools(
 	const claim = createMachineToolClaimer(serve.scope);
 	const servingPath = machineServingPath(env);
 	const clearServing = () => rm(servingPath, { force: true }).catch(() => {});
+	const runningCallPath = machineRunningCallPath(env);
+	/** Written as each call starts and ends, whole or not at all. */
+	const reportRunningCall = (startedAt: number | undefined) => {
+		if (startedAt === undefined)
+			return rmSync(runningCallPath, { force: true });
+		writeFileSync(
+			`${runningCallPath}.tmp`,
+			JSON.stringify({ pid: process.pid, startedAt }),
+			{ mode: 0o600 },
+		);
+		renameSync(`${runningCallPath}.tmp`, runningCallPath);
+	};
 	let claimed = false;
 	let wake = () => {};
 	const policy = createMachineWritePolicy(
@@ -310,6 +324,7 @@ export async function serveMachineTools(
 		openSocket: openMachineSocket,
 		onConnectionClosed: () => wake(),
 		onCommandStarted: () => wake(),
+		onRunningChange: reportRunningCall,
 	});
 	let stopping = false;
 	const stop = () => {

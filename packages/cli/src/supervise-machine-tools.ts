@@ -12,7 +12,10 @@ import { z } from "zod";
 import { laneChildEnv } from "./lane-child-env";
 import { laneProcessIdentity } from "./lane-process-recovery";
 import { fileLockOwnerPid } from "./local-file-lock";
-import { machineToolsIdentity } from "./machine-tools-identity";
+import {
+	machineRunningCallPath,
+	machineToolsIdentity,
+} from "./machine-tools-identity";
 import { CLI_VERSION, selfCommand } from "./shared";
 import { alive, configDir, supervisorLog } from "./supervise-runtime";
 import { readRunnerDuties } from "./supervise-runner-records";
@@ -33,6 +36,8 @@ import type { RunnerDutiesDeps } from "./supervise-runners";
 
 export const MACHINE_TOOLS_LOG = "dev.tedix.machine-tools.log";
 const MACHINE_TOOLS_STOP_GRACE_MS = 10_000;
+
+const runningCallSchema = z.object({ pid: z.number(), startedAt: z.number() });
 
 /** What the next supervisor needs to take over the running process. */
 const recordSchema = z.object({
@@ -120,7 +125,11 @@ export class MachineToolsDuty {
 		if (!runner) return this.stop();
 		const log = join(configDir(this.deps.env), MACHINE_TOOLS_LOG);
 		capRunnerLog(log);
-		if (this.running?.leaveBy && performance.now() >= this.running.leaveBy) {
+		if (
+			this.running?.leaveBy &&
+			performance.now() >= this.running.leaveBy &&
+			!this.runningCall(this.running.pid)
+		) {
 			this.log("did not leave for the installed CLI in time");
 			return this.stop();
 		}
@@ -162,6 +171,21 @@ export class MachineToolsDuty {
 		return Boolean(
 			this.running && !this.running.child && !alive(this.running.pid),
 		);
+	}
+
+	/** True while the process runs a call that could still be within its time. */
+	private runningCall(pid: number) {
+		try {
+			const call = runningCallSchema.parse(
+				JSON.parse(readFileSync(machineRunningCallPath(this.deps.env), "utf8")),
+			);
+			return (
+				call.pid === pid &&
+				this.now() - call.startedAt < MACHINE_COMMAND_ANSWER_WINDOW_MS
+			);
+		} catch {
+			return false;
+		}
 	}
 
 	private identity({

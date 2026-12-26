@@ -19,6 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeDispatcherHealthSource } from "./dispatcher-health-source";
+import { machineRunningCallPath } from "./machine-tools-identity";
 import { beginFileLock } from "./local-file-lock";
 import { parseServeOptions } from "./lane-serve-options";
 import { installLaneService } from "./lane-service";
@@ -215,6 +216,15 @@ describe("restarting the supervisor for a CLI update", () => {
 		const clock = spyOn(performance, "now");
 		try {
 			clock.mockReturnValue(performance.now() + 60 * 60_000);
+			// A call it is running is not stopped, until that call is past its time.
+			mkdirSync(join(config, "machine-tools"), { recursive: true });
+			writeFileSync(
+				machineRunningCallPath(env),
+				JSON.stringify({ pid: process.pid, startedAt: now }),
+			);
+			next.tick();
+			expect(signals).toEqual([]);
+			now += 60 * 60_000;
 			next.tick();
 			expect(signals).toEqual([[-process.pid, "SIGTERM"]]);
 		} finally {
