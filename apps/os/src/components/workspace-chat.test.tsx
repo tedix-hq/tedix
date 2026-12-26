@@ -1729,6 +1729,71 @@ describe("WorkspaceChat", () => {
 		);
 	});
 
+	it.each([
+		["tedis", "tedi"],
+		["members", "member"],
+	] as const)(
+		"opens the matching %s cap only for billing managers",
+		(group, subject) => {
+			queryClient.setQueryData<unknown>(
+				operationalContextQueryOptions().queryKey,
+				{
+					authority: { role: "admin", permissions: ["billing:manage"] },
+				},
+			);
+			const fake = fakeClient("c1");
+			mount(fake);
+			act(() =>
+				fake.feed([
+					started,
+					{
+						seq: 2,
+						at,
+						conversationId: "c1",
+						type: "turn.finished",
+						turnId: "t1",
+						status: "error",
+						error: `Old instructions (${subject}_monthly_credit_cap_reached) 123456 credits`,
+						errorKind: "other",
+						durationMs: 1000,
+					},
+				]),
+			);
+			const stopped = host.querySelector(
+				'[data-testid="workspace-chat-turn-stopped"]',
+			)!;
+			expect(stopped.querySelector("a")?.getAttribute("href")).toBe(
+				`/admin/billing?tab=limits#monthly-credit-caps-${group}`,
+			);
+		},
+	);
+	it("hides saved amounts and billing actions from someone without permission", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() =>
+			fake.feed([
+				started,
+				{
+					seq: 2,
+					at,
+					conversationId: "c1",
+					type: "turn.finished",
+					turnId: "t1",
+					status: "error",
+					error:
+						"Used 123456 credits (member_monthly_credit_cap_reached) 987654 credits",
+					errorKind: "other",
+					durationMs: 1000,
+				},
+			]),
+		);
+		const stopped = host.querySelector(
+			'[data-testid="workspace-chat-turn-stopped"]',
+		)!;
+		expect(stopped.textContent).toContain("Ask an organization owner or admin");
+		expect(stopped.textContent).not.toMatch(/123456|987654/);
+		expect(stopped.querySelector("a")).toBeNull();
+	});
 	it("links a reply refused for lack of credits to an own key and Billing", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

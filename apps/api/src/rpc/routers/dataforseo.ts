@@ -1,5 +1,8 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	creditRenewalSentence,
+	runtimeInferenceDenialReason,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
 import {
 	releaseBillingServiceCreditReservation,
@@ -159,8 +162,8 @@ function mapCreditDenial(
 		billing_period_inactive:
 			"SEO research is unavailable outside the active billing period.",
 		monthly_credit_limit_reached: `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`,
-		tedi_monthly_credit_cap_reached: `This tedi reached the monthly credit cap an admin set for it. ${renews} An organization owner or admin can raise the cap in Billing > Usage > Usage by tedi and member.`,
-		member_monthly_credit_cap_reached: `You reached the monthly credit cap an admin set for you. ${renews} An organization owner or admin can raise the cap or grant you extra credits in Billing > Usage > Usage by tedi and member.`,
+		tedi_monthly_credit_cap_reached: `${runtimeInferenceDenialReason("tedi_monthly_credit_cap_reached")} ${renews}`,
+		member_monthly_credit_cap_reached: `${runtimeInferenceDenialReason("member_monthly_credit_cap_reached")} ${renews}`,
 		service_disabled: "SEO research is disabled for this tenant.",
 		rate_card_unavailable: "SEO research pricing is temporarily unavailable.",
 		request_already_reserved:

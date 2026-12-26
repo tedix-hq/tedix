@@ -1,4 +1,5 @@
 import {
+	monthlyCreditCapPath,
 	readRuntimeInferenceDenial,
 	type RuntimeEntitlementDenialCode,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -16,6 +17,8 @@ import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { settingsPagePath } from "@/lib/os-settings-pages";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { isLocalSession } from "@/lib/local-inference";
 import { useNow } from "@/lib/use-now";
 import {
 	elapsedLabel,
@@ -188,8 +191,6 @@ function refusalLinks(
 		case "provider_key_unavailable":
 		case "provider_spend_limit_reached":
 			return [{ ...providers, label: "Open Providers" }];
-		case "tedi_monthly_credit_cap_reached":
-		case "member_monthly_credit_cap_reached":
 		case "subscription_inactive":
 		case "billing_period_inactive":
 		case "billing_not_configured":
@@ -219,16 +220,32 @@ function TurnStopped({
 	// Only the workspace's own sorting makes the text safe to show as it is.
 	const reason = failed && turn.errorKind ? turn.error : undefined;
 	const denial = reason ? readRuntimeInferenceDenial(reason) : null;
-	const said = !failed
-		? "Stopped."
-		: denial
-			? `${denial.reason} ${denial.detail}`.trim()
-			: reason
-				? reason
-				: "Something went wrong, so this reply stopped. Try again.";
+	const authority = useOsOperationalContext().data?.authority;
+	const cap = denial && monthlyCreditCapPath(denial.code);
+	const canManage =
+		!isLocalSession() &&
+		authority?.permissions.includes("billing:manage") &&
+		(authority.role === "owner" ||
+			authority.role === "admin" ||
+			authority.permissions.includes("platform:admin"));
+	// Saved errors may contain old instructions or amounts from a different viewer.
+	const said = cap
+		? (denial.code === "tedi_monthly_credit_cap_reached"
+				? "This tedi reached its monthly credit cap. "
+				: "You reached your monthly credit cap. ") +
+			(canManage
+				? "Open Billing > Limits > Monthly credit caps to change it."
+				: "Ask an organization owner or admin to raise it.")
+		: !failed
+			? "Stopped."
+			: denial
+				? `${denial.reason} ${denial.detail}`.trim()
+				: reason
+					? reason
+					: "Something went wrong, so this reply stopped. Try again.";
 	const line = onRetry || onContinue ? said : withoutRetryAdvice(said);
 	const lastStep = turn.steps.at(-1);
-	const failedStep = lastStep?.status === "error" ? lastStep : null;
+	const failedStep = !cap && lastStep?.status === "error" ? lastStep : null;
 	return (
 		<div
 			className="workspace-chat-stopped"
@@ -248,13 +265,19 @@ function TurnStopped({
 						Retry
 					</Button>
 				) : null}
-				{denial
-					? refusalLinks(denial.code).map(({ label, href }) => (
-							<Text as="span" role="caption" key={href}>
-								<Link href={href}>{label}</Link>
+				{cap
+					? canManage && (
+							<Text as="span" role="caption">
+								<Link href={cap}>Open monthly credit caps</Link>
 							</Text>
-						))
-					: null}
+						)
+					: denial
+						? refusalLinks(denial.code).map(({ label, href }) => (
+								<Text as="span" role="caption" key={href}>
+									<Link href={href}>{label}</Link>
+								</Text>
+							))
+						: null}
 			</div>
 			{failed ? (
 				<Collapsible>

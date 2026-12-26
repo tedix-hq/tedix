@@ -1,4 +1,7 @@
-import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	monthlyCreditCapPath,
+	runtimeInferenceDenialMessage,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { BillingPolicyDenialCode } from "./billing-reservation";
 
 /**
@@ -12,6 +15,8 @@ export function renderKernelBillingBlockedMessage(
 	code: BillingPolicyDenialCode,
 	detail: string,
 ): string {
+	const cap = monthlyCreditCapPath(code);
+	if (cap) return `${runtimeInferenceDenialMessage(code)} ${cap}`;
 	return `I couldn't run this turn. ${[runtimeInferenceDenialMessage(code), detail].filter(Boolean).join(" ")} An organization owner can review Billing at /admin/billing. For runtime entitlement settings, review the Team page's Runtime entitlement card.`;
 }
 

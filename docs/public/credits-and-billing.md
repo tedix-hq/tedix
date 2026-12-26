@@ -261,7 +261,10 @@ credit pack.
 
 ## Caps for each tedi and member
 
-Open **Billing → Limits**. Under **Monthly credit caps**, choose **Tedis** or
+If a reply stops at a cap, choose **Open monthly credit caps**. If you cannot
+manage billing, ask an organization owner or admin to raise the cap.
+
+In **Billing → Limits → Monthly credit caps**, choose **Tedis** or
 **Members**, then search by name. **Credits used** shows how many credits each
 tedi or member has used this month. To set a cap:
 

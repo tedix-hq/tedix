@@ -1,5 +1,6 @@
 /** Credit admission for stored code tools and metered gateway Worker loads. */
 
+import { runtimeInferenceDenialReason } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/billing-settlement-mode";
 import { CODE_RUN_CREDITS } from "@tedix/api-contract/utils/credit-pricing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -49,10 +50,12 @@ const REFUSAL_MESSAGES: Record<string, string> = {
 		"Tool runs are paused: the organization's billing period needs to be renewed.",
 	monthly_credit_limit_reached:
 		"This month's Tedix credits are used up. These still run, each as one direct call such as `async () => billing.get_billing_overview({})` (tedix.* on Connect): billing.get_billing_overview, billing.list_usage_resets, billing.use_usage_reset, billing.create_top_up_checkout to buy a top-up, billing.set_pay_as_you_go to turn on pay-as-you-go, discover.search, discover.describe and codemode.__runtime.",
-	tedi_monthly_credit_cap_reached:
-		"This tedi reached the monthly credit cap an admin set for it.",
-	member_monthly_credit_cap_reached:
-		"You reached the monthly credit cap an admin set for you.",
+	tedi_monthly_credit_cap_reached: runtimeInferenceDenialReason(
+		"tedi_monthly_credit_cap_reached",
+	),
+	member_monthly_credit_cap_reached: runtimeInferenceDenialReason(
+		"member_monthly_credit_cap_reached",
+	),
 	work_budget_exhausted:
 		"This Work's credit budget is used up. An owner can raise the budget on the Work Item, its project, case or objective.",
 };

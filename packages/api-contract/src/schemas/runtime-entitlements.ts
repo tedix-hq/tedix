@@ -113,9 +113,9 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	monthly_credit_limit_reached:
 		"This month's Tedix credits are used up. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a top-up or turn on pay-as-you-go.",
 	tedi_monthly_credit_cap_reached:
-		"This tedi reached its monthly credit cap. An organization owner or admin can raise it in Billing > Usage > Usage by tedi and member.",
+		"This tedi reached its monthly credit cap. Ask an organization owner or admin to raise it in Billing > Limits > Monthly credit caps.",
 	member_monthly_credit_cap_reached:
-		"You reached your monthly credit cap. An organization owner or admin can raise it or grant extra credits in Billing > Usage > Usage by tedi and member.",
+		"You reached your monthly credit cap. Ask an organization owner or admin to raise it or grant extra credits in Billing > Limits > Monthly credit caps.",
 	pricing_unavailable: "Model pricing is not available yet.",
 	model_tier_not_allowed: "This model tier is not allowed by the current plan.",
 	work_budget_exhausted:
@@ -137,6 +137,15 @@ export function runtimeInferenceDenialReason(
 	return RUNTIME_INFERENCE_DENIAL_REASONS[code];
 }
 
+/** Open the matching group after the Limits tab and its lazy controls load. */
+export function monthlyCreditCapPath(code: RuntimeEntitlementDenialCode) {
+	if (code === "tedi_monthly_credit_cap_reached")
+		return "/admin/billing?tab=limits#monthly-credit-caps-tedis";
+	if (code === "member_monthly_credit_cap_reached")
+		return "/admin/billing?tab=limits#monthly-credit-caps-members";
+	return null;
+}
+
 /** Shared by turn notices and the billing console; the code identifies the exact gate. */
 export function runtimeInferenceDenialMessage(
 	code: RuntimeEntitlementDenialCode,
@@ -148,9 +157,7 @@ export function runtimeInferenceDenialMessage(
  * The refusal in a message `runtimeInferenceDenialMessage` started: which gate
  * refused, and the words without its code. Null for any other text.
  */
-export function readRuntimeInferenceDenial(
-	message: string,
-): {
+export function readRuntimeInferenceDenial(message: string): {
 	code: RuntimeEntitlementDenialCode;
 	reason: string;
 	detail: string;

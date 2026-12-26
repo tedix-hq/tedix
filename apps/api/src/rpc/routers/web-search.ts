@@ -12,7 +12,10 @@ import {
 } from "@tedix/db/queries/billing-service-credits/reservations";
 import { settleBillingServiceCreditUsage } from "@tedix/db/queries/billing-service-credits/settlement";
 import type { BillingServiceCreditDenialCode } from "@tedix/db/queries/billing-service-credits/snapshot";
-import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	creditRenewalSentence,
+	runtimeInferenceDenialReason,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -55,9 +58,8 @@ export function webSearchCreditMessage(
 		case "monthly_credit_limit_reached":
 			return `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`;
 		case "tedi_monthly_credit_cap_reached":
-			return `This tedi reached the monthly credit cap an admin set for it. ${renews} An organization owner or admin can raise the cap in Billing > Usage > Usage by tedi and member.`;
 		case "member_monthly_credit_cap_reached":
-			return `The monthly credit cap an admin set was reached. ${renews} An organization owner or admin can raise the cap or grant extra credits in Billing > Usage > Usage by tedi and member.`;
+			return `${runtimeInferenceDenialReason(code)} ${renews}`;
 		case "service_disabled":
 			return "Web search is turned off for this organization.";
 		case "service_monthly_credit_limit":

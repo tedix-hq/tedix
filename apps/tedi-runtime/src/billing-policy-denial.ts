@@ -1,6 +1,7 @@
 import {
 	RuntimeEntitlementDenialCodeSchema,
 	type AuthorizeRuntimeInferenceResponse,
+	monthlyCreditCapPath,
 	billingPolicyDenialDetail,
 	runtimeInferenceDenialMessage,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -86,10 +87,12 @@ export function billingPolicyDeniedWorkflowResult(
 ): BillingPolicyDeniedWorkflowResult | null {
 	const billingCode = billingPolicyDenialCode(error);
 	if (!billingCode) return null;
+	const cap = monthlyCreditCapPath(billingCode);
 	return {
-		text:
-			billingCode.startsWith("eu_") ||
-			billingCode === "residency_policy_unavailable"
+		text: cap
+			? `${runtimeInferenceDenialMessage(billingCode)} ${cap}`
+			: billingCode.startsWith("eu_") ||
+				  billingCode === "residency_policy_unavailable"
 				? errorMessage(error)
 						.replace(
 							/^.*?Inference blocked by billing policy: [a-z_]+(?: — )?/,

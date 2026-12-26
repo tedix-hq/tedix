@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { BillingCard } from "@/components/billing-card";
 import {
 	EditCap,
@@ -25,7 +25,18 @@ import { formatCount, formatCredits } from "@/lib/format";
 const GROUPS = { tedis: "Tedis", members: "Members" } as const;
 
 export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
-	const [group, setGroup] = useState<BillingSubjectGroup>("tedis");
+	const target = useRef<HTMLDivElement>(null);
+	const [group, setGroup] = useState<BillingSubjectGroup>(() =>
+		window.location.hash === "#monthly-credit-caps-members"
+			? "members"
+			: "tedis",
+	);
+	// The card loads after the browser has tried to scroll to the fragment.
+	useEffect(() => {
+		const card = target.current;
+		if (card && window.location.hash === "#" + card.id)
+			card.scrollIntoView({ block: "start" });
+	}, []);
 	const [search, setSearch] = useState("");
 	const searchTerm = search.trim().toLowerCase();
 	const rows = billingSubjectRows(credits, group)
@@ -34,82 +45,90 @@ export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
 	const maxCap = credits.includedCredits + credits.topUpCredits;
 
 	return (
-		<BillingCard
-			title="Monthly credit caps"
-			description="Set how many credits a tedi or member can use each month."
-			bodyClassName="p-0"
+		<div
+			ref={target}
+			id={`monthly-credit-caps-${group}`}
+			className="scroll-mt-6"
 		>
-			<div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center">
-				<Select
-					items={GROUPS}
-					value={group}
-					onValueChange={(value) => value && setGroup(value)}
-				>
-					<SelectTrigger
-						size="sm"
-						className="w-full sm:w-28 sm:shrink-0"
-						aria-label="Show caps for"
+			<BillingCard
+				title="Monthly credit caps"
+				description="Set how many credits a tedi or member can use each month."
+				bodyClassName="p-0"
+			>
+				<div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center">
+					<Select
+						items={GROUPS}
+						value={group}
+						onValueChange={(value) => value && setGroup(value)}
 					>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="tedis">Tedis</SelectItem>
-						<SelectItem value="members">Members</SelectItem>
-					</SelectContent>
-				</Select>
-				<Input
-					size="sm"
-					className="sm:max-w-80 sm:flex-1"
-					aria-label="Search by name"
-					placeholder="Search by name"
-					value={search}
-					onChange={(event) => setSearch(event.target.value)}
-				/>
-				{group === "members" && (
-					<EditDefaultMemberCap
-						defaultCap={credits.defaultMemberCapCredits}
-						maxCap={maxCap}
+						<SelectTrigger
+							size="sm"
+							className="w-full sm:w-28 sm:shrink-0"
+							aria-label="Show caps for"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="tedis">Tedis</SelectItem>
+							<SelectItem value="members">Members</SelectItem>
+						</SelectContent>
+					</Select>
+					<Input
+						size="sm"
+						className="sm:max-w-80 sm:flex-1"
+						aria-label="Search by name"
+						placeholder="Search by name"
+						value={search}
+						onChange={(event) => setSearch(event.target.value)}
 					/>
-				)}
-			</div>
-			<BillingTable
-				key={JSON.stringify([group, searchTerm])}
-				data={rows}
-				rowKey="id"
-				emptyTitle="No accounts match your search."
-				columns={[
-					{ header: "Name", accessor: "name" },
-					{
-						header: "Credits used",
-						accessor: (row) => formatCredits(row.usedCredits),
-						align: "right",
-					},
-					{
-						header: "Monthly cap",
-						accessor: (row) => {
-							if (row.monthlyCapCredits === null) return "No cap";
-							const suffix = row.usesDefaultCap ? " (default)" : "";
-							const topUp =
-								(row.topUpCredits ?? 0) > 0
-									? ` +${formatCount(row.topUpCredits ?? 0)} top-up`
-									: "";
-							return `${formatCredits(row.monthlyCapCredits)}${topUp}${suffix}`;
+					{group === "members" && (
+						<EditDefaultMemberCap
+							defaultCap={credits.defaultMemberCapCredits}
+							maxCap={maxCap}
+						/>
+					)}
+				</div>
+				<BillingTable
+					key={JSON.stringify([group, searchTerm])}
+					data={rows}
+					rowKey="id"
+					emptyTitle="No accounts match your search."
+					columns={[
+						{ header: "Name", accessor: "name" },
+						{
+							header: "Credits used",
+							accessor: (row) => formatCredits(row.usedCredits),
+							align: "right",
 						},
-						align: "right",
-					},
-					{
-						header: "Actions",
-						accessor: (row) => (
-							<span className="inline-flex items-center gap-1">
-								<EditCap row={row} group={group} maxCap={maxCap} />
-								{group === "members" && <TopUpMember row={row} />}
-								{row.usedCredits > 0 && <ResetUsage row={row} group={group} />}
-							</span>
-						),
-						align: "right",
-					},
-				]}
-			/>
-		</BillingCard>
+						{
+							header: "Monthly cap",
+							accessor: (row) => {
+								if (row.monthlyCapCredits === null) return "No cap";
+								const suffix = row.usesDefaultCap ? " (default)" : "";
+								const topUp =
+									(row.topUpCredits ?? 0) > 0
+										? ` +${formatCount(row.topUpCredits ?? 0)} top-up`
+										: "";
+								return `${formatCredits(row.monthlyCapCredits)}${topUp}${suffix}`;
+							},
+							align: "right",
+						},
+						{
+							header: "Actions",
+							accessor: (row) => (
+								<span className="inline-flex items-center gap-1">
+									<EditCap row={row} group={group} maxCap={maxCap} />
+									{group === "members" && <TopUpMember row={row} />}
+									{row.usedCredits > 0 && (
+										<ResetUsage row={row} group={group} />
+									)}
+								</span>
+							),
+							align: "right",
+						},
+					]}
+				/>
+			</BillingCard>
+		</div>
 	);
 }

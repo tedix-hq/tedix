@@ -345,8 +345,9 @@ someone with that permission can:
 Otherwise the included credits renew at the start of the next billing month.
 A message that names `tedi_monthly_credit_cap_reached` or
 `member_monthly_credit_cap_reached` is a different limit: an admin set a cap
-for that tedi or member, which [Caps for each tedi and
-member](./credits-and-billing.md#caps-for-each-tedi-and-member) explains.
+for that tedi or member. Ask an organization owner or admin to change it in
+**Billing → Limits → Monthly credit caps**. See [Caps for each tedi and
+member](./credits-and-billing.md#caps-for-each-tedi-and-member).
 
 **Verify:** Under **This month** at the top of **Billing**, credits are
 available again. Then repeat the call that failed; it should no longer return
