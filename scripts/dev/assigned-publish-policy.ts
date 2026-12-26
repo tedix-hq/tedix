@@ -5,151 +5,60 @@ import { detachedGitEnv } from "../oss/git-env";
 // packages are installed. Import only Node modules and other scripts.
 const policyPath = "scripts/dev/assigned-publish-policy.json";
 /**
- * Which changes need a review before they are published. Everything else is
- * published first and checked after.
+ * Which changes need a review before they are published. The few everyday ones
+ * are published first and checked after.
  *
- * Judge an area by where a rule is enforced, not by what a screen offers: a
- * button cannot give anyone more rights than the server allows. `review` names
- * the sensitive areas and wins over `everyday`, which lists the apps and
- * packages we have today, so a new area needs a review until someone adds it.
- * A `.test.ts` file changes nothing people can do, so only an area with
- * `tests` holds it back.
+ * When in doubt, a different agent reviews the change first. `everyday` names
+ * what may skip that, with the reason, and `review` names the exceptions inside
+ * those areas and wins. Anything in neither list needs a review: all server,
+ * database and shared package code, configuration, scripts and new areas.
  *
- * A path does not always show whether server code decides who may see or change
- * something: memory-search-filter.ts and workspace-do-wiring.ts do, and look
- * ordinary. A word anywhere in the file does not show it either: a comment that
- * mentions a viewer or a slide's "stripe" decides nothing. So a file in
- * `server.source` needs a review when the change's base or result enforces a
- * rule from `server.review`:
- * - `names`: the file is named after the rule.
- * - `imports`: it loads code from a module named after the rule.
- * - `calls`: it defines or calls a function named after the rule.
- * - `code`: it refuses, compares, filters or deletes.
- * Comments, prose and type-only imports never count, and neither does passing a
- * value on: `visibility: row.visibility` is everyday, `visibility === "org"` is not.
+ * Only the path counts, never the text of a file. Add a server or database
+ * file to `everyday` only by its exact name, after reading all of it: it may
+ * write text or count rows, but decide nothing about who may see or do what.
  */
-type Area = { reason: string; paths: string[]; tests?: true };
-const enforcement = ["names", "imports", "calls", "code"] as const;
-type Rule = { reason: string } & Partial<
-	Record<(typeof enforcement)[number], string[]>
->;
-type Policy = {
-	version: 6;
-	review: Area[];
-	server: { source: string; review: Rule[] };
-	everyday: Area[];
-};
+type Area = { reason: string; paths: string[] };
+type Policy = { version: 7; review: Area[]; everyday: Area[] };
 
 /** Throws on anything but the exact form, so an unreadable list means review. */
 function parsePolicy(text: string): Policy {
 	const policy = JSON.parse(text) as Policy;
 	const exact = (value: object, keys: string[]) =>
 		Object.keys(value).every((key) => keys.includes(key));
-	const patterns = (value: unknown) =>
-		Array.isArray(value) &&
-		value.length > 0 &&
-		value.every((item) => typeof item === "string" && item !== "");
-	const reasoned = (value: unknown, keys: string[]) =>
+	const filled = (value: unknown) => typeof value === "string" && value !== "";
+	const areas = (value: unknown) =>
 		Array.isArray(value) &&
 		value.length > 0 &&
 		value.every(
-			(area: { reason?: unknown }) =>
-				exact(area, ["reason", ...keys]) &&
-				typeof area.reason === "string" &&
-				area.reason !== "",
-		);
-	const areas = (value: Area[], keys: string[]) =>
-		reasoned(value, keys) &&
-		value.every(
-			({ paths, tests }) =>
-				patterns(paths) && (tests === undefined || tests === true),
+			(area: Area) =>
+				exact(area, ["reason", "paths"]) &&
+				filled(area.reason) &&
+				Array.isArray(area.paths) &&
+				area.paths.length > 0 &&
+				area.paths.every(filled),
 		);
 	if (
-		policy.version !== 6 ||
-		!exact(policy, ["version", "review", "server", "everyday"]) ||
-		!areas(policy.review, ["tests", "paths"]) ||
-		!exact(policy.server, ["source", "review"]) ||
-		typeof policy.server.source !== "string" ||
-		policy.server.source === "" ||
-		!reasoned(policy.server.review, [...enforcement]) ||
-		!policy.server.review.every(
-			({ reason: _, ...rule }) =>
-				Object.keys(rule).length > 0 && Object.values(rule).every(patterns),
-		) ||
-		!areas(policy.everyday, ["paths"])
+		policy.version !== 7 ||
+		!exact(policy, ["version", "review", "everyday"]) ||
+		!areas(policy.review) ||
+		!areas(policy.everyday)
 	)
-		throw new Error("The rule list has an unknown form");
+		throw new Error("The list has an unknown form");
 	return policy;
 }
 
-/**
- * The part of a source file that can enforce something: without comments,
- * type-only imports and prose. Queries and templates with code in them stay.
- */
-function enforcingCode(text: string) {
-	return text
-		.replace(
-			/(?<=[(,=:[!&|?{;+]\s*|\breturn )\/(?![/*])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[^])*`|\/\*[^]*?\*\/|\/\/.*/g,
-			(token) => {
-				if (/^\/[/*]/.test(token)) return " ";
-				if (
-					/\b(DELETE|INSERT|JOIN|MATCH|SELECT|SET|UPDATE|WHERE)\b/.test(token)
-				)
-					return token;
-				if (token.startsWith("`"))
-					return token.replace(/(^`|\})[^{}]*?(\$\{|`$)/g, "$1$2");
-				return /^["'].*\s/.test(token) ? '""' : token;
-			},
-		)
-		.replace(/\b(import|export) type\b[^;"']*?\bfrom\s*["'][^"']*["']/g, " ")
-		.replace(/(?<!await )\bimport\("[^"]*"\)\.[A-Z]/g, " ");
-}
-
-/**
- * Why a changed file needs a review, or undefined for an everyday one. `texts`
- * reads the file before and after the change.
- */
+/** Why a changed path needs a review, or undefined for an everyday one. */
 function pathJudge(policy: Policy) {
-	const review = policy.review.map((area) => ({
-		...area,
-		patterns: area.paths.map((pattern) => new RegExp(pattern, "i")),
+	const review = policy.review.map(({ reason, paths }) => ({
+		reason,
+		pattern: new RegExp(paths.join("|"), "i"),
 	}));
-	const everyday = policy.everyday.flatMap((area) =>
-		area.paths.map((pattern) => new RegExp(pattern)),
+	const everyday = new RegExp(
+		policy.everyday.flatMap(({ paths }) => paths).join("|"),
 	);
-	const serverSource = new RegExp(policy.server.source);
-	const serverRules = policy.server.review.map((rule) => ({
-		reason: rule.reason,
-		names: rule.names && new RegExp(rule.names.join("|"), "i"),
-		code: new RegExp(
-			[
-				...(rule.imports ?? []).map(
-					(name) => `(from |import\\()"([^"]*[/-])?(${name})[^"/]*"`,
-				),
-				...(rule.calls ?? []).map(
-					(name) => `\\b\\w*(${name})\\w*(<[^<>()]*>)?\\(`,
-				),
-				...(rule.code ?? []),
-			].join("|") || "(?!)",
-		),
-	}));
-	return (path: string, texts: () => string[]) => {
-		const isTest = /\.test\.tsx?$/.test(path);
-		const area = review.find(
-			({ tests, patterns }) =>
-				(tests || !isTest) && patterns.some((pattern) => pattern.test(path)),
-		);
-		if (area) return area.reason;
-		if (!everyday.some((pattern) => pattern.test(path)))
-			return "Not in an everyday area";
-		if (isTest || !serverSource.test(path)) return undefined;
-		const name = path.replace(/^[^/]+\/[^/]+\/src\//, "");
-		const versions = texts().map(enforcingCode);
-		return serverRules.find(
-			({ names, code }) =>
-				names?.test(name) || versions.some((text) => code.test(text)),
-		)?.reason;
-	};
+	return (path: string) =>
+		review.find(({ pattern }) => pattern.test(path))?.reason ??
+		(everyday.test(path) ? undefined : "Not in an everyday area");
 }
 
 /** Read objects from the runner's source repository, never the candidate's files or index. */
@@ -224,17 +133,14 @@ export function assignedPublishReviewReason(input: {
 				return "Unreadable changed paths";
 			for (let i = 0; i < changes.length; i += 2) {
 				const path = changes[i + 1]!;
-				const entry =
-					/^:(?:100644|000000) (?:100644|000000) ([a-f0-9]+) ([a-f0-9]+) [AMD]$/.exec(
+				if (
+					!/^:(100644|000000) (100644|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/.test(
 						changes[i]!,
-					);
-				if (!entry)
+					)
+				)
 					return "A changed entry is not an ordinary non-executable file";
 				if (path === policyPath) return "Publication policy changed";
-				const versions = entry.slice(1).filter((id) => !/^0+$/.test(id));
-				const reason = reviewReason(path, () =>
-					versions.map((id) => git(["cat-file", "blob", id])),
-				);
+				const reason = reviewReason(path);
 				if (reason) return `${reason}: ${JSON.stringify(path)}`;
 			}
 			parent = sha;

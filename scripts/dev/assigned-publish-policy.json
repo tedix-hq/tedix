@@ -1,226 +1,100 @@
 {
-	"version": 6,
+	"version": 7,
 	"review": [
 		{
-			"reason": "The runner, its sandbox and its checks",
-			"tests": true,
+			"reason": "Sign-in, session and the server behind Tedix OS",
 			"paths": [
-				"^packages/cli/src/(?!((activity|banner|composer|flow|format|ink|learn|live-panel|markdown|org-usage|terminal|theme|tui|usage|work-(board|date|epics|format|list|metrics|outcomes|portfolio|query|render|usage))[a-z-]*|work\\.test)\\.)",
-				"^apps/desktop/src/.*runner",
-				"^apps/(skill-runtime|tedi|tedi-workstation-[a-z-]+)/src/",
-				"^packages/(agent-runtime|container-runtime|tedi-codemode-core)/src/"
+				"^apps/os/src/[^/]+\\.tsx?$",
+				"^apps/os/src/(account|auth|capnweb|collab|webmcp|widgets)/",
+				"^apps/os/src/routes/(__root|_auth|_cli-session|_session\\.|_session/(_chrome-free|_tenant\\.|account)|oauth|-oauth)",
+				"^apps/os/src/shared/(agent-team-member|app-files-cache|consent-|descope-|google-consent-|identity-journey|os-tenant|session-)",
+				"^apps/os/src/lib/(api\\.|capability-lifecycle|connections-|descope-|error-reporting/|live-meta|os-identity-|os-layout-routing|step-up-|use-os-identity|work-refresh|workspace-chat-path|workspace-verification)",
+				"^apps/os/src/components/(browser-(console-)?sign-in|descope/|os-account-menu|profile-page|session-boundary)"
 			]
 		},
 		{
-			"reason": "Database migrations",
-			"tests": true,
-			"paths": ["migrat", "^packages/db/(?!src/|README)"]
-		},
-		{
-			"reason": "Agent instructions",
-			"tests": true,
+			"reason": "Sharing links and who has access",
 			"paths": [
-				"(^|/)(AGENTS|AGENT-REVIEW|CLAUDE|SKILL)\\.md$",
-				"^docs/public/agent-guide\\.md$"
-			]
-		},
-		{
-			"reason": "Sign-in, sharing and the server behind Tedix OS",
-			"paths": [
-				"^(apps/session-broker|packages/(agent-governance|auth|ssrf-guard|tenant-directory))/src/",
-				"^apps/os/src/(account|auth|capnweb|collab)/",
-				"^apps/os/src/(oauth|os-worker|share-preview|worker)[a-z-]*\\.ts$",
-				"^apps/os/src/(lib|shared)/(consent-|descope|error-reporting/|os-tenant|session-|share-|step-up|workspace-chat-path)"
-			]
-		},
-		{
-			"reason": "Where requests enter the server and learn who sent them",
-			"paths": [
-				"^apps/api/src/((http|middleware|webhooks)/|(rpc/)?[^/]+$)",
-				"^apps/artifact-gateway/src/",
-				"^apps/mcp/src/[^/]+$",
-				"^apps/tedi-runtime/src/(index|(runtime-)?request-[a-z-]+)\\.ts$",
-				"^apps/workspace-do/src/(index|[a-z-]*rpc[a-z-]*)\\.ts$"
-			]
-		},
-		{
-			"reason": "Finds and runs the change a person approved",
-			"paths": ["^apps/api/src/rpc/routers/kernel/write-"]
-		},
-		{
-			"reason": "Database schema and the move between stores",
-			"paths": [
-				"^apps/core-copy/src/",
-				"^packages/db/src/(core-store|schema|schema-pg|[a-z-]+-store)/"
-			]
-		},
-		{
-			"reason": "The desktop app where it signs in, installs, updates or reaches the computer",
-			"paths": [
-				"^apps/desktop/src/(?!((dock|help|tray|view)-menu|desktop-(help|input-bar|menu|menu-items|panel|question|quit|restart-overlay|window-state|window-zoom)|hotkey|icons|input-bar|log|onboarding-view|panel-startup|question-window|quit-guard|recent-chats|status[a-z-]*|task-notice-view|task-notifications|ui-dom|version|window-bounds)\\.)"
+				"^apps/os/src/routes/(blueprint|guest|s)\\.",
+				"^apps/os/src/lib/(app-permissions|public-links-|share|tedi-permissions|workspace-view-only)",
+				"^apps/os/src/hooks/(use-)?workspace-(access|public-link)",
+				"^apps/os/src/components/((guest|share|shared)-|personal-read-consent|workspace-(access|invite|item-access|personal-access|share))"
 			]
 		},
 		{
 			"reason": "Code that isolates apps and untrusted content",
 			"paths": [
-				"^apps/os/src/(lib/webmcp|webmcp|widgets)/",
-				"^apps/os/src/runtime-apps/.*/(manifest\\.json|server\\.js)$",
-				"^apps/os/src/(components|lib)/.*(app-runtime-(bridge|document|frame|host|protocol|sandbox|session)|browser-view|sandbox|svg|untrusted|widget-(app-)?(bridge|frame|proxy|resource))",
-				"^apps/(mcp-ui|widget)/src/(?!embed/(branding|ui/)|json-render/|styles/)",
-				"^packages/(chat-transport|webmcp-core|widget-ui)/src/.*(bridge|embedded|escape|markdown|page-tool|registry|safe-url|untrusted)"
+				"^apps/os/src/(gadgets|runtime-apps)/",
+				"^apps/os/src/.*(app-runtime|sandbox|webmcp|widget)",
+				"^apps/os/src/lib/(app-icon|page-focus|site-url|slide-linked-images|slide-svg-markup|untrusted-text|workspace-chat-web-approval|workspace-sources|zod-jitless)",
+				"^apps/os/src/components/(browser-|catalog-data-table|chat-insight-reply|chat-markdown|decision-card-choices|decision-proposal-body|document-read-node|file-output-view|mailbox-thread-messages|office-file-preview|organization-admin-portal|output-slide-element|tedi-mailbox-original|text-file-preview|work-evidence-reference|work-item-(description|sources)|workspace-app-renderer|workspace-chat-tedi-approval|workspace-file-preview)",
+				"^apps/os/browser-tests/app-runtime-"
+			]
+		},
+		{
+			"reason": "Tests of the runner and its checks, of sign-in and access, and of database changes",
+			"paths": [
+				"^apps/api/src/(http|kernel|middleware|webhooks)/",
+				"^apps/api/src/rpc/routers/(kernel|kernel-runtime|work-items)/",
+				"^apps/cms/src/(agent|container)/",
+				"^apps/cms/src/(sandbox|tenant-plugin)",
+				"^packages/db/src/(core-store|schema|schema-pg|tenant-store|test)/",
+				"^packages/db/src/queries/(external-agent-identity|work-items)/",
+				"^packages/mcp-shared/src/auth/",
+				"^(apps/(?!os/)|packages/).*/[^/]*(access|attempt|auth|coding|credential|dispatch|evidence|guest|harness|identity|isolation|kernel|lane|lease|machine|permission|platform-check|repository|runner|sandbox|share|stall-|supervision|work-item|workstation)[^/]*\\.test\\.",
+				"migrat"
+			]
+		},
+		{
+			"reason": "Agent instructions",
+			"paths": [
+				"(^|/)(AGENTS|AGENT-REVIEW|CLAUDE|SKILL)\\.md$",
+				"^docs/public/(agent-|build-operate-tune-factory|factory-agent-guide)"
 			]
 		}
 	],
-	"server": {
-		"source": "^(apps/(api|cms|cms-runtime|docs|docs-runtime|mcp|tedi-runtime|workspace-do)|packages/(api-client|api-contract|context-core|db|mcp-client-core|mcp-shared|tedi-session|voice|webmcp-core|worker-kit|workers-ai|workspace-feed))/src/(?!queries/legacy-cleanup-preflight/|(.*/)?(test|__tests__)/|.*\\.test-(fixture|helper)s?\\.ts$)",
-		"review": [
-			{
-				"reason": "Decides who may see or do something",
-				"names": [
-					"authori[sz]|authority|authz|permission|principal|membership|admission|visibility|viewer|access|eligib|entitle|(?<!llm-)\\bguards?\\b|\\bsecurity\\b",
-					"admin|owner|\\broles?\\b|audience|acting-|(agent|caller|embedded|oidc|person|principal|provider|turn|user)-identity|identity-(cache|provision)",
-					"revo(ke|cation)|\\bscopes?\\b|\\bpolic(y|ies)\\b|\\bgat(e|ing)\\b|boundary|govern|destructive|\\brisk|restriction|latch|\\bfence|\\bsso\\b|os-tenant|service-binding|broker|write-(capability|gateway)"
-				],
-				"imports": [
-					"authori[sz]|authz|permission|principal|membership|admission|visibility|viewer|access(/[\\w-]+)?\\b|allowed|eligib|entitle|(?<!llm-)\\bguards?\\b|ownership|owner-"
-				],
-				"calls": [
-					"[Aa]uthori[sz]e|[Pp]ermission|[Pp]rincipal|[Mm]embership|[Aa]dmission|[Aa]dmit|[Vv]isib(le|ility)|Viewer|Access|Allowed|Eligible|Entitled|Restrict|[Dd]eny|[Rr]evok|Permit(?!ted)|Admin|Owner|[Oo]penable|ReadableBy|WritableBy|resolveReadable|MemberKind"
-				],
-				"code": [
-					"\\b(FORBIDDEN|UNAUTHORIZED)\\b|\\\"(Forbidden|Unauthorized)\\\"|(status:|[(,?:]) ?40[13]\\b|\\bAUTHZ\\.",
-					"\\b(can|may)(Access|Act|Admin|Approve|Assign|Call|Claim|Comment|Create|Decide|Delete|Edit|Execute|Invite|Join|Manage|Move|Open|Publish|Read|Respond|Run|See|Send|Share|Start|Update|Use|View|Write)(?!\\w*\\??: boolean)",
-					"(===|!==|return|:) \\\"deny\\\"|[Rr]estricted[A-Z]|[a-z](Allowed|Entitled)\\b(?!\\??: (boolean|z\\.))|[aA]llowed(App|Callable|Domain|Host|Method|Namespace|Org|Origin|Role|Skill|Tool|User)",
-					"[a-z]Permissions?\\b|\\.permissions?\\b|\\.(authorized|denied|admin|isAdmin|\\w*[a-z]Access|\\w+Eligible|ownership)\\b|\\b(viewer|requester)\\.|(if \\(|!|&& |\\|\\| )[\\w.?]*[Pp]rincipal",
-					"\\brole\\s*(===|!==) \\\"(owner|admin|member|viewer|editor|guest)",
-					"\\b(visibility|audience|principal\\w*|owner\\w*|\\w*OwnerId|\\w*[uU]serId|\\w*[aA]llowed\\w*|\\w*Access|\\w*Authorized|isAdmin|isOwner|platformAdmin|authType|connectionScope|reviewState|\\w*[aA]dmissionId)( \\?\\? \\\"\\w+\\\"\\))?\\s*(===|!==)",
-					"([Ss]copes?|[Rr]oles?|[Aa]udience|[Aa]llowed\\w*|ROLES|SCOPES)\\??\\.(includes|has|some|every)\\(",
-					"eq\\(\\s*\\w+\\.(visibility|role)\\b|visibility\\}?\\)?,? (IN\\b|= ['\\\"$]|<>|!= )|[vV]isibility: (\\\"(org|public|shared|private|workspace)\\\"(?! \\|)|[^,\\n?]* \\? )",
-					"[Ss]copes?: ?\\[?\\s*\\\"(mcp|tedi|platform):|endpointScope|\\ballow(Desktop|Domain|Explicit|Generic|MissingOrg|Personal|RequestPattern)|\\b(actor|caller|member|sender)\\.(id|\\w+Id) (===|!==)|\\bpersonSent\\b|\\baccountActor\\b|includes\\([\\w.]*authType\\)"
-				]
-			},
-			{
-				"reason": "Keeps organizations and people apart",
-				"names": ["tenant-(scope|storage|store)|cache-headers"],
-				"calls": [
-					"TenantScope|requireOrgId|require\\w+ForOrg|assert\\w*Organization"
-				],
-				"code": [
-					"eq\\(\\s*\\w+\\.(organization|org|user|owner|ownerUser|tedi)Id\\b",
-					"\\b(organization|org|user|tedi)_id\\\"?\\s*(=|IN\\b|IS\\b)",
-					"\\.(organization|org|user|owner|ownerUser|tedi|delegatedTedi)Id (!==|===) (?!undefined|null|\\\")",
-					"[Hh]ost(name)?\\b(\\.toLowerCase\\(\\))?\\)? (===|!==)|[Hh]ostname\\.(endsWith|startsWith|includes)\\(|\\((\\w+\\.)*hostname\\)"
-				]
-			},
-			{
-				"reason": "Sign-in and secrets",
-				"names": [
-					"credential|secret|\\bauth\\b|well-known|oauth|descope|impersonat|api-key|session-auth|crypt|redact|\\begress\\b|sign-in|issuer|session-intent",
-					"(access|api|auth|bearer|channel|exchange|handoff|public|refresh|request|session|share|workload|ws)-tokens?\\b|\\btokens?-(checks?|exchange|mint|sign|verif)"
-				],
-				"imports": [
-					"credential|secret|oauth|descope|impersonat|api-keys?|encrypt|decrypt|redact|(?<!alert-)egress|session-auth|auth/[\\w-]+"
-				],
-				"calls": [
-					"[Cc]redential|[Ss]ecret(?!ary)|[Oo][Aa]uth|Descope|Aih|[Ii]mpersonat|[Aa]piKey|Bearer|(access|refresh|session|share|Access|Refresh|Session|Share|Auth)Token|verify\\w*(Session|Signature|Token)|[Dd]ecrypt|[Ee]ncrypt|[Rr]edact|Egress"
-				],
-				"code": [
-					"\\b[Aa]uthorization\\b|[sS]haredToken|constantTime|crypto\\.subtle\\.(sign|verify)|Secret\\w*Error|\\.\\w*(Secret|secret|apiKey|ApiKey|credentials?)\\b|SECRET|[A-Z]_TOKEN\\b"
-				]
-			},
-			{
-				"reason": "Sharing, delegated rights and trust",
-				"names": [
-					"\\bshar(e|ing)\\b|\\bmove\\b|transfer|(earned|host|personal|resource)-delegation|invit|guest|trust|grant"
-				],
-				"imports": [
-					"share\\b|sharing|invit|guest|trust|grant|earned-delegation"
-				],
-				"calls": [
-					"Share(d(With|To)|Link|Grant)|[Ii]nvit(e|ation)|Guest|Trust|Grants?(?![a-z])"
-				],
-				"code": [
-					"[Tt]rust\\w*\\s*(===|!==)|[dD]elegationIds?\\b|\\bgrants?\\b(?!-type)"
-				]
-			},
-			{
-				"reason": "Approvals and consent",
-				"names": ["approv|elicit|consent|staged|\\bconfirm|tool-proposal"],
-				"imports": ["approv|elicit|consent"],
-				"calls": ["[Aa]pprov(e|al)|[Ee]licit|[Cc]onsent"],
-				"code": [
-					"([Aa]pprov|[Cc]onsent)\\w*\\s*(===|!==)|(===|!==) \\\"\\w*approv\\w*\\\"|requires?Approval|[aA]uto-?Approv|\\breview(State|Pending)\\b|[Cc]onsent\\w*:? true",
-					"readOnlyHint|destructiveHint|\\b(READ_ONLY|MUTATING)\\b"
-				]
-			},
-			{
-				"reason": "Deletes stored data",
-				"names": [
-					"delet|purge|retention|deprovision|restore|cleanup|erase|teardown"
-				],
-				"calls": ["[Pp]urge(?!\\w*Cache)|Retention|[Dd]eprovision"],
-				"code": [
-					"\\b(\\w*(db|[Bb]ucket|[Kk]v|[Ss]torage|[Ss]tore)|tx|[A-Z][A-Z_]+)\\s*\\.delete\\(|DELETE FROM|deletedAt\\b(?!: z\\.)|\\b(delete|restore)[A-Z]\\w*\\(|[a-z]Delete\\("
-				]
-			},
-			{
-				"reason": "Keeps untrusted content and addresses out",
-				"names": ["untrusted|unsafe|sanitiz|ssrf|escape-html|\\bcsp\\b"],
-				"imports": ["ssrf-guard"],
-				"calls": [
-					"[Ss]anitizeHtml|PublicUrl|ExternalUrl|Private(Address|Ip|Network|Or)"
-				],
-				"code": ["[uU]nsafe[A-Z]|includeUntrusted|Content-Security-Policy"]
-			},
-			{
-				"reason": "Payments and billing",
-				"names": [
-					"billing|credits?\\b|(?<!format-)spend|payment|stripe|invoice|wallet|pricing"
-				],
-				"imports": [
-					"billing(/[\\w-]+)?|credit|spend|payment|stripe|invoice|wallet"
-				],
-				"calls": [
-					"[Bb]illing|Credits?(?![a-z])|[Ss]pend(?![a-z])|[Pp]ayment|Stripe|[Ii]nvoice|[Ww]allet"
-				],
-				"code": ["\\b(stripe|billing|wallet)\\."]
-			},
-			{
-				"reason": "Server side of the runner",
-				"names": [
-					"runner|dispatcher|(?<!cache-)\\blanes?\\b|(attempt|delegated-work|runtime|workstation)-leases?\\b|sandbox|attempt|executor|readiness"
-				],
-				"imports": [
-					"runner|dispatcher|sandbox|lane-(?!budget)|(attempt|runtime|workstation)-leases?\\b"
-				],
-				"calls": [
-					"RunnerLane|(Attempt|Lane|Machine|Runner|Work|Workstation)Lease|Sandbox|Dispatcher"
-				],
-				"code": [
-					"[a-z]Leases\\b|\\b(\\w*[a-z])?[lL]ease(Id|Status|Epoch)\\s*(===|!==)|eq\\(\\s*\\w+\\.\\w*(lease|runner|attempt)"
-				]
-			}
-		]
-	},
 	"everyday": [
 		{
-			"reason": "Ordinary source and tests of the apps and packages we have today",
+			"reason": "Tedix OS screens: the server decides what each person may see or do",
+			"paths": ["^apps/os/src/.*\\.(css|ts|tsx)$"]
+		},
+		{
+			"reason": "Public website themes: page markup and styles only",
 			"paths": [
-				"^(apps/(api|artifact-gateway|cms|cms-runtime|core-copy|desktop|docs|docs-runtime|mcp|mcp-ui|os|session-broker|skill-runtime|tedi|tedi-runtime|widget|workspace-do)|packages/(agent-governance|agent-runtime|api-client|api-contract|auth|chat-transport|cli|container-runtime|context-core|db|design-tokens|mcp-client-core|mcp-shared|ssrf-guard|tedi-codemode-core|tedi-session|tenant-directory|voice|webmcp-core|widget-i18n|widget-ui|worker-kit|workers-ai|workspace-feed))/(src|test)/.*\\.(astro|css|js|json|mjs|ts|tsx)$",
-				"^apps/desktop/ui\\.css$"
+				"^apps/cms/templates/[a-z]+/src/(components|layouts|pages|styles)/.*\\.(astro|css)$",
+				"^apps/docs/template/.*\\.(astro|css)$"
 			]
 		},
 		{
-			"reason": "Guides and release notes",
+			"reason": "Tests: they never run in the product",
 			"paths": [
-				"^(docs/.*|(apps|packages)/[a-z0-9-]+/README|\\.changeset/[a-z0-9-]+)\\.md$"
+				"^apps/(api|cms|cms-runtime|docs|docs-runtime|mcp|workspace-do)/(src|test)/.*\\.test\\.tsx?$",
+				"^packages/(api-client|api-contract|context-core|db|mcp-client-core|mcp-shared|tedi-session|voice|worker-kit|workers-ai|workspace-feed)/(src|test)/.*\\.test\\.tsx?$",
+				"^apps/os/browser-tests/.*\\.spec\\.ts$"
 			]
 		},
 		{
-			"reason": "Local demo, sample data and log search",
+			"reason": "Public guides",
+			"paths": ["^docs/public/.*\\.md$"]
+		},
+		{
+			"reason": "Developer tools: sample data for the local demo and the memory search benchmark",
 			"paths": [
-				"^scripts/((dev-local|local-[a-z-]+|run-local)\\.ts|dev/logs[a-z-]*(\\.test)?\\.ts)$",
-				"^apps/os/(browser-tests|dev)/.*\\.(json|ts|tsx)$"
+				"^apps/os/dev/demo-pack/[a-z-]+\\.json$",
+				"^scripts/local-demo-(pack-ids|pack-seed|pack-workspace-files|seed)\\.ts$",
+				"^scripts/eval/(hybrid-recall|memory-bench)/.*\\.(json|md|mjs|ts)$"
+			]
+		},
+		{
+			"reason": "Server: writes the text, tables, charts and slide positions of Word, Excel and PowerPoint files",
+			"paths": [
+				"^apps/api/src/lib/ooxml/(docx|docx-blocks|docx-package-types|docx-styles|presentation-image|presentation-parts|xlsx|xlsx-charts|xlsx-namespaces|xlsx-styles)\\.ts$"
+			]
+		},
+		{
+			"reason": "Database: counts old rows for an internal report and returns only the counts",
+			"paths": [
+				"^packages/db/src/queries/legacy-cleanup-preflight/(cms-docs|column-fix|memory|organization-store|settings-policy|types)\\.ts$"
 			]
 		}
 	]

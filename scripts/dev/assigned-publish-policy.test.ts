@@ -41,37 +41,21 @@ test("judges each commit with the bare origin's policy, including changes remove
 		);
 		return candidate("rev-parse", "HEAD");
 	};
-	const write = (path: string, text: string) => {
+	const write = (path: string, text = "export {};") => {
 		mkdirSync(join(repo, path, ".."), { recursive: true });
 		writeFileSync(join(repo, path), `${text}\n`);
 	};
-	const memoryFilter = "apps/api/src/services/memory-search-filter.ts";
-	write(memoryFilter, 'if (fact.visibility === "org") return true;');
 	const base = commit("Base");
 	candidate("push", "-q", "origin", "main");
-	// The server decides who may do these things, so the screens are everyday.
-	for (const [path, text] of [
-		["docs/public/billing.md", "Charges."],
-		[
-			"apps/os/src/components/work-approval-dialog.tsx",
-			"void osApi.approvals.respond({ id });",
-		],
-		[
-			"apps/os/src/components/workspace-share-dialog.tsx",
-			"void osApi.workItems.delete({ id });",
-		],
-		// Naming a sensitive thing, or passing it on, decides nothing.
-		[
-			"apps/api/src/lib/ooxml/presentation-image.ts",
-			"// The viewer crops it.\nconst id = `${element.id}-stripe`;",
-		],
-		[
-			"apps/api/src/services/feed-row.ts",
-			'import type { Grant } from "./machine-grants";\nconst row = { visibility: app.visibility, note: "Needs approval (403)" };',
-		],
-		["packages/auth/src/session.test.ts", "export {};"],
-	] as const)
-		write(path, text);
+	for (const path of [
+		"docs/public/billing.md",
+		"apps/os/src/components/work-approval-dialog.tsx",
+		"apps/cms/templates/blog/src/components/Footer.astro",
+		"apps/api/src/services/memory-search-filter.test.ts",
+		// Listed by name after a full read.
+		"apps/api/src/lib/ooxml/presentation-image.ts",
+	])
+		write(path);
 	const ordinary = commit("Change everyday areas");
 	const reason = (head: string, risk = "low") =>
 		assignedPublishReviewReason({
@@ -84,42 +68,29 @@ test("judges each commit with the bare origin's policy, including changes remove
 		});
 	expect(reason(ordinary)).toBeUndefined();
 	expect(reason(ordinary, "critical")).toContain("risk");
-	for (const [path, text = "export {};"] of [
-		["packages/auth/src/session.ts"],
-		["apps/api/src/rpc/context.ts"],
-		["apps/api/src/services/organization-approvals.ts"],
-		["packages/db/src/queries/billing/account.ts"],
-		["apps/os/src/widgets/frame.ts"],
-		["packages/cli/src/agent-traits.ts"],
-		["packages/cli/src/agent-traits.test.ts"],
-		["packages/new-area/src/rows.ts"],
-		// Their names look ordinary, but their code decides or carries it out.
-		[
-			"apps/workspace-do/src/workspace-do-wiring.ts",
-			"const access = workspaceSessionAccess(session);",
-		],
-		[
-			"packages/db/src/queries/app-reads.ts",
-			"where(eq(apps.organizationId, organizationId));",
-		],
-		[
-			"apps/api/src/services/feed-loader.ts",
-			'import { readableFeeds } from "./feed-visibility";',
-		],
-		[
-			"apps/api/src/services/feed-notice.ts",
-			"const note = `See ${canRead(viewer) ? `all` : `none`}`; // for the viewer",
-		],
-		["apps/api/src/services/feed-sweep.ts", "await db.delete(feeds);"],
-		// The base version had the rule that this change removes.
-		[memoryFilter],
-	] as const) {
-		write(path, text);
+	for (const path of [
+		// Ordinary server, database and shared code, also beside a listed file.
+		"apps/api/src/services/memory-search-filter.ts",
+		"apps/api/src/lib/ooxml/docx-images.ts",
+		"packages/db/src/queries/app-reads.ts",
+		"packages/api-contract/src/utils/deck-ask.ts",
+		"packages/new-area/src/rows.ts",
+		"scripts/local-reset.ts",
+		// Screens and tests that protect something themselves.
+		"apps/os/src/worker.ts",
+		"apps/os/src/lib/step-up-auth.ts",
+		"apps/os/src/components/workspace-share-dialog.tsx",
+		"apps/os/src/components/app-runtime-sandbox.tsx",
+		"packages/cli/src/agent-traits.test.ts",
+		"apps/api/src/services/workspace-runner-turn.test.ts",
+		"docs/public/agent-guide.md",
+	]) {
+		write(path);
 		expect(reason(commit(`Change ${path}`))).toContain(path);
 		candidate("switch", "-q", "--detach", ordinary);
 	}
 	const context = "apps/api/src/rpc/context.ts";
-	write(context, "export {};");
+	write(context);
 	const sensitive = commit("Edit who may call");
 	candidate("rm", "-q", context);
 	expect(reason(commit("Undo it"))).toContain(context);
