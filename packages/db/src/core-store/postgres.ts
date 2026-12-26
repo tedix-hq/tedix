@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { getPostgresRelations } from "../schema-pg/relations";
+import type { getPostgresRelations } from "../schema-pg/relations";
 import { d1InvocationLabel } from "../d1-ledger";
 import {
 	isOwnStatementTimeout,
@@ -37,6 +37,8 @@ export function createPostgresStore(
 	connectionString: string,
 	firstQueryTimingStart?: number,
 	connectTimeoutMs = CONNECT_TIMEOUT_MS,
+	/** Needed by `db.query.*`; a client without it has only the query builders. */
+	relations?: ReturnType<typeof getPostgresRelations>,
 ) {
 	// Per request: Hyperdrive owns pooling. Queries and atomic batches use
 	// node-postgres, Cloudflare's recommended Hyperdrive driver, which sends a
@@ -174,7 +176,7 @@ export function createPostgresStore(
 	client.onHedge = () => {
 		stats.connectHedges = (stats.connectHedges ?? 0) + 1;
 	};
-	const native = drizzle({ client, relations: getPostgresRelations() });
+	const native = drizzle({ client, relations });
 	const run: RunAtomicBatch = async (statements) => {
 		const signal = currentQuerySignal();
 		signal?.throwIfAborted();

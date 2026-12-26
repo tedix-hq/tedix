@@ -77,7 +77,7 @@ export function registerSkillMediaRoutes(
 
 		const { getRunArtifact } = await import("@tedix/db/queries/artifact-reads");
 		const [{ configureApiLogArchive }, { coreDb }] = await Promise.all([
-			import("../services/r2-log-archive"),
+			import("../services/api-log-archive"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		const db = coreDb(c.env);
@@ -145,7 +145,7 @@ export function registerSkillMediaRoutes(
 
 		// --- Resolve org from the Descope tenant claim, then check run ownership ---
 		const [{ configureApiLogArchive }, { coreDb }] = await Promise.all([
-			import("../services/r2-log-archive"),
+			import("../services/api-log-archive"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		const db = coreDb(c.env);

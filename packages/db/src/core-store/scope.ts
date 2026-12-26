@@ -77,6 +77,8 @@ export async function withCoreStore<T>(
 	firstQueryTimingStart?: number,
 	/** Per-acquisition bound for a request with a shorter upstream deadline. */
 	connectTimeoutMs?: number,
+	/** False opens a client without `db.query.*`; see `createCoreStore`. */
+	relational = true,
 ): Promise<T> {
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
@@ -85,6 +87,7 @@ export async function withCoreStore<T>(
 		env,
 		firstQueryTimingStart,
 		connectTimeoutMs,
+		relational,
 	);
 	// Audit and telemetry history stays in the LOGS_DB partitions.
 	configureLogStore(store.db, env, [], postgresClientView(store.db));

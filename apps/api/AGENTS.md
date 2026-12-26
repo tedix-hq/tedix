@@ -72,18 +72,24 @@ connection.
 
 A new isolate also has to parse the Worker. `deploy:production` therefore builds
 separate modules (`scripts/build-worker.ts`), and the `new_module_registry` flag
-lets the runtime parse a module only when something imports it. A first grant
-check loads 4 MB instead of 19 MB. A module that a gateway check imports
-dynamically belongs in `REQUEST_ENTRIES` there: the first file outside that group
-loads about 100 others, 10 MB in all. Local development and tests bundle
-`src/index.ts` as one script. To check a change to the build, run
-`bun scripts/build-worker.ts`, then `bunx wrangler deploy --config
-dist/wrangler.json --env production --dry-run`, which lists every module.
+lets the runtime parse a module only when something imports it. What a grant
+check loads is its own group, `COLD_ENTRIES.grant`, and what other first requests
+load is `COLD_ENTRIES.request`. A module that either imports dynamically belongs
+in its list: the first file outside them loads about 100 others, 10 MB in all.
+The Agent-based object classes load through `createRequire`, so `start` does not
+carry their SDKs. Local development and tests bundle `src/index.ts` as one
+script. To check a change to the build, run `bun scripts/build-worker.ts`, then
+`bunx wrangler deploy --config dist/wrangler.json --env production --dry-run`,
+which lists every module.
 
-This made the usual cold start faster, not the worst one. On 26 Dec 2026 a few
-new isolates still took 3 to 4.5 s to answer a grant check, with 1.8 to 3.6 s of
-CPU, and the gateway refuses after four seconds. Loading 14 MB or 4 MB made
-little difference to those, so do not expect a smaller import graph to fix them.
+The gateway refuses a grant check after four seconds, and on 26 Dec 2026 a few
+new isolates spent 1.8 to 3.6 s of CPU on their first one. In a local workerd
+three things made up most of that CPU: parsing the agent SDKs in `start`,
+building every core table and its relations, and registering the modules nobody
+loads. The first two are gone from a grant check: its queries import from
+`schema-pg/access.ts` instead of `core.ts`, and its client has no `db.query.*`.
+That took a first check from 170 to 120 ms of CPU locally. Compare refusals in
+the production logs before relying on that figure.
 
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized

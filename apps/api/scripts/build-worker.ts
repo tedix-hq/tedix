@@ -4,13 +4,14 @@
  * A new isolate parses every module it loads. As one 19 MB script, that took
  * most of a cold start, so the gateway's grant checks ran past their four
  * seconds after an API deploy. With `new_module_registry` the runtime parses a
- * module only when something imports it, so three groups keep the cold path small:
+ * module only when something imports it, so four groups keep the cold path small:
  *
  * - `start`: what the entrypoint evaluates when an isolate starts.
- * - `request`: what a first request loads before its own router.
+ * - `grant`: what the gateway's grant check loads, and nothing else.
+ * - `request`: what other first requests load before their own router.
  * - `app`: everything else, merged so the upload stays at a few hundred files.
  *
- * The first two are closed over their static imports, so neither can pull in
+ * The first three are closed over their static imports, so none can pull in
  * `app`. Only `deploy:production` uses this build; local development, tests
  * and generated types keep `src/index.ts`.
  *
@@ -31,24 +32,42 @@ export const WORKER_BUILD_DIR = join(appRoot, "dist/worker");
 const DEPLOY_CONFIG = join(appRoot, "dist/wrangler.json");
 
 /**
- * Dynamic imports that every request, or a gateway check, makes first. One
- * missing entry costs far more than its own size: `app` files import each
- * other, so the first of them loads about 100 files and 10 MB.
+ * Dynamic imports a cold request makes before its own router. One missing entry
+ * costs far more than its own size: `app` files import each other, so the first
+ * of them loads about 100 files and 10 MB. The build fails if a file listed
+ * here statically imports one.
  */
-const REQUEST_ENTRIES = new Set([
-	"apps/api/src/worker-app.ts",
-	"apps/api/src/http/mcp-grant-app.ts",
-	"apps/api/src/http/mcp-session-auth-app.ts",
-	"apps/api/src/http/mcp-app-discovery-app.ts",
-	"apps/api/src/lib/provider-facts-cache.ts",
-	"apps/api/src/rpc/routers/descope-aih-env.ts",
-	"apps/api/src/services/agent-review-access.ts",
-	"apps/api/src/services/descope-mcp-server-reconcile.ts",
-	"packages/db/src/d1-ledger.ts",
-	"packages/db/src/core-store/postgres.ts",
-	"packages/db/src/core-store/scope.ts",
-	"packages/db/src/queries/auth-context-cache.ts",
-	"packages/db/src/queries/migration-inspection.ts",
+const COLD_ENTRIES = {
+	/** All that a grant check, the gateway's tightest deadline, loads. */
+	grant: [
+		"apps/api/src/http/mcp-grant-app.ts",
+		"packages/db/src/d1-ledger.ts",
+		"packages/db/src/core-store/postgres.ts",
+		"packages/db/src/core-store/scope.ts",
+		"packages/db/src/queries/migration-inspection.ts",
+	],
+	/** What other first requests load as well. */
+	request: [
+		"apps/api/src/worker-app.ts",
+		"apps/api/src/http/mcp-session-auth-app.ts",
+		"apps/api/src/http/mcp-app-discovery-app.ts",
+		"apps/api/src/lib/provider-facts-cache.ts",
+		"apps/api/src/rpc/routers/descope-aih-env.ts",
+		"apps/api/src/services/agent-review-access.ts",
+		"apps/api/src/services/descope-mcp-server-reconcile.ts",
+		"packages/db/src/queries/auth-context-cache.ts",
+		"packages/db/src/schema-pg/relations.ts",
+	],
+};
+/**
+ * `@orpc/openapi` re-exports its document generator beside the metadata reader
+ * that every procedure uses. Only the OpenAPI route needs the generator.
+ */
+const OPENAPI_GENERATOR = /\/@orpc\/openapi\/dist\/openapi-generator/;
+const COLD_CHUNKS = new Set([
+	"start",
+	"rolldown-runtime",
+	...Object.keys(COLD_ENTRIES),
 ]);
 /** Smaller shared pieces of `app` join a neighbour. */
 const MERGE_BELOW_BYTES = 100_000;
@@ -77,26 +96,62 @@ const runtimeModules: Plugin = {
 	},
 };
 
+/**
+ * A deferred object class must load inside a constructor, so its source uses a
+ * synchronous `require()`. Bundled as is, that puts the class and its SDKs into
+ * `start`, and every isolate parses them. Here each becomes a module of its own
+ * that the runtime loads through the same synchronous call.
+ */
+const DEFERRED_OBJECTS = join(appRoot, "src/kernel/deferred-objects.ts");
+const DEFERRED_REQUIRE = /\brequire\((".\/[^"]+")\)/g;
+const DEFERRED_IMPORT = /\bdeferredModule\(import\((["'`])(\.[^"'`]+)\1\)\)/g;
+
+const deferredObjectModules: Plugin = {
+	name: "deferred-object-modules",
+	transform(code, id) {
+		if (id !== DEFERRED_OBJECTS) return;
+		// A dynamic import is what gives a module its own chunk.
+		return code.replace(DEFERRED_REQUIRE, "deferredModule(import($1))");
+	},
+	generateBundle(_options, bundle) {
+		let found = 0;
+		for (const file of Object.values(bundle)) {
+			if (file.type !== "chunk") continue;
+			const code = file.code.replace(DEFERRED_IMPORT, (_call, _quote, path) => {
+				found += 1;
+				return `createDeferredRequire(import.meta.url)(${JSON.stringify(path)})`;
+			});
+			if (code !== file.code)
+				file.code = `import { createRequire as createDeferredRequire } from "node:module";\n${code}`;
+		}
+		if (found !== 3) this.error(`Expected 3 deferred objects, found ${found}`);
+	},
+};
+
 export async function buildWorker(
 	entry = join(appRoot, "src/index.ts"),
 	outdir = WORKER_BUILD_DIR,
 ) {
-	const requestEntries: string[] = [];
-	let requestModules: Set<string> | undefined;
-	const isRequestModule = (
+	const coldModules = new Map<string, Set<string>>();
+	const coldGroup = (
 		id: string,
 		getImports: (id: string) => readonly string[],
 	) => {
-		if (!requestModules) {
-			requestModules = new Set();
-			const pending = [...requestEntries];
-			for (let next = pending.pop(); next; next = pending.pop()) {
-				if (requestModules.has(next)) continue;
-				requestModules.add(next);
-				pending.push(...getImports(next));
+		for (const [name, entries] of Object.entries(COLD_ENTRIES)) {
+			let modules = coldModules.get(name);
+			if (!modules) {
+				modules = new Set();
+				const pending = entries.map((entry) => join(repoRoot, entry));
+				for (let next = pending.pop(); next; next = pending.pop()) {
+					if (modules.has(next) || OPENAPI_GENERATOR.test(next)) continue;
+					modules.add(next);
+					pending.push(...getImports(next));
+				}
+				coldModules.set(name, modules);
 			}
+			if (modules.has(id)) return name;
 		}
-		return requestModules.has(id);
+		return null;
 	};
 
 	const bundle = await rolldown({
@@ -119,15 +174,26 @@ export async function buildWorker(
 		},
 		plugins: [
 			runtimeModules,
+			deferredObjectModules,
 			{
-				name: "request-entries",
-				moduleParsed({ id }) {
-					if (REQUEST_ENTRIES.has(relative(repoRoot, id)))
-						requestEntries.push(id);
-				},
+				name: "cold-entries",
 				buildEnd(error) {
-					if (!error && requestEntries.length !== REQUEST_ENTRIES.size)
-						this.error("A REQUEST_ENTRIES path no longer exists");
+					if (error) return;
+					for (const entry of Object.values(COLD_ENTRIES).flat())
+						if (!this.getModuleInfo(join(repoRoot, entry)))
+							this.error(`${entry} is not part of the Worker`);
+				},
+				generateBundle(_options, output) {
+					for (const file of Object.values(output)) {
+						if (file.type !== "chunk" || !(file.name in COLD_ENTRIES)) continue;
+						const extra = file.imports.filter(
+							(path) =>
+								output[path]?.type === "chunk" &&
+								!COLD_CHUNKS.has(output[path].name),
+						);
+						if (extra.length > 0)
+							this.error(`${file.name} imports ${extra.join(", ")}`);
+					}
 				},
 			},
 		],
@@ -146,14 +212,12 @@ export async function buildWorker(
 			groups: [
 				{ name: "start", tags: ["$initial"], priority: 3 },
 				{
-					debugName: "request",
+					debugName: "cold",
 					name: (id, context) =>
-						isRequestModule(
+						coldGroup(
 							id,
 							(module) => context.getModuleInfo(module)?.importedIds ?? [],
-						)
-							? "request"
-							: null,
+						),
 					priority: 2,
 				},
 				{

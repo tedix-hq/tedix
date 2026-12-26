@@ -11,7 +11,6 @@ import {
 	insertAuditEvent,
 } from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { browserAgentMetadata } from "./browser-agent-seat";
 import type { BrowserAgentSeat } from "@tedix/api-contract/schemas/browser-agent-seat";
 
 /**
@@ -184,4 +183,8 @@ export function auditActor(context: {
 		platformAdmin: false,
 		actorMetadata: {},
 	};
+}
+
+export function browserAgentMetadata(seat: BrowserAgentSeat) {
+	return { browserAgentSeat: { ...seat } };
 }

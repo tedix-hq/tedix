@@ -5,7 +5,7 @@ import {
 	createReasonedError,
 	ErrorCodes,
 } from "../orpc";
-import { browserAgentMetadata } from "../browser-agent-seat";
+import { browserAgentMetadata } from "../audit-helpers";
 import {
 	type ExternalWorkExecutor,
 	type VerifiedExternalAgent,

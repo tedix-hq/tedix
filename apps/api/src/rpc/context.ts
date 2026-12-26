@@ -34,7 +34,7 @@ import {
 } from "@tedix/db/identity-routing-cache";
 import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { configureApiLogArchive } from "../services/r2-log-archive";
+import { configureApiLogArchive } from "../services/api-log-archive";
 import { getServiceBindingPrincipal } from "../service-principal";
 
 // Type-only: erased at compile time, so it costs the eager graph nothing.

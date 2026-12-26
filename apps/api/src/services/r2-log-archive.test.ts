@@ -66,8 +66,8 @@ import { decodeParquet } from "@tedix/db/utils/parquet";
 import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { runD1Retention } from "./d1-retention-archive";
+import { configureApiLogArchive } from "./api-log-archive";
 import {
-	configureApiLogArchive,
 	createR2ParquetLogArchiveSource,
 	pgArchiveObjectKey,
 	pgArchiveReceiptKey,

@@ -18,18 +18,10 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { DbClient } from "@tedix/db/client";
-import { postgresClientView } from "@tedix/db/core-store/client";
-import {
-	configureLogArchives,
-	configureLogStore,
-	getLogStores,
-} from "@tedix/db/log-stores";
 import {
 	type D1RetentionTableSpec,
 	getD1RetentionTableSpec,
 } from "@tedix/db/queries/d1-retention-tables";
-import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { type D1RetentionRow } from "@tedix/db/queries/d1-retention-rows";
 import {
 	hydrateRetentionArchiveRow,
@@ -664,22 +656,4 @@ export function createR2ParquetLogArchiveSource(
 	};
 
 	return createTenantLogArchiveReader(rawSource, authorize);
-}
-
-export function configureApiLogArchive(db: DbClient, env: CloudflareEnv): void {
-	const stores = getLogStores(db);
-	if (!env.TEDI_R2_BUCKET || stores?.archives?.length) return;
-	const attachedPartitions = async () => {
-		const rows = await Promise.all(
-			(getLogStores(db)?.partitions ?? []).map((partition) =>
-				readLogPartition(partition.db),
-			),
-		);
-		return rows.flatMap((row) => (row ? [row.id] : []));
-	};
-	const archives = [
-		createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET, attachedPartitions),
-	];
-	if (stores) configureLogArchives(db, archives);
-	else configureLogStore(db, env, archives, postgresClientView(db));
 }

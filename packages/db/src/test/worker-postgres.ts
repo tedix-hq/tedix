@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { createPostgresStore } from "../core-store/postgres";
+import { getPostgresRelations } from "../schema-pg/relations";
 import { invalidateAuthContextCache } from "../queries/auth-context-cache";
 import { batchNonEmpty } from "../utils/batch";
 
@@ -14,7 +15,9 @@ export function workerCorePostgres(url: string) {
 	seedUrl.searchParams.set("options", "-c session_replication_role=replica");
 	// A socket belongs to the Durable Object that opened it, and tests also run
 	// inside one, so every use opens its own client. Idle ones close themselves.
-	const open = (target: string): DbClient => createPostgresStore(target).db;
+	const open = (target: string): DbClient =>
+		createPostgresStore(target, undefined, undefined, getPostgresRelations())
+			.db;
 
 	/** `?` takes the next value and `?2` the second. */
 	const parse = (text: string, values: unknown[]): SQL => {

@@ -175,6 +175,8 @@ export async function serveFetch(
 				loadRequestApp === loadSessionAuthApp
 					? SESSION_AUTH_CONNECT_TIMEOUT_MS
 					: undefined,
+				// A grant check uses query builders only.
+				loadRequestApp !== loadMcpGrantApp,
 			),
 		{
 			maxInFlight: 6,

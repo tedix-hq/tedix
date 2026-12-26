@@ -4,7 +4,6 @@ import {
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
 import type { BaseContext } from "./context";
-import type { BrowserAgentSeat } from "@tedix/api-contract/schemas/browser-agent-seat";
 
 /** Resolve every request from live membership, never from a browser claim. */
 export async function bindBrowserAgentSeat(
@@ -86,8 +85,4 @@ export async function bindBrowserAgentSeat(
 		representedUserId: owner.userId!,
 		representedUserName: owner.name || owner.email,
 	};
-}
-
-export function browserAgentMetadata(seat: BrowserAgentSeat) {
-	return { browserAgentSeat: { ...seat } };
 }

@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/client";
-import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import type { Router } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
@@ -10,10 +9,9 @@ import { D1_BOOKMARK_HEADER } from "@tedix/db/d1-client-factory";
 import type { Hono } from "hono";
 import { enrichInputValidationError } from "../rpc/input-validation-error";
 import { withD1ReadRouting } from "../rpc/d1-read-routing";
-import { isPublicProcedure } from "../rpc/openapi-filter";
 import { type BaseContext, createContext, logProcedureCall } from "../rpc/orpc";
 
-const handlerPlugins = [
+export const handlerPlugins = [
 	new RequestLimitHandlerPlugin({ maxBodySize: 10 * 1024 * 1024 }),
 	new RethrowHandlerPlugin({
 		filter: (error: unknown) => !(error instanceof ORPCError),
@@ -22,7 +20,7 @@ const handlerPlugins = [
 
 // Client interceptors wrap input validation, so they can enrich field errors
 // while preserving data.issues for structured consumers.
-const clientInterceptors = [
+export const clientInterceptors = [
 	withD1ReadRouting,
 	// Wrap validation so logging also covers permission and input rejections.
 	(options: {
@@ -40,7 +38,7 @@ const clientInterceptors = [
 	},
 ];
 
-function withResponseMetadata(
+export function withResponseMetadata(
 	response: Response,
 	context: BaseContext,
 ): Response {
@@ -106,62 +104,6 @@ export function registerRpcRoutes(
 		(context.serverTiming ??= []).push(
 			`api-rpc;dur=${(performance.now() - startedAt).toFixed(1)}`,
 		);
-		return withResponseMetadata(response, context);
-	});
-}
-
-export function registerPublicRestRoutes(
-	app: Hono<{ Bindings: CloudflareEnv }>,
-	router: Router<BaseContext>,
-) {
-	// Building the REST route table walks the full lazy router tree. Defer it
-	// until /v1/* is requested so RPC traffic never pays that per-isolate cost.
-	let openApiHandler: OpenAPIHandler<BaseContext> | undefined;
-	const getOpenApiHandler = () =>
-		(openApiHandler ??= new OpenAPIHandler(router, {
-			plugins: handlerPlugins,
-			clientInterceptors,
-			filter: isPublicProcedure,
-		}));
-
-	/**
-	 * External REST API handler - serves OpenAPI-compliant endpoints
-	 *
-	 * Examples:
-	 * - GET  /v1/apps              → List apps
-	 * - GET  /v1/apps/{id}         → Get app by ID
-	 * - POST /v1/apps              → Create app
-	 * - GET  /v1/listings/search   → Search listings
-	 *
-	 * Only procedures accepted by `isPublicProcedure` are reachable here.
-	 */
-	app.all("/v1/*", async (c) => {
-		// Create base context. Authentication/authorization is procedure-specific.
-		const context = createContext(
-			c.req.raw,
-			c.env,
-			c.executionCtx.waitUntil.bind(c.executionCtx),
-		);
-
-		const { matched, response } = await getOpenApiHandler().handle(c.req.raw, {
-			prefix: "/v1",
-			context,
-		});
-
-		if (!matched) {
-			return withResponseMetadata(
-				c.json(
-					{
-						error: "Not Found",
-						message: `No matching endpoint for ${c.req.method} ${c.req.path}`,
-						docs: "/docs",
-					},
-					404,
-				),
-				context,
-			);
-		}
-
 		return withResponseMetadata(response, context);
 	});
 }

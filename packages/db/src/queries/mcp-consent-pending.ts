@@ -13,7 +13,7 @@ import {
 	mcpConsentGrants,
 	mcpConsentSelections,
 	mcpConsentPending,
-} from "../schema-pg/core";
+} from "../schema-pg/access";
 import type { DbQueryClient } from "../query-client";
 import { type NewMcpConsentPendingRow } from "../schema/mcp-consent";
 import {

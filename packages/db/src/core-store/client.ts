@@ -41,16 +41,22 @@ export function postgresClientView(db: DbClient): DbClient {
 }
 
 /**
- * The Postgres module once loaded. Vitest runs each `import()` in a Durable
+ * The Postgres modules once loaded. Vitest runs each `import()` in a Durable
  * Object as that object's I/O and shares it by URL, so resetting the object
  * mid-import left every later core store in the test file waiting for it.
  */
 let postgresModule: typeof import("./postgres") | undefined;
+let relationsModule: typeof import("../schema-pg/relations") | undefined;
 
 export async function createCoreStore(
 	env: CoreStoreEnv,
 	firstQueryTimingStart?: number,
 	connectTimeoutMs?: number,
+	/**
+	 * False skips building every core table and its relations, half the CPU of a
+	 * first gateway grant check. Such a client has no `db.query.*`.
+	 */
+	relational = true,
 ): Promise<{
 	db: DbClient;
 	close(): Promise<void>;
@@ -64,10 +70,18 @@ export async function createCoreStore(
 		throw new Error(
 			"CORE_STORE=postgres requires CORE_HYPERDRIVE or CORE_DATABASE_URL",
 		);
-	postgresModule ??= await import("./postgres");
-	return postgresModule.createPostgresStore(
+	const [postgres, relations] = await Promise.all([
+		postgresModule ?? import("./postgres"),
+		relational
+			? (relationsModule ?? import("../schema-pg/relations"))
+			: undefined,
+	]);
+	postgresModule = postgres;
+	relationsModule ??= relations;
+	return postgres.createPostgresStore(
 		connectionString,
 		firstQueryTimingStart,
 		connectTimeoutMs,
+		relations?.getPostgresRelations(),
 	);
 }

@@ -1,5 +1,5 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { mcpInboundClientAttempts } from "../schema-pg/core";
+import { mcpInboundClientAttempts } from "../schema-pg/access";
 import type { DbQueryClient } from "../query-client";
 import { type McpInboundClientAttemptRow } from "../schema/mcp-consent";
 
