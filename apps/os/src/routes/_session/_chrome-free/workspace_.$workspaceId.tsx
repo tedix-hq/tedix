@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { QueryObserver, useQuery } from "@tanstack/react-query";
 import {
 	canvasGadgetsQueryOptions,
 	canvasOutputLibraryQueryOptions,
@@ -81,7 +81,14 @@ export const Route = createFileRoute(
 		// Fetch code and initial data while the route verifies access. Only the
 		// access boundary can mount the workspace.
 		void CanvasPage.preload().catch(() => undefined);
-		void queryClient.prefetchQuery(workspaceDetailQueryOptions(workspaceId));
+		// The header of the page being left reads these details too. Without a
+		// reader of its own, this read is cancelled when that header goes, and
+		// the workspace waits for a second one.
+		const details = workspaceDetailQueryOptions(workspaceId);
+		const release = new QueryObserver(queryClient, details).subscribe(
+			() => undefined,
+		);
+		void queryClient.prefetchQuery(details).finally(release);
 		void queryClient.prefetchQuery(canvasGadgetsQueryOptions(workspaceId));
 		void queryClient.prefetchQuery(canvasOutputsQueryOptions(workspaceId));
 		void queryClient.prefetchQuery(
