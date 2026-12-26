@@ -181,8 +181,15 @@ export function machineTools(input: {
 			() => undefined,
 		);
 		const fallback = `If the call was run_command, the chat already shows the person a "${CLOUD_OFFER_LABEL}" button, so do not repeat the offer; pressing it sends you a message to run the task on a cloud computer, which you then do with open_computer or start_agent_run. For any other tool, tell the person and offer that in text, if you have those tools.`;
-		if (known?.online)
-			return `${call.machine} is online but did not take the call in time, so nothing ran. ${fallback}`;
+		if (known?.online) {
+			// A command may be started from the person's card meanwhile, so only
+			// the other tools are worth asking for again.
+			const again =
+				call.tool === "run_command"
+					? ""
+					: " The computer may be restarting for an update: make the same call again in about a minute before you give up on it.";
+			return `${call.machine} is online but did not take the call in time, so nothing ran.${again} ${fallback}`;
+		}
 		const seen = known ? ` It was last seen at ${known.lastSeenAt}.` : "";
 		return `${call.machine} is offline or asleep, so nothing ran.${seen} ${fallback}`;
 	}

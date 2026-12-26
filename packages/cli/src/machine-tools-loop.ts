@@ -50,6 +50,8 @@ const ACTIVE_WINDOW_MS = 120_000;
 /** How long it stops asking after the server said it has no such tool. */
 export const MACHINE_TOOL_UNAVAILABLE_MS = 3_600_000;
 export const MACHINE_TOOL_FAILURE_LOG_MS = 60_000;
+/** A call claimed over the connection arrives well within this time. */
+export const MACHINE_CLAIM_ARRIVAL_MS = 3_000;
 export const MACHINE_CONNECTION_PING_MS = 30_000;
 /** This many pings in a row without an answer mean the connection is dead. */
 const MACHINE_CONNECTION_MISSED_PINGS = 3;
@@ -262,6 +264,11 @@ export function createMachineToolsLoop(options: {
 	let socket: MachineSocket | undefined;
 	let connected = false;
 	let closeConnection = () => {};
+	let requestPending = () => {};
+	/** When calls were last asked for over the connection. */
+	let askedAt = Number.NEGATIVE_INFINITY;
+	/** Set while this process is about to leave: it asks for no more calls. */
+	let leaving = false;
 	/** Answers sent on the socket that the server has not confirmed yet. */
 	const unconfirmed = new Map<string, MachineToolOutcome>();
 	let dialFailures = 0;
@@ -401,11 +408,17 @@ export function createMachineToolsLoop(options: {
 		};
 		closeConnection = () => close("shutdown");
 		const requestCalls = () => {
+			// Not asked for, a call stays queued for the process that follows.
+			if (leaving) return;
+			askedAt = Date.now();
 			try {
 				opened.send(MACHINE_CLAIM_CALLS_MESSAGE);
 			} catch {
 				close("claim send failed");
 			}
+		};
+		requestPending = () => {
+			if (!closed && connected) requestCalls();
 		};
 		opened.addEventListener("open", () => {
 			if (closed) return;
@@ -576,12 +589,33 @@ export function createMachineToolsLoop(options: {
 			: MACHINE_TOOL_IDLE_MS;
 	}
 
+	/** True when no call is being answered and no answer waits to be sent. */
+	const idle = () =>
+		running.size === 0 && finished.length === 0 && unconfirmed.size === 0;
+
+	/**
+	 * True once this process can leave without losing a call: none is running
+	 * and none it claimed can still be on its way. The server hands each call
+	 * out once, so one that arrives after the process left would never run.
+	 * False when it is busy; it then goes on serving as before.
+	 */
+	async function leave(): Promise<boolean> {
+		// The server also hands out waiting calls when a connection opens.
+		if (!idle() || (socket && !connected)) return false;
+		leaving = true;
+		const arrived = askedAt + MACHINE_CLAIM_ARRIVAL_MS - Date.now();
+		if (arrived > 0) await new Promise((done) => setTimeout(done, arrived));
+		if (idle()) return true;
+		leaving = false;
+		requestPending();
+		return false;
+	}
+
 	return {
 		cycle,
 		inFlight: () => Promise.all(running),
-		/** True when no call is being answered and no answer waits to be sent. */
-		idle: () =>
-			running.size === 0 && finished.length === 0 && unconfirmed.size === 0,
+		idle,
+		leave,
 		/** Closes the connection; the loop is not used afterwards. */
 		close: () => closeConnection(),
 		stopCommands: async () => {

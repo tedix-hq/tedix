@@ -322,10 +322,12 @@ export async function serveMachineTools(
 	try {
 		log("machine-tools-serving", identity.machineName);
 		while (!stopping) {
+			// The version read takes a while and calls go on arriving, so whether
+			// this process is free to leave is asked after it.
 			if (
-				loop.idle() &&
 				(JSON.stringify(machineToolsIdentity(env)) !== saved ||
-					(await installedVersion()))
+					(await installedVersion())) &&
+				(await loop.leave())
 			)
 				return RUNNER_UPDATE_EXIT_CODE;
 			let delay = MACHINE_TOOL_ACTIVE_MS;

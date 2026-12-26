@@ -15,6 +15,10 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	MACHINE_CALLS_PENDING_MESSAGE,
+	MACHINE_CLAIM_CALLS_MESSAGE,
+} from "@tedix/api-contract/schemas/machine-constants";
+import {
 	MACHINE_CHECKOUT_ISOLATION,
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 } from "@tedix/api-contract/schemas/machine-grants";
@@ -49,6 +53,8 @@ import {
 import {
 	answerMachineToolCall,
 	createMachineToolsLoop,
+	MACHINE_CLAIM_ARRIVAL_MS,
+	type MachineSocket,
 	type MachineToolClaimInput,
 } from "./machine-tools-loop";
 import { owedCommits, parseCommitFiles } from "./ship-plan";
@@ -503,6 +509,62 @@ test("a write redelivered while it is running calls the handler once", async () 
 	expect(results).toEqual([
 		{ callId: call.callId, ok: true, result: "written" },
 	]);
+});
+
+test("a leaving process answers the call it already asked for and asks for no more", async () => {
+	const listeners = new Map<string, (event: { data?: unknown }) => void>();
+	const sent: string[] = [];
+	const socket: MachineSocket = {
+		send: (text) => sent.push(text),
+		close: () => {},
+		addEventListener: (type, listener) => listeners.set(type, listener),
+	};
+	const receive = (data: unknown) =>
+		listeners.get("message")!({
+			data: typeof data === "string" ? data : JSON.stringify(data),
+		});
+	const read = mock(async () => "text");
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async () => ({
+			calls: [],
+			connection: { url: "wss://example.test", ticket: "ticket" },
+		}),
+		handlers: { read_file: read },
+		log: () => {},
+		openSocket: () => socket,
+	});
+	vi.useFakeTimers();
+	try {
+		await runner.cycle();
+		// The server hands out waiting calls as the connection opens.
+		expect(await runner.leave()).toBe(false);
+		listeners.get("open")!({});
+		expect(sent).toEqual([MACHINE_CLAIM_CALLS_MESSAGE]);
+
+		const busy = runner.leave();
+		receive({ callId: "one", tool: "read_file", input: { path: "a.txt" } });
+		receive(MACHINE_CALLS_PENDING_MESSAGE);
+		expect(sent).toHaveLength(1);
+		await runner.inFlight();
+		vi.advanceTimersByTime(MACHINE_CLAIM_ARRIVAL_MS);
+		// Its answer is not confirmed yet, so it stays and asks again.
+		expect(await busy).toBe(false);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(sent.at(-1)).toBe(MACHINE_CLAIM_CALLS_MESSAGE);
+
+		receive({ answered: "one" });
+		const free = runner.leave();
+		vi.advanceTimersByTime(MACHINE_CLAIM_ARRIVAL_MS);
+		expect(await free).toBe(true);
+		const asked = sent.length;
+		receive(MACHINE_CALLS_PENDING_MESSAGE);
+		expect(sent).toHaveLength(asked);
+	} finally {
+		vi.useRealTimers();
+		runner.close();
+	}
 });
 
 test("the machine lists path changes after the base by ancestry, even when commit dates disagree", async () => {

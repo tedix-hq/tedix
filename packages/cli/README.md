@@ -875,6 +875,9 @@ starts it as a child, restarts it with a backoff and adopts a child that
 outlived a host agent restart, so the host agent is the one LaunchAgent.
 A tedi's machine tool calls are answered by `tedix runner serve --machine-tools-only`,
 which the host agent starts. Its log is `~/.tedix/dev.tedix.machine-tools.log`.
+When a newer CLI is installed, this process finishes the calls it is running,
+leaves, and is started again on the new CLI within seconds. A restarting host
+agent leaves it running and the next one adopts it.
 To allow edits in other folders, set `"machineWriteMode": "allow"` and
 `"machineFolders": {"notes": "/absolute/path/to/notes"}` on the runner that
 serves machine tools. Use absolute directory paths with no symlinks. In

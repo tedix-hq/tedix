@@ -28,6 +28,7 @@ import {
 import { readRunnersPause } from "./runners-pause";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { startFseventsdWatch } from "./supervise-fseventsd";
+import { SuperviseDuties } from "./supervise-duties";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import { RunnerDuties } from "./supervise-runners";
 import {
@@ -183,8 +184,6 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		supervisorLog(env, `supervisor started (pid ${process.pid})`);
 		const releaseAwake = holdAwake((message) => supervisorLog(env, message));
 		let stopped = false;
-		let reloadDeadline: number | undefined;
-		let reloading = false;
 		let exitCode = 0;
 		// Started by the Tedix app: stop when the app is gone and stays gone.
 		const parent = Number(env.TEDIX_SUPERVISOR_PARENT);
@@ -195,8 +194,6 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			if (!appStarted || process.ppid === parent) return false;
 			if (appGoneAt === undefined) {
 				appGoneAt = performance.now();
-				// Nobody would start this supervisor again after a reload.
-				reloadDeadline = undefined;
 				supervisorLog(
 					env,
 					"the Tedix app that started this supervisor is gone; keeping its runners for up to five minutes until Tedix opens again",
@@ -208,140 +205,47 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			IS_STANDALONE_BUILD &&
 			(appStarted || env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL);
 		const installedVersion = newerInstalledVersion();
-		/** The CLI on disk once it is newer than this supervisor. */
-		let installed: string | undefined;
-		const readInstalled = async () => {
-			if (managed) installed = await installedVersion();
-			return installed;
-		};
 		const updatePid = join(configDir(env), SUPERVISOR_UPDATE_PID);
 		if (managed) writeFileSync(updatePid, String(process.pid), { mode: 0o600 });
-		const reloadFailed = () => {
-			// Keep serving if launchd could not reload this binary.
-			reloading = false;
-			reloadDeadline = undefined;
-			supervisorLog(
-				env,
-				"update: supervisor reload failed, resuming runner checks",
-			);
-		};
-		let observedUpgrade = false;
-		const tryReload = () => {
-			if (stopped || reloading || reloadDeadline === undefined) return;
-			// A replacement supervisor retires runners on the old binary. Give
-			// them time to leave voluntarily, including any not yet adopted. It
-			// adopts the ones already started again on the new CLI.
-			if (runners?.waitingForUpdate(installed) || machineTools?.isRunning()) {
-				if (performance.now() < reloadDeadline) return;
-				supervisorLog(
-					env,
-					"update: five-minute wait ended, proceeding with supervisor restart",
-				);
-			}
-			if (appStarted) {
+		const paused = () => Boolean(readRunnersPause(configDir(env)));
+		const duties = new SuperviseDuties({
+			runners,
+			machineTools,
+			readInstalled: async () =>
+				managed ? await installedVersion() : undefined,
+			canRestart: () => managed,
+			restart: () => {
+				if (!appStarted)
+					return startLaunchAgentReload(env, () => duties.restartFailed());
 				supervisorLog(
 					env,
 					"update: stopping so the Tedix app starts the supervisor on the new CLI",
 				);
-				reloading = true;
 				exitCode = SUPERVISOR_RELOAD_EXIT_CODE;
-				stop();
-				return;
-			}
-			reloading = startLaunchAgentReload(env, reloadFailed);
-			if (!reloading) reloadFailed();
-		};
-		const requestReload = () => {
-			if (!managed || stopped || reloadDeadline !== undefined || appGone())
-				return;
-			observedUpgrade = true;
-			reloadDeadline = performance.now() + 5 * 60_000;
-			supervisorLog(
-				env,
-				"update: waiting up to five minutes for runners and machine tools before restarting the supervisor",
-			);
-			tryReload();
-		};
+				stop(true);
+				return true;
+			},
+			appGone,
+			paused,
+			log: (line) => supervisorLog(env, line),
+		});
 		// Runners are checked on their own clock: a slow question or lead pass
 		// must not delay restarting a hung runner.
-		let policyRefresh: Promise<void> | undefined;
-		const paused = () => Boolean(readRunnersPause(configDir(env)));
-		let pauseLogged = false;
-		const checkRunners = async () => {
-			try {
-				const waitsForApp = appGone();
-				const newer = await readInstalled();
-				if (reloadDeadline !== undefined) tryReload();
-				else if (newer && !observedUpgrade && !waitsForApp) requestReload();
-				if (stopped || reloading) return;
-				// Paused by the person: no runner runs, the read-only machine tools do.
-				if (paused()) {
-					if (!pauseLogged)
-						supervisorLog(
-							env,
-							"runners: paused by the person; stopping runners",
-						);
-					pauseLogged = true;
-					runners?.stop();
-					if (reloadDeadline === undefined) machineTools?.tick();
-					return;
-				}
-				pauseLogged = false;
-				policyRefresh ??= runners
-					?.refreshPolicies()
-					.catch((error) =>
-						supervisorLog(
-							env,
-							`runners: policy refresh failed: ${String(error).slice(0, 200)}`,
-						),
-					)
-					.then(() => {
-						if (!stopped && !reloading) runners.tick(installed);
-					})
-					.finally(() => {
-						policyRefresh = undefined;
-					})
-					.catch((error) =>
-						supervisorLog(
-							env,
-							`runners: tick failed: ${String(error).slice(0, 200)}`,
-						),
-					);
-				// The next supervisor starts these; it cannot adopt them.
-				if (reloadDeadline === undefined) machineTools?.tick();
-			} catch (error) {
-				supervisorLog(
-					env,
-					`runners: tick failed: ${(error as Error).message?.slice(0, 200)}`,
-				);
-			}
-		};
-		checkRunners();
-		const runnerTimer = setInterval(checkRunners, HOST_AGENT_INTERVAL_MS);
-		let replacing = false;
-		// A runner that left for an update starts again on the new CLI at once,
-		// also while the supervisor waits for a busy one.
-		const replacementTimer = setInterval(async () => {
-			if (replacing || !runners?.replacementDue()) return;
-			replacing = true;
-			try {
-				await readInstalled();
-				if (!stopped && !reloading && !paused()) runners.tick(installed);
-			} catch (error) {
-				supervisorLog(
-					env,
-					`runners: tick failed: ${String(error).slice(0, 200)}`,
-				);
-			} finally {
-				replacing = false;
-			}
-		}, REPLACEMENT_CHECK_MS);
+		void duties.check();
+		const runnerTimer = setInterval(
+			() => void duties.check(),
+			HOST_AGENT_INTERVAL_MS,
+		);
+		const replacementTimer = setInterval(
+			() => void duties.replace(),
+			REPLACEMENT_CHECK_MS,
+		);
 		const healthTimer = setInterval(
 			() => hostAgent.refreshHealth(true),
 			LIVE_HEALTH_INTERVAL_MS,
 		);
 		const stopRetention = startRetention(env, HOST_AGENT_INTERVAL_MS);
-		const stopUpdates = startCliUpdates(env, requestReload);
+		const stopUpdates = startCliUpdates(env, () => duties.requestRestart());
 		const stopFseventsdWatch = startFseventsdWatch(env);
 		const beatTimer = setInterval(
 			() => void hostAgent.beat(),
@@ -354,7 +258,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		const halted = new Promise<void>((resolve) => {
 			halt = resolve;
 		});
-		const stop = () => {
+		const stop = (leave = false) => {
 			if (stopped) return;
 			stopped = true;
 			clearInterval(runnerTimer);
@@ -364,18 +268,16 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			stopUpdates();
 			stopFseventsdWatch();
 			if (managed) rmSync(updatePid, { force: true });
-			// Detached runners survive bootout and the replacement adopts them.
-			if (!reloading) runners?.stop();
-			machineTools?.stop();
+			// Detached processes survive bootout and the replacement adopts them.
+			duties.stop({ leave });
 			halt();
 		};
-		process.once("SIGTERM", stop);
-		process.once("SIGINT", stop);
+		process.once("SIGTERM", () => stop());
+		process.once("SIGINT", () => stop());
 		process.once(SUPERVISOR_HANDOVER_SIGNAL, () => {
 			if (stopped) return;
 			supervisorLog(env, "leaving the runners to the next supervisor");
-			reloading = true;
-			stop();
+			stop(true);
 		});
 		while (!stopped) {
 			// A question pass can take minutes; a stop does not wait for it.

@@ -45,6 +45,9 @@ const COOLDOWN_WAKE_JITTER_MS = 5_000;
 /** Leave time for the bounded stop and supervisor restart within five minutes. */
 const RESTART_GRACE_MS = 4 * 60_000;
 
+/** How long the machine-tools process may take to end after it stopped serving. */
+const MACHINE_TOOLS_EXIT_MS = 1_000;
+
 /** Waits for `work`, at most `ms`; false when it was still running then. */
 async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -193,8 +196,13 @@ export async function runServeLifecycle(
 	const options = parseServeOptions(args);
 	const routingPolicy = readRoutingPolicy(options.routingConfig);
 	if (options.install) return installLaneService(options);
-	if (options.machineToolsOnly)
-		return serveMachineTools(options, installedVersion);
+	if (options.machineToolsOnly) {
+		const code = await serveMachineTools(options, installedVersion);
+		// Its replacement starts when this process is gone: a closing socket or
+		// a policy read that is still ending must not hold that up.
+		setTimeout(() => process.exit(code), MACHINE_TOOLS_EXIT_MS).unref();
+		return code;
+	}
 	const org = options.scope[options.scope.indexOf("--organization") + 1]!;
 	const workspace = options.scope[options.scope.indexOf("--workspace") + 1]!;
 	// An any-local runner limited to a project or a repo serves only that slice

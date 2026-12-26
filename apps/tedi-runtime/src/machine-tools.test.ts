@@ -386,6 +386,13 @@ for (const [name, args, requestCount] of [
 		/^Studio is online but did not take the call in time.*cloud computer/,
 	);
 
+	// The person may start it on a cloud computer from the card meanwhile.
+	assert.doesNotMatch((asleep as { error: string }).error, /same call again/);
+	const read = await build({
+		answer: { tool: "read_file", status: "expired" },
+	}).run("read_machine_file", { machine: "Studio", path: "README.md" });
+	assert.match((read as { error: string }).error, /make the same call again/);
+
 	assert.equal((asleep as { offerTask?: string }).offerTask, "bun test");
 	assert.equal(
 		(asleep as { offerLabel?: string }).offerLabel,

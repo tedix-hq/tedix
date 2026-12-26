@@ -31,6 +31,7 @@ import {
 } from "./lane-process-recovery";
 import { changeRunner, listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
+import { SuperviseDuties } from "./supervise-duties";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import {
 	readRunnerChildRecord,
@@ -87,6 +88,7 @@ describe("supervising machine tools", () => {
 			const duty = new MachineToolsDuty({
 				env,
 				log: () => {},
+				identity: () => "fixture-process-identity",
 				program: () => ["/bin/tedix", []],
 				spawn: (_command, args) => {
 					expect(args).toContain("--machine-tools-only");
@@ -132,6 +134,93 @@ describe("supervising machine tools", () => {
 			}
 		},
 	);
+});
+
+describe("restarting the supervisor for a CLI update", () => {
+	type Exit = Parameters<RunnerChild["onExit"]>[0];
+
+	test("an update with an active run keeps one machine-tools process serving, across the restart too", async () => {
+		let now = 1_000_000;
+		let installed: string | undefined;
+		const exits: Exit[] = [];
+		const signals: [number, NodeJS.Signals][] = [];
+		const deps = {
+			env,
+			now: () => now,
+			log: () => {},
+			identity: () => "fixture-process-identity",
+			program: (): [string, string[]] => ["/bin/tedix", []],
+			signalRunner: (pid: number, signal: NodeJS.Signals) =>
+				signals.push([pid, signal]),
+		};
+		const child = (onExit: (exit: Exit) => void): RunnerChild => ({
+			pid: process.pid,
+			onExit,
+			stop: (signal) => signals.push([process.pid, signal]),
+		});
+		// The runner stays busy: it never leaves for the update.
+		const runners = new RunnerDuties({
+			...deps,
+			runnerLogOwners: () => new Map(),
+			spawn: () => child(() => {}),
+		});
+		spyOn(runners, "refreshPolicies").mockResolvedValue();
+		const machineTools = new MachineToolsDuty({
+			...deps,
+			spawn: () => child((exit) => exits.push(exit)),
+		});
+		const restart = vi.fn(() => true);
+		const supervisor = new SuperviseDuties({
+			runners,
+			machineTools,
+			readInstalled: async () => installed,
+			canRestart: () => true,
+			restart,
+			appGone: () => false,
+			paused: () => false,
+			log: () => {},
+			now: () => now,
+		});
+		writeDuties(runner());
+		await supervisor.check();
+		await sleep(0);
+		expect(exits).toHaveLength(1);
+
+		now += 60_000;
+		installed = "99.0.0";
+		await supervisor.check();
+		exits[0]!(RUNNER_UPDATE_EXIT_CODE, null);
+		await supervisor.replace();
+		expect(exits).toHaveLength(2);
+		expect(machineTools.isRunning()).toBe(true);
+		expect(restart).not.toHaveBeenCalled();
+
+		// The run hangs: the update goes on without it and stops nothing.
+		now += 5 * 60_000;
+		await supervisor.check();
+		expect(restart).toHaveBeenCalledTimes(1);
+		supervisor.stop();
+		expect(signals).toEqual([]);
+
+		const next = new MachineToolsDuty({
+			...deps,
+			spawn: () => {
+				throw new Error("started a second process");
+			},
+		});
+		next.tick();
+		expect(next.isRunning()).toBe(true);
+
+		// It is on another CLI than this supervisor. Past the longest call it is hung.
+		const clock = spyOn(performance, "now");
+		try {
+			clock.mockReturnValue(performance.now() + 60 * 60_000);
+			next.tick();
+			expect(signals).toEqual([[-process.pid, "SIGTERM"]]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
 });
 
 describe("running the dispatchers", () => {
