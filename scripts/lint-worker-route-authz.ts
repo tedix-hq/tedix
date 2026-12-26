@@ -213,7 +213,10 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 	},
 	{
 		app: "apps/tedi-runtime",
-		pathnameFiles: ["apps/tedi-runtime/src/index.ts"],
+		pathnameFiles: [
+			"apps/tedi-runtime/src/index.ts",
+			"apps/tedi-runtime/src/worker-ingress.ts",
+		],
 		guards: {
 			"\\bisServiceBinding\\s*\\(":
 				"Hook and admin routes accept exclusively service-binding calls from apps/tedi or apps/api.",

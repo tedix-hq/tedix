@@ -9,7 +9,7 @@ import {
 	type AgentWorkflowEvent,
 	type WorkflowCallback,
 } from "agents/workflows";
-import { ChatTurnWorkflow } from "../../src/chat-turn-workflow";
+import { ChatTurnWorkflow } from "../../src/index";
 import {
 	buildFacetWorkflowTurnInput,
 	type ChatTurnParams,
@@ -56,7 +56,8 @@ function fixture(
 		turnResetOnce?: boolean;
 		dispatchJournal?: CallbackFixtureOptions["dispatchJournal"];
 		settled?: boolean;
-	} = {},
+	},
+	ctx: ExecutionContext,
 ) {
 	const ids = (env as unknown as { PI_TEST: DurableObjectNamespace }).PI_TEST;
 	const callbacks: { route: string; callback: WorkflowCallback }[] = [];
@@ -93,7 +94,9 @@ function fixture(
 			const turn = async (input: FacetWorkflowTurnInput) => {
 				if (!options.dispatchJournal) return model();
 				const parent = tediDo({
+					env,
 					ctx: {
+						waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise),
 						storage: memoryStorage({
 							[`runtime-admission-workflow:${params.runId}`]:
 								options.dispatchJournal === "missing-journal"
@@ -270,7 +273,7 @@ export class WorkflowCallbackFixture extends WorkflowEntrypoint<
 				? new Error(event.payload.turnError)
 				: undefined,
 		};
-		const f = fixture(options);
+		const f = fixture(options, this.ctx);
 		let result: unknown;
 		let error: string | undefined;
 		let sameFailure = false;
