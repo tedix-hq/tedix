@@ -72,7 +72,7 @@ import { admittedTurnModel } from "./workspace-turn-models";
 
 type WorkspacePiResult =
 	| TurnResult
-	| { stopReason: "failed"; error: string }
+	| { stopReason: "failed"; error: string; errorCode?: string }
 	| { stopReason: "parked" };
 type PiTurn = {
 	/** After compaction, with the summary and the messages kept beside it. */
@@ -100,6 +100,7 @@ const APPROVAL_RECHECK_MS = 60_000;
 const APPROVAL_ACCESS_RETRY_MS = 1_000;
 const addedMessages = "workspace-pi-added";
 const modelError = "workspace-pi-error";
+const modelErrorCode = "workspace-pi-error-code";
 /** How long a turn waits for the one before it to end. */
 const SETTLE_MS = 3_000;
 const images = (callId: string) => `workspace-pi-images:${callId}`;
@@ -187,10 +188,15 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 							(event) => this.#observe(plan, event),
 							async ({ messages }, message) => {
 								this.ctx.storage.kv.delete(modelError);
+								this.ctx.storage.kv.delete(modelErrorCode);
 								await this.#textShown();
 								return this.#showUsage([...messages, message]);
 							},
-							(error) => this.ctx.storage.kv.put(modelError, error),
+							(error, code) => {
+								this.ctx.storage.kv.put(modelError, error);
+								if (code) this.ctx.storage.kv.put(modelErrorCode, code);
+								else this.ctx.storage.kv.delete(modelErrorCode);
+							},
 						);
 					},
 					registry: this.#registry(),
@@ -892,6 +898,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					pendingProjection,
 					addedMessages,
 					modelError,
+					modelErrorCode,
 				])
 					this.ctx.storage.kv.delete(key);
 				for (const [key] of this.ctx.storage.kv.list({
@@ -945,6 +952,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		)
 			return {
 				stopReason: "failed",
+				errorCode: this.ctx.storage.kv.get<string>(modelErrorCode),
 				error:
 					this.ctx.storage.kv.get<string>(modelError) ??
 					result.reason ??

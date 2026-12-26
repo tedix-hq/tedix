@@ -13,7 +13,11 @@ import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import { turnFailure } from "./turn-failure";
+import {
+	turnFailure,
+	turnFailureReason,
+	type TurnRetryFailure,
+} from "./turn-failure";
 import type { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnPolicy, WorkspaceCodeRun } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
@@ -246,9 +250,16 @@ export function createWorkspaceAlarm(host: Host) {
 		return true;
 	}
 
-	function failTurn(turnId: string, reason: string) {
+	function failTurn(turnId: string, reason: unknown) {
 		const turn = host.turn(turnId);
-		if (turn?.status === "running") stopTurn(turn, reason, "failed");
+		if (turn?.status === "running")
+			stopTurn(
+				turn,
+				reason instanceof Error ? reason.message : String(reason),
+				"failed",
+				undefined,
+				reason,
+			);
 	}
 
 	function stopTurn(
@@ -256,6 +267,7 @@ export function createWorkspaceAlarm(host: Host) {
 		reason: string,
 		status: "failed" | "cancelled",
 		replyThroughSeq?: number,
+		failure: unknown = reason,
 	) {
 		host.running.get(turn.turn_id)?.abort(new Error(reason));
 		const checkpoint = host.piCheckpoint(turn.turn_id);
@@ -284,10 +296,23 @@ export function createWorkspaceAlarm(host: Host) {
 				host.queue.returnQueuedMessage(message);
 		host.showOpenAppDrafts(turn.conversation_id, turn.turn_id);
 		if (status === "failed") {
+			const retry = host.store.get<TurnRetryFailure>(
+				`turn-retry-reason:${turn.turn_id}`,
+			);
+			const [last] = host.store.exec<{ seq: number | null }>(
+				"SELECT max(seq) AS seq FROM events WHERE turn_id = ?",
+				turn.turn_id,
+			);
+			// A recovered facet may be stuck somewhere else now. Only attribute
+			// the stop to the retry when that turn has made no newer progress.
+			const retryStillCurrent = retry && retry.eventSeq === (last?.seq ?? 0);
 			workspaceLog.warn(`Workspace turn was stopped (${turn.turn_id})`, {
 				event: "workspace.turn_failed",
 				traceId: turn.turn_id,
-				reason: turnFailure(reason).errorKind,
+				reason:
+					failure === reason && retryStillCurrent
+						? retry.reason
+						: turnFailureReason(failure),
 				...host.diagnostics(),
 			});
 		}
@@ -299,6 +324,7 @@ export function createWorkspaceAlarm(host: Host) {
 			...(replyThroughSeq !== undefined ? { replyThroughSeq } : {}),
 			durationMs: Math.max(0, Date.parse(now) - Date.parse(turn.started_at)),
 		});
+		host.store.delete(`turn-retry-reason:${turn.turn_id}`);
 		host.running.delete(turn.turn_id);
 		host.forgetBrowserView(turn.conversation_id, turn.turn_id);
 		host.codeRuns.delete(turn.turn_id);

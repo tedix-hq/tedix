@@ -36,9 +36,10 @@ import {
 	routeResidencyRefusal,
 } from "./workspace-runner-models";
 
-const refused = (message: string): RunnerChatTurnResult => ({
+const refused = (message: string, code?: string): RunnerChatTurnResult => ({
 	status: "refused",
 	message,
+	...(code ? { code } : {}),
 });
 
 export const NO_RUNNER_FOR_CHAT =
@@ -63,7 +64,10 @@ export async function useRunnerChatTurn(
 	try {
 		const member = await getMemberByUserId(deps.db, orgId, request.userId);
 		if (member?.status !== "active" || !member.userId)
-			return refused("An active organization membership is required.");
+			return refused(
+				"An active organization membership is required.",
+				"FORBIDDEN",
+			);
 		if (request.op === "read") {
 			const call = await readQueuedMachineCall(deps, {
 				orgId,
@@ -105,7 +109,7 @@ export async function useRunnerChatTurn(
 				request.userId,
 			))
 		)
-			return refused("You do not have access to this workspace.");
+			return refused("You do not have access to this workspace.", "FORBIDDEN");
 		if (request.op === "list") {
 			const choices = await localChatModels(deps.db, orgId, member.userId);
 			return {
@@ -124,7 +128,10 @@ export async function useRunnerChatTurn(
 				await localChatModels(deps.db, orgId, member.userId)
 			).find((choice) => choice.id === request.modelId);
 			if (!selected)
-				return refused("This local model is no longer available on your Mac.");
+				return refused(
+					"This local model is no longer available on your Mac.",
+					"model_unavailable",
+				);
 			machine = { machineName: selected.machine, online: selected.online };
 			tool = MACHINE_LOCAL_CHAT_TURN_TOOL;
 			turn = {
@@ -136,12 +143,16 @@ export async function useRunnerChatTurn(
 			if (!(await getTedixCreditsOff(deps.db, orgId)))
 				return refused(
 					"Tedix credits are on for this organization, so chat does not use Claude Code on your computer.",
+					"FORBIDDEN",
 				);
 			const providers = await getOrganizationProviders(deps.db, orgId);
 			const claudeId = enabledClaudeSubscription(providers);
-			if (!claudeId) return refused(CLAUDE_SUBSCRIPTION_OFF);
+			if (!claudeId) return refused(CLAUDE_SUBSCRIPTION_OFF, "FORBIDDEN");
 			if (providers[claudeId]?.monthlySpendLimitUsd !== undefined)
-				return refused(CLAUDE_SUBSCRIPTION_LIMIT_UNVERIFIABLE);
+				return refused(
+					CLAUDE_SUBSCRIPTION_LIMIT_UNVERIFIABLE,
+					"provider_spend_limit_unverifiable",
+				);
 			const [machines, owners, reports] = await Promise.all([
 				listOrganizationMachines(deps, orgId),
 				listMachineOwners(deps.db, { orgId }),
@@ -167,7 +178,7 @@ export async function useRunnerChatTurn(
 						Number(b.online) - Number(a.online) ||
 						b.lastSeenAt.localeCompare(a.lastSeenAt),
 				)[0];
-			if (!selected) return refused(NO_RUNNER_FOR_CHAT);
+			if (!selected) return refused(NO_RUNNER_FOR_CHAT, "tedix_credits_off");
 			machine = selected;
 			tool = MACHINE_CHAT_TURN_TOOL;
 			turn = request.turn;
@@ -178,7 +189,8 @@ export async function useRunnerChatTurn(
 			local,
 			local ? String((turn as { model?: unknown }).model ?? "unknown") : "",
 		);
-		if (residencyRefusal) return refused(residencyRefusal);
+		if (residencyRefusal)
+			return refused(residencyRefusal.message, residencyRefusal.code);
 		const checked = parseMachineToolInput(tool, turn);
 		if (!checked.ok) return refused(`The chat turn: ${checked.message}`);
 		const call = await createQueuedMachineCall(deps, {
@@ -207,7 +219,7 @@ export async function useRunnerChatTurn(
 	} catch (error) {
 		// The machine rules refuse in words meant for the person; anything else exposes no internals.
 		if (error instanceof ORPCError && typeof error.message === "string")
-			return refused(error.message);
+			return refused(error.message, error.code);
 		return refused(RUNNER_CHAT_TURN_BUSY);
 	}
 }

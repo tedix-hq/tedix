@@ -55,6 +55,7 @@ async function ask(
 	const recoveries: boolean[] = [];
 	const maxTokens: number[] = [];
 	let shown = "";
+	let failure: { error: string; code?: string | null } | undefined;
 	const models = workspacePiModels(
 		port,
 		async (context, options, recovering) => {
@@ -66,7 +67,9 @@ async function ask(
 			if (event.type === "text_delta") shown += event.delta;
 		},
 		async () => {},
-		() => {},
+		(error, code) => {
+			failure = { error, code };
+		},
 	);
 	const model = models.getModel(
 		workspacePiModel.provider,
@@ -75,7 +78,7 @@ async function ask(
 	const message = await models
 		.stream(model, { messages: [] } as never)
 		.result();
-	return { message, recoveries, maxTokens, shown };
+	return { message, recoveries, maxTokens, shown, failure };
 }
 
 const reasoningOnly = () => reply([fauxThinking("Thinking")], 10, "length");
@@ -111,16 +114,24 @@ describe("the admitted model as Pi calls it", () => {
 	});
 
 	test("a refused credit admission shows the refusal, not the SDK error", async () => {
-		const { message } = await ask(
+		const { message, failure } = await ask(
 			[
 				{
 					...reply([], 0, "error"),
 					errorMessage: "Connection error.",
 				},
 			],
-			{ admissionRefusal: () => "Your credits are used up." },
+			{
+				admissionRefusal: () => "Your credits are used up.",
+				admissionRefusalCode: () => "monthly_credit_limit_reached",
+			},
 		);
 		expect(message.errorMessage).toBe("Your credits are used up.");
+		expect(failure).toEqual({
+			error: "Your credits are used up.",
+			code: "monthly_credit_limit_reached",
+		});
+		expect(message).not.toHaveProperty("code");
 	});
 
 	test("usage the provider did not report is not measured usage", async () => {

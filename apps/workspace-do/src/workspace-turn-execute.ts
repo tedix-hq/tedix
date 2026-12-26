@@ -45,7 +45,11 @@ import {
 	workspaceSessionAccess,
 } from "./session-access";
 import { toTurnUsage, type TurnResult } from "./turn-result";
-import { turnFailure } from "./turn-failure";
+import {
+	turnFailure,
+	turnFailureReason,
+	type TurnRetryFailure,
+} from "./turn-failure";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type {
 	HandOff,
@@ -131,6 +135,7 @@ interface WorkspaceTurnExecutionHost {
 		scope: WorkspaceScope,
 		conversationId: string,
 		input: TurnRequest,
+		onRefusal?: (reason: "denied" | "missing" | "unknown") => void,
 	) => Promise<boolean>;
 	readonly findInvestigationFiles: (
 		scope: WorkspaceScope,
@@ -165,6 +170,8 @@ interface WorkspaceTurnExecutionHost {
 }
 
 export class WorkspaceResumeAccessUnavailableError extends Error {
+	readonly code = "workspace_resume_access_unavailable";
+
 	constructor() {
 		super(
 			"Chat could not resume because workspace access could not be verified.",
@@ -192,8 +199,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				},
 			);
 			if (!offered)
-				throw new Error(
-					"Chat could not resume because workspace access was denied.",
+				throw Object.assign(
+					new Error(
+						"Chat could not resume because workspace access was denied.",
+					),
+					{ code: "FORBIDDEN" },
 				);
 			return;
 		}
@@ -205,8 +215,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		};
 		const access = await workspaceSessionAccess(host.env, session, true);
 		if (access === "denied")
-			throw new Error(
-				"Chat could not resume because workspace access was denied.",
+			throw Object.assign(
+				new Error("Chat could not resume because workspace access was denied."),
+				{ code: "FORBIDDEN" },
 			);
 		if (access === "unknown") throw new WorkspaceResumeAccessUnavailableError();
 		try {
@@ -598,10 +609,13 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							keepPi = true;
 							throw error;
 						});
-						if (result.stopReason === "failed") throw new Error(result.error);
+						if (result.stopReason === "failed")
+							throw Object.assign(new Error(result.error), {
+								code: result.errorCode,
+							});
 						return result;
 					}
-					stage = "model_turn";
+					stage = "pi_turn";
 					const result = await runPi();
 					if (result.stopReason === "parked") {
 						keepPi = true;
@@ -636,12 +650,32 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							}
 						: null;
 					stage = "save_reply";
+					const investigationRefusal: {
+						reason: "denied" | "missing" | "unknown";
+					} = { reason: "unknown" };
 					if (
 						reportIncludesRead &&
-						!(await host.canInvestigate(scope, conversationId, input))
+						!(await host.canInvestigate(
+							scope,
+							conversationId,
+							input,
+							(reason) => {
+								investigationRefusal.reason = reason;
+							},
+						))
 					)
-						throw new Error(
-							"The investigation result is unavailable because workspace access could not be verified.",
+						throw Object.assign(
+							new Error(
+								"The investigation result is unavailable because workspace access could not be verified.",
+							),
+							{
+								code:
+									investigationRefusal.reason === "denied"
+										? "FORBIDDEN"
+										: investigationRefusal.reason === "unknown"
+											? "investigation_access_unavailable"
+											: "investigation_conversation_missing",
+							},
 						);
 					if (!stillRunning()) return;
 					if (report && result.stopReason !== "aborted") {
@@ -744,6 +778,31 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					const turn = host.turn(turnId);
 					if (turn?.status !== "running") return;
 					if (keepPi && !controller.signal.aborted) {
+						// A rejected facet call can recover; retain only its safe reason.
+						const key = `turn-retry-reason:${turnId}`;
+						const reason = turnFailureReason(error);
+						const previous = host.store.get<TurnRetryFailure>(key);
+						const loggedReasons = previous?.loggedReasons ?? [];
+						const [last] = host.store.exec<{ seq: number | null }>(
+							"SELECT max(seq) AS seq FROM events WHERE turn_id = ?",
+							turnId,
+						);
+						host.store.put<TurnRetryFailure>(key, {
+							reason,
+							eventSeq: last?.seq ?? 0,
+							loggedReasons: loggedReasons.includes(reason)
+								? loggedReasons
+								: [...loggedReasons, reason],
+						});
+						if (!loggedReasons.includes(reason)) {
+							workspaceLog.warn("Workspace turn will retry", {
+								event: "workspace.turn_retry",
+								traceId: turnId,
+								reason,
+								stage,
+								...host.diagnostics(),
+							});
+						}
 						await host.scheduleAlarm(Date.now() + 1_000);
 						return;
 					}
@@ -765,7 +824,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					workspaceLog.warn(`Workspace turn did not finish (${turnId})`, {
 						event: "workspace.turn_failed",
 						traceId: turnId,
-						reason: cancelled ? "cancelled" : failure.errorKind,
+						reason: cancelled
+							? "cancelled"
+							: guestProfileFailed
+								? "service"
+								: turnFailureReason(error),
 						stage: guestProfileFailed ? "guest_profile" : stage,
 						durationMs: Date.now() - startedAt,
 						...host.diagnostics(),
@@ -796,6 +859,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					host.running.delete(turnId);
 					if (!keepPi || host.turn(turnId)?.status !== "running") {
 						if (host.turn(turnId)?.status !== "running") {
+							host.store.delete(`turn-retry-reason:${turnId}`);
 							deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turnId));
 							host.store.delete(piApprovalKey(turnId));
 						}

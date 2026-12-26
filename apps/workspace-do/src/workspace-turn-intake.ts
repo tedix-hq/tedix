@@ -168,9 +168,15 @@ export function createWorkspaceTurnIntake(host: Host) {
 						personChat ? host.personChatModelRef() : undefined,
 					);
 				if (!modelId)
-					throw new Error("No model is configured for workspace chat");
+					throw Object.assign(
+						new Error("No model is configured for workspace chat"),
+						{ code: "model_unavailable" },
+					);
 				if (!(await isOffered(modelId)))
-					throw new Error("This model is not configured for workspace chat");
+					throw Object.assign(
+						new Error("This model is not configured for workspace chat"),
+						{ code: "model_unavailable" },
+					);
 			}
 			const text = input.text.trim();
 			if (!text) throw new Error("A turn needs text");

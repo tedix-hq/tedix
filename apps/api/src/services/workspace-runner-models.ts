@@ -80,8 +80,12 @@ export async function routeResidencyRefusal(
 		return null;
 	} catch (error) {
 		return error instanceof DataResidencyError
-			? error.message
-			: "The organization's data residency setting could not be verified. No model request was sent.";
+			? { message: error.message, code: error.code }
+			: {
+					message:
+						"The organization's data residency setting could not be verified. No model request was sent.",
+					code: "RESIDENCY_POLICY_UNAVAILABLE",
+				};
 	}
 }
 

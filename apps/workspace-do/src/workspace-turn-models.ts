@@ -257,6 +257,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 		};
 		const refused = {
 			status: "refused" as const,
+			code: "tedix_credits_off",
 			message:
 				"Tedix credits are off, so only a message a person sends is answered, on their own computer. Switch Tedix credits on under Providers for this to run.",
 		};

@@ -137,7 +137,9 @@ export function createWorkersAiModel(
 	const transport = workersAiTransport(env);
 	const direct = !transport && directWorkersAiConfigured(env);
 	if (!transport && !direct && !ownKey)
-		throw new Error("Workers AI transport is not configured");
+		throw Object.assign(new Error("Workers AI transport is not configured"), {
+			code: "model_unavailable",
+		});
 	// Admission sends an own-key call itself; this sends the rest.
 	const send = transport
 		? (request: Request) => transport.fetch(request)

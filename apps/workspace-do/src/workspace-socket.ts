@@ -8,6 +8,7 @@ import {
 	workspaceSessionAccess,
 	workspaceSessionAllowed,
 } from "./session-access";
+import { turnFailureReason } from "./turn-failure";
 import { workspaceLog } from "./log";
 import { handleMcpRequest } from "./mcp";
 import type { ClientFrame } from "./wire-client-frames";
@@ -98,7 +99,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 							event: "workspace.frame_failed",
 							frameType: "subscribe",
 							where: "upgrade",
-							error,
+							reason: turnFailureReason(error),
 							...host.diagnostics(),
 						});
 						control(server, {
@@ -332,7 +333,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				workspaceLog.warn("Workspace chat frame failed", {
 					event: "workspace.frame_failed",
 					frameType,
-					error,
+					reason: turnFailureReason(error),
 					...host.diagnostics(),
 				});
 				control(ws, {
@@ -368,7 +369,14 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 	async function webSocketError(_ws: WebSocket, error: unknown) {
 		workspaceLog.warn("Workspace chat socket failed", {
 			event: "workspace.socket_error",
-			error,
+			reason:
+				error instanceof TypeError
+					? "TypeError"
+					: error instanceof RangeError
+						? "RangeError"
+						: error instanceof Error
+							? "Error"
+							: "unknown",
 			...host.diagnostics(),
 		});
 	}

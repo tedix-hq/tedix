@@ -17,6 +17,11 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { InferenceAdmissionPort } from "./admission";
 import { createWorkspaceModel } from "./model";
+import { turnFailure, turnFailureReason } from "./turn-failure";
+import {
+	chooseFileSearch,
+	chooseInvestigationFile,
+} from "./workspace-investigation";
 import { createAzureGatewayModel } from "./model-azure";
 import {
 	backgroundWorkspaceModel,
@@ -1408,3 +1413,99 @@ test("a call that moved from an own key to Tedix credits reports the key before 
 	await model.stream(context, { maxTokens: 99 }).result();
 	expect(seen).toEqual(["Cloudflare Workers AI", "sent"]);
 });
+
+test.each([
+	[undefined, "No model is configured for workspace chat"],
+	["@cf/fixture/removed", "This model is not configured for workspace chat"],
+	["gateway/fixture", "This model's gateway is not on for the organization"],
+] as const)(
+	"a missing model %s preserves its text and logs model_unavailable",
+	(id, text) => {
+		let error: unknown;
+		try {
+			createWorkspaceModel({}, attribution, admission().port, id);
+		} catch (caught) {
+			error = caught;
+		}
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).toBe(text);
+		expect(turnFailureReason(error)).toBe("model_unavailable");
+		expect(turnFailure((error as Error).message)).toEqual(turnFailure(text));
+	},
+);
+test.each(["monthly_credit_limit_reached", "entitlement_inactive"] as const)(
+	"investigation selectors preserve the %s admission code without changing text",
+	async (code) => {
+		const requests = captureRequests(completion);
+		const admitted = admission(() => ({
+			allowed: false,
+			code,
+			entitlement: null,
+		}));
+		const model = createWorkspaceModel(workersEnv, attribution, admitted.port);
+		const signal = new AbortController().signal;
+		for (const [invoke, text] of [
+			[
+				() => chooseFileSearch(model, "Find the entry point", signal),
+				"The investigation could not choose its file search because the model request failed.",
+			],
+			[
+				() =>
+					chooseInvestigationFile(
+						model,
+						"Find the entry point",
+						["src/index.ts"],
+						signal,
+						[],
+					),
+				"The investigation could not choose its follow-up file because the model request failed.",
+			],
+		] as const) {
+			let error: unknown;
+			try {
+				await invoke();
+			} catch (caught) {
+				error = caught;
+			}
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).message).toBe(text);
+			expect(turnFailureReason(error)).toBe(
+				code === "monthly_credit_limit_reached"
+					? "credit_or_plan_limit"
+					: "permission_refused",
+			);
+			expect(turnFailure((error as Error).message)).toEqual({
+				error: text,
+				errorKind: "other",
+			});
+		}
+		expect(requests).toHaveLength(0);
+		expect(admitted.authorized).toHaveLength(2);
+	},
+);
+
+test.each(["http://10.0.0.1/v1", "https://10.0.0.1/v1"])(
+	"a blocked gateway %s keeps its error text and logs model_unavailable",
+	(url) => {
+		let error: unknown;
+		try {
+			createWorkspaceModel(
+				{},
+				attribution,
+				admission().port,
+				"gateway/fixture/model",
+				false,
+				url,
+			);
+		} catch (caught) {
+			error = caught;
+		}
+		expect(error).toBeInstanceOf(Error);
+		expect(turnFailureReason(error)).toBe("model_unavailable");
+		expect((error as Error).message).toContain(
+			url.startsWith("http:")
+				? "must use https"
+				: "IP literal hosts are not allowed",
+		);
+	},
+);

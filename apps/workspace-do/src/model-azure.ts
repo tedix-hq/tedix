@@ -65,7 +65,10 @@ export function createAzureGatewayModel(
 	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
 	const gateway = configured(env.AI_GATEWAY_LLM_ID);
 	const token = configured(env.CF_AI_GATEWAY_TOKEN);
-	if (!deployment) throw new Error("Workspace Azure model needs a deployment");
+	if (!deployment)
+		throw Object.assign(new Error("Workspace Azure model needs a deployment"), {
+			code: "model_unavailable",
+		});
 	const platformGateway = account && gateway && token;
 	// https://developers.cloudflare.com/ai-gateway/providers/azureopenai/
 	// Lowercase, so the logged path matches the admitted execution's resource.
@@ -97,6 +100,7 @@ export function createAzureGatewayModel(
 	return {
 		responseMetadata: () => responseMetadata,
 		admissionRefusal: () => refusal?.message ?? null,
+		admissionRefusalCode: () => refusal?.code ?? null,
 		id: `azure-openai/${deployment}`,
 		supportsImages,
 		contextWindow: model.contextWindow,

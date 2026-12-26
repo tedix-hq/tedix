@@ -68,8 +68,11 @@ export async function chooseInvestigationFile(
 		.result();
 	signal.throwIfAborted();
 	if (reply.stopReason === "error")
-		throw new Error(
-			"The investigation could not choose its follow-up file because the model request failed.",
+		throw Object.assign(
+			new Error(
+				"The investigation could not choose its follow-up file because the model request failed.",
+			),
+			{ code: model.admissionRefusalCode?.() },
 		);
 	const selected = reply.content
 		.flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -116,8 +119,11 @@ export async function chooseFileSearch(
 		.result();
 	signal.throwIfAborted();
 	if (reply.stopReason === "error")
-		throw new Error(
-			"The investigation could not choose its file search because the model request failed.",
+		throw Object.assign(
+			new Error(
+				"The investigation could not choose its file search because the model request failed.",
+			),
+			{ code: model.admissionRefusalCode?.() },
 		);
 	const text = reply.content
 		.flatMap((part) => (part.type === "text" ? [part.text] : []))

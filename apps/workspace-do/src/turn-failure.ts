@@ -97,6 +97,71 @@ export function turnFailure(error: string): {
 	};
 }
 
+/** Log-only reasons: never add these to the chat's shared TurnErrorKind. */
+export type TurnFailureReason =
+	| TurnErrorKind
+	| "credit_or_plan_limit"
+	| "permission_refused";
+
+/** A retry's safe cause and the last progress event when it occurred. */
+export interface TurnRetryFailure {
+	reason: TurnFailureReason;
+	eventSeq: number;
+	loggedReasons: TurnFailureReason[];
+}
+
+/** Only allow-listed structured codes leave this function, never error text. */
+export function turnFailureReason(error: unknown): TurnFailureReason {
+	const code =
+		error && typeof error === "object" && "code" in error
+			? error.code
+			: undefined;
+	if (code !== undefined && code !== null) {
+		switch (code) {
+			case "monthly_credit_limit_reached":
+			case "tedi_monthly_credit_cap_reached":
+			case "member_monthly_credit_cap_reached":
+			case "work_budget_exhausted":
+			case "provider_spend_limit_reached":
+			case "provider_spend_limit_unverifiable":
+			case "model_tier_not_allowed":
+			case "billing_not_configured":
+			case "subscription_inactive":
+			case "billing_period_inactive":
+			case "TEDIX_CREDITS_OFF":
+			case "tedix_credits_off":
+				return "credit_or_plan_limit";
+			case "entitlement_not_configured":
+			case "entitlement_inactive":
+			case "entitlement_period_inactive":
+			case "EU_PROVIDER_POOL_REQUIRED":
+			case "EU_PROVIDER_ROUTE_REQUIRED":
+			case "EU_PROVIDER_CREDENTIAL_REQUIRED":
+			case "eu_provider_pool_required":
+			case "eu_provider_route_required":
+			case "eu_provider_credential_required":
+			case "FORBIDDEN":
+			case "UNAUTHORIZED":
+				return "permission_refused";
+			case "model_route_unavailable":
+			case "provider_key_unavailable":
+			case "model_not_found":
+			case "model_unavailable":
+				return "model_unavailable";
+			case "RESIDENCY_POLICY_UNAVAILABLE":
+			case "residency_policy_unavailable":
+			case "pricing_unavailable":
+			case "investigation_access_unavailable":
+			case "workspace_resume_access_unavailable":
+				return "service";
+			default:
+				return "other";
+		}
+	}
+	return turnFailure(error instanceof Error ? error.message : String(error))
+		.errorKind;
+}
+
 /** The longest recorded error a step event carries for its detail. */
 const STEP_DETAIL_CHARS = 4_000;
 

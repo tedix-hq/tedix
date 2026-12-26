@@ -55,7 +55,11 @@ export type RunnerChatTurnResult =
 			result?: string;
 			error?: string;
 	  }
-	| { status: "refused"; message: string };
+	| {
+			status: "refused";
+			message: string;
+			/** Optional across API/Worker releases; never sent to chat clients. */ code?: string;
+	  };
 
 export const RUNNER_CHAT_TURN_BUSY =
 	"Your computer could not be asked to answer. Try again.";

@@ -622,6 +622,21 @@ class ScriptedPiFacet extends ProductionWorkspacePiFacet {
 
 		const key = `test:piModelCalls:${plan.turnId}`;
 		const { steps, fresh } = await parent.readPiScript(plan.scope);
+		if (
+			steps[0] &&
+			"text" in steps[0] &&
+			(steps[0].text === "test:model-preparation-unavailable" ||
+				steps[0].text === "test:model-preparation-forbidden")
+		)
+			throw Object.assign(
+				new Error("No model is configured for workspace chat"),
+				{
+					code:
+						steps[0].text === "test:model-preparation-forbidden"
+							? "FORBIDDEN"
+							: "model_unavailable",
+				},
+			);
 		if (fresh) this.ctx.storage.kv.delete(key);
 		const offset = this.ctx.storage.kv.get<number>(key) ?? 0;
 		if (plan.modelId !== undefined && plan.modelId !== "faux")

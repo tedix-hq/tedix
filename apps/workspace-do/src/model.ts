@@ -35,6 +35,8 @@ export interface ModelPort {
 	admissionRefusal?(): string | null;
 	/** Set once a call moved from the organization's own key to Tedix credits. */
 	ownKeyFallback?(): OwnKeyFallback | null;
+	/** Structured gate preserved separately from the person's refusal text. */
+	admissionRefusalCode?(): string | null;
 	stream(
 		context: Context,
 		options?: { signal?: AbortSignal; maxTokens?: number },
@@ -54,7 +56,10 @@ export function createWorkspaceModel(
 ): ModelPort {
 	if (requestedId?.startsWith("gateway/")) {
 		if (!gatewayBaseUrl)
-			throw new Error("This model's gateway is not on for the organization");
+			throw Object.assign(
+				new Error("This model's gateway is not on for the organization"),
+				{ code: "model_unavailable" },
+			);
 		return createGatewayModel(call, admission, requestedId, gatewayBaseUrl);
 	}
 	const choices = configuredWorkspaceModels(env);
@@ -94,10 +99,13 @@ export function createWorkspaceModel(
 			!ownKeyWorkersAi &&
 			!choices.some((model) => model.id === modelId))
 	)
-		throw new Error(
-			requestedId === undefined
-				? "No model is configured for workspace chat"
-				: "This model is not configured for workspace chat",
+		throw Object.assign(
+			new Error(
+				requestedId === undefined
+					? "No model is configured for workspace chat"
+					: "This model is not configured for workspace chat",
+			),
+			{ code: "model_unavailable" },
 		);
 	return modelId.startsWith("@cf/")
 		? createWorkersAiModel(env, call, admission, modelId, ownKeyWorkersAi)

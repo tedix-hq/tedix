@@ -95,7 +95,9 @@ async function readSessionAllowed(
 	}
 }
 
-export class WorkspaceGuestTediDeniedError extends Error {}
+export class WorkspaceGuestTediDeniedError extends Error {
+	readonly code = "FORBIDDEN";
+}
 
 export async function assertWorkspaceGuestTedi(
 	env: CoreStoreEnv,

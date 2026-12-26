@@ -20,8 +20,9 @@ export function createBedrockKeyModel(
 	modelId: string,
 ): ModelPort {
 	if (modelId.startsWith("anthropic."))
-		throw new Error(
-			"Anthropic models on Bedrock are not available in chat yet",
+		throw Object.assign(
+			new Error("Anthropic models on Bedrock are not available in chat yet"),
+			{ code: "model_unavailable" },
 		);
 	const { execution, transport } = bedrockAdmissionRoute(env, modelId);
 	return createCompletionsModel({

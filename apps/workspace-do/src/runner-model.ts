@@ -132,14 +132,19 @@ export function runnerTurnModel(deps: {
 		deps.pollMs ?? ((elapsed: number) => (elapsed < 60_000 ? 2_000 : 5_000));
 	const id = deps.localModelId ?? RUNNER_MODEL_ID;
 	const local = deps.localModelId !== undefined;
+	let refusalCode: string | null = null;
 	async function answer(
 		context: Context,
 		onText: (text: string) => void,
 		signal?: AbortSignal,
 	) {
+		refusalCode = null;
 		signal?.throwIfAborted();
 		const queued = await deps.port.queue(runnerTurnInput(context, local));
-		if (queued.status === "refused") throw new Error(queued.message);
+		if (queued.status === "refused") {
+			refusalCode = queued.code ?? null;
+			throw new Error(queued.message);
+		}
 		if (queued.status !== "queued")
 			throw new Error("Your computer could not be asked to answer.");
 		const { callId, machine } = queued;
@@ -149,7 +154,10 @@ export function runnerTurnModel(deps: {
 		for (;;) {
 			await sleep(pollMs(Date.now() - started), signal);
 			const read = await deps.port.read(callId);
-			if (read.status === "refused") throw new Error(read.message);
+			if (read.status === "refused") {
+				refusalCode = read.code ?? null;
+				throw new Error(read.message);
+			}
 			if (read.status !== "call") continue;
 			if (read.callStatus === "claimed" && !answering) {
 				answering = true;
@@ -179,6 +187,7 @@ export function runnerTurnModel(deps: {
 		contextWindow: 48_000,
 		maxOutputTokens: 8_000,
 		responseMetadata: () => ({ model: id, usageReported: false }),
+		admissionRefusalCode: () => refusalCode,
 		stream(context, options) {
 			const stream = new AssistantMessageEventStream();
 			let textSoFar = "";

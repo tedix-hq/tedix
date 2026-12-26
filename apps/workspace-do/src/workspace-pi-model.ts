@@ -54,7 +54,7 @@ export function workspacePiModels(
 		context: Pick<Context, "messages">,
 		message: AssistantMessage,
 	) => Promise<void>,
-	failed: (error: string) => void,
+	failed: (error: string, code?: string | null) => void,
 ) {
 	const model: Model<Api> = {
 		...workspacePiModel,
@@ -162,7 +162,7 @@ export function workspacePiModels(
 			}
 			if (message.stopReason === "error" || message.stopReason === "aborted") {
 				if (message.stopReason === "error" && message.errorMessage)
-					failed(message.errorMessage);
+					failed(message.errorMessage, port.admissionRefusalCode?.());
 				events.push({
 					type: "error",
 					reason: message.stopReason,

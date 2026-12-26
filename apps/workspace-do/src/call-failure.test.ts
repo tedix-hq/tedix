@@ -9,7 +9,7 @@ import {
 	halfCharacterPath,
 	unsavableTextError,
 } from "./call-failure";
-import { stepFailure, turnFailure } from "./turn-failure";
+import { stepFailure, turnFailure, turnFailureReason } from "./turn-failure";
 
 test("refusals locate unpaired surrogates without repeating invalid text", () => {
 	const message = unsavableTextError([
@@ -110,6 +110,37 @@ test.each(RuntimeEntitlementDenialCodeSchema.options)(
 test("a refused reply leaves out detail not written for a person", () => {
 	const reason = runtimeInferenceDenialMessage("provider_key_unavailable");
 	expect(turnFailure(`${reason} 401: {"message":"bad"}`).error).toBe(reason);
+});
+
+test.each([
+	["monthly_credit_limit_reached", "credit_or_plan_limit"],
+	["provider_spend_limit_unverifiable", "credit_or_plan_limit"],
+	["model_tier_not_allowed", "credit_or_plan_limit"],
+	["entitlement_inactive", "permission_refused"],
+	["FORBIDDEN", "permission_refused"],
+	["model_route_unavailable", "model_unavailable"],
+	["future_credit_refusal", "other"],
+])("a structured %s refusal logs only its reason", (code, reason) => {
+	// Identical wording deliberately cannot classify these different gates.
+	const text = "This reply cannot continue. Pick another model and try again.";
+	const error = Object.assign(new Error(text), { code });
+	expect(turnFailureReason(error)).toBe(reason);
+	expect(turnFailure(error.message)).toEqual({
+		error: text,
+		errorKind: "other",
+	});
+	expect(JSON.stringify({ reason: turnFailureReason(error) })).not.toContain(
+		text,
+	);
+});
+
+test("an unknown failure stays other without changing the chat response", () => {
+	const error = new Error("TypeError: fetch failed");
+	expect(turnFailureReason(error)).toBe("other");
+	expect(turnFailure(error.message)).toEqual({
+		error: "Something went wrong, so this reply stopped. Try again.",
+		errorKind: "other",
+	});
 });
 
 test("a failed step sends a database error only as its detail", () => {

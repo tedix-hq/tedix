@@ -319,10 +319,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		} catch (error) {
 			if (!(error instanceof WorkspaceResumeAccessUnavailableError)) {
 				// A parked turn has no executor to report a denial.
-				this.svc.alarm.failTurn(
-					turnId,
-					error instanceof Error ? error.message : String(error),
-				);
+				this.svc.alarm.failTurn(turnId, error);
 				await this.svc.scheduleAlarm(Date.now());
 				throw error;
 			}

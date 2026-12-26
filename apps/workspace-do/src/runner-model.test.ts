@@ -3,6 +3,8 @@ import type { Context } from "@earendil-works/pi-ai";
 import { MACHINE_WRITE_INPUT_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import type { RunnerChatTurnResult } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { runnerTurnInput, runnerTurnModel } from "./runner-model";
+import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
+import { turnFailureReason } from "./turn-failure";
 
 const context: Context = {
 	systemPrompt: "You are the workspace agent.",
@@ -33,6 +35,64 @@ function scripted(reads: RunnerChatTurnResult[], localModelId?: string) {
 }
 
 describe("runner turn model", () => {
+	test.each([
+		["tedix_credits_off", "credit_or_plan_limit"],
+		["FORBIDDEN", "permission_refused"],
+		["model_unavailable", "model_unavailable"],
+		["future_refusal", "other"],
+		[undefined, "other"],
+	])(
+		"preserves a %s refusal from queue and read without changing the reply",
+		async (code, reason) => {
+			for (const phase of ["queue", "read"]) {
+				const text =
+					"This reply cannot continue. Pick another model and try again.";
+				const refused: RunnerChatTurnResult = {
+					status: "refused",
+					message: text,
+					code,
+				};
+				const port = runnerTurnModel({
+					pollMs: () => 1,
+					onState() {},
+					port: {
+						queue: async () =>
+							phase === "queue"
+								? refused
+								: {
+										status: "queued",
+										callId: "c1",
+										machine: "mac",
+										online: true,
+									},
+						read: async () => refused,
+					},
+				});
+				let failure: { message: string; code?: string | null } | undefined;
+				const models = workspacePiModels(
+					port,
+					async (context, options) => port.stream(context, options),
+					async () => {},
+					async () => {},
+					(message, code) => {
+						failure = { message, code };
+					},
+				);
+				const reply = await models
+					.stream(
+						models.getModel(workspacePiModel.provider, workspacePiModel.id)!,
+						context,
+					)
+					.result();
+				expect(reply.errorMessage).toBe(text);
+				expect(reply).not.toHaveProperty("code");
+				expect(failure).toEqual({ message: text, code: code ?? null });
+				expect(turnFailureReason({ code: failure?.code, message: text })).toBe(
+					reason,
+				);
+			}
+		},
+	);
 	test("sends the question and returns a reply completed before the first poll", async () => {
 		const { model, queued } = scripted([
 			{ status: "call", callStatus: "done", result: "Hi there" },

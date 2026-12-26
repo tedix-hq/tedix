@@ -751,18 +751,23 @@ export function createWorkspaceRunReports(host: Host) {
 		scope: WorkspaceScope,
 		conversationId: string,
 		input: Pick<TurnRequest, "actorId" | "tediId">,
+		onRefusal?: (reason: "denied" | "missing" | "unknown") => void,
 	) {
 		try {
-			return (
+			if (!host.hasConversation(scope, conversationId)) {
+				onRefusal?.("missing");
+				return false;
+			}
+			const allowed =
 				(await host.canReportCommand(
 					scope,
 					input.actorId,
 					input.tediId ?? null,
-				)) &&
-				(await host.onlyOpenableBy(scope, input.actorId)) &&
-				host.hasConversation(scope, conversationId)
-			);
+				)) && (await host.onlyOpenableBy(scope, input.actorId));
+			if (!allowed) onRefusal?.("denied");
+			return allowed;
 		} catch {
+			onRefusal?.("unknown");
 			return false;
 		}
 	}

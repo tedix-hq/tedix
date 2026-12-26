@@ -6332,6 +6332,13 @@ test.each(["a timed recheck", "a decision", "a new message"] as const)(
 		const calls = (await ws.readModelCalls(own)).length;
 		const before = (await chatEvents(paused.conversationId)).at(-1)!.seq;
 		const messageId = crypto.randomUUID();
+		const failures: Record<string, unknown>[] = [];
+		const warn = vi
+			.spyOn(console, "warn")
+			.mockImplementation((line: unknown) => {
+				if (line && typeof line === "object")
+					failures.push(line as Record<string, unknown>);
+			});
 		await privateTo(own, "another-owner");
 		try {
 			if (resume === "a timed recheck") await wake();
@@ -6343,6 +6350,18 @@ test.each(["a timed recheck", "a decision", "a new message"] as const)(
 			await runDurableObjectAlarm(ws);
 			const after = (await chatEvents(paused.conversationId)).filter(
 				(event) => event.seq > before,
+			);
+			expect(
+				failures.filter((line) => line.event === "workspace.turn_failed"),
+			).toEqual([expect.objectContaining({ reason: "permission_refused" })]);
+			expect(ofType(after, "turn.finished")).toEqual([
+				expect.objectContaining({
+					error: "Chat could not resume because workspace access was denied.",
+					errorKind: "other",
+				}),
+			]);
+			expect(JSON.stringify(failures)).not.toContain(
+				"Chat could not resume because workspace access was denied.",
 			);
 			expect((await ws.readModelCalls(own)).length).toBe(calls);
 			for (const type of ["turn.started", "assistant.delta"] as const)
@@ -6363,6 +6382,7 @@ test.each(["a timed recheck", "a decision", "a new message"] as const)(
 					)
 					.toContain(messageId);
 		} finally {
+			warn.mockRestore();
 			await privateTo(own, "u1");
 		}
 	},
@@ -7180,6 +7200,60 @@ test("reads an older unextracted text upload", async () => {
 	);
 });
 
+test("a missing model logs one retry and one failure at the unchanged idle stop", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const failures: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			failures.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await ws.scriptModel(own, [{ text: "test:model-preparation-unavailable" }]);
+	const turn = await sendUserTurn(ws, own, "Hello");
+	await expect
+		.poll(() =>
+			failures.some(
+				(line) =>
+					line.event === "workspace.turn_retry" &&
+					line.reason === "model_unavailable",
+			),
+		)
+		.toBe(true);
+	await new Promise((resolve) => setTimeout(resolve, 2500));
+	expect(
+		failures.filter((line) => line.event === "workspace.turn_retry"),
+	).toHaveLength(1);
+	expect(
+		failures.filter((line) => line.event === "workspace.turn_failed"),
+	).toEqual([]);
+	expect(await ws.readTurn(own, turn.turnId)).toMatchObject({
+		status: "running",
+	});
+	expect(ofType(await ws.readEvents(own), "turn.finished")).toEqual([]);
+	await runInDurableObject(ws, (instance, state) => {
+		state.storage.sql.exec(
+			"UPDATE events SET at = ? WHERE turn_id = ?",
+			new Date(Date.now() - 16 * 60_000).toISOString(),
+			turn.turnId,
+		);
+		return (instance as WorkspaceDO).alarm();
+	});
+	expect(await ws.awaitTurn(own, turn.turnId, 1000)).toMatchObject({
+		status: "failed",
+		error: "Stopped: no progress for 15 minutes.",
+	});
+	expect(
+		failures.filter((line) => line.event === "workspace.turn_failed"),
+	).toEqual([
+		expect.objectContaining({
+			traceId: turn.turnId,
+			reason: "model_unavailable",
+		}),
+	]);
+	expect(JSON.stringify(failures)).not.toContain("No model is configured");
+});
+
 test("the alarm keeps a live turn until its progress is 15 minutes old", async () => {
 	const localScope = await newWorkspaceScope();
 	const ws = workspace(localScope);
@@ -7990,6 +8064,12 @@ test.each(["error", "aborted", "length"] as const)(
 test("an unsupported socket model is rejected before a conversation or turn is written", async () => {
 	const ws = workspace();
 	const before = await ws.readEvents(scope, { limit: 5000 });
+	const failures: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			failures.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
 	const socket = await openWorkspaceSocket(ws, scope);
 	onTestFinished(() => socket.close(1000, "test complete"));
 	const rejected = socketFramesUntil(socket, (frame) => frame.type === "error");
@@ -8006,6 +8086,17 @@ test("an unsupported socket model is rejected before a conversation or turn is w
 		type: "error",
 		message: "This model is not configured for workspace chat",
 	});
+	expect(
+		failures.filter((line) => line.event === "workspace.frame_failed"),
+	).toEqual([
+		expect.objectContaining({
+			reason: "model_unavailable",
+			frameType: "send_turn",
+		}),
+	]);
+	expect(JSON.stringify(failures)).not.toContain(
+		"This model is not configured",
+	);
 	expect(
 		await ws.readEvents(scope, { after: before.at(-1)?.seq ?? 0 }),
 	).toEqual([]);
@@ -9409,6 +9500,23 @@ describe("workspace transport authorization", () => {
 				sockets: 0,
 				turns: { finished: 1 },
 			});
+			await runInDurableObject(workspace(privateScope), async (instance) => {
+				const pair = new WebSocketPair();
+				await (instance as WorkspaceDO).webSocketError(
+					pair[1],
+					new Error("Secret socket content"),
+				);
+				await (instance as WorkspaceDO).webSocketError(
+					pair[1],
+					new TypeError("Secret socket content"),
+				);
+			});
+			expect(
+				lines
+					.filter((line) => line.event === "workspace.socket_error")
+					.map((line) => line.reason),
+			).toEqual(["Error", "TypeError"]);
+			expect(JSON.stringify(lines)).not.toContain("Secret socket content");
 			expect(JSON.stringify(lines)).not.toMatch(/Secret (question|answer)/);
 		} finally {
 			for (const spy of spies) spy.mockRestore();
@@ -12285,6 +12393,16 @@ describe("approval modes and computer access", () => {
 			second: "1",
 			missing: true,
 		},
+		{
+			selection: "1",
+			read: "packages/agent-governance/package.json",
+			lostAccess: "denied",
+		},
+		{
+			selection: "1",
+			read: "packages/agent-governance/package.json",
+			lostAccess: "unknown",
+		},
 		{ selection: "0", stop: "No clearly relevant file" },
 		{ selection: "3", stop: "No clearly relevant file" },
 		{ selection: "2", refused: true, stop: "File read failed or was refused" },
@@ -12295,7 +12413,7 @@ describe("approval modes and computer access", () => {
 		{ shared: true, notice: "requires approval in this workspace" },
 		{ decision: "deny" as const },
 	])(
-		"investigation chooses scoped reads or stops ($read $second $reference $missing $stop $notice)",
+		"investigation chooses scoped reads or stops ($read $second $reference $missing $stop $notice $lostAccess)",
 		async (scenario) => {
 			const { own, ws } = await setup("private");
 			await seedWorkspaceApprovalPreference(
@@ -12461,7 +12579,10 @@ describe("approval modes and computer access", () => {
 				...(readsConfig
 					? [{ text: scenario.reference ? `path: ${config}` : "0" }]
 					: []),
-				{ text: reply },
+				{
+					text: reply,
+					...(scenario.lostAccess ? { tokensPerSecond: 4 } : {}),
+				},
 			]);
 			const configId = crypto.randomUUID();
 			await ws.scriptMachine(own, [
@@ -12510,8 +12631,80 @@ describe("approval modes and computer access", () => {
 						] as const)
 					: []),
 			]);
+			const failures: Record<string, unknown>[] = [];
+			const warn = scenario.lostAccess
+				? vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+						if (line && typeof line === "object")
+							failures.push(line as Record<string, unknown>);
+					})
+				: undefined;
+			onTestFinished(() => warn?.mockRestore());
+			const callsBeforeReply = (await ws.readModelCalls(own)).length;
 			await alarm(origin.conversationId);
 			const turnId = `command-investigation-reply:${origin.turnId}`;
+			if (scenario.lostAccess) {
+				// Investigation replies withhold deltas until access is checked.
+				await expect
+					.poll(async () => (await ws.readModelCalls(own)).length)
+					.toBe(callsBeforeReply + 2);
+				if (scenario.lostAccess === "denied")
+					await privateTo(own, "another-owner");
+				else
+					await fixtureSql(
+						"ALTER TABLE os_workspaces RENAME TO offline_access",
+					).run();
+				try {
+					await expect
+						.poll(
+							() =>
+								failures.some(
+									(line) =>
+										line.event === "workspace.turn_failed" &&
+										line.stage === "save_reply",
+								),
+							{ timeout: 20_000 },
+						)
+						.toBe(true);
+					expect(
+						failures.filter((line) => line.event === "workspace.turn_failed"),
+					).toEqual([
+						expect.objectContaining({
+							reason:
+								scenario.lostAccess === "denied"
+									? "permission_refused"
+									: "service",
+							stage: "save_reply",
+						}),
+					]);
+					const events = await ws.readEvents(own, {
+						conversationId: origin.conversationId,
+					});
+					expect(
+						ofType(events, "turn.finished").find(
+							(event) => event.turnId === turnId,
+						),
+					).toMatchObject({
+						error:
+							"The investigation result is unavailable because workspace access could not be verified.",
+						errorKind: "other",
+					});
+					expect(
+						ofType(events, "assistant.done").filter(
+							(event) => event.turnId === turnId,
+						),
+					).toEqual([]);
+					expect(JSON.stringify(failures)).not.toContain(
+						"investigation result",
+					);
+				} finally {
+					if (scenario.lostAccess === "denied") await privateTo(own, "u1");
+					else
+						await fixtureSql(
+							"ALTER TABLE offline_access RENAME TO os_workspaces",
+						).run();
+				}
+				return;
+			}
 			if (scenario.selection) {
 				const finished = await ws.awaitTurn(own, turnId, 20_000);
 				expect(finished.status, finished.error).toBe("finished");
@@ -13446,4 +13639,235 @@ test("opening a chat past the newest 200 sends its stored name", async () => {
 		title: "Name 0",
 		olderThanPage: true,
 	});
+});
+
+test("a reply after cancelling a busy facet is not logged as failed", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const lines: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			lines.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await ws.scriptModel(own, [
+		{
+			code: "export default async () => { await new Promise(r => setTimeout(r, 9000)); return 42; }",
+		},
+		{ text: "Second reply finished" },
+	]);
+	const first = await sendUserTurn(ws, own, "Slow reply");
+	await new Promise((resolve) => setTimeout(resolve, 2500));
+	expect(await ws.cancelTurn(own, first.turnId)).toBe(true);
+	await ws.scriptModel(own, [{ text: "Second reply finished" }]);
+	const second = await sendUserTurn(ws, own, "Next reply", {
+		conversationId: first.conversationId,
+	});
+	expect(await ws.awaitTurn(own, second.turnId, 15000)).toMatchObject({
+		status: "finished",
+	});
+	expect(
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_failed" &&
+				line.traceId === second.turnId,
+		),
+	).toEqual([]);
+	expect(
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_retry" && line.traceId === second.turnId,
+		).length,
+	).toBeLessThanOrEqual(1);
+});
+test("an unavailable continuation access check logs service without changing the reply", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await ws.scriptModel(own, [{ text: "First reply" }]);
+	const first = await sendUserTurn(ws, own, "Hello");
+	expect(await ws.awaitTurn(own, first.turnId, 2000)).toMatchObject({
+		status: "finished",
+	});
+	const lines: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			lines.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await fixtureSql("ALTER TABLE os_workspaces RENAME TO offline_access").run();
+	try {
+		const second = await sendUserTurn(ws, own, "Continue", {
+			conversationId: first.conversationId,
+			checkoutContinuation: true,
+		});
+		expect(await ws.awaitTurn(own, second.turnId, 2000)).toMatchObject({
+			status: "failed",
+			error:
+				"Chat could not resume because workspace access could not be verified.",
+		});
+		expect(
+			lines.filter(
+				(line) =>
+					line.event === "workspace.turn_failed" &&
+					line.traceId === second.turnId,
+			),
+		).toEqual([
+			expect.objectContaining({ reason: "service", stage: "prepare" }),
+		]);
+	} finally {
+		await fixtureSql(
+			"ALTER TABLE offline_access RENAME TO os_workspaces",
+		).run();
+	}
+});
+
+for (const recovered of [false, true]) {
+	test(
+		recovered
+			? "a recovered model retry does not mislabel a later stalled code step"
+			: "a busy facet retry keeps the latest missing model reason",
+		async () => {
+			const own = await newWorkspaceScope();
+			const ws = workspace(own);
+			const lines: Record<string, unknown>[] = [];
+			const warn = vi
+				.spyOn(console, "warn")
+				.mockImplementation((line: unknown) => {
+					if (line && typeof line === "object")
+						lines.push(line as Record<string, unknown>);
+				});
+			onTestFinished(() => warn.mockRestore());
+			let conversationId: string | undefined;
+			if (!recovered) {
+				await ws.scriptModel(own, [
+					{
+						code: "export default async () => { await new Promise(r => setTimeout(r, 9000)); return 42; }",
+					},
+				]);
+				const first = await sendUserTurn(ws, own, "Slow reply");
+				await new Promise((resolve) => setTimeout(resolve, 2500));
+				expect(await ws.cancelTurn(own, first.turnId)).toBe(true);
+				conversationId = first.conversationId;
+			}
+			await ws.scriptModel(own, [
+				{ text: "test:model-preparation-unavailable" },
+			]);
+			const turn = await sendUserTurn(ws, own, "Next reply", {
+				conversationId,
+			});
+			const retryLines = () =>
+				lines.filter(
+					(line) =>
+						line.event === "workspace.turn_retry" &&
+						line.traceId === turn.turnId,
+				);
+			await expect
+				.poll(
+					() =>
+						retryLines().some((line) => line.reason === "model_unavailable"),
+					{ timeout: 15000 },
+				)
+				.toBe(true);
+			if (recovered) {
+				await ws.scriptModel(own, [
+					{
+						code: "export default async () => { await new Promise(r => setTimeout(r, 20000)); return 42; }",
+					},
+				]);
+				await expect
+					.poll(
+						async () =>
+							ofType(await ws.readEvents(own), "step.started").some(
+								(event) => event.turnId === turn.turnId,
+							),
+						{ timeout: 10000 },
+					)
+					.toBe(true);
+			} else {
+				expect(retryLines().map((line) => line.reason)).toEqual([
+					"other",
+					"model_unavailable",
+				]);
+				await new Promise((resolve) => setTimeout(resolve, 2500));
+				expect(retryLines().map((line) => line.reason)).toEqual([
+					"other",
+					"model_unavailable",
+				]);
+			}
+			expect(
+				lines.filter(
+					(line) =>
+						line.event === "workspace.turn_failed" &&
+						line.traceId === turn.turnId,
+				),
+			).toEqual([]);
+			await runInDurableObject(ws, (instance, state) => {
+				state.storage.sql.exec(
+					"UPDATE events SET at = ? WHERE turn_id = ?",
+					new Date(Date.now() - 16 * 60000).toISOString(),
+					turn.turnId,
+				);
+				return (instance as WorkspaceDO).alarm();
+			});
+			expect(await ws.awaitTurn(own, turn.turnId, 1000)).toMatchObject({
+				status: "failed",
+				error: "Stopped: no progress for 15 minutes.",
+			});
+			expect(
+				lines.filter(
+					(line) =>
+						line.event === "workspace.turn_failed" &&
+						line.traceId === turn.turnId,
+				),
+			).toEqual([
+				expect.objectContaining({
+					reason: recovered ? "other" : "model_unavailable",
+				}),
+			]);
+		},
+	);
+}
+
+test("alternating retry reasons are logged once each and retain the latest cause", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const lines: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			lines.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await ws.scriptModel(own, [{ text: "test:model-preparation-unavailable" }]);
+	const turn = await sendUserTurn(ws, own, "Hello");
+	const retries = () =>
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_retry" && line.traceId === turn.turnId,
+		);
+	await expect.poll(() => retries().length).toBe(1);
+	for (const marker of ["forbidden", "unavailable", "forbidden"]) {
+		await ws.scriptModel(own, [{ text: "test:model-preparation-" + marker }]);
+		await new Promise((resolve) => setTimeout(resolve, 2500));
+	}
+	expect(retries().map((line) => line.reason)).toEqual([
+		"model_unavailable",
+		"permission_refused",
+	]);
+	await runInDurableObject(ws, (instance, state) => {
+		state.storage.sql.exec(
+			"UPDATE events SET at = ? WHERE turn_id = ?",
+			new Date(Date.now() - 16 * 60000).toISOString(),
+			turn.turnId,
+		);
+		return (instance as WorkspaceDO).alarm();
+	});
+	expect(await ws.awaitTurn(own, turn.turnId, 1000)).toMatchObject({
+		status: "failed",
+	});
+	expect(
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_failed" && line.traceId === turn.turnId,
+		),
+	).toEqual([expect.objectContaining({ reason: "permission_refused" })]);
 });

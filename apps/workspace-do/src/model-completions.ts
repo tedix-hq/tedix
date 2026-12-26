@@ -82,7 +82,8 @@ export function createGatewayModel(
 ): ModelPort {
 	const base = trimTrailingSlashes(baseUrl);
 	const blocked = modelRouteTargetBlockReason(`${base}/chat/completions`);
-	if (blocked) throw new Error(blocked);
+	if (blocked)
+		throw Object.assign(new Error(blocked), { code: "model_unavailable" });
 	// `gateway/<name>/<the gateway's model id>`
 	const model = ref.split("/").slice(2).join("/");
 	const execution = gatewayExecutionIdentity({ ref, baseUrl: base, model });
@@ -218,6 +219,7 @@ export function createCompletionsModel({
 		maxOutputTokens: model.maxTokens,
 		responseMetadata: () => responseMetadata,
 		admissionRefusal: () => refusal?.message ?? null,
+		admissionRefusalCode: () => refusal?.code ?? null,
 		stream(context, options) {
 			responseMetadata = { usageReported: false };
 			refusal = null;

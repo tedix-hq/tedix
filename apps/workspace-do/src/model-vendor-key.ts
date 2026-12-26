@@ -46,7 +46,11 @@ export function createVendorKeyModel(
 		vendor,
 		modelId,
 	);
-	if (!route) throw new Error(`${vendor} has an invalid vendor model route`);
+	if (!route)
+		throw Object.assign(
+			new Error(`${vendor} has an invalid vendor model route`),
+			{ code: "model_unavailable" },
+		);
 	const { transport, execution, providerRoot } = route;
 	const common = {
 		id: modelId,
@@ -105,6 +109,7 @@ export function createVendorKeyModel(
 		maxOutputTokens: model.maxTokens,
 		responseMetadata: () => responseMetadata,
 		admissionRefusal: () => refusal?.message ?? null,
+		admissionRefusalCode: () => refusal?.code ?? null,
 		stream(context, options) {
 			responseMetadata = { usageReported: false };
 			refusal = null;

@@ -6,6 +6,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getOrganizationProviders: vi.fn(),
+	readWorkspaceSessionRole: vi.fn(),
 	listMachines: vi.fn(),
 	listDispatcherHealthReports: vi.fn(),
 	createQueuedMachineCall: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: async () => ({ status: "active", userId: "user-1" }),
 }));
 vi.mock("@tedix/db/queries/os-workspace-access/roles", () => ({
-	readWorkspaceSessionRole: async () => "editor",
+	readWorkspaceSessionRole: mocks.readWorkspaceSessionRole,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: async () => ({ status: "active" }),
@@ -107,6 +108,7 @@ async function expectRefused(reason: string) {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	mocks.readWorkspaceSessionRole.mockResolvedValue("editor");
 	mocks.getOrganizationProviders.mockResolvedValue({
 		claudeAgent: subscription,
 	});
@@ -115,6 +117,25 @@ beforeEach(() => {
 });
 
 describe("useRunnerChatTurn", () => {
+	it("keeps structured access and missing-model refusals alongside the same message", async () => {
+		mocks.readWorkspaceSessionRole.mockResolvedValue(null);
+		expect(await useRunnerChatTurn(ENV, queue)).toEqual({
+			status: "refused",
+			message: "You do not have access to this workspace.",
+			code: "FORBIDDEN",
+		});
+		mocks.readWorkspaceSessionRole.mockResolvedValue("editor");
+		expect(
+			await useRunnerChatTurn(ENV, {
+				...queue,
+				modelId: localChatModelId(MACHINE, "lmstudio", "gone"),
+			}),
+		).toEqual({
+			status: "refused",
+			message: "This local model is no longer available on your Mac.",
+			code: "model_unavailable",
+		});
+	});
 	it.each([
 		["disabled", { enabled: false }, "Claude is turned off"],
 		[
@@ -127,6 +148,10 @@ describe("useRunnerChatTurn", () => {
 			claudeAgent: { ...subscription, ...policy },
 		});
 		await expectRefused(reason);
+		expect(await useRunnerChatTurn(ENV, queue)).toMatchObject({
+			code:
+				"enabled" in policy ? "FORBIDDEN" : "provider_spend_limit_unverifiable",
+		});
 	});
 
 	it.each([
@@ -135,6 +160,9 @@ describe("useRunnerChatTurn", () => {
 	] as const)("does not dispatch to a %s subscription", async (_, health) => {
 		reportProvider({ ...connectedClaude, ...health });
 		await expectRefused("none of your computers");
+		expect(await useRunnerChatTurn(ENV, queue)).toMatchObject({
+			code: "tedix_credits_off",
+		});
 	});
 
 	it("queues Claude on the person's computer using the Anthropic residency policy", async () => {
@@ -260,6 +288,12 @@ describe("useRunnerChatTurn", () => {
 		async (_, error, reason) => {
 			mocks.authorizeRouteResidency.mockRejectedValue(error);
 			await expectRefused(reason);
+			expect(await useRunnerChatTurn(ENV, queue)).toMatchObject({
+				code:
+					error instanceof DataResidencyError
+						? "EU_PROVIDER_ROUTE_REQUIRED"
+						: "RESIDENCY_POLICY_UNAVAILABLE",
+			});
 		},
 	);
 });
