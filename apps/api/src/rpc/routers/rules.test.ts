@@ -6,6 +6,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { lexicalRecall } from "@tedix/db/queries/memory-graph/lexical-recall";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
 import {
 	organizationMemoryWriter,
@@ -178,6 +179,43 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 				.approve({ ruleId: rule.id, expectedRevision: changed.revision })
 		).state,
 	).toBe("active");
+});
+
+it("keeps a held rule out of memory search until a person confirms its new text", async () => {
+	const f = await fixture();
+	const id = "10000000-0000-4000-8000-000000000001";
+	await f.db.insert(memoryFacts).values({
+		id,
+		organizationId: "org-1",
+		content: "Push releases with the queue script.",
+		factType: "preference",
+		topicKey: "learning-feed:lesson:general:general:push",
+		visibility: "org",
+		memoryScope: "org",
+		status: "active",
+		reviewStatus: "confirmed",
+		usePolicy: "can_use_as_instruction",
+		metadata: {
+			learningFeed: { evidenceEventIds: [], evidence: { state: "held" } },
+		},
+	});
+	const found = async (query: string) =>
+		(await lexicalRecall(f.db, { organizationId: "org-1" }, query)).map(
+			(hit) => hit.factId,
+		);
+	expect(await found("queue script")).toEqual([]);
+	const agent = f.client("owner-sub", {
+		externalAgentPrincipalId: "agent-1",
+	});
+	const edited = await agent.update({
+		ruleId: id,
+		expectedRevision: 1,
+		text: "Push every release with the queue script.",
+	});
+	expect(edited.state).toBe("pending");
+	expect(await found("queue script")).toEqual([]);
+	await f.client().approve({ ruleId: id, expectedRevision: edited.revision });
+	expect(await found("queue script")).toEqual([id]);
 });
 
 it("isolates private rules and other organizations, including writes", async () => {

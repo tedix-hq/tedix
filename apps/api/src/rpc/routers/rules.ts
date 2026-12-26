@@ -208,14 +208,21 @@ async function change(
 		updates.usePolicy = "can_use_as_instruction";
 		if (input.text !== undefined) {
 			updates.content = input.text;
-			// Explicit text is authoritative; the old miner's keyed rendering/evidence
-			// describes the previous text and must not replace or hold the new revision.
+			// Explicit text is authoritative; the old miner's keyed rendering
+			// describes the previous text and must not replace the new revision.
 			const newFeed = ruleMetadataRecord(updates.metadata?.learningFeed);
 			const { rules: _rules, ...authoredFeed } = newFeed;
 			updates.metadata = {
 				...updates.metadata,
 				learningFeed: { ...authoredFeed, authored: true },
 			};
+		}
+		// Evidence of the mined text must not hold text that is now confirmed:
+		// memory search leaves held rules out. An unapproved edit stays held.
+		const settled = ruleMetadataRecord(updates.metadata?.learningFeed);
+		if (settled.authored === true && updates.reviewStatus === "confirmed") {
+			const { evidence: _evidence, ...confirmedFeed } = settled;
+			updates.metadata = { ...updates.metadata, learningFeed: confirmedFeed };
 		}
 	}
 	const adapter = new OrganizationMemoryAdapter(context.db, {
