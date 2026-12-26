@@ -1,6 +1,6 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { ModelPort } from "./model";
-import { priorConversation } from "./prompt";
+import { DESCRIBE_BINDING_TOOL, priorConversation } from "./prompt";
 
 /** The raw reason a model reply had nothing to show; the chat words it plainly. */
 const NO_ANSWER_PREFIX = "model returned no answer";
@@ -18,6 +18,29 @@ export function answersInPlainText(model: Pick<ModelPort, "id">): boolean {
 	return model.id.startsWith("gateway/");
 }
 
+// Keep the first copy in the stable prefix. Retain every provider call/result
+// pair and leave saved history, action results and the active turn untouched.
+function replayHistory(history: Message[]): Message[] {
+	const seen = new Set<string>();
+	const note = "Same declaration as earlier in this conversation.";
+	return history.map((message): Message => {
+		if (
+			message.role !== "toolResult" ||
+			message.toolName !== DESCRIBE_BINDING_TOOL ||
+			message.isError ||
+			message.content.length !== 1
+		)
+			return message;
+		const block = message.content[0];
+		if (block?.type !== "text" || block.text.length <= note.length)
+			return message;
+		if (seen.has(block.text))
+			return { ...message, content: [{ type: "text", text: note }] };
+		seen.add(block.text);
+		return message;
+	});
+}
+
 /**
  * What a model call reads. After an empty reply it reads less history; this
  * turn stays intact, so the model sees any tool effects it already caused,
@@ -33,7 +56,10 @@ export function turnContext(input: {
 }): { systemPrompt: string; messages: Message[]; tools: boolean } {
 	const { model, systemPrompt, priorSummary, history, turn, recovering } =
 		input;
-	const messages = [...history, ...turn];
+	const messages = [
+		...(recovering ? history : replayHistory(history)),
+		...turn,
+	];
 	if (!recovering)
 		return {
 			systemPrompt: systemPrompt + priorConversation(priorSummary),

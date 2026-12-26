@@ -11,7 +11,9 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { ModelPort } from "./model";
-import { RUN_CODE_TOOL } from "./prompt";
+import { describeBinding } from "./binding-declarations";
+import { toolResult } from "./turn-tool-results";
+import { DESCRIBE_BINDING_TOOL, RUN_CODE_TOOL } from "./prompt";
 import { turnContext } from "./turn-recovery";
 import { workspacePiModel, workspacePiModels } from "./workspace-pi-model";
 
@@ -148,4 +150,60 @@ test("a retry drops the summary and old messages but keeps this turn's tool call
 	expect(summarized.messages).toEqual(turn);
 	expect(summarized.systemPrompt).not.toContain("Earlier facts");
 	expect(turnContext(input).messages).toEqual([user("Old 2"), ...turn]);
+});
+
+test("only identical successful binding lookups share a declaration across past turns", () => {
+	const text = describeBinding("work")!;
+	const lookup = (id: string, value = text) =>
+		toolResult(
+			{
+				type: "toolCall",
+				id,
+				name: DESCRIBE_BINDING_TOOL,
+				arguments: { name: "work" },
+			},
+			value,
+			false,
+			0,
+		);
+	const history = [
+		lookup("a"),
+		lookup("b"),
+		lookup("c", text + " changed"),
+		{ ...lookup("d"), isError: true },
+		{ ...lookup("e"), toolName: RUN_CODE_TOOL },
+	];
+	const turn: Message[] = [
+		{ role: "user", content: "Describe work", timestamp: 0 },
+		reply(
+			[
+				{
+					type: "toolCall",
+					id: "f",
+					name: DESCRIBE_BINDING_TOOL,
+					arguments: { name: "work" },
+				},
+			],
+			1,
+			"toolUse",
+		),
+		lookup("f"),
+	];
+	const input = {
+		model: { id: "faux" },
+		systemPrompt: "",
+		history,
+		turn,
+		recovering: false,
+	};
+	const { messages } = turnContext(input);
+	expect(messages[0]).toBe(history[0]);
+	expect(messages[1]).toMatchObject({ toolCallId: "b", role: "toolResult" });
+	expect(JSON.stringify(messages[1]).length).toBeLessThan(text.length);
+	expect(history[1]).toEqual(lookup("b"));
+	expect(messages.slice(2)).toEqual([...history.slice(2), ...turn]);
+	expect(
+		turnContext({ ...input, recovering: true, priorSummary: "summary" })
+			.messages,
+	).toEqual(turn);
 });
