@@ -1,5 +1,5 @@
 {
-	"version": 4,
+	"version": 5,
 	"review": [
 		{
 			"reason": "The runner, its sandbox and its checks",
@@ -27,9 +27,31 @@
 		{
 			"reason": "Sign-in, sharing and the server behind Tedix OS",
 			"paths": [
+				"^(apps/session-broker|packages/(agent-governance|auth|ssrf-guard|tenant-directory))/src/",
 				"^apps/os/src/(account|auth|capnweb|collab)/",
 				"^apps/os/src/(oauth|os-worker|share-preview|worker)[a-z-]*\\.ts$",
 				"^apps/os/src/(lib|shared)/(consent-|descope|error-reporting/|os-tenant|session-|share-|step-up|workspace-chat-path)"
+			]
+		},
+		{
+			"reason": "Where requests enter the server and learn who sent them",
+			"paths": [
+				"^apps/api/src/((http|middleware|webhooks)/|(rpc/)?[^/]+$)",
+				"^apps/artifact-gateway/src/",
+				"^apps/mcp/src/[^/]+$",
+				"^apps/tedi-runtime/src/(index|(runtime-)?request-[a-z-]+)\\.ts$",
+				"^apps/workspace-do/src/(index|[a-z-]*rpc[a-z-]*)\\.ts$"
+			]
+		},
+		{
+			"reason": "Finds and runs the change a person approved",
+			"paths": ["^apps/api/src/rpc/routers/kernel/write-"]
+		},
+		{
+			"reason": "Database schema and the move between stores",
+			"paths": [
+				"^apps/core-copy/src/",
+				"^packages/db/src/(core-store|schema|schema-pg|[a-z-]+-store)/"
 			]
 		},
 		{
@@ -45,49 +67,82 @@
 				"^apps/os/src/runtime-apps/.*/(manifest\\.json|server\\.js)$",
 				"^apps/os/src/(components|lib)/.*(app-runtime-(bridge|document|frame|host|protocol|sandbox|session)|browser-view|sandbox|svg|untrusted|widget-(app-)?(bridge|frame|proxy|resource))",
 				"^apps/(mcp-ui|widget)/src/(?!embed/(branding|ui/)|json-render/|styles/)",
-				"^packages/(chat-transport|widget-ui)/src/.*(bridge|embedded|escape|markdown|page-tool|registry|safe-url|untrusted)"
+				"^packages/(chat-transport|webmcp-core|widget-ui)/src/.*(bridge|embedded|escape|markdown|page-tool|registry|safe-url|untrusted)"
 			]
 		}
 	],
+	"server": {
+		"source": "^(apps/(api|cms|cms-runtime|docs|docs-runtime|mcp|tedi-runtime|workspace-do)|packages/(api-client|api-contract|context-core|db|mcp-client-core|mcp-shared|tedi-session|voice|webmcp-core|worker-kit|workers-ai|workspace-feed))/src/(?!queries/legacy-cleanup-preflight/|(.*/)?test/)",
+		"review": [
+			{
+				"reason": "Decides who may see or do something",
+				"words": [
+					"FORBIDDEN|UNAUTHORIZED|DENIED|[Dd]en(y|ied)\\b|Unauthorized",
+					"[Aa]uthori[sz](e|ation|ity)|AUTHZ|[Pp]ermission|[Pp]rincipal|[Mm]embership|[Rr]estrict(ion|ed[A-Z])|[Aa]dmission|\\badmit|Admit",
+					"[Vv]isibility|\\bviewer|Viewer",
+					"[a-z]Access\\b|Access[A-Z(]|\\baccess(Level|Policy)|-access\\b",
+					"[a-z](Allowed|Eligible|Entitled)\\b|\\ballowed[A-Z]|Allowed[A-Z]|\\b(can|may)(Access|Edit|Manage|Read|See|Use|View|Write)|-guard\\.ts$",
+					"\\b(is|platform)?[Aa]dmin\\b|[a-z]Admin\\b|[Oo]wner(ship|Id|UserId|Email)|-owner\\.ts$",
+					"[Ss]copes?: ?\\[?\\s*\"mcp:|endpointScope|\\baudience: "
+				]
+			},
+			{
+				"reason": "Keeps organizations and people apart",
+				"words": [
+					"eq\\(\\s*\\w+\\.(organization|org|user|owner|ownerUser|tedi)Id\\b",
+					"\\b(organization|org|user|tedi)_id\"?\\s*(=|IN\\b|IS\\b)",
+					"\\.(organization|org|user|owner|tedi)Id [!=]== |[Tt]enant-?[Ss]cope|[Hh]ostname"
+				]
+			},
+			{
+				"reason": "Sign-in and secrets",
+				"words": [
+					"[Cc]redential|[Ss]ecret(?!ary)|[Oo][Aa]uth|[Dd]escope|\\bAIH|Aih[A-Z]|[Ii]dentity-?[Cc]ache|[Ii]mpersonat|apiKey|[Bb]earer|(access|refresh|session|share)_?Token|[Ss]ession-?[Aa]uth",
+					"[Dd]ecrypt|[Ee]ncrypt|[Rr]edact|\\begress|Egress"
+				]
+			},
+			{
+				"reason": "Sharing, delegation and trust",
+				"words": [
+					"[Ss]hare(d(With|To)|Link|Grant)|[Ii]nvit(e|ation)|\\bguest|Guest|[a-z]Trust|[Tt]rust(Policy|ed)|\\b[Gg]rants?\\b|[a-z]Grants?\\b|[Dd]elegat(e|ion)"
+				]
+			},
+			{
+				"reason": "Approvals and consent",
+				"words": ["[Aa]pprov(e|al)|[Ee]licitation|[Cc]onsent"]
+			},
+			{
+				"reason": "Deletes stored data",
+				"words": [
+					"\\b(\\w*(db|[Bb]ucket|[Kk]v|[Ss]torage|[Ss]tore)|tx|[A-Z][A-Z_]+)\\s*\\.delete\\(|DELETE FROM|deletedAt|[Pp]urge|[Rr]etention|[Dd]eprovision|\\bdelete[A-Z]\\w*\\(|function (remove|drop|erase)[A-Z]|[Rr]estore[A-Z(-]"
+				]
+			},
+			{
+				"reason": "Keeps untrusted content and addresses out",
+				"words": [
+					"[Uu]ntrusted|[Uu]nsafe|[Tt]raversal|[Ee]scape-?Html|[Ss]anitizeHtml|[Pp]ublicUrl|[Ee]xternalUrl|[Pp]rivate(Address|Ip|Network)"
+				]
+			},
+			{
+				"reason": "Payments and billing",
+				"words": [
+					"[Bb]illing|[Cc]redits\\b|[Ss]pend(ing)?\\b|[Pp]ayment|\\b[Ss]tripe\\b|Stripe[A-Z]|[Ii]nvoice|[Ww]allet"
+				]
+			},
+			{
+				"reason": "Server side of the runner",
+				"words": [
+					"\\b[Rr]unner|[a-z]Runner|\\b[Ll]ease|[a-z]Lease|[Ss]andbox|[Dd]ispatcher"
+				]
+			}
+		]
+	},
 	"everyday": [
 		{
-			"reason": "Screens, styles, wording and terminal output",
+			"reason": "Ordinary source and tests of the apps and packages we have today",
 			"paths": [
-				"^(apps/(desktop|mcp-ui|os|widget)|packages/(chat-transport|cli|design-tokens|widget-i18n|widget-ui))/src/.*\\.(css|js|json|ts|tsx)$",
-				"^apps/cms-runtime/src/components/.*\\.(astro|css|ts|tsx)$"
-			]
-		},
-		{
-			"reason": "Tests and their helpers",
-			"paths": [
-				"^(apps/(api|artifact-gateway|cms|cms-runtime|core-copy|desktop|docs|docs-runtime|mcp|mcp-ui|os|session-broker|tedi-runtime|widget|workspace-do)|packages/(agent-governance|api-client|api-contract|auth|chat-transport|context-core|db|mcp-client-core|mcp-shared|ssrf-guard|tedi-session|tenant-directory|voice|webmcp-core|widget-ui|worker-kit|workers-ai|workspace-feed))/(test/.*\\.(js|json|mjs|ts|tsx)|src/(.*\\.test\\.tsx?|test/.*\\.ts))$"
-			]
-		},
-		{
-			"reason": "Server code that only counts rows for internal clean-up and size reports",
-			"paths": [
-				"^packages/db/src/queries/(d1-size/[a-z0-9-]+|legacy-cleanup-preflight(-reports|/[a-z-]+)|report-explain|unused-table-counts-report)\\.ts$"
-			]
-		},
-		{
-			"reason": "Server code that only writes Office files, reads formats or compares text",
-			"paths": [
-				"^apps/api/src/lib/(ooxml/(docx[a-z-]*|pptx|presentation-(image|parts)|xlsx[a-z-]*|zip)|catalog-description|json(-record|-schema-sampler)?|test-input-(generator|prompts))\\.ts$",
-				"^apps/tedi-runtime/src/(base64-bytes|local-cron-time|sse-resume|with-timeout|workspace-state/(json-path|text-diff))\\.ts$",
-				"^packages/api-contract/src/utils/(cron-schedule|image-renditions|is-record|markdown-plain-text|office-(csv|docx-pptx|xlsx|xml|zip)|os-workbook-pivot|sheet-(csv|range)|workbook-number-format)\\.ts$",
-				"^packages/db/src/(d1-sql-shape|queries/(decision-chain-text|work-title-similarity)|utils/(batch|json|parquet[a-z-]*|unique-constraint))\\.ts$",
-				"^packages/worker-kit/src/(error-message|sleep)\\.ts$"
-			]
-		},
-		{
-			"reason": "Server code that only words, lays out or scores what is already loaded",
-			"paths": [
-				"^apps/api/src/services/(aeo-citation-scoring|attention-for-you-ranking|decision-card-face-(facts|trim|wording)|lesson-effectiveness-scoring|site-version-parsing|skill-workflow-(metrics|timeline)|web-search-results)\\.ts$",
-				"^apps/tedi-runtime/src/(chat-runtime-phase|chat-stream-frames|chat-tool-input-progress)\\.ts$",
-				"^apps/workspace-do/src/(step-labels|turn-failure|view-layout)\\.ts$",
-				"^packages/api-contract/src/schemas/(cloudflare-image-id|layout|metric-tile|os-theme|widget-theme)\\.ts$",
-				"^packages/api-contract/src/utils/(activity-feed-text|attention-markdown|decision-card-(copy-types|dates)|feed-story)\\.ts$",
-				"^packages/db/src/queries/graph-retrieval-benchmark-scorer/(canonical-graph|case-scoring|metrics)\\.ts$"
+				"^(apps/(api|artifact-gateway|cms|cms-runtime|core-copy|desktop|docs|docs-runtime|mcp|mcp-ui|os|session-broker|skill-runtime|tedi|tedi-runtime|widget|workspace-do)|packages/(agent-governance|agent-runtime|api-client|api-contract|auth|chat-transport|cli|container-runtime|context-core|db|design-tokens|mcp-client-core|mcp-shared|ssrf-guard|tedi-codemode-core|tedi-session|tenant-directory|voice|webmcp-core|widget-i18n|widget-ui|worker-kit|workers-ai|workspace-feed))/(src|test)/.*\\.(astro|css|js|json|mjs|ts|tsx)$",
+				"^apps/desktop/ui\\.css$"
 			]
 		},
 		{

@@ -9,46 +9,66 @@ const policyPath = "scripts/dev/assigned-publish-policy.json";
  * published first and checked after.
  *
  * Judge an area by where a rule is enforced, not by what a screen offers: a
- * button cannot give anyone more rights than the server allows. So `everyday`
- * takes screens and tests whole, but names each server and shared file that
- * only counts, formats or words things. A file name does not show whether
- * server code decides who may see or change something, so server code nobody
- * listed needs a review. `review` wins over `everyday`: it names the sensitive
- * parts of the everyday areas. A `.test.ts` file changes nothing people can
- * do, so only an area with `tests` holds it back.
+ * button cannot give anyone more rights than the server allows. `review` names
+ * the sensitive areas and wins over `everyday`, which lists the apps and
+ * packages we have today, so a new area needs a review until someone adds it.
+ * A `.test.ts` file changes nothing people can do, so only an area with
+ * `tests` holds it back.
+ *
+ * A path does not show whether server code decides who may see or change
+ * something: memory-search-filter.ts and workspace-do-wiring.ts do, and look
+ * ordinary. So a file in `server.source` also needs a review when its path, or
+ * its text before or after the change, has one of the `server.review` words.
+ * Comments count, because they often say who has to check first.
  */
 type Area = { reason: string; paths: string[]; tests?: true };
-type Policy = { version: 4; review: Area[]; everyday: Area[] };
+type Policy = {
+	version: 5;
+	review: Area[];
+	server: { source: string; review: { reason: string; words: string[] }[] };
+	everyday: Area[];
+};
 
 /** Throws on anything but the exact form, so an unreadable list means review. */
 function parsePolicy(text: string): Policy {
 	const policy = JSON.parse(text) as Policy;
 	const exact = (value: object, keys: string[]) =>
 		Object.keys(value).every((key) => keys.includes(key));
-	const areas = (value: unknown, keys: string[]) =>
+	const areas = (
+		value: unknown,
+		keys: string[],
+		list: "paths" | "words" = "paths",
+	) =>
 		Array.isArray(value) &&
 		value.length > 0 &&
 		value.every(
-			(area: Area) =>
+			(area: Area & { words?: string[] }) =>
 				exact(area, keys) &&
 				typeof area.reason === "string" &&
 				area.reason !== "" &&
 				(area.tests === undefined || area.tests === true) &&
-				Array.isArray(area.paths) &&
-				area.paths.length > 0 &&
-				area.paths.every((path) => typeof path === "string" && path !== ""),
+				Array.isArray(area[list]) &&
+				area[list].length > 0 &&
+				area[list].every((item) => typeof item === "string" && item !== ""),
 		);
 	if (
-		policy.version !== 4 ||
-		!exact(policy, ["version", "review", "everyday"]) ||
+		policy.version !== 5 ||
+		!exact(policy, ["version", "review", "server", "everyday"]) ||
 		!areas(policy.review, ["reason", "tests", "paths"]) ||
+		!exact(policy.server, ["source", "review"]) ||
+		typeof policy.server.source !== "string" ||
+		policy.server.source === "" ||
+		!areas(policy.server.review, ["reason", "words"], "words") ||
 		!areas(policy.everyday, ["reason", "paths"])
 	)
 		throw new Error("The rule list has an unknown form");
 	return policy;
 }
 
-/** Why a path needs a review, or undefined for an everyday one. */
+/**
+ * Why a changed file needs a review, or undefined for an everyday one. `texts`
+ * reads the file before and after the change.
+ */
 function pathJudge(policy: Policy) {
 	const review = policy.review.map((area) => ({
 		...area,
@@ -57,16 +77,25 @@ function pathJudge(policy: Policy) {
 	const everyday = policy.everyday.flatMap((area) =>
 		area.paths.map((pattern) => new RegExp(pattern)),
 	);
-	return (path: string) => {
+	const serverSource = new RegExp(policy.server.source);
+	const serverWords = policy.server.review.map(({ reason, words }) => ({
+		reason,
+		pattern: new RegExp(words.join("|")),
+	}));
+	return (path: string, texts: () => string[]) => {
 		const isTest = /\.test\.tsx?$/.test(path);
 		const area = review.find(
 			({ tests, patterns }) =>
 				(tests || !isTest) && patterns.some((pattern) => pattern.test(path)),
 		);
 		if (area) return area.reason;
-		return everyday.some((pattern) => pattern.test(path))
-			? undefined
-			: "Not in an everyday area";
+		if (!everyday.some((pattern) => pattern.test(path)))
+			return "Not in an everyday area";
+		if (isTest || !serverSource.test(path)) return undefined;
+		const searched = [path, ...texts()];
+		return serverWords.find(({ pattern }) =>
+			searched.some((text) => pattern.test(text)),
+		)?.reason;
 	};
 }
 
@@ -142,14 +171,17 @@ export function assignedPublishReviewReason(input: {
 				return "Unreadable changed paths";
 			for (let i = 0; i < changes.length; i += 2) {
 				const path = changes[i + 1]!;
-				if (
-					!/^:(?:100644|000000) (?:100644|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/.test(
+				const entry =
+					/^:(?:100644|000000) (?:100644|000000) ([a-f0-9]+) ([a-f0-9]+) [AMD]$/.exec(
 						changes[i]!,
-					)
-				)
+					);
+				if (!entry)
 					return "A changed entry is not an ordinary non-executable file";
 				if (path === policyPath) return "Publication policy changed";
-				const reason = reviewReason(path);
+				const versions = entry.slice(1).filter((id) => !/^0+$/.test(id));
+				const reason = reviewReason(path, () =>
+					versions.map((id) => git(["cat-file", "blob", id])),
+				);
 				if (reason) return `${reason}: ${JSON.stringify(path)}`;
 			}
 			parent = sha;

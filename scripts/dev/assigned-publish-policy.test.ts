@@ -41,12 +41,14 @@ test("judges each commit with the bare origin's policy, including changes remove
 		);
 		return candidate("rev-parse", "HEAD");
 	};
-	const base = commit("Base");
-	candidate("push", "-q", "origin", "main");
 	const write = (path: string, text: string) => {
 		mkdirSync(join(repo, path, ".."), { recursive: true });
 		writeFileSync(join(repo, path), `${text}\n`);
 	};
+	const memoryFilter = "apps/api/src/services/memory-search-filter.ts";
+	write(memoryFilter, 'if (fact.visibility === "org") return true;');
+	const base = commit("Base");
+	candidate("push", "-q", "origin", "main");
 	// The server decides who may do these things, so the screens are everyday.
 	for (const [path, text] of [
 		["docs/public/billing.md", "Charges."],
@@ -58,7 +60,7 @@ test("judges each commit with the bare origin's policy, including changes remove
 			"apps/os/src/components/workspace-share-dialog.tsx",
 			"void osApi.workItems.delete({ id });",
 		],
-		["apps/api/src/lib/ooxml/xlsx.ts", "export {};"],
+		["apps/api/src/services/feed-order.ts", "rows.sort(byUpdatedAt);"],
 		["packages/auth/src/session.test.ts", "export {};"],
 	] as const)
 		write(path, text);
@@ -74,22 +76,29 @@ test("judges each commit with the bare origin's policy, including changes remove
 		});
 	expect(reason(ordinary)).toBeUndefined();
 	expect(reason(ordinary, "critical")).toContain("risk");
-	for (const path of [
-		"packages/auth/src/session.ts",
-		"apps/api/src/rpc/context.ts",
-		"apps/api/src/services/organization-approvals.ts",
-		"packages/db/src/queries/billing/account.ts",
-		// Their names do not say that they decide who sees or changes something.
-		"apps/api/src/services/memory-search-filter.ts",
-		"apps/workspace-do/src/workspace-do-wiring.ts",
-		"packages/db/src/queries/app-aggregate-sources.ts",
-		"apps/os/src/widgets/frame.ts",
-		"packages/cli/src/agent-traits.ts",
-		"packages/cli/src/agent-traits.test.ts",
-		"packages/new-area/src/rows.ts",
-	]) {
-		write(path, "export {};");
-		expect(reason(commit(`Add ${path}`))).toContain(path);
+	for (const [path, text = "export {};"] of [
+		["packages/auth/src/session.ts"],
+		["apps/api/src/rpc/context.ts"],
+		["apps/api/src/services/organization-approvals.ts"],
+		["packages/db/src/queries/billing/account.ts"],
+		["apps/os/src/widgets/frame.ts"],
+		["packages/cli/src/agent-traits.ts"],
+		["packages/cli/src/agent-traits.test.ts"],
+		["packages/new-area/src/rows.ts"],
+		// Only their text says that they decide who sees or changes something.
+		[
+			"apps/workspace-do/src/workspace-do-wiring.ts",
+			"const access = workspaceSessionAccess(session);",
+		],
+		[
+			"packages/db/src/queries/app-reads.ts",
+			"where(eq(apps.organizationId, organizationId));",
+		],
+		// The base version had the rule that this change removes.
+		[memoryFilter],
+	] as const) {
+		write(path, text);
+		expect(reason(commit(`Change ${path}`))).toContain(path);
 		candidate("switch", "-q", "--detach", ordinary);
 	}
 	const context = "apps/api/src/rpc/context.ts";
