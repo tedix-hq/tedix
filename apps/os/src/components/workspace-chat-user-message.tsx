@@ -1,4 +1,4 @@
-import { formatDateTime } from "@/lib/time";
+import { absoluteTime, relativeTime } from "@/lib/time";
 import { PencilSimple } from "@phosphor-icons/react";
 import {
 	useId,
@@ -9,16 +9,7 @@ import {
 } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/kumo/tooltip";
-import {
-	formatDayAwareTimestamp,
-	MessageCopyButton,
-} from "./workspace-chat-step-detail";
-
+import { MessageCopyButton } from "./workspace-chat-step-detail";
 export function UserBubble({
 	text,
 	sentAt,
@@ -33,7 +24,10 @@ export function UserBubble({
 	actions?: ReactNode;
 	children?: ReactNode;
 }) {
-	const time = sentAt === undefined ? null : formatDayAwareTimestamp(sentAt);
+	const time =
+		sentAt !== undefined && Number.isFinite(sentAt)
+			? new Date(sentAt).toISOString()
+			: null;
 	const bodyId = useId();
 	const content = useRef<HTMLDivElement>(null);
 	const [tallEnough, setTallEnough] = useState(false);
@@ -88,17 +82,13 @@ export function UserBubble({
 			{sentAt !== undefined && text ? (
 				<div className="workspace-chat-message-actions workspace-chat-user-actions">
 					{time ? (
-						<Tooltip>
-							<TooltipTrigger render={<Button size="xs" variant="ghost" />}>
-								{time}
-							</TooltipTrigger>
-							<TooltipContent align="end" side="bottom">
-								{formatDateTime(new Date(sentAt), {
-									dateStyle: "full",
-									timeStyle: "short",
-								})}
-							</TooltipContent>
-						</Tooltip>
+						<time
+							className="type-tedix-label text-kumo-subtle tabular-nums"
+							dateTime={time}
+							title={absoluteTime(time)}
+						>
+							{relativeTime(time)}
+						</time>
 					) : null}
 					{actions}
 					<MessageCopyButton text={text} label="Copy message" />

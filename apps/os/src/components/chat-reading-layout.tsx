@@ -42,7 +42,7 @@ export function ChatReadingLayout({
 			const root = frame.current;
 			if (
 				!root?.getClientRects().length ||
-				!root.querySelector("[data-chat-find-trigger]") ||
+				!document.querySelector("[data-chat-find-trigger]") ||
 				document.querySelector(
 					'[role="dialog"][aria-modal="true"], [role="alertdialog"]',
 				) ||

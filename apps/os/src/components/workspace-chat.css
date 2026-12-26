@@ -188,8 +188,12 @@
 	align-items: flex-end;
 }
 
-.workspace-chat-user-actions {
+.workspace-chat-message-actions.workspace-chat-user-actions {
 	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 4px;
+	padding-inline-end: 4px;
+	min-height: 28px;
 }
 
 .workspace-chat-user-folded {

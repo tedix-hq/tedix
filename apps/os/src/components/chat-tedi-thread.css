@@ -79,3 +79,99 @@
 .chat-tedi-thread[data-new-chat] .workspace-chat-empty {
 	border: 0;
 }
+
+/* Chat fills the shell's route slot, keeping global actions in the same bar. */
+.topbar[data-chat-header] .topbar-context,
+.topbar[data-chat-header] .topbar-context > .peer,
+.topbar[data-chat-header] .chat-compact-header {
+	flex: 1;
+	min-width: 0;
+}
+.topbar[data-chat-header] .chat-compact-header {
+	padding: 0;
+	border: 0;
+	color: var(--color-kumo-default);
+	flex-wrap: nowrap;
+}
+.topbar[data-chat-header] .workspace-chat-title {
+	flex: 1;
+	min-width: 0;
+	justify-content: flex-start;
+}
+
+@media (max-width: 819px) {
+	/* Leave room for the name and Save/Cancel while the title is edited. */
+	.topbar[data-chat-header]:has(.chat-compact-header input)
+		:is(
+			.topbar-actions,
+			.workspace-chat-header-actions,
+			.canvas-chat-conversation-header > button
+		) {
+		display: none;
+	}
+
+	.topbar[data-chat-header] {
+		padding-inline: 4px;
+		gap: 0;
+	}
+	.topbar[data-chat-header]
+		:is(
+			.topbar-actions,
+			.chat-compact-header,
+			.canvas-chat-conversation-header
+		) {
+		gap: 0;
+	}
+}
+@media (max-width: 767px) {
+	body:has([data-slot="chat-active-conversation"][data-list-open])
+		.topbar[data-chat-header]
+		.topbar-context
+		> .peer {
+		display: none;
+	}
+	body:has([data-slot="chat-active-conversation"][data-list-open])
+		.topbar[data-chat-header]
+		.topbar-context
+		> .peer
+		+ div {
+		display: block;
+	}
+}
+
+/* Keep the same composer mounted when the first reply starts. */
+.chat-tedi-thread[data-new-chat] .workspace-chat:has(.workspace-chat-empty) {
+	overflow-y: auto;
+	padding-block: 16px;
+	justify-content: safe center;
+
+	.workspace-chat-thread-frame,
+	.workspace-chat-thread,
+	.workspace-chat-empty {
+		display: contents;
+	}
+
+	[data-slot="empty-title"] {
+		text-align: center;
+		padding-inline: 24px;
+		margin-bottom: 12px;
+		text-wrap: balance;
+	}
+
+	.workspace-chat-starters {
+		order: 1;
+		padding-inline: var(--chat-reading-inset);
+	}
+
+	.workspace-chat-composer {
+		padding-top: 0;
+	}
+}
+
+@media (max-height: 540px) {
+	.chat-tedi-thread[data-new-chat]
+		.workspace-chat:has(.workspace-chat-empty)
+		.workspace-chat-starters {
+		display: none;
+	}
+}

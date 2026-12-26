@@ -207,7 +207,7 @@ export function ConversationRowView({
 									aria-label={`Actions for ${row.title}`}
 									className="absolute top-1/2 right-1 -translate-y-1/2 bg-transparent text-kumo-subtle opacity-0 transition-opacity hover:bg-kumo-tint group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[popup-open]:opacity-100 max-sm:opacity-100 coarse:opacity-100"
 									disabled={disabled}
-									size="icon-sm"
+									size="icon"
 									variant="ghost"
 								/>
 							}

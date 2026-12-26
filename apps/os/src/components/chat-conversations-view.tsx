@@ -52,8 +52,8 @@ export function ChatConversations() {
 	const closeMobileList = () => {
 		setMobileListOpen(false);
 		requestAnimationFrame(() =>
-			activePanel.current
-				?.querySelector<HTMLButtonElement>(
+			document
+				.querySelector<HTMLButtonElement>(
 					'[aria-controls="chat-conversation-directory"]',
 				)
 				?.focus(),
@@ -284,6 +284,7 @@ export function ChatConversations() {
 					ref={activePanel}
 					tabIndex={-1}
 					data-slot="chat-active-conversation"
+					data-list-open={mobileListOpen || undefined}
 					className={`${mobileListOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}
 				>
 					<ChatReadingLayout

@@ -1,3 +1,4 @@
+import { ChatTopbar } from "./chat-topbar";
 import { ChatMoveDialog } from "./chat-move-dialog";
 import { ChatDetails } from "./chat-details";
 import type { CarriedAnswer } from "@/lib/carried-answer";
@@ -341,22 +342,24 @@ export function WorkspaceChat({
 		>
 			{preview}
 			{hideHeader ? null : (
-				<WorkspaceChatHeader
-					conversationId={conversationId}
-					embedded={embedded}
-					title={title}
-					currentConversation={currentConversation}
-					unreadElsewhere={unreadElsewhere}
-					state={state}
-					client={client}
-					connection={connection}
-					catchingUp={catchingUp}
-					brief={brief}
-					changeConversation={changeConversation}
-					onOpenList={onOpenList}
-					onMove={() => setMovingChat(true)}
-					onDelete={() => setConfirmingDelete(true)}
-				/>
+				<ChatTopbar>
+					<WorkspaceChatHeader
+						conversationId={conversationId}
+						embedded={embedded}
+						title={title}
+						currentConversation={currentConversation}
+						unreadElsewhere={unreadElsewhere}
+						state={state}
+						client={client}
+						connection={connection}
+						catchingUp={catchingUp}
+						brief={brief}
+						changeConversation={changeConversation}
+						onOpenList={onOpenList}
+						onMove={() => setMovingChat(true)}
+						onDelete={() => setConfirmingDelete(true)}
+					/>
+				</ChatTopbar>
 			)}
 			{embedded && conversationId ? (
 				<ChatDetails>

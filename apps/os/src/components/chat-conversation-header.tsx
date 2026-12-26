@@ -87,6 +87,10 @@ export function ChatConversationHeader({
 		onSettled: invalidate,
 	});
 
+	const startEditing = () => {
+		setTitleInput(title === CONVERSATION_TITLE_FALLBACK ? "" : title);
+		setEditing(true);
+	};
 	const saveTitle = () => {
 		const next = titleInput.trim();
 		if (!conversationId || !next || next === title) {
@@ -148,23 +152,20 @@ export function ChatConversationHeader({
 						role="control"
 						weight="medium"
 						truncate
-						className="flex-1"
+						className={conversationId ? "flex-1 max-md:hidden" : "flex-1"}
 					>
 						{title}
 					</Text>
 					{conversationId === null ? null : (
 						<Button
 							aria-label="Rename conversation"
-							onClick={() => {
-								setTitleInput(
-									title === CONVERSATION_TITLE_FALLBACK ? "" : title,
-								);
-								setEditing(true);
-							}}
+							className="max-md:flex-1 max-md:min-w-0! max-md:justify-start"
+							onClick={startEditing}
 							size="icon-sm"
 							variant="ghost"
 						>
-							<PencilSimple size={14} />
+							<span className="truncate md:hidden">{title}</span>
+							<PencilSimple className="max-md:hidden" size={14} />
 						</Button>
 					)}
 				</>

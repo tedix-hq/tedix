@@ -1,6 +1,7 @@
 import { Button, buttonVariants } from "@/components/kumo/button";
 import {
 	DropdownMenuContent,
+	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { useSidebar } from "@/components/kumo/sidebar";
@@ -15,6 +16,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import {
 	ArrowLeft,
 	DotsThree,
+	DotsThreeVertical,
 	List,
 	MagnifyingGlass,
 } from "@phosphor-icons/react";
@@ -137,8 +139,10 @@ export function OsShellHeader({
 	tenantLabel: string;
 	workspaceWorkbench: boolean;
 }) {
+	const chat = pathname === "/chat" && !settingsOpen;
 	return (
 		<header
+			data-chat-header={chat || undefined}
 			className="topbar"
 			data-settings-header={settingsOpen || undefined}
 			data-workspace-header={workspaceWorkbench || undefined}
@@ -161,7 +165,7 @@ export function OsShellHeader({
 				<MobileNavigationTrigger />
 			)}
 			<div className="topbar-context" aria-label="Current route">
-				{workspaceWorkbench ? (
+				{workspaceWorkbench || chat ? (
 					<>
 						<div
 							ref={breadcrumbsRef}
@@ -192,14 +196,18 @@ export function OsShellHeader({
 						</Suspense>
 					</>
 				)}
-				<div
-					className={workspaceWorkbench ? "contents max-sm:hidden" : "contents"}
-				>
-					<TopbarSearch
-						onOpenPalette={onOpenPalette}
-						settingsOpen={settingsOpen}
-					/>
-				</div>
+				{!(chat && phone) && (
+					<div
+						className={
+							workspaceWorkbench ? "contents max-sm:hidden" : "contents"
+						}
+					>
+						<TopbarSearch
+							onOpenPalette={onOpenPalette}
+							settingsOpen={settingsOpen}
+						/>
+					</div>
+				)}
 				{workspaceWorkbench ? (
 					<div className="max-sm:hidden">
 						<TransportStatus />
@@ -214,11 +222,21 @@ export function OsShellHeader({
 									size="icon"
 									variant="ghost"
 								>
-									<DotsThree size={20} />
+									{chat ? (
+										<DotsThreeVertical size={20} />
+									) : (
+										<DotsThree size={20} />
+									)}
 								</Button>
 							}
 						/>
 						<DropdownMenuContent align="end">
+							{chat && (
+								<DropdownMenuItem onClick={onOpenPalette}>
+									<MagnifyingGlass aria-hidden />
+									Search
+								</DropdownMenuItem>
+							)}
 							<div ref={actionsRef} className="flex flex-col" />
 							<div ref={menuActionsRef} className="flex flex-col" />
 							<SampleDataBadge />

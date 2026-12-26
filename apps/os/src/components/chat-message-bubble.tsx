@@ -8,6 +8,7 @@ import {
 } from "@/components/chat-direct-read";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { ChatInsightReply } from "@/components/chat-insight-reply";
+import { MessageCopyButton } from "./workspace-chat-step-detail";
 import { ChatMessageActions } from "@/components/chat-message-actions";
 import { StructuredChatContent } from "@/components/chat-structured-content";
 import { StructuredReadResult } from "@/components/chat-structured-read-result";
@@ -213,6 +214,9 @@ export function ChatMessageBubble({
 					>
 						{relativeTime(message.createdAt)}
 					</time>
+					{isUser && decoded.content ? (
+						<MessageCopyButton text={decoded.content} label="Copy message" />
+					) : null}
 					{message.status === "failed" ? (
 						<span className="text-kumo-danger">failed</span>
 					) : null}

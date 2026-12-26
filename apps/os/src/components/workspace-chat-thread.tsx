@@ -268,7 +268,7 @@ export function Thread({
 					<Empty appearance="quiet" className="workspace-chat-empty">
 						<EmptyTitle>{emptyText}</EmptyTitle>
 						{onStarter ? (
-							<div className="flex flex-wrap justify-center gap-2">
+							<div className="workspace-chat-starters flex flex-wrap justify-center gap-2">
 								{starters.map((starter) => (
 									<Button
 										key={starter.label}

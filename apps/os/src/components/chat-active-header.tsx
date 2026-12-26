@@ -1,4 +1,5 @@
 import { ChatConversationHeader } from "@/components/chat-conversation-header";
+import { ChatTopbar } from "./chat-topbar";
 import { ChatSidebarToggle } from "@/components/chat-sidebar-toggle";
 
 /**
@@ -28,13 +29,15 @@ export function ChatActiveHeader({
 		);
 	}
 	return (
-		<div className="chat-compact-header">
-			<ChatConversationHeader
-				key={activeConversationId}
-				conversationId={activeConversationId}
-				onBack={onToggleList}
-				onDeleted={onDeleted}
-			/>
-		</div>
+		<ChatTopbar>
+			<div className="chat-compact-header">
+				<ChatConversationHeader
+					key={activeConversationId}
+					conversationId={activeConversationId}
+					onBack={onToggleList}
+					onDeleted={onDeleted}
+				/>
+			</div>
+		</ChatTopbar>
 	);
 }

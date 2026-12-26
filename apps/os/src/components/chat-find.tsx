@@ -66,9 +66,8 @@ function OpenChatFind({
 			: "prompts";
 	useEffect(() => input.current?.focus(), []);
 	const close = () => {
-		input.current
-			?.closest("[data-chat-width]")
-			?.querySelector<HTMLButtonElement>("[data-chat-find-trigger]")
+		document
+			.querySelector<HTMLButtonElement>("[data-chat-find-trigger]")
 			?.focus();
 		onClose();
 	};
@@ -114,6 +113,7 @@ function OpenChatFind({
 		<div className="flex shrink-0 items-center gap-1 border-kumo-line border-b px-2 py-1">
 			<Input
 				ref={input}
+				size="sm"
 				data-chat-find-input
 				aria-label="Find in loaded messages"
 				placeholder="Find in chat"
