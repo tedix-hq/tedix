@@ -16,6 +16,8 @@ import {
 
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { withoutBillingFigureText } from "@tedix/api-contract/utils/work-billing-figures";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 
 import {
 	listLiveWorkAttemptHolders,
@@ -813,4 +815,92 @@ describe("Work admission, readiness and Attempts on Postgres", () => {
 		]);
 		expect(report.byAgentAndModelTruncated).toBe(false);
 	});
+
+	it.each<{
+		name: string;
+		runs: Record<string, string | number>[];
+		says: string;
+	}>([
+		{
+			name: "pay-per-use",
+			runs: [
+				{ costBasis: "metered_rate", tokensIn: 900, cachedTokens: 700 },
+				{ costBasis: "metered_rate", tokensIn: 900, cachedTokens: 700 },
+			],
+			says: "Basis: pay-per-use estimate, not an invoice. Runs included: 2. Largest token class: cache reads.",
+		},
+		{
+			name: "plan-share",
+			runs: [
+				{ costBasis: "subscription_share", tokensIn: 100, tokensOut: 90 },
+				{ costBasis: "unknown", tokensIn: 100, tokensOut: 9_000 },
+				{
+					costBasis: "subscription_share",
+					tokensIn: 900,
+					cachedTokens: 300,
+					cacheWriteTokens: 500,
+				},
+			],
+			says: "Basis: plan share, not an extra charge. Runs included: 2. Largest token class: cache writes.",
+		},
+		{
+			name: "mixed",
+			runs: [
+				{ costBasis: "subscription_share", tokensIn: 800, cachedTokens: 100 },
+				{ costBasis: "metered_rate", tokensIn: 200, tokensOut: 300 },
+			],
+			says: "Basis: pay-per-use estimate and plan share. Runs included: 2. Largest token class: uncached input.",
+		},
+	])(
+		"names the basis of a $name cost alert and keeps its amounts private",
+		async ({ name, runs, says }) => {
+			const workItemId = `alert-${name}`;
+			await insertWork(workItemId, {
+				...runnable,
+				projectId: undefined,
+				workKind: "coding",
+			});
+			await ensureWorkCostAlertEnvelope(db, {
+				...task,
+				workItemId,
+				now: at,
+				expectedCostUsd: 2,
+			});
+			// Each priced run stays under the limit of 4 USD; the retry crosses it.
+			for (const [index, runnerMetrics] of runs.entries()) {
+				const hour = 10 + index;
+				const now = `2026-10-02T${hour}:00:00.000Z`;
+				const admission = await prepare(workItemId, { now });
+				const { attempt } = await start(workItemId, admission, {
+					startedAt: now,
+				});
+				await settleWorkItemAttempt(db, {
+					orgId,
+					workItemId,
+					attemptId: attempt.id,
+					executor,
+					outcome: "failed",
+					settledAt: `2026-10-02T${hour}:01:00.000Z`,
+					metadata: {
+						runnerMetrics: { ...runnerMetrics, estimatedCostUsd: 3 },
+					},
+				});
+			}
+			const alerts = await db
+				.select({ body: workItemComments.body })
+				.from(workItemComments)
+				.where(eq(workItemComments.workItemId, workItemId));
+			expect(alerts).toEqual([
+				{
+					body: `Work cost exceeded its alert limit. Estimated cost is $6.000000 against a limit of $4.000000 USD. ${says}`,
+				},
+			]);
+			// The two ways a comment reaches readers without billing access.
+			for (const publicText of [withoutBillingFigureText, publicWorkText]) {
+				const shown = publicText(alerts[0]!.body);
+				expect(shown).toContain(says);
+				expect(shown).not.toMatch(/[46]\.0/);
+			}
+		},
+	);
 });
