@@ -139,9 +139,12 @@ export function WorkItemFacts({
 					</Text>
 				)}
 			</DetailFact>
-			<DetailFact label={OS_COPY.work.nextStep}>
-				<span className="line-clamp-4">{plainWorkText(nextStep)}</span>
-			</DetailFact>
+			{item.disposition !== "completed" ||
+			nextStep !== OS_COPY.work.noNextStep ? (
+				<DetailFact label={OS_COPY.work.nextStep}>
+					<span className="line-clamp-4">{plainWorkText(nextStep)}</span>
+				</DetailFact>
+			) : null}
 			{reminders.length ? (
 				<DetailFact label={OS_COPY.work.reminders}>
 					{reminders.join(" · ")}

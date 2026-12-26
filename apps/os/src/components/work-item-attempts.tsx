@@ -26,6 +26,7 @@ import { settingsPagePath } from "@/lib/os-settings-pages";
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import type { RoutingModeSource } from "@tedix/api-contract/schemas/routing-mode";
 import { workItemRoutingModeQueryOptions } from "@/lib/query-options/work";
+import { workResult } from "@/lib/work-result";
 import { absoluteTime } from "@/lib/time";
 
 export type WorkAttemptActivityFields = {
@@ -147,10 +148,11 @@ export function WorkRecordedOutcome({
 	retrying?: boolean;
 }) {
 	const commits = attemptCommits(attempt);
+	const result = workResult(attempt?.summary);
 	return (
 		<SectionCollection
-			title="Recorded outcome"
-			description="Work is marked complete. Check the latest run result and any published changes below."
+			title="Result"
+			description="Reported by the latest run."
 			empty="No run result recorded."
 		>
 			<li className="grid gap-2">
@@ -166,52 +168,97 @@ export function WorkRecordedOutcome({
 					<LoadingArea className="h-16" label="Loading recorded outcome" />
 				) : attempt ? (
 					<>
-						<Text weight="medium">
-							Latest run: {sentenceCase(attempt.runtimeState)} ·{" "}
-							{attemptOutcomeLabel(attempt)}
-						</Text>
-						<WorkAttemptActivity attempt={attempt} />
-						{attempt.summary ? (
-							<Text as="p" className="m-0 whitespace-pre-wrap break-words">
-								{attempt.summary}
-							</Text>
+						{attempt.outcome !== "succeeded" ? (
+							<Text weight="medium">{attemptOutcomeLabel(attempt)}</Text>
 						) : null}
-						{!attempt.finishedAt || !attempt.outcome ? (
-							<Text as="p" role="label" tone="secondary">
-								The latest run has no recorded outcome.
-							</Text>
-						) : null}
-						<Text as="p" role="label" tone="secondary">
-							Recorded commits
+						<Text as="p" weight="medium" className="m-0 break-words">
+							{result.change ?? "See run details for the full result."}
 						</Text>
-						{commits.shas.length ? (
-							commits.shas.map((sha) => (
-								<span key={sha} className="flex flex-wrap items-center gap-2">
-									{commits.repository ? (
-										<Link
-											href={`https://github.com/${commits.repository}/commit/${sha}`}
-											target="_blank"
-											rel="noreferrer"
-											className="font-mono"
+						<dl className="m-0 grid gap-2">
+							{(
+								[
+									["Live status", result.live],
+									["Not checked", result.checks],
+									["Action needed", result.action],
+									["Next step", result.next],
+								] as const
+							)
+								.filter(([label, value]) => label !== "Next step" || value)
+								.map(([label, value]) => (
+									<div
+										key={label}
+										className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2"
+									>
+										<dt className="text-kumo-subtle type-tedix-label">
+											{label}
+										</dt>
+										<dd className="m-0 break-words type-tedix-body">
+											{value || "Not reported"}
+										</dd>
+									</div>
+								))}
+						</dl>
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								Run details and commits
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<div className="grid min-w-0 gap-2">
+									<Text weight="medium">
+										Latest run: {sentenceCase(attempt.runtimeState)} ·{" "}
+										{attemptOutcomeLabel(attempt)}
+									</Text>
+									<WorkAttemptActivity attempt={attempt} />
+									{attempt.summary ? (
+										<Text
+											as="p"
+											className="m-0 whitespace-pre-wrap break-words"
 										>
-											{sha.slice(0, 7)}
-										</Link>
+											{attempt.summary}
+										</Text>
+									) : null}
+									{!attempt.finishedAt || !attempt.outcome ? (
+										<Text as="p" role="label" tone="secondary">
+											The latest run has no recorded outcome.
+										</Text>
+									) : null}
+									<Text as="p" role="label" tone="secondary">
+										Recorded commits
+									</Text>
+									{commits.shas.length ? (
+										commits.shas.map((sha) => (
+											<span
+												key={sha}
+												className="flex flex-wrap items-center gap-2"
+											>
+												{commits.repository ? (
+													<Link
+														href={`https://github.com/${commits.repository}/commit/${sha}`}
+														target="_blank"
+														rel="noreferrer"
+														className="font-mono"
+													>
+														{sha.slice(0, 7)}
+													</Link>
+												) : (
+													<code>{sha.slice(0, 7)}</code>
+												)}
+												<ClipboardText
+													text={sha}
+													textToCopy={sha}
+													size="sm"
+													className="max-w-full"
+												/>
+											</span>
+										))
 									) : (
-										<code>{sha.slice(0, 7)}</code>
+										<Text as="p" role="label" tone="secondary">
+											No commits recorded for this run.
+										</Text>
 									)}
-									<ClipboardText
-										text={sha}
-										textToCopy={sha}
-										size="sm"
-										className="max-w-full"
-									/>
-								</span>
-							))
-						) : (
-							<Text as="p" role="label" tone="secondary">
-								No commits recorded for this run.
-							</Text>
-						)}
+								</div>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					</>
 				) : (
 					<Text as="p" role="body" tone="secondary">

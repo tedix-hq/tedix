@@ -53,8 +53,21 @@ export function WorkItemOverview({
 }) {
 	const item = detail.workItem;
 	const latestAttempt = latestAttempts.data?.data[0];
+	const descriptionTitle =
+		item.disposition === "completed"
+			? "Original request"
+			: OS_COPY.work.description;
 	return (
 		<>
+			{item.disposition === "completed" ? (
+				<WorkRecordedOutcome
+					attempt={latestAttempt}
+					pending={latestAttempts.isPending}
+					error={latestAttempts.error}
+					onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
+					retrying={latestAttempts.isFetching}
+				/>
+			) : null}
 			<WorkItemStatusSummary
 				showStatus={false}
 				disposition={item.disposition}
@@ -140,26 +153,17 @@ export function WorkItemOverview({
 					</div>
 				</PageSection>
 			)}
-			{item.disposition === "completed" ? (
-				<WorkRecordedOutcome
-					attempt={latestAttempt}
-					pending={latestAttempts.isPending}
-					error={latestAttempts.error}
-					onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
-					retrying={latestAttempts.isFetching}
-				/>
-			) : null}
 			{item.description ? (
-				<PageSection aria-label={OS_COPY.work.description}>
+				<PageSection aria-label={descriptionTitle}>
 					<SectionHeader>
 						<SectionHeading>
-							<SectionTitle>{OS_COPY.work.description}</SectionTitle>
+							<SectionTitle>{descriptionTitle}</SectionTitle>
 						</SectionHeading>
 					</SectionHeader>
 					<WorkItemDescription item={item} comments={checklistUpdates} />
 				</PageSection>
 			) : null}
-			<WorkExecutorChoice item={item} />
+			{item.disposition !== "completed" && <WorkExecutorChoice item={item} />}
 			<WorkItemSpecificationEditor key={item.id} item={item} />
 			<WorkItemRulesSection itemId={item.id} />
 			{detail.canRequestCheck ? (

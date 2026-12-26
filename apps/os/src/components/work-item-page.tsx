@@ -184,6 +184,11 @@ export function WorkItemPage({
 	return (
 		<DetailLayout
 			ref={visibilityRef}
+			className={
+				item.disposition === "completed" && tab === "overview"
+					? "max-lg:[&_[data-slot=detail-summary]]:order-last!"
+					: undefined
+			}
 			back={<WorkItemBack />}
 			title={plainWorkText(item.title)}
 			description={OS_COPY.work.kinds[item.workKind]}

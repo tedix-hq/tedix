@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { workResult } from "@/lib/work-result";
 import { WorkItemRoutingMode } from "./work-item-attempts";
 
 const readRoutingMode = vi.hoisted(() => vi.fn());
@@ -71,4 +72,25 @@ it("loads the routing mode again when Retry is clicked after a failed read", asy
 		client.clear();
 		vi.unstubAllGlobals();
 	}
+});
+
+it("does not turn a commit or passing tests into a release or a user action", () => {
+	const technical = "Commit 123abcd. 47 tests passed.";
+	expect(workResult(technical)).toMatchObject({
+		change: undefined,
+		live: "",
+		action: "",
+	});
+	expect(
+		workResult(
+			technical +
+				" Receipts now include tax. Deployment pending. Mobile is not verified.\nNext step: Confirm totals.",
+		),
+	).toEqual({
+		change: "Receipts now include tax.",
+		live: "Deployment pending.",
+		checks: "Mobile is not verified.",
+		action: "",
+		next: "Confirm totals.",
+	});
 });
