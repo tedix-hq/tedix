@@ -18,11 +18,11 @@ import { validateWorkspaceSearch } from "@/lib/canvas-search";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import { requireUuidRouteParam } from "@/lib/route-params";
 import { CanvasPending } from "@/routes/-pending";
-import { osApi } from "@/lib/api";
 import {
 	parseTediChatConversationId,
 	tediChatConversationId,
 } from "@/lib/chat-tedi-conversations";
+import { useMovedChat } from "@/lib/use-moved-chat";
 
 declare const __LOCAL_FIRST_RUN_ENABLED__: boolean;
 
@@ -44,25 +44,10 @@ export const Route = createFileRoute(
 			search.workpiece === undefined &&
 			window.matchMedia("(max-width: 959px)").matches,
 	}),
-	beforeLoad: async ({ params, search }) => {
+	beforeLoad: () => {
 		const tenant = resolveOsTenant(window.location.hostname);
 		if (shouldRenderOrganizationLauncher(tenant, __LOCAL_FIRST_RUN_ENABLED__)) {
 			throw redirect({ to: "/account/organizations" });
-		}
-		if (!search.conversation) return;
-		const address = parseTediChatConversationId(
-			tediChatConversationId(params.workspaceId, search.conversation),
-		);
-		if (!address) return;
-		const { destination } =
-			await osApi.osWorkspaces.conversations.redirect(address);
-		if (destination) {
-			throw redirect({
-				to: "/workspace/$workspaceId",
-				params: { workspaceId: destination.workspaceId },
-				search: { pane: "chat", conversation: destination.conversationId },
-				replace: true,
-			});
 		}
 	},
 	loader: async ({ context, deps, params }) => {
@@ -89,6 +74,19 @@ function WorkspaceContent() {
 	useDocumentTitle(data?.workspace.name ?? "Workspace");
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
+	useMovedChat(
+		search.conversation
+			? parseTediChatConversationId(
+					tediChatConversationId(workspaceId, search.conversation),
+				)
+			: null,
+		({ workspaceId: movedTo, conversationId }) =>
+			void navigate({
+				params: { workspaceId: movedTo },
+				search: { pane: "chat", conversation: conversationId },
+				replace: true,
+			}),
+	);
 	const [resourceId, seq] = search.chatFile?.split(":") ?? [];
 	const screenshot =
 		resourceId && seq && search.conversation

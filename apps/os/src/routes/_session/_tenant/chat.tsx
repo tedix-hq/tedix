@@ -1,31 +1,29 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { ChatPage } from "@/components/chat-page";
 import { validateChatSearch } from "@/lib/canvas-search";
-import { osApi } from "@/lib/api";
 import {
 	parseTediChatConversationId,
 	tediChatConversationId,
 } from "@/lib/chat-tedi-conversations";
+import { useMovedChat } from "@/lib/use-moved-chat";
 
 export const Route = createFileRoute("/_session/_tenant/chat")({
 	validateSearch: validateChatSearch,
-	beforeLoad: async ({ search }) => {
-		const address = parseTediChatConversationId(search.conversation);
-		if (!address) return;
-		const { destination } =
-			await osApi.osWorkspaces.conversations.redirect(address);
-		if (destination) {
-			throw redirect({
-				to: "/chat",
+	component: ChatRoute,
+});
+
+function ChatRoute() {
+	const { conversation } = Route.useSearch();
+	const navigate = Route.useNavigate();
+	useMovedChat(
+		parseTediChatConversationId(conversation),
+		({ workspaceId, conversationId }) =>
+			void navigate({
 				search: {
-					conversation: tediChatConversationId(
-						destination.workspaceId,
-						destination.conversationId,
-					),
+					conversation: tediChatConversationId(workspaceId, conversationId),
 				},
 				replace: true,
-			});
-		}
-	},
-	component: ChatPage,
-});
+			}),
+	);
+	return <ChatPage />;
+}
