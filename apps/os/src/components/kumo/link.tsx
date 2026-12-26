@@ -41,6 +41,10 @@ import { cn } from "./cn";
  *   free of resting/hover underlines, adds the quiet tint on hover, and exposes
  *   a single focus boundary around the record destination.
  *
+ * - `"prose"` (OS) — an inline link inside flowing text. It looks like
+ *   `"inline"` without the touch-size floor, which would push the lines around
+ *   it apart (inline links are exempt from target-size rules).
+ *
  * Pick `"record"` when the text names the thing the row is about; pick
  * `"inline"` when the text points somewhere else.
  *
@@ -55,6 +59,7 @@ import { cn } from "./cn";
  */
 type LinkVariant =
 	| NonNullable<KumoLinkProps["variant"]>
+	| "prose"
 	| "record"
 	| "section"
 	| "navigation"
@@ -98,6 +103,16 @@ function Link({ className, variant = "inline", ...props }: LinkProps) {
 		"max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11",
 		className,
 	);
+	if (variant === "prose") {
+		return (
+			<KumoLink
+				data-slot="link"
+				variant="inline"
+				className={className}
+				{...props}
+			/>
+		);
+	}
 	if (variant === "record") {
 		return (
 			<KumoLink

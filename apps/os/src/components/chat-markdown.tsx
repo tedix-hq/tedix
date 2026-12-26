@@ -114,7 +114,7 @@ function ReplyCell({
 		<TableCell
 			label={node && labels?.get(node)}
 			style={style}
-			className="whitespace-normal align-top"
+			className="whitespace-normal py-2 align-top group-data-[mobile-layout=stacked]/table:max-sm:py-1"
 		>
 			{children}
 		</TableCell>
@@ -396,6 +396,7 @@ export function ChatMarkdown({
 						if (resolved.external)
 							return (
 								<Link
+									variant="prose"
 									href={resolved.href}
 									target="_blank"
 									rel="noopener noreferrer"
@@ -407,9 +408,14 @@ export function ChatMarkdown({
 						// Another page of the app goes through the router; an output
 						// opens in the host Workspace's pane on a plain click.
 						if (!(outputId && openOutput))
-							return <Link href={resolved.href}>{children}</Link>;
+							return (
+								<Link variant="prose" href={resolved.href}>
+									{children}
+								</Link>
+							);
 						return (
 							<Link
+								variant="prose"
 								render={<a href={resolved.href} />}
 								onClick={(event: MouseEvent<HTMLAnchorElement>) => {
 									if (!isPlainPrimaryClick(event)) return;

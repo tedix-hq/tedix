@@ -1,6 +1,6 @@
 import {
 	CaretRight,
-	CheckCircle,
+	Check,
 	Code,
 	Eye,
 	Lightbulb,
@@ -249,7 +249,7 @@ export function Activity({
 			<CollapsibleContent>
 				{ranOn ? (
 					<Text
-						role="caption"
+						role="control"
 						tone="secondary"
 						className="workspace-chat-ran-on"
 					>
@@ -289,18 +289,18 @@ export function Activity({
 								{!approvalLabel &&
 								(step.status === "ok" || step.status === "unknown") &&
 								step.summary ? (
-									<Text as="span" role="caption" tone="secondary">
+									<Text as="span" role="label" tone="secondary">
 										{step.summary}
 									</Text>
 								) : null}
 								{!approvalLabel && step.status === "error" ? (
-									<Text as="span" role="caption" tone="secondary">
+									<Text as="span" role="label" tone="secondary">
 										Didn't work
 									</Text>
 								) : null}
 								{approval?.execution?.status === "applied" ||
 								(!approval && step.status === "ok") ? (
-									<CheckCircle aria-hidden className="workspace-chat-step-ok" />
+									<Check aria-hidden />
 								) : null}
 							</div>
 						);

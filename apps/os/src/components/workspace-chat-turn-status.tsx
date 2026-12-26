@@ -61,7 +61,7 @@ function thoughtMs(turn: ChatTurn): number | null {
 export function TurnThought({ turn }: { turn: ChatTurn }) {
 	const thought = turn.status === "running" ? null : thoughtMs(turn);
 	return thought !== null ? (
-		<Text role="caption" tone="secondary" data-testid="workspace-chat-thought">
+		<Text role="control" tone="secondary" data-testid="workspace-chat-thought">
 			Thought for {elapsedLabel(thought)}
 		</Text>
 	) : null;
@@ -117,13 +117,13 @@ export function TurnFooter({
 			) : null}
 			{turn.status === "retrying" ? (
 				<div role="status">
-					<Text role="caption" tone="secondary">
+					<Text role="control" tone="secondary">
 						Retrying reply…
 					</Text>
 				</div>
 			) : running && turn.runner && !turn.reply ? (
 				<div role="status" data-testid="workspace-chat-runner">
-					<Text role="caption" tone="secondary">
+					<Text role="control" tone="secondary">
 						{turn.runner.state === "waiting"
 							? `Waiting for your Mac (${turn.runner.machine})`
 							: `${turn.runner.machine} is answering…`}
@@ -252,7 +252,7 @@ function TurnStopped({
 			data-testid="workspace-chat-turn-stopped"
 		>
 			<div className="workspace-chat-stopped-line">
-				<Text as="span" role="caption" tone="secondary">
+				<Text as="span" role="control" tone="secondary">
 					{line}
 				</Text>
 				{onContinue ? (
@@ -319,7 +319,7 @@ export function Working({ label, since }: { label: string; since: number }) {
 			role="status"
 		>
 			<Loader size={14} />
-			<Text as="span" role="caption" tone="secondary">
+			<Text as="span" role="control" tone="secondary">
 				{label} · {elapsedLabel(now - since)}
 			</Text>
 		</div>

@@ -225,7 +225,7 @@
 	display: flex;
 	min-width: 0;
 	flex-direction: column;
-	gap: 8px;
+	gap: 12px;
 }
 
 /* The tedi answering sits on the reply's left edge, not with the person's bubble. */
@@ -234,7 +234,7 @@
 }
 
 .workspace-chat-ran-on {
-	margin: 2px 0 4px 20px;
+	margin: 2px 0;
 }
 
 /*
@@ -295,7 +295,15 @@
 	align-self: flex-start;
 	max-width: 100%;
 	min-width: 0;
+	min-height: 28px;
 	margin-left: -8px;
+}
+
+/* The finger floor of the shared trigger, restored over the line above. */
+@media (pointer: coarse), (max-width: 639px) {
+	.workspace-chat-activity-summary.workspace-chat-activity-summary {
+		min-height: 44px;
+	}
 }
 
 .workspace-chat-activity[data-live="true"] .workspace-chat-activity-summary {
@@ -314,19 +322,19 @@
 .workspace-chat-steps {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
 	margin: 0;
-	padding: 0 0 0 20px;
+	padding: 0;
 	list-style: none;
 }
 
 .workspace-chat-step {
 	display: flex;
 	min-width: 0;
+	min-height: 28px;
 	align-items: center;
 	gap: 8px;
-	font-size: var(--text-tedix-caption);
-	line-height: var(--text-tedix-caption--line-height);
+	font-size: var(--text-tedix-control);
+	line-height: var(--text-tedix-control--line-height);
 	color: var(--color-kumo-subtle, inherit);
 }
 
@@ -344,7 +352,7 @@
 	display: grid;
 	min-width: 0;
 	gap: 4px;
-	margin: 4px 0 6px 22px;
+	margin: 2px 0 6px 22px;
 	padding: 8px 10px;
 	border-radius: 8px;
 	background: var(--color-kumo-tint, rgb(0 0 0 / 0.05));
@@ -451,11 +459,8 @@
 
 .workspace-chat-step svg {
 	flex: none;
-}
-
-.workspace-chat-step-ok {
-	margin-left: auto;
-	color: var(--color-kumo-success, currentcolor);
+	width: 14px;
+	height: 14px;
 }
 
 /* The thread's one card: head, body, actions. */

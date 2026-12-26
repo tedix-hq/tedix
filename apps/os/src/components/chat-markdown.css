@@ -25,11 +25,11 @@
 			.chat-markdown-code,
 			.chat-markdown-table
 		) {
-		margin-block: 0.75em;
+		margin-block: 0.75rem;
 	}
 
 	.chat-markdown :where(h1, h2, h3, h4, h5, h6) {
-		margin-block: 1.25em 0.5em;
+		margin-block: 1.25rem 0.5rem;
 		color: var(--text-color-kumo-strong);
 		font-weight: 600;
 	}
@@ -86,7 +86,7 @@
 	}
 
 	.chat-markdown li {
-		margin-block: 0.25em;
+		margin-block: 0.25rem;
 		padding-left: 0.125em;
 	}
 
@@ -95,7 +95,7 @@
 	}
 
 	.chat-markdown li > :where(ul, ol, p) {
-		margin-block: 0.25em;
+		margin-block: 0.25rem;
 	}
 
 	.chat-markdown ul.contains-task-list {
@@ -110,12 +110,12 @@
 
 	.chat-markdown blockquote {
 		padding-left: 0.875em;
-		border-left: 2px solid var(--color-kumo-hairline);
+		border-left: 2px solid var(--color-kumo-line);
 		color: var(--text-color-kumo-subtle);
 	}
 
 	.chat-markdown hr {
-		margin-block: 1.5em;
+		margin-block: 1.25rem;
 		border: 0;
 		border-top: 1px solid var(--color-kumo-hairline);
 	}
@@ -141,7 +141,8 @@
 
 	/*
 	 * Code: one hairline frame, a small header with the language and copy,
-	 * and a wrapping body. Copy preserves the original line breaks.
+	 * and a body that scrolls sideways. Phones wrap it instead, so a long line
+	 * stays readable. Copy preserves the original line breaks.
 	 */
 	.chat-markdown-code {
 		min-width: 0;
@@ -174,8 +175,16 @@
 	.chat-markdown-code-body pre {
 		font-size: var(--text-tedix-control) !important;
 		line-height: 1.6 !important;
-		white-space: pre-wrap !important;
-		overflow-wrap: anywhere;
+		white-space: pre !important;
+		overflow-wrap: normal;
+		overflow-x: auto;
+	}
+
+	@media (max-width: 639px) {
+		.chat-markdown-code-body pre {
+			white-space: pre-wrap !important;
+			overflow-wrap: anywhere;
+		}
 	}
 
 	.chat-markdown-code[data-folded="true"] .chat-markdown-code-body {

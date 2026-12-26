@@ -202,9 +202,9 @@ export function StreamedPhaseRow({
 			data-phase={phase.phase}
 			aria-live="polite"
 		>
-			<div className="flex items-center gap-2 py-1 text-kumo-subtle type-tedix-body">
+			<div className="flex items-center gap-2 py-1 text-kumo-subtle type-tedix-control">
 				<span aria-hidden="true" className="flex items-center">
-					<Loader aria-label="Working" size={16} />
+					<Loader aria-label="Working" size={14} />
 				</span>
 				<span className="tabular-nums">
 					{phaseRowLabel(phase, now ?? tick)}
