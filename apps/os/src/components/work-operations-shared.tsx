@@ -102,7 +102,7 @@ export function OperationPicker({
 				render={
 					<Button
 						variant="outline"
-						className="min-h-11 w-auto max-w-full min-w-0 justify-start whitespace-normal text-left"
+						className="w-auto max-w-full min-w-0 justify-start whitespace-normal text-left max-sm:min-h-11 coarse:min-h-11"
 					/>
 				}
 				aria-label={label}
