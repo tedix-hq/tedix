@@ -6,18 +6,22 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { IconFrame } from "@/components/kumo/icon-frame";
+import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { OutputPreview } from "@/components/output-preview";
 import {
 	creatorLabel,
-	kindLabel,
+	kindName,
 	type Layout,
 	outputMetric,
 	workspaceLabel,
 } from "@/components/outputs-labels";
 import { ResourceCard } from "@/components/resource-card";
-import type { OutputOpenAffordance } from "@/lib/output-navigation";
+import {
+	READ_ONLY_OUTPUT_VIEW,
+	type OutputOpenAffordance,
+} from "@/lib/output-navigation";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
 	Archive,
@@ -35,6 +39,7 @@ import {
 	Trash,
 	VideoCamera,
 } from "@phosphor-icons/react";
+import { useRouter } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { type ComponentType, useRef } from "react";
 
@@ -50,7 +55,6 @@ const KIND_ICONS: Record<
 
 type OutputActions = {
 	affordance: OutputOpenAffordance;
-	onOpen: () => void;
 	onOpenStandalone: () => void;
 	onOpenReadOnly: () => void;
 	onOpenWorkspace: () => void;
@@ -63,11 +67,6 @@ type OutputActions = {
 	onDelete?: () => void;
 };
 
-/**
- * Open, then ⋯ with everything else. Open's ::after covers the whole card so
- * a click anywhere opens it; only the ⋯ trigger is lifted above that layer,
- * which is why Share lives in the menu and not as a button beside Open.
- */
 function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 	const { affordance } = props;
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -76,19 +75,6 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 	const archived = props.item.output.status === "archived";
 	return (
 		<div className="output-card-actions flex shrink-0 items-center gap-1">
-			{contentAvailable ? (
-				<Button
-					type="button"
-					tabIndex={0}
-					variant="ghost"
-					size="sm"
-					aria-label={affordance.cardLabel}
-					onClick={props.onOpen}
-					className="output-card-open static after:absolute after:inset-px after:content-['']"
-				>
-					{affordance.openLabel}
-				</Button>
-			) : null}
 			<DropdownMenu>
 				<WithTooltip label="More actions">
 					<DropdownMenuTrigger
@@ -98,8 +84,7 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 								aria-label={`More actions for ${props.item.output.title}`}
 								size="icon-sm"
 								variant="ghost"
-								// Open's height, so the row reads as one line of controls.
-								className="relative z-10 !size-7"
+								className="relative z-10"
 							/>
 						}
 					>
@@ -162,6 +147,7 @@ export function OutputCard(
 	props: OutputActions & { item: OsOutputLibraryItem; layout: Layout },
 ) {
 	const { item, layout, ...actions } = props;
+	const router = useRouter();
 	const Icon = KIND_ICONS[item.output.kind];
 	const provenance = workspaceLabel(item);
 	const contentAvailable = item.preview.kind !== "unavailable";
@@ -169,6 +155,33 @@ export function OutputCard(
 		? actions.affordance.cardLabel
 		: `${item.output.title} — source access unavailable`;
 	const menu = <OutputMenu item={item} {...actions} />;
+	const { target, openLabel } = actions.affordance;
+	const href =
+		target.kind === "workspace"
+			? router.buildLocation({
+					to: "/workspace/$workspaceId",
+					params: { workspaceId: target.workspaceId },
+					search: target.search,
+				}).href
+			: router.buildLocation({
+					to: "/outputs/$outputId",
+					params: { outputId: target.outputId },
+					search: openLabel === "View" ? { view: READ_ONLY_OUTPUT_VIEW } : {},
+				}).href;
+	const title = contentAvailable ? (
+		<Link
+			href={href}
+			variant="record"
+			aria-label={cardLabel}
+			className="output-card-record w-fit max-w-full wrap-anywhere type-tedix-body aria-[current=page]:font-medium"
+		>
+			{item.output.title}
+		</Link>
+	) : (
+		<Text as="span" role="body" className="wrap-anywhere">
+			{item.output.title}
+		</Text>
+	);
 	if (layout === "list") {
 		return (
 			<ResourceCard
@@ -183,22 +196,14 @@ export function OutputCard(
 				{/* One shrinkable column: an auto track grew to an unbroken title
 				    and pushed the row past a phone's edge. */}
 				<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
-					<Text
-						as="strong"
-						role="body"
-						weight="medium"
-						tone="strong"
-						className="wrap-anywhere"
-					>
-						{item.output.title}
-					</Text>
+					{title}
 					<Text
 						as="span"
 						role="label"
 						tone="secondary"
 						className="wrap-anywhere"
 					>
-						{kindLabel(item.output.kind)} · {provenance}
+						{kindName(item.output.kind)} · {provenance}
 					</Text>
 					{!contentAvailable ? (
 						<Text
@@ -214,7 +219,7 @@ export function OutputCard(
 				<time
 					dateTime={item.output.updatedAt}
 					title={`Updated ${absoluteTime(item.output.updatedAt)}`}
-					className="hidden shrink-0 text-kumo-subtle type-tedix-caption md:block"
+					className="hidden shrink-0 text-kumo-subtle tabular-nums type-tedix-label md:block"
 				>
 					{relativeTime(item.output.updatedAt)}
 				</time>
@@ -225,7 +230,7 @@ export function OutputCard(
 	return (
 		<ResourceCard
 			asListItem
-			bodyClassName="grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1"
+			bodyClassName="grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3"
 			label={cardLabel}
 			disabled={!contentAvailable}
 			preview={<OutputPreview preview={item.preview} />}
@@ -235,20 +240,12 @@ export function OutputCard(
 				<IconFrame size="sm">
 					<Icon size={16} />
 				</IconFrame>
-				<span className="grid min-w-0">
-					<Text
-						as="strong"
-						tone="strong"
-						role="control"
-						className="wrap-anywhere"
-						weight="medium"
-					>
-						{item.output.title}
-					</Text>
+				<span className="grid min-w-0 gap-0.5">
+					{title}
 					<Text
 						as="span"
 						tone="secondary"
-						role="caption"
+						role="label"
 						className="wrap-anywhere"
 					>
 						{provenance} ·{" "}

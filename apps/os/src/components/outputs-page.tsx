@@ -2,9 +2,11 @@ import "./outputs-page.css";
 import { NewResourceMenu } from "@/components/create-document-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Collection } from "@/components/kumo/page";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
@@ -16,6 +18,7 @@ import {
 	KIND_FILTERS,
 	type KindFilter,
 	kindLabel,
+	type Layout,
 	persistLayout,
 } from "@/components/outputs-labels";
 import {
@@ -45,9 +48,14 @@ import { List as ListIcon, SquaresFour } from "@phosphor-icons/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 const OUTPUT_LIBRARY_PAGE_SIZE = 20;
+const GRID_CLASSES =
+	"output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
+// Bounded on phones like every collection, flat hairline rows from `md`.
+const LIST_CLASSES =
+	"grid-cols-1 border-kumo-hairline md:rounded-none md:border-x-0 [&>li]:min-h-16 [&>li]:border-kumo-hairline [&>li:not(:last-child)]:border-b";
 
 export function OutputsPage() {
 	useOsFormattingPreferences();
@@ -180,6 +188,7 @@ export function OutputsPage() {
 	const visibleCount = visibleApps.length + visibleOutputs.length;
 	const displayedCount = displayedApps.length + displayedOutputs.length;
 	const hasMoreOutputs = displayedCount < visibleCount;
+	const loading = outputs.isPending || (searchPending && visibleCount === 0);
 	const hasFilters = Boolean(trimmedQuery) || scope !== "all";
 	// Archived shows a count only once its list has loaded.
 	const kindCounts = Object.fromEntries(
@@ -248,19 +257,6 @@ export function OutputsPage() {
 			params: { outputId: item.output.id },
 			search: { view: READ_ONLY_OUTPUT_VIEW },
 		});
-	const openOutput = (item: OsOutputLibraryItem) => {
-		const { target, openLabel } = affordanceOf(item);
-		if (openLabel === "View") return openReadOnlyOutput(item);
-		if (target.kind === "workspace") {
-			void navigate({
-				to: "/workspace/$workspaceId",
-				params: { workspaceId: target.workspaceId },
-				search: target.search,
-			});
-			return;
-		}
-		openStandaloneOutput(item);
-	};
 	const openWorkspace = (item: OsOutputLibraryItem) => {
 		if (item.workspace)
 			void navigate({
@@ -305,24 +301,6 @@ export function OutputsPage() {
 								});
 						}}
 					/>
-					<SegmentedControl
-						ariaLabel="Layout"
-						iconOnly
-						value={layout}
-						onValueChange={setLayout}
-						options={[
-							{
-								value: "list",
-								label: "List view",
-								icon: <ListIcon aria-hidden size={16} />,
-							},
-							{
-								value: "grid",
-								label: "Grid view",
-								icon: <SquaresFour aria-hidden size={16} />,
-							},
-						]}
-					/>
 				</>
 			}
 		>
@@ -347,24 +325,45 @@ export function OutputsPage() {
 								onChange={setScope}
 							/>
 						</div>
-						<Tabs
-							className="w-full min-w-0 max-w-full shrink"
-							value={kind}
-							onValueChange={(value) => setKind(value as KindFilter)}
-						>
-							<TabsList aria-label="Filter by type" variant="filter">
-								{KIND_FILTERS.map((filter) => (
-									<TabsTrigger key={filter} value={filter} className="group">
-										<span className="flex items-center gap-1.5">
-											<span>{kindLabel(filter)} </span>
-											<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
-												{kindCounts[filter]}
+						<div className="flex w-full min-w-0 items-center gap-2">
+							<Tabs
+								className="min-w-0 flex-1"
+								value={kind}
+								onValueChange={(value) => setKind(value as KindFilter)}
+							>
+								<TabsList aria-label="Filter by type" variant="filter">
+									{KIND_FILTERS.map((filter) => (
+										<TabsTrigger key={filter} value={filter} className="group">
+											<span className="flex items-center gap-1.5">
+												<span>{kindLabel(filter)} </span>
+												<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
+													{kindCounts[filter]}
+												</span>
 											</span>
-										</span>
-									</TabsTrigger>
-								))}
-							</TabsList>
-						</Tabs>
+										</TabsTrigger>
+									))}
+								</TabsList>
+							</Tabs>
+							<SegmentedControl
+								ariaLabel="Layout"
+								className="shrink-0"
+								iconOnly
+								value={layout}
+								onValueChange={setLayout}
+								options={[
+									{
+										value: "list",
+										label: "List view",
+										icon: <ListIcon aria-hidden size={16} />,
+									},
+									{
+										value: "grid",
+										label: "Grid view",
+										icon: <SquaresFour aria-hidden size={16} />,
+									},
+								]}
+							/>
+						</div>
 					</>
 				}
 			>
@@ -385,121 +384,106 @@ export function OutputsPage() {
 						retrying={remoteSearch.isFetching}
 					/>
 				)}
-				<ListState
-					query={{
-						...outputs,
-						isPending:
-							outputs.isPending || (searchPending && visibleCount === 0),
-					}}
-					label="files"
-					isEmpty={
-						visibleOutputs.length === 0 &&
-						visibleApps.length === 0 &&
-						!apps.pending &&
-						!searchFailed
-					}
-					empty={
-						<ListEmpty
-							icon={<EmptyIcon size={20} />}
-							title={
-								hasFilters
-									? "No matching files"
-									: kind === "archived"
-										? "No archived files"
-										: kind === "all"
-											? "No files yet"
-											: `No ${kindLabel(kind).toLowerCase()} yet`
-							}
-							description={
-								hasFilters
-									? "Try a different search or sharing filter."
-									: kind === "archived"
-										? "Files you archive appear here, and you can restore them from the ⋯ menu."
-										: "Use New to create a file, or open a workspace to browse what’s there."
-							}
-							action={
-								hasFilters ? (
-									<Button
-										variant="outline"
-										size="sm"
-										onClick={() => {
-											setQuery("");
-											setScope("all");
-										}}
-									>
-										Clear filters
-									</Button>
-								) : null
-							}
-						/>
-					}
-				>
-					{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
-						<ul
-							className={
-								layout === "grid"
-									? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
-									: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
-							}
-						>
-							{displayedOutputs.map((item) => (
-								<OutputCard
-									key={item.output.id}
-									item={item}
-									layout={layout}
-									affordance={affordanceOf(item)}
-									onOpen={() => openOutput(item)}
-									onOpenStandalone={() => openStandaloneOutput(item)}
-									onOpenReadOnly={() => openReadOnlyOutput(item)}
-									onOpenWorkspace={() => openWorkspace(item)}
-									onRename={() => {
-										rename.reset();
-										setRenameTarget(item);
-									}}
-									onShare={(trigger) => {
-										setShareTarget({ item, trigger });
-										setShareOpen(true);
-									}}
-									onArchive={() => {
-										if (!archive.isPending)
-											archive.mutate({ outputId: item.output.id });
-									}}
-									onRestore={() => restoreOutput(item.output.id)}
-									restoreDisabled={isRestoring}
-									onDelete={
-										canDelete
-											? () => {
-													remove.reset();
-													setDeleteDependents([]);
-													setDeleteTarget(item);
-												}
-											: undefined
-									}
-								/>
-							))}
-							{displayedApps.map(({ gadget, workspace }) => (
-								<li key={`app:${gadget.id}`} className="min-w-0">
-									<WorkspaceAppCard
-										workspaceId={workspace.id}
-										gadget={gadget}
-										selected={false}
+				{layout === "grid" && loading ? (
+					<FileCardsLoading />
+				) : (
+					<ListState
+						query={{ ...outputs, isPending: loading }}
+						rows={6}
+						label="files"
+						isEmpty={
+							visibleOutputs.length === 0 &&
+							visibleApps.length === 0 &&
+							!apps.pending &&
+							!searchFailed
+						}
+						empty={
+							<ListEmpty
+								icon={<EmptyIcon size={20} />}
+								title={
+									hasFilters
+										? "No matching files"
+										: kind === "archived"
+											? "No archived files"
+											: kind === "all"
+												? "No files yet"
+												: `No ${kindLabel(kind).toLowerCase()} yet`
+								}
+								description={
+									hasFilters
+										? "Try a different search or sharing filter."
+										: kind === "archived"
+											? "Files you archive appear here, and you can restore them from the ⋯ menu."
+											: "Use New to create a file, or open a workspace to browse what’s there."
+								}
+								action={
+									hasFilters ? (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => {
+												setQuery("");
+												setScope("all");
+											}}
+										>
+											Clear filters
+										</Button>
+									) : null
+								}
+							/>
+						}
+					>
+						{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
+							<LibraryItems layout={layout}>
+								{displayedOutputs.map((item) => (
+									<OutputCard
+										key={item.output.id}
+										item={item}
 										layout={layout}
-										onOpen={() =>
-											void navigate({
-												to: "/workspace/$workspaceId",
-												params: { workspaceId: workspace.id },
-												search: {
-													pane: "workpiece",
-													workpiece: `gadget:${gadget.id}`,
-												},
-											})
+										affordance={affordanceOf(item)}
+										onOpenStandalone={() => openStandaloneOutput(item)}
+										onOpenReadOnly={() => openReadOnlyOutput(item)}
+										onOpenWorkspace={() => openWorkspace(item)}
+										onRename={() => {
+											rename.reset();
+											setRenameTarget(item);
+										}}
+										onShare={(trigger) => {
+											setShareTarget({ item, trigger });
+											setShareOpen(true);
+										}}
+										onArchive={() => {
+											if (!archive.isPending)
+												archive.mutate({ outputId: item.output.id });
+										}}
+										onRestore={() => restoreOutput(item.output.id)}
+										restoreDisabled={isRestoring}
+										onDelete={
+											canDelete
+												? () => {
+														remove.reset();
+														setDeleteDependents([]);
+														setDeleteTarget(item);
+													}
+												: undefined
 										}
 									/>
-								</li>
-							))}
-						</ul>
-					) : null}
-				</ListState>
+								))}
+								{displayedApps.map(({ gadget, workspace }) => (
+									<li key={`app:${gadget.id}`} className="min-w-0">
+										<WorkspaceAppCard
+											workspaceId={workspace.id}
+											workspaceName={workspace.name}
+											gadget={gadget}
+											selected={false}
+											layout={layout}
+										/>
+									</li>
+								))}
+							</LibraryItems>
+						) : null}
+					</ListState>
+				)}
 				{visibleCount > OUTPUT_LIBRARY_PAGE_SIZE ? (
 					<div
 						className="flex min-h-11 items-center justify-between gap-3 border-kumo-hairline border-t pt-3"
@@ -570,5 +554,32 @@ export function OutputsPage() {
 				/>
 			) : null}
 		</PageShell>
+	);
+}
+
+function LibraryItems({
+	layout,
+	children,
+}: {
+	layout: Layout;
+	children: ReactNode;
+}) {
+	return layout === "grid" ? (
+		<ul className={GRID_CLASSES}>{children}</ul>
+	) : (
+		<Collection className={LIST_CLASSES}>{children}</Collection>
+	);
+}
+
+/** Placeholder cards in the grid's shape, so files land where they load. */
+function FileCardsLoading() {
+	return (
+		<div role="status" aria-busy="true" aria-label="Loading files">
+			<div className={GRID_CLASSES} aria-hidden>
+				{Array.from({ length: 6 }, (_, index) => (
+					<Skeleton key={index} className="h-72 rounded-xl" />
+				))}
+			</div>
+		</div>
 	);
 }

@@ -1,6 +1,7 @@
 import { Lock, Star } from "@phosphor-icons/react";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import type { ReactNode } from "react";
+import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
@@ -10,7 +11,9 @@ export function WorkspaceAccess({ workspace }: { workspace: OsWorkspace }) {
 	return workspace.visibility === "private" ? (
 		<PrivateWorkspaceBadge />
 	) : (
-		"Organization"
+		<Text as="span" role="label" tone="secondary">
+			Organization
+		</Text>
 	);
 }
 
@@ -33,11 +36,13 @@ function PrivateWorkspaceBadge() {
 export function WorkspaceIdentity({
 	workspace,
 	description,
+	href,
 	meta,
 	pinned = false,
 }: {
 	workspace: Pick<OsWorkspace, "id" | "name" | "visibility" | "iconUrl">;
 	description?: string | null;
+	href?: string;
 	pinned?: boolean;
 	/** A quiet line under the description, such as the last-opened date. */
 	meta?: ReactNode;
@@ -55,15 +60,19 @@ export function WorkspaceIdentity({
 			/>
 			<span className="grid min-w-0 flex-1 gap-0.5">
 				<span className="flex min-w-0 flex-wrap items-center gap-2">
-					<Text
-						as="strong"
-						role="body"
-						weight="medium"
-						tone="strong"
-						className="min-w-0 break-words [overflow-wrap:anywhere]"
-					>
-						{workspace.name}
-					</Text>
+					{href ? (
+						<Link
+							href={href}
+							variant="record"
+							className="inline-flex min-w-0 items-center wrap-anywhere type-tedix-body aria-[current=page]:font-medium max-sm:min-h-0 coarse:min-h-0 after:absolute after:inset-0 after:content-['']"
+						>
+							{workspace.name}
+						</Link>
+					) : (
+						<Text as="span" role="body" className="min-w-0 wrap-anywhere">
+							{workspace.name}
+						</Text>
+					)}
 					{pinned ? (
 						<Star
 							size={14}

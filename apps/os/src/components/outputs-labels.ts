@@ -25,6 +25,13 @@ export function kindLabel(kind: KindFilter): string {
 	return kind === "document" ? "Documents" : "Sheets";
 }
 
+/** One file's type, for its row; the tabs use the plural `kindLabel`. */
+export function kindName(kind: OsOutputLibraryItem["output"]["kind"]): string {
+	if (kind === "document") return "Document";
+	if (kind === "sheet") return "Sheet";
+	return kind === "video" ? "Video" : "Slides";
+}
+
 export function initialLayout(): Layout {
 	if (typeof window === "undefined") return "grid";
 	try {

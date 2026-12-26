@@ -62,16 +62,17 @@ export function ResourceCard({
 			className={cn(
 				"resource-card group relative min-w-0 overflow-visible outline-none",
 				layout === "grid"
-					? "output-grid-card"
-					: "output-list-row flex min-h-16 items-center gap-3 px-3 py-2.5",
+					? "output-grid-card border-kumo-hairline"
+					: "output-list-row flex min-h-16 items-center gap-3 rounded-none border-0 bg-transparent px-3 py-2.5",
 				selected && "bg-kumo-control",
-				!disabled && "hover:border-kumo-fill",
+				!disabled &&
+					(layout === "grid" ? "hover:border-kumo-fill" : "hover:bg-kumo-tint"),
 			)}
 		>
 			{layout === "grid" && preview && (
 				<div
 					data-slot="output-grid-preview"
-					className="aspect-video overflow-hidden rounded-t-xl border-kumo-line border-b"
+					className="aspect-video overflow-hidden rounded-t-xl border-kumo-hairline border-b"
 				>
 					{preview}
 				</div>

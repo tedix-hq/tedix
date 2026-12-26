@@ -1,8 +1,6 @@
-import { Clock } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/kumo/button";
 import { DataTable } from "@/components/kumo/data-table";
-import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { absoluteTime } from "@/lib/time";
 import {
@@ -118,18 +116,15 @@ function WorkspaceLibraryLink({
 }) {
 	const { workspace } = entry;
 	return (
-		<Link
-			className="flex min-w-0 flex-1 items-center gap-3"
-			href={`/workspace/${workspace.id}`}
-			variant="collection"
-		>
+		<div className="relative flex min-w-0 flex-1 items-center gap-3">
 			<WorkspaceIdentity
 				workspace={workspace}
+				href={`/workspace/${workspace.id}`}
 				description={workspaceDescriptionForDisplay(workspace.description)}
 				pinned={pinned}
 				meta={meta}
 			/>
-		</Link>
+		</div>
 	);
 }
 
@@ -142,9 +137,8 @@ function WorkspaceLastActivity({ entry }: { entry: WorkspaceLibraryEntry }) {
 			role="label"
 			tone="secondary"
 			title={`${entry.preference?.lastOpenedAt ? "Last opened" : "Last changed"} ${absoluteTime(lastUsedAt)}`}
-			className="flex items-center gap-1 tabular-nums"
+			className="tabular-nums"
 		>
-			<Clock size={12} aria-hidden="true" />
 			{formatWorkspaceLastUsed(lastUsedAt)}
 		</Text>
 	);

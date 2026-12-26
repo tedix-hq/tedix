@@ -70,6 +70,12 @@ export function WorkspaceLibraryPage({
 			width="bleed"
 			title={surface.label}
 			description={surface.description}
+			actions={
+				<CanvasWorkspaceControls
+					onArchived={() => undefined}
+					onSelected={openWorkspace}
+				/>
+			}
 		>
 			<ListLayout
 				toolbarProps={{
@@ -90,23 +96,17 @@ export function WorkspaceLibraryPage({
 					/>
 				}
 				toolbar={
-					<div className="flex min-w-0 flex-wrap items-center gap-2 lg:ms-auto">
-						{view === "active" &&
-						workspaces.data &&
-						(workspaces.data.items.length > 0 || normalizedSearch) ? (
-							<SearchInput
-								aria-label="Search workspaces"
-								containerClassName="w-full sm:w-80"
-								onChange={(event) => changeSearch(event.target.value)}
-								placeholder="Search workspaces…"
-								value={search}
-							/>
-						) : null}
-						<CanvasWorkspaceControls
-							onArchived={() => undefined}
-							onSelected={openWorkspace}
+					view === "active" &&
+					workspaces.data &&
+					(workspaces.data.items.length > 0 || normalizedSearch) ? (
+						<SearchInput
+							aria-label="Search workspaces"
+							containerClassName="w-full lg:ms-auto lg:w-80"
+							onChange={(event) => changeSearch(event.target.value)}
+							placeholder="Search workspaces…"
+							value={search}
 						/>
-					</div>
+					) : null
 				}
 			>
 				{view === "active" ? <SharedWorkspacesList /> : null}

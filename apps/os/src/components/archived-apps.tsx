@@ -10,7 +10,10 @@ import { LoadError } from "@/components/kumo/alert";
 import { toast } from "@/components/kumo/toast";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { Button } from "@/components/kumo/button";
-import { Surface } from "@/components/kumo/surface";
+import { RowActionsMenu } from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Collection } from "@/components/kumo/page";
+import { WorkspaceListRow } from "@/components/workspace-list-row";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -180,49 +183,46 @@ export function ArchivedApps() {
 			{!pending && !failed && items.length === 0 ? (
 				<Text tone="secondary">No archived apps in the loaded workspaces.</Text>
 			) : null}
-			<ul className="space-y-2">
-				{items.map(({ app, workspace }) => (
-					<Surface
-						key={app.id}
-						render={<li />}
-						className="flex items-center justify-between gap-3 p-3"
-					>
-						<div>
-							<Text>{app.name}</Text>
-							<Text tone="secondary">
-								{workspace.name}
-								{workspace.status === "archived" ? " · Archived workspace" : ""}
-							</Text>
-						</div>
-						<div className="flex gap-2">
-							<Button
-								variant="secondary"
-								disabled={restore.isPending || failed}
-								aria-label={`Restore ${app.name}`}
-								onClick={() =>
-									restore.mutate({
-										workspaceId: workspace.id,
-										gadgetId: app.id,
-									})
-								}
-							>
-								Restore
-							</Button>
-							<Button
-								variant="secondary"
-								disabled={remove.isPending || failed}
-								aria-label={`Delete ${app.name} permanently`}
-								onClick={() => {
-									remove.reset();
-									setDeleting({ app, workspace });
-								}}
-							>
-								Delete permanently
-							</Button>
-						</div>
-					</Surface>
-				))}
-			</ul>
+			{items.length > 0 ? (
+				<Collection className="border-kumo-hairline">
+					{items.map(({ app, workspace }) => (
+						<WorkspaceListRow key={app.id}>
+							<div className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
+								<Text role="body">{app.name}</Text>
+								<Text role="label" tone="secondary">
+									{workspace.name}
+									{workspace.status === "archived"
+										? " · Archived workspace"
+										: ""}
+								</Text>
+							</div>
+							<RowActionsMenu label={`Actions for ${app.name}`}>
+								<DropdownMenuItem
+									disabled={restore.isPending || failed}
+									onClick={() =>
+										restore.mutate({
+											workspaceId: workspace.id,
+											gadgetId: app.id,
+										})
+									}
+								>
+									Restore
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									variant="danger"
+									disabled={remove.isPending || failed}
+									onClick={() => {
+										remove.reset();
+										setDeleting({ app, workspace });
+									}}
+								>
+									Delete permanently
+								</DropdownMenuItem>
+							</RowActionsMenu>
+						</WorkspaceListRow>
+					))}
+				</Collection>
+			) : null}
 			{workspaces.data?.truncated ? (
 				<Text tone="secondary">
 					More workspaces may exist beyond this loaded page.

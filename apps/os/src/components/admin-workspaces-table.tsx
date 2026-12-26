@@ -41,21 +41,32 @@ export function AdminWorkspacesTable({
 			columns={[
 				{
 					header: "Workspace",
-					accessor: inspectedWorkspaceName,
-					cellClassName: "font-medium wrap-anywhere",
+					accessor: (workspace) => (
+						<Text as="span" role="body" className="wrap-anywhere">
+							{inspectedWorkspaceName(workspace)}
+						</Text>
+					),
 				},
 				{
 					header: "Access",
-					accessor: workspaceAccess,
-					cellClassName: "text-kumo-subtle wrap-anywhere",
+					accessor: (workspace) => (
+						<Text
+							as="span"
+							role="label"
+							tone="secondary"
+							className="wrap-anywhere"
+						>
+							{workspaceAccess(workspace)}
+						</Text>
+					),
 				},
 			]}
 			rowActions={inspectAction}
 			rowActionsLabel={actionsLabel}
 			collectionItem={(workspace) => (
 				<li className="flex min-w-0 items-center gap-3 px-4 py-3">
-					<div className="min-w-0 flex-1 wrap-anywhere">
-						<Text weight="medium">{inspectedWorkspaceName(workspace)}</Text>
+					<div className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
+						<Text role="body">{inspectedWorkspaceName(workspace)}</Text>
 						<Text role="label" tone="secondary">
 							{workspaceAccess(workspace)}
 						</Text>

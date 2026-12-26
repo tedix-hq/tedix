@@ -1,11 +1,14 @@
 import { SignOut, UsersThree, X } from "@phosphor-icons/react";
-import { WithTooltip } from "@/components/kumo/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsSharedWorkspace } from "@tedix/api-contract/schemas/os-collaborators";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
-import { Button } from "@/components/kumo/button";
+import { RowActionsMenu } from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { IconFrame } from "@/components/kumo/icon-frame";
+import { Collection } from "@/components/kumo/page";
+import { WorkspaceListRow } from "@/components/workspace-list-row";
 import { MutationError } from "@/components/work-operations-shared";
 import { LeaveWorkspaceDialog } from "@/components/workspace-leave";
 import { Link } from "@/components/kumo/link";
@@ -50,18 +53,18 @@ export function SharedWorkspacesList() {
 				<Text as="h2" role="section" className="m-0">
 					Shared with you
 				</Text>
-				<ul className="m-0 grid list-none divide-y divide-kumo-line p-0">
+				<Collection className="border-kumo-hairline">
 					{items.map((item) => (
-						<li
-							key={item.workspaceId}
-							className="flex min-h-11 items-center gap-3 py-1"
-						>
-							<UsersThree size={16} className="shrink-0 text-kumo-subtle" />
-							<span className="grid min-w-0 flex-1">
+						<WorkspaceListRow key={item.workspaceId} className="relative">
+							<IconFrame>
+								<UsersThree size={18} aria-hidden />
+							</IconFrame>
+							<span className="grid min-w-0 flex-1 gap-0.5">
 								<span className="flex min-w-0 items-center gap-2">
 									<Link
 										href={`/shared/workspace/${item.workspaceId}`}
-										className="truncate"
+										variant="record"
+										className="inline-flex min-w-0 items-center wrap-anywhere type-tedix-body max-sm:min-h-0 coarse:min-h-0 after:absolute after:inset-0 after:content-['']"
 									>
 										{item.title}
 									</Link>
@@ -75,7 +78,7 @@ export function SharedWorkspacesList() {
 									as="span"
 									role="label"
 									tone="secondary"
-									className="truncate"
+									className="wrap-anywhere"
 								>
 									{item.ownerName ? `${item.ownerName} · ` : ""}
 									{item.isNew
@@ -83,30 +86,26 @@ export function SharedWorkspacesList() {
 										: `opened ${relativeTime(item.lastOpenedAt)}`}
 								</Text>
 							</span>
-							<WithTooltip label="Hide from this list">
-								<Button
-									size="icon-sm"
-									variant="ghost"
-									aria-label={`Hide ${item.title}`}
-									disabled={dismiss.isPending}
-									onClick={() => dismiss.mutate(item.workspaceId)}
-								>
-									<X size={14} />
-								</Button>
-							</WithTooltip>
-							<WithTooltip label="Leave workspace">
-								<Button
-									size="icon-sm"
-									variant="ghost"
-									aria-label={`Leave ${item.title}`}
-									onClick={() => setLeaving(item)}
-								>
-									<SignOut size={14} />
-								</Button>
-							</WithTooltip>
-						</li>
+							<div className="relative">
+								<RowActionsMenu label={`Actions for ${item.title}`}>
+									<DropdownMenuItem
+										icon={<X />}
+										disabled={dismiss.isPending}
+										onClick={() => dismiss.mutate(item.workspaceId)}
+									>
+										Hide from this list
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										icon={<SignOut />}
+										onClick={() => setLeaving(item)}
+									>
+										Leave workspace
+									</DropdownMenuItem>
+								</RowActionsMenu>
+							</div>
+						</WorkspaceListRow>
 					))}
-				</ul>
+				</Collection>
 				<MutationError error={dismiss.error} />
 			</section>
 			{leaving ? (

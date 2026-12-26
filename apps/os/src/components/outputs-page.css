@@ -10,26 +10,20 @@
 	box-shadow: none;
 }
 
-.outputs-library .output-list-row {
-	border: 1px solid transparent;
+/* The link covers the card while the separate actions stay above it. */
+.outputs-library .output-card-record {
+	min-height: 0;
+	min-width: 0;
 }
 
-.outputs-library [data-workspace-app].output-grid-card,
-.outputs-library [data-workspace-app].output-grid-card .output-card-footer {
-	display: flex;
-	flex-direction: column;
+.outputs-library .output-card-record::after {
+	position: absolute;
+	inset: 1px;
+	content: "";
 }
 
 .outputs-library [data-workspace-app].output-grid-card {
 	height: 100%;
-}
-
-.outputs-library [data-workspace-app].output-grid-card .output-card-actions {
-	margin-block-start: auto;
-}
-
-.resource-card .output-card-footer > .output-card-actions {
-	grid-column: 1 / -1;
 }
 
 .resource-card .output-card-actions > .relative {
@@ -42,23 +36,10 @@
 	}
 
 	.outputs-library .output-list-row {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
 		align-items: start;
 	}
 
-	.outputs-library .output-list-row[data-workspace-app] .output-card-actions {
-		grid-column: 1 / -1;
-	}
-
-	.outputs-library .output-list-row:not([data-workspace-app]) {
-		grid-template-columns: auto minmax(0, 1fr) auto;
-		gap: 0.5rem;
-	}
-
-	.outputs-library
-		.output-list-row:not([data-workspace-app])
-		.output-card-actions {
+	.outputs-library .output-list-row .output-card-actions {
 		align-self: center;
 	}
 }

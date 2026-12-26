@@ -1,9 +1,11 @@
 import "./workspace-app-cards.css";
-import { Cards } from "@phosphor-icons/react";
+import { AppWindow, Cards } from "@phosphor-icons/react";
 import type { CardReviewConfig } from "@tedix/api-contract/schemas/os-card-review";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
+import { IconFrame } from "@/components/kumo/icon-frame";
+import { Link } from "@/components/kumo/link";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
@@ -63,15 +65,21 @@ export function WorkspaceAppCards({
 
 export function WorkspaceAppCard({
 	workspaceId,
+	workspaceName,
 	gadget,
 	selected,
 	onOpen,
 	layout = "grid",
 }: {
 	workspaceId: string;
+	/**
+	 * Set in the Files library, where apps sit beside files from every
+	 * workspace: the card then names its workspace and takes a file's shape.
+	 */
+	workspaceName?: string;
 	gadget: Pick<OsGadget, "id" | "name" | "description">;
 	selected: boolean;
-	onOpen: () => void;
+	onOpen?: () => void;
 	layout?: "grid" | "list";
 }) {
 	const detail = useQuery(
@@ -94,16 +102,29 @@ export function WorkspaceAppCard({
 			? appKindLabel(manifest)
 			: null;
 
+	const inLibrary = workspaceName !== undefined;
+	const failing = failingSince !== null && (
+		<Text
+			as="p"
+			role="label"
+			tone="error"
+			className="m-0"
+			data-workspace-app-failing
+		>
+			Failing since revision {failingSince}
+		</Text>
+	);
+
 	return (
 		<ResourceCard
 			openLabel="Open app"
 			layout={layout}
 			bodyClassName={
-				layout === "list"
-					? "flex min-w-0 flex-1 flex-col gap-1 max-sm:col-span-full"
+				inLibrary && layout === "grid"
+					? "grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3"
 					: undefined
 			}
-			title={gadget.name}
+			title={inLibrary ? undefined : gadget.name}
 			label={`Open ${gadget.name}`}
 			selected={selected}
 			onOpen={onOpen}
@@ -158,35 +179,64 @@ export function WorkspaceAppCard({
 							</span>
 						)}
 					</div>
+				) : inLibrary ? (
+					<div className="grid h-full place-items-center bg-kumo-elevated text-kumo-subtle">
+						<AppWindow aria-hidden size={28} />
+					</div>
 				) : undefined
 			}
 		>
-			{purpose && (
-				<Text as="p" role="body" tone="secondary" className="m-0">
-					{purpose}
-				</Text>
-			)}
-			{failingSince !== null && (
-				<Text
-					as="p"
-					role="label"
-					tone="error"
-					className="m-0"
-					data-workspace-app-failing
-				>
-					Failing since revision {failingSince}
-				</Text>
-			)}
-			{status && (
-				<Text
-					as="p"
-					role="label"
-					tone="secondary"
-					className="m-0"
-					data-workspace-app-status
-				>
-					{status}
-				</Text>
+			{inLibrary ? (
+				<>
+					<IconFrame size={layout === "grid" ? "sm" : "md"}>
+						<AppWindow size={layout === "grid" ? 16 : 18} />
+					</IconFrame>
+					<span className="grid min-w-0 flex-1 gap-0.5">
+						<Link
+							href={`/workspace/${workspaceId}?pane=workpiece&workpiece=gadget%3A${gadget.id}`}
+							variant="record"
+							className="output-card-record w-fit max-w-full wrap-anywhere type-tedix-body aria-[current=page]:font-medium"
+						>
+							{gadget.name}
+						</Link>
+						<Text
+							as="span"
+							role="label"
+							tone="secondary"
+							className="line-clamp-2 wrap-anywhere"
+							title={purpose ?? undefined}
+						>
+							{status && status !== "App" ? (
+								<>
+									<span data-workspace-app-status>{status}</span> ·{" "}
+								</>
+							) : null}
+							{workspaceName}
+							{purpose ? ` · ${purpose}` : ""}
+						</Text>
+						{failing}
+					</span>
+				</>
+			) : (
+				<>
+					{purpose && (
+						<Text as="p" role="body" tone="secondary" className="m-0">
+							{purpose}
+						</Text>
+					)}
+					{failing}
+					{status && (
+						<Text
+							as="p"
+							role="label"
+							tone="secondary"
+							className="m-0"
+							data-workspace-app-status
+						>
+							{status}
+						</Text>
+					)}
+				</>
 			)}
 		</ResourceCard>
 	);
