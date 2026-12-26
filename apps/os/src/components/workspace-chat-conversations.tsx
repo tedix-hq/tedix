@@ -24,6 +24,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { cn } from "@/lib/utils";
 
 const UNTITLED = "Untitled conversation";
 /** The object keeps at most this many characters of a name. */
@@ -220,7 +221,13 @@ export function ConversationList({
 			</Text>
 		</div>
 	) : conversations.length || brief ? (
-		<div className="flex flex-wrap items-center gap-2">
+		<div
+			// Alone, the brief keeps the place it has in an open conversation.
+			className={cn(
+				"flex flex-wrap items-center gap-2",
+				conversations.length === 0 && "justify-end",
+			)}
+		>
 			{conversations.length > 0 && (
 				<Button onClick={() => onSelect(null)} size="sm" variant="secondary">
 					Fresh chat

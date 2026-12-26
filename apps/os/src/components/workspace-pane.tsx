@@ -14,7 +14,7 @@ export function WorkspacePaneHeader({
 	children?: ReactNode;
 }) {
 	return (
-		<header className="sticky top-0 z-10 grid gap-2 border-b border-kumo-line bg-kumo-base px-4 py-3 md:px-6">
+		<header className="workspace-pane-header sticky top-0 z-10 grid gap-2 border-b border-kumo-hairline bg-kumo-base px-4 py-3 md:px-6">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="section" tone="strong" className="m-0">
 					{title}

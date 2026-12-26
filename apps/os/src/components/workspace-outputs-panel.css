@@ -311,6 +311,8 @@
 @media (pointer: coarse) {
 	.workspace-outputs-more.workspace-outputs-more {
 		opacity: 1;
+		/* Always shown on touch, so it takes the row's surface, not a chip's. */
+		background: transparent;
 	}
 }
 

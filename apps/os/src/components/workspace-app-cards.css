@@ -7,6 +7,11 @@
 	list-style: none;
 }
 
+/* The quiet Open button's label lines up with the card's text. */
+.workspace-app-cards .workspace-app-footer {
+	margin-inline-start: -8px;
+}
+
 .workspace-app-preview {
 	display: flex;
 	width: 100%;

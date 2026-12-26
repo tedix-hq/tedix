@@ -53,6 +53,13 @@
 		gap: 4px;
 	}
 
+	/* Icon actions stay on the title's row; only a connection notice needs its own. */
+	.workspace-chat-header:not([data-embedded])
+		.workspace-chat-header-actions:not(:has(.workspace-chat-connection)) {
+		flex-basis: auto;
+		margin-inline-start: auto;
+	}
+
 	.workspace-chat-header-actions .workspace-chat-connection {
 		margin-inline-end: auto;
 	}

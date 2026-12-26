@@ -324,6 +324,7 @@
 
 /* The side panel: the saved width, giving way before the chat's floor. */
 .canvas-stage {
+	position: relative;
 	display: flex;
 	min-height: 0;
 	min-width: 320px;
@@ -395,6 +396,42 @@
 
 .canvas-workpiece-controls {
 	display: contents;
+}
+
+/* Overview, Work and Agents have their own header. With no tabs open, Close
+   sits on that header instead of in an empty bar above it. */
+.canvas-workpiece-bar:has(> .canvas-panel-spacer):has(
+		+ :is(.canvas-resource-rail, .canvas-work-view)
+	) {
+	position: absolute;
+	z-index: 20;
+	top: 0;
+	right: 0;
+	height: 46px;
+	min-height: 0;
+	padding-inline: 12px;
+	border: 0;
+	background: transparent;
+}
+
+.canvas-workpiece-bar:has(> .canvas-panel-spacer)
+	+ :is(.canvas-resource-rail, .canvas-work-view)
+	.workspace-pane-header {
+	padding-inline-end: 52px;
+}
+
+/* Touch buttons are 44px: give every pane title that row, and centre Close on it. */
+@media (pointer: coarse) {
+	.canvas-workpiece-bar:has(> .canvas-panel-spacer):has(
+			+ :is(.canvas-resource-rail, .canvas-work-view)
+		) {
+		height: 68px;
+	}
+
+	.canvas-resource-rail .workspace-pane-header > :first-child,
+	.canvas-work-view .workspace-pane-header > :first-child {
+		min-height: 44px;
+	}
 }
 
 @media (min-width: 960px) {

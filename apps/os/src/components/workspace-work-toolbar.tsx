@@ -94,7 +94,7 @@ export function WorkspaceWorkToolbar({
 					value={view}
 					onValueChange={setView}
 				/>
-				<div className="w-full sm:ml-auto sm:w-44">
+				<div className="min-w-40 flex-1">
 					<Input
 						size="sm"
 						aria-label="Search work"

@@ -118,7 +118,7 @@ export function AgentRow({
 			) : null}
 			{expanded ? (
 				<div
-					className="grid gap-2 border-t border-kumo-line px-3 py-3"
+					className="grid gap-2 border-t border-kumo-hairline px-3 py-3"
 					id={runsId}
 				>
 					{agent.runs.length === 0 ? (
