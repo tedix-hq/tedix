@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	MEMORY_PAGE_SIZE,
 	MEMORY_RECENT_LIMIT,
@@ -40,6 +40,15 @@ export function MemoryBrowser({
 	// A related fact may not be on the current page, so keep what the walk returned.
 	const [walked, setWalked] = useState<RelatedFact | null>(null);
 	const { tab } = search;
+	// Search when the typing pauses, not on every letter.
+	const [searched, setSearched] = useState(search.q || undefined);
+	useEffect(() => {
+		const timer = window.setTimeout(
+			() => setSearched(search.q || undefined),
+			250,
+		);
+		return () => window.clearTimeout(timer);
+	}, [search.q]);
 	const factView =
 		tab === "observations" ||
 		tab === "stale" ||
@@ -49,7 +58,7 @@ export function MemoryBrowser({
 		...osQuery.memoryGraph.browse.queryOptions({
 			input: {
 				view: factView ? tab : "observations",
-				search: search.q || undefined,
+				search: searched,
 				domainId: search.domain || undefined,
 				minConfidence:
 					search.confidence === "all"
@@ -82,7 +91,7 @@ export function MemoryBrowser({
 	});
 	const decisions = useQuery({
 		...osQuery.rationaleRecords.list.queryOptions({
-			input: { limit: MEMORY_RECENT_LIMIT },
+			input: { limit: MEMORY_RECENT_LIMIT, search: searched },
 		}),
 		enabled: search.tab === "decisions",
 	});
@@ -194,7 +203,9 @@ export function MemoryBrowser({
 						? "Facts you can access. The counts below include every fact in the organization."
 						: search.tab === "rules"
 							? `Team and personal rules, including pending and retired ones. Search the latest ${MEMORY_RECENT_LIMIT} and open a rule to edit, approve or retire it.`
-							: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
+							: search.tab === "decisions"
+								? `Search every decision; the newest ${MEMORY_RECENT_LIMIT} matches are listed. Open one for the reason and supporting records.`
+								: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
 	return (
 		<section className="grid min-w-0 gap-4" aria-label="Memory browser">
 			<KumoTabs

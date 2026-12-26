@@ -126,6 +126,13 @@ export const rationaleRecordsContract = oc
 						tediId: z.uuid().optional(),
 						category: z.enum(RATIONALE_CATEGORIES).optional(),
 						outcomeStatus: z.enum(RATIONALE_OUTCOME_STATUSES).optional(),
+						search: z
+							.string()
+							.max(500)
+							.optional()
+							.describe(
+								"Words the decision or its reason contains, in any order",
+							),
 					})
 					.extend(PaginationSchema.shape)
 					.strict()

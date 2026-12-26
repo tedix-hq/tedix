@@ -1,5 +1,6 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { containsWords } from "../../core-store/pg-sql";
 import { tediRationaleRecords } from "../../schema-pg/core";
 
 type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
@@ -9,14 +10,13 @@ export interface ListRationaleRecordsOptions {
 	tediId?: string;
 	category?: string;
 	outcomeStatus?: TediRationaleRecord["outcomeStatus"];
+	search?: string;
 	limit?: number;
 	offset?: number;
 }
 
-function rationaleListConditions(
-	options: ListRationaleRecordsOptions,
-): ReturnType<typeof eq>[] {
-	const conditions: ReturnType<typeof eq>[] = [];
+function rationaleListConditions(options: ListRationaleRecordsOptions): SQL[] {
+	const conditions: SQL[] = [];
 	if (options.orgId) {
 		conditions.push(eq(tediRationaleRecords.orgId, options.orgId));
 	}
@@ -29,6 +29,14 @@ function rationaleListConditions(
 	if (options.outcomeStatus) {
 		conditions.push(
 			eq(tediRationaleRecords.outcomeStatus, options.outcomeStatus),
+		);
+	}
+	if (options.search) {
+		conditions.push(
+			...containsWords(
+				sql`lower(${tediRationaleRecords.action} || ' ' || ${tediRationaleRecords.rationale})`,
+				options.search,
+			),
 		);
 	}
 	return conditions;

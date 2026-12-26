@@ -248,6 +248,7 @@ const listProcedure = authOs.list
 			tediId: input?.tediId,
 			category: input?.category,
 			outcomeStatus: input?.outcomeStatus,
+			search: input?.search,
 			limit,
 			offset,
 		});
