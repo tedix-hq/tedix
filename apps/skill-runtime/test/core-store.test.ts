@@ -125,7 +125,6 @@ describe("skill runtime core store: PostgreSQL", () => {
 			slug: "org-unified",
 			metadata: {
 				mcpConfig: {
-					aggregateApps: [{ slug: "example" }],
 					authMode: "authenticated",
 					codeMode: true,
 					aggregateTedis: [{ slug: "tedi", namespace: "operator" }],

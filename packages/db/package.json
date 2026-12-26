@@ -28,6 +28,7 @@
 		"./core-store/scope": "./src/core-store/scope.ts",
 		"./core-store/query-signal": "./src/core-store/query-signal.ts",
 		"./utils/query-failure": "./src/utils/query-failure.ts",
+		"./utils/unified-gateway": "./src/utils/unified-gateway.ts",
 		"./core-store/work-change": "./src/core-store/work-change.ts",
 		"./schema-pg/core": "./src/schema-pg/core.ts",
 		"./schema-pg/retention-partitions": "./src/schema-pg/retention-partitions.ts",

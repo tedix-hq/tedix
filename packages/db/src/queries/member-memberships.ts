@@ -2,6 +2,7 @@ import { apps, organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { pgTextArray } from "../core-store/pg-sql";
+import { pickUnifiedGateway } from "../utils/unified-gateway";
 import { isOrganizationOffboarding } from "./organizations/policy";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type {
@@ -191,10 +192,8 @@ export async function getUserOsMemberships(
  * Resolve each organization's org-wide unified MCP gateway app (the Code Mode
  * aggregator), keyed by organization id. The gateway is an `apps` row whose own
  * slug becomes `{slug}.mcp.<domain>` — it is NOT derivable from the org slug
- * (e.g. org "acme-s-workspace-1a2b3c" → gateway "acme-unified"). It is
- * distinguished from per-tool proxy apps (which also set `aggregateApps` +
- * `authMode:"authenticated"`) by `codeMode === true`; when an org has several
- * candidates a `-unified` slug wins the tie-break.
+ * (e.g. org "acme-s-workspace-1a2b3c" → gateway "acme-unified").
+ * `pickUnifiedGateway` decides which app it is.
  *
  * Returns the aggregator's slug + customMcpDomain so the API layer (which knows
  * the environment's MCP domain) can build the full gateway URL.
@@ -227,35 +226,15 @@ export async function getOrganizationAggregatorGateways(
 				sql`${apps.metadata} #> '{mcpConfig,codeMode}' = 'true'::jsonb`,
 			),
 		);
-	const candidatesByOrg = new Map<
-		string,
-		Array<{ slug: string; customMcpDomain: string | null }>
-	>();
-	for (const row of rows) {
-		if (!row.organizationId) continue;
-		const mcpConfig = (
-			row.metadata as { mcpConfig?: Record<string, unknown> } | null
-		)?.mcpConfig;
-		if (!mcpConfig || typeof mcpConfig !== "object") continue;
-		const aggregateApps = (mcpConfig as { aggregateApps?: unknown })
-			.aggregateApps;
-		const aggregateTedis = (mcpConfig as { aggregateTedis?: unknown })
-			.aggregateTedis;
-		const isUnifiedGateway =
-			(mcpConfig as { authMode?: unknown }).authMode === "authenticated" &&
-			(mcpConfig as { codeMode?: unknown }).codeMode === true &&
-			((Array.isArray(aggregateApps) && aggregateApps.length > 0) ||
-				(Array.isArray(aggregateTedis) && aggregateTedis.length > 0) ||
-				row.slug.endsWith("-unified"));
-		if (!isUnifiedGateway) continue;
-		const list = candidatesByOrg.get(row.organizationId) ?? [];
-		list.push({ slug: row.slug, customMcpDomain: row.customMcpDomain ?? null });
-		candidatesByOrg.set(row.organizationId, list);
-	}
-	for (const [organizationId, candidates] of candidatesByOrg) {
-		const chosen =
-			candidates.find((c) => c.slug.endsWith("-unified")) ?? candidates[0];
-		if (chosen) result.set(organizationId, chosen);
+	for (const organizationId of organizationIds) {
+		const gateway = pickUnifiedGateway(
+			rows.filter((row) => row.organizationId === organizationId),
+		);
+		if (gateway)
+			result.set(organizationId, {
+				slug: gateway.slug,
+				customMcpDomain: gateway.customMcpDomain ?? null,
+			});
 	}
 	return result;
 }

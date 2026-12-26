@@ -21,6 +21,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { App } from "@tedix/db/schema/apps";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import type { Tedi } from "@tedix/db/schema/tedis";
+import { pickUnifiedGateway } from "@tedix/db/utils/unified-gateway";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import {
 	appAccessCheck,
@@ -29,7 +30,6 @@ import {
 	scheduleCheck,
 	skillManifestNamespaces,
 	skillNamespaceApps,
-	skillRunGateway,
 	sourceReferencesCheck,
 	targetTediCheck,
 	tediNamespaceCheck,
@@ -233,7 +233,7 @@ export const skillsMoveToTedi = authedSkills.moveToTedi
 					})
 				: Promise.resolve([]),
 		]);
-		const gateway = skillRunGateway(orgApps);
+		const gateway = pickUnifiedGateway(orgApps);
 		const usesTediNamespace = namespaces.includes("tedi");
 		const checks: SkillMoveCheck[] = [
 			targetTediCheck({ target, ownerTediId: skill.tediId }),

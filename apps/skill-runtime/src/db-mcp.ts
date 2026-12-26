@@ -5,6 +5,7 @@ import {
 	resolveSkillMcpNamespaceSlugs,
 } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import * as runtimeStore from "@tedix/db/queries/skill-runtime-store/gateway";
+import { pickUnifiedGateway } from "@tedix/db/utils/unified-gateway";
 import { logRuntimeFailure } from "./control-log";
 import { skillRuntimeDb } from "./db";
 
@@ -176,32 +177,14 @@ export async function resolveSkillWorkflowMcpGateway(
 		skillRuntimeDb(db),
 		organizationId,
 	);
-	const candidates: SkillWorkflowMcpGateway[] = [];
-	for (const row of rows) {
-		if (row.organization_id !== organizationId) continue;
-		const metadata = parseAppMetadata(row.metadata);
-		if (!metadata) continue;
-		const mcpConfig =
-			metadata.mcpConfig && typeof metadata.mcpConfig === "object"
-				? (metadata.mcpConfig as Record<string, unknown>)
-				: null;
-		const aggregateApps = mcpConfig?.aggregateApps;
-		if (
-			!mcpConfig ||
-			!Array.isArray(aggregateApps) ||
-			aggregateApps.length === 0 ||
-			mcpConfig.authMode !== "authenticated" ||
-			mcpConfig.codeMode !== true
-		) {
-			continue;
+	const gateway = pickUnifiedGateway(rows);
+	return (
+		gateway && {
+			slug: gateway.slug,
+			tediNamespace: configuredTediNamespace(
+				parseAppMetadata(gateway.metadata) ?? {},
+				tedi.slug,
+			),
 		}
-		candidates.push({
-			slug: row.slug,
-			tediNamespace: configuredTediNamespace(metadata, tedi.slug),
-		});
-	}
-	const chosen =
-		candidates.find((candidate) => candidate.slug.endsWith("-unified")) ??
-		candidates[0];
-	return chosen ?? null;
+	);
 }

@@ -36,30 +36,6 @@ function mcpConfigOf(app: Pick<App, "metadata">): Record<string, unknown> {
 	return record(record(app.metadata)?.mcpConfig) ?? {};
 }
 
-/**
- * The organization's Code Mode gateway, chosen exactly as the skill runtime
- * chooses it (`resolveSkillWorkflowMcpGateway`): an authenticated Code Mode
- * app with aggregated apps, preferring the `-unified` one.
- */
-export function skillRunGateway<T extends Pick<App, "slug" | "metadata">>(
-	apps: readonly T[],
-): T | null {
-	const candidates = apps.filter((app) => {
-		const config = mcpConfigOf(app);
-		return (
-			Array.isArray(config.aggregateApps) &&
-			config.aggregateApps.length > 0 &&
-			config.authMode === "authenticated" &&
-			config.codeMode === true
-		);
-	});
-	return (
-		candidates.find((app) => app.slug.endsWith("-unified")) ??
-		candidates[0] ??
-		null
-	);
-}
-
 /** The gateway's `aggregateTedis` entry for a tedi, when it has a full one. */
 function gatewayTediBridge(
 	gateway: Pick<App, "metadata">,

@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson, updateApp } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import type { AppMetadata } from "@tedix/db/schema/apps";
-import { skillRunGateway } from "../services/skill-tedi-move";
+import { pickUnifiedGateway } from "@tedix/db/utils/unified-gateway";
 
 /**
  * Give a new organization tedi a full entry on the gateway its skills run
@@ -16,7 +16,7 @@ export async function addTediToOrganizationGateway(
 	db: DbClient,
 	input: { organizationId: string; tediSlug: string },
 ) {
-	const gateway = skillRunGateway(
+	const gateway = pickUnifiedGateway(
 		await getAppsByOrganization(db, input.organizationId),
 	);
 	if (!gateway) return null;

@@ -10,11 +10,8 @@ import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import type { SkillValidationIssue } from "@tedix/db/queries/cognitive/skill-validation";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { DbClient } from "@tedix/db/client";
-import {
-	skillManifestNamespaces,
-	skillRunGateway,
-	tediNamespaceCheck,
-} from "./skill-tedi-move";
+import { pickUnifiedGateway } from "@tedix/db/utils/unified-gateway";
+import { skillManifestNamespaces, tediNamespaceCheck } from "./skill-tedi-move";
 
 export async function ownerTediNamespaceIssues(
 	db: DbClient,
@@ -41,7 +38,7 @@ export async function ownerTediNamespaceIssues(
 		];
 	const check = tediNamespaceCheck({
 		namespaces,
-		gateway: skillRunGateway(orgApps),
+		gateway: pickUnifiedGateway(orgApps),
 		target: owner,
 	});
 	return check.status === "fail"
