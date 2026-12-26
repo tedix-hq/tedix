@@ -53,12 +53,36 @@ export function runningTaskSummary(
 	return [agent, phase, duration].filter(Boolean).join(" · ");
 }
 
-const MAX_PROBLEM_LENGTH = 140;
-/** Keeps a runner problem readable on one compact line. */
+/** Keep supervisor output in diagnostics, including nested command errors. */
 export function summarizeRunnerProblem(problem: string): string {
-	const compact = problem.replace(/\s+/g, " ").trim();
-	if (compact.length <= MAX_PROBLEM_LENGTH) return compact;
-	return `${compact.slice(0, MAX_PROBLEM_LENGTH - 1).trimEnd()}…`;
+	const reason = problem.trim();
+	if (reason.startsWith("runner rules could not be read"))
+		return "Tedix couldn’t read the work rules. No new tasks can start until Tedix can read them.";
+	if (reason.startsWith("runner rules are not published"))
+		return "The work rules haven’t been published. No new tasks can start until the rules are available.";
+	if (
+		reason.startsWith("rules skill ") &&
+		reason.includes("shared runner rules only")
+	)
+		return "Your organization’s rules are unavailable. New tasks can still start with the shared rules.";
+	if (reason.startsWith("No Work admitted for at least"))
+		return "Tedix tried several times to start new tasks, but none started.";
+	if (reason.startsWith("Tedix couldn’t start receiving work"))
+		return "Tedix couldn’t start receiving new tasks on this Mac.";
+	if (reason.startsWith("Tedix is already receiving work"))
+		return "Another copy of Tedix is receiving tasks. Close that copy first.";
+	if (
+		reason.startsWith("Manage work on this Mac in Tedix (Stable)") ||
+		reason.startsWith("The installed Tedix app manages work")
+	)
+		return "Open Tedix (Stable) to manage tasks on this Mac.";
+	if (reason.startsWith("The Tedix command-line tool was not found"))
+		return "A required part of Tedix is missing. Reinstall Tedix to receive new tasks.";
+	if (reason.startsWith("An app on this Mac hasn’t checked"))
+		return "An app hasn’t connected yet. Open the app and check that you’re signed in.";
+	if (reason.startsWith("Tedix stopped receiving work"))
+		return "Tedix stopped receiving new tasks on this Mac.";
+	return "Tedix couldn’t check for new tasks on this Mac.";
 }
 
 export const RUNNER_INACTIVE_AFTER_MS = 45 * 60_000;

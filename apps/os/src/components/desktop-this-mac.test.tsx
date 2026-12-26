@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -137,6 +138,33 @@ test("a Mac with no agent turned on is not reported as broken", () => {
 	] as PanelState["status"]["runners"];
 	const status = { ...state.status, runners };
 	expect(nextFix({ ...state, status })?.fix?.label).toBe("Restart");
+});
+
+test("unreadable work rules explain the hold without exposing command output", () => {
+	const problem =
+		"runner rules could not be read (Tedix CLI read failed (exit 2): private details): no work will be admitted until they can be read";
+	const state = {
+		...macState,
+		app: { ...macState.app, runnerState: "attention", problem },
+		setup: { ...macState.setup, signedIn: true, app: { state: "in" } },
+		status: {
+			...macState.status,
+			runners: [
+				{ index: 0, executor: "codex", enabled: true, running: false, problem },
+			],
+		},
+	} as PanelState;
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	render(
+		<QueryClientProvider client={client}>
+			<ThisMacBody api={bridge()} state={state} />
+		</QueryClientProvider>,
+	);
+	expect(host.textContent).toContain("No new tasks can start");
+	expect(host.textContent).not.toContain("private details");
+	expect(buttonNamed("Retry")?.disabled).toBe(false);
 });
 
 test("This Mac keeps the staged restart available after an update recheck fails", () => {

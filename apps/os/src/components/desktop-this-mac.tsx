@@ -8,7 +8,10 @@ import {
 	orgName,
 	type PanelActionDesc,
 } from "@/lib/desktop-panel";
-import { runningTaskSummary } from "@/lib/desktop-panel-runners";
+import {
+	runningTaskSummary,
+	summarizeRunnerProblem,
+} from "@/lib/desktop-panel-runners";
 import { tasksStopped } from "@/lib/desktop-panel-fixes";
 import { checkItem, versionItem } from "@/lib/desktop-panel-setup";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
@@ -118,11 +121,13 @@ export function ThisMacBody({
 											: "Connecting to Tedix…",
 					tone: needsRecovery ? ("warn" as const) : undefined,
 					sub:
-						(needsRecovery || runnerState === "starting") && state.app.problem
-							? state.app.problem
-							: state.app.onBattery && !state.app.paused && !needsRecovery
-								? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
-								: undefined,
+						!state.app.paused && needsRecovery
+							? `${summarizeRunnerProblem(state.app.problem ?? "")} ${runnerState === "retrying" ? "Tedix will try again automatically, or you can choose Retry now." : "Choose Retry to check again."}`
+							: runnerState === "starting" && state.app.problem
+								? "Tedix is reconnecting after an earlier problem."
+								: state.app.onBattery && !state.app.paused && !needsRecovery
+									? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
+									: undefined,
 					controls: [
 						{
 							label: "Computers",
