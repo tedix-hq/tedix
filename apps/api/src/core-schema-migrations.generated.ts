@@ -205,4 +205,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226125702_routing-outcome-facts-backfill",
 	"20261226125807_routing-outcome-facts-catch-up",
 	"20261226153801_shared-account-problem",
+	"20261226190000_memory-recallable-vector-gin",
 ];

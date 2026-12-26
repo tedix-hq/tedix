@@ -4,15 +4,21 @@ import { memoryFacts } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 
 import { eligibleColumns, withinBudget } from "./recall-query";
+import type { LexicalTerm } from "./lexical-recall-terms";
 import type { RecallScope } from "./recall-types";
 
-export const LEXICAL_RECALL_DENSITY_SAMPLE = 32;
+/** Eligible facts read to see which words are common in this organization. */
+const LEXICAL_RECALL_SAMPLE = 32;
 
-export function tsTerms(terms: string[]): SQL {
-	return sql`to_tsquery('simple', ${terms.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
+export function tsText(terms: string[], operator: "|" | "&" = "|"): string {
+	return terms.map((term) => `'${term}'`).join(` ${operator} `);
 }
 
-export function postgresLexicalPool(
+export function tsTerms(terms: string[]): SQL {
+	return sql`to_tsquery('simple', ${tsText(terms)})`;
+}
+
+function postgresLexicalPool(
 	db: DbQueryClient,
 	scope: RecallScope,
 	contentVector: SQL,
@@ -47,18 +53,37 @@ export function postgresLexicalPool(
 	);
 }
 
+/** Languages whose stop words Postgres ships with every installation. */
+const STOP_WORD_DICTIONARIES = [
+	"danish",
+	"dutch",
+	"english",
+	"finnish",
+	"french",
+	"german",
+	"hungarian",
+	"italian",
+	"norwegian",
+	"portuguese",
+	"russian",
+	"spanish",
+	"swedish",
+	"turkish",
+];
+
 /**
- * Sample matches once for both term frequency and the sparse/dense plan.
- * A mask retains which terms occur together in a fact without sending the
- * vectors themselves to the caller. recallTerms caps the mask at 24 bits.
+ * How common each word of a question is. Three sources, no word list of our
+ * own: Postgres's stop-word dictionaries, the table statistics ANALYZE keeps
+ * for recall_vector (all organizations together), and a small sample of this
+ * organization's facts for words that are common only here.
  */
-export async function samplePostgresLexicalMatches(
+export async function describeLexicalTerms(
 	db: DbQueryClient,
 	scope: RecallScope,
 	terms: string[],
 	contentVector: SQL,
 	budgetMs: number | undefined,
-): Promise<number[] | undefined> {
+): Promise<LexicalTerm[]> {
 	const sample = postgresLexicalPool(
 		db,
 		scope,
@@ -66,25 +91,60 @@ export async function samplePostgresLexicalMatches(
 		// detoasting the stored vector once. Otherwise each @@ below can read
 		// and decompress the same out-of-line vector again.
 		sql`(${contentVector}) || ''::tsvector`,
-		LEXICAL_RECALL_DENSITY_SAMPLE,
+		LEXICAL_RECALL_SAMPLE,
 	);
-	const bits = terms.map(
-		(term, order) =>
-			sql`CASE WHEN ${sample.contentVector} @@ ${tsTerms([term])} THEN ${1 << order}::integer ELSE 0 END`,
+	const stop = sql.join(
+		STOP_WORD_DICTIONARIES.map(
+			(language) =>
+				sql`ts_lexize(${sql.raw(`'${language}_stem'`)}, asked.term) = '{}'`,
+		),
+		sql` OR `,
 	);
-	// Most facts miss every term. Check the union once before reading the
-	// same vector for each bit. Keep misses in the density denominator.
-	const matches = db
+	const described = db
 		.select({
-			mask: sql<number>`CASE WHEN ${sample.contentVector} @@ ${tsTerms(terms)}
-				THEN ${sql.join(bits, sql` + `)} ELSE 0 END`
-				.mapWith(Number)
-				.as("term_mask"),
+			term: sql<string>`asked.term`.as("asked_term"),
+			stop: sql<boolean>`coalesce(${stop}, false)`.as("asked_stop"),
+			frequency: sql<number | null>`listed.frequency`.as("asked_frequency"),
+			hits: sql<number>`sampled.hits`.mapWith(Number).as("asked_hits"),
+			sampled: sql<number>`sampled.total`.mapWith(Number).as("asked_sampled"),
 		})
-		.from(sample);
+		.from(
+			sql`unnest(${sql.param(terms)}::text[]) WITH ORDINALITY AS asked(term, position)`,
+		)
+		.leftJoin(
+			sql`(
+				SELECT element.lexeme, element.frequency
+				FROM pg_catalog.pg_stats AS stats
+				CROSS JOIN LATERAL unnest(
+					stats.most_common_elems::text::text[], stats.most_common_elem_freqs::float8[]
+				) AS element(lexeme, frequency)
+				WHERE stats.schemaname = 'public' AND stats.tablename = 'memory_facts'
+					AND stats.attname = 'recall_vector'
+			) AS listed`,
+			sql`listed.lexeme = asked.term`,
+		)
+		.crossJoin(sql`(
+			WITH facts AS MATERIALIZED (SELECT content_vector FROM ${sample})
+			SELECT word.term, count(facts.content_vector) AS total,
+				count(*) FILTER (WHERE facts.content_vector @@ word.query) AS hits
+			FROM (
+				SELECT term, to_tsquery('simple', quote_literal(term)) AS query
+				FROM unnest(${sql.param(terms)}::text[]) AS term
+			) AS word LEFT JOIN facts ON true
+			GROUP BY word.term
+		) AS sampled`)
+		.where(sql`sampled.term = asked.term`)
+		.orderBy(sql`asked.position`);
 	try {
-		return (await withinBudget(db, matches, budgetMs)).map(({ mask }) => mask);
+		return await withinBudget(db, described, budgetMs);
 	} catch {
-		return undefined;
+		// Search every word alike rather than not at all.
+		return terms.map((term) => ({
+			term,
+			stop: false,
+			frequency: null,
+			hits: 0,
+			sampled: 0,
+		}));
 	}
 }

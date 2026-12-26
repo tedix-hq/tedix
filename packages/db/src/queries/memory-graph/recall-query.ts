@@ -37,6 +37,25 @@ export function factLookup(): SQL {
 }
 
 /**
+ * The checks every search shares. idx_memory_facts_recallable_vector_gin holds
+ * exactly the facts that pass them: keep these expressions and the index in
+ * step, or Postgres stops using it.
+ */
+export function recallableColumns(): SQL {
+	const f = memoryFacts;
+	return and(
+		sql`${f.archivedAt} IS NULL`,
+		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
+		notGraphOnly(),
+	)!;
+}
+
+function notGraphOnly(): SQL {
+	const f = memoryFacts;
+	return sql`coalesce(${f.memoryScope}, '') != 'graph' AND coalesce(${f.usePolicy}, '') != 'do_not_inject_automatically'`;
+}
+
+/**
  * The per-row column checks of eligible(), without time parsing, metadata or
  * edge lookups. Postgres candidate arms apply them before their LIMIT: most
  * organization facts are archived or stale, and ranking those first filled
@@ -50,9 +69,7 @@ export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
-		scope.includeGraphAnchors
-			? undefined
-			: sql`coalesce(${f.memoryScope}, '') != 'graph' AND coalesce(${f.usePolicy}, '') != 'do_not_inject_automatically'`,
+		scope.includeGraphAnchors ? undefined : notGraphOnly(),
 		scope.domainIds?.length
 			? sql`${f.domainId} = ANY(${sql.param(scope.domainIds)}::text[])`
 			: undefined,

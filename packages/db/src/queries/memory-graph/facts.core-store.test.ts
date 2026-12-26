@@ -527,7 +527,8 @@ describe("Postgres facts", () => {
 			fallback.map((matches) => matches.map(({ factId }) => factId)),
 		).toEqual([
 			["vector-other"],
-			["vector-content", "vector-summary", "vector-other"],
+			// Every fact holds "meridian", so it brings in no other fact.
+			["vector-content", "vector-summary"],
 			["vector-content", "vector-summary"],
 		]);
 		await engine.exec(
