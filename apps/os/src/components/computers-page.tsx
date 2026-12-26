@@ -208,7 +208,7 @@ export function ComputersPage() {
 					<Empty
 						appearance="quiet"
 						title="No computer has reported recently"
-						description="Open the Tedix app on a computer to see its agents here."
+						description="Turn on an agent in the Tedix app, in Settings > Agents, to see that computer here."
 					/>
 				) : null}
 				{active.map((group) => (
