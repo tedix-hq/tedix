@@ -41,6 +41,10 @@ import {
 	projectNativeOutputEvidence,
 	type ToolInputStandardSchema,
 } from "./utils/schema";
+import {
+	forPersonalAgentOperation,
+	runPersonalAgentOperation,
+} from "./personal-agent-operations";
 import { resolveToolRequestMeta } from "./tool-registration";
 import {
 	deriveSecuritySchemes,
@@ -248,70 +252,81 @@ export async function registerTextOnlyTool(
 			return scopeDenial;
 		}
 
-		const toolGateway: ToolGatewayRouteState = {};
-		const guarded = await guardGatewayCall(
-			{
-				agent,
-				tool,
-				annotations,
-				args,
-				toolGateway,
-				approval: {
-					args,
-					extra,
-					tenantPolicyCandidate: effectiveCandidate ?? undefined,
-					nativePolicyCandidate: nativeCandidate ?? undefined,
-					// An elicited answer approves only this exact call.
-					...(await textToolRequestBinding(tool, args)),
-				},
-			},
-			async (
-				executionArgs,
-				verifiedHomeAgentPrincipalId,
-				verifiedOwnerToolUserId,
-				skillConsentCredential,
-				verifiedHomeConnection,
-			) => {
-				signal?.throwIfAborted();
-				const payment = await checkToolPayment({
+		return runPersonalAgentOperation(agent, async (personalAgentOperation) => {
+			const toolGateway: ToolGatewayRouteState = {};
+			const guarded = await guardGatewayCall(
+				{
 					agent,
 					tool,
-					args: executionArgs,
-					extra,
-				});
-				if (!payment.paid) return payment.result;
+					annotations,
+					args,
+					toolGateway,
+					approval: {
+						args,
+						extra,
+						tenantPolicyCandidate: effectiveCandidate ?? undefined,
+						nativePolicyCandidate: nativeCandidate ?? undefined,
+						// An elicited answer approves only this exact call.
+						...(await textToolRequestBinding(tool, args)),
+						personalAgentOperation,
+					},
+				},
+				async (
+					executionArgs,
+					verifiedHomeAgentPrincipalId,
+					verifiedOwnerToolUserId,
+					skillConsentCredential,
+					verifiedHomeConnection,
+				) => {
+					signal?.throwIfAborted();
+					const payment = await checkToolPayment({
+						agent,
+						tool,
+						args: executionArgs,
+						extra,
+					});
+					if (!payment.paid) return payment.result;
+					const callAgent = forPersonalAgentOperation(
+						agent,
+						personalAgentOperation,
+					);
 
-				const result = await timings.measure("handler", () =>
-					executeTool(agent, tool, executionArgs, {
-						signal,
-						adapterScope: parseAdapterScope(tool.adapterScope),
-						resultStrategy: (tool.resultStrategy as ResultStrategy) ?? "merge",
-						clientSupportsTasks: clientSupportsTasks(extra?._meta),
-						homeApprovedCall: isApprovedReplayCall(agent, { extra }),
-						verifiedHomeAgentPrincipalId,
-						verifiedOwnerToolUserId,
-						verifiedHomeConnection,
-						expectedPolicyCredential: skillConsentCredential,
-						secretEgressDecision: secretEgress.decision,
-						toolGateway,
-						...(nativeCandidate
-							? { expectedNativePolicyRevalidate: nativeCandidate.revalidate }
-							: {}),
-						...(candidate ? { expectedPolicyProbe: candidate.probe } : {}),
-					}),
-				);
-				if (result.isError) return result;
-				const settlement = await timings.measure("persistence", () =>
-					settleToolPayment(agent, payment.settlement),
-				);
-				if (!settlement.settled) return settlement.result;
-				return attachPaymentResponseMeta(
-					projectNativeOutputEvidence(result, tool.outputSchema),
-					settlement.paymentResponse ?? payment.paymentResponse,
-				);
-			},
-		);
-		return guarded.failure ?? guarded.result!;
+					const result = await timings.measure("handler", () =>
+						executeTool(callAgent, tool, executionArgs, {
+							signal,
+							adapterScope: parseAdapterScope(tool.adapterScope),
+							resultStrategy:
+								(tool.resultStrategy as ResultStrategy) ?? "merge",
+							// An operation needs its answer, not a handle to poll.
+							clientSupportsTasks:
+								!personalAgentOperation.claim &&
+								clientSupportsTasks(extra?._meta),
+							homeApprovedCall: isApprovedReplayCall(agent, { extra }),
+							verifiedHomeAgentPrincipalId,
+							verifiedOwnerToolUserId,
+							verifiedHomeConnection,
+							expectedPolicyCredential: skillConsentCredential,
+							secretEgressDecision: secretEgress.decision,
+							toolGateway,
+							...(nativeCandidate
+								? { expectedNativePolicyRevalidate: nativeCandidate.revalidate }
+								: {}),
+							...(candidate ? { expectedPolicyProbe: candidate.probe } : {}),
+						}),
+					);
+					if (result.isError) return result;
+					const settlement = await timings.measure("persistence", () =>
+						settleToolPayment(agent, payment.settlement),
+					);
+					if (!settlement.settled) return settlement.result;
+					return attachPaymentResponseMeta(
+						projectNativeOutputEvidence(result, tool.outputSchema),
+						settlement.paymentResponse ?? payment.paymentResponse,
+					);
+				},
+			);
+			return guarded.failure ?? guarded.result!;
+		});
 	};
 
 	const telemetryCb = wrapToolCallTelemetry(tool.toolId, agent, cb, tool);

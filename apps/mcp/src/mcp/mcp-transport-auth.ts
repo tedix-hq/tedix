@@ -242,6 +242,7 @@ export async function resolveMcpTransportAuth(
 	applyMcpCustomHeaders(headers, config, params);
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {
 		includeTedixProvenance: Boolean(serviceBinding || managedMcpUrl),
+		operationKey: ctx.operationIdempotencyKey,
 	});
 	if (toolGateway) {
 		applyToolGatewayAuthHeader(headers, toolGateway);

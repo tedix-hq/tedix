@@ -76,6 +76,7 @@ export function prepareExternalTransportRequest(
 	}
 	applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {
 		includeTedixProvenance: false,
+		operationKey: ctx.operationIdempotencyKey,
 	});
 	const credentialReceipt = connectionCredentialReceipt(
 		forwardedCredential,

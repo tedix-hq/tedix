@@ -181,7 +181,8 @@ export type ApprovalKind =
 	| "skill_manifest"
 	| "owner_skill_start"
 	| "own_home_run"
-	| "attempt_lifecycle";
+	| "attempt_lifecycle"
+	| "personal_agent_operation";
 
 /** Longest approver or caller reason kept in approval evidence. */
 export const APPROVAL_REASON_MAX_LENGTH = 500;

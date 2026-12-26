@@ -3,6 +3,8 @@ import {
 	PoppyPostSchema,
 } from "@tedix/api-contract/schemas/personal-agent-conversation";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { CompanyAgentMessageContent } from "@tedix/api-contract/schemas/organization-discovery";
+import type { PoppyMessageExtension } from "@tedix/api-contract/schemas/personal-agent-conversation";
 import {
 	closePoppyDesk,
 	closePoppyDesks,
@@ -31,6 +33,10 @@ import {
 	ownerKey,
 	type PostedMessage,
 } from "./poppy-conversation-payloads";
+import {
+	attachMessageContent,
+	messageForReader,
+} from "./poppy-message-content";
 
 type Conversation = {
 	id: string;
@@ -43,6 +49,7 @@ type Conversation = {
 	responder: "agent" | "human";
 	context: Record<string, JsonValue>;
 	publicInstructions: string;
+	messageContent?: CompanyAgentMessageContent;
 };
 type Event = { id: string; type: string; created_at: string } & Record<
 	string,
@@ -57,6 +64,7 @@ export type PoppyJob = {
 	context: JsonValue;
 	history: JsonValue[];
 	publicInstructions: string;
+	messageContent?: CompanyAgentMessageContent;
 };
 type PoppyDesk = {
 	conversationId: string;
@@ -72,6 +80,22 @@ class ProtocolError extends Error {
 	) {
 		super(code);
 	}
+}
+/** Stored events keep every notice and link; each reader gets what it declares. */
+function eventForReader(
+	value: string,
+	declared: readonly PoppyMessageExtension[],
+): Event {
+	const event = JSON.parse(value) as Event;
+	return event.type === "message"
+		? {
+				...event,
+				message: messageForReader(
+					event.message as Record<string, JsonValue>,
+					declared,
+				),
+			}
+		: event;
 }
 const id = () => crypto.randomUUID().replaceAll("-", "");
 
@@ -160,10 +184,18 @@ export class PoppyConversations {
 		path: string,
 		body?: JsonValue,
 		publicInstructions = "",
+		messageContent?: CompanyAgentMessageContent,
 	): PoppyReply {
 		try {
 			return this.atomic(() =>
-				this.accept(owner, method, path, body, publicInstructions),
+				this.accept(
+					owner,
+					method,
+					path,
+					body,
+					publicInstructions,
+					messageContent,
+				),
 			);
 		} catch (error) {
 			if (error instanceof ProtocolError)
@@ -180,6 +212,7 @@ export class PoppyConversations {
 		path: string,
 		body?: JsonValue,
 		publicInstructions = "",
+		messageContent?: CompanyAgentMessageContent,
 	): PoppyReply {
 		const parts = path.split("/").filter(Boolean);
 		if (method !== "POST" || parts.length > 3)
@@ -227,6 +260,7 @@ export class PoppyConversations {
 				responder: "agent",
 				context: { ...parent?.context },
 				publicInstructions,
+				...(messageContent ? { messageContent } : {}),
 			};
 			this.save(c);
 			if (parent) {
@@ -289,6 +323,7 @@ export class PoppyConversations {
 		owner: Owner,
 		conversationId: string,
 		cursor: string | null,
+		declared: readonly PoppyMessageExtension[] = [],
 	): PoppyReply {
 		try {
 			const c = this.owned(conversationId, owner);
@@ -311,7 +346,7 @@ export class PoppyConversations {
 			});
 			const page = events
 				.slice(0, 100)
-				.map((value) => JSON.parse(value) as Event);
+				.map((value) => eventForReader(value, declared));
 			const working = !c.closed && hasPendingPoppyRequest(this.db, c.id);
 			return {
 				httpStatus: 200,
@@ -361,6 +396,7 @@ export class PoppyConversations {
 			context: JSON.parse(r.context) as JsonValue,
 			history: [...parentHistory, ...history],
 			publicInstructions: c.publicInstructions,
+			...(c.messageContent ? { messageContent: c.messageContent } : {}),
 		};
 	}
 	finish(job: PoppyJob, text: string) {
@@ -376,7 +412,7 @@ export class PoppyConversations {
 						role: "company",
 						author: { type: "agent" },
 						as_of_request: job.id,
-						text,
+						...attachMessageContent(text, c.messageContent),
 					},
 				});
 			settlePoppyRequests(this.db, { owner: job.owner, id: job.id });
@@ -393,7 +429,7 @@ export class PoppyConversations {
 					conversation: row.conversation,
 					messagesOnly: true,
 					limit: 20,
-				}).map((event) => JSON.parse(event) as JsonValue),
+				}).map((event): JsonValue => eventForReader(event, [])),
 			},
 		}));
 	}

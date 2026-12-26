@@ -125,6 +125,7 @@ export function buildToolResultEnvelope(input: {
 									? result.data.code
 									: undefined,
 							status: resultStatus,
+							...(result.upstreamAnswered ? { upstreamAnswered: true } : {}),
 							retryable:
 								isRecord(result.data) &&
 								(result.data.retryable === false ||

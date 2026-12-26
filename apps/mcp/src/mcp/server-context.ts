@@ -231,6 +231,8 @@ export interface ServerContext {
 	readonly callerIdentity: CallerIdentity | undefined;
 	/** Verified signed-out claims for attribution only; never account authority. */
 	readonly personalAgentSession?: PersonalAgentVisitor;
+	/** Derived from the approved operation this one call performs. */
+	readonly operationIdempotencyKey?: string;
 
 	/**
 	 * Tedis this request mounted by default for this caller, already past the

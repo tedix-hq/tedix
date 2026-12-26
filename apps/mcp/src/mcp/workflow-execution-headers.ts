@@ -12,9 +12,14 @@ import { type CallerIdentity } from "./caller-identity";
 export function applyWorkflowExecutionHeaders(
 	headers: Record<string, string>,
 	caller: CallerIdentity | undefined,
-	options: { includeTedixProvenance: boolean },
+	options: { includeTedixProvenance: boolean; operationKey?: string },
 ): void {
-	const key = caller?.workflowIdempotencyKey;
+	const key = options.operationKey ?? caller?.workflowIdempotencyKey;
+	if (options.operationKey) {
+		// Tool configuration must not replace the key of an approved operation.
+		for (const name of Object.keys(headers))
+			if (/^(x-)?idempotency-key$/i.test(name)) delete headers[name];
+	}
 	if (key) {
 		headers["Idempotency-Key"] = key;
 		headers["X-Idempotency-Key"] = key;

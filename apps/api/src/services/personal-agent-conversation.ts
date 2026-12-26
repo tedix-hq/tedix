@@ -120,6 +120,10 @@ export async function personalAgentConversation(
 		organizationId: input.organizationId,
 		identity: session.identity,
 		publicInstructions: company.publicInstructions,
+		...(company.messageContent
+			? { messageContent: company.messageContent }
+			: {}),
+		extensions: input.extensions ?? [],
 		method: input.method,
 		path,
 		cursor,

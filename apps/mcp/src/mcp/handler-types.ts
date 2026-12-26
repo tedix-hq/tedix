@@ -138,6 +138,8 @@ export interface ToolExecutionContext<TConfig = unknown> {
 
 	/** Caller identity from auth context (if authenticated) */
 	callerIdentity?: CallerIdentity;
+	/** Key of the approved personal agent operation this call performs. */
+	operationIdempotencyKey?: string;
 
 	/** Legacy per-project routing hint from X-Tedix-Connection-Label. */
 	connectionLabel?: string;
@@ -181,6 +183,8 @@ export interface RpcToolResult {
 	credentialMissing?: true;
 	/** Authenticated Site Builder discovery failed before the tenant tool call. */
 	cmsCredentialFailureBeforeDispatch?: true;
+	/** The remote tool ran and reported this error itself; it is not a transport failure. */
+	upstreamAnswered?: true;
 }
 
 /** The pinned org gateway a single call routed through. */

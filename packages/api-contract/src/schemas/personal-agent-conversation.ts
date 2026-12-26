@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { CompanyAgentMessageContentSchema } from "./organization-discovery";
 import {
 	PersonalAgentAttributionSchema,
 	PersonalAgentSessionRequestSchema,
@@ -25,10 +26,15 @@ export const PoppyPostSchema = z.looseObject({
 	user_requested_event_id: PoppyIdSchema.optional(),
 });
 
+/** Message content this service sends only to a request that declares it. */
+export const PoppyMessageExtensionSchema = z.enum(["disclosures", "links"]);
+export type PoppyMessageExtension = z.infer<typeof PoppyMessageExtensionSchema>;
+
 /** Only the service-bound edge supplies transport data; identity is verified in API. */
 export const PersonalAgentConversationRequestSchema =
 	PersonalAgentSessionRequestSchema.extend({
 		body: z.json().optional(),
+		extensions: z.array(PoppyMessageExtensionSchema).optional(),
 	});
 export const PersonalAgentConversationResultSchema = z.object({
 	identity: PersonalAgentAttributionSchema.optional(),
@@ -45,6 +51,8 @@ export const PoppyRuntimeRequestSchema = z.object({
 		version: z.string().min(1),
 	}),
 	publicInstructions: z.string().max(16000),
+	messageContent: CompanyAgentMessageContentSchema.optional(),
+	extensions: z.array(PoppyMessageExtensionSchema).default([]),
 	method: z.enum(["GET", "POST"]),
 	path: z.string().max(1024),
 	cursor: z.string().max(256).nullable(),

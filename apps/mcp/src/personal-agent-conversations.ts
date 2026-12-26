@@ -1,6 +1,7 @@
 import { ORPCError, ResponseError } from "@orpc/client";
 import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import { getApiClient } from "./lib/api-client";
+import { declaredPoppyExtensions } from "./poppy-extensions";
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 
 /** The API checks Poppy credentials before forwarding verified identity to runtime. */
@@ -62,6 +63,9 @@ export async function handlePersonalAgentConversations(input: {
 	const token = request.headers.get("Poppy-Session");
 	const version = request.headers.get("Poppy-Version");
 	const accessToken = poppyAccessToken(request.headers);
+	const extensions = declaredPoppyExtensions(request.headers).filter(
+		(name) => name !== "operations",
+	);
 	try {
 		const client = getApiClient({
 			serviceFetch: env.API_SERVICE,
@@ -76,6 +80,7 @@ export async function handlePersonalAgentConversations(input: {
 			version: version && version.length <= 32 ? version : null,
 			...(accessToken !== undefined ? { accessToken } : {}),
 			...(body !== undefined ? { body } : {}),
+			...(extensions.length ? { extensions } : {}),
 		});
 		if (result.identity) input.onVerifiedClientId?.(result.identity.clientId);
 		if (

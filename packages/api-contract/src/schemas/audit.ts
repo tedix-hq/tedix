@@ -264,6 +264,7 @@ export const GatewayChangeRecordBodySchema = z.object({
 					"owner_skill_start",
 					"own_home_run",
 					"attempt_lifecycle",
+					"personal_agent_operation",
 				])
 				.optional(),
 			/** Same hash function as `argsHash`, over the arguments the approval was tied to. */

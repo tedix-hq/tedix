@@ -50,6 +50,7 @@ import {
 	automaticApprovalChecks,
 	checkPolicyCandidates,
 } from "./approval-automatic";
+import { personalAgentOperationStage } from "./personal-agent-operations";
 import { classifyApproval } from "./approval-classify";
 import { checkSkillToolConsent } from "./approval-skill-consent";
 import { INPUT_REQUIRED_META_KEY } from "./mrtr";
@@ -243,6 +244,11 @@ async function decideDestructiveToolApproval(
 		annotations,
 		automaticApproval,
 	);
+	if (candidateDecision) return candidateDecision;
+	// The organization listed this tool for personal agents, so the approved
+	// operation decides; no other approval or default may stand in for it.
+	const operation = await personalAgentOperationStage(agent, tool, options);
+	if (operation !== undefined) return operation;
 	if (candidateDecision !== undefined) return candidateDecision;
 	const classification = classifyApproval(agent, tool, options, annotations);
 	// This route only parks a request and checks the runner's live Work in

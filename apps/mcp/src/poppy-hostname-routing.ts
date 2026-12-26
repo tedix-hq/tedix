@@ -3,6 +3,8 @@ import { checkSignedOutPersonalAgentSession } from "./personal-agent-session";
 import { handlePersonalAgentInterfaces } from "./personal-agent-interfaces";
 import { handlePersonalAgentConversations } from "./personal-agent-conversations";
 import type { PoppyDoorTraffic } from "./poppy-door-traffic";
+import { setPersonalAgentOperationRequest } from "./mcp/personal-agent-operations";
+import { declaredPoppyExtensions } from "./poppy-extensions";
 
 interface PoppyRouteInput {
 	request: Request;
@@ -39,13 +41,23 @@ export async function verifyPoppyHostnameSession({
 	env,
 	traffic,
 	hasPoppyAccessToken,
-}: PoppyRouteInput & { hasPoppyAccessToken: boolean }) {
+	ctx,
+}: PoppyRouteInput & { hasPoppyAccessToken: boolean; ctx: object }) {
 	let personalAgentSession: PersonalAgentVisitor | undefined;
 	const sessionError = await checkSignedOutPersonalAgentSession({
 		onVerified: (identity) => {
 			personalAgentSession = identity;
 		},
 		onVerifiedClientId: (clientId) => traffic.door?.identify(clientId),
+		onOperationTools: (tools, principal) =>
+			setPersonalAgentOperationRequest(ctx, {
+				organizationId,
+				tools: new Set(tools),
+				declared: declaredPoppyExtensions(request.headers).includes(
+					"operations",
+				),
+				...(principal ? { principal } : {}),
+			}),
 		request,
 		appId,
 		organizationId,

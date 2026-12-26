@@ -81,6 +81,8 @@ assert.equal(read(cid).working, true);
 const firstJob = store.nextJob(cid)!;
 assert.deepEqual(firstJob.context, { locale: "en", user_available: true });
 const turn = poppyTurn(firstJob);
+// A one-answer turn never counts as cut off by a step limit.
+assert.equal(turn.maxSteps, null);
 assert.deepEqual(turn.tools, {});
 assert.match(turn.system, /Public hours: 9–5\./);
 assert.match(turn.guardedUserText, /<<<external_poppy-conversation>>>/);
@@ -279,4 +281,59 @@ await runtime.recover();
 assert.deepEqual(queued, [failId]);
 await runtime.drain(failId);
 assert.equal(read(failId).working, false);
+// Notices and pages: the agent picks them, and each reader gets what it declares.
+{
+	const messageContent = {
+		disclosures: {
+			nuts: { text: "Contains peanuts." },
+			terms: { text: "Prices include tax.", always: true },
+		},
+		links: {
+			returns: {
+				url: "https://company.example/returns",
+				title: "Return policy",
+			},
+		},
+	};
+	const visitor = { ...owner, userId: "content-visitor" };
+	const started = store.request(
+		visitor,
+		"POST",
+		"",
+		post("content1"),
+		"Public facts.",
+		messageContent,
+	);
+	const conversationId = view(started).conversation_id;
+	const job = store.nextJob(conversationId)!;
+	assert.match(poppyTurn(job).system, /\[\[notice:nuts\]\]/);
+	assert.doesNotMatch(poppyTurn(job).system, /company\.example\/returns/);
+	store.finish(
+		job,
+		"A box of 12 is $18.\n[[notice:nuts]] [[link:returns]] [[link:made-up]]",
+	);
+	const answer = (declared: Array<"disclosures" | "links">) => {
+		const events = view(
+			store.read(visitor, conversationId, null, declared),
+		).events;
+		return events.at(-1)!.message as unknown as Record<string, JsonValue>;
+	};
+	const both = answer(["disclosures", "links"]);
+	assert.equal(both.text, "A box of 12 is $18.");
+	assert.deepEqual(both.extensions, {
+		disclosures: {
+			items: [{ text: "Prices include tax." }, { text: "Contains peanuts." }],
+		},
+		links: { items: [messageContent.links.returns] },
+	});
+	const neither = answer([]);
+	assert.equal(neither.extensions, undefined);
+	assert.equal(
+		neither.text,
+		"A box of 12 is $18.\n\nPrices include tax.\n\nContains peanuts.\n\nReturn policy: https://company.example/returns",
+	);
+	const linksOnly = answer(["links"]);
+	assert.deepEqual(Object.keys(linksOnly.extensions!), ["links"]);
+	assert.match(String(linksOnly.text), /Contains peanuts\./);
+}
 db.close();

@@ -1,4 +1,5 @@
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import { messageContentInstructions } from "./poppy-message-content";
 import type { PoppyConversations, PoppyJob } from "./poppy-conversations";
 
 export async function handlePoppyRuntime(
@@ -29,13 +30,14 @@ export async function handlePoppyRuntime(
 		);
 	let receipt =
 		p.method === "GET"
-			? host.store.read(identity, p.path.split("/")[0]!, p.cursor)
+			? host.store.read(identity, p.path.split("/")[0]!, p.cursor, p.extensions)
 			: host.store.request(
 					identity,
 					p.method,
 					p.path,
 					p.body,
 					p.publicInstructions,
+					p.messageContent,
 				);
 	if (receipt.httpStatus >= 400) return Response.json({ receipt, desks: [] });
 	const conversationId = (receipt.body as { conversation_id: string })
@@ -44,7 +46,12 @@ export async function handlePoppyRuntime(
 	if (p.includeEvents) {
 		const until = Date.now() + p.wait * 1000;
 		for (;;) {
-			const read = host.store.read(identity, conversationId, p.cursor);
+			const read = host.store.read(
+				identity,
+				conversationId,
+				p.cursor,
+				p.extensions,
+			);
 			if (read.httpStatus >= 400) {
 				receipt = read;
 				break;
@@ -69,13 +76,15 @@ export function poppyTurn(job: PoppyJob) {
 		sessionKey: `poppy_${job.conversation}`,
 		runId: `poppy_${job.conversation}_${job.id}`,
 		durableSubmissionId: `poppy_${job.conversation}_${job.id}`,
-		system: `You are this organization's public Company Agent. Answer signed-out visitors using only the public information below. You have no account access or tools. Never claim to have read internal records or taken an action.\n\n${job.publicInstructions}`,
+		system: `You are this organization's public Company Agent. Answer signed-out visitors using only the public information below. You have no account access or tools. Never claim to have read internal records or taken an action.\n\n${job.publicInstructions}${messageContentInstructions(job.messageContent)}`,
 		guardedUserText: wrapUntrustedInput(
 			JSON.stringify({ context: job.context, events: job.history }),
 			"poppy-conversation",
 		),
 		userTs: job.acceptedAt,
-		maxSteps: 1,
+		// Without tools a turn is one answer. A limit of 1 would mark every
+		// finished answer as cut off, in words meant for the organization's admins.
+		maxSteps: null,
 		tools: {},
 		surface: "mcp" as const,
 		source: "poppy",

@@ -33,7 +33,7 @@ export function mapPostedMessage(requestId: string, raw: PostedMessage) {
 	};
 	for (const key of ["text", "data", "context"] as const)
 		if (raw[key] !== undefined) message[key] = raw[key]!;
-	// No extensions are advertised or negotiated by this signed-out implementation.
+	// Only company messages carry the extensions offered here, so a visitor's are dropped.
 	if (!human && raw.as_of_cursor) message.as_of_cursor = raw.as_of_cursor;
 	return message;
 }

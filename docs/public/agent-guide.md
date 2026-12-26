@@ -1866,6 +1866,9 @@ Tedix then serves the document at
 hostname that serves it. The document lists the organization's name and that
 one MCP address, and marks protocol sign-in as disabled. A missing or invalid
 setting, a different hostname, or an organization being offboarded returns 404.
+The document also says when your organization asks for approval before an action,
+or adds notices and pages to its answers. See
+[Ask for approval before an action](mcp-app-platform.md#ask-for-approval-before-an-action).
 
 The agent side of the protocol lives in `tedix poppy`. `tedix poppy keygen`
 writes a private ES256 JWK outside the repository and prints the client

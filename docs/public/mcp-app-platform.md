@@ -81,6 +81,86 @@ further provider calls. Publishing the app does not prove the provider works:
 test a valid Session and confirm that a missing or invalid Session cannot
 reach the provider.
 
+### Ask for approval before an action
+
+You can let a person's own agent start an action, such as an exchange or a
+cancellation, and have Tedix wait until the person's agent approves the exact
+terms. An owner or admin lists the tools in the organization's settings through
+`organizations.update`:
+
+```json
+{
+	"personalAgentProtocol": {
+		"operations": {
+			"tediId": "<tedi-that-keeps-the-approval-history>",
+			"tools": {
+				"exchange_item": {
+					"action": "Exchange an item on an order",
+					"expiresInSeconds": 1800,
+					"repeatSafe": true
+				}
+			}
+		}
+	}
+}
+```
+
+Add this next to the settings you already have. Each key under `tools` is the
+tool's ID in your public app. `action` is what the person reads, so say plainly
+what will happen. An approval holds for 15 minutes unless you set
+`expiresInSeconds` (60 to 86400).
+
+1. The agent calls the tool. Nothing happens yet. Tedix answers with the
+   action, the tool and the exact inputs.
+2. The person, or the agent on the person's instruction, approves those terms.
+   The agent sends the same call again with the approval.
+3. Tedix performs the action once and gives the agent the result. Sending the
+   approval again returns the same result.
+
+If the inputs or the tool's settings changed, or the approval ran out, the agent
+gets new terms to approve. An agent that does not support approvals gets an
+error, and nothing is changed.
+
+Sometimes the shop or service behind the tool does not answer in time, and
+nobody knows whether the action happened. Tedix then tells the agent to try the
+same approval later. Set `repeatSafe` to `true` only if that service returns its
+first result when it receives the same `Idempotency-Key` header again. Tedix can
+then safely send the action once more. Without it, Tedix never sends the action
+a second time, and a person has to check with the service.
+
+Only tools that call an outside service or a connected MCP server can be listed.
+Tools that charge a payment cannot. Listing a tool is your organization's
+permission for approved agents to use it, so no owner approval is asked for each
+call. An approval is what the agent says the person decided; Tedix records it
+with the agent's identity, the terms and the result, but it is not a signature
+from the person.
+
+### Add notices and pages to Company Agent answers
+
+Your Company Agent can attach a notice, such as an allergen warning, or a page,
+such as your return policy. Add them to `companyAgent.messageContent`:
+
+```json
+{
+	"disclosures": {
+		"nuts": { "text": "Contains peanuts." },
+		"tax": { "text": "Prices include tax.", "always": true }
+	},
+	"links": {
+		"returns": {
+			"url": "https://shop.example.com/returns",
+			"title": "Return policy"
+		}
+	}
+}
+```
+
+The agent picks the ones that fit its answer and cannot add any others. Set
+`always` for a notice that must come with every answer the agent writes. A
+person's agent that supports notices and pages receives them separately. Any
+other agent gets them in the text of the answer. Conversations that are already
+open keep the notices and pages they started with.
+
 ### Read Poppy door traffic
 
 Workspace apps can declare the read tool `audit.list_poppy_door_requests`

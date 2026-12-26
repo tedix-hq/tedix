@@ -5,6 +5,7 @@ import {
 	type PersonalAgentVisitor,
 	type PoppyScope,
 } from "@tedix/api-contract/schemas/personal-agent-session";
+import type { PoppyOperationPrincipal } from "@tedix/api-contract/schemas/personal-agent-operation";
 import { isPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { getApiClient } from "./lib/api-client";
@@ -46,6 +47,11 @@ export async function checkSignedOutPersonalAgentSession(input: {
 	env: CloudflareEnv;
 	onVerified?: (visitor: PersonalAgentVisitor) => void;
 	onVerifiedClientId?: (clientId: string) => void;
+	/** Called when this organization performs some tools only with an approval. */
+	onOperationTools?: (
+		tools: readonly string[],
+		principal: PoppyOperationPrincipal | undefined,
+	) => void;
 }): Promise<Response | null> {
 	const { request, env, appId, organizationId } = input;
 	const { hostname } = new URL(request.url);
@@ -70,10 +76,20 @@ export async function checkSignedOutPersonalAgentSession(input: {
 	if (result.status === "accepted") {
 		input.onVerified?.(PersonalAgentAttributionSchema.parse(result.identity));
 		input.onVerifiedClientId?.(result.identity.clientId);
+		if (result.operationTools?.length)
+			input.onOperationTools?.(result.operationTools, {
+				...PersonalAgentAttributionSchema.parse(result.identity),
+				userId: result.identity.userId,
+				...(result.accountSubject
+					? { accountSubject: result.accountSubject }
+					: {}),
+			});
 		return null;
 	}
 	if (result.status === "unidentified") {
 		input.onVerified?.(UNIDENTIFIED_VISITOR);
+		if (result.operationTools?.length)
+			input.onOperationTools?.(result.operationTools, undefined);
 		return null;
 	}
 	if (result.status === "not_configured")

@@ -20,6 +20,7 @@ import type { SkillConsentCredential } from "./approval-skill-consent";
 import { readRetryAfter } from "./gateway-call-utils";
 import type { GatewayCallGates, GatewayRefusedCall } from "./gateway-adapters";
 import { INPUT_REQUIRED_META_KEY } from "./mrtr";
+import { asksForOperationApproval } from "./personal-agent-operations";
 import { requestPhaseTimings, timedStep } from "./phase-timings";
 import type { AppTool, ServerContext } from "./server-context";
 import {
@@ -194,9 +195,11 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 					: "not_required";
 		} else {
 			this.failure = approvalFailure;
-			approvalState = approvalFailure._meta?.[INPUT_REQUIRED_META_KEY]
-				? "pending"
-				: "denied";
+			approvalState =
+				approvalFailure._meta?.[INPUT_REQUIRED_META_KEY] ||
+				asksForOperationApproval(approvalFailure)
+					? "pending"
+					: "denied";
 		}
 		return evaluateCall({
 			...base,

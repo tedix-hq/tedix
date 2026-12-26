@@ -88,6 +88,7 @@ export async function shapeMcpTransportResult(
 	if (rpcResult.result?.isError) {
 		return {
 			data: { error: textContent || "Remote MCP tool returned an error" },
+			upstreamAnswered: true,
 			...(credentialReceipt ? { credentialReceipt } : {}),
 			// Site Builder strips this attestation from tenant tool responses.
 			...(serviceBinding === ctx.env.CMS &&

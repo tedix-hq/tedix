@@ -89,9 +89,10 @@ metadata and adding `metadata.personalAgentProtocol`:
 
 `domain` must match the provisioned OS hostname that serves the document.
 The name comes from the current organization row. Only the configured MCP
-channel is advertised; protocol sign-in is disabled, and no sessions,
-conversations, extensions, or browser joins are offered. Missing or invalid
-configuration, a different hostname, and offboarding organizations return 404.
+channel is advertised by default. `extensions` lists `operations` version 3,
+`disclosures` version 1 and `links` version 1, each only when the settings
+contain something that uses it (see `apps/mcp/README.md`). Browser joins are
+not offered. Missing or invalid configuration, a different hostname, and offboarding organizations return 404.
 The central launcher never publishes an organization's discovery document.
 Configuration stays in D1 metadata; no schema migration or tenant code is needed.
 

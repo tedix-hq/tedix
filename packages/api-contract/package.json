@@ -215,6 +215,7 @@
 		"./contracts/attention": "./src/contracts/attention.ts",
 		"./schemas/personal-agent-inbound": "./src/schemas/personal-agent-inbound.ts",
 		"./schemas/personal-agent-session": "./src/schemas/personal-agent-session.ts",
+		"./schemas/personal-agent-operation": "./src/schemas/personal-agent-operation.ts",
 		"./schemas/personal-agent-conversation": "./src/schemas/personal-agent-conversation.ts",
 		"./contracts/personal-agent-inbound": "./src/contracts/personal-agent-inbound.ts",
 		"./schemas/poppy-agent": "./src/schemas/poppy-agent.ts",

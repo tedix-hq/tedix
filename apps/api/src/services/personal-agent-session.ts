@@ -167,6 +167,8 @@ export async function verifySignedOutPersonalAgentSession(
 		)
 	)
 		return { status: "not_configured" as const };
+	const operationTools = Object.keys(policy.operations?.tools ?? {});
+	const listed = operationTools.length ? { operationTools } : {};
 	// Poppy 1.0 lets an MCP server serve signed-out calls that use no Session
 	// claims; they get their own bucket and are never attributed to an agent.
 	if (
@@ -182,7 +184,7 @@ export async function verifySignedOutPersonalAgentSession(
 			limit: policy.requestsPerMinute ?? 60,
 		});
 		return allowed
-			? { status: "unidentified" as const }
+			? { status: "unidentified" as const, ...listed }
 			: { status: "rate_limited" as const };
 	}
 	const domain = `https://${policy.domain.toLowerCase()}`;
@@ -191,6 +193,7 @@ export async function verifySignedOutPersonalAgentSession(
 	const audiences = issuer ? [issuer, domain] : [domain];
 	let accessToken: { value: string; clientId: string } | undefined;
 	let grantedScope: string | undefined;
+	let accountSubject: string | undefined;
 	if (input.accessToken !== undefined) {
 		if (!issuer || !input.accessToken || !env.SECRETS_MASTER_KEY)
 			return { status: "invalid_token" as const };
@@ -209,6 +212,7 @@ export async function verifySignedOutPersonalAgentSession(
 			);
 			accessToken = { value: input.accessToken, clientId: token.clientId };
 			grantedScope = token.scope;
+			accountSubject = token.subject;
 		} catch {
 			return { status: "invalid_token" as const };
 		}
@@ -260,6 +264,8 @@ export async function verifySignedOutPersonalAgentSession(
 			status: "accepted" as const,
 			identity: session,
 			...(status === "started" ? { sessionCreated: true } : {}),
+			...listed,
+			...(operationTools.length && accountSubject ? { accountSubject } : {}),
 		};
 	} catch (error) {
 		if (error instanceof PersonalAgentSessionFailure) {

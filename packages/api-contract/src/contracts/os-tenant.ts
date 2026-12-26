@@ -8,6 +8,12 @@ import {
 	PersonalAgentConversationRequestSchema,
 	PersonalAgentConversationResultSchema,
 } from "../schemas/personal-agent-conversation";
+import {
+	PersonalAgentOperationRequestSchema,
+	PersonalAgentOperationResultSchema,
+	PersonalAgentOperationSettlementResultSchema,
+	PersonalAgentOperationSettlementSchema,
+} from "../schemas/personal-agent-operation";
 import { PersonalAgentDiscoverySchema } from "../schemas/organization-discovery";
 import {
 	PersonalAgentSessionRequestSchema,
@@ -44,6 +50,14 @@ export const osTenantContract = oc
 			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
 			.input(PersonalAgentInterfacesRequestSchema)
 			.output(PersonalAgentInterfacesResultSchema),
+		personalAgentOperation: oc
+			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
+			.input(PersonalAgentOperationRequestSchema)
+			.output(PersonalAgentOperationResultSchema),
+		personalAgentOperationSettle: oc
+			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
+			.input(PersonalAgentOperationSettlementSchema)
+			.output(PersonalAgentOperationSettlementResultSchema),
 		personalAgentSession: oc
 			.route({ method: "POST", mcp: { audience: "service", hidden: true } })
 			.input(PersonalAgentSessionRequestSchema)

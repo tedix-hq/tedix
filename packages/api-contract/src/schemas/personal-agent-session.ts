@@ -62,10 +62,17 @@ export type PersonalAgentVisitor =
 	| typeof UNIDENTIFIED_VISITOR;
 
 export const PersonalAgentSessionResultSchema = z.discriminatedUnion("status", [
-	z.object({ status: z.literal("unidentified") }),
+	z.object({
+		status: z.literal("unidentified"),
+		operationTools: z.array(z.string()).optional(),
+	}),
 	z.object({
 		status: z.literal("accepted"),
 		sessionCreated: z.boolean().optional(),
+		/** Tools this organization performs only after an approved operation. */
+		operationTools: z.array(z.string()).optional(),
+		/** Account named by a verified access token of this Session. */
+		accountSubject: z.string().min(1).max(512).optional(),
 		// Internal verified claims, never an OAuth principal or account grant.
 		identity: PersonalAgentAttributionSchema.extend({
 			userId: z.string().min(1).max(512),

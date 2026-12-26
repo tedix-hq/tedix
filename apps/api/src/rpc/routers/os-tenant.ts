@@ -1,6 +1,7 @@
 import { resolveOrganizationHostname } from "@tedix/db/queries/organization-domains";
 import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { implement } from "@orpc/server";
+import type * as z from "zod";
 import { osTenantContract } from "@tedix/api-contract/contracts/os-tenant";
 import {
 	getOrganizationById,
@@ -15,6 +16,10 @@ import {
 	verifySignedOutPersonalAgentSession,
 } from "../../services/personal-agent-session";
 import { personalAgentInterfaces } from "../../services/personal-agent-interfaces";
+import {
+	personalAgentOperation,
+	settlePersonalAgentOperationAttempt,
+} from "../../services/personal-agent-operation";
 import { personalAgentConversation } from "../../services/personal-agent-conversation";
 import {
 	poppyDirectSignInScopes,
@@ -79,6 +84,25 @@ const resolveHostname = service.resolveHostname.handler(
 		};
 	},
 );
+/** List an extension only when the organization configured something that uses it. */
+function poppyExtensions(
+	config: z.infer<typeof PersonalAgentDiscoveryConfigSchema>,
+) {
+	const content = config.companyAgent?.messageContent;
+	const has = (items: object | undefined) =>
+		Object.keys(items ?? {}).length > 0;
+	const extensions = {
+		...(has(config.operations?.tools)
+			? { operations: [{ version: "3" as const }] }
+			: {}),
+		...(has(content?.disclosures)
+			? { disclosures: [{ version: "1" as const }] }
+			: {}),
+		...(has(content?.links) ? { links: [{ version: "1" as const }] } : {}),
+	};
+	return has(extensions) ? { extensions } : {};
+}
+
 const personalAgentDiscovery = service.personalAgentDiscovery.handler(
 	async ({ input, context }) => {
 		const organization = await readTenant("personal_agent_discovery", () =>
@@ -130,6 +154,7 @@ const personalAgentDiscovery = service.personalAgentDiscovery.handler(
 						},
 					}
 				: {}),
+			...poppyExtensions(config.data),
 			apis: [
 				{
 					type: "mcp" as const,
@@ -149,6 +174,14 @@ export const osTenantContractRouter = osTenantOs.router({
 	personalAgentInterfaces: service.personalAgentInterfaces.handler(
 		({ input, context }) =>
 			personalAgentInterfaces(context.db, context.env, input),
+	),
+	personalAgentOperation: service.personalAgentOperation.handler(
+		({ input, context }) =>
+			personalAgentOperation(context.db, context.env, input),
+	),
+	personalAgentOperationSettle: service.personalAgentOperationSettle.handler(
+		({ input, context }) =>
+			settlePersonalAgentOperationAttempt(context.db, input),
 	),
 	personalAgentSession: service.personalAgentSession.handler(
 		({ input, context }) =>

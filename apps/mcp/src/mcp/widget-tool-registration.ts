@@ -35,6 +35,10 @@ import {
 	projectNativeOutputEvidence,
 	type ToolInputStandardSchema,
 } from "./utils/schema";
+import {
+	forPersonalAgentOperation,
+	runPersonalAgentOperation,
+} from "./personal-agent-operations";
 import { resolveToolRequestMeta } from "./tool-registration";
 import {
 	deriveSecuritySchemes,
@@ -184,48 +188,59 @@ export async function registerDynamicTool(
 			const extra = {
 				_meta: resolveToolRequestMeta(ctx.mcpReq?._meta, agent.requestMeta),
 			};
-			const toolGateway: ToolGatewayRouteState = {};
-			const guarded = await guardGatewayCall(
-				{
-					agent,
-					tool,
-					annotations,
-					args,
-					toolGateway,
-					approval: {
-						args,
-						extra,
-						// An elicited answer approves only this exact call.
-						...(await textToolRequestBinding(tool, args)),
-					},
-					surface: "mcp_widget",
-				},
-				async (
-					executionArgs,
-					verifiedHomeAgentPrincipalId,
-					verifiedOwnerToolUserId,
-					skillConsentCredential,
-					verifiedHomeConnection,
-				) => {
-					signal?.throwIfAborted();
-					return projectNativeOutputEvidence(
-						await executeTool(agent, tool, executionArgs, {
-							signal,
-							adapterScope,
-							homeApprovedCall: isApprovedReplayCall(agent, { extra }),
+			return runPersonalAgentOperation(
+				agent,
+				async (personalAgentOperation) => {
+					const toolGateway: ToolGatewayRouteState = {};
+					const guarded = await guardGatewayCall(
+						{
+							agent,
+							tool,
+							annotations,
+							args,
+							toolGateway,
+							approval: {
+								args,
+								extra,
+								// An elicited answer approves only this exact call.
+								...(await textToolRequestBinding(tool, args)),
+								personalAgentOperation,
+							},
+							surface: "mcp_widget",
+						},
+						async (
+							executionArgs,
 							verifiedHomeAgentPrincipalId,
 							verifiedOwnerToolUserId,
+							skillConsentCredential,
 							verifiedHomeConnection,
-							expectedPolicyCredential: skillConsentCredential,
-							toolGateway,
-							resultStrategy:
-								(tool.resultStrategy as ResultStrategy) ?? "merge",
-						}),
-						tool.outputSchema,
+						) => {
+							signal?.throwIfAborted();
+							return projectNativeOutputEvidence(
+								await executeTool(
+									forPersonalAgentOperation(agent, personalAgentOperation),
+									tool,
+									executionArgs,
+									{
+										signal,
+										adapterScope,
+										homeApprovedCall: isApprovedReplayCall(agent, { extra }),
+										verifiedHomeAgentPrincipalId,
+										verifiedOwnerToolUserId,
+										verifiedHomeConnection,
+										expectedPolicyCredential: skillConsentCredential,
+										toolGateway,
+										resultStrategy:
+											(tool.resultStrategy as ResultStrategy) ?? "merge",
+									},
+								),
+								tool.outputSchema,
+							);
+						},
 					);
+					return guarded.failure ?? guarded.result!;
 				},
 			);
-			return guarded.failure ?? guarded.result!;
 		},
 		buildCsp: async (t) => agent.buildAppCsp(t),
 		fetchHtml: async (route, description, _hostType, signal) => {

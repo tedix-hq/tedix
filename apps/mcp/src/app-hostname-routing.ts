@@ -31,6 +31,7 @@ import { validateMcpOrigin } from "./mcp-origin";
 import { maybeHandleBootstrapFastMcp } from "./mcp-bootstrap-fast-path";
 import { enforceMcpAccess } from "./mcp-access";
 import { handleMcpRequest } from "./mcp-request";
+import { personalAgentOperationResponse } from "./mcp/personal-agent-operations";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { honoApp } from "./public-routes";
 
@@ -180,6 +181,7 @@ export async function routeAppHostname({
 			env,
 			traffic,
 			hasPoppyAccessToken,
+			ctx,
 		});
 		if (session instanceof Response) return session;
 		({ request, personalAgentSession } = session);
@@ -289,15 +291,19 @@ export async function routeAppHostname({
 			}
 			return recordProtocolDenialIfPresent({
 				request,
-				response: await handleMcpRequest(
-					request,
-					resolvedApp,
-					env,
+				response: personalAgentOperationResponse(
 					ctx,
-					multiOrgSelection,
-					undefined,
-					undefined,
-					personalAgentSession,
+					await handleMcpRequest(
+						request,
+						resolvedApp,
+						env,
+						ctx,
+						multiOrgSelection,
+						undefined,
+						undefined,
+						personalAgentSession,
+					),
+					hostname,
 				),
 				resolvedApp,
 				env,

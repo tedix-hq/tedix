@@ -7,6 +7,7 @@ import { hashValue } from "@tedix/agent-governance/hash";
 import type { ApprovalEvidence } from "@tedix/agent-governance/types";
 import type { AppTool, ServerContext } from "./server-context";
 import type { SkillConsentCredential } from "./approval-skill-consent";
+import type { PersonalAgentOperationCall } from "./personal-agent-operations";
 import { toolRiskAuditMetadata } from "./tool-risk-policy";
 import { emitMcpAuditEvent, type McpEvent } from "./utils/analytics";
 
@@ -54,6 +55,8 @@ export interface DestructiveApprovalOptions {
 	}) => void;
 	onOwnerToolVerified?: (userId: string) => void;
 	onSkillConsentVerified?: (credential: SkillConsentCredential) => void;
+	/** Set on a direct tool call, where an approved operation can be claimed. */
+	personalAgentOperation?: PersonalAgentOperationCall;
 	/** Server-projected callable, rather than an aggregate tool's wire id. */
 	toolName?: string;
 	/** Bind an elicited approval's retry to the exact call (see `textToolRequestBinding`). */

@@ -73,6 +73,40 @@ describe("organization Personal Agent Protocol discovery", () => {
 		);
 		expect(JSON.stringify(discovery)).not.toContain(companyAgent.tediId);
 	});
+	it("lists an extension only when something configured uses it", async () => {
+		expect(await client().personalAgentDiscovery(input)).not.toHaveProperty(
+			"extensions",
+		);
+		const tediId = "00000000-0000-4000-8000-000000000001";
+		await store!.engine.query("UPDATE organizations SET metadata = $1", [
+			{
+				personalAgentProtocol: {
+					...config,
+					operations: {
+						tediId,
+						tools: { exchange_item: { action: "Exchange an item" } },
+					},
+					companyAgent: {
+						tediId,
+						description: "Public support",
+						publicInstructions: "Public hours",
+						messageContent: {
+							links: {
+								returns: {
+									url: "https://alpha.example.com/returns",
+									title: "Returns",
+								},
+							},
+						},
+					},
+				},
+			},
+		]);
+		expect((await client().personalAgentDiscovery(input))?.extensions).toEqual({
+			operations: [{ version: "3" }],
+			links: [{ version: "1" }],
+		});
+	});
 	it("does not publish another host or an unconfigured organization", async () => {
 		expect(
 			await client().personalAgentDiscovery({

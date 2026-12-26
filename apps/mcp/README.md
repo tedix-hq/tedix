@@ -118,6 +118,38 @@ messages create reply cards. Cancel or close withdraws open cards on the next
 protocol request. Without a configured recipient, the agent explains that no
 person is available. This does not grant account access.
 
+`companyAgent.messageContent` holds approved `disclosures` and `links`. The model
+names them with markers; `apps/tedi-runtime/src/poppy-message-content.ts` strips
+the markers, attaches the configured content and stores the full message. Each
+read is projected for that request's `Poppy-Extensions`: undeclared content moves
+into `text`.
+
+### Operations
+
+`metadata.personalAgentProtocol.operations` lists tools a personal agent may use
+only with an approved operation (extension version 3, on MCP calls only; no API,
+website or conversation operations). `src/mcp/personal-agent-operations.ts` runs
+as a stage of the destructive-approval decision, after annotation, rate and
+address checks and organization policy. The API service
+(`apps/api/src/services/personal-agent-operation.ts`) decides:
+
+- An operation nobody approved is not stored. Its `operation_id` and `revision`
+  carry keyed digests over the organization, app, tool, agent, user, account,
+  expiry, terms and tool configuration.
+- The first valid approval inserts one `poppy.operation` row in the approval
+  history. Its ID comes from the operation, so concurrent approvals cannot both
+  run. The row keeps the approver, reference, terms, attempts and first answer;
+  the answer also gets an execution receipt.
+- The downstream `Idempotency-Key` comes from the operation and stays the same on
+  every attempt.
+- HTTP 503 with `Retry-After` means no answer is recorded. A timeout, a 5xx or a
+  thrown error is unknown; an upstream tool error or a 4xx is the answer; 425 and
+  429 did nothing and may run again. An unknown action runs again only with
+  `repeatSafe`.
+
+Code Mode, tools that need payment and transports other than `external` and `mcp`
+are refused for listed tools. Authenticated callers keep the normal approval gates.
+
 Deploy the API, MCP edge and tedi runtime through the installation's release
 procedure before enabling Company Agent discovery. No core database migration
 is needed for its runtime-local SQLite state.

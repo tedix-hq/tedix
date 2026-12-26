@@ -1912,6 +1912,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"organizations/getExpiringKeys": { hidden: true, retired: true },
 	"osTenant/personalAgentConversation": { audience: "service", hidden: true },
 	"osTenant/personalAgentInterfaces": { audience: "service", hidden: true },
+	"osTenant/personalAgentOperation": { audience: "service", hidden: true },
+	"osTenant/personalAgentOperationSettle": {
+		audience: "service",
+		hidden: true,
+	},
 	"osTenant/personalAgentSession": { audience: "service", hidden: true },
 	"osTenant/personalAgentResource": { audience: "service", hidden: true },
 	"osTenant/resolveHostname": { audience: "service", hidden: true },
