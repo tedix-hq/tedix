@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// Same pattern as the workflow tests: `cloudflare:*` has no Node resolution.
-vi.mock("cloudflare:workers", () => ({
-	DurableObject: class {},
-	WorkflowEntrypoint: class {},
+// The Vitest alias resolves this to the shared stub, which has every export the
+// entrypoint graph reads. Only the entrypoint class needs its real fields here.
+vi.mock("cloudflare:workers", async (importOriginal) => ({
+	...(await importOriginal<typeof import("cloudflare:workers")>()),
 	WorkerEntrypoint: class {
 		constructor(
 			readonly ctx: ExecutionContext,
