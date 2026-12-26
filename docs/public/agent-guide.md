@@ -588,8 +588,15 @@ bun apps/os/scripts/check-workspace-view.ts --sign-in --member \
 Use a workspace the member can open, and a question that asks for no changes.
 The command starts a new chat, waits up to four minutes for the reply, then
 deletes the chat. It prints `shown`, the text on screen including the steps the
-agent took, `status`, and the path of `chat.png`. It approves nothing, so a
-reply that waits for an approval ends with the status `running`.
+agent took, `status`, and the path of `chat.png`, with the account's address
+covered. `chatDeleted` is `true` only after the workspace confirms that the chat
+is gone; if it is `false`, `conversationId` names the chat that is still there.
+The command approves nothing, so a reply that waits for an approval ends with
+the status `running`.
+
+An account that has not finished the **Welcome to Tedix** dialog sees it over
+the chat. The command closes that dialog before it asks the question. Tedix
+saves this, so the test account does not see the dialog again.
 
 A newly invited test account has to accept its invitation once before its
 first sign-in. This opens the newest invitation email in a fresh browser and

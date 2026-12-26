@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import type { Page, Response } from "playwright";
+import { addressIn } from "../../../../scripts/chat-table-inspection";
 import { readBrowserSession } from "../../dev/test-email-sign-in";
 
 const previewOpen = "/api/computer-preview/open/";
@@ -127,7 +128,7 @@ export async function checkSignedInLink(
 	const email = session.user?.email;
 	await page.screenshot({
 		path: screenshot,
-		mask: email ? [page.getByText(email)] : [],
+		mask: email ? addressIn(page, email) : [],
 	});
 	const final = new URL(page.url());
 	return {
