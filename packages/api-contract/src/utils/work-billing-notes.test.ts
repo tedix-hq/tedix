@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { JsonValue } from "../schemas/common";
-import { holdsPlanShare, holdsSplitReading } from "./split-billing-readings";
 import { withoutRoutingFigures } from "./withheld-billing";
 import {
+	holdsPlanShare,
+	holdsSplitReading,
 	publicRoutingNote,
 	publicWorkMetadata,
 	publicWorkResponse,
@@ -270,6 +271,96 @@ describe("billing figures in Work notes", () => {
 		expect(publicWorkText(note)).toBe(note);
 		const saved = { comments: [{ body: note }] };
 		expect(withoutWorkFigures(saved)).toBe(saved);
+	});
+
+	// The same words get the same answer wherever the label stands.
+	const LAYOUTS: Record<string, (label: string, value: string) => string> = {
+		"on one line": (label, value) => `${label}: ${value}`,
+		"in a sentence": (label, value) => `${label} is at ${value}.`,
+		"on the line above": (label, value) => `${label}\n${value}`,
+		"as a heading": (label, value) => `## ${label}\n\n${value}`,
+		"over a list": (label, value) => `${label}:\n- Codex: ${value}`,
+		"on the line below": (label, value) => `${value}\n${label}`,
+		"as a column": (label, value) =>
+			`| Name | ${label} |\n| --- | --- |\n| Codex | ${value} |`,
+		"as a row": (label, value) =>
+			`| Reading | Now |\n| --- | --- |\n| ${label} | ${value} |`,
+	};
+	it.each(Object.entries(LAYOUTS))(
+		"tells a billing label from a technical one %s",
+		(_name, layout) => {
+			for (const label of [
+				"Plan usage",
+				"Weekly plan",
+				"Codex weekly limit",
+				"5h window",
+				"Allowance",
+				"Subscription usage",
+				"Credits left",
+				"Codex balance",
+				"Quota",
+				"Headroom",
+				"Shared plan",
+				"Acme plan",
+			]) {
+				const note = layout(label, "61%");
+				expect(publicWorkText(note), note).not.toMatch(FIGURE);
+				expect(
+					JSON.stringify(withoutWorkFigures({ comments: [{ body: note }] })),
+					note,
+				).not.toMatch(FIGURE);
+			}
+			for (const label of [
+				"Load balance",
+				"Load-balancing",
+				"Work-life balance",
+				"Balance across nodes",
+				"Rollout plan",
+				"Test plan",
+				"Seating plan",
+				"Disk quota",
+				"CPU headroom",
+				"Feature usage",
+				"Weekly active users",
+				"Pace of the migration",
+			]) {
+				const note = layout(label, "61%");
+				expect(publicWorkText(note)).toBe(note);
+				const saved = { comments: [{ body: note }] };
+				expect(withoutWorkFigures(saved)).toBe(saved);
+			}
+		},
+	);
+
+	it.each([
+		"Balance\n61%",
+		"Memory\n61% used",
+		"## Load balance\n\n- Node A: 61%\n- Node B: 39%",
+		"The plan is 61% done.",
+		"Plan:\n- Raise coverage to 61%",
+		"Weekly plan: 61% of tests pass",
+		"Load balance: 98765",
+		"Office costs:\n$43.21",
+		'Result {"loadBalance":61,"remainingTests":61}',
+	])("needs more than an everyday word: %j", (note) => {
+		expect(publicWorkText(note)).toBe(note);
+		expect(withoutWorkFigures(note)).toBe(note);
+	});
+
+	it("judges each figure of a note by its own subject", () => {
+		expect(
+			publicWorkText(
+				"Load balance\n40%\n\nPlan usage\n61%\n\nThe test lane used 61% of its weekly plan, and 98% of tests pass.",
+			),
+		).toBe(
+			"Load balance\n40%\n\nPlan usage\n[see /usage]\n\nThe test lane used [see /usage] of its weekly plan, and 98% of tests pass.",
+		);
+		const nested = {
+			loadBalance: 61,
+			parts: [{ label: "Load balance", percent: 61 }, ["Disk quota", "61%"]],
+		};
+		expect(publicWorkMetadata(nested)).toEqual(nested);
+		expect(withoutWorkFigures(nested)).toBe(nested);
 	});
 
 	it("reads the answers of one turn together", () => {

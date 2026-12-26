@@ -160,6 +160,20 @@ export function personChatsIn(
 		}));
 }
 
+/** Queues these people's chat lists for Home, which are sent after a change. */
+export function queuePersonChats(
+	store: WorkspaceStorage,
+	userIds: readonly string[],
+): void {
+	if (!userIds.length) return;
+	const pending =
+		store.get<Record<string, number>>("person-chats-pending") ?? {};
+	let mark = store.get<number>("person-chats-mark") ?? 0;
+	for (const userId of userIds) pending[userId] = ++mark;
+	store.put("person-chats-mark", mark);
+	store.put("person-chats-pending", pending);
+}
+
 /** People who posted in a conversation; they get its entry. */
 export function conversationParticipants(
 	store: WorkspaceStorage,

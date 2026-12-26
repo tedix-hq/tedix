@@ -1,3 +1,4 @@
+import { isOwnedBehind } from "./billing-evidence";
 import { isRecord } from "./is-record";
 
 /**
@@ -44,8 +45,10 @@ const OMITTED = new Set([
 ]);
 
 /** Words only a runner, the route picker or a cost alert writes next to a figure. */
-const FIGURE_NOTE =
-	/allowance pacing|runner choice: |(?:within|ahead of) (?:its |weekly )*pace|weekly pace|pace allows|near[- ]limit|\d% remaining|\bpaced: |held: \w+ paced|\$[\d.,]+ per (?:run|attempt|landing|success)|cost per landed work|credits:? \$[\d.,]+ left|settled spend is \$|estimated cost (?:is \$|limit reached)|at the budget rate/i;
+const RUNNER_NOTE =
+	/allowance pacing|runner choice: |(?:within|ahead of) (?:its |weekly )*pace|weekly pace|pace allows|near[- ]limit|\bpaced: |held: \w+ paced|\$[\d.,]+ per (?:run|attempt|landing|success)|cost per landed work|credits:? \$[\d.,]+ left|settled spend is \$|estimated cost (?:is \$|limit reached)|at the budget rate/i;
+
+const REMAINING = /\d% remaining/;
 
 const NUMBER = String.raw`\d[\d.,]*`;
 const REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
@@ -79,18 +82,38 @@ const JSON_FIGURE = /("\w*(?:Usd|Micros|Percent|balance)"\s*:\s*)-?[\d.]+/g;
 
 function withoutNoteFigures(text: string): string {
 	return REPLACEMENTS.reduce(
-		(note, [pattern, replacement]) => note.replace(pattern, replacement),
+		(note, [pattern, replacement]) =>
+			note.replace(pattern, (match, ...found) => {
+				const at = found.find((part) => typeof part === "number") as number;
+				// "98% of tests pass" beside a runner's reason stays.
+				if (match.endsWith("%") && isOwnedBehind(note.slice(at + match.length)))
+					return match;
+				return replacement.replace("$1", () => String(found[0]));
+			}),
 		text.replace(JSON_FIGURE, "$1null"),
 	);
 }
 
 /** A comment, summary or reason without the figures a runner's note quotes. */
-export function withoutBillingFigureText(text: string): string {
-	if (!FIGURE_NOTE.test(text)) return text;
-	if (!text.includes(RUNNER_CHOICE)) return withoutNoteFigures(text);
+export const withoutBillingFigureText = (text: string): string =>
+	withoutNoteLines(
+		text,
+		(line) => RUNNER_NOTE.test(line) || REMAINING.test(line),
+	);
+
+/** The same for text whose other sentences were already judged one by one. */
+export const withoutRunnerNoteFigures = (text: string): string =>
+	withoutNoteLines(text, (line) => RUNNER_NOTE.test(line));
+
+/** A runner writes its note on one line; the lines around it are not part of it. */
+function withoutNoteLines(
+	text: string,
+	isRunnerNote: (line: string) => boolean,
+): string {
 	return text
 		.split("\n")
 		.map((line) => {
+			if (!isRunnerNote(line)) return line;
 			if (!line.startsWith(RUNNER_CHOICE)) return withoutNoteFigures(line);
 			// Runners parse this line again, so it stays valid JSON.
 			try {

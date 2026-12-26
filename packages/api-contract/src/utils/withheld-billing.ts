@@ -8,7 +8,11 @@ import {
 	BILLING_FIGURES_PATH,
 } from "./billing-figure-tools";
 import { isPlainRecord, withoutFigure } from "./work-billing-figures";
-import { publicWorkText, withoutSplitWorkFigures } from "./work-billing-notes";
+import {
+	publicWorkField,
+	publicWorkList,
+	publicWorkText,
+} from "./work-billing-notes";
 
 export const WITHHELD_ANSWER = `This answer used billing figures, so it is no longer shown in the chat. People with billing access can see them on [Usage](${BILLING_FIGURES_PATH}).`;
 
@@ -181,12 +185,14 @@ function cleaned(value: unknown): unknown {
 		const next = JSON.stringify(cleaned(parsed));
 		return next === JSON.stringify(parsed) ? value : next;
 	}
-	if (Array.isArray(value)) return withoutSplitWorkFigures(value).map(cleaned);
+	if (Array.isArray(value)) return publicWorkList(value, cleaned);
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
-		Object.entries(withoutSplitWorkFigures(value)).flatMap(([key, entry]) => {
+		Object.entries(value).flatMap(([key, entry]) => {
 			if (/(?:usd|micros)$/i.test(key) && typeof entry === "number") return [];
-			const kept = withoutFigure(key, entry, cleaned);
+			const kept = withoutFigure(key, entry, () =>
+				publicWorkField(value, key, cleaned),
+			);
 			return kept === undefined ? [] : [[key, kept]];
 		}),
 	);

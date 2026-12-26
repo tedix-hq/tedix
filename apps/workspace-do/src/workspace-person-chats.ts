@@ -8,6 +8,7 @@ import {
 	PERSON_CHATS_SCHEMA,
 	personChatsIn,
 	personChatsName,
+	queuePersonChats,
 	type PersonChat,
 	type PersonChatsOwner,
 	type PersonChatsSnapshot,
@@ -107,16 +108,9 @@ export function createWorkspacePersonChats(host: Host) {
 		await host.serializeActivity(() => flushPersonChats());
 	}
 
-	/** Queues these people's chat lists for Home; `flushPersonChats` sends them. */
-	function markPersonChats(userIds: readonly string[]) {
-		if (!userIds.length) return;
-		const pending =
-			host.store.get<Record<string, number>>("person-chats-pending") ?? {};
-		let mark = host.store.get<number>("person-chats-mark") ?? 0;
-		for (const userId of userIds) pending[userId] = ++mark;
-		host.store.put("person-chats-mark", mark);
-		host.store.put("person-chats-pending", pending);
-	}
+	/** `flushPersonChats` sends what this queues. */
+	const markPersonChats = (userIds: readonly string[]) =>
+		queuePersonChats(host.store, userIds);
 
 	/** The workspace this store serves, once it has been bound. */
 	function storeIdentity(): WorkspaceScope | undefined {

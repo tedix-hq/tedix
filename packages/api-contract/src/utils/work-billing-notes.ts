@@ -1,14 +1,27 @@
 import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
 import type { JsonValue } from "../schemas/common";
 import {
-	CUT_TEXT,
+	type FigureContext,
+	billingEvidence,
+	hasOwnSubject,
+	isBillingShare,
+	isCustomers,
+	isOwnedLabel,
+	namesOtherSubject,
 	plainLabel,
-	withoutSplitEntries,
+} from "./billing-evidence";
+import {
+	CUT_TEXT,
+	holdsShare,
+	isBareShare,
+	isSpecialLine,
+	judgeList,
+	judgePair,
 	withoutSplitReadings,
 } from "./split-billing-readings";
 import {
 	isPlainRecord,
-	withoutBillingFigureText,
+	withoutRunnerNoteFigures,
 	withoutFigure,
 } from "./work-billing-figures";
 
@@ -30,15 +43,20 @@ const MONEY = new RegExp(
 );
 /** Money in a customer's own notes stays: only a sentence about paying for agents counts. */
 const MONEY_CONTEXT =
-	/\b(?:allowances?|headroom|credits?|prepaid|balances?|quotas?|usage|tokens?|costs?|spend|spending|spent|billed|charged|runway|runners?|lanes?|attempts?|models?|providers?|left|remaining)\b/i;
+	/\b(?:allowances?|credits?|prepaid|tokens?|costs?|spend|spending|spent|billed|charged|runway|runners?|lanes?|attempts?|models?|providers?|left|remaining)\b/i;
 const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
-const PERCENT_CONTEXT =
-	/\b(?:allowances?|headroom|credits?|quotas?|plan|weekly|pace|subscriptions?|(?:usage|session|plan) limits?|\d+[- ]?h(?:our)? window|balance)\b|(?:%|percent)\s(?:is |are |still )?(?:left|remaining|used|of (?:the |its |your )?(?:plan|budget|quota|limit))|(?<!\b(?:cpu|gpu|memory|ram|heap|disk|storage)\s)\b(?:usage\b|used\s(?:(?:about|only|up to|over)\s)?\d[\d.,]*\s?(?:%|percent\b))/i;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
-	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?![\w-])/gi;
+	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?![\w-]|\s?(?:%|percent|(?:percentage )?points))/gi;
 const LABELLED_COST =
 	/\b(costs?|spend|spent)(\s*(?:is|was|of|about)?\s*[:=~]?\s*)\d[\d.,]*(?=\s*(?:[;)\]}"']|$))/gi;
+/** "Codex: 61" under "Plan usage": a value without a unit. */
+const PLAIN_NUMBER = /(?<![\w./-])\d[\d.,]*(?![\w-]|\s?%)/g;
+const COUNTED =
+	/\b(?:tokens?|attempts?|runs?|turns?|versions?|work|commits?|ids?|numbers?|counts?|seconds?|minutes?|hours?|days?|dates?|time|resets?|started|updated|max|min)\b/i;
+/** Labels that also head counts and settings: "Usage", "Plan", "Rate limits". */
+const HEADS_COUNTS =
+	/^\W*(?:(?:the|token|tokens|api) )*(?:plan|usage|pace|weekly|subscriptions?|(?:usage|rate|daily|monthly) limits?|daily|monthly)\W*$/i;
 /** A figure inside JSON that was pasted into a note. */
 const JSON_NUMBER = /"([A-Za-z_]+)"\s*:\s*"?-?\d[\d.eE+-]*%?"?/g;
 
@@ -71,49 +89,126 @@ const FIGURE_WORDS = new Set([
 	"usd",
 ]);
 
+/** Everyday words that another word in the name can own: "diskQuota". */
+const EVERYDAY_KEY = new Set([
+	"balance",
+	"charge",
+	"charged",
+	"charges",
+	"headroom",
+	"quota",
+]);
+
 function isFigureKey(key: string): boolean {
 	const parts = words(key);
 	// "planUsage" is a reading; "usage" alone holds token counts.
 	if (parts.includes("usage") && parts.includes("plan")) return true;
+	const figures = parts.filter((part) => FIGURE_WORDS.has(part));
+	if (figures.length)
+		return !(
+			figures.every((part) => EVERYDAY_KEY.has(part)) &&
+			namesOtherSubject(parts.join(" "))
+		);
+	return isUseKey(key) && parts.includes("percent");
+}
+
+/** "remainingUsd", "usedPercent" or "left", but not "remainingTests". */
+function isUseKey(key: string): boolean {
+	const parts = words(key).filter(Boolean);
 	return (
-		parts.some((part) => FIGURE_WORDS.has(part)) ||
-		(parts.includes("percent") &&
-			parts.some((part) => /^(?:used|left|remaining)$/.test(part)))
+		parts.some((part) => /^(?:used|left|remaining)$/.test(part)) &&
+		parts.every((part) =>
+			/^(?:used|left|remaining|percent|percentage|pct|share|usd|eur|credits?|amount|units?|value|points|total|weekly|session|plan|tokens)$/.test(
+				part,
+			),
+		)
 	);
 }
 
-function withoutFigures(sentence: string): string {
-	// A note that was already projected must read the same again.
-	const said = plainLabel(sentence.replaceAll(WITHHELD, ""));
-	let text = sentence
-		.replace(JSON_NUMBER, (match, key: string) =>
-			isFigureKey(key) || /^(?:used|left|remaining)/i.test(key)
-				? `"${key}":"${WITHHELD}"`
-				: match,
-		)
-		.replace(UNITS, WITHHELD);
-	if (MONEY_CONTEXT.test(said)) text = text.replace(MONEY, WITHHELD);
-	if (PERCENT_CONTEXT.test(said)) text = text.replace(PERCENT, WITHHELD);
-	return text
-		.replace(LABELLED, `$1$2${WITHHELD}`)
-		.replace(LABELLED_COST, `$1$2${WITHHELD}`);
+/** Whether a sentence or its nearest label is about paying for agents. */
+function isBillingMoney(said: string, labels: readonly string[]): boolean {
+	const texts = [said, ...labels];
+	if (isCustomers(texts.join("\n"))) return false;
+	return texts.some(
+		(text) => MONEY_CONTEXT.test(text) || billingEvidence(text, "amount") > 0,
+	);
 }
 
-/** One text, with figures whose label is on another line taken out first. */
-const splitText = (text: string) =>
-	withoutSplitReadings(text, withoutFigures, WITHHELD);
-/** The same for JSON that was cut: a label counts only inside its own text. */
-const splitCutText = (json: string) =>
-	splitText(
-		json
-			.replace(/":\s*"/g, (start) => `${start}${CUT_TEXT}\n`)
-			.replace(/"(?=\s*[,}\]])/g, `\n${CUT_TEXT}"`),
-	)
-		.replaceAll(`${CUT_TEXT}\n`, "")
-		.replaceAll(`\n${CUT_TEXT}`, "");
-/** One list or record, with figures whose label is a separate entry taken out. */
-export const withoutSplitWorkFigures = <T>(value: T, numbers = true): T =>
-	withoutSplitEntries(value, withoutFigures, WITHHELD, numbers);
+/** Whether a number without a unit is the value of a label that names a reading. */
+function isLabelledNumber(said: string, labels: readonly string[]): boolean {
+	if (COUNTED.test(said) || namesOtherSubject(said)) return false;
+	const label = labels.find(
+		(text) =>
+			billingEvidence(text, "amount") > 0 ||
+			namesOtherSubject(text) ||
+			isOwnedLabel(text),
+	);
+	return (
+		label !== undefined &&
+		billingEvidence(label, "amount") > 0 &&
+		!isOwnedLabel(label) &&
+		!HEADS_COUNTS.test(plainLabel(label))
+	);
+}
+
+/** Same length, so that places in the text stay the same. */
+const blank = (text: string) =>
+	text.replaceAll(WITHHELD, "~".repeat(WITHHELD.length));
+
+/** One sentence without billing figures, read with the labels it belongs to. */
+function withoutFigures(sentence: string, context: FigureContext = {}): string {
+	// A note that was already projected must read the same again.
+	const labels = (context.labels ?? []).map((label) =>
+		plainLabel(blank(label)),
+	);
+	const before = context.before ? `${blank(context.before)} ` : "";
+	const behind = context.behind ? ` ${blank(context.behind)}` : "";
+	const joined = { ...context, labels };
+	const said = plainLabel(before + blank(sentence) + behind);
+	let text = sentence.replace(PERCENT, (match, at: number) =>
+		isBillingShare(
+			before + blank(sentence) + behind,
+			before.length + at,
+			before.length + at + match.length,
+			joined,
+		)
+			? WITHHELD
+			: match,
+	);
+	// "61 / 100 %" is one reading.
+	if (context.bare && text !== sentence && isBareShare(sentence))
+		text = text.replace(PLAIN_NUMBER, WITHHELD);
+	text = text
+		.replace(JSON_NUMBER, (match, key: string) =>
+			isFigureKey(key) || isUseKey(key) ? `"${key}":"${WITHHELD}"` : match,
+		)
+		.replace(UNITS, WITHHELD);
+	if (isBillingMoney(said, labels)) text = text.replace(MONEY, WITHHELD);
+	text = text
+		.replace(LABELLED, (match, label: string, middle: string, at: number) =>
+			isOwnedLabel(
+				text
+					.slice(Math.max(0, at - 40), at + label.length)
+					.replace(/^.*[,;:|]/s, ""),
+			)
+				? match
+				: `${label}${middle}${WITHHELD}`,
+		)
+		.replace(LABELLED_COST, `$1$2${WITHHELD}`);
+	return context.bare &&
+		text === sentence &&
+		!holdsShare(sentence) &&
+		isLabelledNumber(said, labels)
+		? text.replace(PLAIN_NUMBER, WITHHELD)
+		: text;
+}
+
+/** The sentences of one line of JSON or of a receipt that was cut. */
+const withoutLineFigures = (line: string) =>
+	line
+		.split(/((?<=[.;!?])\s+)/)
+		.map((part) => (/\d/.test(part) ? withoutFigures(part) : part))
+		.join("");
 
 /** The parts of a routing receipt that say what was picked, not what it costs. */
 function publicReceipt(json: string): string | null {
@@ -183,11 +278,10 @@ export function publicWorkText(text: string): string {
 	if (!/\d/.test(text)) return text;
 	const routing = publicRoutingNote(text);
 	if (routing !== null) return routing;
-	const result = withoutBillingFigureText(
-		splitText(text)
-			.split(/(\n|(?<=[.;!?])\s+)/)
-			.map((part) => (/\d/.test(part) ? withoutFigures(part) : part))
-			.join(""),
+	const result = withoutRunnerNoteFigures(
+		withoutSplitReadings(text, withoutFigures, (line) =>
+			isSpecialLine(line) ? withoutLineFigures(line) : undefined,
+		),
 	);
 	// Long response fields have length limits, and a replacement can be longer.
 	return result === text ? text : result.slice(0, Math.max(text.length, 150));
@@ -216,10 +310,26 @@ const RESPONSE_REQUEST_KEYS = new Set([
 /** Raw routing decisions: scored routes with prices, balances and pace. */
 const DECISION_KEYS = new Set(["scoring", "clef"]);
 
+/** A list read as one table or note, or each entry on its own. */
+export const publicWorkList = (
+	list: readonly unknown[],
+	walk: (entry: unknown) => unknown,
+	numbers = true,
+): unknown[] =>
+	judgeList(list, withoutFigures, publicWorkText, numbers) ?? list.map(walk);
+
+/** One field, read with the label beside it in the same record. */
+export const publicWorkField = (
+	record: Record<string, unknown>,
+	key: string,
+	walk: (entry: unknown) => unknown,
+	numbers = true,
+): unknown =>
+	judgePair(record, key, withoutFigures, numbers) ?? walk(record[key]);
+
 function publicValue(value: unknown): unknown {
 	if (typeof value === "string") return publicWorkText(value);
-	if (Array.isArray(value))
-		return withoutSplitWorkFigures(value).map(publicValue);
+	if (Array.isArray(value)) return publicWorkList(value, publicValue);
 	return isPlainRecord(value) ? publicWorkMetadata(value) : value;
 }
 
@@ -234,13 +344,15 @@ export function publicWorkMetadata(
 	input: Record<string, unknown>,
 ): Record<string, unknown> {
 	return Object.fromEntries(
-		Object.entries(withoutSplitWorkFigures(input)).flatMap(([key, value]) => {
+		Object.entries(input).flatMap(([key, value]) => {
 			if (METADATA_REQUEST_KEYS.has(key)) return [[key, value]];
 			if (DECISION_KEYS.has(key)) return [];
 			// A yes or no, such as usageReported, is not a figure.
 			if (isFigureKey(key) && typeof value !== "boolean") return [];
 			// Also the names that only the runner's own records use.
-			const kept = withoutFigure(key, value, publicValue);
+			const kept = withoutFigure(key, value, () =>
+				publicWorkField(input, key, publicValue),
+			);
 			return kept === undefined || (kept === null && value !== null)
 				? []
 				: [[key, kept]];
@@ -255,20 +367,18 @@ export function publicWorkResponse<T>(value: T): T;
 export function publicWorkResponse(value: unknown): unknown {
 	if (typeof value === "string") return publicWorkText(value);
 	if (Array.isArray(value))
-		return withoutSplitWorkFigures(value, false).map((entry) =>
-			publicWorkResponse(entry),
-		);
+		return publicWorkList(value, publicWorkResponse, false);
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
-		Object.entries(withoutSplitWorkFigures(value, false)).flatMap(
-			([key, entry]) => {
-				if (RESPONSE_REQUEST_KEYS.has(key)) return [[key, entry]];
-				if (OPEN_JSON_KEYS.has(key) && isPlainRecord(entry))
-					return [[key, publicWorkMetadata(entry)]];
-				const kept = withoutFigure(key, entry, publicWorkResponse);
-				return kept === undefined ? [] : [[key, kept]];
-			},
-		),
+		Object.entries(value).flatMap(([key, entry]) => {
+			if (RESPONSE_REQUEST_KEYS.has(key)) return [[key, entry]];
+			if (OPEN_JSON_KEYS.has(key) && isPlainRecord(entry))
+				return [[key, publicWorkMetadata(entry)]];
+			const kept = withoutFigure(key, entry, () =>
+				publicWorkField(value, key, publicWorkResponse, false),
+			);
+			return kept === undefined ? [] : [[key, kept]];
+		}),
 	);
 }
 
@@ -281,21 +391,17 @@ export function workResponseWithFigures<T>(value: T): T;
 export function workResponseWithFigures(value: unknown): unknown {
 	if (typeof value === "string") return publicWorkText(value);
 	if (Array.isArray(value))
-		return withoutSplitWorkFigures(value, false).map((entry) =>
-			workResponseWithFigures(entry),
-		);
+		return publicWorkList(value, workResponseWithFigures, false);
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
-		Object.entries(withoutSplitWorkFigures(value, false)).map(
-			([key, entry]) => [
-				key,
-				RESPONSE_REQUEST_KEYS.has(key) ||
-				DECISION_KEYS.has(key) ||
-				isFigureKey(key)
-					? entry
-					: workResponseWithFigures(entry),
-			],
-		),
+		Object.entries(value).map(([key, entry]) => [
+			key,
+			RESPONSE_REQUEST_KEYS.has(key) ||
+			DECISION_KEYS.has(key) ||
+			isFigureKey(key)
+				? entry
+				: publicWorkField(value, key, workResponseWithFigures, false),
+		]),
 	);
 }
 
@@ -315,7 +421,7 @@ function savedReceipt(line: string): string {
 	} catch {
 		// A cut receipt holds a reading only if its fields or words show one.
 		const figures = json.startsWith("{")
-			? DECISION_FIELD.test(json) || savedLine(json) !== json
+			? DECISION_FIELD.test(json) || withoutLineFigures(json) !== json
 			: LOOSE_NUMBER.test(json);
 		return figures ? `${RECEIPT}${WITHHELD}` : line;
 	}
@@ -323,8 +429,11 @@ function savedReceipt(line: string): string {
 	return kept === receipt ? line : RECEIPT + JSON.stringify(kept);
 }
 
-function savedLine(line: string, next?: string): string {
-	if (!/\d/.test(line)) return line;
+/**
+ * A saved line that is no prose: a receipt, JSON, or a pick with its reason.
+ * Undefined for prose, which is read together with the lines around it.
+ */
+function savedSpecialLine(line: string, next?: string): string | undefined {
 	if (line.startsWith(RECEIPT)) return savedReceipt(line);
 	if (/^\s*[[{]/.test(line)) {
 		try {
@@ -342,12 +451,36 @@ function savedLine(line: string, next?: string): string {
 		(next?.startsWith(RECEIPT) || DECIDER.test(decider!))
 	)
 		return publicRoutingNote(`${line}\n${RECEIPT}`) ?? line;
-	return withoutBillingFigureText(
-		line
-			.split(/((?<=[.;!?])\s+)/)
-			.map((part) => (/\d/.test(part) ? withoutFigures(part) : part))
-			.join(""),
+	return isSpecialLine(line) ? withoutLineFigures(line) : undefined;
+}
+
+const savedLines = (text: string, after?: string) =>
+	withoutRunnerNoteFigures(
+		withoutSplitReadings(text, withoutFigures, (line, next) =>
+			savedSpecialLine(line, next || after),
+		),
 	);
+
+/** JSON that was cut: a label counts only inside its own text. */
+function savedCutJson(json: string): string {
+	const texts = (part: string, after?: string) =>
+		savedLines(
+			part
+				.replace(/":\s*"/g, (start) => `${start}${CUT_TEXT}\n`)
+				.replace(/"(?=\s*[,}\]])/g, `\n${CUT_TEXT}"`),
+			after,
+		)
+			.replaceAll(`${CUT_TEXT}\n`, "")
+			.replaceAll(`\n${CUT_TEXT}`, "");
+	// A receipt inside a note is JSON of its own.
+	return json
+		.split(/(^Runner choice: .*$)/m)
+		.map((part, at, parts) =>
+			part.startsWith(RECEIPT)
+				? savedReceipt(part)
+				: texts(part, parts[at + 1]),
+		)
+		.join("");
 }
 
 function savedText(text: string): string {
@@ -362,16 +495,11 @@ function savedText(text: string): string {
 		}
 	}
 	const cut = /^\s*(?:\{\s*"|\[\s*["[{])/.test(text);
-	const project = (value: string) =>
-		(cut ? splitCutText(value) : splitText(value))
-			.split("\n")
-			.map((line, at, lines) => savedLine(line, lines[at + 1]))
-			.join("\n");
 	// A note inside cut JSON still has its quotes and line breaks escaped.
 	const plain = text.replace(CUT_JSON_ESCAPE, (_match, char: string) =>
 		char === "n" ? "\n" : char,
 	);
-	const kept = project(plain);
+	const kept = cut ? savedCutJson(plain) : savedLines(plain);
 	return kept === plain ? text : kept;
 }
 
@@ -388,16 +516,17 @@ export function withoutWorkFigures<T>(value: T): T;
 export function withoutWorkFigures(value: unknown): unknown {
 	if (typeof value === "string") return savedText(value);
 	if (Array.isArray(value)) {
-		const next = withoutSplitWorkFigures(value).map((entry) =>
-			withoutWorkFigures(entry),
-		);
+		const next =
+			judgeList(value, withoutFigures, savedText) ??
+			value.map((entry) => withoutWorkFigures(entry));
+		if (value.some(Array.isArray))
+			return JSON.stringify(next) === JSON.stringify(value) ? value : next;
 		return next.some((entry, at) => entry !== value[at]) ? next : value;
 	}
 	if (!isPlainRecord(value)) return value;
-	const joined = withoutSplitWorkFigures(value);
-	let changed = joined !== value;
+	let changed = false;
 	const next: Record<string, unknown> = {};
-	for (const [key, entry] of Object.entries(joined)) {
+	for (const [key, entry] of Object.entries(value)) {
 		const request =
 			METADATA_REQUEST_KEYS.has(key) ||
 			key === "title" ||
@@ -416,11 +545,76 @@ export function withoutWorkFigures(value: unknown): unknown {
 		const kept =
 			key !== "runCost" && (DECISION_KEYS.has(key) || isFigureKey(key))
 				? undefined
-				: withoutWorkFigures(
+				: (judgePair(value, key, withoutFigures) ??
+					withoutWorkFigures(
 						JSON.stringify(field) === JSON.stringify(entry) ? entry : field,
-					);
+					));
 		if (kept !== entry) changed = true;
 		if (kept !== undefined) next[key] = kept;
 	}
 	return changed ? next : value;
 }
+
+const shares = (text: string) => text.match(/\d\s?(?:%|percent\b)/gi)?.length;
+
+/**
+ * Whether a text that can also be about a customer's own money quotes a share
+ * of a plan. Amounts and credits do not count here.
+ */
+export const holdsPlanShare = (text: string): boolean =>
+	shares(savedLines(text)) !== shares(text);
+
+/**
+ * Whether separate answers of one turn can give a reading together: one names
+ * it and another holds a share that says nothing about itself.
+ */
+export function holdsSplitReading(answers: readonly string[]): boolean {
+	const lines = answers
+		.flatMap((text) => text.split("\n"))
+		.filter((line) => line.trim());
+	return (
+		lines.some((line) => billingEvidence(blank(line), "share") === 2) &&
+		lines.some(
+			(line, at) =>
+				isBareShare(line) &&
+				!namesOtherSubject(lines[at - 1] ?? "") &&
+				!isOwnedLabel(lines[at - 1] ?? ""),
+		)
+	);
+}
+
+const FIGURE = new RegExp(
+	String.raw`${PERCENT.source}|${UNITS.source}|${MONEY.source}|${NUMBER}\s?tokens?\b`,
+	"gi",
+);
+
+/**
+ * The figures of a text that do not say they measure something else. After a
+ * chat read a billing figure, any of these can repeat it. Only a share can be
+ * cleared by its subject, and an organization's own money only where the
+ * caller accepts it.
+ */
+export function unclearFigures(text: string, customersMoney = false): string[] {
+	const found: string[] = [];
+	const collect = (sentence: string, context: FigureContext = {}) => {
+		const own = customersMoney && isCustomers(sentence);
+		for (const { 0: figure, index } of blank(sentence).matchAll(FIGURE))
+			if (
+				!own &&
+				!(
+					/(?:%|percent|points)$/i.test(figure) &&
+					hasOwnSubject(sentence, index, index + figure.length, context)
+				)
+			)
+				found.push(figure);
+		return sentence;
+	};
+	withoutSplitReadings(text, collect, (line) =>
+		isSpecialLine(line) ? collect(line) : undefined,
+	);
+	return found;
+}
+
+/** Whether a line of a text names a plan or credit reading in so many words. */
+export const namesPlanReading = (text: string): boolean =>
+	text.split("\n").some((line) => billingEvidence(blank(line), "share") === 2);
