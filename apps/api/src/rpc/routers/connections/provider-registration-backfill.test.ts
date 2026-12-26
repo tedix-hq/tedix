@@ -167,8 +167,14 @@ describe("provider registration and account mode", () => {
 
 	it("scopes account-mode writes and audits only a change", async () => {
 		vi.spyOn(references, "collectReferencedProviders").mockResolvedValue({
+			references: new Map(),
+			complete: true,
+			personalAccountReferences: new Map(),
 			ids: new Set(),
 			credentialProfiles: new Map(),
+			connectionScopes: new Map(),
+			toolCapabilities: new Map(),
+			toolCapabilitiesComplete: new Map(),
 		});
 		const settings = vi
 			.spyOn(providers, "listConnectionProviderSettings")
