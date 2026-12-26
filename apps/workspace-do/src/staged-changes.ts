@@ -114,6 +114,12 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 	};
 	const overrides: Partial<WorkspaceDataPort & WorkspaceRunPort> = {
 		getOutput,
+		outputTitle: async (outputId) => {
+			const id = realId(outputId);
+			const row = pendingOutput(id);
+			if (row) return stagedOutput(row).title;
+			return id.startsWith(STAGED_OUTPUT_PREFIX) ? null : port.outputTitle(id);
+		},
 		listOutputs: async (options) => {
 			const rows = staged
 				.pending(conversationId)

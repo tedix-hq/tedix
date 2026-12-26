@@ -1,5 +1,6 @@
 import { isWorkspaceFileAction } from "./file-actions";
 import { tediSchedulerAction } from "./approval-modes";
+import { fileVerb } from "./step-file";
 
 /**
  * The tool a tedi called in plain words: `mail.search_messages` → "mail search
@@ -104,6 +105,8 @@ export function stepLabel(
 	input?: unknown,
 	/** An app step's declared effect; a step that only reads is not a change. */
 	appStepEffect?: "read" | "write",
+	/** The name of the one file the call reads or changes. */
+	file?: string,
 ): { label: string; kind: "read" | "write" } {
 	const table: Record<string, Record<string, string>> = {
 		outputs: {
@@ -257,11 +260,16 @@ export function stepLabel(
 				"accept",
 				"respondInteraction",
 			].includes(method)) ||
+		(binding === "machine" &&
+			["write_file", "edit_file"].includes(
+				(input as { tool?: string } | null | undefined)?.tool ?? "",
+			)) ||
 		method === "create" ||
 		method === "revise" ||
 		(["documents", "sheets", "presentations"].includes(binding) &&
 			(method === "replace" || method === "edit"));
 	const created = method === "create" ? createdThing(binding, input) : null;
+	const verb = file ? fileVerb(binding, method, input) : undefined;
 	const tediTool =
 		binding === "tedi" && method === "call" ? tediToolName(input) : null;
 	if (tediTool) {
@@ -279,7 +287,9 @@ export function stepLabel(
 			? `Creating ${created}`
 			: tediTool
 				? `Using ${tediTool}`
-				: (table[binding]?.[method] ?? "Using a workspace tool"),
+				: verb
+					? `${verb} ${file}`
+					: (table[binding]?.[method] ?? "Using a workspace tool"),
 		kind: write ? "write" : "read",
 	};
 }

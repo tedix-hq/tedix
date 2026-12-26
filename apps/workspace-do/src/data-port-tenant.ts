@@ -57,6 +57,7 @@ import {
 	readFileText,
 	listOutputs,
 	getOutput,
+	outputTitle,
 	readStagedOutputBase,
 	createOutput,
 	reviseOutput,
@@ -215,6 +216,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async getOutput(outputId: string): Promise<OutputDetail | null> {
 		return getOutput(this.host, outputId);
+	}
+
+	async outputTitle(outputId: string): Promise<string | null> {
+		return outputTitle(this.host, outputId);
 	}
 
 	async readStagedOutputBase(

@@ -149,6 +149,8 @@ export type WireEventBody =
 			label: string;
 			kind: "read" | "write" | "code" | "tool" | "think";
 			tool?: string;
+			/** The name of the one file this step reads or changes. */
+			file?: string;
 			input?: unknown;
 	  }
 	| {
@@ -156,6 +158,8 @@ export type WireEventBody =
 			turnId: string;
 			stepId: string;
 			tool?: string;
+			/** The file's name, when only the result could tell it. */
+			file?: string;
 			status: "ok" | "error" | "unknown";
 			summary?: string;
 			durationMs: number;

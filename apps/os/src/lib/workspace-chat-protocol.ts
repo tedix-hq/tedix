@@ -366,6 +366,8 @@ export type WorkspaceChatLedgerEvent =
 			label: string;
 			kind: StepKind;
 			tool?: string;
+			/** The name of the one file this step reads or changes. */
+			file?: string;
 			input?: unknown;
 	  })
 	| (Stamped & {
@@ -373,6 +375,8 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 			stepId: string;
 			tool?: string;
+			/** The file's name, when only the result could tell it. */
+			file?: string;
 			status: "ok" | "error" | "unknown";
 			summary?: string;
 			durationMs: number;

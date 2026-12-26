@@ -27,6 +27,7 @@ function fakeData(
 		workspace: unexpectedCall,
 		listOutputs: unexpectedCall,
 		getOutput: unexpectedCall,
+		outputTitle: unexpectedCall,
 		readFileText: unexpectedCall,
 		createOutput: unexpectedCall,
 		reviseOutput: unexpectedCall,

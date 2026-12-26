@@ -27,6 +27,8 @@ export type ChatStep = {
 	label: string;
 	kind: StepKind;
 	tool?: string;
+	/** The name of the one file the step reads or changes. */
+	file?: string;
 	input?: unknown;
 	startedAt: string;
 	finishedAt: string | null;

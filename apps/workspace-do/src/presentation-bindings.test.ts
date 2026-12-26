@@ -28,6 +28,7 @@ function fixture(ask = false) {
 		listOutputs: async () => [current],
 		getOutput: async (id) =>
 			id === current.id ? structuredClone(current) : null,
+		outputTitle: async () => null,
 		createOutput: async () => {
 			throw new Error("Unexpected create");
 		},

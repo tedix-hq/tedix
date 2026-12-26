@@ -53,6 +53,7 @@ function fixture(ask = false) {
 		}),
 		listOutputs: async () => [],
 		getOutput: async (id) => (id === output.id ? output : null),
+		outputTitle: async () => null,
 		createOutput: async () => {
 			throw new Error("Unused");
 		},

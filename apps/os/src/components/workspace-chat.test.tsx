@@ -1324,6 +1324,59 @@ describe("WorkspaceChat", () => {
 		expect(document.activeElement).toBe(divider);
 	});
 
+	it("says what a working reply does from the start and names the files it reads", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const base = { at, conversationId: "c1", turnId: "t1" };
+		const working = () =>
+			host.querySelector('[data-testid="workspace-chat-working"]')?.textContent;
+		const activity = () =>
+			host.querySelector(".workspace-chat-activity-summary")?.textContent;
+		const read = (seq: number, stepId: string, file: string) => ({
+			...base,
+			seq,
+			type: "step.started" as const,
+			stepId,
+			label: `Reading ${file}`,
+			kind: "read" as const,
+			tool: "outputs.readFileText",
+			file,
+		});
+		const done = (seq: number, stepId: string) => ({
+			...base,
+			seq,
+			type: "step.finished" as const,
+			stepId,
+			status: "ok" as const,
+			durationMs: 20,
+		});
+		act(() => fake.feed([started]));
+		expect(working()).toContain("Reading the message and saved notes");
+		act(() => fake.feed([{ ...base, seq: 2, type: "turn.model", model: "m" }]));
+		expect(working()).toContain("Thinking about the request");
+		act(() =>
+			fake.feed([
+				{
+					...base,
+					seq: 3,
+					type: "step.started",
+					stepId: "code",
+					label: "Running a script",
+					kind: "code",
+					tool: "run_code",
+				},
+				read(4, "a", "budget.csv"),
+				read(5, "b", "notes.md"),
+			]),
+		);
+		expect(activity()).toBe("Reading budget.csv and notes.md");
+		act(() => fake.feed([done(6, "a")]));
+		expect(activity()).toBe("Reading notes.md");
+		// The script still runs, but nothing is being read any more.
+		act(() => fake.feed([done(7, "b")]));
+		expect(activity()).toBe("Read budget.csv and notes.md");
+	});
+
 	it("links a Work notice to its item and leaves other reminders as written", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

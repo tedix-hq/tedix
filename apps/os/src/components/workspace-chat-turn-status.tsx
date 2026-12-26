@@ -11,7 +11,11 @@ import { Link } from "@/components/kumo/link";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { useNow } from "@/lib/use-now";
-import { elapsedLabel, turnDetails } from "@/lib/workspace-chat-selectors";
+import {
+	elapsedLabel,
+	nameFiles,
+	turnDetails,
+} from "@/lib/workspace-chat-selectors";
 import type { ChatStep, ChatTurn } from "@/lib/workspace-chat-state";
 import { ReplyActions } from "./workspace-chat-step-detail";
 
@@ -52,6 +56,22 @@ export function TurnThought({ turn }: { turn: ChatTurn }) {
 			Thought for {elapsedLabel(thought)}
 		</Text>
 	) : null;
+}
+
+/**
+ * What the agent does before its first step or word. It has the attached
+ * files and the picked app part from the start; without them, it reads the
+ * message with the saved notes, and then the model thinks.
+ */
+function openingLine(turn: ChatTurn): string {
+	if (turn.steps.length > 0 || turn.reply) return "Working";
+	if (turn.runReport || turn.commandReport) return "Reading the result";
+	const files = (turn.attachments ?? []).map((file) => file.title);
+	if (files.length > 0) return `Reading ${nameFiles(files)}`;
+	if (turn.focus) return `Looking at ${turn.focus.label}`;
+	return turn.model
+		? "Thinking about the request"
+		: "Reading the message and saved notes";
 }
 
 export function isTurnStopped(turn: ChatTurn): boolean {
@@ -110,7 +130,7 @@ export function TurnFooter({
 					</Badge>
 				</footer>
 			) : running ? (
-				<Working label="Working" since={startedAt} />
+				<Working label={openingLine(turn)} since={startedAt} />
 			) : (
 				<ReplyActions
 					text={

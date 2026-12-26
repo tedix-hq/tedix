@@ -239,8 +239,16 @@ export class SqlEventLedger {
 		conversationId: string,
 		resourceId: string,
 	): number | undefined {
-		return this.storage.exec<{ seq: number }>(
-			`SELECT events.seq FROM events, json_each(events.body, '$.attachments') AS file
+		return this.chatFile(conversationId, resourceId)?.seq;
+	}
+
+	/** Where a file uploaded to this chat was first sent, and its name. */
+	chatFile(
+		conversationId: string,
+		resourceId: string,
+	): { seq: number; title: string | null } | undefined {
+		return this.storage.exec<{ seq: number; title: string | null }>(
+			`SELECT events.seq, json_extract(file.value, '$.title') AS title FROM events, json_each(events.body, '$.attachments') AS file
 			 WHERE events.conversation_id = ? AND events.type IN ('turn.started', 'message.queued', 'message.read', 'message.returned')
 			   AND json_extract(file.value, '$.chatOnly') = 1
 			   AND json_extract(file.value, '$.outputId') = ?
@@ -248,7 +256,7 @@ export class SqlEventLedger {
 			 LIMIT 1`,
 			conversationId,
 			resourceId,
-		)[0]?.seq;
+		)[0];
 	}
 
 	latestSeq(): number {

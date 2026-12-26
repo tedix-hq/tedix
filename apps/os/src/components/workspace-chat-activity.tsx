@@ -14,6 +14,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
+import { nameFiles } from "@/lib/workspace-chat-selectors";
 import { type ChatApproval, type ChatStep } from "@/lib/workspace-chat-state";
 import {
 	StepDetail,
@@ -65,23 +66,44 @@ function stepsSummary(
 	return line;
 }
 
-/** "Read 3 items, ran 1 script", or "" when no step counts. */
+const fileNames = (steps: readonly ChatStep[]) => [
+	...new Set(steps.flatMap((step) => step.file ?? [])),
+];
+
+/** Looking up what exists is not reading it, so it is not counted beside files. */
+const isListing = (step: ChatStep) => /\.list/.test(step.tool ?? "");
+
+/**
+ * "Read budget.csv and notes.md, changed Trip budget", "Read 3 items, ran 1
+ * script", or "" when no step counts.
+ */
 function countSteps(
 	steps: readonly ChatStep[],
 	waiting: (step: ChatStep) => boolean,
 ): string {
-	const counts = new Map<ChatStep["kind"], number>();
+	const byKind = new Map<ChatStep["kind"], ChatStep[]>();
 	const prepared = steps.filter(waiting).length;
 	for (const step of steps) {
 		// Writing the next script is the agent thinking, not a step of its own.
 		if (step.kind === "code" && step.tool !== "run_code") continue;
 		if (waiting(step)) continue;
-		counts.set(step.kind, (counts.get(step.kind) ?? 0) + 1);
+		byKind.set(step.kind, [...(byKind.get(step.kind) ?? []), step]);
 	}
-	if (counts.has("read") || counts.has("write") || prepared)
-		counts.delete("code");
+	if (byKind.has("read") || byKind.has("write") || prepared)
+		byKind.delete("code");
+	const changed = fileNames(byKind.get("write") ?? []);
 	const line = [
-		...[...counts].map(([kind, count]) => STEP_COUNT[kind]?.(count)),
+		...[...byKind].map(([kind, done]) => {
+			const files = fileNames(done).filter(
+				(file) => kind === "write" || !changed.includes(file),
+			);
+			if ((kind !== "read" && kind !== "write") || files.length === 0)
+				return STEP_COUNT[kind]?.(done.length);
+			const others = done.filter(
+				(step) => !step.file && !isListing(step),
+			).length;
+			return `${kind === "read" ? "read" : "changed"} ${nameFiles(files, others)}`;
+		}),
 		prepared
 			? `prepared ${prepared} ${prepared === 1 ? "change" : "changes"}`
 			: "",
@@ -92,9 +114,37 @@ function countSteps(
 }
 
 /**
+ * What a working turn is doing now: the files being read, else the current
+ * step. Between steps it keeps saying what was done so far, so a file that
+ * was read in an instant can still be seen.
+ */
+function liveSummary(
+	steps: readonly ChatStep[],
+	waiting: (step: ChatStep) => boolean,
+): string {
+	const running = steps.filter((step) => step.status === "running");
+	const acting = running.filter((step) => step.kind !== "code");
+	const files = fileNames(acting);
+	if (
+		files.length > 1 &&
+		acting.every((step) => step.file && step.label.startsWith("Reading "))
+	)
+		return `Reading ${nameFiles(files)}`;
+	const done = steps.filter(
+		(step) => step.status === "ok" && step.kind !== "code",
+	);
+	return (
+		acting.at(-1)?.label ||
+		countSteps(done, waiting) ||
+		running.at(-1)?.label ||
+		"Working"
+	);
+}
+
+/**
  * The steps of one turn folded into one line. Only the person's click opens
  * the list, never a running, failed or waiting step. While the turn works,
- * the line names the current step.
+ * the line names the current step and its file.
  */
 export function Activity({
 	steps: recordedSteps,
@@ -161,7 +211,7 @@ export function Activity({
 		return Boolean(request?.staged) && request?.decision === null;
 	};
 	const summary = live
-		? (steps.findLast((step) => step.status === "running")?.label ?? "Working")
+		? liveSummary(steps, waiting)
 		: stepsSummary(steps, failed, waiting, approval?.title);
 	return (
 		<Collapsible className="workspace-chat-activity" data-live={live}>

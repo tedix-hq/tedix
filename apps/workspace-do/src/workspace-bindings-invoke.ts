@@ -8,6 +8,7 @@ import {
 	EVENT_INPUT_CHARS,
 } from "./event-ledger";
 import type { StagedCapture } from "./staged-changes";
+import { createStepFiles } from "./step-file";
 import { stepLabel, stepSummary } from "./step-labels";
 import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
 import {
@@ -33,6 +34,13 @@ export function createWorkspaceBindingInvoker(
 		onCommandPreflight?: (ownedBySender: boolean) => void,
 	) => Record<BindingName, object>,
 ) {
+	const stepFiles = createStepFiles(host.events, (error) =>
+		workspaceLog.warn("A chat step could not name its file", {
+			event: "workspace.step_file_unnamed",
+			error,
+			...host.diagnostics(),
+		}),
+	);
 	return async function invokeBinding(
 		scope: WorkspaceScope,
 		turn: BindingTurn,
@@ -91,8 +99,21 @@ export function createWorkspaceBindingInvoker(
 				? appOperationEffect(target, args[0])
 				: undefined;
 		const appStepEffect = appEffect ? await appEffect : undefined;
-		const { label, kind } = stepLabel(binding, method, args[0], appStepEffect);
 		const started = Date.now();
+		const file = await stepFiles.before(
+			host.dataPort(scope, turn.actor.kind, turn, policy),
+			turn.conversationId,
+			binding,
+			method,
+			args,
+		);
+		const { label, kind } = stepLabel(
+			binding,
+			method,
+			args[0],
+			appStepEffect,
+			file,
+		);
 		host.events.append(turn.conversationId, {
 			type: "step.started",
 			turnId: turn.turnId,
@@ -101,6 +122,7 @@ export function createWorkspaceBindingInvoker(
 			label,
 			kind,
 			tool: `${binding}.${method}`,
+			...(file ? { file } : {}),
 			...(args[0] === undefined ? {} : { input: boundedEventInput(args[0]) }),
 		});
 		try {
@@ -148,6 +170,13 @@ export function createWorkspaceBindingInvoker(
 			if (turn.callKey && host.codeRuns.get(turn.turnId)?.id !== turn.runId)
 				throw new Error("The script ended before this binding returned.");
 			const summary = stepSummary(binding, method, args[0], value);
+			const foundFile = stepFiles.after(
+				turn.conversationId,
+				binding,
+				method,
+				args[0],
+				value,
+			);
 			host.events.append(turn.conversationId, {
 				type: "step.finished",
 				turnId: turn.turnId,
@@ -155,6 +184,7 @@ export function createWorkspaceBindingInvoker(
 				status: "ok",
 				durationMs: Date.now() - started,
 				...(summary ? { summary } : {}),
+				...(foundFile ? { file: foundFile } : {}),
 				...(value === undefined
 					? {}
 					: {

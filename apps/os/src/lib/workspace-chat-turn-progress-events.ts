@@ -82,6 +82,7 @@ export function reduceTurnProgressEvent(
 											label: event.label,
 											kind: event.kind,
 											tool: event.tool,
+											file: event.file,
 											input: event.input,
 											startedAt: event.at,
 										}
@@ -97,6 +98,7 @@ export function reduceTurnProgressEvent(
 									label: event.label,
 									kind: event.kind,
 									tool: event.tool,
+									file: event.file,
 									input: event.input,
 									startedAt: event.at,
 									finishedAt: null,
@@ -114,6 +116,7 @@ export function reduceTurnProgressEvent(
 								? {
 										...step,
 										tool: event.tool ?? step.tool,
+										file: event.file ?? step.file,
 										finishedAt: event.at,
 										status: event.status,
 										summary: event.summary,
@@ -131,6 +134,7 @@ export function reduceTurnProgressEvent(
 								label: event.summary ?? "Step",
 								kind: "tool" as const,
 								tool: event.tool,
+								file: event.file,
 								startedAt: event.at,
 								finishedAt: event.at,
 								status: event.status,

@@ -119,6 +119,15 @@ function outputSummary(
 	};
 }
 
+/** The title alone, for naming a step; the body is not read. */
+export async function outputTitle(
+	host: OutputHost,
+	outputId: string,
+): Promise<string | null> {
+	const located = await locateOutput(host, outputId);
+	return located && canReadOutput(located.revision) ? located.row.title : null;
+}
+
 export function canReadOutput(
 	revision: OsOutputRevisionRow | undefined,
 ): boolean {

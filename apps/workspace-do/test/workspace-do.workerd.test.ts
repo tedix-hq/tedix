@@ -1468,11 +1468,22 @@ test("a new app may read a sheet of its workspace once the person approves the c
 		"Build an app that shows the Trip budget sheet",
 		`export default async env => {
 				const sheet = await env.outputs.create({ title: "Trip budget", content: { kind: "sheet", columns: ["Item", "Cost"], rows: [["Flight", 300]] } });
+				await env.sheets.read({ outputId: sheet.id });
 				return env.apps.create({ ...${JSON.stringify(app)}, reads: { budget: sheet.id } }).catch(() => ({ sheetId: sheet.id }));
 			}`,
 		{ fromAppId: "notes" },
 	);
-	const requested = (await chatEvents(started.conversationId)).find(
+	const events = await chatEvents(started.conversationId);
+	// The person sees which file is read, not only that one is.
+	expect(events).toContainEqual(
+		expect.objectContaining({
+			type: "step.started",
+			tool: "sheets.read",
+			label: "Reading Trip budget",
+			file: "Trip budget",
+		}),
+	);
+	const requested = events.find(
 		(event) =>
 			event.type === "approval.requested" &&
 			event.title === "Creating a new app",

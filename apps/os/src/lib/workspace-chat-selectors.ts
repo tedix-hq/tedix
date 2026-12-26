@@ -1,3 +1,4 @@
+import { formatNameList } from "./format";
 import type {
 	ChatApproval,
 	ChatTurn,
@@ -43,6 +44,15 @@ export function elapsedLabel(ms: number): string {
 	}
 	const rest = seconds % 60;
 	return `${minutes}m ${rest.toString().padStart(2, "0")}s`;
+}
+
+/** The first three names and how many more: "budget.csv, notes.md and 2 other items". */
+export function nameFiles(files: readonly string[], others = 0): string {
+	const shown = files.slice(0, 3);
+	const rest = files.length - shown.length + others;
+	return formatNameList(
+		rest ? [...shown, `${rest} other ${rest === 1 ? "item" : "items"}`] : shown,
+	);
 }
 
 /** What is known about a finished turn. Missing parts are left out. */

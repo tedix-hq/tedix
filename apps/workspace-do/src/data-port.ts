@@ -402,6 +402,8 @@ export interface WorkspaceDataPort {
 		status?: OutputSummary["status"];
 	}): Promise<OutputSummary[]>;
 	getOutput(outputId: string): Promise<OutputDetail | null>;
+	/** A readable file's title, without loading its content. */
+	outputTitle(outputId: string): Promise<string | null>;
 	/**
 	 * The whole text kept beside an uploaded file of this workspace; null when
 	 * none was kept. Callers first check that the file's document is readable.
