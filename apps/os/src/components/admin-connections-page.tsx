@@ -61,6 +61,7 @@ import { osApi } from "@/lib/api";
 import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
 	effectiveConnectionScope,
+	useCanAuditProviderSettings,
 	useCanManageConnections,
 	useCanBindPersonalAccounts,
 	useCanManagePersonalOauthConnections,
@@ -110,6 +111,7 @@ export function AdminConnectionsPage({
 	onSearchChange: (next: Partial<AdminConnectionsSearch>) => void;
 }) {
 	const canManageConnections = useCanManageConnections();
+	const canAuditProviderSettings = useCanAuditProviderSettings();
 	const canBindPersonalAccounts = useCanBindPersonalAccounts();
 	const canManagePersonalOauthConnections =
 		useCanManagePersonalOauthConnections();
@@ -639,13 +641,15 @@ export function AdminConnectionsPage({
 				<PageSection aria-label="Connection checks">
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
-							{canManageConnections
+							{canAuditProviderSettings
 								? "Find sign-in problems or check MCP traffic"
-								: "See MCP traffic settings"}
+								: canManageConnections
+									? "Check MCP traffic"
+									: "See MCP traffic settings"}
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<div className="mt-2 flex flex-col gap-6">
-								{canManageConnections ? <ProviderAuditPanel /> : null}
+								{canAuditProviderSettings ? <ProviderAuditPanel /> : null}
 								<NetworkBoundarySection
 									organizationId={operationalContext.data.organization.id}
 									canManage={canManageConnections}

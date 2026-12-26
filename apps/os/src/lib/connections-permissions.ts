@@ -16,6 +16,17 @@ export function useCanManageConnections(): boolean {
 	);
 }
 
+/**
+ * Whether the caller may run the sign-in settings check. It reads every
+ * provider app on the platform, so the API refuses organization admins.
+ */
+export function useCanAuditProviderSettings(): boolean {
+	const context = useOsOperationalContext();
+	return (
+		context.data?.authority.permissions.includes("platform:admin") ?? false
+	);
+}
+
 /** Whether the signed-in human may connect or remove their own OAuth grant. */
 export function useCanManagePersonalOauthConnections(): boolean {
 	const context = useOsOperationalContext();
