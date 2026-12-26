@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import * as z from "zod";
 import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
+import type { TestAccount } from "../../../packages/cli/src/lane-test-signin";
 import { resolveAgentSession } from "./workspace-view/agent-session";
 import {
 	checkAppBindings,
@@ -17,6 +18,8 @@ import { parseOsLink } from "./workspace-view/open-link";
 import { saveBaselines } from "./workspace-view/report";
 import { checkSidebarPages } from "./workspace-view/sidebar-pages";
 import {
+	acceptInvitationAsTestAccount,
+	askWithTestSignIn,
 	checkAppsWithTestSignIn,
 	checkLinkWithTestSignIn,
 	checkProvidersWithTestSignIn,
@@ -33,6 +36,11 @@ async function checkOsView() {
 	// --sign-in comes first and keeps the other arguments where they were.
 	const signIn = process.argv[2] === "--sign-in";
 	if (signIn) process.argv.splice(2, 1);
+	const account: TestAccount =
+		signIn && process.argv[2] === "--member" ? "member" : "admin";
+	if (account === "member") process.argv.splice(2, 1);
+	const acceptInvitation = signIn && process.argv[2] === "--accept-invitation";
+	const ask = signIn && process.argv[2] === "--ask";
 	const pagesCheck = process.argv[2] === "--computers";
 	const verifyPayments = process.argv[2] === "--payments-budget";
 	const billing = process.argv[2] === "--billing";
@@ -74,7 +82,8 @@ async function checkOsView() {
 		team ||
 		providers ||
 		apps ||
-		openLink
+		openLink ||
+		acceptInvitation
 			? ""
 			: z
 					.uuid()
@@ -87,7 +96,8 @@ async function checkOsView() {
 							timeline ||
 							appBindings ||
 							configVersions ||
-							connectedAgents
+							connectedAgents ||
+							ask
 								? 3
 								: 2
 						],
@@ -103,6 +113,31 @@ async function checkOsView() {
 			"The runner session must belong to the specified Payments test organization.",
 		);
 	if (signIn) {
+		if (acceptInvitation) {
+			const proof = await acceptInvitationAsTestAccount(
+				osUrl,
+				slug!,
+				claims.organizationId,
+				authorization,
+				account,
+			);
+			console.log(JSON.stringify({ ...proof, account, agentSessionId }));
+			return;
+		}
+		if (ask) {
+			const proof = await askWithTestSignIn(
+				osUrl,
+				slug!,
+				claims.organizationId,
+				authorization,
+				id,
+				z.string().trim().min(1).parse(process.argv[4]),
+				process.argv[5] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+				account,
+			);
+			console.log(JSON.stringify({ ...proof, account, agentSessionId }));
+			return;
+		}
 		if (openLink) {
 			const proof = await checkLinkWithTestSignIn(
 				osUrl,
@@ -111,6 +146,7 @@ async function checkOsView() {
 				authorization,
 				parseOsLink(process.argv[3], osUrl),
 				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+				account,
 			);
 			console.log(JSON.stringify({ ...proof, agentSessionId }));
 			return;
@@ -122,6 +158,7 @@ async function checkOsView() {
 				claims.organizationId,
 				authorization,
 				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+				account,
 			);
 			console.log(JSON.stringify({ ...proof, agentSessionId }));
 			return;
@@ -140,7 +177,7 @@ async function checkOsView() {
 		}
 		if (!work || chat)
 			throw new Error(
-				"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]",
+				"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.",
 			);
 		const proof = await checkWithTestSignIn(
 			osUrl,
@@ -148,6 +185,7 @@ async function checkOsView() {
 			claims.organizationId,
 			authorization,
 			id,
+			account,
 		);
 		console.log(JSON.stringify({ ...proof, agentSessionId }));
 		return;

@@ -567,6 +567,43 @@ unverified; someone who administers Descope has to fix the account. Descope
 also returns E062115 to a browser that names itself `HeadlessChrome`, so the
 check opens headless Chromium under its ordinary Chrome name.
 
+### See Tedix OS as a member without billing access
+
+There are two test accounts: an admin, used above, and a plain **member** who
+cannot see billing. To use the member, set `TEDIX_TEST_MEMBER_SIGNIN_EMAIL`
+instead and add `--member` right after `--sign-in`. It works with `--work`,
+`--apps`, `--open` and `--ask`:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --member --work <work-item-id> [screenshot-dir]
+```
+
+To see how the workspace chat answers a member, ask it one question:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --member \
+  --ask <workspace-id> "<question>" [screenshot-dir]
+```
+
+Use a workspace the member can open, and a question that asks for no changes.
+The command starts a new chat, waits up to four minutes for the reply, then
+deletes the chat. It prints `shown`, the text on screen including the steps the
+agent took, `status`, and the path of `chat.png`. It approves nothing, so a
+reply that waits for an approval ends with the status `running`.
+
+A newly invited test account has to accept its invitation once before its
+first sign-in. This opens the newest invitation email in a fresh browser and
+prints the account's sign-in subject:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --member --accept-invitation
+```
+
+If the link was already used or has expired, the command says so. Try the
+normal sign-in first; if that fails too, ask an owner or admin for a new
+invitation. Never change the test member's role or give it extra permissions:
+other checks rely on it having neither.
+
 ### Check the Key row in Providers as a signed-in test account
 
 A runner can check what **Settings → Providers** shows for a provider's key:
@@ -1059,21 +1096,23 @@ seconds. Never write the address, the link or a code into a comment, file,
 commit or chat. Use only the test account, never a person's own account. If
 the sign-in asks for consent or MFA, that step stays with a person.
 
-A runner passes `TEDIX_TEST_SIGNIN_EMAIL` only to Check lanes, the
-independent checks of another Work. Other lanes never inherit it. The runner
-reads it from its own environment or, on a Mac, from a Keychain item with the
-same name. Whoever looks after the runner Mac adds that item once in a
+A runner passes `TEDIX_TEST_SIGNIN_EMAIL` (the test admin) and
+`TEDIX_TEST_MEMBER_SIGNIN_EMAIL` (the test member) only to Check lanes, the
+independent checks of another Work. Other lanes never inherit them. The runner
+reads each from its own environment or, on a Mac, from a Keychain item with the
+same name. Whoever looks after the runner Mac adds each item once in a
 terminal; the command asks for the address, so it never appears in a file,
 Work or chat:
 
 ```bash
 security add-generic-password -a "$USER" -s TEDIX_TEST_SIGNIN_EMAIL -w
+security add-generic-password -a "$USER" -s TEDIX_TEST_MEMBER_SIGNIN_EMAIL -w
 ```
 
-The runner reads the item when each Check lane starts. A lane without it
+The runner reads the items when each Check lane starts. A lane without one
 reports the missing address instead of signing in.
 
-Codex and T3 lanes cannot receive the variable from the runner. A Check there
+Codex and T3 lanes cannot receive the variables from the runner. A Check there
 sets `TEDIX_CHECK_WORK_ID` to its own Work ID before a `--sign-in` command:
 
 ```bash
@@ -1081,7 +1120,7 @@ TEDIX_CHECK_WORK_ID=<check-work-id> \
   bun apps/os/scripts/check-workspace-view.ts --sign-in --apps [screenshot-dir]
 ```
 
-The command reads the Keychain item only after Tedix confirms that this
+The command reads the Keychain items only after Tedix confirms that this
 session holds the running Attempt on that Work and that the Work is an
 independent Check. Any other lane is refused.
 

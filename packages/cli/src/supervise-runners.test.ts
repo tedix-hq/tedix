@@ -634,13 +634,15 @@ test("keeps the selected organization and workspace when dropping inherited iden
 			CODEX_THREAD_ID: "parent",
 			TEDIX_EXTERNAL_AGENT: "parent",
 			TEDIX_TEST_SIGNIN_EMAIL: "check@example.test",
+			TEDIX_TEST_MEMBER_SIGNIN_EMAIL: "member@example.test",
 		}),
 	).toEqual(scope);
 });
 
-test("only a Check lane gets the test sign-in address", () => {
+test("only a Check lane gets the test sign-in addresses", () => {
 	const check = { metadata: { reviewStep: "check" } };
-	const keychain = () => "keychain@example.test";
+	const keychain = (name: string) =>
+		name === "TEDIX_TEST_SIGNIN_EMAIL" ? "keychain@example.test" : undefined;
 	for (const reviewStep of [undefined, "fix"]) {
 		expect(
 			checkLaneTestSignInEnv({ metadata: { reviewStep } }, {}, keychain),
@@ -652,12 +654,18 @@ test("only a Check lane gets the test sign-in address", () => {
 	expect(
 		checkLaneTestSignInEnv(
 			check,
-			{ TEDIX_TEST_SIGNIN_EMAIL: " env@example.test " },
+			{
+				TEDIX_TEST_SIGNIN_EMAIL: " env@example.test ",
+				TEDIX_TEST_MEMBER_SIGNIN_EMAIL: "member@example.test",
+			},
 			() => {
 				throw new Error("Keychain must not be read for an environment value");
 			},
 		),
-	).toEqual({ TEDIX_TEST_SIGNIN_EMAIL: "env@example.test" });
+	).toEqual({
+		TEDIX_TEST_SIGNIN_EMAIL: "env@example.test",
+		TEDIX_TEST_MEMBER_SIGNIN_EMAIL: "member@example.test",
+	});
 	expect(
 		checkLaneTestSignInEnv(check, {}, () => "not an address"),
 	).toBeUndefined();

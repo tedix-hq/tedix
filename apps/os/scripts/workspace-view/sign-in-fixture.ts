@@ -3,13 +3,19 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import * as z from "zod";
 import {
+	acceptTestInvitation,
 	readBrowserSession,
 	type TestInbox,
 	withTestEmailSession,
 } from "../../dev/test-email-sign-in";
-import { checkLaneTestSignInEnv } from "../../../../packages/cli/src/lane-test-signin";
+import {
+	checkLaneTestSignInEnv,
+	TEST_SIGNIN_ENV,
+	type TestAccount,
+} from "../../../../packages/cli/src/lane-test-signin";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { checkSignedInApps } from "./apps-page";
+import { askWorkspace } from "./ask-workspace";
 import { readGateway } from "./gateway";
 import { checkSignedInLink } from "./open-link";
 import { checkSignedInProviders } from "./providers-page";
@@ -44,7 +50,7 @@ function tediMailboxInbox(
 							ids = (listed.tedis ?? listed.data ?? listed).map((tedi) => tedi.id);
 						}
 						const inboxes = await Promise.all(ids.map((tediId) =>
-							tedis.list_tedi_email_inbox({ tediId, limit: 10, status: "all" })
+							tedis.list_tedi_email_inbox({ tediId, limit: 25, status: "all" })
 								.then((inbox) => inbox.threads.map((thread) => ({ tediId, message: thread.latestMessage })))
 								.catch(() => [])));
 						return inboxes.flat().filter(({ message }) =>
@@ -79,9 +85,10 @@ export async function checkWithTestSignIn(
 	organizationId: unknown,
 	authorization: string,
 	id: string,
+	account: TestAccount,
 ) {
 	return signInAsTestAccount(
-		"TEDIX_TEST_SIGNIN_EMAIL",
+		account,
 		osUrl,
 		tenantSlug,
 		organizationId,
@@ -105,10 +112,11 @@ export async function checkAppsWithTestSignIn(
 	organizationId: unknown,
 	authorization: string,
 	screenshotDir: string,
+	account: TestAccount,
 ) {
 	const start = new URL("/apps", osUrl);
 	const view = await signInAsTestAccount(
-		"TEDIX_TEST_SIGNIN_EMAIL",
+		account,
 		osUrl,
 		tenantSlug,
 		organizationId,
@@ -128,9 +136,10 @@ export async function checkLinkWithTestSignIn(
 	authorization: string,
 	link: URL,
 	screenshotDir: string,
+	account: TestAccount,
 ) {
 	const view = await signInAsTestAccount(
-		"TEDIX_TEST_SIGNIN_EMAIL",
+		account,
 		osUrl,
 		tenantSlug,
 		organizationId,
@@ -141,6 +150,51 @@ export async function checkLinkWithTestSignIn(
 	);
 	if ("failed" in view) throw new Error(`Link check failed: ${view.failed}`);
 	return view;
+}
+
+/** Asks one question in a new chat of a workspace as the test account. */
+export async function askWithTestSignIn(
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	workspaceId: string,
+	question: string,
+	screenshotDir: string,
+	account: TestAccount,
+) {
+	const view = await signInAsTestAccount(
+		account,
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+		(page) =>
+			keepFailure(
+				askWorkspace(page, osUrl, workspaceId, question, screenshotDir),
+			),
+		new URL("/work", osUrl),
+	);
+	if ("failed" in view) throw new Error(`Chat check failed: ${view.failed}`);
+	return view;
+}
+
+/** Accepts the test account's invitation, once, before its first sign-in. */
+export async function acceptInvitationAsTestAccount(
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+	account: TestAccount,
+) {
+	const { inbox, login } = await testAccountInbox(
+		account,
+		osUrl,
+		tenantSlug,
+		organizationId,
+		authorization,
+	);
+	return acceptTestInvitation(inbox, login.origin);
 }
 
 /** The sign-in wrapper hides errors; keep the page check's own first line. */
@@ -156,6 +210,7 @@ const keepFailure = <T>(check: Promise<T>) =>
 async function readCheckLaneAddress(
 	gateway: AgentBrowserGateway,
 	authorization: string,
+	account: TestAccount,
 ) {
 	const checkId = process.env.TEDIX_CHECK_WORK_ID;
 	if (!checkId) return;
@@ -198,7 +253,7 @@ async function readCheckLaneAddress(
 		throw new Error(
 			"This session does not hold a running Attempt on that Work.",
 		);
-	return checkLaneTestSignInEnv(workItem)?.TEDIX_TEST_SIGNIN_EMAIL;
+	return checkLaneTestSignInEnv(workItem)?.[TEST_SIGNIN_ENV[account]];
 }
 
 /**
@@ -211,14 +266,12 @@ export async function checkProvidersWithTestSignIn(
 	tenantSlug: string,
 	organizationId: unknown,
 	authorization: string,
-	role: "admin" | "member",
+	role: TestAccount,
 	screenshotDir: string,
 ) {
 	const start = new URL("/account/settings/models", osUrl);
 	const view = await signInAsTestAccount(
-		role === "admin"
-			? "TEDIX_TEST_SIGNIN_EMAIL"
-			: "TEDIX_TEST_MEMBER_SIGNIN_EMAIL",
+		role,
 		osUrl,
 		tenantSlug,
 		organizationId,
@@ -242,8 +295,41 @@ export async function checkProvidersWithTestSignIn(
 	return view;
 }
 
+async function testAccountInbox(
+	account: TestAccount,
+	osUrl: string,
+	tenantSlug: string,
+	organizationId: unknown,
+	authorization: string,
+) {
+	const gateway: AgentBrowserGateway = {
+		service: { fetch: (request) => fetch(request) },
+		tenantSlug,
+		organizationId: z.string().parse(organizationId),
+	};
+	const variable = TEST_SIGNIN_ENV[account];
+	const email = (
+		process.env[variable] ||
+		(await readCheckLaneAddress(gateway, authorization, account))
+	)
+		?.trim()
+		.toLowerCase();
+	if (!email)
+		throw new Error(
+			`Set ${variable} to the designated test ${account} account's address. A Check on a runner Mac can set TEDIX_CHECK_WORK_ID to its own Work ID instead.`,
+		);
+	return {
+		inbox: tediMailboxInbox(gateway, authorization, email),
+		// Sign-in lives on the shared OS host, e.g. os.tedix.dev for tedix.os.tedix.dev.
+		login: new URL(
+			"/login",
+			`https://${new URL(osUrl).host.replace(/^[^.]+\./, "")}`,
+		),
+	};
+}
+
 async function signInAsTestAccount<T>(
-	variable: "TEDIX_TEST_SIGNIN_EMAIL" | "TEDIX_TEST_MEMBER_SIGNIN_EMAIL",
+	account: TestAccount,
 	osUrl: string,
 	tenantSlug: string,
 	organizationId: unknown,
@@ -251,32 +337,12 @@ async function signInAsTestAccount<T>(
 	useSession: (page: Page) => Promise<T>,
 	start: URL,
 ) {
-	const gateway: AgentBrowserGateway = {
-		service: { fetch: (request) => fetch(request) },
+	const { inbox, login } = await testAccountInbox(
+		account,
+		osUrl,
 		tenantSlug,
-		organizationId: z.string().parse(organizationId),
-	};
-	const email = (
-		process.env[variable] ||
-		(variable === "TEDIX_TEST_SIGNIN_EMAIL"
-			? await readCheckLaneAddress(gateway, authorization)
-			: undefined)
-	)
-		?.trim()
-		.toLowerCase();
-	if (!email)
-		throw new Error(
-			`Set ${variable} to the designated test account's address. A Check on a runner Mac can set TEDIX_CHECK_WORK_ID to its own Work ID instead.`,
-		);
-	// Sign-in lives on the shared OS host, e.g. os.tedix.dev for tedix.os.tedix.dev.
-	const login = new URL(
-		"/login",
-		`https://${new URL(osUrl).host.replace(/^[^.]+\./, "")}`,
+		organizationId,
+		authorization,
 	);
-	return withTestEmailSession(
-		tediMailboxInbox(gateway, authorization, email),
-		login,
-		useSession,
-		start,
-	);
+	return withTestEmailSession(inbox, login, useSession, start);
 }

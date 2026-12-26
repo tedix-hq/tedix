@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type Page } from "playwright";
+import { type Browser, chromium, type Page } from "playwright";
 
 // Bun's HTML parser does not load remote content. Keep its types local so
 // tooling globals do not change the OS app's DOM types.
@@ -204,6 +204,86 @@ export async function readBrowserSession(page: Page, origin: string) {
 }
 
 /**
+ * Descope answers a "HeadlessChrome" browser's email link with E062115 and
+ * restarts at the Welcome Screen, even for a verified address. Present the
+ * same browser under its ordinary Chrome name.
+ */
+async function newOrdinaryContext(browser: Browser) {
+	const probe = await browser.newPage();
+	const userAgent = (await probe.evaluate(() => navigator.userAgent)).replace(
+		"HeadlessChrome/",
+		"Chrome/",
+	);
+	await probe.close();
+	return browser.newContext({ serviceWorkers: "block", userAgent });
+}
+
+/** The link of an invitation email, or undefined for any other message. */
+export function extractInvitationLink(text: string, origin: string) {
+	for (const candidate of text.match(/https?:\/\/[^\s<>"')\]]+/gi) ?? []) {
+		const link = URL.parse(candidate);
+		if (
+			link?.origin === origin &&
+			link.pathname === "/invite" &&
+			!link.username &&
+			!link.password &&
+			["member_id", "tenant_id", "t"].every(
+				(name) => link.searchParams.getAll(name).length === 1,
+			)
+		)
+			return link.href;
+	}
+	return;
+}
+
+/**
+ * Joins the organization that invited the test account, by opening the newest
+ * invitation email in a clean browser. A new account needs this once: until
+ * then its membership is only pending and the normal sign-in finds no member.
+ */
+export async function acceptTestInvitation(inbox: TestInbox, origin: string) {
+	let stage = "reading the test account's mailbox";
+	try {
+		let link: string | undefined;
+		for (const id of await inbox.list()) {
+			link = extractInvitationLink((await inbox.read(id)).Text, origin);
+			if (link) break;
+		}
+		stage = "looking for an invitation email";
+		if (!link) throw new Error("No invitation email.");
+		stage = "opening the invitation";
+		const browser = await chromium.launch();
+		try {
+			const page = await (await newOrdinaryContext(browser)).newPage();
+			await page.goto(link, { waitUntil: "domcontentloaded", timeout });
+			const deadline = Date.now() + 2 * timeout;
+			while (Date.now() < deadline) {
+				// The page signs in only after the membership is saved.
+				const session = await readBrowserSession(page, origin);
+				if (session.authenticated === true) {
+					stage = "verifying the invited identity";
+					if (session.user?.email?.toLowerCase() !== inbox.email)
+						throw new Error("The signed-in identity did not match.");
+					return { signedInSubject: session.subject };
+				}
+				if (await page.getByText("Finish joining your organization").count()) {
+					stage =
+						"opening the invitation: its link was already used or expired, so ask for a new invitation";
+					throw new Error("Invitation link refused.");
+				}
+				await delay(500);
+			}
+			throw new Error("The invitation was not accepted.");
+		} finally {
+			await browser.close();
+		}
+	} catch {
+		// Playwright errors can contain the invitation link, which signs in.
+		throw new Error(`Accepting the test invitation failed while ${stage}.`);
+	}
+}
+
+/**
  * Signs a clean browser in as the test account through the normal sign-in
  * form. `start` defaults to `login`; pass a signed-out page that redirects to
  * the form on `login`'s origin to come back to it after sign-in.
@@ -221,18 +301,7 @@ export async function withTestEmailSession<T>(
 	try {
 		const browser = await chromium.launch();
 		try {
-			// Descope answers a "HeadlessChrome" browser's email link with E062115
-			// and restarts at the Welcome Screen, even for a verified address.
-			// Present the same browser under its ordinary Chrome name.
-			const probe = await browser.newPage();
-			const userAgent = (
-				await probe.evaluate(() => navigator.userAgent)
-			).replace("HeadlessChrome/", "Chrome/");
-			await probe.close();
-			const context = await browser.newContext({
-				serviceWorkers: "block",
-				userAgent,
-			});
+			const context = await newOrdinaryContext(browser);
 			context.on("response", (response) => {
 				if (!response.url().endsWith("/v1/flow/next")) return;
 				void response

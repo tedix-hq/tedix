@@ -20,6 +20,7 @@ import { parseArgs } from "node:util";
 import type { Page } from "playwright";
 import * as z from "zod";
 import {
+	deleteOpenChat,
 	openChat,
 	screenshot,
 	stop,
@@ -233,19 +234,7 @@ async function main() {
 			if (page && !page.isClosed()) await page.close();
 			const cleanup = await context.newPage();
 			await openChat(cleanup, chatLocation, conversationId)
-				.then(() =>
-					cleanup
-						.getByRole("button", { name: "Delete conversation", exact: true })
-						.first()
-						.click(),
-				)
-				.then(() =>
-					cleanup
-						.getByRole("button", { name: "Delete", exact: true })
-						.last()
-						.click(),
-				)
-				.then(() => cleanup.waitForTimeout(3000))
+				.then(() => deleteOpenChat(cleanup))
 				.then(() => (result.chatDeleted = true))
 				.catch((error) => {
 					result.chatDeleted = false;

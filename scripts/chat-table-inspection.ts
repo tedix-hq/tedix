@@ -103,6 +103,19 @@ export async function openChat(
 	}
 }
 
+/** Delete the test chat that `page` shows. */
+export async function deleteOpenChat(page: Page) {
+	await page
+		.getByRole("button", { name: "Delete conversation", exact: true })
+		.first()
+		.click();
+	await page
+		.getByRole("button", { name: "Delete", exact: true })
+		.last()
+		.click();
+	await page.waitForTimeout(3000);
+}
+
 /** Fail inside the run, so the test chat is still deleted. */
 export function stop(message: string): never {
 	throw new Error(message);
