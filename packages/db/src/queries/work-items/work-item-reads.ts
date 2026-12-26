@@ -1,5 +1,5 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/core";
+import { osWorkspaceProjects, workItems } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
@@ -44,6 +44,39 @@ export async function getWorkItemsByIds(
 			),
 		);
 	return rows.map(normalizeWorkItemRow);
+}
+
+/**
+ * Which of these Work Items the organization has, and whether each belongs to
+ * a project that is active in the workspace. Unknown items are left out.
+ */
+export async function readWorkspaceWorkReach(
+	db: DbQueryClient,
+	scope: { organizationId: string; workspaceId: string },
+	ids: string[],
+): Promise<{ id: string; inWorkspaceProject: boolean }[]> {
+	const rows = await db
+		.select({
+			id: workItems.id,
+			workspaceProjectId: osWorkspaceProjects.projectId,
+		})
+		.from(workItems)
+		.leftJoin(
+			osWorkspaceProjects,
+			and(
+				eq(osWorkspaceProjects.organizationId, workItems.orgId),
+				eq(osWorkspaceProjects.projectId, workItems.projectId),
+				eq(osWorkspaceProjects.workspaceId, scope.workspaceId),
+				eq(osWorkspaceProjects.status, "active"),
+			),
+		)
+		.where(
+			and(eq(workItems.orgId, scope.organizationId), anyIds(workItems.id, ids)),
+		);
+	return rows.map((row) => ({
+		id: row.id,
+		inWorkspaceProject: row.workspaceProjectId !== null,
+	}));
 }
 
 /** Resolve the idempotency key used by Home and other durable producers. */

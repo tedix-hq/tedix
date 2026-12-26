@@ -7,7 +7,10 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
-import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import {
+	getWorkItemById,
+	readWorkspaceWorkReach,
+} from "@tedix/db/queries/work-items/work-item-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
 import { readWorkPersonNeed } from "@tedix/db/queries/work-items/person-needs";
@@ -688,64 +691,68 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		session: WorkspaceSession,
 		events: WireEvent[],
 	) {
-		const workReads = new Map<string, ReturnType<typeof readableWork>>();
 		const reportTurns = new Map<string, string | undefined>();
-		let privateAccess: Promise<boolean> | undefined;
-		const isPrivate = () => (privateAccess ??= privateWorkViewer(session));
-		const readWork = (id: string) => {
-			const existing = workReads.get(id);
-			if (existing) return existing;
-			const access = readableWork(session, id, isPrivate).catch(() => null);
-			workReads.set(id, access);
-			return access;
+		const workOf = (event: WireEvent): string | undefined => {
+			if (event.type === "work.card") return event.card.workItemId;
+			if (
+				event.type === "agent_run.ended" ||
+				event.type === "agent_run.question" ||
+				event.type === "reminder.posted"
+			)
+				return event.workItemId;
+			if (
+				!("turnId" in event) ||
+				!event.turnId ||
+				!(
+					event.turnId.startsWith("work-report:") ||
+					event.turnId.startsWith("agent-run-ended:")
+				)
+			)
+				return undefined;
+			if (!reportTurns.has(event.turnId)) {
+				const [start] = host.events.ofTurn(event.turnId, "turn.started");
+				reportTurns.set(
+					event.turnId,
+					start?.type === "turn.started"
+						? start.runReport?.workItemId
+						: undefined,
+				);
+			}
+			return reportTurns.get(event.turnId);
 		};
-		const visible = await Promise.all(
-			events.map(async (event) => {
-				let workItemId: string | undefined;
-				if (event.type === "work.card") workItemId = event.card.workItemId;
-				else if (
-					event.type === "agent_run.ended" ||
-					event.type === "agent_run.question" ||
-					event.type === "reminder.posted"
-				)
-					workItemId = event.workItemId;
-				else if (
-					"turnId" in event &&
-					event.turnId &&
-					(event.turnId.startsWith("work-report:") ||
-						event.turnId.startsWith("agent-run-ended:"))
-				) {
-					if (!reportTurns.has(event.turnId)) {
-						const [start] = host.events.ofTurn(event.turnId, "turn.started");
-						reportTurns.set(
-							event.turnId,
-							start?.type === "turn.started"
-								? start.runReport?.workItemId
-								: undefined,
-						);
-					}
-					workItemId = reportTurns.get(event.turnId);
-				}
-				if (workItemId && !(await readWork(workItemId))) return null;
-				if (
-					event.type === "work.card" &&
-					event.card.waiting?.prompt &&
-					(host.turn(event.turnId)?.actor_id !== session.actorId ||
-						!(await isPrivate().catch(() => false)))
-				)
-					return {
-						...event,
-						card: { ...event.card, waiting: { prompt: null } },
-					};
-				return event;
-			}),
-		);
-		if (
-			workReads.size &&
-			(await workspaceSessionAccess(host.env, session)) !== "allowed"
-		)
+		const owned = events.map((event) => ({ event, workId: workOf(event) }));
+		const ids = [...new Set(owned.flatMap(({ workId }) => workId ?? []))];
+		if (!ids.length) return events;
+		// One read for every item: a long chat names dozens, and it opens on this.
+		// A live update can arrive outside a database scope, so this opens one.
+		const [reach, isPrivate] = await withWorkspaceCoreStore(
+			host.env,
+			host.ctx,
+			() =>
+				Promise.all([
+					readWorkspaceWorkReach(coreQueryDb(host.env), session.scope, ids),
+					privateWorkViewer(session),
+				]),
+		).catch(() => [[], false] as const);
+		if ((await workspaceSessionAccess(host.env, session)) !== "allowed")
 			return [];
-		return visible.filter((event) => event !== null);
+		const readable = new Set(
+			reach
+				.filter(({ inWorkspaceProject }) => isPrivate || inWorkspaceProject)
+				.map(({ id }) => id),
+		);
+		return owned.flatMap(({ event, workId }) => {
+			if (workId && !readable.has(workId)) return [];
+			if (
+				event.type === "work.card" &&
+				event.card.waiting?.prompt &&
+				(host.turn(event.turnId)?.actor_id !== session.actorId || !isPrivate)
+			)
+				return [
+					{ ...event, card: { ...event.card, waiting: { prompt: null } } },
+				];
+			return [event];
+		});
 	}
 
 	return {

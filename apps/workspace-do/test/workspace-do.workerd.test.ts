@@ -5445,6 +5445,23 @@ test("a structured background task starts once and recovers a missed settlement 
 		delivery: "delivered",
 	});
 	expect((await ws.readBrief(own, "u1")).memoryDigest).toHaveLength(1);
+
+	// Linking the project lets everyone in the shared workspace see the task.
+	await fixtureSql(
+		"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+		own.workspaceId,
+	).run();
+	await linkFixtureProject(own, projectId);
+	const linked = await openWorkspaceSocket(ws, own);
+	onTestFinished(() => linked.close());
+	const shared = collectFrames(linked);
+	shared.send({ type: "subscribe", conversationId: turnId, cursor: null });
+	await shared.got({ type: "caught_up", conversationId: turnId });
+	expect(
+		JSON.stringify(
+			shared.frames.findLast((frame) => frame.type === "ledger.page")?.events,
+		),
+	).toContain('"type":"work.card"');
 });
 
 test.each(["cancel", "pass"])(
