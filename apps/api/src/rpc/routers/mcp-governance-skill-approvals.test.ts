@@ -160,6 +160,16 @@ it("opens one card per exact call, and one approval sends that call once", async
 	).resolves.toMatchObject({ status: "pending" });
 });
 
+it("parks and resumes a run no status read has marked running yet", async () => {
+	mocks.run.mockResolvedValue({ ...run, status: "queued" });
+	const { request, decide } = await fixture();
+	const { approvalRequestId } = await request(call);
+	await decide({ id: approvalRequestId!, status: "approved" });
+	await expect(request({ ...call, create: false })).resolves.toMatchObject({
+		status: "approved",
+	});
+});
+
 it("refuses another organization, an ended run and an approver who lost the role", async () => {
 	const { request, decide } = await fixture();
 	await expect(request({ ...call, organizationId: "org-2" })).rejects.toThrow(

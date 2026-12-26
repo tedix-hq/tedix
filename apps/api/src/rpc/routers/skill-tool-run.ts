@@ -81,7 +81,9 @@ export async function readLiveSkillToolRun(
 		run.workflowRetiredAt ||
 		run.restartRequestedAt ||
 		run.certification ||
-		run.status !== "running" ||
+		// A run stays "queued" until a status read or the sweep reconciles it,
+		// while its steps are already calling tools.
+		(run.status !== "queued" && run.status !== "running") ||
 		!skill ||
 		!ACTIVE_SKILL_STATES.has(skill.lifecycleState ?? "") ||
 		!(await canBindDeclaredTool(
