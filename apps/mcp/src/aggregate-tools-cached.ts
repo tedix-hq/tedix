@@ -236,28 +236,33 @@ export async function aggregateAndPrefixToolsCached(
 		);
 		if (!cacheSnapshot) return result;
 		if (!result.degraded) {
-			const snapshot = serializeAggregateSnapshot(result);
-			rememberAggregateSurface(
-				cacheKey,
-				result,
-				retain,
-				snapshot.generation,
-				snapshot.cachedAt,
-			);
-			// Persist only the composed root in R2 to limit concurrent writes.
-			const writes = Promise.all([
-				writeAggregateL2(cacheKey, snapshot, ctx),
-				visited.size === 0
-					? writeAggregateR2(
-							env,
-							cacheKey,
-							snapshot,
-							rootSlug,
-							result.tools.length,
-							{ ctx },
-						)
-					: undefined,
-			]);
+			const builtAt = Date.now();
+			rememberAggregateSurface(cacheKey, result, retain, undefined, builtAt);
+			const store = async () => {
+				const snapshot = serializeAggregateSnapshot(result, builtAt);
+				const kept = aggregateSurfaceCache.get(cacheKey);
+				if (kept?.result === result) kept.generation = snapshot.generation;
+				// Persist only the composed root in R2 to limit concurrent writes.
+				await Promise.all([
+					writeAggregateL2(cacheKey, snapshot, ctx),
+					visited.size === 0
+						? writeAggregateR2(
+								env,
+								cacheKey,
+								snapshot,
+								rootSlug,
+								result.tools.length,
+								{ ctx },
+							)
+						: undefined,
+				]);
+			};
+			// Hashing and compressing a root (~25 MB) holds the isolate the call
+			// still needs. A nested graph of a transient root stores at once, so
+			// the graph is not kept until the response.
+			const ready =
+				ctx && visited.size === 0 ? foregroundResponseReady(ctx) : undefined;
+			const writes = ready ? ready.then(store) : store();
 			ctx?.waitUntil(writes);
 			return result;
 		}

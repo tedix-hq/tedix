@@ -64,6 +64,8 @@ import {
 } from "./aggregate-discovery-shard-storage";
 import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import { hydrateRequestAggregateApps } from "./mcp-request-catalog-aggregate-apps";
+import { NATIVE_CATALOG_TOOLS } from "./mcp/native-catalog-tools";
 import { PRE_TOOL_DEADLINE_MS, requestPhaseTimings } from "./mcp/phase-timings";
 
 type StoredResponse = { body: ArrayBuffer; headers: [string, string][] };
@@ -531,6 +533,64 @@ describe("aggregate snapshot memory", () => {
 		expect(snapshotWrites()).toBe(1);
 	});
 
+	it("answers a cold rebuild before it hashes or stores the snapshot", async () => {
+		const builtAt = Date.now();
+		await deferRefreshUntilResponse(ctx, async () => {
+			await loadRoot();
+			vi.setSystemTime(builtAt + 5_000);
+			await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+			expect([...aggregateSurfaceCache.values()]).toEqual([
+				expect.not.objectContaining({ generation: expect.anything() }),
+			]);
+			expect(r2.bucket.put).not.toHaveBeenCalled();
+			return new Response();
+		});
+		await settleBackground();
+		const stored = r2.bucket.put.mock.calls[0]?.[2]?.customMetadata;
+		expect(stored?.cachedAt).toBe(String(builtAt));
+		// The isolate's copy learns its generation, so later reads can reuse it.
+		expect([...aggregateSurfaceCache.values()][0]?.generation).toBe(
+			stored?.generation,
+		);
+	});
+
+	it.each([
+		[null, true],
+		[new Set(["source"]), false],
+	])(
+		"reads compact rows for a native search only without a namespace (%s)",
+		async (aggregateNamespaces, compact) => {
+			const result = await hydrateRequestAggregateApps({
+				cachedData: {
+					tools: [...NATIVE_CATALOG_TOOLS],
+					metadata: {
+						mcpConfig: { codeMode: true, aggregateApps: [sourceMount] },
+					},
+				},
+				resolvedApp: { app: { slug: "gateway", organizationId: "org-test" } },
+				env,
+				ctx,
+				multiOrgResource: false,
+				requestedToolName: "search_native_tools",
+				connectTaskRequest: false,
+				readBody: async () => null,
+				requestedCodeModeNamespaces: null,
+				aggregateNamespaces,
+				directHomeKernelCall: false,
+			} as unknown as Parameters<typeof hydrateRequestAggregateApps>[0]);
+			if (result instanceof Response) throw new Error("no catalog");
+			const row = result.cachedData.tools.find(
+				(tool) => tool.toolId === "source__read_item",
+			)!;
+			expect(row.config?._discoveryShard === true).toBe(compact);
+			// A search that asks for parameters loads them per result row.
+			if (compact)
+				expect(
+					(await result.loadGatewayTool!(row as never)).inputSchema,
+				).toHaveProperty("properties.id");
+		},
+	);
+
 	it("promotes the gzip R2 snapshot into L2 so the next cold isolate reads it there", async () => {
 		resolveUpstreamToolsInternally.mockImplementation(async () =>
 			sourceApp(Array.from({ length: 20 }, (_, index) => `tool_${index}`)),
@@ -898,6 +958,36 @@ describe("aggregate snapshot memory", () => {
 			expect(shards?.tools.map((tool) => tool.toolId)).toEqual([
 				"previous-acme",
 			]);
+		});
+
+		it("skips the missed read of later mounts after an epoch roll", async () => {
+			const many = Array.from({ length: 6 }, (_, i) => ({
+				...acme,
+				slug: `org-${i}`,
+				prefix: `org-${i}`,
+				organizationId: `org-${i}`,
+			}));
+			for (const mount of many)
+				storeShard(discoveryShardLastR2Key(mount), [mount.slug]);
+			const rebuilt = many[4]!;
+			storeShard(discoveryShardR2Key(rebuilt, "epoch-rolled"), ["rebuilt"]);
+
+			const shards = await loadShards(many, "epoch-rolled");
+			expect(shards?.tools.map((tool) => tool.toolId)).toEqual([
+				"org-0",
+				"org-1",
+				"org-2",
+				"org-3",
+				"rebuilt",
+				"org-5",
+			]);
+			const currentReads = r2.bucket.get.mock.calls.filter(([key]) =>
+				many.some(
+					(mount) => key === discoveryShardR2Key(mount, "epoch-rolled"),
+				),
+			);
+			// The first two mounts, then only the one the probe found.
+			expect(currentReads).toHaveLength(3);
 		});
 
 		it("reads exactly one selected source schema and checks its row and organization identity", async () => {

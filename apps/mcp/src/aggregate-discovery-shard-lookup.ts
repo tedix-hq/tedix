@@ -4,6 +4,7 @@ import {
 	discoveryShardLastR2Key,
 	discoveryShardR2Key,
 	pendingDiscoveryShardWrites,
+	probeDiscoveryShard,
 	readShardWithinBudget,
 	type DiscoveryShard,
 } from "./aggregate-discovery-shard-storage";
@@ -55,20 +56,38 @@ export async function loadDiscoveryShards(
 	// A slow R2 read must not discard another mount's current shard or skip
 	// the previous shard for the affected mount.
 	// Limit simultaneous decompression/JSON buffers on a cold multi-mount read.
+	// A new epoch usually has no shard for any mount yet. After the first miss,
+	// ask for the other mounts together while the first previous shard loads,
+	// instead of one missed read after another. A probe reads no body.
+	let started = 0;
+	let probes: Map<AggregateAppEntry, Promise<boolean>> | undefined;
 	const reads = await mapWithConcurrency(sharded, 2, async (entry) => {
-		const current = await readShardWithinBudget(
-			env,
-			discoveryShardR2Key(entry, activationEpoch),
-		);
-		const previous =
-			current || hydrateShard
+		started++;
+		const known = await probes?.get(entry);
+		const current =
+			known === false
 				? null
 				: await readShardWithinBudget(
 						env,
-						discoveryShardLastR2Key(entry),
-						true,
+						discoveryShardR2Key(entry, activationEpoch),
 					);
-		return { current, previous };
+		if (current || hydrateShard) return { current, previous: null };
+		probes ??= new Map(
+			sharded
+				.slice(started)
+				.map((next) => [
+					next,
+					probeDiscoveryShard(env, discoveryShardR2Key(next, activationEpoch)),
+				]),
+		);
+		return {
+			current,
+			previous: await readShardWithinBudget(
+				env,
+				discoveryShardLastR2Key(entry),
+				true,
+			),
+		};
 	});
 	const missingCount = reads.filter(({ current }) => current === null).length;
 	const shards: Array<(DiscoveryShard & { builtAt: number }) | null> =

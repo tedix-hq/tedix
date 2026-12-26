@@ -215,6 +215,23 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	await expect(next).resolves.toMatchObject({ app: { id: "after-purge" } });
 });
 
+it("stores a live app only after the request it answers has responded", async () => {
+	const { bucket, env, ctx } = subdomainResolver("write-after-response");
+	getBySlugWithTools.mockResolvedValueOnce({ app: { id: "live" } });
+	await deferRefreshUntilResponse(ctx, async () => {
+		await resolveAppFromHostname(
+			{ type: "subdomain", appSlug: "write-after-response" },
+			env,
+			ctx,
+		);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(bucket.put).not.toHaveBeenCalled();
+		return new Response();
+	});
+	await ctx.drain();
+	expect(bucket.put).toHaveBeenCalledOnce();
+});
+
 it("times the refresh from when it starts, not from the foreground wait", async () => {
 	vi.useFakeTimers();
 	const error = vi.spyOn(console, "error").mockImplementation(() => {});

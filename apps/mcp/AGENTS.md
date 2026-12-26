@@ -177,6 +177,16 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   while one background load per isolate refreshes it after the response. In-flight
   loads are not shared across requests, so concurrent callers of an expired
   key each parsed a snapshot and missed the pre-tool deadline (16 Dec 2026).
+- A cold root answers its request first. Hashing, compressing and storing the
+  snapshot (about 25 MB for a full root), and storing a live app resolution,
+  wait for the response: before that they hold the isolate the call still needs.
+- `search_native_tools` without a `namespace` reads the compact rows Code Mode
+  and `get_native_tool_schema` use, and loads the schemas a result page asks
+  for one at a time. It ranks names and descriptions, not parameter names; a
+  search with a `namespace` keeps full rows and matches both.
+- After an activation epoch rolls, Connect asks for the remaining mounts'
+  current shards together once the first is missing, then reads previous shards
+  two at a time as before.
 
 App resolution (`src/resolution.ts`) serves a held app without waiting on
 apps/api when its epoch is confirmed. An isolate with no copy reads the marker

@@ -275,6 +275,27 @@ async function readDiscoveryShard(
 	return parsed;
 }
 
+/** False only when R2 confirms the shard is missing; any doubt reads it. */
+export async function probeDiscoveryShard(
+	env: CloudflareEnv,
+	key: string,
+): Promise<boolean> {
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket || discoveryShardCache.has(key)) return true;
+	try {
+		return (
+			(await withCacheReadBudget(
+				"aggregate_discovery_shard_probe",
+				() => bucket.head(key),
+				key,
+				"info",
+			)) !== null
+		);
+	} catch {
+		return true;
+	}
+}
+
 export async function readShardWithinBudget(
 	env: CloudflareEnv,
 	key: string,

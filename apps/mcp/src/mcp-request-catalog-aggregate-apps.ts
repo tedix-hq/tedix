@@ -93,14 +93,20 @@ export async function hydrateRequestAggregateApps({
 				),
 				cachedData?.metadata?.mcpConfig ?? null,
 			);
-	const nativeDescribe =
-		requestedToolName === "get_native_tool_schema" &&
+	// A search that names a namespace still matches parameter names, so it keeps
+	// the full rows. An unfiltered one ranks names and descriptions: a cold
+	// tedix-unified search over full rows took up to 19 s of CPU and missed the
+	// pre-tool deadline (26 Dec 2026), against 1-3 s for compact rows.
+	const nativeCatalogRead =
+		(requestedToolName === "get_native_tool_schema" ||
+			(requestedToolName === "search_native_tools" &&
+				aggregateNamespaces === null)) &&
 		cachedData.tools.some(
 			(tool) => tool.toolId === requestedToolName && isNativeCatalogTool(tool),
 		);
 	const useGatewayIndex =
 		!multiOrgResource &&
-		(requestedToolName === "code" || nativeDescribe) &&
+		(requestedToolName === "code" || nativeCatalogRead) &&
 		cachedData.metadata?.mcpConfig?.codeMode === true &&
 		aggregateNamespaces?.size !== 0 &&
 		aggregateApps.length > 0;
@@ -111,10 +117,10 @@ export async function hydrateRequestAggregateApps({
 			| Record<string, string>
 			| undefined,
 	).map((entry) =>
-		// Native describe shares the compact registry and loads the selected
-		// definition through the same revision check as Code Mode.
+		// Native catalog reads share the compact registry and load selected
+		// definitions through the same revision check as Code Mode.
 		requestedToolName === "get_info" ||
-		(useGatewayIndex && (!nativeDescribe || !entry.organizationId))
+		(useGatewayIndex && (!nativeCatalogRead || !entry.organizationId))
 			? { ...entry, projection: "contract" as const }
 			: entry,
 	);

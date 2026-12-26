@@ -547,9 +547,12 @@ export async function resolveCachedApp(
 			setCachedResolvedApp(cacheKey, resolved, epoch, cachedAt);
 			// Only live, epoch-checked results may update the R2 snapshot.
 			if (ctx && resolved && live) {
-				ctx.waitUntil(
-					writeAppResolutionR2(env, cacheKey, resolved, epoch, cachedAt, ctx),
-				);
+				// Serializing the app holds the isolate this call still needs. The
+				// write checks the epoch again when it runs.
+				const write = () =>
+					writeAppResolutionR2(env, cacheKey, resolved, epoch, cachedAt, ctx);
+				const ready = foregroundResponseReady(ctx);
+				ctx.waitUntil(ready ? ready.then(write) : write());
 			}
 		}
 	};
