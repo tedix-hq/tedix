@@ -16,6 +16,7 @@ import {
 	receiptSessionExecutor,
 } from "./lane-retry-state";
 import { alive } from "./lane-processes";
+import { releaseOwnRun } from "./own-runs";
 import type { tickTakeoverHost } from "./runner-tick";
 
 /**
@@ -148,6 +149,8 @@ export async function takeOverRetainedRuns(
 							!isSettlementOutcome(row.outcome))))) &&
 			Date.now() >= (host.recheckAfter.get(orphanKey) ?? 0)
 		) {
+			// The run this receipt may still belong to, before any wait below.
+			const listed = host.running.get(row.itemId);
 			const history = await host
 				.call<{
 					data: WorkAttempt[];
@@ -221,7 +224,6 @@ export async function takeOverRetainedRuns(
 					host.recheckAfter.delete(orphanKey);
 					await host.reconcileOpenCodeTerminalEvidence(row, evidence);
 					host.releasedAttempts.set(row.attemptId, row);
-					host.running.delete(row.itemId);
 					continue;
 				}
 			}
@@ -296,7 +298,6 @@ export async function takeOverRetainedRuns(
 				await host.recordUnpushedCommits(row);
 				await host.settlement.settle(row);
 				host.releasedAttempts.set(row.attemptId, row);
-				host.running.delete(row.itemId);
 				continue;
 			}
 			// A live lease is read again when it runs out; a process that
@@ -336,7 +337,7 @@ export async function takeOverRetainedRuns(
 					host.recheckAfter.delete(orphanKey);
 					await host.recoverOrphan(row, history);
 					host.releasedAttempts.set(row.attemptId, row);
-					host.running.delete(row.itemId);
+					releaseOwnRun(host.running, row.itemId, listed);
 				} else {
 					// Never stop a process we cannot prove is this run's, but say so:
 					// a silent skip leaves an expired run alive with no trace.

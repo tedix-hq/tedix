@@ -4,6 +4,7 @@ import { alive } from "./lane-processes";
 import { orphanStopNote, readReceipt } from "./lane-receipt-io";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
 import { attemptEnded, hasSettledOutcome } from "./lane-retry-state";
+import { releaseOwnRun } from "./own-runs";
 import { devinStatus, stopRetainedT3 } from "./runner-availability";
 import {
 	failOver,
@@ -129,8 +130,8 @@ async function heldRunState(
 	const attempt = history.data.find((row) => row.id === latest.attemptId);
 	if (!attempt) return held(`${local}; not on the server's first page`);
 	const server = `server ${attempt.outcome ?? attempt.runtimeState}${attempt.expiresAt ? `, lease until ${attempt.expiresAt}` : ""}`;
-	if (!attemptEnded(attempt) || !runner.running.has(itemId))
-		return held(`${local}; ${server}`);
+	const listed = runner.running.get(itemId);
+	if (!attemptEnded(attempt) || !listed) return held(`${local}; ${server}`);
 	const path = runner.path({ id: itemId, version: latest.version });
 	const row = existsSync(path) ? readReceipt(path) : undefined;
 	if (
@@ -153,6 +154,6 @@ async function heldRunState(
 	runner.leases.withdrawPush(row);
 	await runner.recovery.recoverOrphan(row, history);
 	runner.releasedAttempts.set(row.attemptId, row);
-	runner.running.delete(itemId);
+	releaseOwnRun(runner.running, itemId, listed);
 	return { released: true, state: `${local}; ${server}` };
 }

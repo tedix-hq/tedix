@@ -877,6 +877,55 @@ describe("dispatcher admission", () => {
 			expect(workStarts(f.events)).toHaveLength(1);
 		},
 	);
+	it.each(["request", "pass"])(
+		"keeps its own run when a slower %s chose a tool for the same Work",
+		async (slower) => {
+			const f = fixture();
+			const { dispatcher } = f;
+			const work = f.items[0]!;
+			const choosing = Promise.withResolvers<void>();
+			const chosen = Promise.withResolvers<void>();
+			const chooseTool = dispatcher.placement.chooseTool.bind(
+				dispatcher.placement,
+			);
+			let calls = 0;
+			dispatcher.placement.chooseTool = async (...args) => {
+				const first = ++calls === 1;
+				const result = await chooseTool(...args);
+				if (first) {
+					choosing.resolve();
+					await chosen.promise;
+				}
+				return result;
+			};
+			const request = () => dispatcher.startRequested(work.id);
+			const pass = () => dispatcher.tick();
+			const late = slower === "request" ? request() : pass();
+			await choosing.promise;
+			await (slower === "request" ? pass() : request());
+			await until(() => f.releases.length === 1);
+			exposeLiveAttempt(f);
+			chosen.resolve();
+			await late;
+			// A refused second start would settle here and drop the entry.
+			await new Promise((done) => setTimeout(done, 20));
+
+			await dispatcher.tick();
+			expect(dispatcher.running.has(work.id)).toBe(true);
+			f.releases[0]!();
+			await dispatcher.drain();
+
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).not.toContain(
+				"restart-resume",
+			);
+			expect(f.briefs).toHaveLength(1);
+			expect(workStarts(f.events)).toHaveLength(1);
+			expect(readReceipt(f.dir)).toMatchObject({
+				phase: "settled",
+				outcome: "succeeded",
+			});
+		},
+	);
 	it.each(["poll", "direct"])(
 		"admits only matching cross-project repository Work through %s",
 		async (entry) => {

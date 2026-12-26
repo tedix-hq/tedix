@@ -11,6 +11,7 @@ import type { Receipt, WorkAttempt } from "./lane-receipts";
 import type { LaneRecoveryHost } from "./lane-recovery-host";
 import { receiptSessionExecutor } from "./lane-retry-state";
 import type { LocalExecutor } from "./lane-routing";
+import { startOwnRun } from "./own-runs";
 
 /**
  * True once the process recorded for a run left by a stopped runner is gone.
@@ -91,43 +92,40 @@ export function resumeAfterRestart(
 		return true;
 	};
 	if (routePaused()) return;
-	const task = host
-		.call<{ workItem?: DispatchItem }>([
-			"work",
-			"get",
-			row.itemId,
-			"--input",
-			'{"detail":"full"}',
-		])
-		.then(({ workItem }) => {
-			if (!workItem) throw new Error("Work read returned no item");
-			if (workItem.version !== row.version) {
-				host.log(
-					"restart-resume-fallback",
-					row.itemId,
-					`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued and the new revision starts again`,
-				);
-				return;
-			}
-			if (routePaused()) return;
-			host.log(
-				"restart-resume",
+	startOwnRun(host.running, row.itemId, () =>
+		host
+			.call<{ workItem?: DispatchItem }>([
+				"work",
+				"get",
 				row.itemId,
-				`Continuing ${row.session}${model ? ` on ${model}` : ""} under Attempt ${row.attemptId} in ${row.repo} after the runner restarted`,
-			);
-			// Resumes skip the start queue: they are work in progress, not new Work.
-			return requestedRun.run({ direct: true }, () =>
-				host.admission.execute(workItem, row, attempt),
-			);
-		})
-		.catch((error) =>
-			host.log("restart-resume-failed", row.itemId, String(error)),
-		)
-		.finally(() => {
-			if (host.running.get(row.itemId) === task)
-				host.running.delete(row.itemId);
-		});
-	host.running.set(row.itemId, task);
+				"--input",
+				'{"detail":"full"}',
+			])
+			.then(({ workItem }) => {
+				if (!workItem) throw new Error("Work read returned no item");
+				if (workItem.version !== row.version) {
+					host.log(
+						"restart-resume-fallback",
+						row.itemId,
+						`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued and the new revision starts again`,
+					);
+					return;
+				}
+				if (routePaused()) return;
+				host.log(
+					"restart-resume",
+					row.itemId,
+					`Continuing ${row.session}${model ? ` on ${model}` : ""} under Attempt ${row.attemptId} in ${row.repo} after the runner restarted`,
+				);
+				// Resumes skip the start queue: they are work in progress, not new Work.
+				return requestedRun.run({ direct: true }, () =>
+					host.admission.execute(workItem, row, attempt),
+				);
+			})
+			.catch((error) =>
+				host.log("restart-resume-failed", row.itemId, String(error)),
+			),
+	);
 }
 
 export function turnEndRetryDelayMs(
@@ -151,34 +149,31 @@ export function recoverPendingTurnEnd(
 			? `Trying the next turn of ${row.session} again under Attempt ${row.attemptId} (wait ${row.pendingTurnEnd.connectionWaits}/${MAX_CONNECTION_WAITS})`
 			: `Retrying turn-end follow-up read for ${row.session} under Attempt ${row.attemptId} (retry ${row.pendingTurnEnd?.retries ?? 1}/${MAX_TURN_END_READ_RETRIES})`,
 	);
-	const task = host
-		.call<{ workItem?: DispatchItem }>([
-			"work",
-			"get",
-			row.itemId,
-			"--input",
-			'{"detail":"full"}',
-		])
-		.then(({ workItem }) => {
-			if (!workItem) throw new Error("Work read returned no item");
-			if (workItem.version !== row.version) {
-				host.log(
-					"turn-end-read-recovery-aborted",
-					row.itemId,
-					`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued`,
+	startOwnRun(host.running, row.itemId, () =>
+		host
+			.call<{ workItem?: DispatchItem }>([
+				"work",
+				"get",
+				row.itemId,
+				"--input",
+				'{"detail":"full"}',
+			])
+			.then(({ workItem }) => {
+				if (!workItem) throw new Error("Work read returned no item");
+				if (workItem.version !== row.version) {
+					host.log(
+						"turn-end-read-recovery-aborted",
+						row.itemId,
+						`The Work changed to revision ${workItem.version} while revision ${row.version} ran; Attempt ${row.attemptId} is not continued`,
+					);
+					return;
+				}
+				return requestedRun.run({ direct: true }, () =>
+					host.admission.execute(workItem, row, attempt),
 				);
-				return;
-			}
-			return requestedRun.run({ direct: true }, () =>
-				host.admission.execute(workItem, row, attempt),
-			);
-		})
-		.catch((error) =>
-			host.log("turn-end-read-recovery-failed", row.itemId, String(error)),
-		)
-		.finally(() => {
-			if (host.running.get(row.itemId) === task)
-				host.running.delete(row.itemId);
-		});
-	host.running.set(row.itemId, task);
+			})
+			.catch((error) =>
+				host.log("turn-end-read-recovery-failed", row.itemId, String(error)),
+			),
+	);
 }

@@ -13,6 +13,7 @@ import type { WorkRunner } from "./work-runner";
 import { tickAdmissionHost } from "./tick-admission-host";
 import { admitListedWork } from "./tick-admission";
 import { selectAuto } from "./runner-reassignment";
+import { startOwnRun } from "./own-runs";
 
 /**
  * Starts the Work Item a person asked for in chat when its request arrives,
@@ -170,15 +171,19 @@ export async function startRequestedWork(
 			if ((await runner.placement.chooseTool(item, record)) !== false)
 				return true;
 			if (leaving()) return false;
-			runner.log("requested", item.id, "Started ahead of the pass");
-			const task = runner.admission
-				.execute(item, record)
-				.catch((error) => runner.log("failed", item.id, String(error)))
-				.finally(() => {
-					if (runner.running.get(item.id) === task)
-						runner.running.delete(item.id);
-				});
-			runner.running.set(item.id, task);
+			// The pass can start the same item while this request chooses a tool.
+			const started = startOwnRun(runner.running, item.id, () => {
+				runner.log("requested", item.id, "Started ahead of the pass");
+				return runner.admission
+					.execute(item, record)
+					.catch((error) => runner.log("failed", item.id, String(error)));
+			});
+			if (!started)
+				runner.log(
+					"request-skipped",
+					item.id,
+					"The pass started it while this request chose a tool",
+				);
 		} catch (error) {
 			runner.log(
 				"request-deferred",

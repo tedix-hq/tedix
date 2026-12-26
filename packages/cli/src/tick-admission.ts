@@ -21,6 +21,7 @@ import {
 } from "./lane-dispatch-projection";
 import type { Receipt } from "./lane-receipts";
 import { policyExecutors, type LocalExecutor } from "./lane-routing";
+import { startOwnRun } from "./own-runs";
 import type { TickAdmissionHost } from "./tick-admission-host";
 import { checkReceiptEligibility } from "./tick-receipt-eligibility";
 import { checkRouteEligibility } from "./tick-route-eligibility";
@@ -313,15 +314,11 @@ export async function admitListedWork(
 				)
 					continue;
 				// A request and the regular pass can finish routing the same item.
-				if (host.running.has(item.id)) continue;
-				const task = host.admission
-					.execute(item, previous, undefined, reads)
-					.catch((error) => host.log("failed", item.id, String(error)))
-					.finally(() => {
-						if (host.running.get(item.id) === task)
-							host.running.delete(item.id);
-					});
-				host.running.set(item.id, task);
+				startOwnRun(host.running, item.id, () =>
+					host.admission
+						.execute(item, previous, undefined, reads)
+						.catch((error) => host.log("failed", item.id, String(error))),
+				);
 			} catch (error) {
 				// A failed write or helper call for one item ends only that
 				// item's check. It used to end the pass, and the next pass met
