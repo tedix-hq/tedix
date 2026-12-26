@@ -41,7 +41,9 @@ export const osRouter = createRouter({
 	defaultPendingComponent: OsRoutePending,
 	defaultErrorComponent: OsRouteError,
 	defaultPendingMs: 300,
-	defaultPendingMinMs: 200,
+	// A page that is ready replaces its placeholder at once. Holding the
+	// placeholder for 200 ms made every 300 to 500 ms read take 500 ms.
+	defaultPendingMinMs: 0,
 	scrollRestoration: true,
 });
 
