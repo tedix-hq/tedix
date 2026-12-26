@@ -47,8 +47,8 @@ owner or admin if you need a change there.
 To change the **Logo**, select the logo image and choose a PNG, JPEG, WebP,
 SVG or GIF file under 5 MB. The logo saves as soon as it uploads.
 
-The same form has **Runner health alarms**. They control when Tedix warns
-that Work is waiting for a runner. Keep the defaults unless your team runs
+Open **Work delay alerts** to choose when Tedix warns you that a task is
+waiting for an agent. Keep the defaults unless your team runs
 its own agents on computers and needs a different warning time.
 
 ## Manage members and roles

@@ -20,7 +20,7 @@ it("shows a readable source and keeps the raw id on hover", () => {
 	const cells = [...container.querySelectorAll("td")];
 	expect(cells.map((cell) => cell.textContent)).toEqual([
 		"Azure OpenAI key · Voice",
-		"Amazon Bedrock key · Runner",
+		"Amazon Bedrock key · Agent",
 		"AI Gateway · Speech to text",
 		"Kernel",
 	]);

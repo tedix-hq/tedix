@@ -74,10 +74,10 @@ export function RunHeader({
 			"Agent",
 			agent ?? (attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
 		],
-		["Runner", runner],
+		["Agent software", runner],
 		["Model", telemetry.modelLabel ?? launch?.[4]],
 		["Routing rule", telemetry.routingRule],
-		["Machine", launch?.[3]],
+		["Computer", launch?.[3]],
 		[
 			"Elapsed",
 			seconds === null

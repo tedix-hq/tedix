@@ -53,13 +53,13 @@ it.each([
 			if (oldest === 1) {
 				expect(buttons).toHaveLength(count);
 				expect(host.textContent).toContain(
-					"Created initial organization runner policy.",
+					"Created the organization’s routing rules.",
 				);
 			} else {
 				expect(buttons).toHaveLength(count - 1);
 				expect(host.textContent).toContain("Earlier revisions are not loaded.");
 				expect(host.textContent).not.toContain(
-					"Created initial organization runner policy.",
+					"Created the organization’s routing rules.",
 				);
 			}
 		} finally {

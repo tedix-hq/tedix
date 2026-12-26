@@ -100,7 +100,7 @@ function hookLine(row: OfficeActivityRow) {
 		row.trigger === "PermissionRequest" &&
 		row.reportedState === "working"
 	)
-		return "PermissionRequest · OpenCode runner asked for permission; the runner approves it automatically";
+		return "PermissionRequest · OpenCode requested permission. The agent approves these requests automatically.";
 	return `${row.trigger === "reply_drain" ? "Reply fallback" : row.trigger} · ${REASONS[row.reason]}${row.reportedState ? ` · Session reported ${STATES[row.reportedState]}` : ""}`;
 }
 

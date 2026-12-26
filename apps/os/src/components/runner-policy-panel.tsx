@@ -374,7 +374,7 @@ export function RunnerPolicyPanel({
 					onRevert={(target) =>
 						commitPolicy(target.policy, {
 							reason: `Reverted to revision #${target.revision}`,
-							summary: `Reverted runner routing to revision #${target.revision}.`,
+							summary: `Restored routing rules from revision #${target.revision}.`,
 						})
 					}
 				/>

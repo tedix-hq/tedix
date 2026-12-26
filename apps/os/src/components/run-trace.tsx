@@ -301,7 +301,7 @@ export function RunReconciliationPanel({
 					</li>
 					{surface && (
 						<li>
-							Runner{" "}
+							Runs on{" "}
 							<strong>
 								{surface.binding}
 								{surface.available ? "" : " · unavailable"}

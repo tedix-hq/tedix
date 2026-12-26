@@ -24,7 +24,7 @@ const SOURCE_KINDS: Record<string, string> = {
 	voice: "Voice",
 	"voice-stt": "Speech to text",
 	"voice-tts": "Text to speech",
-	runner: "Runner",
+	runner: "Agent",
 };
 
 function sourceKind(kind: string) {

@@ -20,7 +20,7 @@ export function diffRunnerPolicies(
 	workTitles?: ReadonlyMap<string, string>,
 ): string[] {
 	if (!previous) {
-		return ["Created initial organization runner policy."];
+		return ["Created the organization’s routing rules."];
 	}
 	const lines: string[] = [];
 	const workLabel = (workItemId: string) =>
@@ -79,11 +79,11 @@ export function diffRunnerPolicies(
 	const nextRunners = new Set(next.runners);
 	for (const r of nextRunners) {
 		if (!prevRunners.has(r))
-			lines.push(`Enabled runner: ${formatProviderName(r, providers)}`);
+			lines.push(`Enabled ${formatProviderName(r, providers)} for routing`);
 	}
 	for (const r of prevRunners) {
 		if (!nextRunners.has(r))
-			lines.push(`Disabled runner: ${formatProviderName(r, providers)}`);
+			lines.push(`Disabled ${formatProviderName(r, providers)} for routing`);
 	}
 
 	if (Boolean(previous.coordinated) !== Boolean(next.coordinated)) {
