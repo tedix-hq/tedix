@@ -1,4 +1,6 @@
 import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
+import { useCanCreateTedis } from "@/lib/tedi-permissions";
+import { Text } from "@/components/kumo/text";
 import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
@@ -48,12 +50,16 @@ const STATUS_FILTERS: readonly { value: TediStatusFilter; label: string }[] = [
 	{ value: "unknown", label: "Status not recorded" },
 ];
 
-function TeamEmpty() {
+function TeamEmpty({ canCreate }: { canCreate: boolean }) {
 	return (
 		<ListEmpty
 			icon={<UsersThree size={20} />}
 			title="No tedis yet"
-			description="A tedi is an agent that works with your team. Choose Add a tedi to set one up for recurring tasks."
+			description={
+				canCreate
+					? "A tedi is an agent that works with your team. Choose Add a tedi to set one up for recurring tasks."
+					: "A tedi is an agent that works with your team."
+			}
 		/>
 	);
 }
@@ -74,6 +80,7 @@ export function TediRosterPanel({
 	}) => void;
 }) {
 	useOsFormattingPreferences();
+	const canCreate = useCanCreateTedis();
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const [status, setStatus] = useState<TediStatusFilter>("all");
@@ -160,17 +167,23 @@ export function TediRosterPanel({
 								</Select>
 							</>
 						) : null}
-						<Button
-							className="col-span-2 justify-self-start lg:ms-auto"
-							render={
-								<OsRouterLink
-									to="/team/new"
-									search={{ channel: "telegram", mode: "basic" }}
-								/>
-							}
-						>
-							Add a tedi
-						</Button>
+						{canCreate ? (
+							<Button
+								className="col-span-2 justify-self-start lg:ms-auto"
+								render={
+									<OsRouterLink
+										to="/team/new"
+										search={{ channel: "telegram", mode: "basic" }}
+									/>
+								}
+							>
+								Add a tedi
+							</Button>
+						) : (
+							<Text className="col-span-2" tone="secondary">
+								Anyone with the Create tedis permission can add a tedi.
+							</Text>
+						)}
 					</>
 				}
 			>
@@ -200,7 +213,7 @@ export function TediRosterPanel({
 								}
 							/>
 						) : (
-							<TeamEmpty />
+							<TeamEmpty canCreate={canCreate} />
 						)
 					}
 				>

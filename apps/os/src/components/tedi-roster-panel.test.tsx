@@ -10,6 +10,8 @@ const { listTedis, getEntitlement } = vi.hoisted(() => ({
 	getEntitlement: vi.fn(),
 }));
 
+const canCreate = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/lib/tedi-permissions", () => ({ useCanCreateTedis: canCreate }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		tedis: { list: listTedis },
@@ -180,4 +182,23 @@ it("hides previously loaded agents after access is denied and can recheck access
 		await act(async () => check!.click());
 		await vi.waitFor(() => expect(host.textContent).toContain("Scout"));
 	});
+});
+
+it("explains creation access without sending a member to a blocked form", async () => {
+	canCreate.mockReturnValue(false);
+	try {
+		listTedis.mockResolvedValue({ data: [], pagination: { total: 0 } });
+		getEntitlement.mockResolvedValue({ entitlement: { active: true } });
+		await mountRoster(async (host) => {
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(host.textContent).toContain("No tedis yet");
+			});
+			expect(host.querySelector('a[href="/team/new"]')).toBeNull();
+			expect(host.textContent).toContain("Create tedis permission");
+			expect(host.textContent).not.toContain("Choose Add a tedi");
+		});
+	} finally {
+		canCreate.mockReturnValue(true);
+	}
 });
