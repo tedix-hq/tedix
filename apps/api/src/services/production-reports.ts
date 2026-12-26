@@ -8,6 +8,7 @@ import {
 	runBillingFigureStores,
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
+import { runGraphOnlyMemory } from "./production-reports-graph";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
@@ -158,6 +159,7 @@ const RUNNERS: Record<
 	migrate_inline_leases: migrateInlineLeases,
 	organization_store_counts: runOrganizationStoreCounts,
 	graph_repair_state: runGraphRepairState,
+	graph_only_memory: runGraphOnlyMemory,
 	organization_store_census: runOrganizationStoreCensus,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,

@@ -6,6 +6,7 @@ import {
 	readCmsDocsPreflight,
 	readColumnFixPreflight,
 	readGraphRepairState,
+	readUnrepairedMemoryKeys,
 	readIdentityPreflight,
 	readMemoryPreflight,
 	readOrganizationStoreCounts,
@@ -89,6 +90,17 @@ describe("legacy clean-up preflight reports", () => {
 		const db = await fixture();
 		await db.run(sql`INSERT INTO graph_projection_readiness (organization_id, state, reason, repair_phase)
 			VALUES ('org-b', 'catching_up', 'poisoned_events:3', 'complete')`);
+		await db.run(
+			sql`INSERT INTO memory_edges (id,source_fact_id,target_fact_id,relation_type) VALUES ('link','fact-1','fact-2','related_to')`,
+		);
+		expect(await readUnrepairedMemoryKeys(db)).toEqual([
+			{
+				organizationId: "org-a",
+				facts: expect.arrayContaining(["fact-1", "fact-2", "fact-3"]),
+				decisions: [],
+				links: [["fact-1", "fact-2", "RELATED_TO"]],
+			},
+		]);
 		const { rows, complete } = await readGraphRepairState(db, {
 			deadline: Date.now() + 60_000,
 		});

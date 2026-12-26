@@ -1,3 +1,5 @@
+import * as preflight from "@tedix/db/queries/legacy-cleanup-preflight-reports";
+import * as graph from "../../integrations/graph-db/client";
 import {
 	organizations,
 	workAttempts,
@@ -137,6 +139,37 @@ async function fixture() {
 
 describe("production reports", () => {
 	afterEach(() => vi.restoreAllMocks());
+
+	it("refuses incomplete graph counts and keeps comparison keys out of the report", async () => {
+		const organizations = Array.from({ length: 14 }, (_, i) => ({
+			organizationId: "org-" + i,
+			facts: ["private-key"],
+			decisions: [],
+			links: [],
+		}));
+		vi.spyOn(preflight, "readUnrepairedMemoryKeys").mockResolvedValue(
+			organizations,
+		);
+		const rows = organizations.map(({ organizationId }) => ({
+			organizationId,
+			facts: 0,
+			decisions: 0,
+			links: 1,
+		}));
+		vi.spyOn(graph, "runCypherWithParams")
+			.mockResolvedValueOnce(rows.slice(1))
+			.mockResolvedValueOnce(
+				rows.map((row) => ({ ...row, extra: "private-key" })),
+			);
+		const run = () =>
+			runProductionReport("graph_only_memory", {
+				context: { env: {} } as BaseContext,
+				organizationId: ORG_ID,
+				now: new Date(),
+			});
+		await expect(run()).rejects.toThrow("Incomplete graph comparison");
+		expect((await run()).rows).toEqual(rows);
+	});
 
 	it("runs a catalog report for the runner's admitted Attempt and posts its receipt", async () => {
 		const { clientFor, db } = await fixture();

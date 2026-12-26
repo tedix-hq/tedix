@@ -126,6 +126,36 @@ export function readOrganizationStoreCounts(
 	return runChecks(db, organizationStoreChecks(), input.deadline);
 }
 
+/** Only identity columns. A link is scoped by both ends, as in the repair. */
+export async function readUnrepairedMemoryKeys(db: DbQueryClient) {
+	const rows = (await db.all(sql`SELECT o.id AS "organizationId",
+ (SELECT json_agg(f.id)::text FROM memory_facts f WHERE f.organization_id=o.id) AS facts,
+ (SELECT json_agg(d.id)::text FROM tedi_rationale_records d WHERE d.org_id=o.id) AS decisions,
+ (SELECT json_agg(json_build_array(e.source_fact_id,e.target_fact_id,upper(e.relation_type)))::text
+ FROM memory_edges e JOIN memory_facts a ON a.id=e.source_fact_id
+ JOIN memory_facts b ON b.id=e.target_fact_id
+ WHERE a.organization_id=o.id AND b.organization_id=o.id) AS links
+ FROM organizations o JOIN memory_fact_org_counts c ON c.organization_id=o.id
+ LEFT JOIN graph_projection_readiness g ON g.organization_id=o.id
+ WHERE c.total>0 AND g.repair_phase IS NULL
+ ORDER BY o.id LIMIT 15`)) as Array<{
+		organizationId: string;
+		facts: string | null;
+		decisions: string | null;
+		links: string | null;
+	}>;
+	return rows.map((row) => {
+		if (!row.facts)
+			throw new Error("Missing canonical facts for graph comparison");
+		return {
+			organizationId: row.organizationId,
+			facts: JSON.parse(row.facts) as string[],
+			decisions: JSON.parse(row.decisions ?? "[]") as string[],
+			links: JSON.parse(row.links ?? "[]") as string[][],
+		};
+	});
+}
+
 export function readGraphRepairState(
 	db: DbQueryClient,
 	input: { deadline: number },

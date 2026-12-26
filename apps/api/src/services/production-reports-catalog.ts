@@ -307,6 +307,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	graph_only_memory: {
+		title: "Memory found only in the graph",
+		description:
+			"For organizations with facts and no baseline repair, compare the graph with Postgres. Return only organization IDs and counts of facts, decisions and directed fact links found only in the graph. No memory text or repairs.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25000,
+		pages: false,
+		postgresOnly: true,
+	},
 	graph_repair_state: {
 		title: "Memory graph repair state per organization",
 		description:
