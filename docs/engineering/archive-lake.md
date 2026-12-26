@@ -1,3 +1,8 @@
+---
+title: "EU archive lake"
+description: "Schedule EU archive exports, verify receipts and replay archived data."
+---
+
 # EU archive lake
 
 Schedule `bun scripts/db/archive-lake.ts` at 02:15 UTC daily in the private
