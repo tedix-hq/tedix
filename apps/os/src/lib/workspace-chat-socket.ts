@@ -192,8 +192,12 @@ function handleHello(
 		core.clearTimeoutFn(core.helloTimer);
 		core.helloTimer = null;
 	}
-	core.attempt = 0;
-	core.openedAt = core.nowFn();
+	// The object says hello again once it has read the models.
+	const opening = core.connection.phase !== "open";
+	if (opening) {
+		core.attempt = 0;
+		core.openedAt = core.nowFn();
+	}
 	if (core.state.cursor !== null && message.cursor < core.state.cursor) {
 		// The object's ledger is shorter than what this tab folded: it
 		// was reset or replaced. Local state is stale, start over.
@@ -211,7 +215,7 @@ function handleHello(
 			),
 			message.waiting,
 		),
-		models: message.models ?? [],
+		models: message.models ?? core.state.models,
 		conversationModelId:
 			message.conversationModel?.conversationId === core.conversationId
 				? message.conversationModel.modelId
@@ -230,7 +234,7 @@ function handleHello(
 	if (core.state.lastError?.code === "not_connected")
 		core.state = { ...core.state, lastError: null };
 	setConnection(core, { phase: "open", since: core.openedAt });
-	for (const queued of core.outbox.values()) send(core, queued);
+	if (opening) for (const queued of core.outbox.values()) send(core, queued);
 }
 
 function handle(

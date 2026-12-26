@@ -20,6 +20,11 @@ import type { WireEvent } from "./wire-events";
 import { control } from "./workspace-socket-frames";
 import type { WorkspaceSocketHost } from "./workspace-socket-host";
 
+type HelloSettings = Pick<
+	Extract<WireControlFrame, { type: "hello" }>,
+	"models" | "approvalMode"
+>;
+
 export function createPresenceHandlers(host: WorkspaceSocketHost) {
 	/** Live preview links are sender-only and never enter the event ledger. */
 	const browserViews = new Map<
@@ -87,55 +92,40 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		const { scope } = session;
 		host.bindScope(scope);
 		ws.serializeAttachment({ ...session, conversationId });
-		if (conversationId && session.scopes === null)
-			await host.reconcileConversationWork(scope, conversationId);
 		const viewerId = session.actorKind === "user" ? session.actorId : null;
-		// Read before the cursor below, so nothing lands in between.
-		const [approvalDefaults, localModels] = await Promise.all([
-			viewerId && conversationId
-				? host
-						.approvalDefaults(scope, viewerId, conversationId)
-						.catch(() => null)
-				: null,
-			viewerId ? host.localChatModels(scope, viewerId) : [],
-			host.refreshModelCatalog(scope.organizationId),
-		]);
 		const latest = host.events.latestSeq();
-		const usage = host.events.usageByConversation();
-		const workspaceUsage = sumUsageTotals(usage.values());
-		const conversationModelId = conversationId
-			? host.conversationModelId(conversationId)
-			: null;
-		control(ws, {
-			type: "hello",
-			cursor: latest,
-			serverTime: new Date().toISOString(),
-			conversations: host.listConversations(usage),
-			archived: host.listConversations(usage, true),
-			waiting: host.waitingApprovals(),
-			models: [...host.configuredModels(), ...localModels],
-			...(workspaceUsage ? { usage: workspaceUsage } : {}),
-			...(approvalDefaults && viewerId && conversationId
-				? {
-						approvalMode: {
-							conversationId,
-							...approvalDefaults,
-						},
-					}
-				: {}),
-			...(conversationId && conversationModelId
-				? {
-						conversationModel: {
-							conversationId,
-							modelId: conversationModelId,
-						},
-					}
-				: {}),
-			...(viewerId && session.scopes === null
-				? { commandRules: new CommandRules(host.store).list(viewerId) }
-				: {}),
-			...(viewerId ? { viewerId } : {}),
-		});
+		const sendHello = (settings: HelloSettings) => {
+			const usage = host.events.usageByConversation();
+			const workspaceUsage = sumUsageTotals(usage.values());
+			const conversationModelId = conversationId
+				? host.conversationModelId(conversationId)
+				: null;
+			control(ws, {
+				type: "hello",
+				cursor: host.events.latestSeq(),
+				serverTime: new Date().toISOString(),
+				conversations: host.listConversations(usage),
+				archived: host.listConversations(usage, true),
+				waiting: host.waitingApprovals(),
+				...(workspaceUsage ? { usage: workspaceUsage } : {}),
+				...(conversationId && conversationModelId
+					? {
+							conversationModel: {
+								conversationId,
+								modelId: conversationModelId,
+							},
+						}
+					: {}),
+				...(viewerId && session.scopes === null
+					? { commandRules: new CommandRules(host.store).list(viewerId) }
+					: {}),
+				...(viewerId ? { viewerId } : {}),
+				...settings,
+			});
+		};
+		// The object already holds the chat, so it is shown before the models and
+		// the approval mode are read from elsewhere.
+		sendHello({});
 		const helloMs = Date.now() - startedAt + accessMs;
 		const page =
 			cursor !== null
@@ -168,7 +158,8 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 			}
 		}
 		const last = page.events.at(-1)?.seq;
-		if (cursor !== null && page.more && last !== undefined) {
+		const replayMore = cursor !== null && page.more && last !== undefined;
+		if (replayMore) {
 			control(ws, { type: "replay.more", cursor: last, conversationId });
 		} else {
 			control(ws, { type: "caught_up", cursor: latest, conversationId });
@@ -195,6 +186,30 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 			replayMore: page.more,
 			...host.diagnostics(),
 		});
+		// The chat asks again from that page's end; its last page reads these.
+		if (replayMore) return;
+		const [approvalDefaults, localModels] = await Promise.all([
+			viewerId && conversationId
+				? host
+						.approvalDefaults(scope, viewerId, conversationId)
+						.catch(() => null)
+				: null,
+			viewerId ? host.localChatModels(scope, viewerId) : [],
+			host.refreshModelCatalog(scope.organizationId),
+		]);
+		const current = ws.deserializeAttachment() as {
+			conversationId?: string | null;
+		} | null;
+		// The person may have opened another chat on this socket meanwhile.
+		if (current?.conversationId === conversationId)
+			sendHello({
+				models: [...host.configuredModels(), ...localModels],
+				...(approvalDefaults && conversationId
+					? { approvalMode: { conversationId, ...approvalDefaults } }
+					: {}),
+			});
+		if (conversationId && session.scopes === null)
+			await host.reconcileConversationWork(scope, conversationId);
 		// Refresh Home's chat list after sending the conversation's opening frames.
 		if (viewerId) {
 			host.personChats.markPersonChats([viewerId]);

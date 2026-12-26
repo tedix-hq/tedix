@@ -10739,7 +10739,13 @@ describe("approval modes and computer access", () => {
 				`https://workspace.test/subscribe?after=0&conversation=${conversationId}`,
 			);
 			onTestFinished(() => socket.close(1000, "test complete"));
-			const frames = await socketFramesUntil(socket, (f) => f.type === "hello");
+			const frames = await socketFramesUntil(
+				socket,
+				(f) => f.type === "hello" && f.models !== undefined,
+			);
+			// The chat is there before its settings are read.
+			expect(frames.map((f) => f.type)).toContain("caught_up");
+			expect(frames[0]).not.toHaveProperty("models");
 			expect(frames.at(-1)?.approvalMode).toEqual({
 				conversationId,
 				mode,

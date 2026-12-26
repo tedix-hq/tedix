@@ -581,6 +581,10 @@ export type WorkspaceChatControlMessage =
 			 * oldest first, whichever conversation asked.
 			 */
 			waiting: WaitingApprovalSummary[];
+			/**
+			 * Absent on the first hello, which opens the chat at once; a second one
+			 * brings the models and the approval mode.
+			 */
 			models?: Array<{ id: string; label: string }>;
 			/** The whole workspace, archived conversations included, up to `cursor`. */
 			usage?: UsageTotals;
