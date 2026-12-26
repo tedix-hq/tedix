@@ -70,6 +70,12 @@ export const codexResultKeys = [
 ];
 export const laneResultKeyInstruction = [
 	`Use only these result keys. All outcomes can use ${Object.keys(commonFields).join(", ")}, and outcome. Use taskOutput only when this brief describes a task contract. The optional note and summary strings are included in the Attempt summary. outcomeText echoes the accepted outcome.`,
+	`Start every result with four short lines in plain language. Use these exact labels and replace the prompts with answers:
+What changed: What can the person do now, or what remains unchanged?
+Live: Is it available where they use it? Say Unknown if you haven't verified it or Not applicable if no release is needed.
+Not checked: What still needs verification? Say None if nothing remains.
+Action needed: What should the person do next? Say None if they need do nothing.
+Put commits, tests and other technical evidence below these lines. Put the lines in your answer before the result declaration, or in the summary string if returning only JSON (use \\n between lines). Include them once. These labels are not JSON keys.`,
 	...codexResultVariants.map(({ properties }) => {
 		const fields = properties!;
 		const outcome = (fields.outcome as { const: string }).const;
