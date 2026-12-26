@@ -240,18 +240,19 @@ tedix work readiness WORK_ITEM_ID
 tedix work show WORK_ITEM_ID
 ```
 
-In the readiness output, read `state` and the detail in `reasons`.
+Read each reason and next step in the readiness output. Use `--json` for the
+structured state, reasons and gate details.
 `work show` gives you the item's disposition and latest Attempt, if one exists.
 
-| What you see                                                       | What to do                                                                                                                | How to verify                                                                                                         |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `not_accepted` and the item is proposed                            | Ask the Work Item owner to accept it with a clear outcome.                                                                | Run `work show` again and look for `accepted`. Read readiness again for any remaining reason.                         |
-| The readiness detail says a person needs to answer an open request | Ask the person named on the request to respond in Tedix OS.                                                               | Run `work readiness` again and check that the wait for an answer has cleared.                                         |
-| `landed_verifying` with a Check ID                                 | Open that Check and have the assigned reviewer or runner finish it.                                                       | Run `work show` on the Check to see its latest Attempt, then on the original item to see its disposition.             |
-| `ready`, with no new Attempt and no matching runner online         | Check **Computers** in Tedix OS. Ask the machine operator to bring a runner online for the item's executor and workspace. | Confirm the matching runner is online, then use `work show` to look for a new Attempt.                                |
-| `not_before` with a start or retry time                            | Wait until the time shown in the readiness detail.                                                                        | After that time, run `work readiness` again and check whether it reports `ready`, a new reason, or `already_running`. |
+| What you see                                                       | What to do                                                                                                                | How to verify                                                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The item is proposed and needs to be accepted                      | Ask the Work Item owner to accept it with a clear outcome.                                                                | Run `work show` again and look for `accepted`. Read readiness again for any remaining reason.             |
+| The readiness detail says a person needs to answer an open request | Ask the person named on the request to respond in Tedix OS.                                                               | Run `work readiness` again and check that the wait for an answer has cleared.                             |
+| The change landed and is waiting for a Check                       | Open that Check and have the assigned reviewer or runner finish it.                                                       | Run `work show` on the Check to see its latest Attempt, then on the original item to see its disposition. |
+| Ready, with no new Attempt and no matching runner online           | Check **Computers** in Tedix OS. Ask the machine operator to bring a runner online for the item's executor and workspace. | Confirm the matching runner is online, then use `work show` to look for a new Attempt.                    |
+| The item shows a start or retry time                               | Wait until the time shown in the readiness detail.                                                                        | After that time, run `work readiness` again.                                                              |
 
-`ready` means the item can be picked up. A matching runner still needs an
+“Ready” means the item can be picked up. A matching runner still needs an
 available slot. When `work show` reports a running Attempt, the item has started.
 
 ## Resolve approvals and failed runs

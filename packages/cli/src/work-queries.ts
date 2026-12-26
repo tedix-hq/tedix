@@ -20,6 +20,7 @@ import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";
 import {
 	renderCapabilityBlockers,
+	renderWorkReadiness,
 	renderWorkVerification,
 } from "./work-query-render";
 import { renderWorkActivity } from "./work-render";
@@ -138,9 +139,7 @@ export async function workReadiness(
 			call.error,
 			`Could not read readiness for ${id}: ${call.error.message}`,
 		);
-	return ok(ctx, call.value, () =>
-		console.log(JSON.stringify(call.value, null, 2)),
-	);
+	return ok(ctx, call.value, () => renderWorkReadiness(ctx, id, call.value));
 }
 
 export async function workVerification(

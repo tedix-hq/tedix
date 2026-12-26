@@ -93,18 +93,18 @@ Example:
 	show: `Usage: tedix work show <id> [--json]
 
 Reads the brief, the last Attempt, readiness and recent comments.
-context is another name for this command. get returns the stored record.
+context is another name for this command. get --json returns the stored record.
 `,
 	get: `Usage: tedix work get <id> [--json]
 
-Reads the stored record, including the version that edit checks. To read the
-task itself, use tedix work show <id>.
+Shows the title, status and version that edit checks. Add --json for the stored
+record. Use tedix work show <id> for the task brief and recent comments.
 `,
 	readiness: `Usage: tedix work readiness <id> [--json]
        tedix work readiness [--project <id>]
 
-With an ID, shows what is blocking a start. Without one, lists the missing
-capabilities that block accepted coding Work.
+With an ID, shows whether Work can start, any blockers and what to do next.
+Without an ID, lists missing capabilities for accepted coding Work.
 `,
 	create: `Usage: tedix work create "<title>" --kind <kind> <where it belongs> [options]
 
@@ -299,8 +299,8 @@ body. ${PAGING}
 `,
 	wait: `Usage: tedix work wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
 
-Waits up to 25 seconds for the next change and prints what changed, or
-"timeout". Pass the returned cursor to the next wait so nothing is missed.
+Waits up to 25 seconds for a change and prints what happened and the command
+to wait again. Scripts can use --json and pass the returned cursor to the next wait.
 `,
 	activity: `Usage: tedix work activity [--since <duration|date>] [--project <id>] [--json]
 

@@ -1203,8 +1203,9 @@ tedix -w CLI_PROFILE --organization ORG_SLUG work interaction-create --input '{"
 tedix -w CLI_PROFILE --organization ORG_SLUG work wait WORK_ID --input '{"interactionId":"<request-id>","timeoutMs":0}'
 ```
 
-Save the returned cursor, then read the exact Interaction. If it still needs
-an answer, call `work wait` with that cursor. A wake tells the run to read the
+Read the exact Interaction. If it still needs an answer, use the next command
+printed by `work wait`. Scripts use `--json` and pass the returned cursor to the
+next wait. A wake tells the run to read the
 canonical request and response; it is not approval. Preserve the cursor across
 timeouts instead of polling answer lists. A runner-managed session returns
 `waiting_on_user` with the request's actual ID, version, organization and

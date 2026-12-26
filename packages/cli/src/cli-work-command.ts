@@ -38,6 +38,7 @@ export async function runWorkCommand(
 		color,
 		json: options.json,
 		workspace: workspaceName,
+		organizationSelector: options.organization,
 		authSource: auth.source,
 		discardCredential: auth.discardCredential,
 		mcpUrl: options.url,

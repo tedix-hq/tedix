@@ -233,6 +233,8 @@ export interface WorkContext extends WorkOutputContext {
 	}) => void;
 	/** Effective authenticated gateway/tenant, supplied by CLI routing. */
 	mcpUrl?: string;
+	/** Explicit organization selector to carry into suggested CLI commands. */
+	organizationSelector?: string;
 	organizationId?: string;
 	/** Profile, selected organization and credential source fence for discovery. */
 	nativeCacheScope?: string;

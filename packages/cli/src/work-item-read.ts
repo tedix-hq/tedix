@@ -16,6 +16,7 @@ export async function renderWorkItemReadError(
 	id: unknown,
 	error: BoardError,
 	humanLine: string,
+	renderEpic = (value: unknown) => console.log(JSON.stringify(value, null, 2)),
 ): Promise<number> {
 	if (
 		typeof id === "string" &&
@@ -24,10 +25,7 @@ export async function renderWorkItemReadError(
 			/^(?:MCP tool error: )?NOT_FOUND:/.test(error.message))
 	) {
 		const epic = await boardCall(ctx, "work.get_work_case", { caseId: id });
-		if (!epic.error)
-			return ok(ctx, epic.value, () =>
-				console.log(JSON.stringify(epic.value, null, 2)),
-			);
+		if (!epic.error) return ok(ctx, epic.value, () => renderEpic(epic.value));
 	}
 	return fail(ctx, error, humanLine);
 }

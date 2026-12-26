@@ -12,6 +12,7 @@ import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 import { renderWorkItemReadError } from "./work-item-read";
+import { renderWorkGet, renderWorkWait } from "./work-query-render";
 
 function structuredFactoryInput(
 	ctx: WorkContext,
@@ -85,10 +86,18 @@ export async function workStructuredFactory(
 	if (call.error) {
 		const message = `Could not run work ${verb}: ${call.error.message}`;
 		if (verb === "get")
-			return renderWorkItemReadError(ctx, input.id, call.error, message);
+			return renderWorkItemReadError(
+				ctx,
+				input.id,
+				call.error,
+				message,
+				(value) => renderWorkGet(ctx, value),
+			);
 		return fail(ctx, call.error, message);
 	}
 	return ok(ctx, call.value, () => {
+		if (verb === "get") return renderWorkGet(ctx, call.value);
+		if (verb === "wait") return renderWorkWait(ctx, input, call.value);
 		console.log(JSON.stringify(call.value, null, 2));
 		if (
 			verb === "recovery" &&

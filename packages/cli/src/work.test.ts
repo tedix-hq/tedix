@@ -375,6 +375,106 @@ async function capture(
 	}
 }
 
+const workReadinessFixture = {
+	workItemId: ITEM,
+	derivedAt: "2026-12-10T12:00:00Z",
+	gates: [],
+};
+const workWaitCursor = { workItemId: ITEM, event: 3, message: 0, response: 0 };
+const workReadScope = "tedix --workspace 'test' --organization 'fixture' work";
+
+test.each([
+	{
+		command: `readiness ${ITEM}`,
+		payload: {
+			...workReadinessFixture,
+			state: "ready",
+			ready: true,
+			reasons: [],
+		},
+		lines: [`Ready. Next: ${workReadScope} start ${ITEM}`],
+	},
+	{
+		command: `readiness ${ITEM}`,
+		payload: {
+			...workReadinessFixture,
+			state: "landed_verifying",
+			ready: false,
+			reasons: [
+				{ code: "landed_verifying", detail: "Waiting for its Check" },
+				{ code: "approval_blocked", detail: "Release approval is pending" },
+			],
+		},
+		lines: [
+			"Not ready to start.",
+			"- Waiting for its Check",
+			"  Next: Open the verification Check and have its assigned reviewer finish it.",
+			"- Release approval is pending",
+			"  Next: Ask the designated approver to review the request.",
+			`Details: ${workReadScope} show ${ITEM}`,
+		],
+	},
+	{
+		command: `wait ${ITEM}`,
+		input: JSON.stringify({ timeoutMs: 0, interactionId: ATTEMPT }),
+		payload: { reason: "timeout", cursor: workWaitCursor, changes: [] },
+		lines: [
+			"No changes yet.",
+			`Next: ${workReadScope} wait ${ITEM} --input '${JSON.stringify({ interactionId: ATTEMPT, cursor: workWaitCursor })}'`,
+		],
+	},
+	{
+		command: "wait",
+		input: JSON.stringify({ timeoutMs: 5000, interactionId: ATTEMPT }),
+		payload: {
+			reason: "changed",
+			cursor: {
+				interactionId: ATTEMPT,
+				version: 2,
+				state: "answered",
+				draftId: null,
+			},
+			changes: [{ kind: "response", id: "answer", type: "answer" }],
+		},
+		lines: [
+			"Work changed: Response received (answer).",
+			`Next: ${workReadScope} wait --input '${JSON.stringify({ interactionId: ATTEMPT, timeoutMs: 5000, cursor: { interactionId: ATTEMPT, version: 2, state: "answered", draftId: null } })}'`,
+		],
+	},
+	{
+		command: `get ${ITEM}`,
+		input: '{"detail":"full"}',
+		payload: {
+			workItem: boardRow({ title: "Verify release", version: 3 }),
+			comments: [],
+		},
+		lines: [
+			"Verify release (accepted), version 3.",
+			`Next: ${workReadScope} show '${ITEM}'`,
+		],
+	},
+])(
+	"work read output for $command keeps the JSON payload behind --json",
+	async ({ command, input, payload, lines }) => {
+		const { ctx, sources } = makeContext({ input }, undefined, () => payload, {
+			json: false,
+		});
+		ctx.organizationSelector = "fixture";
+		expect(await capture(command, ctx)).toEqual({
+			code: 0,
+			out: [...lines],
+			err: [],
+		});
+		expect(await capture(command, { ...ctx, json: true })).toEqual({
+			code: 0,
+			out: [JSON.stringify(payload)],
+			err: [],
+		});
+		expect(sources).toHaveLength(2);
+		expect(sources[0]).toBe(sources[1]);
+	},
+);
+
 test.each([
 	{
 		command: "attempts",
