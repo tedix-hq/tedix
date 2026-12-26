@@ -27,6 +27,7 @@ export type ToolCollision = {
 
 const DEFAULT_REPORT_HOURS = 24;
 const MAX_REPORT_HOURS = 168;
+const EVENT_LIMIT = 2000;
 
 export function parseReportHours(args: string[]): number {
 	const hoursIndex = args.indexOf("--hours");
@@ -81,7 +82,7 @@ export function groupToolCollisions(events: CollisionEvent[]): ToolCollision[] {
 		);
 }
 
-async function fetchCollisionEvents(hours: number): Promise<CollisionEvent[]> {
+async function fetchCollisionEvents(hours: number) {
 	const accountId = process.env.CF_ACCOUNT_ID;
 	const token = process.env.CF_OBSERVABILITY_TOKEN;
 	if (!accountId || !token) {
@@ -100,6 +101,7 @@ async function fetchCollisionEvents(hours: number): Promise<CollisionEvent[]> {
 				queryId: "tool-collision-report",
 				timeframe: { from: now - hours * 3_600_000, to: now },
 				view: "events",
+				limit: EVENT_LIMIT,
 				parameters: {
 					datasets: ["cloudflare-workers"],
 					filters: [
@@ -110,7 +112,6 @@ async function fetchCollisionEvents(hours: number): Promise<CollisionEvent[]> {
 							type: "string",
 						},
 					],
-					limit: 2000,
 				},
 			}),
 		},
@@ -129,18 +130,24 @@ async function fetchCollisionEvents(hours: number): Promise<CollisionEvent[]> {
 			`Observability query failed: ${response.status} ${JSON.stringify(body.errors)}`,
 		);
 	}
-	return (body.result?.events?.events ?? []).map((event) => ({
-		...(event.source ?? {}),
-		timestamp: event.timestamp,
-	}));
+	const rows = body.result?.events?.events ?? [];
+	return {
+		events: rows.map((event) => ({
+			...(event.source ?? {}),
+			timestamp: event.timestamp,
+		})),
+		// Cloudflare's event count can equal the page size even if more rows exist.
+		truncated: rows.length >= EVENT_LIMIT,
+	};
 }
 
 if (import.meta.main) {
 	const args = process.argv.slice(2);
 	const hours = parseReportHours(args);
-	const collisions = groupToolCollisions(await fetchCollisionEvents(hours));
+	const { events, truncated } = await fetchCollisionEvents(hours);
+	const collisions = groupToolCollisions(events);
 	if (args.includes("--json")) {
-		console.log(JSON.stringify({ hours, collisions }, null, 2));
+		console.log(JSON.stringify({ hours, collisions, truncated }, null, 2));
 	} else if (collisions.length === 0) {
 		console.log(`No tool-name collisions in the last ${hours}h.`);
 	} else {
@@ -152,6 +159,11 @@ if (import.meta.main) {
 				`- ${c.ownerKey}: ${c.owners.join(" + ")} (${c.events} events, last ${c.lastSeen ?? "?"})`,
 			);
 		}
+	}
+	if (truncated && !args.includes("--json")) {
+		console.error(
+			`Event limit reached (${EVENT_LIMIT}). The report may be incomplete. Use a smaller --hours window.`,
+		);
 	}
 	process.exit(collisions.length > 0 ? 1 : 0);
 }
