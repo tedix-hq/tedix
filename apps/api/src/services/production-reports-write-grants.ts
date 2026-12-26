@@ -23,21 +23,11 @@ const WriteGrantsSchema = z.record(
 			})
 			.optional(),
 		stores: z
-			.union([
-				z.strictObject({
-					intents: z.int().nonnegative(),
-					subscriptions: z.int().nonnegative(),
-				}),
-				z.strictObject({
-					maxIntents: z.int().positive(),
-					subscriptions: z.int().nonnegative(),
-				}),
-				z.strictObject({
-					maxIntents: z.int().positive(),
-					maxSubscriptions: z.int().nonnegative(),
-					fixedList: z.literal(true).optional(),
-				}),
-			])
+			.strictObject({
+				liveSweep: z.literal(true),
+				maxIntents: z.int().positive().max(10000),
+				maxSubscriptions: z.int().nonnegative().max(100),
+			})
 			.optional(),
 		migration: z
 			.strictObject({

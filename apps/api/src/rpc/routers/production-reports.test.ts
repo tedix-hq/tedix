@@ -580,67 +580,30 @@ describe("production reports", () => {
 			deadline: Date.now() + 10000,
 			now: new Date(),
 		};
-		await expect(
-			runStoreInspection(input, { intents: 2, subscriptions: 1 }),
-		).rejects.toThrow("inventory changed");
-		await expect(
-			runStoreInspection(input, { maxIntents: 2, subscriptions: 2 }),
-		).rejects.toThrow("inventory changed");
-		await expect(
-			runStoreInspection(input, { maxIntents: 2, maxSubscriptions: 0 }),
-		).rejects.toThrow("inventory changed");
-		let hashes: string | null = null;
+		const progress = new Map<string, string>();
 		Object.assign(input.context.env, {
 			IDENTITY_ROUTING_KV: {
-				get: async () => hashes && JSON.parse(hashes),
-				put: async (_key: string, value: string) => {
-					hashes = value;
-				},
+				get: async (key: string) => progress.get(key),
+				put: async (key: string, value: string) => progress.set(key, value),
 			},
 		});
-		const fixed = { maxIntents: 1, maxSubscriptions: 1 };
-		const locked = await runStoreInspection(input, fixed, "approval");
-		const next = { ...input, cursor: locked.nextCursor! };
-		intentCount = 2;
+		const limits = { maxIntents: 13, maxSubscriptions: 1 };
 		await expect(
-			runStoreInspection(next, fixed, "approval"),
-		).resolves.toMatchObject({ rows: [{ inspected: 2, laterIntents: 1 }] });
-		expect(inspect.mock.calls).toEqual([["saved0"]]);
-		inspect.mockClear();
-		open.mockClear();
-		savedId = "replacement";
-		await expect(runStoreInspection(next, fixed, "approval")).rejects.toThrow(
-			"Original store missing",
-		);
-		savedId = "saved";
-		intentCount = 1;
-		const bounded = { maxIntents: 2, maxSubscriptions: 2 };
-		const snapshot = await runStoreInspection(input, bounded);
-		expect(snapshot.rows).toEqual([
-			{ intents: 1, subscriptions: 1, inspected: 0 },
-		]);
-		const resume = { ...input, cursor: snapshot.nextCursor! };
-		savedId = "replacement";
-		await expect(runStoreInspection(resume, bounded)).rejects.toThrow(
-			"inventory or cursor changed",
-		);
-		savedId = "saved";
+			runStoreInspection(input, { ...limits, maxSubscriptions: 0 }, "approval"),
+		).rejects.toThrow("inventory changed");
+		const first = await runStoreInspection(input, limits, "approval");
 		expect(open).not.toHaveBeenCalled();
 		expect(inspect).not.toHaveBeenCalled();
-		await expect(runStoreInspection(resume, bounded)).resolves.toMatchObject({
-			complete: true,
-			rows: [{ inspected: 2 }],
-		});
+		savedId = "replacement";
 		await expect(
-			runStoreInspection(input, { intents: 1, subscriptions: 1 }),
-		).resolves.toMatchObject({
-			complete: true,
-			rows: [{ current: 1, upgraded: 1, inspected: 2 }],
-		});
-		// Slow owner calls must yield a receipt and resume without repeating an upgrade.
+			runStoreInspection(
+				{ ...input, cursor: first.nextCursor! },
+				limits,
+				"approval",
+			),
+		).rejects.toThrow("Previously seen store missing");
+		savedId = "saved";
 		intentCount = 12;
-		const limits = { maxIntents: 12, subscriptions: 1 };
-		const first = await runStoreInspection(input, limits);
 		const started = Date.now();
 		const clock = vi.spyOn(Date, "now").mockReturnValue(started);
 		inspect.mockClear().mockImplementation(async () => {
@@ -651,14 +614,31 @@ describe("production reports", () => {
 		const page = await runStoreInspection(
 			{ ...input, deadline: started + budget, cursor: first.nextCursor! },
 			limits,
+			"approval",
 		);
 		expect(page.complete).toBe(false);
 		clock.mockRestore();
 		const last = await runStoreInspection(
 			{ ...input, deadline: Date.now() + budget, cursor: page.nextCursor! },
 			limits,
+			"approval",
 		);
-		expect(last.complete).toBe(true);
+		expect(last.complete).toBe(false);
+		intentCount = 13;
+		const added = await runStoreInspection(
+			{ ...input, cursor: last.nextCursor! },
+			limits,
+			"approval",
+		);
+		expect(added.rows).toMatchObject([{ inspected: 1, through: 14 }]);
+		expect(added.complete).toBe(false);
+		const verified = await runStoreInspection(
+			{ ...input, cursor: added.nextCursor! },
+			limits,
+			"approval",
+		);
+		expect(verified.complete).toBe(true);
+		expect(open).toHaveBeenCalledTimes(1);
 		expect(inspect).toHaveBeenCalledTimes(intentCount);
 		expect(new Set(inspect.mock.calls.map(([id]) => id)).size).toBe(
 			intentCount,

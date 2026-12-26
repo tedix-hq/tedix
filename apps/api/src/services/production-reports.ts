@@ -113,13 +113,7 @@ const RUNNERS: Record<
 			input.context.env,
 		);
 		if (!grant?.stores) throw new Error("Missing approved inventory");
-		return runStoreInspection(
-			input,
-			grant.stores,
-			"fixedList" in grant.stores && grant.stores.fixedList
-				? grant.approvalRequestId
-				: undefined,
-		);
+		return runStoreInspection(input, grant.stores, grant.approvalRequestId);
 	},
 	tedi_session_store_census: runTediSessionStoreCensus,
 	migrate_nonlive_session_stores: (input) => {

@@ -262,11 +262,8 @@ async function listStoredObjectIds(
 
 export async function runStoreInspection(
 	input: ProductionReportRunInput,
-	approved:
-		| { intents: number; subscriptions: number }
-		| { maxIntents: number; subscriptions: number }
-		| { maxIntents: number; maxSubscriptions: number },
-	fixedListApproval?: string,
+	approved: { maxIntents: number; maxSubscriptions: number },
+	approvalId: string,
 ): Promise<ProductionReportRun> {
 	const env = input.context.env;
 	const credentials = cloudflareReportCredentials(env);
@@ -283,91 +280,56 @@ export async function runStoreInspection(
 				await findNamespaceId(credentials, name),
 			)
 		).sort();
-	let [intents, subscriptions] = await Promise.all([
+	const [intents, subscriptions] = await Promise.all([
 		inventory("SessionIntentOwner"),
 		inventory("McpSubscriptionDurableObject"),
 	]);
-	const kv = env.IDENTITY_ROUTING_KV;
-	const key = "store-inspection:" + fixedListApproval;
-	const fingerprint = (kind: string, id: string) =>
-		createHash("sha256")
-			.update(key + ":" + kind + ":" + id)
-			.digest("hex");
-	const originalCounts = [intents.length, subscriptions.length] as const;
-	if (fixedListApproval) {
-		if (!kv || !("maxSubscriptions" in approved))
-			throw new Error("Snapshot unavailable");
-		if (input.cursor) {
-			const hashes = await kv.get<string[]>(key, "json");
-			if (!Array.isArray(hashes)) throw new Error("Snapshot unavailable");
-			const saved = new Set(hashes);
-			intents = intents.filter((id) => saved.has(fingerprint("intent", id)));
-			subscriptions = subscriptions.filter((id) =>
-				saved.has(fingerprint("subscription", id)),
-			);
-			if (intents.length + subscriptions.length !== hashes.length)
-				throw new Error("Original store missing");
-		}
-	}
 	if (
-		("maxIntents" in approved
-			? intents.length > approved.maxIntents
-			: intents.length !== approved.intents) ||
-		("maxSubscriptions" in approved
-			? subscriptions.length > approved.maxSubscriptions
-			: subscriptions.length !== approved.subscriptions) ||
-		new Set(intents).size !== intents.length ||
-		new Set(subscriptions).size !== subscriptions.length
+		intents.length > approved.maxIntents ||
+		subscriptions.length > approved.maxSubscriptions
 	)
 		throw new Error("Approved inventory changed");
-	const version = createHash("sha256")
-		.update(JSON.stringify([intents, subscriptions]))
-		.digest("hex");
-	const targets = [...subscriptions, ...intents];
-	// Bind a bounded grant to the exact sorted inventory before opening any owner.
-	if ("maxIntents" in approved && !input.cursor) {
-		if (fixedListApproval && kv) {
-			if ((await kv.get(key)) !== null)
-				throw new Error("Snapshot already exists");
-			await kv.put(
-				key,
-				JSON.stringify([
-					...intents.map((id) => fingerprint("intent", id)),
-					...subscriptions.map((id) => fingerprint("subscription", id)),
-				]),
-				{ expirationTtl: 3600 },
-			);
-		}
-		return {
-			rows: [
-				{
-					intents: intents.length,
-					subscriptions: subscriptions.length,
-					inspected: 0,
-				},
-			],
-			complete: targets.length === 0,
-			nextCursor: targets.length ? version + ":0" : null,
-			store: null,
+	const kv = env.IDENTITY_ROUTING_KV;
+	if (!kv) throw new Error("Migration progress unavailable");
+	const key = "store-sweep:" + approvalId + ":";
+	const digest = (value: string) =>
+		createHash("sha256")
+			.update(key + value)
+			.digest("hex");
+	const targets = [
+		...subscriptions.map((id) => ({ id, wallet: true })),
+		...intents.map((id) => ({ id, wallet: false })),
+	];
+	const live = new Map(
+		targets.map((target) => [digest(JSON.stringify(target)), target]),
+	);
+	if (live.size !== targets.length) throw new Error("Duplicate store");
+	// Keep verified hashes first. Rebuild the remaining queue from live inventory
+	// every page so an insertion anywhere in sort order cannot be skipped.
+	let done: string[] = [];
+	if (input.cursor) {
+		const raw = await kv.get(key + input.cursor);
+		if (!raw || digest(raw) !== input.cursor)
+			throw new Error("Invalid migration progress");
+		const { seen, through } = JSON.parse(raw) as {
+			seen: string[];
+			through: number;
 		};
+		if (seen.some((hash) => !live.has(hash)))
+			throw new Error("Previously seen store missing");
+		done = seen.slice(0, through);
+		for (const hash of done) live.delete(hash);
 	}
-	const start = input.cursor ? Number(input.cursor.split(":")[1]) : 0;
-	if (
-		input.cursor &&
-		(!Number.isSafeInteger(start) ||
-			start < ("maxIntents" in approved ? 0 : 1) ||
-			start >= targets.length ||
-			input.cursor !== version + ":" + start)
-	)
-		throw new Error("Store inventory or cursor changed");
-	let at = start;
+	const pending = [...live.values()];
+	const start = done.length;
+	let at = 0;
 	const counts = { current: 0, absent: 0, upgraded: 0 };
-	const end = Math.min(start + 400, targets.length);
+	const end = input.cursor ? Math.min(400, pending.length) : 0;
 	while (at < end && Date.now() + 4000 < input.deadline) {
-		const batch = targets.slice(at, Math.min(end, at + 10));
+		const batch = pending.slice(at, Math.min(end, at + 10));
 		const results = await Promise.allSettled(
-			batch.map(async (id, i) => {
-				if (at + i >= subscriptions.length) return broker.inspect(id);
+			batch.map(async ({ id, wallet }) => {
+				if (!wallet) return broker.inspect(id);
 				const stub = durableObjectNamespace(wallets, env).get(
 					durableObjectIdFromString(wallets, env, id),
 				);
@@ -393,21 +355,29 @@ export async function runStoreInspection(
 		}
 		at += batch.length;
 	}
-	if (at === start && at < targets.length)
-		throw new Error("No time left for a store check");
+	if (end && !at) throw new Error("No time left for a store check");
+	// A page which opened stores cannot certify coverage. List again first.
+	const complete = pending.length === 0;
+	const through = start + at;
+	let nextCursor: string | null = null;
+	if (!complete) {
+		const raw = JSON.stringify({ seen: [...done, ...live.keys()], through });
+		nextCursor = digest(raw);
+		await kv.put(key + nextCursor, raw, { expirationTtl: 3600 });
+	}
 	return {
 		rows: [
 			{
 				...counts,
-				inspected: at - start,
-				through: at,
+				intents: intents.length,
+				subscriptions: subscriptions.length,
+				inspected: at,
+				through,
 				total: targets.length,
-				laterIntents: originalCounts[0] - intents.length,
-				laterSubscriptions: originalCounts[1] - subscriptions.length,
 			},
 		],
-		complete: at === targets.length,
-		nextCursor: at < targets.length ? version + ":" + at : null,
+		complete,
+		nextCursor,
 		store: null,
 	};
 }
