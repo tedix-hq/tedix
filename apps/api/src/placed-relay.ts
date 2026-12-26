@@ -14,6 +14,7 @@ import {
 	durableObjectIdFromName,
 	durableObjectNamespace,
 } from "@tedix/worker-kit/durable-objects";
+import type { ReadPart } from "./services/billing-answer-files";
 
 export type RelayKind = "scheduled" | "queue";
 
@@ -97,6 +98,27 @@ export function identityRoutingDirectoryWriter(
 		);
 	};
 }
+
+/**
+ * Counts saved billing answers in files, one part of a page per object: calls
+ * from one job share its six connections, separate objects have their own.
+ */
+export const placedFileReader =
+	(env: CloudflareEnv): ReadPart =>
+	async (bucket, keys, at) => {
+		const { exports } = await import("cloudflare:workers");
+		const namespace = exports.PlacedJobRunner;
+		return durableObjectNamespace(namespace, env)
+			.get(
+				durableObjectIdFromName(
+					namespace,
+					env,
+					`billing-files:${bucket}:${at}`,
+				),
+				{ locationHint: PLACED_JOB_LOCATION },
+			)
+			.countBillingFiles(bucket, keys);
+	};
 
 /** The job a runner request asks for, from its path. */
 export function jobKind(request: Request): RelayKind | undefined {

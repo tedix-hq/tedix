@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { isolateColo } from "@tedix/worker-kit/colo";
 import { jobKind, serveRelay } from "./placed-relay";
+import type { FileBucket } from "./services/billing-answer-files";
 import { loadApp, tracked } from "./worker-dispatch";
 
 /** Cron work, inside the D1 query ledger; runs where placed-relay.ts sends it. */
@@ -94,6 +95,12 @@ export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
 		return withDeletionLedger(this.env, (ledger) =>
 			register(ledger, owners, key, minimumExpiry, leaseExpiry),
 		);
+	}
+
+	/** One part of a page, for the count of saved billing answers in files. */
+	async countBillingFiles(bucket: FileBucket, keys: string[]) {
+		const { readFilePart } = await import("./services/billing-answer-files");
+		return readFilePart(this.env[bucket] as unknown as R2Bucket, keys);
 	}
 
 	override async fetch(request: Request): Promise<Response> {

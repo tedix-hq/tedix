@@ -304,7 +304,12 @@ export async function countBillingReadsPage(
 	if (track.startsWith(STORES_TRACK))
 		return countStoredBillingReads(input, track.slice(STORES_TRACK.length));
 	if (track.startsWith(FILES_TRACK))
-		return countFiles(input, track.slice(FILES_TRACK.length), filesSince);
+		return countFiles(
+			input,
+			track.slice(FILES_TRACK.length),
+			undefined,
+			filesSince,
+		);
 	if (track === "sites") return countSites(input);
 	if (track === "graph") return countGraph(input);
 	if (track === "archive") return readArchives(input);
