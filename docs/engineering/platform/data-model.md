@@ -124,8 +124,8 @@ Postgres is the source; Neo4j is rebuildable.
   retry; a poisoned event is skipped with a degraded reason, never reported as
   projected. Cron and manual triggers are hints; outbox and cursor define order.
 - `graph_projection_readiness` admits graph reads only after a full repair, an
-  empty backlog, and Postgres/Neo4j count parity (GDS reads also need a matching
-  watermark).
+  empty backlog, and Postgres/Neo4j count parity. GDS reads may be behind waiting
+  updates, but need a GDS refresh at most 24 hours old.
 
 ## D1 Traps
 

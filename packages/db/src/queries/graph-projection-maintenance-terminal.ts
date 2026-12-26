@@ -7,7 +7,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
-	GRAPH_PROJECTION_OUTBOX_PENDING_REASON,
+	GRAPH_PROJECTION_UPDATES_WAITING_PATTERN,
 	type GraphProjectionMaintenanceEnvironment,
 } from "../schema/graph-projection";
 
@@ -67,10 +67,7 @@ export async function writeGraphProjectionMaintenanceGdsSuccess(
 						eq(graphProjectionReadiness.state, "ready"),
 						and(
 							eq(graphProjectionReadiness.state, "catching_up"),
-							eq(
-								graphProjectionReadiness.reason,
-								GRAPH_PROJECTION_OUTBOX_PENDING_REASON,
-							),
+							sql`${graphProjectionReadiness.reason} ~ ${GRAPH_PROJECTION_UPDATES_WAITING_PATTERN}`,
 						),
 					),
 					eq(graphProjectionReadiness.persistedWatermark, input.watermark),

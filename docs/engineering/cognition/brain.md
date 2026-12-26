@@ -132,8 +132,10 @@ provenance); D1 owns writes, ordering, lifecycle, and read admission.
   collector. Missing `(orgId, id)` uniqueness constraints fail certification.
 - `graph_projection_readiness` admits base reads only after full repair, an
   empty backlog, sampled parity, and exact per-kind count parity with D1.
-  GDS-derived reads additionally need a matching `gdsWatermark`/`gdsEpoch`;
-  stale GDS closes derived reads without blocking traversal.
+  GDS-derived reads stay open while graph updates arrive: they need the same
+  epoch, a certification at most 6 hours old, and a GDS refresh at most 24
+  hours old (`GRAPH_GDS_RESULTS_MAX_AGE_MS`). Older GDS results close derived
+  reads without blocking traversal.
 - Callers must distinguish an empty neighbourhood from graph unavailable,
   projection lagging, stale GDS, and facts excluded by read gates.
 

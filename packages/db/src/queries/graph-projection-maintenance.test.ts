@@ -3,15 +3,20 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	cancelGraphProjectionMaintenance,
 	commitGraphProjectionMaintenanceGdsSuccess,
+	getGraphGdsRefreshedAt,
 	getGraphProjectionMaintenanceRun,
 	getLatestGraphGdsRefreshRun,
 	GraphProjectionMaintenanceIdempotencyError,
+	keepFirstGraphProjectionMaintenanceError,
 	listActiveGraphProjectionMaintenanceRuns,
 	markGraphProjectionMaintenanceRunning,
 	requestGraphProjectionMaintenanceCancel,
 	reserveGraphProjectionMaintenanceRun,
 } from "./graph-projection-maintenance";
-import { getGraphProjectionReadState } from "./graph-projection/readiness";
+import {
+	clearGraphProjectionGdsStamp,
+	getGraphProjectionReadState,
+} from "./graph-projection/readiness";
 
 const reservation = {
 	id: "graph-gds-run-1",
@@ -162,6 +167,10 @@ describe("graph projection maintenance lifecycle", () => {
 			"UPDATE graph_projection_readiness SET state = 'catching_up', reason = 'baseline_repair:next'",
 		],
 		[
+			"parity",
+			"UPDATE graph_projection_readiness SET state = 'catching_up', reason = 'outbox_backlog:1@42/43,fact_parity_failed'",
+		],
+		[
 			"lease owner",
 			"UPDATE graph_projection_consumers SET lease_token = 'other'",
 		],
@@ -184,6 +193,21 @@ describe("graph projection maintenance lifecycle", () => {
 		).resolves.toMatchObject(unstamped);
 	});
 
+	it("keeps the first error of a running run until it succeeds", async () => {
+		const { db } = await runningFixture();
+		for (const error of ["GDS unavailable", "projection busy"]) {
+			await keepFirstGraphProjectionMaintenanceError(db, ...runKey, error);
+		}
+		await expect(
+			getGraphProjectionMaintenanceRun(db, ...runKey),
+		).resolves.toMatchObject({ status: "running", error: "GDS unavailable" });
+
+		await commitGraphProjectionMaintenanceGdsSuccess(db, success);
+		await expect(
+			getGraphProjectionMaintenanceRun(db, ...runKey),
+		).resolves.toMatchObject({ status: "completed", error: null });
+	});
+
 	it("publishes the stable GDS stamp and completed receipt together", async () => {
 		const { db, engine } = await runningFixture();
 		// A newer event that no drain has taken yet does not block the stamp.
@@ -192,10 +216,15 @@ describe("graph projection maintenance lifecycle", () => {
 			[43, organizationId],
 		);
 
+		await clearGraphProjectionGdsStamp(db, organizationId);
+		await expect(getGraphGdsRefreshedAt(db, ...scope)).resolves.toBeNull();
+
 		await commitGraphProjectionMaintenanceGdsSuccess(db, success);
-		await expect(
-			getGraphProjectionMaintenanceRun(db, ...runKey),
-		).resolves.toMatchObject({ status: "completed", result: receipt });
+		const completed = await getGraphProjectionMaintenanceRun(db, ...runKey);
+		expect(completed).toMatchObject({ status: "completed", result: receipt });
+		await expect(getGraphGdsRefreshedAt(db, ...scope)).resolves.toBe(
+			completed!.completedAt,
+		);
 		// The finished run stays readable for health.
 		await expect(
 			getLatestGraphGdsRefreshRun(db, ...scope),

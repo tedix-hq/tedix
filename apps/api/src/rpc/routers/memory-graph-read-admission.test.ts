@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 	getBacklog: vi.fn(),
 	getClient: vi.fn(),
 	getFactsByIds: vi.fn(),
+	getGdsRefreshedAt: vi.fn(),
 	getReadiness: vi.fn(),
 	runCypherWithParams: vi.fn(),
 }));
@@ -26,6 +27,15 @@ vi.mock(
 			typeof import("@tedix/db/queries/graph-projection/readiness")
 		>()),
 		getGraphProjectionReadState: mocks.getReadiness,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/graph-projection-maintenance",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/graph-projection-maintenance")
+		>()),
+		getGraphGdsRefreshedAt: mocks.getGdsRefreshedAt,
 	}),
 );
 
@@ -78,6 +88,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.getClient.mockReturnValue(graphClient);
 	mocks.getReadiness.mockResolvedValue(readiness());
+	mocks.getGdsRefreshedAt.mockResolvedValue(new Date().toISOString());
 	mocks.getBacklog.mockResolvedValue({
 		cursor: 12,
 		highWaterSequence: 12,
@@ -86,15 +97,39 @@ beforeEach(() => {
 	});
 });
 
-it("blocks GDS reads until the snapshot matches the certified projection", async () => {
-	for (const mismatch of [
-		{ gdsWatermark: 11 },
-		{ gdsEpoch: "generation-old" },
-	]) {
-		mocks.getReadiness.mockResolvedValueOnce(readiness(mismatch));
-		const stale = await getGraphReadState(context, { requiresGds: true });
-		expect(stale.meta.degraded).toBe(true);
-	}
+it("keeps GDS reads open behind graph updates until the results are too old", async () => {
+	mocks.getReadiness.mockResolvedValue(
+		readiness({
+			state: "catching_up",
+			reason: "outbox_backlog_pending",
+			gdsWatermark: 11,
+		}),
+	);
+	const recent = await getGraphReadState(context, { requiresGds: true });
+	expect(recent.meta).toMatchObject({
+		degraded: false,
+		source: "neo4j",
+		projectionState: "catching_up",
+	});
+	const base = await getGraphReadState(context);
+	expect(base.meta.degraded).toBe(true);
+
+	mocks.getGdsRefreshedAt.mockResolvedValue(
+		new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+	);
+	const old = await getGraphReadState(context, { requiresGds: true });
+	expect(old.meta).toMatchObject({
+		degraded: true,
+		projectionReason: "gds_results_too_old",
+	});
+});
+
+it("blocks GDS reads whose results belong to another generation", async () => {
+	mocks.getReadiness.mockResolvedValueOnce(
+		readiness({ gdsEpoch: "generation-old" }),
+	);
+	const stale = await getGraphReadState(context, { requiresGds: true });
+	expect(stale.meta.degraded).toBe(true);
 	expect(mocks.getReadiness).toHaveBeenCalledWith(db, "org-1");
 	expect(mocks.getBacklog).toHaveBeenCalledWith(db, "org-1");
 

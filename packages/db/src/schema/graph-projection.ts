@@ -154,11 +154,12 @@ export type GraphProjectionConsumer =
 	typeof graphProjectionConsumers.$inferSelect;
 
 /**
- * The readiness reason the outbox insert trigger writes, with `catching_up`,
- * for every new graph update. It says updates are waiting, not that what is
- * already in Neo4j changed.
+ * Matches the `catching_up` reasons that only say graph updates are waiting or
+ * being applied, such as `outbox_backlog_pending` from the outbox insert
+ * trigger. Certification joins several failures with commas, so a reason that
+ * also names a parity failure does not match. Used in TypeScript and Postgres.
  */
-export const GRAPH_PROJECTION_OUTBOX_PENDING_REASON = "outbox_backlog_pending";
+export const GRAPH_PROJECTION_UPDATES_WAITING_PATTERN = "^outbox_[^,]*$";
 
 /**
  * Product graph reads are enabled only when this D1-owned certification row is

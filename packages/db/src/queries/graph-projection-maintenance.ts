@@ -1,5 +1,5 @@
 import { graphProjectionMaintenanceRuns } from "../schema-pg/core";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type {
 	GraphProjectionMaintenanceEnvironment,
@@ -132,6 +132,36 @@ export async function getLatestGraphGdsRefreshRun(
 	return run ?? null;
 }
 
+/**
+ * When the GDS results now in Neo4j were computed. A refresh clears the
+ * readiness stamp before it changes them and restores it in the transaction
+ * that completes its run, so while the stamp is set the newest completed run is
+ * the one that wrote them.
+ */
+export async function getGraphGdsRefreshedAt(
+	db: DbClient,
+	runtimeEnvironment: GraphProjectionMaintenanceEnvironment,
+	organizationId: string,
+): Promise<string | null> {
+	const [run] = await db
+		.select({ completedAt: graphProjectionMaintenanceRuns.completedAt })
+		.from(graphProjectionMaintenanceRuns)
+		.where(
+			and(
+				eq(
+					graphProjectionMaintenanceRuns.runtimeEnvironment,
+					runtimeEnvironment,
+				),
+				eq(graphProjectionMaintenanceRuns.organizationId, organizationId),
+				eq(graphProjectionMaintenanceRuns.status, "completed"),
+				eq(graphProjectionMaintenanceRuns.operation, "gds_refresh"),
+			),
+		)
+		.orderBy(desc(graphProjectionMaintenanceRuns.updatedAt))
+		.limit(1);
+	return run?.completedAt ?? null;
+}
+
 /** Queued, running and cancel-requested runs for one organization, newest first. */
 export async function listActiveGraphProjectionMaintenanceRuns(
 	db: DbClient,
@@ -195,6 +225,34 @@ export async function markGraphProjectionMaintenanceRunning(
 		organizationId,
 		id,
 	);
+}
+
+/**
+ * Keep the first error of a running operation, so a retry that fails for
+ * another reason does not hide it. Success clears it.
+ */
+export async function keepFirstGraphProjectionMaintenanceError(
+	db: DbClient,
+	runtimeEnvironment: GraphProjectionMaintenanceEnvironment,
+	organizationId: string,
+	id: string,
+	error: string,
+): Promise<void> {
+	await db
+		.update(graphProjectionMaintenanceRuns)
+		.set({ error, updatedAt: new Date().toISOString() })
+		.where(
+			and(
+				eq(graphProjectionMaintenanceRuns.id, id),
+				eq(
+					graphProjectionMaintenanceRuns.runtimeEnvironment,
+					runtimeEnvironment,
+				),
+				eq(graphProjectionMaintenanceRuns.organizationId, organizationId),
+				eq(graphProjectionMaintenanceRuns.status, "running"),
+				isNull(graphProjectionMaintenanceRuns.error),
+			),
+		);
 }
 
 export async function requestGraphProjectionMaintenanceCancel(

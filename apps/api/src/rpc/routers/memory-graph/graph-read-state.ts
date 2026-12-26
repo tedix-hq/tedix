@@ -4,6 +4,7 @@ import type { GraphClient } from "../../../integrations/graph-db/neo4j";
 import type { OptimizationSignalStatus } from "@tedix/db/queries/memory-graph/optimization-signals";
 import { getFactsByIds } from "@tedix/db/queries/memory-graph/facts";
 import { getGraphClient } from "../../../integrations/graph-db/client";
+import { getGraphGdsRefreshedAt } from "@tedix/db/queries/graph-projection-maintenance";
 import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection/backlog";
 import { getGraphProjectionReadState } from "@tedix/db/queries/graph-projection/readiness";
 import { requireOrgId } from "../../org-scope";
@@ -47,10 +48,13 @@ export async function getGraphReadState(
 		return { graphClient, meta };
 	}
 	const configured = graphClient !== null;
-	const [healthy, readiness, backlog] = await Promise.all([
+	const [healthy, readiness, backlog, gdsRefreshedAt] = await Promise.all([
 		graphClient ? graphClient.isHealthy().catch(() => false) : false,
 		getGraphProjectionReadState(context.db, orgId),
 		getGraphProjectionBacklogStats(context.db, orgId),
+		options?.requiresGds
+			? getGraphGdsRefreshedAt(context.db, context.env.ENVIRONMENT, orgId)
+			: null,
 	]);
 	const admission = graphProjectionReadAdmission({
 		inspection: {
@@ -60,6 +64,7 @@ export async function getGraphReadState(
 			checkedAt,
 		},
 		requiresGds: options?.requiresGds,
+		gdsRefreshedAt,
 	});
 	const projectionState =
 		readiness?.state === "ready" && !admission.allowed

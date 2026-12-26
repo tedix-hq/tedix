@@ -6,8 +6,8 @@
  * read: the tenant projection lease serializes the shared GDS projection
  * against drain, repair, and another refresh; the freshness stamp is cleared
  * before mutation and restored only if the projected cursor, epoch and lease
- * stay unchanged. Outbox events still waiting are not in Neo4j and do not
- * block it.
+ * stay unchanged. Outbox events still waiting are not in Neo4j, so they block
+ * neither the start nor the stamp.
  */
 
 /// <reference path="../../worker-configuration.d.ts" />
@@ -20,13 +20,15 @@ import {
 	renewGraphProjectionLease,
 } from "@tedix/db/queries/graph-projection/lease-cursor";
 import {
+	clearGraphProjectionGdsStamp,
 	getGraphProjectionReadState,
-	setGraphProjectionReadiness,
 } from "@tedix/db/queries/graph-projection/readiness";
 import { commitGraphProjectionMaintenanceGdsSuccess } from "@tedix/db/queries/graph-projection-maintenance";
-import { GRAPH_PROJECTION_OUTBOX_PENDING_REASON } from "@tedix/db/schema/graph-projection";
 import { getGraphClient } from "../integrations/graph-db/client";
-import { graphProjectionReadAdmission } from "./graph-projection-read-admission";
+import {
+	graphProjectionReadAdmission,
+	graphProjectionReadyOrUpdating,
+} from "./graph-projection-read-admission";
 
 export class GraphProjectionAlgorithmRefreshError extends Error {
 	constructor(
@@ -84,6 +86,7 @@ export async function refreshGraphProjectionAlgorithms(input: {
 				backlog,
 				checkedAt,
 			},
+			allowWaitingUpdates: true,
 		});
 		if (!client || !admission.allowed || !readiness) {
 			throw new GraphProjectionAlgorithmRefreshError(
@@ -101,13 +104,7 @@ export async function refreshGraphProjectionAlgorithms(input: {
 			);
 		}
 		await input.assertCanContinue?.();
-		await setGraphProjectionReadiness(input.db, {
-			organizationId: input.organizationId,
-			state: "ready",
-			reason: null,
-			gdsWatermark: 0,
-			gdsEpoch: null,
-		});
+		await clearGraphProjectionGdsStamp(input.db, input.organizationId);
 		await client.refreshStructuralEmbeddings(input.organizationId, {
 			epoch,
 			sourceWatermark: watermark,
@@ -150,13 +147,9 @@ export async function refreshGraphProjectionAlgorithms(input: {
 			getGraphProjectionReadState(input.db, input.organizationId),
 			getGraphProjectionBacklogStats(input.db, input.organizationId),
 		]);
-		// The outbox trigger marks the row for every waiting update.
-		const readinessHeld =
-			afterReadiness?.state === "ready" ||
-			(afterReadiness?.state === "catching_up" &&
-				afterReadiness.reason === GRAPH_PROJECTION_OUTBOX_PENDING_REASON);
 		if (
-			!readinessHeld ||
+			!afterReadiness ||
+			!graphProjectionReadyOrUpdating(afterReadiness) ||
 			afterReadiness.persistedWatermark !== watermark ||
 			afterReadiness.projectionEpoch !== epoch ||
 			afterBacklog.cursor !== watermark ||

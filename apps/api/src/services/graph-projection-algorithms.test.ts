@@ -6,6 +6,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	acquireLease: vi.fn(),
+	clearStamp: vi.fn(),
 	commitMaintenance: vi.fn(),
 	getBacklog: vi.fn(),
 	getClient: vi.fn(),
@@ -13,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 	refresh: vi.fn(),
 	releaseLease: vi.fn(),
 	renewLease: vi.fn(),
-	setReadiness: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/graph-projection/lease-cursor", () => ({
@@ -25,8 +25,8 @@ vi.mock("@tedix/db/queries/graph-projection/backlog", () => ({
 	getGraphProjectionBacklogStats: mocks.getBacklog,
 }));
 vi.mock("@tedix/db/queries/graph-projection/readiness", () => ({
+	clearGraphProjectionGdsStamp: mocks.clearStamp,
 	getGraphProjectionReadState: mocks.getReadiness,
-	setGraphProjectionReadiness: mocks.setReadiness,
 }));
 
 vi.mock("@tedix/db/queries/graph-projection-maintenance", () => ({
@@ -77,7 +77,7 @@ beforeEach(() => {
 	mocks.getReadiness.mockResolvedValue(readiness());
 	mocks.releaseLease.mockResolvedValue(undefined);
 	mocks.renewLease.mockResolvedValue(true);
-	mocks.setReadiness.mockResolvedValue(undefined);
+	mocks.clearStamp.mockResolvedValue(undefined);
 	mocks.refresh.mockImplementation(
 		async (
 			_organizationId: string,
@@ -112,13 +112,13 @@ describe("controlled graph algorithm refresh", () => {
 		expect(mocks.releaseLease).not.toHaveBeenCalled();
 	});
 
-	it("records success for its watermark while newer outbox events wait", async () => {
-		mocks.getBacklog.mockResolvedValueOnce(backlog).mockResolvedValue({
+	it("starts and records success for its watermark while newer outbox events wait", async () => {
+		mocks.getBacklog.mockResolvedValue({
 			...backlog,
 			highWaterSequence: 2_582,
 			pendingCount: 2_570,
 		});
-		mocks.getReadiness.mockResolvedValueOnce(readiness()).mockResolvedValue({
+		mocks.getReadiness.mockResolvedValue({
 			...readiness(),
 			state: "catching_up",
 			reason: "outbox_backlog_pending",
@@ -199,14 +199,8 @@ describe("controlled graph algorithm refresh", () => {
 			}),
 		).rejects.toThrow("GDS unavailable");
 
-		expect(mocks.setReadiness).toHaveBeenCalledTimes(1);
-		expect(mocks.setReadiness).toHaveBeenCalledWith(
-			db,
-			expect.objectContaining({
-				gdsWatermark: 0,
-				gdsEpoch: null,
-			}),
-		);
+		expect(mocks.clearStamp).toHaveBeenCalledExactlyOnceWith(db, "org-1");
+		expect(mocks.commitMaintenance).not.toHaveBeenCalled();
 		const leaseToken = mocks.acquireLease.mock.calls[0]![2];
 		expect(mocks.releaseLease).toHaveBeenCalledWith(db, "org-1", leaseToken);
 	});

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 	createDb: vi.fn(),
 	fail: vi.fn(),
 	get: vi.fn(),
+	keepFirstError: vi.fn(),
 	markRunning: vi.fn(),
 	refresh: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("@tedix/db/queries/graph-projection-maintenance", () => ({
 	cancelGraphProjectionMaintenance: mocks.cancel,
 	failGraphProjectionMaintenance: mocks.fail,
 	getGraphProjectionMaintenanceRun: mocks.get,
+	keepFirstGraphProjectionMaintenanceError: mocks.keepFirstError,
 	markGraphProjectionMaintenanceRunning: mocks.markRunning,
 }));
 vi.mock("../services/graph-projection-algorithms", () => ({
@@ -37,6 +39,8 @@ vi.mock("../services/graph-projection-algorithms", () => ({
 	refreshGraphProjectionAlgorithms: mocks.refresh,
 }));
 
+import { NonRetryableError } from "cloudflare:workflows";
+import { GraphProjectionAlgorithmRefreshError } from "../services/graph-projection-algorithms";
 import { GraphGdsRefreshWorkflow } from "./graph-gds-refresh-workflow";
 
 const db = {};
@@ -84,6 +88,7 @@ beforeEach(() => {
 	mocks.markRunning.mockResolvedValue({ status: "running" });
 	mocks.cancel.mockResolvedValue({ status: "canceled" });
 	mocks.fail.mockResolvedValue({ status: "failed" });
+	mocks.keepFirstError.mockResolvedValue(undefined);
 	mocks.refresh.mockResolvedValue({ watermark: 42, epoch: "epoch-1" });
 });
 
@@ -109,6 +114,56 @@ describe("GraphGdsRefreshWorkflow", () => {
 			error.message,
 		);
 		expect(mocks.refresh).not.toHaveBeenCalled();
+	});
+
+	it("reports the first error when a retry fails for another reason", async () => {
+		const row = {
+			operation: "gds_refresh",
+			workflowId: event.instanceId,
+			status: "running",
+			error: null as string | null,
+		};
+		mocks.get.mockImplementation(async () => ({ ...row }));
+		mocks.keepFirstError.mockImplementation(
+			async (_db, _environment, _organizationId, _id, error: string) => {
+				row.error ??= error;
+			},
+		);
+		mocks.refresh
+			.mockRejectedValueOnce(new Error("GDS session failed"))
+			.mockRejectedValueOnce(
+				new GraphProjectionAlgorithmRefreshError(
+					"projection_not_ready",
+					"Cannot refresh graph algorithms: neo4j_unreachable",
+				),
+			);
+		const step = {
+			do: async (
+				_name: string,
+				_options: unknown,
+				callback: () => Promise<unknown>,
+			) => {
+				// The engine retries an ordinary error, not a NonRetryableError.
+				try {
+					return await callback();
+				} catch (error) {
+					if (error instanceof NonRetryableError) throw error;
+					return callback();
+				}
+			},
+		};
+
+		await expect(workflow().run(event as never, step as never)).rejects.toThrow(
+			"neo4j_unreachable",
+		);
+		expect(mocks.refresh).toHaveBeenCalledTimes(2);
+		expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
+			db,
+			"production",
+			event.payload.organizationId,
+			event.payload.ledgerId,
+			"GDS session failed (last attempt: Cannot refresh graph algorithms: neo4j_unreachable)",
+		);
 	});
 
 	it("leaves a different workflow's run untouched after a ledger read fails", async () => {

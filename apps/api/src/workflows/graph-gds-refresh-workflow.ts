@@ -19,8 +19,10 @@ import {
 	cancelGraphProjectionMaintenance,
 	failGraphProjectionMaintenance,
 	getGraphProjectionMaintenanceRun,
+	keepFirstGraphProjectionMaintenanceError,
 	markGraphProjectionMaintenanceRunning,
 } from "@tedix/db/queries/graph-projection-maintenance";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	GraphProjectionAlgorithmRefreshError,
 	refreshGraphProjectionAlgorithms,
@@ -58,6 +60,10 @@ function completedReceipt(
 		watermark: value.watermark,
 		epoch: value.epoch,
 	};
+}
+
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<
@@ -199,6 +205,17 @@ export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<
 						}
 						return result;
 					} catch (error) {
+						await keepFirstGraphProjectionMaintenanceError(
+							db,
+							this.env.ENVIRONMENT,
+							payload.organizationId,
+							payload.ledgerId,
+							errorMessage(error),
+						).catch((writeError) => {
+							console.warn("[GraphDB] GDS refresh error was not saved", {
+								exception: safeExceptionTopology(writeError),
+							});
+						});
 						if (
 							error instanceof GraphProjectionAlgorithmRefreshError &&
 							(error.reason === "projection_not_ready" ||
@@ -242,12 +259,15 @@ export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<
 							payload.ledgerId,
 						);
 					} else if (row.status === "queued" || row.status === "running") {
+						const last = errorMessage(error);
 						await failGraphProjectionMaintenance(
 							db,
 							this.env.ENVIRONMENT,
 							payload.organizationId,
 							payload.ledgerId,
-							error instanceof Error ? error.message : String(error),
+							row.error && row.error !== last
+								? `${row.error} (last attempt: ${last})`
+								: last,
 						);
 					}
 				},

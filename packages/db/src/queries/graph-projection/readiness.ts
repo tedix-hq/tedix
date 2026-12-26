@@ -158,6 +158,24 @@ export async function setGraphProjectionReadiness(
 }
 
 /**
+ * Withdraw the GDS stamp before a refresh changes the GDS results. The state
+ * stays as it is: updates may be waiting, and their mark must survive.
+ */
+export async function clearGraphProjectionGdsStamp(
+	db: DbClient,
+	organizationId: string,
+): Promise<void> {
+	await db
+		.update(graphProjectionReadiness)
+		.set({
+			gdsWatermark: 0,
+			gdsEpoch: null,
+			updatedAt: new Date().toISOString(),
+		})
+		.where(eq(graphProjectionReadiness.organizationId, organizationId));
+}
+
+/**
  * Quiet projections are periodically re-certified even when no outbox event
  * is pending. Baseline-complete degraded/catching-up rows are also retried
  * after a cooldown so one transient Neo4j read failure cannot strand a tenant.
