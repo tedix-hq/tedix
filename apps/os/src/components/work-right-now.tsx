@@ -125,6 +125,9 @@ export function WorkRightNow({
 	const { query, viewer } = progress;
 	// Until the reader is known, work waiting for them would count as stuck.
 	const rows = viewer.data ? progress.rows : undefined;
+	const blockedRows = (rows ?? []).filter(
+		(row) => row.group === "stuck" || row.blocked,
+	);
 	const failed = !rows && (query.isError || viewer.isError);
 	const truncated = query.data?.truncated === true;
 	const count = (view: ProgressView): Count =>
@@ -302,6 +305,30 @@ export function WorkRightNow({
 					{progress.scoped ? "match these filters" : "are in progress"}.
 				</Text>
 			) : null}
+			{search.tab === "overview" && blockedRows.length > 0 && (
+				<div className="grid min-w-0 gap-2 border-t border-kumo-hairline px-2 pt-2 sm:px-3">
+					<Text as="h3" role="label" weight="semibold">
+						What’s holding up work
+					</Text>
+					<ul className="m-0 grid min-w-0 list-none gap-2 p-0 sm:grid-cols-2">
+						{blockedRows.slice(0, 2).map((row) => (
+							<li key={row.id} className="min-w-0 wrap-anywhere">
+								<Link href={`/work/items/${row.id}`} variant="record">
+									{row.title}
+								</Link>
+								<Text as="p" role="caption" tone="secondary">
+									{row.reason}
+								</Text>
+							</li>
+						))}
+					</ul>
+					{blockedRows.length > 2 && (
+						<Link href={progressHref()} variant="navigation">
+							See more in progress
+						</Link>
+					)}
+				</div>
+			)}
 			{search.tab === "overview" && narrowedBy.length > 0 ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-2 px-2 sm:px-3">
 					<Text as="span" role="caption" tone="secondary">

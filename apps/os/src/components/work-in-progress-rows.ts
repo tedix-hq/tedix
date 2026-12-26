@@ -50,6 +50,8 @@ export type InProgressRow = {
 	group: InProgressGroup;
 	/** One plain sentence: why it is in this group. */
 	reason: string | null;
+	/** A recorded blocker or a readiness check that says it cannot start. */
+	blocked?: boolean;
 	executor: string | null;
 	since: string | null;
 	actor: WorkMapActor | null;
@@ -137,6 +139,7 @@ export function inProgressRows(
 			return {
 				...base,
 				group: check?.ready ? "ready" : "queued",
+				blocked: !check?.ready && Boolean(blocked || check?.reason),
 				reason: check?.ready
 					? queuedReason(item, undefined)
 					: (check?.reason ??
