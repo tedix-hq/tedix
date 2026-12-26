@@ -5,7 +5,6 @@ import type * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { Button } from "@/components/kumo/button";
-import { Card, CardContent } from "@/components/kumo/card";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
@@ -336,47 +335,42 @@ export function UsageBudgets() {
 					retrying={budgets.isFetching}
 				/>
 			) : (
-				<Card>
-					<CardContent>
-						{visible.length ? (
-							<Collection appearance="inline">
-								{visible.map((budget) => (
-									<BudgetRow
-										key={budget.envelope.id}
-										budget={budget}
-										scopeName={scopeName(
-											budget.envelope.scopeType,
-											budget.envelope.scopeId,
-										)}
-										onEdit={canEdit ? editBudget : undefined}
-									/>
-								))}
-							</Collection>
-						) : (
-							<WorkEmpty
-								title={
-									filter === "over" ? "No budget is used up" : "No budgets"
-								}
-								description={
-									filter === "over"
-										? "No budget on this page is used up. Use Next page to check more."
-										: "Choose Add a budget to set a spending limit."
-								}
-							/>
-						)}
-						<PageControls
-							label="budgets"
-							hasPrevious={paging.hasPrevious}
-							hasNext={Boolean(budgets.data.nextCursor)}
-							onPrevious={paging.reset}
-							onBack={paging.previous}
-							onNext={() => {
-								if (budgets.data.nextCursor)
-									paging.next(budgets.data.nextCursor);
-							}}
+				<>
+					{visible.length ? (
+						<Collection>
+							{visible.map((budget) => (
+								<BudgetRow
+									key={budget.envelope.id}
+									budget={budget}
+									scopeName={scopeName(
+										budget.envelope.scopeType,
+										budget.envelope.scopeId,
+									)}
+									onEdit={canEdit ? editBudget : undefined}
+								/>
+							))}
+						</Collection>
+					) : (
+						<WorkEmpty
+							title={filter === "over" ? "No budget is used up" : "No budgets"}
+							description={
+								filter === "over"
+									? "No budget on this page is used up. Use Next page to check more."
+									: "Choose Add a budget to set a spending limit."
+							}
 						/>
-					</CardContent>
-				</Card>
+					)}
+					<PageControls
+						label="budgets"
+						hasPrevious={paging.hasPrevious}
+						hasNext={Boolean(budgets.data.nextCursor)}
+						onPrevious={paging.reset}
+						onBack={paging.previous}
+						onNext={() => {
+							if (budgets.data.nextCursor) paging.next(budgets.data.nextCursor);
+						}}
+					/>
+				</>
 			)}
 		</PageSection>
 	);

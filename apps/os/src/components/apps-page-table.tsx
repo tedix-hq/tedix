@@ -55,7 +55,7 @@ function AppRowMain({
 	return (
 		<span className="grid min-w-0 gap-1">
 			<span className="flex min-w-0 items-center gap-2">
-				<Text as="strong" weight="medium" truncate>
+				<Text as="span" truncate>
 					{app.name}
 				</Text>
 				{app.visibility === "disabled" ? (
@@ -83,6 +83,21 @@ function AppRowMain({
 				</Text>
 			) : null}
 		</span>
+	);
+}
+
+/** A pill marks a state to notice; "No account linked" stays quiet. */
+function AccountState({
+	connection,
+}: {
+	connection: InstalledAppRow["connection"];
+}) {
+	return connection.tone === "neutral" ? (
+		<Text as="span" role="label" tone="secondary">
+			{connection.label}
+		</Text>
+	) : (
+		<AppChip tone={connection.tone}>{connection.label}</AppChip>
 	);
 }
 
@@ -129,10 +144,15 @@ function AppConnectButton({
 	return (
 		<Button
 			size="sm"
+			variant="outline"
 			role="link"
 			aria-label={`Connect an account for ${app.name}`}
 			render={
-				<KumoLink variant="plain" href={appConnectHref(connectAccount)} />
+				<KumoLink
+					variant="plain"
+					className="text-kumo-default!"
+					href={appConnectHref(connectAccount)}
+				/>
 			}
 		>
 			Connect
@@ -173,7 +193,7 @@ export function AppsTable({
 						<KumoLink
 							href={`/apps/${app.id}`}
 							variant="record"
-							className="flex min-w-0 items-center gap-3"
+							className="flex min-w-0 items-center gap-3!"
 						>
 							<span className="shrink-0">
 								<InstalledAppLogo app={app} providerLogoUrl={providerLogoUrl} />
@@ -187,7 +207,7 @@ export function AppsTable({
 					width: "13rem",
 					accessor: ({ app, connection, connectAccount }) => (
 						<span className="flex flex-wrap items-center gap-2">
-							<AppChip tone={connection.tone}>{connection.label}</AppChip>
+							<AccountState connection={connection} />
 							{connectAccount != null ? (
 								<AppConnectButton app={app} connectAccount={connectAccount} />
 							) : null}
@@ -230,11 +250,11 @@ export function AppsTable({
 							<InstalledAppLogo app={app} providerLogoUrl={providerLogoUrl} />
 						</span>
 						<span className="grid min-w-0 flex-1 gap-1">
-							<Text as="strong" weight="medium" className="wrap-anywhere">
+							<Text as="span" className="wrap-anywhere">
 								{app.name}
 							</Text>
 							<span className="flex min-w-0 flex-wrap items-center gap-2">
-								<AppChip tone={connection.tone}>{connection.label}</AppChip>
+								<AccountState connection={connection} />
 							</span>
 						</span>
 					</KumoLink>

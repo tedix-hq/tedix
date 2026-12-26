@@ -4,6 +4,8 @@ import type {
 } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { agentHarnessName as providerName } from "@tedix/api-contract/utils/agent-harness-name";
 import { planLimitRows } from "@tedix/api-contract/utils/plan-limit-rows";
+import { SectionTitle } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import {
 	formatCount,
 	formatPercent,
@@ -11,8 +13,6 @@ import {
 	formatUsd,
 	formatUsdMicros,
 } from "@/lib/format";
-import { SectionTitle } from "@/components/kumo/page";
-import { Text } from "@/components/kumo/text";
 import { formatDateTime } from "@/lib/time";
 import { CloudflarePart, type CloudflareRead } from "./cloudflare-part";
 
@@ -64,7 +64,7 @@ export function PlanLimits({
 }) {
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
-			<div className="grid gap-2 py-4">
+			<div className="grid gap-2 pb-4">
 				<SectionTitle>Shared account usage</SectionTitle>
 				<p className="type-tedix-body text-kumo-subtle">
 					Allowance changes cover the whole account. Differences from Tedix run

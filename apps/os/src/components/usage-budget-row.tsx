@@ -24,15 +24,15 @@ export function BudgetRow({
 	onEdit?: (envelope: BudgetEnvelope) => void;
 }) {
 	return (
-		<li className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3">
-			<div className="grid min-w-0 gap-1 break-words">
-				<strong>
+		<li className="flex min-w-0 items-center justify-between gap-3 px-4 py-3">
+			<div className="grid min-w-0 flex-1 gap-1 break-words">
+				<Text as="span">
 					<BudgetScopeLink
 						scopeType={envelope.scopeType}
 						scopeId={envelope.scopeId}
 						scopeName={scopeName}
 					/>
-				</strong>
+				</Text>
 				<div className="flex flex-wrap items-center gap-2">
 					{envelope.enabled ? null : <Badge variant="outline">Off</Badge>}
 					<Badge variant={availableMicros <= 0 ? "error" : "outline"}>

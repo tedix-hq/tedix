@@ -5,7 +5,6 @@ import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { Card, CardContent } from "@/components/kumo/card";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
@@ -83,8 +82,10 @@ function LimitHolders({
 					: "Nobody is using this right now."}
 			</Text>
 		);
+	if (!details.holders.length && !activeReserved && !details.holdersTruncated)
+		return null;
 	return (
-		<div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
+		<div className="mt-1 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
 			{details.holders.map((holder) => (
 				<Text
 					as="p"
@@ -297,85 +298,78 @@ export function ComputerLimitsPage({
 					retrying={limits.isFetching}
 				/>
 			) : (
-				<Card>
-					<CardContent>
-						{limits.data.data.length ? (
-							<Collection appearance="inline">
-								{limits.data.data.map(
-									({
-										pool,
-										activeReserved,
-										effectiveAvailable,
-										...details
-									}) => (
-										<li
-											className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
-											key={pool.id}
-										>
-											<div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
-												<strong>{pool.resourceKey}</strong>
-												<div className="flex flex-wrap items-center gap-2">
-													<Badge
-														variant={
-															effectiveAvailable <= 0 ? "warning" : "outline"
-														}
-													>
-														{effectiveAvailable <= 0
-															? "Full"
-															: `${effectiveAvailable} free`}
-													</Badge>
-													<Text as="span" role="label" tone="secondary">
-														{activeReserved} in use of {pool.capacity}
-													</Text>
-												</div>
-												<LimitHolders
-													details={details}
-													names={names}
-													activeReserved={activeReserved}
-												/>
+				<>
+					{limits.data.data.length ? (
+						<Collection>
+							{limits.data.data.map(
+								({ pool, activeReserved, effectiveAvailable, ...details }) => (
+									<li
+										className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3"
+										key={pool.id}
+									>
+										<div className="grid min-w-0 flex-1 gap-1 break-words [overflow-wrap:anywhere]">
+											<Text as="span">{pool.resourceKey}</Text>
+											<div className="flex flex-wrap items-center gap-2">
+												<Badge
+													variant={
+														effectiveAvailable <= 0 ? "warning" : "outline"
+													}
+												>
+													{effectiveAvailable <= 0
+														? "Full"
+														: `${effectiveAvailable} free`}
+												</Badge>
+												<Text as="span" role="label" tone="secondary">
+													{activeReserved} in use of {pool.capacity}
+												</Text>
 											</div>
-											<Button
-												size="sm"
-												variant="outline"
-												onClick={() => {
-													form.setFieldValue("resourceKey", pool.resourceKey);
-													form.setFieldValue(
-														"allocationMode",
-														pool.allocationMode,
-													);
-													form.setFieldValue("capacity", String(pool.capacity));
-													setVersion(pool.version);
-													setFormOpen(true);
-												}}
-											>
-												Edit
-											</Button>
-										</li>
-									),
-								)}
-							</Collection>
-						) : (
-							<WorkEmpty
-								title={fullOnly ? "Nothing is full" : "No shared limits yet"}
-								description={
-									fullOnly
-										? "Every shared limit has room right now."
-										: "Choose Add a limit to set the first one."
-								}
-							/>
-						)}
-						<PageControls
-							label="shared limits"
-							hasPrevious={paging.hasPrevious}
-							hasNext={Boolean(limits.data.nextCursor)}
-							onPrevious={paging.reset}
-							onBack={paging.previous}
-							onNext={() => {
-								if (limits.data.nextCursor) paging.next(limits.data.nextCursor);
-							}}
+											<LimitHolders
+												details={details}
+												names={names}
+												activeReserved={activeReserved}
+											/>
+										</div>
+										<Button
+											size="sm"
+											variant="outline"
+											onClick={() => {
+												form.setFieldValue("resourceKey", pool.resourceKey);
+												form.setFieldValue(
+													"allocationMode",
+													pool.allocationMode,
+												);
+												form.setFieldValue("capacity", String(pool.capacity));
+												setVersion(pool.version);
+												setFormOpen(true);
+											}}
+										>
+											Edit
+										</Button>
+									</li>
+								),
+							)}
+						</Collection>
+					) : (
+						<WorkEmpty
+							title={fullOnly ? "Nothing is full" : "No shared limits yet"}
+							description={
+								fullOnly
+									? "Every shared limit has room right now."
+									: "Choose Add a limit to set the first one."
+							}
 						/>
-					</CardContent>
-				</Card>
+					)}
+					<PageControls
+						label="shared limits"
+						hasPrevious={paging.hasPrevious}
+						hasNext={Boolean(limits.data.nextCursor)}
+						onPrevious={paging.reset}
+						onBack={paging.previous}
+						onNext={() => {
+							if (limits.data.nextCursor) paging.next(limits.data.nextCursor);
+						}}
+					/>
+				</>
 			)}
 		</PageSection>
 	);

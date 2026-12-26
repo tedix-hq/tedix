@@ -19,7 +19,6 @@ import { ArrowsClockwise, FileText } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { toast } from "@/components/kumo/toast";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { PageSection } from "@/components/kumo/page";
@@ -139,14 +138,8 @@ export function AppContentPage() {
 		<PageSection aria-labelledby="app-content-sources-title">
 			<AppTabHeader
 				id="app-content-sources-title"
-				title={
-					<span className="flex flex-wrap items-center gap-2">
-						Content sources{" "}
-						<Badge variant="secondary">
-							{sources.data ? sourceRows.length : "—"}
-						</Badge>
-					</span>
-				}
+				title="Content sources"
+				count={sources.data ? sourceRows.length : "—"}
 				description="Sources added to this app's content index."
 				actions={
 					<>

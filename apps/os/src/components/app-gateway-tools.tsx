@@ -48,11 +48,7 @@ export function GatewayToolsSection({ appId }: { appId: string }) {
 						connection health check.
 					</>
 				}
-				actions={
-					<Badge variant="secondary">
-						{gateway.data ? gateway.data.toolCount : "—"}
-					</Badge>
-				}
+				count={gateway.data ? gateway.data.toolCount : "—"}
 			/>
 			{gateway.isPending && <AppTabLoading label="Loading gateway preview" />}
 			{gateway.isError && (

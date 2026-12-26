@@ -1,5 +1,6 @@
 import type { CloudflareUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { DataTable } from "@/components/kumo/data-table";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { TableCell, TableHead, TableRow } from "@/components/kumo/table";
 import { ListEmpty } from "@/components/list-state";
@@ -24,8 +25,8 @@ export function CloudflareCostTable({ usage }: { usage: CloudflareUsage }) {
 		(variance !== null && variance > 0.1) ||
 		(ai?.expectedCredits === 0 && ai.chargedCredits > 0);
 	return (
-		<section className="grid gap-2" aria-label="Cloudflare billed usage">
-			<h2 className="font-semibold">Cloudflare billed usage</h2>
+		<PageSection aria-label="Cloudflare billed usage">
+			<SectionTitle>Cloudflare billed usage</SectionTitle>
 			{usage.refreshFailed && (
 				<p className="type-tedix-body text-kumo-warning">
 					Cloudflare cost is unavailable right now.
@@ -98,6 +99,6 @@ export function CloudflareCostTable({ usage }: { usage: CloudflareUsage }) {
 					</p>
 				)
 			)}
-		</section>
+		</PageSection>
 	);
 }

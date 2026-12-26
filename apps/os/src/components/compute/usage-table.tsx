@@ -45,7 +45,7 @@ export function UsageTable<Row extends Record<string, unknown>>({
 					{
 						header: nameHeader,
 						accessor: renderName,
-						cellClassName: "break-all font-medium",
+						cellClassName: "break-all",
 					},
 					...metrics.map((metric) => ({
 						header: metric.label,
@@ -61,7 +61,7 @@ export function UsageTable<Row extends Record<string, unknown>>({
 					return (
 						<li className="grid gap-2 p-3">
 							<div className="flex items-start justify-between gap-2">
-								<div className="min-w-0 break-all type-tedix-control">
+								<div className="min-w-0 break-all type-tedix-body">
 									{renderName(row)}
 								</div>
 								{items ? (

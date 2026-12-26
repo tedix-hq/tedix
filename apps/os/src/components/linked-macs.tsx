@@ -91,7 +91,7 @@ function LinkedMacRow({ device, now }: { device: MachineDevice; now: number }) {
 		>
 			<Laptop aria-hidden="true" size={18} className="shrink-0" />
 			<div className="grid min-w-0 flex-1 gap-0.5">
-				<span className="truncate font-medium text-kumo-default type-tedix-control">
+				<span className="truncate text-kumo-default type-tedix-body">
 					{name}
 				</span>
 				<span className="text-kumo-subtle type-tedix-caption">

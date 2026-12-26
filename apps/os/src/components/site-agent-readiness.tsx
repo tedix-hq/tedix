@@ -98,7 +98,7 @@ export function SiteAgentReadiness({
 					</ul>
 				</>
 			) : null}
-			<SectionTitle>Brand mention</SectionTitle>
+			<SectionTitle className="mt-5">Brand mention</SectionTitle>
 			<Text role="body" tone="secondary">
 				Asks a live AI model category questions and checks whether it names “
 				{brand}”. This calls a model, so it runs only when you ask.

@@ -86,7 +86,7 @@ export function AnalyticsQueryState({
 						retrying={query?.isFetching}
 					/>
 				) : (
-					<Empty appearance="inline" role="status">
+					<Empty appearance="inline" role="status" className="py-0!">
 						<EmptyDescription>{`No ${label.toLowerCase()} in this period.`}</EmptyDescription>
 					</Empty>
 				)}

@@ -1,7 +1,6 @@
 import { useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Wrench } from "@phosphor-icons/react";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { PageSection } from "@/components/kumo/page";
 import { Pagination } from "@/components/kumo/pagination";
@@ -91,6 +90,14 @@ export function AppToolInventory({
 				<AppTabHeader
 					id="app-tools-title"
 					title="Direct tools"
+					// The whole inventory, not the length of the page one request returned.
+					count={
+						tools.data
+							? deferredToolQuery
+								? `${toolTotal} of ${inventoryTotal}`
+								: inventoryTotal
+							: "—"
+					}
 					description={
 						<>
 							Tools configured directly on this app. A gateway can also compose
@@ -113,12 +120,6 @@ export function AppToolInventory({
 									value={toolQuery}
 								/>
 							)}
-							{/*
-							 * The inventory count, not the length of what one request
-							 * returned: past the fetch limit the two differ, and the
-							 * badge used to report the smaller number as if it were the
-							 * whole app.
-							 */}
 							<Button
 								size="sm"
 								variant="outline"
@@ -129,13 +130,6 @@ export function AppToolInventory({
 							>
 								Add tool
 							</Button>
-							<Badge variant="secondary">
-								{tools.data
-									? deferredToolQuery
-										? `${toolTotal} of ${inventoryTotal}`
-										: inventoryTotal
-									: "—"}
-							</Badge>
 						</div>
 					}
 				/>

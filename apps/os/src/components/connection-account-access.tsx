@@ -105,7 +105,7 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 					checked={staleOnly}
 					onCheckedChange={setStaleOnly}
 				/>
-				<span>Stale accounts only</span>
+				<span className="type-tedix-body">Stale accounts only</span>
 				<span className="text-kumo-subtle type-tedix-label">
 					Not used in the last {STALE_ACCOUNT_DAYS} days
 				</span>

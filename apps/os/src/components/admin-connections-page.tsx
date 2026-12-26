@@ -384,7 +384,6 @@ export function AdminConnectionsPage({
 	// ---------------------------------------------------------------------------
 	return (
 		<PageShell
-			divided
 			title={OS_COPY.navigation.connections}
 			announceDescription
 			description={

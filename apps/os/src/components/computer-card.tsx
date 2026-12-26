@@ -136,8 +136,8 @@ export function ComputerCard({
 					<div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
 						<Text
 							as="h3"
-							role="section"
-							weight="semibold"
+							role="body"
+							weight="medium"
 							tone="strong"
 							className="break-words"
 						>

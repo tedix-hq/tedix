@@ -50,7 +50,15 @@ export function CatalogGridSkeleton() {
 	);
 }
 
-export function AppCard({ app }: { app: CatalogApp }) {
+export function AppCard({
+	app,
+	readyIsGiven = false,
+}: {
+	app: CatalogApp;
+	/** Every app listed here can be added, so the cards leave that pill out. */
+	readyIsGiven?: boolean;
+}) {
+	const { installable } = app.installability;
 	return (
 		<Link
 			variant="plain"
@@ -99,7 +107,8 @@ export function AppCard({ app }: { app: CatalogApp }) {
 							<Text
 								as="span"
 								role="label"
-								className="block w-fit text-kumo-brand group-hover:underline"
+								tone="secondary"
+								className="block w-fit group-hover:underline"
 							>
 								Read more
 							</Text>
@@ -116,13 +125,11 @@ export function AppCard({ app }: { app: CatalogApp }) {
 								{catalogCategoryLabel(app.category)}
 							</Badge>
 						) : null}
-						<Badge
-							variant={app.installability.installable ? "success" : "outline"}
-						>
-							{app.installability.installable
-								? "Ready to add"
-								: "Not available yet"}
-						</Badge>
+						{installable && readyIsGiven ? null : (
+							<Badge variant={installable ? "success" : "outline"}>
+								{installable ? "Ready to add" : "Not available yet"}
+							</Badge>
+						)}
 						{(app.mcpToolCount ?? 0) > 0 ? (
 							<Badge variant="secondary" className="gap-1">
 								<Wrench className="size-3" />

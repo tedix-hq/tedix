@@ -171,26 +171,25 @@ export function ToolRow({
 	return (
 		<Fragment>
 			<TableRow>
-				<TableCell className="whitespace-normal">
-					<div className="flex min-w-0 items-center gap-3">
-						<div className="min-w-0 flex-1">
+				<TableCell className="min-w-64 whitespace-normal">
+					<div className="flex min-w-0 items-start gap-2">
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							className="shrink-0"
+							aria-expanded={expanded}
+							aria-controls={expanded ? detailId : undefined}
+							aria-label={`${expanded ? "Hide" : "Show"} details for ${tool.title}`}
+							onClick={() => setExpanded((open) => !open)}
+						>
+							<Caret size={14} aria-hidden="true" />
+						</Button>
+						<div className="grid min-w-0 flex-1 gap-1">
 							<div className="flex min-w-0 flex-wrap items-center gap-2">
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									className="shrink-0"
-									aria-expanded={expanded}
-									aria-controls={expanded ? detailId : undefined}
-									aria-label={`${expanded ? "Hide" : "Show"} details for ${tool.title}`}
-									onClick={() => setExpanded((open) => !open)}
-								>
-									<Caret size={14} aria-hidden="true" />
-								</Button>
 								<Text
 									as="span"
 									role="body"
-									weight="medium"
 									className="min-w-0 max-w-full truncate"
 								>
 									{tool.title}
@@ -224,12 +223,14 @@ export function ToolRow({
 									as="p"
 									role="label"
 									tone="secondary"
-									className="mt-0.5 mb-0 line-clamp-1"
+									className="m-0 line-clamp-1"
 								>
 									{tool.description}
 								</Text>
 							)}
-							<ToolSafetyBadges tool={tool} />
+							<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+								<ToolSafetyBadges tool={tool} />
+							</div>
 						</div>
 					</div>
 				</TableCell>
@@ -465,22 +466,11 @@ export function AppToolRow({
 					<Wrench size={18} />
 				</IconFrame>
 				<span className="grid min-w-0 flex-1 gap-1">
-					<Text
-						as="strong"
-						role="body"
-						weight="medium"
-						tone="default"
-						className="truncate tracking-[-0.2px]"
-					>
+					<Text as="span" role="body" tone="default" className="truncate">
 						{tool.toolId}
 					</Text>
 					{tool.title && tool.title !== tool.toolId && (
-						<Text
-							as="span"
-							role="label"
-							tone="secondary"
-							className="tracking-[-0.1px]"
-						>
+						<Text as="span" role="label" tone="secondary">
 							{tool.title}
 						</Text>
 					)}

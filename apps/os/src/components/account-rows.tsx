@@ -32,6 +32,7 @@ import {
 	SheetTitle,
 } from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
+import { cn } from "@/lib/utils";
 
 function listNames(names: readonly string[], max = 3): string {
 	if (names.length <= max) return names.join(", ");
@@ -61,9 +62,7 @@ export function AvailableRow({
 					<div className="flex items-start gap-2">
 						<ProviderLogo provider={group.provider} />
 						<div className="min-w-0">
-							<Text weight="medium" className="wrap-anywhere">
-								{name}
-							</Text>
+							<Text className="wrap-anywhere">{name}</Text>
 							<Text role="label" tone="secondary" className="wrap-anywhere">
 								{usedByLine(group)}
 							</Text>
@@ -89,7 +88,7 @@ export function AccountUsage({ row }: { row: ConnectionInventoryRow }) {
 	const usage = accountUsage(row);
 	return usage ? (
 		<>
-			<span className="max-sm:sr-only">Used by </span>
+			<span className="sr-only">Used by </span>
 			{usage}
 		</>
 	) : (
@@ -219,21 +218,31 @@ export function AccountName({
 }) {
 	const name = friendlyProviderName(group.provider);
 	const label = accountLabel(row);
+	const onlyDefault =
+		group.accounts.length === 1 && label === "Default account";
 	return (
 		<>
 			<span className="shrink-0">
 				<ProviderLogo provider={group.provider} className="max-sm:size-5" />
 			</span>
 			<span className="flex min-w-0 flex-1 items-baseline gap-1.5 sm:gap-3">
-				<span className="min-w-0 shrink-0 truncate max-w-[60%]" title={name}>
+				<span
+					className={cn(
+						"min-w-0 truncate font-normal",
+						!onlyDefault && "max-w-[60%] shrink-0",
+					)}
+					title={name}
+				>
 					{name}
 				</span>
-				<span
-					className="min-w-0 truncate font-normal text-kumo-subtle type-tedix-label"
-					title={label}
-				>
-					{label}
-				</span>
+				{onlyDefault ? null : (
+					<span
+						className="min-w-0 truncate font-normal text-kumo-subtle type-tedix-label"
+						title={label}
+					>
+						{label}
+					</span>
+				)}
 			</span>
 		</>
 	);

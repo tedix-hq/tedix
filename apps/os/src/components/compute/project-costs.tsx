@@ -1,6 +1,7 @@
 import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { DropdownMenuLinkItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { formatCount, formatUsd } from "@/lib/format";
 import { UsageTable } from "./usage-table";
 
@@ -12,8 +13,8 @@ export function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
 	const projectHref = (id: string) =>
 		`/work/projects/${encodeURIComponent(id)}`;
 	return (
-		<section className="grid min-w-0 gap-2">
-			<h2 className="type-tedix-section">Cost by project</h2>
+		<PageSection>
+			<SectionTitle>Cost by project</SectionTitle>
 			<UsageTable
 				label="Cost by project"
 				emptyTitle="No project costs in this period"
@@ -25,7 +26,9 @@ export function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
 					row.projectId === null ? (
 						projectName(row)
 					) : (
-						<Link href={projectHref(row.projectId)}>{projectName(row)}</Link>
+						<Link variant="record" href={projectHref(row.projectId)}>
+							{projectName(row)}
+						</Link>
 					)
 				}
 				metrics={[
@@ -48,6 +51,6 @@ export function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
 					)
 				}
 			/>
-		</section>
+		</PageSection>
 	);
 }

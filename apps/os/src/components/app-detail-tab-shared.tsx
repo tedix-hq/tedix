@@ -22,24 +22,37 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 export function AppTabHeader({
 	id,
 	title,
+	count,
 	description,
 	actions,
 }: {
 	id?: string;
 	title: ReactNode;
+	/** How many entries the section holds, shown quietly after its title. */
+	count?: ReactNode;
 	description?: ReactNode;
 	actions?: ReactNode;
 }) {
 	return (
 		<SectionHeader>
 			<SectionHeading>
-				<SectionTitle id={id}>{title}</SectionTitle>
+				{count === undefined ? (
+					<SectionTitle id={id}>{title}</SectionTitle>
+				) : (
+					<div className="flex min-w-0 flex-wrap items-baseline gap-2">
+						<SectionTitle id={id}>{title}</SectionTitle>
+						<Text as="span" tone="secondary" className="tabular-nums">
+							{count}
+						</Text>
+					</div>
+				)}
 				{description && <SectionDescription>{description}</SectionDescription>}
 			</SectionHeading>
 			{actions && <PageActions>{actions}</PageActions>}

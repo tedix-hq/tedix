@@ -109,12 +109,7 @@ export function SourceRow({
 			<TableCell className="min-w-0 whitespace-normal">
 				<div className="min-w-0 flex-1">
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<Text
-							as="span"
-							role="body"
-							weight="medium"
-							className="min-w-0 max-w-full truncate"
-						>
+						<Text as="span" role="body" className="min-w-0 max-w-full truncate">
 							{source.title || source.sourceUrl}
 						</Text>
 						<Badge variant="outline">

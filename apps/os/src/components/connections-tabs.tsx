@@ -26,6 +26,7 @@ export function ConnectionsTabs({
 	if (tabs.length < 2) return null;
 	return (
 		<KumoTabs
+			variant="underline"
 			className="min-w-0"
 			value={value}
 			onValueChange={(next) => {

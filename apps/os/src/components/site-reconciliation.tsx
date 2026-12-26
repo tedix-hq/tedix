@@ -1,3 +1,4 @@
+import { WarningCircle } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -51,7 +52,7 @@ export function SiteHealthAlerts() {
 				/>
 			) : null}
 			{reconciliation.data?.issues.length ? (
-				<Alert>
+				<Alert variant="warning" icon={<WarningCircle aria-hidden size={20} />}>
 					<AlertTitle>Some sites need attention</AlertTitle>
 					<AlertDescription>
 						<ul>

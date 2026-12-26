@@ -115,7 +115,7 @@ export function AvailableAccountsTable({
 							className="flex min-w-0 items-center gap-3"
 						>
 							<ProviderLogo provider={group.provider} />
-							<Text weight="medium" className="min-w-0 wrap-anywhere">
+							<Text className="min-w-0 wrap-anywhere">
 								{friendlyProviderName(group.provider)}
 							</Text>
 						</span>

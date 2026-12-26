@@ -166,7 +166,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 					: "MCP check unavailable";
 
 	return (
-		<div className="grid gap-4">
+		<div className="grid gap-8">
 			<PageSection aria-labelledby="app-lifecycle-title">
 				<SectionHeader>
 					<SectionHeading>

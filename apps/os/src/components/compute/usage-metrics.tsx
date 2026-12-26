@@ -4,7 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
-import { SettingsSection } from "@/components/kumo/page";
+import {
+	PageSection,
+	SectionHeader,
+	SectionTitle,
+	SettingsSection,
+} from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
 import {
 	Sheet,
@@ -268,7 +273,7 @@ export function UsageMetrics({
 							type="button"
 							variant="link"
 							multiline
-							className="break-all !font-medium text-left"
+							className="break-all !font-normal text-left !text-kumo-default"
 							onClick={() => openDetail({ model: row.model })}
 						>
 							{row.model ?? MODEL_NOT_REPORTED}
@@ -312,20 +317,20 @@ export function UsageMetrics({
 				<ProjectCosts rows={usage.projects} />
 			</TabsContent>
 			<TabsContent value="Results" keepMounted>
-				<div className="grid gap-4">
-					{canManageRouting && (
-						<div>
-							<Button
-								render={<a href="/account/settings/routing" />}
-								size="sm"
-								variant="secondary"
-							>
-								Routing settings
-							</Button>
-						</div>
-					)}
-					<section className="grid min-w-0 gap-2">
-						<h2 className="type-tedix-section">Success by model</h2>
+				<div className="grid gap-tedix-section">
+					<PageSection>
+						<SectionHeader className="items-center">
+							<SectionTitle>Success by model</SectionTitle>
+							{canManageRouting && (
+								<Button
+									render={<a href="/account/settings/routing" />}
+									size="sm"
+									variant="outline"
+								>
+									Routing settings
+								</Button>
+							)}
+						</SectionHeader>
 						<UsageTable
 							label="Success by model"
 							emptyTitle="No model results in this period"
@@ -361,10 +366,10 @@ export function UsageMetrics({
 								) : null
 							}
 						/>
-					</section>
+					</PageSection>
 					{usage.overEstimate.length > 0 && (
-						<section aria-label="Over estimate">
-							<h2 className="font-semibold">Over estimate</h2>
+						<PageSection aria-label="Over estimate">
+							<SectionTitle>Over estimate</SectionTitle>
 							<ul className="divide-y divide-kumo-hairline type-tedix-body">
 								{usage.overEstimate.map((row) => (
 									<li
@@ -379,19 +384,19 @@ export function UsageMetrics({
 									</li>
 								))}
 							</ul>
-						</section>
+						</PageSection>
 					)}
 				</div>
 			</TabsContent>
 			<TabsContent value="Providers" keepMounted>
-				<div className="grid gap-4">
+				<div className="grid gap-tedix-section">
 					<p className="type-tedix-body text-kumo-subtle">
 						Provider totals can overlap with run estimates. Shared account bills
 						may include other usage. These amounts are shown separately.
 					</p>
 					{usage.bedrock && (
-						<section className="grid gap-2" aria-label="aws-bedrock usage">
-							<h2 className="font-semibold">Amazon Bedrock</h2>
+						<PageSection aria-label="aws-bedrock usage">
+							<SectionTitle>Amazon Bedrock</SectionTitle>
 							<p className="type-tedix-body">
 								Calls: {formatCount(usage.bedrock.calls)} · Tokens:{" "}
 								{formatCount(usage.bedrock.tokens)}
@@ -399,7 +404,7 @@ export function UsageMetrics({
 								{usage.bedrock.unpricedCalls > 0 &&
 									` · Unpriced calls: ${formatCount(usage.bedrock.unpricedCalls)}`}
 							</p>
-						</section>
+						</PageSection>
 					)}
 					<CloudflarePart read={cloudflare}>
 						{(bill) => <CloudflareCostTable usage={bill} />}
@@ -408,7 +413,7 @@ export function UsageMetrics({
 						!cloudflare.data?.cloudflare &&
 						!cloudflare.isLoading &&
 						!cloudflare.isError && (
-							<p className="text-kumo-subtle">
+							<p className="type-tedix-body text-kumo-subtle">
 								No provider data in this period.
 							</p>
 						)}

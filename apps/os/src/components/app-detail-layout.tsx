@@ -60,7 +60,7 @@ function AppTabStrip({ appId }: { appId: string }) {
 	return (
 		<KumoTabs
 			aria-label="App sections"
-			variant="segmented"
+			variant="underline"
 			value={activeTab}
 			tabs={APP_DETAIL_TABS.map((tab) => ({
 				value: tab.value,

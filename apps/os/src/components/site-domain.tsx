@@ -157,7 +157,7 @@ export function CmsDomainManager({
 							onRemove={setRemoveTarget}
 						/>
 						{showRedirect ? (
-							<div className="space-y-3 border-t pt-4">
+							<div className="space-y-3 border-kumo-hairline border-t pt-4">
 								<Text as="p" role="body" className="font-medium">
 									www redirect to {claim.hostname}
 								</Text>

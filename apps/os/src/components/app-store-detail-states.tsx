@@ -18,7 +18,7 @@ export function CatalogDetailFrame(
 	return (
 		<DetailLayout
 			back={
-				<PageBack render={<KumoLink href="/explore/apps" />}>
+				<PageBack render={<KumoLink variant="plain" href="/explore/apps" />}>
 					Browse apps
 				</PageBack>
 			}

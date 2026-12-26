@@ -79,7 +79,7 @@ export function RunnerRow({
 							aria-controls={open ? detailsId : undefined}
 							aria-label={`${open ? "Hide" : "Show"} details for ${name}`}
 							onClick={onToggle}
-							className="-ms-2 h-auto min-w-0 justify-start py-1 text-left font-medium text-kumo-strong"
+							className="-my-1 -ms-2 h-auto min-w-0 justify-start py-1 text-left font-normal! text-kumo-default type-tedix-body"
 						>
 							<span data-agent-name>{name}</span>
 						</Button>
@@ -111,6 +111,8 @@ export function RunnerRow({
 					{hasCurrentTasks ? (
 						<div className="grid min-w-0 gap-1.5">
 							{current.map((work) => {
+								const phase = formatPhaseLabel(work.phase);
+								const showPhase = phase !== status.label;
 								const stepLabel = work.nativeActivity
 									? formatNativeActivityShort(work.nativeActivity)
 									: null;
@@ -125,16 +127,18 @@ export function RunnerRow({
 												{work.title ?? `Work ${work.id.slice(0, 8)}`}
 											</Text>
 										</Link>
-										<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-kumo-subtle type-tedix-caption">
-											<span>{formatPhaseLabel(work.phase)}</span>
-											{work.nativeActivity && stepLabel ? (
-												<TimeWithTooltip
-													iso={work.nativeActivity.observedAt}
-													now={now}
-													prefix={stepLabel}
-												/>
-											) : null}
-										</div>
+										{showPhase || stepLabel ? (
+											<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-kumo-subtle type-tedix-caption">
+												{showPhase ? <span>{phase}</span> : null}
+												{work.nativeActivity && stepLabel ? (
+													<TimeWithTooltip
+														iso={work.nativeActivity.observedAt}
+														now={now}
+														prefix={stepLabel}
+													/>
+												) : null}
+											</div>
+										) : null}
 									</div>
 								);
 							})}
@@ -248,13 +252,7 @@ export function SessionRow({
 	return (
 		<TableRow data-runner-row={session.key} data-runner-state="busy">
 			<TableCell label="Agent" className="whitespace-normal align-top">
-				<Text
-					as="span"
-					weight="medium"
-					tone="strong"
-					className="py-1"
-					data-agent-name
-				>
+				<Text as="span" data-agent-name>
 					{name}
 				</Text>
 			</TableCell>

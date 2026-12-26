@@ -2,6 +2,7 @@ import { Wrench } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useParams } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { AppLifecyclePanel } from "@/components/app-lifecycle-panel";
 import {
 	AppToolRow,
@@ -10,19 +11,10 @@ import {
 } from "@/components/app-tool-row";
 import { widgetOrigin } from "@/components/app-widget-preview";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
-import {
-	Collection,
-	PageSection,
-	SectionActions,
-	SectionDescription,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
+import { Collection, PageSection } from "@/components/kumo/page";
 import {
 	Empty,
 	EmptyDescription,
@@ -196,7 +188,7 @@ export function AppOverviewPage() {
 	const sourceRows = sources.data?.sources ?? null;
 
 	return (
-		<div className="grid gap-6">
+		<div className="grid gap-8">
 			<AppLifecyclePanel app={app} />
 			<AppOverviewSummary
 				appId={appId}
@@ -212,16 +204,13 @@ export function AppOverviewPage() {
 			/>
 
 			<PageSection aria-labelledby="app-overview-tools-title">
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle id="app-overview-tools-title">Tools</SectionTitle>
-						<SectionDescription>
-							A preview of MCP capabilities exposed by this installed app.
-						</SectionDescription>
-					</SectionHeading>
-					<SectionActions>
-						<Badge variant="secondary">{tools.length}</Badge>
-						{tools.length > 0 && (
+				<AppTabHeader
+					id="app-overview-tools-title"
+					title="Tools"
+					count={tools.length}
+					description="A preview of MCP capabilities exposed by this installed app."
+					actions={
+						tools.length > 0 && (
 							<Button
 								size="sm"
 								variant="outline"
@@ -232,9 +221,9 @@ export function AppOverviewPage() {
 							>
 								View all tools
 							</Button>
-						)}
-					</SectionActions>
-				</SectionHeader>
+						)
+					}
+				/>
 				{tools.length === 0 && (
 					<Empty appearance="quiet">
 						<EmptyHeader>

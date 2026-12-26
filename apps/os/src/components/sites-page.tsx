@@ -48,7 +48,7 @@ export function SitesPage() {
 							placeholder="Search by site or domain"
 							value={siteSearch}
 							onChange={(event) => setSiteSearch(event.target.value)}
-							containerClassName="w-full lg:max-w-md"
+							containerClassName="w-full lg:w-72 lg:shrink-0"
 						/>
 						{canCreateCmsSite ? (
 							<Button

@@ -29,7 +29,7 @@ import {
 	EmptyTitle,
 } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
-import { PageBack } from "@/components/kumo/page";
+import { PageBack, SectionTitle } from "@/components/kumo/page";
 import {
 	Select,
 	SelectContent,
@@ -166,7 +166,11 @@ export function AppStorePage({
 		<PageShell
 			width="lg"
 			divided
-			above={<PageBack render={<Link href="/apps" />}>Installed apps</PageBack>}
+			above={
+				<PageBack render={<Link variant="plain" href="/apps" />}>
+					Installed apps
+				</PageBack>
+			}
 			title="Browse apps"
 			description="Find apps to add to your organization."
 		>
@@ -332,22 +336,18 @@ export function AppStorePage({
 				{readyApps.length > 0 && (
 					<section
 						aria-labelledby="ready-apps-heading"
-						className="grid min-w-0 gap-3"
+						className="mt-3 grid min-w-0 gap-3"
 					>
-						<Text as="h2" id="ready-apps-heading" role="section">
-							Ready to add
-						</Text>
+						<SectionTitle id="ready-apps-heading">Ready to add</SectionTitle>
 						<div className={catalogGridClass}>
 							{readyApps.map((app) => (
-								<AppCard key={app.id} app={app} />
+								<AppCard key={app.id} app={app} readyIsGiven />
 							))}
 						</div>
 					</section>
 				)}
 				{readyApps.length > 0 && (
-					<Text as="h2" role="section" className="mt-4">
-						All apps
-					</Text>
+					<SectionTitle className="mt-5">All apps</SectionTitle>
 				)}
 				{!isError && (
 					<Text as="p" role="label" tone="secondary" aria-live="polite">
@@ -372,7 +372,13 @@ export function AppStorePage({
 				) : apps.length ? (
 					<div className={catalogGridClass}>
 						{apps.map((app) => (
-							<AppCard key={app.id} app={app} />
+							<AppCard
+								key={app.id}
+								app={app}
+								readyIsGiven={apps.every(
+									(shown) => shown.installability.installable,
+								)}
+							/>
 						))}
 					</div>
 				) : !resultsPending ? (

@@ -1,9 +1,11 @@
 import { Plugs } from "@phosphor-icons/react";
+import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { SectionEyebrow } from "@/components/section-eyebrow";
+import { formatCount } from "@/lib/format";
 import { useStoredAccounts } from "@/lib/stored-accounts";
 
 /** The connected accounts, listed without checking any of them. */
@@ -12,18 +14,29 @@ export function StoredAccounts() {
 	const failed = [personal, shared].filter((query) => query.isError);
 	return (
 		<div className="grid gap-3" data-stored-accounts>
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<SectionEyebrow
-					title="Connected accounts"
-					count={personal.data && shared.data ? accounts.length : undefined}
-				/>
-				<Button
-					render={<Link href="/account/connections?status=all" />}
-					size="sm"
-				>
-					Connect app
-				</Button>
-			</div>
+			<AppTabHeader
+				title="Connected accounts"
+				count={
+					personal.data && shared.data
+						? formatCount(accounts.length)
+						: undefined
+				}
+				actions={
+					<Button
+						render={
+							<Link
+								variant="plain"
+								className="text-kumo-default!"
+								href="/account/connections?status=all"
+							/>
+						}
+						variant="outline"
+						size="sm"
+					>
+						Connect app
+					</Button>
+				}
+			/>
 			<ListState
 				query={{
 					isPending: personal.isPending || shared.isPending,
@@ -44,13 +57,13 @@ export function StoredAccounts() {
 					/>
 				}
 			>
-				<ul className="m-0 grid list-none gap-1 p-0">
+				<Collection aria-label="Connected accounts">
 					{accounts.map((account) => (
 						<li
 							key={`${account.appId}:${account.tokenScope}:${account.connectionInstanceId ?? ""}`}
-							className="grid gap-1 rounded-lg px-4 py-3"
+							className="grid gap-0.5 px-4 py-3"
 						>
-							<Text as="strong" weight="medium" truncate>
+							<Text as="span" truncate>
 								{account.providerName}
 							</Text>
 							<Text as="span" role="label" tone="secondary" truncate>
@@ -60,7 +73,7 @@ export function StoredAccounts() {
 							</Text>
 						</li>
 					))}
-				</ul>
+				</Collection>
 			</ListState>
 			<Text as="p" role="label" tone="secondary" className="m-0">
 				Tedix checks an account when you use it. See current status in{" "}

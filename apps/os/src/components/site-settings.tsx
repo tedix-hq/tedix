@@ -5,8 +5,8 @@ import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
 import { Collection, PageSection, SectionTitle } from "@/components/kumo/page";
 import { TabsContent } from "@/components/kumo/tabs";
@@ -90,7 +90,7 @@ export function SiteSettings({
 	return (
 		<>
 			<TabsContent value="settings">
-				<PageSection>
+				<PageSection className="gap-8">
 					{canManage ? (
 						<>
 							<Collapsible
@@ -100,8 +100,10 @@ export function SiteSettings({
 									if (!open) setDismissedMissing(true);
 								}}
 							>
-								<CollapsibleTrigger>Health check</CollapsibleTrigger>
-								<CollapsibleContent>
+								<CollapsibleDefaultTrigger>
+									Health check
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
 									{plan.isPending ? <ListSkeleton /> : null}
 									{plan.isError ? (
 										<LoadError
@@ -125,7 +127,7 @@ export function SiteSettings({
 											No missing parts found.
 										</Text>
 									) : null}
-								</CollapsibleContent>
+								</CollapsibleDefaultContent>
 							</Collapsible>
 							<PageSection>
 								<SectionTitle>Delete site</SectionTitle>

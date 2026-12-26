@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plugs, Plus } from "@phosphor-icons/react";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { PageSection } from "@/components/kumo/page";
 import { TableHead } from "@/components/kumo/table";
@@ -42,28 +41,28 @@ export function AppAdaptersSection({
 			<AppTabHeader
 				id="app-adapters-title"
 				title="Adapters"
+				count={
+					<>
+						<span aria-hidden="true">{enabledCount ?? "—"}</span>
+						<span className="sr-only">
+							{enabledCount === undefined
+								? "Enabled adapter count unavailable"
+								: `${enabledCount} enabled ${enabledCount === 1 ? "adapter" : "adapters"}`}
+						</span>
+					</>
+				}
 				description="Execution adapters available to route tool calls."
 				actions={
-					<>
-						<Badge variant="secondary">
-							<span aria-hidden="true">{enabledCount ?? "—"}</span>
-							<span className="sr-only">
-								{enabledCount === undefined
-									? "Enabled adapter count unavailable"
-									: `${enabledCount} enabled ${enabledCount === 1 ? "adapter" : "adapters"}`}
-							</span>
-						</Badge>
-						<Button
-							size="sm"
-							variant="outline"
-							icon={<Plus size={14} />}
-							title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
-							disabled={!canManage}
-							onClick={() => setAddingAdapter(true)}
-						>
-							Add adapter
-						</Button>
-					</>
+					<Button
+						size="sm"
+						variant="outline"
+						icon={<Plus size={14} />}
+						title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+						disabled={!canManage}
+						onClick={() => setAddingAdapter(true)}
+					>
+						Add adapter
+					</Button>
 				}
 			/>
 			<AdapterCreateDialog
