@@ -25,26 +25,26 @@ const ToolbarSizeContext = createContext<ToolbarSize>("base");
 
 /*
  * Keep every item in a grouped toolbar on the same height so icon controls,
- * text actions, and inputs align cleanly inside one card. `sm` uses 32px to
- * match Tedix's `icon-sm` header controls instead of Kumo's 26px `h-6.5`.
+ * text actions, and inputs align cleanly inside one card. `sm` uses 28px to
+ * match Tedix's `sm` and `icon-sm` buttons instead of Kumo's 26px `h-6.5`.
  */
 const TOOLBAR_TEXT_SIZE_CLASS: Record<ToolbarSize, string> = {
 	xs: "!h-6 type-tedix-caption !font-medium",
-	sm: "!h-8 type-tedix-control !font-medium",
+	sm: "!h-7 type-tedix-control !font-medium",
 	base: "!h-9 type-tedix-body !font-medium",
 	lg: "!h-10 type-tedix-body !font-medium",
 };
 
 const TOOLBAR_ICON_SIZE_CLASS: Record<ToolbarSize, string> = {
 	xs: "!size-6 !p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0",
-	sm: "!size-8 !p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0",
+	sm: "!size-7 !p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0",
 	base: "!size-9 !p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0",
 	lg: "!size-10 !p-0 !gap-0 !items-center !justify-center [&_svg]:shrink-0",
 };
 
 const TOOLBAR_INPUT_SIZE_CLASS: Record<ToolbarSize, string> = {
 	xs: "!h-6 type-tedix-caption",
-	sm: "!h-8 type-tedix-control",
+	sm: "!h-7 type-tedix-control",
 	base: "!h-9 type-tedix-body",
 	lg: "!h-10 type-tedix-body",
 };

@@ -136,6 +136,7 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 			) : (
 				<Button
 					variant="ghost"
+					size="sm"
 					onClick={() => start()}
 					aria-label="Get help"
 					title="Get help"

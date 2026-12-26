@@ -80,7 +80,7 @@ export function DecisionContextRail({
 					<Button
 						ref={contextTrigger}
 						variant="ghost"
-						size="icon"
+						size="icon-sm"
 						aria-label="Decision context"
 						aria-haspopup="dialog"
 						aria-expanded={open}
