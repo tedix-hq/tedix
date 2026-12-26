@@ -638,7 +638,11 @@ tries to send.
   shows a loading placeholder. It then lets the list through, confirms the
   fixture's key really is absent, and that the row shows **Missing**.
   **Replace key** must appear only when the account may change saved
-  providers, which today means an owner.
+  providers, which today means an owner. The test admin is not an owner, so
+  the check then opens the page again as an owner would see it and confirms
+  that **Replace key** is there. This changes only what the test browser
+  shows: the account gets no extra access, and the check never presses the
+  button. The result calls this state `simulated owner view`.
 - As the member, the check confirms the row says **Only owners and admins see
   the hint**, that no **Replace key** is offered, and that the browser never
   asked for the key list.
