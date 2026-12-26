@@ -33,7 +33,7 @@ export async function applyWorkstationDelegationApproval(
 		releaseFailedAdmission,
 	}: DelegationApprovalAdmission,
 ) {
-	const { pending, resolvedAt, nextWorkOrder } = decision;
+	const { pending, resolvedAt, nextWorkOrder, recordDecision } = decision;
 	const identity = workstationDispatchIdentity({
 		homeRunId: input.run.id,
 		target,
@@ -84,6 +84,7 @@ export async function applyWorkstationDelegationApproval(
 		);
 	const workstationWorkItemId = admission.workItemId;
 	const dispatch = await runWorkstationWorkOrderDispatch(context, {
+		beforeEnqueue: recordDecision,
 		content: sourceContent,
 		conversationId: input.run.conversationId,
 		delegateToTediId: pending.targetTediId,

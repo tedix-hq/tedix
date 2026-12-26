@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { RunStatusChip } from "@/components/chat-cards";
 import { delegationFromRun } from "@/components/chat-delegation-data";
@@ -46,7 +46,7 @@ export function HomeExecutionFrame({
 	summary,
 	children,
 }: {
-	run: HomeRun;
+	run: HomeRunDetail;
 	title: string;
 	tabs?: React.ReactNode;
 	summary?: React.ReactNode;
@@ -68,7 +68,7 @@ export function HomeExecutionFrame({
 			}
 			title={title}
 			status={
-				delegation ? (
+				delegation && run.status !== "partial" ? (
 					<DelegationStatusChip work={delegation} />
 				) : (
 					<RunStatusChip status={run.status} />

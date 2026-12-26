@@ -1,5 +1,5 @@
-import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import {
+	type HomeRunDetail,
 	type HomeRunSet,
 	HomeRunSetSchema,
 	type HomeRunUsage,
@@ -15,17 +15,10 @@ import {
 	writeDeclinedFromMetadata,
 } from "./home-run-approval";
 
-// Terminal run statuses — a typed subset of the canonical TediRunStatus enum
-// (queued/running are the only in-flight states). Typing it as TediRunStatus
-// makes any contract change a typecheck error here, which kills the old
-// "canceled"/"cancelled" string-drift hedge. Unknown statuses stay non-terminal
-// (fail-open: keep polling).
-const SETTLED_HOME_RUN_STATUSES = new Set<TediRunStatus>([
-	"completed",
-	"failed",
-	"canceled",
-	"requires_approval",
-]);
+// Unknown statuses stay non-terminal so a new in-flight state keeps polling.
+const SETTLED_HOME_RUN_STATUSES: ReadonlySet<string> = new Set<
+	HomeRunDetail["status"]
+>(["completed", "partial", "failed", "canceled", "requires_approval"]);
 
 export interface HomeRunSummary {
 	assistantText: string;
@@ -303,8 +296,5 @@ export function summarizeHomePayload(payload: unknown): HomeRunSummary | null {
 }
 
 export function isSettledHomeStatus(status: string | undefined): boolean {
-	return (
-		status !== undefined &&
-		(SETTLED_HOME_RUN_STATUSES as ReadonlySet<string>).has(status)
-	);
+	return status !== undefined && SETTLED_HOME_RUN_STATUSES.has(status);
 }

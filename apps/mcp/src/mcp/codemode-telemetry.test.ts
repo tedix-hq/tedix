@@ -248,6 +248,49 @@ describe("Code Mode execution guards", () => {
 		expect(executeToolMock).toHaveBeenCalledTimes(1);
 	});
 
+	it("allows one Home run event long poll per Code Mode call", async () => {
+		executeToolMock.mockResolvedValue({
+			content: [{ type: "text", text: "empty page" }],
+			structuredContent: { events: [] },
+			_meta: {},
+		});
+		executeProgram.mockImplementationOnce(async (_code, providers) => {
+			const read = providers.find((provider) => provider.name === "test")!.fns
+				.read_run_events!;
+			await read({ waitMs: 28_000 });
+			await read({ waitMs: 0 });
+			for (let poll = 1; poll < 4; poll++) await read({ waitMs: 28_000 });
+			return { result: null, logs: [] };
+		});
+		const ctx = makeServerCtx([
+			tool({
+				toolId: "test__read_run_events",
+				config: {
+					transport: "rpc",
+					endpoint: "kernelRuntime/readRunEvents",
+					_aggregateNamespace: "test",
+				},
+				inputSchema: {
+					type: "object",
+					properties: { waitMs: { type: "integer" } },
+				},
+				annotations: { readOnlyHint: true },
+			}),
+		]);
+		ctx.appMetadata!.mcpConfig!.toolScopes = { read_run_events: [] };
+		const call = await registerCode(ctx);
+
+		const response = await call({
+			code: "async () => { for (let poll = 0; poll < 4; poll++) await test.read_run_events({ waitMs: 28000 }); }",
+		});
+
+		expect(response.isError).toBe(true);
+		expect(JSON.stringify(response.content)).toContain(
+			"one read_run_events long poll per call",
+		);
+		expect(executeToolMock).toHaveBeenCalledTimes(2);
+	});
+
 	it("stops further dispatches after structured results spend the payload budget", async () => {
 		executeToolMock.mockResolvedValue({
 			content: [{ type: "text", text: "page preview" }],

@@ -16,6 +16,7 @@ import {
 	ReadHomeRunInputSchema,
 } from "../schemas/kernel-run-trace";
 import {
+	HomeRunDetailSchema,
 	HomeRunSchema,
 	HomeRunSetSchema,
 	ReadHomeRunSetInputSchema,
@@ -67,7 +68,7 @@ export const kernelRuntimeRunsContract = {
 				"Returns a single org-scoped Home run with reconciled delegated child-run status for cockpit work-card inspection.",
 		})
 		.input(ReadHomeRunInputSchema)
-		.output(z.object({ run: HomeRunSchema })),
+		.output(z.object({ run: HomeRunDetailSchema })),
 
 	readRunTrace: oc
 		.route({

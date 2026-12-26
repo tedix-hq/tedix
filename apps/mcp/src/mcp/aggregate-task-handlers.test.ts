@@ -149,6 +149,37 @@ it("returns a safe client error from tasks/get when the Home runtime denies acce
 	expect(JSON.parse(body)).toMatchObject({ id: 1, error: { code: -32_600 } });
 });
 
+it("returns a partial delegated Home result as a settled MCP task", async () => {
+	stubFetch(() =>
+		jsonResponse({
+			json: {
+				run: {
+					id: "home-partial",
+					status: "partial",
+					delegatedTediId: "tedi-research",
+					childRunId: "child-partial",
+					createdAt: "2026-12-26T22:15:51.000Z",
+					metadata: {
+						childRunStatus: "partial",
+						childRunPreview: "Found the missing inputs.",
+					},
+				},
+			},
+		}),
+	);
+	const handlers = buildAggregateTaskHandlers({
+		env: ENV,
+		organizationId: "org-1",
+	});
+	expect(await handlers.get({ taskId: "home-partial" })).toMatchObject({
+		status: "completed",
+		result: {
+			runStatus: "partial",
+			assistantText: "Found the missing inputs.",
+		},
+	});
+});
+
 describe("aggregate task handlers — tedi-run routing", () => {
 	it("does not delegate tedi read authority to an external agent without it", async () => {
 		stubFetch((_url, _body, headers) => {

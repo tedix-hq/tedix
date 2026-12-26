@@ -1,7 +1,7 @@
 import { CaretRight, TreeStructure } from "@phosphor-icons/react";
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
 import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-run-trace";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
@@ -77,7 +77,7 @@ function statusVariant(status: string) {
 	return "secondary" as const;
 }
 
-function runTime(run: HomeRun, trace: HomeRunTrace, now: number): string {
+function runTime(run: HomeRunDetail, trace: HomeRunTrace, now: number): string {
 	if (isActiveRunStatus(run.status)) {
 		const elapsed = elapsedSince(run.startedAt ?? run.createdAt, now);
 		return elapsed == null
@@ -106,7 +106,7 @@ export function HomeExecutionDetailView({
 	events,
 	eventsError,
 }: {
-	run: HomeRun;
+	run: HomeRunDetail;
 	trace: HomeRunTrace;
 	model?: Pick<ModelCatalogModel, "label" | "modelId" | "presentation">;
 	branchId?: string;

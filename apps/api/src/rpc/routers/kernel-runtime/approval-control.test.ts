@@ -273,30 +273,27 @@ afterEach(() => {
 });
 
 describe("delegation approval core", () => {
-	it("retains the recorded operator decision when downstream Work admission fails", async () => {
+	it("writes no approval event when Work admission refuses, and accepts a fresh decision", async () => {
 		const f = await fixture();
-		effects.event.mockImplementationOnce(async (...args: unknown[]) => {
-			const input = args[1] as typeof kernelRuntimeEvents.$inferInsert;
-			await f.store.pg.insert(kernelRuntimeEvents).values(input);
-			return input;
-		});
 		effects.promote.mockRejectedValueOnce(
 			new ORPCError("CONFLICT", {
-				message: "current Work risk approval is missing",
+				message: "Work Item is not accepted",
+				data: { rejectionCode: "not_accepted" },
 			}),
 		);
-		await expect(f.respond({})).rejects.toThrow("risk approval is missing");
-		const [receipt] = await f.store.read(kernelRuntimeEvents);
-		expect(receipt).toMatchObject({
-			kind: "approval.resolved",
-			payload: { status: "approved" },
-		});
+		await expect(f.respond({})).rejects.toThrow("Work Item is not accepted");
+		expect(effects.event).not.toHaveBeenCalled();
+		expect(await f.store.read(kernelRuntimeEvents)).toEqual([]);
 		expect(effects.dispatch).not.toHaveBeenCalled();
 		const saved = await f.read();
 		expect(saved.status).toBe("requires_approval");
-		expect(saved.metadata?.homeDelegationResolutionClaim).toMatchObject({
-			phase: "admission_failed",
-		});
+		expect(saved.metadata?.homeDelegationResolutionClaim).toBeUndefined();
+
+		await f.respond({ run: saved });
+		expect(effects.event).toHaveBeenCalledOnce();
+		expect(effects.event.mock.invocationCallOrder[0]).toBeLessThan(
+			effects.dispatch.mock.invocationCallOrder[0]!,
+		);
 	});
 	it.each([
 		{

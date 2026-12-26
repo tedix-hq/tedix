@@ -144,8 +144,10 @@ export async function decideDelegationApproval(
 				workItemId: heldWorkItemId,
 			})
 		: null;
-	// A finished decision keeps its one recorded receipt.
-	if (!input.recordedApproval && !finishing)
+	// Record a new approval only after admission, before dispatch. A recovered
+	// decision already has its receipt.
+	const recordDecision = async (alreadyInProgress = false) => {
+		if (input.recordedApproval || finishing) return;
 		await insertKernelRuntimeEvent(context, {
 			id: eventId,
 			organizationId: input.organizationId,
@@ -161,7 +163,7 @@ export async function decideDelegationApproval(
 			},
 			runtimeMetadata: {
 				source: "kernelRuntime.respondApproval",
-				dispatch: heldBy
+				dispatch: alreadyInProgress
 					? "home-delegation-already-in-progress"
 					: input.decision === "approve"
 						? "home-delegation-approved"
@@ -169,7 +171,10 @@ export async function decideDelegationApproval(
 			},
 			createdAt: resolvedAt,
 		});
+	};
+	if (input.decision === "reject") await recordDecision();
 	return {
+		recordDecision,
 		resolvedAt,
 		pending,
 		nextDelegation,
@@ -187,7 +192,12 @@ export type DelegationApprovalDecision = Awaited<
 export async function closeAlreadyInProgress(
 	context: BaseContext,
 	input: DelegationApprovalInput,
-	{ resolvedAt, pending, nextDelegation }: DelegationApprovalDecision,
+	{
+		resolvedAt,
+		pending,
+		nextDelegation,
+		recordDecision,
+	}: DelegationApprovalDecision,
 	holder: NonNullable<Awaited<ReturnType<typeof findForeignActiveAttempt>>>,
 	workItemId: string,
 ) {
@@ -221,6 +231,7 @@ export async function closeAlreadyInProgress(
 			ErrorCodes.CONFLICT,
 			"Home run changed while the approval was being resolved; reload before continuing",
 		);
+	await recordDecision(true);
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.run.id,
 		organizationId: input.organizationId,

@@ -44,7 +44,7 @@ export async function applyDelegationApproval(
 	decision: DelegationApprovalDecision,
 	delegationApprover: DelegationApprover,
 ) {
-	const { pending, resolvedAt, nextWorkOrder } = decision;
+	const { pending, resolvedAt, nextWorkOrder, recordDecision } = decision;
 	const admissionHandlers = prepareDelegationApprovalAdmission(
 		context,
 		input,
@@ -55,7 +55,10 @@ export async function applyDelegationApproval(
 		context,
 		input,
 		decision,
-	);
+	).catch(async (error: unknown) => {
+		await admissionHandlers.releaseFailedAdmission();
+		throw error;
+	});
 	const { sourceContent, approvedMetadata, approvedExecutionRequirement } =
 		dispatch;
 	if (approvedExecutionRequirement.data.surface === "workstation")
@@ -175,6 +178,7 @@ export async function applyDelegationApproval(
 			ErrorCodes.CONFLICT,
 			"Recorded approval dispatch was canceled or already started",
 		);
+	await recordDecision();
 	const childDispatch = kernelDelegateRunner({
 		context: internalContext,
 		childRunId: clientRequestId,

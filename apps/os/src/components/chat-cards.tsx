@@ -1,6 +1,9 @@
 import { ArrowCounterClockwise, CaretRight, Play } from "@phosphor-icons/react";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type {
+	HomeRun,
+	HomeRunDetail,
+} from "@tedix/api-contract/schemas/kernel-runs";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -105,16 +108,17 @@ export function ExecutionLinkChip({
 // Status chips
 // ---------------------------------------------------------------------------
 
-const RUN_STATUS_VARIANTS: Record<TediRunStatus, BadgeVariant> = {
+const RUN_STATUS_VARIANTS: Record<HomeRunDetail["status"], BadgeVariant> = {
 	queued: "info",
 	running: "info",
 	completed: "success",
+	partial: "warning",
 	failed: "error",
 	canceled: "secondary",
 	requires_approval: "warning",
 };
 
-export function RunStatusChip({ status }: { status: TediRunStatus }) {
+export function RunStatusChip({ status }: { status: HomeRunDetail["status"] }) {
 	return (
 		<Badge
 			variant={RUN_STATUS_VARIANTS[status] ?? "secondary"}

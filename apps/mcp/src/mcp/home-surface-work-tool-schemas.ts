@@ -67,7 +67,7 @@ export const READ_HOME_RUN_EVENTS_SCHEMA: ToolInputJsonSchema = {
 			minimum: 0,
 			maximum: 30000,
 			description:
-				"Long-poll budget. The read holds open for up to this many ms while the page is EMPTY and the stream is open, and returns as soon as an event lands. It never delays a page that already has events, so a client that is not caught up must still pace its own polls.",
+				"Long-poll budget. The read holds open for up to this many ms while the page is EMPTY and the stream is open, and returns as soon as an event lands. Code Mode allows one long poll per call. Use the returned offset in a new Code Mode call to keep waiting, or use waitMs: 0 to read available events.",
 		},
 	},
 	required: ["runId"],

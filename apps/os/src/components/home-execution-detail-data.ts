@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 export function safeText(value: unknown): string | null {
@@ -13,7 +13,7 @@ export function safeText(value: unknown): string | null {
  * show its live activity instead of "not found".
  */
 export function runBranch(
-	run: HomeRun,
+	run: HomeRunDetail,
 	branchId: string,
 ): { childRunId: string; delegatedTediId: string } | undefined {
 	return run.childRunId === branchId && run.delegatedTediId

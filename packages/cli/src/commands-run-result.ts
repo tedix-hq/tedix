@@ -4,11 +4,11 @@ import { type HomeRunSummary, isSettledHomeStatus } from "./home-payload";
 
 /**
  * Map a settled run status to a process exit code so automation can detect
- * outcomes: 0 success, 2 failed/canceled, 4 waiting for approval. A run still
+ * outcomes: 0 success, 2 partial/failed/canceled, 4 waiting for approval. A run still
  * executing when the poll budget expires exits EXIT_RUN_UNSETTLED (3) instead.
  */
 export function exitCodeForStatus(status: string | undefined): number {
-	if (status === "failed") return 2;
+	if (status === "failed" || status === "partial") return 2;
 	if (status === "canceled") return 2;
 	if (status === "requires_approval") return EXIT_RUN_NEEDS_APPROVAL;
 	return 0;
@@ -17,8 +17,8 @@ export function exitCodeForStatus(status: string | undefined): number {
 /**
  * Exit code for a polled turn whose run was still running/queued server-side
  * when the poll budget (`--poll-timeout-ms`) expired. Distinct from 2
- * (failed/canceled) so automation can tell "still working — follow up with
- * `tedix run <id>`" from a genuine failure. `--no-poll` dispatches keep 0.
+ * (partial/failed/canceled) so automation can tell "still working — follow up with
+ * `tedix run <id>`" from a terminal result. `--no-poll` dispatches keep 0.
  */
 const EXIT_RUN_UNSETTLED = 3;
 

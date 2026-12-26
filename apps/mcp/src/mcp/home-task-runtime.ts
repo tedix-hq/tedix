@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import {
@@ -12,12 +12,13 @@ import {
 } from "@tedix/mcp-shared/tasks";
 import { callApiRpc } from "../lib/rpc";
 
-/** Home run status (D1 `kernel_runtime_runs`) → MCP task status. */
+/** Home read status → MCP task status. Partial results are available to read. */
 const HOME_RUN_TASK_STATUS: Record<string, McpTaskStatus> = {
 	queued: "working",
 	running: "working",
 	requires_approval: "input_required",
 	completed: "completed",
+	partial: "completed",
 	failed: "failed",
 	canceled: "cancelled",
 };
@@ -91,16 +92,16 @@ export function checkHomeTaskResponse(status: number, taskId: string): void {
 	throw new McpTaskError(-32_603, "Home task request failed", { taskId });
 }
 
-/** Loose structural check — the contract (`HomeRunSchema`) guarantees shape;
+/** Loose structural check — the contract (`HomeRunDetailSchema`) guarantees shape;
  * we only assert the fields the mapping depends on. */
-export function extractRun(data: unknown): HomeRun | undefined {
+export function extractRun(data: unknown): HomeRunDetail | undefined {
 	if (!isRecord(data)) return undefined;
 	const run = data.run;
 	if (!isRecord(run)) return undefined;
 	if (typeof run.id !== "string" || typeof run.status !== "string") {
 		return undefined;
 	}
-	return run as unknown as HomeRun;
+	return run as unknown as HomeRunDetail;
 }
 
 /**
@@ -109,7 +110,7 @@ export function extractRun(data: unknown): HomeRun | undefined {
  * run itself, so the run id names them.
  */
 function homeRunApprovalId(
-	run: HomeRun,
+	run: HomeRunDetail,
 	metadata: Record<string, unknown>,
 ): string {
 	const approvalRequestId = metadata.approvalRequestId;
@@ -121,11 +122,11 @@ function homeRunApprovalId(
 /**
  * Map a Home run row to MCP task state:
  * queued|running → working, requires_approval → input_required,
- * completed → completed, failed → failed, canceled → cancelled.
+ * completed|partial → completed, failed → failed, canceled → cancelled.
  */
-export function homeRunToTaskState(run: HomeRun): McpTaskState {
+export function homeRunToTaskState(run: HomeRunDetail): McpTaskState {
 	// Unknown (future) statuses degrade to "working" rather than erroring —
-	// the contract enum is the source of truth (TediRunStatusSchema).
+	// the Home read contract is the source of truth.
 	const metadata: Record<string, unknown> = isRecord(run.metadata)
 		? run.metadata
 		: {};
@@ -147,7 +148,7 @@ export function homeRunToTaskState(run: HomeRun): McpTaskState {
 	);
 	const mappedStatus = HOME_RUN_TASK_STATUS[run.status] ?? "working";
 	const status =
-		mappedStatus === "completed" &&
+		run.status === "completed" &&
 		!hasCompletedTurnBody &&
 		!hasCompletedDelegation
 			? "working"

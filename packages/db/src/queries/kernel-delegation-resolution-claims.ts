@@ -31,8 +31,8 @@ export interface StaleDelegationResolutionTakeover {
 }
 
 /**
- * Guard for taking over a stale claim. A resolver records its receipt before
- * it starts any Work or dispatch, so "no receipt" also means "no effect".
+ * Guard for taking over a stale claim. Admission can already exist for the
+ * bound child, but provider dispatch requires a receipt.
  */
 export function staleDelegationResolutionTakeoverGuard(
 	db: DbQueryClient,
@@ -235,23 +235,27 @@ export async function markHomeDelegationResolutionAdmissionFailed(
 		now: string;
 	},
 ): Promise<boolean> {
+	const recordedFailure = jsonSetPaths(kernelRuntimeRuns.metadata, [
+		[
+			["homeDelegationResolutionClaim", "phase"],
+			jsonLiteral("admission_failed"),
+		],
+		[
+			["homeDelegationResolutionClaim", "admissionFailedAt"],
+			jsonLiteral(input.now),
+		],
+	]);
 	const rows = await db
 		.update(kernelRuntimeRuns)
 		.set({
-			metadata: jsonSetPaths(kernelRuntimeRuns.metadata, [
-				[
-					["homeDelegationResolutionClaim", "phase"],
-					jsonLiteral("admission_failed"),
-				],
-				[
-					["homeDelegationResolutionClaim", "admissionFailedAt"],
-					jsonLiteral(input.now),
-				],
-			]),
+			// A refused admission without a receipt can be decided again. Keep
+			// the receipt-backed marker for existing recorded continuations.
+			metadata: sql`case when ${homeDelegationResolutionReceiptExists(db)}
+				then ${recordedFailure}
+				else ${kernelRuntimeRuns.metadata} - 'homeDelegationResolutionClaim' end`,
 		})
 		.where(
 			and(
-				homeDelegationResolutionReceiptExists(db),
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
 				eq(kernelRuntimeRuns.id, input.runId),
 				eq(kernelRuntimeRuns.status, "requires_approval"),

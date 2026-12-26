@@ -1,7 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { RespondHomeApprovalInput } from "@tedix/api-contract/schemas/kernel-run-control";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type {
+	HomeRun,
+	HomeRunDetail,
+} from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	EnqueueHomeMessageInput,
 	EnqueueHomeMessageOutput,
@@ -25,7 +28,7 @@ export interface ChatWebMcpDeps {
 	readRun: (
 		input: { runId: string },
 		options?: WebMcpToolExecuteOptions,
-	) => Promise<{ run: HomeRun }>;
+	) => Promise<{ run: HomeRunDetail }>;
 	respondApproval: (
 		input: RespondHomeApprovalInput,
 		options?: WebMcpToolExecuteOptions,

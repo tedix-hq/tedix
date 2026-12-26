@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import { describeTool, plainRuntimeLabel } from "./delegation-activity-labels";
 import { delegationSteps } from "./delegation-activity-steps";
 import type {
@@ -40,7 +40,7 @@ function latest(...values: (string | null | undefined)[]): string | null {
  */
 export function delegationLiveState(input: {
 	run: Pick<
-		HomeRun,
+		HomeRunDetail,
 		| "status"
 		| "progress"
 		| "createdAt"
@@ -64,10 +64,12 @@ export function delegationLiveState(input: {
 		input.latestEventAt,
 		...(input.events ?? []).map((event) => event.createdAt),
 	);
+	const { status } = run;
 	const terminal =
-		run.status === "completed" ||
-		run.status === "failed" ||
-		run.status === "canceled";
+		status === "completed" ||
+		status === "partial" ||
+		status === "failed" ||
+		status === "canceled";
 	const start = parse(startedAt);
 	const end = terminal ? parse(run.completedAt ?? run.updatedAt) : now;
 	const elapsedMs =
@@ -75,16 +77,16 @@ export function delegationLiveState(input: {
 	const last = parse(lastActivityAt);
 	const idleMs = !terminal && last != null ? Math.max(0, now - last) : null;
 	const stalled =
-		(run.status === "running" || run.status === "queued") &&
+		(status === "running" || status === "queued") &&
 		idleMs != null &&
 		idleMs >= (input.stallAfterMs ?? DELEGATION_STALL_AFTER_MS);
 	const phase: DelegationPhase = terminal
-		? (run.status as "completed" | "failed" | "canceled")
-		: run.status === "requires_approval"
+		? status
+		: status === "requires_approval"
 			? "waiting"
 			: stalled
 				? "stalled"
-				: run.status === "queued"
+				: status === "queued"
 					? "queued"
 					: "working";
 

@@ -1,5 +1,8 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type {
+	HomeRun,
+	HomeRunDetail,
+} from "@tedix/api-contract/schemas/kernel-runs";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	plainFailure,
@@ -60,7 +63,7 @@ type DelegationOutcome =
 export type DelegationProof = { verdict: string; note: string | null };
 
 /** Reads `metadata.delegationProof = { verdict, note }` off a run. */
-function delegationProofFromRun(run: HomeRun): DelegationProof | null {
+function delegationProofFromRun(run: HomeRunDetail): DelegationProof | null {
 	const proof = asRecord(asRecord(run.metadata)?.delegationProof);
 	if (!proof || typeof proof.verdict !== "string" || !proof.verdict.trim()) {
 		return null;
@@ -80,20 +83,25 @@ function delegationProofFromRun(run: HomeRun): DelegationProof | null {
  * parent-stream `message.completed`/terminal payloads — the run set is the
  * durable join.
  */
-export function delegationFromRun(run: HomeRun): DelegationWork | null {
+export function delegationFromRun(run: HomeRunDetail): DelegationWork | null {
 	const childRunId = run.childRunId ?? null;
 	const delegatedTediId = run.delegatedTediId ?? null;
 	if (!childRunId && !delegatedTediId) return null;
 	const metadata = asRecord(run.metadata);
 	const childStatus = metadata?.childRunStatus;
 	const status =
-		!TERMINAL_RUN_STATUSES.has(run.status) &&
-		(childStatus === "failed" ||
-			childStatus === "completed" ||
-			childStatus === "canceled")
-			? childStatus
-			: run.status;
-	const outcome = delegationOutcomeFromMetadata(status, metadata);
+		run.status === "partial"
+			? "completed"
+			: !TERMINAL_RUN_STATUSES.has(run.status) &&
+				  (childStatus === "failed" ||
+						childStatus === "completed" ||
+						childStatus === "canceled")
+				? childStatus
+				: run.status;
+	const outcome =
+		run.status === "partial"
+			? "needs_follow_up"
+			: delegationOutcomeFromMetadata(status, metadata);
 	const envelope = asRecord(metadata?.delegationFailure);
 	const failure =
 		status === "failed"

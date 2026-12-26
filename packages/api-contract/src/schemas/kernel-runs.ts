@@ -74,6 +74,11 @@ export const HomeRunSchema = z.object({
 });
 export type HomeRun = z.infer<typeof HomeRunSchema>;
 
+export const HomeRunDetailSchema = HomeRunSchema.extend({
+	status: z.union([TediRunStatusSchema, z.literal("partial")]),
+});
+export type HomeRunDetail = z.infer<typeof HomeRunDetailSchema>;
+
 export const HomeApprovalMirrorSchema = z.object({
 	id: z.string(),
 	parentConversationId: z.string(),

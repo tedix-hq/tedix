@@ -65,6 +65,7 @@ export interface CodeModeExecutionRefs {
 	paymentExtra: { _meta?: Record<string, unknown> } | undefined;
 	paymentResponses: Record<string, unknown>[];
 	rpcCallCount: number;
+	runEventLongPollUsed?: boolean;
 	/**
 	 * Serialized chars of inner-call arguments and results this execution has
 	 * moved so far. Each inner result is serialized several times on the way

@@ -563,6 +563,30 @@ describe("kernel runtime router: delegation", () => {
 		);
 	});
 
+	it("shows a substantive partial delegated result in readRun", async () => {
+		const db = await createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
+		queueDelegations();
+		const { run } = await delegate(client, "home-partial");
+		const childRunId = "tedi-cpo:mcp:home-partial_delegate_tedi-cpo";
+		await db.seed(
+			pgTables.tediRuntimeEvents,
+			childAnswered(
+				childRunId,
+				"Partial result: identified the missing inputs.",
+			),
+		);
+
+		expect((await client.readRun({ runId: run.id })).run).toMatchObject({
+			status: "partial",
+			completedAt: expect.any(String),
+			metadata: { childRunStatus: "partial" },
+		});
+		expect((await client.readRun({ runId: run.id })).run.status).toBe(
+			"partial",
+		);
+	});
+
 	it.each([
 		["run.failed then a real completion", "completed", true],
 		["a bare run.completed", "failed", false],

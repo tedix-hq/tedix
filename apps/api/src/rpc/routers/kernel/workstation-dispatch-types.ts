@@ -30,6 +30,7 @@ export type WorkstationDispatchFailureRecorder = (input: {
 
 export interface WorkstationDispatchDeps {
 	db: BaseContext["db"];
+	beforeEnqueue?: () => Promise<void>;
 	enqueue: WorkstationDispatchEnqueue;
 	recordDispatchFailure: WorkstationDispatchFailureRecorder;
 	now?: () => string;

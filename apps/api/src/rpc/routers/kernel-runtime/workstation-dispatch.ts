@@ -8,6 +8,7 @@ import { kernelDelegateRunner } from "./delegation-runners";
 export function runWorkstationWorkOrderDispatch(
 	context: BaseContext,
 	input: {
+		beforeEnqueue?: () => Promise<void>;
 		content: string;
 		conversationId: string;
 		delegateToTediId: string;
@@ -24,6 +25,7 @@ export function runWorkstationWorkOrderDispatch(
 	return dispatchWorkstationWorkOrder(
 		{
 			db: context.db,
+			beforeEnqueue: input.beforeEnqueue,
 			enqueue: (args) =>
 				kernelDelegateRunner({
 					context,

@@ -1,5 +1,5 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	homeApprovalRequiredMessage,
 	homeChatConversationPath,
@@ -56,11 +56,11 @@ function compactPageContext(value: unknown) {
 	};
 }
 
-const TERMINAL = new Set(["completed", "failed", "canceled"]);
+const TERMINAL = new Set(["completed", "partial", "failed", "canceled"]);
 
 type HomeTurnFailureCode = "home_turn_failed" | "home_delegation_unconfirmed";
 
-function homeTurnFailureCode(run: HomeRun): HomeTurnFailureCode {
+function homeTurnFailureCode(run: HomeRunDetail): HomeTurnFailureCode {
 	const raw = run.metadata?.delegationFailure;
 	const failure =
 		raw && typeof raw === "object" && !Array.isArray(raw)
@@ -78,7 +78,7 @@ function homeTurnFailureCode(run: HomeRun): HomeTurnFailureCode {
 
 class QuickChatHomeTurnError extends Error {
 	readonly code: HomeTurnFailureCode;
-	constructor(message: string, run: HomeRun) {
+	constructor(message: string, run: HomeRunDetail) {
 		super(message);
 		this.name = "QuickChatHomeTurnError";
 		this.code = homeTurnFailureCode(run);
@@ -93,7 +93,7 @@ function isWrittenAnswer(message: HomeMessage): boolean {
 	);
 }
 
-function answerFor(run: HomeRun, messages: HomeMessage[]): string {
+function answerFor(run: HomeRunDetail, messages: HomeMessage[]): string {
 	const answers = messages.filter(isWrittenAnswer);
 	const answer =
 		answers.find((message) => message.id === run.outputMessageId) ??
@@ -158,7 +158,7 @@ async function followRun(
 	deps: QuickChatHomeDeps,
 	input: {
 		conversationId: string;
-		run: HomeRun;
+		run: HomeRunDetail;
 		signal?: AbortSignal;
 		onDelta?: (text: string) => void;
 	},
@@ -200,6 +200,10 @@ async function followRun(
 		throw new Error("This Home turn was cancelled.");
 	const { messages } = await deps.readMessages({ conversationId, limit: 20 });
 	const text = answerFor(run, messages);
+	if (run.status === "partial")
+		return {
+			text: text || "Home returned a partial result. Open Chat to see the run.",
+		};
 	if (run.status !== "completed")
 		throw new QuickChatHomeTurnError(
 			text || "Home could not answer this message.",

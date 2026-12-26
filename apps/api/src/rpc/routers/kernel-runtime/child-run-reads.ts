@@ -289,8 +289,14 @@ export const readRunRoute = authed.readRun
 				rows: [row],
 			},
 		);
+		const run = normalizeHomeRunRecord(reconciledRow, childRunStatuses);
+		// The stored status drives Work settlement. The single-run read can
+		// expose the more precise result already captured in delegation metadata.
 		return {
-			run: normalizeHomeRunRecord(reconciledRow, childRunStatuses),
+			run:
+				run.status === "failed" && run.metadata?.delegationStatus === "partial"
+					? { ...run, status: "partial" as const }
+					: run,
 		};
 	});
 

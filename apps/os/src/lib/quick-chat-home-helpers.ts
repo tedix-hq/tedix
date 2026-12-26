@@ -1,5 +1,5 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRunDetail } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	EnqueueHomeMessageInput,
 	EnqueueHomeMessageOutput,
@@ -16,7 +16,7 @@ export interface QuickChatHomeDeps {
 	readRun(
 		input: { runId: string },
 		options?: { signal?: AbortSignal },
-	): Promise<{ run: HomeRun }>;
+	): Promise<{ run: HomeRunDetail }>;
 	readMessages(input: {
 		conversationId: string;
 		limit: number;

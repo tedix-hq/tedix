@@ -340,6 +340,20 @@ export async function executeCodeModeInnerTool(
 		}
 	};
 	const runWithEvidence = async () => {
+		if (
+			tool.config?.endpoint === "kernelRuntime/readRunEvents" &&
+			typeof args.waitMs === "number" &&
+			args.waitMs > 0 &&
+			!args.tail
+		) {
+			if (executionRefs.runEventLongPollUsed) {
+				await refuse(args, "budget", "run_event_long_poll_already_used");
+				throw new Error(
+					"Code Mode allows one read_run_events long poll per call. Continue from the last offset in a new Code Mode call, or use waitMs: 0 to read available events.",
+				);
+			}
+			executionRefs.runEventLongPollUsed = true;
+		}
 		// Queued writes must see the preceding call's verdict before dispatch.
 		const retryState = executionRefs.failureBudget.state(retryKey);
 		if (retryState.blocked) {

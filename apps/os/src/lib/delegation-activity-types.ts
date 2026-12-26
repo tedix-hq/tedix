@@ -32,6 +32,7 @@ export type DelegationPhase =
 	| "waiting"
 	| "stalled"
 	| "completed"
+	| "partial"
 	| "failed"
 	| "canceled";
 

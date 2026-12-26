@@ -147,6 +147,7 @@ export async function dispatchWorkstationWorkOrder(
 			ErrorCodes.CONFLICT,
 			"Recorded approval dispatch was canceled or already started",
 		);
+	await deps.beforeEnqueue?.();
 	let deliveryUnknown = false;
 	let enqueueResult: Awaited<ReturnType<WorkstationDispatchEnqueue>>;
 	try {

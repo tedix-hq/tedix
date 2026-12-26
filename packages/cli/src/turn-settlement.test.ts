@@ -64,3 +64,51 @@ test("settlement retries a failed approval read and returns the hydrated run", a
 	const text = formatSendResult(summary, { ...options, color, json: false });
 	expect(text.stdout.join("\n")).toContain(`tedix approve ${homeRunId}`);
 });
+
+test("settlement stops polling and returns a partial result", async () => {
+	const client = new TedixHomeClient({
+		url: "https://gateway.example.com/mcp",
+		headers: {},
+	});
+	const homeRunId = "partial-run";
+	const timestamp = "2026-01-01T00:00:00.000Z";
+	const task = spyOn(client, "getTask").mockResolvedValue({
+		taskId: homeRunId,
+		status: "completed",
+		createdAt: timestamp,
+		lastUpdatedAt: timestamp,
+		ttlMs: null,
+	});
+	spyOn(client, "readHomeRun").mockResolvedValue({
+		run: {
+			id: homeRunId,
+			status: "partial",
+			metadata: { childRunPreview: "Found two missing inputs." },
+		},
+	});
+	spyOn(client, "readHomeRunEvents").mockResolvedValue({
+		events: [],
+		nextOffset: "0",
+		upToDate: true,
+		closed: true,
+	});
+	const color = { enabled: false };
+	const options = {
+		...parseOptions(["ask", "hello"]).options,
+		pollIntervalMs: 1,
+	};
+	const summary = await waitForSettlement(
+		client,
+		homeRunId,
+		{ homeRunId, status: "running", assistantText: "" },
+		options,
+		color,
+		new StatusSpinner({ animate: false, quiet: true, color }),
+	);
+	expect(task).toHaveBeenCalledTimes(1);
+	expect(summary).toMatchObject({
+		status: "partial",
+		childRunPreview: "Found two missing inputs.",
+	});
+	expect(formatSendResult(summary, { color, json: true }).exitCode).toBe(2);
+});
