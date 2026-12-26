@@ -178,9 +178,10 @@ Tedix bills in credits; 1 credit is €0.01. This page shows US dollar
 own plans and keys that use no Tedix credits. It is not an invoice.
 
 - To see exact credit counts, owners open **Billing → Overview**. To buy
-  credits, they open **Billing → Credit packs**. To set monthly caps for a
-  tedi or member, they open **Billing → Limits**. See
-  [Credits, plans and usage](./credits-and-billing.md).
+  credits, they open **Billing → Credit packs**.
+- To change a cap for a tedi or member, open **Billing → Limits → Monthly credit caps**.
+  If you cannot manage billing, ask an organization owner or admin to change
+  the cap. See [Credits, plans and usage](./credits-and-billing.md).
 - A monthly cap limits the credits one tedi or member can use. A budget on
   this page limits spending for the organization, a project, a work group or
   a Work Item. Both can apply to the same run.
