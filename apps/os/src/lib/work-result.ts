@@ -33,6 +33,15 @@ export function workResult(summary: string | null | undefined) {
 		if (/^(?:build details|logs?|evidence|run id|branch|diff)\b/i.test(line))
 			continue;
 		for (const sentence of line.split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+			// Older reports often give the release and checks alongside a revision.
+			const release =
+				/^(?:landed [a-f\d]{7,40}, )?live(?: (?:on|in) [a-f\d]{7,40})?(?:, (checked (?:at|on) [\w -]+))?\.?$/i.exec(
+					sentence,
+				);
+			if (release) {
+				live.push(release[1] ? `Live, ${release[1]}.` : "Live");
+				continue;
+			}
 			if (
 				/\b(?:unverified|not (?:yet )?(?:checked|verified|tested))\b/i.test(
 					sentence,

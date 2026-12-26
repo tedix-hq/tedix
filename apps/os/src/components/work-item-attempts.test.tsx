@@ -94,3 +94,11 @@ it("does not turn a commit or passing tests into a release or a user action", ()
 		next: "Confirm totals.",
 	});
 });
+
+it("keeps explicit release reports without treating a pending check as a release", () => {
+	expect(
+		workResult("Landed abc1234, live, checked at phone and desktop size.").live,
+	).toBe("Live, checked at phone and desktop size.");
+	expect(workResult("Live on abc1234.").live).toBe("Live");
+	expect(workResult("Landed abc1234, live check pending.").live).toBe("");
+});
