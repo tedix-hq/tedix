@@ -83,9 +83,11 @@ it("retries each failed outbound style read without repeating the other", async 
 	const profileError = "Style profile";
 	const accountsError = "Gmail accounts";
 	const retry = (title: string) =>
-		[...host!.querySelectorAll('[data-slot="load-error"]')]
-			.find((error) => error.textContent?.includes(title))
-			?.querySelector<HTMLButtonElement>(":scope > button");
+		[
+			...([...host!.querySelectorAll('[data-slot="load-error"]')]
+				.find((error) => error.textContent?.includes(title))
+				?.querySelectorAll("button") ?? []),
+		].find((button) => button.textContent === "Retry");
 	await vi.waitFor(() => {
 		expect(retry(profileError)).toBeTruthy();
 		expect(retry(accountsError)).toBeTruthy();

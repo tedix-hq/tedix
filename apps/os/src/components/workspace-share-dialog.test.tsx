@@ -130,6 +130,13 @@ it("identifies the failed invite without exposing the network error", () => {
 	expect(message).not.toContain(error.message);
 });
 
+const retryButton = (scope: Element | null) =>
+	[
+		...(scope?.querySelectorAll<HTMLButtonElement>(
+			'[data-slot="load-error"] button',
+		) ?? []),
+	].find((button) => button.textContent === "Retry");
+
 it.each(["gadget", "output"] as const)(
 	"shows a retryable load error when the %s read fails",
 	async (type) => {
@@ -168,9 +175,7 @@ it.each(["gadget", "output"] as const)(
 				await new Promise((resolve) => setTimeout(resolve, 0));
 			});
 			expect(container.querySelector('[aria-label="Loading"]')).toBeNull();
-			const retry = container.querySelector<HTMLButtonElement>(
-				'[data-slot="load-error"] > button',
-			);
+			const retry = retryButton(container);
 			await act(async () => retry?.click());
 			expect(read).toHaveBeenCalledTimes(2);
 		} finally {
@@ -216,11 +221,7 @@ it("shows Retry instead of a partial access list when the collaborators read fai
 			).not.toBeNull(),
 		);
 		expect(access()?.textContent).not.toContain("Nobody outside");
-		await act(async () =>
-			access()
-				?.querySelector<HTMLButtonElement>('[data-slot="load-error"] > button')
-				?.click(),
-		);
+		await act(async () => retryButton(access())?.click());
 		await vi.waitFor(() =>
 			expect(access()?.textContent).toContain("Nobody outside"),
 		);
