@@ -42,7 +42,7 @@ export function mcpEndpointHost(
 	if (
 		resolveSurfaceTenant(osHostname, { expectedSurface: "os" }).kind === "local"
 	) {
-		return `${app.slug}.localhost:3000`;
+		return `${app.slug}.localhost:${__LOCAL_MCP_PORT__}`;
 	}
 	return `${app.slug}.mcp.${resolveOsPlatformDomain(osHostname)}`;
 }
@@ -52,7 +52,7 @@ export function mcpEndpointUrl(
 	osHostname = typeof window === "undefined" ? "" : window.location.hostname,
 ): string {
 	const host = mcpEndpointHost(app, osHostname);
-	return `${host.endsWith(".localhost:3000") ? "http" : "https"}://${host}/mcp`;
+	return `${!app.customMcpDomain && host.endsWith(`.localhost:${__LOCAL_MCP_PORT__}`) ? "http" : "https"}://${host}/mcp`;
 }
 
 export function widgetOrigin(app: App): string {

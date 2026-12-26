@@ -47,12 +47,18 @@ vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
 }));
 
 it.each([
+	[
+		"example.localhost",
+		null,
+		`calendar.localhost:${process.env.TEDIX_LOCAL_MCP_PORT || "3000"}`,
+		"http",
+	],
 	["example.os.tedix.tech", null, "calendar.mcp.tedix.tech"],
 	["example.os.tedix.dev", null, "calendar.mcp.tedix.dev"],
 	["example.os.tedix.dev", "mcp.example.com", "mcp.example.com"],
 ])(
 	"on %s with custom domain %s, shows and searches %s",
-	(hostname, customMcpDomain, address) => {
+	(hostname, customMcpDomain, address, protocol = "https") => {
 		const app: AppListItem = {
 			id: "8cdf6652-0ab1-47be-8c45-6e3b7c700d31",
 			name: "Calendar",
@@ -70,7 +76,7 @@ it.each([
 		vi.stubGlobal("window", { location: { hostname } });
 		try {
 			expect(appMcpHost(app)).toBe(address);
-			expect(mcpEndpointUrl(app)).toBe(`https://${address}/mcp`);
+			expect(mcpEndpointUrl(app)).toBe(`${protocol}://${address}/mcp`);
 			expect(filterInstalledApps([app], address)).toEqual([app]);
 		} finally {
 			vi.unstubAllGlobals();

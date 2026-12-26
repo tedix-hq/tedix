@@ -8,7 +8,7 @@ import type {
 	UserConnection,
 } from "@tedix/api-contract/schemas/connections";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
-import { resolveOsPlatformDomain } from "@/shared/os-tenant";
+import { mcpEndpointHost } from "./app-widget-preview";
 
 export type ChipTone = "neutral" | "active" | "blocked" | "done" | "warn";
 
@@ -50,12 +50,7 @@ export function badgeTone(badge: EligibilityBadge): ChipTone {
 }
 
 export function appMcpHost(app: AppListItem): string {
-	const hostname =
-		typeof window === "undefined" ? "" : window.location.hostname;
-	return (
-		app.customMcpDomain ??
-		`${app.slug}.mcp.${resolveOsPlatformDomain(hostname)}`
-	);
+	return mcpEndpointHost(app);
 }
 
 export function filterInstalledApps(

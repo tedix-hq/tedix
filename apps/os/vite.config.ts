@@ -118,6 +118,9 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 		},
 		define: {
 			__OS_BUILD_SHA__: JSON.stringify(buildSha),
+			__LOCAL_MCP_PORT__: JSON.stringify(
+				process.env.TEDIX_LOCAL_MCP_PORT || "3000",
+			),
 			__API_URL__: JSON.stringify(buildConfig.API_URL),
 			__DESCOPE_PROJECT_ID__: JSON.stringify(buildConfig.DESCOPE_PROJECT_ID),
 			__DESCOPE_BASE_URL__: JSON.stringify(buildConfig.DESCOPE_BASE_URL),
