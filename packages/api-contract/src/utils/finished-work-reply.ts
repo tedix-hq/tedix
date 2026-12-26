@@ -1,6 +1,15 @@
 /** The fenced block chat shows as a closed "Details" section. */
 export const CHAT_DETAILS_LANGUAGE = "details";
 
+/** What people call each place a change is served from. */
+export const SURFACE_NAME: Record<string, string> = {
+	api: "the Tedix API",
+	os: "Tedix OS",
+	mcp: "the Tedix MCP server",
+	tedi: "the tedi service",
+	"tedi-runtime": "the tedi runtime",
+};
+
 /** How an agent reports finished Work in a chat. */
 export const FINISHED_WORK_REPLY_GUIDANCE = [
 	"When you report finished work, use one or two plain sentences first: what changed for the person, and what they can do now. If it failed, was stopped or is not verified, say that there and give the reason in plain words.",

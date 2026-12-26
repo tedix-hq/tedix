@@ -1469,6 +1469,92 @@ describe("WorkspaceChat", () => {
 		expect(prose.textContent).toContain(sha);
 	});
 
+	it("shows a saved verification reply like a new one and leaves the same words from people alone", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const sha = "b".repeat(40);
+		const saved = `Verified on os at ${sha}. Evidence: /work/items/check1. Task: /work/items/w1`;
+		const reminder = (seq: number, text: string, workItemId?: string) => ({
+			seq,
+			at,
+			conversationId: "c1",
+			type: "reminder.posted" as const,
+			turnId: `reminder-${seq}`,
+			text,
+			workItemId,
+		});
+		act(() =>
+			fake.feed([
+				{ ...started, text: saved },
+				reminder(2, saved),
+				// Evidence for another task is never shown as this one's.
+				reminder(3, saved, "w2"),
+				reminder(4, saved, "w1"),
+			]),
+		);
+		const turn = (id: string) =>
+			host.querySelector(`[data-chat-turn-id="${id}"]`)!;
+		expect(turn("t1").textContent).toContain(saved);
+		expect(turn("reminder-2").textContent).toContain(saved);
+		expect(turn("reminder-3").textContent).toContain(saved);
+
+		const prose = turn("reminder-4").querySelector(".workspace-chat-prose")!;
+		expect(prose.querySelector("p")!.textContent).toBe(
+			"This change is live in Tedix OS, and you can use it now. An independent Check tried it there and it passed. View evidence · Open Work Item",
+		);
+		expect(
+			[...prose.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+		).toEqual(["/work/items/check1", "/work/items/w1"]);
+		expect(prose.textContent).not.toContain(sha);
+		const details = [...prose.querySelectorAll("button")].find(
+			(button) => button.textContent === "Details",
+		)!;
+		act(() => details.click());
+		expect(prose.textContent).toContain(`Release on os: ${sha}`);
+	});
+
+	it("shows no bare path or commit in the other saved verification replies", () => {
+		const sha = "b".repeat(40);
+		const task = "/work/items/w1";
+		const step = "/work/items/check1";
+		const replies = [
+			`Stopped the ship and verify request. ${task}`,
+			`Closed without an independent live result. Review the closeout at ${task}`,
+			`A reviewer must approve the delivery at ${task}`,
+			`Ship has not confirmed ${sha} on os. Check the serving revision and Ship receipt at ${step}`,
+			`A runner needs browser to continue. Review the missing capability at ${step}`,
+			`The repair limit was reached. The owner must review the remaining findings and decide whether to resume ${step}`,
+			`The independent Check is on hold. Review its last attempt and requeue it when the missing evidence or access is available: ${step}`,
+			`Dispatch is on hold. Review the runner or repair decision at ${task}`,
+			`Live verification on os is still open. Inspect the current run and its prerequisites at ${step}`,
+		];
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() =>
+			fake.feed(
+				replies.map((text, index) => ({
+					seq: index + 1,
+					at,
+					conversationId: "c1",
+					type: "reminder.posted" as const,
+					turnId: `reminder-${index}`,
+					text,
+					workItemId: "w1",
+				})),
+			),
+		);
+		const shown = [...host.querySelectorAll(".workspace-chat-prose")];
+		expect(shown).toHaveLength(replies.length);
+		shown.forEach((prose, index) => {
+			expect(prose.textContent).not.toMatch(/\/work\/|b{40}/);
+			expect(
+				[...prose.querySelectorAll("a")].map((link) =>
+					link.getAttribute("href"),
+				),
+			).toEqual(replies[index]!.endsWith(step) ? [step, task] : [task]);
+		});
+	});
+
 	it("never shows a recorded turn error the workspace did not sort", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

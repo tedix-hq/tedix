@@ -1,4 +1,5 @@
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import { savedVerificationNotice } from "./saved-verification-notice";
 import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
 import type { ChatConnectionRequest, ChatTurn } from "./workspace-chat-state";
 import { turnPlacement } from "./workspace-chat-turn-placement";
@@ -76,15 +77,21 @@ export function reduceTurnCardEvent(
 			const { workItemId } = event;
 			// Notices saved before the link was structured end with it as Markdown.
 			const savedLink = ` [Open Work Item](/work/items/${workItemId}).`;
-			return place(event.turnId)((turn) => ({
-				...turn,
-				...(workItemId ? { noticeWorkItemId: workItemId } : {}),
-				noticeLinks: event.links,
-				noticeDetails: event.details,
-				reply:
+			const notice = (workItemId &&
+				savedVerificationNotice(event.text, workItemId)) || {
+				text:
 					workItemId && event.text.endsWith(savedLink)
 						? event.text.slice(0, -savedLink.length)
 						: event.text,
+				links: event.links,
+				details: event.details,
+			};
+			return place(event.turnId)((turn) => ({
+				...turn,
+				...(workItemId ? { noticeWorkItemId: workItemId } : {}),
+				noticeLinks: notice.links,
+				noticeDetails: notice.details,
+				reply: notice.text,
 				replyMessageId: event.turnId,
 				replyDone: true,
 				plainNotice: true,

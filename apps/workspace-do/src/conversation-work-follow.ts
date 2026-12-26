@@ -6,16 +6,8 @@ import type {
 import type { WorkPersonNeed } from "@tedix/db/queries/work-items/person-needs";
 import { isRunStopHeld } from "@tedix/db/queries/work-items/factory-state";
 import type { WorkItem } from "@tedix/db/schema/work-items";
+import { SURFACE_NAME } from "@tedix/api-contract/utils/finished-work-reply";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-
-/** What people call each place a change is served from. */
-const SURFACE_NAME: Record<string, string> = {
-	api: "the Tedix API",
-	os: "Tedix OS",
-	mcp: "the Tedix MCP server",
-	tedi: "the tedi service",
-	"tedi-runtime": "the tedi runtime",
-};
 
 const quoted = (title: string) => `“${title.slice(0, 200)}”`;
 
