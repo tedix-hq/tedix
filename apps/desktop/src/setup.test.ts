@@ -36,6 +36,9 @@ let sharedLoginFenced = false;
 const expiredWorkspaces = new Set<string>();
 const fixtureSignInCode = "a".repeat(90);
 let setupListOutput: string | undefined;
+let agentHosts: unknown[] | undefined;
+let codexAccountState = "unknown";
+const enrollOutputs: string[] = [];
 let failingGitCommand: "init" | "commit" | undefined;
 const shell = await import("./shell");
 mock.module("./shell", () => ({
@@ -66,6 +69,10 @@ mock.module("./shell", () => ({
 			if (args.includes("rev-parse"))
 				return { ok: false, output: "fatal: Needed a single revision" };
 		}
+		if (args.includes("--status") && args.includes("--json") && agentHosts)
+			return { ok: true, output: JSON.stringify({ hosts: agentHosts }) };
+		const enrollOutput = args.includes("enroll") && enrollOutputs.shift();
+		if (enrollOutput) return { ok: false, output: enrollOutput };
 		if (args.includes("login")) {
 			options.onLine?.("https://example.com/authorize");
 			const result = new Promise<RunResult>((resolve) => {
@@ -152,6 +159,9 @@ mock.module("./shell", () => ({
 		return { ok: true, output: "installed" };
 	},
 }));
+mock.module("./codex-account", () => ({
+	codexAccount: async () => codexAccountState,
+}));
 mock.module("electron", () => ({
 	app: {
 		getAppPath: () => folder,
@@ -189,6 +199,7 @@ const { appSignInCode, readSignIn, revokeReplacedSignIns } =
 const { saveSettings, settings, steps } = await import("./setup-runtime");
 const { setupAction } = await import("./setup-actions");
 const { refreshSetup, setupState } = await import("./setup-state");
+const { readAgentStatus } = await import("./setup-routing-status");
 const { resumeTaskEnrollments } = await import("./setup-tasks");
 const { installDesktopPlugin } = await import("./setup-desktop-plugin");
 const host: SetupHost = {
@@ -283,6 +294,50 @@ test("one task-enable action waits for authorization then installs and starts wi
 	expect(existsSync(join(folder, "no-project"))).toBe(true);
 	expect(starts).toBe(1);
 	expect(setupState().steps["run:codex"]?.done).toBeTruthy();
+});
+
+test("a signed-out agent signs in first, and a waiting approval opens by itself once", async () => {
+	agentHosts = [{ host: "codex" }];
+	codexAccountState = "signed-out";
+	const approval = "https://example.com/approvals/1";
+	enrollOutputs.push(
+		`Enrollment is waiting for owner approval. Decide at ${approval}.`,
+		`Enrollment is waiting for owner approval. Decide at ${approval}.`,
+	);
+	const wait = globalThis.setTimeout;
+	const opened: string[] = [];
+	try {
+		await readAgentStatus();
+		calls.length = 0;
+		starts = 0;
+		saved.clear();
+		current = "";
+		rmSync(join(folder, "settings.json"), { force: true });
+		waitForLogin();
+		const enabling = setupAction("run-tasks", "codex", {
+			...host,
+			openSignIn: async (url) => {
+				opened.push(url);
+			},
+		});
+		await loginStarted;
+		expect(opened).toEqual([]);
+		codexAccountState = "signed-in";
+		waitForLogin();
+		approve({ ok: true, output: "Signed in" });
+		await loginStarted;
+		// The approval is asked for again every few seconds.
+		globalThis.setTimeout = ((work: () => void) => wait(work, 0)) as never;
+		approveSignIn("example", "org_example");
+		await enabling;
+		expect(opened).toEqual([approval]);
+		expect(starts).toBe(1);
+	} finally {
+		globalThis.setTimeout = wait;
+		agentHosts = undefined;
+		codexAccountState = "unknown";
+		enrollOutputs.length = 0;
+	}
 });
 
 test.each(["init", "commit"] as const)(

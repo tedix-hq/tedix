@@ -225,8 +225,9 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   with **Try again**, or up to date and when it was checked. A tool's switch starts or stops only that
   tool's runner: the supervisor reads `~/.tedix/supervisor-runners.json`
   by itself, so other tools keep their tasks.
-  **Enable tasks on this Mac** opens this Mac's separate authorization in
-  the browser and continues runner setup once you approve it. No project
+  **Run tasks on this Mac** signs the agent in if it is signed out, opens
+  this Mac's separate authorization in the browser, then opens the approval
+  of the new runner and starts it once you approve. No project
   folder is needed for non-code tasks. Enabling tasks turns on the visible
   **Open at Login** switch in This Mac; chat-only and demo setup leave it off.
 - **Update when you choose.** While an app update is ready, **Restart and Install** with the version

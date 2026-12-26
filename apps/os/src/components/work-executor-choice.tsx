@@ -35,6 +35,7 @@ import {
 } from "@tedix/api-contract/utils/work-executor-label";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
+import { RunTasksHere } from "./run-tasks-here";
 import { WorkExecutorSelect } from "./work-executor-select";
 
 const sessionHosts = ["codex", "claude-code", "devin"] as const;
@@ -109,10 +110,13 @@ export function WorkExecutorChoice({
 		);
 	const noComputerNote =
 		noComputer && wanted !== null ? (
-			<Text tone="secondary">
-				No computer that runs {workExecutorAgents(wanted)} is online. The task
-				waits until one connects.
-			</Text>
+			<div className="grid justify-items-start gap-2">
+				<Text tone="secondary">
+					No computer that runs {workExecutorAgents(wanted)} is online. The task
+					waits until one connects.
+				</Text>
+				<RunTasksHere wanted={wanted} />
+			</div>
 		) : null;
 	const active =
 		latest &&

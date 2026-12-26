@@ -139,6 +139,10 @@ export function toolStatusRow(
 	const named = namedAgentTool(tool);
 	const view = toolView(state, named);
 	const runner = runnerFor(state, named);
+	const sub =
+		named.account === "signed-out" && named.canSignInAccount && view.sub
+			? "Not signed in yet. Tedix opens the sign-in for you."
+			: view.sub;
 	const enrollment = state.setup.steps[`run:${named.executor}`];
 	const on = Boolean(runner?.enabled);
 	const limit = on ? state.setup.routing?.limits?.[named.executor] : undefined;
@@ -214,10 +218,10 @@ export function toolStatusRow(
 			) : usage ? (
 				<span>
 					<div>{usage.text}</div>
-					{view.sub ? <div>{view.sub}</div> : null}
+					{sub ? <div>{sub}</div> : null}
 				</span>
 			) : (
-				[named.bothInstalled ? "Connects the desktop app." : "", view.sub]
+				[named.bothInstalled ? "Connects the desktop app." : "", sub]
 					.filter(Boolean)
 					.join(" ")
 			)}
@@ -269,7 +273,12 @@ export function toolStatusRow(
 				label={codex ? "Local plugin ready" : limit ? "Connected" : "Ready"}
 			/>
 		) : action ? (
-			<PanelButton api={api} desc={action} key="action" />
+			<PanelButton
+				api={api}
+				// Running tasks does not need Connect, so it steps back.
+				desc={runner || view.working ? action : { ...action, kind: "quiet" }}
+				key="action"
+			/>
 		) : null,
 		named.tedix === "added" && (
 			<RemoveTedixButton api={api} key="remove" tool={named} />
@@ -284,7 +293,7 @@ export function toolStatusRow(
 				size="sm"
 				variant="outline"
 			>
-				Enable tasks on this Mac
+				Run tasks on this Mac
 			</Button>
 		) : (
 			<span className="inline-flex items-center gap-2" key="tasks">

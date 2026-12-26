@@ -157,7 +157,7 @@ right after each reply.
 **Sign in**, finish in your browser and return to Tedix. The app can reuse
 an existing Tedix CLI sign-in on this Mac.
 
-Connect the agent apps you use, or choose **Continue** to skip this step.
+Choose **Run tasks on this Mac** for an agent you use, or **Continue** to skip this step.
 Installed apps appear first. Choose **Get** to download a missing app.
 If you install or open an app now, Tedix checks again when you return.
 
@@ -204,8 +204,19 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   To let Tedix hear when a run in that app ends, see
   [Follow finished runs from the T3 app](./notifications.md#follow-finished-runs-from-the-t3-app).
 
-To let an agent work on your Tedix tasks from this Mac, switch it on in
-**Settings → Agents**. Each app shows its own icon. Which agent takes which
+Tasks wait until an agent on this Mac may take them. Choose **Run tasks on
+this Mac** for the agent you want to use. You find the button in the setup
+window, on a task that waits for a computer, and in **Settings → Agents**.
+Tedix then opens each step in your browser:
+
+1. Sign in to the agent's own account, if you are signed out.
+2. Allow this Mac to work for your organization.
+3. Approve the agent on this Mac. An organization owner does this.
+
+The waiting task then starts by itself. You don't need **Connect** for this;
+it lets you use Tedix inside the agent's own app.
+
+To stop an agent taking tasks, switch it off in **Settings → Agents**. Each app shows its own icon. Which agent takes which
 kind of task, the rules file and the project folder are under **Advanced**.
 Tasks run only while Tedix is open, so this also turns on **Open at Login**
 in **Settings → This Mac**. Switching off the last agent turns it off again.

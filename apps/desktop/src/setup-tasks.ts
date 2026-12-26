@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { signInAgentAccount } from "./setup-agent-account";
 import { sharedProfile } from "./cli-profiles";
 import { harnessPath, harnessTarget } from "./harness-target";
 import { readRunners } from "./runners-file";
@@ -12,6 +13,7 @@ import {
 	stops,
 	tedix,
 } from "./setup-runtime";
+import { agentStatus, readAgentStatus } from "./setup-routing-status";
 import { step } from "./setup-step";
 import {
 	activeProfile,
@@ -22,6 +24,7 @@ import {
 	signInOnMac,
 } from "./setup-sign-ins";
 import { type Tool, TOOLS } from "./setup-tool-specs";
+import { toolRows } from "./setup-tools";
 import { configDir, run } from "./shell";
 
 export function projectFolder(): string | undefined {
@@ -66,15 +69,26 @@ export async function resumeTaskEnrollments(
 	for (const tool of TOOLS) {
 		const key = runnerEnrollmentKey(tool);
 		if (key && pending.includes(key) && harnessTarget(tool.id).command)
-			await enableTasks(tool, startRunnersIfStopped, true);
+			await enableTasks(tool, startRunnersIfStopped);
 	}
 }
 
+const agentSignedOut = (tool: Tool) =>
+	toolRows(agentStatus).find((row) => row.id === tool.id)?.account ===
+	"signed-out";
+
+/**
+ * Everything between "Run tasks on this Mac" and the first task: the agent's
+ * own sign-in when it is signed out, this Mac's authorization, the approval
+ * and the runner. `openBrowser` shows the approval to the person who pressed
+ * the button; a resumed enrollment has nobody waiting and opens nothing.
+ */
 export async function enableTasks(
 	tool: Tool,
 	startRunnersIfStopped: () => Promise<void>,
-	resuming = false,
+	openBrowser?: (url: string) => Promise<void>,
 ): Promise<void> {
+	const resuming = !openBrowser;
 	const { command, desktop } = harnessTarget(tool.id);
 	const toolName = desktop ?? tool.name;
 	const probeEnv = command
@@ -90,6 +104,28 @@ export async function enableTasks(
 		return;
 	await step(runKey, async (say) => {
 		if (!command) throw new Error(`Open ${toolName}, then check again.`);
+		if (!resuming && agentSignedOut(tool)) {
+			say(`Checking your ${toolName} sign-in…`);
+			// The last look may be older than a sign-in made in the agent itself.
+			await readAgentStatus();
+			if (agentSignedOut(tool)) {
+				if (!tool.accountSignIn)
+					throw new Error(`Sign in to ${toolName}, then try again.`);
+				say(`Finish signing in to ${toolName} in your browser…`);
+				await signInAgentAccount(
+					tool.accountSignIn,
+					command,
+					runKey,
+					(line) => {
+						const address = line.match(/https:\/\/\S+/)?.[0];
+						if (address) say(address);
+					},
+				);
+				delete stops[runKey];
+				delete steps[runKey]!.address;
+				void readAgentStatus();
+			}
+		}
 		await readSignIn();
 		const previous = activeProfile;
 		if ((!signedIn || !previous || sharedProfile(previous)) && !resuming)
@@ -162,9 +198,13 @@ export async function enableTasks(
 			const approvalUrl = /Decide at (https:\/\/\S+)/i
 				.exec(enrolled.output)?.[1]
 				?.replace(/\.$/, "");
+			const firstLook = steps[runKey]!.address !== approvalUrl;
 			steps[runKey]!.approval = true;
 			if (approvalUrl) steps[runKey]!.address = approvalUrl;
 			say(`Waiting for ${orgLabel} to approve the ${tool.name} runner…`);
+			// The same approval opens once; "Open approval" shows it again.
+			if (approvalUrl && firstLook)
+				await openBrowser?.(approvalUrl).catch(() => {});
 			if (Date.now() >= approvalDeadline)
 				throw new Error(
 					`The ${orgLabel} approval for the ${tool.name} runner is still waiting. Open the approval link, then try again.`,

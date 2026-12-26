@@ -151,7 +151,7 @@ export function ThisMacAccess({
 			{showLink ? <LinkedMacItem api={api} state={state} /> : null}
 			{state.openAtLogin !== undefined ? (
 				<SettingsRow
-					description="Turned on when you enable tasks on this Mac."
+					description="Turned on when an agent runs tasks on this Mac."
 					title="Open at Login"
 				>
 					<PanelToggle

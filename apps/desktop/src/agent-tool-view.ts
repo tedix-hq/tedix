@@ -24,7 +24,7 @@ const connected = (tool: ToolRow) =>
 	tool.connection === "signed-in" &&
 	tool.readVerified;
 
-const runnerFor = (state: PanelState, tool: ToolRow) =>
+export const runnerFor = (state: PanelState, tool: ToolRow) =>
 	state.status.runners.find(
 		(runner) =>
 			runner.organization === state.setup.organization &&

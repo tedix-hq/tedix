@@ -4,13 +4,14 @@ import { desktopAppPath, harnessPath, harnessTarget } from "./harness-target";
 import { followRunsPath, readRunEventAddress } from "./run-events";
 import { readRunners, setRunnerField } from "./runners-file";
 import type { SetupAction, SetupHost } from "./setup-action-types";
+import { signInAgentAccount } from "./setup-agent-account";
 import { installDesktopPlugin } from "./setup-desktop-plugin";
 import {
 	agentStatus,
 	readAgentStatus,
 	readingStatus,
 } from "./setup-routing-status";
-import { must, steps, stops, tedix } from "./setup-runtime";
+import { must, steps, tedix } from "./setup-runtime";
 import { scopeArgs } from "./setup-sign-ins";
 import { refreshSetup } from "./setup-state";
 import { step } from "./setup-step";
@@ -27,13 +28,15 @@ export async function runToolAction(
 	{
 		confirmRemove,
 		openOsInBrowser,
+		openSignIn,
 		tasksChanged,
 		startRunnersIfStopped,
 	}: SetupHost,
 ): Promise<void> {
 	const tool = TOOLS.find((item) => item.id === id);
 	if (!tool) return;
-	if (action === "run-tasks") return enableTasks(tool, startRunnersIfStopped);
+	if (action === "run-tasks")
+		return enableTasks(tool, startRunnersIfStopped, openSignIn);
 	const { command, desktop } = harnessTarget(tool.id);
 	const toolName = desktop ?? tool.name;
 	const probeEnv = command
@@ -155,23 +158,7 @@ export async function runToolAction(
 	if (action === "account-sign-in" && tool.accountSignIn && command) {
 		const key = `account:${tool.id}`;
 		await step(key, async (say) => {
-			// Claude Code wants a terminal for its sign-in; `script` gives it one.
-			const [file, args] =
-				process.platform === "darwin"
-					? [
-							"/usr/bin/script",
-							["-q", "/dev/null", command, ...tool.accountSignIn!],
-						]
-					: [command, tool.accountSignIn!];
-			await must(
-				run(file, args, {
-					onLine: say,
-					onStart: (stop) => {
-						stops[key] = stop;
-					},
-					timeoutMs: 15 * 60_000,
-				}),
-			);
+			await signInAgentAccount(tool.accountSignIn!, command, key, say);
 			return `Signed in to ${tool.name}.`;
 		});
 		// The app's own sign-in is the first half of Connect: unless the app

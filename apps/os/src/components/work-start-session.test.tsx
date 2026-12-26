@@ -6,7 +6,11 @@ import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-r
 import type * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
-import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import type { PanelState } from "@/lib/desktop-shell";
+import {
+	myWorkspacesDirectoryQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkExecutorChoice } from "./work-executor-choice";
@@ -52,10 +56,15 @@ const noAttempts = { data: [], nextCursor: null };
 afterEach(async () => {
 	await cleanup?.();
 	cleanup = undefined;
+	vi.unstubAllGlobals();
 	vi.resetAllMocks();
 });
 
-async function render({ seedStatus = true, noComputers = false } = {}) {
+async function render({
+	seedStatus = true,
+	noComputers = false,
+	organizations = [] as unknown[],
+} = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, retryOnMount: false, staleTime: Infinity },
@@ -64,6 +73,10 @@ async function render({ seedStatus = true, noComputers = false } = {}) {
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		id: "owner",
 	} as never);
+	client.setQueryData(
+		myWorkspacesDirectoryQueryOptions({ limit: 100, offset: 0 }).queryKey,
+		{ data: organizations } as never,
+	);
 	if (noComputers)
 		client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
 			data: [],
@@ -120,6 +133,62 @@ describe("Start session", () => {
 		expect(container.textContent).toContain(note);
 		expect(container.textContent).not.toContain("Ready to start.");
 	});
+
+	it.each([undefined, "org_another"])(
+		"offers a waiting task to this Mac's agent only for its own organization (%s)",
+		async (organization) => {
+			const setup = vi.fn(async () => {});
+			const tool = {
+				id: "claude",
+				name: "Claude Code",
+				executor: "claude-code",
+				found: "found",
+				tedix: "missing",
+				account: "signed-out",
+				enabled: true,
+			};
+			vi.stubGlobal("tedixShell", {
+				onState: () => {},
+				setup,
+				state: async () =>
+					({
+						app: {},
+						status: { runners: [] },
+						setup: {
+							app: { state: "in", email: "" },
+							organization,
+							steps: {},
+							tools: [
+								tool,
+								{ ...tool, id: "codex", name: "Codex", executor: "codex" },
+							],
+						},
+					}) as unknown as PanelState,
+			});
+			const container = await render({
+				noComputers: true,
+				organizations: [
+					{
+						org: {
+							organizationId: "1",
+							slug: "example",
+							name: "Example",
+							descopeTenantId: "org_example",
+						},
+					},
+				],
+			});
+			const run = button(container, "Run tasks on this Mac with Claude Code");
+			expect(container.textContent).not.toContain("with Codex");
+			if (organization) {
+				expect(run).toBeUndefined();
+				expect(container.textContent).toContain("another organization");
+				return;
+			}
+			await act(async () => run?.click());
+			expect(setup).toHaveBeenCalledWith("run-tasks", "claude");
+		},
+	);
 
 	it("queues the assigned host with the edited brief on the current version", async () => {
 		mocks.updateSpecification.mockResolvedValue({});

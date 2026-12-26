@@ -5,7 +5,7 @@ import {
 	TOOL_APPS,
 	TOOL_ICONS,
 } from "./agent-tool-controls";
-import { toolView } from "./agent-tool-view";
+import { runnerFor, toolView } from "./agent-tool-view";
 import type { PanelApi, PanelState } from "./api";
 import {
 	CHATGPT_CHAT_SUB,
@@ -15,7 +15,7 @@ import {
 import type { DesktopApp } from "./harness-target";
 import { AGENT_APPS, installButton } from "./onboarding-agent-apps";
 import { button, done, row, type Screen } from "./onboarding-view";
-import { checkAgain } from "./setup-controls";
+import { act, checkAgain } from "./setup-controls";
 import type { ToolRow } from "./setup-tools";
 import { nextFix } from "./this-mac-check";
 import { el } from "./ui-dom";
@@ -29,7 +29,22 @@ export function connectAppsScreen(
 	const { desktopApps } = now.setup;
 	const toolRow = (tool: ToolRow, what: string) => {
 		const named = namedAgentTool(tool);
-		const view = toolView(now, named, "connection");
+		const run = now.setup.steps[`run:${named.executor}`];
+		const settingUp = Boolean(run?.working || run?.error);
+		const view = toolView(now, named, settingUp ? "tasks" : "connection");
+		const runner = runnerFor(now, named);
+		// Tasks need no connected app, so this comes first and Connect is the
+		// optional way to use Tedix inside the app itself.
+		const tasks = settingUp
+			? undefined
+			: runner?.enabled
+				? done("Runs tasks")
+				: button("Run tasks on this Mac", "plain", () => {
+						if (runner && now.setup.signedIn)
+							void tedixShell.set(runner.index, "enabled", true);
+						else act("run-tasks", tool.id);
+					});
+		if (tasks && view.action) view.action.classList.add("quiet");
 		const appId = TOOL_APPS[named.id];
 		return row({
 			key: `tool:${named.id}`,
@@ -38,21 +53,26 @@ export function connectAppsScreen(
 			title: named.name,
 			status: view.ready ? undefined : "Found",
 			sub: what,
-			note: [named.bothInstalled ? "Connects the desktop app." : "", view.sub]
+			note: [
+				named.bothInstalled ? "Connects the desktop app." : "",
+				named.account === "signed-out" && named.canSignInAccount
+					? "Not signed in yet. Tedix opens the sign-in for you."
+					: view.sub,
+			]
 				.filter(Boolean)
 				.join(" "),
-			control:
-				view.ready ||
-				(!view.working && named.connection === "signed-in" && !view.action)
-					? el(
-							"span",
-							"controls",
-							view.ready && done("Connected"),
-							// A connected app can still have a step left, such as
-							// adding or allowing hooks: show it beside Connected.
-							(view.ready && view.action) || openAgentApp(now, named),
-						)
-					: view.action,
+			control: el(
+				"span",
+				"controls",
+				!view.working && tasks,
+				view.ready && done("Connected"),
+				// A connected app can still have a step left, such as
+				// adding or allowing hooks: show it beside Connected.
+				view.action ||
+					((view.ready ||
+						(!view.working && named.connection === "signed-in")) &&
+						openAgentApp(now, named)),
+			),
 			working: view.working,
 			failed: view.error,
 			details: view.details,
@@ -214,12 +234,12 @@ export function connectAppsScreen(
 		);
 	}
 	return {
-		headline: "Connect the agent apps you use",
+		headline: "Choose who works on your tasks",
 		sentence: el(
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			"Connect any agent apps you want Tedix to work with, or continue without one. You can add apps later in Settings > Agents.",
+			"Tasks wait until an agent on this Mac may take them. Choose Run tasks on this Mac for one you use, or continue without one. You can change this later in Settings > Agents.",
 		),
 		rows,
 		primary: {

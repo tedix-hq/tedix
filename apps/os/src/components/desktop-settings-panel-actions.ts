@@ -91,6 +91,19 @@ export function usePanelState(): {
 	};
 }
 
+/** Whether a sign-in id on this Mac belongs to this organization. */
+export const isOrganizationProfile = (
+	id: string,
+	org: {
+		organizationId: string;
+		slug: string;
+		descopeTenantId: string | null;
+	},
+) =>
+	org.descopeTenantId === id ||
+	org.organizationId === id ||
+	org.slug === id.replace(/^org_/, "");
+
 /** Replaces sign-in ids with organization names wherever the state lists them. */
 export function withOrganizationNames(
 	state: PanelState,
@@ -107,12 +120,7 @@ export function withOrganizationNames(
 	if (!profiles) return state;
 	const nameOf = ({ id, name }: { id: string; name: string }) => {
 		const bare = id.replace(/^org_/, "");
-		const match = directory.find(
-			({ org }) =>
-				org.descopeTenantId === id ||
-				org.organizationId === id ||
-				org.slug === bare,
-		);
+		const match = directory.find(({ org }) => isOrganizationProfile(id, org));
 		if (match) return match.org.name;
 		// A profile the CLI named itself already carries a readable name.
 		if (name !== id && name !== bare) return name;
