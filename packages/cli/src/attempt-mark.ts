@@ -7,7 +7,8 @@ import { gitOutput } from "./lane-git";
  * Marks a checkout a tedi worked in without approval for each step. The
  * sandbox held its commands, so the runner must not undo that by starting the
  * checkout's own scripts with the owner's rights: it installs nothing there,
- * pushes nothing from there by itself and gives the next run a new checkout.
+ * runs no push from there and gives the next run a new checkout. A commit is
+ * published from another checkout, by code of origin/main (assigned-publish.ts).
  * The mark lies in the checkout's Git folder, which the sandbox cannot write.
  */
 const MARK = "tedix-own-checkout";

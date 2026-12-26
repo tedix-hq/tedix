@@ -92,6 +92,8 @@ export async function listPublishAttemptGrants(
 		workVersion: number;
 		session: string;
 		ownerId: string;
+		/** Only an Attempt this session carries out. */
+		executorSessionId?: string;
 		tediId?: string;
 	},
 ) {
@@ -139,6 +141,9 @@ export async function listPublishAttemptGrants(
 				eq(workAttempts.orgId, params.orgId),
 				eq(workAttempts.id, params.attemptId),
 				eq(workAttempts.externalSessionKey, params.session),
+				params.executorSessionId
+					? eq(workAttempts.executorSessionId, params.executorSessionId)
+					: undefined,
 				eq(workAttempts.executorType, "external_agent"),
 				eq(workAttempts.runtimeState, "running"),
 				isNull(workAttempts.finishedAt),

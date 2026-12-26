@@ -1,8 +1,9 @@
-import * as z from "zod";
-import { gitOutput, isCommitObjectId } from "./lane-git";
+import { spawnSync } from "node:child_process";
+import { detachedGitEnv } from "../oss/git-env";
 
+// The push queue runs this from a copy of origin/main's scripts, where no
+// packages are installed. Import only Node modules and other scripts.
 const policyPath = "scripts/dev/assigned-publish-policy.json";
-const paths = z.array(z.string().min(1)).nonempty();
 /**
  * Which changes need a review before they are published. Everything else is
  * published first and checked after.
@@ -16,24 +17,39 @@ const paths = z.array(z.string().min(1)).nonempty();
  * parts of the everyday areas. A `.test.ts` file changes nothing people can
  * do, so only an area with `tests` holds it back.
  */
-const policySchema = z.strictObject({
-	version: z.literal(4),
-	review: z
-		.array(
-			z.strictObject({
-				reason: z.string().min(1),
-				tests: z.literal(true).optional(),
-				paths,
-			}),
-		)
-		.nonempty(),
-	everyday: z
-		.array(z.strictObject({ reason: z.string().min(1), paths }))
-		.nonempty(),
-});
+type Area = { reason: string; paths: string[]; tests?: true };
+type Policy = { version: 4; review: Area[]; everyday: Area[] };
+
+/** Throws on anything but the exact form, so an unreadable list means review. */
+function parsePolicy(text: string): Policy {
+	const policy = JSON.parse(text) as Policy;
+	const exact = (value: object, keys: string[]) =>
+		Object.keys(value).every((key) => keys.includes(key));
+	const areas = (value: unknown, keys: string[]) =>
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.every(
+			(area: Area) =>
+				exact(area, keys) &&
+				typeof area.reason === "string" &&
+				area.reason !== "" &&
+				(area.tests === undefined || area.tests === true) &&
+				Array.isArray(area.paths) &&
+				area.paths.length > 0 &&
+				area.paths.every((path) => typeof path === "string" && path !== ""),
+		);
+	if (
+		policy.version !== 4 ||
+		!exact(policy, ["version", "review", "everyday"]) ||
+		!areas(policy.review, ["reason", "tests", "paths"]) ||
+		!areas(policy.everyday, ["reason", "paths"])
+	)
+		throw new Error("The rule list has an unknown form");
+	return policy;
+}
 
 /** Why a path needs a review, or undefined for an everyday one. */
-function pathJudge(policy: z.infer<typeof policySchema>) {
+function pathJudge(policy: Policy) {
 	const review = policy.review.map((area) => ({
 		...area,
 		patterns: area.paths.map((pattern) => new RegExp(pattern, "i")),
@@ -55,31 +71,39 @@ function pathJudge(policy: z.infer<typeof policySchema>) {
 }
 
 /** Read objects from the runner's source repository, never the candidate's files or index. */
-export async function assignedPublishReviewReason(input: {
+export function assignedPublishReviewReason(input: {
 	repo: string;
 	base: string;
 	head: string;
 	risk: unknown;
 	workItemId: string;
 	session: string;
-}): Promise<string | undefined> {
+}): string | undefined {
 	const { repo, base, head, risk, workItemId, session } = input;
 	if (risk !== "low" && risk !== "medium")
 		return "High, critical or unknown Work risk";
 	if (!workItemId || !session) return "Missing Work or session identity";
-	if (!isCommitObjectId(base) || !isCommitObjectId(head) || base === head)
+	if (![base, head].every((sha) => /^[0-9a-f]{40}$/.test(sha)) || base === head)
 		return "No exact candidate range";
-	const git = (args: string[]) =>
-		gitOutput(repo, ["--no-replace-objects", ...args]);
+	const git = (args: string[]) => {
+		const result = spawnSync("git", ["--no-replace-objects", ...args], {
+			cwd: repo,
+			env: detachedGitEnv(),
+			encoding: "utf8",
+			timeout: 30_000,
+			maxBuffer: 16 * 1024 * 1024,
+		});
+		if (result.status !== 0) throw new Error(result.stderr);
+		return args.includes("-z") ? result.stdout : result.stdout.trim();
+	};
 	try {
-		if ((await git(["rev-parse", "refs/remotes/origin/main"])) !== base)
-			return "The base is no longer origin/main";
+		// Other pushes fetch into this repository, so main may be ahead already.
+		// The push itself refuses a base that is no longer main's tip.
+		git(["merge-base", "--is-ancestor", base, "refs/remotes/origin/main"]);
 		const reviewReason = pathJudge(
-			policySchema.parse(
-				JSON.parse(await git(["show", `${base}:${policyPath}`])),
-			),
+			parsePolicy(git(["show", `${base}:${policyPath}`])),
 		);
-		const history = await git([
+		const history = git([
 			"rev-list",
 			"--reverse",
 			"--parents",
@@ -94,7 +118,7 @@ export async function assignedPublishReviewReason(input: {
 				["Work-Item", workItemId],
 				["Agent-Session", session],
 			] as const) {
-				const value = await git([
+				const value = git([
 					"show",
 					"-s",
 					`--format=%(trailers:key=${name},valueonly,unfold)`,
@@ -103,19 +127,17 @@ export async function assignedPublishReviewReason(input: {
 				if (value !== expected)
 					return `A commit does not have this Attempt's ${name} trailer`;
 			}
-			const changes = (
-				await git([
-					"diff-tree",
-					"--no-ext-diff",
-					"--no-renames",
-					"--no-commit-id",
-					"--raw",
-					"-r",
-					"-z",
-					previous,
-					sha,
-				])
-			).split("\0");
+			const changes = git([
+				"diff-tree",
+				"--no-ext-diff",
+				"--no-renames",
+				"--no-commit-id",
+				"--raw",
+				"-r",
+				"-z",
+				previous,
+				sha,
+			]).split("\0");
 			if (changes.pop() !== "" || !changes.length || changes.length % 2 !== 0)
 				return "Unreadable changed paths";
 			for (let i = 0; i < changes.length; i += 2) {

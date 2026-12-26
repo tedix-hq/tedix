@@ -309,7 +309,7 @@ export async function laneRunEnded(
 	}
 }
 
-function liveReader(root: string) {
+export function liveReader(root: string) {
 	const { organization, workspace } = pushSelectors(root);
 	const read: Read = async (command) => {
 		const child = Bun.spawn(

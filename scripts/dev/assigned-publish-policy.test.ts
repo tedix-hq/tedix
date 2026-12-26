@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assignedPublishReviewReason } from "./assigned-publish-policy";
 
-test("judges each commit with the bare origin's policy, including changes removed before the tip", async () => {
+test("judges each commit with the bare origin's policy, including changes removed before the tip", () => {
 	const root = mkdtempSync(join(tmpdir(), "assigned-publish-policy-"));
 	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
 	const origin = join(root, "origin.git");
@@ -29,7 +29,7 @@ test("judges each commit with the bare origin's policy, including changes remove
 	candidate("config", "user.email", "test@example.org");
 	const policy = "scripts/dev/assigned-publish-policy.json";
 	mkdirSync(join(repo, "scripts/dev"), { recursive: true });
-	copyFileSync(join(import.meta.dir, "../../..", policy), join(repo, policy));
+	copyFileSync(join(import.meta.dir, "../..", policy), join(repo, policy));
 	const workItemId = crypto.randomUUID();
 	const session = "tedi:fixture";
 	const commit = (message: string) => {
@@ -72,8 +72,8 @@ test("judges each commit with the bare origin's policy, including changes remove
 			session,
 			risk,
 		});
-	expect(await reason(ordinary)).toBeUndefined();
-	expect(await reason(ordinary, "critical")).toContain("risk");
+	expect(reason(ordinary)).toBeUndefined();
+	expect(reason(ordinary, "critical")).toContain("risk");
 	for (const path of [
 		"packages/auth/src/session.ts",
 		"apps/api/src/rpc/context.ts",
@@ -89,23 +89,23 @@ test("judges each commit with the bare origin's policy, including changes remove
 		"packages/new-area/src/rows.ts",
 	]) {
 		write(path, "export {};");
-		expect(await reason(commit(`Add ${path}`))).toContain(path);
+		expect(reason(commit(`Add ${path}`))).toContain(path);
 		candidate("switch", "-q", "--detach", ordinary);
 	}
 	const context = "apps/api/src/rpc/context.ts";
 	write(context, "export {};");
 	const sensitive = commit("Edit who may call");
 	candidate("rm", "-q", context);
-	expect(await reason(commit("Undo it"))).toContain(context);
-	expect(await reason(sensitive)).toContain(context);
+	expect(reason(commit("Undo it"))).toContain(context);
+	expect(reason(sensitive)).toContain(context);
 	candidate("switch", "-q", "--detach", ordinary);
 	writeFileSync(join(repo, "mystery.txt"), "Unknown area\n");
 	writeFileSync(
 		join(repo, policy),
 		'{"version":1,"review":[{"pattern":"^never$","reason":"unused"}],"everyday":[".*"]}',
 	);
-	expect(
-		await reason(commit("Replace policy and add an unknown file")),
-	).toContain("Not in an everyday area");
+	expect(reason(commit("Replace policy and add an unknown file"))).toContain(
+		"Not in an everyday area",
+	);
 	expect(git("--git-dir", origin, "rev-parse", "main")).toBe(base);
 }, 30_000);

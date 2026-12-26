@@ -1,7 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { configuredPrivateRulesPath } from "./private-rules-path";
 
 /**
  * Deploy configs whose account/database ids and vars the private export
@@ -42,25 +42,6 @@ export const PRIVATE_SCAN_RULES_PATH = resolve(
 	import.meta.dirname,
 	"private-scan-rules.json",
 );
-
-/**
- * A maintainer checkout points at the private rules kept outside this
- * repository: `TEDIX_PRIVATE_SCAN_RULES`, else the local, uncommitted
- * `git config tedix.privateScanRules <path>`. Configured rules are required,
- * so a moved or missing file fails the scan instead of silently passing.
- */
-export function configuredPrivateRulesPath(
-	environment: NodeJS.ProcessEnv = process.env,
-	gitConfig: () => string = () =>
-		spawnSync("git", ["config", "--get", "tedix.privateScanRules"], {
-			cwd: import.meta.dirname,
-			encoding: "utf8",
-		}).stdout?.trim() ?? "",
-): string | undefined {
-	const configured =
-		environment.TEDIX_PRIVATE_SCAN_RULES?.trim() || gitConfig();
-	return configured ? resolve(configured) : undefined;
-}
 
 export const CONFIGURED_PRIVATE_RULES_PATH = configuredPrivateRulesPath();
 const DEFAULT_PRIVATE_RULES_PATH =

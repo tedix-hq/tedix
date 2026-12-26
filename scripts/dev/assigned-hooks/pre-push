@@ -1,0 +1,5 @@
+#!/bin/sh
+# The hook for commits a runner publishes for a tedi; see ../assigned-publish.ts.
+# It only asks Tedix whether both switches are still on. The repository's own
+# pre-push gates would run the tedi's code with the owner's rights.
+exec bun "$(dirname "$0")/../assigned-publish.ts"

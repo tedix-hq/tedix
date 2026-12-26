@@ -26,6 +26,11 @@ export class RunnerSettlement {
 		this.push = new SettlementPush(host);
 	}
 
+	/** Publishes a tedi's commit between its turns; see SettlementPush. */
+	publishForTedi(...args: Parameters<SettlementPush["publishForTedi"]>) {
+		return this.push.publishForTedi(...args);
+	}
+
 	settle(receipt: Receipt) {
 		if (!receipt.attemptId) return this.settleOnce(receipt);
 		this.host.leases.stopBridge(receipt.attemptId);

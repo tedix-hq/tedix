@@ -14,6 +14,7 @@ import {
 	pushTicketRefusal,
 	pushTicketState,
 	readPushTicket,
+	type PushTicket,
 } from "../../../scripts/dev/push-ticket";
 import { laneCheckoutInterrupted, gitOutput } from "./lane-git";
 
@@ -30,12 +31,17 @@ export {
 
 export const MAX_PUSH_CONFLICT_FOLLOW_UPS = 2;
 
+export type LanePush = Pick<PushTicket, "id" | "refusal"> &
+	Partial<Pick<PushTicket, "head" | "landedSha" | "publish">> & {
+		state: string;
+	};
+
 /** Read only tickets owned by this run. Git ancestry is still checked separately. */
 export async function inspectLanePush(
 	repo: string,
 	workItemId: string,
 	session: string,
-) {
+): Promise<LanePush | undefined> {
 	const owned = await laneTicket(repo, workItemId, session);
 	if (!owned) return;
 	const { common, id, ticket } = owned;
@@ -43,6 +49,9 @@ export async function inspectLanePush(
 	return {
 		id,
 		state,
+		head: ticket.head,
+		landedSha: ticket.landedSha,
+		publish: ticket.publish,
 		refusal:
 			state === "failed" || state === "interrupted"
 				? pushTicketRefusal(common, ticket)
@@ -65,8 +74,9 @@ export async function withdrawLanePush(
 ): Promise<string | undefined> {
 	const owned = await laneTicket(repo, workItemId, session);
 	if (!owned || pushTicketState(owned.ticket) !== "pending") return;
-	const { common, id } = owned;
-	if (!existsSync(join(common, "push-queue", id))) return;
+	const { common, id, ticket } = owned;
+	// A tedi's commit is checked before its ticket takes a place in the queue.
+	if (!ticket.assigned && !existsSync(join(common, "push-queue", id))) return;
 	let holder: unknown;
 	try {
 		holder = JSON.parse(readFileSync(join(common, "push-queue.lock"), "utf8"));
@@ -168,7 +178,7 @@ export async function canPushRetainedLane(
 ) {
 	if (!existsSync(join(repo, ".git")) || !existsSync(join(repo, "bun.lock")))
 		return false;
-	// Publishing a tedi's own work keeps its own approval.
+	// This push would run the tedi's code; assigned-publish.ts lands such work.
 	if (await isOwnCheckout(repo)) return false;
 	if (
 		(await gitOutput(repo, ["status", "--porcelain"])) ||

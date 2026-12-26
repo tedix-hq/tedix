@@ -9,6 +9,20 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+/** What became of a commit the runner tried to publish for a tedi. */
+export type PublishReport = {
+	/**
+	 * "failed" and "conflict" are the change's own fault and go back to the
+	 * tedi. "review" needs another agent. "stopped" says nothing about the change.
+	 */
+	result: "landed" | "failed" | "conflict" | "review" | "stopped";
+	reason?: string;
+	/** The checks that ran in the sandbox. */
+	checks?: string[];
+	/** The runner moved the commits onto a newer origin/main. */
+	rebased?: boolean;
+};
+
 export type PushTicket = {
 	id: string;
 	head: string;
@@ -18,6 +32,9 @@ export type PushTicket = {
 	exitCode?: number;
 	landedSha?: string;
 	refusal?: string;
+	/** The runner publishes this commit for a tedi; see assigned-publish.ts. */
+	assigned?: boolean;
+	publish?: PublishReport;
 };
 
 export const validPushTicket = (id: string) => /^\d+-[1-9]\d*$/.test(id);

@@ -1,7 +1,19 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { PublishReport } from "../../../scripts/dev/push-ticket";
+import {
+	followPublished,
+	forgetTicket,
+	publishedNote,
+	publishSwitchesOn,
+	removePublishCheckout,
+	startAssignedPublish,
+} from "./assigned-publish";
+import { isOwnCheckout } from "./attempt-mark";
 import { laneChildEnv } from "./lane-child-env";
+import { withdrawLanePush } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
+import { gitOutput } from "./lane-git";
 import type { Receipt } from "./lane-receipts";
 import {
 	LaneResultRefusedError,
@@ -10,6 +22,9 @@ import {
 import { leaseWritesStopped } from "./runner-leases";
 import type { SettlementHost } from "./runner-settlement-host";
 import { lapsedCredentialRefusal } from "./runner-settlement-refusals";
+import { fetchOriginMain } from "./lane-source-refresh";
+
+const PUBLISH_POLL_MS = 2_000;
 
 export class SettlementPush {
 	constructor(private readonly host: SettlementHost) {}
@@ -24,16 +39,11 @@ export class SettlementPush {
 	 * The turn renewed the lane's isolated credential; once it ends, only this
 	 * keeps the queued push able to pass Work authorization after its gates.
 	 */
-	private queuedPushCredential(receipt: Receipt) {
+	private queuedPushCredential(receipt: Receipt, create = false) {
 		const { attemptId, session } = receipt;
 		if (!attemptId || !session) return;
-		const storeDir = join(
-			this.host.directory,
-			"runs",
-			`${receipt.itemId}-${receipt.version}`,
-			`${attemptId}-agent`,
-		);
-		if (!existsSync(storeDir)) return;
+		const storeDir = join(this.runDirectory(receipt), `${attemptId}-agent`);
+		if (!create && !existsSync(storeDir)) return;
 		const scope = this.host.options.scope;
 		let entry = this.queuedPushCredentials.get(attemptId);
 		if (!entry) {
@@ -65,6 +75,186 @@ export class SettlementPush {
 		return { storeDir, renewal: entry.renewal };
 	}
 
+	private runDirectory(receipt: Receipt) {
+		return join(
+			this.host.directory,
+			"runs",
+			`${receipt.itemId}-${receipt.version}`,
+		);
+	}
+
+	private pushEnv(receipt: Receipt, storeDir?: string): NodeJS.ProcessEnv {
+		const scope = this.host.options.scope;
+		return {
+			...laneChildEnv(this.host.ownerEnv),
+			TEDIX_WORK_ID: receipt.itemId,
+			TEDIX_AGENT_SESSION: receipt.session,
+			TEDIX_EXTERNAL_AGENT: receipt.executorKey,
+			TEDIX_WORKSPACE: scope[scope.indexOf("--workspace") + 1],
+			TEDIX_ORGANIZATION: scope[scope.indexOf("--organization") + 1],
+			TEDIX_LANE_AGENT_STORE: storeDir,
+		};
+	}
+
+	/**
+	 * Publishes what a tedi committed in its own checkout and waits for the
+	 * result. Returns nothing when this run lands no other way than before: no
+	 * such checkout, no commit, or the owner's switches are off. `reconcile`
+	 * records the result, also when the runner stopped during the wait.
+	 */
+	async publishForTedi(
+		receipt: Receipt,
+		path: string,
+		{
+			machine,
+			risk,
+			waiting,
+			stopped,
+		}: {
+			machine: string;
+			risk: unknown;
+			waiting: () => boolean;
+			stopped: () => boolean;
+		},
+	): Promise<PublishReport | undefined> {
+		const { repo, session, attemptId, itemId } = receipt;
+		if (!repo || !session || !attemptId || !(await isOwnCheckout(repo))) return;
+		const inspect = () => this.host.deps.inspectPush(repo, itemId, session);
+		const refuse = (
+			result: "failed" | "stopped",
+			reason: string,
+		): PublishReport => {
+			receipt.missingResultPush = "attempted";
+			receipt.missingResultPushRefusal = `Push refused: ${reason}`.slice(
+				0,
+				400,
+			);
+			this.host.save(path, receipt);
+			return { result, reason };
+		};
+		const head = await gitOutput(repo, ["rev-parse", "HEAD"]);
+		let push = await inspect();
+		// A restarted runner finds the ticket it left.
+		if (
+			push?.head !== head ||
+			(push.state !== "pending" && push.state !== "passed")
+		) {
+			delete receipt.missingResultPushRefusal;
+			try {
+				await forgetTicket(repo);
+				await fetchOriginMain(repo, ["--no-tags"]);
+				const commits = await this.host.deps.unpushedCommits(repo);
+				if (!commits.length) return;
+				const attempt = {
+					attemptId,
+					workItemId: itemId,
+					workVersion: receipt.version,
+					session,
+					machine,
+				};
+				if (
+					!(await publishSwitchesOn(
+						this.host.call,
+						attempt,
+						receipt.executorKey,
+					))
+				)
+					return receipt.runnerPublishes
+						? refuse(
+								"stopped",
+								"the owner's switches for this task are not both on any more, or Tedix could not confirm them",
+							)
+						: undefined;
+				if (await gitOutput(repo, ["status", "--porcelain"]))
+					return refuse(
+						"failed",
+						"the checkout holds files that are not committed; commit or remove them",
+					);
+				for (const commit of commits)
+					if (
+						(await gitOutput(repo, [
+							"show",
+							"-s",
+							"--format=%(trailers:key=Work-Item,valueonly)%(trailers:key=Agent-Session,valueonly)",
+							commit,
+						])) !== `${itemId}\n${session}`
+					)
+						return refuse(
+							"failed",
+							`commit ${commit.slice(0, 12)} does not end with exactly this Work-Item and this Agent-Session trailer`,
+						);
+				const credential = this.queuedPushCredential(receipt, true);
+				await credential?.renewal.ensure();
+				const env = this.pushEnv(receipt, credential?.storeDir);
+				if (
+					!(await startAssignedPublish({
+						repo,
+						runDirectory: this.runDirectory(receipt),
+						request: { ...attempt, head, risk },
+						env: {
+							...env,
+							TEDIX_PUSH_WORKSPACE: env.TEDIX_WORKSPACE,
+							TEDIX_PUSH_ORGANIZATION: env.TEDIX_ORGANIZATION,
+						},
+					}))
+				)
+					return refuse(
+						"stopped",
+						"origin/main cannot publish a tedi's commit yet",
+					);
+			} catch (error) {
+				this.host.log("publish-failed", itemId, String(error));
+				return refuse(
+					"stopped",
+					`the runner could not start publishing (${String(error).slice(0, 200)})`,
+				);
+			}
+			push = await inspect();
+			this.host.log(
+				"publishing",
+				itemId,
+				`Push ticket ${push?.id} for ${head}`,
+			);
+		}
+		while (push?.state === "pending") {
+			if (stopped()) await withdrawLanePush(repo, itemId, session);
+			if (!waiting()) return;
+			void this.queuedPushCredential(receipt)?.renewal.tick();
+			await new Promise((done) => setTimeout(done, PUBLISH_POLL_MS));
+			push = await inspect();
+		}
+		return (
+			push?.publish ?? {
+				result: "stopped",
+				reason: push?.refusal ?? "the push left no result",
+			}
+		);
+	}
+
+	private async recordPublished(
+		receipt: Receipt,
+		path: string,
+		repo: string,
+		landedSha: string,
+		publish: PublishReport,
+	) {
+		await followPublished(repo, landedSha);
+		if (receipt.publishNoted) return;
+		const note = publishedNote(publish, landedSha);
+		receipt.note = `${note} ${receipt.note ?? ""}`.slice(0, 1800);
+		receipt.publishNoted = true;
+		this.host.save(path, receipt);
+		await this.host
+			.call(
+				["work", "comment", receipt.itemId, "--body", note],
+				receipt.session,
+				receipt.executorKey,
+			)
+			.catch((error) =>
+				this.host.log("publish-note-failed", receipt.itemId, String(error)),
+			);
+	}
+
 	private async queueRetainedPush(
 		receipt: Receipt,
 		path: string,
@@ -79,16 +269,10 @@ export class SettlementPush {
 		const credential = this.queuedPushCredential(receipt);
 		await credential?.renewal.ensure();
 		if (leaseWritesStopped(receipt)) return;
-		const scope = this.host.options.scope;
-		const refusal = await this.host.deps.pushRetained(repo, {
-			...laneChildEnv(this.host.ownerEnv),
-			TEDIX_WORK_ID: receipt.itemId,
-			TEDIX_AGENT_SESSION: session,
-			TEDIX_EXTERNAL_AGENT: receipt.executorKey,
-			TEDIX_WORKSPACE: scope[scope.indexOf("--workspace") + 1],
-			TEDIX_ORGANIZATION: scope[scope.indexOf("--organization") + 1],
-			TEDIX_LANE_AGENT_STORE: credential?.storeDir,
-		});
+		const refusal = await this.host.deps.pushRetained(
+			repo,
+			this.pushEnv(receipt, credential?.storeDir),
+		);
 		const push = await this.host.deps.inspectPush(
 			repo,
 			receipt.itemId,
@@ -244,6 +428,16 @@ export class SettlementPush {
 		}
 		delete receipt.waitingForLanding;
 		if (receipt.attemptId) this.queuedPushCredentials.delete(receipt.attemptId);
+		if (push && repo)
+			await removePublishCheckout(repo, this.runDirectory(receipt));
+		if (push?.publish && push.landedSha && repo)
+			await this.recordPublished(
+				receipt,
+				path,
+				repo,
+				push.landedSha,
+				push.publish,
+			);
 		// A ticket already owns this delivery, even if its follower left no result.
 		if (push || receipt.missingResultPush === "attempted")
 			await this.host.recordUnpushedCommits(receipt);

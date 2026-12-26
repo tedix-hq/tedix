@@ -190,6 +190,12 @@ export interface Receipt {
 	pendingCommitProof?: string;
 	laneResult?: LaneResult;
 	pushConflictFollowUps?: number;
+	/** The brief told the tedi that the runner publishes its commit. */
+	runnerPublishes?: boolean;
+	/** How often a commit the runner could not publish went back to the tedi. */
+	publishFollowUps?: number;
+	/** The Work already says that the runner published this change. */
+	publishNoted?: boolean;
 	resultCorrectionRequested?: boolean;
 	taskOutputCorrectionRequested?: boolean;
 	unfinishedTurnFollowUp?: boolean;

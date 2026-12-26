@@ -185,6 +185,7 @@ export function runSettlementHost(runner: WorkRunner) {
 		},
 		log: runner.log,
 		offers: runner.offers,
+		publishForTedi: runner.settlement.publishForTedi.bind(runner.settlement),
 		get options() {
 			return runner.options;
 		},

@@ -22,6 +22,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { machinesOs } from "./machines-implementer";
 import { requireMachineGrantRunner } from "./machines-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 /** A person signed in to their own session. Creating grants requires this identity. */
@@ -72,11 +73,15 @@ export const listGrantsProcedure = machinesOs.listGrants
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
-		const actor = await machineGrantActor(
-			context,
-			orgId,
-			"list_machine_grants",
-		);
+		// The publish check signs in as its own Attempt's session, on any Mac.
+		// It may ask about that one Attempt and needs no enrolled runner.
+		const attemptSession =
+			input.publishAttempt && context.externalAgentPrincipalId
+				? (await verifiedExternalAgent(context, orgId))?.executor.sessionId
+				: undefined;
+		const actor = attemptSession
+			? { type: "attempt" as const }
+			: await machineGrantActor(context, orgId, "list_machine_grants");
 		const wanted = input.machine?.toLowerCase();
 		const enrolledMachine =
 			actor.type === "external_agent" ? actor.machine : undefined;
@@ -98,6 +103,7 @@ export const listGrantsProcedure = machinesOs.listGrants
 				machineName: machine,
 				at,
 				ownerId: owner.id,
+				executorSessionId: attemptSession,
 				...(input.tediId ? { tediId: input.tediId } : {}),
 			});
 			return { grants: rows.map((grant) => toMachineToolGrant(grant, at)) };
@@ -119,7 +125,7 @@ export const listGrantsProcedure = machinesOs.listGrants
 				row.granteeType === "tedi" &&
 				(machine === undefined || row.machineName.toLowerCase() === machine),
 		);
-		if (actor.type === "external_agent" || actor.admin)
+		if (actor.type !== "user" || actor.admin)
 			return { grants: named.map((row) => toMachineToolGrant(row, at)) };
 		const owned = new Set<string>();
 		for (const name of new Set(

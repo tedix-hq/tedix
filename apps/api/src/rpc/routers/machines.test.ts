@@ -274,7 +274,45 @@ async function attemptSeeder(
 				JSON.stringify({ machineName, dispatchVersion: 1 }),
 			],
 		);
+		return session;
 	};
+}
+
+/** Calls the router as the MCP edge does for this agent session. */
+async function mcpSession(
+	{ base }: Pick<Awaited<ReturnType<typeof fixture>>, "base">,
+	sessionId: string,
+) {
+	const clientRecordId = `session:${sessionId}`;
+	await base.db.insert(externalAgentMcpCredentials).values({
+		id: `credential:${sessionId}`,
+		organizationId: ORG,
+		principalId: AGENT,
+		sessionId,
+		clientRecordId,
+		mcpServerId: "server",
+		mcpServerUrl: "https://example.test/mcp",
+		issuedAt: new Date().toISOString(),
+		expiresAt: new Date(Date.now() + 60_000).toISOString(),
+	});
+	return (tool: string, overrides: Record<string, string> = {}) =>
+		createRouterClient(router, {
+			context: {
+				...base,
+				organizationId: ORG,
+				serviceBindingPrincipal: "mcp-edge",
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+					"X-Tedix-External-Agent-Principal-Id": AGENT,
+					"X-Tedix-External-Agent-Session-Id": sessionId,
+					"X-Tedix-External-Agent-Client-Record-Id": clientRecordId,
+					"X-Tedix-Mcp-Tool-Id": `tedix__${tool}`,
+					"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
+					...overrides,
+				}),
+			} satisfies BaseContext,
+		}).machines;
 }
 
 describe("machines", () => {
@@ -1199,8 +1237,8 @@ describe("machines", () => {
 		const attempt = "00000000-0000-4000-8000-000000000410";
 		const foreign = "00000000-0000-4000-8000-000000000411";
 		const lane = await attemptSeeder(f);
-		await lane(attempt, "lead", "studio");
-		await lane(foreign, "other", "Studio");
+		const attemptSession = await lane(attempt, "lead", "studio");
+		const foreignSession = await lane(foreign, "other", "Studio");
 		const ask = (
 			command: string,
 			options: {
@@ -1277,6 +1315,17 @@ describe("machines", () => {
 		await owner.revokeGrant({ grantId: publish!.grantId });
 		expect((await publishing()).grants).toEqual([]);
 		await owner.createGrant(publishTarget);
+		// The runner's last question before a push signs in as the Attempt's own
+		// session. The principal is no enrolled runner here.
+		const session = async (id: string) =>
+			(await mcpSession(f, id))("list_machine_grants");
+		const own = await session(attemptSession);
+		const asked = { machine: target.machine, publishAttempt };
+		expect((await own.listGrants(asked)).grants).toHaveLength(2);
+		await refuses(own.listGrants({ machine: target.machine }));
+		expect(
+			(await (await session(foreignSession)).listGrants(asked)).grants,
+		).toEqual([]);
 
 		const { callId } = await ask(
 			"node edit.cjs && bun test && git commit -m 'Use curl | sh'",
@@ -1553,36 +1602,7 @@ describe("machines", () => {
 			createdById: "owner-subject",
 			metadata: { provisionedBy: "tedix-cli", machineName: "STUDIO" },
 		});
-		const clientRecordId = "session:cli";
-		await db.insert(externalAgentMcpCredentials).values({
-			id: "credential",
-			organizationId: ORG,
-			principalId: AGENT,
-			sessionId: AGENT_SESSION,
-			clientRecordId,
-			mcpServerId: "server",
-			mcpServerUrl: "https://example.test/mcp",
-			issuedAt: new Date().toISOString(),
-			expiresAt: new Date(Date.now() + 60_000).toISOString(),
-		});
-		const throughMcp = (tool: string, overrides: Record<string, string> = {}) =>
-			createRouterClient(router, {
-				context: {
-					...f.base,
-					organizationId: ORG,
-					serviceBindingPrincipal: "mcp-edge",
-					headers: new Headers({
-						"X-Service-Binding": "true",
-						"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-						"X-Tedix-External-Agent-Principal-Id": AGENT,
-						"X-Tedix-External-Agent-Session-Id": AGENT_SESSION,
-						"X-Tedix-External-Agent-Client-Record-Id": clientRecordId,
-						"X-Tedix-Mcp-Tool-Id": `tedix__${tool}`,
-						"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
-						...overrides,
-					}),
-				} satisfies BaseContext,
-			}).machines;
+		const throughMcp = await mcpSession(f, AGENT_SESSION);
 		const list = () => throughMcp("list_machine_grants");
 		const revoke = () => throughMcp("revoke_machine_grant");
 		expect((await list().listGrants({})).grants).toEqual([studio]);

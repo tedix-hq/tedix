@@ -19,6 +19,10 @@
  * print their place and an estimate from recent lock holds
  * (push-queue-history.jsonl).
  *
+ * `--assigned <request file>` publishes a tedi's commit for the runner. It
+ * takes its turn like any other push but never joins a train and never runs
+ * the pre-push hook, which would run the commit's code; see assigned-publish.ts.
+ *
  * Previous failures are diagnostic history, never a reason to skip new gates.
  * Every refusal ends with one sentence that says what stopped this push and
  * what to do next.
@@ -83,6 +87,7 @@ import {
 	readPushTicket,
 	validPushTicket,
 	writePushTicket,
+	type PublishReport,
 	type PushTicket,
 } from "./push-ticket";
 import {
@@ -377,7 +382,17 @@ async function main() {
 		process.once("exit", () =>
 			rmSync(snapshot, { recursive: true, force: true }),
 		);
-	const head = git(["rev-parse", "HEAD"]);
+	const requestIndex = process.argv.indexOf("--assigned");
+	const assigned =
+		requestIndex < 0
+			? undefined
+			: (await import("./assigned-publish")).assignedPublish({
+					cwd: process.cwd(),
+					common: commonDir,
+					requestFile: process.argv[requestIndex + 1]!,
+					acquire: tryAcquire,
+				});
+	const head = git(["rev-parse", assigned?.request.head ?? "HEAD"]);
 	if (!head.ok) throw new Error(head.err);
 	const branch = git(["symbolic-ref", "--quiet", "HEAD"]).out;
 	const queueDir = join(commonDir, "push-queue");
@@ -391,9 +406,10 @@ async function main() {
 			? Number(launchArrival)
 			: Date.now();
 	const ticket = join(queueDir, `${arrival}-${process.pid}`);
-	// A sandboxed lane cannot integrate or clean peer worktrees.
+	// A sandboxed lane cannot integrate or clean peer worktrees. A train runs
+	// the normal gates, so an assigned commit never offers itself to one.
 	const lane =
-		expectedMain || process.env.TEDIX_DEVIN_HEADLESS === "1"
+		assigned || expectedMain || process.env.TEDIX_DEVIN_HEADLESS === "1"
 			? null
 			: snapshotLane(process.cwd(), dryRun);
 	const resultsDir = join(commonDir, "push-results");
@@ -411,10 +427,11 @@ async function main() {
 	const candidates: CandidateTiming[] = [];
 	const retryGroups: string[][] = [];
 	let landedSha: string | undefined;
-	let trainRefusal: string | undefined;
+	let refusal: string | undefined;
+	let publishReport: PublishReport | undefined;
 	const finishTrain = (result: TrainResult): never => {
 		if (result.code === 0 && !dryRun) landedSha = result.sha;
-		if (result.code !== 0) trainRefusal = result.message;
+		if (result.code !== 0) refusal = result.message;
 		rmSync(resultFile(resultTicket), { force: true });
 		// Updating this lane's checkout is local bookkeeping after publication.
 		release();
@@ -455,7 +472,10 @@ async function main() {
 		process.exit(1);
 	});
 
-	writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
+	const enqueue = () =>
+		writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
+	// An assigned commit joins the queue once its checks have passed.
+	if (!assigned) enqueue();
 	if (bootstrapped) {
 		const trailer = (key: string) =>
 			git(["log", "-1", `--format=%(trailers:key=${key},valueonly)`, head.out])
@@ -466,6 +486,7 @@ async function main() {
 			work: trailer("Work-Item"),
 			session: trailer("Agent-Session"),
 			dryRun,
+			assigned: assigned && true,
 		};
 		const log = launchArrival
 			? join(snapshot, "push.log")
@@ -486,7 +507,8 @@ async function main() {
 				...receipt,
 				exitCode,
 				landedSha,
-				refusal: trainRefusal,
+				refusal,
+				publish: publishReport,
 			}),
 		);
 		console.log(
@@ -494,9 +516,29 @@ async function main() {
 		);
 	}
 
+	const notPublished = (report: PublishReport): never => {
+		publishReport = report;
+		refusal = `Push refused: ${report.reason?.split("\n")[0]}`.slice(0, 400);
+		console.error(refusal);
+		process.exit(1);
+	};
+	if (assigned) {
+		const problem = await assigned.beforeQueue();
+		if (problem) notPublished(problem);
+		enqueue();
+	}
+
 	let runCheckedAt = 0;
 	let runCheck: Promise<boolean> | undefined;
 	let runEnded = false;
+	const checkRun = assigned
+		? async () => {
+				const off = await assigned.switchedOff();
+				return off ? notPublished(off) : false;
+			}
+		: lane?.authSocket
+			? () => laneRunEnded(lane)
+			: undefined;
 	const waitForLock = async () => {
 		let lastKey = "";
 		let lastPrinted = 0;
@@ -513,12 +555,12 @@ async function main() {
 					process.exit(1);
 				}
 				if (
-					lane?.authSocket &&
+					checkRun &&
 					!runCheck &&
 					Date.now() - runCheckedAt >= RUN_CHECK_MS
 				) {
 					runCheckedAt = Date.now();
-					runCheck = laneRunEnded(lane).then((ended) => {
+					runCheck = checkRun().then((ended) => {
 						runEnded = ended;
 						runCheck = undefined;
 						return ended;
@@ -567,8 +609,9 @@ async function main() {
 		const recovered = readResult(resultTicket);
 		if (recovered) finishTrain(recovered);
 		if (
-			git(["rev-parse", "HEAD"]).out !== expectedHead ||
-			git(["symbolic-ref", "--quiet", "HEAD"]).out !== branch
+			!assigned &&
+			(git(["rev-parse", "HEAD"]).out !== expectedHead ||
+				git(["symbolic-ref", "--quiet", "HEAD"]).out !== branch)
 		) {
 			console.error(refusalSentence({ reason: "checkout-changed" }));
 			process.exit(1);
@@ -670,6 +713,22 @@ async function main() {
 		}
 		rmSync(ticket, { force: true });
 		heldLanes = 1;
+		if (assigned) {
+			const published = await assigned.publish();
+			if (published?.landedSha) {
+				({ landedSha, report: publishReport } = published);
+				console.log(`push: pushed to main; pushed SHA ${landedSha}.`);
+				process.exit(0);
+			}
+			if (published) notPublished(published.report);
+			if (gitTimeouts++ === MAX_GIT_TIMEOUT_RETRIES)
+				notPublished({
+					result: "stopped",
+					reason: "origin/main could not be reached",
+				});
+			await requeue("origin/main did not answer");
+			continue;
+		}
 		console.log(
 			`push: lock held; rebasing onto origin/main${dryRun ? " (dry run)" : ""}.`,
 		);

@@ -1,6 +1,6 @@
 /**
  * Runs the pre-push checks for a tedi's commits without running anything the
- * tedi wrote on this Mac. Nothing calls this for publishing yet.
+ * tedi wrote on this Mac. assigned-publish.ts publishes only what passes here.
  *
  * Every check gets its own throwaway container: no network, no mounted
  * folders, no credentials, an unprivileged user, and a fresh copy of the
@@ -38,7 +38,7 @@ import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { detachedGitEnv } from "../oss/git-env";
-import { configuredPrivateRulesPath } from "../oss/secret-scan-rules";
+import { configuredPrivateRulesPath } from "../oss/private-rules-path";
 import { gateFailureKind } from "./push-gate-failure";
 import { TIMED_OUT } from "./push-timeout";
 
