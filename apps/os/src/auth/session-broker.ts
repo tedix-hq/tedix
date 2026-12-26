@@ -256,6 +256,12 @@ export async function handleOsSessionBroker(
 		operation: tenantId ? "issue_session" : "resume_session",
 		redirectPath: redirectPath(url.searchParams.get("redirect_to"), url.origin),
 		request,
+		silent:
+			!cli &&
+			request.method === "GET" &&
+			url.searchParams.get("prompt") === "none"
+				? true
+				: undefined,
 		tenantId,
 	});
 }

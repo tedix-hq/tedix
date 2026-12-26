@@ -155,12 +155,14 @@ export function mountSessionBroker(
 			redirectPath,
 			renewalSubject,
 			request,
+			silent,
 			tenantId,
 		}: {
 			operation: SessionBrokerOperation;
 			renewalSubject?: string;
 			redirectPath: string;
 			request: Request;
+			silent?: true;
 			tenantId: string | null;
 		}) {
 			return startProductSessionBroker({
@@ -173,6 +175,7 @@ export function mountSessionBroker(
 				redirectPath,
 				request,
 				renewalSubject,
+				silent,
 				requireSameOriginStart:
 					renewal ||
 					!(

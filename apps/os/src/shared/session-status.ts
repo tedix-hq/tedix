@@ -167,7 +167,10 @@ function loadRenewalFrame(signal: AbortSignal): Promise<void> {
  * resume action and whether a redirect has already been kicked off, so the
  * caller renders the loading/login/authenticated states.
  */
-export function useOsBrokerSessionStatus(brokerPrefix: BrokerPrefix): {
+export function useOsBrokerSessionStatus(
+	brokerPrefix: BrokerPrefix,
+	silentResume = false,
+): {
 	status: BrokerStatus | null;
 	unavailable: boolean;
 	retryStatus: () => void;
@@ -232,9 +235,10 @@ export function useOsBrokerSessionStatus(brokerPrefix: BrokerPrefix): {
 		window.location.replace(
 			buildBrokerStartPath(brokerPrefix, {
 				redirectTo: `${destination.pathname}${destination.search}`,
+				silent: silentResume,
 			}),
 		);
-	}, [brokerPrefix]);
+	}, [brokerPrefix, silentResume]);
 
 	useEffect(() => {
 		if (

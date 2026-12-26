@@ -40,10 +40,12 @@ function OsCapabilityLifecycleBoundary({ children }: { children: ReactNode }) {
 function BrokerSessionBoundary({
 	children,
 	brokerPrefix,
+	ownLogin,
 	renderLogin,
 }: {
 	children: ReactNode;
 	brokerPrefix: BrokerPrefix;
+	ownLogin: boolean;
 	renderLogin: (brokerPrefix: BrokerPrefix) => ReactNode;
 }) {
 	const {
@@ -55,11 +57,12 @@ function BrokerSessionBoundary({
 		preservedStatus,
 		renewalFailed,
 		accountChanged,
-	} = useOsBrokerSessionStatus(brokerPrefix);
+	} = useOsBrokerSessionStatus(brokerPrefix, ownLogin);
 	// Silent session resume: a browser holding a valid central Descope refresh
 	// cookie but no host product session gets ONE unattended pass through the
 	// broker before any login form renders. Loop safety is structural, not
-	// hopeful: a failed pass lands on the central login page or returns with
+	// hopeful: a failed pass lands on the central login page (or, with
+	// `ownLogin`, back on this page) or returns with
 	// `?error` (which shouldAttemptSilentOsResume rejects), and the
 	// sessionStorage guard caps the attempt at once per tab session regardless.
 	const hasBrokerError = new URL(window.location.href).searchParams.has(
@@ -162,10 +165,16 @@ function BrokerSessionBoundary({
 export function SessionBoundary({
 	children,
 	broker = "product",
+	ownLogin = false,
 	renderLogin,
 }: {
 	children: ReactNode;
 	broker?: "product" | "cli";
+	/**
+	 * Always sign in through `renderLogin`. Without it, a first signed-out visit
+	 * ends on the central login page, which cannot say what the person opened.
+	 */
+	ownLogin?: boolean;
 	renderLogin: (brokerPrefix: BrokerPrefix) => ReactNode;
 }) {
 	// Zero-account local lane: a local host mounts no Descope at all — the
@@ -184,6 +193,7 @@ export function SessionBoundary({
 		<OsCapabilityLifecycleBoundary>
 			<BrokerSessionBoundary
 				brokerPrefix={brokerPrefix}
+				ownLogin={ownLogin}
 				renderLogin={renderLogin}
 			>
 				{children}

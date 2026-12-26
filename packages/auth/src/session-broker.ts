@@ -58,6 +58,11 @@ export interface SessionBrokerIntent {
 	operation: SessionBrokerOperation;
 	/** Verified OS user for a background renewal. */
 	renewalSubject?: string;
+	/**
+	 * Never open the central login page: without a usable Tedix session, return
+	 * to the product, which shows its own sign-in for this request.
+	 */
+	silent?: true;
 	redirectPath: string;
 	stateHash: string;
 	surface: SessionBrokerSurface;
@@ -495,6 +500,15 @@ export function assertSessionBrokerIntent(
 			value.renewalSubject.length > 200)
 	) {
 		fail("INVALID_OPERATION", "Invalid OS renewal intent");
+	}
+	if (
+		value.silent !== undefined &&
+		(value.silent !== true ||
+			value.surface !== "os" ||
+			(value.operation !== "issue_session" &&
+				value.operation !== "resume_session"))
+	) {
+		fail("INVALID_OPERATION", "Invalid silent OS intent");
 	}
 	assertOpaqueReference(value.intentId, "INVALID_INTENT_ID");
 	assertSessionBrokerStateHash(value.stateHash);

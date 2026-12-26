@@ -11,6 +11,8 @@ export interface ProductSessionCorrelation {
 	intentId: string;
 	operation: SessionBrokerOperation;
 	redirectPath: string;
+	/** A failed attempt returns to `redirectPath` instead of the login page. */
+	silent?: true;
 	state: string;
 	targetOrigin: string;
 	tenantId: string | null;
@@ -72,6 +74,7 @@ export function parseCorrelation(
 				value.operation !== "resume_session" &&
 				value.operation !== "logout") ||
 			typeof value.redirectPath !== "string" ||
+			(value.silent !== undefined && value.silent !== true) ||
 			typeof value.targetOrigin !== "string" ||
 			(value.tenantId !== null && typeof value.tenantId !== "string") ||
 			typeof value.expiresAt !== "number" ||

@@ -21,11 +21,14 @@ export function buildBrokerStartPath(
 	options: {
 		operation?: "logout";
 		redirectTo?: string;
+		/** Come back with `?error` instead of opening the central login page. */
+		silent?: boolean;
 		tenantId?: string;
 	} = {},
 ): string {
 	const params = new URLSearchParams();
 	if (options.operation) params.set("operation", options.operation);
+	if (options.silent) params.set("prompt", "none");
 	if (options.tenantId) params.set("tenant_id", options.tenantId);
 	if (options.redirectTo !== undefined) {
 		params.set("redirect_to", options.redirectTo);

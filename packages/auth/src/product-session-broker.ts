@@ -31,6 +31,7 @@ export interface ProductSessionBrokerOptions {
 
 export interface StartProductSessionBrokerInput extends ProductSessionBrokerOptions {
 	renewalSubject?: string;
+	silent?: true;
 	operation: SessionBrokerOperation;
 	redirectPath: string;
 	request: Request;
@@ -111,6 +112,7 @@ export async function startProductSessionBroker(
 		customHost: input.customHost,
 		operation: input.operation,
 		...(input.renewalSubject && { renewalSubject: input.renewalSubject }),
+		...(input.silent && { silent: input.silent }),
 		redirectPath,
 		stateHash: await stateHash(state),
 		targetOrigin,
@@ -122,6 +124,7 @@ export async function startProductSessionBroker(
 		intentId: result.intentId,
 		operation: input.operation,
 		redirectPath,
+		...(input.silent && { silent: input.silent }),
 		state,
 		targetOrigin,
 		tenantId: input.tenantId,
@@ -246,7 +249,8 @@ function callbackFailure(
 	requestOrigin: string,
 ): Response {
 	// Failed exchanges return to the fixed product recovery surface rather than
-	// a deep link that could immediately trigger another broker resume.
+	// a deep link that could immediately trigger another broker resume. A silent
+	// attempt returns to its own page, which reads `error` and never retries.
 	const location = new URL(
 		failureRedirectPath ?? "/login",
 		correlation?.targetOrigin ?? requestOrigin,
@@ -314,6 +318,9 @@ export async function finishProductSessionBroker(
 			url.origin,
 		);
 	}
+	const failureRedirectPath = correlation.silent
+		? correlation.redirectPath
+		: input.failureRedirectPath;
 	const brokerError = url.searchParams.get("error");
 	if (brokerError) {
 		return callbackFailure(
@@ -321,7 +328,7 @@ export async function finishProductSessionBroker(
 			failedSessionCookie,
 			correlation,
 			BROKER_CALLBACK_ERRORS.has(brokerError) ? brokerError : "invalid_request",
-			input.failureRedirectPath,
+			failureRedirectPath,
 			url.origin,
 		);
 	}
@@ -333,7 +340,7 @@ export async function finishProductSessionBroker(
 			failedSessionCookie,
 			correlation,
 			"invalid_request",
-			input.failureRedirectPath,
+			failureRedirectPath,
 			url.origin,
 		);
 	}
@@ -383,7 +390,7 @@ export async function finishProductSessionBroker(
 			failedSessionCookie,
 			correlation,
 			"session_unavailable",
-			input.failureRedirectPath,
+			failureRedirectPath,
 			url.origin,
 		);
 	}

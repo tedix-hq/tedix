@@ -43,6 +43,10 @@ cookie families and adopts a flow-advanced successor instead of replaying a
 stale value. Products receive their own host-only sessions
 through one-time grants.
 
+An OS page can ask for a silent attempt (`prompt=none` on its start path). When
+no usable session exists, the broker returns to that page with `?error=` rather
+than opening the central login, so the page can show its own sign-in.
+
 Cookie serialization derives the Descope-readable twin's domain from the
 already-routed broker request hostname. Expiry clears host-only and exact-host
 cookies.

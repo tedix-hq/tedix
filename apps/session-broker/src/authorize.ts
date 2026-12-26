@@ -80,7 +80,11 @@ async function authorizeThroughCentralLogin(
 	brokerHostname: string,
 	osOrigin?: string,
 ): Promise<Response> {
-	if (intent.renewalSubject || !(await intentOwner.beginReauthentication())) {
+	if (
+		intent.renewalSubject ||
+		intent.silent ||
+		!(await intentOwner.beginReauthentication())
+	) {
 		return authorizeFailure(
 			intentOwner,
 			intent,

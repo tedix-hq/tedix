@@ -28,14 +28,19 @@ function broker() {
 	};
 }
 
-async function start(rpc: SessionBrokerRpc, fetchSite = "same-origin") {
+async function start(
+	rpc: SessionBrokerRpc,
+	fetchSite = "same-origin",
+	silent?: true,
+) {
 	return startProductSessionBroker({
 		broker: rpc,
 		correlationCookie: CORRELATION_COOKIE,
 		operation: "issue_session",
 		productCookie: PRODUCT_COOKIE,
 		requireSameOriginStart: true,
-		redirectPath: "/organizations",
+		redirectPath: "/organizations?view=all",
+		silent,
 		request: new Request(
 			"https://tedix.os.tedix.dev/auth/session-broker/start",
 			{
@@ -93,7 +98,7 @@ describe("product session broker handoff", () => {
 			}),
 		);
 		expect(response.status).toBe(302);
-		expect(response.headers.get("location")).toBe("/organizations");
+		expect(response.headers.get("location")).toBe("/organizations?view=all");
 		const cookies = response.headers.getSetCookie();
 		const productCookie = cookies.find((cookie) =>
 			cookie.startsWith(`${PRODUCT_COOKIE}=`),
@@ -126,6 +131,32 @@ describe("product session broker handoff", () => {
 		);
 		expect(await finish("Your account is locked, call +1 555 0100")).toBe(
 			"/login?error=invalid_request",
+		);
+	});
+
+	it("returns a failed silent attempt to the page that asked", async () => {
+		const rpc = broker();
+		const started = await start(rpc, "same-origin", true);
+		expect(rpc.createIntent).toHaveBeenCalledWith(
+			expect.objectContaining({ silent: true }),
+		);
+		const response = await finishProductSessionBroker({
+			broker: rpc,
+			correlationCookie: CORRELATION_COOKIE,
+			failureRedirectPath: "/",
+			productCookie: PRODUCT_COOKIE,
+			request: new Request(
+				`https://tedix.os.tedix.dev/auth/session-broker/callback?intent=${INTENT}&error=reauth_required`,
+				{
+					headers: {
+						Cookie: started.headers.getSetCookie()[0]!.split(";")[0]!,
+					},
+				},
+			),
+			surface: "os",
+		});
+		expect(response.headers.get("location")).toBe(
+			"/organizations?view=all&error=reauth_required",
 		);
 	});
 

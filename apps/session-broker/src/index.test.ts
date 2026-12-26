@@ -886,6 +886,15 @@ describe("public Worker isolation", () => {
 		expect(repeatedLocation.searchParams.get("error")).toBe("reauth_required");
 	});
 
+	it("returns a silent request to the product instead of central login", async () => {
+		const { intentId, intent } = await pendingIntent({ silent: true });
+		const response = await authorizeIntent(intentId);
+		const location = new URL(response.headers.get("Location")!);
+		expect(location.origin).toBe(intent.targetOrigin);
+		expect(location.pathname).toBe(intent.callbackPath);
+		expect(location.searchParams.get("error")).toBe("reauth_required");
+	});
+
 	it("uses the broker-owned refresh cookie when Descope DSR scopes are ambiguous", async () => {
 		const log = vi.spyOn(console, "info");
 		const { intentId, intent } = await pendingIntent();

@@ -368,6 +368,7 @@ export function PoppyConsentPage({
 			};
 	return (
 		<SessionBoundary
+			ownLogin
 			renderLogin={(brokerPrefix) => (
 				<PoppySignIn
 					brokerPrefix={brokerPrefix}
