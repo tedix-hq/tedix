@@ -1,9 +1,11 @@
 /**
  * Query plans for the reviewed production report catalog. Postgres plans use
- * plain `EXPLAIN`, which plans the statement without running it.
+ * plain `EXPLAIN`, which plans the statement without running it; the runner
+ * usage report is also run, to show where its time goes.
  */
 
 import { sql, type SQL } from "drizzle-orm";
+import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 import {
 	buildScorecardActivityAttemptsQuery,
@@ -106,25 +108,42 @@ export async function explainAgentScorecardReads(
 	return plans;
 }
 
-/** Plans of the 7-day runner usage report (Work 9cc6625e) for one organization. */
+/** Runs a report read the way the page does, without JIT, and returns its plan with row counts, timings and buffers. */
+async function measureReportQuery(
+	db: DbQueryClient,
+	query: { getSQL(): SQL },
+): Promise<string[]> {
+	const [, rows] = await db.batch([
+		withoutJit(db),
+		db.all<Record<string, unknown>>(
+			sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${query.getSQL()}`,
+		),
+	]);
+	return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
+}
+
+/** Measured plans of the 7-day runner usage report (Work 9cc6625e) for one organization. */
 export async function explainRunnerUsageReads(
 	db: DbQueryClient,
 	input: { orgId: string; now: Date },
 ): Promise<Array<{ name: string; plan: string[] }>> {
+	const from = new Date(input.now.getTime() - 7 * 86_400_000).toISOString();
 	const queries = buildRunnerUsageQueries(db, {
 		orgId: input.orgId,
-		from: new Date(input.now.getTime() - 7 * 86_400_000).toISOString(),
+		from,
 		to: input.now.toISOString(),
 		hourly: false,
 	});
-	const names = ["runner_usage_runs_7d", "runner_usage_plan_runs_7d"];
-	const plans: Array<{ name: string; plan: string[] }> = [];
-	for (const [index, query] of queries.entries())
-		plans.push({
-			name: names[index]!,
-			plan: await explainReportQuery(db, query),
-		});
-	return plans;
+	return [
+		{
+			name: "runner_usage_runs_7d",
+			plan: await measureReportQuery(db, queries.runs),
+		},
+		{
+			name: "runner_usage_plan_runs_7d",
+			plan: await measureReportQuery(db, queries.planRuns({ from })),
+		},
+	];
 }
 
 export async function estimatedTableRows(

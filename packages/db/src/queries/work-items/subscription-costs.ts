@@ -57,6 +57,42 @@ function quotaProvider(run: SubscriptionRun) {
 	}
 }
 
+/** The plan window a run's readings belong to. `resetAt` is missing when it kept none. */
+function planWindow(run: Pick<SubscriptionRun, "reading" | "launch">) {
+	const reading = RunnerSubscriptionUsageSchema.safeParse(
+		decode(run.reading),
+	).data;
+	const launch = RunnerPlanUsageSchema.safeParse(decode(run.launch)).data;
+	// Older native runners sent only their launch reading. Recover the shared
+	// account-wide window without pulling in the model-specific allowances.
+	const weekly = launch?.windows.filter(({ name, durationMinutes }) =>
+		/^weekly$/i.test(name)
+			? durationMinutes === undefined || durationMinutes === WEEK_MINUTES
+			: durationMinutes === WEEK_MINUTES &&
+				/^(?:primary|secondary|7d)$/i.test(name),
+	);
+	const launchWindow = weekly?.length === 1 ? weekly[0] : undefined;
+	return {
+		reading,
+		launch,
+		launchWindow,
+		resetAt: reading?.resetAt ?? launchWindow?.resetAt,
+		windowMinutes: reading?.windowMinutes ?? WEEK_MINUTES,
+	};
+}
+
+/** When the earliest plan window these runs were measured in began, as epoch ms. */
+export function earliestPlanWindowStart(
+	runs: Pick<SubscriptionRun, "reading" | "launch">[],
+) {
+	let start = Infinity;
+	for (const run of runs) {
+		const { resetAt, windowMinutes } = planWindow(run);
+		if (resetAt) start = Math.min(start, resetAt - windowMinutes * 60_000);
+	}
+	return start;
+}
+
 /** Allocate each observed increase once and use a single token rate per quota window and UTC day. */
 export function allocateSubscriptionCosts(
 	runs: SubscriptionRun[],
@@ -70,20 +106,13 @@ export function allocateSubscriptionCosts(
 	const unobserved: { provider: string; run: SettledRun }[] = [];
 	for (const run of runs) {
 		const provider = quotaProvider(run);
-		const reading = RunnerSubscriptionUsageSchema.safeParse(
-			decode(run.reading),
-		).data;
-		const launch = RunnerPlanUsageSchema.safeParse(decode(run.launch)).data;
-		// Older native runners sent only their launch reading. Recover the shared
-		// account-wide window without pulling in the model-specific allowances.
-		const weekly = launch?.windows.filter(({ name, durationMinutes }) =>
-			/^weekly$/i.test(name)
-				? durationMinutes === undefined || durationMinutes === WEEK_MINUTES
-				: durationMinutes === WEEK_MINUTES &&
-					/^(?:primary|secondary|7d)$/i.test(name),
-		);
-		const launchWindow = weekly?.length === 1 ? weekly[0] : undefined;
-		const observedResetAt = reading?.resetAt ?? launchWindow?.resetAt;
+		const {
+			reading,
+			launch,
+			launchWindow,
+			resetAt: observedResetAt,
+			windowMinutes,
+		} = planWindow(run);
 		if (!observedResetAt) {
 			// An expired run keeps no plan reading; it joins its provider's window below.
 			const finishedAt = runFinishedAt(run, undefined);
@@ -99,7 +128,6 @@ export function allocateSubscriptionCosts(
 				});
 			continue;
 		}
-		const windowMinutes = reading?.windowMinutes ?? WEEK_MINUTES;
 		// The provider's cycle reset joins the native and hosted observations, whose
 		// window labels can differ. Keep explicitly named model windows separate.
 		const name =

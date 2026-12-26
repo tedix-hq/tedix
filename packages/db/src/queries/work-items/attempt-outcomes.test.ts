@@ -1618,7 +1618,8 @@ it("finds exact relay receipts on Postgres with the production collation", async
 			// With so few receipts, a sequential scan can be cheaper. Show
 			// that the planner can use both bounds as index conditions.
 			await pg.engine.exec("SET enable_seqscan = off");
-			for (const query of buildRunnerUsageQueries(pg.db, input)) {
+			const queries = buildRunnerUsageQueries(pg.db, input);
+			for (const query of [queries.runs, queries.planRuns({ from: NOW })]) {
 				const { sql, params } = query.toSQL();
 				const plan = await pg.engine.query<{ "QUERY PLAN": string }>(
 					`EXPLAIN (COSTS OFF) ${sql}`,

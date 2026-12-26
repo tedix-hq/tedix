@@ -29,7 +29,10 @@ import {
 } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "../billing/provider-key-spend";
-import { allocateSubscriptionCosts } from "./subscription-costs";
+import {
+	allocateSubscriptionCosts,
+	earliestPlanWindowStart,
+} from "./subscription-costs";
 import { checkedOutcomeCost } from "./observed-cost";
 
 type RunnerUsageInput = {
@@ -46,6 +49,7 @@ type RunnerUsageInput = {
 };
 
 const unpricedPageSize = 50;
+const DAY_MS = 86_400_000;
 
 type UsageGroup = {
 	bucket: string;
@@ -82,7 +86,7 @@ type ProjectUsage = {
 
 /**
  * The report's two statements: usage groups, unpriced runs and projects of
- * the runs no plan paid for, then the plan runs.
+ * the runs no plan paid for, and the plan runs that finished in a given time.
  *
  * Each statement unpacks a run's JSON once. The facts row and the outcome
  * metadata are often stored compressed out of line, and Postgres unpacks the
@@ -137,11 +141,6 @@ export function buildRunnerUsageQueries(
 			? lt(attempts.startedAt, input.bedrockWindow.to)
 			: undefined,
 	);
-	const reportStart = Date.parse(input.from);
-	// A quota step can use readings and tokens from the beginning of its cycle.
-	const quotaHistoryStart = new Date(
-		reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
-	).toISOString();
 	const projectOf = and(
 		eq(projects.orgId, items.orgId),
 		eq(projects.id, items.projectId),
@@ -149,13 +148,21 @@ export function buildRunnerUsageQueries(
 	const report = db
 		.$with("runner_usage_attempts")
 		.as(settledRuns(startedInReport));
-	const planAttempts = db
-		.$with("plan_usage_attempts")
-		.as(
-			settledRuns(
-				and(settledScope, gte(attempts.finishedAt, quotaHistoryStart)),
-			),
-		);
+	const planAttemptsOf = (finished: { from: string; before?: string }) =>
+		db
+			.$with("plan_usage_attempts")
+			.as(
+				settledRuns(
+					and(
+						settledScope,
+						gte(attempts.finishedAt, finished.from),
+						finished.before
+							? lt(attempts.finishedAt, finished.before)
+							: undefined,
+					),
+				),
+			);
+	type PlanAttempts = ReturnType<typeof planAttemptsOf>;
 	// The planner cannot hash or index-search this comparison, only filter by it.
 	const filterOnly = (left: SQLWrapper, right: SQLWrapper) =>
 		sql`CASE WHEN ${left} = ${right} THEN 1 END = 1`;
@@ -213,7 +220,7 @@ export function buildRunnerUsageQueries(
 		.as("receipts");
 	const hasReceipt = sql`${receipts.calls} > 0`;
 	// One run's outcome under its own table name, with its metadata unpacked.
-	const outcomeOf = (run: typeof report | typeof planAttempts) =>
+	const outcomeOf = (run: typeof report | PlanAttempts) =>
 		sql`LATERAL (SELECT ${outcomes.tool}, ${outcomes.model}, ${outcomes.tokensIn},
 			${outcomes.tokensOut}, ${outcomes.estimatedCostUsd},
 			${outcomes.metadata} || '{}'::jsonb AS metadata
@@ -221,7 +228,7 @@ export function buildRunnerUsageQueries(
 			WHERE ${outcomes.orgId} = ${run.orgId} AND ${outcomes.attemptId} = ${run.id}
 				AND ${outcomes.workItemId} = ${run.workItemId}
 			OFFSET 0) AS ${outcomes}`;
-	const usageOf = (a: typeof report | typeof planAttempts) => {
+	const usageOf = (a: typeof report | PlanAttempts) => {
 		const recoveredMetrics = sql`(${outcomes.metadata} -> 'recoveredRunnerMetrics')`;
 		const sample = sql`(${a.metadata} -> 'runnerMetrics')`;
 		const recovered = sql`jsonb_typeof(${recoveredMetrics}) = 'object'`;
@@ -523,80 +530,83 @@ export function buildRunnerUsageQueries(
 		})
 		.from(runs)
 		.groupBy(runs.projectId, runs.projectName);
-	const plan = usageOf(planAttempts);
-	// Earlier runs only supply quota history. Relay receipts take precedence
-	// over subscription usage for runs that started in the report, so only
-	// those look their receipts up.
-	const noReportRelay = sql`CASE WHEN ${planAttempts.executorType} = 'external_agent'
-		AND ${planAttempts.startedAt} >= ${input.bedrockWindow?.from ?? input.from}
-		${input.bedrockWindow ? sql`AND ${planAttempts.startedAt} < ${input.bedrockWindow.to}` : sql``}
-		THEN ${notExists(
-			db
-				.select({ present: sql`1` })
-				.from(calls)
-				.where(
-					and(
-						filterOnly(calls.orgId, planAttempts.orgId),
-						relayOf(planAttempts),
+	const planRuns = (finished: { from: string; before?: string }) => {
+		const planAttempts = planAttemptsOf(finished);
+		const plan = usageOf(planAttempts);
+		// Earlier runs only supply quota history. Relay receipts take precedence
+		// over subscription usage for runs that started in the report, so only
+		// those look their receipts up.
+		const noReportRelay = sql`CASE WHEN ${planAttempts.executorType} = 'external_agent'
+			AND ${planAttempts.startedAt} >= ${input.bedrockWindow?.from ?? input.from}
+			${input.bedrockWindow ? sql`AND ${planAttempts.startedAt} < ${input.bedrockWindow.to}` : sql``}
+			THEN ${notExists(
+				db
+					.select({ present: sql`1` })
+					.from(calls)
+					.where(
+						and(
+							filterOnly(calls.orgId, planAttempts.orgId),
+							relayOf(planAttempts),
+						),
 					),
+			)} ELSE true END`;
+		return db
+			.with(planAttempts)
+			.select({
+				attemptId: sql<string>`${planAttempts.id}`.as("attempt_id"),
+				workItemId: sql<string>`${planAttempts.workItemId}`.as("work_item_id"),
+				startedAt: sql<string>`${planAttempts.startedAt}`.as("started_at"),
+				finishedAt: sql<string | null>`${planAttempts.finishedAt}`.as(
+					"finished_at",
 				),
-		)} ELSE true END`;
-	const planRuns = db
-		.with(planAttempts)
-		.select({
-			attemptId: sql<string>`${planAttempts.id}`.as("attempt_id"),
-			workItemId: sql<string>`${planAttempts.workItemId}`.as("work_item_id"),
-			startedAt: sql<string>`${planAttempts.startedAt}`.as("started_at"),
-			finishedAt: sql<string | null>`${planAttempts.finishedAt}`.as(
-				"finished_at",
-			),
-			turnFinishedAt:
-				sql`${planAttempts.metadata} #>> '{runnerTelemetry,finishedAt}'`.as(
-					"subscription_turn_finished",
+				turnFinishedAt:
+					sql`${planAttempts.metadata} #>> '{runnerTelemetry,finishedAt}'`.as(
+						"subscription_turn_finished",
+					),
+				harness: plan.harness.as("subscription_harness"),
+				model: plan.recordedModel.as("subscription_model"),
+				provider: plan.provider.as("subscription_provider"),
+				input: sql<number | null>`${plan.runnerInput}`
+					.mapWith(Number)
+					.as("subscription_input"),
+				output: sql<number | null>`${plan.runnerOutput}`
+					.mapWith(Number)
+					.as("subscription_output"),
+				cached: sql<number | null>`${plan.cachedTokens}`
+					.mapWith(Number)
+					.as("subscription_cached"),
+				reading: plan.planReceipt("subscription").as("subscription_reading"),
+				launch: plan.planReceipt("planUsageAtStart").as("subscription_launch"),
+				settledCostUsd: plan.planEstimate
+					.mapWith(Number)
+					.as("subscription_settled_cost"),
+				projectId: sql<string | null>`${items.projectId}`.as(
+					"subscription_project_id",
 				),
-			harness: plan.harness.as("subscription_harness"),
-			model: plan.recordedModel.as("subscription_model"),
-			provider: plan.provider.as("subscription_provider"),
-			input: sql<number | null>`${plan.runnerInput}`
-				.mapWith(Number)
-				.as("subscription_input"),
-			output: sql<number | null>`${plan.runnerOutput}`
-				.mapWith(Number)
-				.as("subscription_output"),
-			cached: sql<number | null>`${plan.cachedTokens}`
-				.mapWith(Number)
-				.as("subscription_cached"),
-			reading: plan.planReceipt("subscription").as("subscription_reading"),
-			launch: plan.planReceipt("planUsageAtStart").as("subscription_launch"),
-			settledCostUsd: plan.planEstimate
-				.mapWith(Number)
-				.as("subscription_settled_cost"),
-			projectId: sql<string | null>`${items.projectId}`.as(
-				"subscription_project_id",
-			),
-			projectName: sql<string | null>`${projects.name}`.as(
-				"subscription_project_name",
-			),
-		})
-		.from(planAttempts)
-		.leftJoin(outcomeOf(planAttempts), sql`true`)
-		.leftJoin(items, plan.workOf)
-		.leftJoin(projects, projectOf)
-		.where(
-			and(
-				plan.subscription,
-				sql`NOT coalesce(${plan.noTurn} AND ${plan.runnerInput} IS NULL AND ${plan.runnerOutput} IS NULL, false)`,
-				noReportRelay,
-			),
-		);
+				projectName: sql<string | null>`${projects.name}`.as(
+					"subscription_project_name",
+				),
+			})
+			.from(planAttempts)
+			.leftJoin(outcomeOf(planAttempts), sql`true`)
+			.leftJoin(items, plan.workOf)
+			.leftJoin(projects, projectOf)
+			.where(
+				and(
+					plan.subscription,
+					sql`NOT coalesce(${plan.noTurn} AND ${plan.runnerInput} IS NULL AND ${plan.runnerOutput} IS NULL, false)`,
+					noReportRelay,
+				),
+			);
+	};
 	const rowsOf = <T>(query: SQLWrapper, columns: string[]) =>
 		sql<string>`(SELECT coalesce(json_agg(r), '[]'::json)::text
 			FROM (${query}) AS r(${sql.join(
 				columns.map((column) => sql.identifier(column)),
 				sql`, `,
 			)}))`.mapWith((rows: string) => JSON.parse(rows) as T[]);
-	return [
-		db
+	return {
+		runs: db
 			.with(runs)
 			.select({
 				groups: rowsOf<UsageGroup>(groups, [
@@ -634,7 +644,7 @@ export function buildRunnerUsageQueries(
 			})
 			.from(sql`(SELECT 1) AS report`),
 		planRuns,
-	] as const;
+	};
 }
 
 /** Settled runner usage grouped by UTC charge time for subscription costs and start time for other usage. */
@@ -642,43 +652,50 @@ export async function readRunnerUsage(
 	db: DbQueryClient,
 	input: RunnerUsageInput,
 ) {
-	const [runsQuery, planRunsQuery] = buildRunnerUsageQueries(db, input);
+	const queries = buildRunnerUsageQueries(db, input);
 	const reportStart = Date.parse(input.from);
 	const bucketLength = input.hourly ? 13 : 10;
 	const before = input.unpricedBefore;
 	const deadline = input.groupsDeadline;
-	const remainingBudget = (expiresAt: number) => {
-		const ms = expiresAt - Date.now();
-		if (ms <= 0)
+	const read = async <T>(
+		query: Parameters<typeof withinStatementBudget<T>>[1],
+	): Promise<T[]> => {
+		if (deadline === undefined)
+			return (await db.batch([withoutJit(db), query]))[1] as T[];
+		const remaining = deadline - Date.now();
+		if (remaining <= 0)
 			throw new DOMException(
 				"Runner usage read exceeded its budget",
 				"TimeoutError",
 			);
-		return ms;
+		return withinStatementBudget(db, query, remaining, { noJit: true });
 	};
-	const [[report], subscriptionRuns] =
-		deadline === undefined
-			? await db
-					.batch([withoutJit(db), runsQuery, planRunsQuery])
-					.then(([, ...rows]) => rows)
-			: ([
-					await withinStatementBudget(
-						db,
-						runsQuery,
-						remainingBudget(deadline),
-						{ noJit: true },
-					),
-					// Plan allocation scans the whole month and its quota history.
-					// Bedrock runs are metered, never plan-billed, so a Bedrock window skips it.
-					input.bedrockWindow
-						? ([] as Awaited<typeof planRunsQuery>)
-						: await withinStatementBudget(
-								db,
-								planRunsQuery,
-								remainingBudget(deadline),
-								{ noJit: true },
-							),
-				] as const);
+	// A run that expired can still get a reading in the next hours.
+	const recentFrom = new Date(reportStart - DAY_MS).toISOString();
+	const [report] = await read(queries.runs);
+	// Bedrock runs are metered, never plan-billed, so a Bedrock window skips them.
+	const recentPlanRuns = input.bedrockWindow
+		? []
+		: await read(queries.planRuns({ from: recentFrom }));
+	// A quota step can use readings and tokens from the beginning of its cycle.
+	// Only the cycles these runs were measured in reach the report, so read
+	// back to the earliest of those instead of the longest cycle there can be.
+	const historyStart = Math.max(
+		earliestPlanWindowStart(recentPlanRuns),
+		reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
+	);
+	const subscriptionRuns =
+		historyStart < Date.parse(recentFrom)
+			? [
+					...(await read(
+						queries.planRuns({
+							from: new Date(historyStart).toISOString(),
+							before: recentFrom,
+						}),
+					)),
+					...recentPlanRuns,
+				]
+			: recentPlanRuns;
 	const {
 		groups = [],
 		unpriced = [],

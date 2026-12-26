@@ -125,7 +125,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	runner_usage_query_plan: {
 		title: "Runner usage query plans",
 		description:
-			"EXPLAIN (Postgres) or EXPLAIN QUERY PLAN (D1) of the two statements of the 7-day runner usage report (runs no plan paid for, and plan runs) behind Usage and `tedix usage agents`, for the caller's organization. Plans the statements without running them.",
+			"EXPLAIN ANALYZE of the two statements of the 7-day runner usage report (runs no plan paid for, and plan runs) behind Usage and `tedix usage agents`, for the caller's organization. Runs both reads once, like opening Usage, and returns row counts, timings and buffers, never their rows.",
 		scope: "organization",
 		source: "core_store",
 		timeLimitMs: 15_000,
