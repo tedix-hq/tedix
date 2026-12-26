@@ -2971,9 +2971,16 @@ test.each([
 	60_000,
 );
 
-test.each([14, 15] as const)(
-	"after version %i a chat keeps its own name and an answer about load balancing",
-	async (version) => {
+test.each([
+	[14, "QA rollout 40%"],
+	[14, "QA rollout 27.31%"],
+	[15, "QA rollout 40%"],
+	// The number is the one withheld, but the name says what it measures.
+	[16, "QA rollout 27.31%"],
+	[16, "Team offsite 27.31%"],
+] as const)(
+	"after version %i a chat keeps its own name %s and an answer about load balancing",
+	async (version, TITLE) => {
 		const own = await newWorkspaceScope();
 		const ws = workspace(own);
 		const ask = (
@@ -2992,7 +2999,6 @@ test.each([14, 15] as const)(
 			{ code: "export default async ({work}) => work.list()" },
 			{ text: answer },
 		];
-		const TITLE = "QA rollout 40%";
 		const dirty = await ask("What does the note say?", work("It says 27.31%."));
 		const tests = await ask(
 			"And the tests?",
@@ -3069,7 +3075,7 @@ test.each([14, 15] as const)(
 		await runInDurableObject(ws, (_instance, { storage }) => {
 			const { sql } = storage;
 			withheldByVersion(15, storage, dirty, "The note says 27.31%.");
-			if (version === 15) {
+			if (version >= 15) {
 				withheldByVersion(15, storage, tests, "The note says 27.31%.");
 				withheldByVersion(15, storage, balanced, "The load is even.");
 				// Version 15 took every name with a share.
@@ -3122,7 +3128,7 @@ test.each([14, 15] as const)(
 			tests.turnId,
 			after.turnId,
 		]);
-		expect(text).not.toMatch(FIGURES);
+		expect(text.replaceAll(TITLE, "")).not.toMatch(FIGURES);
 		expect(text).toContain("no longer shown in the chat");
 		for (const kept of [TITLE, "98% of tests pass.", "Offer 15% off."])
 			expect(text).toContain(kept);
@@ -3131,7 +3137,15 @@ test.each([14, 15] as const)(
 		const other = await chatText(ws, own, quoted.conversationId, [
 			quoted.turnId,
 		]);
-		expect(other).not.toMatch(FIGURES);
+		// The list of chats beside it holds the kept name.
+		expect(other.replaceAll(TITLE, "")).not.toMatch(FIGURES);
+
+		// The replaced name and its original, and the name that came back.
+		expect((await ws.readOwnSchemaVersion()).withheldTitles).toEqual({
+			replaced: 1,
+			restored: version === 14 ? 0 : 1,
+			kept: version === 14 ? 1 : 0,
+		});
 
 		const settled = () =>
 			runInDurableObject(ws, (_instance, { storage }) =>

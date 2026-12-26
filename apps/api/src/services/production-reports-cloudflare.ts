@@ -500,7 +500,12 @@ interface WorkspaceSchemaSweep {
 	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
 		expectedVersion: number;
 		stores: Array<
-			| { objectId: string; version: number; unrecordedAlarm: number | null }
+			| {
+					objectId: string;
+					version: number;
+					unrecordedAlarm: number | null;
+					withheldTitles: { replaced: number; restored: number; kept: number };
+			  }
 			| { objectId: string; error: "unavailable" }
 		>;
 	}>;
@@ -534,6 +539,9 @@ export async function runWorkspaceStoreLegacyShapes(
 		expectedVersion: 0,
 		alarmsWithoutDeadline: 0,
 		latestAlarmWithoutDeadline: null as string | null,
+		chatTitlesReplaced: 0,
+		chatTitlesPutBack: 0,
+		chatTitlesKeptWithShare: 0,
 	};
 	for (;;) {
 		if (Date.now() + CF_TIMEOUT_MS * 2 >= input.deadline)
@@ -580,6 +588,11 @@ export async function runWorkspaceStoreLegacyShapes(
 					counts.storesBelowExpectedVersion++;
 				if (store.unrecordedAlarm === undefined)
 					throw new Error("The workspace Worker does not report alarms yet");
+				if (!store.withheldTitles)
+					throw new Error("The workspace Worker does not report titles yet");
+				counts.chatTitlesReplaced += store.withheldTitles.replaced;
+				counts.chatTitlesPutBack += store.withheldTitles.restored;
+				counts.chatTitlesKeptWithShare += store.withheldTitles.kept;
 				if (store.unrecordedAlarm === null) continue;
 				counts.alarmsWithoutDeadline++;
 				const due = new Date(store.unrecordedAlarm).toISOString();

@@ -507,7 +507,12 @@ describe("production reports", () => {
 		const sweepOwnSchemaVersions = vi.fn().mockResolvedValue({
 			expectedVersion: 6,
 			stores: [
-				{ objectId: "a", version: 5, unrecordedAlarm: 1_800_000_000_000 },
+				{
+					objectId: "a",
+					version: 5,
+					unrecordedAlarm: 1_800_000_000_000,
+					withheldTitles: { replaced: 2, restored: 1, kept: 3 },
+				},
 				{ objectId: "b", error: "unavailable" },
 			],
 		});
@@ -533,6 +538,9 @@ describe("production reports", () => {
 					storesBelowExpectedVersion: 1,
 					alarmsWithoutDeadline: 1,
 					latestAlarmWithoutDeadline: "2027-01-15T08:00:00.000Z",
+					chatTitlesReplaced: 2,
+					chatTitlesPutBack: 1,
+					chatTitlesKeptWithShare: 3,
 				},
 			],
 		});

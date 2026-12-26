@@ -144,12 +144,14 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			unrecordedAlarm: armed,
+			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
 		},
 		{
 			objectId: fresh.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			unrecordedAlarm: null,
+			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
 		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);

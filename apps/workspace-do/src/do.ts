@@ -3,6 +3,7 @@ import {
 	countBillingReads,
 } from "./billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
+import { countWithheldTitles } from "./withheld-billing";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import type {
@@ -110,6 +111,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			objectId: this.ctx.id.toString(),
 			...readWorkspaceSchemaVersion(this.svc.store),
 			unrecordedAlarm: await unrecordedAlarm(this.ctx.storage),
+			withheldTitles: countWithheldTitles(this.svc.store),
 		};
 	}
 

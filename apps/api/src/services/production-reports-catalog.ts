@@ -98,7 +98,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema versions",
 		description:
-			"Across every workspace store with stored data: how many were read or unavailable, how many are below the Worker's schema version, and how many have an alarm that no saved deadline explains, with the latest such time. Alarms armed before deadlines were saved look like this, and so does a chat wake that was moved or cancelled until its alarm next fires. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
+			"Across every workspace store with stored data: how many were read or unavailable, how many are below the Worker's schema version, and how many have an alarm that no saved deadline explains, with the latest such time. Alarms armed before deadlines were saved look like this, and so does a chat wake that was moved or cancelled until its alarm next fires. Of the chats that lost a billing figure: names replaced now, each with its original kept in the store, names put back, and names left alone that hold a share. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,

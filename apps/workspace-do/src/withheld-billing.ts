@@ -9,7 +9,10 @@ import {
 } from "@tedix/api-contract/utils/withheld-billing";
 import {
 	billingEvidence,
+	hasOwner,
+	isCustomers,
 	isOwnedLabel,
+	namesNothingElse,
 	namesOtherSubject,
 } from "@tedix/api-contract/utils/billing-evidence";
 import {
@@ -53,8 +56,10 @@ const FIRST_WITHHELD_VERSION = 11;
  * with "balance", any share in a chat's name. From this version on an answer is
  * judged as it was first saved, also when it is withheld, and before any row
  * moves. A withheld answer comes back only when nothing in it leaves a doubt.
+ * Version 16 did this too, but took a chat's name for any equal number and
+ * missed a route's forecast under its own heading.
  */
-const JUDGED_AS_SAVED_VERSION = 16;
+const JUDGED_AS_SAVED_VERSION = 17;
 
 /** `work.get`, or a Work tool that a tedi called: `tedix.get_work_item`. */
 const WORK_TOOL = /(?:^|[\s._])work(?:[._]|$)/;
@@ -86,6 +91,32 @@ const WORK_HINTS = [
 ];
 const WORK_IN_CODE = /\bwork\.\w+\s*\(/;
 const CUT_RESULT = /more characters not shown$/;
+
+/** A name that was taken out and came back. */
+const RESTORED_TITLE = "restored_title";
+
+/** Counts only: what the upgrades did to the names of the chats in a store. */
+export function countWithheldTitles(storage: WorkspaceStorage) {
+	const [counts] = storage.exec<{
+		replaced: number;
+		restored: number;
+		kept: number;
+	}>(
+		`WITH chats AS (
+			SELECT id, title,
+				EXISTS (SELECT 1 FROM withheld_records WHERE conversation_id = conversations.id AND source = 'title') AS replaced,
+				EXISTS (SELECT 1 FROM withheld_records WHERE conversation_id = conversations.id AND source = ?) AS restored
+			FROM conversations
+			WHERE id IN (SELECT conversation_id FROM withheld_records)
+		)
+		SELECT coalesce(sum(replaced), 0) AS replaced,
+			coalesce(sum(restored), 0) AS restored,
+			coalesce(sum(NOT replaced AND NOT restored AND (title GLOB '*[0-9]%*' OR title GLOB '*[0-9] %*')), 0) AS kept
+		FROM chats`,
+		RESTORED_TITLE,
+	);
+	return counts!;
+}
 
 type Json = Record<string, unknown>;
 interface EventRow {
@@ -477,24 +508,36 @@ class WithheldFigures {
 	repeatedIn = (text: string) =>
 		(text.match(EXACT_NUMBER) ?? []).some((said) => this.#exact.has(said));
 
-	/** Whether a chat's name quotes one, also rounded or as what is left. */
+	/**
+	 * Whether a chat's name quotes one, also rounded or as what is left. The
+	 * same number alone is no quote: "QA rollout 40%" is about the rollout,
+	 * whatever the chat read before.
+	 */
 	quotedIn(title: string): boolean {
-		if (this.repeatedIn(title)) return true;
-		// "QA rollout 40%" is about the rollout, whatever the chat read before.
+		const billing =
+			billingEvidence(title, "share") === 2 ||
+			withoutWorkFigures(title) !== title;
 		if (
-			billingEvidence(title, "share") < 2 &&
-			(namesOtherSubject(title) || isOwnedLabel(title))
+			!billing &&
+			(namesOtherSubject(title) || isOwnedLabel(title) || isCustomers(title))
 		)
 			return false;
-		return unclearFigures(title, true).some((figure) => {
-			const said = valueOf(figure);
-			return [...this.#values].some(
-				(value) =>
-					said === value ||
-					said === Math.round(value) ||
-					(/%|percent/i.test(figure) && said === Math.round(100 - value)),
-			);
-		});
+		const clear = billing || namesNothingElse(title);
+		// "Codex pilot 27.31%" repeats the reading; "Team offsite 27.31%" does not.
+		if (this.repeatedIn(title))
+			return clear || hasOwner(title) || !/\d\s?(?:%|percent\b)/i.test(title);
+		return (
+			clear &&
+			unclearFigures(title, true).some((figure) => {
+				const said = valueOf(figure);
+				return [...this.#values].some(
+					(value) =>
+						said === value ||
+						said === Math.round(value) ||
+						(/%|percent/i.test(figure) && said === Math.round(100 - value)),
+				);
+			})
+		);
 	}
 }
 
@@ -549,13 +592,20 @@ function putBack(
 			turnId,
 			key,
 		);
-	else if (source === "title")
+	else if (source === "title") {
 		storage.run(
 			"UPDATE conversations SET title = ? WHERE id = ?",
 			record,
 			conversationId,
 		);
-	else storage.put(key, record);
+		// The row stays, so that names put back can be counted.
+		storage.run(
+			"UPDATE withheld_records SET source = ? WHERE conversation_id = ? AND source = 'title'",
+			RESTORED_TITLE,
+			conversationId,
+		);
+		return;
+	} else storage.put(key, record);
 	storage.run(
 		"DELETE FROM withheld_records WHERE conversation_id = ? AND turn_id IS ? AND source = ? AND source_key = ?",
 		conversationId,
@@ -726,7 +776,11 @@ export function withholdStoredBillingFigures(
 			"SELECT title FROM conversations WHERE id = ?",
 			conversationId,
 		);
-		const original = originals.get(`title:${conversationId}`);
+		// The last one: a person can have renamed the chat between two upgrades.
+		const [original] = storage.exec<Original>(
+			"SELECT id, source, source_key, record, withheld_at FROM withheld_records WHERE conversation_id = ? AND source = 'title' ORDER BY id DESC LIMIT 1",
+			conversationId,
+		);
 		// A name given since then stays.
 		if (original && chat?.title === own && !quotes(original.record)) {
 			putBack(storage, conversationId, null, original);

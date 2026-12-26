@@ -15,6 +15,7 @@ import {
 } from "./billing-evidence";
 import {
 	CUT_TEXT,
+	ROUTING_LABEL,
 	holdsShare,
 	isBareShare,
 	isSpecialLine,
@@ -53,6 +54,11 @@ const LABELLED =
 	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?![\w-]|\s?(?:%|percent|(?:percentage )?points))/gi;
 const LABELLED_COST =
 	/\b(costs?|spend|spent)(\s*(?:is|was|of|about)?\s*[:=~]?\s*)\d[\d.,]*(?=\s*(?:[;)\]}"']|$))/gi;
+/** What a route's forecast counts without a unit: "forecast 9.4 today". */
+const ROUTING_COUNT = new RegExp(
+	String.raw`(\b(?:forecast|floor in|left, about)\s)${NUMBER}|${NUMBER}(?=\s(?:per run|days short)\b)`,
+	"gi",
+);
 /** "Codex: 61" under "Plan usage": a value without a unit. */
 const PLAIN_NUMBER = /(?<![\w./-])\d[\d.,]*(?![\w-]|\s?%)/g;
 const COUNTED =
@@ -198,6 +204,11 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 				: `${label}${middle}${WITHHELD}`,
 		)
 		.replace(LABELLED_COST, `$1$2${WITHHELD}`);
+	if (labels.includes(ROUTING_LABEL))
+		text = text.replace(
+			ROUTING_COUNT,
+			(_match, words = "") => words + WITHHELD,
+		);
 	return context.bare &&
 		text === sentence &&
 		!holdsShare(sentence) &&

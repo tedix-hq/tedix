@@ -347,6 +347,48 @@ describe("billing figures in Work notes", () => {
 		expect(withoutWorkFigures(note)).toBe(note);
 	});
 
+	it("reads a route's forecast with the routing note it stands in", () => {
+		const pick = "Allowance pacing chose the route.";
+		const around = [
+			(body: string) => `${pick}\n\n${body}`,
+			(body: string) => `${body}\n\n${pick}`,
+			(body: string) => `Clef chose Codex at high effort.\n${body}`,
+		];
+		for (const note of [
+			...[
+				"## Forecast\n61%",
+				"## Forecast\n\nCodex\n61%",
+				"## Forecast\n\nCodex ends the week at 61%.",
+				"## Next steps\nShip it.\n\n## Forecast\n- Codex: 61%",
+				"| Route | Forecast |\n| --- | --- |\n| Codex | 61% |",
+				"Forecast:\nforecast 61 today, 43.21 per run",
+				"61%",
+			].flatMap((body) => around.map((put) => put(body))),
+			"Allowance pacing forecast\n61%",
+			"Routing forecast:\nExpected to reach 61% by Monday.",
+			"Weekly forecast\n\nCodex: 61%",
+		]) {
+			const shown = publicWorkText(note);
+			expect(shown, note).not.toMatch(FIGURE);
+			expect(publicWorkText(shown)).toBe(shown);
+			expect(withoutWorkFigures(note), note).not.toMatch(FIGURE);
+		}
+		for (const body of [
+			"Load balance\n61%",
+			"## Load balancing\n\n- Node A: 61%\n- Node B: 39%",
+			"## Results\n\nCodex\n61%",
+			"## Forecast\n\nTest coverage: 61%",
+			"Adoption\n61%",
+			"Sales forecast\n61%",
+			"| Suite | Passed |\n| --- | --- |\n| Database | 61% |",
+			"The draft is 61% done.",
+		])
+			for (const note of [body, ...around.map((put) => put(body))]) {
+				expect(publicWorkText(note)).toBe(note);
+				expect(withoutWorkFigures(note)).toBe(note);
+			}
+	});
+
 	it("keeps every word of a note that has no room for a link", () => {
 		for (const length of [40, 140, 150, 199, 200, 1990, 2000]) {
 			const start = "Plan usage\n61%\n\nWeekly plan\n61%\n\n";

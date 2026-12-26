@@ -2,8 +2,10 @@ import {
 	billingEvidence,
 	type FigureContext,
 	isOwnedLabel,
+	namesNothingElse,
 	namesOtherSubject,
 } from "./billing-evidence";
+import { speaksOfRouting } from "./work-billing-figures";
 
 /**
  * Finds the label of a billing figure when it is somewhere else: a "Plan usage"
@@ -73,6 +75,61 @@ function headingLevel(line: string): number | null {
 		: null;
 }
 
+/** What a figure without a subject of its own is about in a routing note. */
+export const ROUTING_LABEL = "Allowance forecast";
+const FORECAST = /\b(?:forecasts?|projected|projection)\b/i;
+/** "Weekly forecast", "Routing forecast", but not "Rollout plan forecast". */
+const ROUTE_FORECAST =
+	/\b(?:allowance|plan|subscription|quota|usage|weekly|pace|pacing|routing|route|runner) forecasts?\b/i;
+const namesRouteForecast = (line: string) =>
+	ROUTE_FORECAST.test(line) && namesNothingElse(line);
+const HOLDS_UNIT =
+	/\d\s?(?:%|percent\b|(?:percentage )?points\b|usd\b|eur\b|per run\b|days short\b)|[$€£]\s?\d/i;
+
+/** The lines that stand in a note that says how Work was routed. */
+function routingLines(lines: readonly string[]): boolean[] {
+	const routed: boolean[] = [];
+	let from = 0;
+	const close = (until: number) => {
+		const routing = lines
+			.slice(from, until)
+			.some((line) => speaksOfRouting(line) || namesRouteForecast(line));
+		while (routed.length < until) routed.push(routing);
+		from = until;
+	};
+	for (const [at, line] of lines.entries())
+		// A receipt is part of its note; other special lines are its edge.
+		if (EDGE.test(line) && !speaksOfRouting(line)) close(at);
+	close(lines.length);
+	return routed;
+}
+
+/**
+ * Whether a part of a routing note gives the route's forecast: it says so, or
+ * the words over it do, or it is a figure and nothing says what it measures.
+ */
+function isRoutingFigure(
+	part: string,
+	section: string | null,
+	previous: { text: string; label: boolean } | null,
+): boolean {
+	const forecast = [part, section ?? "", previous?.label ? previous.text : ""]
+		.filter((text) => FORECAST.test(text))
+		.some((text) => !namesOther(text));
+	if (forecast) return !previous?.label || !namesOther(previous.text);
+	const clears = (text: string) =>
+		!speaksOfRouting(text) && !namesNothingElse(text);
+	return (
+		HOLDS_UNIT.test(part) &&
+		namesNothingElse(part) &&
+		!(section && clears(section)) &&
+		!(
+			previous &&
+			(previous.label ? clears(previous.text) : namesOther(previous.text))
+		)
+	);
+}
+
 const contextOf = (value: string, labels: readonly string[]) => ({
 	labels: labels.filter((label) => label.trim()),
 	bare: BARE.test(value) || NAMED_VALUE.test(value),
@@ -83,6 +140,7 @@ function tableCells(
 	header: string[],
 	heading: string | null,
 	filter: SentenceFilter,
+	routing: boolean,
 ): string {
 	const cells = line.split("|");
 	return cells
@@ -90,7 +148,17 @@ function tableCells(
 			if (!holdsNumber(cell)) return cell;
 			// A row's name and its column say together what a cell holds.
 			const own = at > 1 ? `${cells[1]} ${header[at] ?? ""}` : header[at];
-			return filter(cell, contextOf(cell, [own ?? "", heading ?? ""]));
+			const routed =
+				routing &&
+				isRoutingFigure(cell, null, { text: own ?? "", label: true });
+			return filter(
+				cell,
+				contextOf(cell, [
+					own ?? "",
+					heading ?? "",
+					routed ? ROUTING_LABEL : "",
+				]),
+			);
 		})
 		.join("|");
 }
@@ -107,6 +175,7 @@ export function withoutSplitReadings(
 ): string {
 	if (!holdsNumber(text)) return text;
 	const lines = text.split("\n");
+	const routing = routingLines(lines);
 	const answers = lines.map((line, at) =>
 		EDGE.test(line) || holdsNumber(line)
 			? special(line, lines[at + 1])
@@ -121,6 +190,8 @@ export function withoutSplitReadings(
 	let heading: { text: string; level: number } | null = null;
 	/** Prose belongs to a heading only in the first paragraph under it. */
 	let paragraphs = 0;
+	/** The last markdown heading or intro, whatever it is about. */
+	let section: string | null = null;
 	let header: string[] | null = null;
 	let previous: { text: string; ended: boolean; label: boolean } | null = null;
 	let empty = true;
@@ -133,7 +204,7 @@ export function withoutSplitReadings(
 			// The whole line is answered at its first part.
 			next[at] = newLine ? answer : "";
 			if (!newLine) next[at - 1] = "";
-			heading = header = previous = null;
+			heading = section = header = previous = null;
 			empty = false;
 			continue;
 		}
@@ -146,7 +217,14 @@ export function withoutSplitReadings(
 		empty = false;
 		if (newLine && TABLE_ROW.test(part)) {
 			if (!header) header = part.split("|");
-			else next[at] = tableCells(part, header, heading?.text ?? null, filter);
+			else
+				next[at] = tableCells(
+					part,
+					header,
+					heading?.text ?? null,
+					filter,
+					routing[row]!,
+				);
 			previous = null;
 			continue;
 		}
@@ -197,6 +275,8 @@ export function withoutSplitReadings(
 					/^[^.!?]{1,60}[:|=–—]/.test(part))
 			)
 				labels.push(heading.text);
+			if (routing[row] && isRoutingFigure(part, section, previous))
+				labels.push(ROUTING_LABEL);
 			next[at] = filter(part, {
 				labels,
 				before,
@@ -211,6 +291,7 @@ export function withoutSplitReadings(
 				? headingLevel(part)
 				: null;
 		if (level !== null) {
+			if (level < 8) section = part;
 			// "61% of tests pass" is a result, not a heading for the next line.
 			const other = namesOther(part);
 			if (other ? !holdsShare(part) : namesReading(part) || COST.test(part)) {

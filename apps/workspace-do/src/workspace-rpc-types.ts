@@ -98,6 +98,7 @@ export interface WorkspaceRpc
 		version: number;
 		appliedAt: string | null;
 		unrecordedAlarm: number | null;
+		withheldTitles: { replaced: number; restored: number; kept: number };
 	}>;
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,

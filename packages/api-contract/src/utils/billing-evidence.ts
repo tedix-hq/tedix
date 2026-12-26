@@ -42,7 +42,7 @@ const NEUTRAL = words(`
 	saturday sunday hit hits shows show says say said sees saw see reads read
 	stands stood sits sat reached reaches gets got get goes went going comes came
 	note notes check example sample synthetic demo i we you they he she me us
-	them there here far see via ai api`);
+	them there here far see via ai api forecast forecasts`);
 const BILLING = words(`
 	plan plans subscription subscriptions allowance allowances credit credits
 	quota quotas headroom balance balances usage pace limit limits budget used
@@ -63,7 +63,7 @@ const OTHER_WORDS = `
 	quality performance pass(?:ed|es|ing)? fail(?:ed|ing|ures?)? done
 	complete[d]? finished ready resolved merged deployed migrated smaller larger
 	bigger faster slower fewer higher lower better worse shorter longer likely
-	expected discount growth conversion churn retention signups? visitors? clicks?
+	expected(?!\\sto\\b) discount growth conversion churn retention signups? visitors? clicks?
 	impressions? sales revenue margin market rollouts? migrations? releases?
 	launch(?:es)? deploy(?:s|ments?)? builds? pipelines? projects? sprints?
 	milestones? roadmap backlog features? buttons? screens? class(?:es)? phase
@@ -130,6 +130,19 @@ function isOther(word: string): boolean {
 	);
 }
 
+/** What a routing note says about its own forecast, beside the words above. */
+const ROUTING_WORDS = words(`
+	routing route pacing projected projection expected estimated
+	chose chosen picked reserve floor burn run runs land lands end ends ending
+	reach reaches`);
+
+/** Whether no word of a text says that it is about something else. */
+export const namesNothingElse = (text: string): boolean =>
+	(plainLabel(text).match(/[A-Za-z][\w']*/g) ?? []).every(
+		(word) =>
+			ROUTING_WORDS.has(word.toLowerCase()) || !isOther(word.toLowerCase()),
+	);
+
 /** How far the words that belong to an everyday word can reach. */
 const NEAR = 80;
 const wordBefore = (text: string, at: number) =>
@@ -162,7 +175,9 @@ function everydayWords(text: string): string[] {
 	);
 }
 
-const hasOwner = (text: string) => (text.match(/[\w']+/g) ?? []).some(isOwner);
+/** Whether a text names a provider, a model or a runner. */
+export const hasOwner = (text: string) =>
+	(text.match(/[\w']+/g) ?? []).some(isOwner);
 
 /** What the words of a label or a sentence say about a figure beside them. */
 export function billingEvidence(label: string, unit: Unit): Evidence {

@@ -48,6 +48,13 @@ const OMITTED = new Set([
 const RUNNER_NOTE =
 	/allowance pacing|runner choice: |(?:within|ahead of) (?:its |weekly )*pace|weekly pace|pace allows|near[- ]limit|\bpaced: |held: \w+ paced|\$[\d.,]+ per (?:run|attempt|landing|success)|cost per landed work|credits:? \$[\d.,]+ left|settled spend is \$|estimated cost (?:is \$|limit reached)|at the budget rate/i;
 
+/**
+ * Whether a line is about how Work was routed. A figure on another line of the
+ * same note can belong to it: "Allowance pacing chose Codex." over a forecast.
+ */
+export const speaksOfRouting = (line: string): boolean =>
+	RUNNER_NOTE.test(line) || /\b(?:clef|jev) chose\b/i.test(line);
+
 const REMAINING = /\d% remaining/;
 
 const NUMBER = String.raw`\d[\d.,]*`;
