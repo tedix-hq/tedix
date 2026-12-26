@@ -376,6 +376,7 @@ export function DataTable<T extends Record<string, unknown>>({
 						<TableRow className="hover:bg-transparent">
 							<TableCell colSpan={columnCount} className="h-48 text-center">
 								<Empty
+									appearance="quiet"
 									icon={emptyIcon}
 									title={emptyTitle}
 									description={emptyMessage}

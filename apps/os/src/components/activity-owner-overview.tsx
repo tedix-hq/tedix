@@ -53,9 +53,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<section
 			aria-label={title}
-			className="grid min-w-0 gap-3 border-b border-kumo-line py-4"
+			className="grid min-w-0 gap-3 border-b border-kumo-hairline py-4"
 		>
-			<h2 className="text-lg font-semibold">{title}</h2>
+			<Text as="h2" role="section">
+				{title}
+			</Text>
 			{children}
 		</section>
 	);
@@ -229,7 +231,6 @@ export function ActivityOwnerOverview({
 					</Link>
 				</Section>
 			)}
-			<DecidedForYou />
 			{section === "By area" && (
 				<Section title="By area">
 					{portfolio.isError && (
@@ -421,6 +422,9 @@ export function ActivityOwnerOverview({
 					</ul>
 				</Section>
 			)}
+			<div className="pt-4">
+				<DecidedForYou />
+			</div>
 		</div>
 	);
 }

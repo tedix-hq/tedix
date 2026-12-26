@@ -99,6 +99,7 @@ export const ROSTER_COLUMNS: TableColumn<TediType>[] = [
 				<TediAvatar tedi={tedi} className="size-8" />
 				<span className="grid min-w-0 gap-0.5">
 					<Link
+						variant="record"
 						href={tediHref(tedi)}
 						className="min-w-0 truncate font-medium text-kumo-strong"
 					>

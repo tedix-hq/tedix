@@ -54,6 +54,8 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 		})),
 		...shown.map((row) => ({ ...row, detail: null })),
 	];
+	// One kind of request needs no pill on every row; the heading says it.
+	const mixed = new Set(rows.map((row) => row.type)).size > 1;
 	return (
 		<LayerCard data-needs-you="">
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -104,9 +106,11 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 												</Text>
 											)}
 										</span>
-										<Badge className="shrink-0" variant={variant}>
-											{label}
-										</Badge>
+										{mixed && (
+											<Badge className="shrink-0" variant={variant}>
+												{label}
+											</Badge>
+										)}
 									</Link>
 								</li>
 							);

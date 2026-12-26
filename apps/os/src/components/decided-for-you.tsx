@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
 import { ListState } from "@/components/list-state";
 
 type DecidedItem = z.output<typeof DecidedForYouItemSchema>;
@@ -34,17 +35,20 @@ function DecisionRow({ item }: { item: DecidedItem }) {
 	const isRuntime = item.source === "runtime";
 	return (
 		<Surface render={<li />} className="space-y-1 p-3">
-			<p>
-				<strong>{item.receipt.actorName}</strong> decided: {item.subject}
-			</p>
-			<p>
+			<Text as="p">
+				<strong className="font-medium">{item.receipt.actorName}</strong>{" "}
+				decided: {item.subject}
+			</Text>
+			<Text as="p">
 				{item.undoneAt
 					? isRuntime
 						? "Approval cancelled"
 						: "Review requested"
 					: item.decision}
-			</p>
-			<p>Why: {item.receipt.reason}</p>
+			</Text>
+			<Text as="p" tone="secondary">
+				Why: {item.receipt.reason}
+			</Text>
 			<Link
 				href={
 					isRuntime
@@ -71,7 +75,9 @@ function DecisionRow({ item }: { item: DecidedItem }) {
 				</Button>
 			)}
 			{!isRuntime && reopen.isError && (
-				<p role="alert">The decision could not be reopened.</p>
+				<p role="alert" className="type-tedix-body">
+					The decision could not be reopened.
+				</p>
 			)}
 			{isRuntime && (
 				<ConfirmDialog
@@ -103,20 +109,24 @@ export function DecidedForYou() {
 	return (
 		<section
 			aria-labelledby="decided-for-you-heading"
-			className="space-y-3 p-4"
+			className="grid min-w-0 gap-2"
 		>
-			<h2 id="decided-for-you-heading" className="text-lg font-semibold">
+			<Text as="h2" id="decided-for-you-heading" role="section">
 				Decided for you
-			</h2>
-			<p>
+			</Text>
+			<Text as="p" tone="secondary">
 				Undo opens a review. For runtime approvals it also cancels unused tool
 				calls. It does not reverse completed actions or change resolved cards.
-			</p>
+			</Text>
 			<ListState
 				query={decisions}
 				label="decisions"
 				isEmpty={decisions.data?.data.length === 0}
-				empty={<p>No delegated decisions yet.</p>}
+				empty={
+					<Text as="p" tone="secondary">
+						No delegated decisions yet.
+					</Text>
+				}
 				rowClassName="h-24"
 			>
 				<ul className="space-y-3">

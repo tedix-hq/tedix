@@ -99,6 +99,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			accessor: (item) => (
 				<span className="grid min-w-0 gap-0.5">
 					<Link
+						variant="record"
 						href={workItemHref(item.id)}
 						className="min-w-0 font-medium text-kumo-strong"
 					>
@@ -115,7 +116,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		},
 		{
 			header: OS_COPY.work.status,
-			width: "12rem",
+			width: "10rem",
 			cellClassName: "whitespace-normal",
 			accessor: (item) => (
 				<StatusCell item={item} next={rowFacts(item, context).next?.label} />
@@ -125,7 +126,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			? [
 					{
 						header: "Waiting for",
-						width: "12rem",
+						width: "10rem",
 						cellClassName: "whitespace-normal",
 						accessor: (item: WorkItemRow) => (
 							<WaitingFor item={item} context={context} />
@@ -153,7 +154,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		},
 		{
 			header: OS_COPY.work.project,
-			width: "12rem",
+			width: "10rem",
 			cellClassName: "whitespace-normal",
 			accessor: (item) => {
 				const facts = rowFacts(item, context);
@@ -161,6 +162,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 					<span className="grid min-w-0 gap-0.5">
 						{item.projectId ? (
 							<Link
+								variant="record"
 								href={`/work/projects/${item.projectId}`}
 								className="truncate"
 							>
@@ -173,6 +175,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 						)}
 						{facts.parent ? (
 							<Link
+								variant="record"
 								href={workItemHref(facts.parent.id)}
 								className="truncate text-kumo-subtle type-tedix-label"
 							>
@@ -187,7 +190,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		},
 		{
 			header: "Updated",
-			width: "8rem",
+			width: "6.5rem",
 			cellClassName: "text-kumo-subtle tabular-nums",
 			accessor: (item) => <UpdatedTime item={item} />,
 		},
@@ -205,7 +208,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			: []),
 		{
 			header: "Cost",
-			width: "6.5rem",
+			width: "5.5rem",
 			align: "right",
 			cellClassName: "text-kumo-subtle tabular-nums",
 			accessor: (item) => {

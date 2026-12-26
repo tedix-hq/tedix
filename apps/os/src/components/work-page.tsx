@@ -163,21 +163,21 @@ export function WorkPage({
 	const viewControls = (
 		<WorkViewControls search={{ ...search, tab }} navigate={navigate} />
 	);
-	const lead = (
-		<div className="flex min-w-0 flex-wrap items-center gap-2">
-			{segments}
-			{viewControls}
-		</div>
-	);
+	// The tabs keep one row under the title; each list's controls follow below.
+	const lead = viewControls;
 	const plannedLead = (
 		<div className="flex min-w-0 flex-wrap items-center gap-2">
-			{segments}
 			{plannedViewSelect(search, navigate)}
 			{viewControls}
 		</div>
 	);
 	return (
-		<PageShell width="full" className="max-sm:gap-4" title="Work">
+		<PageShell
+			width="full"
+			className="max-sm:gap-4"
+			title="Work"
+			tabs={segments}
+		>
 			{(tab === "overview" ||
 				(tab === "needs-you" && search.type !== "decisions") ||
 				tab === "in-progress") && (
@@ -190,15 +190,15 @@ export function WorkPage({
 			)}
 			{tab !== "insights" && <WorkInsightWatch navigate={navigate} />}
 			{tab === "insights" ? (
-				<ListLayout filters={segments}>
+				<ListLayout>
 					<Suspense fallback={<ListLoading />}>
 						<WorkInsights search={search} navigate={navigate} />
 					</Suspense>
 				</ListLayout>
 			) : tab === "overview" || tab === "updates" ? (
-				<ListLayout filters={segments}>
+				<ListLayout>
 					{tab === "overview" ? (
-						<div className="mx-auto grid w-full min-w-0 max-w-[44rem] gap-4">
+						<div className="grid w-full min-w-0 gap-4">
 							<RecentlyFinishedWork
 								project={search.project}
 								group={search.group}
@@ -218,7 +218,7 @@ export function WorkPage({
 					search={search}
 					navigate={navigate}
 					toolbarLead={
-						search.type === "decisions" && !needsYou.scoped ? segments : lead
+						search.type === "decisions" && !needsYou.scoped ? undefined : lead
 					}
 				/>
 			) : tab === "in-progress" ? (
