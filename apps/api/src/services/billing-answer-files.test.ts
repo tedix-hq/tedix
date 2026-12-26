@@ -1,4 +1,5 @@
 import { keepOriginal } from "@tedix/db/queries/billing-figure-withholding";
+import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { expect, it, vi } from "vite-plus/test";
 import { countFiles, readFilePart } from "./billing-answer-files";
 import type { ProductionReportRunInput } from "./production-reports-types";
@@ -82,6 +83,50 @@ it("reads every saved text file once, over several pages and calls", async () =>
 	expect(later.rows).toEqual([
 		{ store: "files R2_BUCKET", table: "evidence", filesRead: 1, rows: 1 },
 	]);
+});
+
+it("finds a quoted answer in archived rows, over any chunk of the file", async () => {
+	const file = (details: string) =>
+		encodeParquet(
+			[
+				{ name: "id", type: "string" },
+				{ name: "details", type: "string" },
+			],
+			[
+				{ id: "a", details: '{"cost":"9 credits"}' },
+				{ id: "b", details },
+				{ id: "c", details: "Nothing here." },
+			],
+		);
+	const files = new Map([
+		[
+			"pg-archive/v1/audit_events/o/1.parquet",
+			file('{"tool":"get_org_usage"}'),
+		],
+		[
+			"pg-archive/v1/audit_events/o/2.parquet",
+			file('{"note":"get_org_usage returned 4177 credits."}'),
+		],
+	]);
+	for (const size of [1, 7, 10_000]) {
+		const bucket = {
+			get: async (key: string) => ({
+				size: 10,
+				body: new ReadableStream({
+					start(controller) {
+						const bytes = files.get(key)!;
+						for (let at = 0; at < bytes.length; at += size)
+							controller.enqueue(bytes.slice(at, at + size));
+						controller.close();
+					},
+				}),
+			}),
+		} as unknown as R2Bucket;
+		expect(await readFilePart(bucket, [...files.keys()])).toEqual({
+			counts: { "pg-archive": { filesRead: 2, rows: 2, quoting: 1 } },
+			quoting: ["pg-archive/v1/audit_events/o/2.parquet"],
+		});
+	}
 });
 
 it("takes quoted answers out of files, but not out of those read by checksum", async () => {

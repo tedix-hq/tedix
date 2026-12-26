@@ -34,7 +34,7 @@ const HELD_BYTES = 256 * 1024;
 /** Of a larger file only is known whether it names a read. */
 const FILE_BYTES = 4 * 1024 * 1024;
 const FILE_RESERVE_MS = 3_000;
-/** The archived event tables have their own count. */
+/** Files without texts. `isRowFile` names the parquet files that hold some. */
 const NOT_TEXT =
 	/\.(?:parquet|png|jpe?g|gif|webp|avif|ico|svg|mp[34]|m4a|wav|webm|mov|woff2?|ttf|wasm|onnx)$/i;
 const NOT_TEXT_TYPE = /^(?:image|audio|video|font)\//;
@@ -115,14 +115,59 @@ async function scan(
 	return "read";
 }
 
+/** Old rows of the audit log and of agents' calls, as product reads open them. */
+const isRowFile = (key: string) => /^pg-archive\/.*\.parquet$/.test(key);
+
+/**
+ * Whether archived rows name a read, and whether one quotes its answer. Their
+ * columns hold each text as it is, between lengths that contain a zero byte, so
+ * one value is held at a time.
+ */
+async function scanRows(
+	stream: ReadableStream<Uint8Array>,
+): Promise<{ named: boolean; quoting: boolean }> {
+	const decoder = new TextDecoder();
+	const found = { named: false, quoting: false };
+	const judge = (value: string) => {
+		if (!namesBillingRead(value)) return;
+		found.named = true;
+		// The next value's length follows a JSON text.
+		const text = /^[[{]/.test(value)
+			? value.slice(
+					0,
+					Math.max(value.lastIndexOf("}"), value.lastIndexOf("]")) + 1,
+				)
+			: value;
+		found.quoting ||= cleanSavedText(text) !== text;
+	};
+	let tail = "";
+	for await (const chunk of stream) {
+		const values = (tail + decoder.decode(chunk, { stream: true })).split("\0");
+		tail = values.pop()!;
+		values.forEach(judge);
+	}
+	judge(tail);
+	return found;
+}
+
 /** What a file is, with its text when it names a read. */
 async function readFile(
 	bucket: Pick<R2Bucket, "get">,
 	key: string,
-): Promise<{ is: "packed" | "read" | "named" | "large"; text?: string }> {
+): Promise<{
+	is: "packed" | "read" | "named" | "large";
+	text?: string;
+	quoting?: boolean;
+}> {
 	const file = await bucket.get(key);
 	// Deleted since it was listed.
 	if (!file) return { is: "read" };
+	if (isRowFile(key)) {
+		const { named, quoting } = await scanRows(
+			file.body as ReadableStream<Uint8Array>,
+		);
+		return { is: named ? "named" : "read", quoting };
+	}
 	const zipped =
 		key.endsWith(".gz") || file.httpMetadata?.contentEncoding === "gzip";
 	const large = file.size > FILE_BYTES;
@@ -164,9 +209,11 @@ export async function readFilePart(
 			}
 			add(file.is === "packed" ? "packed" : "filesRead");
 			if (file.is === "large") add("skipped");
-			if (file.is === "large" || file.text !== undefined) add("rows");
-			if (file.text === undefined || cleanSavedText(file.text) === file.text)
-				continue;
+			if (file.is === "large" || file.is === "named") add("rows");
+			const quoting =
+				file.quoting ??
+				(file.text !== undefined && cleanSavedText(file.text) !== file.text);
+			if (!quoting) continue;
 			add("quoting");
 			part.quoting.push(key);
 		}
@@ -253,7 +300,7 @@ export async function countFiles(
 		const inRange = end ? objects.filter(({ key }) => key < end) : objects;
 		const keys = inRange.flatMap(({ key, uploaded, httpMetadata }) =>
 			uploaded.getTime() < from ||
-			NOT_TEXT.test(key) ||
+			(NOT_TEXT.test(key) && !isRowFile(key)) ||
 			NOT_TEXT_TYPE.test(httpMetadata?.contentType ?? "")
 				? []
 				: [key],

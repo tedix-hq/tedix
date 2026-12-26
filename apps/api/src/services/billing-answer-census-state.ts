@@ -3,7 +3,7 @@ import type { ProductionReportRow } from "@tedix/api-contract/schemas/production
 import * as z from "zod";
 
 /** Raise the number to count again. */
-export const CENSUS_CHECKPOINT = "billing-answer-census:pass-5";
+export const CENSUS_CHECKPOINT = "billing-answer-census:pass-6";
 
 const TrackSchema = z.object({
 	cursor: z.string().nullable(),
