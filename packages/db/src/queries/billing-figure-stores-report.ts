@@ -54,7 +54,7 @@ export interface QuotingChat {
 	conversationId: string;
 }
 
-/** Agent or Home events that quote an answer, for the clean-up. */
+/** Agent or Home events and skill files that quote an answer, to clean up. */
 export interface QuotingEvents {
 	table: string;
 	ids: string[];
@@ -137,6 +137,7 @@ function corePatterns(): SQL {
 const EVENT_TABLES = new Set<string>([
 	getTableName(tediRuntimeEvents),
 	getTableName(kernelRuntimeEvents),
+	getTableName(skillRunArtifacts),
 ]);
 
 /** These rows by id, when the table holds events. */

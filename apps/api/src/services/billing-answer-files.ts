@@ -1,12 +1,12 @@
 /**
  * Counts saved files and knowledge graph records that name a billing read, for
- * the count of every store (Work bb615848). No name or text of one is returned.
+ * the count of every store (Work bb615848). No name or text of one is reported.
  */
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { namesBillingRead } from "@tedix/api-contract/utils/withheld-billing";
+import { keepOriginal } from "@tedix/db/queries/billing-figure-withholding";
 import { runCypherWithParams } from "../integrations/graph-db/client";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
@@ -97,15 +97,21 @@ export async function countFiles(
 	};
 }
 
-/** Text of each record or link that names a read; judged here and dropped. */
-const GRAPH_READS = (["node", "link"] as const).map((kind) => ({
-	kind,
-	query: `MATCH ${kind === "node" ? "(n)" : "()-[n]->()"}
-		WITH n, [k IN keys(n) | toStringOrNull(n[k])] AS texts
-		WHERE any(t IN texts WHERE t IS NOT NULL AND any(name IN $names WHERE t CONTAINS name))
-		RETURN ${kind === "node" ? "labels(n)[0]" : "type(n)"} AS label, texts LIMIT 5000`,
-}));
+/** The texts of each record or link that names a read; judged here. */
+const GRAPH_READS = (["node", "link"] as const).map((kind) => {
+	const match = kind === "node" ? "(n)" : "()-[n]->()";
+	return {
+		kind,
+		query: `MATCH ${match}
+			WITH n, [k IN keys(n) WHERE toStringOrNull(n[k]) = n[k] | [k, n[k]]] AS texts
+			WHERE any(t IN texts WHERE any(name IN $names WHERE t[1] CONTAINS name))
+			RETURN ${kind === "node" ? "labels(n)[0]" : "type(n)"} AS label,
+				elementId(n) AS id, texts LIMIT 5000`,
+		update: `MATCH ${match} WHERE elementId(n) = $id SET n += $texts`,
+	};
+});
 
+/** Counts graph records that name a read; takes quoted answers out. */
 export async function countGraph({
 	context,
 }: ProductionReportRunInput): Promise<{
@@ -114,20 +120,41 @@ export async function countGraph({
 	nextCursor: null;
 }> {
 	const rows: ProductionReportRow[] = [];
-	for (const { kind, query } of GRAPH_READS) {
-		const tables = new Map<string, { rows: number; quoting: number }>();
-		for (const { label, texts } of await runCypherWithParams(
+	for (const { kind, query, update } of GRAPH_READS) {
+		const tables = new Map<
+			string,
+			{ rows: number; quoting: number; cleaned: number }
+		>();
+		for (const { label, id, texts } of await runCypherWithParams(
 			context.env,
 			query,
 			{ names: [...BILLING_FIGURE_TOOLS] },
 		)) {
-			const total = tables.get(String(label)) ?? { rows: 0, quoting: 0 };
-			total.rows++;
-			const record = Object.fromEntries(
-				(texts as JsonValue[]).map((text, at) => [`text${at}`, text]),
-			);
-			if (withoutQuotedAnswers(record) !== record) total.quoting++;
+			const total = tables.get(String(label)) ?? {
+				rows: 0,
+				quoting: 0,
+				cleaned: 0,
+			};
 			tables.set(String(label), total);
+			total.rows++;
+			const record = Object.fromEntries(texts as [string, string][]);
+			const next = withoutQuotedAnswers(record);
+			if (next === record) continue;
+			total.quoting++;
+			if (!record.orgId) continue;
+			await keepOriginal(
+				context.db,
+				{
+					source: `graph:${kind} ${label}`,
+					key: record.id ?? String(id),
+					organizationId: record.orgId,
+					record,
+					sourceCreatedAt: record.createdAt ?? new Date().toISOString(),
+				},
+				new Date(),
+			);
+			await runCypherWithParams(context.env, update, { id, texts: next });
+			total.cleaned++;
 		}
 		rows.push(
 			{ store: "knowledge graph", tablesRead: 1 },

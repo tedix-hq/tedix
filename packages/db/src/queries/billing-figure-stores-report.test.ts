@@ -139,4 +139,28 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		sql`SELECT record::text AS record FROM withheld_records WHERE source = 'LOGS_DB:tedi_runtime_events'`,
 	)) as Array<{ record: string }>;
 	expect(kept?.record).toContain("4177 credits");
+
+	await pg.db
+		.run(sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, workflow_instance_id, runtime_environment, skill_revision, started_at)
+		VALUES ('run_s', 'org_a', 'tedi_a', 'skill', 'flow', 'production', 1, ${created})`);
+	sqlite.exec(`INSERT INTO skill_run_artifacts (id, run_id, path, mime_type, content_inline, created_at)
+		VALUES ('file', 'run_s', 'out.md', 'text/markdown', 'get_org_usage returned 4177 credits', '2026-01-02')`);
+	const files = await readBillingFigureLogs(db, "LOGS_DB", {
+		deadline: Date.now() + 15_000,
+	});
+	expect(files.events).toEqual([
+		{ table: "skill_run_artifacts", ids: ["file"] },
+	]);
+	await withholdQuotingEvents(
+		db,
+		"LOGS_DB",
+		"skill_run_artifacts",
+		["file"],
+		now,
+	);
+	expect(
+		sqlite
+			.prepare("SELECT content_inline AS text FROM skill_run_artifacts")
+			.get(),
+	).toEqual({ text: "get_org_usage returned [see /usage]" });
 }, 120_000);

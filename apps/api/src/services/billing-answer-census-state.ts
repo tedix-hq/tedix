@@ -44,6 +44,7 @@ const COUNTS = [
 	"called",
 	"withFigure",
 	"quoting",
+	"cleaned",
 	"failed",
 	"skipped",
 	"filesRead",
@@ -70,6 +71,10 @@ export function addRows(
 	}
 	return next;
 }
+
+/** Whether this count took a quoted answer out, so that one more has to follow. */
+export const hasCleaned = (state: CensusState): boolean =>
+	Object.values(state.totals).some((counts) => (counts.cleaned ?? 0) > 0);
 
 /** One row per store, then one per table with a match or a failure. */
 export function censusRows(state: CensusState): ProductionReportRow[] {

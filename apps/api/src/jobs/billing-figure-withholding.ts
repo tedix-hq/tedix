@@ -15,6 +15,7 @@ import { runCensus } from "../services/billing-answer-census";
 import {
 	CENSUS_CHECKPOINT,
 	firstCensusState,
+	hasCleaned,
 	parseCensusState,
 } from "../services/billing-answer-census-state";
 import {
@@ -60,7 +61,7 @@ async function countSavedAnswers(
 	env: CloudflareEnv,
 	db: DbClient,
 	deadline: number,
-	/** Nothing is left to clean, so a count from now on is the last one. */
+	/** The clean-up is over: counts go on until one finds nothing to take out. */
 	cleaned: boolean,
 ): Promise<void> {
 	const saved = await getPlatformCronCheckpoint(db, CENSUS_CHECKPOINT);
@@ -68,7 +69,7 @@ async function countSavedAnswers(
 		? parseCensusState(saved)
 		: firstCensusState(new Date(), cleaned);
 	if (state.finishedAt) {
-		if (state.closing || !cleaned) return;
+		if (!cleaned || (state.closing && !hasCleaned(state))) return;
 		state = firstCensusState(new Date(), true);
 	}
 	const context = createContext(

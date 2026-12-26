@@ -980,8 +980,20 @@ export async function withholdSkillFiles(
 			}
 		}),
 	);
-	const next = page.length === SKILL_FILE_ROWS ? page.at(-1)!.id : null;
-	if (!cleaned.size) return { matched: 0, next };
+	return {
+		matched: await saveSkillFiles(db, store, cleaned, options),
+		next: page.length === SKILL_FILE_ROWS ? page.at(-1)!.id : null,
+	};
+}
+
+/** Saves these texts, by file id, and keeps the original files. */
+async function saveSkillFiles(
+	db: DbQueryClient,
+	store: EventStore,
+	cleaned: ReadonlyMap<string, string>,
+	options: WithholdOptions,
+): Promise<number> {
+	if (!cleaned.size) return 0;
 	const files = (await store.db.all(
 		sql`SELECT ${SKILL_FILE_COLUMNS} FROM skill_run_artifacts
 			WHERE ${oneOf(store, sql.identifier("id") as unknown as PgColumn, [...cleaned.keys()])}`,
@@ -1027,7 +1039,7 @@ export async function withholdSkillFiles(
 	});
 	if (!options.countOnly)
 		await applyChanges(db, store, SKILL_FILES, changes, options.now);
-	return { matched: changes.length, next };
+	return changes.length;
 }
 
 /**
@@ -1153,30 +1165,55 @@ export type FileRevision = Awaited<
 	ReturnType<typeof nextFileRevisions>
 >[number];
 
-/** Keeps a file revision's original body before its store points elsewhere. */
-export async function keepFileRevision(
+/** Keeps the original of something saved outside the event and core tables. */
+export async function keepOriginal(
 	db: DbQueryClient,
-	file: FileRevision,
-	content: string,
+	{
+		source,
+		key,
+		...original
+	}: {
+		source: string;
+		key: string;
+		organizationId: string;
+		record: Record<string, JsonValue>;
+		sourceCreatedAt: string;
+	},
 	now: Date,
 ): Promise<void> {
-	const source = "files:os_output_revisions";
 	await db
 		.insert(withheldRecords)
 		.values({
-			id: `${source}:${file.id}`,
-			organizationId: file.organizationId,
+			...original,
+			id: `${source}:${key}`,
 			tediId: null,
 			conversationId: null,
 			runId: null,
 			source,
-			sourceKey: file.id,
-			record: { ...file, content },
-			sourceCreatedAt: file.createdAt,
+			sourceKey: key,
 			withheldAt: now.toISOString(),
 		})
 		.onConflictDoNothing({ target: withheldRecords.id });
 }
+
+/** Keeps a file revision's original body before its store points elsewhere. */
+export const keepFileRevision = (
+	db: DbQueryClient,
+	file: FileRevision,
+	content: string,
+	now: Date,
+): Promise<void> =>
+	keepOriginal(
+		db,
+		{
+			source: "files:os_output_revisions",
+			key: file.id,
+			organizationId: file.organizationId,
+			record: { ...file, content },
+			sourceCreatedAt: file.createdAt,
+		},
+		now,
+	);
 
 export async function readdressFileRevision(
 	db: DbQueryClient,
@@ -1250,9 +1287,29 @@ export async function withholdHomeEvents(
 	return changes.length;
 }
 
+/** These saved files of skill runs without the billing answers they quote. */
+async function withholdQuotingSkillFiles(
+	db: DbQueryClient,
+	store: EventStore,
+	ids: string[],
+	now: Date,
+): Promise<number> {
+	const files = (await store.db.all(
+		sql`SELECT id, content_inline AS text FROM skill_run_artifacts
+			WHERE ${oneOf(store, sql.identifier("id") as unknown as PgColumn, ids)}`,
+	)) as Array<{ id: string; text: string | null }>;
+	const cleaned = new Map(
+		files.flatMap(({ id, text }) => {
+			const next = withoutQuotedAnswers(text);
+			return next === null || next === text ? [] : [[id, next] as const];
+		}),
+	);
+	return saveSkillFiles(db, store, cleaned, { now, countOnly: false });
+}
+
 /**
- * These events without the billing answers they quote, whoever wrote them: the
- * count of every store found them outside the runs that read figures.
+ * These events or files without the billing answers they quote, whoever wrote
+ * them: the count of every store found them outside the runs that read figures.
  */
 export async function withholdQuotingEvents(
 	db: DbQueryClient,
@@ -1260,8 +1317,10 @@ export async function withholdQuotingEvents(
 	table: string,
 	ids: string[],
 	now: Date,
-): Promise<void> {
+): Promise<number> {
 	const store = eventStores(db).find(({ name }) => name === storeName);
+	if (store && table === SKILL_FILES)
+		return withholdQuotingSkillFiles(db, store, ids, now);
 	if (!store || (table !== TEDI_EVENTS && table !== KERNEL_EVENTS))
 		throw new Error("Unknown event table");
 	const tedi = tediEvents(store);
@@ -1296,6 +1355,7 @@ export async function withholdQuotingEvents(
 				];
 	});
 	await applyChanges(db, store, table, changes, now);
+	return changes.length;
 }
 
 /** Original replies of one conversation, for the agent runtime's own copies. */

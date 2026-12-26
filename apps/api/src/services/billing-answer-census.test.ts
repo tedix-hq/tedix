@@ -13,7 +13,7 @@ it("goes on with other stores while one fails, and only then ends", async () => 
 	let broken = true;
 	const read: string[] = [];
 	vi.mocked(countBillingReadsPage).mockImplementation(
-		async ({ cursor }, track, { chats }) => {
+		async ({ cursor }, track, chats) => {
 			read.push(`${track}:${cursor ?? ""}`);
 			if (track === "broken" && broken) throw new Error("busy");
 			return {
@@ -30,7 +30,7 @@ it("goes on with other stores while one fails, and only then ends", async () => 
 	const state = firstCensusState(new Date(), true);
 	const saves: string[] = [];
 	const tick = () =>
-		runCensus({} as BaseContext, state, Date.now() + 1_000, async (next) => {
+		runCensus({} as BaseContext, state, Date.now() + 200, async (next) => {
 			saves.push(JSON.stringify(next));
 		});
 	await tick();

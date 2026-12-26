@@ -1,8 +1,8 @@
 /**
  * Counts saved rows that name a billing read, or quote its answer, in every
  * store there is (Work bb615848). It takes hours of small pages, so a job runs
- * it and `billing_figure_stores` reports the totals. Counts only. Until the
- * closing count, agent events and chats that quote an answer lose it on the way.
+ * it and `billing_figure_stores` reports the totals. Counts only. Agent events,
+ * skill files, chats and graph records that quote an answer lose it on the way.
  *
  * Each kind of store is a track with its own place, so a slow or failing one
  * holds up no other.
@@ -19,6 +19,10 @@ import {
 } from "./production-reports-billing-figures";
 
 const PAGE_MS = 12_000;
+/** A store that was busy or asleep often answers after this. */
+const RETRY_MS = 5_000;
+const pause = (ms: number) =>
+	new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Tracks read at the same time. */
 const CONCURRENCY = 5;
 
@@ -45,11 +49,13 @@ export async function runCensus(
 				let name = queue.shift();
 				name && Date.now() < deadline;
 				name = queue.shift()
-			)
-				if (await readPage(context, state, name)) {
-					await saved();
-					if (!state.tracks[name]!.done) queue.push(name);
-				} else await saved();
+			) {
+				const answered = await readPage(context, state, name);
+				await saved();
+				if (state.tracks[name]!.done) continue;
+				if (!answered) await pause(Math.min(RETRY_MS, deadline - Date.now()));
+				queue.push(name);
+			}
 		};
 		await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 	};
@@ -61,7 +67,7 @@ export async function runCensus(
 	}
 }
 
-/** One page of a track. A failed page is asked for again in the next tick. */
+/** One page of a track. A failed page is asked for again, not passed. */
 async function readPage(
 	context: BaseContext,
 	state: CensusState,
@@ -78,17 +84,13 @@ async function readPage(
 				now: new Date(state.startedAt),
 			},
 			name,
-			{
-				// The closing count changes nothing: it says what is left.
-				withhold: !state.closing,
-				chats: state.chats.map((chat) => {
-					const at = chat.indexOf("|");
-					return {
-						tediId: chat.slice(0, at),
-						conversationId: chat.slice(at + 1),
-					};
-				}),
-			},
+			state.chats.map((chat) => {
+				const at = chat.indexOf("|");
+				return {
+					tediId: chat.slice(0, at),
+					conversationId: chat.slice(at + 1),
+				};
+			}),
 		);
 		state.tracks[name] = {
 			cursor: page.nextCursor,
