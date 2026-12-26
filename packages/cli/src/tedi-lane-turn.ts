@@ -1,4 +1,5 @@
 import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
+import { MAX_TEDI_TURN_MINUTES } from "@tedix/api-contract/schemas/tedi-turn-time-limit";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -25,7 +26,7 @@ import { createTediAgentAdapter } from "./tedi-agent-adapter";
 import { AgentRuntime } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
 
-const TURN_DEADLINE_MS = 60 * 60_000;
+const TURN_DEADLINE_MS = MAX_TEDI_TURN_MINUTES * 60_000;
 const RUNTIME_EVENTS_INTERVAL_MS = 3_000;
 const RUNTIME_EVENTS_CALLABLE =
 	/^[A-Za-z_$][\w$]*\.list_cognitive_runtime_events$/;

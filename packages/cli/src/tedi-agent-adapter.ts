@@ -1,3 +1,4 @@
+import { MAX_TEDI_TURN_MINUTES } from "@tedix/api-contract/schemas/tedi-turn-time-limit";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createHash } from "node:crypto";
 import type {
@@ -194,6 +195,7 @@ export function createTediAgentAdapter(provider: {
 							session_key: snapshot.sessionId,
 							client_request_id: requestId,
 							text,
+							time_limit_minutes: MAX_TEDI_TURN_MINUTES,
 						});
 						if (
 							!isRecord(accepted) ||
