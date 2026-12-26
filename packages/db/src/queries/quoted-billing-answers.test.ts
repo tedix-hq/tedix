@@ -96,3 +96,46 @@ it("cleans saved tasks once and keeps the originals", async () => {
 	expect(await pass(NOW)).toEqual({ matched: 0, next: null });
 	expect(await originals()).toEqual([["w", TASK]]);
 });
+
+it("covers every table and column the clean-up of agent runs changes", () => {
+	const tables = new Map(ANSWER_TABLES.map((entry) => [entry.table, entry]));
+	expect(tables.size).toBe(ANSWER_TABLES.length);
+	expect(tables.get("tedi_rationale_records")).toMatchObject({
+		text: ["action", "rationale", "outcome"],
+		json: ["evidence"],
+	});
+	expect(tables.get("memory_facts")).toMatchObject({
+		text: ["content", "summary"],
+		json: ["metadata"],
+	});
+});
+
+it("takes a quoted answer out of an agent's saved reasons and keeps the original", async () => {
+	const { db, engine } = await fixture();
+	await engine.exec(
+		"INSERT INTO tedis (id,organization_id,name,slug) VALUES ('t','org','T','t')",
+	);
+	await engine.query(
+		`INSERT INTO tedi_rationale_records(id,tedi_id,org_id,action,rationale,evidence,created_at)
+		VALUES ('r','t','org','Report usage',$1,'{"source":"kept"}','2026-12-20T00:00:00.000Z')`,
+		["get_tedi_usage returned 4177 tokens."],
+	);
+	const reasons = ANSWER_TABLES.find(
+		({ table }) => table === "tedi_rationale_records",
+	)!;
+	expect(await withholdQuotedAnswers(db, reasons, "", { now: NOW })).toEqual({
+		matched: 1,
+		next: null,
+	});
+	const { rows } = await engine.query<{ rationale: string; evidence: object }>(
+		"SELECT rationale, evidence FROM tedi_rationale_records",
+	);
+	expect(rows[0]!.rationale).not.toContain("4177");
+	expect(rows[0]!.evidence).toEqual({ source: "kept" });
+	const kept = await engine.query<{ rationale: string }>(
+		"SELECT record->>'rationale' AS rationale FROM withheld_records",
+	);
+	expect(kept.rows).toEqual([
+		{ rationale: "get_tedi_usage returned 4177 tokens." },
+	]);
+});

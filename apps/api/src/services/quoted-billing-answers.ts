@@ -11,7 +11,7 @@ import {
 } from "@tedix/db/queries/quoted-billing-answers";
 import * as z from "zod";
 
-export const ANSWERS_CHECKPOINT = "quoted-billing-answers:pass-1";
+export const ANSWERS_CHECKPOINT = "quoted-billing-answers:pass-2";
 const RETRY_AFTER_MS = 15 * 60_000;
 
 const CountsSchema = z.record(z.string(), z.int());

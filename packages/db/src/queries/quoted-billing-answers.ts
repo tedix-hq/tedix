@@ -13,7 +13,7 @@ import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-a
 import { sql } from "drizzle-orm";
 import { jsonParameter } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { QUOTING_TABLES } from "./billing-figure-withholding";
+import { DERIVED_TABLES, QUOTING_TABLES } from "./billing-figure-withholding";
 
 type Row = Record<string, JsonValue>;
 
@@ -26,6 +26,28 @@ interface AnswerTable {
 	json?: readonly string[];
 	/** JSON columns that say what has to be reached: their limits are targets. */
 	goals?: readonly string[];
+}
+
+/**
+ * Every table the clean-up of agent runs changes, once each with all its
+ * columns: someone may also quote an answer there that no known run read.
+ */
+function runTables(): AnswerTable[] {
+	const tables = new Map<string, AnswerTable>();
+	for (const { table, organization, created, text, json } of [
+		...QUOTING_TABLES,
+		...DERIVED_TABLES,
+	]) {
+		const known = tables.get(table);
+		tables.set(table, {
+			table,
+			organization,
+			created,
+			text: [...new Set([...(known?.text ?? []), ...(text ?? [])])],
+			json: [...new Set([...(known?.json ?? []), ...(json ?? [])])],
+		});
+	}
+	return [...tables.values()];
 }
 
 export const ANSWER_TABLES: readonly AnswerTable[] = [
@@ -70,7 +92,7 @@ export const ANSWER_TABLES: readonly AnswerTable[] = [
 		text: ["label", "summary"],
 		json: ["telemetry"],
 	},
-	...QUOTING_TABLES,
+	...runTables(),
 ];
 
 const PAGE_ROWS = 500;

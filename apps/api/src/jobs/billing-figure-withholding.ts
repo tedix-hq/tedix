@@ -32,7 +32,7 @@ const ANSWERS_BUDGET_MS = 25_000;
 
 async function withholdQuotedAnswersOnce(
 	db: DbClient,
-): Promise<{ counts: Record<string, number>; finished: boolean }> {
+): Promise<Record<string, number>> {
 	const saved = await getPlatformCronCheckpoint(db, ANSWERS_CHECKPOINT);
 	let state = saved ? parseAnswersState(saved) : firstAnswersState(new Date());
 	const before = state.changed;
@@ -47,14 +47,13 @@ async function withholdQuotedAnswersOnce(
 			JSON.stringify(state),
 		);
 	}
-	const counts = Object.fromEntries(
+	return Object.fromEntries(
 		Object.entries(state.changed).flatMap(([table, count]) =>
 			count > (before[table] ?? 0)
 				? [[`core:${table}:answers`, count - (before[table] ?? 0)]]
 				: [],
 		),
 	);
-	return { counts, finished: state.phase === "finished" };
 }
 
 /** The part of a tick that counts what every store holds. */
@@ -93,15 +92,14 @@ export async function withholdSavedBillingFigures(
 ): Promise<Record<string, number>> {
 	const db = coreDb(env);
 	const deadline = Date.now() + TICK_BUDGET_MS;
-	const { counts: answers, finished } = await withholdQuotedAnswersOnce(db);
+	const answers = await withholdQuotedAnswersOnce(db);
 	const saved = await getPlatformCronCheckpoint(db, WITHHOLDING_CHECKPOINT);
 	let state = saved ? parseWithholdingState(saved) : FIRST_WITHHOLDING_STATE;
-	if (finished)
-		await countSavedAnswers(
-			env,
-			db,
-			state.phase === "finished" ? deadline - Date.now() : CENSUS_BUDGET_MS,
-		);
+	await countSavedAnswers(
+		env,
+		db,
+		state.phase === "finished" ? deadline - Date.now() : CENSUS_BUDGET_MS,
+	);
 	if (state.phase === "finished") return answers;
 	const totals: Record<string, number> = { ...answers };
 	while (state.phase !== "finished" && Date.now() < deadline) {
