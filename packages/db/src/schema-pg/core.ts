@@ -14876,6 +14876,60 @@ export const workAttemptOutcomes = pgTable(
 			.onUpdate("no action"),
 	],
 );
+/**
+ * One narrow row per settled Attempt with everything a routing outcome summary
+ * reads. The Attempt, its outcome, its Work Item and their events are each
+ * several KB apart, so 30 days of them took up to 90 s to visit.
+ *
+ * Triggers in the drizzle-pg migrations keep it current; never write it
+ * directly. Attempts that finished before 21 Nov 2026 have no row.
+ */
+export const workAttemptRoutingFacts = pgTable(
+	"work_attempt_routing_facts",
+	{
+		attemptId: text("attempt_id")
+			.primaryKey()
+			.references(() => workAttemptOutcomes.attemptId, { onDelete: "cascade" }),
+		orgId: text("org_id").notNull(),
+		workItemId: text("work_item_id").notNull(),
+		finishedAt: text("finished_at").notNull(),
+		workKind: text("work_kind").$type<WorkItemKind>().notNull(),
+		tool: text("tool"),
+		model: text("model"),
+		effort: text("effort"),
+		providerKey: text("provider_key"),
+		outcome: text("outcome")
+			.$type<
+				NonNullable<(typeof d1WorkAttemptOutcomes.$inferSelect)["outcome"]>
+			>()
+			.notNull(),
+		reworkedAt: text("reworked_at"),
+		/** When a person first sent the landing back or a Check first failed it. */
+		refutedAt: text("refuted_at"),
+		/** When a Check, review or approval first completed the landed Work. */
+		confirmedAt: text("confirmed_at"),
+		/** Who the failure belongs to; null for an outcome that is no failure. */
+		failureAttribution: text("failure_attribution"),
+		/** The Work Item is an independent Check of another one. */
+		isCheck: boolean("is_check").notNull(),
+		/** The person who owns the Work Item; null for team, tedi or system Work. */
+		ownerUserId: text("owner_user_id"),
+		difficulty: text("difficulty"),
+		area: text("area"),
+		size: text("size"),
+		observedCostMicros: doublePrecision("observed_cost_micros"),
+		tokensIn: bigint("tokens_in", { mode: "number" }),
+		tokensOut: bigint("tokens_out", { mode: "number" }),
+		wallTimeMs: bigint("wall_time_ms", { mode: "number" }),
+	},
+	(t) => [
+		index("idx_work_attempt_routing_facts_org_finished").on(
+			t.orgId,
+			t.finishedAt,
+		),
+		index("idx_work_attempt_routing_facts_work_item").on(t.orgId, t.workItemId),
+	],
+);
 export const workAttemptSteps = pgTable(
 	"work_attempt_steps",
 	{

@@ -1,0 +1,549 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "b874ed85-2c16-4152-8301-637a1a49906e",
+	"prevIds": ["74649d6b-f354-4dfc-b50e-c79e73f0d850"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "work_attempt_routing_facts"],
+			"writes": [
+				"s|tbl|public.work_attempt_routing_facts",
+				"n|tbl|public.work_attempt_routing_facts",
+				"e|tbl|public.work_attempt_routing_facts",
+				"n|rel|public.work_attempt_routing_facts",
+				"n|type|public.work_attempt_routing_facts",
+				"n|rel|public.work_attempt_routing_facts_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_routing_facts",
+				"idx_work_attempt_routing_facts_org_finished"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_routing_facts_org_finished",
+				"n|idx|public.idx_work_attempt_routing_facts_org_finished",
+				"e|idx|public.idx_work_attempt_routing_facts_org_finished",
+				"n|rel|public.idx_work_attempt_routing_facts_org_finished"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_routing_facts",
+				"n|sch|public",
+				"n|col|public.work_attempt_routing_facts.org_id",
+				"n|col|public.work_attempt_routing_facts.finished_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_routing_facts",
+				"idx_work_attempt_routing_facts_work_item"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_routing_facts_work_item",
+				"n|idx|public.idx_work_attempt_routing_facts_work_item",
+				"e|idx|public.idx_work_attempt_routing_facts_work_item",
+				"n|rel|public.idx_work_attempt_routing_facts_work_item"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_routing_facts",
+				"n|sch|public",
+				"n|col|public.work_attempt_routing_facts.org_id",
+				"n|col|public.work_attempt_routing_facts.work_item_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_routing_facts"],
+			"writes": [
+				"s|fk|public.work_attempt_routing_facts.work_attempt_routing_facts_wWMZnTci26Gc_fkey",
+				"n|fk|public.work_attempt_routing_facts.work_attempt_routing_facts_wWMZnTci26Gc_fkey",
+				"e|fk|public.work_attempt_routing_facts.work_attempt_routing_facts_wWMZnTci26Gc_fkey",
+				"n|con|public.work_attempt_routing_facts.work_attempt_routing_facts_wWMZnTci26Gc_fkey"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_routing_facts",
+				"n|sch|public",
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|col|public.work_attempt_routing_facts.attempt_id",
+				"n|col|public.work_attempt_outcomes.attempt_id",
+				"e|uniqueness|public.work_attempt_outcomes.attempt_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "work_attempt_routing_facts",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "attempt_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "org_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "work_item_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "finished_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "work_kind",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "tool",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "model",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "effort",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "provider_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "outcome",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "reworked_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "refuted_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "confirmed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "failure_attribution",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "is_check",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "owner_user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "difficulty",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "area",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "size",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "observed_cost_micros",
+				"type": "double precision",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "tokens_in",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "tokens_out",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "wall_time_ms",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "idx_work_attempt_routing_facts_org_finished",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "finished_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "idx_work_attempt_routing_facts_work_item",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "work_attempt_routing_facts_wWMZnTci26Gc_fkey",
+				"nameExplicit": false,
+				"columns": ["attempt_id"],
+				"schemaTo": "public",
+				"tableTo": "work_attempt_outcomes",
+				"columnsTo": ["attempt_id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_routing_facts",
+				"name": "work_attempt_routing_facts_pkey",
+				"columns": ["attempt_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

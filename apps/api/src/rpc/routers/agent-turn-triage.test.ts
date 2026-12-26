@@ -162,6 +162,9 @@ async function routingSetup() {
 	const { env, engine } = await createEnv(async () => {
 		throw new Error("chooseTool uses governed model execution");
 	});
+	// Detached history still gets the costs and facts that routing reads.
+	await engine.exec(`ALTER TABLE work_attempt_outcomes ENABLE ALWAYS TRIGGER work_attempt_outcomes_costs;
+		ALTER TABLE work_attempt_outcomes ENABLE ALWAYS TRIGGER work_attempt_outcomes_routing_facts;`);
 	/** Seed settled history without its parent Work or Attempt rows. */
 	const unchecked = async <T>(write: () => PromiseLike<T>) => {
 		await engine.exec("SET session_replication_role = replica");

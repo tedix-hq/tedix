@@ -55,9 +55,12 @@ async function postgresFixture(
 ) {
 	const { db, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
-	// Detached rows skip foreign keys, not the trigger that saves their costs.
+	// Detached rows skip foreign keys, not the triggers that save their costs and
+	// routing facts.
 	await engine.exec(`
 		ALTER TABLE work_attempt_outcomes ENABLE ALWAYS TRIGGER work_attempt_outcomes_costs;
+		ALTER TABLE work_attempt_outcomes ENABLE ALWAYS TRIGGER work_attempt_outcomes_routing_facts;
+		ALTER TABLE work_events ENABLE ALWAYS TRIGGER work_events_routing_verdict;
 		INSERT INTO organizations (id,name,slug) VALUES ('org','Fixture','fixture'), ('other','Other','other');
 		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'), ('other-worker','other','Other worker','other-worker');
 		INSERT INTO projects (id,org_id,key,name,created_at)
@@ -1258,23 +1261,38 @@ describe("attempt outcome records", () => {
 		expect(after.weightedSuccesses).toBeCloseTo(
 			(after.weightedAttempts * 1.5) / 4,
 		);
+		// The stored facts alone: a lookup per run took up to 90 s in production.
 		const [plan] = await explain(reads.slice(-1));
-		expect(plan).toMatch(
-			/Index Scan using idx_work_events_attempt_sequence on work_events sent_back\n\s+Index Cond: \(attempt_id = work_attempt_outcomes\.attempt_id\)/,
+		expect(plan).toMatch(/ on work_attempt_routing_facts\n/);
+		expect(plan).not.toMatch(/ on (?!work_attempt_routing_facts\b)work_\w+/);
+	});
+
+	it("follows a later change of owner and Check step", async () => {
+		const { db, engine, seedWork } = await postgresFixture();
+		await seedWork("work");
+		await run(db, "work", {
+			outcome: "failed",
+			metadata: { failureSource: "agent", usage: { input: 1 } },
+		});
+		const attempts = async (
+			options: Parameters<typeof routing>[1] = {},
+		): Promise<number> => (await routing(db, options))[0]?.attempts ?? 0;
+		expect(await attempts({ viewerUserId: "ann" })).toBe(1);
+		expect(await attempts({ checks: "only" })).toBe(0);
+		await engine.exec(
+			`UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'bob', metadata = '{"reviewStep":"check"}'`,
 		);
+		expect(await attempts({ viewerUserId: "ann" })).toBe(0);
+		expect(await attempts({ viewerUserId: "bob" })).toBe(1);
+		expect(await attempts({ checks: "only" })).toBe(1);
+		expect(await attempts({ checks: "exclude" })).toBe(0);
 	});
 
 	it("reports repeated labeling errors by Work class and matches settled observations", async () => {
-		const reads = new Map<string, { query: string; params: unknown[] }>();
+		const reads: { query: string; params: unknown[] }[] = [];
 		const { db, engine, seedWork, explain } = await postgresFixture(
 			(query, params) => {
-				const kind = query.includes('"label_attempts"')
-					? "report"
-					: query.includes('"g_weighted_attempts"') &&
-						  query.includes("realizedTaskFeatures")
-						? "match"
-						: null;
-				if (kind && !reads.has(kind)) reads.set(kind, { query, params });
+				if (query.includes('"label_attempts"')) reads.push({ query, params });
 			},
 		);
 		const prediction = {
@@ -1344,9 +1362,8 @@ describe("attempt outcome records", () => {
 			compared: 1,
 			agreementRate: 1,
 		});
-		const kinds = ["report", "match"];
-		expect([...reads.keys()].sort()).toEqual(["match", "report"]);
-		const plans = await explain(kinds.map((kind) => reads.get(kind)!));
+		const plans = await explain(reads);
+		expect(plans).toHaveLength(1);
 		for (const plan of plans) {
 			// Outcomes by the org's finished range, each Attempt by its key.
 			expect(plan).toMatch(

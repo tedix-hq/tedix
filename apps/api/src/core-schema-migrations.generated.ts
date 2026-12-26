@@ -201,4 +201,7 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226091729_user-config-revision-default",
 	"20261226102657_expire-old-approvals-and-agent-keys",
 	"20261226111742_personal-agent-grant-details",
+	"20261226125636_routing-outcome-facts",
+	"20261226125702_routing-outcome-facts-backfill",
+	"20261226125807_routing-outcome-facts-catch-up",
 ];

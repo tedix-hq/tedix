@@ -26,14 +26,14 @@ import type { BaseContext } from "../orpc";
 const WINDOW_MS = 30 * 86_400_000;
 /**
  * A summary younger than this is served even when Attempts settled since. One
- * refresh reads 30 days of Attempts, 3 to 28 s on the database every page
- * shares, and somewhere an Attempt settles every minute or two.
+ * refresh reads 30 days of Attempts on the database every page shares, and
+ * somewhere an Attempt settles every minute or two.
  */
 const MIN_AGE_MS = 15 * 60_000;
 /** A summary this old is refreshed even with no newly settled Attempt. */
 const MAX_AGE_MS = 30 * 60_000;
-/** One refresh's Postgres budget; it runs in the cron path, not a request. */
-const REFRESH_BUDGET_MS = 90_000;
+/** One refresh's Postgres budget. It reads about 1,000 pages of stored facts. */
+const REFRESH_BUDGET_MS = 15_000;
 /** Longer than a refresh, so a failed one waits this long before its retry. */
 const LEASE_MS = 5 * 60_000;
 /** A tick starts no further refresh after this, leaving the rest to the next. */
@@ -104,9 +104,8 @@ function scopeOf(orgId: string, scopeKey: string): RoutingOutcomeScope | null {
 }
 
 /**
- * The 30-day routing outcome summary from its stored snapshot. Aggregating
- * `work_attempt_outcomes` hit the Postgres budget on choices, and later as a
- * 20 s background refresh, so a choice never aggregates: a snapshot older
+ * The 30-day routing outcome summary from its stored snapshot. A choice asks
+ * for one per filter and never aggregates: a snapshot older
  * than MAX_AGE_MS, or than MIN_AGE_MS and the latest settled Attempt, is marked
  * for refreshRoutingOutcomeSnapshots and served as stored. Null until a
  * filter's first refresh finishes.
@@ -148,8 +147,8 @@ export async function readRoutingOutcomes(
 }
 
 /**
- * Recomputes the summaries choices asked for, one at a time with a long
- * budget. Runs from the two-minute cron path, so no choice waits on it.
+ * Recomputes the summaries choices asked for, one at a time. Runs from the
+ * two-minute cron path, so no choice waits on it.
  */
 export async function refreshRoutingOutcomeSnapshots(
 	db: DbQueryClient,

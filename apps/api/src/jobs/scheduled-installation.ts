@@ -121,7 +121,7 @@ export async function dispatchInstallationTick(
 		},
 	);
 
-	// Up to a minute of outcome aggregation; later paths need not wait.
+	// Up to 20 outcome summaries, one by one; later paths need not wait.
 	const snapshots = trackPlatformCronPath(
 		env,
 		event,

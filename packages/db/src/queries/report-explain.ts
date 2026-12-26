@@ -19,7 +19,11 @@ import {
 import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
-import { buildRoutingSpendQuery } from "./work-items/routing-outcome-summaries";
+import { compareRoutingOutcomes } from "./work-items/routing-outcome-check";
+import {
+	buildRoutingOutcomesQuery,
+	buildRoutingSpendQuery,
+} from "./work-items/routing-outcome-summaries";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 import { listWorkOverEstimate } from "./work-items/work-cost-variance";
 
@@ -129,6 +133,7 @@ async function measureReportQuery(
 /**
  * Measured plans of the two heaviest page reads for one organization: the
  * 7-day Usage page (Work 9cc6625e, 8435eabf) and the Work page (Work 1b51d956).
+ * Also the 30-day routing outcome summary (Work 11d979f0).
  */
 export async function explainPageReads(
 	db: DbQueryClient,
@@ -180,7 +185,28 @@ export async function explainPageReads(
 	for (const [name, query] of usage)
 		if (query)
 			usagePlans.push({ name, plan: await measureReportQuery(db, query) });
+	// Fixed windows, so every run of the report compares the same settled runs.
+	// The earlier one has runs whose task labels only the backfill worked out.
+	const routingCheck = await compareRoutingOutcomes(db, {
+		orgId: input.orgId,
+		windows: [
+			{ since: "2026-12-23T00:00:00.000Z", until: "2026-12-25T00:00:00.000Z" },
+			{ since: "2026-12-14T00:00:00.000Z", until: "2026-12-15T00:00:00.000Z" },
+		],
+	});
 	return [
+		{ name: "routing_outcomes_check", plan: routingCheck },
+		{
+			name: "routing_outcomes_30d",
+			plan: await measureReportQuery(
+				db,
+				buildRoutingOutcomesQuery(db, {
+					orgId: input.orgId,
+					since: new Date(input.now.getTime() - 30 * 86_400_000).toISOString(),
+					until: to,
+				}),
+			),
+		},
 		...workMap,
 		...usagePlans,
 		{

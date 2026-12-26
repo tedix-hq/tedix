@@ -1,33 +1,30 @@
 import {
 	workAttemptOutcomes,
-	workEvents,
-	workItems,
+	workAttemptRoutingFacts,
+	workInteractions,
 } from "../../schema-pg/core";
 import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import {
 	and,
 	eq,
-	getTableName,
 	gt,
 	gte,
+	inArray,
+	isNotNull,
+	isNull,
 	lte,
 	ne,
+	or,
 	sql,
-	type SQL,
 } from "drizzle-orm";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import type { RoutingOutcomeSummary } from "../../schema/routing-mode";
-import {
-	type AttemptFailureAttribution,
-	outcomeFailureAttribution,
-} from "./attempt-failure-attribution";
-import { personalWorkFeedPredicate } from "./personal-feed";
+import type { AttemptFailureAttribution } from "./attempt-failure-attribution";
 import {
 	compareNullable,
 	summarizeRoutingWindowOutcomes as summarizeWindows,
-	taskFeatureMatch,
 } from "./routing-outcome-windows";
 
 export interface RoutingWindowOutcomeRow {
@@ -62,7 +59,7 @@ export function summarizeRoutingWindowOutcomes(
  */
 const SELF_REPORTED_WEIGHT = 0.5;
 
-type RoutingEvidence = "verified" | "self_reported" | "failed";
+export type RoutingEvidence = "verified" | "self_reported" | "failed";
 
 const SUCCESS_CREDIT: Record<RoutingEvidence, number> = {
 	verified: 1,
@@ -70,159 +67,146 @@ const SUCCESS_CREDIT: Record<RoutingEvidence, number> = {
 	failed: 0,
 };
 
+export interface RoutingOutcomeParams {
+	orgId: string;
+	viewerUserId?: string;
+	workKind?: WorkItemKind;
+	checks?: "only" | "exclude";
+	/** Only settled Attempts with these observed task features. */
+	features?: TaskFeatures;
+	since: string;
+	until: string;
+}
+
 /** Counts and usage for routing, excluding failures outside the model's control. */
 export async function summarizeRoutingOutcomes(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		viewerUserId?: string;
-		workKind?: WorkItemKind;
-		checks?: "only" | "exclude";
-		/** Only settled Attempts with these observed task features. */
-		features?: TaskFeatures;
-		since: string;
-		until: string;
+	params: RoutingOutcomeParams & {
 		/** Postgres cancels the read at this budget instead of leaving it running. */
 		budgetMs?: number;
 	},
 ): Promise<RoutingOutcomeSummary[]> {
-	const outcomes = workAttemptOutcomes;
-	const items = workItems;
-	const cost = outcomes.observedCostMicros;
-	const provider = sql`${outcomes.metadata} #>> '{routing,providerKey}'`;
-	const events = workEvents;
-	// Correlated references name their table: without a join, Drizzle may
-	// render a bare "attempt_id", which inside the subquery means its own column.
-	const outer = (column: { name: string }) =>
-		sql`${sql.identifier(getTableName(outcomes))}.${sql.identifier(column.name)}`;
-	// Postgres can seek by item, type and time;
-	// keep the probe correlated so it cannot pre-scan all events of that type.
-	const eventField = (name: "event_type" | "occurred_at") =>
-		sql`later_event.${sql.identifier(name)}`;
-	const laterEvent = (type: string, extra?: SQL) =>
-		sql`exists (select 1 from ${events} later_event
-			where later_event.org_id = ${outer(outcomes.orgId)}
-				and later_event.work_item_id = ${outer(outcomes.workItemId)}
-				and ${eventField("event_type")} = ${type}
-				and ${eventField("occurred_at")} >= ${outer(outcomes.finishedAt)}
-				and ${eventField("occurred_at")} <= ${params.until}
-				${extra ? sql`and ${extra}` : sql``}
-				offset 0)`;
-	// Seek by Attempt and filter its events. In Postgres, keep type and time
-	// out of index selection so each probe cannot walk the org's event history.
-	const sendBackEvents = sql`${events} sent_back`;
-	const sendBackFilter = sql` || ''`;
+	return summarizeRoutingRows(
+		await withinStatementBudget(
+			db,
+			buildRoutingOutcomesQuery(db, params),
+			params.budgetMs,
+		),
+	);
+}
+
+/** Settled Attempts per route and result, from their stored facts alone. */
+export function buildRoutingOutcomesQuery(
+	db: DbQueryClient,
+	params: RoutingOutcomeParams,
+) {
+	const facts = workAttemptRoutingFacts;
 	// A landing is refuted when a person sent it back, a Check failed it or a
 	// later Attempt reworked it, and confirmed when its Work completed through
 	// a Check, review or approval. Until then it is only self-reported.
-	// It is a grouping key so each row's event lookups run once; inside several
-	// aggregates Postgres ran them once per aggregate.
 	const evidence = sql<RoutingEvidence>`(case
-		when ${outcomes.reworkedAt} is not null then 'failed'
-		when ${outcomes.outcome} = 'succeeded' then 'verified'
-		when ${outcomes.outcome} <> 'landed_unverified' then 'failed'
-		when exists (select 1 from ${sendBackEvents}
-			where sent_back.attempt_id = ${outer(outcomes.attemptId)}
-				and sent_back.org_id = ${outer(outcomes.orgId)}
-				and sent_back.event_type${sendBackFilter} = 'work.hand_in_sent_back'
-				and sent_back.occurred_at${sendBackFilter} <= ${params.until}
-				offset 0) then 'failed'
-		when ${laterEvent("work.review_failed")} then 'failed'
-		when ${laterEvent(
-			"work.completed",
-			sql`later_event.payload #>> '{verification,method}' in ('check', 'review', 'approval')`,
-		)} then 'verified'
+		when ${facts.reworkedAt} is not null then 'failed'
+		when ${facts.outcome} = 'succeeded' then 'verified'
+		when ${facts.outcome} <> 'landed_unverified' then 'failed'
+		when ${facts.refutedAt} <= ${params.until} then 'failed'
+		when ${facts.confirmedAt} <= ${params.until} then 'verified'
 		else 'self_reported' end)`;
-	const ageDays = sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`;
+	const ageDays = sql`extract(epoch from (${params.until}::timestamptz - ${facts.finishedAt}::timestamptz))::double precision / 86400`;
 	const weight = sql`pow(2, -(${ageDays}) / 7.0)`;
-	// Failures outside the model's control are counted beside the route's
-	// results, never in them. Grouped like the evidence, so it is read once.
-	const attribution = sql<AttemptFailureAttribution | null>`case
-		when ${outcomes.outcome} = 'expired' then 'infrastructure'
-		else ${outcomeFailureAttribution(db)} end`;
-	const { viewerUserId, checks } = params;
-	// The Work row is read by key as a scalar subquery. As an EXISTS or a join,
-	// Postgres took the feature filter for about one row and scanned every Work
-	// Item once per outcome (24 s for 13k outcomes); it never turns a scalar
-	// subquery into a join, so each row is one unique-index lookup.
-	const itemKey = and(
-		eq(items.orgId, outcomes.orgId),
-		eq(items.id, outcomes.workItemId),
-	);
-	const isCheck = sql`coalesce(${items.metadata} #>> '{reviewStep}', '') = 'check'`;
-	const matchingItem = db
-		.select({ one: sql`1`.as("matching_item") })
-		.from(items)
-		.where(
-			and(
-				itemKey,
-				viewerUserId ? personalWorkFeedPredicate(db, viewerUserId) : undefined,
-				checks === "only" ? isCheck : undefined,
-				checks === "exclude" && viewerUserId
-					? sql`not (${isCheck})`
-					: undefined,
-				checks === "exclude" && !viewerUserId ? isCheck : undefined,
-			),
-		);
-	const where = and(
-		eq(outcomes.orgId, params.orgId),
-		gte(outcomes.finishedAt, params.since),
-		lte(outcomes.finishedAt, params.until),
-		ne(outcomes.outcome, "cancelled"),
-		params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
-		params.features ? taskFeatureMatch(db, params.features) : undefined,
-		viewerUserId || checks === "only"
-			? sql`${matchingItem} is not null`
-			: checks === "exclude"
-				? sql`${matchingItem} is null`
-				: undefined,
-	);
-	const query = db
+	const { viewerUserId, checks, features } = params;
+	const requests = workInteractions;
+	return db
 		.select({
-			workKind: outcomes.workKind,
-			tool: outcomes.tool,
-			model: outcomes.model,
-			effort: outcomes.effort,
-			provider: sql<string | null>`${provider}`.as("g_provider_key"),
+			workKind: facts.workKind,
+			tool: facts.tool,
+			model: facts.model,
+			effort: facts.effort,
+			provider: sql<string | null>`${facts.providerKey}`.as("g_provider_key"),
 			evidence: evidence.as("g_evidence"),
-			attribution: attribution.as("g_failure_attribution"),
+			// Failures outside the model's control are counted beside the route's
+			// results, never in them.
+			attribution:
+				sql<AttemptFailureAttribution | null>`${facts.failureAttribution}`.as(
+					"g_failure_attribution",
+				),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
 			weightedAttempts: sql<number>`sum(${weight})`
 				.mapWith(Number)
 				.as("g_weighted_attempts"),
-			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
+			costMicros: sql<number>`coalesce(sum(${facts.observedCostMicros}), 0)`
 				.mapWith(Number)
 				.as("g_cost_micros"),
-			pricedAttempts: sql<number>`count(${cost})`
+			pricedAttempts: sql<number>`count(${facts.observedCostMicros})`
 				.mapWith(Number)
 				.as("g_priced_attempts"),
-			tokensIn: sql<number>`coalesce(sum(${outcomes.tokensIn}), 0)`
+			tokensIn: sql<number>`coalesce(sum(${facts.tokensIn}), 0)`
 				.mapWith(Number)
 				.as("g_tokens_in"),
-			tokensOut: sql<number>`coalesce(sum(${outcomes.tokensOut}), 0)`
+			tokensOut: sql<number>`coalesce(sum(${facts.tokensOut}), 0)`
 				.mapWith(Number)
 				.as("g_tokens_out"),
-			wallTimeMs: sql<number>`coalesce(sum(${outcomes.wallTimeMs}), 0)`
+			wallTimeMs: sql<number>`coalesce(sum(${facts.wallTimeMs}), 0)`
 				.mapWith(Number)
 				.as("g_wall_time_ms"),
-			timedAttempts: sql<number>`count(${outcomes.wallTimeMs})`
+			timedAttempts: sql<number>`count(${facts.wallTimeMs})`
 				.mapWith(Number)
 				.as("g_timed_attempts"),
 		})
-		.from(outcomes)
-		.where(where)
+		.from(facts)
+		.where(
+			and(
+				eq(facts.orgId, params.orgId),
+				gte(facts.finishedAt, params.since),
+				lte(facts.finishedAt, params.until),
+				ne(facts.outcome, "cancelled"),
+				params.workKind ? eq(facts.workKind, params.workKind) : undefined,
+				features?.difficulty
+					? eq(facts.difficulty, features.difficulty)
+					: undefined,
+				features?.area ? eq(facts.area, features.area) : undefined,
+				features?.size ? eq(facts.size, features.size) : undefined,
+				checks ? eq(facts.isCheck, checks === "only") : undefined,
+				// The rule of personalWorkFeedPredicate, on the owner kept here: no
+				// lookup of each Work Item.
+				viewerUserId
+					? or(
+							isNull(facts.ownerUserId),
+							eq(facts.ownerUserId, viewerUserId),
+							// bound-params: a subquery, not a list
+							inArray(
+								facts.workItemId,
+								db
+									.select({ id: requests.workItemId })
+									.from(requests)
+									.where(
+										and(
+											eq(requests.orgId, params.orgId),
+											eq(requests.targetType, "user"),
+											eq(requests.targetId, viewerUserId),
+											isNotNull(requests.workItemId),
+										),
+									),
+							),
+						)
+					: undefined,
+			),
+		)
 		.groupBy(
-			outcomes.workKind,
-			outcomes.tool,
-			outcomes.model,
-			outcomes.effort,
-			provider,
+			facts.workKind,
+			facts.tool,
+			facts.model,
+			facts.effort,
+			facts.providerKey,
 			// The output name: a repeated expression gets new bound parameters,
 			// and Postgres would not match it to the selected one.
 			sql`${sql.identifier("g_evidence")}`,
-			sql`${sql.identifier("g_failure_attribution")}`,
+			facts.failureAttribution,
 		);
-	const rows = await withinStatementBudget(db, query, params.budgetMs);
+}
+
+export function summarizeRoutingRows(
+	rows: Awaited<ReturnType<typeof buildRoutingOutcomesQuery>>,
+): RoutingOutcomeSummary[] {
 	const routes = new Map<
 		string,
 		{
