@@ -118,7 +118,7 @@ export const outputsContract = oc.router({
 					.max(200)
 					.optional()
 					.describe(
-						"Case-insensitive match on the output title and the indexed excerpt of its current revision",
+						"Words the title or the indexed excerpt of the current revision contains, in any order",
 					),
 				limit: listLimitSchema,
 			}),

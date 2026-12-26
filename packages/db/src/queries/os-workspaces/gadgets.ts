@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
-import { containsText } from "../../core-store/pg-sql";
+import { and, asc, desc, eq, isNotNull, notExists, sql } from "drizzle-orm";
+import { containsText, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osGadgetRevisions,
 	osGadgets,
+	osWorkspaceResources,
 	osWorkspaces,
 } from "../../schema-pg/core";
 import type { NewOsGadgetRow, OsGadgetRow } from "../../schema/os-gadgets";
@@ -135,6 +136,22 @@ export function searchOsWorkspaceApps(
 				isNotNull(osGadgets.currentRevisionId),
 				eq(osWorkspaces.status, "active"),
 				osWorkspaceVisibleToPredicate(viewer),
+				// The editor of a file is found as the file itself.
+				notExists(
+					db
+						.select({ id: osWorkspaceResources.id })
+						.from(osWorkspaceResources)
+						.where(
+							and(
+								eq(osWorkspaceResources.organizationId, organizationId),
+								eq(osWorkspaceResources.workspaceId, osGadgets.workspaceId),
+								eq(osWorkspaceResources.providerId, "tedix"),
+								eq(osWorkspaceResources.resourceType, "output"),
+								eq(osWorkspaceResources.status, "active"),
+								sql`${jsonRead(sql`${osWorkspaceResources.metadata}::jsonb`, ["gadgetId"])} = ${osGadgets.id}`,
+							),
+						),
+				),
 				...terms.map((term) => containsText(text, term)),
 			),
 		)

@@ -1,4 +1,5 @@
 /** SQL fragments for queries that run only on the core Postgres store. */
+import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { sql, type SQL, type SQLWrapper, type Table } from "drizzle-orm";
 
 export function pgTextArray(values: readonly string[]): string {
@@ -76,6 +77,14 @@ export function epochTimestamp(iso: string): SQL {
 
 export function containsText(column: SQLWrapper, text: string): SQL {
 	return sql`strpos(${column}, ${text}) > 0`;
+}
+
+/** Every typed word occurs in the text, in any order. The text is lowercase. */
+export function containsWords(column: SQLWrapper, typed: string): SQL[] {
+	return searchWords(typed).map((word) => {
+		const pattern = `%${word.replace(/[\\%_]/g, "\\$&")}%`;
+		return sql`${column} LIKE ${pattern} ESCAPE '\\'`;
+	});
 }
 
 /** Fold ASCII only, without locale-specific ILIKE. */

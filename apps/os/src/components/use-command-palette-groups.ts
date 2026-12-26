@@ -116,7 +116,7 @@ export function useCommandPaletteGroups({
 				},
 			}),
 		);
-		const outputCommands: PaletteCommand[] = currentWorkspaceId
+		const workspaceOutputCommands: PaletteCommand[] = currentWorkspaceId
 			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(
 					(output) => ({
 						id: `output-${output.id}`,
@@ -129,38 +129,51 @@ export function useCommandPaletteGroups({
 							openWorkspaceItem(currentWorkspaceId, "output", output.id),
 					}),
 				)
-			: (outputs.data?.items ?? []).map((item) => {
-					const output = item.output;
-					const activeWorkspaceIds = new Set(
-						item.workspace?.status === "active" ? [item.workspace.id] : [],
-					);
-					const target = primaryOutputNavigationTarget(
-						output,
-						activeWorkspaceIds,
-					);
-					return {
-						id: `output-${output.id}`,
-						title: output.title,
-						description: `${output.kind} · ${output.workspaceId && activeWorkspaceIds.has(output.workspaceId) ? "open collaboratively" : "document"}`,
-						target:
-							target.kind === "workspace" ? item.workspace?.name : undefined,
-						icon: Stack,
-						run: () => {
-							if (target.kind === "workspace") {
-								void navigate({
-									to: "/workspace/$workspaceId",
-									params: { workspaceId: target.workspaceId },
-									search: target.search,
-								});
-								return;
-							}
-							void navigate({
-								to: "/outputs/$outputId",
-								params: { outputId: target.outputId },
-							});
-						},
-					};
-				});
+			: [];
+		// The server also matches the words inside a file.
+		const filesSearched = lookupReady && canSearchWork;
+		const libraryCommands: PaletteCommand[] = (
+			currentWorkspaceId && !filesSearched ? [] : (outputs.data?.items ?? [])
+		).map((item) => {
+			const output = item.output;
+			const activeWorkspaceIds = new Set(
+				item.workspace?.status === "active" ? [item.workspace.id] : [],
+			);
+			const target = primaryOutputNavigationTarget(output, activeWorkspaceIds);
+			return {
+				id: `output-${output.id}`,
+				title: output.title,
+				description: output.kind,
+				target: target.kind === "workspace" ? item.workspace?.name : undefined,
+				icon: Stack,
+				serverMatch: filesSearched,
+				run: () => {
+					if (target.kind === "workspace") {
+						void navigate({
+							to: "/workspace/$workspaceId",
+							params: { workspaceId: target.workspaceId },
+							search: target.search,
+						});
+						return;
+					}
+					void navigate({
+						to: "/outputs/$outputId",
+						params: { outputId: target.outputId },
+					});
+				},
+			};
+		});
+		const matchedFiles = new Map(
+			libraryCommands.map((command) => [command.id, command]),
+		);
+		// A file of the open workspace is listed once, also when only its text matches.
+		const outputCommands = [
+			...workspaceOutputCommands.map((command) => ({
+				...command,
+				serverMatch: filesSearched && matchedFiles.delete(command.id),
+			})),
+			...matchedFiles.values(),
+		];
 		const workspaceAppItems =
 			workspaceApps.data?.pages.flatMap((page) => page.items) ?? [];
 		const fileEditorIds = new Set(

@@ -11,6 +11,7 @@
 		"./utils/os-app-starter": "./src/utils/os-app-starter.ts",
 		"./utils/proposal-digest": "./src/utils/proposal-digest.ts",
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
+		"./utils/search-words": "./src/utils/search-words.ts",
 		"./utils/gateway-endpoint": "./src/utils/gateway-endpoint.ts",
 		"./utils/runner-providers": "./src/utils/runner-providers.ts",
 		"./utils/runner-provider-order": "./src/utils/runner-provider-order.ts",

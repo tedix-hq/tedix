@@ -5,6 +5,7 @@
 
 import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
 import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
+import { containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osWorkspaces,
@@ -130,21 +131,10 @@ export interface ListWorkspaceOutputLibraryOptions {
 	workspaceId?: string;
 	kind?: WorkspaceOutputIndexRow["outputKind"];
 	status?: WorkspaceOutputIndexRow["status"];
-	/** Case-insensitive substring match on title and indexed excerpt. */
+	/** Every word occurs in the title or the indexed excerpt, in any order. */
 	search?: string;
 	limit?: number;
 	offset?: number;
-}
-
-/** Keep substring searches bounded; longer terms are cut, never rejected. */
-const LIKE_TERM_MAX = 20;
-
-function likePattern(term: string): string {
-	const escaped = term
-		.toLowerCase()
-		.slice(0, LIKE_TERM_MAX)
-		.replace(/[\\%_]/g, (char) => `\\${char}`);
-	return `%${escaped}%`;
 }
 
 /**
@@ -176,17 +166,14 @@ export async function listWorkspaceOutputLibrary(
 		conditions.push(eq(workspaceOutputIndex.outputKind, options.kind));
 	if (options.status)
 		conditions.push(eq(workspaceOutputIndex.status, options.status));
-	const term = options.search?.trim();
-	if (term) {
-		const pattern = likePattern(term);
-		const title = sql`translate(${workspaceOutputIndex.title}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
+	// The index stores the excerpt in lowercase.
+	if (options.search)
 		conditions.push(
-			or(
-				sql`${title} LIKE ${pattern} ESCAPE '\\'`,
-				sql`${workspaceOutputIndex.searchText} LIKE ${pattern} ESCAPE '\\'`,
-			)!,
+			...containsWords(
+				sql`(lower(${workspaceOutputIndex.title}) || ' ' || ${workspaceOutputIndex.searchText})`,
+				options.search,
+			),
 		);
-	}
 	const rows = await db
 		.select({
 			index: prefixedColumns(workspaceOutputIndex, "index"),

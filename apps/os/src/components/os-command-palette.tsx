@@ -1,3 +1,4 @@
+import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CreateOutputAppDialog } from "@/components/create-doc-app-dialog";
@@ -6,7 +7,6 @@ import { OsCommandPaletteContent } from "@/components/os-command-palette-content
 import {
 	PALETTE_LIST_LIMIT,
 	PALETTE_RECENT_LIMIT,
-	queryTokens,
 	rankCommands,
 	type PaletteCommand,
 	type PaletteCreateKind,
@@ -104,7 +104,7 @@ export function OsCommandPalette({
 				}))
 				.filter((group) => group.items.length > 0);
 		}
-		if (queryTokens(searchQuery).length === 0) {
+		if (searchWords(searchQuery).length === 0) {
 			// Nothing typed yet: lead with the workspaces opened most recently.
 			const recent = rankCommands(
 				groups

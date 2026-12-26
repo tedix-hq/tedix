@@ -1,9 +1,9 @@
+import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
 	PALETTE_LIST_LIMIT,
 	PALETTE_RUNS_LIMIT,
-	queryTokens,
 } from "@/components/os-command-palette-search";
 import { appListQueryOptions } from "@/lib/query-options/apps";
 import {
@@ -55,7 +55,7 @@ export function useCommandPaletteSources({
 }) {
 	const commandsOnly = query.startsWith(">");
 	const searchQuery = commandsOnly ? query.slice(1) : query;
-	const lookupText = commandsOnly ? "" : queryTokens(searchQuery).join(" ");
+	const lookupText = commandsOnly ? "" : searchWords(searchQuery).join(" ");
 	const [debouncedLookup, setDebouncedLookup] = useState("");
 	useEffect(() => {
 		if (!open || !lookupText) {
@@ -68,6 +68,7 @@ export function useCommandPaletteSources({
 	const lookupReady = open && !!lookupText && lookupText === debouncedLookup;
 	const canSearchWork = !!lookupText && lookupText.length <= 200;
 	const canSearchTerms = canSearchWork && lookupText.split(" ").length <= 12;
+	const searchingFiles = lookupReady && canSearchWork;
 	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	const workspaces = useInfiniteQuery({
 		...commandPaletteWorkspacesQueryOptions(PALETTE_LIST_LIMIT),
@@ -76,8 +77,11 @@ export function useCommandPaletteSources({
 	});
 	useLoadPalettePages(open, workspaces);
 	const outputs = useQuery({
-		...commandPaletteOutputLibraryQueryOptions(PALETTE_LIST_LIMIT),
-		enabled: open && !currentWorkspaceId,
+		...commandPaletteOutputLibraryQueryOptions(
+			PALETTE_LIST_LIMIT,
+			searchingFiles ? lookupText : undefined,
+		),
+		enabled: open && (!currentWorkspaceId || searchingFiles),
 		staleTime: 30_000,
 	});
 	const apps = useQuery({
@@ -159,6 +163,9 @@ export function useCommandPaletteSources({
 			label: OS_COPY.navigation.outputs,
 			query: currentWorkspaceId ? workspaceOutputs : outputs,
 		},
+		...(currentWorkspaceId && searchingFiles
+			? [{ label: "Files in other workspaces", query: outputs }]
+			: []),
 		{ label: "Apps", query: currentWorkspaceId ? workspaceApps : apps },
 		...(currentWorkspaceId
 			? [{ label: "Workspace app bindings", query: workspaceResources }]

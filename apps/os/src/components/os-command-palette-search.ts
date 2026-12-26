@@ -1,3 +1,4 @@
+import { searchWords } from "@tedix/api-contract/utils/search-words";
 import type { ComponentType } from "react";
 
 // Other resource groups remain bounded; workspace search loads every page.
@@ -53,10 +54,6 @@ export type PaletteGroup = {
 	items: PaletteCommand[];
 };
 
-export function queryTokens(query: string): string[] {
-	return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-}
-
 // Subsequence scoring from the Cloudflare OS palette. Prefer adjacent
 // characters, word boundaries and matches near the start of the title.
 function fuzzyMatch(text: string, query: string) {
@@ -88,7 +85,7 @@ function fuzzyMatch(text: string, query: string) {
  * then the description only. 0 means it does not match.
  */
 export function commandScore(command: PaletteCommand, query: string): number {
-	const tokens = queryTokens(query);
+	const tokens = searchWords(query);
 	if (tokens.length === 0) return 1;
 	const typed = tokens.join(" ");
 	const score = Math.max(
@@ -153,7 +150,7 @@ export function highlightParts(
 	fuzzyTitle = false,
 ): { text: string; match: boolean }[] {
 	const lower = text.toLowerCase();
-	const tokens = queryTokens(query);
+	const tokens = searchWords(query);
 	// Lowercasing can change the length of unusual text; leave that unmarked.
 	if (tokens.length === 0 || lower.length !== text.length)
 		return [{ text, match: false }];

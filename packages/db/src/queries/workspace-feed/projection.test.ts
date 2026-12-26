@@ -157,7 +157,7 @@ describe("workspace feed", () => {
 				await listWorkspaceOutputLibrary(
 					db,
 					{ organizationId: ORG, viewer },
-					{ search: "FINAL" },
+					{ search: "targets FINAL" },
 				),
 			).toHaveLength(1);
 			expect(
@@ -309,7 +309,7 @@ describe("workspace feed", () => {
 					{ organizationId: ORG, viewer },
 					{ search: "école" },
 				),
-			).toEqual([]);
+			).toHaveLength(1);
 			await applyWorkspaceChangeEvents(db, [
 				event(3, { summary: { workItemIds: [] } }),
 			]);
