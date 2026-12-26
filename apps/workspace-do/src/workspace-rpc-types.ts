@@ -100,13 +100,12 @@ export interface ApprovalResult {
 /** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
 export interface WorkspaceRpc
 	extends DocumentTransferRuntime, AgentBrowserChatRuntime {
-	readOwnSchemaVersion(): Promise<{
+	readOwnSchemaVersion(): {
 		objectId: string;
 		version: number;
 		appliedAt: string | null;
-		unrecordedAlarm: number | null;
 		withheldTitles: { replaced: number; restored: number; kept: number };
-	}>;
+	};
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,
 		phase: WorkspaceRecoveryDrillPhase,

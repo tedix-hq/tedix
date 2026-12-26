@@ -543,7 +543,6 @@ describe("production reports", () => {
 				{
 					objectId: "a",
 					version: 5,
-					unrecordedAlarm: 1_800_000_000_000,
 					withheldTitles: { replaced: 2, restored: 1, kept: 3 },
 				},
 				{ objectId: "b", error: "unavailable" },
@@ -569,8 +568,6 @@ describe("production reports", () => {
 					storesRead: 1,
 					storesUnavailable: 1,
 					storesBelowExpectedVersion: 1,
-					alarmsWithoutDeadline: 1,
-					latestAlarmWithoutDeadline: "2027-01-15T08:00:00.000Z",
 					chatTitlesReplaced: 2,
 					chatTitlesPutBack: 1,
 					chatTitlesKeptWithShare: 3,

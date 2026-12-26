@@ -116,7 +116,6 @@ export class OrganizationLogStore extends deferredObject<LogStore>(
 	{
 		alarm: true,
 		billingReadCounts: true,
-		census: true,
 		organizationAuditAppend: true,
 		organizationAuditGet: true,
 		organizationLogAppend: true,

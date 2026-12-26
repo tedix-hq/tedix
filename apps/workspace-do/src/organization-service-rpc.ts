@@ -16,7 +16,6 @@ import { organizationLog } from "./organization-log-stub";
 import {
 	type CountedStore,
 	readBillingReadCounts,
-	readOrganizationLogCensus,
 	readOrganizationStoreCensus,
 } from "./organization-store-census";
 import type { OrganizationInteractionStore } from "./organization-interaction-store";
@@ -60,11 +59,6 @@ export abstract class OrganizationServiceRpc
 	/** Row counts of existing stores, by object ID; never creates one. */
 	organizationStoreCensus(objectIds: string[]) {
 		return readOrganizationStoreCensus(this.env, objectIds);
-	}
-
-	/** Table names of existing log stores, by object ID. */
-	organizationLogCensus(objectIds: string[]) {
-		return readOrganizationLogCensus(this.env, objectIds);
 	}
 
 	/** Rows that name a billing read, per existing store and table. */

@@ -33,7 +33,6 @@ import {
 	piApprovalKey,
 	type PiApprovalRegistration,
 	type PiApprovalWait,
-	unrecordedAlarm,
 } from "./workspace-pi-alarm";
 import { WorkspaceResumeAccessUnavailableError } from "./workspace-turn-execute";
 import { piCheckpointKey } from "./workspace-pi-checkpoint";
@@ -104,11 +103,10 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 	}
 
 	/** Internal schema metadata only; no tenant data or scope binding. */
-	async readOwnSchemaVersion() {
+	readOwnSchemaVersion() {
 		return {
 			objectId: this.ctx.id.toString(),
 			...readWorkspaceSchemaVersion(this.svc.store),
-			unrecordedAlarm: await unrecordedAlarm(this.ctx.storage),
 			withheldTitles: countWithheldTitles(this.svc.store),
 		};
 	}

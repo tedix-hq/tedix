@@ -72,22 +72,6 @@ export function wakeParkedPiTurn(
 	);
 }
 
-/**
- * An alarm that no saved deadline explains, or null. Alarms armed before
- * deadlines were saved look like this. So does a chat wake that was moved or
- * cancelled, until its alarm next fires.
- */
-export async function unrecordedAlarm(
-	storage: DurableObjectStorage,
-): Promise<number | null> {
-	const armed = await storage.getAlarm();
-	if (armed === null || storage.kv.get(workspaceDeadline) !== undefined)
-		return null;
-	for (const [, due] of storage.kv.list<number>({ prefix: facetDeadline }))
-		if (due === armed) return null;
-	return armed;
-}
-
 export function createWorkspaceAlarmDeadlines(
 	ctx: DurableObjectState,
 	env: WorkspaceEnv,
@@ -103,16 +87,8 @@ export function createWorkspaceAlarmDeadlines(
 			if (due === null) await storage.delete(key);
 			else if (!keep) await storage.put(key, due);
 			const physical = await storage.getAlarm();
-			if (due !== null && (physical === null || physical > due)) {
-				// Remember an already armed alarm from before deadline tracking.
-				if (
-					key !== workspaceDeadline &&
-					physical !== null &&
-					(await storage.get(workspaceDeadline)) === undefined
-				)
-					await storage.put(workspaceDeadline, physical);
+			if (due !== null && (physical === null || physical > due))
 				await storage.setAlarm(due);
-			}
 			return keep ? prior : due;
 		});
 	}

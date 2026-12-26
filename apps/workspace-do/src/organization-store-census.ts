@@ -53,16 +53,6 @@ export function readOrganizationStoreCensus(
 	);
 }
 
-/** Table names of each organization log store. Opening one applies its schema. */
-export function readOrganizationLogCensus(
-	env: WorkspaceEnv,
-	objectIds: string[],
-): Promise<Array<{ tables: string[] } | Unavailable>> {
-	return readStores(env, "ORGANIZATION_LOG", objectIds, (store) =>
-		(store as { census(): Promise<{ tables: string[] }> }).census(),
-	);
-}
-
 export type CountedStore =
 	| "WORKSPACE"
 	| "ORGANIZATION_INTERACTIONS"

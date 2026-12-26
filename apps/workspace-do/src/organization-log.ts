@@ -36,7 +36,6 @@ import type { WorkspaceEnv } from "./env";
 import {
 	type BillingReadPosition,
 	countBillingReads,
-	tableNames,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import {
 	archivedManifestKeys,
@@ -102,8 +101,6 @@ CREATE TABLE IF NOT EXISTS audit_events (
 	id TEXT PRIMARY KEY,
 	event TEXT NOT NULL
 );
--- Held appends of the finished cutover from main; emptied when a store went live.
-DROP TABLE IF EXISTS pending_change_records;
 `;
 
 interface LinkedRecord {
@@ -348,11 +345,6 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 			// Idle stores still age; failed archives must not stop retention alarms.
 			await this.ctx.storage.setAlarm(Date.now() + CHECKPOINT_AFTER_MS);
 		}
-	}
-
-	/** Table names only, for the store census. */
-	census() {
-		return { tables: tableNames(this.#sql) };
 	}
 
 	/** Counts only, for the inventory of saved billing answers. */
