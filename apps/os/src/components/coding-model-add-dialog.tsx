@@ -121,6 +121,10 @@ const VENDORS: ApiKeyVendor[] = [
 	"workers-ai",
 ];
 
+/** On a phone the outcome would open below the visible part of the form. */
+const showOutcome = (outcome: HTMLElement | null) =>
+	outcome?.scrollIntoView({ block: "center" });
+
 /**
  * Add or replace the organization's own key for a model vendor. Saving stores
  * the key as an encrypted organization secret and runs one short live call with
@@ -357,7 +361,10 @@ export function ProviderKeyDialog({
 						</Text>
 					)}
 					{result && (
-						<Alert variant={result.ok ? "default" : "destructive"}>
+						<Alert
+							ref={showOutcome}
+							variant={result.ok ? "default" : "destructive"}
+						>
 							<AlertTitle>
 								{result.ok
 									? "Test call passed"
@@ -379,7 +386,7 @@ export function ProviderKeyDialog({
 						</Alert>
 					)}
 					{error && (
-						<Alert variant="destructive">
+						<Alert ref={showOutcome} variant="destructive">
 							<AlertTitle>Not saved</AlertTitle>
 							<AlertDescription>{error}</AlertDescription>
 						</Alert>
@@ -391,7 +398,7 @@ export function ProviderKeyDialog({
 							variant="ghost"
 							onClick={() => close(false)}
 						>
-							{result ? "Done" : "Cancel"}
+							{result?.ok ? "Done" : "Cancel"}
 						</Button>
 						<Button
 							type="submit"
