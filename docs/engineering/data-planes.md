@@ -11,8 +11,9 @@ title: "Data planes: shared table inventory"
 This page lists every table in the shared core Postgres schema
 (`packages/db/src/schema-pg/core.ts`, 363 tables) and says where
 each one belongs. It replaces the parked D1 split map from epic 00290527.
-Work e3f8e870 produced it from source on main; it records decisions, not
-live state.
+Work e3f8e870 produced it from source on main. The tables and notes record
+decisions, not live state. What is deployed and which receipts exist is in
+[Placement status and receipts](#placement-status-and-receipts).
 
 How each column was derived:
 
@@ -42,6 +43,25 @@ own tables before its pilot.
 3. Tenant, workspace and log stores are preserved; nothing is replayed
    blindly and nothing is dropped without specific approval.
 
+## Placement status and receipts
+
+Checked 26 December 2026. The API served build `7d02723549`, which contains
+every code commit named below ([health readback](https://tedix.os.tedix.dev/work/items/c22140d1-d112-4f3e-981a-221b018c492e),
+comment c50973cd). Deployed code is not a data move: for the move families below,
+no production parity report, pilot, restore drill or Database-owner acceptance
+is recorded. Most of these items closed when their code landed, so a completed
+Work item is not a receipt for any of the four. No shared table listed on this
+page has been retired under them.
+
+| family                                                                                                                                                                                        | live                                                                                                                                                                                                                                                                                    | only planned                                                                                                                                                                                   | missing receipts                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Analytics, 7 tables ([2eb94f7b](https://tedix.os.tedix.dev/work/items/2eb94f7b-554f-40f5-855c-4a04b81dd834))                                                                                  | All stay in core. The reader check is on that Work (comments d964ad62, f5eb36ba).                                                                                                                                                                                                       | A keep window for `runner_throughput`; no Work is named for it.                                                                                                                                | Database-owner acceptance of keeping all seven in core. Not recorded.                                                         |
+| Event ledgers, 9 tables ([34ac900d](https://tedix.os.tedix.dev/work/items/34ac900d-f908-4122-b61d-890821a88b97))                                                                              | Copy, parity and restore operation (`ef66f3bc4f`). Logs migration 0036 applied on the writer and both partitions (comment 8be19610).                                                                                                                                                    | A pilot on one organization, [e6f877fd](https://tedix.os.tedix.dev/work/items/e6f877fd-4189-4bb3-95a7-0a760d651f0f), proposed and waiting for its owner answer. Merged readers and retirement. | Production query plans, confirmed keep floors, parity per organization, pilot, restore drill, acceptance.                     |
+| Large bodies ([fe15f4fb](https://tedix.os.tedix.dev/work/items/fe15f4fb-8a07-40ce-8676-37effe0039e2), [b8359b0c](https://tedix.os.tedix.dev/work/items/b8359b0c-3d8c-4382-b42a-41b0530c5ec2)) | R2 copy, parity and restore operation for `trace_bundles` (`d0f37e5385`), `harness_subject_trace_bundles` and `os_gadget_code_blobs` (`bc2b4d4038`). `agent_session_events` bodies are already in R2 (fe15f4fb, comment 49f309f0).                                                      | Turning a pilot on, then retiring the core bodies.                                                                                                                                             | Parity per organization, pilot, restore drill, acceptance.                                                                    |
+| Workspace families ([857263d4](https://tedix.os.tedix.dev/work/items/857263d4-803c-47b3-8be8-a26af39cdc6c))                                                                                   | No copy or move operation. The skill-draft pilot (`8c51175ee8`, `0acd31d92a`) was removed by `67a64eac97`; those tables are in core.                                                                                                                                                    | Every family in the workspace section below.                                                                                                                                                   | Parity per organization, pilot, restore drill, acceptance.                                                                    |
+| Unused plugin tables ([b38a97b2](https://tedix.os.tedix.dev/work/items/b38a97b2-2454-49f3-9757-782ffd641fbf))                                                                                 | Dropped by Work [505b3df2](https://tedix.os.tedix.dev/work/items/505b3df2-c8f4-4860-92b6-281b33363305) (`c6a73512b0`); its row report shows them empty before (comment e8eeb185) and gone after (comment 9c3e446e). b38a97b2 also has an earlier empty count report (comment 8b5f816f). | Nothing.                                                                                                                                                                                       | A Database-owner approval of the drop in the comments of either Work. A parity report and pilot do not apply to empty tables. |
+| Owner stores and memory ([3754b9dd](https://tedix.os.tedix.dev/work/items/3754b9dd-9784-4616-bee9-94cd1c1a4298))                                                                              | Owner-store code on main. Tedi memory documents can no longer be imported (`67a64eac97`); abort and restore remain.                                                                                                                                                                     | The four Wave 4A3 tables below.                                                                                                                                                                | Parity per organization, pilot, restore drill, acceptance.                                                                    |
+
 ## Summary
 
 | destination                                       | tables | Work                  |
@@ -51,7 +71,7 @@ own tables before its pilot.
 | Logs store: existing retention path               |     14 | d1-retention policies |
 | Owner stores: routing landed, shared copy kept    |     19 | 3754b9dd, 0bfbc1e0    |
 | Memory owner store: Wave 4A3                      |      4 | 3754b9dd              |
-| Workspace TenantStore: staged (857263d4)          |     16 | 857263d4              |
+| Workspace TenantStore: planned (857263d4)         |     16 | 857263d4              |
 | Event store: staged (34ac900d)                    |     11 | 34ac900d              |
 | R2 bodies with core index rows: staged (fe15f4fb) |      4 | fe15f4fb              |
 | Analytics candidates: stay in core (2eb94f7b)     |      7 | 2eb94f7b              |
@@ -381,7 +401,7 @@ Append-only ledgers already listed in `LOGS_DB_TABLE_NAMES`. New rows land in co
 
 ## Owner stores: routing landed, shared copy kept
 
-The TenantStore or memory owner store already holds this schema and owner routing is on main. The shared table stays as the restore source until parity, a restore drill and owner approval retire it (Wave 4A, 3754b9dd; shared-store retirement 0bfbc1e0).
+The TenantStore or memory owner store already holds this schema and owner routing is on main. The shared table stays as the restore source until parity, a restore drill and owner approval retire it (Wave 4A, 3754b9dd). No parity report, restore drill or Database-owner approval for retiring these tables is recorded on 3754b9dd. Work 0bfbc1e0 is separate: it disconnected the old shared D1 database and keeps it frozen, and retires no Postgres table.
 
 | table                                | owner area   | scope                  | access                                                                                                                                                                                          | atomic partners                                                                       | retention                     | reason                                                                                                                     |
 | ------------------------------------ | ------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -416,12 +436,14 @@ Organization and tedi memory families that Wave 4A3 (3754b9dd) owns and that are
 | `tedi_muscle_memory`     | Tedi runtime | organization+tedi | W: cognitive/muscle-memory.ts<br>R: growth-snapshots.ts, flywheel/pulse.ts                                                                                           | —               | lifetime of organization (FK) | Tedi/organization memory family that Wave 4A3 (3754b9dd) owns; not yet in the owner store.                                                                                                             |
 | `tedi_rationale_records` | Tedi runtime | organization+tedi | W: rationale-records.ts, portable-tedi/import.ts<br>R: growth-snapshots.ts, portable-tedi/snapshot.ts, decision-graph-backfill.ts +10                                | skill_entries   | lifetime of organization (FK) | Tedi/organization memory family that Wave 4A3 (3754b9dd) owns; not yet in the owner store. Atomic write partners in core: skill_entries — move needs an outbox or must keep these writes in one store. |
 
-## Workspace TenantStore: staged (857263d4)
+## Workspace TenantStore: planned (857263d4)
 
 Keyed by organization and workspace and read inside one workspace. Families written in one batch move together.
 
 Status notes (857263d4):
 
+- Nothing here moves today. The skill-draft copy was the only pilot built, and
+  `67a64eac97` removed it.
 - Readers found outside one workspace, so these are not yet clean
   TenantStore candidates: `provider_event_subscriptions` (platform due scan
   `dueProviderEventSubscriptions`, connection-wide disable, nullable
@@ -455,9 +477,10 @@ Status notes (857263d4):
 
 Append-only history with no retention path yet. Give each a core keep window and a verified-copy move with merged readers.
 
-Staging status (34ac900d): nine tables have a per-organization copy, parity
-and restore pilot with proposed keep floors; see "Event ledger pilot" in
-`d1-log-storage.md`. The reader audit found three rows misclassified here:
+Staging status (34ac900d): nine tables have code for a per-organization copy,
+parity check and restore, with proposed keep floors; see "Event ledger pilot"
+in `d1-log-storage.md`. No pilot or parity run is recorded (see
+[receipts](#placement-status-and-receipts)). The reader audit found three rows misclassified here:
 
 - `audit_metadata_refs` is a dictionary without a timestamp. Core audit rows
   keep referencing it, and each logs store already holds its own copy for the
@@ -542,7 +565,8 @@ dashboards only. Work 2eb94f7b checked each one against its writers, readers
 and foreign keys on main, and that classification does not hold. It
 recommends that none of them moves to a separate store, so there is no route
 switch, parity report or restore drill to run, and nothing is retired. The
-Database owner's acceptance is recorded on that Work.
+Database owner's acceptance of this recommendation is missing: it is not
+recorded on [that Work](https://tedix.os.tedix.dev/work/items/2eb94f7b-554f-40f5-855c-4a04b81dd834).
 
 - `routing_outcome_snapshots` is on the request path. Every routing choice
   (`tool-choice-decide.ts` through `readRoutingOutcomes` in
