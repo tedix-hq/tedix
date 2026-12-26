@@ -17,6 +17,7 @@ import {
 import {
 	RunCostsSection,
 	RunErrorAlert,
+	RunResultSection,
 	RunSummary,
 	RunTechnicalSection,
 	runCostReading,
@@ -351,6 +352,8 @@ function RunDetail({ runId }: { runId: string }) {
 			)}
 
 			{run.error && <RunErrorAlert error={run.error} />}
+
+			{run.status === "completed" && <RunResultSection result={run.result} />}
 
 			<RunStepGates
 				steps={inspect.data.steps}

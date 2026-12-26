@@ -421,7 +421,10 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 				workflowRetiredAt: null,
 				status: run.status,
 				params: { period: "last_7_days" },
-				result: run.status === "completed" ? { published: true } : null,
+				result:
+					run.status === "completed"
+						? { summary: run.resultSummary, published: true }
+						: null,
 				error: run.error,
 				capabilityManifest: null,
 				startedAt: run.startedAt,

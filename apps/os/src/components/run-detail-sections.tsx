@@ -1,4 +1,5 @@
 import type { SkillRun } from "@tedix/api-contract/schemas/skill-run-schemas";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	RUN_ERROR_HEADLINE_LENGTH,
 	summarizeRunError,
@@ -18,7 +19,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
-import { PageSection } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
@@ -85,6 +86,45 @@ export function RunErrorAlert({ error }: { error: string }) {
 				</Collapsible>
 			)}
 		</Alert>
+	);
+}
+
+/** The result's own words, from the same fields the run lists read. */
+function resultSummary(result: unknown): string | null {
+	if (typeof result === "string") return result.trim() || null;
+	if (!isRecord(result)) return null;
+	const background = isRecord(result.backgroundOutcome)
+		? result.backgroundOutcome.summary
+		: null;
+	for (const text of [result.summary, result.message, background])
+		if (typeof text === "string" && text.trim()) return text.trim();
+	return null;
+}
+
+/** What a finished run produced, first on its page. */
+export function RunResultSection({ result }: { result: unknown }) {
+	const summary = resultSummary(result);
+	return (
+		<PageSection>
+			<SectionTitle>Result</SectionTitle>
+			<Text
+				as="p"
+				tone={summary ? undefined : "secondary"}
+				className="m-0 max-w-prose whitespace-pre-line wrap-anywhere"
+			>
+				{summary ?? "The run finished without writing a summary."}
+			</Text>
+			{isRecord(result) || Array.isArray(result) ? (
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="w-fit">
+						Everything it returned
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<CodeBlock code={JSON.stringify(result, null, 2)} lang="json" />
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			) : null}
+		</PageSection>
 	);
 }
 
