@@ -1,5 +1,6 @@
 import { safeMarkdownHref } from "@tedix/chat-transport/markdown";
 import { createContext } from "react";
+import type { CanvasWorkpieceMode } from "@/lib/canvas-search";
 
 /**
  * Link policy shared with the embedded Tedi widget
@@ -23,8 +24,9 @@ export function resolveChatMarkdownHref(
  * Workspace; without one the link goes to the standalone output page.
  * A Workspace also offers `openEditor`, which opens an app by its id, for
  * example a new editable copy of an uploaded file or an app the agent made.
+ * Its `edit` mode shows the changes that wait for a decision.
  */
 export const ChatOutputLinkContext = createContext<{
 	openOutput?: (outputId: string) => void;
-	openEditor?: (gadgetId: string) => void;
+	openEditor?: (gadgetId: string, mode?: CanvasWorkpieceMode) => void;
 }>({});

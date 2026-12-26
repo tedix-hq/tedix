@@ -89,13 +89,7 @@ function stagedReview(turns: readonly ChatTurn[]): StagedReview | null {
 	const last = turns.findLast((turn) =>
 		turn.approvals.some((approval) => approval.staged),
 	);
-	return last
-		? {
-				turnId: last.turnId,
-				approvals,
-				appDrafts: turns.flatMap((turn) => turn.appDrafts ?? []),
-			}
-		: null;
+	return last ? { turnId: last.turnId, approvals } : null;
 }
 
 type TurnListProps = Pick<
@@ -195,7 +189,6 @@ export function renderThreadTurns(
 					models.find((model) => model.id === turn.model)?.label ?? turn.model
 				}
 				review={review?.turnId === turn.turnId ? review : null}
-				appDraftsInReview={review !== null && review.appDrafts.length > 0}
 				onContinue={
 					last && stopped && onContinue && !turn.resumedWork
 						? () => onContinue(turn)

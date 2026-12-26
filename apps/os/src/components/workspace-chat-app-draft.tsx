@@ -83,8 +83,7 @@ export function WorkspaceChatAppDraft({
 					gadgetId: draft.appId,
 					proposalId: draft.proposalId,
 					expectedSequence: draft.sequence,
-					rationale:
-						"Accepted and published from the workspace chat draft card.",
+					rationale: draft.summary ?? "Published from the chat.",
 				});
 			return osApi.osWorkspaces.collaboration.reject({
 				proposalId: draft.proposalId,
@@ -117,10 +116,10 @@ export function WorkspaceChatAppDraft({
 						? `Published · version ${proposal.resultRevision}`
 						: discarded
 							? "Discarded"
-							: "Draft"}
+							: "Waiting for you"}
 				</Badge>
 			}
-			meta={`${draft.files.length} ${draft.files.length === 1 ? "file" : "files"} changed: ${draft.files.join(", ")}`}
+			meta={draft.summary}
 			actions={
 				<>
 					{pending && (
@@ -132,17 +131,11 @@ export function WorkspaceChatAppDraft({
 							Accept and publish
 						</Button>
 					)}
-					<Button
-						size="sm"
-						variant="secondary"
-						onClick={() => setReview(!review)}
-					>
-						{review ? "Close review" : "Review"}
-					</Button>
 					<OpenCreatedApp
 						workspaceId={workspaceId}
 						appId={draft.appId}
 						name={draft.name}
+						waitingChange={pending}
 					/>
 					{pending && (
 						<Button
@@ -157,6 +150,9 @@ export function WorkspaceChatAppDraft({
 							Discard
 						</Button>
 					)}
+					<Button size="sm" variant="ghost" onClick={() => setReview(!review)}>
+						{review ? "Hide code changes" : "See code changes"}
+					</Button>
 					<ConfirmDialog
 						open={confirmDiscard}
 						onOpenChange={setConfirmDiscard}

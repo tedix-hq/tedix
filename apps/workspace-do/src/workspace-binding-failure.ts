@@ -75,13 +75,19 @@ export async function handleBindingFailure(
 		throw error;
 	}
 	if (binding === "apps" && method === "publishDraft") {
-		const draft = await host.knownAppDraft(
-			scope,
-			turn,
-			args[0] as { appId?: unknown; proposalId?: unknown } | undefined,
-		);
+		const request = args[0] as
+			| { appId?: unknown; proposalId?: unknown; rationale?: unknown }
+			| undefined;
+		const draft = await host.knownAppDraft(scope, turn, request);
 		if (draft) {
-			showStagedAppDraftCard(host, turn, draft);
+			const summary =
+				typeof request?.rationale === "string"
+					? request.rationale.trim().slice(0, 2_000)
+					: "";
+			showStagedAppDraftCard(host, turn, {
+				...draft,
+				...(summary ? { summary } : {}),
+			});
 			// Waiting for a person on the card is an answer, not a failure.
 			if (message.includes(APP_DRAFT_WAITS_FOR_CARD))
 				return draftWaits(host, turn, stepId, started, message);

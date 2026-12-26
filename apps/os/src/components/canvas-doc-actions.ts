@@ -116,11 +116,11 @@ export function createCanvasDocActions({
 		});
 	};
 
-	const selectGadget = async (gadgetId: string) => {
+	const selectGadget = async (gadgetId: string, mode?: CanvasWorkpieceMode) => {
 		closeStagedPreview?.();
 		if (workspaceId === null) return;
 		const request = ++selectionRequestRef.current;
-		openCanvasDoc({ type: "gadget", id: gadgetId });
+		openCanvasDoc({ type: "gadget", id: gadgetId }, mode);
 		const stillWanted = () =>
 			mountedRef.current && selectionRequestRef.current === request;
 		try {

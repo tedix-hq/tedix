@@ -1,4 +1,3 @@
-import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { ListChecks } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -14,7 +13,6 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { objectValue } from "@/components/workspace-chat-approval-preview";
-import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
 type Decision = "approve" | "deny";
@@ -112,22 +110,18 @@ function StagedDetail({ approval }: { approval: ChatApproval }) {
 }
 
 /**
- * The conversation's one review card: every change the agent staged in it,
- * plus its app drafts. Nothing listed here is applied until the person
+ * The conversation's one review card: every file change the agent staged in it.
+ * Nothing listed here is applied until the person
  * accepts it; accepting applies it on the version it was staged on.
  */
 export function StagedChangesCard({
-	workspaceId,
 	approvals,
-	appDrafts,
 	viewerId,
 	onDecide,
 	onDecideAll,
 	onPreview,
 }: {
-	workspaceId: string;
 	approvals: readonly ChatApproval[];
-	appDrafts: readonly StagedAppDraft[];
 	viewerId?: string | null;
 	onDecide: (approvalId: string, decision: Decision) => void;
 	onDecideAll: (approvalIds: string[], decision: Decision) => void;
@@ -274,13 +268,6 @@ export function StagedChangesCard({
 					);
 				})}
 			</ul>
-			{appDrafts.map((draft) => (
-				<WorkspaceChatAppDraft
-					key={draft.proposalId}
-					workspaceId={workspaceId}
-					draft={draft}
-				/>
-			))}
 		</ChatCard>
 	);
 }

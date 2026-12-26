@@ -114,7 +114,7 @@ it("retries the failed proposal and base revision reads independently", async ()
 	expect(button("Accept and publish")).toBeUndefined();
 	expect(button("Discard")).toBeUndefined();
 
-	await act(async () => button("Review")!.click());
+	await act(async () => button("See code changes")!.click());
 	await vi.waitUntil(() => button("Retry", retryProposal));
 	api.get.mockResolvedValue({ proposal });
 	await act(async () => retryProposal.click());

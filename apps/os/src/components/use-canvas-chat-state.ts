@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { CanvasSearch } from "@/lib/canvas-search";
+import type { CanvasSearch, CanvasWorkpieceMode } from "@/lib/canvas-search";
 import { hostWorkspaceChatDrafts } from "@/lib/workspace-chat-draft-handoff";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
@@ -80,7 +80,8 @@ export function useCanvasPageChat({
 	// The chat opens an app it created the same way the stage opens an editor.
 	const chatOutputLinks = {
 		openOutput: (outputId: string) => void openChatOutput(outputId, true),
-		openEditor: (gadgetId: string) => void selectGadget(gadgetId),
+		openEditor: (gadgetId: string, mode?: CanvasWorkpieceMode) =>
+			void selectGadget(gadgetId, mode),
 	};
 	const stageOutputLinks = chatOutputLinks;
 	/** A run in the Agents view: its conversation opens in the chat. */

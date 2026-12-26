@@ -80,3 +80,45 @@ it("keeps the chat's tedi after a background task, live and after reload", () =>
 	);
 	expect(reloaded.conversations[0]?.tediId).toBe("tedi-cto");
 });
+
+it("keeps an app change's card under the last reply that worked on it", () => {
+	const turn = (seq: number, turnId: string): WorkspaceChatLedgerEvent => ({
+		seq,
+		at: at(seq),
+		conversationId: "c1",
+		type: "turn.started",
+		turnId,
+		text: "Change the dashboard",
+		authorId: "person:aaron",
+		authorKind: "person",
+	});
+	const draft = (
+		seq: number,
+		turnId: string,
+		sequence: number,
+	): WorkspaceChatLedgerEvent => ({
+		seq,
+		at: at(seq),
+		conversationId: "c1",
+		type: "app_draft.staged",
+		turnId,
+		draft: {
+			appId: "app",
+			name: "Sales",
+			proposalId: "change",
+			sequence,
+			baseRevisionId: "base",
+			files: ["client.js"],
+		},
+	});
+	const state = applyWorkspaceChatEvents(initialWorkspaceChatState("c1"), [
+		turn(1, "t1"),
+		draft(2, "t1", 0),
+		turn(3, "t2"),
+		draft(4, "t2", 1),
+		draft(5, "t1", 0),
+	]);
+	expect(
+		state.turns.map((item) => item.appDrafts?.map((shown) => shown.sequence)),
+	).toEqual([[], [1]]);
+});

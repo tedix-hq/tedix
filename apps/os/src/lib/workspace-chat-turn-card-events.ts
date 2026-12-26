@@ -1,3 +1,4 @@
+import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
 import type { ChatConnectionRequest, ChatTurn } from "./workspace-chat-state";
 import { turnPlacement } from "./workspace-chat-turn-placement";
@@ -204,21 +205,27 @@ export function reduceTurnCardEvent(
 				],
 			}));
 		case "app_draft.staged": {
-			const owner = turns.find((turn) =>
+			const { draft } = event;
+			const other = (shown: StagedAppDraft) =>
+				shown.proposalId !== draft.proposalId;
+			const newer = turns.some((turn) =>
 				turn.appDrafts?.some(
-					(draft) => draft.proposalId === event.draft.proposalId,
+					(shown) => !other(shown) && shown.sequence > draft.sequence,
 				),
 			);
-			return place(owner?.turnId ?? event.turnId)((turn) => ({
+			if (newer) return turns;
+			// The card moves to the latest reply that changed the draft, where the
+			// person is reading.
+			return turnPlacement(
+				turns.map((turn) =>
+					turn.turnId === event.turnId || !turn.appDrafts
+						? turn
+						: { ...turn, appDrafts: turn.appDrafts.filter(other) },
+				),
+				event,
+			)(event.turnId)((turn) => ({
 				...turn,
-				appDrafts: owner
-					? turn.appDrafts?.map((draft) =>
-							draft.proposalId === event.draft.proposalId &&
-							draft.sequence <= event.draft.sequence
-								? event.draft
-								: draft,
-						)
-					: [...(turn.appDrafts ?? []), event.draft],
+				appDrafts: [...(turn.appDrafts ?? []).filter(other), draft],
 			}));
 		}
 		case "connection.requested":

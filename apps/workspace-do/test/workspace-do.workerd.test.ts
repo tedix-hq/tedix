@@ -944,10 +944,14 @@ test.each([
 			expect(JSON.stringify(events)).toContain("Read only");
 		// A draft left waiting on its card is not a failed step.
 		else expect(failed).toHaveLength(0);
-		if (!scenario.publish && scenario.mode !== "read_only")
+		if (!scenario.publish && scenario.mode !== "read_only") {
 			expect(JSON.stringify(events)).toContain(
 				"Waiting for review on its card",
 			);
+			expect(ofType(events, "app_draft.staged").at(-1)?.draft.summary).toBe(
+				"Updated the screen",
+			);
+		}
 	},
 );
 

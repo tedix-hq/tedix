@@ -49,4 +49,6 @@ export interface StagedAppDraft {
 	sequence: number;
 	baseRevisionId: string;
 	files: string[];
+	/** What the change does, in the agent's words, once it asked to publish. */
+	summary?: string;
 }

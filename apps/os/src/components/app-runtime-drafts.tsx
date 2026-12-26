@@ -118,7 +118,12 @@ export function AppRuntimeDrafts({
 			missingBase: base.data?.code === null || isNotFoundError(base.error),
 		};
 	});
-	const [previewing, setPreviewing] = useState<string | null>(null);
+	const [chosenPreview, setPreviewing] = useState<string | null>();
+	// A person decides by looking, so one waiting change starts on screen.
+	const previewing =
+		chosenPreview === undefined && drafts.length === 1
+			? drafts[0]!.proposal.id
+			: chosenPreview;
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Drafts" data-app-drafts>
 			<Text as="p" role="label" tone="secondary" className="m-0">

@@ -68,13 +68,12 @@ export type ApproveAll = (
 export type RetryTurn = (turn: ChatTurn) => void;
 
 /**
- * The conversation's one review card: every staged change and app draft,
- * shown under the latest turn that staged a change.
+ * The conversation's one review card for staged file changes, shown under the
+ * latest turn that staged one. An app draft keeps its card under its own turn.
  */
 export type StagedReview = {
 	turnId: string;
 	approvals: ChatApproval[];
-	appDrafts: NonNullable<ChatTurn["appDrafts"]>;
 };
 
 function createdGadgets(turn: ChatTurn) {
@@ -124,7 +123,6 @@ export function TurnView({
 	onApproveAll,
 	onPreview,
 	review,
-	appDraftsInReview,
 	onContinue,
 	onRetry,
 	onEdit,
@@ -159,8 +157,6 @@ export function TurnView({
 	onPreview?: (approvalId: string) => void;
 	/** The conversation's review card, when it belongs under this turn. */
 	review: StagedReview | null;
-	/** App drafts are listed on the review card, not under their turns. */
-	appDraftsInReview: boolean;
 	onContinue: (() => void) | null;
 	/** Sends this turn's message again; only on the newest turn, `null` while busy. */
 	onRetry: RetryTurn | null;
@@ -314,9 +310,7 @@ export function TurnView({
 				))}
 				{review ? (
 					<StagedChangesCard
-						workspaceId={workspaceId}
 						approvals={review.approvals}
-						appDrafts={review.appDrafts}
 						viewerId={viewerId}
 						onPreview={onPreview}
 						onDecide={(approvalId, decision) => onDecide(approvalId, decision)}
@@ -529,7 +523,7 @@ export function TurnView({
 						request={request}
 					/>
 				))}
-				{(appDraftsInReview ? [] : (turn.appDrafts ?? [])).map((draft) => (
+				{turn.appDrafts?.map((draft) => (
 					<WorkspaceChatAppDraft
 						key={draft.proposalId}
 						workspaceId={workspaceId}
