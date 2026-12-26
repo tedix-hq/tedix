@@ -96,6 +96,7 @@ export async function withCoreStore<T>(
 	configureAuditDelivery(store.db, env);
 	const background: Promise<unknown>[] = [];
 	const startedAt = Date.now();
+	const isolate = currentIsolate(startedAt);
 	// Writes announce their Work Items once they have settled: after `fn`, and
 	// again after background work that wrote later.
 	const notes = collectWorkItemChanges(() =>
@@ -120,6 +121,7 @@ export async function withCoreStore<T>(
 			console.info({
 				event: "core_store_scope",
 				label: label ?? null,
+				...isolate,
 				queries,
 				wallMs,
 				// Tells a slow statement apart from a wait for a connection.
@@ -133,6 +135,13 @@ export async function withCoreStore<T>(
 					firstQuerySettledMs: store.stats?.firstQuerySettledMs,
 					connectHedges: store.stats?.connectHedges,
 				}),
+			});
+		else if (isolate.isolateAgeMs < NEW_ISOLATE_MS)
+			console.info({
+				event: "new_isolate_scope",
+				label: label ?? null,
+				...isolate,
+				wallMs,
 			});
 		if (schedule) {
 			// Each open client holds ~190 KB, so a fixed linger multiplied by
@@ -199,6 +208,23 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A scope at or past either threshold logs its query count and wall time. */
 const HEAVY_SCOPE_QUERIES = 8;
 const HEAVY_SCOPE_WALL_MS = 1_500;
+/** How long scopes name their isolate even when they are not heavy. */
+const NEW_ISOLATE_MS = 10_000;
+
+let isolateStart: { isolate: string; at: number } | undefined;
+
+/**
+ * Requests in one isolate share a thread, so a request can wait for modules
+ * another one loads, and be billed for that CPU. No other log field says which
+ * requests those were. Random values are refused at startup, hence the lazy ID.
+ */
+function currentIsolate(now: number) {
+	isolateStart ??= { isolate: crypto.randomUUID().slice(0, 8), at: now };
+	return {
+		isolate: isolateStart.isolate,
+		isolateAgeMs: now - isolateStart.at,
+	};
+}
 
 /** Longest a scope's client waits for its tracked background work. */
 export const BACKGROUND_CLOSE_LIMIT_MS = 30_000;
