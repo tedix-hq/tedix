@@ -218,6 +218,40 @@ describe("workspace skill draft grants", () => {
 		]);
 	});
 
+	it("keeps authors' access while requiring a current Tedix OS sign-in to review other members' drafts", async () => {
+		const { client, agent, owner, grant } = await fixture();
+		await grant();
+		await owner.set({ ...grantInput(), memberId: "m-owner" });
+		const { proposal: otherDraft } = await agent.propose(INPUT);
+		const { proposal: ownDraft } = await owner.propose({
+			...INPUT,
+			requestId: "66666666-6666-4666-8666-666666666666",
+		});
+
+		for (const context of [
+			{ ownerHostSessionId: "host-session" },
+			{ identityIsRemembered: true },
+		]) {
+			const caller = client("owner", "owner", context);
+			expect(await caller.get(TARGET)).toMatchObject({
+				effective: true,
+				grant: { memberId: "m-owner" },
+			});
+			expect(
+				await caller.read({ ...TARGET, proposalId: ownDraft.id }),
+			).toMatchObject({ canWithdraw: true });
+			await expect(
+				caller.get({ ...TARGET, memberId: "m-agent" }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			await expect(
+				caller.read({ ...TARGET, proposalId: otherDraft.id }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			expect((await caller.list(TARGET)).proposals.map(({ id }) => id)).toEqual(
+				[ownDraft.id],
+			);
+		}
+	});
+
 	it("denies expired or malformed grants", async () => {
 		const { agent, grant, engine } = await fixture();
 		await grant();

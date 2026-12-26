@@ -4,6 +4,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { isPersonWithCurrentRole } from "../orpc-authorization";
 import { requireWorkspace } from "./workspace-guards";
 
 export async function requireMember(context: BaseContext) {
@@ -72,9 +73,7 @@ export function canReviewDrafts(
 	actor: Awaited<ReturnType<typeof requireMember>>,
 ) {
 	return (
-		context.authType === "user" &&
-		!context.tediId &&
-		!context.externalAgentPrincipalId &&
+		isPersonWithCurrentRole(context) &&
 		actor.kind === "human" &&
 		["owner", "admin"].includes(actor.role)
 	);
@@ -87,6 +86,6 @@ export function assertHumanDraftAdministrator(
 	if (!canReviewDrafts(context, actor))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"An active human owner or administrator is required to manage workspace skill draft access",
+			"Sign in to Tedix OS as an active owner or administrator to manage workspace skill draft access",
 		);
 }
