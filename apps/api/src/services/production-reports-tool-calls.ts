@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics-fields";
+import { readStoredToolReferences } from "@tedix/db/queries/stored-tool-references-report";
 import { codemodeDataset } from "../lib/analytics-engine-codemode";
 import { escapeSql, queryAE } from "../lib/analytics-engine-query";
 import { withMcpServiceDeadline } from "../lib/mcp-service-deadline";
@@ -187,4 +188,16 @@ export async function runGatewayToolCalls({
 		nextCursor: null,
 		store: null,
 	};
+}
+
+/** Which Tedix tools saved skills, policies, apps and profiles still name. */
+export async function runStoredToolReferences(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const page = await readStoredToolReferences(input.context.db, {
+		names: [...CONTRACT_TOOL_NAMES],
+		cursor: input.cursor,
+		deadline: input.deadline,
+	});
+	return { ...page, store: "postgres" };
 }

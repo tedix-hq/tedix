@@ -318,4 +318,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 12_000,
 		pages: false,
 	},
+	stored_tool_references: {
+		title: "Tedix tools named in saved definitions",
+		description:
+			"Per table of saved definitions (skills and their workflows and schedules, event subscriptions, app and gateway settings, tool policies, tedi settings, role templates, profiles, approval and payment rules, app consents, workspace apps and blueprints): how many rows were read, and each Tedix tool they name with its row count, matched by tool name or tool row id. Shows whether a tool without recent calls would still be missed. Returns only the names of Tedix's own tools and counts. A table that could not be read is marked. Pages by table.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: true,
+		postgresOnly: true,
+	},
 });
