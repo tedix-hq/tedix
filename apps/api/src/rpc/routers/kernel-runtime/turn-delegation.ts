@@ -62,7 +62,10 @@ import {
 	placeChatOutputInDefaultWorkspace,
 } from "../../../services/os-default-workspace";
 import { writeKernelTraceBundle } from "../kernel/kernel-trace-bundle-writer";
-import { claimKernelExecutionPolicy } from "../../../kernel/runtime-submission-bridge";
+import {
+	claimKernelExecutionPolicy,
+	endUnstartedKernelClaim,
+} from "../../../kernel/runtime-submission-bridge";
 import type { KernelExecutionPolicy } from "@tedix/api-contract/schemas/kernel-runtime";
 
 /**
@@ -402,117 +405,125 @@ export async function startKernelTurn(
 		delegatedTediId: null,
 		executionPolicy,
 	});
-	const runtimeMetadata = {
-		source,
-		subject: "home",
-		delegation: "none",
-		childRunId: null,
-		homePlanId: undefined,
-		...metadata,
-		executionPolicy,
-	};
-	const runRowMetadata = {
-		source,
-		contentLength: input.content.length,
-		attachmentCount: 0,
-		idempotencyKey: runId,
-		approvalRequestId: null,
-		childConversationId: null,
-		childRunId: null,
-		delegatedTediId: null,
-		delegationWorkOrder: null,
-		homePlan: null,
-		homeDispatchPolicy: null,
-		executionPolicy,
-	};
-	const priorCause = await existingRunStartedCause(context, {
-		organizationId: input.organizationId,
-		conversationId: input.conversationId,
-		runId,
-		messageId: userMessageId,
-	});
-	const inputEvent = await insertKernelRuntimeEvent(context, {
-		organizationId: input.organizationId,
-		kind: "message.received",
-		conversationId: input.conversationId,
-		runId,
-		messageId: userMessageId,
-		payload: {
-			role: "user",
-			content: input.content,
-			channel: "home",
-			metadata,
-		},
-		runtimeMetadata,
-		createdAt,
-	});
-	await insertKernelRuntimeEvent(context, {
-		organizationId: input.organizationId,
-		kind: "run.started",
-		conversationId: input.conversationId,
-		runId,
-		messageId: userMessageId,
-		causeEventId: priorCause === undefined ? inputEvent.id : priorCause,
-		payload: {
-			status: "needs_delegation",
-			inputMessageId: userMessageId,
-		},
-		runtimeMetadata,
-		createdAt,
-	});
-	await insertKernelRuntimeRun(context, {
-		id: runId,
-		organizationId: input.organizationId,
-		conversationId: input.conversationId,
-		status: "running",
-		inputMessageId: userMessageId,
-		outputMessageId: assistantMessageId,
-		childConversationId: null,
-		progress: homeRunProgress({
-			eventCount: 0,
+	try {
+		const runtimeMetadata = {
+			source,
+			subject: "home",
+			delegation: "none",
+			childRunId: null,
+			homePlanId: undefined,
+			...metadata,
+			executionPolicy,
+		};
+		const runRowMetadata = {
+			source,
+			contentLength: input.content.length,
+			attachmentCount: 0,
+			idempotencyKey: runId,
+			approvalRequestId: null,
+			childConversationId: null,
+			childRunId: null,
+			delegatedTediId: null,
+			delegationWorkOrder: null,
+			homePlan: null,
+			homeDispatchPolicy: null,
+			executionPolicy,
+		};
+		const priorCause = await existingRunStartedCause(context, {
+			organizationId: input.organizationId,
+			conversationId: input.conversationId,
+			runId,
+			messageId: userMessageId,
+		});
+		const inputEvent = await insertKernelRuntimeEvent(context, {
+			organizationId: input.organizationId,
+			kind: "message.received",
+			conversationId: input.conversationId,
+			runId,
+			messageId: userMessageId,
+			payload: {
+				role: "user",
+				content: input.content,
+				channel: "home",
+				metadata,
+			},
+			runtimeMetadata,
+			createdAt,
+		});
+		await insertKernelRuntimeEvent(context, {
+			organizationId: input.organizationId,
+			kind: "run.started",
+			conversationId: input.conversationId,
+			runId,
+			messageId: userMessageId,
+			causeEventId: priorCause === undefined ? inputEvent.id : priorCause,
+			payload: {
+				status: "needs_delegation",
+				inputMessageId: userMessageId,
+			},
+			runtimeMetadata,
+			createdAt,
+		});
+		await insertKernelRuntimeRun(context, {
+			id: runId,
+			organizationId: input.organizationId,
+			conversationId: input.conversationId,
 			status: "running",
-		}),
-		metadata: {
-			...runRowMetadata,
-			kernelRoute: null,
-			kernelEvidence: null,
-		},
-		runtimeMetadata,
-		startedAt: createdAt,
-		completedAt: null,
-		createdAt,
-		updatedAt: createdAt,
-	});
-	const governancePolicy = await readOrgGovernancePolicy(
-		context,
-		input.organizationId,
-	);
-	const sessionWriteAllowlist = await readSessionWriteAllowlist(context, {
-		organizationId: input.organizationId,
-		conversationId: input.conversationId,
-	});
-	return {
-		executionPolicy,
-		organizationId: input.organizationId,
-		conversationId: input.conversationId,
-		runId,
-		userMessageId,
-		assistantMessageId,
-		content: input.content,
-		descopeUserId: input.descopeUserId,
-		...(input.descopeUserId && input.startedByPerson
-			? { startedByPerson: true as const }
-			: {}),
-		canReadWorkItems: callerCanReadWorkItems(context),
-		createdAt,
-		assistantAt,
-		completedAt,
-		approvalRequestId: null,
-		delegationWorkOrder: null,
-		homePlan: null,
-		runRowMetadata,
-		runtimeMetadata,
-		governancePolicy,
-		sessionWriteAllowlist,
-	};
+			inputMessageId: userMessageId,
+			outputMessageId: assistantMessageId,
+			childConversationId: null,
+			progress: homeRunProgress({
+				eventCount: 0,
+				status: "running",
+			}),
+			metadata: {
+				...runRowMetadata,
+				kernelRoute: null,
+				kernelEvidence: null,
+			},
+			runtimeMetadata,
+			startedAt: createdAt,
+			completedAt: null,
+			createdAt,
+			updatedAt: createdAt,
+		});
+		const governancePolicy = await readOrgGovernancePolicy(
+			context,
+			input.organizationId,
+		);
+		const sessionWriteAllowlist = await readSessionWriteAllowlist(context, {
+			organizationId: input.organizationId,
+			conversationId: input.conversationId,
+		});
+		return {
+			executionPolicy,
+			organizationId: input.organizationId,
+			conversationId: input.conversationId,
+			runId,
+			userMessageId,
+			assistantMessageId,
+			content: input.content,
+			descopeUserId: input.descopeUserId,
+			...(input.descopeUserId && input.startedByPerson
+				? { startedByPerson: true as const }
+				: {}),
+			canReadWorkItems: callerCanReadWorkItems(context),
+			createdAt,
+			assistantAt,
+			completedAt,
+			approvalRequestId: null,
+			delegationWorkOrder: null,
+			homePlan: null,
+			runRowMetadata,
+			runtimeMetadata,
+			governancePolicy,
+			sessionWriteAllowlist,
+		};
+	} catch (error) {
+		await endUnstartedKernelClaim(context.db, {
+			runId,
+			organizationId: input.organizationId,
+		});
+		throw error;
+	}
 }

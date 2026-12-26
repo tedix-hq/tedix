@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 
 const claim = vi.fn();
+const endClaim = vi.fn();
 const insertEvent = vi.fn();
 const insertRun = vi.fn();
 const existingCause = vi.fn();
 
 vi.mock("../../../kernel/runtime-submission-bridge", () => ({
 	claimKernelExecutionPolicy: (...args: unknown[]) => claim(...args),
+	endUnstartedKernelClaim: (...args: unknown[]) => endClaim(...args),
 }));
 vi.mock("../kernel/kernel-event-rows", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../kernel/kernel-event-rows")>()),
@@ -85,6 +87,7 @@ describe("Home workflow confirmation dispatcher", () => {
 describe("startKernelTurn execution policy claim", () => {
 	beforeEach(() => {
 		claim.mockReset();
+		endClaim.mockReset();
 		insertEvent.mockReset();
 		insertRun.mockReset();
 		existingCause.mockReset();
@@ -156,6 +159,25 @@ describe("startKernelTurn execution policy claim", () => {
 		).rejects.toThrow(/immutable policy conflict/);
 		expect(insertEvent).not.toHaveBeenCalled();
 		expect(insertRun).not.toHaveBeenCalled();
+		expect(endClaim).not.toHaveBeenCalled();
+	});
+
+	it("closes its own claim when the run cannot be written", async () => {
+		insertRun.mockRejectedValue(new Error("write refused"));
+
+		await expect(
+			startKernelTurn(context(), {
+				organizationId: "org-1",
+				conversationId: "home:main",
+				content: "voice transcript",
+				runId: "run-1",
+			}),
+		).rejects.toThrow("write refused");
+
+		expect(endClaim).toHaveBeenCalledWith(expect.anything(), {
+			runId: "run-1",
+			organizationId: "org-1",
+		});
 	});
 
 	it("does not let caller metadata widen or replace the authoritative policy", async () => {
