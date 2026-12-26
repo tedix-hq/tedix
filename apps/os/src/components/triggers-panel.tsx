@@ -66,10 +66,10 @@ function TriggersEmpty() {
 				<EmptyMedia variant="icon">
 					<Alarm size={20} />
 				</EmptyMedia>
-				<EmptyTitle>No ambient triggers yet</EmptyTitle>
+				<EmptyTitle>No schedules yet</EmptyTitle>
 				<EmptyDescription>
-					Triggers come from skill schedules — record or improve a skill with a
-					schedule in its manifest and it fires here on cadence.
+					To run a skill every morning, open it and add a schedule under
+					Settings.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>

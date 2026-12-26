@@ -240,6 +240,42 @@ describe("skills.improve keeps a scheduled skill running", () => {
 		expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
 	});
 
+	it("gives a skill its first schedule for an owner, and refuses a member and a tedi", async () => {
+		useSkill(
+			skillFixture({
+				content: "---\nname: nightly-ingest\n---\n# Nightly ingest",
+				files: RUN_FILES,
+			}),
+		);
+		mocks.getSkillSchedule.mockResolvedValue(undefined);
+		const add = (context: BaseContext) =>
+			skillsClient(context).updateSchedule({
+				id: "skill-1",
+				cron: "0 8 * * *",
+			});
+		await expect(
+			add((await humanContext("member")).context),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(add(ownerContext())).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expectNoWrite();
+
+		mocks.upsertSkillSchedule.mockImplementation(async (_db, row) => {
+			mocks.getSkillSchedule.mockResolvedValue({ ...STORED_SCHEDULE, ...row });
+		});
+		expect(await add((await humanContext("owner")).context)).toMatchObject({
+			changed: true,
+			cron: "0 8 * * *",
+			scheduleEnabled: true,
+		});
+		expectScheduleSaved({
+			skillId: "skill-1",
+			cron: "0 8 * * *",
+			enabled: true,
+		});
+	});
+
 	it.each(["draft", "active", "proven"] as const)(
 		"keeps a %s improvement copy off the schedule",
 		async (lifecycleState) => {

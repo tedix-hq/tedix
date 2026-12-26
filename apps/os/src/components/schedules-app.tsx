@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
+import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -131,7 +132,7 @@ export function SchedulesApp() {
 					</Text>
 				</div>
 				<div className="flex gap-2">
-					<Button variant="default" onClick={() => setCreating(true)}>
+					<Button variant="secondary" onClick={() => setCreating(true)}>
 						New trigger
 					</Button>
 					<Button
@@ -216,7 +217,7 @@ export function SchedulesApp() {
 					description={
 						filtered
 							? "Clear the filters to see every schedule."
-							: "Create a trigger to run something on a schedule."
+							: "To run a skill every morning, open it and add a schedule under Settings."
 					}
 					contents={
 						filtered ? (
@@ -230,8 +231,8 @@ export function SchedulesApp() {
 								Clear filters
 							</Button>
 						) : (
-							<Button variant="default" onClick={() => setCreating(true)}>
-								New trigger
+							<Button render={<Link href="/skills" variant="plain" />}>
+								Open Skills
 							</Button>
 						)
 					}

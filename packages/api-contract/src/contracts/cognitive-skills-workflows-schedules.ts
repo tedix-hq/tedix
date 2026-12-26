@@ -114,7 +114,7 @@ export function createSkillWorkflowScheduleControlProcedures() {
 				tags: ["cognitive"],
 				summary: "Update a skill's schedule",
 				description:
-					"Change one skill's schedule policy (capabilities.schedule.cron and/or enabled) in a single skill revision; params, workflow and body stay as they are. Use for 'run skill <id> at a different time' or a combined retime-and-toggle. Idempotent: an unchanged policy records no revision. A plain on/off flip can also use pause_skill_schedule/resume_skill_schedule.",
+					"Change one skill's schedule policy (capabilities.schedule.cron and/or enabled) in a single skill revision; params, workflow and body stay as they are. Use for 'run skill <id> at a different time' or a combined retime-and-toggle. Idempotent: an unchanged policy records no revision. A plain on/off flip can also use pause_skill_schedule/resume_skill_schedule. For a skill with no schedule, giving cron adds one; only a signed-in owner or admin can do that.",
 			})
 			.input(SkillScheduleUpdateInputSchema)
 			.output(SkillScheduleUpdateResultSchema),

@@ -28,7 +28,7 @@ export function SkillSettingsPage() {
 		);
 	return (
 		<Grid gap="none" className="gap-tedix-section">
-			<SkillSchedulePage />
+			<SkillSchedulePage skill={skill} />
 			<SkillOwnerSection skill={skill} />
 			<SkillUsedBySection usedBy={detail.data?.usedBy ?? []} />
 			<SkillConnectionsSection skill={skill} />

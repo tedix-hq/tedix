@@ -1,6 +1,8 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { parseDocument } from "yaml";
 
+const FRONTMATTER = /^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/;
+
 function replaceFrontmatter(
 	content: string,
 	match: RegExpExecArray,
@@ -19,7 +21,7 @@ function editFactorySchedule(
 	content: string,
 	edit: (doc: ReturnType<typeof parseDocument>) => void,
 ): string {
-	const match = /^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/.exec(content);
+	const match = FRONTMATTER.exec(content);
 	if (!match) throw new Error("Factory lane has no frontmatter");
 	const doc = parseDocument(match[2]!);
 	if (doc.errors.length || !doc.hasIn(["capabilities", "schedule", "cron"])) {
@@ -41,7 +43,7 @@ export function setFactoryScheduleEnabled(
 }
 
 export function removeFactorySchedule(content: string): string {
-	const match = /^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/.exec(content);
+	const match = FRONTMATTER.exec(content);
 	if (!match) return content;
 	const doc = parseDocument(match[2]!);
 	if (doc.errors.length) throw new Error("Skill frontmatter is invalid");
@@ -55,4 +57,15 @@ export function setFactoryScheduleCron(content: string, cron: string): string {
 	return editFactorySchedule(content, (doc) => {
 		doc.setIn(["capabilities", "schedule", "cron"], cron);
 	});
+}
+
+/** Give a skill without a schedule one that is on. Throws when the frontmatter cannot take it. */
+export function addSkillSchedule(content: string, cron: string): string {
+	const match = FRONTMATTER.exec(content);
+	if (!match) throw new Error("the skill has no frontmatter");
+	const doc = parseDocument(match[2]!);
+	if (doc.errors.length) throw new Error("the skill's frontmatter is invalid");
+	doc.setIn(["capabilities", "schedule", "cron"], cron);
+	doc.deleteIn(["capabilities", "schedule", "enabled"]);
+	return replaceFrontmatter(content, match, doc);
 }

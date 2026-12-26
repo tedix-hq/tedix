@@ -11,7 +11,8 @@
  * and their names fall under the platform's `skills_and_schedules` autonomy
  * default for the organization's own people and tedis. The schedule-owner
  * check inside improve still applies: a tedi may only change a schedule on a
- * skill it owns.
+ * skill it owns. Giving a first schedule to a skill that has none is for a
+ * signed-in owner or admin only.
  */
 import { createRouterClient } from "@orpc/server";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
@@ -19,6 +20,7 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { deleteSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import {
+	addSkillSchedule,
 	removeFactorySchedule,
 	setFactoryScheduleCron,
 	setFactoryScheduleEnabled,
@@ -107,14 +109,31 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 		const skill = await getSkillEntry(context.db, input.id, orgId);
 		if (!skill) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
 		const before = await getSkillSchedule(context.db, skill.id, orgId);
-		if (!before) {
-			throw createError(
-				ErrorCodes.NOT_FOUND,
-				"Skill has no schedule: declare capabilities.schedule in its manifest first",
-				{ code: "SKILL_SCHEDULE_NOT_FOUND", skillId: skill.id },
-			);
-		}
 		const cron = input.cron?.trim();
+		if (!before) {
+			if (cron === undefined || input.enabled === false)
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"This skill has no schedule yet. Give a cron to add one.",
+					{ code: "SKILL_SCHEDULE_NOT_FOUND", skillId: skill.id },
+				);
+			// A new recurring run is a person's decision, like removing one.
+			await requireOwnerAdminWorkItemAuthor(
+				context,
+				orgId,
+				"Adding a skill schedule",
+			);
+			if (
+				skill.lifecycleState === "draft" ||
+				skill.lifecycleState === "stale" ||
+				skill.lifecycleState === "archived"
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Turn the skill on before you add a schedule.",
+					{ code: "SKILL_NOT_ACTIVE", skillId: skill.id },
+				);
+		}
 		if (cron !== undefined) {
 			try {
 				nextSkillScheduleFireAt(cron, Date.now());
@@ -138,10 +157,12 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			scheduleEnabled: row.enabled,
 			nextFireAt: row.enabled ? row.nextFireAt : null,
 		});
-		const cronChanged = cron !== undefined && cron !== before.cron;
+		const cronChanged = cron !== undefined && cron !== before?.cron;
 		const enabledChanged =
-			input.enabled !== undefined && input.enabled !== before.enabled;
-		if (!cronChanged && !enabledChanged) {
+			before !== undefined &&
+			input.enabled !== undefined &&
+			input.enabled !== before.enabled;
+		if (before && !cronChanged && !enabledChanged) {
 			return result(false, before);
 		}
 		let content: string;
@@ -151,7 +172,9 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 				content = setFactoryScheduleEnabled(content, input.enabled === true);
 			}
 			if (cron !== undefined && cronChanged) {
-				content = setFactoryScheduleCron(content, cron);
+				content = before
+					? setFactoryScheduleCron(content, cron)
+					: addSkillSchedule(content, cron);
 			}
 		} catch (error) {
 			throw createError(
@@ -161,7 +184,7 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			);
 		}
 		const changes = [
-			cronChanged ? `cron ${before.cron} -> ${cron}` : null,
+			cronChanged ? `cron ${before?.cron ?? "none"} -> ${cron}` : null,
 			enabledChanged ? (input.enabled ? "enabled" : "disabled") : null,
 		].filter(Boolean);
 		const client = createRouterClient({ improve: skillsImprove }, { context });
@@ -170,8 +193,14 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			content,
 			revisionReasoning: `Update the schedule of ${skill.slug}; only capabilities.schedule changed (${changes.join(", ")}).`,
 		});
-		const after = await getSkillSchedule(context.db, skill.id, orgId);
-		return result(true, after ?? before);
+		const after =
+			(await getSkillSchedule(context.db, skill.id, orgId)) ?? before;
+		if (!after)
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"The schedule was not saved. Try again.",
+			);
+		return result(true, after);
 	});
 
 export const skillsRemoveSchedule = authedSkills.removeSchedule

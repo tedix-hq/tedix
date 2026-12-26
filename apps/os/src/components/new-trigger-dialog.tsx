@@ -263,7 +263,7 @@ export function NewTriggerDialog({
 							<AlertDescription>
 								{errorMessage(
 									create.error,
-									"Could not create the schedule. Try again.",
+									"Could not create the trigger. Try again.",
 								)}
 							</AlertDescription>
 						</Alert>

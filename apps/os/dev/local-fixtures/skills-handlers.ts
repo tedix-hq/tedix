@@ -8,6 +8,7 @@ import {
 	runTimelineArtifactFixture,
 } from "../run-timeline-fixture";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import {
 	memoryBrowseFixture,
 	memoryDomainFixture,
@@ -302,6 +303,23 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		cron?: string;
 		enabled?: boolean;
 	}) => {
+		const skill = SKILLS.find((entry) => entry.id === input.id);
+		if (
+			input.cron &&
+			skill?.tediId &&
+			!SCHEDULES.some((schedule) => schedule.skillId === input.id)
+		)
+			SCHEDULES.push({
+				...SCHEDULES[0]!,
+				id: crypto.randomUUID(),
+				skillId: skill.id,
+				tediId: skill.tediId,
+				cron: "",
+				params: {},
+				nextFireAt: nextSkillScheduleFireAt(input.cron, Date.now()),
+				lastFireAt: null,
+				lastRunId: null,
+			});
 		const row = SCHEDULES.find((schedule) => schedule.skillId === input.id);
 		if (!row) throw new RpcError("NOT_FOUND", "Skill has no schedule");
 		const cronChanged = input.cron !== undefined && input.cron !== row.cron;

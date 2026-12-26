@@ -70,14 +70,11 @@ describe("Schedules empty state", () => {
 		await view.close();
 	});
 
-	it("offers New trigger when there are no schedules", async () => {
+	it("points to Skills when there are no schedules", async () => {
 		const view = await mount([]);
 		expect(view.node.textContent).toContain("No schedules yet");
 		expect(view.button("Clear filters")).toBeUndefined();
-		const triggers = [...view.node.querySelectorAll("button")].filter(
-			(button) => button.textContent?.trim() === "New trigger",
-		);
-		expect(triggers).toHaveLength(2);
+		expect(view.node.querySelector('a[href="/skills"]')).not.toBeNull();
 		await view.close();
 	});
 });

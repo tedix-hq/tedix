@@ -3,6 +3,7 @@
  * expertise.
  */
 
+import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import {
 	APP_STOREFRONT,
@@ -885,7 +886,7 @@ export const WORKFLOW_HEALTH = [
 	},
 ];
 
-export const SCHEDULES = [
+export const SCHEDULES: SkillSchedule[] = [
 	{
 		id: fid("23", 1),
 		organizationId: ORG_ID,

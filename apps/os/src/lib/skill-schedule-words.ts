@@ -242,6 +242,15 @@ export function scheduleInWords(
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
+/** A local "HH:MM" as UTC minutes of the day, and the days it moved. */
+function localTimeToUtc(localTime: string, offset: number) {
+	const match = /^(\d{1,2}):(\d{2})$/.exec(localTime.trim());
+	const hour = Number(match?.[1]);
+	const minute = Number(match?.[2]);
+	if (!match || hour > 23 || minute > 59) return null;
+	return toLocal(hour * 60 + minute, -offset);
+}
+
 /**
  * The local "HH:MM" a schedule runs at, when its time can be changed as a
  * local time: one time of day, on every day or on named weekdays.
@@ -273,16 +282,10 @@ export function cronAtLocalTime(
 	reference: Date = new Date(),
 ): string | null {
 	const timed = timedCron(cron);
-	const match = /^(\d{1,2}):(\d{2})$/.exec(localTime.trim());
-	if (!timed || !match || scheduleLocalTime(cron, timeZone, reference) === null)
-		return null;
-	const hour = Number(match[1]);
-	const minute = Number(match[2]);
-	if (hour > 23 || minute > 59) return null;
 	const offset = zoneOffsetMinutes(reference, timeZone);
-	const total = hour * 60 + minute - offset;
-	const utcShift = Math.floor(total / DAY_MINUTES);
-	const utcMinutes = total - utcShift * DAY_MINUTES;
+	const utc = localTimeToUtc(localTime, offset);
+	if (!timed || !utc || scheduleLocalTime(cron, timeZone, reference) === null)
+		return null;
 	let dayOfWeek = timed.dayOfWeek;
 	if (dayOfWeek !== "*") {
 		const stored = parseDays(dayOfWeek)!;
@@ -290,9 +293,22 @@ export function cronAtLocalTime(
 			stored,
 			toLocal(timed.hour * 60 + timed.minute, offset).dayShift,
 		);
-		const next = shiftDays(localDays, utcShift);
+		const next = shiftDays(localDays, utc.dayShift);
 		// An unchanged set keeps the way it was written, such as "1-5".
 		if (next.join() !== stored.join()) dayOfWeek = next.join(",");
 	}
-	return `${utcMinutes % 60} ${Math.floor(utcMinutes / 60)} * * ${dayOfWeek}`;
+	return `${utc.minutes % 60} ${Math.floor(utc.minutes / 60)} * * ${dayOfWeek}`;
+}
+
+/** The stored expression for a local time on local weekdays, or on every day. */
+export function cronForLocalDays(
+	days: readonly number[] | null,
+	localTime: string,
+	timeZone: string,
+	reference: Date = new Date(),
+): string | null {
+	const utc = localTimeToUtc(localTime, zoneOffsetMinutes(reference, timeZone));
+	if (!utc) return null;
+	const dayOfWeek = days ? shiftDays(days, utc.dayShift).join(",") : "*";
+	return `${utc.minutes % 60} ${Math.floor(utc.minutes / 60)} * * ${dayOfWeek}`;
 }

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
 import { useEffect, useReducer, useState } from "react";
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { Badge } from "@/components/kumo/badge";
@@ -20,6 +20,7 @@ import {
 	SectionDescription,
 } from "@/components/kumo/page";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { AddSkillScheduleDialog } from "@/components/skill-schedule-add-dialog";
 import {
 	SkillScheduleDialog,
 	scheduleUpdateConfirmation,
@@ -30,8 +31,10 @@ import { skillSpecificSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
+import { skillRunFields } from "@/lib/skill-run-fields";
 import { scheduleInWords } from "@/lib/skill-schedule-words";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useTediNames } from "@/lib/use-tedi-names";
 
 /** "Period: last_7_days" for each value a scheduled run starts with. */
@@ -42,14 +45,36 @@ function startValues(params: SkillSchedule["params"]): string[] {
 	);
 }
 
+/** What a person has to do before this skill can get a schedule; null when nothing. */
+function scheduleBlocker(skill: SkillEntry, role?: string | null) {
+	if (role !== "owner" && role !== "admin")
+		return "Ask an owner or admin to add a schedule.";
+	if (
+		skill.lifecycleState === "draft" ||
+		skill.lifecycleState === "stale" ||
+		skill.lifecycleState === "archived"
+	)
+		return "Turn the skill on first, then add a schedule.";
+	if (!skill.tediId)
+		return "Give the skill an owner below first. That tedi does the runs.";
+	const needed = skillRunFields(skill.inputSchema)
+		.filter((field) => field.required && field.defaultValue == null)
+		.map((field) => inputLabel(field.name));
+	return needed.length > 0
+		? `Every run has to be told: ${needed.join(", ")}. Ask its tedi in a chat to schedule it with that.`
+		: null;
+}
+
 /**
  * When the skill runs on its own. Times read in the person's time zone; the
  * stored expression, which is in UTC, stays behind Technical details.
  */
-export function SkillSchedulePage() {
+export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	useOsFormattingPreferences();
-	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });
-	const schedules = useQuery(skillSpecificSchedulesQueryOptions(skillId));
+	const schedules = useQuery(skillSpecificSchedulesQueryOptions(skill.id));
+	const role = useOsOperationalContext().data?.authority.role;
+	const blocker = scheduleBlocker(skill, role);
+	const [adding, setAdding] = useState(false);
 	const tediNames = useTediNames();
 	const [, tick] = useReducer((value: number) => value + 1, 0);
 	const [editing, setEditing] = useState<SkillSchedule | null>(null);
@@ -112,7 +137,12 @@ export function SkillSchedulePage() {
 				empty={
 					<ListEmpty
 						title="No schedule"
-						description="This skill runs only when someone starts it. Add a schedule to run it on its own."
+						description={`This skill runs only when someone starts it.${blocker && role ? ` ${blocker}` : ""}`}
+						action={
+							blocker ? undefined : (
+								<Button onClick={() => setAdding(true)}>Add schedule</Button>
+							)
+						}
 					/>
 				}
 			>
@@ -260,6 +290,13 @@ export function SkillSchedulePage() {
 				<p className="m-0 px-4 text-kumo-danger type-tedix-body" role="alert">
 					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
+			) : null}
+			{adding ? (
+				<AddSkillScheduleDialog
+					skillId={skill.id}
+					timeZone={timezone}
+					close={() => setAdding(false)}
+				/>
 			) : null}
 			{editing ? (
 				<SkillScheduleDialog
