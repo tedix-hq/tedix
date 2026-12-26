@@ -244,7 +244,7 @@ export function SkillActionDialogs({
 						</DialogTitle>
 						<DialogDescription>
 							{testRun
-								? "Runs it once with this tedi’s permissions. A test can make the same changes as a normal run. Once it passes, you can turn the skill on."
+								? "Runs it once with this tedi’s permissions. A test can make the same changes as a normal run. Once it passes, the skill turns on."
 								: "Runs this skill with the selected tedi’s permissions."}
 						</DialogDescription>
 					</DialogHeader>
