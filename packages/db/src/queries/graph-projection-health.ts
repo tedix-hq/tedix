@@ -23,7 +23,17 @@ import {
  * resulting ratio as sample coverage.
  */
 
-import { and, count, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+	and,
+	count,
+	desc,
+	eq,
+	isNotNull,
+	isNull,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
 import {
@@ -274,27 +284,41 @@ export async function getGraphProjectionCanonicalSample(
 		Math.min(GRAPH_PROJECTION_MAX_SAMPLE_LIMIT, requestedLimit),
 	);
 
-	return db
-		.select({
-			id: memoryFacts.id,
-			canonicalUpdatedAt: sql<
-				string | null
-			>`COALESCE(${memoryFacts.updatedAt}, ${memoryFacts.createdAt})`,
-		})
-		.from(memoryFacts)
-		.where(
-			and(
-				eq(memoryFacts.organizationId, orgId),
-				isNull(memoryFacts.archivedAt),
-				isNull(memoryFacts.validTo),
-			),
-		)
-		.orderBy(
-			sql`${memoryFacts.updatedAt} DESC NULLS LAST`,
-			sql`${memoryFacts.createdAt} DESC NULLS LAST`,
-			desc(memoryFacts.id),
-		)
-		.limit(boundedLimit);
+	const newest = (updated: SQL, count: number) =>
+		db
+			.select({
+				id: memoryFacts.id,
+				canonicalUpdatedAt: sql<
+					string | null
+				>`COALESCE(${memoryFacts.updatedAt}, ${memoryFacts.createdAt})`,
+			})
+			.from(memoryFacts)
+			.where(
+				and(
+					eq(memoryFacts.organizationId, orgId),
+					isNull(memoryFacts.archivedAt),
+					isNull(memoryFacts.validTo),
+					updated,
+				),
+			)
+			.orderBy(
+				desc(memoryFacts.updatedAt),
+				sql`${memoryFacts.createdAt} DESC NULLS LAST`,
+				desc(memoryFacts.id),
+			)
+			.limit(count);
+	// Facts without an update time come last. As one read with NULLS LAST,
+	// Postgres could not use the index on the update time and sorted every
+	// current fact, 4 to 60 s.
+	const facts = await newest(isNotNull(memoryFacts.updatedAt), boundedLimit);
+	if (facts.length === boundedLimit) return facts;
+	return [
+		...facts,
+		...(await newest(
+			isNull(memoryFacts.updatedAt),
+			boundedLimit - facts.length,
+		)),
+	];
 }
 
 /**
