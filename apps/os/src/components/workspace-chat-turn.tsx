@@ -362,7 +362,7 @@ export function TurnView({
 									Reply before review
 								</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent>
-									<ChatMarkdown content={turn.reply} />
+									<ChatMarkdown content={turn.reply} preserveLineBreaks />
 								</CollapsibleDefaultContent>
 							</Collapsible>
 						) : null}
@@ -414,10 +414,10 @@ export function TurnView({
 						  turn.status === "done" &&
 						  turn.reply.includes("/work?") ? (
 							<ChatInsightReply key={turn.reply}>
-								<ChatMarkdown content={turn.reply} />
+								<ChatMarkdown content={turn.reply} preserveLineBreaks />
 							</ChatInsightReply>
 						) : (
-							<ChatMarkdown content={turn.reply} />
+							<ChatMarkdown content={turn.reply} preserveLineBreaks />
 						)}
 					</div>
 				) : null}
@@ -443,7 +443,7 @@ export function TurnView({
 									</time>
 								</Text>
 								<div className="workspace-chat-prose">
-									<ChatMarkdown content={report.reply} />
+									<ChatMarkdown content={report.reply} preserveLineBreaks />
 								</div>
 								<WorkReportHistory
 									reports={repeatedReports.get(report.turnId)}
@@ -499,7 +499,10 @@ export function TurnView({
 											{report.plainNotice ? (
 												<WorkspaceChatNotice turn={report} />
 											) : (
-												<ChatMarkdown content={report.reply} />
+												<ChatMarkdown
+													content={report.reply}
+													preserveLineBreaks
+												/>
 											)}
 										</div>
 										<WorkReportHistory

@@ -264,14 +264,18 @@ export function StructuredChatContent({ content }: { content: string }) {
 	if (failure) return <WriteFailureMessage failure={failure} />;
 	const segments = splitJsonSegments(content);
 	if (segments.length === 1 && segments[0]!.kind === "text") {
-		return <ChatMarkdown content={content} />;
+		return <ChatMarkdown content={content} preserveLineBreaks />;
 	}
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5" data-slot="chat-structured">
 			{segments.map((segment, index) =>
 				segment.kind === "text" ? (
 					segment.text.trim() ? (
-						<ChatMarkdown key={index} content={segment.text.trim()} />
+						<ChatMarkdown
+							key={index}
+							content={segment.text.trim()}
+							preserveLineBreaks
+						/>
 					) : null
 				) : segment.kind === "mcp_text" ? (
 					<p

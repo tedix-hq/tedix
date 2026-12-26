@@ -60,7 +60,7 @@ export function StreamedAssistantBubble({
 				 * which is the correct reading for those shapes.
 				 */}
 				<div className="min-w-0 [&>.chat-markdown]:contents [&_.chat-markdown>p:last-of-type]:inline">
-					<ChatMarkdown content={text} />
+					<ChatMarkdown content={text} preserveLineBreaks />
 					{done ? null : (
 						/*
 						 * The caret is functional feedback (a turn is still being

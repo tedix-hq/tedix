@@ -151,3 +151,22 @@ export function remarkFactoryRunTable() {
 	};
 	return (tree: MarkdownTreeNode) => visit(tree);
 }
+
+/** Shows each new line in prose as a line, the way the author wrote it. */
+export function remarkLineBreaks() {
+	const visit = (node: MarkdownTreeNode): void => {
+		node.children = node.children?.flatMap((child) => {
+			if (child.type !== "text" || !child.value?.includes("\n")) {
+				visit(child);
+				return [child];
+			}
+			return child.value
+				.split("\n")
+				.flatMap((value, index) => [
+					...(index ? [{ type: "break" }] : []),
+					...(value ? [{ type: "text", value }] : []),
+				]);
+		});
+	};
+	return (tree: MarkdownTreeNode) => visit(tree);
+}

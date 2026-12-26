@@ -45,6 +45,7 @@ import {
 	remarkAppPaths,
 	remarkCodeText,
 	remarkFactoryRunTable,
+	remarkLineBreaks,
 } from "./chat-markdown-plugins";
 import "./chat-markdown.css";
 
@@ -228,7 +229,10 @@ export function ChatMarkdown({
 	components,
 }: {
 	content: string;
-	/** User-authored turns preserve deliberate single newlines; model prose uses Markdown flow. */
+	/**
+	 * Chat messages and drafts keep single new lines. Leave it off for longer
+	 * Markdown files, whose source may be wrapped at a fixed width.
+	 */
 	preserveLineBreaks?: boolean;
 	components?: Components;
 }) {
@@ -246,7 +250,8 @@ export function ChatMarkdown({
 	const markdown = sanitizeUntrustedMarkdown(content);
 	const dump = jsonDump(content);
 	// Typography lives in `chat-markdown.css`; only behaviour stays here.
-	const className = `chat-markdown min-w-0 max-w-full [overflow-wrap:anywhere] text-kumo-default ${preserveLineBreaks ? "whitespace-pre-wrap" : ""}`;
+	const className =
+		"chat-markdown min-w-0 max-w-full [overflow-wrap:anywhere] text-kumo-default";
 	if (dump) {
 		return (
 			<div className={className}>
@@ -264,6 +269,7 @@ export function ChatMarkdown({
 					remarkAppPaths,
 					remarkCodeText,
 					remarkFactoryRunTable,
+					...(preserveLineBreaks ? [remarkLineBreaks] : []),
 				]}
 				rehypePlugins={[rehypeStripDirectionControls]}
 				components={{

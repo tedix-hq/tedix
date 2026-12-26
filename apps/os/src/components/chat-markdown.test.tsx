@@ -53,6 +53,19 @@ describe("ChatMarkdown details", () => {
 	});
 });
 
+describe("ChatMarkdown line breaks", () => {
+	it("shows a chat reply's five lines as lines, and leaves code alone", () => {
+		const html = renderToStaticMarkup(
+			<ChatMarkdown
+				content={"a.md: **one**\nb.md: two\n\n```\nx\ny\n```"}
+				preserveLineBreaks
+			/>,
+		);
+		expect(html).toMatch(/one<\/strong><br\/?>\s*b\.md: two/);
+		expect(html.match(/<br/g)).toHaveLength(1);
+	});
+});
+
 describe("ChatMarkdown links", () => {
 	it("opens https links in a new tab with rel=noopener", () => {
 		const html = render("[docs](https://docs.tedix.dev/x)");

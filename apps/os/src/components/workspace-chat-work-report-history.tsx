@@ -36,7 +36,7 @@ export function WorkReportHistory({ reports }: { reports?: ChatTurn[] }) {
 								</time>
 							</Text>
 							<div className="workspace-chat-prose">
-								<ChatMarkdown content={report.reply} />
+								<ChatMarkdown content={report.reply} preserveLineBreaks />
 							</div>
 						</div>
 					))}
