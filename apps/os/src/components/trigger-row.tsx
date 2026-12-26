@@ -7,6 +7,7 @@ import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schema
 import { RunStatusChip } from "@/components/activity-runs";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
+import { Link } from "@/components/kumo/link";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { SkillChip } from "@/components/skill-chip";
@@ -73,7 +74,9 @@ export function TriggerRow({
 					weight="medium"
 					className="break-words tracking-[-0.2px] sm:truncate"
 				>
-					{title || "Skill name not listed"}
+					<Link variant="record" href={`/skills/${schedule.skillId}`}>
+						{title || "Skill name not listed"}
+					</Link>
 				</Text>
 				{!title ? (
 					<span>
@@ -111,6 +114,14 @@ export function TriggerRow({
 							>
 								{relativeTime(schedule.lastFireAt)}
 							</time>
+							{schedule.lastRunId ? (
+								<>
+									{" · "}
+									<Link href={`/work/runs/${schedule.lastRunId}`}>
+										See last run
+									</Link>
+								</>
+							) : null}
 						</>
 					) : null}
 				</Text>

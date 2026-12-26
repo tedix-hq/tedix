@@ -1,5 +1,6 @@
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import {
 	Table,
 	TableBody,
@@ -78,7 +79,13 @@ export function SchedulesTable({
 									className="max-w-prose break-words"
 									weight="medium"
 								>
-									{row.name}
+									{row.kind === "skill" ? (
+										<Link variant="record" href={`/skills/${row.id}`}>
+											{row.name}
+										</Link>
+									) : (
+										row.name
+									)}
 								</Text>
 								{row.kind !== "skill" ? (
 									<Text as="p" tone="secondary">

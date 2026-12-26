@@ -16,6 +16,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/components/kumo/empty";
+import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import {
@@ -262,8 +263,9 @@ export function TriggersPanel({
 			{runNow.isSuccess && (
 				<p className="m-0 text-kumo-subtle type-tedix-body" role="status">
 					{runNow.data.deduplicated
-						? "This run is already going; nothing new started."
-						: "Run started. Follow it in Activity."}
+						? "This run is already going; nothing new started. "
+						: "Run started. "}
+					<Link href={`/work/runs/${runNow.data.runId}`}>Open the run</Link>
 				</p>
 			)}
 			{update.isError && (
