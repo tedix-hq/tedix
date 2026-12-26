@@ -71,6 +71,8 @@ export const osCollaboratorsContract = oc
 				description:
 					"Long poll for change hints in one workspace: access, proposals, runs and drafts. Without `after` it returns the current cursor at once. With `after` it holds up to `waitMs` and returns as soon as something newer exists. A hint names what changed, never its content; read the canonical API for that. Losing access returns FORBIDDEN, like every workspace read.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "wait_for_workspace_events",
 					renameFrom: "events_os_collaborators",
 					scope: "mcp:apps.read",
@@ -249,7 +251,7 @@ export const osCollaboratorsContract = oc
 				summary: "Create a share link",
 				description:
 					"Returns the link and a key for it. The key is shown once; only its hash is stored. Without a label this is your default link for the workspace at that role: calling again returns the same link with a new key. With a label it makes a separate link each time.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				z
@@ -273,7 +275,7 @@ export const osCollaboratorsContract = oc
 				summary: "Change a person's role",
 				description:
 					"Workspace owners and organization administrators can replace every grant to a person. Other builders can change only their own direct grant. Returns anyone whose access fell, including people the recipient had shared with.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				z
@@ -292,7 +294,7 @@ export const osCollaboratorsContract = oc
 				summary: "Change a share link's label or role",
 				description:
 					"Edits an active link in place; no key is minted or shown. Only the workspace owner or an organization owner or admin may do this. People who joined through the link follow its new role.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				z
@@ -317,7 +319,7 @@ export const osCollaboratorsContract = oc
 				summary: "Mint another key for a share link",
 				description:
 					"Old keys cannot be shown again, so copying a link mints a new key for it.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(z.object({ workspaceId, linkId: z.string().uuid() }).strict())
 			.output(z.object({ key: z.string() })),
@@ -361,7 +363,7 @@ export const osCollaboratorsContract = oc
 				summary: "Leave a workspace shared with you",
 				description:
 					"Removes your own access and takes the workspace off your shared list. People you added lose the access you gave them. The owner cannot leave, and neither can someone whose access comes from the whole organization or from a share link that is still on.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(z.object({ workspaceId }).strict())
 			.output(z.object({ left: z.literal(true) })),
@@ -380,7 +382,7 @@ export const osCollaboratorsContract = oc
 				path: "/shared-workspaces/{workspaceId}/dismiss",
 				summary: "Hide a shared workspace from your list",
 				description: "Does not change your access.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(z.object({ workspaceId }).strict())
 			.output(z.object({ dismissed: z.literal(true) })),

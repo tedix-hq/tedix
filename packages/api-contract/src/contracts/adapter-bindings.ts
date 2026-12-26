@@ -123,7 +123,7 @@ export const adapterBindingsContract = oc
 				summary: "Get an adapter binding",
 				description:
 					"Return safe secret metadata for one binding when its adapter belongs to the caller's organization, or null when no binding exists.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(
 				z.object({
@@ -166,7 +166,7 @@ export const adapterBindingsContract = oc
 				summary: "Delete an adapter binding",
 				description:
 					"Organization owner or admin: delete a binding by ID after verifying access through its adapter.",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(
 				z.object({
@@ -189,7 +189,7 @@ export const adapterBindingsContract = oc
 				summary: "Delete an adapter binding by config path",
 				description:
 					"Organization owner or admin: delete an adapter's binding for a config path after verifying organization access.",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(
 				z.object({
@@ -214,7 +214,7 @@ export const adapterBindingsContract = oc
 				summary: "Validate an adapter's secret bindings",
 				description:
 					"Check the adapter's current config-path bindings against its adapter-type specification and report missing required slots, warnings, and errors.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(
 				z.object({

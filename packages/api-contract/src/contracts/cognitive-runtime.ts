@@ -179,7 +179,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Stop a tedi runtime run",
 				description:
 					"Requests cancellation through the active runtime backend and records the canonical run.canceled event.",
-				mcp: { scope: "mcp:memory.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 			})
 			.input(StopRunInputSchema)
 			.output(
@@ -224,7 +224,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Get tedi runtime stability diagnostics",
 				description:
 					"Returns runtime-neutral stability diagnostics (event loop, plugin hooks, startup, tasks) for one tedi. Routes through the active runtime backend without exposing backend-specific transports to product callers.",
-				mcp: { scope: "mcp:memory.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:memory.read" },
 			})
 			.input(GetRuntimeStabilityInputSchema)
 			.output(z.object({ stability: TediRuntimeStabilitySchema })),
@@ -260,7 +260,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Record a cognitive runtime event",
 				description:
 					"Persists one canonical Tedix runtime event emitted by a runtime adapter or bridge.",
-				mcp: { scope: "mcp:memory.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 			})
 			.input(RecordRuntimeEventInputSchema)
 			.output(z.object({ event: TediRuntimeEventSchema })),
@@ -340,7 +340,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Mint a temporary share link for a tedi artifact",
 				description:
 					"Returns a short-lived signed URL that streams the artifact body in a browser without a session. Org-ownership is checked here at mint time; the URL itself is the capability until it expires.",
-				mcp: { scope: "mcp:memory.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 			})
 			.input(CreateArtifactShareLinkInputSchema)
 			.output(CreateArtifactShareLinkOutputSchema),
@@ -411,7 +411,7 @@ export const cognitiveRuntimeContract = {
 				summary: "Enqueue an automation event (push-based workflow trigger)",
 				description:
 					"Publishes a message to the tedix-automation-events Cloudflare Queue. The consumer dispatches it as either a pinned skill workflow run or a real delegated tedi turn — the message IS the config; no tenant-specific platform code involved. Producers mint the idempotencyKey; redelivery dedupes downstream.",
-				mcp: { scope: "mcp:memory.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 			})
 			.input(AutomationEmitInputSchema)
 			.output(AutomationEmitOutputSchema),

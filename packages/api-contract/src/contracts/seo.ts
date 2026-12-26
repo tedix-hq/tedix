@@ -319,7 +319,7 @@ export const seoContract = oc
 				summary: "Get URL indexing status",
 				description:
 					"Inspect a specific URL via the Google Search Console URL Inspection API. Returns indexing verdict, coverage state, last crawl, etc.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(
 				AppIdInputSchema.extend({
@@ -352,7 +352,7 @@ export const seoContract = oc
 				summary: "List submitted sitemaps",
 				description:
 					"List sitemaps submitted to Google Search Console for the app's verified property.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(
 				z.strictObject({
@@ -378,7 +378,7 @@ export const seoContract = oc
 				summary: "Submit sitemap to GSC",
 				description:
 					"Submit (or resubmit) a sitemap to Google Search Console for the app's verified property.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdInputSchema.extend({
@@ -436,7 +436,12 @@ export const seoContract = oc
 				summary: "Get search-discovery status",
 				description:
 					"Aggregate status: GSC verification, last sitemap submission, and an indexed-page-count proxy from a 28-day search analytics query.",
-				mcp: { tool: "get_seo_status", scope: "mcp:apps.read" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					tool: "get_seo_status",
+					scope: "mcp:apps.read",
+				},
 			})
 			.input(AppIdInputSchema)
 			.output(
@@ -510,7 +515,7 @@ export const seoContract = oc
 				summary: "Delete GSC property",
 				description:
 					"Remove a property from Google Search Console for the given site URL, and (by default) also relinquish the service account's verification ownership. Useful when retiring customer subdomains so Google stops reporting analytics and coverage for dead URLs. Idempotent.",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(
 				AppIdInputSchema.extend({
@@ -542,7 +547,7 @@ export const seoContract = oc
 				summary: "Configure search discovery",
 				description:
 					"Update the app's seoConfig (googleVerification token, IndexNow key, GSC property URL). Pass only the fields you want to change.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdInputSchema.extend({

@@ -217,8 +217,6 @@ export interface MemoryToolConfig {
 		| "optimize_backlog"
 		| "optimize_execute"
 		| "optimize_review"
-		| "synthesize_knowledge"
-		| "opine_knowledge"
 		| "list_knowledge"
 		| "get_knowledge"
 		| "record_skill"
@@ -232,8 +230,7 @@ export interface MemoryToolConfig {
 		| "track_skill_usage"
 		| "list_muscle_memories"
 		| "register_muscle_memory"
-		| "crystallize_muscle_memory"
-		| "track_muscle_usage";
+		| "crystallize_muscle_memory";
 
 	/** Default topK for search queries (default: 10) */
 	defaultTopK?: number;

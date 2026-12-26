@@ -120,6 +120,8 @@ export const memoryGraphOptimization = oc
 				path: "/memory/optimize/execute",
 				tags: ["memory-graph"],
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "apply_memory_optimization",
 					renameFrom: "optimize_execute",
 					scope: "mcp:memory.write",

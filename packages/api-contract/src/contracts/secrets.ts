@@ -160,7 +160,7 @@ export const organizationSecretsContract = {
 			tags: ["organization-secrets"],
 			summary: "Get organization secret",
 			description: "Get a secret by ID with its decrypted value",
-			mcp: { audience: "platform" },
+			mcp: { hidden: true, retired: true, audience: "platform" },
 		})
 		.input(OrgIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretWithValueSchema),
@@ -197,7 +197,7 @@ export const organizationSecretsContract = {
 			tags: ["organization-secrets"],
 			summary: "Delete organization secret",
 			description: "Permanently delete a secret",
-			mcp: { scope: "mcp:settings.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 		})
 		.input(OrgIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretDeleteResponseSchema),
@@ -266,7 +266,7 @@ export const appSecretsContract = {
 			tags: ["app-secrets"],
 			summary: "Get app secret",
 			description: "Get a secret by ID with its decrypted value",
-			mcp: { audience: "platform" },
+			mcp: { hidden: true, retired: true, audience: "platform" },
 		})
 		.input(AppIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretWithValueSchema),
@@ -303,7 +303,7 @@ export const appSecretsContract = {
 			tags: ["app-secrets"],
 			summary: "Delete app secret",
 			description: "Permanently delete a secret",
-			mcp: { scope: "mcp:apps.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 		})
 		.input(AppIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretDeleteResponseSchema),

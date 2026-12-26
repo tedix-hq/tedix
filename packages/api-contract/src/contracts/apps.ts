@@ -70,7 +70,7 @@ export const appsContract = oc
 				method: "GET",
 				path: "/composer-commands",
 				summary: "List app tools marked for the composer",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(z.object({}).strict())
 			.output(z.object({ commands: z.array(ComposerCommandSchema) })),
@@ -313,6 +313,8 @@ export const appsContract = oc
 				summary: "Check slug availability",
 				description: "Check if an app slug is available for use",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "check_app_slug_availability",
 					renameFrom: "is_apps_slug_available",
 					scope: "mcp:apps.read",
@@ -436,7 +438,7 @@ export const appsContract = oc
 
 				summary: "Refresh app branding",
 				description: "Scrape homepage branding and update app metadata",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(RefreshAppBrandingInputSchema)
 			.output(RefreshAppBrandingOutputSchema),

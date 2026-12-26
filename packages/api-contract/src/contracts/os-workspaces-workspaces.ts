@@ -182,6 +182,8 @@ export const workspacesContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "create_workspace_from_conversation",
 				renameFrom: "workspaces_create_from_conversation",
 				scope: "mcp:apps.write",
@@ -261,6 +263,8 @@ export const workspacesContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "remove_os_workspace_icon",
 				kind: "write",
 				scope: "mcp:apps.write",

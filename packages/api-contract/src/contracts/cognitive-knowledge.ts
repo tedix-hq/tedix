@@ -16,7 +16,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 			method: "POST",
 			path: "/knowledge/synthesize",
 			tags: ["cognitive"],
-			mcp: { scope: "mcp:memory.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -40,7 +40,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 			method: "POST",
 			path: "/knowledge/opine",
 			tags: ["cognitive"],
-			mcp: { scope: "mcp:memory.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({

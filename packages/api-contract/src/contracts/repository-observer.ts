@@ -53,7 +53,12 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 		.output(z.strictObject({ projectId: z.uuid() })),
 	observe: oc
 		.route({
-			mcp: { tool: "observe_repository_event", kind: "write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				tool: "observe_repository_event",
+				kind: "write",
+			},
 			method: "POST",
 			summary: "Wake the configured owner for a repository push or Ship event",
 		})

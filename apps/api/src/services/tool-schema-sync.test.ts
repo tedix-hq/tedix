@@ -295,7 +295,7 @@ describe("tool projection", () => {
 		const fixture = await makeFixture([
 			rpcTool("old_exchange_name", "tokenExchange/revoke"),
 			rpcTool("events_emit", "plugins/events/emit"),
-			rpcTool("track_widget_lifecycle", "analytics/trackWidgetLifecycle"),
+			rpcTool("list_apps", "apps/list"),
 			rpcTool("external_exchange", "tokenExchange/revoke", {
 				config: { transport: "external" },
 			}),
@@ -303,7 +303,7 @@ describe("tool projection", () => {
 		await pruneRetiredToolProjections(fixture.db, TEST_ADMIN_APP_ID);
 		expect((await fixture.tools()).map(({ toolId }) => toolId).sort()).toEqual([
 			"external_exchange",
-			"track_widget_lifecycle",
+			"list_apps",
 		]);
 		expect(
 			await pruneRetiredToolProjections(fixture.db, TEST_ADMIN_APP_ID),
@@ -319,9 +319,6 @@ describe("tool projection", () => {
 		const endpoint = "organizations/removeCustomDomain";
 		expect(full.toolIds[endpoint]).toBe("remove_organizations_custom_domain");
 		expect(scoped.toolIds[endpoint]).toBe(full.toolIds[endpoint]);
-		expect(full.toolIds["tedis/removeCustomDomain"]).toBe(
-			"remove_tedis_custom_domain",
-		);
 	});
 
 	it.each([

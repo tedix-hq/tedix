@@ -117,7 +117,7 @@ export const kernelRuntimeRunsContract = {
 		.route({
 			description:
 				"Control steering for a kernel run using its run ID and the requested action.",
-			mcp: { scope: "mcp:tedis.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 		})
 		.input(ControlRunSteeringInputSchema)
 		.output(z.object({ messages: z.array(RunSteeringMessageSchema) })),
@@ -188,7 +188,12 @@ export const kernelRuntimeRunsContract = {
 			summary: "Retry a failed Tedix Home routing or delegated run",
 			description:
 				"Retries a terminal failed run. Model failures before routing replay the saved message through current ingress authorization and policy, sharing one retry run for repeated or concurrent calls. Delegated failures re-dispatch the stored delegation work order to the same target under a fresh run id. The original run remains failed. Routing failures expose run.metadata.routeFailure with code HOME_ROUTE_UNAVAILABLE, retryable=true and retryRunId.",
-			mcp: { endpointScope: true, scope: "mcp:tedis.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				endpointScope: true,
+				scope: "mcp:tedis.write",
+			},
 		})
 		.input(RetryHomeRunInputSchema)
 		.output(

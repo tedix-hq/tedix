@@ -30,7 +30,7 @@ export const webPushContract = oc
 			.route({
 				description: "Register this browser’s web push subscription.",
 				method: "POST",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(WebPushSubscriptionSchema)
 			.output(z.object({ enabled: z.boolean() })),
@@ -38,7 +38,7 @@ export const webPushContract = oc
 			.route({
 				description: "Remove this browser’s web push subscription.",
 				method: "DELETE",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(z.object({ endpoint: z.string().max(2048) }))
 			.output(z.object({ ok: z.literal(true) })),
@@ -47,7 +47,7 @@ export const webPushContract = oc
 				description:
 					"Update the signed-in person’s web push notification preferences.",
 				method: "PUT",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(WebPushPreferencesSchema)
 			.output(WebPushPreferencesSchema),
@@ -65,7 +65,7 @@ export const webPushContract = oc
 				description:
 					"Report whether this web push client is currently visible.",
 				method: "PUT",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({

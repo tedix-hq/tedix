@@ -36,21 +36,6 @@ export const AUTOMATION_TOOLS = [
 		kind: "read",
 	},
 	{
-		toolId: "wake_tedi",
-		endpoint: "tedis/wake",
-		kind: "write",
-	},
-	{
-		toolId: "sync_tedi_config",
-		endpoint: "tedis/syncConfig",
-		kind: "write",
-	},
-	{
-		toolId: "repair_tedi_identity",
-		endpoint: "tedis/repair",
-		kind: "write",
-	},
-	{
 		toolId: "decommission_tedi",
 		endpoint: "tedis/decommission",
 		kind: "destructive",
@@ -147,11 +132,6 @@ export const AUTOMATION_TOOLS = [
 			description: "Tedi email address provisioning queue.",
 			layoutSpec: TEDI_EMAIL_ADDRESS_REQUESTS_LAYOUT,
 		},
-	},
-	{
-		toolId: "provision_tedi_email_address",
-		endpoint: "tediEmail/provisionAddress",
-		kind: "destructive",
 	},
 
 	// Async platform workflows and schema projection.

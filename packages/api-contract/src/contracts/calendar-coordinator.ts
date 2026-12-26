@@ -24,6 +24,8 @@ export const calendarCoordinatorContract = oc
 				method: "GET",
 				path: "/accounts",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "list_calendar_accounts",
 					kind: "read",
 					scope: "mcp:apps.read",
@@ -93,6 +95,8 @@ export const calendarCoordinatorContract = oc
 				method: "POST",
 				path: "/{id}/activate",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "activate_calendar_coordinator",
 					kind: "destructive",
 					scope: "mcp:apps.admin",
@@ -111,6 +115,8 @@ export const calendarCoordinatorContract = oc
 				method: "POST",
 				path: "/{id}/deactivate",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "deactivate_calendar_coordinator",
 					kind: "destructive",
 					scope: "mcp:apps.admin",
@@ -138,6 +144,8 @@ export const calendarCoordinatorContract = oc
 				method: "POST",
 				path: "/{id}/apply",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "apply_calendar_reconciliation",
 					kind: "destructive",
 					scope: "mcp:apps.admin",
@@ -171,6 +179,8 @@ export const calendarCoordinatorContract = oc
 				method: "POST",
 				path: "/{id}/compensate",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "compensate_calendar_reconciliation",
 					kind: "destructive",
 					scope: "mcp:apps.admin",
@@ -185,6 +195,8 @@ export const calendarCoordinatorContract = oc
 				method: "POST",
 				path: "/{id}/recover",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "recover_calendar_reconciliation",
 					kind: "write",
 					scope: "mcp:apps.write",
@@ -218,6 +230,8 @@ export const calendarCoordinatorContract = oc
 				method: "GET",
 				path: "/{id}",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_calendar_coordinator_status",
 					kind: "read",
 					scope: "mcp:apps.read",

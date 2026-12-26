@@ -67,7 +67,7 @@ export const connectionGrantsProcedures = {
 			method: "PUT",
 			path: "/allowed-resources",
 			summary: "Choose allowed resources",
-			mcp: { scope: "mcp:settings.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 		})
 		.input(SetAllowedResourcesInputSchema)
 		.output(AllowedResourcesOutputSchema),
@@ -103,7 +103,7 @@ export const connectionGrantsProcedures = {
 			method: "PATCH",
 			path: "/instances/{id}",
 			summary: "Rename account",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(RenameConnectionInstanceInputSchema)
 		.output(ConnectionGrantSuccessOutputSchema),
@@ -114,7 +114,7 @@ export const connectionGrantsProcedures = {
 			summary: "Save an export to your drive",
 			description:
 				"Save one exported file to the signed-in person's own connected drive, in its top folder. Never uses an organization account.",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(SaveExportToDriveInputSchema)
 		.output(SaveExportToDriveOutputSchema),
@@ -125,7 +125,7 @@ export const connectionGrantsProcedures = {
 			summary: "Set account access check",
 			description:
 				"Org admin override of 'check each person's access' on an organization account. null returns the account to its provider default.",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(SetConnectionAccessCheckInputSchema)
 		.output(ConnectionAccessCheckSchema),
@@ -134,7 +134,7 @@ export const connectionGrantsProcedures = {
 			method: "POST",
 			path: "/instances/prepare",
 			summary: "Authorize account handoff",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(PreparePersonalConnectionInputSchema)
 		.output(PreparePersonalConnectionOutputSchema),
@@ -148,7 +148,7 @@ export const connectionGrantsProcedures = {
 			method: "POST",
 			path: "/connect-tickets",
 			summary: "Stage connection ticket",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(StageConnectTicketInputSchema)
 		.output(StageConnectTicketOutputSchema),
@@ -161,7 +161,7 @@ export const connectionGrantsProcedures = {
 			method: "POST",
 			path: "/connect-tickets/redeem",
 			summary: "Redeem connection ticket",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(RedeemConnectTicketInputSchema)
 		.output(RedeemConnectTicketOutputSchema),
@@ -255,7 +255,7 @@ export const connectionGrantsProcedures = {
 			description:
 				"Remove either an organization-level or personal OAuth connection to a provider.",
 			successStatus: 200,
-			mcp: { scope: "mcp:settings.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 		})
 		.input(DisconnectProviderInputSchema)
 		.output(DisconnectProviderOutputSchema),
@@ -297,6 +297,8 @@ export const connectionGrantsProcedures = {
 			description:
 				"Request an OAuth authorization URL for a connection. Redirect the user to the returned URL to grant access. Scopes are defined in the connection configuration.",
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "get_adaptive_connection_url",
 				renameFrom: "adaptive_connect",
 				scope: "mcp:settings.write",
@@ -317,7 +319,7 @@ export const connectionGrantsProcedures = {
 			description:
 				"Remove a tedi's connection to a provider and delete stored tokens or API keys",
 			successStatus: 200,
-			mcp: { scope: "mcp:settings.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 		})
 		.input(DisconnectTediProviderInputSchema)
 		.output(DisconnectProviderOutputSchema),

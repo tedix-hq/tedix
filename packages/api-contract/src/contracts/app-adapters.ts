@@ -181,7 +181,7 @@ export const appAdaptersContract = oc
 				path: "/{adapterId}",
 				summary: "Get adapter by ID",
 				description: "Get detailed information about a specific adapter",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(AppAdapterSchema),
@@ -214,7 +214,7 @@ export const appAdaptersContract = oc
 				path: "/{adapterId}",
 				summary: "Update adapter",
 				description: "Update an existing adapter configuration",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -236,7 +236,7 @@ export const appAdaptersContract = oc
 				summary: "Delete adapter",
 				description: "Permanently delete an adapter configuration",
 				successStatus: 200,
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(SuccessResponseSchema),
@@ -252,7 +252,7 @@ export const appAdaptersContract = oc
 
 				summary: "Enable adapter",
 				description: "Enable an adapter to make it active",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(AppAdapterSchema),
@@ -268,7 +268,7 @@ export const appAdaptersContract = oc
 
 				summary: "Disable adapter",
 				description: "Disable an adapter to make it inactive",
-				mcp: { scope: "mcp:apps.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.admin" },
 			})
 			.input(AppIdParamSchema.extend(AdapterIdParamSchema.shape))
 			.output(AppAdapterSchema),
@@ -285,7 +285,7 @@ export const appAdaptersContract = oc
 				summary: "Set adapter priority",
 				description:
 					"Update adapter priority for fallback chain ordering (higher = preferred)",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -307,7 +307,7 @@ export const appAdaptersContract = oc
 				summary: "Preflight adapter config",
 				description:
 					"Validate adapter config and simulate write-time outcome without persisting changes",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(AppIdParamSchema.extend(AdapterPreflightInputSchema.shape))
 			.output(AdapterPreflightResponseSchema),

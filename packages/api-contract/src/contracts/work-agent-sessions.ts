@@ -139,6 +139,8 @@ export const workAgentSessionsContract = oc
 				summary:
 					"Record your visit and return the previous visit across devices",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "record_attention_visit",
 					kind: "write",
 					scope: "mcp:work.write",
@@ -148,7 +150,12 @@ export const workAgentSessionsContract = oc
 			.output(AttentionVisitResultSchema),
 		attention: oc
 			.route({
-				mcp: { tool: "read_work_attention", kind: "read" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					tool: "read_work_attention",
+					kind: "read",
+				},
 				method: "GET",
 				path: "/attention",
 				summary: "Read live session and Work attention",
@@ -262,7 +269,12 @@ export const workAgentSessionsContract = oc
 			.output(ListAgentSessionRequestsResultSchema),
 		updateRequest: oc
 			.route({
-				mcp: { tool: "update_agent_session_request", kind: "write" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					tool: "update_agent_session_request",
+					kind: "write",
+				},
 				method: "POST",
 				path: "/requests/update",
 				summary: "Set the status of one of the caller's ledger rows",
@@ -283,7 +295,11 @@ export const workAgentSessionsContract = oc
 			.output(ClassifyAgentSessionRequestsResultSchema),
 		fileRequest: oc
 			.route({
-				mcp: { tool: "file_agent_session_request" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					tool: "file_agent_session_request",
+				},
 				method: "POST",
 				path: "/requests/file",
 				summary: "File a private session request to an organization project",

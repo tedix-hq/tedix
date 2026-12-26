@@ -38,6 +38,7 @@ export const skillCatalogAuditProcedures = {
 			tags: ["cognitive"],
 			summary:
 				"Audit active skills for low-quality crystallization or auto-bridge artifacts. A candidate that something still depends on lists its users in inUse and is never archived here.",
+			mcp: { hidden: true, retired: true },
 		})
 		.input(
 			z.object({

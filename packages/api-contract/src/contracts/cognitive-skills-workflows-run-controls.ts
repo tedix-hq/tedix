@@ -178,6 +178,8 @@ export function createSkillWorkflowRunControlProcedures() {
 				description:
 					"Shows whether a skill run or Home run has read data marked sensitive. While the lock is set, the run cannot send data outside the organization (publish, share link, post, outbound message) and no grant or policy approves its actions automatically. Use before planning an action for a run; `known: false` means no such run in this organization.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_run_sensitive_data_latch",
 					kind: "read",
 					scope: "mcp:skills.read",

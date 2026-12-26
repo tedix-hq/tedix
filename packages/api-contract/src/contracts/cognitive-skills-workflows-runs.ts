@@ -46,7 +46,7 @@ export function createSkillWorkflowRunProcedures() {
 				method: "POST",
 				path: "/skills/run-effect-observation",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:skills.write" },
 			})
 			.input(
 				z.strictObject({
@@ -74,7 +74,7 @@ export function createSkillWorkflowRunProcedures() {
 				method: "GET",
 				path: "/skills/run-usefulness",
 				tags: ["cognitive"],
-				mcp: { scope: "mcp:skills.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:skills.read" },
 			})
 			.input(z.strictObject({ runId: z.uuid() }))
 			.output(

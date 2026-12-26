@@ -57,7 +57,7 @@ export const waitlistContract = oc
 				summary: "Get a user's waitlist status",
 				description:
 					"Read a single Descope user's waitlist status and onboarding signals (tenant count, account status). Identify by userId or loginId. Platform-admin only.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(WaitlistUserRefSchema)
 			.output(WaitlistUserSchema),

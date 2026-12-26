@@ -138,6 +138,7 @@ export const flywheelHealthContract = oc
 				summary: "Record a cognitive cron execution stamp",
 				description:
 					"Writes a durable execution stamp for a cognitive cron fire: 'started' marks the fire running at dispatch; 'finished' seals it success/failure with a JSON summary of state transitions. Written mechanically by the tedi runtime on every fire — this ledger is what the crons health read reports.",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(RecordCronExecutionInputSchema)
 			.output(z.object({ ok: z.literal(true) })),
@@ -154,6 +155,8 @@ export const flywheelHealthContract = oc
 				description:
 					"Scores automated and manual brain-write producers by provenance, lifecycle retention, retrieval, feedback, citation, and archive pressure.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_flywheel_producer_quality",
 					renameFrom: "producer_quality",
 					scope: "mcp:tedis.read",
@@ -204,6 +207,8 @@ export const flywheelHealthContract = oc
 				description:
 					"Checks whether the tedi has enough completed, evidence-backed, attributed, contrastive decisions to prove that feedback can improve future behavior.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "validate_flywheel_learning_replay",
 					renameFrom: "learning_validation",
 					scope: "mcp:tedis.read",
@@ -228,6 +233,8 @@ export const flywheelHealthContract = oc
 				description:
 					"Aggregates every completed episode in the selected window into bounded learning-curve points and reports mechanical regressions in success, steps, duration, and token cost.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_flywheel_learning_curves",
 					renameFrom: "learning_curves",
 					scope: "mcp:tedis.read",
@@ -261,7 +268,7 @@ export const flywheelHealthContract = oc
 					"Get the outside-view reference-class estimate for a task type",
 				description:
 					"Reference-class forecasting (Kahneman-Tversky 1977; Lovallo & Kahneman 2003) over the tedi's own completed episodes: given a learning-curve task identity (explicit evidence.taskType, 'skill:{slug}', or rationale category), returns the distribution comparable episodes actually landed in — median/p80 duration and tool-call count, episode count, success rate, and trend — so planners estimate objectives/tasks from the outside view instead of the inside view.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -290,7 +297,7 @@ export const flywheelHealthContract = oc
 				summary: "Validate the benchmark strategy map's causal lags",
 				description:
 					"Tests benchmark v2's leading→lagging causal hypotheses (skill reuse → decision success, linked episodes → completion quality, consolidation → citation) with lagged cross-correlations over daily buckets. Reports effect size (Pearson r) + paired-bucket sample size per lag and an honest supported/unsupported/insufficient_data verdict — no p-values.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -312,6 +319,7 @@ export const flywheelHealthContract = oc
 				summary: "Get the org knowledge-market telemetry report",
 				description:
 					"Davenport & Prusak knowledge-market telemetry for the cross-tedi mesh: repute (whose skills and facts other tedis actually use), per-pair reciprocity balance (the price system), localness pathology (self-only skill use plus dead commons inventory), and market isolates (hoarding proxy). Org-scoped, windowed, read-only; every method caveat (fact-provenance proxy, scan truncation) is carried in the payload's caveats array.",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({

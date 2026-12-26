@@ -2,8 +2,6 @@ import {
 	CATALOG_STATS_LAYOUT,
 	CATALOG_HEALTH_SUMMARY_LAYOUT,
 	CATALOG_SYNC_LOGS_LAYOUT,
-	CATALOG_TOOL_TESTS_LAYOUT,
-	CATALOG_TOOL_TEST_STATS_LAYOUT,
 	CATALOG_DRIFT_REPORTS_LAYOUT,
 } from "./platform-widgets-catalog";
 import { OPENAPI_IMPORT_PREVIEW_LAYOUT } from "./platform-widgets-openapi";
@@ -53,11 +51,6 @@ export const CATALOG_TOOLS = [
 	{ toolId: "list_catalog_apps", endpoint: "catalog/list", kind: "read" },
 	{ toolId: "get_catalog_app", endpoint: "catalog/getBySlug", kind: "read" },
 	{
-		toolId: "get_catalog_categories",
-		endpoint: "catalog/getCategories",
-		kind: "read",
-	},
-	{
 		toolId: "get_catalog_stats",
 		endpoint: "catalog/getStats",
 		kind: "read",
@@ -89,16 +82,6 @@ export const CATALOG_TOOLS = [
 		},
 	},
 	{
-		toolId: "trigger_catalog_sync",
-		endpoint: "catalog/triggerSync",
-		kind: "write",
-	},
-	{
-		toolId: "sync_claude_registry",
-		endpoint: "catalog/syncClaudeRegistry",
-		kind: "write",
-	},
-	{
 		toolId: "trigger_catalog_scan",
 		endpoint: "catalog/triggerScan",
 		kind: "write",
@@ -116,32 +99,11 @@ export const CATALOG_TOOLS = [
 			"Provision or update a Descope AIH outbound connection provider from a catalog MCP app or upstream MCP endpoint. OAuth apps discover protected-resource and authorization-server metadata, scopes, and resource parameters automatically and prefer client ID metadata documents; an upstream that only offers Dynamic Client Registration needs dcrException { justification, reviewBy }. API-key apps create a Custom API Key connection provider.",
 	},
 	{
-		toolId: "create_connection_provider",
-		endpoint: "connections/createProvider",
-		kind: "write",
-		description:
-			"Create a governed OAuth or API-key provider with explicit configuration. Use only when upstream discovery cannot safely provision the provider; client secrets are accepted only for secure storage and are never returned.",
-	},
-	{
-		toolId: "record_connection_provider_registration",
-		endpoint: "connections/recordProviderRegistration",
-		kind: "write",
-		description:
-			"Record how an existing outbound provider's OAuth client was obtained (cimd, dcr_managed, dcr_direct or pre_registered) when it predates provenance recording. The live Descope app shape must agree. A Dynamic Client Registration provenance needs dcrException { justification, reviewBy } with a review date at most a year out. Nothing is re-registered.",
-	},
-	{
 		toolId: "initiate_connection",
 		endpoint: "connections/initiateConnection",
 		kind: "write",
 		description:
 			"Create a Descope OAuth authorization URL for an outbound connection provider. Use this after provisioning an OAuth provider to let an operator or tenant admin complete the interactive grant; no credential or token is returned.",
-	},
-	{
-		toolId: "store_connection_api_key",
-		endpoint: "connections/storeApiKey",
-		kind: "write",
-		description:
-			"Upload a tenant-scoped or user-scoped API key/PAT credential into Descope AIH Token Vault for an outbound connection provider. Provider-specific credentialFields are composed server-side; the secret is never returned.",
 	},
 	{
 		toolId: "list_descope_aih_mcp_servers",
@@ -210,31 +172,6 @@ export const CATALOG_TOOLS = [
 		kind: "read",
 	},
 	{
-		toolId: "run_catalog_test",
-		endpoint: "catalog/triggerToolTest",
-		kind: "write",
-	},
-	{
-		toolId: "get_tool_tests",
-		endpoint: "catalog/getToolTests",
-		kind: "read",
-		widget: {
-			layoutId: "catalog-tool-tests",
-			description: "Catalog MCP tool test history.",
-			layoutSpec: CATALOG_TOOL_TESTS_LAYOUT,
-		},
-	},
-	{
-		toolId: "get_tool_test_stats",
-		endpoint: "catalog/getToolTestStats",
-		kind: "read",
-		widget: {
-			layoutId: "catalog-tool-test-stats",
-			description: "Catalog MCP tool test coverage and pass-rate summary.",
-			layoutSpec: CATALOG_TOOL_TEST_STATS_LAYOUT,
-		},
-	},
-	{
 		toolId: "get_drift_reports",
 		endpoint: "catalog/getDriftReports",
 		kind: "read",
@@ -245,18 +182,8 @@ export const CATALOG_TOOLS = [
 		},
 	},
 	{
-		toolId: "backfill_tool_provenance",
-		endpoint: "catalog/backfillToolProvenance",
-		kind: "write",
-	},
-	{
 		toolId: "check_catalog_integrity",
 		endpoint: "catalog/checkIntegrity",
-		kind: "write",
-	},
-	{
-		toolId: "propagate_tools",
-		endpoint: "catalog/propagateTools",
 		kind: "write",
 	},
 	{
@@ -275,11 +202,6 @@ export const CATALOG_TOOLS = [
 		kind: "write",
 		description:
 			"Install a prepared MCP product such as Docs into this tenant's own Unified gateway. Creates or reuses an org-owned proxy and never grants fleet catalog authority.",
-	},
-	{
-		toolId: "create_tenant_openapi_mcp_app",
-		endpoint: "catalog/createTenantOpenApiMcpApp",
-		kind: "write",
 	},
 	{
 		toolId: "preview_openapi_import",
@@ -304,11 +226,6 @@ export const CATALOG_TOOLS = [
 	{
 		toolId: "update_catalog_app",
 		endpoint: "catalog/updateApp",
-		kind: "write",
-	},
-	{
-		toolId: "update_catalog_store_listing",
-		endpoint: "catalog/updateStoreListing",
 		kind: "write",
 	},
 	{

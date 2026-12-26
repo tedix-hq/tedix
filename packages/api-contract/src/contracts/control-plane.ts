@@ -157,7 +157,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/runtime-profiles/{id}/revisions",
 				summary: "List immutable runtime profile revisions",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.strictObject({ id: z.string() }))
 			.output(z.object({ data: z.array(RuntimeProfileSchema) })),
@@ -168,7 +168,7 @@ export const controlPlaneContract = oc
 				path: "/runtime-profiles/{id}/revisions",
 				summary: "Publish a new immutable runtime profile revision",
 				successStatus: 201,
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				RevisionPublicationMetadataSchema.extend({
@@ -204,7 +204,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/runtime-profiles/{id}/diff/{otherId}",
 				summary: "Diff two runtime profile revisions",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ id: z.string(), otherId: z.string() }))
 			.output(RevisionDiffOutputSchema),
@@ -215,7 +215,7 @@ export const controlPlaneContract = oc
 				path: "/runtime-profiles/{id}/rollback",
 				summary:
 					"Restore an older runtime profile revision and rebind one tedi",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(RevisionRollbackInputSchema)
 			.output(RuntimeProfileSchema),
@@ -225,7 +225,7 @@ export const controlPlaneContract = oc
 				method: "DELETE",
 				path: "/runtime-profiles/{id}",
 				summary: "Delete runtime profile",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -395,7 +395,7 @@ export const controlPlaneContract = oc
 				summary: "List workspace template sets",
 				description:
 					"List workspace template sets for the current organization, optionally including system-level sets.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.strictObject({
@@ -410,7 +410,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/workspace-templates/{id}",
 				summary: "Get workspace template set",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ id: z.string() }))
 			.output(WorkspaceTemplateSetSchema),
@@ -421,7 +421,7 @@ export const controlPlaneContract = oc
 				path: "/workspace-templates",
 				summary: "Create workspace template set",
 				successStatus: 201,
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -440,7 +440,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/workspace-templates/{id}/revisions",
 				summary: "List immutable workspace template set revisions",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.strictObject({ id: z.string() }))
 			.output(z.object({ data: z.array(WorkspaceTemplateSetSchema) })),
@@ -451,7 +451,7 @@ export const controlPlaneContract = oc
 				path: "/workspace-templates/{id}/revisions",
 				summary: "Publish a new immutable workspace template set revision",
 				successStatus: 201,
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				RevisionPublicationMetadataSchema.extend({
@@ -487,7 +487,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/workspace-templates/{id}/diff/{otherId}",
 				summary: "Diff two workspace template set revisions",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ id: z.string(), otherId: z.string() }))
 			.output(RevisionDiffOutputSchema),
@@ -498,7 +498,7 @@ export const controlPlaneContract = oc
 				path: "/workspace-templates/{id}/rollback",
 				summary:
 					"Restore an older workspace template set revision and rebind one tedi",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				RevisionRollbackInputSchema.extend({
@@ -515,7 +515,7 @@ export const controlPlaneContract = oc
 				method: "DELETE",
 				path: "/workspace-templates/{id}",
 				summary: "Delete workspace template set",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -535,7 +535,7 @@ export const controlPlaneContract = oc
 				method: "GET",
 				path: "/tedis/{tediId}/binding-history",
 				summary: "List immutable control-plane pin history for one tedi",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.strictObject({ tediId: z.string() }))
 			.output(
@@ -549,7 +549,7 @@ export const controlPlaneContract = oc
 				summary: "Get effective app config",
 				description:
 					"Resolves the effective configuration for an app by merging live app config with active config version overrides.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ appId: z.string() }))
 			.output(EffectiveAppConfigSchema),

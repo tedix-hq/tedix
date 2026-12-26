@@ -254,6 +254,8 @@ export const organizationsContract = oc
 				summary: "Check slug availability",
 				description: "Check if an organization slug is available for use",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "check_organization_slug_availability",
 					renameFrom: "is_organizations_slug_available",
 					audience: "platform",
@@ -275,7 +277,7 @@ export const organizationsContract = oc
 				description:
 					"Create a new organization with a canonical starter billing account.",
 				successStatus: 201,
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(CreateOrganizationInputSchema)
 			.output(OrganizationSchema),
@@ -405,7 +407,7 @@ export const organizationsContract = oc
 				summary: "Get organization features",
 				description:
 					"Get the effective features for an organization (including tier defaults)",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(OrganizationFeaturesSchema),
@@ -416,7 +418,7 @@ export const organizationsContract = oc
 				summary: "Repair CMS custom-domain entitlement",
 				description:
 					"Platform-only repair when an organization's active billing plan includes custom domains but its stored feature snapshot disables them.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(
@@ -554,6 +556,7 @@ export const organizationsContract = oc
 				summary: "Rotate API key",
 				description:
 					"Generate a new API key. The old key remains valid for 24 hours during the grace period.",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({
@@ -587,7 +590,7 @@ export const organizationsContract = oc
 				summary: "Get SSO status",
 				description:
 					"Read SSO Setup Suite (S4) state and connection type for an organization's Descope tenant",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(z.object({ organizationId: z.uuid() }))
 			.output(SsoStatusSchema),
@@ -607,7 +610,7 @@ export const organizationsContract = oc
 				summary: "Configure SSO",
 				description:
 					"Enable/disable SSO Setup Suite (S4) and adjust disabled features for an organization",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -633,7 +636,7 @@ export const organizationsContract = oc
 				summary: "Generate SSO setup link",
 				description:
 					"Issue a self-service S4 portal URL for the customer's IT admin to configure SAML/OIDC",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -655,6 +658,7 @@ export const organizationsContract = oc
 				summary: "Get expiring API keys",
 				description:
 					"List API keys approaching expiry (within N days) or overdue for rotation",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({

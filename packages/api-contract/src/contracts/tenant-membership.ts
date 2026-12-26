@@ -54,7 +54,7 @@ export const tenantMembershipContract = oc
 				summary: "Remove a user from a tenant",
 				description:
 					"Remove a user (by userId or loginId) from a Descope tenant AND delete the corresponding D1 organization_members row. Cross-org platform-admin operation — does not require the caller to belong to the target tenant. Destructive; audited.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(RemoveTenantMembershipInputSchema)
 			.output(RemoveTenantMembershipResponseSchema),

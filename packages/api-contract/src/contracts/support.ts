@@ -78,7 +78,12 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/configuration",
 			summary: "Configure the installation support bridge",
-			mcp: { tool: "configure_support_factory", audience: "platform" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				tool: "configure_support_factory",
+				audience: "platform",
+			},
 		})
 		.input(SupportConfigurationSchema)
 		.output(SupportConfigurationSchema),
@@ -123,7 +128,10 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/publish",
 			summary: "Human admin publishes the exact reviewed support draft",
-			mcp: { tool: "publish_support_answer", scope: "mcp:work.write" },
+			mcp: {
+				tool: "publish_support_answer",
+				scope: "mcp:work.write",
+			},
 		})
 		.input(edit)
 		.output(SupportReceiptSchema),
@@ -132,7 +140,12 @@ export const supportContract = oc.errors(baseErrors).router({
 			method: "POST",
 			path: "/support/escalate",
 			summary: "Escalate diagnosis to engineering Work or one human question",
-			mcp: { tool: "escalate_support_ticket", scope: "mcp:work.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				tool: "escalate_support_ticket",
+				scope: "mcp:work.write",
+			},
 		})
 		.input(
 			edit.extend({

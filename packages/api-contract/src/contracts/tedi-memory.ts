@@ -70,7 +70,7 @@ export const tediMemoryContract = oc
 			.output(WriteTediMemoryNoteOutputSchema),
 		listCoreVersions: oc
 			.route({
-				mcp: { endpointScope: "mcp:memory.read" },
+				mcp: { hidden: true, retired: true, endpointScope: "mcp:memory.read" },
 				method: "GET",
 				path: "/core/versions",
 				summary:
@@ -80,7 +80,7 @@ export const tediMemoryContract = oc
 			.output(ListTediCoreMemoryVersionsOutputSchema),
 		restoreCoreVersion: oc
 			.route({
-				mcp: { endpointScope: "mcp:memory.write" },
+				mcp: { hidden: true, retired: true, endpointScope: "mcp:memory.write" },
 				method: "POST",
 				path: "/core/restore",
 				summary:

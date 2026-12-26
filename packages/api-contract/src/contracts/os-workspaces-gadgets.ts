@@ -72,6 +72,8 @@ export const gadgetsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "install_workspace_document_app",
 				renameFrom: "gadgets_install_document",
 				scope: "mcp:apps.write",
@@ -345,6 +347,8 @@ export const gadgetsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "restore_os_gadget",
 				kind: "write",
 				scope: "mcp:apps.write",
@@ -569,6 +573,8 @@ export const executionsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "export_workspace_app_execution",
 				renameFrom: "executions_export",
 				scope: "mcp:apps.write",

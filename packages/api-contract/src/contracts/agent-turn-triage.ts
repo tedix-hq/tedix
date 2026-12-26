@@ -204,7 +204,12 @@ export const agentTurnTriageContract = oc
 
 		retriageQuestions: oc
 			.route({
-				mcp: { tool: "retriage_agent_turn_questions", kind: "write" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					tool: "retriage_agent_turn_questions",
+					kind: "write",
+				},
 				method: "POST",
 				path: "/questions/retriage",
 				summary: "Re-triage the caller's open agent-turn questions",
@@ -233,6 +238,8 @@ export const agentTurnTriageContract = oc
 		getReplyDraftLeaderboard: oc
 			.route({
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_agent_reply_draft_leaderboard",
 					kind: "read",
 					endpointScope: "mcp:messaging.read",

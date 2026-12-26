@@ -190,6 +190,8 @@ export const blueprintsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "archive_os_blueprint",
 				kind: "write",
 				scope: "mcp:apps.write",
@@ -224,6 +226,8 @@ export const blueprintsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "delete_os_blueprint",
 				kind: "destructive",
 				scope: "mcp:apps.admin",
@@ -276,6 +280,8 @@ export const blueprintsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "export_os_blueprint",
 				kind: "read",
 				scope: "mcp:apps.read",
@@ -293,6 +299,8 @@ export const blueprintsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "import_os_blueprint",
 				kind: "write",
 				scope: "mcp:apps.write",
@@ -396,6 +404,8 @@ export const blueprintsContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "instantiate_os_gallery_blueprint",
 				kind: "write",
 				scope: "mcp:apps.write",

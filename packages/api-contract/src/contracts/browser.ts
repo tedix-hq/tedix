@@ -107,7 +107,7 @@ export const browserContract = oc
 				summary: "Start a Browser Run crawl job",
 				description:
 					"Start an asynchronous Cloudflare Browser Run crawl job from a public http(s) seed URL.",
-				mcp: { scope: "mcp:content.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:content.write" },
 			})
 			.input(BrowserCrawlStartInputSchema)
 			.output(BrowserCrawlStartOutputSchema),

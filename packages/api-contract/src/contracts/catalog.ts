@@ -172,6 +172,7 @@ export const catalogContract = oc
 				path: "/categories",
 				summary: "Get category counts",
 				description: "Get all categories with app counts",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(CatalogEmptyInputSchema)
 			.output(GetCategoriesOutputSchema),
@@ -254,6 +255,7 @@ export const catalogContract = oc
 				description:
 					"Start a Cloudflare Workflow for official registry imports. Supplier-specific executable skills use the normalized snapshot import capability.",
 				tags: ["service"],
+				mcp: { hidden: true, retired: true },
 			})
 			.input(TriggerSyncInputSchema)
 			.output(TriggerSyncOutputSchema),
@@ -273,6 +275,7 @@ export const catalogContract = oc
 				description:
 					"Fetch servers from Claude's public MCP Registry API and sync them into the catalog.",
 				tags: ["service"],
+				mcp: { hidden: true, retired: true },
 			})
 			.input(SyncClaudeRegistryInputSchema)
 			.output(SyncClaudeRegistryOutputSchema),
@@ -347,6 +350,8 @@ export const catalogContract = oc
 		createTenantOpenApiMcpApp: oc
 			.route({
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "create_tenant_openapi_mcp_app",
 					nameScopes: { create_tenant_openapi_mcp_app: "mcp:settings" },
 				},
@@ -411,6 +416,7 @@ export const catalogContract = oc
 				description:
 					"Start a Cloudflare Workflow to test MCP tools. Supports programmatic (free) or AI-powered (with Workers AI) testing.",
 				tags: ["service"],
+				mcp: { hidden: true, retired: true },
 			})
 			.input(TriggerToolTestInputSchema)
 			.output(TriggerToolTestOutputSchema),
@@ -427,7 +433,7 @@ export const catalogContract = oc
 				summary: "Get tool test history",
 				description:
 					"Get test results for MCP tools with filtering and pagination.",
-				mcp: { scope: "mcp:catalog.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:catalog.read" },
 			})
 			.input(GetToolTestsInputSchema)
 			.output(GetToolTestsOutputSchema),
@@ -444,7 +450,7 @@ export const catalogContract = oc
 				summary: "Get tool test statistics",
 				description:
 					"Get overall statistics for tool testing including success rates, latency, and AI eval metrics.",
-				mcp: { scope: "mcp:catalog.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:catalog.read" },
 			})
 			.input(CatalogEmptyInputSchema)
 			.output(ToolTestStatsSchema),
@@ -482,7 +488,7 @@ export const catalogContract = oc
 				description:
 					"Fill missing schema provenance columns on app_catalog_mcp_tools snapshots. Existing Tedix/OpenAPI projections prefer linked base-app app_tools provenance; upstream MCP snapshots get deterministic MCP provenance.",
 				tags: ["service"],
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(BackfillCatalogToolProvenanceInputSchema)
 			.output(BackfillCatalogToolProvenanceOutputSchema),
@@ -519,7 +525,7 @@ export const catalogContract = oc
 				summary: "Propagate tools from base app to custom forks",
 				description:
 					"Compare tool definitions between a base app and explicit custom-fork target apps, then propagate changes. Tenant/project proxy apps inherit through aggregateApps and should not be propagation targets.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(PropagateToolsInputSchema)
 			.output(PropagateToolsOutputSchema),
@@ -629,7 +635,7 @@ export const catalogContract = oc
 				description:
 					"Update per-source catalog listing metadata such as store URL, source app id, auth flag, logo, description, regions, or review status.",
 				tags: ["service"],
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(UpdateCatalogStoreListingInputSchema)
 			.output(UpdateCatalogStoreListingOutputSchema),

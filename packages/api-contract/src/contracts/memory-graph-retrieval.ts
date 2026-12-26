@@ -87,7 +87,12 @@ export const memoryGraphRetrieval = {
 			method: "POST",
 			path: "/memory/assemble",
 			tags: ["memory-graph"],
-			mcp: { kind: "read", scope: "mcp:memory.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				kind: "read",
+				scope: "mcp:memory.write",
+			},
 		})
 		.input(
 			z.object({

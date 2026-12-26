@@ -308,7 +308,7 @@ export const tediObjectivesContract = oc
 				method: "DELETE",
 				path: "/{id}",
 				summary: "Delete goal (objective)",
-				mcp: { scope: "mcp:tedis.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.admin" },
 			})
 			.input(z.object({ id: z.uuid() }))
 			.output(z.object({ success: z.literal(true), deletedId: z.string() })),

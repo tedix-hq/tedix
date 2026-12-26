@@ -56,7 +56,7 @@ export const mcpEvalContract = oc
 				summary: "Run MCP eval",
 				description:
 					"Start an async LLM-powered evaluation of an app's MCP tool routing. Returns a workflowId; get_workflow_status reports progress and the scored result.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(RunEvalInputSchema)
 			.output(EvalResultSchema),

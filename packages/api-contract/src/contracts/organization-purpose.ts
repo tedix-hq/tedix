@@ -34,6 +34,8 @@ export const organizationPurposeContract = oc
 				path: "/revisions",
 				summary: "List Purpose Charter revision history",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "list_purpose_charter_revisions",
 					kind: "read",
 					scope: "mcp:settings.read",
@@ -52,6 +54,8 @@ export const organizationPurposeContract = oc
 					"Human-governed write: preserves history, supersedes the prior active revision, and becomes the default purpose link for new objectives.",
 				successStatus: 201,
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "create_purpose_charter_revision",
 					kind: "write",
 					scope: "mcp:settings.write",

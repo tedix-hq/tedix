@@ -33,7 +33,7 @@ export const connectionTokensProcedures = {
 			summary: "Fetch provider token for tedi",
 			description:
 				"Retrieve an OAuth access token for a connected provider on behalf of a tedi. Supports tenant, user, or hybrid credential resolution from Descope Token Vault.",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(
 			z.object({
@@ -98,7 +98,7 @@ export const connectionTokensProcedures = {
 			summary: "Fetch provider token for org/tenant",
 			description:
 				"Scope-aware credential lookup that doesn't require a tedi. Defaults to tenant-scoped credentials and supports user or hybrid lookup when requested.",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(
 			z.object({
@@ -188,7 +188,7 @@ export const connectionTokensProcedures = {
 			summary: "Fetch provider access token",
 			description:
 				"Retrieve a fresh OAuth access token for a connected provider. Descope handles token refresh automatically.",
-			mcp: { audience: "platform" },
+			mcp: { hidden: true, retired: true, audience: "platform" },
 		})
 		.input(
 			z.object({
@@ -223,6 +223,7 @@ export const connectionTokensProcedures = {
 			summary: "Store API key for provider",
 			description:
 				"Store an API key credential for a connection provider that uses key-based authentication instead of OAuth. Credentials are uploaded to Descope AIH Token Vault.",
+			mcp: { hidden: true, retired: true },
 		})
 		.input(
 			z
@@ -270,7 +271,7 @@ export const connectionTokensProcedures = {
 			summary: "Store API key for tedi provider",
 			description:
 				"Store a tenant-scoped API key credential for a tedi connection provider in Descope AIH Token Vault. Provider-specific credentialFields are composed with the same opaque-token template as the org/user path.",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(
 			z

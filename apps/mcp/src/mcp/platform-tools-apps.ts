@@ -63,11 +63,6 @@ export const APP_AND_SITE_TOOLS = [
 		kind: "read",
 	},
 	{
-		toolId: "set_site_lifecycle",
-		endpoint: "sites/setLifecycle",
-		kind: "write",
-	},
-	{
 		toolId: "get_site_reconciliation",
 		endpoint: "sites/getReconciliation",
 		kind: "read",
@@ -105,11 +100,6 @@ export const APP_AND_SITE_TOOLS = [
 		kind: "write",
 		description:
 			"Platform admin. Restore the content database of a CMS site this organization deprovisioned, from the provider's 30-day history, to one minute before the deprovision was requested. Refused when the database holds content. Run it before recreating the site with the same slug; media, bundles and the site record are not restored.",
-	},
-	{
-		toolId: "repair_cms_media",
-		endpoint: "sites/repairCmsMedia",
-		kind: "write",
 	},
 	{
 		toolId: "move_cms_site",
@@ -193,26 +183,6 @@ export const APP_AND_SITE_TOOLS = [
 		kind: "read",
 	},
 	{
-		toolId: "get_search_discovery_status",
-		endpoint: "seo/getStatus",
-		kind: "read",
-	},
-	{
-		toolId: "list_gsc_sitemaps",
-		endpoint: "seo/listSitemaps",
-		kind: "read",
-	},
-	{
-		toolId: "get_gsc_indexing_status",
-		endpoint: "seo/getIndexingStatus",
-		kind: "read",
-	},
-	{
-		toolId: "configure_search_discovery",
-		endpoint: "seo/configure",
-		kind: "write",
-	},
-	{
 		toolId: "register_google_property",
 		endpoint: "seo/registerGoogleProperty",
 		kind: "write",
@@ -225,15 +195,5 @@ export const APP_AND_SITE_TOOLS = [
 		kind: "write",
 		description:
 			"Claim Google Search Console ownership after the META tag or DNS TXT record is live.",
-	},
-	{
-		toolId: "submit_google_sitemap",
-		endpoint: "seo/submitSitemap",
-		kind: "write",
-	},
-	{
-		toolId: "delete_google_property",
-		endpoint: "seo/deleteGoogleProperty",
-		kind: "destructive",
 	},
 ] as const;

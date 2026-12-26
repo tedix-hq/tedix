@@ -58,7 +58,7 @@ export const userProfileContract = oc
 				method: "POST",
 				path: "/welcome/complete",
 				summary: "Finish or skip the human's welcome",
-				mcp: { scope: "mcp:settings.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 			})
 			.input(
 				z.object({
@@ -87,7 +87,7 @@ export const userProfileContract = oc
 				summary: "Update the authenticated human's display name",
 				description:
 					"Updates the canonical Tedix profile with optimistic concurrency. Email and authentication security remain provider-owned; avatars use the managed Images lifecycle.",
-				mcp: { scope: "mcp:settings.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 			})
 			.errors(profileConflictErrors)
 			.input(
@@ -105,7 +105,7 @@ export const userProfileContract = oc
 				summary: "Mint a one-time upload URL for the caller's avatar",
 				description:
 					"The resulting avatar is publicly deliverable by its unguessable Cloudflare Images URL. Authentication protects mutation, not possession of the delivery URL.",
-				mcp: { scope: "mcp:settings.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 			})
 			.input(z.object({}))
 			.output(
@@ -121,7 +121,7 @@ export const userProfileContract = oc
 				method: "POST",
 				path: "/avatar/confirm-upload",
 				summary: "Confirm and bind the caller's uploaded avatar",
-				mcp: { scope: "mcp:settings.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 			})
 			.errors(profileConflictErrors)
 			.input(
@@ -143,7 +143,7 @@ export const userProfileContract = oc
 				method: "DELETE",
 				path: "/avatar",
 				summary: "Delete the caller's managed avatar",
-				mcp: { scope: "mcp:settings.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 			})
 			.errors(profileConflictErrors)
 			.input(z.object({ expectedRevision: z.number().int().min(1) }))

@@ -56,7 +56,7 @@ export const memoryGraphSynthesis = {
 			method: "POST",
 			path: "/memory/synthesize",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({
@@ -81,7 +81,7 @@ export const memoryGraphSynthesis = {
 			method: "POST",
 			path: "/memory/opine",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({

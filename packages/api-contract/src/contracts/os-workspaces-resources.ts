@@ -331,6 +331,8 @@ export const resourcesContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "start_workspace_repository_work",
 				renameFrom: "resources_start_repository_work",
 				scope: "mcp:apps.write",
@@ -389,6 +391,8 @@ export const resourcesContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "rebind_workspace_connection",
 				renameFrom: "resources_rebind",
 				scope: "mcp:apps.write",

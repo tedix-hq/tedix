@@ -96,7 +96,7 @@ export const organizationMembershipProcedures = {
 			summary: "List my provisioned Tedix OS organizations",
 			description:
 				"List active D1 memberships whose organizations explicitly enable the Tedix OS, for the tenant-neutral os.tedix.dev launcher.",
-			mcp: { audience: "platform" },
+			mcp: { hidden: true, retired: true, audience: "platform" },
 		})
 		.input(PaginationSchema)
 		.output(

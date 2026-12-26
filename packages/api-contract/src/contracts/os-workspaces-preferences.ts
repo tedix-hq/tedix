@@ -46,6 +46,8 @@ export const workspacePreferencesContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "touch_os_workspace",
 				renameFrom: "workspace_preferences_touch",
 				scope: "mcp:apps.write",

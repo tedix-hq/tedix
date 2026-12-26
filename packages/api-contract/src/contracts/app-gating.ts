@@ -31,6 +31,8 @@ export const appGatingContract = oc
 				description:
 					"Check whether an app's requirements are met by the current org. Returns missing requirements with actionable resolution steps.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "check_app_eligibility",
 					renameFrom: "eligibility_app_gating",
 					scope: "mcp:apps.read",
@@ -55,6 +57,8 @@ export const appGatingContract = oc
 				description:
 					"Check eligibility for all apps installed by the current org. Used by tedi on session start.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "check_installed_app_eligibility",
 					renameFrom: "installed_eligibility",
 					scope: "mcp:apps.read",
@@ -102,7 +106,7 @@ export const appGatingContract = oc
 				summary: "Check install eligibility",
 				description:
 					"Install-time eligibility check with setup guidance. Returns whether the app can be installed and what steps are needed.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
 			.output(

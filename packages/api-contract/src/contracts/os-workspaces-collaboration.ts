@@ -56,6 +56,8 @@ export const collaborationContract = oc.router({
 			path: "/workspaces/{workspaceId}/gadgets/{gadgetId}/blueprint-update",
 			summary: "Prepare a draft of an app update from its blueprint",
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "create_blueprint_app_update",
 				renameFrom: "collaboration_create_blueprint_app_update",
 				scope: "mcp:apps.write",

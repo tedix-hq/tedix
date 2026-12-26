@@ -38,7 +38,7 @@ export const membersContract = oc
 				method: "POST",
 				path: "/{organizationId}/members/{memberId}/suspend-agent",
 				summary: "Suspend a browser agent seat",
-				mcp: { scope: "mcp:settings.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 			})
 			.input(OrgIdParamSchema.extend(MemberIdParamSchema.shape).strict())
 			.output(z.object({ data: MemberSchema })),
@@ -230,7 +230,7 @@ export const membersContract = oc
 				summary: "Set a member's identity",
 				description:
 					"Choose human, external_agent for a display label, or browser_agent to opt into an agent seat. Browser seats require member/viewer access and an active human owner's canonical user id; token claims and custom permissions cannot grant approval or team management. Representation does not delegate the owner's access.",
-				mcp: { scope: "mcp:settings.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:settings.admin" },
 			})
 			.input(
 				OrgIdParamSchema.extend({

@@ -173,6 +173,8 @@ export const tedisContract = oc
 				path: "/portable-snapshot-page",
 				summary: "Read one page of a tedi's portable cognitive snapshot",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_portable_tedi_snapshot_page",
 					renameFrom: "portable_snapshot_page",
 					scope: "mcp:tedis.read",
@@ -309,7 +311,7 @@ export const tedisContract = oc
 				path: "/{tediId}/domains",
 				summary: "Add custom domain",
 				successStatus: 201,
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(TediIdParamSchema.extend(AddCustomDomainInputSchema.shape))
 			.output(CustomDomainSchema),
@@ -319,7 +321,12 @@ export const tedisContract = oc
 				method: "DELETE",
 				path: "/{tediId}/domains/{domainId}",
 				summary: "Remove custom domain",
-				mcp: { tool: "remove_tedis_custom_domain", scope: "mcp:tedis.admin" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					tool: "remove_tedis_custom_domain",
+					scope: "mcp:tedis.admin",
+				},
 			})
 			.input(TediIdParamSchema.extend({ domainId: z.uuid() }))
 			.output(SuccessResponseSchema),
@@ -353,6 +360,7 @@ export const tedisContract = oc
 				summary: "Sync tedi runtime config",
 				description:
 					"Projects workspace files for preview and asks the runtime to refresh generated workspace, secret sidecar, and auth files.",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(TediIdParamSchema.extend({ force: z.boolean().optional() }))
 			.output(TediSyncConfigResponseSchema),
@@ -378,7 +386,7 @@ export const tedisContract = oc
 				method: "GET",
 				path: "/{tediId}/runtime-projection",
 				summary: "Get latest runtime projection for a tedi",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(TediIdParamSchema)
 			.output(TediRuntimeProjectionResponseSchema),
@@ -423,7 +431,7 @@ export const tedisContract = oc
 				summary: "Repair tedi by auto-generating missing required secrets",
 				description:
 					"Checks for required runtime secrets and auto-generates any that are missing. Optionally registers a per-tedi Descope AIH MCP server when registerDescopeAih is true.",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -462,7 +470,7 @@ export const tedisContract = oc
 				summary: "Rebind an Agent-runtime tedi to a fresh Durable Object name",
 				description:
 					"Recovers a wedged Agent-runtime tedi by repointing its `isolate_agent_id` to a brand-new name, which routes future requests to a pristine empty Durable Object. The previous DO's persisted native sessions, receipts, schedules and recovery state remain in that object and are not transferred. This explicitly redirects future requests; it does not recover native state from the previous object. Platform-admin / trusted-service-binding only.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(TediIdParamSchema)
 			.output(

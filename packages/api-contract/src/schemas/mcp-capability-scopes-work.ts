@@ -7,7 +7,6 @@ import type {
 
 export const WORK_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	configure_repository_observer: "mcp:work",
-	observe_repository_event: "mcp:work",
 	report_repository_observation: "mcp:work",
 	dispatch_repository_repair: "mcp:work",
 	list_repository_observations: "mcp:work",
@@ -49,14 +48,11 @@ export const WORK_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	report_work_agent_session_status: "mcp:work",
 	reconcile_runner_usage: "mcp:work",
 	list_work_agent_sessions: "mcp:work",
-	read_work_attention: "mcp:work",
 	record_agent_session_events: "mcp:work",
 	list_agent_session_events: "mcp:work",
 	list_agent_session_activity: "mcp:work",
 	list_agent_session_requests: "mcp:work",
-	file_agent_session_request: "mcp:work",
 	classify_agent_session_requests: "mcp:work",
-	update_agent_session_request: "mcp:work",
 	list_work_project_contributors: "mcp:work",
 	// Factory output (runs, Outputs, closed Work) is a Work read.
 	get_factory_scoreboard: "mcp:work",
@@ -80,11 +76,7 @@ export const WORK_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	// Reply drafting proposes answers to the operator's own questions.
 	request_agent_reply_draft: "mcp:messaging",
 	propose_agent_reply_draft: "mcp:messaging",
-	// Re-judges the caller's own open questions; expires updates, never answers.
-	retriage_agent_turn_questions: "mcp:messaging",
 	get_agent_reply_draft_acceptance: "mcp:messaging",
-	// The tedis that draft those replies, ranked by replies that stood.
-	get_agent_reply_draft_leaderboard: "mcp:messaging",
 	// Captured turns, drafts and lesson deliveries: is capture still working?
 	get_decision_capture_health: "mcp:messaging",
 	// Approved team lessons a local agent session reads before each prompt.
@@ -171,7 +163,6 @@ export const WORK_PREFIX_RULES: Array<{
 
 export const WORK_ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	configure_repository_observer: "admin",
-	observe_repository_event: "write",
 	report_repository_observation: "write",
 	dispatch_repository_repair: "write",
 	list_repository_observations: "read",
@@ -186,7 +177,6 @@ export const WORK_ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	// turn / append a draft) but never answer for the user.
 	request_agent_reply_draft: "write",
 	propose_agent_reply_draft: "write",
-	retriage_agent_turn_questions: "write",
 	// "ack" matches no verb regex; it records delivery of the caller's answers.
 	ack_work_interaction_delivery: "write",
 	// "record" matches no verb regex; it answers in the drafting tedi's name.

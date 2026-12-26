@@ -23,6 +23,8 @@ export const workspaceUnreadContract = oc
 				description:
 					"Return unread counts by workspace and a total for badges.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_workspace_unread_summary",
 					renameFrom: "summary_workspace_unread",
 					scope: "mcp:apps.read",
@@ -47,7 +49,7 @@ export const workspaceUnreadContract = oc
 		list: oc
 			.route({
 				description: "List unread items grouped by workspace, newest first.",
-				mcp: { scope: "mcp:apps.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
 			})
 			.input(z.strictObject({}))
 			.output(WorkspaceUnreadListSchema),
@@ -69,7 +71,7 @@ export const workspaceUnreadContract = oc
 			.route({
 				description:
 					"Notify people mentioned in a workspace chat or who took part and have it closed. A pending result means the post has not reached the activity feed yet.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				z.object({
@@ -93,7 +95,7 @@ export const workspaceUnreadContract = oc
 			.route({
 				description:
 					"Change notifications for one workspace conversation. Requests for a decision still notify.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(WorkspaceChatNotificationsInputSchema)
 			.output(WorkspaceUnreadStateSchema),
@@ -123,7 +125,7 @@ export const workspaceUnreadContract = oc
 			.route({
 				description:
 					"Mark all workspace items as read for the signed-in person.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(z.object({}))
 			.output(z.object({ ok: z.literal(true) })),

@@ -784,8 +784,14 @@ it.each<{
 	args?: Record<string, unknown>;
 	deadline: number;
 }>([
-	{ config: { endpoint: "tedis/wake", timeout: 75_000 }, deadline: 120_000 },
-	{ config: { endpoint: "tedis/wake", timeout: 140_000 }, deadline: 140_000 },
+	{
+		config: { endpoint: "kernelRuntime/retryRun", timeout: 30_000 },
+		deadline: 60_000,
+	},
+	{
+		config: { endpoint: "kernelRuntime/retryRun", timeout: 140_000 },
+		deadline: 140_000,
+	},
 	{
 		config: { endpoint: "browser/extractMarkdown" },
 		args: { timeoutMs: 60_000, waitForTimeoutMs: 60_000 },

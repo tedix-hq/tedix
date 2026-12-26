@@ -36,11 +36,8 @@ const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 	// A synchronous filing pass allows 24s for classification, then fit scoring
 	// and persistence. The generic deadline can lose its mutation receipt.
 	"workAgentSessions/classifyRequests": 45_000,
-	"tedis/wake": 120_000,
-	"tedis/triggerCronSync": 180_000,
 	"tedis/getStatus": 30_000,
 	"tedis/sendMessage": 145_000, // ACP: 130s wait + 15s headroom
-	"mcpEval/run": 30_000,
 	"mcpHealth/run": 30_000,
 	// The graph steward performs several bounded D1 health scans before it
 	// applies links or flags. Even the minimum scan takes longer than the

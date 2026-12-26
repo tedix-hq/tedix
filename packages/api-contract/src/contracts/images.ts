@@ -140,7 +140,12 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "POST",
 			path: "/request-upload",
 			summary: "Mint a Direct Creator Upload URL for an entity image",
-			mcp: { endpointScope: true, scope: "mcp:apps.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				endpointScope: true,
+				scope: "mcp:apps.write",
+			},
 		})
 		.input(ImageRequestUploadInputSchema)
 		.output(ImageRequestUploadOutputSchema),
@@ -150,7 +155,12 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "POST",
 			path: "/confirm-upload",
 			summary: "Confirm a Direct Creator Upload and bind it to the entity",
-			mcp: { endpointScope: true, scope: "mcp:apps.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				endpointScope: true,
+				scope: "mcp:apps.write",
+			},
 		})
 		.input(ImageConfirmUploadInputSchema)
 		.output(ImageConfirmUploadOutputSchema),
@@ -160,7 +170,12 @@ export const imagesContract = base.route({ prefix: "/images" }).router({
 			method: "DELETE",
 			path: "/delete",
 			summary: "Delete an image for an entity",
-			mcp: { endpointScope: true, scope: "mcp:apps.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				endpointScope: true,
+				scope: "mcp:apps.write",
+			},
 		})
 		.input(ImageDeleteInputSchema)
 		.output(ImageDeleteOutputSchema),

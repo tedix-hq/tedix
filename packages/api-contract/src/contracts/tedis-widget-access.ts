@@ -46,7 +46,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "GET",
 				path: "/embedded-installations/access",
 				summary: "List provider widget access settings",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(z.object({}).strict())
 			.output(
@@ -57,7 +57,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "POST",
 				path: "/embedded-installations/{installationId}/access",
 				summary: "Update provider widget access settings",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -106,7 +106,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Validate a Portable WebMCP profile",
 				description:
 					"Validates provider-managed route tools against the provider-owned installation namespace and the installed app's authoritative read-only tool classifications. It grants no execution authority.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(
 				z.object({
@@ -225,7 +225,7 @@ export function createTedisWidgetAccessProcedures() {
 				summary: "Publish a Portable WebMCP profile revision",
 				description:
 					"Validates and compare-and-swap publishes one provider installation profile. Every publication creates an immutable bounded revision.",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				z.object({
@@ -265,7 +265,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "GET",
 				path: "/embedded-installations/onboarding",
 				summary: "Check whether customer activation is configured",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(z.object({}))
 			.output(z.object({ configured: z.boolean() })),
@@ -421,7 +421,7 @@ export function createTedisWidgetAccessProcedures() {
 				method: "POST",
 				path: "/embedded-installations/{providerOrganizationId}/{installationId}/pause",
 				summary: "Pause or resume a provider Tedi installation",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({

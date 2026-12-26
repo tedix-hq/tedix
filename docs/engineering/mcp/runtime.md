@@ -84,6 +84,15 @@ join observed names to the tool inventory to include tools with zero calls.
 An empty report alone does not prove a tool is unused. Keep approval,
 acceptance, budget and change-ledger tools regardless of usage.
 
+Lanes read a completed window with the production reports `gateway_tool_calls`
+(calls per name and day, compared with Analytics Engine) and
+`stored_tool_references` (names used in saved skills, apps and catalog rows).
+Join old names too: a renamed tool keeps its earlier calls under the earlier
+name. Calls a tedi makes inside its own runtime are not counted here, so zero
+gateway calls says nothing about tedi catalog tools. To remove a tool, set
+`hidden: true, retired: true` in its contract's `mcp` block: the next schema
+sync deletes the stored row, and the HTTP route and its scope stay.
+
 ### Dual-era upstream proxy
 
 External upstreams are called through the SDK v2 `Client`

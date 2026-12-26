@@ -284,6 +284,8 @@ export const memoryEntitiesContract = oc
 					"Owner/admin or an explicitly admin-scoped accountable tedi only. D1 is canonical; projection is queued durably.",
 				successStatus: 201,
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "create_memory_entity",
 					kind: "write",
 					scope: "mcp:memory.admin",
@@ -447,6 +449,8 @@ export const memoryEntitiesContract = oc
 				path: "/mentions/{mentionId}/resolution",
 				summary: "Get a mention, current resolution, and decision history",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_entity_resolution",
 					kind: "read",
 					scope: "mcp:memory.read",

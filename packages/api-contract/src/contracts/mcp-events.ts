@@ -64,7 +64,7 @@ export const mcpEventsContract = oc
 				method: "POST",
 				path: "/work-state-changes/poll",
 				summary: "Poll Work Item state changes after a ledger cursor",
-				mcp: { scope: "mcp:work.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:work.read" },
 			})
 			.input(PollWorkStateChangesInputSchema)
 			.output(PollWorkStateChangesResultSchema),

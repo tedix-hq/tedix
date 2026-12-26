@@ -94,7 +94,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/create",
 				summary: "Create a pre-registered MCP server client",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -220,7 +220,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/exchange-token",
 				summary: "Exchange client_credentials for an AIH access token",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -242,7 +242,7 @@ export const descopeAihContract = oc
 				path: "/mcp-clients/issue-ci-credential",
 				summary:
 					"Issue a one-run Tedix Unified MCP credential for release smoke",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({
@@ -264,7 +264,7 @@ export const descopeAihContract = oc
 				method: "POST",
 				path: "/mcp-clients/delete-ci-credential-client",
 				summary: "Delete a one-run release-smoke AIH MCP client",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				z.object({

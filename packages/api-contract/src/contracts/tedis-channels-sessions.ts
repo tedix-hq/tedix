@@ -27,7 +27,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "POST",
 				path: "/{tediId}/channels/test",
 				summary: "Test a channel bot token without saving it",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -42,7 +42,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "POST",
 				path: "/channels/test",
 				summary: "Validate a channel bot token before creating a tedi",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				z
@@ -64,7 +64,7 @@ export function createTedisChannelsSessionsProcedures() {
 				path: "/{tediId}/channels/{channel}/config",
 				summary:
 					"Update channel-specific configuration (groups, policies, etc.)",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -89,7 +89,7 @@ export function createTedisChannelsSessionsProcedures() {
 				method: "PATCH",
 				path: "/{tediId}/sessions/{sessionKey}/state",
 				summary: "Update session organization state",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -118,7 +118,7 @@ export function createTedisChannelsSessionsProcedures() {
 				path: "/{tediId}/sessions/bulk-delete",
 				summary:
 					"Bulk-delete tedi sessions by explicit list or id-pattern / age filter (soft-delete; never touches agent:main:main)",
-				mcp: { scope: "mcp:tedis.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.admin" },
 			})
 			.input(
 				TediIdParamSchema.extend({

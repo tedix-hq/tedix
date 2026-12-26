@@ -19,7 +19,11 @@ export const mcpNetworkSecurityContract = oc
 	.router({
 		getConfig: oc
 			.route({
-				mcp: { endpointScope: "mcp:settings.read" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					endpointScope: "mcp:settings.read",
+				},
 				method: "GET",
 				path: "/config/{organizationId}",
 				summary: "Read the tenant MCP network boundary",
@@ -28,7 +32,11 @@ export const mcpNetworkSecurityContract = oc
 			.output(GetMcpNetworkSecurityConfigOutputSchema),
 		configure: oc
 			.route({
-				mcp: { endpointScope: "mcp:settings.admin" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					endpointScope: "mcp:settings.admin",
+				},
 				method: "POST",
 				path: "/configure",
 				summary: "Configure the tenant Cloudflare One MCP boundary",
@@ -39,7 +47,11 @@ export const mcpNetworkSecurityContract = oc
 			.output(ConfigureMcpNetworkSecurityOutputSchema),
 		reconcile: oc
 			.route({
-				mcp: { endpointScope: "mcp:settings.write" },
+				mcp: {
+					hidden: true,
+					retired: true,
+					endpointScope: "mcp:settings.write",
+				},
 				method: "POST",
 				path: "/reconcile",
 				summary: "Reconcile Cloudflare Gateway MCP detections",

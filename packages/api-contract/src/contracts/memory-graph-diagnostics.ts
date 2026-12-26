@@ -81,7 +81,7 @@ export const memoryGraphDiagnostics = {
 			method: "POST",
 			path: "/memory/reindex",
 			tags: ["memory-graph"],
-			mcp: { scope: "mcp:memory.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:memory.write" },
 		})
 		.input(
 			z.object({

@@ -76,7 +76,6 @@ export const OS_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	create_mcp_connection_provider: "mcp:settings",
 	create_connection_provider: "mcp:settings",
 	initiate_connection: "mcp:settings",
-	store_connection_api_key: "mcp:settings",
 	install_tenant_mcp_app: "mcp:apps",
 	install_tenant_mcp_apps: "mcp:apps",
 	create_tenant_open_api_mcp_app: "mcp:apps",
@@ -97,9 +96,7 @@ export const OS_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	// administration. The API still enforces organization ownership and role
 	// checks after this MCP capability gate.
 	list_api_keys: "mcp:settings",
-	get_expiring_keys: "mcp:settings",
 	create_api_key: "mcp:settings",
-	rotate_api_key: "mcp:settings",
 	revoke_api_key: "mcp:settings",
 	delete_api_key: "mcp:settings",
 	// Removing an org-scoped tedi-to-app grant is ordinary worker capability
@@ -154,9 +151,6 @@ export const OS_EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	// twin", Stage 1) — read-only multi-hop planner over the same org work/
 	// capability structure, so it sits in the same institutional-memory family.
 	get_org_graph_health: "mcp:memory",
-	// Knowledge-market telemetry (flywheel P5 #6) — org institutional-memory
-	// diagnostics, same scope family as the capability map and memory_* tools.
-	get_knowledge_market_report: "mcp:memory",
 	// Role templates (reusable role primitive) — create/list are template CRUD
 	// and apply provisions persona/objectives/tags/profile onto a tedi, so all
 	// three sit in the tedi-worker-management family (mcp:tedis), matching how

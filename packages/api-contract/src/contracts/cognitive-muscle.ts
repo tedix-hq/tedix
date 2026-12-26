@@ -101,7 +101,12 @@ export const muscleContract = cognitiveRouter("muscle").router({
 	usage: oc
 		.route({
 			description: "Record a use of a muscle memory and its outcome.",
-			mcp: { tool: "track_muscle_usage", kind: "write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				tool: "track_muscle_usage",
+				kind: "write",
+			},
 			method: "POST",
 			path: "/muscle/usage",
 			tags: ["cognitive"],

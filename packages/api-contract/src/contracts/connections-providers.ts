@@ -46,7 +46,7 @@ export const connectionProvidersProcedures = {
 			summary: "Set provider account mode",
 			description:
 				"Choose whether owners may add one or several accounts for this provider in the organization.",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(
 			z.object({
@@ -91,7 +91,7 @@ export const connectionProvidersProcedures = {
 			summary: "Record a provider's OAuth client registration",
 			description:
 				"Platform operators record registration provenance, and for Dynamic Client Registration a reason and review date, for a provider provisioned before provenance was recorded. The live Descope app shape must agree; nothing is re-registered.",
-			mcp: { audience: "platform" },
+			mcp: { hidden: true, retired: true, audience: "platform" },
 		})
 		.input(RecordProviderRegistrationInputSchema)
 		.output(RecordProviderRegistrationOutputSchema),
@@ -107,7 +107,7 @@ export const connectionProvidersProcedures = {
 			summary: "Create connection provider",
 			description:
 				"Create a new OAuth or API key connection provider for the organization via Descope Outbound Apps",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(ConnectionProviderConfigSchema)
 		.output(
@@ -220,7 +220,7 @@ export const connectionProvidersProcedures = {
 			summary: "Create tedi-scoped connection provider",
 			description:
 				"Create a new OAuth or API key connection provider scoped to a specific tedi within the organization",
-			mcp: { scope: "mcp:settings.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:settings.write" },
 		})
 		.input(
 			z

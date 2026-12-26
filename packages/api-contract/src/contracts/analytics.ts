@@ -83,7 +83,7 @@ export const analyticsContract = oc
 				summary: "Get app analytics metrics",
 				description:
 					"Get analytics metrics for an app within a specified time range",
-				mcp: { scope: "mcp:observe.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -144,7 +144,7 @@ export const analyticsContract = oc
 				summary: "Get time-series event metrics for an app",
 				description:
 					"Get event counts and avg duration bucketed by hour or day from Analytics Engine",
-				mcp: { scope: "mcp:observe.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:observe.read" },
 			})
 			.input(
 				AppIdParamSchema.extend({
@@ -329,7 +329,7 @@ export const analyticsContract = oc
 				summary: "Get verified skill retrieval-to-workflow outcomes",
 				description:
 					"Bounded tenant evidence for injected skills linked to exact workflow runs and terminal outcomes. Unknown means use was not verifiable.",
-				mcp: { scope: "mcp:observe.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:observe.read" },
 			})
 			.input(SkillRetrievalUtilityInputSchema)
 			.output(SkillRetrievalUtilitySchema),
@@ -384,7 +384,7 @@ export const analyticsContract = oc
 				summary: "Get embedded widget lifecycle health",
 				description:
 					"Get org-scoped content-free ready and signed-session reliability totals from consented widget lifecycle events.",
-				mcp: { scope: "mcp:observe.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:observe.read" },
 			})
 			.input(
 				z.object({
@@ -510,7 +510,7 @@ export const analyticsContract = oc
 				summary: "Track embedded widget lifecycle events",
 				description:
 					"Record an authenticated organization batch of consented, content-free widget lifecycle events.",
-				mcp: { scope: "mcp:observe.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:observe.write" },
 			})
 			.input(
 				z.object({

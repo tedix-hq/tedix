@@ -226,6 +226,8 @@ export const attentionContract = oc
 		getDeckPipelineStatus: oc
 			.route({
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_deck_pipeline_status",
 					kind: "read",
 					endpointScope: "mcp:messaging.read",

@@ -47,11 +47,6 @@ export const WORKSPACE_TOOLS = [
 		kind: "write",
 	},
 	{
-		toolId: "remove_os_workspace_icon",
-		endpoint: "osWorkspaces/workspaces/removeIcon",
-		kind: "write",
-	},
-	{
 		toolId: "list_os_workspace_preferences",
 		endpoint: "osWorkspaces/workspacePreferences/list",
 		kind: "read",
@@ -59,11 +54,6 @@ export const WORKSPACE_TOOLS = [
 	{
 		toolId: "set_os_workspace_favorite",
 		endpoint: "osWorkspaces/workspacePreferences/setFavorite",
-		kind: "write",
-	},
-	{
-		toolId: "touch_os_workspace",
-		endpoint: "osWorkspaces/workspacePreferences/touch",
 		kind: "write",
 	},
 	{

@@ -187,8 +187,4 @@ export const CATALOG_SYNC_LOGS_LAYOUT = {
 	},
 } as const;
 
-export {
-	CATALOG_TOOL_TESTS_LAYOUT,
-	CATALOG_TOOL_TEST_STATS_LAYOUT,
-	CATALOG_DRIFT_REPORTS_LAYOUT,
-} from "./platform-widgets-catalog-tool-tests";
+export { CATALOG_DRIFT_REPORTS_LAYOUT } from "./platform-widgets-catalog-drift";

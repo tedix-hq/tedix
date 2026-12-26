@@ -33,7 +33,7 @@ export const kernelRuntimeConversationsContract = {
 			method: "GET",
 			path: "/conversations/{conversationId}/capabilities",
 			summary: "List named conversation capabilities",
-			mcp: { scope: "mcp:tedis.read" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 		})
 		.input(
 			z.strictObject({
@@ -53,7 +53,7 @@ export const kernelRuntimeConversationsContract = {
 			method: "GET",
 			path: "/conversations/{conversationId}/artifact-pins",
 			summary: "List immutable conversation artifact pins",
-			mcp: { scope: "mcp:tedis.read" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 		})
 		.input(
 			z.strictObject({
@@ -75,7 +75,7 @@ export const kernelRuntimeConversationsContract = {
 			summary: "Pin an immutable artifact revision",
 			description:
 				"Pins the current SHA-256 revision of a platform-published single-file artifact as context only. It grants no tools, MCP scopes, policy, or FGA authority.",
-			mcp: { scope: "mcp:tedis.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 		})
 		.input(
 			z.object({
@@ -97,7 +97,7 @@ export const kernelRuntimeConversationsContract = {
 			method: "DELETE",
 			path: "/conversations/{conversationId}/artifact-pins/{pinId}",
 			summary: "Detach an artifact revision pin",
-			mcp: { scope: "mcp:tedis.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.admin" },
 		})
 		.input(
 			z.object({
@@ -120,7 +120,7 @@ export const kernelRuntimeConversationsContract = {
 			summary: "Attach a named conversation capability",
 			description:
 				"Adds context-only capability metadata. Execution authority remains governed by MCP scopes, capability links, tool policy, and FGA.",
-			mcp: { scope: "mcp:tedis.write" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 		})
 		.input(
 			z.object({
@@ -142,7 +142,7 @@ export const kernelRuntimeConversationsContract = {
 			method: "DELETE",
 			path: "/conversations/{conversationId}/capabilities/{referenceId}",
 			summary: "Detach a named conversation capability",
-			mcp: { scope: "mcp:tedis.admin" },
+			mcp: { hidden: true, retired: true, scope: "mcp:tedis.admin" },
 		})
 		.input(
 			z.object({

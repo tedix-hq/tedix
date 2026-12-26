@@ -335,6 +335,8 @@ export const memoryGraphMaintenance = {
 			path: "/memory/graph/maintenance/task/status",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "get_graph_gds_refresh_task",
 				kind: "read",
 				scope: "mcp:memory.admin",
@@ -363,6 +365,8 @@ export const memoryGraphMaintenance = {
 			path: "/memory/graph/maintenance/task/cancel",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "cancel_graph_gds_refresh_task",
 				kind: "destructive",
 				scope: "mcp:memory.admin",

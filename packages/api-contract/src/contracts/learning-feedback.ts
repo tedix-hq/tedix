@@ -151,7 +151,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/attributions",
 				summary: "Link feedback signals to a versioned learning change",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(AttributeLearningFeedbackInputSchema)
 			.output(AttributeLearningFeedbackOutputSchema),
@@ -160,7 +160,7 @@ export const learningFeedbackContract = oc
 				method: "POST",
 				path: "/measurements",
 				summary: "Record a baseline or follow-up recurrence measurement",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(RecordLearningMeasurementInputSchema)
 			.output(RecordLearningMeasurementOutputSchema),
@@ -180,7 +180,7 @@ export const learningFeedbackContract = oc
 				path: "/recurring-issues",
 				summary:
 					"Group recurring negative interactions into evidence candidates",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(AnalyzeRecurringLearningIssuesInputSchema)
 			.output(AnalyzeRecurringLearningIssuesOutputSchema),
@@ -208,7 +208,7 @@ export const learningFeedbackContract = oc
 				path: "/improvements/{proposalId}/evaluation",
 				summary:
 					"Evaluate a proposal against an exact baseline and follow-up measurement pair",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(EvaluateLearningImprovementInputSchema)
 			.output(EvaluateLearningImprovementOutputSchema),

@@ -40,7 +40,7 @@ export const tediSecretsContract = oc
 				path: "" as `/${string}`,
 				summary: "Set tedi secret",
 				description: "Create or update a tedi secret (upsert by name)",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -57,7 +57,7 @@ export const tediSecretsContract = oc
 				summary: "Copy tedi secret",
 				description:
 					"Copy one encrypted tedi secret to another same-tenant tedi without returning its plaintext value",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -73,7 +73,7 @@ export const tediSecretsContract = oc
 				path: "/{secretId}",
 				summary: "Delete tedi secret",
 				description: "Permanently delete a tedi secret",
-				mcp: { scope: "mcp:tedis.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.admin" },
 			})
 			.input(TediIdParamSchema.extend(SecretIdParamSchema.shape))
 			.output(SecretDeleteResponseSchema),

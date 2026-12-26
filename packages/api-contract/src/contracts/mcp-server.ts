@@ -139,7 +139,7 @@ export const mcpServerContract = oc
 		 */
 		register: oc
 			.route({
-				mcp: { endpointScope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, endpointScope: "mcp:apps.write" },
 				method: "POST",
 				path: "/register",
 				summary: "Register Descope MCP Server",
@@ -161,7 +161,7 @@ export const mcpServerContract = oc
 				summary: "Adopt an existing Descope MCP Resource",
 				description:
 					"Replace an app's legacy Descope MCP server reference with a validated current Resource",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(McpServerAdoptionInputSchema)
 			.output(McpServerAdoptionOutputSchema),

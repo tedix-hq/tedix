@@ -75,7 +75,7 @@ export function createTedisRuntimeInspectionProcedures() {
 				summary: "Inspect an existing Pi session's native recovery state",
 				description:
 					"Platform-admin-only metadata for an exact existing session and optional operation. Does not submit, resume, configure, or create a conversation.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(TediIdParamSchema.extend(TediRuntimeRecoveryQuerySchema.shape))
 			.output(TediRuntimeRecoveryDiagnosticResponseSchema),
@@ -100,7 +100,7 @@ export function createTedisRuntimeInspectionProcedures() {
 				summary: "Inspect one tedi run's ledger delivery queue",
 				description:
 					"Platform-admin-only, payload-free diagnostic for one exact Agent-runtime run. Does not redrive or mutate the queue.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -120,7 +120,7 @@ export function createTedisRuntimeInspectionProcedures() {
 				summary: "Inspect a governed Agent Memory projection",
 				description:
 					"Platform-admin validation surface for bounded session inspection and optional low-effort recall.",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -153,7 +153,7 @@ export function createTedisRuntimeInspectionProcedures() {
 				method: "POST",
 				path: "/{tediId}/wake",
 				summary: "Wake a tedi runtime and optionally wait until ready",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({
@@ -170,7 +170,7 @@ export function createTedisRuntimeInspectionProcedures() {
 				summary: "Reconcile policy cron schedules on demand",
 				description:
 					"Reconciles current D1 policy-pack cron templates into the tedi's durable Agent-runtime scheduler. Returns cronBootstrap diagnostics. Pass forceUpdate=true to re-register matching template schedules as well as applying normal drift repairs.",
-				mcp: { scope: "mcp:tedis.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.write" },
 			})
 			.input(
 				TediIdParamSchema.extend({

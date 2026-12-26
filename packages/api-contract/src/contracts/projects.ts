@@ -470,7 +470,7 @@ export const projectsContract = oc
 				summary: "Record project health judgment",
 				successStatus: 201,
 				// Health judgments remain an OS project feature, not an agent judgment tool.
-				mcp: { scope: "mcp:memory.write", hidden: true },
+				mcp: { retired: true, scope: "mcp:memory.write", hidden: true },
 			})
 			.input(
 				z
@@ -558,7 +558,7 @@ export const projectsContract = oc
 				path: "/{id}/health-judgments",
 				summary: "List project health judgments",
 				// Health judgments remain an OS project feature, not an agent judgment tool.
-				mcp: { scope: "mcp:memory.read", hidden: true },
+				mcp: { retired: true, scope: "mcp:memory.read", hidden: true },
 			})
 			.input(
 				z

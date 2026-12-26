@@ -21,14 +21,6 @@ export const RETIRED_MEMORY_TOOL_ALIASES = {
 		current: "resolve_memory_gap",
 		endpoint: "memoryGraph/gaps/resolve",
 	},
-	graph_causal_chain: {
-		current: "get_graph_causal_chain",
-		endpoint: "memoryGraph/graph/causalChain",
-	},
-	graph_communities: {
-		current: "list_graph_communities",
-		endpoint: "memoryGraph/graph/communities",
-	},
 	graph_edges: {
 		current: "list_graph_edges",
 		endpoint: "memoryGraph/graph/edges",
@@ -36,10 +28,6 @@ export const RETIRED_MEMORY_TOOL_ALIASES = {
 	graph_health: {
 		current: "get_graph_database_health",
 		endpoint: "memoryGraph/graph/health",
-	},
-	graph_influence: {
-		current: "get_graph_influence",
-		endpoint: "memoryGraph/graph/influence",
 	},
 	graph_maintenance: {
 		current: "run_graph_maintenance",
@@ -49,14 +37,6 @@ export const RETIRED_MEMORY_TOOL_ALIASES = {
 		current: "list_graph_gds_refresh_tasks",
 		endpoint: "memoryGraph/graph/maintenanceTaskList",
 	},
-	graph_path: {
-		current: "find_graph_path",
-		endpoint: "memoryGraph/graph/path",
-	},
-	graph_similar: {
-		current: "find_similar_graph_facts",
-		endpoint: "memoryGraph/graph/similar",
-	},
 	graph_similar_decisions: {
 		current: "find_similar_decisions",
 		endpoint: "memoryGraph/graph/similarDecisions",
@@ -64,14 +44,6 @@ export const RETIRED_MEMORY_TOOL_ALIASES = {
 	graph_sync: {
 		current: "sync_memory_graph",
 		endpoint: "memoryGraph/graph/sync",
-	},
-	graph_traverse: {
-		current: "traverse_memory_graph",
-		endpoint: "memoryGraph/graph/traverse",
-	},
-	graph_visualization: {
-		current: "get_graph_visualization",
-		endpoint: "memoryGraph/graph/visualization",
 	},
 	health_memory_graph: {
 		current: "get_memory_health",
@@ -84,14 +56,6 @@ export const RETIRED_MEMORY_TOOL_ALIASES = {
 	stats_memory_graph: {
 		current: "get_memory_stats",
 		endpoint: "memoryGraph/stats",
-	},
-	optimize_backlog: {
-		current: "list_memory_optimization_backlog",
-		endpoint: "memoryGraph/optimize/backlog",
-	},
-	optimize_execute: {
-		current: "apply_memory_optimization",
-		endpoint: "memoryGraph/optimize/execute",
 	},
 	optimize_scan: {
 		current: "scan_memory_improvements",

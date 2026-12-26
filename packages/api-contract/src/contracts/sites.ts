@@ -259,7 +259,10 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(z.object({ siteId: z.uuid(), slug: z.string(), url: z.url() })),
 	moveCms: oc
 		.route({
-			mcp: { tool: "move_cms_site", kind: "destructive" },
+			mcp: {
+				tool: "move_cms_site",
+				kind: "destructive",
+			},
 			method: "POST",
 			path: "/cms/{siteId}/move",
 
@@ -435,7 +438,12 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.output(CmsSiteRestoreSchema),
 	setLifecycle: oc
 		.route({
-			mcp: { tool: "set_site_lifecycle", kind: "write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				tool: "set_site_lifecycle",
+				kind: "write",
+			},
 			method: "POST",
 			path: "/{siteId}/lifecycle",
 
@@ -528,6 +536,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 			path: "/cms/{slug}/resources/media/repair",
 
 			summary: "Ensure a CMS site's media bucket exists",
+			mcp: { hidden: true, retired: true },
 		})
 		.input(
 			z.object({

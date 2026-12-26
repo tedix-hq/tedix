@@ -203,6 +203,8 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			summary: "List listing adapters",
 			description: "List all configured adapters for an app",
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "list_listing_adapters",
 				renameFrom: "adapters_listings",
 				scope: "mcp:apps.read",
@@ -226,6 +228,8 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			summary: "List supported markets",
 			description: "List all supported markets and sort options",
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "list_supported_listing_markets",
 				renameFrom: "markets_listings",
 				scope: "mcp:apps.read",

@@ -26,6 +26,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/visualization",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "get_graph_visualization",
 				renameFrom: "graph_visualization",
 				kind: "read",
@@ -93,6 +95,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/similar",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "find_similar_graph_facts",
 				renameFrom: "graph_similar",
 				kind: "read",
@@ -126,6 +130,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/path",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "find_graph_path",
 				renameFrom: "graph_path",
 				kind: "read",
@@ -160,6 +166,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/communities",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "list_graph_communities",
 				renameFrom: "graph_communities",
 				kind: "read",
@@ -194,6 +202,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/influence",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "get_graph_influence",
 				renameFrom: "graph_influence",
 				kind: "read",
@@ -229,6 +239,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/traverse",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "traverse_memory_graph",
 				renameFrom: "graph_traverse",
 				kind: "read",
@@ -311,6 +323,8 @@ export const memoryGraphQueries = {
 			path: "/memory/graph/causal-chain",
 			tags: ["memory-graph"],
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "get_graph_causal_chain",
 				renameFrom: "graph_causal_chain",
 				kind: "read",

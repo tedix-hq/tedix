@@ -27,7 +27,7 @@ export const organizationOnboardingProcedures = {
 			summary: "Resolve an organization CLI workspace",
 			description:
 				"Resolve an organization slug to its public unified MCP gateway for first-run CLI OAuth login.",
-			mcp: { audience: "platform" },
+			mcp: { hidden: true, retired: true, audience: "platform" },
 		})
 		.input(SlugParamSchema)
 		.output(
@@ -84,7 +84,12 @@ export const organizationOnboardingProcedures = {
 			summary: "Complete Tedix OS onboarding",
 			description:
 				"Enable Tedix OS for an existing organization where the signed-in person is an active owner, even while using another OS organization. Supply the existing name and slug to preserve them. Idempotent; requires app-write scope and owner membership, not platform administration.",
-			mcp: { endpointScope: true, scope: "mcp:apps.write" },
+			mcp: {
+				hidden: true,
+				retired: true,
+				endpointScope: true,
+				scope: "mcp:apps.write",
+			},
 		})
 		.input(
 			z.object({
@@ -124,6 +129,7 @@ export const organizationOnboardingProcedures = {
 			summary: "Sync from Descope",
 			description:
 				"Sync organization and member from Descope IDs (internal auth flow)",
+			mcp: { hidden: true, retired: true },
 		})
 		.input(
 			z.object({

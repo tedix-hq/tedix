@@ -103,7 +103,7 @@ export const tediAppAssignmentsContract = oc
 				summary: "List FGA relations held by a tedi",
 				description:
 					"Read the raw access relations a tedi holds straight from the authorization plane. Fails with an error instead of returning an empty list when Descope cannot be queried.",
-				mcp: { scope: "mcp:tedis.read" },
+				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
 			})
 			.input(ListAssignmentsByTediInputSchema)
 			.output(TediFgaRelationsSchema),

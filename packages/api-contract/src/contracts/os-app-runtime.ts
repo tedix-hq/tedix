@@ -46,7 +46,7 @@ export const osAppRuntimeContract = oc
 				method: "POST",
 				path: "/set-trigger-enabled",
 				summary: "Switch one automatic run on or off",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({
@@ -467,7 +467,7 @@ export const osAppRuntimeContract = oc
 				path: "/tail",
 
 				summary: "Record an app trace in the gadget execution ledger",
-				mcp: { audience: "platform" },
+				mcp: { hidden: true, retired: true, audience: "platform" },
 			})
 			.input(
 				AppRuntimeScopeSchema.extend({

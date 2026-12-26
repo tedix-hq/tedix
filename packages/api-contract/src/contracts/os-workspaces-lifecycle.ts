@@ -58,6 +58,8 @@ export const workspaceLifecycleContract = oc.router({
 		})
 		.route({
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "delete_os_workspace",
 				kind: "destructive",
 				scope: "mcp:apps.admin",

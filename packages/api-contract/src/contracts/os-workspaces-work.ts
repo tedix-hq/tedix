@@ -75,6 +75,8 @@ export const workContract = oc.router({
 			path: "/workspaces/{workspaceId}/work/projects/{projectId}/remove",
 			summary: "Remove a Work project from a Workspace view",
 			mcp: {
+				hidden: true,
+				retired: true,
 				tool: "remove_workspace_work_project",
 				renameFrom: "work_remove_project",
 				scope: "mcp:apps.admin",

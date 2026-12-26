@@ -170,6 +170,7 @@ export const contentContract = oc
 				summary: "Ingest content from URL",
 				description:
 					"Ingest content from a URL into the content library for an app",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({
@@ -219,7 +220,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources",
 				summary: "Add a content source",
 				description: "Add a new content source to an app",
-				mcp: { scope: "mcp:content.write" },
+				mcp: { hidden: true, retired: true, scope: "mcp:content.write" },
 			})
 			.input(
 				z.object({
@@ -264,7 +265,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/sources/{sourceId}",
 				summary: "Remove a content source",
 				description: "Remove a content source from an app",
-				mcp: { scope: "mcp:content.admin" },
+				mcp: { hidden: true, retired: true, scope: "mcp:content.admin" },
 			})
 			.input(
 				z.object({
@@ -284,6 +285,7 @@ export const contentContract = oc
 				method: "POST",
 				path: "/apps/{appId}/sources/{sourceId}/ingest",
 				summary: "Trigger ingestion for a single content source",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({
@@ -305,6 +307,7 @@ export const contentContract = oc
 				method: "POST",
 				path: "/apps/{appId}/ingest-all",
 				summary: "Re-ingest all content sources for an app",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({
@@ -332,6 +335,7 @@ export const contentContract = oc
 				summary: "Sync content sources via crawl",
 				description:
 					"Crawl and sync content sources for an app using Firecrawl",
+				mcp: { hidden: true, retired: true },
 			})
 			.input(
 				z.object({

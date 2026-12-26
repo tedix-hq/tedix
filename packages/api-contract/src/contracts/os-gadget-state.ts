@@ -93,6 +93,8 @@ export const osGadgetStateContract = oc
 				path: "/delete",
 				summary: "Compare and tombstone durable app state",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "delete_os_gadget_state",
 					kind: "destructive",
 					scope: "mcp:apps.admin",

@@ -498,6 +498,8 @@ export const osSharesContract = oc
 					description:
 						"Unlike revocation, turning a link off is reversible: it stops redeeming and ends live sessions, but the address stays reserved and turning it back on revives the same address with no new id.",
 					mcp: {
+						hidden: true,
+						retired: true,
 						tool: "set_os_share_link_disabled",
 						kind: "write",
 						scope: "mcp:apps.admin",
@@ -529,6 +531,8 @@ export const osSharesContract = oc
 					description:
 						"Sets a monotonic policy maximum role. The effective role may stay unchanged or tighten, but an existing ceiling can never be cleared or widened. Tightening revokes existing redemption sessions.",
 					mcp: {
+						hidden: true,
+						retired: true,
 						tool: "restrict_os_share_link",
 						kind: "write",
 						scope: "mcp:apps.write",
@@ -564,6 +568,8 @@ export const osSharesContract = oc
 					description:
 						"Requires os:admin, or running the private workspace the link's file is in. Revokes the link if needed — the permanent-forever counterpart to turning it off — then deletes its row, so a new link mints a new address.",
 					mcp: {
+						hidden: true,
+						retired: true,
 						tool: "delete_os_share_link",
 						kind: "destructive",
 						scope: "mcp:apps.admin",
@@ -605,6 +611,8 @@ export const osSharesContract = oc
 						description:
 							"Adds an email to the link's invite list. A matching Tedix account is bound by user id as well, so the person is admitted whichever identity their session carries. Adding the same email twice returns the existing row.",
 						mcp: {
+							hidden: true,
+							retired: true,
 							tool: "add_os_share_invitee",
 							kind: "write",
 							scope: "mcp:apps.admin",
@@ -626,6 +634,8 @@ export const osSharesContract = oc
 						description:
 							"Every session read rechecks the invite list, so removal takes effect on the person's next read.",
 						mcp: {
+							hidden: true,
+							retired: true,
 							tool: "remove_os_share_invitee",
 							kind: "write",
 							scope: "mcp:apps.admin",
