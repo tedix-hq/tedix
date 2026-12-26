@@ -41,7 +41,7 @@ export async function buildRpcToolRequest(
 		tedi.verifiedCredentialTediActor,
 	);
 	// Custom headers can consume mapped params before the RPC body is pruned.
-	if (transport === "rpc") retainDeclaredRpcParams(endpoint, params);
+	if (transport === "rpc") retainDeclaredRpcParams(endpoint, params, input);
 
 	return { params, headers, orgId };
 }

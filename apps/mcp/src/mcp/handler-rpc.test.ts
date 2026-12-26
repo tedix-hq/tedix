@@ -81,18 +81,16 @@ it.each([
 			includeReadiness: false,
 			offset: 0,
 		},
-		extra: { status: "pending" },
 	},
 	{
 		endpoint: "workAgentSessions/listRequests",
 		toolId: "tedix_unified_tedix__list_agent_session_requests",
 		schema: undefined,
 		filters: { harness: "codex", order: "newest" },
-		extra: { workItemId: "unused" },
 	},
 ])(
 	"sends only declared RPC filters to $endpoint despite a missing or permissive tool schema",
-	async ({ endpoint, toolId, schema, filters, extra }) => {
+	async ({ endpoint, toolId, schema, filters }) => {
 		const input = { ...filters, limit: 5 };
 		const apiFetch = vi.fn((_request: Request) =>
 			Response.json({ json: { data: [] } }),
@@ -108,7 +106,7 @@ it.each([
 		context.toolId = toolId;
 		context.toolInputSchema = schema;
 
-		await new ToolHandler().execute({ ...input, ...extra }, context);
+		await new ToolHandler().execute(input, context);
 
 		const [request] = apiFetch.mock.calls[0]!;
 		expect(new URL(request.url).pathname).toBe(`/rpc/${endpoint}`);
@@ -116,6 +114,42 @@ it.each([
 		expect(await request.json()).toEqual({ json: input });
 	},
 );
+
+it("sends a mistaken Work filter to the API and names the accepted ones", async () => {
+	const apiFetch = vi.fn((_request: Request) =>
+		Response.json(
+			{
+				json: {
+					code: "BAD_REQUEST",
+					message:
+						'Input validation failed: (root): Unrecognized key: "query"; received keys: [query]',
+				},
+			},
+			{ status: 400 },
+		),
+	);
+	const context = ctx(
+		{ endpoint: "workItems/list", staticParams: { userId: "unused" } },
+		apiFetch,
+	);
+	context.toolId = "tedix__list_work_items";
+	context.toolInputSchema = {
+		type: "object",
+		properties: { titleContains: { type: "string" }, _fields: {} },
+	};
+
+	const result = await new ToolHandler().execute({ query: "plants" }, context);
+
+	expect(await apiFetch.mock.calls[0]![0].json()).toEqual({
+		json: { query: "plants" },
+	});
+	expect(result).toMatchObject({
+		status: 400,
+		data: {
+			message: expect.stringMatching(/This tool accepts: titleContains$/),
+		},
+	});
+});
 
 it("preserves the API page of paused tedis and its pagination", async () => {
 	const input = { status: "paused", limit: 1, offset: 1 };

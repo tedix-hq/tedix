@@ -12,8 +12,10 @@ import { readToolConfigExtension } from "./tool-config-extensions";
 
 const log = createMcpLogger("mcp.tool_handler");
 
-// These strict contracts take caller context from headers. Filter the body
-// against the API schema even if the gateway's tool schema is missing or stale.
+// These strict contracts take caller context from headers. Drop what the gateway
+// added even if its tool schema is missing or stale. Keep what the caller sent:
+// the API names an unknown filter, while dropping it returned the whole list as
+// if the filter had matched.
 const strictRpcBodyShapes: ReadonlyMap<string, object> = new Map<
 	string,
 	object
@@ -25,11 +27,13 @@ const strictRpcBodyShapes: ReadonlyMap<string, object> = new Map<
 export function retainDeclaredRpcParams(
 	endpoint: string,
 	params: Record<string, unknown>,
+	input: Record<string, unknown>,
 ): void {
 	const shape = strictRpcBodyShapes.get(endpoint);
 	if (!shape) return;
 	for (const key of Object.keys(params)) {
-		if (!Object.hasOwn(shape, key)) delete params[key];
+		if (!Object.hasOwn(shape, key) && !Object.hasOwn(input, key))
+			delete params[key];
 	}
 }
 
