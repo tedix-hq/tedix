@@ -50,13 +50,22 @@ export async function readConnectionsOverview(
 		input.scope === "organization" ? undefined : requireUserId(context);
 	const scope = userId ? "user" : "tenant";
 	const descope = !isLocalWithoutDescope(context.env);
-	const [catalog, references, org, templates] = await Promise.all([
-		descope ? readConnectionProviders(context) : { data: [] },
-		collectReferencedProviders(context.db, organizationId, {
-			includeToolReferences: true,
-		}),
+	const referencesRead = collectReferencedProviders(context.db, organizationId);
+	const templatesRead = listConnectionProviders(context.db);
+	const [catalog, references, org, templates, instances] = await Promise.all([
+		descope
+			? readConnectionProviders(context, {
+					references: referencesRead,
+					templates: templatesRead,
+				})
+			: { data: [] },
+		referencesRead,
 		getOrganizationById(context.db, organizationId),
-		listConnectionProviders(context.db),
+		templatesRead,
+		listConnectionInstances(
+			context.db,
+			userId ? { userId } : { organizationId },
+		),
 	]);
 	const { byDescopeAppId: templateByAppId } =
 		buildConnectionProviderMaps(templates);
@@ -105,10 +114,6 @@ export async function readConnectionsOverview(
 		}
 		return pin;
 	};
-	const instances = await listConnectionInstances(
-		context.db,
-		userId ? { userId } : { organizationId },
-	);
 	const namedRows = await readNamedInventoryAccounts(context, {
 		organizationId,
 		userId,

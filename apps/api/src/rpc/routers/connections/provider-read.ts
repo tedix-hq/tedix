@@ -29,7 +29,13 @@ import {
  * outbound apps configured for the project. Providers are configured
  * in the Descope console.
  */
-export async function readConnectionProviders(context: BaseContext) {
+export async function readConnectionProviders(
+	context: BaseContext,
+	inventoryReads?: {
+		references: ReturnType<typeof collectReferencedProviders>;
+		templates: ReturnType<typeof listConnectionProviders>;
+	},
+) {
 	const orgId = requireOrgId(context);
 	const client = getDescopeManagement(context.env, true);
 
@@ -40,8 +46,9 @@ export async function readConnectionProviders(context: BaseContext) {
 		const [response, referencedProviders, providers, settings, ownedAppIds] =
 			await Promise.all([
 				client.management.outboundApplication.loadAllApplications(),
-				collectReferencedProviders(context.db, orgId),
-				listConnectionProviders(context.db),
+				inventoryReads?.references ??
+					collectReferencedProviders(context.db, orgId),
+				inventoryReads?.templates ?? listConnectionProviders(context.db),
 				listConnectionProviderSettings(context.db, orgId),
 				listConnectionProviderOwnershipAppIds(context.db, orgId),
 			]);
