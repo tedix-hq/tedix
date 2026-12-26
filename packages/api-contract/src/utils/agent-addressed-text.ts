@@ -28,7 +28,7 @@ export function agentAddressedIssue(
 	value: string,
 ): AgentAddressedIssue | undefined {
 	// Quoted task titles ("Let Codex work on “Export audit logs”?") are names, not instructions.
-	const text = value.replace(/“[^”\n]*”|"[^"\n]*"/g, "");
+	const text = value.replace(/“[^“”\n]*”|"[^"\n]*"/g, "");
 	if (CARD_MECHANICS.test(text)) return "card_mechanics";
 	if (AGENT_DATA.test(text)) return "agent_data";
 	if (AGENT_COMMAND.test(text)) return "agent_command";

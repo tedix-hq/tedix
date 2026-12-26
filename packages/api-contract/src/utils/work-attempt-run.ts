@@ -8,19 +8,27 @@ function nonEmptyString(value: unknown): string | null {
 	return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-const STARTED_STEP_PATTERN =
-	/^Started\s+(\S+)\s+(\S+)\s+on\s+(.+?)\s+with\s+model\s+(.+)$/;
-
+/** Reads "Started <harness> <version> on <machine> with model <model>" word by word. */
 function parseStartedStep(steps: readonly { kind: string; text: string }[]) {
 	const started = steps.find((step) => step.kind === "started");
 	if (!started) return null;
-	const match = STARTED_STEP_PATTERN.exec(started.text.trim());
-	if (!match) return null;
+	const words = started.text.trim().split(/\s+/);
+	const machineEnd = words.findIndex(
+		(word, index) =>
+			index > 4 && word === "with" && words[index + 1] === "model",
+	);
+	if (
+		words[0] !== "Started" ||
+		words[3] !== "on" ||
+		machineEnd === -1 ||
+		machineEnd + 2 >= words.length
+	)
+		return null;
 	return {
-		harness: match[1] || null,
-		harnessVersion: match[2] || null,
-		machine: match[3] || null,
-		model: match[4] || null,
+		harness: words[1]!,
+		harnessVersion: words[2]!,
+		machine: words.slice(4, machineEnd).join(" "),
+		model: words.slice(machineEnd + 2).join(" "),
 	};
 }
 

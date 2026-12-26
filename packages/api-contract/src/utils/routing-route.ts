@@ -98,7 +98,7 @@ export function routeModelName(model: string) {
 export function vendorModelName(model: string) {
 	return routeModelName(model)
 		.replace(/^(?:[a-z]{2,6}\.)?anthropic\./, "")
-		.replace(/@.*$/, "");
+		.split("@", 1)[0]!;
 }
 
 /**

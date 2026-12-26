@@ -72,7 +72,7 @@ export function nativePageUpdateId(
 ): string | undefined {
 	if (/;|--|\/\*|\bor\b/i.test(sql)) return;
 	const match =
-		/^\s*update\s+"?ec_pages"?\s+set\s+[\s\S]+?\bwhere\s+"?id"?\s*=\s*\?(?=\s|$)/i.exec(
+		/^\s*update\s+"?ec_pages"?\s+set\s[\s\S]+?\bwhere\s+"?id"?\s*=\s*\?(?=\s|$)/i.exec(
 			sql,
 		);
 	if (!match) return;

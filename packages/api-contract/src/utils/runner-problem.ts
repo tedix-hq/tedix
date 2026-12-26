@@ -47,27 +47,39 @@ export function runnerProblemDetail(reason: string): string {
 		: detail;
 }
 
+/**
+ * Whether one line has `first` and, after it, `then`. Reads each line once;
+ * `first.*then` starts over at every `first`.
+ */
+function lineHas(text: string, first: RegExp, then: RegExp): boolean {
+	return text.split(/[\n\r\u2028\u2029]/).some((line) => {
+		const at = line.search(first);
+		return at !== -1 && then.test(line.slice(at));
+	});
+}
+
 /** Only transport and runner sign-in failures imply a fault across tasks. */
 export function sharedRunnerProblem(
 	reason: string,
 ): "server" | "sign_in" | null {
 	// Admission holds may quote an earlier server error; the current state is a wait.
 	if (
-		/not_before|Admission not ready|approval.*(?:used|consumed)|no ready coordinator/i.test(
-			reason,
-		)
+		/not_before|Admission not ready|no ready coordinator/i.test(reason) ||
+		lineHas(reason, /approval/i, /used|consumed/i)
 	)
 		return null;
 	if (
-		/Server fault:|Worker exceeded memory limit|Reference not found: #\/\$defs\/|\b(?:HTTP|status|exchange failed[^\n]*?)\s*[:(]?\s*5\d\d\b|\b(?:502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/i.test(
+		/Server fault:|Worker exceeded memory limit|Reference not found: #\/\$defs\/|\b(?:HTTP|status|exchange failed)\s*(?:[:(]\s*)?5\d\d\b|\b(?:502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/i.test(
 			reason,
-		)
+		) ||
+		lineHas(reason, /\bexchange failed/i, /5\d\d\b/)
 	)
 		return "server";
 	if (
-		/session exchange.*(?:401|403)|sign.?in required|login required|login blocked|not authenticated|session expired|invalid refresh token/i.test(
+		/sign.?in required|login required|login blocked|not authenticated|session expired|invalid refresh token/i.test(
 			reason,
-		)
+		) ||
+		lineHas(reason, /session exchange/i, /401|403/)
 	)
 		return "sign_in";
 	return null;

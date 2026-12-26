@@ -275,7 +275,7 @@ export function laneHoldFace(request: {
 	const shortName =
 		name && (name.length > 50 ? `${name.slice(0, 49).trim()}…` : name);
 	const reason = request.prompt
-		?.match(/stopped working on ".+?"\.\s*([^\n]+)/)?.[1]
+		?.match(/^[^"\n]*stopped working on ".+?"\.\s*([^\n]+)/)?.[1]
 		?.replace(/\bruns\b/gi, "tries")
 		.replace(/\brun\b/gi, "try")
 		.replace(/\bexpired\b/gi, "timed out")

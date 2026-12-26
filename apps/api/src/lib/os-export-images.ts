@@ -84,6 +84,25 @@ function formatMegabytes(bytes: number): string {
 	return `${bytes / (1024 * 1024)} MB`;
 }
 
+/**
+ * Whether the text is an SVG root element after an optional XML declaration
+ * and comments. Each comment ends at its first `-->`, so nothing is read twice.
+ */
+function startsWithSvg(text: string): boolean {
+	const declaration = /\s*(?:<\?xml[^>]*>\s*)?/iy;
+	declaration.exec(text);
+	let at = declaration.lastIndex;
+	while (text.startsWith("<!--", at)) {
+		const end = text.indexOf("-->", at + 4);
+		if (end === -1) return false;
+		const space = /\s*/y;
+		space.lastIndex = end + 3;
+		space.exec(text);
+		at = space.lastIndex;
+	}
+	return /^<svg\b/i.test(text.slice(at, at + 5));
+}
+
 function validateExportImage(
 	bytes: Buffer,
 	type: string,
@@ -106,7 +125,7 @@ function validateExportImage(
 			.replace(/&quot;/g, '"')
 			.replace(/&apos;/g, "'");
 		if (
-			!/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg\b/i.test(svg) ||
+			!startsWithSvg(svg) ||
 			// CSS escapes are outside the export subset, even for local references.
 			svg.includes("\\") ||
 			/<!DOCTYPE|<!ENTITY|<(?:script|foreignObject|iframe|object|embed)\b|\son\w+\s*=|javascript:|@import/i.test(
@@ -115,7 +134,8 @@ function validateExportImage(
 			Array.from(svg.matchAll(/\b(?:href|src)\s*=\s*["']([^"']*)/gi)).some(
 				(match) => !match[1]!.startsWith("#"),
 			) ||
-			Array.from(svg.matchAll(/url\(([^)]*)\)/gi)).some(
+			// CSS closes an unfinished url( at the end, so it counts as one too.
+			Array.from(svg.matchAll(/url\(([^)]*)/gi)).some(
 				(match) =>
 					!match[1]!
 						.trim()

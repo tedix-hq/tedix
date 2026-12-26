@@ -3,7 +3,12 @@ import {
 	workspaceFileMediaKind,
 	type WorkspaceUploadKind,
 } from "../schemas/workspace-files";
-import { officeCellText, spreadsheetColumnLabel } from "./office-file-blocks";
+import {
+	officeCellText,
+	oneLine,
+	spreadsheetColumnLabel,
+	tableLine,
+} from "./office-file-blocks";
 import { officeFileFormat, type OfficeFileContent } from "./office-file-read";
 
 /**
@@ -152,10 +157,6 @@ export function plainFileText(text: string) {
 	return boundedFileText(text.split(/\r\n|\r|\n/));
 }
 
-function tableLine(cells: string[]) {
-	return `| ${cells.map((cell) => cell.replace(/\s*\n\s*/g, " ").replaceAll("|", "\\|")).join(" | ")} |`;
-}
-
 /**
  * Every row, paragraph and slide of a read file as lines of text. A sheet row
  * is one line that starts with its spreadsheet row number, under a line of
@@ -192,19 +193,17 @@ function* officeFileLines(content: OfficeFileContent): Generator<string> {
 			if (block.type === "table")
 				for (const row of block.rows) yield tableLine(row);
 			else if (block.type === "heading")
-				yield `${"#".repeat(block.level)} ${block.text.replace(/\s*\n\s*/g, " ")}`;
+				yield `${"#".repeat(block.level)} ${oneLine(block.text)}`;
 			else yield* block.text.split("\n");
 			yield "";
 		}
 	} else {
 		for (const [index, slide] of content.slides.entries()) {
 			yield slide.title
-				? `## Slide ${index + 1}: ${slide.title.replace(/\s*\n\s*/g, " ")}`
+				? `## Slide ${index + 1}: ${oneLine(slide.title)}`
 				: `## Slide ${index + 1}`;
-			for (const line of slide.text)
-				yield `- ${line.replace(/\s*\n\s*/g, " ")}`;
-			if (slide.notes)
-				yield `Speaker notes: ${slide.notes.replace(/\s*\n\s*/g, " ")}`;
+			for (const line of slide.text) yield `- ${oneLine(line)}`;
+			if (slide.notes) yield `Speaker notes: ${oneLine(slide.notes)}`;
 			yield "";
 		}
 	}

@@ -168,6 +168,16 @@ describe("inline export image validation", () => {
 		},
 	);
 
+	it("refuses an SVG of nothing but comments without stalling", async () => {
+		const svg = `${"<!---->".repeat(28)}x`;
+		const started = performance.now();
+		await expect(
+			inlineOsExportImages(document(`data:image/svg+xml,${svg}`)),
+		).rejects.toThrow("self-contained");
+		// Each further comment doubled the time; 28 took about two seconds.
+		expect(performance.now() - started).toBeLessThan(1_000);
+	});
+
 	it.each([
 		'<?xml version="1.0" encoding="UTF-8"?>\n<!-- Created with Inkscape -->\n<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h10v10z"/></svg>',
 		'\uFEFF<?xml version="1.0"?>\n<!-- Creator -->\n<!-- Source -->\n<svg/>',

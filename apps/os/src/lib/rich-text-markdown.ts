@@ -22,7 +22,7 @@ export function richTextToMarkdown(
 			.replace(/^(\s*)([#+-])(?=\s)/gm, "$1\\$2")
 			.replace(/^(\s*\d+)([.)])(?=\s)/gm, "$1\\$2");
 	const picture = (node: OsRichTextNode) => {
-		const alt = String(node.attrs?.alt ?? "").replace(/[[\]]/g, ""),
+		const alt = String(node.attrs?.alt ?? "").replace(/[[\]\\]/g, ""),
 			source = image(String(node.attrs?.src ?? ""));
 		return source ? `![${alt}](${source})` : alt;
 	};
@@ -40,7 +40,10 @@ export function richTextToMarkdown(
 				const [, lead, body, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
 				if (!body) return text;
 				let out: string;
-				if (marks.has("code")) {
+				if (marks.has("code") && body.includes("\\|")) {
+					// In a table, `\|` always ends or joins a cell inside backticks.
+					out = `<code>${escape(body).replaceAll("&", "&amp;")}</code>`;
+				} else if (marks.has("code")) {
 					const fence = "`".repeat(
 						Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length)) +
 							1,

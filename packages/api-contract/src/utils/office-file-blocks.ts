@@ -170,6 +170,25 @@ export function officeExtractBlocks(
 	return blocks;
 }
 
+/** Text on one line: each line break, with the space around it, becomes a space. */
+export function oneLine(text: string): string {
+	const lines = text.split("\n");
+	const last = lines.length - 1;
+	if (last === 0) return text;
+	return [
+		lines[0]!.trimEnd(),
+		...lines
+			.slice(1, last)
+			.map((line) => line.trim())
+			.filter(Boolean),
+		lines[last]!.trimStart(),
+	].join(" ");
+}
+
+export function tableLine(cells: string[]): string {
+	return `| ${cells.map((cell) => oneLine(cell).replaceAll("|", "\\|")).join(" | ")} |`;
+}
+
 /** Plain text of extracted blocks, with tables as pipe-separated rows. */
 export function officeExtractText(blocks: readonly OsDocumentBlock[]): string {
 	return blocks
@@ -178,12 +197,7 @@ export function officeExtractText(blocks: readonly OsDocumentBlock[]): string {
 				case "heading":
 					return `${"#".repeat(block.level)} ${block.text}`;
 				case "table":
-					return [block.headers, ...block.rows]
-						.map(
-							(row) =>
-								`| ${row.map((cell) => cell.replace(/\s*\n\s*/g, " ").replaceAll("|", "\\|")).join(" | ")} |`,
-						)
-						.join("\n");
+					return [block.headers, ...block.rows].map(tableLine).join("\n");
 				case "list":
 					return block.items.map((item) => `- ${item}`).join("\n");
 				case "paragraph":
