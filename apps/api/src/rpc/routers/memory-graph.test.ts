@@ -34,7 +34,9 @@ import {
 } from "./memory-graph/revision-rollback";
 import { link, opine, synthesize } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
+import { audit } from "./memory-graph/memory-audit";
 import { search } from "./memory-graph/memory-search";
+import { browse } from "./memory-graph/observations";
 import { optimizeBacklog } from "./memory-graph/graph-optimize-backlog";
 import { optimizeExecute } from "./memory-graph/graph-optimize-execute";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -229,6 +231,80 @@ it("returns no memory search results or new domain rows for an unknown domain", 
 		client({ topicKey: "ops.rule", domain: "unknown" }),
 	).resolves.toMatchObject({ results: [], query: "ops.rule" });
 	expect(await db.select().from(memoryDomains)).toEqual([]);
+});
+
+it("returns only the wording in use of a team rule", async () => {
+	const { db } = await migratedCoreFixture();
+	const organizationId = "00000000-0000-4000-8000-000000000502";
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "calling-tedi");
+	const draft = (word: string) => `Harbor reports go out ${word}.`;
+	const rule = {
+		organizationId,
+		content: draft("weekly"),
+		factType: "preference" as const,
+		visibility: "org" as const,
+		memoryScope: "org" as const,
+		topicKey: "learning-feed:lesson:reports",
+		reviewStatus: "confirmed" as const,
+		usePolicy: "can_use_as_instruction" as const,
+		metadata: {
+			memoryAdapterRevisions: [
+				{ revision: 1, revisionId: "r1", value: draft("hourly") },
+			],
+			managedRule: {
+				origin: "mined",
+				proposal: { text: draft("nightly") },
+				replacedProposals: [{ text: draft("yearly") }],
+			},
+			learningFeed: { authored: true, retiredTexts: [draft("monthly")] },
+		},
+	};
+	await db.insert(memoryFacts).values([
+		{ ...rule, id: "in-use" },
+		{ ...rule, id: "related", content: draft("weekly to the board") },
+		{ ...rule, id: "waiting", reviewStatus: "pending" as const },
+	]);
+	await db.insert(memoryEdges).values({
+		id: "related-edge",
+		sourceFactId: "in-use",
+		targetFactId: "related",
+		relationType: "related_to",
+	});
+	const client = createRouterClient(
+		{ audit, browse, listRevisions, search },
+		{
+			context: {
+				db,
+				organizationId,
+				tediId: "calling-tedi",
+				authType: "user",
+				user: {
+					sub: "reader",
+					permissions: ["tedis:read", "mcp:memory.read"],
+				},
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as CloudflareEnv,
+				url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+			} as BaseContext,
+		},
+	);
+	const shown = [
+		await client.search({ query: "harbor reports", includeRelated: true }),
+		await client.audit({ scope: "org" }),
+		await client.browse({ view: "observations" }),
+	].map((result) => JSON.stringify(result));
+	for (const text of shown) {
+		expect(text).toContain(draft("weekly"));
+		expect(text).toContain(draft("weekly to the board"));
+		for (const word of ["hourly", "nightly", "yearly", "monthly"])
+			expect(text).not.toContain(draft(word));
+		expect(text).not.toContain('"waiting"');
+	}
+	expect(shown[0]).toContain("relatedFacts");
+	await expect(
+		client.listRevisions({ factId: "waiting" }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 it("validates list limits for memory gaps and the optimization backlog; readers cannot detect gaps", async () => {
@@ -1070,6 +1146,19 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 	await expect(
 		client.gapsResolve({ gapId: promoted.id, resolvedByFactId: gap.id }),
 	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	const waitingRuleId = crypto.randomUUID();
+	await db.insert(memoryFacts).values({
+		id: waitingRuleId,
+		organizationId,
+		content: "Show an example in every guide.",
+		factType: "preference",
+		visibility: "org",
+		topicKey: "learning-feed:lesson:guides",
+		reviewStatus: "pending",
+	});
+	await expect(
+		client.gapsResolve({ gapId: gap.id, resolvedByFactId: waitingRuleId }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
 	const notAGap = await db.query.memoryFacts.findFirst({
 		where: { id: promoted.id, organizationId },
 	});

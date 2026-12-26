@@ -215,12 +215,14 @@ export async function deliverInteractionResponse(
 		request,
 		response,
 		responder,
+		answeredInTedixOs,
 	}: {
 		startContext: BaseContext;
 		orgId: string;
 		request: InteractionRow;
 		response: ResponseRow;
 		responder: VerifiedActiveWorkActor;
+		answeredInTedixOs: boolean;
 	},
 ) {
 	if (response.responseKind !== "coordination_update") {
@@ -231,7 +233,13 @@ export async function deliverInteractionResponse(
 			respondedAt: response.respondedAt,
 		});
 	}
-	await recordDecisionLearning(context, orgId, request, response);
+	await recordDecisionLearning(
+		context,
+		orgId,
+		request,
+		response,
+		answeredInTedixOs,
+	);
 	if (
 		response.resolvesRequest &&
 		responder.type === "user" &&

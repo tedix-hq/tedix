@@ -59,7 +59,11 @@ export function buildWhereClause(
 	input: BrainAuditResult["filters"],
 ): WhereClause {
 	const scope = buildScopeClause(deps, input.scope);
-	const clauses = [...scope.clauses];
+	// Unapproved rules are read on the Rules page only.
+	const clauses = [
+		...scope.clauses,
+		"NOT (coalesce(review_status, '') IN ('pending', 'superseded') AND coalesce(topic_key, '') LIKE 'learning-feed:%')",
+	];
 	const params = [...scope.params];
 
 	if (!input.include_archived) {

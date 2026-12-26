@@ -1,6 +1,10 @@
 import { organizationMemoryWriter } from "../../../services/organization-memory-binding";
 import { AUTHZ } from "../../orpc-authorization";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
+import {
+	isUnapprovedRule,
+	withoutRuleDrafts,
+} from "@tedix/db/schema/memory-fact-policy";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import { getGapStats, listGaps } from "@tedix/db/queries/memory-graph/gaps";
 import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
@@ -142,7 +146,7 @@ export const gapsList = authed.gaps.list
 			},
 		);
 		return {
-			gaps,
+			gaps: gaps.map(withoutRuleDrafts),
 		};
 	});
 
@@ -170,6 +174,11 @@ export const gapsResolve = authed.gaps.resolve
 				`Resolving fact not found: ${input.resolvedByFactId}`,
 			);
 		}
+		if (isUnapprovedRule(resolvedBy))
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"A rule waiting for approval cannot resolve a gap",
+			);
 		const now = new Date().toISOString();
 		await organizationMemoryWriter(context, "memory_graph_gaps_resolve").update(
 			gap,

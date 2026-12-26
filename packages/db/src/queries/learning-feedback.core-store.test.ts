@@ -9,6 +9,7 @@ import {
 	recordLearningInteractionsBatch,
 	buildDecisionLearningHistoryStatement,
 	listLearningInteractionsForReflection,
+	listTeamDecisionsForReflection,
 	listFactoryVerdictEvents,
 	getLearningInteractionsByIds,
 } from "./learning-interactions";
@@ -198,6 +199,59 @@ describe("learning feedback on Postgres", () => {
 			"correction",
 			"shared",
 		]);
+	});
+
+	it("reads a person's team decisions past any number of other submissions", async () => {
+		const shared = (
+			id: string,
+			metadata: Record<string, boolean> | null,
+			over = {},
+		) => ({
+			...signal(id),
+			surface: "decision_capture",
+			scopeKind: "organization" as const,
+			scopeId: "org",
+			occurredAt: "2026-11-25T12:00:00.000Z",
+			metadata,
+			...over,
+		});
+		const marked = { serverObserved: true, answeredInTedixOs: true };
+		await recordLearningInteractionsBatch(db, [
+			shared("own", marked, { occurredAt: "2026-11-24T12:00:00.000Z" }),
+			shared("passed-on", { serverObserved: true, answeredInTedixOs: false }),
+			shared("unmarked", null, { occurredAt: "2026-11-24T12:00:00.000Z" }),
+			shared("sent-in", { ...marked, serverObserved: false }),
+			shared("sent-in-2", { serverObserved: false }),
+			shared("claimed", { answeredInTedixOs: true }),
+			shared("personal", marked, { scopeKind: "personal", scopeId: "owner" }),
+			shared("elsewhere", marked, { organizationId: "other" }),
+		]);
+		const read = async (answeredInTedixOs: boolean, limit: number) =>
+			(
+				await listTeamDecisionsForReflection(db, {
+					organizationId: "org",
+					surface: "decision_capture",
+					answeredInTedixOs,
+					since: "2026-11-23",
+					limit,
+				})
+			).map((row) => row.clientEventId);
+		expect(await read(true, 1)).toEqual(["own"]);
+		expect((await read(false, 3)).sort()).toEqual([
+			"claimed",
+			"passed-on",
+			"unmarked",
+		]);
+		// Every scope, for judging team lessons by a person's answers alone.
+		const judged = await listLearningInteractionsForReflection(db, {
+			organizationId: "org",
+			surfaces: ["decision_capture"],
+			since: "2026-11-23",
+			limit: 2,
+			serverObserved: {},
+			answeredInTedixOs: true,
+		});
+		expect(judged.map((row) => row.clientEventId)).toEqual(["personal", "own"]);
 	});
 
 	it("records and attributes a large event set and limits reads to the tenant", async () => {

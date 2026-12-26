@@ -12,6 +12,7 @@ import {
 } from "./consolidation-format";
 import { observationSql, rawSources } from "./consolidation-sources";
 import { findCitationDependents } from "./fact-citations";
+import { notWaitingRule } from "./recall-query";
 
 /** Shared recall boundary: held evidence is never injected, even before the next reflection. */
 export async function filterConsolidatedEvidence<
@@ -86,7 +87,8 @@ export async function filterConsolidatedEvidence<
 			.where(sql`f.organization_id = ${orgId} AND f.id = ANY(${sql.param(ids)}::text[]) AND EXISTS (
 			SELECT 1 FROM memory_edges edge JOIN memory_facts other ON other.id = CASE WHEN edge.source_fact_id = f.id THEN edge.target_fact_id ELSE edge.source_fact_id END
 			WHERE edge.relation_type = 'contradicts' AND (edge.source_fact_id = f.id OR edge.target_fact_id = f.id)
-			AND other.organization_id = ${orgId} AND other.valid_to IS NULL AND other.archived_at IS NULL)`);
+			AND other.organization_id = ${orgId} AND other.valid_to IS NULL AND other.archived_at IS NULL
+			AND ${notWaitingRule(sql`other.review_status`, sql`other.topic_key`)})`);
 		for (const conflict of conflicts) conflicted.add(conflict.id);
 	}
 	const eligible = rows.filter((row) => {

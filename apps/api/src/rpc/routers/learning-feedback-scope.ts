@@ -180,18 +180,17 @@ export function requireLearningPerson(context: BaseContext) {
 	return actor.actorId;
 }
 
-/** Clears server-owned learning markers from client-supplied metadata. */
+/** Client-supplied metadata, always marked as such, without server-owned markers. */
 export function clientLearningMetadata(
 	metadata: Record<string, unknown> | undefined,
-): ReturnType<typeof toJsonRecord> | undefined {
-	return metadata === undefined
-		? undefined
-		: toJsonRecord({
-				...metadata,
-				preferenceSource: null,
-				preferenceSentence: null,
-				preferenceEvidenceEventId: null,
-				learningCorrection: false,
-				serverObserved: false,
-			});
+): ReturnType<typeof toJsonRecord> {
+	return toJsonRecord({
+		...metadata,
+		preferenceSource: null,
+		preferenceSentence: null,
+		preferenceEvidenceEventId: null,
+		learningCorrection: false,
+		serverObserved: false,
+		answeredInTedixOs: false,
+	});
 }

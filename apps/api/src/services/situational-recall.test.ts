@@ -79,6 +79,10 @@ it("keeps a team rule's triggers in use until an owner approves an agent's or me
 		waitingForApproval: false,
 	});
 	const before = await inUse();
+	// The nightly run replaces only lessons nobody decided on.
+	expect(before.row.metadata).toMatchObject({
+		memoryLifecycle: { lastReview: { operation: "triggers" } },
+	});
 	for (const other of [
 		caller("member-user"),
 		caller("example-user", { externalAgentPrincipalId: "agent-1" }),
@@ -116,6 +120,19 @@ it("keeps a team rule's triggers in use until an owner approves an agent's or me
 		...(before.row.metadata?.learningFeed as object),
 		triggers: muted,
 	});
+});
+
+it("keeps who approved an older rule when its triggers change", async () => {
+	const { engine, context } = await fixture();
+	const owner = createRouterClient(rulesContractRouter, { context });
+	await engine.query(
+		`UPDATE memory_facts SET metadata = metadata || '{"memoryLifecycle":{"lastReview":{"actorId":"earlier-owner","operation":"approve","at":"2026-06-01T00:00:00.000Z"}}}' WHERE id = $1`,
+		[lesson],
+	);
+	const { approval } = await owner.get({ ruleId: lesson });
+	expect(approval).toMatchObject({ actorId: "earlier-owner", surface: null });
+	await updateTriggers(context, org, lesson, { commands: ["deploy"] });
+	expect((await owner.get({ ruleId: lesson })).approval).toEqual(approval);
 });
 
 it("refuses to approve waiting triggers read before an admin or a backfill changed the ones in use", async () => {
@@ -199,6 +216,7 @@ it("changes a person's own triggers at once and still backfills a team rule", as
 		await updateTriggers(agent, org, own, { keywords: ["answer"] }),
 	).toMatchObject({ updated: 1, waitingForApproval: false });
 	expect((await inUse(own)).triggers).toEqual({ keywords: ["answer"] });
+	expect((await inUse(own)).row.metadata).not.toHaveProperty("memoryLifecycle");
 	await expect(
 		updateTriggers(caller("member-user"), org, own, {}),
 	).rejects.toMatchObject({ code: "NOT_FOUND" });

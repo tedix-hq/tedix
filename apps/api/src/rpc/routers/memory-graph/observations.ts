@@ -1,3 +1,4 @@
+import { withoutRuleDrafts } from "@tedix/db/schema/memory-fact-policy";
 import { consolidateMemory } from "@tedix/db/queries/memory-graph/consolidation";
 import { listMemoryObservations } from "@tedix/db/queries/memory-graph/observations";
 import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
@@ -20,7 +21,7 @@ export const browse = authed.browse
 			...result,
 			facts: result.facts.map((fact) =>
 				FactSchema.parse({
-					...fact,
+					...withoutRuleDrafts(fact),
 					summary:
 						fact.summary?.trim().replace(/\s+/g, " ") ===
 						fact.content.trim().replace(/\s+/g, " ")

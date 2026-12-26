@@ -67,22 +67,34 @@ export async function retireIneffectiveLessons(
 	const since = new Date(
 		now.getTime() - RETIREMENT_WINDOW_DAYS * DAY_MS,
 	).toISOString();
-	const read = (surface: string, from: string, legacyServiceActorId?: string) =>
+	const read = (
+		surface: string,
+		from: string,
+		legacyServiceActorId?: string,
+		answeredInTedixOs?: true,
+	) =>
 		listLearningInteractionsForReflection(db, {
 			organizationId: orgId,
 			surfaces: [surface],
 			since: from,
 			limit: READ_LIMIT,
 			serverObserved: { legacyServiceActorId },
+			answeredInTedixOs,
 		});
 	const deliveries = await read(LESSON_DELIVERY_SURFACE, since);
 	if (deliveries.length === 0) return result;
-	const [decisions, current] = await Promise.all([
+	// Only answers given in Tedix OS judge a team lesson. They have a read of
+	// their own, so others cannot push them out of it.
+	const [decisions, teamDecisions, current] = await Promise.all([
 		read(DECISION_CAPTURE_LEARNING_SURFACE, since),
+		read(DECISION_CAPTURE_LEARNING_SURFACE, since, undefined, true),
 		listCurrentLearningFeedLessons(
 			db,
 			{ organizationId: orgId },
 			AGENT_LESSON_TOPIC_PREFIX,
+			undefined,
+			undefined,
+			true,
 		),
 	]);
 	const teamLessonTopics = new Set(
@@ -90,12 +102,17 @@ export async function retireIneffectiveLessons(
 			row.topicKey && lessonOwner(row.metadata) === null ? [row.topicKey] : [],
 		),
 	);
-	const report = summarizeLessonEffectiveness({
-		deliveries,
-		decisions,
-		teamLessonTopics,
-	});
-	const candidates = report.lessons.filter((lesson) => {
+	const judge = (answers: typeof decisions, team: boolean) =>
+		summarizeLessonEffectiveness({
+			deliveries,
+			decisions: answers,
+		}).lessons.filter(
+			(lesson) => teamLessonTopics.has(lesson.topicKey) === team,
+		);
+	const candidates = [
+		...judge(teamDecisions, true),
+		...judge(decisions, false),
+	].filter((lesson) => {
 		if (lesson.verdict === "insufficient") return false;
 		result.evaluated++;
 		return (
@@ -168,8 +185,10 @@ export async function retireIneffectiveLessons(
 				strikes,
 				...stats,
 			};
+			// A person may have reviewed the lesson since it was read; that stands.
+			let changed: boolean;
 			if (action === "archive") {
-				await updateFact(
+				changed = await updateFact(
 					db,
 					{ organizationId: orgId },
 					fact.id,
@@ -193,21 +212,30 @@ export async function retireIneffectiveLessons(
 						"lesson-effectiveness",
 						"update",
 					),
+					fact,
 				);
-				result.archived++;
+				if (changed) result.archived++;
 			} else {
-				await updateFact(db, { organizationId: orgId }, fact.id, {
-					confidence: Math.max(
-						MIN_CONFIDENCE,
-						Math.round((fact.confidence ?? 0.5) * DECAY_FACTOR * 1000) / 1000,
-					),
-					metadata: toJsonRecord({
-						...meta,
-						learningFeed: { ...feed, effectiveness },
-					}),
-				});
-				result.decayed++;
+				changed = await updateFact(
+					db,
+					{ organizationId: orgId },
+					fact.id,
+					{
+						confidence: Math.max(
+							MIN_CONFIDENCE,
+							Math.round((fact.confidence ?? 0.5) * DECAY_FACTOR * 1000) / 1000,
+						),
+						metadata: toJsonRecord({
+							...meta,
+							learningFeed: { ...feed, effectiveness },
+						}),
+					},
+					undefined,
+					fact,
+				);
+				if (changed) result.decayed++;
 			}
+			if (!changed) continue;
 			console.log(
 				`[lesson-effectiveness] ${action} ${fact.id} (${lesson.topicKey}): delivered ${lesson.delivered.corrections}/${lesson.delivered.sessions}, holdout ${lesson.holdout.corrections}/${lesson.holdout.sessions}, strike ${strikes}`,
 			);

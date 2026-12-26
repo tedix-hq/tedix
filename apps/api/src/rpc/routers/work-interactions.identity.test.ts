@@ -107,6 +107,7 @@ async function fixture(publish?: (request: Request) => Promise<Response>) {
 		});
 	return {
 		core,
+		context,
 		serviceClient,
 		kernel: (approver?: string) =>
 			serviceClient({
@@ -566,6 +567,91 @@ describe("Work interaction canonical actor projections", () => {
 			projectId,
 			decisionContext: { projectId, workItemId: WORK_ITEM_ID },
 		});
+	});
+
+	it("marks an answer as the person's own only when they gave it in Tedix OS", async () => {
+		const { core, context, target } = await fixture();
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
+			ENVIRONMENT: "test",
+		} as CloudflareEnv;
+		const person = {
+			...context,
+			authType: "user",
+			headers: new Headers(),
+			userId: "target-id",
+			userRole: "admin",
+			user: { sub: "target-sub", roles: [], permissions: [] },
+		} as unknown as BaseContext;
+		const as = (extra: Partial<BaseContext>) =>
+			createRouterClient(workInteractionsContractRouter, {
+				context: { ...person, ...extra },
+			});
+		const captured = async () => {
+			const id = crypto.randomUUID();
+			await seedSystemQuestion(core, {
+				id,
+				recipient: "target-id",
+				metadata: { schema: "tedix.decision-capture.v1" },
+			});
+			return { id, version: 1 };
+		};
+		const marks = async (id: string) =>
+			(
+				await core.engine.query<{ metadata: Record<string, unknown> }>(
+					"SELECT metadata FROM learning_interaction_events WHERE target_id=$1",
+					[id],
+				)
+			).rows.map((row) => row.metadata.answeredInTedixOs);
+
+		const own = await captured();
+		await target.respond(answer(own, "Keep the pilot scope."));
+		expect(await marks(own.id)).toEqual([true]);
+
+		for (const extra of [
+			{ serviceBindingPrincipal: "mcp-edge" },
+			{ workspaceAgentTurnId: "turn-1" },
+			{ user: { ...person.user!, azp: "client-1" } },
+		] as Partial<BaseContext>[]) {
+			const request = await captured();
+			await as(extra).respond({
+				...answer(request, "Keep the pilot scope."),
+				metadata: { answeredInTedixOs: true, serverObserved: true },
+			});
+			expect(await marks(request.id)).toEqual([false]);
+		}
+
+		// A private workspace chat passes the person's answer on.
+		const workspaceId = crypto.randomUUID();
+		await createOsWorkspace(core.db, {
+			id: workspaceId,
+			organizationId: ORG_ID,
+			name: "Personal desk",
+			visibility: "private",
+			ownerUserId: "target-sub",
+			createdById: "target-sub",
+			createdByKind: "user",
+		});
+		const chat = await captured();
+		await withCoreStore(env, () =>
+			workspaceWorkInbox(
+				env,
+				{
+					organizationId: ORG_ID,
+					workspaceId,
+					senderSubject: "target-sub",
+					action: "answer",
+					answer: {
+						requestId: chat.id,
+						expectedRequestVersion: chat.version,
+						body: "Keep the pilot scope.",
+					},
+				},
+				() => {},
+			),
+		);
+		expect(await marks(chat.id)).toEqual([false]);
 	});
 
 	it("allows only the live Attempt's session to read a linked answer as executor", async () => {

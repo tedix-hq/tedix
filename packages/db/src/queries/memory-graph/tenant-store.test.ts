@@ -13,6 +13,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { auditMemoryGraph } from "../memory-audit";
+import { browseMemory } from "../tenant-memory/browse";
 import { findCitationDependents } from "../tenant-memory/fact-citations";
 import {
 	createFact,
@@ -136,6 +137,77 @@ describe.each(["do-local-sqlite"] as const)(
 			).rejects.toThrow();
 			await db.run(sql`INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type)
 			VALUES ('local-edge','match','archived','related_to')`);
+		});
+
+		it("lets only a rule that was in use put another memory out of use", async () => {
+			const { db, add } = fixture(plane);
+			const rule = {
+				topicKey: "learning-feed:cobalt",
+				reviewStatus: "pending",
+			};
+			await add("old");
+			await add("rule", rule as Partial<typeof memoryFacts.$inferInsert>);
+			await db.run(sql`INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type)
+			VALUES ('edge','rule','old','supersedes')`);
+			const found = async () =>
+				(await lexicalRecall(db, scope, "cobalt workspace")).map(
+					(row) => row.factId,
+				);
+			expect(await found()).toEqual(["old"]);
+			for (const metadata of [
+				{ memoryAdapterRevisions: [{ review: "approved" }] },
+				{ learningFeed: { autoConfirmed: true } },
+			]) {
+				await db.run(
+					sql`UPDATE memory_facts SET metadata = ${JSON.stringify(metadata)} WHERE id = 'rule'`,
+				);
+				expect(await found()).toEqual([]);
+			}
+			// One that only waited and was replaced is in no view either.
+			await db.run(
+				sql`UPDATE memory_facts SET review_status = 'superseded', metadata = '{"onlyWaited":true}', created_at = '2020-01-01' WHERE id = 'rule'`,
+			);
+			const stale = await browseMemory(db, {
+				...orgScope,
+				view: "stale",
+				orderBy: "updated",
+				limit: 20,
+				offset: 0,
+			});
+			expect(stale.facts.map((fact) => fact.id)).not.toContain("rule");
+			expect(await found()).toEqual(["old"]);
+		});
+
+		it("withdraws a shared answer only for a person's own answer in Tedix OS", async () => {
+			const { db, add } = fixture(plane);
+			const event = (id: string, answer: string, marks: object) =>
+				db.run(sql`INSERT INTO learning_interaction_events(id,organization_id,actor_type,actor_id,client_event_id,signal_class,event_kind,scope_kind,scope_id,surface,target_type,target_id,metadata,occurred_at)
+				VALUES (${id},${scope.organizationId},'user','river',${id},'quality',${id === "first" ? "answered" : "edited"},'organization',${scope.organizationId},'decision_capture','work_interaction','question',${JSON.stringify({ answer, ...marks })},${id === "first" ? "2026-11-01T10:00:00.000Z" : "2026-11-02T10:00:00.000Z"})`);
+			await event("first", "Wait until Monday", {});
+			await add("lesson", {
+				metadata: {
+					learningFeed: {
+						evidence: {
+							version: 1,
+							state: "live",
+							supportCount: 1,
+							sources: [
+								{ kind: "decision", id: "first", quote: "Wait until Monday" },
+							],
+						},
+					},
+				},
+			});
+			const kept = async () =>
+				(await hydrateRecall(db, scope, ["lesson"])).map((row) => row.id);
+			expect(await kept()).toEqual(["lesson"]);
+			await event("unmarked", "Release at once", {});
+			expect(await kept()).toEqual(["lesson"]);
+			await event("marked", "Release at once", {
+				serverObserved: true,
+				answeredInTedixOs: true,
+			});
+			expect(await kept()).toEqual([]);
 		});
 
 		it("preserves exact-topic and Relations v2 lookups", async () => {

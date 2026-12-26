@@ -23,6 +23,7 @@ import {
 	currentFactConditions,
 	listCoreFactsByDomainOldestFirst as listOldestCoreFacts,
 } from "./active-fact-queries";
+import { notWaitingRule } from "./recall-query";
 
 export type FactType = MemoryFactType;
 export type BoundedFactCount = ActiveFactCount;
@@ -99,6 +100,7 @@ export async function searchFacts(
 		conditions.push(
 			not(eq(memoryFacts.memoryScope, "graph"))!,
 			not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
+			notWaitingRule(),
 		);
 	}
 
@@ -174,6 +176,7 @@ export async function listPrivateFactsOfTedis(
 		isNull(memoryFacts.validTo),
 		sql`coalesce(${memoryFacts.memoryScope}, '') <> 'graph'`,
 		sql`coalesce(${memoryFacts.usePolicy}, '') <> 'do_not_inject_automatically'`,
+		notWaitingRule(),
 	];
 	const terms = (params.terms ?? []).filter((term) => term.length > 0);
 	if (terms.length > 0)
@@ -244,6 +247,7 @@ export async function searchFactsWithVisibility(
 		conditions.push(
 			not(eq(memoryFacts.memoryScope, "graph"))!,
 			not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
+			notWaitingRule(),
 		);
 	}
 

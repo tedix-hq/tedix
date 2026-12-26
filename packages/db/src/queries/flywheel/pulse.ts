@@ -8,6 +8,7 @@ import {
 	tediRationaleRecords,
 	tediRuntimeEvents,
 } from "../../schema-pg/core";
+import { notWaitingRule } from "../memory-graph/recall-query";
 
 export interface FlywheelAccess {
 	tediId: string;
@@ -159,6 +160,7 @@ async function getLastFact(
 					eq(memoryFacts.organizationId, access.orgId),
 					tedi,
 					isNull(memoryFacts.archivedAt),
+					notWaitingRule(),
 				),
 			)
 			.orderBy(desc(memoryFacts.createdAt))

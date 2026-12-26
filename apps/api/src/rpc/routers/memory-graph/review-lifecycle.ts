@@ -1,6 +1,8 @@
+import { withoutRuleDrafts } from "@tedix/db/schema/memory-fact-policy";
 import { auditActor } from "../../audit-helpers";
 import type { FactMutationUpdates } from "@tedix/db/queries/memory-graph/fact-review";
 import {
+	isRuleFact,
 	organizationMemoryWriter,
 	storeOrganizationMemoryReview,
 } from "../../../services/organization-memory-binding";
@@ -68,6 +70,15 @@ const promote = authed.promote
 			input.factId,
 		);
 		if (!fact) throw createError(ErrorCodes.NOT_FOUND, "Fact not found");
+		// Before any write: making room in a full domain changes another fact.
+		if (
+			isRuleFact(fact) ||
+			isRuleFact({ topicKey: input.topicKey, metadata: null })
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Use the rule tools to change this rule",
+			);
 		const now = new Date().toISOString();
 		const targetPriority = input.priority ?? fact.priority ?? "active";
 		if (input.visibility === "org" && fact.tediId) {
@@ -205,7 +216,7 @@ const promote = authed.promote
 		);
 		await reconcileFactProjection(context, updated!);
 		return {
-			fact: updated!,
+			fact: withoutRuleDrafts(updated!),
 		};
 	});
 
@@ -257,7 +268,7 @@ const review = authed.review
 		);
 		await reconcileFactProjection(context, updated!);
 		return {
-			fact: updated!,
+			fact: withoutRuleDrafts(updated!),
 		};
 	});
 

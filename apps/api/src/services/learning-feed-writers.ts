@@ -14,17 +14,21 @@ import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import { invalidateFact } from "@tedix/db/queries/memory-graph/fact-lifecycle";
 import {
-	createFactOnce,
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
+	replaceUnreviewedFacts,
 	updateFact,
 } from "@tedix/db/queries/memory-graph/facts";
 import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
-import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
+import {
+	listRuleMiningGuards,
+	readTeamRuleDecisions,
+} from "@tedix/db/queries/memory-graph/rules";
 import { getReadMarkDates } from "@tedix/db/queries/read-marks";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
+import type { NewMemoryFact } from "@tedix/db/schema/memory-facts";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -34,6 +38,7 @@ import {
 } from "./brain-write-quality";
 import { learningScopeSlug } from "./decision-learning-signal";
 import {
+	answeredInTedixOs,
 	buildDecisionLessons,
 	clip,
 	type DecisionLessonDraft,
@@ -41,11 +46,14 @@ import {
 	FACT_CHARS,
 	groupKey,
 	isReplaceableLesson,
+	isWaitingRule,
 	type LearningFeedFactMetadata,
 	type Meta,
+	NO_LASTING_RULE,
 	ownerOf,
 	rec,
 	text,
+	wasReplacedUnreviewed,
 } from "./learning-feed-lessons";
 import type { LearningFeedResult } from "./learning-feed-miner";
 import {
@@ -54,7 +62,12 @@ import {
 	routeCandidates,
 } from "./learning-feed-routing";
 import { DISTILL_VERSION, type LessonDistiller } from "./lesson-distiller";
-import { managedRuleTexts, sameRule } from "./lesson-rules";
+import {
+	managedRuleTexts,
+	rulesIn,
+	sameRule,
+	settledRuleTexts,
+} from "./lesson-rules";
 import { backgroundOrganizationMemoryRecorder } from "./organization-memory-binding";
 
 const LEARNING_FEED_PRODUCER = "learning-feed";
@@ -80,13 +93,22 @@ export async function writeDecisionLessons(
 	route: LessonRouter | undefined,
 	distill?: LessonDistiller,
 ): Promise<void> {
-	const byTopic = new Map<string, LearningInteractionEventRow[]>();
+	// A lesson never mixes decisions a person gave in Tedix OS with others:
+	// only the former make a team lesson active, and neither holds back the other.
+	const groups = new Map<
+		string,
+		{ topicKey: string; active: boolean; events: LearningInteractionEventRow[] }
+	>();
 	for (const event of events) {
-		const key = groupKey(event);
-		byTopic.set(key, [...(byTopic.get(key) ?? []), event]);
+		const topicKey = groupKey(event);
+		const active = ownerOf(event) !== null || answeredInTedixOs(event);
+		const key = `${active}:${topicKey}`;
+		const group = groups.get(key) ?? { topicKey, active, events: [] };
+		group.events.push(event);
+		groups.set(key, group);
 	}
 	let tedis: Tedi[] | undefined;
-	for (const [topicKey, scopeEvents] of byTopic) {
+	for (const { topicKey, active, events: scopeEvents } of groups.values()) {
 		const sourceEvidence = await decisionLessonEvidence(
 			db,
 			{ organizationId: orgId },
@@ -111,17 +133,31 @@ export async function writeDecisionLessons(
 			{ organizationId: orgId },
 			topicKey,
 		);
-		const guards = await listRuleMiningGuards(
-			db,
-			{ organizationId: orgId },
-			ownerUserId,
-		);
+		// A rule that waits, whoever wrote it, never settles what a person's own
+		// answers say.
+		const settles = (f: { reviewStatus: string | null; metadata: unknown }) =>
+			!(active && isWaitingRule(f));
+		// Nor does a learned lesson in use that no one reviewed, also when an
+		// agent proposed a change to it: newer answers replace it.
+		const settlesWording = (f: Parameters<typeof settles>[0]) =>
+			settles(f) && !(active && isReplaceableLesson(f));
+		const guards = (
+			await listRuleMiningGuards(db, { organizationId: orgId }, ownerUserId)
+		).filter(settlesWording);
 		const covered = new Set(
-			[...current, ...archived, ...guards]
+			[...current.filter(settles), ...archived, ...guards]
 				.filter((f) => !isReplaceableLesson(f))
 				.flatMap((f) => evidenceIdsOf(f.metadata)),
 		);
-		const blocked = guards.flatMap(managedRuleTexts);
+		// A team lesson stored for this topic holds one rule per line.
+		const settledTexts = (rows: typeof guards) =>
+			rows.flatMap((row) => {
+				const texts = (active ? settledRuleTexts : managedRuleTexts)(row);
+				return ownerUserId || row.topicKey !== topicKey
+					? texts
+					: texts.flatMap(rulesIn);
+			});
+		const blocked = settledTexts(guards);
 		for (const event of topicEvents) {
 			if (
 				blocked.some((rule) => sameRule(rule, text(rec(event.metadata).answer)))
@@ -130,29 +166,31 @@ export async function writeDecisionLessons(
 		}
 		const [quoted] = buildDecisionLessons(topicEvents, covered);
 		if (!quoted) continue;
-		// The miner's earlier lessons under this key are the ones this replaces.
-		const replaced = current.filter(isReplaceableLesson);
-		// Nothing new since the active lesson for this scope: no churn. A
-		// pending one from before auto-confirmation is rewritten as active, and
-		// a quoted one is rewritten once a distiller is available.
-		const activeIds = new Set(
-			replaced
-				.filter((f) => f.reviewStatus === "confirmed")
-				.flatMap((f) => evidenceIdsOf(f.metadata)),
+		// The miner's earlier lessons of the same kind under this key are the ones
+		// this replaces: a lesson that waits never touches one in use.
+		const mined = current.filter(isReplaceableLesson);
+		const replaced = mined.filter(
+			(f) => (f.reviewStatus === "confirmed") === active,
+		);
+		const isHeld = (f: { metadata: unknown }) =>
+			rec(rec(rec(f.metadata).learningFeed).evidence).state === "held";
+		// Nothing new since the lesson for this scope: no churn. A quoted one is
+		// rewritten once a distiller is available.
+		const knownIds = new Set(
+			(active ? replaced : mined.filter((f) => !isHeld(f))).flatMap((f) =>
+				evidenceIdsOf(f.metadata),
+			),
 		);
 		const undistilled =
 			distill !== undefined &&
 			replaced.some(
 				(f) => rec(rec(f.metadata).learningFeed).distilled !== DISTILL_VERSION,
 			);
-		const held = replaced.some(
-			(f) => rec(rec(rec(f.metadata).learningFeed).evidence).state === "held",
-		);
+		const held = replaced.some(isHeld);
 		if (
 			!held &&
 			!undistilled &&
-			!replaced.some((f) => f.reviewStatus === "pending") &&
-			quoted.metadata.evidenceEventIds.every((id) => activeIds.has(id))
+			quoted.metadata.evidenceEventIds.every((id) => knownIds.has(id))
 		)
 			continue;
 		// Quotes become durable rules when a distiller is given. A distiller
@@ -174,20 +212,58 @@ export async function writeDecisionLessons(
 			: null;
 		if (rules && rules.length === 0) {
 			for (const old of replaced)
-				await invalidateFact(
+				await updateFact(
 					db,
 					{ organizationId: orgId },
 					old.id,
-					`No lasting rule in the decisions for topic ${topicKey}`,
+					{
+						validTo: new Date().toISOString(),
+						reviewStatus: "superseded",
+						metadata: toJsonRecord({
+							...rec(old.metadata),
+							invalidationReason: `${NO_LASTING_RULE} ${topicKey}`,
+							onlyWaited: !active,
+						}),
+					},
 					backgroundOrganizationMemoryRecorder(
 						db,
 						"learning-feed-miner",
 						"invalidate",
 					),
+					old,
 				);
 			continue;
 		}
-		const sourcedRules = rules?.filter(({ sources }) => sources.length > 0);
+		let sourcedRules = rules?.filter(({ sources }) => sources.length > 0);
+		let decisions: string | null = null;
+		if (!ownerUserId) {
+			// An owner or admin may have decided on these words while the models
+			// ran, or on a rule the answers lead to but do not spell out. One made
+			// after this read stops the lesson when it is saved.
+			decisions = await readTeamRuleDecisions(db, { organizationId: orgId });
+			const latest = await listRuleMiningGuards(
+				db,
+				{ organizationId: orgId },
+				null,
+			);
+			const settled = settledTexts(latest.filter(settlesWording));
+			const isSettled = (words: string) =>
+				settled.some((rule) => sameRule(rule, words));
+			if (sourcedRules?.length) {
+				sourcedRules = sourcedRules.filter(({ rule }) => !isSettled(rule));
+				if (sourcedRules.length === 0) continue;
+			}
+			const cited = new Set(
+				sourcedRules?.length
+					? sourcedRules.flatMap(({ sources }) => sources.map((s) => s.id))
+					: quoted.metadata.evidenceEventIds,
+			);
+			const said = topicEvents
+				.filter((event) => cited.has(event.id))
+				.map((event) => text(rec(event.metadata).answer));
+			// The next run leaves out the answers a decision settled meanwhile.
+			if (said.some(isSettled)) continue;
+		}
 		const lesson: DecisionLessonDraft = sourcedRules?.length
 			? {
 					...quoted,
@@ -214,14 +290,31 @@ export async function writeDecisionLessons(
 		const sourceHash = await sha256Hex(
 			`${ownerUserId ?? ""}\n${lesson.content.toLowerCase()}`,
 		);
-		if (
-			!held &&
-			(await findFactBySourceHash(db, { organizationId: orgId }, sourceHash))
-		)
-			continue;
+		const same = held
+			? undefined
+			: await findFactBySourceHash(db, { organizationId: orgId }, sourceHash);
+		let waitingCopy: typeof same;
+		// The same words that wait hold nothing back from a person's own answers.
+		// Replaced ones no one reviewed hold back no lesson: people may go back.
+		if (same && !wasReplacedUnreviewed(same)) {
+			// A reworded rule keeps its first words' hash; those settle a person's
+			// answers only if an owner or admin decided on them.
+			const decided =
+				!active ||
+				!rec(same.metadata).managedRule ||
+				settledRuleTexts(same).some(
+					(rule) =>
+						text(rule).toLowerCase() === text(lesson.content).toLowerCase(),
+				);
+			if (settles(same) && decided) continue;
+			// Closing a waiting copy comes after: an agent may be editing it.
+			if (active && same.reviewStatus === "pending") waitingCopy = same;
+			else if (isReplaceableLesson(same)) replaced.push(same);
+		}
 
 		let routing: LessonRouting | undefined;
-		if (route) {
+		// A waiting lesson stays with the team, where an owner or admin approves it.
+		if (route && active) {
 			tedis ??= await getTedisByOrganization(db, orgId).catch(() => []);
 			const candidates = routeCandidates(tedis, orgId, ownerUserId);
 			if (candidates.length) {
@@ -242,7 +335,7 @@ export async function writeDecisionLessons(
 		const learningFeed: LearningFeedFactMetadata = {
 			...lesson.metadata,
 			...(routing ? { routing } : {}),
-			autoConfirmed: true,
+			...(active ? { autoConfirmed: true as const } : {}),
 			evidence: await decisionLessonEvidence(
 				db,
 				{ organizationId: orgId },
@@ -281,87 +374,87 @@ export async function writeDecisionLessons(
 		});
 		const factId = crypto.randomUUID();
 		const now = new Date().toISOString();
-		// Another run may have saved the same lesson while this one was routing.
-		const created = await createFactOnce(
-			db,
-			{
-				id: factId,
-				organizationId: orgId,
-				tediId,
-				domainId: domain.id,
-				content: lesson.content,
-				summary: clip(
-					lesson.content.split("\n")[1]?.slice(2) ?? lesson.content,
-					100,
-				),
-				factType: strong ? "preference" : "decision",
-				confidence: quality.confidenceApplied,
-				priority: quality.priorityApplied,
-				// Active at once; context only, never authority.
-				status: "active",
-				reviewStatus: "confirmed",
-				usePolicy: "requires_user_confirmation",
-				lastVerifiedAt: now,
-				// Personal (one user's decisions) or tedi-owned until a reviewer
-				// widens it; org-wide only for events without a personal scope.
-				memoryScope: tediId ? "tedi" : "org",
-				visibility: tediId || ownerUserId ? "private" : "org",
-				topicKey,
-				validFrom: now,
-				validTo: null,
-				archivedAt: null,
-				source,
-				sourceSessionId: null,
-				sourceUrl: null,
-				sourceHash,
-				metadata: toJsonRecord(mergeBrainWriteMetadata(metadata, quality)),
-				accessCount: 0,
-			},
-			replaced.map((old) => old.id),
-			backgroundOrganizationMemoryRecorder(db, "learning-feed-miner", "create"),
-		).catch((error: unknown) => {
-			if (error instanceof FactChangeBudgetExceeded) return "budget" as const;
-			throw error;
-		});
-		if (created === "budget") {
+		const recorder = (action: "create" | "invalidate") =>
+			backgroundOrganizationMemoryRecorder(db, "learning-feed-miner", action);
+		const fact: NewMemoryFact & { sourceHash: string } = {
+			id: factId,
+			organizationId: orgId,
+			tediId,
+			domainId: domain.id,
+			content: lesson.content,
+			summary: clip(
+				lesson.content.split("\n")[1]?.slice(2) ?? lesson.content,
+				100,
+			),
+			factType: strong ? "preference" : "decision",
+			confidence: quality.confidenceApplied,
+			priority: quality.priorityApplied,
+			// Context only, never authority. One that waits is left out of
+			// memory use too; approval sets its use policy.
+			status: "active",
+			reviewStatus: active ? "confirmed" : "pending",
+			usePolicy: active
+				? "requires_user_confirmation"
+				: "do_not_inject_automatically",
+			lastVerifiedAt: active ? now : null,
+			// Personal (one user's decisions) or tedi-owned until a reviewer
+			// widens it; org-wide only for events without a personal scope.
+			memoryScope: tediId ? "tedi" : "org",
+			visibility: tediId || ownerUserId ? "private" : "org",
+			topicKey,
+			validFrom: now,
+			validTo: null,
+			archivedAt: null,
+			source,
+			sourceSessionId: null,
+			sourceUrl: null,
+			sourceHash,
+			metadata: toJsonRecord(mergeBrainWriteMetadata(metadata, quality)),
+			accessCount: 0,
+		};
+		try {
+			// A person may have reviewed a lesson while the models ran, or another
+			// run saved this one. That stands; the next run starts from it.
+			const created = await replaceUnreviewedFacts(
+				db,
+				{ organizationId: orgId },
+				fact,
+				replaced,
+				decisions,
+				`Superseded by ${factId} for topic ${topicKey}`,
+				recorder("create"),
+				recorder("invalidate"),
+			);
+			if (!created) continue;
+		} catch (error) {
+			if (!(error instanceof FactChangeBudgetExceeded)) throw error;
 			result.budgetHit = true;
 			return;
 		}
-		if (!created) continue;
 		result.factsWritten++;
 		if (tediId) result.factsRoutedToTedi++;
-		for (const old of replaced) {
-			await invalidateFact(
+		const closed = new Set(replaced.map((old) => old.id));
+		if (
+			waitingCopy &&
+			isReplaceableLesson(waitingCopy) &&
+			(await invalidateFact(
 				db,
 				{ organizationId: orgId },
-				old.id,
+				waitingCopy.id,
 				`Superseded by ${factId} for topic ${topicKey}`,
-				backgroundOrganizationMemoryRecorder(
-					db,
-					"learning-feed-miner",
-					"invalidate",
-				),
-			);
-			await updateFact(
-				db,
-				{ organizationId: orgId },
-				old.id,
-				{
-					reviewStatus: "superseded",
-				},
-				backgroundOrganizationMemoryRecorder(
-					db,
-					"learning-feed-miner",
-					"update",
-				),
-			);
+				recorder("invalidate"),
+				waitingCopy,
+			))
+		)
+			closed.add(waitingCopy.id);
+		for (const oldId of closed) {
 			await createEdge(
 				db,
 				{ organizationId: orgId },
 				{
 					id: crypto.randomUUID(),
 					sourceFactId: factId,
-					targetFactId: old.id,
+					targetFactId: oldId,
 					relationType: "supersedes",
 					strength: 1,
 					context: `Learning feed supersession: ${topicKey}`,
@@ -404,7 +497,7 @@ export async function archiveStaleLessons(
 		if (!isReplaceableLesson(fact)) continue;
 		const lastReadOn = readMarks.get(fact.id);
 		if (lastReadOn && lastReadOn >= readCutoff) continue;
-		await updateFact(
+		const archived = await updateFact(
 			db,
 			{ organizationId: orgId },
 			fact.id,
@@ -412,8 +505,9 @@ export async function archiveStaleLessons(
 				archivedAt: now.toISOString(),
 			},
 			backgroundOrganizationMemoryRecorder(db, "learning-feed-miner", "update"),
+			fact,
 		);
-		result.factsArchived++;
+		if (archived) result.factsArchived++;
 	}
 }
 

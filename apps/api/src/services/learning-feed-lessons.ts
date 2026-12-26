@@ -84,6 +84,12 @@ export function ownerOf(event: LearningInteractionEventRow): string | null {
 	return event.scopeKind === "personal" && event.scopeId ? event.scopeId : null;
 }
 
+/** Whether a person gave this decision in Tedix OS themselves; set by the server. */
+export function answeredInTedixOs(event: LearningInteractionEventRow): boolean {
+	const meta = rec(event.metadata);
+	return meta.serverObserved === true && meta.answeredInTedixOs === true;
+}
+
 export function groupKey(event: LearningInteractionEventRow): string {
 	return learningFeedTopicKey(scopeOf(event), ownerOf(event));
 }
@@ -259,8 +265,8 @@ export function buildDecisionLessons(
 }
 
 /**
- * The miner's own lesson (pending from before auto-confirmation, or
- * auto-confirmed) that no person has reviewed since: safe to replace.
+ * The miner's own lesson (waiting for approval, or auto-confirmed) that no
+ * person has reviewed since: safe to replace.
  */
 export function isReplaceableLesson(fact: {
 	reviewStatus: string | null;
@@ -275,6 +281,45 @@ export function isReplaceableLesson(fact: {
 		fact.reviewStatus === "pending" ||
 		(fact.reviewStatus === "confirmed" &&
 			rec(meta.learningFeed).autoConfirmed === true)
+	);
+}
+
+/**
+ * A rule no owner or admin decided on yet, also when an agent reworded it.
+ * One they retired and someone else restored still counts as decided.
+ */
+export function isWaitingRule(fact: {
+	reviewStatus: string | null;
+	metadata: unknown;
+}): boolean {
+	const feed = rec(rec(fact.metadata).learningFeed);
+	return (
+		fact.reviewStatus === "pending" &&
+		feed.retired !== true &&
+		// Older restores left no proof of who retired the rule. Only answers given
+		// since then carry the mark, so a new lesson is a person's later word.
+		!Array.isArray(feed.retiredTexts)
+	);
+}
+
+/** Why the miner closes a lesson when the decisions behind it hold no rule. */
+export const NO_LASTING_RULE = "No lasting rule in the decisions for topic";
+
+/** A lesson the miner replaced or closed before anyone reviewed it. */
+export function wasReplacedUnreviewed(fact: {
+	reviewStatus: string | null;
+	metadata: unknown;
+	validTo: string | null;
+}): boolean {
+	const meta = rec(fact.metadata);
+	return (
+		fact.validTo !== null &&
+		!rec(meta.memoryLifecycle).lastReview &&
+		(fact.reviewStatus === "pending" ||
+			fact.reviewStatus === "superseded" ||
+			// Earlier runs closed a lesson without changing its review status.
+			(isReplaceableLesson(fact) &&
+				text(meta.invalidationReason).startsWith(NO_LASTING_RULE)))
 	);
 }
 

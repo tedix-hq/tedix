@@ -1,3 +1,4 @@
+import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import type { BaseContext } from "../../orpc";
 import type { CuriosityStatus } from "@tedix/db/queries/memory-graph/curiosity";
 import type { GraphClient } from "../../../integrations/graph-db/neo4j";
@@ -209,7 +210,9 @@ export async function getCanonicalGraphFacts(
 			)),
 		);
 	}
-	return facts.filter((fact) => fact.organizationId === orgId);
+	return facts.filter(
+		(fact) => fact.organizationId === orgId && !isUnapprovedRule(fact),
+	);
 }
 
 export async function hydrateGraphVisualization(

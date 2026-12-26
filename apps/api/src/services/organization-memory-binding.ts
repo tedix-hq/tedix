@@ -30,7 +30,7 @@ import {
 } from "./organization-log";
 
 /** Learned and written rules share this topic; only the rule tools decide them. */
-function isRuleFact(
+export function isRuleFact(
 	fact: Pick<NewMemoryFact, "metadata" | "topicKey">,
 ): boolean {
 	return Boolean(

@@ -204,6 +204,36 @@ describe("lesson evidence lifecycle", () => {
 		expect(await read()).toEqual([]);
 	});
 
+	it("withholds a lesson whose source is a rule waiting for approval", async () => {
+		const { engine, factLesson, read } = await setup();
+		await factLesson();
+		await engine.exec(
+			"UPDATE memory_facts SET topic_key = 'learning-feed:source', use_policy = 'do_not_inject_automatically' WHERE id = 'source'",
+		);
+		expect((await read()).map((row) => row.id)).toEqual(["lesson"]);
+		await engine.exec(
+			"UPDATE memory_facts SET review_status = 'pending' WHERE id = 'source'",
+		);
+		expect(await read()).toEqual([]);
+	});
+
+	it("withholds a lesson citing what a rule replaced, also while that rule waits again", async () => {
+		const { engine, fact, factLesson, read } = await setup();
+		await factLesson();
+		await fact("rule", "Use a conditional write.", {}, ORG, "learning-feed:x");
+		await engine.exec(`
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type, strength)
+				VALUES ('edge', 'rule', 'source', 'supersedes', 1);
+			UPDATE memory_facts SET review_status = 'pending' WHERE id = 'rule';
+		`);
+		const ids = async () => (await read()).map((row) => row.id);
+		expect(await ids()).toEqual(["lesson"]);
+		await engine.exec(
+			`UPDATE memory_facts SET metadata = '{"memoryAdapterRevisions": [{"review": "approved"}]}' WHERE id = 'rule'`,
+		);
+		expect(await ids()).toEqual([]);
+	});
+
 	it.each(["contradicts", "supersedes"])(
 		"checks %s edges in the source tenant only",
 		async (relation) => {

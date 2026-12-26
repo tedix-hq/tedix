@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { memoryFacts } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { listApprovedAgentLessons } from "./memory-graph/agent-lessons";
@@ -127,6 +129,38 @@ it("limits lesson reads to the latest updates, breaking ties by descending ID", 
 	expect(
 		ids(await listArchivedLearningFeedLessons(db, scope, topicKey, limit)),
 	).toEqual(["archived-z", "archived-b"]);
+});
+
+it("leaves out waiting and reviewed lessons before the limit", async () => {
+	const db = await seed([
+		{ id: "in-use", updatedAt: older, lastEventAt: older },
+		{ id: "waiting", reviewStatus: "pending", lastEventAt: older },
+	]);
+	const current = async (inUseOnly: boolean) =>
+		ids(
+			await listCurrentLearningFeedLessons(
+				db,
+				scope,
+				prefix,
+				1,
+				undefined,
+				inUseOnly,
+			),
+		);
+	expect(await current(false)).toEqual(["waiting"]);
+	expect(await current(true)).toEqual(["in-use"]);
+	await db
+		.update(memoryFacts)
+		.set({
+			metadata: {
+				learningFeed: { lastEventAt: older },
+				memoryLifecycle: { lastReview: { operation: "revise" } },
+			},
+		})
+		.where(eq(memoryFacts.id, "waiting"));
+	expect(
+		ids(await listStaleLearningFeedLessons(db, scope, prefix, newer, 1)),
+	).toEqual(["in-use"]);
 });
 
 it("keeps approved agent lessons within the organization, topic and approval policy", async () => {

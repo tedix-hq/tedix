@@ -4,6 +4,7 @@ import { memoryFacts } from "../../schema-pg/core";
 import type { DbQueryClient } from "../../query-client";
 
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
+import { notWaitingRule } from "./recall-query";
 
 /** List recorded receipts without returning historical fact text. */
 export function listRecentOrganizationMemoryRevisions(
@@ -53,6 +54,8 @@ export function listRecentOrganizationMemoryRevisions(
 				eq(facts.memoryScope, "org"),
 				isNull(facts.tediId),
 				inArray(facts.visibility, ["org", "shared"]),
+				// Unapproved rules are read on the Rules page only.
+				notWaitingRule(),
 			),
 		)
 		.orderBy(

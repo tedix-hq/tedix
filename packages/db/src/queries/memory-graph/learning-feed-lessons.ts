@@ -12,6 +12,7 @@ import {
 	approvedLessonLimit,
 	lessonTopicStartsWith,
 } from "./agent-lesson-statements";
+import { notWaitingRule } from "./recall-query";
 
 export interface StaleLearningFeedLessonRow {
 	id: string;
@@ -39,6 +40,8 @@ export async function listCurrentLearningFeedLessons(
 	topicPrefix: string,
 	limit = 500,
 	ownerUserId?: string,
+	/** Before the limit: leave out lessons that wait for approval. */
+	inUseOnly = false,
 ): Promise<CurrentLearningFeedLessonRow[]> {
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
@@ -59,6 +62,7 @@ export async function listCurrentLearningFeedLessons(
 					? sql`${memoryFacts.metadata} #>> '{learningFeed,ownerUserId}' = ${ownerUserId}`
 					: undefined,
 				lessonTopicStartsWith(db, topicPrefix),
+				inUseOnly ? notWaitingRule() : undefined,
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
 			),
@@ -172,8 +176,9 @@ export async function listApprovedLessonsForComparison(
 
 /**
  * Current (not archived, not invalidated) lessons under the prefix whose
- * `metadata.learningFeed.lastEventAt` is before `before`. The caller decides
- * which of them it may archive.
+ * `metadata.learningFeed.lastEventAt` is before `before`. Those a person
+ * reviewed or retired stay, so they are left out before the limit; the caller
+ * decides which of the others it may archive.
  */
 export async function listStaleLearningFeedLessons(
 	db: DbQueryClient,
@@ -197,6 +202,8 @@ export async function listStaleLearningFeedLessons(
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
 				sql`${memoryFacts.metadata} #>> '{learningFeed,lastEventAt}' < ${before}`,
+				sql`${memoryFacts.metadata} #> '{memoryLifecycle,lastReview}' IS NULL`,
+				sql`${memoryFacts.metadata} #> '{learningFeed,retired}' IS NULL`,
 			),
 		)
 		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))

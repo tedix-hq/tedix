@@ -69,6 +69,11 @@ export type ObservedLearningInteractionInput = {
 	threadId?: string;
 	runId?: string;
 	metadata?: Record<string, unknown>;
+	/**
+	 * A person answered in Tedix OS themselves. Kept as a metadata mark that
+	 * only this field can set; a team lesson needs it to become active.
+	 */
+	answeredInTedixOs?: boolean;
 	occurredAt?: string;
 };
 
@@ -134,7 +139,11 @@ export async function recordObservedLearningInteraction(
 			targetId: input.targetId,
 			threadId: input.threadId,
 			runId: input.runId,
-			metadata: toJsonRecord({ ...input.metadata, serverObserved: true }),
+			metadata: toJsonRecord({
+				...input.metadata,
+				serverObserved: true,
+				answeredInTedixOs: input.answeredInTedixOs === true,
+			}),
 			occurredAt: input.occurredAt ?? new Date().toISOString(),
 		});
 		if (

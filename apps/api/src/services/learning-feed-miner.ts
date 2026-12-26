@@ -9,8 +9,12 @@
  *    (`decision-learning-signal.ts`) are grouped by scope (repo, harness,
  *    topic). A group with a draft correction
  *    (edited / replaced / overridden) or at least two substantive decisions
- *    becomes ONE memory fact per user and scope, active at once: no review
- *    gate. Correction is organic — when newer decisions arrive for a scope,
+ *    becomes ONE memory fact per scope. It is active at once only when a
+ *    person gave every decision in Tedix OS themselves, a mark the server
+ *    sets at answer time. Decisions from a tedi, an automatic reply, an agent
+ *    on a person's sign-in or a record without the mark make a separate
+ *    lesson that waits for approval and leaves active lessons alone.
+ *    Correction is organic — when newer decisions arrive for a scope,
  *    a fresh lesson built from them supersedes the earlier learned one, so a
  *    later decision that contradicts or edits around a lesson replaces it. A
  *    lesson with no new supporting decision for STALE_DAYS is archived.
@@ -42,9 +46,11 @@
  * A lesson is context, never authority: delivery frames it as tenant data
  * that cannot override repository rules, approvals or tenant boundaries, and
  * its use policy stays `requires_user_confirmation` (no action on the
- * lesson's strength alone). Its review status is `confirmed` with
- * `metadata.learningFeed.autoConfirmed`, which marks it as the miner's own and
- * replaceable. Mistake proposals stay `proposed` for a human.
+ * lesson's strength alone). An active one has review status
+ * `confirmed` with `metadata.learningFeed.autoConfirmed`, which marks it as the
+ * miner's own and replaceable. One that waits is `pending`, belongs to no tedi
+ * and is kept out of memory use until an owner or admin approves it. Mistake
+ * proposals stay `proposed` for a human.
  *
  * Fact tags for delivery (see LearningFeedFactMetadata): `topicKey`
  * `learning-feed:decision:<repo>:<harness>:<topic>` (personal lessons append
@@ -53,7 +59,10 @@
  */
 
 import type { DbClient } from "@tedix/db/client";
-import { listLearningInteractionsForReflection } from "@tedix/db/queries/learning-interactions";
+import {
+	listLearningInteractionsForReflection,
+	listTeamDecisionsForReflection,
+} from "@tedix/db/queries/learning-interactions";
 import { unusedReportNote } from "@tedix/db/queries/read-marks";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { DECISION_CAPTURE_LEARNING_SURFACE } from "./decision-learning-signal";
@@ -123,20 +132,17 @@ export async function mineLearningFeed(
 		// One run, one organization: a row of another never joins a lesson. A
 		// person's own decisions are distilled from their whole history by
 		// `lesson-map-reduce.ts`; this pass learns the org-wide ones.
-		const decisions = (
-			await listLearningInteractionsForReflection(db, {
+		const read = (answeredInTedixOs: boolean) =>
+			listTeamDecisionsForReflection(db, {
 				organizationId: orgId,
-				surfaces: [DECISION_CAPTURE_LEARNING_SURFACE],
+				surface: DECISION_CAPTURE_LEARNING_SURFACE,
+				answeredInTedixOs,
 				since,
 				limit: EVENT_SCAN_LIMIT,
-			})
-		).filter(
-			(event) =>
-				event.organizationId === orgId &&
-				ownerOf(event) === null &&
-				// A signal a client sent in is not a decision Tedix saw someone make.
-				(event.metadata as { serverObserved?: unknown } | null)
-					?.serverObserved !== false,
+			});
+		// People's own answers first: the run's fact limit goes to them.
+		const decisions = [...(await read(true)), ...(await read(false))].filter(
+			(event) => event.organizationId === orgId && ownerOf(event) === null,
 		);
 		result.decisionEventsScanned = decisions.length;
 		await writeDecisionLessons(db, orgId, decisions, result, route, distill);

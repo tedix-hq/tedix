@@ -1,10 +1,14 @@
 import { AGENT_LESSON_TOPIC_PREFIX } from "@tedix/api-contract/schemas/agent-session-lessons";
 import {
 	listLearningInteractionsForReflection,
+	recordLearningInteraction,
 	recordLearningInteractionsBatch,
 } from "@tedix/db/queries/learning-interactions";
-import { memoryFacts } from "@tedix/db/schema-pg/core";
-import { eq } from "drizzle-orm";
+import {
+	learningInteractionEvents,
+	memoryFacts,
+} from "@tedix/db/schema-pg/core";
+import { eq, like } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
@@ -14,6 +18,7 @@ import { DECISION_CAPTURE_LEARNING_SURFACE } from "./decision-learning-signal";
 import { LESSON_DELIVERY_SURFACE } from "./lesson-delivery";
 import { retireIneffectiveLessons } from "./lesson-retirement";
 
+vi.mock("@tedix/db/queries/learning-interactions", { spy: true });
 vi.mock("./organization-memory-binding", () => ({
 	backgroundOrganizationMemoryRecorder: () => undefined,
 }));
@@ -67,6 +72,17 @@ it("keeps team lessons active after three weeks of unmarked corrections while co
 		])
 		.returning();
 	await db.insert(memoryFacts).values(lesson);
+	// Newer lessons that wait do not push the ones in use out of the run.
+	await db.insert(memoryFacts).values(
+		Array.from({ length: 500 }, (_, index) => ({
+			...lesson,
+			id: `waiting-${index}`,
+			topicKey: `${topicKey}:waiting-${index}`,
+			reviewStatus: "pending" as const,
+			updatedAt: "2027-01-01T00:00:00.000Z",
+			metadata: {},
+		})),
+	);
 
 	const event = {
 		organizationId: orgId,
@@ -140,6 +156,44 @@ it("keeps team lessons active after three weeks of unmarked corrections while co
 	]);
 
 	const now = new Date("2026-12-14T10:00:00.000Z");
+	// An owner approves the lesson, or an agent proposes a change to it, after
+	// the run read it: that stands.
+	const review = { memoryLifecycle: { lastReview: { operation: "approve" } } };
+	const proposed = {
+		...lesson.metadata,
+		managedRule: { proposal: { text: "Avoid get_org_usage in answers." } },
+	};
+	const setMetadata = (metadata: typeof memoryFacts.$inferInsert.metadata) =>
+		db
+			.update(memoryFacts)
+			.set({ metadata })
+			.where(eq(memoryFacts.id, lesson.id));
+	const actual = await vi.importActual<
+		typeof import("@tedix/db/queries/learning-interactions")
+	>("@tedix/db/queries/learning-interactions");
+	for (const changed of [review, proposed]) {
+		vi.mocked(recordLearningInteraction).mockImplementationOnce(
+			async (...args) => {
+				await setMetadata(changed);
+				return actual.recordLearningInteraction(...args);
+			},
+		);
+		await expect(retireIneffectiveLessons(db, { orgId, now })).resolves.toEqual(
+			// Only the personal lesson, which no one touched.
+			{ evaluated: 3, decayed: 1, archived: 0 },
+		);
+		const [kept] = await db
+			.select()
+			.from(memoryFacts)
+			.where(eq(memoryFacts.id, lesson.id));
+		expect(kept?.metadata).toEqual(changed);
+		await setMetadata(lesson.metadata);
+		await db
+			.delete(learningInteractionEvents)
+			.where(
+				like(learningInteractionEvents.clientEventId, "lesson-retirement:%"),
+			);
+	}
 	await expect(retireIneffectiveLessons(db, { orgId, now })).resolves.toEqual({
 		evaluated: 3,
 		decayed: 2,

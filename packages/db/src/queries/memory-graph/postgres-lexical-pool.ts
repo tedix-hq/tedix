@@ -3,7 +3,7 @@ import { memoryFacts } from "../../schema-pg/core";
 
 import type { DbQueryClient } from "../../query-client";
 
-import { eligibleColumns, withinBudget } from "./recall-query";
+import { eligibleColumns, notWaitingRule, withinBudget } from "./recall-query";
 import type { RecallScope } from "./recall-types";
 
 export const LEXICAL_RECALL_DENSITY_SAMPLE = 32;
@@ -35,6 +35,7 @@ export function postgresLexicalPool(
 				and(
 					eq(facts.organizationId, scope.organizationId),
 					isNull(facts.archivedAt),
+					notWaitingRule(),
 				),
 			)
 			.orderBy(

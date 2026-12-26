@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("@tedix/db/queries/memory-graph/rules", () => ({
 	listRuleMiningGuards: vi.fn(async () => []),
+	readTeamRuleDecisions: vi.fn(async () => "none"),
 }));
 vi.mock("@tedix/db/queries/learning-interactions", () => ({
-	listLearningInteractionsForReflection: vi.fn(),
+	listLearningInteractionsForReflection: vi.fn(async () => []),
+	listTeamDecisionsForReflection: vi.fn(),
 	recordLearningInteraction: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/learning-feedback", async (importActual) => {
@@ -25,12 +27,13 @@ vi.mock("@tedix/db/queries/memory-graph/edges", () => ({
 	createEdge: vi.fn(async () => ({})),
 }));
 vi.mock("@tedix/db/queries/memory-graph/fact-lifecycle", () => ({
-	invalidateFact: vi.fn(async () => undefined),
+	invalidateFact: vi.fn(async () => true),
 }));
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
-	createFactOnce: vi.fn(async () => ({})),
+	replaceUnreviewedFacts: vi.fn(async () => ({})),
 	findCurrentFactsByTopicKey: vi.fn(async () => []),
 	findFactBySourceHash: vi.fn(async () => undefined),
+	getFactsByIds: vi.fn(async () => []),
 	updateFact: vi.fn(async () => undefined),
 }));
 vi.mock("@tedix/db/queries/memory-graph/agent-lesson-evidence", () => ({
@@ -60,15 +63,18 @@ vi.mock("@tedix/db/queries/read-marks", () => ({
 	unusedReportNote: vi.fn((window: string) => `note:${window}`),
 }));
 
-import { listLearningInteractionsForReflection } from "@tedix/db/queries/learning-interactions";
+import { listTeamDecisionsForReflection } from "@tedix/db/queries/learning-interactions";
 import {
-	createFactOnce,
 	findCurrentFactsByTopicKey,
+	replaceUnreviewedFacts,
 } from "@tedix/db/queries/memory-graph/facts";
 import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { Tedi } from "@tedix/db/schema/tedis";
-import { buildDecisionLessons } from "./learning-feed-lessons";
+import {
+	answeredInTedixOs,
+	buildDecisionLessons,
+} from "./learning-feed-lessons";
 import { mineLearningFeed } from "./learning-feed-miner";
 import { type LessonRouter, routeCandidates } from "./learning-feed-routing";
 
@@ -103,6 +109,8 @@ function event(
 			answer: decisionAnswer,
 			replyClass: "redirect",
 			draft: null,
+			serverObserved: true,
+			answeredInTedixOs: true,
 		} as LearningInteractionEventRow["metadata"],
 		occurredAt: `2026-10-0${id.slice(-1)}T10:00:00.000Z`,
 		createdAt: "2026-10-07T10:00:00.000Z",
@@ -117,9 +125,11 @@ const personal = (userId: string) => ({
 });
 
 function mockDecisions(...decisions: LearningInteractionEventRow[]) {
-	vi.mocked(listLearningInteractionsForReflection).mockImplementation(
+	vi.mocked(listTeamDecisionsForReflection).mockImplementation(
 		async (_db, input) =>
-			input.surfaces.includes("decision_capture") ? decisions : [],
+			decisions.filter(
+				(row) => answeredInTedixOs(row) === input.answeredInTedixOs,
+			),
 	);
 }
 
@@ -186,7 +196,7 @@ describe("mineLearningFeed", () => {
 			event("e3", { topic: "release" }),
 			event("e4", { topic: "release" }),
 		);
-		vi.mocked(createFactOnce).mockRejectedValueOnce(
+		vi.mocked(replaceUnreviewedFacts).mockRejectedValueOnce(
 			new FactChangeBudgetExceeded("org-1"),
 		);
 		const distill = vi.fn(async () => null);
@@ -209,7 +219,7 @@ describe("mineLearningFeed", () => {
 		const route = vi.fn<LessonRouter>();
 		await mineLearningFeed(db, { orgId: "org-1", route });
 
-		expect(listLearningInteractionsForReflection).toHaveBeenCalledWith(
+		expect(listTeamDecisionsForReflection).toHaveBeenCalledWith(
 			db,
 			expect.objectContaining({ organizationId: "org-1" }),
 		);
@@ -220,42 +230,58 @@ describe("mineLearningFeed", () => {
 			expect.any(String),
 		);
 		expect(route).not.toHaveBeenCalled();
-		expect(createFactOnce).toHaveBeenCalledOnce();
-		expect(vi.mocked(createFactOnce).mock.calls[0]![1]).toMatchObject({
+		expect(replaceUnreviewedFacts).toHaveBeenCalledOnce();
+		expect(vi.mocked(replaceUnreviewedFacts).mock.calls[0]![2]).toMatchObject({
 			organizationId: "org-1",
 			tediId: null,
 			metadata: { learningFeed: { evidenceEventIds: ["e4", "e1"] } },
 		});
 	});
 
-	it("learns team lessons only from decisions Tedix recorded itself", async () => {
-		const sent = (id: string) => {
+	it("never lets other answers into, or in place of, a lesson from a person's answers", async () => {
+		const other = (id: string) => {
 			const row = event(id);
 			return {
 				...row,
 				metadata: {
 					...row.metadata,
-					serverObserved: false,
-				} as LearningInteractionEventRow["metadata"],
+					answer: "Ask the release lead before any database change.",
+					answeredInTedixOs: false,
+				},
 			};
 		};
-		mockDecisions(sent("e1"), sent("e4"));
-		await mineLearningFeed(db, { orgId: "org-1" });
+		mockDecisions(other("e2"), other("e3"), event("e1"), event("e4"));
+		const route = vi.fn<LessonRouter>();
+		vi.mocked(getTedisByOrganization).mockResolvedValue([tedi("shared")]);
+		await mineLearningFeed(db, { orgId: "org-1", route });
 
-		expect(createFactOnce).not.toHaveBeenCalled();
+		expect(
+			vi
+				.mocked(replaceUnreviewedFacts)
+				.mock.calls.map(([, , fact]) => [
+					fact.reviewStatus,
+					(fact.metadata?.learningFeed as { evidenceEventIds: string[] })
+						.evidenceEventIds,
+				]),
+		).toEqual([
+			["confirmed", ["e4", "e1"]],
+			["pending", ["e3", "e2"]],
+		]);
+		// A tedi's private lesson could not be approved, so a waiting one has none.
+		expect(route).toHaveBeenCalledOnce();
 	});
 
 	it("does not write a second lesson for decisions already covered by an active lesson", async () => {
 		mockDecisions(event("e1"), event("e4"));
 		await mineLearningFeed(db, { orgId: "org-1" });
 
-		const savedLesson = vi.mocked(createFactOnce).mock.calls[0]![1];
+		const savedLesson = vi.mocked(replaceUnreviewedFacts).mock.calls[0]![2];
 		vi.mocked(findCurrentFactsByTopicKey).mockResolvedValue([
-			savedLesson as Awaited<ReturnType<typeof createFactOnce>>,
+			savedLesson as Awaited<ReturnType<typeof replaceUnreviewedFacts>>,
 		]);
 		await mineLearningFeed(db, { orgId: "org-1" });
 
-		expect(createFactOnce).toHaveBeenCalledOnce();
+		expect(replaceUnreviewedFacts).toHaveBeenCalledOnce();
 	});
 
 	it("keeps the quoted lesson and evidence when every distilled rule lacks sources", async () => {
@@ -265,8 +291,8 @@ describe("mineLearningFeed", () => {
 			distill: async () => [{ rule: "Unsupported rule", sources: [] }],
 		});
 
-		expect(createFactOnce).toHaveBeenCalledOnce();
-		expect(vi.mocked(createFactOnce).mock.calls[0]![1]).toMatchObject({
+		expect(replaceUnreviewedFacts).toHaveBeenCalledOnce();
+		expect(vi.mocked(replaceUnreviewedFacts).mock.calls[0]![2]).toMatchObject({
 			content: expect.stringContaining(decisionAnswer),
 			metadata: { learningFeed: { evidenceEventIds: ["e4", "e1"] } },
 		});
@@ -283,7 +309,7 @@ describe("mineLearningFeed", () => {
 			],
 		});
 
-		const fact = vi.mocked(createFactOnce).mock.calls[0]![1];
+		const fact = vi.mocked(replaceUnreviewedFacts).mock.calls[0]![2];
 		expect(fact.content).toContain("Wait until Monday to deploy");
 		expect(fact.content).not.toContain("Unsupported rule");
 		expect(fact.metadata).toMatchObject({

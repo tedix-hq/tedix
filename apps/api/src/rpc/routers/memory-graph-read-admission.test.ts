@@ -202,7 +202,7 @@ it("keeps the path from the starting decision to visible evidence", async () => 
 
 it("removes graph-only facts and their edges from cross-tedi visualization", async () => {
 	const tedi = { id: "owner", type: "tedi", label: "Owner", properties: {} };
-	const factNodes = ["stored", "missing"].map((id) => ({
+	const factNodes = ["stored", "missing", "waiting"].map((id) => ({
 		id,
 		type: "fact",
 		label: "Graph copy",
@@ -228,6 +228,14 @@ it("removes graph-only facts and their edges from cross-tedi visualization", asy
 			priority: "normal",
 			visibility: "shared",
 			content: "Stored fact",
+		},
+		{
+			id: "waiting",
+			organizationId: "org-1",
+			visibility: "org",
+			topicKey: "learning-feed:lesson:reports",
+			reviewStatus: "pending",
+			content: "A rule no one approved",
 		},
 	]);
 	const client = createRouterClient(

@@ -28,6 +28,7 @@ import { memoryFacts } from "../schema-pg/core";
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { notWaitingRule } from "./memory-graph/recall-query";
 
 import { freshReadMarkExists, unusedReportNote } from "./read-marks";
 
@@ -164,6 +165,8 @@ export async function countLinkableSameDomainFacts(
 				eq(memoryFacts.domainId, domainId),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
+				// A rule no one approved supports nothing.
+				notWaitingRule(),
 			),
 		)
 		.orderBy(sql`${memoryFacts.createdAt} DESC`)

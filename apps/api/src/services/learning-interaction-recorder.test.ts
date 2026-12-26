@@ -31,6 +31,7 @@ describe("observed learning interaction recorder", () => {
 				tediId: "tedi-1",
 				targetType: "approval_request",
 				targetId: "req-1",
+				metadata: { answeredInTedixOs: true, serverObserved: false },
 			},
 		);
 
@@ -43,6 +44,7 @@ describe("observed learning interaction recorder", () => {
 				tediId: "tedi-1",
 				scopeKind: "personal",
 				scopeId: "user-1",
+				metadata: { answeredInTedixOs: false, serverObserved: true },
 			}),
 		);
 	});

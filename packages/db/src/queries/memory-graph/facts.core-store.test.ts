@@ -72,7 +72,6 @@ import {
 } from "./expertise";
 import {
 	createFact,
-	createFactOnce,
 	createFacts,
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
@@ -81,6 +80,7 @@ import {
 	recordFactAccess,
 	recordFactUsage,
 	recordFactVerification,
+	replaceUnreviewedFacts,
 	updateFact,
 } from "./facts";
 import { getGapStats, listGaps } from "./gaps";
@@ -540,17 +540,35 @@ describe("Postgres facts", () => {
 		);
 		expect(await search()).toEqual(fallback);
 	});
-	it("creates a fact once per source hash, except in place of the one it replaces", async () => {
-		const once = (id: string, replacedIds: string[] = [], scope = org) =>
-			createFactOnce(
+	it("publishes the same words once, except over ones it replaces or that wait", async () => {
+		const once = (
+			id: string,
+			reviewStatus: "confirmed" | "pending",
+			replaced: { id: string; reviewStatus: string | null }[] = [],
+			scope = org,
+		) =>
+			replaceUnreviewedFacts(
 				db,
-				{ ...factRow({ id }, scope), sourceHash: "once" },
-				replacedIds,
+				scope,
+				{
+					...factRow({ id, reviewStatus, content: "Once." }, scope),
+					sourceHash: "once",
+				},
+				replaced,
+				null,
+				`replaced by ${id}`,
 			);
-		expect(await once("once-1")).toMatchObject({ id: "once-1" });
-		expect(await once("once-2")).toBeNull();
-		expect(await once("once-other", [], other)).toMatchObject(other);
-		expect(await once("once-3", ["once-1"])).toMatchObject({ id: "once-3" });
+		expect(await once("once-0", "pending")).toMatchObject({ id: "once-0" });
+		expect(await once("once-1", "confirmed")).toMatchObject({ id: "once-1" });
+		expect(await once("once-2", "confirmed")).toBeNull();
+		expect(await once("once-2", "pending")).toBeNull();
+		expect(await once("once-other", "confirmed", [], other)).toMatchObject(
+			other,
+		);
+		const first = { id: "once-1", reviewStatus: "confirmed" };
+		expect(await once("once-3", "confirmed", [first])).toMatchObject({
+			id: "once-3",
+		});
 	});
 	it("preserves tenant isolation, JSON rows and bounded confidence updates for large ID sets", async () => {
 		await addFact({ id: "foreign", ...other, confidence: 0.7 });

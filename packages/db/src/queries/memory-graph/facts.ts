@@ -16,11 +16,14 @@ import {
 	getColumns,
 	isNull,
 	notExists,
+	or,
 	sql,
+	type SQL,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter } from "../../core-store/pg-sql";
 
+import { lessonPredicate, teamRuleDecisions } from "./rules";
 import type {
 	FactVisibility,
 	MemoryScope,
@@ -39,6 +42,7 @@ import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
 } from "./fact-change-recorder";
+import { notWaitingRule, wasRuleInUse } from "./recall-query";
 
 export type FactType = MemoryFactType;
 
@@ -92,7 +96,12 @@ export async function findCurrentFactsByTopicKey(
 	tenantScope: TenantScope,
 	topicKey: string,
 	/** `tediId` keeps only facts that tedi owns; null keeps facts without one. */
-	options?: { memoryScope?: MemoryScope; tediId?: string | null },
+	options?: {
+		memoryScope?: MemoryScope;
+		tediId?: string | null;
+		/** Leaves out rules no one approved, which memory search never returns. */
+		withoutWaitingRules?: boolean;
+	},
 ): Promise<MemoryFact[]> {
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const conditions = [
@@ -101,6 +110,7 @@ export async function findCurrentFactsByTopicKey(
 		isNull(memoryFacts.archivedAt),
 		isNull(memoryFacts.validTo),
 	];
+	if (options?.withoutWaitingRules) conditions.push(notWaitingRule());
 	if (options?.memoryScope) {
 		conditions.push(eq(memoryFacts.memoryScope, options.memoryScope));
 	}
@@ -133,82 +143,6 @@ export async function createFact(
 	}
 	const [created] = await db.insert(memoryFacts).values(fact).returning();
 	if (!created) throw new Error(`Failed to create fact: ${fact.id}`);
-	await recordOwnerInstructionEdges(db, created);
-	await recordChange?.(created);
-	return created;
-}
-
-/**
- * Create a fact unless another current one already has its source hash; null
- * when one does. `replacedIds` are the facts this one takes the place of, which
- * may hold the same words. The check and the insert share one transaction and
- * a lock on the hash, so of two overlapping runs only the first saves.
- */
-export async function createFactOnce(
-	db: DbClient,
-	fact: NewMemoryFact & TenantScope & { sourceHash: string },
-	replacedIds: string[],
-	recordChange?: FactChangeRecorder,
-): Promise<MemoryFact | null> {
-	const { organizationId } = normalizeTenantScope(fact);
-	if (
-		recordChange?.reserve &&
-		(await recordChange.reserve(organizationId, 1)) === 0
-	) {
-		throw new FactChangeBudgetExceeded(organizationId);
-	}
-	const row: NewMemoryFact = { ...fact, organizationId };
-	// INSERT…SELECT needs typed values; columns left out keep their defaults.
-	const values = Object.fromEntries(
-		Object.entries(getColumns(memoryFacts)).flatMap(([key, column]) => {
-			const value = row[key as keyof NewMemoryFact];
-			if (value === undefined) return [];
-			const typed =
-				key === "metadata" && value !== null
-					? jsonParameter(value)
-					: sql`${value}::${sql.raw(column.getSQLType())}`;
-			return [[key, typed.as(column.name)]];
-		}),
-	);
-	const sameWords = db
-		.select({ id: memoryFacts.id })
-		.from(memoryFacts)
-		.where(
-			and(
-				eq(memoryFacts.organizationId, organizationId),
-				eq(memoryFacts.sourceHash, fact.sourceHash),
-				isNull(memoryFacts.archivedAt),
-				isNull(memoryFacts.validTo),
-				sql`${memoryFacts.id} <> ALL(${sql.param(replacedIds)}::text[])`,
-			),
-		);
-	const lockKey = JSON.stringify([
-		"memory-fact-source-hash",
-		organizationId,
-		fact.sourceHash,
-	]);
-	// Lock in a statement of its own: the insert then takes its READ COMMITTED
-	// snapshot after the other run has committed.
-	const [, inserted] = await db.batch([
-		db
-			.select({
-				lock: sql`pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.as(
-					"fact_lock",
-				),
-			})
-			.from(sql`(select 1) as fact_lock_scope`),
-		db
-			.insert(memoryFacts)
-			.select(
-				db
-					.select(values as never)
-					.from(sql`(select 1) as new_fact`)
-					.where(notExists(sameWords)) as never,
-			)
-			.returning(),
-	]);
-	const [created] = inserted;
-	if (!created) return null;
 	await recordOwnerInstructionEdges(db, created);
 	await recordChange?.(created);
 	return created;
@@ -270,11 +204,185 @@ export async function getFactsByIds(
 				isNull(memoryFacts.validTo),
 				options?.includeGraphAnchors
 					? undefined
-					: sql`${memoryFacts.memoryScope} IS DISTINCT FROM 'graph' AND ${memoryFacts.usePolicy} IS DISTINCT FROM 'do_not_inject_automatically'`,
+					: sql`${memoryFacts.memoryScope} IS DISTINCT FROM 'graph' AND ${memoryFacts.usePolicy} IS DISTINCT FROM 'do_not_inject_automatically' AND ${notWaitingRule()}`,
 			),
 		);
 	if (options?.includeGraphAnchors) return facts;
 	return filterConsolidatedEvidence(db, tenantScope, facts, false);
+}
+
+/**
+ * A fact as its caller read it. A write that takes one skips the fact when a
+ * person reviewed or archived it since.
+ */
+export type UnreviewedFact = {
+	reviewStatus: string | null;
+	metadata?: MemoryFact["metadata"];
+};
+
+export function stillUnreviewed(read: UnreviewedFact): SQL {
+	return and(
+		isNull(memoryFacts.archivedAt),
+		sql`${memoryFacts.reviewStatus} IS NOT DISTINCT FROM ${read.reviewStatus}`,
+		sql`${memoryFacts.metadata} #> '{memoryLifecycle,lastReview}' IS NULL`,
+	)!;
+}
+
+/**
+ * Publish a fact in place of others in one step, or not at all: null when a
+ * person reviewed or archived any of them since they were read, or when what
+ * was decided on the team's rules is no longer `decisions`
+ * (`readTeamRuleDecisions`; null for a personal lesson). Also null when
+ * another current fact already says the same, so of two overlapping runs only
+ * the first saves; one that waits does not stop a fact that is put to use.
+ */
+export async function replaceUnreviewedFacts(
+	db: DbClient,
+	tenantScope: TenantScope,
+	fact: NewMemoryFact & { sourceHash: string },
+	replaced: Array<UnreviewedFact & { id: string }>,
+	decisions: string | null,
+	reason: string,
+	recordCreate?: FactChangeRecorder,
+	recordInvalidate?: FactChangeRecorder,
+): Promise<MemoryFact | null> {
+	const { organizationId } = normalizeTenantScope(tenantScope);
+	fact = { ...fact, organizationId };
+	const old = [...new Map(replaced.map((row) => [row.id, row])).values()];
+	const changes = old.length + 1;
+	if (
+		recordCreate?.reserve &&
+		(await recordCreate.reserve(organizationId, changes)) < changes
+	)
+		throw new FactChangeBudgetExceeded(organizationId);
+	const inOrganization = eq(memoryFacts.organizationId, organizationId);
+	const untouched = and(
+		inOrganization,
+		isNull(memoryFacts.validTo),
+		or(
+			sql`false`,
+			...old.map((row) =>
+				and(eq(memoryFacts.id, row.id), stillUnreviewed(row)),
+			),
+		),
+	);
+	const sameDecisions =
+		decisions === null
+			? sql`true`
+			: sql`(${teamRuleDecisions(db, tenantScope)}) = ${decisions}`;
+	const columns = getColumns(memoryFacts);
+	const values = Object.fromEntries(
+		Object.entries(fact)
+			.filter(([, value]) => value !== undefined)
+			.map(([key, value]) => {
+				const column = columns[key as keyof typeof columns];
+				return [
+					key,
+					(key === "metadata" && value !== null
+						? jsonParameter(value)
+						: sql`${value}::${sql.raw(column.getSQLType())}`
+					).as(column.name),
+				];
+			}),
+	);
+	const now = new Date().toISOString();
+	const count = (where: SQL | undefined) =>
+		sql`(${db
+			.select({ n: sql`count(*)`.as("n") })
+			.from(memoryFacts)
+			.where(where)})`;
+	const saidAlready = db
+		.select({ id: memoryFacts.id })
+		.from(memoryFacts)
+		.where(
+			and(
+				inOrganization,
+				eq(memoryFacts.sourceHash, fact.sourceHash),
+				// A reworded fact keeps the hash of its first words.
+				sql`lower(${memoryFacts.content}) = lower(${fact.content}::text)`,
+				isNull(memoryFacts.archivedAt),
+				isNull(memoryFacts.validTo),
+				sql`${memoryFacts.id} <> ALL(${sql.param(old.map((row) => row.id))}::text[])`,
+				fact.reviewStatus === "pending"
+					? undefined
+					: sql`${memoryFacts.reviewStatus} IS DISTINCT FROM 'pending'`,
+			),
+		);
+	const mayPublish = sql`${sameDecisions} AND ${notExists(saidAlready)}`;
+	const lockKey = JSON.stringify([
+		"memory-fact-source-hash",
+		organizationId,
+		fact.sourceHash,
+	]);
+	// The row locks make a concurrent review wait for the whole batch, or make
+	// the batch see it.
+	const lockQuery = db
+		.select({ id: memoryFacts.id })
+		.from(memoryFacts)
+		.where(
+			decisions === null
+				? untouched
+				: or(untouched, lessonPredicate(db, tenantScope, null)),
+		)
+		.orderBy(asc(memoryFacts.id));
+	const lock = (
+		lockQuery as typeof lockQuery & {
+			for(strength: "update"): typeof lockQuery;
+		}
+	).for("update");
+	const [, , closed, inserted] = await db.batch([
+		// A statement of its own: the next ones then see what another run saved.
+		db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.as(
+					"fact_lock",
+				),
+			})
+			.from(sql`(SELECT 1) AS fact_lock_scope`),
+		lock,
+		db
+			.update(memoryFacts)
+			.set({
+				validTo: now,
+				updatedAt: now,
+				reviewStatus: "superseded",
+				metadata: sql`coalesce(${memoryFacts.metadata}, '{}'::jsonb) || jsonb_build_object('invalidationReason', ${reason}::text, 'onlyWaited', coalesce(${memoryFacts.reviewStatus} = 'pending', false) AND NOT ${wasRuleInUse(memoryFacts.metadata)})`,
+			})
+			.where(
+				and(
+					untouched,
+					sql`${count(untouched)} = ${old.length} AND ${mayPublish}`,
+				),
+			)
+			.returning(),
+		db
+			.insert(memoryFacts)
+			.select(
+				db
+					.select(values as never)
+					.from(sql`(SELECT 1) AS one`)
+					.where(
+						sql`${count(
+							and(
+								eq(memoryFacts.organizationId, organizationId),
+								sql`${memoryFacts.id} = ANY(${sql.param(old.map((row) => row.id))}::text[])`,
+								eq(memoryFacts.validTo, now),
+								sql`${memoryFacts.metadata} ->> 'invalidationReason' = ${reason}`,
+							),
+						)} = ${old.length} AND ${old.length ? sql`true` : mayPublish}`,
+					) as never,
+			)
+			.returning(),
+	]);
+	const [created] = inserted as MemoryFact[];
+	if (!created) return null;
+	await recordOwnerInstructionEdges(db, created);
+	await recordCreate?.(created);
+	for (const row of closed as MemoryFact[]) {
+		await refreshConsolidatedForFact(db, tenantScope, row.id);
+		await recordInvalidate?.(row);
+	}
+	return created;
 }
 
 export async function updateFact(
@@ -283,6 +391,7 @@ export async function updateFact(
 	factId: string,
 	updates: Partial<NewMemoryFact>,
 	recordChange?: FactChangeRecorder,
+	unreviewedSince?: UnreviewedFact,
 ): Promise<boolean> {
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	if (
@@ -304,9 +413,17 @@ export async function updateFact(
 			and(
 				eq(memoryFacts.organizationId, organizationId),
 				eq(memoryFacts.id, factId),
+				unreviewedSince && stillUnreviewed(unreviewedSince),
+				// Metadata is written whole: a change proposed meanwhile must stay.
+				unreviewedSince?.metadata !== undefined &&
+					updates.metadata !== undefined
+					? sql`${memoryFacts.metadata} IS NOT DISTINCT FROM ${unreviewedSince.metadata === null ? sql`NULL::jsonb` : jsonParameter(unreviewedSince.metadata)}`
+					: undefined,
 			),
 		);
-	const changed = recordChange
+	const reportsChange =
+		recordChange !== undefined || unreviewedSince !== undefined;
+	const changed = reportsChange
 		? await mutation.returning()
 		: (await mutation, []);
 	if (
@@ -328,7 +445,7 @@ export async function updateFact(
 		}
 	}
 	for (const fact of changed) await recordChange?.(fact);
-	return recordChange ? changed.length > 0 : true;
+	return reportsChange ? changed.length > 0 : true;
 }
 
 export async function recordFactAccess(

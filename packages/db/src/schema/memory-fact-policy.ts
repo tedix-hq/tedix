@@ -1,3 +1,5 @@
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+
 export const FACT_PRIORITIES = ["core", "active", "background"] as const;
 export type FactPriority = (typeof FACT_PRIORITIES)[number];
 
@@ -32,3 +34,59 @@ export const MEMORY_REVIEW_STATUSES = [
 	"superseded",
 ] as const;
 export type MemoryReviewStatus = (typeof MEMORY_REVIEW_STATUSES)[number];
+
+/** `notWaitingRule` for a row already read: a rule no one approved, or replaced. */
+export function isUnapprovedRule(fact: {
+	reviewStatus?: string | null;
+	topicKey?: string | null;
+}): boolean {
+	return (
+		(fact.reviewStatus === "pending" || fact.reviewStatus === "superseded") &&
+		Boolean(fact.topicKey?.startsWith("learning-feed:"))
+	);
+}
+
+/**
+ * A rule as memory reads show it: the text in use, without the wordings that
+ * were proposed for it, replaced or retired. Those are on the Rules page.
+ */
+export function withoutRuleDrafts<
+	T extends { topicKey?: string | null; metadata?: unknown },
+>(fact: T): T {
+	const metadata = fact.metadata;
+	if (
+		!fact.topicKey?.startsWith("learning-feed:") ||
+		!metadata ||
+		typeof metadata !== "object"
+	)
+		return fact;
+	const {
+		memoryAdapterRevisions: _revisions,
+		managedRule,
+		learningFeed,
+		...rest
+	} = metadata as Record<string, JsonValue>;
+	const without = (value: JsonValue, keys: string[]) =>
+		value && typeof value === "object" && !Array.isArray(value)
+			? Object.fromEntries(
+					Object.entries(value).filter(([key]) => !keys.includes(key)),
+				)
+			: value;
+	return {
+		...fact,
+		metadata: {
+			...rest,
+			...(managedRule === undefined
+				? {}
+				: {
+						managedRule: without(managedRule, [
+							"proposal",
+							"replacedProposals",
+						]),
+					}),
+			...(learningFeed === undefined
+				? {}
+				: { learningFeed: without(learningFeed, ["retiredTexts"]) }),
+		},
+	};
+}

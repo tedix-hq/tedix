@@ -19,6 +19,8 @@ export async function recordDecisionLearning(
 	orgId: string,
 	request: InteractionRow,
 	response: ResponseRow,
+	/** The person gave this answer in Tedix OS themselves. */
+	answeredInTedixOs: boolean,
 ): Promise<void> {
 	try {
 		const draft =
@@ -67,7 +69,10 @@ export async function recordDecisionLearning(
 				};
 			}
 		}
-		await recordObservedLearningInteraction(context, signal);
+		await recordObservedLearningInteraction(context, {
+			...signal,
+			answeredInTedixOs,
+		});
 		// The person's lessons learn the decision now, not at night.
 		const actor = observedLearningActor(context);
 		if (actor.actorType === "user" && actor.actorId)

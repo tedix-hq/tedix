@@ -1,3 +1,4 @@
+import { withoutRuleDrafts } from "@tedix/db/schema/memory-fact-policy";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getRelatedFactsForFacts } from "@tedix/db/queries/memory-graph/edges";
 import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
@@ -118,6 +119,7 @@ const searchProcedure = authed.search
 					context.db,
 					{ organizationId: orgId },
 					topicKey,
+					{ withoutWaitingRules: true },
 				),
 			);
 			results = topicFacts.map((fact) => ({ factId: fact.id, score: 1 }));
@@ -191,7 +193,7 @@ const searchProcedure = authed.search
 					factId: r.factId,
 					score: r.score,
 					provenance: r.provenance,
-					fact: FactSchema.parse(fact),
+					fact: FactSchema.parse(withoutRuleDrafts(fact)),
 				};
 			})
 			.filter((r): r is NonNullable<typeof r> => r !== null)
@@ -225,7 +227,9 @@ const searchProcedure = authed.search
 			for (const [factId, rows] of relatedFactsByFactId)
 				relatedFactsByFactId.set(
 					factId,
-					rows.filter((fact) => eligibleRelated.has(fact.id)),
+					rows
+						.filter((fact) => eligibleRelated.has(fact.id))
+						.map(withoutRuleDrafts),
 				);
 		}
 		const searchResults = hydratedResults.map((result) => {

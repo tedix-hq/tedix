@@ -179,6 +179,8 @@ export async function actOnOutboundDraft(
 	);
 	const learningClientEventId = `outbound:${current.workItemId}:${next.version}`;
 	if (delivery) next = await deliverOutbound(context, next, state, delivery);
+	// Not marked as a person's own answer: `answer` also holds the draft a tedi
+	// wrote, which must not become a team rule without approval.
 	await recordObservedLearningInteraction(context, {
 		organizationId: requireOrgId(context),
 		clientEventId: learningClientEventId,

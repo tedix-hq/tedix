@@ -12,6 +12,7 @@ import {
 	eligible,
 	eligibleColumns,
 	factLookup,
+	notWaitingRule,
 	POSTGRES_RECALL_CANDIDATES,
 	POSTGRES_RECALL_POOL,
 	recallInstant,
@@ -163,6 +164,7 @@ export async function temporalRecall(
 					and(
 						eq(memoryFacts.organizationId, scope.organizationId),
 						isNull(memoryFacts.archivedAt),
+						notWaitingRule(),
 						sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
 					),
 				)

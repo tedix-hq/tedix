@@ -445,6 +445,25 @@ it("recalls recent Postgres people facts without crossing tenant boundaries", as
 			proposedType: "person",
 		}),
 	).rejects.toMatchObject({ reason: "source_fact_not_found" });
+	// Rules that wait for approval take no place in name or recent searches.
+	await db.insert(memoryFacts).values(
+		Array.from({ length: 50 }, (_, n) => ({
+			id: `waiting-${n}`,
+			organizationId: "org-1",
+			content: "waiting",
+			factType: "technical" as const,
+			reviewStatus: "pending" as const,
+			topicKey: `learning-feed:decision:${n}`,
+			updatedAt: T4,
+		})),
+	);
+	await expect(
+		seedMention(db, "mention-waiting", {
+			organizationId: "org-1",
+			sourceFactId: "waiting-0",
+			proposedType: "person",
+		}),
+	).rejects.toMatchObject({ reason: "source_fact_not_found" });
 	const scope = { organizationId: "org-1", since: T1 };
 	expect(
 		(await listRecentPeopleFacts(db, scope)).map((fact) => fact.id),

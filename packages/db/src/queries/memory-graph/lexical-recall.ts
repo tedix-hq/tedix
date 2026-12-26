@@ -18,6 +18,7 @@ import {
 import {
 	eligible,
 	eligibleColumns,
+	notWaitingRule,
 	POSTGRES_RECALL_CANDIDATES,
 	POSTGRES_RECALL_POOL,
 	withinBudget,
@@ -198,6 +199,7 @@ export async function lexicalRecall(
 					and(
 						dense && sql`NOT ${dense}`,
 						eq(memoryFacts.organizationId, organizationId),
+						notWaitingRule(),
 						vectorMatch,
 					),
 				);

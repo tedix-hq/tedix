@@ -1,5 +1,6 @@
 import {
 	learningInteractionEvents,
+	memoryDomains,
 	memoryFacts,
 } from "@tedix/db/schema-pg/core";
 import {
@@ -21,7 +22,7 @@ import { prepareOwners } from "../../services/lesson-plan";
 import { lastingRules } from "../../services/lesson-reduce";
 import { selectSessionLessons } from "./agent-session-lesson-selectors";
 import type { BaseContext } from "../orpc";
-import { review } from "./memory-graph/review-lifecycle";
+import { promote, review } from "./memory-graph/review-lifecycle";
 import { rulesContractRouter } from "./rules";
 
 async function fixture() {
@@ -710,4 +711,48 @@ it("leaves learned rules to the rule tools", async () => {
 		code: "FORBIDDEN",
 		message: "Use the rule tools to review this rule",
 	});
+});
+
+it("refuses to promote a waiting rule before it makes room in the domain", async () => {
+	const f = await fixture();
+	await f.db
+		.insert(memoryDomains)
+		.values({ id: "reports", organizationId: "org-1", name: "Reports" });
+	const id = (n: number) =>
+		`10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+	const row = {
+		organizationId: "org-1",
+		domainId: "reports",
+		factType: "technical" as const,
+		visibility: "org" as const,
+		memoryScope: "org" as const,
+		status: "active" as const,
+	};
+	await f.db.insert(memoryFacts).values([
+		...Array.from({ length: 20 }, (_, n) => ({
+			...row,
+			id: id(n + 1),
+			content: `Core memory ${n}`,
+			priority: "core" as const,
+			reviewStatus: "confirmed" as const,
+		})),
+		{
+			...row,
+			id: id(99),
+			content: "Name the source of each figure.",
+			topicKey: "learning-feed:lesson:general:general:reports",
+			reviewStatus: "pending" as const,
+			metadata: { learningFeed: { evidenceEventIds: ["event-1"] } },
+		},
+	]);
+	const before = await f.db.select().from(memoryFacts).orderBy(memoryFacts.id);
+	await expect(
+		createRouterClient(
+			{ promote },
+			{ context: f.context("owner-sub", { userRole: "owner" }) },
+		).promote({ factId: id(99), visibility: "org", priority: "core" }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(await f.db.select().from(memoryFacts).orderBy(memoryFacts.id)).toEqual(
+		before,
+	);
 });

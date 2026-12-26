@@ -52,6 +52,7 @@ async function saveTriggers(
 	organizationId: string,
 	row: ApprovedAgentLessonRow,
 	triggers: LessonTriggers,
+	review?: Parameters<typeof setAgentLessonTriggers>[5],
 ) {
 	const { ruleProvenance } = await import("../rpc/routers/rule-loaders");
 	return setAgentLessonTriggers(
@@ -60,6 +61,7 @@ async function saveTriggers(
 		row,
 		triggers,
 		ruleProvenance(context, auditActor(context)),
+		review,
 	);
 }
 export async function updateTriggers(
@@ -81,8 +83,10 @@ export async function updateTriggers(
 	);
 	// recallRows returns a personal lesson only to its owner. Every other one
 	// reaches the whole team, so changing when it is shown is a team decision.
+	let review: Parameters<typeof saveTriggers>[4];
 	if (team || !lessonFeed(row.metadata)?.ownerUserId) {
-		const { resolveRuleCaller } = await import("../rpc/routers/rule-loaders");
+		const { resolveRuleCaller, ruleApproval } =
+			await import("../rpc/routers/rule-loaders");
 		const who = await resolveRuleCaller(context);
 		if (!who.admin) {
 			if (!team)
@@ -93,8 +97,12 @@ export async function updateTriggers(
 			await proposeRuleTriggers(context, who, team, triggers);
 			return { updated: 0, remaining: 0, waitingForApproval: true };
 		}
+		review = {
+			actorId: who.actor.actorId,
+			approval: team && ruleApproval(team),
+		};
 	}
-	if (!(await saveTriggers(context, org, row, triggers)))
+	if (!(await saveTriggers(context, org, row, triggers, review)))
 		throw new ORPCError("CONFLICT", {
 			message: "Lesson changed; re-read before editing triggers",
 		});

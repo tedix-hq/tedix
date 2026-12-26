@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { memoryFacts } from "../../schema-pg/core";
 
 import { withinStatementBudget } from "../../core-store/statement-budget";
@@ -31,6 +31,32 @@ function isCanonicalInstant(value: string): boolean {
 	);
 }
 
+/**
+ * Leaves out a team rule or learned lesson that no one approved yet, or that a
+ * newer one replaced. Reads that rank a bounded number of rows apply it before
+ * their limit, so waiting rules never take the place of one in use.
+ */
+export function notWaitingRule(
+	reviewStatus: SQLWrapper = memoryFacts.reviewStatus,
+	topicKey: SQLWrapper = memoryFacts.topicKey,
+): SQL {
+	return sql`NOT (coalesce(${reviewStatus}, '') IN ('pending', 'superseded') AND coalesce(${topicKey}, '') LIKE 'learning-feed:%')`;
+}
+
+/** A rule that was in use once: approved, or active from a person's answers. */
+export function wasRuleInUse(metadata: SQLWrapper): SQL {
+	return sql`coalesce(${metadata} @> '{"memoryAdapterRevisions":[{"review":"approved"}]}'::jsonb OR ${metadata} @> '{"learningFeed":{"autoConfirmed":true}}'::jsonb, false)`;
+}
+
+/**
+ * Whether what the memory `alias` replaced stays out of use. A rule that was
+ * in use keeps it out, also when a newer rule took its place or it waits for
+ * approval again; a rule that only ever waited replaced nothing.
+ */
+export function stillReplaces(alias: SQL): SQL {
+	return sql`NOT (coalesce(${alias}.topic_key, '') LIKE 'learning-feed:%' AND ((coalesce(${alias}.review_status, '') = 'pending' AND NOT ${wasRuleInUse(sql`${alias}.metadata`)}) OR (${alias}.review_status = 'superseded' AND coalesce(${alias}.metadata ->> 'onlyWaited', '') = 'true')))`;
+}
+
 export function factLookup(): SQL {
 	const facts = memoryFacts;
 	return sql`${facts}`;
@@ -48,6 +74,9 @@ export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 		eq(f.organizationId, scope.organizationId),
 		sql`${f.archivedAt} IS NULL`,
 		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
+		// Never recalled, whatever the caller asks to include; it is read as a
+		// waiting rule instead.
+		notWaitingRule(),
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
 		scope.includeGraphAnchors
@@ -74,14 +103,15 @@ export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 		sql`(${f.metadata} #>> '{expiresAt}' IS NULL OR ${recallTime(db, sql`${f.metadata} #>> '{expiresAt}'`)} > ${recallInstant(db, now)})`,
 		// Edge direction is newer/source -> older/target for supersedes. For a
 		// contradiction either direction is allowed; actual validity time wins.
+		// A rule no one approved hides nothing.
 		sql`NOT EXISTS (
 			SELECT 1 FROM memory_edges e CROSS JOIN memory_facts newer
 			WHERE (e.source_fact_id = ${f.id} OR e.target_fact_id = ${f.id})
 			AND e.relation_type IN ('supersedes', 'contradicts')
 			AND newer.organization_id = ${scope.organizationId}
 			AND newer.id = CASE WHEN e.target_fact_id = ${f.id} THEN e.source_fact_id ELSE e.target_fact_id END
-			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id})
-			OR (e.relation_type = 'contradicts'
+			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id} AND ${stillReplaces(sql`newer`)})
+			OR (e.relation_type = 'contradicts' AND ${notWaitingRule(sql`newer.review_status`, sql`newer.topic_key`)}
 			AND newer.archived_at IS NULL AND (newer.valid_to IS NULL OR ${recallTime(db, sql`newer.valid_to`)} > ${recallInstant(db, now)})
 			AND NOT EXISTS (SELECT 1 FROM memory_edges replacement WHERE replacement.relation_type = 'supersedes' AND replacement.source_fact_id = ${f.id} AND replacement.target_fact_id = newer.id)
 			AND (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} > ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)}

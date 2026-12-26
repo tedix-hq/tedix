@@ -10,9 +10,10 @@ import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { preferConsolidatedFacts } from "./consolidation-evidence";
 
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type MemoryFact } from "../../schema/memory-facts";
+import { notWaitingRule, recallInstant, recallTime } from "./recall-query";
 
 export async function getTopPlatformFacts(
 	db: DbClient,
@@ -21,6 +22,7 @@ export async function getTopPlatformFacts(
 ): Promise<Array<{ fact: MemoryFact; domainName: string | null }>> {
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const limit = options?.limit ?? 30;
+	const now = new Date().toISOString();
 
 	// One query PER priority instead of `OR`-ing the two and re-ranking with
 	// `CASE WHEN priority = 'core' THEN 0 ELSE 1 END`. That CASE was the whole
@@ -41,6 +43,13 @@ export async function getTopPlatformFacts(
 			eq(memoryFacts.organizationId, orgId),
 			eq(memoryFacts.priority, priority),
 			isNull(memoryFacts.archivedAt),
+			// Before the limit, so waiting rules and replaced or expired facts
+			// cannot push out facts in use.
+			notWaitingRule(),
+			or(
+				isNull(memoryFacts.validTo),
+				sql`${recallTime(db, sql`${memoryFacts.validTo}`)} > ${recallInstant(db, now)}`,
+			)!,
 		];
 		if (options?.tediId) {
 			// Include both tedi-specific and org-wide (null tediId) facts

@@ -4,6 +4,7 @@ import { memoryEdges, memoryFacts } from "../../schema-pg/core";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import type { DbClient } from "../../client";
+import { notWaitingRule } from "./recall-query";
 
 export interface AutoLinkScope extends TenantScope {
 	tediId?: string;
@@ -25,6 +26,7 @@ type EligibleFactColumns = Record<
 	| "validTo"
 	| "status"
 	| "reviewStatus"
+	| "topicKey"
 	| "memoryScope"
 	| "usePolicy"
 	| "visibility"
@@ -40,6 +42,7 @@ function eligible(f: EligibleFactColumns, scope: AutoLinkScope) {
 		isNull(f.validTo),
 		sql`${f.status}='active'`,
 		sql`COALESCE(${f.reviewStatus},'pending') NOT IN ('restricted','stale','disputed','rejected','superseded')`,
+		notWaitingRule(f.reviewStatus, f.topicKey),
 		sql`${f.memoryScope} NOT IN ('graph','session')`,
 		sql`${f.usePolicy} IN ('can_use_as_instruction','can_use_as_evidence')`,
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility}='private' AND ${f.tediId}=${scope.tediId ?? null}))`,

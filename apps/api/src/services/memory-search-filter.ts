@@ -1,4 +1,5 @@
 import type { FactType } from "@tedix/db/queries/memory-graph/facts";
+import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { isCanonicalMemoryReviewAllowed } from "../integrations/cloudflare/agent-memory";
 
@@ -37,6 +38,8 @@ export function isMemorySearchFactEligible(
 	)
 		return false;
 	if (!isCanonicalMemoryReviewAllowed(fact.reviewStatus)) return false;
+	// A team rule or learned lesson no one approved yet, whatever its use policy.
+	if (isUnapprovedRule(fact)) return false;
 	if (options.domainId && fact.domainId !== options.domainId) return false;
 	if (options.factType && fact.factType !== options.factType) return false;
 	if (

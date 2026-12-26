@@ -21,6 +21,7 @@ import {
 	ruleProvenance,
 	toRule,
 } from "./rule-loaders";
+import { settledRuleTexts } from "../../services/lesson-rules";
 
 const os = implement(rulesContract).$context<BaseContext>().use(withAuth);
 
@@ -60,7 +61,7 @@ const create = os.create
 				memoryScope: "org",
 				status: "active",
 				reviewStatus,
-				usePolicy: "can_use_as_instruction",
+				usePolicy: rulePolicy(reviewStatus),
 				source: "written-rule",
 				metadata: {
 					managedRule: {
@@ -186,6 +187,12 @@ export function proposeRuleTriggers(
 	});
 }
 
+/** Only an approved rule may be used; one that waits is left out of memory. */
+const rulePolicy = (reviewStatus: string) =>
+	reviewStatus === "confirmed"
+		? ("can_use_as_instruction" as const)
+		: ("do_not_inject_automatically" as const);
+
 async function change(
 	context: BaseContext,
 	input: {
@@ -238,10 +245,39 @@ async function change(
 	const { proposal: _proposal, ...managed } = ruleMetadataRecord(
 		fact.metadata?.managedRule,
 	);
+	// An owner or admin retired it, or decided on it before it was archived.
+	// One that waited until the clean-up archived it was never decided on, though
+	// an agent that wrote or reworded it left a review record.
+	const decided =
+		feed.retired === true ||
+		(fact.reviewStatus !== "pending" &&
+			ruleMetadataRecord(fact.metadata?.memoryLifecycle).lastReview !==
+				undefined);
 	const origin = managed.origin === "written" ? "written" : "mined";
 	const now = new Date().toISOString();
 	const save = (updates: FactMutationUpdates) =>
 		saveRule(context, who, fact, updates, now);
+	const { approval: _approval, ...previousLifecycle } = ruleMetadataRecord(
+		fact.metadata?.memoryLifecycle,
+	);
+	// Retiring keeps who approved the rule; new text needs a new approval.
+	const approval = !team
+		? null
+		: operation === "retire"
+			? ruleApproval(fact)
+			: who.admin
+				? personApproval(who, now)
+				: null;
+	const lifecycle = {
+		...previousLifecycle,
+		...(approval ? { approval } : {}),
+		lastReview: {
+			actorId: who.actor.actorId,
+			operation,
+			at: now,
+			archived: operation === "retire",
+		},
+	};
 	const triggers = rule.proposal?.triggers;
 	const current = input.text === fact.content;
 	if (
@@ -268,30 +304,11 @@ async function change(
 								},
 							}),
 				},
+				// Keeping the text in use is an owner's or admin's decision on it.
+				...(who.admin ? { memoryLifecycle: lifecycle } : {}),
 			},
 		});
 	const accepted = operation === "approve" ? rule.proposal : null;
-	const { approval: _approval, ...previousLifecycle } = ruleMetadataRecord(
-		fact.metadata?.memoryLifecycle,
-	);
-	// Retiring keeps who approved the rule; new text needs a new approval.
-	const approval = !team
-		? null
-		: operation === "retire"
-			? ruleApproval(fact)
-			: who.admin
-				? personApproval(who, now)
-				: null;
-	const lifecycle = {
-		...previousLifecycle,
-		...(approval ? { approval } : {}),
-		lastReview: {
-			actorId: who.actor.actorId,
-			operation,
-			at: now,
-			archived: operation === "retire",
-		},
-	};
 	if (
 		accepted?.triggers &&
 		accepted.text === fact.content &&
@@ -332,8 +349,13 @@ async function change(
 				autoConfirmed: false,
 				...(operation === "retire"
 					? { retired: true }
-					: operation === "restore"
-						? { retired: false }
+					: operation === "restore" && decided
+						? {
+								retired: false,
+								// Mining keeps to what was retired, whatever the text
+								// becomes before an owner or admin approves it again.
+								retiredTexts: settledRuleTexts(fact),
+							}
 						: {}),
 			},
 			memoryLifecycle: lifecycle,
@@ -345,9 +367,11 @@ async function change(
 		updates.reviewStatus =
 			operation === "approve" || !team || who.admin ? "confirmed" : "pending";
 		updates.status = "active";
-		updates.usePolicy = "can_use_as_instruction";
+		updates.usePolicy = rulePolicy(updates.reviewStatus);
 		if (text !== undefined) {
 			updates.content = text;
+			// Agents read the summary first; it describes the previous text.
+			if (text !== fact.content) updates.summary = null;
 			// Explicit text is authoritative; the old miner's keyed rendering
 			// describes the previous text and must not replace the new revision.
 			const newFeed = ruleMetadataRecord(updates.metadata?.learningFeed);

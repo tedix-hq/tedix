@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import type { DbQueryClient } from "../../query-client";
 import { memoryFacts } from "../../schema/memory-facts";
@@ -16,12 +16,26 @@ export function factLookup(): SQL {
 	return sql`${facts} INDEXED BY sqlite_autoindex_memory_facts_1`;
 }
 
+/** Leaves out a rule or learned lesson that waits for approval or was replaced. */
+export function notWaitingRule(
+	reviewStatus: SQLWrapper = memoryFacts.reviewStatus,
+	topicKey: SQLWrapper = memoryFacts.topicKey,
+): SQL {
+	return sql`NOT (coalesce(${reviewStatus}, '') IN ('pending', 'superseded') AND coalesce(${topicKey}, '') LIKE 'learning-feed:%')`;
+}
+
+/** What a rule that was in use replaced stays out of use while it waits again. */
+export function stillReplaces(alias: SQL): SQL {
+	return sql`((NOT (coalesce(${alias}.review_status, '') = 'pending' AND coalesce(${alias}.topic_key, '') LIKE 'learning-feed:%') AND NOT (coalesce(${alias}.review_status, '') = 'superseded' AND coalesce(json_extract(${alias}.metadata, '$.onlyWaited'), 0) = 1)) OR coalesce(json_extract(${alias}.metadata, '$.learningFeed.autoConfirmed'), 0) = 1 OR EXISTS (SELECT 1 FROM json_each(${alias}.metadata, '$.memoryAdapterRevisions') revision WHERE json_extract(revision.value, '$.review') = 'approved'))`;
+}
+
 export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 	const f = memoryFacts;
 	return and(
 		eq(f.organizationId, scope.organizationId),
 		sql`${f.archivedAt} IS NULL`,
 		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
+		notWaitingRule(),
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
 		scope.includeGraphAnchors
@@ -48,6 +62,7 @@ export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 		sql`(json_extract(${f.metadata}, '$.expiresAt') IS NULL OR ${recallTime(db, sql`json_extract(${f.metadata}, '$.expiresAt')`)} > ${recallInstant(db, now)})`,
 		// Edge direction is newer/source -> older/target for supersedes. For a
 		// contradiction either direction is allowed; actual validity time wins.
+		// A rule no one approved hides nothing.
 		// NOT INDEXED preserves rowid seeks from the incident-edge list; otherwise
 		// selective relation estimates can make SQLite walk the type index instead.
 		sql`NOT EXISTS (
@@ -58,8 +73,8 @@ export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 			)
 			AND newer.organization_id = ${scope.organizationId}
 			AND newer.id = CASE WHEN e.target_fact_id = ${f.id} THEN e.source_fact_id ELSE e.target_fact_id END
-			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id})
-			OR (e.relation_type = 'contradicts'
+			AND ((e.relation_type = 'supersedes' AND e.target_fact_id = ${f.id} AND ${stillReplaces(sql`newer`)})
+			OR (e.relation_type = 'contradicts' AND ${notWaitingRule(sql`newer.review_status`, sql`newer.topic_key`)}
 			AND newer.archived_at IS NULL AND (newer.valid_to IS NULL OR ${recallTime(db, sql`newer.valid_to`)} > ${recallInstant(db, now)})
 			AND NOT EXISTS (SELECT 1 FROM memory_edges replacement WHERE replacement.relation_type = 'supersedes' AND replacement.source_fact_id = ${f.id} AND replacement.target_fact_id = newer.id)
 			AND (${recallTime(db, sql`coalesce(newer.valid_from,newer.created_at)`)} > ${recallTime(db, sql`coalesce(${f.validFrom},${f.createdAt})`)}

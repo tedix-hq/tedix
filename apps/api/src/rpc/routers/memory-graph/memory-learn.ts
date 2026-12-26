@@ -1,3 +1,4 @@
+import { withoutRuleDrafts } from "@tedix/db/schema/memory-fact-policy";
 import { organizationMemoryWriter } from "../../../services/organization-memory-binding";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
@@ -146,7 +147,7 @@ export const learn = authed.learn
 			if (context.waitUntil) context.waitUntil(reprojection);
 			else await reprojection;
 			return {
-				fact: existingByHash,
+				fact: withoutRuleDrafts(existingByHash),
 				domain: {
 					id: existingByHash.domainId,
 				},

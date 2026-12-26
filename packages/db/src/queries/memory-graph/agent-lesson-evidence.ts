@@ -12,6 +12,7 @@ import type { DbQueryClient } from "../../query-client";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 import { batchNonEmpty } from "../../utils/batch";
 import { filterConsolidatedEvidence } from "./consolidation-evidence";
+import { notWaitingRule, stillReplaces } from "./recall-query";
 
 /** Resolve decision ids within the tenant; quotes are copied from canonical sources. */
 export async function decisionLessonEvidence(
@@ -163,10 +164,12 @@ async function liveEvidenceSources(
 					isNull(memoryFacts.archivedAt),
 					inArray(memoryFacts.status, ["active", "probation"]),
 					sql`COALESCE(${memoryFacts.reviewStatus}, 'pending') NOT IN ('rejected', 'superseded', 'disputed', 'stale', 'restricted')`,
+					notWaitingRule(),
 					sql`NOT EXISTS (SELECT 1 FROM memory_edges e JOIN memory_facts f ON f.id = CASE WHEN e.source_fact_id = ${memoryFacts.id} THEN e.target_fact_id ELSE e.source_fact_id END
     WHERE (e.source_fact_id = ${memoryFacts.id} OR e.target_fact_id = ${memoryFacts.id}) AND e.relation_type IN ('contradicts', 'supersedes')
     AND f.organization_id = ${orgId} AND f.valid_to IS NULL AND f.archived_at IS NULL AND f.status = 'active'
-    AND (e.relation_type = 'contradicts' OR e.target_fact_id = ${memoryFacts.id}))`,
+    AND ((e.relation_type = 'contradicts' AND ${notWaitingRule(sql`f.review_status`, sql`f.topic_key`)})
+    OR (e.relation_type = 'supersedes' AND e.target_fact_id = ${memoryFacts.id} AND ${stillReplaces(sql`f`)})))`,
 				),
 			);
 		for (const f of facts)
@@ -189,12 +192,16 @@ async function liveEvidenceSources(
 					sql`${learningInteractionEvents.id} = ANY(${sql.param(eventIds)}::text[])`,
 					sql`${learningInteractionEvents.metadata} #>> '{validTo}' IS NULL`,
 					sql`${learningInteractionEvents.metadata} #>> '{supersededBy}' IS NULL`,
+					// Only a person's own answer in Tedix OS withdraws a shared one:
+					// anything else could hide an approved team lesson.
 					sql`NOT EXISTS (SELECT 1 FROM learning_interaction_events c WHERE c.organization_id = ${orgId}
     AND c.scope_kind = ${learningInteractionEvents.scopeKind} AND c.scope_id = ${learningInteractionEvents.scopeId}
     AND c.target_type = ${learningInteractionEvents.targetType} AND c.target_id = ${learningInteractionEvents.targetId}
     AND c.occurred_at > ${learningInteractionEvents.occurredAt}
     AND c.event_kind IN ('edited', 'manually_replaced')
-    AND c.metadata #>> '{answer}' IS DISTINCT FROM ${learningInteractionEvents.metadata} #>> '{answer}')`,
+    AND c.metadata #>> '{answer}' IS DISTINCT FROM ${learningInteractionEvents.metadata} #>> '{answer}'
+    AND (${learningInteractionEvents.scopeKind} = 'personal'
+    OR c.metadata @> '{"answeredInTedixOs":true,"serverObserved":true}'::jsonb))`,
 				),
 			);
 		for (const event of events) {

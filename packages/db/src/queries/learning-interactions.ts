@@ -38,6 +38,14 @@ export function listLearningInteractionsForReflection(
 	return readers.listLearningInteractionsForReflection(db, input);
 }
 
+/** Reflection-only: one organization's shared decisions, by who answered. */
+export function listTeamDecisionsForReflection(
+	db: DbClient,
+	input: Parameters<typeof readers.listTeamDecisionsForReflection>[1],
+): Promise<LearningInteractionEventRow[]> {
+	return readers.listTeamDecisionsForReflection(db, input);
+}
+
 /** Factory weight job only: includes verdicts from every reviewer. */
 export function listFactoryVerdictEvents(
 	db: DbClient,

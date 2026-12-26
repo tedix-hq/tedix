@@ -4,6 +4,7 @@ import { memoryFacts } from "../../schema-pg/core";
 
 import { type MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { notWaitingRule } from "./recall-query";
 
 /** Largest page any caller reads; keeps every search a bounded index walk. */
 const FACT_SEARCH_MAX_LIMIT = 500;
@@ -33,6 +34,7 @@ export function currentFactConditions(filters: CurrentFactFilters) {
 		conditions.push(
 			not(eq(memoryFacts.memoryScope, "graph"))!,
 			not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
+			notWaitingRule(),
 		);
 	}
 	return conditions;
@@ -95,6 +97,7 @@ export async function listCoreFactsByDomainOldestFirst(
 				sql`${memoryFacts.validTo} IS NULL`,
 				not(eq(memoryFacts.memoryScope, "graph"))!,
 				not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
+				notWaitingRule(),
 			),
 		)
 		.orderBy(

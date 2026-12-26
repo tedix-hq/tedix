@@ -71,8 +71,6 @@ export function summarizeLessonEffectiveness(input: {
 	decisions: LearningInteractionEventRow[];
 	/** Current lesson id per topic key, when known. */
 	current?: ReadonlyMap<string, string>;
-	/** For retirement, team topics count only answers given in Tedix OS. */
-	teamLessonTopics?: ReadonlySet<string>;
 	lessonLimit?: number;
 }): Omit<
 	GetLessonEffectivenessResult,
@@ -103,7 +101,7 @@ export function summarizeLessonEffectiveness(input: {
 	}
 	const corrections = new Map<
 		string,
-		Array<{ at: string; subjects: string[]; answeredInTedixOs: boolean }>
+		Array<{ at: string; subjects: string[] }>
 	>();
 	for (const row of input.decisions) {
 		if (row.surface !== DECISION_CAPTURE_LEARNING_SURFACE || !row.threadId)
@@ -112,14 +110,7 @@ export function summarizeLessonEffectiveness(input: {
 		const subjects = correctionSubjects(row);
 		if (!subjects) continue;
 		const list = corrections.get(row.threadId) ?? [];
-		const metadata = asRecord(row.metadata);
-		list.push({
-			at: row.occurredAt,
-			subjects,
-			answeredInTedixOs:
-				metadata?.serverObserved === true &&
-				metadata.answeredInTedixOs === true,
-		});
+		list.push({ at: row.occurredAt, subjects });
 		corrections.set(row.threadId, list);
 	}
 
@@ -153,10 +144,8 @@ export function summarizeLessonEffectiveness(input: {
 			};
 			for (const subject of exposure.subjects) entry.subjects.add(subject);
 			entry[side].sessions++;
-			const requiresTedixOsAnswer = input.teamLessonTopics?.has(topicKey);
 			entry[side].corrections += after.filter(
 				(c) =>
-					(!requiresTedixOsAnswer || c.answeredInTedixOs) &&
 					c.at >= exposure.firstAt &&
 					c.subjects.some((subject) => exposure.subjects.includes(subject)),
 			).length;

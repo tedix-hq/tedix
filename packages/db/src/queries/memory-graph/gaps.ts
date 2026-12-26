@@ -10,6 +10,7 @@ import { and, desc, eq, isNull, not, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type MemoryFact } from "../../schema/memory-facts";
 import { readableFactVisibility } from "./fact-search";
+import { notWaitingRule } from "./recall-query";
 
 export async function listGaps(
 	db: DbClient,
@@ -28,6 +29,7 @@ export async function listGaps(
 		eq(memoryFacts.factType, "gap"),
 		isNull(memoryFacts.archivedAt),
 		readableFactVisibility(options?.callerTediId),
+		notWaitingRule(),
 	];
 
 	if (options?.domainId) {

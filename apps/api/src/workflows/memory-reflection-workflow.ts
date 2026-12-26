@@ -368,7 +368,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 				: "";
 		const learningFeedNote =
 			learningFeedFactsWritten + learningFeedProposalsCreated > 0
-				? ` Learning feed: ${learningFeedFactsWritten} pending lesson${learningFeedFactsWritten === 1 ? "" : "s"}, ${learningFeedProposalsCreated} mistake proposal${learningFeedProposalsCreated === 1 ? "" : "s"}.`
+				? ` Learning feed: ${learningFeedFactsWritten} lesson${learningFeedFactsWritten === 1 ? "" : "s"}, ${learningFeedProposalsCreated} mistake proposal${learningFeedProposalsCreated === 1 ? "" : "s"}.`
 				: "";
 		const kernelRouteEvalNote =
 			kernelRouteEvalGraded > 0

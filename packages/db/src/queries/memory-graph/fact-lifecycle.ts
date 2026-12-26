@@ -9,6 +9,7 @@ import { freshReadMarkExists } from "../read-marks";
 import type { FactChangeRecorder } from "./fact-change-recorder";
 import { cappedLifecycleFactIds } from "./fact-lifecycle-budget";
 import * as probation from "./fact-probation";
+import { stillUnreviewed, type UnreviewedFact } from "./facts";
 
 export async function decayConfidence(
 	db: DbClient,
@@ -224,20 +225,22 @@ export async function invalidateFact(
 	factId: string,
 	reason?: string,
 	recordChange?: FactChangeRecorder,
-): Promise<void> {
+	unreviewedSince?: UnreviewedFact,
+): Promise<boolean> {
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const stillValid = and(
 		eq(memoryFacts.organizationId, organizationId),
 		eq(memoryFacts.id, factId),
 		isNull(memoryFacts.validTo),
+		unreviewedSince && stillUnreviewed(unreviewedSince),
 	);
 	if (recordChange?.reserve) {
 		const [eligible] = await db
 			.select({ id: memoryFacts.id })
 			.from(memoryFacts)
 			.where(stillValid);
-		if (!eligible) return;
-		if ((await recordChange.reserve(organizationId, 1)) === 0) return;
+		if (!eligible) return false;
+		if ((await recordChange.reserve(organizationId, 1)) === 0) return false;
 	}
 	const now = new Date().toISOString();
 	const [fact] = await db
@@ -251,9 +254,10 @@ export async function invalidateFact(
 		})
 		.where(stillValid)
 		.returning();
-	if (!fact) return;
+	if (!fact) return false;
 	await refreshConsolidatedForFact(db, tenantScope, factId);
 	await recordChange?.(fact);
+	return true;
 }
 
 export function promoteFromProbation(

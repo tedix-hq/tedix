@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { learningInteractionEvents } from "../schema-pg/core";
+import { sharedDecisionHistory } from "../schema/decision-history-predicates";
 import { prefixedColumns } from "../utils/select";
 
 type LearningInteractionEventRow =
@@ -167,6 +168,8 @@ export async function listLearningInteractionsForReflection(
 		limit: number;
 		/** Restrict the read before applying the limit to server-observed rows. */
 		serverObserved?: { legacyServiceActorId?: string };
+		/** Also before the limit: only answers a person gave in Tedix OS. */
+		answeredInTedixOs?: true;
 	},
 ): Promise<LearningInteractionEventRow[]> {
 	if (input.surfaces.length === 0) return [];
@@ -194,6 +197,50 @@ export async function listLearningInteractionsForReflection(
 								: undefined,
 						)
 					: undefined,
+				input.answeredInTedixOs ? answeredInTedixOs() : undefined,
+			),
+		)
+		.orderBy(desc(learningInteractionEvents.occurredAt))
+		.limit(input.limit);
+}
+
+/** The server saw a person give this answer in Tedix OS. */
+function answeredInTedixOs(): SQL {
+	const { metadata } = learningInteractionEvents;
+	return sql`(${metadata} -> 'answeredInTedixOs' IS NOT DISTINCT FROM 'true'::jsonb AND ${metadata} -> 'serverObserved' IS NOT DISTINCT FROM 'true'::jsonb)`;
+}
+
+/**
+ * The newest shared (not personal) decisions on one surface that Tedix
+ * recorded itself: those a person gave in Tedix OS, or all others. Each kind
+ * has its own limit, and what a client sent in is left out before it, so
+ * other submissions cannot push a person's decisions out of a run.
+ */
+export async function listTeamDecisionsForReflection(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		surface: string;
+		answeredInTedixOs: boolean;
+		since: string;
+		limit: number;
+	},
+): Promise<LearningInteractionEventRow[]> {
+	const { metadata } = learningInteractionEvents;
+	const marked = answeredInTedixOs();
+	return db
+		.select()
+		.from(learningInteractionEvents)
+		.where(
+			and(
+				eq(learningInteractionEvents.organizationId, input.organizationId),
+				// Verbatim, for idx_learning_event_decision_history_shared.
+				sharedDecisionHistory,
+				eq(learningInteractionEvents.surface, input.surface),
+				gte(learningInteractionEvents.occurredAt, input.since),
+				sql`${metadata} -> 'serverObserved' IS DISTINCT FROM 'false'::jsonb`,
+				input.answeredInTedixOs ? marked : sql`NOT ${marked}`,
+				notCorrectedLearningEvent(),
 			),
 		)
 		.orderBy(desc(learningInteractionEvents.occurredAt))

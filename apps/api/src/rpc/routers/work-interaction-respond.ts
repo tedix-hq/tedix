@@ -16,6 +16,7 @@ import {
 	createReasonedError,
 	ErrorCodes,
 } from "../orpc";
+import { isPersonInTedix } from "../orpc-authorization";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	acceptInteractionHandoff,
@@ -30,12 +31,20 @@ import {
 } from "./work-interactions-shared";
 
 export const respondProcedure = writeOs.respond.handler(({ input, context }) =>
-	saveInteractionResponse(input, context),
+	saveInteractionResponse(input, context, {
+		answeredInTedixOs: isPersonInTedix(context),
+	}),
 );
 
+/**
+ * `answeredInTedixOs` is for the signed-in request itself to state. A caller
+ * that builds a person's context for them, such as a workspace chat, passes
+ * the answer on and leaves it out.
+ */
 export async function saveInteractionResponse(
 	input: z.infer<typeof RespondToWorkInteractionInputSchema>,
 	context: BaseContext,
+	{ answeredInTedixOs = false }: { answeredInTedixOs?: boolean } = {},
 ) {
 	const orgId = requireOrgId(context);
 	const actor = await verifiedActiveWorkActor(context, orgId);
@@ -252,6 +261,7 @@ export async function saveInteractionResponse(
 			request,
 			response,
 			responder,
+			answeredInTedixOs,
 		});
 		return {
 			request: requestOutput(request),

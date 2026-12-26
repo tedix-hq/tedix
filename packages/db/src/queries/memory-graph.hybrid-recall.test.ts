@@ -12,8 +12,21 @@ import {
 	recordRecallAccess,
 	temporalRecall,
 } from "./memory-graph/hybrid-recall";
+import { memoryFacts } from "../schema-pg/core";
+import { rawSources } from "./memory-graph/consolidation-sources";
 import { lexicalRecall } from "./memory-graph/lexical-recall";
 import { recallWindow } from "./memory-graph/recall-window";
+import { countLinkableSameDomainFacts } from "./fact-lifecycle";
+import { listAutoLinkFacts } from "./memory-graph/auto-linking";
+import {
+	getActiveFacts,
+	searchFacts,
+	searchFactsWithVisibility,
+} from "./memory-graph/fact-search";
+import {
+	findCurrentFactsByTopicKey,
+	getFactsByIds,
+} from "./memory-graph/facts";
 
 const scope = {
 	organizationId: "fictional-a",
@@ -58,7 +71,9 @@ async function fixture() {
 				| "metadata"
 				| "visibility"
 				| "tedi_id"
-				| "confidence",
+				| "confidence"
+				| "topic_key"
+				| "review_status",
 				string
 			>
 		> = {},
@@ -118,6 +133,29 @@ describe("canonical hybrid recall queries", () => {
 			),
 		).toEqual(["decision"]);
 	});
+	it("keeps a rule in use findable however many learned rules wait for approval", async () => {
+		const { db, engine } = await fixture();
+		await engine.exec(`
+			INSERT INTO memory_facts (id, organization_id, content, fact_type, visibility, confidence, review_status, memory_scope, use_policy, topic_key, valid_from, created_at)
+			SELECT 'note-' || i, 'fictional-a', 'Harbor note', 'technical', 'org', 0.8, 'confirmed', 'org', 'can_use_as_evidence', NULL, '2026-10-17', '2026-10-17'
+			FROM generate_series(1, 127) AS i
+			UNION ALL SELECT 'waiting-' || i, 'fictional-a', 'Harbor lantern draft', 'technical', 'org', 0.6, 'pending', 'org', 'do_not_inject_automatically', 'learning-feed:decision:' || i, '2026-10-16T12', '2026-10-16T12'
+			FROM generate_series(1, 600) AS i
+			UNION ALL SELECT 'in-use', 'fictional-a', 'Harbor harbor harbor lantern', 'technical', 'org', 0.5, 'confirmed', 'org', 'can_use_as_instruction', 'learning-feed:decision:a', '2026-10-16', '2026-10-16';
+			ANALYZE memory_facts;
+		`);
+		// A common word reads the best-ranked rows, a rarer one its matches.
+		expect(recallIds(await lexicalRecall(db, scope, "lantern"))).toEqual([
+			"in-use",
+		]);
+		expect(recallIds(await lexicalRecall(db, scope, "harbor"))[0]).toBe(
+			"in-use",
+		);
+		expect(
+			recallIds(await temporalRecall(db, scope, "what happened on 2026-10-16")),
+		).toEqual(["in-use"]);
+	});
+
 	it("finds a rare lexical match in a long message without leaking a foreign match", async () => {
 		const { db, add } = await fixture();
 		const common =
@@ -327,6 +365,105 @@ describe("canonical hybrid recall queries", () => {
 		expect(recallIds(await lexicalRecall(db, scope, "cobalt"))).toEqual([
 			"new",
 		]);
+	});
+	it("leaves a rule that waits out of what agents read, whatever its use policy", async () => {
+		const { db, engine, add } = await fixture();
+		await engine.exec(
+			"INSERT INTO memory_domains(id,organization_id,name) VALUES ('d','fictional-a','cobalt')",
+		);
+		const text = "cobalt shipments always leave before sunrise";
+		await add("rule", text, undefined, {
+			topic_key: "learning-feed:decision:cobalt",
+			review_status: "pending",
+		});
+		await engine.exec(
+			"UPDATE memory_facts SET domain_id='d', use_policy='can_use_as_instruction' WHERE id='rule'",
+		);
+		const org = { organizationId: scope.organizationId };
+		const read = async () => [
+			(await searchFacts(db, org)).length,
+			(await searchFactsWithVisibility(db, org)).length,
+			(await getActiveFacts(db, org)).length,
+			(await getFactsByIds(db, org, ["rule"])).length,
+			(await listAutoLinkFacts(db, org)).length,
+			await countLinkableSameDomainFacts(db, org.organizationId, "d", text),
+			(
+				await findCurrentFactsByTopicKey(
+					db,
+					org,
+					"learning-feed:decision:cobalt",
+					{ withoutWaitingRules: true },
+				)
+			).length,
+		];
+		expect(await read()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+		await engine.exec(
+			"UPDATE memory_facts SET review_status = 'confirmed' WHERE id = 'rule'",
+		);
+		expect(await read()).toEqual([1, 1, 1, 1, 1, 1, 1]);
+	});
+	it.each(["contradicts", "supersedes"])(
+		"keeps an approved rule findable when a rule that waits %s it",
+		async (relation) => {
+			const { db, engine, add } = await fixture();
+			const rule = (review: string, day: string) => ({
+				topic_key: "learning-feed:written:cobalt",
+				review_status: review,
+				valid_from: `2026-10-${day}`,
+			});
+			await add("approved", "cobalt first", undefined, rule("confirmed", "01"));
+			await add("newer", "cobalt second", undefined, rule("pending", "02"));
+			await engine.exec(
+				`INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('c','newer','approved','${relation}')`,
+			);
+			const found = async () =>
+				recallIds(await lexicalRecall(db, scope, "cobalt"));
+			expect(await found()).toEqual(["approved"]);
+			await engine.exec(
+				"UPDATE memory_facts SET review_status = 'confirmed' WHERE id = 'newer'",
+			);
+			expect(await found()).toEqual(["newer"]);
+		},
+	);
+	it("keeps a replaced memory out of recall after the rule that replaced it is replaced", async () => {
+		const { db, engine, add } = await fixture();
+		const rule = { topic_key: "learning-feed:decision:cobalt" };
+		await add("old", "cobalt first");
+		await add("rule", "cobalt second", undefined, {
+			...rule,
+			review_status: "superseded",
+			valid_to: "2026-10-02",
+		});
+		await add("next", "cobalt third", undefined, {
+			...rule,
+			review_status: "confirmed",
+		});
+		await engine.exec(
+			"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('a','rule','old','supersedes'),('b','next','rule','supersedes')",
+		);
+		const found = async () =>
+			recallIds(await lexicalRecall(db, scope, "cobalt"));
+		const sources = async () =>
+			(
+				await db
+					.select({ id: memoryFacts.id })
+					.from(memoryFacts)
+					.where(rawSources(db, scope.organizationId))
+			).map((row) => row.id);
+		expect(await found()).toEqual(["next"]);
+		expect(await sources()).not.toContain("old");
+		// Nor does restoring it to wait for approval again.
+		await engine.exec(
+			`UPDATE memory_facts SET review_status = 'pending', valid_to = NULL, metadata = '{"memoryAdapterRevisions": [{"review": "approved"}, {"review": "pending"}]}' WHERE id = 'rule'`,
+		);
+		expect(await found()).toEqual(["next"]);
+		expect(await sources()).not.toContain("old");
+		// Replaced before anyone approved it, it never put "old" out of use.
+		await engine.exec(
+			`UPDATE memory_facts SET review_status = 'superseded', valid_to = '2026-10-02', metadata = '{"onlyWaited": true}' WHERE id = 'rule'`,
+		);
+		expect((await found()).toSorted()).toEqual(["next", "old"]);
+		expect(await sources()).toContain("old");
 	});
 	it("hydrates external IDs through primary keys with tenant scope and bounded parameters", async () => {
 		const { db, engine, add, explain, reads } = await fixture();

@@ -1,3 +1,4 @@
+import { withoutRuleDrafts } from "../schema/memory-fact-policy";
 import { sql as statementSql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 
@@ -267,14 +268,14 @@ async function runAll<T extends object>(
 }
 
 function shapeFact(row: MemoryFactRow): BrainAuditFact {
-	return {
+	return withoutRuleDrafts({
 		...row,
 		confidence:
 			typeof row.confidence === "number"
 				? row.confidence
 				: Number(row.confidence ?? 0),
 		metadata: parseMetadata(row.metadata),
-	};
+	});
 }
 
 function parseMetadata(value: unknown): unknown {

@@ -1,3 +1,4 @@
+import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import { auditActor } from "../../audit-helpers";
 import { OrganizationMemoryRevisionError } from "@tedix/db/queries/memory-graph/fact-review";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
@@ -19,6 +20,7 @@ async function organizationRevisionFact(
 	const fact = await getFactById(context.db, { organizationId }, factId);
 	if (
 		!fact ||
+		isUnapprovedRule(fact) ||
 		fact.memoryScope !== "org" ||
 		fact.tediId !== null ||
 		(fact.visibility !== "org" && fact.visibility !== "shared")

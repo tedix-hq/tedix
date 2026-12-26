@@ -16,6 +16,7 @@ import {
 	stableJson,
 } from "./memory-entities";
 import * as mentionReads from "./memory-entity-mention-reads";
+import { notWaitingRule } from "./memory-graph/recall-query";
 
 // Keep the existing query entry point compatible for callers of the read API.
 export type MemoryEntityCandidate = mentionReads.MemoryEntityCandidate;
@@ -124,13 +125,16 @@ export async function recordMemoryEntityMention(
 				and(
 					eq(memoryFacts.id, input.sourceFactId),
 					eq(memoryFacts.organizationId, input.organizationId),
+					// Searches by name read a bounded number of mentions: a rule
+					// that waits must not take the place of one in use.
+					notWaitingRule(),
 				),
 			)
 			.limit(1);
 		if (!sourceFact) {
 			throw new MemoryEntityGovernanceError(
 				"source_fact_not_found",
-				"Source fact does not exist in this organization",
+				"Source fact does not exist in this organization, or waits for approval",
 			);
 		}
 	}

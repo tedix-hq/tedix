@@ -1,3 +1,4 @@
+import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import type { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-facts";
 import type { memoryEdges } from "@tedix/db/schema/memory-edges";
@@ -33,6 +34,12 @@ export function stringField(
 export function graphFactFromCanonical(
 	fact: typeof memoryFacts.$inferSelect,
 ): GraphFact {
+	// Every graph read skips archived facts before its limit. A rule no one
+	// approved is sent as one; approving it sends the fact again as current.
+	const heldBack =
+		fact.validTo === null && isUnapprovedRule(fact)
+			? (fact.updatedAt ?? fact.createdAt ?? new Date(0).toISOString())
+			: null;
 	return {
 		id: fact.id,
 		orgId: fact.organizationId,
@@ -43,7 +50,7 @@ export function graphFactFromCanonical(
 		factType: fact.factType,
 		confidence: fact.confidence,
 		validTo: fact.validTo ?? null,
-		archivedAt: fact.archivedAt ?? null,
+		archivedAt: fact.archivedAt ?? heldBack,
 		priority: fact.priority ?? null,
 		visibility: fact.visibility ?? null,
 		accessCount: fact.accessCount,

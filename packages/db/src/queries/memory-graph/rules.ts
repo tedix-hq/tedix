@@ -9,7 +9,7 @@ function organizationVisible(): SQL {
 	return sql`(${memoryFacts.visibility} <> 'private' OR ${memoryFacts.visibility} IS NULL)`;
 }
 
-function lessonPredicate(
+export function lessonPredicate(
 	db: DbQueryClient,
 	scope: TenantScope,
 	viewerUserId: string | null,
@@ -88,6 +88,43 @@ export async function listRules(
 		)
 		.limit(options.limit + 1)
 		.offset(options.offset);
+}
+
+/**
+ * One value for all that owners and admins decided on the team's rules: every
+ * wording they approved or retired, each counted once. An agent changing a
+ * rule that waits, or proposing a change to one in use, leaves it as it is.
+ */
+export function teamRuleDecisions(db: DbQueryClient, scope: TenantScope) {
+	const { content, id, metadata, reviewStatus } = memoryFacts;
+	const retired = sql`coalesce(${metadata} #>> '{learningFeed,retired}' = 'true', false)`;
+	const decided = sql`jsonb_build_array(
+		${retired},
+		${metadata} #> '{learningFeed,retiredTexts}',
+		ARRAY(
+			SELECT DISTINCT wording FROM (
+				SELECT CASE WHEN ${retired} OR ${reviewStatus} IS DISTINCT FROM 'pending' THEN ${content} END AS wording
+				UNION ALL
+				SELECT revision ->> 'value' FROM jsonb_path_query(${metadata}, '$.memoryAdapterRevisions[*] ? (@.review == "approved")') revision
+			) wordings WHERE wording IS NOT NULL ORDER BY wording
+		))`;
+	return db
+		.select({
+			value:
+				sql<string>`md5(coalesce(string_agg(${id} || ${decided}::text, ',' ORDER BY ${id}) FILTER (WHERE ${decided} <> '[false, null, []]'::jsonb), ''))`.as(
+					"value",
+				),
+		})
+		.from(memoryFacts)
+		.where(lessonPredicate(db, scope, null));
+}
+
+export async function readTeamRuleDecisions(
+	db: DbQueryClient,
+	scope: TenantScope,
+): Promise<string> {
+	const [row] = await teamRuleDecisions(db, scope);
+	return row!.value;
 }
 
 /**

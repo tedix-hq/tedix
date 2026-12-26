@@ -2,6 +2,7 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { memoryFacts } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { notWaitingRule } from "./recall-query";
 
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;
@@ -26,6 +27,8 @@ export async function browseMemory(
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),
 		visible,
+		// Unapproved rules are read on the Rules page only.
+		notWaitingRule(),
 	];
 	if (input.factId) {
 		filters.push(
@@ -49,6 +52,7 @@ export async function browseMemory(
 			WHERE e.source_fact_id = ${memoryFacts.id} AND e.relation_type = 'contradicts'
 			AND target.organization_id = ${input.organizationId}
 			AND (target.visibility IN ('org', 'shared') OR target.tedi_id = ${input.tediId ?? ""})
+			AND ${notWaitingRule(sql`target.review_status`, sql`target.topic_key`)}
 		)`);
 	} else {
 		filters.push(isNull(memoryFacts.archivedAt), isNull(memoryFacts.validTo));

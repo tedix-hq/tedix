@@ -284,6 +284,15 @@ export function renderRules(header: string, rules: DeliverableRule[]): string {
 	].join("\n");
 }
 
+/** Kept with its line breaks: they separate the rules of one lesson. */
+const isText = (value: unknown): value is string => text(value) !== "";
+
+/** A stored lesson as a whole, and each rule listed under its heading. */
+export function rulesIn(content: string): string[] {
+	const listed = content.split("\n").filter((line) => line.startsWith("- "));
+	return [content, ...listed.map((line) => line.slice(2))];
+}
+
 /** Explicit revisions keep earlier wording from returning through history mining. */
 export function managedRuleTexts(row: {
 	content: string;
@@ -296,9 +305,31 @@ export function managedRuleTexts(row: {
 		: [];
 	return [
 		...new Set(
-			[row.content, ...revisions.map((r) => text(rec(r).value))].filter(
-				Boolean,
-			),
+			[row.content, ...revisions.map((r) => rec(r).value)].filter(isText),
 		),
 	];
+}
+
+/**
+ * The wording an owner or admin decided on: what they approved or retired.
+ * Text someone else gave a rule before that decision settles nothing.
+ */
+export function settledRuleTexts(row: {
+	content: string;
+	reviewStatus: string | null;
+	metadata: unknown;
+}): string[] {
+	const meta = rec(row.metadata);
+	const feed = rec(meta.learningFeed);
+	const revisions = (
+		Array.isArray(meta.memoryAdapterRevisions)
+			? meta.memoryAdapterRevisions
+			: []
+	).map(rec);
+	const retired = Array.isArray(feed.retiredTexts) ? feed.retiredTexts : [];
+	const approved = revisions.filter((r) => r.review === "approved");
+	const decided = [...retired, ...approved.map((r) => r.value)];
+	if (row.reviewStatus !== "pending" || feed.retired === true)
+		decided.push(row.content);
+	return [...new Set(decided.filter(isText))];
 }

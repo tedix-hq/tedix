@@ -1,4 +1,5 @@
 import type { MemoryProvenance } from "@tedix/agent-governance/types";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
 
 import type { DbClient } from "../../client";
@@ -22,6 +23,11 @@ export async function setAgentLessonTriggers(
 	row: ApprovedAgentLessonRow,
 	triggers: LessonTriggers,
 	provenance: MemoryProvenance,
+	/**
+	 * The owner or admin who chose them, so later mining keeps the lesson, and
+	 * who approved its text: an older rule has only its last review to say so.
+	 */
+	review?: { actorId: string; approval: Record<string, JsonValue> | null },
 ): Promise<boolean> {
 	const fact = await getFactById(db, tenantScope, row.id);
 	if (
@@ -37,6 +43,7 @@ export async function setAgentLessonTriggers(
 	const feed = fact.metadata?.learningFeed;
 	const learningFeed =
 		feed && typeof feed === "object" && !Array.isArray(feed) ? feed : {};
+	const lifecycle = fact.metadata?.memoryLifecycle;
 	try {
 		await new OrganizationMemoryAdapter(db, tenantScope).write(
 			{
@@ -51,6 +58,24 @@ export async function setAgentLessonTriggers(
 					metadata: {
 						...fact.metadata,
 						learningFeed: { ...learningFeed, triggers },
+						...(review === undefined
+							? {}
+							: {
+									memoryLifecycle: {
+										...(lifecycle &&
+										typeof lifecycle === "object" &&
+										!Array.isArray(lifecycle)
+											? lifecycle
+											: {}),
+										...(review.approval ? { approval: review.approval } : {}),
+										lastReview: {
+											actorId: review.actorId,
+											operation: "triggers",
+											at: new Date().toISOString(),
+											archived: false,
+										},
+									},
+								}),
 					},
 				},
 			},

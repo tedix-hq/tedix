@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type { DbQueryClient } from "../../query-client";
 import { memoryFacts, type MemoryFact } from "../../schema/memory-facts";
+import { notWaitingRule, stillReplaces } from "./recall-query";
 
 export interface ConsolidationTarget {
 	entityKey: string;
@@ -72,6 +73,7 @@ export function rawSources(db: DbQueryClient, orgId: string) {
 		isNull(memoryFacts.validTo),
 		isNull(memoryFacts.archivedAt),
 		eq(memoryFacts.status, "active"),
+		notWaitingRule(),
 		sql`coalesce(${memoryFacts.reviewStatus}, '') NOT IN ('rejected', 'restricted', 'stale', 'superseded')`,
 		sql`coalesce(${memoryFacts.usePolicy}, '') != 'do_not_inject_automatically'`,
 		sql`coalesce(${memoryFacts.memoryScope}, '') != 'graph'`,
@@ -82,6 +84,7 @@ export function rawSources(db: DbQueryClient, orgId: string) {
 		sql`(json_extract(${memoryFacts.metadata}, '$.expiresAt') IS NULL OR datetime(json_extract(${memoryFacts.metadata}, '$.expiresAt')) > datetime('now'))`,
 		sql`NOT EXISTS (SELECT 1 FROM memory_edges edge JOIN memory_facts replacement ON replacement.id = edge.source_fact_id
 		WHERE edge.target_fact_id = ${memoryFacts.id} AND edge.relation_type = 'supersedes'
-		AND replacement.organization_id = ${orgId})`,
+		AND replacement.organization_id = ${orgId}
+		AND ${stillReplaces(sql`replacement`)})`,
 	);
 }

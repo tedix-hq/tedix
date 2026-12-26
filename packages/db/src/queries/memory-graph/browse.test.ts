@@ -2,6 +2,9 @@ import { memoryFacts, memoryEdges } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { browseMemory } from "./browse";
+import { listGaps } from "./gaps";
+import { getMemoryHealthFindings } from "./health-findings";
+import { listRecentOrganizationMemoryRevisions } from "./memory-revisions";
 
 async function setup() {
 	const { db, pg, engine, close } = await createMigratedPostgres();
@@ -36,7 +39,7 @@ async function setup() {
 			offset: 0,
 			...patch,
 		});
-	return { pg, insert, read };
+	return { db, pg, insert, read };
 }
 
 describe("memory browser reads", () => {
@@ -119,5 +122,57 @@ describe("memory browser reads", () => {
 		expect(
 			(await read({ view: "observations", factId: "expired" })).facts,
 		).toEqual([]);
+	});
+
+	it("leaves out rules no one approved from every view", async () => {
+		const { db, pg, insert, read } = await setup();
+		const waiting = {
+			topicKey: "learning-feed:lesson:reports",
+			reviewStatus: "pending" as const,
+			memoryScope: "org" as const,
+			metadata: {
+				memoryAdapterRevisions: [
+					{ revision: 1, writtenAt: "2026-10-01T00:00:00.000Z" },
+				],
+			},
+		};
+		await insert("waiting", waiting);
+		await insert("waiting-gap", { ...waiting, factType: "gap" });
+		await insert("approved", { ...waiting, reviewStatus: "confirmed" });
+		await insert("doubted");
+		await pg.insert(memoryEdges).values(
+			[
+				["waiting", "approved"],
+				["doubted", "waiting"],
+			].map(([sourceFactId, targetFactId]) => ({
+				id: `${sourceFactId}-${targetFactId}`,
+				sourceFactId: sourceFactId!,
+				targetFactId: targetFactId!,
+				relationType: "contradicts" as const,
+				strength: 1,
+			})),
+		);
+		const ids = async (patch: Parameters<typeof read>[0]) =>
+			(await read(patch)).facts.map((fact) => fact.id);
+		expect(await ids({ view: "observations" })).toEqual([
+			"approved",
+			"doubted",
+		]);
+		expect(await ids({ view: "observations", factId: "waiting" })).toEqual([]);
+		expect(await ids({ view: "stale" })).toEqual(["approved", "doubted"]);
+		expect(await ids({ view: "contradictions" })).toEqual([]);
+		expect(await ids({ view: "gaps" })).toEqual([]);
+		const organization = { organizationId: "orchard" };
+		expect(await listGaps(db, organization)).toEqual([]);
+		expect(
+			(await listRecentOrganizationMemoryRevisions(db, organization, 10)).map(
+				(row) => row.factId,
+			),
+		).toEqual(["approved"]);
+		const health = JSON.stringify(
+			await getMemoryHealthFindings(db, organization),
+		);
+		expect(health).toContain("Full text approved");
+		expect(health).not.toContain("Full text waiting");
 	});
 });
