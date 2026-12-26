@@ -88,7 +88,10 @@ interface WorkspaceApiEntrypoint {
 }
 
 /** Admission over the API service binding's workspace entrypoint. */
-export function apiInferenceAdmission(api: unknown): InferenceAdmissionPort {
+export function apiInferenceAdmission(
+	api: unknown,
+	ctx: Pick<DurableObjectState, "waitUntil">,
+): InferenceAdmissionPort {
 	const rpc = api as WorkspaceApiEntrypoint;
 	return {
 		async authorize(input) {
@@ -100,7 +103,10 @@ export function apiInferenceAdmission(api: unknown): InferenceAdmissionPort {
 			await rpc.releaseInferenceReservation(input);
 		},
 		async recordGatewayUsage(input) {
-			await rpc.recordGatewayUsage(input);
+			const write = rpc.recordGatewayUsage(input);
+			// The provider SDK can return before its reader's cancel completes.
+			ctx.waitUntil(write.catch(() => undefined));
+			await write;
 		},
 		async recordProviderKeyUsage(input) {
 			await rpc.recordProviderKeyUsage(input);
@@ -394,8 +400,7 @@ export async function admittedProviderFetch(input: {
 	}
 
 	const headers = new Headers(input.request.headers);
-	// A call to the organization's own gateway carries its key and nothing of
-	// Tedix's gateway: no metadata, no custom cost.
+	// A call to the organization's own gateway uses its own key and prices.
 	const gateway =
 		input.execution.provider === "tenant" &&
 		gatewayProviderOfRef(input.execution.requestModel) !== null;
@@ -432,14 +437,19 @@ export async function admittedProviderFetch(input: {
 				: `${input.execution.provider} calls need the organization's own key`,
 		);
 	}
-	if (gateway && decision.providerApiKey)
+	if (gateway && decision.providerApiKey) {
 		applyGatewayKey(
 			headers,
 			url,
 			decision.providerApiKey,
 			decision.providerHeaders,
 		);
-	else if (decision.providerApiKey && decision.providerExecution) {
+		if (new URL(url).hostname === "gateway.ai.cloudflare.com")
+			headers.set(
+				"cf-aig-metadata",
+				JSON.stringify({ executionId: decision.executionId }),
+			);
+	} else if (decision.providerApiKey && decision.providerExecution) {
 		// A regional pool or the organization's own key (Settings > Providers)
 		// sends on the organization's resource with its key.
 		url = regionalAzureGatewayUrl(url, decision.providerExecution);

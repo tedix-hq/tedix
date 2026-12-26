@@ -39,6 +39,7 @@ export function applyGatewayKey(
 	if (new URL(url).hostname === "gateway.ai.cloudflare.com") {
 		headers.delete("authorization");
 		headers.set("cf-aig-authorization", `Bearer ${apiKey}`);
+		headers.set("cf-aig-collect-log-payload", "false");
 	} else {
 		headers.set("authorization", `Bearer ${apiKey}`);
 	}
@@ -64,10 +65,12 @@ const count = (value: unknown): number | null =>
 
 /** Token counts from an OpenAI Chat Completions body or stream chunk. */
 export function chatCompletionsUsage(body: unknown): GatewayCallUsage | null {
-	const usage =
-		body && typeof body === "object"
-			? (body as { usage?: unknown }).usage
-			: undefined;
+	if (!body || typeof body !== "object") return null;
+	const event = body as {
+		usage?: unknown;
+		choices?: Array<{ usage?: unknown }>;
+	};
+	const usage = event.usage ?? event.choices?.[0]?.usage;
 	if (!usage || typeof usage !== "object") return null;
 	const u = usage as Record<string, unknown>;
 	const inputTokens = count(u.prompt_tokens);
@@ -131,14 +134,17 @@ export function nativeProviderUsage(
  */
 export function tapGatewayUsage(
 	response: Response,
-	onDone: (usage: GatewayCallUsage | null) => void | Promise<void>,
+	onDone: (
+		usage: GatewayCallUsage | null,
+		end: "eof" | "cancel" | "error",
+	) => void | Promise<void>,
 	readUsage: (
 		body: unknown,
 		previous: GatewayCallUsage | null,
 	) => GatewayCallUsage | null = chatCompletionsUsage,
 ): Response {
 	if (!response.body) {
-		void onDone(null);
+		void onDone(null, "eof");
 		return response;
 	}
 	const stream = (response.headers.get("content-type") ?? "").includes(
@@ -157,39 +163,39 @@ export function tapGatewayUsage(
 		}
 	};
 	const reader = response.body.getReader();
-	let done = false;
-	const finish = async () => {
-		if (done) return;
-		done = true;
-		await onDone(usage);
-	};
+	let cancelled = false;
+	let settlement: Promise<void> | undefined;
+	const finish = (end: "eof" | "cancel" | "error") =>
+		(settlement ??= Promise.resolve(onDone(usage, end)));
 	const body = new ReadableStream<Uint8Array>({
 		async pull(controller) {
 			let result: ReadableStreamReadResult<Uint8Array>;
 			try {
 				result = await reader.read();
 			} catch (cause) {
-				await finish();
+				await finish("error");
 				controller.error(cause);
 				return;
 			}
+			if (cancelled) return;
 			if (result.done) {
 				buffer += decoder.decode();
 				readLine(buffer.trim());
-				await finish();
-				controller.close();
+				await finish("eof");
+				if (!cancelled) controller.close();
 				return;
 			}
-			controller.enqueue(result.value);
 			buffer += decoder.decode(result.value, { stream: true });
-			if (!stream) return;
-			const lines = buffer.split("\n");
-			buffer = lines.pop() ?? "";
-			for (const line of lines) readLine(line.trim());
+			if (stream) {
+				const lines = buffer.split("\n");
+				buffer = lines.pop() ?? "";
+				for (const line of lines) readLine(line.trim());
+			}
+			controller.enqueue(result.value);
 		},
 		async cancel(reason) {
-			await finish();
-			await reader.cancel(reason);
+			cancelled = true;
+			await Promise.all([finish("cancel"), reader.cancel(reason)]);
 		},
 	});
 	return new Response(body, {

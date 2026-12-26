@@ -19,6 +19,13 @@ import * as gatewayUsage from "../../../services/gateway-usage";
 import * as inferenceAdmission from "../../../services/runtime-entitlement-admission";
 import * as providerKeyUsage from "../../../services/provider-key-usage";
 import { runDecisionCardCopyModel } from "../../../services/decision-card-copy-model";
+import { authorizeWorkspaceInference } from "../../../services/workspace-inference-admission";
+import { apiInferenceAdmission } from "../../../../../workspace-do/src/admission";
+import { createGatewayModel } from "../../../../../workspace-do/src/model-completions";
+import type {
+	AuthorizeWorkspaceInferenceInput,
+	RecordGatewayUsageInput,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { generateText, type LanguageModel, streamText } from "ai";
@@ -640,6 +647,157 @@ describe("kernel background payer", () => {
 			}
 		},
 	);
+
+	it("settles workspace gateway calls once across EOF and disconnects before and after usage", async () => {
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, organizationId);
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			SECRETS_MASTER_KEY: btoa("a".repeat(32)),
+		} as const;
+		await createOrgSecret(core.db, {
+			name: "TEST_GATEWAY_KEY",
+			organizationId,
+			encryptedValue: await encryptSecret(
+				env.SECRETS_MASTER_KEY,
+				organizationId,
+				"test-credential",
+			),
+		});
+		const baseUrl =
+			"https://gateway.ai.cloudflare.com/v1/fixture/vertex/compat";
+		const deployment = "gemini-3.1-flash-lite";
+		const ref = `gateway/test/${deployment}`;
+		const configured = {
+			...providers,
+			"gateway/test": {
+				...providers["gateway/test"],
+				gateway: { ...providers["gateway/test"].gateway, baseUrl },
+				models: { [deployment]: { cost: { input: 0.25, output: 1.5 } } },
+			},
+		};
+		vi.spyOn(runnerPolicy, "getOrganizationProviders").mockResolvedValue(
+			configured,
+		);
+		mockBudget();
+		const encoder = new TextEncoder();
+		const workspaceId = crypto.randomUUID();
+		try {
+			for (const end of ["eof", "late", "early"] as const) {
+				const turnId = crypto.randomUUID();
+				const abort = new AbortController();
+				const upstream = new TransformStream<Uint8Array>();
+				const writer = upstream.writable.getWriter();
+				const send = (event: unknown) =>
+					writer.write(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+				const outbound = Promise.withResolvers<Request>();
+				const sent = vi
+					.spyOn(globalThis, "fetch")
+					.mockImplementation(async (request) => {
+						outbound.resolve(request as Request);
+						return new Response(upstream.readable, {
+							headers: { "content-type": "text/event-stream" },
+						});
+					});
+				const waitUntil = vi.fn<(work: Promise<unknown>) => void>();
+				const admission = apiInferenceAdmission(
+					{
+						authorizeWorkspaceInference: (
+							request: AuthorizeWorkspaceInferenceInput,
+						) => authorizeWorkspaceInference({ db: core.db, env, request }),
+						recordGatewayUsage: (usage: RecordGatewayUsageInput) =>
+							withCoreStore(env, () =>
+								gatewayUsage.recordGatewayUsage(env, usage),
+							),
+					},
+					{ waitUntil },
+				);
+				const model = createGatewayModel(
+					{ organizationId, workspaceId, turnId },
+					admission,
+					ref,
+					baseUrl,
+				);
+				const result = model
+					.stream(
+						{ messages: [{ role: "user", content: "Reply OK", timestamp: 0 }] },
+						{ signal: abort.signal },
+					)
+					.result();
+				const request = await outbound.promise;
+				const { executionId } = JSON.parse(
+					request.headers.get("cf-aig-metadata")!,
+				);
+				expect(request.headers.get("cf-aig-collect-log-payload")).toBe("false");
+				expect(await request.json()).toMatchObject({
+					stream_options: { include_usage: true },
+				});
+				await send({
+					model: deployment,
+					choices: [{ index: 0, delta: { content: "OK" } }],
+				});
+				if (end !== "early") {
+					await send({
+						choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+					});
+					await send({
+						choices: [],
+						usage: { prompt_tokens: 79_110, completion_tokens: 9 },
+					});
+					await expect
+						.poll(() => model.responseMetadata?.().usageReported)
+						.toBe(true);
+				}
+				if (end === "eof") {
+					await writer.close();
+				} else if (end === "late") {
+					await writer.write(encoder.encode("data: [DONE]\n\n"));
+					// The SDK stops reading on [DONE], before the gateway's EOF.
+					await expect(writer.closed).rejects.toBeUndefined();
+				} else {
+					abort.abort();
+					await writer.abort(new Error("Fixture transport disconnected"));
+				}
+				expect(await result).toMatchObject({
+					stopReason: end === "early" ? "aborted" : "stop",
+					usage: {
+						input: end === "early" ? 0 : 79_110,
+						output: end === "early" ? 0 : 9,
+					},
+				});
+				expect(model.responseMetadata?.().usageReported).toBe(end !== "early");
+				expect(waitUntil).toHaveBeenCalledOnce();
+				await waitUntil.mock.calls[0]![0];
+				const { rows } = await core.engine.query(
+					`SELECT e.settlement_mode, c.billing_reservation_id, c.success, c.cost_basis,
+						c.cost_reason, c.estimated_cost_usd, c.input_tokens::int, c.output_tokens::int
+					FROM provider_execution_attempts e LEFT JOIN tedi_call_costs c
+						ON c.provider_execution_id = e.id AND c.run_id = e.run_id
+					WHERE e.id = $1 AND e.run_id = $2`,
+					[executionId, turnId],
+				);
+				expect(rows).toEqual([
+					{
+						settlement_mode: "external",
+						billing_reservation_id: null,
+						success: end !== "early",
+						cost_basis: end === "early" ? "unknown" : "governed_estimate",
+						cost_reason:
+							end === "early" ? "missing_usage" : "provider_model_estimate",
+						estimated_cost_usd: end === "early" ? null : 0.019791,
+						input_tokens: end === "early" ? 0 : 79_110,
+						output_tokens: end === "early" ? 0 : 9,
+					},
+				]);
+				expect(sent).toHaveBeenCalledOnce();
+				sent.mockRestore();
+			}
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
 
 	it("streams kernel chat from the organization's gateway and records final token usage", async () => {
 		const core = await migratedCoreFixture();

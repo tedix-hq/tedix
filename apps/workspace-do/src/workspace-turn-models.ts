@@ -42,6 +42,7 @@ const MODEL_CATALOG_TTL_MS = 60_000;
  */
 export function admittedTurnModel(
 	env: WorkspaceEnv,
+	ctx: DurableObjectState,
 	plan: TurnPlan,
 ): ModelPort {
 	if (!env.API_SERVICE)
@@ -57,7 +58,7 @@ export function admittedTurnModel(
 			tediId: plan.tediId ?? null,
 			userId: plan.memberId ?? null,
 		},
-		apiInferenceAdmission(env.API_SERVICE),
+		apiInferenceAdmission(env.API_SERVICE, ctx),
 		plan.modelId,
 		plan.supportsImages,
 		plan.gatewayBaseUrl,
@@ -72,10 +73,11 @@ export function admittedTurnModel(
  */
 export function admittedBackgroundModel(
 	env: WorkspaceEnv,
+	ctx: DurableObjectState,
 	plan: TurnPlan,
 	route: BackgroundModelRoute,
 ): ModelPort {
-	return admittedTurnModel(env, {
+	return admittedTurnModel(env, ctx, {
 		...plan,
 		modelId: route.modelId,
 		gatewayBaseUrl: route.gatewayBaseUrl,
@@ -176,7 +178,7 @@ export function createWorkspaceTurnModels(host: WorkspaceTurnModelsHost) {
 
 	/** The model a turn streams from; a test subclass returns a scripted one. */
 	function modelFor(plan: TurnPlan): ModelPort {
-		return admittedTurnModel(host.env, plan);
+		return admittedTurnModel(host.env, host.ctx, plan);
 	}
 
 	/**

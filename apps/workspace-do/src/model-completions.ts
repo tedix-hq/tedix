@@ -92,26 +92,51 @@ export function createGatewayModel(
 		id: ref,
 		execution,
 		send: async (request, admitted) => {
+			request.signal.throwIfAborted();
 			const started = Date.now();
-			const response = await fetch(request);
-			const record = (usage: GatewayCallUsage | null, success: boolean) =>
-				void admission
+			const executionId = admitted.executionId;
+			const record = (usage: GatewayCallUsage | null) =>
+				admission
 					.recordGatewayUsage({
 						organizationId: call.organizationId,
-						executionId: admitted.executionId,
+						executionId,
 						usage,
-						success,
+						success: usage !== null,
 						occurredAt: new Date(started).toISOString(),
 						callDurationMs: Date.now() - started,
 					})
-					.catch(() => {
-						// The reply stands; the spend view misses this call.
+					.catch((error) => {
+						console.warn("[workspace chat] gateway usage not recorded", {
+							executionId,
+							exception: error instanceof Error ? error.name : "unknown",
+						});
 					});
+			let response: Response;
+			try {
+				response = await fetch(request);
+			} catch (error) {
+				await record(null);
+				throw error;
+			}
 			if (!response.ok) {
-				record(null, false);
+				await record(null);
 				return response;
 			}
-			return tapGatewayUsage(response, (usage) => record(usage, true));
+			return tapGatewayUsage(response, (usage, end) => {
+				// A successful HTTP header can arrive before any usage. Both
+				// final counters can arrive before the gateway closes its stream.
+				const finalUsage =
+					usage?.inputTokens != null && usage.outputTokens != null
+						? usage
+						: null;
+				console.info("[workspace chat] gateway stream ended", {
+					executionId,
+					turnId: call.turnId,
+					end,
+					usageReported: finalUsage !== null,
+				});
+				return record(finalUsage);
+			});
 		},
 		noRetries: false,
 		model: {

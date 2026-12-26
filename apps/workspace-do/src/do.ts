@@ -501,7 +501,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		plan: TurnPlan,
 		route: BackgroundModelRoute,
 	): ModelPort {
-		return admittedBackgroundModel(this.env, plan, route);
+		return admittedBackgroundModel(this.env, this.ctx, plan, route);
 	}
 
 	/** Asks the sender's own computer to answer; a test subclass returns a scripted one. */

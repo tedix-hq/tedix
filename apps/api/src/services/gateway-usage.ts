@@ -214,11 +214,11 @@ export async function recordGatewayUsage(
 	if (directBedrock) {
 		row.provider = "aws-bedrock";
 		row.gatewayId = "direct:aws-bedrock";
-		if (!estimate) {
-			row.estimatedCostUsd = null;
-			row.costBasis = "unknown";
-			row.costReason = input.usage ? "missing_rate" : "missing_usage";
-		}
+	}
+	if ((!input.usage && providerId) || (directBedrock && !estimate)) {
+		row.estimatedCostUsd = null;
+		row.costBasis = "unknown";
+		row.costReason = input.usage ? "missing_rate" : "missing_usage";
 	}
 	if (options) {
 		row.usageKind =

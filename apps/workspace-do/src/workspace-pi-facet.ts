@@ -198,7 +198,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	protected modelFor(plan: TurnPlan): ModelPort | Promise<ModelPort> {
-		return admittedTurnModel(this.env, plan);
+		return admittedTurnModel(this.env, this.ctx, plan);
 	}
 
 	protected codeTimeoutMs(_plan: TurnPlan): number | Promise<number> {
