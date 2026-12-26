@@ -93,6 +93,7 @@ import {
 	commentOnWork,
 	acceptWork,
 	createWork,
+	newWork,
 	trackWork,
 } from "./data-port-work";
 import { runnerHealth, factoryHealth } from "./data-port-work-health";
@@ -359,6 +360,11 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		runs?: number;
 	}): Promise<FactoryHealthReport> {
 		return factoryHealth(this.host, input);
+	}
+
+	/** Refuses an item that could not be filed, before the person is asked. */
+	async checkNewWork(input: CreateWorkInput): Promise<void> {
+		await newWork(this.host, input);
 	}
 
 	async createWork(

@@ -81,7 +81,7 @@ export async function workProject(
 		const { projectIds } = await host.workspace();
 		if (projectIds.length === 0)
 			throw new CallNotApplied(
-				"This workspace is not linked to a project, so it cannot file Work",
+				"This workspace is not linked to a project yet, so it cannot file Work. Nothing was filed. The person can link one under Work in this workspace.",
 			);
 		if (projectIds.length > 1) {
 			const projects = await listActiveProjectsForOrganization(

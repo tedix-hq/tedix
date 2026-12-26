@@ -1,3 +1,11 @@
+import {
+	WORK_ITEM_KIND_VALUES,
+	WORK_ITEM_PRIORITY_VALUES,
+} from "@tedix/db/schema/work-item-enums";
+
+const oneOf = (values: readonly string[]) =>
+	values.map((value) => JSON.stringify(value)).join(" | ");
+
 export const WORKSPACE_SERVICE_DECLARATIONS = {
 	resources: `
 /**
@@ -164,8 +172,8 @@ interface Work {
    * File a proposed Work Item when the user asks for one. Runs in Auto, stages for review in the asking modes on a person’s turn and is blocked in Read only.
    * Include screenshotIds for the relevant attached images, using their outputId from Selected workspace files.
    * projectId is required only when the workspace links more than one project.
-   * workKind: "coding" | "research" | "document" | "design" | "operations" | "other" | ...; default "other".
-   * priority: "low" | "medium" | "high" | "critical"; default "medium".
+   * workKind: ${oneOf(WORK_ITEM_KIND_VALUES)}; default "other".
+   * priority: ${oneOf(WORK_ITEM_PRIORITY_VALUES)}; default "normal".
    */
   create(input: { title: string; description?: string; screenshotIds?: string[]; projectId?: string; workKind?: string; priority?: string }): Promise<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;

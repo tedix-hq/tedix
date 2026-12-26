@@ -3645,6 +3645,18 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 	).toMatchObject({ decision: "deny", dependsOnRejected: true });
 	expect((await filed()).results).toHaveLength(0);
 
+	// An item that could not be filed is refused before the person is asked.
+	const unfit = await run(
+		"File it with a made-up priority",
+		`export default async (env) => env.work.create({ title: "Make the Work tab live", priority: "medium" }).catch((e) => e.message)`,
+	);
+	expect(await toolResults(ws, scope, unfit.conversationId)).toContain(
+		"Unknown Work priority medium. Use one of: urgent, high, normal, low",
+	);
+	expect(
+		ofType(await chatEvents(unfit.conversationId), "approval.requested"),
+	).toHaveLength(0);
+
 	// Staged again and accepted, the item is filed as the person.
 	const again = await run(
 		"File it after all",

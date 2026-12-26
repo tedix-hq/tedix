@@ -24,6 +24,7 @@ import {
 	type StagedCapture,
 	stagedWorkSummary,
 } from "./staged-changes";
+import type { CreateWorkInput } from "./data-port";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { BindingName } from "./binding-names";
 import { boundedEventInput, type SqlEventLedger } from "./event-ledger";
@@ -324,10 +325,10 @@ export function createWorkspaceStagedCalls(host: Host) {
 		let targetTitle: string;
 		let dependsOn: string | null = null;
 		if (method === "create") {
-			if (typeof input.title !== "string" || !input.title.trim())
-				throw new Error("A Work Item needs a title");
+			const item = input as unknown as CreateWorkInput;
+			await host.tenantDataPort(scope, turn.actor.kind).checkNewWork(item);
 			targetId = `${STAGED_WORK_PREFIX}${crypto.randomUUID()}`;
-			targetTitle = input.title;
+			targetTitle = item.title;
 		} else {
 			const named = String(input.workItemId ?? "");
 			const created = named.startsWith(STAGED_WORK_PREFIX)

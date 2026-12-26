@@ -322,7 +322,7 @@ export interface CreateWorkInput {
 	projectId?: string;
 	/** A Work kind such as "coding", "research" or "document"; default "other". */
 	workKind?: string;
-	/** "low" | "medium" | "high" | "critical"; default "medium". */
+	/** One of WORK_ITEM_PRIORITY_VALUES; default "normal". */
 	priority?: string;
 }
 

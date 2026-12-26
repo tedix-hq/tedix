@@ -404,21 +404,38 @@ export async function acceptWork(
 	);
 }
 
+/**
+ * What filing this item would write, or why it cannot be filed. A staged
+ * item runs this before the person is asked, so accepting it can work.
+ */
+export async function newWork(host: WorkHost, input: CreateWorkInput) {
+	const title = input.title?.trim();
+	if (!title) throw new CallNotApplied("A Work Item needs a title");
+	const workKind = input.workKind ?? "other";
+	if (!(WORK_ITEM_KIND_VALUES as readonly string[]).includes(workKind))
+		throw new CallNotApplied(
+			`Unknown Work kind ${workKind}. Use one of: ${WORK_ITEM_KIND_VALUES.join(", ")}`,
+		);
+	const priority = input.priority ?? "normal";
+	if (!(WORK_ITEM_PRIORITY_VALUES as readonly string[]).includes(priority))
+		throw new CallNotApplied(
+			`Unknown Work priority ${priority}. Use one of: ${WORK_ITEM_PRIORITY_VALUES.join(", ")}`,
+		);
+	return {
+		title,
+		workKind: workKind as WorkItemKind,
+		priority: priority as WorkItemPriority,
+		project: await workProject(host, input.projectId),
+	};
+}
+
 export async function createWork(
 	host: WorkHost,
 	input: CreateWorkInput & { actorId: string },
 	tracking?: { id: string; doneWhen: string },
 ): Promise<WorkItemSummary> {
-	const title = input.title?.trim();
-	if (!title) throw new CallNotApplied("A Work Item needs a title");
-	const workKind = input.workKind ?? "other";
-	if (!(WORK_ITEM_KIND_VALUES as readonly string[]).includes(workKind))
-		throw new CallNotApplied(`Unknown Work kind ${workKind}`);
-	const priority = input.priority ?? "normal";
-	if (!(WORK_ITEM_PRIORITY_VALUES as readonly string[]).includes(priority))
-		throw new CallNotApplied(`Unknown Work priority ${priority}`);
 	const actor = tracking ? (await runActor(host)).actor : null;
-	const project = await workProject(host, input.projectId);
+	const { title, workKind, priority, project } = await newWork(host, input);
 	if (actor && !(await operatesIn(host, actor.id, "acceptance"))(project))
 		throw new CallNotApplied(OPERATOR_REFUSAL);
 	const now = new Date();
@@ -432,8 +449,8 @@ export async function createWork(
 		...(input.description?.trim()
 			? { description: input.description.trim() }
 			: {}),
-		workKind: workKind as WorkItemKind,
-		priority: priority as WorkItemPriority,
+		workKind,
+		priority,
 		projectId: project.id,
 		...(actor
 			? { accountableOwnerType: actor.type, accountableOwnerId: actor.id }
