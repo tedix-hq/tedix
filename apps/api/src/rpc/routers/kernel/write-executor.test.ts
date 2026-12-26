@@ -741,6 +741,49 @@ describe("approved owner tool call replay", () => {
 		},
 	);
 
+	it("replays a remounted server tool only for one matching dispatch configuration", async () => {
+		const target = {
+			transport: "mcp",
+			providerId: null,
+			mcpServerUrl: "https://builder.example.test/mcp",
+			mcpToolName: "start_build",
+			dispatchHash: "approved",
+		};
+		const toolId = "example_unified_docs__start_build";
+		const entry = {
+			callable: "docs_example.start_build",
+			wire: {
+				name: "docs_example__start_build",
+				endpoint: null,
+				dispatchHash: "approved",
+			},
+		};
+		const other = {
+			...entry,
+			wire: {
+				...entry.wire,
+				name: "other__start_build",
+				dispatchHash: "wrong",
+			},
+		};
+		expect(resolveReplayCatalogEntry([other], toolId, target)).toBeUndefined();
+		expect(
+			resolveReplayCatalogEntry([entry, entry], toolId, target),
+		).toBeUndefined();
+		const service = codeModeGateway([other, entry], () => ({
+			structuredContent: { success: true },
+		}));
+		const result = await executeApprovedOwnerToolCall({
+			env: env(service),
+			payload: owner({ toolId, target }),
+			approvalRequestId: "approval-1",
+		});
+		expect(result.ok).toBe(true);
+		expect(
+			service.calls.filter((call) => call.params.name === entry.wire.name),
+		).toHaveLength(1);
+	});
+
 	it("resolves a renamed native tool only at the approved RPC endpoint", () => {
 		const current = {
 			wire: { name: "tedix__update_projects", endpoint: "projects/update" },

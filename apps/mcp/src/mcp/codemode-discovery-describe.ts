@@ -1,3 +1,4 @@
+import { ownerToolDispatchHash } from "./owner-tool-approval";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -63,17 +64,29 @@ export function buildDiscoveryAnnotations(
 	): Promise<T> => {
 		// Resolve page rows sequentially so schema requests cannot fan out to
 		// every organization graph before pagination.
-		if (includeParameters || includeOutputSchema) {
+		const kernel = serverCtx.callerIdentity?.kernel === true;
+		if (includeParameters || includeOutputSchema || kernel) {
 			for (const row of result.results) {
 				if (!isRecord(row) || typeof row.callable !== "string") continue;
 				const entry = entryFor(row.callable, row.organization) as
 					| CallerCatalogEntry
 					| undefined;
 				const tool = entry?.[CALLER_CATALOG_STATE]?.tool;
-				if (tool && isDiscoveryShardTool(tool.config)) {
+				if (!tool) continue;
+				// A gateway mount can change names. Match its dispatch configuration
+				// without exposing the upstream URL or trusting tool-supplied metadata.
+				const replay =
+					kernel &&
+					isRecord(row.wire) &&
+					tool.config?.transport === "mcp" &&
+					tool.config.mcpToolName;
+				if (!includeParameters && !includeOutputSchema && !replay) continue;
+				let resolved = tool;
+				if (isDiscoveryShardTool(tool.config)) {
 					if (!serverCtx.loadDiscoveryTool)
 						throw new Error("Discovery schema loader is unavailable");
 					const full = await serverCtx.loadDiscoveryTool(tool);
+					resolved = full;
 					if (includeParameters) {
 						row.parameters = withFieldSelectionSchema(
 							withConnectorAccountSchema(
@@ -87,6 +100,12 @@ export function buildDiscoveryAnnotations(
 					}
 					if (includeOutputSchema && full.outputSchema)
 						row.outputSchema = full.outputSchema;
+				}
+				if (replay) {
+					row.wire = {
+						...(row.wire as object),
+						dispatchHash: await ownerToolDispatchHash(serverCtx, resolved),
+					};
 				}
 			}
 		}

@@ -55,11 +55,24 @@ export function resolveReplayCatalogEntry<
 	if (
 		exact ||
 		target?.transport !== "mcp" ||
-		typeof target.providerId !== "string" ||
 		typeof target.mcpToolName !== "string" ||
 		target.mcpToolName !== replayToolBaseName(storedToolId)
 	)
 		return exact;
+	if (
+		target.providerId == null &&
+		typeof target.mcpServerUrl === "string" &&
+		typeof target.dispatchHash === "string" &&
+		target.dispatchHash.length > 0
+	) {
+		const matching = bound.filter(
+			({ name, entry }) =>
+				replayToolBaseName(name) === target.mcpToolName &&
+				entry.wire?.dispatchHash === target.dispatchHash,
+		);
+		return matching.length === 1 ? matching[0]?.entry : undefined;
+	}
+	if (typeof target.providerId !== "string") return undefined;
 	const matches = entries.filter((entry) => {
 		const metadata = entry._meta?.["com.tedix/connectedTool"];
 		return (

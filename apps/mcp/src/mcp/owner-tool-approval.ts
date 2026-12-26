@@ -120,7 +120,10 @@ function signedInOnlyFailure(
  * Hash the configuration used to dispatch the call, excluding catalog names.
  * Resolve mount metadata to the same source and organization on either gateway.
  */
-function ownerToolDispatchHash(agent: ApprovalContext, tool: ApprovalTool) {
+export function ownerToolDispatchHash(
+	agent: ApprovalContext,
+	tool: ApprovalTool,
+) {
 	const { _aggregateNamespace, _sourceAppSlug, _sourceAppLogoUrl, ...config } =
 		tool.config ?? {};
 	return hashValue({

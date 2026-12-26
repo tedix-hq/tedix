@@ -91,6 +91,36 @@ async function search(
 	};
 }
 
+it("provides dispatch identity only for kernel metadata lookups, without leaking the server URL", async () => {
+	const rows = [
+		tool({
+			toolId: "docs__start_build",
+			config: {
+				transport: "mcp",
+				mcpToolName: "start_build",
+				mcpServerUrl: "https://builder.example.test/mcp",
+				_aggregateNamespace: "docs",
+			},
+		}),
+	];
+	const lookup = async (kernel: boolean) =>
+		(
+			await search(
+				discovery(
+					contextFor(rows, {
+						callerIdentity: { authType: "service", scopes: [], kernel },
+					}),
+				),
+				{ query: "start_build", includeMetadata: true },
+			)
+		).results[0]?.wire;
+	expect(await lookup(false)).toEqual({ name: "docs__start_build" });
+	expect(await lookup(true)).toEqual({
+		name: "docs__start_build",
+		dispatchHash: expect.any(String),
+	});
+});
+
 it("bounds the work done for long search queries", async () => {
 	const terms = Array.from({ length: 500 }, (_, index) => `word${index}`);
 	const result = await search(discovery(contextFor([])), {

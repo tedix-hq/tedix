@@ -42,7 +42,7 @@ export interface CodeModeCatalogTool {
 	 * regardless of native-transport eligibility, so an approved call stored by
 	 * its wire name can be matched to its live catalog entry.
 	 */
-	wire?: { name: string; endpoint: string | null };
+	wire?: { name: string; endpoint: string | null; dispatchHash?: string };
 }
 
 interface CodeModeDiscoveryEntry {
@@ -236,6 +236,9 @@ export function parseCodeModeCatalogValue(
 						? {
 								wire: {
 									name: wire.name,
+									...(typeof wire.dispatchHash === "string"
+										? { dispatchHash: wire.dispatchHash }
+										: {}),
 									endpoint:
 										typeof wire.endpoint === "string" ? wire.endpoint : null,
 								},
