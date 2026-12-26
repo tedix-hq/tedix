@@ -36,3 +36,21 @@ it("logs a 4xx from a real route as an error but an unmatched probe at debug", a
 		}),
 	);
 });
+
+it("serves internal requests without advertising a caller-supplied host", async () => {
+	const app = new Hono<{ Bindings: CloudflareEnv }>();
+	registerCorsAndLimits(app);
+	app.post("/claim", (c) => c.body(null, 204));
+	const claim = (env: Partial<CloudflareEnv>) =>
+		app.fetch(
+			new Request("https://internal.test/claim", { method: "POST" }),
+			env as CloudflareEnv,
+		);
+	const local = await claim({});
+	expect(local.status).toBe(204);
+	expect(local.headers.has("Link")).toBe(false);
+	const configured = await claim({ API_URL: "https://api.test" });
+	expect(configured.headers.get("Link")).toContain(
+		"<https://api.test/openapi.json>",
+	);
+});

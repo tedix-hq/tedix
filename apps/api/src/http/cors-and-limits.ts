@@ -144,11 +144,11 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 		return corsMiddleware(c, next);
 	});
 
-	// RFC 8288 discovery for generic HTTP agents. The configured API_URL, rather
-	// than the request Host header, owns the canonical public endpoints in each
-	// environment.
+	// Self-hosted service calls can run without a public API_URL. Never
+	// advertise the incoming Host as the canonical discovery origin.
 	app.use("*", async (c, next) => {
-		c.header("Link", getApiDiscoveryLinkHeader(c.env.API_URL));
+		if (c.env.API_URL)
+			c.header("Link", getApiDiscoveryLinkHeader(c.env.API_URL));
 		await next();
 	});
 
