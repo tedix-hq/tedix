@@ -27,6 +27,7 @@ export async function withholdSavedBillingFigures(
 	const totals: Record<string, number> = {};
 	const deadline = Date.now() + TICK_BUDGET_MS;
 	while (state.phase !== "done" && Date.now() < deadline) {
+		const startedAt = Date.now();
 		const step = await runWithholdingStep({ env, db }, state, {
 			now: new Date(),
 			countOnly: false,
@@ -39,6 +40,8 @@ export async function withholdSavedBillingFigures(
 		);
 		for (const [name, count] of Object.entries(step.counts))
 			if (count) totals[name] = (totals[name] ?? 0) + count;
+		// Leave the stores at least as much time for everyone else.
+		await scheduler.wait(Date.now() - startedAt);
 	}
 	return totals;
 }

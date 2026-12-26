@@ -15,7 +15,6 @@ import {
 	listWithheldReplies,
 	nextBillingConversation,
 	nextFigureRuns,
-	readEventDays,
 	recordBillingReads,
 	withholdConversationEvents,
 	withholdDerivedRows,
@@ -141,18 +140,10 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		postgresClientView(db),
 	);
 	const stores = eventStores(db);
-	const [core, logs] = stores;
-	expect(await readEventDays(logs!)).toEqual({
-		first: "2026-01-02",
-		last: "2026-01-02",
-	});
+	const [core] = stores;
 	for (const store of stores)
-		await recordBillingReads(
-			db,
-			store,
-			{ from: "2026-01-01", to: "2026-01-04" },
-			NOW,
-		);
+		for (const kind of ["tool.started", "tool.completed"] as const)
+			await recordBillingReads(db, store, kind, { createdAt: "", id: "" }, NOW);
 	const conversation = (await nextBillingConversation(db, ""))!;
 	const receipts = (await nextBillingConversation(db, conversation.key))!;
 	expect(receipts).toMatchObject({

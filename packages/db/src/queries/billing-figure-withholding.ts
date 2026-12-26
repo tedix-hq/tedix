@@ -17,19 +17,7 @@ import {
 	withoutRoutingFigures,
 	WITHHELD_ANSWER,
 } from "@tedix/api-contract/utils/withheld-billing";
-import {
-	and,
-	asc,
-	desc,
-	eq,
-	gte,
-	inArray,
-	lt,
-	ne,
-	or,
-	sql,
-	type SQL,
-} from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { anyIds, jsonParameter } from "../core-store/pg-sql";
 import { getLogStores } from "../log-stores";
@@ -53,6 +41,8 @@ const KERNEL_EVENTS = "kernel_runtime_events";
 /** Rows one page rewrites, and rows one atomic write holds. */
 const PAGE_ROWS = 100;
 const WRITE_ROWS = 25;
+/** Rows one search page reads; each may hold a large result. */
+const FIND_ROWS = 250;
 /** How long after a run its own notes and facts may still be written. */
 const AFTER_RUN_MS = 10 * 60_000;
 
@@ -93,60 +83,61 @@ const oneOf = (store: EventStore, column: PgColumn, ids: string[]) =>
 		? anyIds(column, ids)
 		: sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
-/** First and last day a store holds run events for. */
-export async function readEventDays(store: EventStore) {
-	const table = tediEvents(store);
-	const edge = async (order: typeof asc) => {
-		const [row] = await store.db
-			.select({ at: table.createdAt })
-			.from(table)
-			.orderBy(order(table.createdAt))
-			.limit(1);
-		return row?.at.slice(0, 10);
-	};
-	// Read apart: one query for both ends walks the whole index.
-	const [first, last] = [await edge(asc), await edge(desc)];
-	return first && last ? { first, last } : null;
+export interface EventCursor {
+	createdAt: string;
+	id: string;
 }
 
-/** Saves which runs read figures between two days, and since when. */
+const afterEvent = (table: typeof tediRuntimeEvents, after: EventCursor) =>
+	sql`(${table.createdAt}, ${table.id}) > (${after.createdAt}, ${after.id})`;
+
+/** What a page of tool calls, and one of their results, is searched for. */
+const READ_NAMES = {
+	"tool.started": [...BILLING_FIGURE_TOOLS],
+	"tool.completed": ROUTING_RECEIPT_MARKERS,
+};
+export type ReadKind = keyof typeof READ_NAMES;
+
+/**
+ * Saves which runs read figures, from one page of a store's tool events. A page
+ * has a fixed number of rows: a day of saved results overloaded a logs store.
+ */
 export async function recordBillingReads(
 	db: DbQueryClient,
 	store: EventStore,
-	range: { from: string; to: string },
+	kind: ReadKind,
+	after: EventCursor,
 	now: Date,
-): Promise<number> {
+): Promise<{ found: number; next: EventCursor | null }> {
 	const table = tediEvents(store);
-	const fields = {
-		organizationId: table.organizationId,
-		tediId: table.tediId,
-		conversationId: table.conversationId,
-		runId: table.runId,
-		createdAt: table.createdAt,
-	};
-	const during = (kind: "tool.started" | "tool.completed", names: string[]) =>
-		and(
-			eq(table.kind, kind),
-			gte(table.createdAt, range.from),
-			lt(table.createdAt, range.to),
-			or(
-				...names.map((name) =>
-					isCore(store)
-						? sql`strpos(${table.payload}::text, ${name}) > 0`
-						: sql`instr(${table.payload}, ${name}) > 0`,
-				),
+	const names = sql.join(
+		READ_NAMES[kind].map((name) =>
+			isCore(store)
+				? sql`strpos(${table.payload}::text, ${name}) > 0`
+				: sql`instr(${table.payload}, ${name}) > 0`,
+		),
+		sql` OR `,
+	);
+	const page = await store.db
+		.select({
+			id: table.id,
+			organizationId: table.organizationId,
+			tediId: table.tediId,
+			conversationId: table.conversationId,
+			runId: table.runId,
+			createdAt: table.createdAt,
+			payload: sql<
+				string | null
+			>`CASE WHEN ${names} THEN ${kind === "tool.started" ? sql`CAST(${table.payload} AS text)` : sql`'{}'`} END`.as(
+				"matched_payload",
 			),
-		);
-	const calls = await store.db
-		.select({ ...fields, payload: table.payload })
+		})
 		.from(table)
-		.where(during("tool.started", [...BILLING_FIGURE_TOOLS]));
-	const receipts = await store.db
-		.select(fields)
-		.from(table)
-		.where(during("tool.completed", ROUTING_RECEIPT_MARKERS));
+		.where(and(eq(table.kind, kind), afterEvent(table, after)))
+		.orderBy(asc(table.createdAt), asc(table.id))
+		.limit(FIND_ROWS);
 	const reads = new Map<string, typeof withheldRecords.$inferInsert>();
-	const add = (source: string, row: (typeof receipts)[number]) => {
+	const add = (source: string, row: Omit<(typeof page)[number], "payload">) => {
 		if (!row.runId) return;
 		const id = `${source}:${row.runId}`;
 		const sourceCreatedAt = isoTime(row.createdAt);
@@ -165,9 +156,11 @@ export async function recordBillingReads(
 			withheldAt: now.toISOString(),
 		});
 	};
-	for (const call of calls)
-		if (callsBillingRead(call.payload ?? {})) add(READ_SOURCE, call);
-	for (const receipt of receipts) add(RECEIPT_SOURCE, receipt);
+	for (const { payload, ...row } of page) {
+		if (payload === null) continue;
+		if (kind === "tool.completed") add(RECEIPT_SOURCE, row);
+		else if (callsBillingRead(JSON.parse(payload))) add(READ_SOURCE, row);
+	}
 	const rows = [...reads.values()];
 	for (let at = 0; at < rows.length; at += PAGE_ROWS)
 		await db
@@ -179,7 +172,14 @@ export async function recordBillingReads(
 					sourceCreatedAt: sql`least(${withheldRecords.sourceCreatedAt}, excluded.source_created_at)`,
 				},
 			});
-	return rows.length;
+	const last = page.at(-1);
+	return {
+		found: rows.length,
+		next:
+			last && page.length === FIND_ROWS
+				? { createdAt: last.createdAt, id: last.id }
+				: null,
+	};
 }
 
 export interface BillingConversation {
@@ -423,7 +423,7 @@ export async function withholdConversationEvents(
 	db: DbQueryClient,
 	store: EventStore,
 	conversation: BillingConversation,
-	after: { createdAt: string; id: string } | null,
+	after: EventCursor | null,
 	options: WithholdOptions,
 ) {
 	const table = tediEvents(store);
@@ -443,7 +443,7 @@ export async function withholdConversationEvents(
 					: oneOf(store, table.runId, Object.keys(conversation.reads)),
 				// One bound: with a second one on the day, SQLite picks the index of
 				// all the agent's events over the conversation's.
-				sql`(${table.createdAt}, ${table.id}) > (${from.createdAt}, ${from.id})`,
+				afterEvent(table, from),
 			),
 		)
 		.orderBy(asc(table.createdAt), asc(table.id))

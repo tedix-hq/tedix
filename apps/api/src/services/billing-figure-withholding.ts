@@ -12,7 +12,6 @@ import {
 	listWithheldReplies,
 	nextBillingConversation,
 	nextFigureRuns,
-	readEventDays,
 	recordBillingReads,
 	withholdConversationEvents,
 	withholdDerivedRows,
@@ -25,22 +24,24 @@ import * as z from "zod";
 import type { BaseContext } from "../rpc/orpc";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 
-const DAY_MS = 86_400_000;
 const RUNTIME_TIMEOUT_MS = 25_000;
 
+const CursorSchema = z.object({ createdAt: z.string(), id: z.string() });
+
 const StateSchema = z.discriminatedUnion("phase", [
-	/** Find the runs that read figures, one store and day at a time. */
+	/** Find the runs that read figures, one page of one store at a time. */
 	z.object({
 		phase: z.literal("find"),
 		store: z.int(),
-		day: z.string().nullable(),
+		kind: z.enum(["tool.started", "tool.completed"]),
+		after: CursorSchema,
 	}),
 	/** Withhold their conversations' events. */
 	z.object({
 		phase: z.literal("events"),
 		conversation: z.string(),
 		store: z.int(),
-		after: z.object({ createdAt: z.string(), id: z.string() }).nullable(),
+		after: CursorSchema.nullable(),
 	}),
 	/** Withhold what those runs wrote elsewhere. */
 	z.object({ phase: z.literal("runs"), after: z.string() }),
@@ -55,11 +56,13 @@ const StateSchema = z.discriminatedUnion("phase", [
 export type WithholdingState = z.infer<typeof StateSchema>;
 
 /** Where the clean-up job keeps its state. */
-export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:state";
+export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pages";
+const FIRST_PAGE = { createdAt: "", id: "" };
 export const FIRST_WITHHOLDING_STATE: WithholdingState = {
 	phase: "find",
 	store: 0,
-	day: null,
+	kind: "tool.started",
+	after: FIRST_PAGE,
 };
 export const FIRST_REMAINING_STATE = {
 	phase: "events",
@@ -71,9 +74,6 @@ export const FIRST_REMAINING_STATE = {
 export function parseWithholdingState(value: string): WithholdingState {
 	return StateSchema.parse(JSON.parse(value));
 }
-
-const nextDay = (day: string) =>
-	new Date(Date.parse(day) + DAY_MS).toISOString().slice(0, 10);
 
 export interface WithholdingStep {
 	next: WithholdingState;
@@ -92,22 +92,25 @@ export async function runWithholdingStep(
 		case "find": {
 			const store = stores[state.store];
 			if (!store) return { next: FIRST_REMAINING_STATE, counts: {} };
-			const days = await readEventDays(store);
-			const day = state.day ?? days?.first;
-			if (!days || !day || day > days.last)
-				return {
-					next: { phase: "find", store: state.store + 1, day: null },
-					counts: {},
-				};
-			const found = await recordBillingReads(
+			const { found, next } = await recordBillingReads(
 				db,
 				store,
-				{ from: day, to: nextDay(day) },
+				state.kind,
+				state.after,
 				options.now,
 			);
 			return {
-				next: { ...state, day: nextDay(day) },
-				counts: { [`${store.name}:billing_reads`]: found },
+				next: next
+					? { ...state, after: next }
+					: state.kind === "tool.started"
+						? { ...state, kind: "tool.completed", after: FIRST_PAGE }
+						: {
+								phase: "find",
+								store: state.store + 1,
+								kind: "tool.started",
+								after: FIRST_PAGE,
+							},
+				counts: { [`${store.name}:reads`]: found },
 			};
 		}
 		case "events": {
