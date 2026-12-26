@@ -25,6 +25,9 @@ permissions and approval rules govern what it can do with those replies.
 
 ## Add a tedi
 
+You need the **Create tedis** permission. If you don't see **Add a tedi**,
+ask someone with that permission to add one for you.
+
 1. In **Team → Tedis**, choose **Add a tedi**.
 2. Enter a **Tedi name** and select a **Model** from the organization's
    allowed models. You can also enter a **Display name**.

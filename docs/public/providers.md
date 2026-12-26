@@ -329,9 +329,9 @@ current policy when saving a revision. The standard OpenCode entries are
 `opencode/amazon-bedrock` and `opencode/azure`.
 
 - Set `originalUsd` and `expiresAt` for the grant.
-- Refresh `balance.remainingUsd` and `balance.asOf` from the provider at least
-  once every 24 hours. Use UTC timestamps for the balance and expiry. Tedix
-  refreshes a Bedrock pool with `awsAccountId` for you, as described below.
+- Keep `balance.remainingUsd` and `balance.asOf` current. If the pool has
+  no automatic refresh, update both from the provider at least once every
+  24 hours. Use UTC timestamps for the balance and expiry.
 - To pace spending, set `budget.usd` and `budget.period` to `day` or `week`.
   Include the provider's spend so far in that window as
   `balance.windowSpentUsd`. Windows start at midnight UTC, on Monday for weeks.
@@ -342,16 +342,30 @@ current policy when saving a revision. The standard OpenCode entries are
   Work on the key follows its budget and balance too. The pool's provider must
   be on, and the key needs its account ID, which **Save and test** fills in.
 
-Every three hours Tedix checks each Bedrock pool with `awsAccountId`. When
-its balance is at least 12 hours old, Tedix reads the account's remaining
-credits from AWS Billing and this window's spend from the Bedrock usage meter
-and Cost Explorer. It then saves a policy revision that changes only
-`balance`. AWS updates its credit estimate about once a day, so Tedix
-subtracts the last 48 hours of metered spend again rather than show more
-credits than may be left. If a read fails, the last balance stays and the pool
-shows as stale once it is a day old. Your budget, amounts and other settings
-are never changed, and an edit you save at the same time is kept. Other pools,
-such as Azure, still need a manual refresh.
+### When balances refresh automatically
+
+Every three hours Tedix checks enabled pools that have not expired. It
+tries to refresh a connected pool if the balance is missing or at least
+12 hours old.
+
+- **Azure** needs a read-only billing profile linked to your organization
+  and provider. The grant amount and expiry must match the pool. Adding
+  an Azure model key alone does not set this up. Azure billing can lag,
+  so Tedix compares the Azure reading with its own estimate based on
+  recent Work. It uses the lower remaining balance and the higher spend
+  for the current budget period.
+- **Amazon Bedrock** needs `awsAccountId` and access to AWS Billing,
+  the Bedrock usage meter and Cost Explorer. AWS updates its credit
+  estimate about once a day. Tedix subtracts the last 48 hours of metered
+  spend as a precaution, so the amount available for Work can be lower
+  than the balance shown by AWS.
+
+A successful refresh updates only `balance` in a new policy revision.
+It preserves your budget and any changes you saved during the refresh.
+If the read fails, Tedix keeps the previous balance. Check **Usage → Limits**
+for the last reading. A balance becomes stale after 24 hours.
+
+### How Tedix decides whether Work can start
 
 Clef adds recorded metered Work costs since the balance reading to estimate
 how much is left and how fast the pool is being used. With `awsAccountId`, it

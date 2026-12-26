@@ -14,10 +14,9 @@ visibility: public
 
 # Read the Usage page
 
-The **Usage** page shows what your organization's agents used and what it
-cost: how many runs they made, which models they called, how many tokens that
-took, and an estimate in US dollars. Open it from **Settings**, under
-**Billing**, choose **Usage**. Its address is `/usage`.
+Open **Settings → Billing → Usage** or go to `/usage`. What you see depends
+on your permissions. With billing access, you can review your organization's
+runs, models, tokens and estimated costs in US dollars.
 
 An agent here is an AI assistant that carries out tasks with tools, such as
 Codex, Claude, OpenCode or one of your tedis. A run is one attempt by an
@@ -25,12 +24,14 @@ agent at one Work Item.
 
 ## Who can see it
 
-Organization owners and admins see every tab. Members without billing access
-see only **Overview**, with the notice "You don’t have access to usage", and
-**Budgets**. Ask an organization owner if you need the rest.
+Without billing access, you see **Overview** and **Budgets**. Open
+**Overview → Your credits** to check how many credits you used this month
+and when they renew. If you have a monthly cap, you also see how many
+credits you have left. If credits are unavailable for your account, the
+page says so.
 
-Owners also see **Billing and invoices** at the top right, which opens
-Billing.
+With billing access, you can see every tab. If you can manage billing,
+**Billing and invoices** also appears at the top right.
 
 ## Choose a period and a measure
 
@@ -112,12 +113,16 @@ used, when the window resets, and a dotted marker for an even pace through
 the window. **Plan usage not linked to recorded runs** lists plan use that
 recorded runs do not explain.
 
-Costs, credits, usage and plan limits never appear in a chat, because other
-people can open a chat, or you may share it later. When you ask an agent in
-Tedix for them, for example "How much of our Codex limit is left?", it replies
-with a link to this page if you have billing access. Without it, the agent says
-why. Earlier answers that used these figures now show a short note in their
-place.
+## Where you can see billing figures
+
+The credit indicator beside the chat box is specific to you. Depending
+on your access, it can show your personal allowance or the share of
+monthly credits used by the conversation. Sharing the conversation does
+not share that indicator.
+
+If you ask an agent how much of a plan limit is left, Tedix directs you
+to **Usage**. It keeps billing figures out of the agent's reply, even
+when you have billing access, because others may read that reply later.
 
 The same applies to a coding agent you connect with your own account, such as
 Codex or Claude Code: Tedix replies with a link to this page instead of the
