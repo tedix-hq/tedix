@@ -114,17 +114,21 @@ export function DecidedForYou() {
 			<Text as="h2" id="decided-for-you-heading" role="section">
 				Decided for you
 			</Text>
-			<Text as="p" tone="secondary">
-				Undo opens a review. For runtime approvals it also cancels unused tool
-				calls. It does not reverse completed actions or change resolved cards.
-			</Text>
+			{decisions.data?.data.some(
+				(item) => item.source === "runtime" && !item.undoneAt,
+			) && (
+				<Text as="p" tone="secondary">
+					Undo approval cancels actions that haven’t started and opens a review.
+					Completed actions stay in place.
+				</Text>
+			)}
 			<ListState
 				query={decisions}
 				label="decisions"
 				isEmpty={decisions.data?.data.length === 0}
 				empty={
 					<Text as="p" tone="secondary">
-						No delegated decisions yet.
+						No one has made a decision on your behalf yet.
 					</Text>
 				}
 				rowClassName="h-24"
