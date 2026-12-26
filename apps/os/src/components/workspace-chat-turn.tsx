@@ -7,6 +7,7 @@ import { RegisteredAppSchedule } from "./workspace-app-triggers";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { ChatInsightReply } from "@/components/chat-insight-reply";
+import { ImportedChatReply } from "@/components/imported-chat-reply";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -215,7 +216,7 @@ export function TurnView({
 					{chatImportSpeaker(turn.importedFrom, role)} · Imported
 				</Text>
 				<p className="whitespace-pre-wrap break-words type-tedix-body">
-					{turn.text || turn.reply}
+					{turn.text || <ImportedChatReply text={turn.reply} />}
 				</p>
 			</article>
 		);
