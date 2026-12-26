@@ -222,9 +222,9 @@ function buildContinuityHumanAsksStatement(
 	return db
 		.select({
 			id: i.id,
-			need: sql<string>`coalesce(${a.need}, ${jsonRead(i.metadata, ["reason"])}, ${i.subject})`.as(
-				"need",
-			),
+			need: sql<string>`coalesce(${a.need}, ${jsonRead(i.metadata, ["reason"])}, ${i.subject})`
+				.mapWith(i.subject)
+				.as("need"),
 			projectId: sql<
 				string | null
 			>`coalesce(${i.projectId}, ${w.projectId})`.as("projectId"),

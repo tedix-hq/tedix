@@ -21,3 +21,19 @@ export const taskContract = customType<{
 	toDriver: (value) =>
 		JSON.stringify(withoutQuotedAnswers(value as unknown as JsonValue, true)),
 });
+
+/**
+ * Run records, requests, card versions and answers. The store refuses to change
+ * a saved one, so a row keeps the billing answer it quotes, and every read of
+ * these columns leaves the figures out, whichever service or Worker asks.
+ */
+export const keptText = customType<{ data: string; driverData: string }>({
+	dataType: () => "text",
+	fromDriver: (saved) => withoutQuotedAnswers(saved),
+});
+
+export const keptJson = customType<{ data: unknown; driverData: unknown }>({
+	dataType: () => "jsonb",
+	toDriver: (value) => JSON.stringify(value),
+	fromDriver: (saved) => withoutQuotedAnswers(saved as JsonValue),
+});

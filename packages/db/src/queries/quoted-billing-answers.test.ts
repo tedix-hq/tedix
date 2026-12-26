@@ -1,4 +1,6 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { jsonRead, savedAs } from "../core-store/pg-sql";
+import { workInteractions } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { ANSWER_TABLES, withholdQuotedAnswers } from "./quoted-billing-answers";
 import { createWorkItem } from "./work-items/work-item-create";
@@ -138,4 +140,33 @@ it("takes a quoted answer out of an agent's saved reasons and keeps the original
 	expect(kept.rows).toEqual([
 		{ rationale: "get_tedi_usage returned 4177 tokens." },
 	]);
+});
+
+it("leaves a quoted answer out of a request for every reader, and keeps the row", async () => {
+	const { db, engine } = await fixture();
+	const quoted = "get_tedi_usage returned 4177 tokens.";
+	await engine.query(
+		`INSERT INTO work_interactions(id,org_id,kind,subject,prompt,creator_type,creator_id,metadata,created_at)
+		VALUES ('i','org','question','Usage',$1,'system','tedix',$2,'2026-12-20T00:00:00.000Z')`,
+		[quoted, { reason: quoted, limit: 3 }],
+	);
+	const columns = {
+		prompt: workInteractions.prompt,
+		metadata: workInteractions.metadata,
+		reason: jsonRead(workInteractions.metadata, ["reason"]).as("reason"),
+	};
+	const [read] = await db.select(columns).from(workInteractions);
+	expect(JSON.stringify(read)).not.toContain("4177");
+	expect(read).toMatchObject({
+		prompt: "get_tedi_usage returned [see /usage].",
+		metadata: { limit: 3 },
+	});
+	// What was read still finds the row, so a guarded change goes through.
+	const found = await db
+		.select({ id: workInteractions.id })
+		.from(workInteractions)
+		.where(savedAs(workInteractions.metadata, read!.metadata));
+	expect(found).toHaveLength(1);
+	const { rows } = await engine.query("SELECT prompt FROM work_interactions");
+	expect(rows).toEqual([{ prompt: quoted }]);
 });

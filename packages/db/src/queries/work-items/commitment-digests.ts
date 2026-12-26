@@ -45,7 +45,7 @@ export async function getCommitmentFollowupTarget(
 		const [interaction] = await db
 			.select({
 				id: sql<string>`coalesce(${i.workItemId},${i.id})`.as("id"),
-				title: sql<string>`${i.subject}`.as("title"),
+				title: sql<string>`${i.subject}`.mapWith(i.subject).as("title"),
 				personId: sql<string>`${i.targetId}`.as("personId"),
 				ownerId: sql<string>`${m.userId}`.as("ownerId"),
 				openInteractionId: sql<string>`${i.id}`.as("openInteractionId"),

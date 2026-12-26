@@ -1,6 +1,8 @@
 /** SQL fragments for queries that run only on the core Postgres store. */
+import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
-import { sql, type SQL, type SQLWrapper, type Table } from "drizzle-orm";
+import { is, sql, type SQL, type SQLWrapper, type Table } from "drizzle-orm";
+import { PgCustomColumn } from "drizzle-orm/pg-core";
 
 export function pgTextArray(values: readonly string[]): string {
 	return `{${values.map((value) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join(",")}}`;
@@ -33,7 +35,8 @@ export function jsonRead(
 		// Decode selected numbers without reducing numeric precision inside SQL.
 		return kind === "number" ? typed.mapWith(Number) : typed;
 	}
-	return value;
+	// A column with a rule of its own applies it to a part of it as well.
+	return is(column, PgCustomColumn) ? value.mapWith(column) : value;
 }
 
 /** SQL NULL means absent; JSON null retains its own type. */
@@ -110,4 +113,13 @@ export function jsonParameter(value: unknown): SQL {
 	const text = JSON.stringify(value);
 	if (text === undefined) throw new Error("JSON values must be serializable");
 	return sql`${text}::text::jsonb`;
+}
+
+/**
+ * Whether a saved record is still the one that was read. Reads leave quoted
+ * billing answers out, so a record that names a billing read may differ; its
+ * version or finished state decides then.
+ */
+export function savedAs(column: SQLWrapper, read: unknown): SQL {
+	return sql`(${column}=${jsonParameter(read)} OR ${column}::text ~ ${BILLING_FIGURE_TOOLS.join("|")})`;
 }

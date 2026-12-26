@@ -1,3 +1,4 @@
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import type { DbQueryClient } from "../../query-client";
 import type {
 	WorkInteraction,
@@ -39,7 +40,7 @@ function sameReply(stored: WorkInteractionResponse, reply: CoordinationReply) {
 		stored.responderId === reply.responderId &&
 		stored.responseKind === "coordination_update" &&
 		stored.metadata.delivery === "none" &&
-		stored.body === reply.body &&
+		stored.body === withoutQuotedAnswers(reply.body) &&
 		Boolean(stored.resolvesRequest) === reply.resolvesRequest
 	);
 }

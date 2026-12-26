@@ -324,9 +324,9 @@ export const withBillingFiguresPerReader = base.middleware(
 );
 
 /**
- * For Work requests, their card versions and answers. The store refuses to
- * change those rows, so a quoted billing answer is left out here for everyone
- * who does not receive the figures themselves.
+ * For Work requests, their card versions and answers. Their columns already
+ * leave quoted answers out of every read; this also takes the figures out of
+ * what a route adds, for everyone who does not receive them.
  */
 export const withQuotedReadsWithheld = base.middleware(
 	async ({ context, next }) => {

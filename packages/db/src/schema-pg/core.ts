@@ -442,7 +442,7 @@ import {
 	index,
 	check,
 } from "drizzle-orm/pg-core";
-import { taskContract, taskText } from "./work-text";
+import { keptJson, keptText, taskContract, taskText } from "./work-text";
 import type { CatalogMcpSkillResources } from "../schema/catalog-mcp-content";
 import type { AppMetadata } from "../schema/apps";
 import {
@@ -7013,7 +7013,7 @@ export const learningInteractionEvents = pgTable(
 		targetId: text("target_id"),
 		threadId: text("thread_id"),
 		runId: text("run_id"),
-		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
+		metadata: keptJson("metadata").$type<Record<string, JsonValue>>(),
 		occurredAt: text("occurred_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -14991,9 +14991,9 @@ export const workAttempts = pgTable(
 		heartbeatAt: text("heartbeat_at").notNull(),
 		expiresAt: text("expires_at"),
 		finishedAt: text("finished_at"),
-		summary: text("summary"),
+		summary: keptText("summary"),
 		version: bigint("version", { mode: "number" }).notNull().default(1),
-		metadata: jsonb("metadata")
+		metadata: keptJson("metadata")
 			.$type<Record<string, JsonValue>>()
 			.notNull()
 			.default({}),
@@ -15488,9 +15488,9 @@ export const workInteractionCardRevisions = pgTable(
 		orgId: text("org_id").notNull(),
 		requestId: text("request_id").notNull(),
 		revision: bigint("revision", { mode: "number" }).notNull(),
-		body: text("body").notNull(),
+		body: keptText("body").notNull(),
 		proposal:
-			jsonb("proposal").$type<
+			keptJson("proposal").$type<
 				NonNullable<
 					(typeof d1WorkInteractionCardRevisions.$inferSelect)["proposal"]
 				>
@@ -15505,7 +15505,7 @@ export const workInteractionCardRevisions = pgTable(
 		actorType: text("actor_type").notNull(),
 		actorId: text("actor_id").notNull(),
 		actorSessionId: text("actor_session_id"),
-		instruction: text("instruction"),
+		instruction: keptText("instruction"),
 		responseId: text("response_id"),
 		field:
 			text("field").$type<
@@ -15514,20 +15514,20 @@ export const workInteractionCardRevisions = pgTable(
 				>
 			>(),
 		anchors:
-			jsonb("anchors").$type<
+			keptJson("anchors").$type<
 				NonNullable<
 					(typeof d1WorkInteractionCardRevisions.$inferSelect)["anchors"]
 				>
 			>(),
 		anchorsResolved:
-			jsonb("anchors_resolved").$type<
+			keptJson("anchors_resolved").$type<
 				NonNullable<
 					(typeof d1WorkInteractionCardRevisions.$inferSelect)["anchorsResolved"]
 				>
 			>(),
-		summary: text("summary"),
+		summary: keptText("summary"),
 		keptHunks:
-			jsonb("kept_hunks").$type<
+			keptJson("kept_hunks").$type<
 				NonNullable<
 					(typeof d1WorkInteractionCardRevisions.$inferSelect)["keptHunks"]
 				>
@@ -15725,7 +15725,7 @@ export const workInteractionResponses = pgTable(
 		responderId: text("responder_id").notNull(),
 		responderSessionId: text("responder_session_id"),
 		responderExternalSessionKey: text("responder_external_session_key"),
-		body: text("body").notNull(),
+		body: keptText("body").notNull(),
 		responseKind: text("response_kind")
 			.$type<
 				NonNullable<
@@ -15737,7 +15737,7 @@ export const workInteractionResponses = pgTable(
 		artifactVersion: text("artifact_version"),
 		artifactDigest: text("artifact_digest"),
 		resolvesRequest: boolean("resolves_request").notNull().default(false),
-		metadata: jsonb("metadata")
+		metadata: keptJson("metadata")
 			.$type<Record<string, JsonValue>>()
 			.notNull()
 			.default({}),
@@ -15783,8 +15783,8 @@ export const workInteractions = pgTable(
 			.$type<NonNullable<(typeof d1WorkInteractions.$inferSelect)["status"]>>()
 			.notNull()
 			.default("open"),
-		subject: text("subject").notNull(),
-		prompt: text("prompt").notNull(),
+		subject: keptText("subject").notNull(),
+		prompt: keptText("prompt").notNull(),
 		creatorType: text("creator_type")
 			.$type<
 				NonNullable<(typeof d1WorkInteractions.$inferSelect)["creatorType"]>
@@ -15808,7 +15808,7 @@ export const workInteractions = pgTable(
 		version: bigint("version", { mode: "number" }).notNull().default(1),
 		source: text("source"),
 		delegatedOwnerId: text("delegated_owner_id"),
-		metadata: jsonb("metadata")
+		metadata: keptJson("metadata")
 			.$type<Record<string, JsonValue>>()
 			.notNull()
 			.default({}),

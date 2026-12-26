@@ -103,7 +103,9 @@ export async function readWorkChatQuestion(
 		.select({
 			id: interactions.id,
 			prompt: sql<string | null>`case when ${recipient}
-			then ${interactions.prompt} else null end`.as("chat_question"),
+			then ${interactions.prompt} else null end`
+				.mapWith(interactions.prompt)
+				.as("chat_question"),
 		})
 		.from(interactions)
 		.where(

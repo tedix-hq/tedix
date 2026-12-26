@@ -1,4 +1,9 @@
-import { anyIds, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	anyIds,
+	jsonParameter,
+	jsonRead,
+	savedAs,
+} from "../../core-store/pg-sql";
 import {
 	organizations,
 	platformCronCheckpoints,
@@ -426,7 +431,7 @@ export async function sweepObsoleteWorkInteractions(
 								eq(workInteractions.id, row.id),
 								eq(workInteractions.version, row.version),
 								eq(workInteractions.status, "open"),
-								sql`${workInteractions.metadata}=${jsonParameter(row.metadata)}`,
+								savedAs(workInteractions.metadata, row.metadata),
 								obsolete,
 							),
 						),

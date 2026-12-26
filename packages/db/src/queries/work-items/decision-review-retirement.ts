@@ -1,4 +1,9 @@
-import { anyIds, jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import {
+	anyIds,
+	jsonParameter,
+	jsonRead,
+	savedAs,
+} from "../../core-store/pg-sql";
 import { workInteractions } from "../../schema-pg/core";
 import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionColumns, interactionAuditTime } from "./interaction-store";
@@ -90,7 +95,7 @@ export async function retireDecisionReviews(
 							scope,
 							eq(workInteractions.id, row.id),
 							eq(workInteractions.version, row.version),
-							sql`${workInteractions.metadata}=${jsonParameter(row.metadata)}`,
+							savedAs(workInteractions.metadata, row.metadata),
 						),
 					)
 					.returning({ id: workInteractions.id }),

@@ -201,9 +201,9 @@ export async function rerouteOwnerRunQuestions(
 				requestVersion: sql<number>`${interactions.version}`.as(
 					"request_version",
 				),
-				requestSubject: sql<string>`${interactions.subject}`.as(
-					"request_subject",
-				),
+				requestSubject: sql<string>`${interactions.subject}`
+					.mapWith(interactions.subject)
+					.as("request_subject"),
 				requestDisposition: sql<string | null>`${jsonRead(
 					interactions.metadata,
 					["triage", "disposition"],

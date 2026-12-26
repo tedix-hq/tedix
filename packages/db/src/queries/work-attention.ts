@@ -85,13 +85,13 @@ function buildAttentionSourceStatements(
 		.select({
 			id: workInteractions.id,
 			subject:
-				sql<string>`coalesce((SELECT 'Outbound · ' || coalesce(${jsonRead(sql`w.metadata`, ["outbound", "draft", "subject"])}, w.title) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.subject})`.as(
-					"outbound_subject",
-				),
+				sql<string>`coalesce((SELECT 'Outbound · ' || coalesce(${jsonRead(sql`w.metadata`, ["outbound", "draft", "subject"])}, w.title) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.subject})`
+					.mapWith(workInteractions.subject)
+					.as("outbound_subject"),
 			prompt:
-				sql<string>`coalesce((SELECT coalesce(${jsonRead(sql`w.metadata`, ["outbound", "review", "notes"])}, ${jsonRead(sql`w.metadata`, ["outbound", "draft", "reasoning"])}) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.prompt})`.as(
-					"outbound_note",
-				),
+				sql<string>`coalesce((SELECT coalesce(${jsonRead(sql`w.metadata`, ["outbound", "review", "notes"])}, ${jsonRead(sql`w.metadata`, ["outbound", "draft", "reasoning"])}) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.prompt})`
+					.mapWith(workInteractions.prompt)
+					.as("outbound_note"),
 			createdAt: workInteractions.createdAt,
 			workItemId: workInteractions.workItemId,
 			creatorSession: workInteractions.creatorExternalSessionKey,
