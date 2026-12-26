@@ -203,7 +203,11 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 		{
 			check:
 				"active human members without a canonical user, by organization (no names or addresses)",
-			statement: sql`SELECT o.name AS organization, m.role AS role, left(m.invited_at, 10) AS invited,
+			statement: sql`SELECT o.name AS organization, m.organization_id AS "organizationId", left(o.created_at, 10) AS "organizationCreated",
+				(SELECT count(*)::int FROM organization_members x WHERE x.organization_id = m.organization_id) AS members,
+				(SELECT count(*)::int FROM tedis t WHERE t.organization_id = m.organization_id AND t.retired_at IS NULL) AS tedis,
+				EXISTS (SELECT 1 FROM work_items w WHERE w.org_id = m.organization_id) AS "hasWork",
+				m.role AS role, left(m.invited_at, 10) AS invited,
 				m.invite_accepted_at IS NOT NULL AS accepted, m.last_active_at IS NOT NULL AS "everActive",
 				EXISTS (SELECT 1 FROM users u WHERE u.id = m.descope_user_id) AS "matchingUser",
 				EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_type = 'user'
