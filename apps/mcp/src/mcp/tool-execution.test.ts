@@ -291,6 +291,29 @@ describe("Work tools in Code Mode", () => {
 		expect(result.structuredContent).toEqual(expected);
 	});
 
+	it("shortens descriptions in a compact Work list unless they are selected", async () => {
+		const description = "water the plants ".repeat(100).trim();
+		const agent = makeAgent({
+			status: 200,
+			data: { data: [{ id: "item-1", description }], pagination: {} },
+		});
+		const tool = makeTool("tedix__list_work_items", "workItems/list");
+		const read = async (args: Record<string, unknown>) =>
+			(await executeTool(agent, tool, args, options)).structuredContent as {
+				data: Array<{ description: string; descriptionTruncated?: boolean }>;
+			};
+
+		const [short] = (await read({})).data;
+		expect(short!.description.length).toBeLessThanOrEqual(301);
+		expect(short!.descriptionTruncated).toBe(true);
+		expect((await read({ _fields: ["data.description"] })).data).toEqual([
+			{ description },
+		]);
+		expect((await read({ detail: "full" })).data[0]!.description).toBe(
+			description,
+		);
+	});
+
 	it.each([false, true])(
 		"returns a routing decision in the advertised shape (schema current: %s)",
 		async (schemaCurrent) => {

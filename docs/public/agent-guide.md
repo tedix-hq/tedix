@@ -387,6 +387,8 @@ Use `work.list_work_items` to scan titles, disposition and Attempt state. Use
 `home.read_work_boundary` for its project and objective IDs.
 `work.list_work_item_events` gives event IDs, types, timestamps and sequence
 numbers. List pagination and event cursors are available in the compact results.
+A compact Work list shows the start of a long description and marks the row
+`descriptionTruncated: true`; read that item to get the whole text.
 Use `work.get_work_item_readiness` before starting an Attempt to see which
 condition, if any, needs attention.
 

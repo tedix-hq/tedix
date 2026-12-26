@@ -1,3 +1,4 @@
+import { cutAtWord } from "./utils/cut-text";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface CatalogDiscoveryResult {
@@ -51,9 +52,7 @@ function oneLineDescription(row: Record<string, unknown>): {
 		if (sentenceEnd > 0 && sentenceEnd < COMPACT_DESCRIPTION_CHARS) {
 			head = head.slice(0, sentenceEnd + 1);
 		} else {
-			const cut = head.slice(0, COMPACT_DESCRIPTION_CHARS);
-			const lastSpace = cut.lastIndexOf(" ");
-			head = `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).replace(/[\s…]+$/, "")}…`;
+			head = cutAtWord(head, COMPACT_DESCRIPTION_CHARS);
 		}
 		truncated = true;
 	}

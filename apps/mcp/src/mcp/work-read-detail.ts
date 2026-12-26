@@ -1,5 +1,7 @@
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { AppTool } from "./server-context";
+import { cutAtWord } from "./utils/cut-text";
 
 const item = [
 	"id",
@@ -105,13 +107,48 @@ export function workReadFields(
 		: projection.fields;
 }
 
+const LIST_DESCRIPTION_CHARS = 300;
+
+/**
+ * Full descriptions were 84% of a 50-row Work list (207,000 characters), more
+ * than most assistants can read. The compact list keeps the start of each one;
+ * a caller that names `data.description` in `_fields` still gets all of it.
+ */
+export function shortenWorkList(
+	tool: AppTool,
+	fields: string[] | undefined,
+	content: unknown,
+): unknown {
+	if (
+		fields !== workReads["workItems/list"]!.fields ||
+		workReadProjection(tool)?.fields !== fields ||
+		!isRecord(content) ||
+		!Array.isArray(content.data)
+	)
+		return content;
+	return {
+		...content,
+		data: content.data.map((row: unknown) =>
+			isRecord(row) &&
+			typeof row.description === "string" &&
+			row.description.length > LIST_DESCRIPTION_CHARS
+				? {
+						...row,
+						description: cutAtWord(row.description, LIST_DESCRIPTION_CHARS),
+						descriptionTruncated: true,
+					}
+				: row,
+		),
+	};
+}
+
 const projectedTools = new WeakMap<AppTool, AppTool>();
 const sourceOutputSchemas = new WeakMap<ToolJsonSchema, ToolJsonSchema>();
 const detailSchema = {
 	type: ["string", "null"],
 	enum: ["compact", "full", "summary", null],
 	description:
-		'Work reads default to "compact". Null uses the default. "summary" also selects compact. Pass "full" for the original response, including Work event payloads.',
+		'Work reads default to "compact". Null uses the default. "summary" also selects compact. A compact list shortens long descriptions and marks them descriptionTruncated; read one item for the whole text. Pass "full" for the original response, including Work event payloads.',
 };
 
 export function workReadSourceOutputSchema(tool: AppTool) {

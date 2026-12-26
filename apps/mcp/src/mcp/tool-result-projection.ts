@@ -14,6 +14,7 @@ import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,
 } from "./os-gadget-task-identity";
+import { shortenWorkList } from "./work-read-detail";
 import type { AppTool, ServerContext } from "./server-context";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { maskResultText, maskResultValue } from "./tool-result-masking";
@@ -215,7 +216,11 @@ export function projectToolResultContent(
 		const projected =
 			responseFields === undefined
 				? fullContent
-				: selectResponseFields(fullContent, responseFields);
+				: shortenWorkList(
+						tool,
+						responseFields,
+						selectResponseFields(fullContent, responseFields),
+					);
 		// Code Mode uses the validated result as the source for exact selection.
 		// Native MCP clients validate the selection itself against tools/list.
 		const { full, selected } = executionId
