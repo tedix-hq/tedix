@@ -27,6 +27,8 @@ export type ClientFrame =
 			backgroundTask?: StartWorkspaceRun;
 			/** The workspace app the person asked from. */
 			fromAppId?: string;
+			/** The sender's time zone, for the times they name. */
+			timeZone?: string;
 	  }
 	| {
 			type: "decide_approval";

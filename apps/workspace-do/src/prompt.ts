@@ -136,6 +136,8 @@ export interface DynamicPromptInput {
 	tediPrompt?: string | null;
 	tediAddenda?: string;
 	nowIso: string;
+	/** The sender's time zone, sent by their browser. */
+	timeZone?: string;
 	/** Skills the person named with `/skill <slug>` in this message. */
 	referencedSkills?: ReferencedSkill[];
 	/** Changes this conversation proposed that still wait for a decision. */
@@ -345,6 +347,22 @@ function workspaceMemoryBlock(
 	)}\n</durable_workspace_memory>`;
 }
 
+/** The zone comes from a browser frame: only one the runtime knows is quoted. */
+function currentTime(nowIso: string, timeZone: string | undefined): string {
+	const line = `Current time: ${nowIso}`;
+	if (!timeZone) return line;
+	try {
+		const format = new Intl.DateTimeFormat("en-GB", {
+			timeZone,
+			dateStyle: "full",
+			timeStyle: "short",
+		});
+		return `${line}\nFor the person writing it is ${format.format(new Date(nowIso))} (${format.resolvedOptions().timeZone}). Read the dates and times they name in that time zone and answer in it; do not ask for their time zone.`;
+	} catch {
+		return line;
+	}
+}
+
 export function dynamicPromptSuffix(input: DynamicPromptInput): string {
 	return dynamicPromptParts(input)
 		.map(({ text }) => text)
@@ -354,7 +372,7 @@ export function dynamicPromptSuffix(input: DynamicPromptInput): string {
 function dynamicPromptParts(input: DynamicPromptInput) {
 	const parts = [
 		`Workspace: ${input.workspaceName}${input.workspaceDescription ? ` — ${input.workspaceDescription}` : ""}`,
-		`Current time: ${input.nowIso}`,
+		currentTime(input.nowIso, input.timeZone),
 	];
 	if (input.otherReplyAuthors?.length)
 		parts.push(

@@ -371,6 +371,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						tediPrompt: guest?.systemPrompt,
 						tediAddenda: guest?.addenda,
 						nowIso: new Date().toISOString(),
+						timeZone: input.timeZone,
 						referencedSkills,
 						pendingApprovals,
 						reviewedChanges: reviewedChanges(conversationId),

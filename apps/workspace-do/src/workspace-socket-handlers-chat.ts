@@ -162,6 +162,9 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			/^[0-9a-f-]{36}$/i.test(frame.fromAppId)
 				? { fromAppId: frame.fromAppId }
 				: {}),
+			...(typeof frame.timeZone === "string"
+				? { timeZone: frame.timeZone }
+				: {}),
 		});
 		control(ws, {
 			type: "turn.accepted",

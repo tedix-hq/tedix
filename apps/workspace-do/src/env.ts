@@ -51,6 +51,8 @@ export interface TurnRequest {
 	handedFrom?: { tediId: string | null };
 	/** The workspace app the person asked from; shown under their message. */
 	fromAppId?: string;
+	/** The sender's time zone as their browser named it. */
+	timeZone?: string;
 	/**
 	 * An agent run started from this conversation ended: the turn reports it
 	 * to the person. It only writes a reply; it runs no code.

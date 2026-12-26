@@ -3,6 +3,7 @@
  * answer them: turns, approval decisions, staged reads and queued changes.
  */
 
+import { osTimeZone } from "./format";
 import type { WorkspaceChatClient } from "./workspace-chat-client";
 import { type WorkspaceChatCore, publish, send } from "./workspace-chat-core";
 import type {
@@ -139,6 +140,7 @@ export function sendTurn(
 		...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
 		...(input.focus ? { focus: input.focus } : {}),
 		...(input.backgroundTask ? { backgroundTask: input.backgroundTask } : {}),
+		timeZone: osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 	};
 	core.outbox.set(clientTurnId, message);
 	if (!send(core, message)) {

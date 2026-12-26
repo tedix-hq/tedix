@@ -73,6 +73,8 @@ export type WorkspaceChatClientMessage =
 			backgroundTask?: StartWorkspaceRun;
 			/** The workspace app the person asked from; shown under their message. */
 			fromAppId?: string;
+			/** The sender's time zone, for the times they name. */
+			timeZone?: string;
 	  }
 	| {
 			type: "decide_approval";
