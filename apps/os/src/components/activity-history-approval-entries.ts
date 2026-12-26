@@ -55,7 +55,7 @@ export function executionDirection(
 ): string | null {
 	const app = where ?? "the app";
 	if (nextStep === "requester")
-		return `${who ?? "The agent that asked"} has to send this again. Check the connection with the requester.`;
+		return `Only the requester can use this connection. Ask ${who ?? "the requester"} to check access to ${app}.`;
 	if (nextStep === "outcome_unknown")
 		return `It may have reached ${app} before the run was cut off, so Tedix will not run it again. Check ${app} before requesting another run.`;
 	return null;
@@ -105,8 +105,12 @@ export function approvalHistoryEntries(
 			const error = executionRecord.error ?? "";
 			const app = where ?? "the app";
 			const used = Boolean(payloadString(payload, "consumedAt"));
+			const detail =
+				error === "Execution details are available to the requester"
+					? "The requester can see the error."
+					: (execution || "The run failed").replace(/([^.!?])$/, "$1.");
 			if (used) {
-				execution = `${execution ?? "The run failed."} This approval was used. Check ${app} for changes before asking for a new request.`;
+				execution = `${detail} This approval was used. Check ${app} for changes before requesting another run.`;
 			} else if (error.includes("Work changed since this call was requested")) {
 				execution =
 					"The Work changed after the request. Ask the agent to submit a new request for the current Work.";
@@ -114,9 +118,9 @@ export function approvalHistoryEntries(
 				execution =
 					"The action no longer matches what you approved. Ask the requester to check the inputs and send a new request.";
 			} else if (!open) {
-				execution = `${execution ?? "The run failed."} This approval expired. Check ${app} before asking for a new request.`;
+				execution = `${detail} This approval expired. Check ${app} before requesting another run.`;
 			} else if (nextStep === "final") {
-				execution = `${execution ?? "The run failed."} This approval cannot be reused. Ask the requester to check the error and send a corrected request.`;
+				execution = `${detail} This approval cannot be reused. Ask the requester to check the error and send a corrected request.`;
 			}
 		}
 		// Retry only where the server accepts it; the rest can be dismissed.
