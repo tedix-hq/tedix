@@ -495,8 +495,12 @@ function TeamMembersPanelBody({
 					removeMutation.reset();
 					setMemberToRemove(null);
 				}}
-				title="Remove team member?"
-				description={`${memberToRemove?.email ?? ""} will lose access to this workspace. You can invite them again later.`}
+				title="Remove from the organization?"
+				description={
+					memberToRemove?.status === "invited"
+						? `The invitation for ${memberToRemove.email} will no longer work.`
+						: `${memberToRemove?.email ?? ""} will lose access as a member of this organization.`
+				}
 				confirmLabel="Remove member"
 				pendingLabel="Removing…"
 				destructive
