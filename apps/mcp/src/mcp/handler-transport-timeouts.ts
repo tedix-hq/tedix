@@ -45,6 +45,9 @@ const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 	// durable here instead of relying on mutable per-tool config that schema
 	// projection intentionally regenerates.
 	"workItems/runWorkGraphSteward": 60_000,
+	// One comparison reads pages of both stores for up to 15s, then finishes the
+	// page it started and checks its differences again.
+	"memoryGraph/graph/repairRecords": 60_000,
 	// Home/kernel surface (home__* tools): these aggregate durable run sets,
 	// transcripts, and trace bundles, and enqueueMessage can answer a turn
 	// inline (LLM route) — all routinely exceed the 15s default and were

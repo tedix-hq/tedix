@@ -258,6 +258,7 @@
 		"./queries/graph-projection/lease-cursor": "./src/queries/graph-projection/lease-cursor.ts",
 		"./queries/graph-projection/prune": "./src/queries/graph-projection/prune.ts",
 		"./queries/graph-projection/readiness": "./src/queries/graph-projection/readiness.ts",
+		"./queries/graph-projection/record-differences": "./src/queries/graph-projection/record-differences.ts",
 		"./queries/graph-projection-maintenance": "./src/queries/graph-projection-maintenance.ts",
 		"./queries/benchmark-results": "./src/queries/benchmark-results.ts",
 		"./queries/benchmark-runs": "./src/queries/benchmark-runs.ts",

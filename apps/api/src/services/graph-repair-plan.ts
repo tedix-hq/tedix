@@ -1,13 +1,14 @@
 import type { GraphProjectionRepairPhase } from "@tedix/db/schema/graph-projection";
 
 export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_EVENT_BUDGET = 31;
-// Two equally expensive worst cases at nine statements each. A clean batch:
-// two lease-acquire statements, readiness/cursor/batch reads, the pre-write
-// renewal, the checkpoint's renewal and cursor advance, and release. A
+// Two equally expensive worst cases at eleven statements each. A clean batch:
+// two lease-acquire statements, readiness and cursor reads, three batch reads
+// (more only while another write is still open), the pre-write renewal, the
+// checkpoint's renewal and cursor advance, and release. A
 // last-event writer failure: the same reads and pre-write renewal, then two
 // failure updates and release instead of the checkpoint.
-export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_UPPER_BOUND = 9;
-export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_HEADROOM = 9;
+export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_UPPER_BOUND = 11;
+export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_HEADROOM = 11;
 export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_D1_QUERY_CEILING =
 	GRAPH_PROJECTION_POST_REPAIR_DRAIN_EVENT_BUDGET +
 	GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_HEADROOM;

@@ -1682,6 +1682,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:memory.admin",
 	},
+	"memoryGraph/graph/repairRecords": {
+		tool: "repair_memory_graph_records",
+		kind: "destructive",
+		scope: "mcp:memory.admin",
+	},
 	"memoryGraph/graph/maintenanceTaskStatus": {
 		hidden: true,
 		retired: true,

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, lte, max, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, max, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	graphProjectionConsumers,
@@ -14,6 +14,8 @@ export const GRAPH_PROJECTION_BATCH_SIZE = 100;
 const GRAPH_PROJECTION_MAX_BATCH_SIZE = 500;
 const GRAPH_PROJECTION_MAX_ATTEMPTS = 8;
 export const GRAPH_PROJECTION_LEASE_MS = 15 * 60 * 1000;
+const OPEN_WRITER_POLL_MS = 100;
+const OPEN_WRITER_WAIT_MS = 10_000;
 
 export function boundGraphProjectionBatchLimit(limit: number): number {
 	if (!Number.isFinite(limit)) return GRAPH_PROJECTION_BATCH_SIZE;
@@ -37,6 +39,43 @@ export async function getGraphProjectionCursor(
 	return row?.lastProjectedSequence ?? 0;
 }
 
+/** Transactions that have written to the outbox and not ended yet. */
+async function openOutboxWriters(db: DbClient): Promise<string[]> {
+	const rows = await db.all<{ writer: string }>(sql`
+		SELECT DISTINCT virtualtransaction AS writer
+		FROM pg_locks
+		WHERE locktype = 'relation'
+			AND relation = ${"graph_projection_outbox"}::regclass
+			AND mode = 'RowExclusiveLock'
+			AND granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+	`);
+	return rows.map((row) => row.writer);
+}
+
+/**
+ * Sequences are assigned when a row is written, not when it commits, so a
+ * visible event can have an earlier one still inside an open transaction. A
+ * cursor moved past that gap would lose the earlier event for good.
+ *
+ * A writer locks the outbox before it takes a sequence. Once the transactions
+ * holding that lock now have ended, every event up to a sequence the caller
+ * has already seen is visible. Later writers can only take higher sequences,
+ * so they are not waited for. Returns false when one stays open too long.
+ */
+async function outboxWritersSettled(db: DbClient): Promise<boolean> {
+	const deadline = Date.now() + OPEN_WRITER_WAIT_MS;
+	let waitingFor = await openOutboxWriters(db);
+	while (waitingFor.length > 0) {
+		if (Date.now() >= deadline) return false;
+		await new Promise((resolve) => setTimeout(resolve, OPEN_WRITER_POLL_MS));
+		const open = new Set(await openOutboxWriters(db));
+		waitingFor = waitingFor.filter((writer) => open.has(writer));
+	}
+	return true;
+}
+
+/** The last sequence that has no earlier event still waiting to commit. */
 export async function getGraphProjectionHighWater(
 	db: DbClient,
 	organizationId: string,
@@ -45,7 +84,10 @@ export async function getGraphProjectionHighWater(
 		.select({ sequence: max(graphProjectionOutbox.sequence) })
 		.from(graphProjectionOutbox)
 		.where(eq(graphProjectionOutbox.organizationId, organizationId));
-	return row?.sequence ?? 0;
+	if (row?.sequence == null) return 0;
+	if (!(await outboxWritersSettled(db)))
+		throw new Error("Graph projection outbox has a write that is still open");
+	return row.sequence;
 }
 
 /**
@@ -138,6 +180,9 @@ export async function releaseGraphProjectionLease(
  * Read the strict sequence prefix after `afterSequence`. Retry and poison
  * filters deliberately do not appear here: the first blocked event must remain
  * visible so the Workflow cannot acknowledge a later event past it.
+ *
+ * Returns nothing while an earlier event may still be uncommitted; the backlog
+ * stays pending and the next drain reads it.
  */
 export async function readGraphProjectionBatch(
 	db: DbClient,
@@ -145,15 +190,29 @@ export async function readGraphProjectionBatch(
 	afterSequence: number,
 	limit = GRAPH_PROJECTION_BATCH_SIZE,
 ): Promise<GraphProjectionOutboxEvent[]> {
+	const pending = and(
+		eq(graphProjectionOutbox.organizationId, organizationId),
+		gt(graphProjectionOutbox.sequence, afterSequence),
+	);
+	const visible = await db
+		.select({ sequence: graphProjectionOutbox.sequence })
+		.from(graphProjectionOutbox)
+		.where(pending)
+		.orderBy(asc(graphProjectionOutbox.sequence))
+		.limit(boundGraphProjectionBatchLimit(limit));
+	const ceiling = visible.at(-1)?.sequence;
+	if (ceiling === undefined) return [];
+	if (!(await outboxWritersSettled(db))) {
+		console.warn("Graph projection waits for an open outbox write", {
+			organizationId,
+			afterSequence,
+		});
+		return [];
+	}
 	return db
 		.select()
 		.from(graphProjectionOutbox)
-		.where(
-			and(
-				eq(graphProjectionOutbox.organizationId, organizationId),
-				gt(graphProjectionOutbox.sequence, afterSequence),
-			),
-		)
+		.where(and(pending, lte(graphProjectionOutbox.sequence, ceiling)))
 		.orderBy(asc(graphProjectionOutbox.sequence))
 		.limit(boundGraphProjectionBatchLimit(limit));
 }

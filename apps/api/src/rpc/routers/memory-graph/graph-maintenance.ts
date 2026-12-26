@@ -8,6 +8,10 @@ import {
 } from "@tedix/db/queries/graph-projection-maintenance";
 import { requireOrgId } from "../../org-scope";
 import {
+	compareGraphRecords,
+	repairGraphRecords,
+} from "../../../services/graph-record-repair";
+import {
 	type GraphGdsTask,
 	graphGdsTaskForOrg,
 	graphGdsTaskFromRun,
@@ -156,6 +160,64 @@ export const graphMaintenance = authed.graph.maintenance
 			task,
 			deduplicated,
 		};
+	});
+
+export const graphRepairRecords = authed.graph.repairRecords
+	.use(AUTHZ.tedisWrite)
+	.handler(async ({ input, context }) => {
+		requireGraphMaintenanceAuthority(context);
+		if (!getGraphClient(context.env)) {
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Graph DB is not configured",
+			);
+		}
+		const { kind, mode, cursor, missing, extra } = input;
+		const scope = {
+			db: context.db,
+			env: context.env,
+			organizationId: requireOrgId(context),
+			kind,
+		};
+		if (mode === "compare") {
+			if (missing.length > 0 || extra.length > 0)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"A comparison takes no ids. Use mode apply to repair them.",
+				);
+			const { pending, ...comparison } = await compareGraphRecords({
+				...scope,
+				cursor,
+			});
+			return { comparison, repair: null, pending };
+		}
+		if (missing.length + extra.length === 0)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Name the missing or extra records to repair",
+			);
+		if (extra.some((record) => (record.edge !== null) !== (kind === "edge")))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Extra edges need their edge field, and no other kind takes one",
+			);
+		const { pending, ...repair } = await repairGraphRecords({
+			...scope,
+			missing,
+			extra,
+		});
+		if (repair.queued.upserts.length + repair.queued.deletes.length > 0) {
+			const { actorId, actorType } = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: scope.organizationId,
+				actorId,
+				actorType,
+				action: "graph.records_repair_queued",
+				resourceType: "memory_graph",
+				metadata: { kind, ...repair.queued },
+			});
+		}
+		return { comparison: null, repair, pending };
 	});
 
 export const graphMaintenanceTaskStatus = authed.graph.maintenanceTaskStatus

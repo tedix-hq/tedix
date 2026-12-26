@@ -567,8 +567,13 @@ function createDecisionWriter(http: HttpClient, getWriter: () => GraphWriter) {
 		async deleteDecision(id, orgId) {
 			await runQuery(
 				http,
-				"MATCH (d:Decision {id: $id, orgId: $orgId}) DETACH DELETE d",
-				{ id, orgId },
+				`
+				OPTIONAL MATCH (d:Decision {id: $id, orgId: $orgId})
+				WITH d
+				OPTIONAL MATCH (o:Outcome {id: $outcomeId, orgId: $orgId})
+				DETACH DELETE d, o
+				`,
+				{ id, orgId, outcomeId: `${id}:outcome` },
 			);
 		},
 

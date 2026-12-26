@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { RelationTypeSchema } from "../schemas/memory-graph";
 
 const GraphGdsMaintenanceTaskStatusSchema = z.enum([
 	"queued",
@@ -191,6 +192,40 @@ export const MemoryGraphSyncDrainOutputSchema = z.object({
 	budgetExhausted: z.boolean(),
 });
 
+const GRAPH_RECORD_KINDS = [
+	"fact",
+	"edge",
+	"domain",
+	"tedi",
+	"decision",
+	"knowledge_entry",
+	"skill",
+	"capability",
+	"entity",
+] as const;
+
+/** One call lists or repairs at most this many records. */
+const GRAPH_RECORD_LIMIT = 200;
+
+const GraphRecordSchema = z.object({
+	id: z.string().min(1).max(500),
+	createdAt: z.string().nullable().default(null),
+	edge: z
+		.object({
+			sourceFactId: z.string().min(1).max(500),
+			targetFactId: z.string().min(1).max(500),
+			relationType: RelationTypeSchema,
+		})
+		.nullable()
+		.default(null)
+		.describe("Set for edges only."),
+});
+
+const GraphRecordCursorSchema = z.object({
+	side: z.enum(["canonical", "graph"]),
+	after: z.string().max(2_000).nullable(),
+});
+
 export const memoryGraphMaintenance = {
 	/** Graph DB health check */
 	health: oc
@@ -325,6 +360,72 @@ export const memoryGraphMaintenance = {
 						decisionCount: z.number(),
 					})
 					.optional(),
+			}),
+		),
+	/** Compare single records with the canonical store, or repair named ones. */
+	repairRecords: oc
+		.route({
+			description:
+				"Compare one kind of memory graph record with the canonical store and list the ids that are missing from the graph or extra in it, or queue a repair for named ids. Compare changes nothing; call it again with nextCursor until that is null. Apply takes ids from a comparison, checks each one again and queues normal graph updates; it never rebuilds the graph or changes a canonical record.",
+			method: "POST",
+			path: "/memory/graph/records/repair",
+			tags: ["memory-graph"],
+			mcp: {
+				tool: "repair_memory_graph_records",
+				kind: "destructive",
+				scope: "mcp:memory.admin",
+			},
+		})
+		.input(
+			z.object({
+				kind: z.enum(GRAPH_RECORD_KINDS),
+				mode: z.enum(["compare", "apply"]).default("compare"),
+				cursor: GraphRecordCursorSchema.optional().describe(
+					"Compare only: nextCursor from the previous call.",
+				),
+				missing: z
+					.array(z.string().min(1).max(500))
+					.max(GRAPH_RECORD_LIMIT)
+					.default([])
+					.describe("Apply only: canonical ids to add to the graph."),
+				extra: z
+					.array(GraphRecordSchema)
+					.max(GRAPH_RECORD_LIMIT)
+					.default([])
+					.describe(
+						"Apply only: records to remove from the graph, as listed by a comparison. An edge needs its edge field.",
+					),
+			}),
+		)
+		.output(
+			z.object({
+				comparison: z
+					.object({
+						missing: z.array(GraphRecordSchema),
+						extra: z.array(GraphRecordSchema),
+						scanned: z.object({
+							canonical: z.number().int().nonnegative(),
+							graph: z.number().int().nonnegative(),
+						}),
+						nextCursor: GraphRecordCursorSchema.nullable(),
+					})
+					.nullable(),
+				repair: z
+					.object({
+						queued: z.object({
+							upserts: z.array(z.string()),
+							deletes: z.array(z.string()),
+						}),
+						unchanged: z
+							.array(z.string())
+							.describe("Ids that no longer differ, so nothing was queued."),
+					})
+					.nullable(),
+				pending: z
+					.array(z.string())
+					.describe(
+						"Ids left out because a normal graph update for them is still waiting.",
+					),
 			}),
 		),
 	maintenanceTaskStatus: oc

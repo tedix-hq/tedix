@@ -11,6 +11,7 @@ import {
 
 import {
 	corePostgresMigrations,
+	createPostgresSessionStore,
 	createTestPostgres,
 } from "../test/test-postgres";
 import {
@@ -46,6 +47,7 @@ import { setGraphProjectionReadiness } from "./graph-projection/readiness";
 describe("Postgres projection", () => {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
+	let url: string;
 	const at = "2026-11-20T12:00:00.000Z";
 	const edgeKey = { organizationId: "org", entityId: "edge" };
 	const factEvent = {
@@ -72,6 +74,7 @@ describe("Postgres projection", () => {
 			const fixture = await createTestPostgres();
 			db = fixture.db;
 			close = fixture.close;
+			url = fixture.url;
 			for (const migration of corePostgresMigrations())
 				for (const ddl of migration.sql) {
 					if (
@@ -353,5 +356,47 @@ describe("Postgres projection", () => {
 			]),
 		);
 		expect(await getProjectionEdge(db, edgeKey)).toBeNull();
+	});
+
+	it("does not read past an earlier event whose transaction is still open", async () => {
+		const cursor = await getGraphProjectionHighWater(db, "org");
+		const insertFact = (id: string) =>
+			`INSERT INTO memory_facts (id, organization_id, content, fact_type) VALUES ('${id}', 'org', '${id}', 'technical')`;
+		const bulk = await createPostgresSessionStore(url);
+		const late = await createPostgresSessionStore(url);
+		try {
+			await bulk.engine.exec("BEGIN");
+			await bulk.engine.exec(insertFact("bulk-1"));
+			// Takes the next sequence, then waits for the bulk write's row lock.
+			await late.engine.exec("BEGIN");
+			const lateInsert = late.engine.exec(insertFact("late"));
+			await expect
+				.poll(async () => {
+					const { rows } = await bulk.engine.query(
+						"SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+					);
+					return rows.length;
+				})
+				.toBeGreaterThan(0);
+			await bulk.engine.exec(insertFact("bulk-2"));
+			await bulk.engine.exec("COMMIT");
+			await lateInsert;
+
+			let finished = false;
+			const read = readGraphProjectionBatch(db, "org", cursor).finally(() => {
+				finished = true;
+			});
+			await new Promise((resolve) => setTimeout(resolve, 400));
+			expect(finished).toBe(false);
+			await late.engine.exec("COMMIT");
+			expect((await read).map((event) => event.entityId)).toEqual([
+				"bulk-1",
+				"late",
+				"bulk-2",
+			]);
+		} finally {
+			await bulk.close();
+			await late.close();
+		}
 	});
 });
