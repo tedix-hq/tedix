@@ -583,7 +583,13 @@ describe("production reports", () => {
 		await expect(
 			runStoreInspection(input, { intents: 2, subscriptions: 1 }),
 		).rejects.toThrow("inventory changed");
-		const bounded = { maxIntents: 2, subscriptions: 1 };
+		await expect(
+			runStoreInspection(input, { maxIntents: 2, subscriptions: 2 }),
+		).rejects.toThrow("inventory changed");
+		await expect(
+			runStoreInspection(input, { maxIntents: 2, maxSubscriptions: 0 }),
+		).rejects.toThrow("inventory changed");
+		const bounded = { maxIntents: 2, maxSubscriptions: 2 };
 		const snapshot = await runStoreInspection(input, bounded);
 		expect(snapshot.rows).toEqual([
 			{ intents: 1, subscriptions: 1, inspected: 0 },

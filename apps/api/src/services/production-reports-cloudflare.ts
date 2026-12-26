@@ -255,7 +255,8 @@ export async function runStoreInspection(
 	input: ProductionReportRunInput,
 	approved:
 		| { intents: number; subscriptions: number }
-		| { maxIntents: number; subscriptions: number },
+		| { maxIntents: number; subscriptions: number }
+		| { maxIntents: number; maxSubscriptions: number },
 ): Promise<ProductionReportRun> {
 	const env = input.context.env;
 	const credentials = cloudflareReportCredentials(env);
@@ -280,7 +281,9 @@ export async function runStoreInspection(
 		("maxIntents" in approved
 			? intents.length > approved.maxIntents
 			: intents.length !== approved.intents) ||
-		subscriptions.length !== approved.subscriptions ||
+		("maxSubscriptions" in approved
+			? subscriptions.length > approved.maxSubscriptions
+			: subscriptions.length !== approved.subscriptions) ||
 		new Set(intents).size !== intents.length ||
 		new Set(subscriptions).size !== subscriptions.length
 	)
