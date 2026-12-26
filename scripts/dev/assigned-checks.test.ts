@@ -94,7 +94,14 @@ test("a Mac without Docker sends the change to review", () => {
 	const result = spawnSync(
 		process.execPath,
 		[join(import.meta.dir, "assigned-checks.ts"), repo, base, head, remoteUrl],
-		{ encoding: "utf8", env: { ...detachedGitEnv(), PATH: bin } },
+		{
+			encoding: "utf8",
+			env: {
+				...detachedGitEnv(),
+				PATH: bin,
+				DOCKER_HOST: "unix:///nonexistent/docker.sock",
+			},
+		},
 	);
 	expect(result.status).toBe(1);
 	expect(JSON.parse(result.stdout)).toMatchObject({

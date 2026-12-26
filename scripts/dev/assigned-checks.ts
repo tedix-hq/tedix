@@ -24,21 +24,26 @@
  * load the change; assigned-publish-policy.json decides which paths need a
  * reviewer whatever the checks say.
  */
-import { spawn, spawnSync } from "node:child_process";
-import {
-	copyFileSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
-import { detachedGitEnv } from "../oss/git-env";
 import { configuredPrivateRulesPath } from "../oss/private-rules-path";
+import {
+	CONTAINER_LABEL,
+	CONTAINER_LIMITS,
+	CONTAINER_USER,
+	CONTAINER_WORK,
+	dependencyImage,
+	docker,
+	type Exit,
+	lastLines,
+	mustDocker,
+	requireDocker,
+	SandboxUnavailable,
+	trustedGit,
+} from "./assigned-container";
 import { gateFailureKind } from "./push-gate-failure";
 import { TIMED_OUT } from "./push-timeout";
 
@@ -47,39 +52,11 @@ const CHECK_INPUT =
 	/(^|\/)(scripts|patches|node_modules)\/|(^|\/)(package\.json|bun\.lockb?|bunfig\.toml|tsconfig[^/]*\.json|(vite|vitest)[^/]*\.[cm]?[jt]s|[^/]+\.config\.[^/]+)$|(^|\/)\.(?!changeset\/[^/]+\.md$)/i;
 
 const SCAN = "OSS secret and customer-identity scan";
-const WORK = "/work";
-const USER = "65534:65534";
-const LABEL = "dev.tedix.assigned-checks";
-const DEPENDENCIES = "tedix-assigned-checks:dependencies";
+const WORK = CONTAINER_WORK;
+const USER = CONTAINER_USER;
+const LABEL = CONTAINER_LABEL;
 const CHECK_TIMEOUT_MS = 6 * 60_000;
 const CONCURRENCY = 3;
-
-// Built from origin/main's manifests and lockfile alone, with the network on,
-// before any of the candidate's bytes are in reach.
-const dockerfile = (bun: string) => `FROM docker.io/oven/bun:${bun}-slim AS bun
-FROM node:24-trixie-slim@sha256:8ec5d7557396cfe32d21c3f9c13072355ceab22b584578ca4bb28af31120cffe
-RUN printf 'Acquire::Retries "5";\\nAcquire::http::Pipeline-Depth "0";\\n' > /etc/apt/apt.conf.d/90retries && apt-get update && apt-get install -y --no-install-recommends ca-certificates git locales postgresql-17 procps python3 ripgrep unzip zip && rm -rf /var/lib/apt/lists/*
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-RUN ln -s bun /usr/local/bin/bunx && git config --system safe.directory '*' && git config --system init.defaultBranch main
-WORKDIR ${WORK}
-# Tests get a private Postgres; they normally start one through Docker.
-RUN localedef -i en_US -f UTF-8 en_US.UTF-8 && install -d -o nobody /srv/postgres && setpriv --reuid=65534 --clear-groups \\
-  /usr/lib/postgresql/17/bin/initdb --username=postgres --auth=trust --locale=en_US.UTF-8 /srv/postgres > /dev/null && \\
-  printf "listen_addresses='127.0.0.1'\\nunix_socket_directories=''\\nmax_connections=400\\nfsync=off\\nsynchronous_commit=off\\nfull_page_writes=off\\n" >> /srv/postgres/postgresql.conf && \\
-  printf '#!/bin/sh\\n/usr/lib/postgresql/17/bin/pg_ctl --pgdata=/srv/postgres --log=/tmp/postgres.log --wait start > /dev/null || exit 125\\nexport TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres\\nexec "$@"\\n' > /usr/local/bin/with-postgres && \\
-  chmod 755 /usr/local/bin/with-postgres
-COPY manifests/ ./
-# The type check of apps/cms imports from these three templates (build-templates.ts).
-RUN git init --quiet --template= && bun install --frozen-lockfile && \\
-  for template in tedix marketing blank; do bun install --frozen-lockfile --cwd "apps/cms/templates/$template" || exit 1; done && \\
-  rm -rf .git /root/.bun
-# The compiler starts four checkers, 6 GB for one app. One needs under 3 GB,
-# and Docker's virtual machine has 8 GB by default.
-RUN set -e; for tsc in node_modules/.bun/@typescript+typescript-linux-*/node_modules/@typescript/*/lib/tsc; do \\
-  mv "$tsc" "$tsc-native"; \\
-  printf '#!/bin/sh\\nGOGC=30 exec "$(dirname "$0")/tsc-native" "$@" --singleThreaded\\n' > "$tsc"; \\
-  chmod 755 "$tsc"; done
-`;
 
 // Runs as the container's root and starts only Git and coreutils. The check
 // scripts, dependencies and Git data stay root's; a check's user owns the rest.
@@ -124,50 +101,9 @@ export type AssignedChecksResult = {
 	ms: number;
 };
 type Planned = { name: string; cwd: string; cmd: string[] };
-type Exit = { status: number | null; output: string; ms: number };
 
 /** A reason to hand the change to a reviewer instead of judging it here. */
-class NeedsReview extends Error {}
-
-function docker(args: string[], timeoutMs: number, input = ""): Promise<Exit> {
-	const started = Date.now();
-	return new Promise((resolve) => {
-		const child = spawn("docker", args, { stdio: "pipe" });
-		let output = "";
-		const collect = (chunk: Buffer) => {
-			output = (output + chunk.toString("utf8")).slice(-4 * 1024 * 1024);
-		};
-		child.stdout.on("data", collect);
-		child.stderr.on("data", collect);
-		child.stdin.on("error", () => {});
-		child.stdin.end(input);
-		let timedOut = false;
-		const timer = setTimeout(() => {
-			timedOut = true;
-			child.kill("SIGKILL");
-		}, timeoutMs);
-		const done = (status: number | null) => {
-			clearTimeout(timer);
-			resolve({
-				status: timedOut ? TIMED_OUT : status,
-				output,
-				ms: Date.now() - started,
-			});
-		};
-		child.on("error", (error) => {
-			output += error.message;
-			done(null);
-		});
-		child.on("close", done);
-	});
-}
-
-const lastLines = (output: string) =>
-	output
-		.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
-		.replace(/[^\P{C}\n\t]/gu, "")
-		.trim()
-		.slice(-4000);
+class NeedsReview extends SandboxUnavailable {}
 
 /** `process.exit(0)` in one test file ends Bun's run before the others report. */
 const stoppedEarly = (output: string) =>
@@ -201,31 +137,7 @@ export async function assignedChecks(input: {
 		prepareMs: prepareMs || Date.now() - started,
 		ms: Date.now() - started,
 	});
-	const git = (...args: string[]) => {
-		const result = spawnSync("git", ["--no-replace-objects", ...args], {
-			cwd: repo,
-			encoding: "utf8",
-			env: detachedGitEnv(),
-			timeout: 120_000,
-			maxBuffer: 256 * 1024 * 1024,
-		});
-		if (result.status !== 0)
-			throw new NeedsReview(`Git could not read the change (${args[0]})`);
-		return result.stdout;
-	};
-	const must = async (what: string, args: string[], timeoutMs: number) => {
-		const result = await docker(args, timeoutMs);
-		if (result.status !== 0)
-			throw new NeedsReview(
-				`${what}: ${
-					lastLines(result.output)
-						.split("\n")
-						.filter((line) => /error|denied|space/i.test(line))
-						.pop() ?? "Docker gave no reason"
-				}`,
-			);
-		return result.output.trim();
-	};
+	const git = trustedGit(repo);
 	/** One throwaway container with the given image; the only place checks run. */
 	const contained = async (
 		image: string,
@@ -243,26 +155,7 @@ export async function assignedChecks(input: {
 					"--pull=never",
 					`--name=${name}`,
 					`--label=${LABEL}=${run}`,
-					"--network=none",
-					"--cap-drop=ALL",
-					"--security-opt=no-new-privileges",
-					`--user=${USER}`,
-					"--pids-limit=2048",
-					"--shm-size=512m",
-					"--memory=4g",
-					"--memory-swap=4g",
-					// Short of memory, Docker stops a check before the owner's containers.
-					"--oom-score-adj=1000",
-					"--env=HOME=/tmp",
-					"--env=NO_COLOR=1",
-					"--env=FORCE_COLOR=0",
-					"--env=DO_NOT_TRACK=1",
-					"--env=GIT_TERMINAL_PROMPT=0",
-					"--env=GIT_ADVICE=0",
-					// Docker's own settings may hold a proxy address with a password.
-					...["HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY"]
-						.flatMap((key) => [key, key.toLowerCase()])
-						.map((key) => `--env=${key}=`),
+					...CONTAINER_LIMITS,
 					...mounts,
 					`--workdir=${cwd}`,
 					"--entrypoint=timeout",
@@ -310,52 +203,13 @@ export async function assignedChecks(input: {
 				throw new NeedsReview(`The change edits what the checks run: ${path}`);
 		}
 
-		const engine = await docker(
-			["version", "--format", "{{.Server.Os}}"],
-			15_000,
-		);
-		if (engine.status !== 0 || engine.output.trim() !== "linux")
-			throw new NeedsReview(
-				"Docker is not installed or not running on this Mac, so the checks have no sandbox",
-			);
-		// What an interrupted earlier run left behind.
-		const old = [`--filter=label=${LABEL}`, "--filter=until=3h"];
-		await docker(["container", "prune", "--force", ...old], 60_000);
-		await docker(["image", "prune", "--all", "--force", ...old], 60_000);
-
-		const context = join(stage, "image");
-		for (const path of git("ls-tree", "-r", "-z", "--name-only", base).split(
-			"\0",
-		)) {
-			if (
-				!/^((apps\/[^/]+\/templates\/[^/]+\/)?(bun\.lock|patches\/.+|package\.json)|(apps|packages)\/[^/]+\/package\.json)$/.test(
-					path,
-				)
-			)
-				continue;
-			const target = join(context, "manifests", path);
-			mkdirSync(dirname(target), { recursive: true });
-			writeFileSync(target, git("cat-file", "blob", `${base}:${path}`));
-		}
-		const bun = /^bun@(\d+\.\d+\.\d+)$/.exec(
-			JSON.parse(git("cat-file", "blob", `${base}:package.json`))
-				.packageManager,
-		)?.[1];
-		if (!bun) throw new NeedsReview("origin/main names no exact Bun version");
-		writeFileSync(join(context, "Dockerfile"), dockerfile(bun));
-		const imageFile = join(stage, "image-id");
-		const previous = await docker(
-			["image", "inspect", "--format={{.Id}}", DEPENDENCIES],
-			30_000,
-		);
-		await must(
-			"The dependencies of origin/main could not be installed for the sandbox",
-			["build", `--tag=${DEPENDENCIES}`, `--iidfile=${imageFile}`, context],
-			15 * 60_000,
-		);
-		const dependencies = readFileSync(imageFile, "utf8").trim();
-		if (previous.status === 0 && previous.output.trim() !== dependencies)
-			await docker(["image", "rm", previous.output.trim()], 60_000);
+		await requireDocker();
+		const dependencies = await dependencyImage({
+			git,
+			base,
+			stage,
+			target: "checks",
+		});
 
 		// Only this history: no remotes, hooks, settings or other lanes' commits.
 		const objects = join(stage, "input");
@@ -374,7 +228,7 @@ export async function assignedChecks(input: {
 		const checkedOut = async (commit: string) => {
 			const name = `tedix-check-${crypto.randomUUID()}`;
 			try {
-				await must(
+				await mustDocker(
 					"The change could not be unpacked in the sandbox",
 					[
 						"run",
@@ -396,7 +250,7 @@ export async function assignedChecks(input: {
 					],
 					120_000,
 				);
-				const image = await must(
+				const image = await mustDocker(
 					"The sandbox image could not be saved",
 					["commit", `--change=LABEL ${LABEL}=${run}`, name],
 					120_000,
@@ -542,7 +396,7 @@ export async function assignedChecks(input: {
 	} catch (error) {
 		return finish(
 			"review",
-			error instanceof NeedsReview
+			error instanceof SandboxUnavailable
 				? error.message
 				: `The checks stopped: ${error instanceof Error ? error.message : String(error)}`,
 		);

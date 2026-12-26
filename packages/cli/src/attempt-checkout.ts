@@ -5,6 +5,11 @@ import { join, relative } from "node:path";
 import * as z from "zod";
 import { machineAttemptWorkspace } from "@tedix/api-contract/schemas/machine-grants";
 import {
+	containerBase,
+	needsContainer,
+	runInContainer,
+} from "./attempt-container";
+import {
 	collectProgram,
 	prepareAttemptGit,
 	protectedCheckoutPath,
@@ -274,17 +279,34 @@ export function attemptCheckouts(options: {
 				try {
 					// Last look before the program starts; the watch takes over from here.
 					await live(id);
-					const ran = await runShellCommand(command, {
-						...run,
-						cwd: checkout,
-						env: {},
-						isolation: place.isolation,
-						signal: AbortSignal.any([
-							over.signal,
-							...(run.signal ? [run.signal] : []),
-						]),
-					});
-					if (!ran.cancelled && !ran.timedOut)
+					const signal = AbortSignal.any([
+						over.signal,
+						...(run.signal ? [run.signal] : []),
+					]);
+					const base = needsContainer(command)
+						? await containerBase(checkout)
+						: undefined;
+					const ran: Awaited<ReturnType<typeof runShellCommand>> & {
+						/** Files a container run changed in the checkout. */
+						changed?: string[];
+					} = base
+						? await runInContainer(command, {
+								...run,
+								signal,
+								checkout,
+								base,
+								isolation: place.isolation,
+								run: place.run,
+								hookFolder: place.hooks && relative(checkout, place.hooks),
+							})
+						: await runShellCommand(command, {
+								...run,
+								cwd: checkout,
+								env: {},
+								isolation: place.isolation,
+								signal,
+							});
+					if (!base && !ran.cancelled && !ran.timedOut)
 						verifyCheckoutCommandStart(checkout, ran.cwd);
 					await endAttemptProcesses(directory);
 					if (over.signal.aborted)

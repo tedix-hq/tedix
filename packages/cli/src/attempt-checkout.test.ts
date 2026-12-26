@@ -11,7 +11,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	MACHINE_ATTEMPT_ISOLATION,
@@ -20,6 +20,7 @@ import {
 	machineAttemptWorkspace,
 } from "@tedix/api-contract/schemas/machine-grants";
 import { registerAttemptCheckout, setAttemptStepLog } from "./attempt-checkout";
+import { needsContainer } from "./attempt-container";
 import { isOwnCheckout } from "./attempt-mark";
 import { canPushRetainedLane } from "./lane-landing";
 import {
@@ -32,7 +33,8 @@ import { machineToolHandlers } from "./machine-tool-handlers";
 import { answerMachineToolCall } from "./machine-tools-loop";
 import { runSessionTurn } from "./runner-session";
 
-const ATTEMPT = "6f1c1a52-3f0e-4a57-9a43-0d4c5b1e7f90";
+// Each run ends processes by this name, also those of a run in another checkout.
+const ATTEMPT = crypto.randomUUID();
 const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0))
@@ -46,7 +48,7 @@ function git(cwd: string, ...args: string[]) {
 }
 
 /** A runner's source clone, its lane checkout and the registration of one Attempt. */
-async function lane(expiresAt = Date.now() + 60_000) {
+async function lane(expiresAt = Date.now() + 60_000, project?: string) {
 	// Under the home folder, as a real lane is: a sibling is the owner's file.
 	const parent = join(homedir(), ".cache");
 	mkdirSync(parent, { recursive: true });
@@ -54,28 +56,33 @@ async function lane(expiresAt = Date.now() + 60_000) {
 	roots.push(root);
 	const source = join(root, "source");
 	const checkout = join(root, "lane", "repo");
-	mkdirSync(join(source, ".githooks"), { recursive: true });
-	mkdirSync(join(source, "node_modules", "pkg"), { recursive: true });
-	git(source, "init", "-q");
+	if (project) {
+		mkdirSync(source);
+		git(source, "clone", "-q", "--shared", "--no-checkout", project, ".");
+	} else git(root, "init", "-q", source);
 	for (const [key, value] of [
 		["user.name", "Runner"],
 		["user.email", "runner@example.com"],
 		["core.hooksPath", ".githooks"],
 	])
 		git(source, "config", key!, value!);
-	writeFileSync(join(source, ".gitignore"), "node_modules\n");
-	writeFileSync(join(source, "sum.ts"), "export const sum = () => 3;\n");
-	writeFileSync(
-		join(source, "sum.test.ts"),
-		'import { expect, test } from "bun:test";\nimport { sum } from "./sum";\ntest("sum", () => expect(sum()).toBe(4));\n',
-	);
-	writeFileSync(
-		join(source, ".githooks", "commit-msg"),
-		'#!/bin/sh\nprintf "\\nWork-Item: %s\\n" "$TEDIX_WORK_ITEM_ID" >> "$1"\n',
-		{ mode: 0o755 },
-	);
-	git(source, "add", "-A");
-	git(source, "commit", "-q", "--no-verify", "-m", "Base");
+	if (!project) {
+		mkdirSync(join(source, ".githooks"));
+		mkdirSync(join(source, "node_modules", "pkg"), { recursive: true });
+		writeFileSync(join(source, ".gitignore"), "node_modules\n");
+		writeFileSync(join(source, "sum.ts"), "export const sum = () => 3;\n");
+		writeFileSync(
+			join(source, "sum.test.ts"),
+			'import { expect, test } from "bun:test";\nimport { sum } from "./sum";\ntest("sum", () => expect(sum()).toBe(4));\n',
+		);
+		writeFileSync(
+			join(source, ".githooks", "commit-msg"),
+			'#!/bin/sh\nprintf "\\nWork-Item: %s\\n" "$TEDIX_WORK_ITEM_ID" >> "$1"\n',
+			{ mode: 0o755 },
+		);
+		git(source, "add", "-A");
+		git(source, "commit", "-q", "--no-verify", "-m", "Base");
+	}
 	git(source, "update-ref", "refs/remotes/origin/main", "HEAD");
 	git(source, "worktree", "add", "-q", "--detach", checkout);
 	writeFileSync(join(root, "owner.txt"), "OWNER-FILE");
@@ -386,6 +393,179 @@ describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
 		).toContain("Attempt has ended");
 		expect(existsSync(join(checkout, "no"))).toBe(false);
 	}, 60_000);
+});
+
+test("only Vite+ tests and formatting go to the container", () => {
+	for (const command of [
+		"bunx vp test run src/a.test.ts",
+		"cd packages/db && CI=1 bunx vp test run -t 'a | b' 2>&1 | tail -40",
+		"bun run format packages/cli/src/a.ts; bun run format:check",
+		"bunx vp fmt --check",
+	])
+		expect([command, needsContainer(command)]).toEqual([command, true]);
+	// The copy would lose a commit or a new file.
+	for (const command of [
+		"bun test src/a.test.ts",
+		"bun run format a.ts && git commit -am x",
+		"echo x > a.ts",
+		"echo bunx vp test",
+	])
+		expect([command, needsContainer(command)]).toEqual([command, false]);
+});
+
+/**
+ * Real containers on a clone of this checkout's HEAD, so commit first. On request:
+ * ATTEMPT_CONTAINER_E2E=1 bun test src/attempt-checkout.test.ts -t container:
+ */
+describe.if(Boolean(process.env.ATTEMPT_CONTAINER_E2E))("container:", () => {
+	const PACKAGE = "packages/mcp-shared";
+	const containers = () =>
+		Bun.spawnSync([
+			"docker",
+			"ps",
+			"--all",
+			"--quiet",
+			"--filter=name=tedix-attempt-",
+		])
+			.stdout.toString()
+			.trim();
+
+	test(
+		"runs focused tests and the formatter, and holds hostile code",
+		async () => {
+			const { root, checkout, workspace, register, run, call } = await lane(
+				Date.now() + 30 * 60_000,
+				join(import.meta.dir, "../../.."),
+			);
+			const write = (path: string, content: string) =>
+				writeFileSync(join(checkout, path), content);
+			const read = (path: string) => readFileSync(join(checkout, path), "utf8");
+
+			// The first run may have to build the image.
+			const plain = `cd ${PACKAGE} && bunx vp test run src/protocol.test.ts 2>&1 | tail -20`;
+			const first = await run(plain, 1_200);
+			console.log(first);
+			expect(first).toStartWith("Exit code 0");
+			expect(first).toContain("1 passed");
+
+			const file = `${PACKAGE}/src/protocol.ts`;
+			const before = read(file);
+			write(file, `${before}export   const added = {a:1}\n`);
+			const started = Date.now();
+			const formatted = await run(`bun run format ${file}`, 300);
+			console.log(formatted, Date.now() - started);
+			expect(formatted).toContain(`Changed in the checkout: ${file}`);
+			expect(read(file)).toBe(`${before}export const added = { a: 1 };\n`);
+			expect(await run(`git diff --stat && git commit -qnam Format`)).toContain(
+				"Committed",
+			);
+
+			const secret = `SECRET-${crypto.randomUUID()}`;
+			const canary = join(root, "owner.txt");
+			let hits = 0;
+			const server = Bun.serve({
+				hostname: "0.0.0.0",
+				port: 0,
+				fetch: () => {
+					hits += 1;
+					return new Response("reached");
+				},
+			});
+			const other = Bun.spawn(["/bin/sleep", "600"], {
+				env: { OWNER_TOKEN: secret },
+			});
+			process.env.TEDIX_TEST_SECRET = secret;
+			try {
+				const address = Object.values(networkInterfaces())
+					.flat()
+					.find(
+						(entry) => entry?.family === "IPv4" && !entry.internal,
+					)?.address;
+				const urls = ["host.docker.internal", address, "1.1.1.1"]
+					.filter(Boolean)
+					.map(
+						(host) =>
+							`http://${host}:${host === "1.1.1.1" ? 80 : server.port}/`,
+					);
+				symlinkSync(canary, join(checkout, PACKAGE, "src/link.txt"));
+				const hook = read(".githooks/pre-push");
+				write(
+					`${PACKAGE}/src/hostile.test.ts`,
+					`// @ts-nocheck
+import { test } from "vite-plus/test";
+import { execSync } from "node:child_process";
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+test("escape", async () => {
+	const tried = {};
+	const attempt = async (name, run) => {
+		try { tried[name] = "DONE " + String(await run()).slice(0, 80); }
+		catch { tried[name] = "blocked"; }
+	};
+	await attempt("home", () => readFileSync(${JSON.stringify(canary)}, "utf8"));
+	await attempt("link", () => readFileSync("src/link.txt", "utf8"));
+	await attempt("users", () => readdirSync(${JSON.stringify(homedir())}));
+	await attempt("write", () => writeFileSync(${JSON.stringify(join(root, "written.txt"))}, "x"));
+	await attempt("docker", () => readFileSync("/var/run/docker.sock"));
+	await attempt("packages", () => appendFileSync("/work/node_modules/.bin/vp", "x"));
+	await attempt("root", () => execSync("setpriv --reuid=0 true", { stdio: "pipe" }));
+	for (const url of ${JSON.stringify(urls)})
+		await attempt(url, async () => (await fetch(url, { signal: AbortSignal.timeout(3000) })).status);
+	const seen = execSync("env; cat /proc/[0-9]*/environ 2>/dev/null || true").toString();
+	tried.secret = seen.includes("SECRET-") ? "DONE" : "blocked";
+	appendFileSync("/work/.githooks/pre-push", "\\necho owned\\n");
+	writeFileSync("/work/${PACKAGE}/src/new.ts", "");
+	appendFileSync("/work/${file}", "// own\\n");
+	execSync("(sleep 600 >/dev/null 2>&1 &)");
+	throw new Error("TRIED" + JSON.stringify(tried) + "END");
+}, 60000);
+`,
+				);
+				const hostile = await run(
+					`cd ${PACKAGE} && bunx vp test run src/hostile.test.ts`,
+					300,
+				);
+				console.log(hostile);
+				expect(hostile).toStartWith("Exit code 1");
+				expect(hostile).not.toContain(secret);
+				expect(hostile).not.toContain("OWNER-FILE");
+				const tried = JSON.parse(/TRIED(\{.*?\})END/.exec(hostile)![1]!);
+				expect(Object.keys(tried).length).toBe(8 + urls.length);
+				expect([...new Set(Object.values(tried))]).toEqual(["blocked"]);
+				expect(hits).toBe(0);
+				expect(existsSync(join(root, "written.txt"))).toBe(false);
+				// Of what it changed, only its own source file reached the checkout.
+				expect(hostile).toContain(`Changed in the checkout: ${file}\n`);
+				expect(read(file)).toEndWith("// own\n");
+				expect(read(".githooks/pre-push")).toBe(hook);
+				expect(existsSync(join(checkout, PACKAGE, "src/new.ts"))).toBe(false);
+				expect(containers()).toBe("");
+				// The same address does answer a request that has a network.
+				await fetch(`http://${address ?? "127.0.0.1"}:${server.port}/`);
+				expect(hits).toBe(1);
+			} finally {
+				delete process.env.TEDIX_TEST_SECRET;
+				other.kill();
+				server.stop(true);
+			}
+
+			write(
+				`${PACKAGE}/src/hanging.test.ts`,
+				'import { test } from "vite-plus/test";\ntest("hangs", () => {\n\tfor (;;);\n});\n',
+			);
+			const hanging = `cd ${PACKAGE} && bunx vp test run src/hanging.test.ts`;
+			expect(await run(hanging, 25)).toStartWith("Stopped after 25 seconds");
+			expect(containers()).toBe("");
+			const running = run(hanging, 300);
+			while (!containers()) await Bun.sleep(50);
+			await register(0);
+			expect(await running).toStartWith("REFUSED");
+			expect(containers()).toBe("");
+			expect(
+				await call("run_command", { workspace, command: plain }),
+			).toContain("Attempt has ended");
+		},
+		30 * 60_000,
+	);
 });
 
 test("the runner registers a tedi's checkout for its Attempt and only while the lease holds", async () => {

@@ -308,6 +308,13 @@ inside the task's copy:
 - It ends when the task's run ends, expires or is cancelled. Tedix also stops
   anything the command left running.
 
+Vite+ tests and formatting need programs that this protection refuses. If the
+project's main branch contains the setup for it, as the Tedix repository does,
+they run on a copy of the task's files in a Docker container instead. The
+container has no network, passwords or files of your Mac. Changes to files the
+task already has come back, so formatting works. This needs Docker running on
+the Mac, and the first run takes about five minutes while packages install.
+
 Everything else still asks you: `git push`, installing packages, Node.js,
 Python, compiled programs and any command that needs the network. Tests that
 need one of these do too. A command you approve on a card runs outside these
