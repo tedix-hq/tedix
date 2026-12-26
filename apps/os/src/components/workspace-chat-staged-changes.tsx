@@ -203,6 +203,7 @@ export function StagedChangesCard({
 						<li
 							key={approval.approvalId}
 							id={`approval-${approval.approvalId}`}
+							tabIndex={-1}
 							className="grid gap-1"
 							data-testid="workspace-chat-staged-change"
 						>

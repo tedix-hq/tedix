@@ -89,6 +89,11 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		);
 	}
 
+	personChatApprovals(scope: WorkspaceScope, userId: string) {
+		this.bindScope(scope);
+		return this.svc.turnPlanning.personChatApprovals(userId);
+	}
+
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean {
 		return this.svc.conversations.hasConversation(scope, conversationId);
 	}

@@ -1,3 +1,4 @@
+import type { WorkspaceChatApproval } from "@tedix/api-contract/schemas/workspace-unread";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -124,5 +125,58 @@ export function createWorkspacePlanApprovals(host: ApprovalsHost) {
 			}));
 	}
 
-	return { waitingApprovals, loadPendingApprovals, reviewedChanges };
+	/** The newest pending approval in each active chat asked by this person. */
+	function personChatApprovals(userId: string): WorkspaceChatApproval[] {
+		const rows = host.store.exec<{
+			approval_id: string;
+			turn_id: string;
+			conversation_id: string;
+			conversation_title: string | null;
+			pending_count: number;
+		}>(
+			`SELECT approval_id, turn_id, conversation_id, conversation_title, pending_count
+			FROM (
+				SELECT a.approval_id, a.turn_id, a.conversation_id, c.title AS conversation_title,
+					count(*) OVER (PARTITION BY a.conversation_id) AS pending_count,
+					row_number() OVER (PARTITION BY a.conversation_id ORDER BY a.rowid DESC) AS newest
+				FROM approvals a
+				JOIN turns t ON t.turn_id = a.turn_id
+				JOIN conversations c ON c.id = a.conversation_id
+				LEFT JOIN staged_changes s ON s.approval_id = a.approval_id
+				WHERE a.status = 'pending' AND t.actor_kind = 'user' AND t.actor_id = ?
+					AND c.archived_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?)
+			)
+			WHERE newest = 1`,
+			userId,
+			new Date().toISOString(),
+		);
+		return rows.flatMap((row) => {
+			const request = host.events
+				.ofTurn(row.turn_id, "approval.requested")
+				.find(
+					(event) =>
+						event.type === "approval.requested" &&
+						event.approvalId === row.approval_id,
+				);
+			return request?.type === "approval.requested" && !request.automatic
+				? [
+						{
+							conversationId: row.conversation_id,
+							conversationTitle: row.conversation_title,
+							approvalId: request.approvalId,
+							title: request.title,
+							at: request.at,
+							count: row.pending_count,
+						},
+					]
+				: [];
+		});
+	}
+
+	return {
+		waitingApprovals,
+		loadPendingApprovals,
+		reviewedChanges,
+		personChatApprovals,
+	};
 }

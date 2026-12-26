@@ -43,6 +43,7 @@ export type CanvasSearch = {
 	conversation?: string;
 	/** Original chat upload and the sequence of the message that attached it. */
 	chatFile?: string;
+	chatApproval?: string;
 	workpiece?: string;
 	/** The open tab set as doc keys, comma-joined; the selected one is `workpiece`. */
 	workpieces?: string;
@@ -263,6 +264,9 @@ export function validateWorkspaceSearch(
 	return {
 		conversation,
 		...(validChatFile ? { chatFile } : {}),
+		chatApproval: conversation
+			? optionalRunIdSearchParam(search.chatApproval)
+			: undefined,
 		workpiece: workpiece ? canvasDocKey(workpiece) : undefined,
 		workpieces: canvasDocsSearchValue(workpieces),
 		view: canvasWorkpieceModeFromSearch(search.view),

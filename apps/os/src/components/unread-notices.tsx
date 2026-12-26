@@ -18,7 +18,6 @@ import {
 	UnreadRefreshWarning,
 } from "@/components/unread-notice-parts";
 import {
-	groupAsksCount,
 	orderUnreadItems,
 	unreadItemLabel,
 	type UnreadRow,
@@ -158,7 +157,12 @@ function NoticeTable({
 export function UnreadNotices() {
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
-	const groups = list.data?.groups ?? [];
+	// Pending approvals have their own row above, independent of unread state.
+	const groups = (list.data?.groups ?? []).flatMap((group) => {
+		const items = group.items.filter((item) => item.kind !== "needs_decision");
+		return items.length ? [{ ...group, items }] : [];
+	});
+	const total = groups.reduce((sum, group) => sum + group.items.length, 0);
 	const refreshWarning = list.isRefetchError ? (
 		<UnreadRefreshWarning
 			retrying={list.isFetching}
@@ -176,7 +180,7 @@ export function UnreadNotices() {
 					{groups.length > 0 ? (
 						<div className="flex shrink-0 items-center gap-2">
 							<Text as="span" role="label" tone="secondary">
-								{list.data?.total} unread
+								{total} unread
 							</Text>
 							<RowActionsMenu label="Unread notice actions">
 								<DropdownMenuItem
@@ -220,55 +224,53 @@ export function UnreadNotices() {
 					/>
 				))
 			) : (
-				[...groups]
-					.sort((a, b) => groupAsksCount(b.items) - groupAsksCount(a.items))
-					.map((group) => {
-						const { rows, agentFiles } = orderUnreadItems(group.items);
-						const name = sanitizeUntrustedText(group.workspaceName);
-						return (
-							<section
-								key={group.workspaceId}
-								aria-label={name}
-								className="grid min-w-0 gap-2"
-							>
-								<div className="flex min-w-0 items-center justify-between gap-2">
-									<Text
-										as="h3"
-										role="label"
-										weight="semibold"
-										className="min-w-0 wrap-anywhere"
-									>
-										{name}
+				groups.map((group) => {
+					const { rows, agentFiles } = orderUnreadItems(group.items);
+					const name = sanitizeUntrustedText(group.workspaceName);
+					return (
+						<section
+							key={group.workspaceId}
+							aria-label={name}
+							className="grid min-w-0 gap-2"
+						>
+							<div className="flex min-w-0 items-center justify-between gap-2">
+								<Text
+									as="h3"
+									role="label"
+									weight="semibold"
+									className="min-w-0 wrap-anywhere"
+								>
+									{name}
+								</Text>
+								<div className="flex shrink-0 items-center gap-2">
+									<Text as="span" role="label" tone="secondary">
+										{group.items.length} unread
 									</Text>
-									<div className="flex shrink-0 items-center gap-2">
-										<Text as="span" role="label" tone="secondary">
-											{group.items.length} unread
-										</Text>
-										<WorkspaceReadMenu
-											workspaceId={group.workspaceId}
-											workspaceName={name}
-										/>
-									</div>
+									<WorkspaceReadMenu
+										workspaceId={group.workspaceId}
+										workspaceName={name}
+									/>
 								</div>
-								{rows.length > 0 ? (
+							</div>
+							{rows.length > 0 ? (
+								<NoticeTable
+									workspaceId={group.workspaceId}
+									label={name}
+									rows={rows}
+								/>
+							) : null}
+							{agentFiles.length > 0 ? (
+								<AgentFileChanges count={agentFiles.length}>
 									<NoticeTable
 										workspaceId={group.workspaceId}
-										label={name}
-										rows={rows}
+										label={`File changes in ${name}`}
+										rows={unreadRows(agentFiles)}
 									/>
-								) : null}
-								{agentFiles.length > 0 ? (
-									<AgentFileChanges count={agentFiles.length}>
-										<NoticeTable
-											workspaceId={group.workspaceId}
-											label={`File changes in ${name}`}
-											rows={unreadRows(agentFiles)}
-										/>
-									</AgentFileChanges>
-								) : null}
-							</section>
-						);
-					})
+								</AgentFileChanges>
+							) : null}
+						</section>
+					);
+				})
 			)}
 		</ListLayout>
 	);

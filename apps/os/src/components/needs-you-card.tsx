@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";
@@ -24,12 +26,34 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 		proposed: { label: "Review", variant: "info" },
 	};
 
-/** Home and Inbox summarize the same queue as Work. */
+/** Home and Inbox show pending chat approvals alongside the Work queue. */
 export function NeedsYouCard({ limit }: { limit: number }) {
 	const list = useNeedsYouList();
+	const chatApprovals = useQuery(workspaceChatApprovalsQueryOptions());
+	const chats = chatApprovals.data?.chats ?? [];
 	const shown = list.rows.slice(0, limit);
-	const pending = !list.ready || list.settling;
-	const failed = list.failed || list.partial;
+	const total = list.total + chats.length;
+	const pending = !list.ready || list.settling || chatApprovals.isPending;
+	const failed = list.failed || list.partial || chatApprovals.isError;
+	const more = list.more || chatApprovals.data?.partial;
+	const rows = [
+		...chats.map((chat) => ({
+			key: `chat-approval:${chat.workspaceId}:${chat.conversationId}`,
+			title: chat.title,
+			detail: [
+				chat.conversationTitle || "Untitled chat",
+				chat.workspaceName,
+				...(chat.count > 1 ? [`${chat.count} changes waiting`] : []),
+			].join(" · "),
+			href: `/workspace/${chat.workspaceId}?${new URLSearchParams({
+				pane: "chat",
+				conversation: chat.conversationId,
+				chatApproval: chat.approvalId,
+			})}`,
+			type: "approvals" as const,
+		})),
+		...shown.map((row) => ({ ...row, detail: null })),
+	];
 	return (
 		<LayerCard data-needs-you="">
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -37,9 +61,9 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 					<Text as="h2" role="label" weight="semibold" tone="strong">
 						Needs you
 					</Text>
-					{list.total > 0 && (
+					{total > 0 && (
 						<Badge variant="warning" className="tabular-nums">
-							{needsYouLabel(list.total, list.more || failed || pending)}
+							{needsYouLabel(total, Boolean(more) || failed || pending)}
 						</Badge>
 					)}
 				</div>
@@ -51,12 +75,17 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 				{failed && (
 					<LoadError
 						title="Some requests could not be loaded"
-						onRetry={list.retry}
+						onRetry={() => Promise.all([list.retry(), chatApprovals.refetch()])}
 					/>
 				)}
-				{shown.length > 0 ? (
+				{chatApprovals.data?.partial && (
+					<Text as="p" className="px-4 py-3" tone="secondary">
+						Some chat approvals may be missing.
+					</Text>
+				)}
+				{rows.length > 0 ? (
 					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
-						{shown.map((row) => {
+						{rows.map((row) => {
 							const { label, variant } = actions[row.type];
 							return (
 								<li key={row.key} className="min-w-0">
@@ -65,8 +94,15 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 										href={row.href}
 										variant="collection"
 									>
-										<span className="min-w-0 flex-1 wrap-anywhere text-kumo-default type-tedix-control">
-											{sanitizeUntrustedText(row.title)}
+										<span className="grid min-w-0 flex-1 wrap-anywhere">
+											<Text as="span" role="control">
+												{sanitizeUntrustedText(row.title)}
+											</Text>
+											{row.detail && (
+												<Text as="span" role="caption" tone="secondary">
+													{sanitizeUntrustedText(row.detail)}
+												</Text>
+											)}
 										</span>
 										<Badge className="shrink-0" variant={variant}>
 											{label}
@@ -88,7 +124,7 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 					>
 						<ListSkeleton rows={2} rowClassName="h-10" />
 					</div>
-				) : !failed && !list.more ? (
+				) : !failed && !more ? (
 					<Empty
 						appearance="inline"
 						className="px-4! py-4!"

@@ -2337,6 +2337,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "recent_chats",
 		scope: "mcp:apps.read",
 	},
+	"workspaceUnread/chatApprovals": { hidden: true },
 	"workspaceUnread/markAllRead": { scope: "mcp:apps.write" },
 	"tediConsole/getGrant": { hidden: true },
 	"tediConsole/setGrant": { hidden: true },

@@ -152,6 +152,26 @@ export const WorkspaceRecentChatSchema = z.object({
 });
 export type WorkspaceRecentChat = z.infer<typeof WorkspaceRecentChatSchema>;
 
+export const WorkspaceChatApprovalSchema = z.object({
+	conversationId: z.string(),
+	conversationTitle: z.string().nullable(),
+	approvalId: z.string(),
+	title: z.string(),
+	at: z.string(),
+	count: z.number().int().positive(),
+});
+export type WorkspaceChatApproval = z.infer<typeof WorkspaceChatApprovalSchema>;
+
+export const WorkspaceChatApprovalsSchema = z.object({
+	chats: z.array(
+		WorkspaceChatApprovalSchema.extend({
+			workspaceId: z.string(),
+			workspaceName: z.string(),
+		}),
+	),
+	partial: z.boolean(),
+});
+
 export const WorkspaceRecentChatsSchema = z.object({
 	chats: z.array(WorkspaceRecentChatSchema),
 });

@@ -243,6 +243,9 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 	listConversations(scope: WorkspaceScope) {
 		return workspaceStub(this.env, scope).listConversations(scope);
 	}
+	personChatApprovals(scope: WorkspaceScope, userId: string) {
+		return workspaceStub(this.env, scope).personChatApprovals(scope, userId);
+	}
 	listPersonSchedules(scope: WorkspaceScope, userId: string) {
 		return workspaceStub(this.env, scope).listPersonSchedules(scope, userId);
 	}

@@ -5,6 +5,7 @@ import type {
 import type { AgentBrowserChatRuntime } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { WorkspaceChatApproval } from "@tedix/api-contract/schemas/workspace-unread";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import type {
 	ConversationAddress,
@@ -191,6 +192,10 @@ export interface WorkspaceRpc
 		input?: { before?: number | null; limit?: number },
 	): Promise<WireEvent[]>;
 	listConversations(scope: WorkspaceScope): Promise<ConversationSummary[]>;
+	personChatApprovals(
+		scope: WorkspaceScope,
+		userId: string,
+	): Promise<WorkspaceChatApproval[]>;
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,

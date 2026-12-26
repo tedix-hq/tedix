@@ -18,6 +18,7 @@ import { recordChatsTakenPartIn } from "../../services/workspace-chat-follow";
 import { notifyWorkspaceChat } from "../../services/workspace-chat-push";
 import {
 	listRecentWorkspaceChats,
+	listWorkspaceChatApprovals,
 	type PersonChatsRuntime,
 } from "../../services/workspace-recent-chats";
 import { advanceReadMarker } from "../../services/workspace-unread";
@@ -168,6 +169,20 @@ export const workspaceUnreadRouter = os.router({
 				(work) => context.waitUntil?.(work),
 			),
 		};
+	}),
+	chatApprovals: os.chatApprovals.handler(async ({ context }) => {
+		const { scope } = reader(context);
+		const userId = context.user?.sub;
+		const runtime = (
+			env as unknown as {
+				WORKSPACE_RUNTIME?: Parameters<typeof listWorkspaceChatApprovals>[1];
+			}
+		).WORKSPACE_RUNTIME;
+		if (!userId || !runtime) return { chats: [], partial: false };
+		return listWorkspaceChatApprovals(queryDb(context), runtime, {
+			organizationId: scope.organizationId,
+			userId,
+		});
 	}),
 	markAllRead: os.markAllRead.handler(async ({ context }) => {
 		const { scope } = reader(context);

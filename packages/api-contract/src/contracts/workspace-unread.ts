@@ -4,6 +4,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
+	WorkspaceChatApprovalsSchema,
 	WorkspaceChatNotificationsInputSchema,
 	WorkspaceMarkReadInputSchema,
 	WorkspaceRecentChatsSchema,
@@ -114,6 +115,10 @@ export const workspaceUnreadContract = oc
 				z.strictObject({ limit: z.number().int().min(1).max(100).optional() }),
 			)
 			.output(WorkspaceRecentChatsSchema),
+		chatApprovals: oc
+			.route({ mcp: { hidden: true } })
+			.input(z.strictObject({}))
+			.output(WorkspaceChatApprovalsSchema),
 		markAllRead: oc
 			.route({
 				description:

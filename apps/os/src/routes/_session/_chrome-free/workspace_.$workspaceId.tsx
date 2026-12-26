@@ -83,7 +83,11 @@ function WorkspaceContent() {
 		({ workspaceId: movedTo, conversationId }) =>
 			void navigate({
 				params: { workspaceId: movedTo },
-				search: { pane: "chat", conversation: conversationId },
+				search: {
+					pane: "chat",
+					conversation: conversationId,
+					chatApproval: search.chatApproval,
+				},
 				replace: true,
 			}),
 	);
@@ -103,6 +107,7 @@ function WorkspaceContent() {
 				...previous,
 				conversation: conversation ?? undefined,
 				chatFile: undefined,
+				chatApproval: undefined,
 				pane: "chat",
 			}),
 		});
@@ -111,6 +116,7 @@ function WorkspaceContent() {
 			{phoneChat ? (
 				<PhoneWorkspaceChat
 					conversationId={search.conversation ?? null}
+					chatApproval={search.chatApproval}
 					onConversationChange={updateConversation}
 					onOpenAgents={() =>
 						void navigate({

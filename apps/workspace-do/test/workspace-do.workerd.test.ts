@@ -3789,6 +3789,19 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 		title: "Comment on “Make the Work tab live”: Start with the board",
 		staged: { kind: "work", dependsOn: create.approvalId },
 	});
+	const approvalsIn = async (userId: string) =>
+		(await ws.personChatApprovals(scope, userId)).filter(
+			(row) => row.conversationId === conversationId,
+		);
+	expect(await approvalsIn("u1")).toEqual([
+		expect.objectContaining({
+			conversationId,
+			approvalId: comment.approvalId,
+			title: comment.title,
+			count: 2,
+		}),
+	]);
+	expect(await approvalsIn("u2")).toEqual([]);
 	// The agent read its staged item back; nothing was filed.
 	const results = await toolResults(ws, scope, conversationId);
 	expect(results).toContain('\\"disposition\\": \\"staged\\"');
@@ -3827,6 +3840,8 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 	expect(
 		ofType(await chatEvents(unfit.conversationId), "approval.requested"),
 	).toHaveLength(0);
+
+	expect(await approvalsIn("u1")).toEqual([]);
 
 	// Staged again and accepted, the item is filed as the person.
 	const again = await run(

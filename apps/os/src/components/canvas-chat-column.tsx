@@ -257,6 +257,7 @@ export function CanvasChatColumn({
 							writeCanvasSearch({
 								...canvasSearch,
 								conversation: conversationId,
+								chatApproval: undefined,
 								pane: conversationPane,
 							});
 						}}
@@ -267,6 +268,7 @@ export function CanvasChatColumn({
 							writeCanvasSearch({
 								...canvasSearch,
 								conversation: conversationId ?? undefined,
+								chatApproval: undefined,
 								pane: conversationPane,
 							});
 						}}
@@ -276,6 +278,11 @@ export function CanvasChatColumn({
 						onOpenAgents={() => showPane("agents")}
 						unreadByConversation={unreadByConversation}
 						firstUnread={firstUnread}
+						chatApproval={
+							activeConversationId === canvasSearch.conversation
+								? canvasSearch.chatApproval
+								: undefined
+						}
 						onCaughtUp={setCaughtUpChat}
 						chatNotifications={chatNotifications}
 						viewOnly={chatViewOnly}

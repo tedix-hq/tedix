@@ -107,8 +107,12 @@ interface WorkspacePlanHost {
 }
 
 export function createWorkspacePlan(host: WorkspacePlanHost) {
-	const { loadPendingApprovals, reviewedChanges, waitingApprovals } =
-		createWorkspacePlanApprovals(host);
+	const {
+		loadPendingApprovals,
+		reviewedChanges,
+		waitingApprovals,
+		personChatApprovals,
+	} = createWorkspacePlanApprovals(host);
 	const { attributedHistory, history, continuationPrompt } =
 		createWorkspaceTurnHistory(host);
 	let pendingWorkspaceRead: Promise<WorkspaceSnapshot> | null = null;
@@ -447,5 +451,12 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		};
 	}
 
-	return { learnFromTurn, waitingApprovals, plan, history, continuationPrompt };
+	return {
+		learnFromTurn,
+		waitingApprovals,
+		personChatApprovals,
+		plan,
+		history,
+		continuationPrompt,
+	};
 }

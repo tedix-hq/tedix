@@ -1,5 +1,8 @@
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
-import type { WorkspaceRecentChat } from "@tedix/api-contract/schemas/workspace-unread";
+import type {
+	WorkspaceChatApproval,
+	WorkspaceRecentChat,
+} from "@tedix/api-contract/schemas/workspace-unread";
 import { readWorkspaceUserAccessMany } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 
@@ -77,4 +80,55 @@ export async function listRecentWorkspaceChats(
 			return workspaceName == null ? [] : [{ ...entry, workspaceName }];
 		})
 		.slice(0, limit);
+}
+
+/** Discover the person's workspaces from the chat index and read current approvals there. */
+export async function listWorkspaceChatApprovals(
+	db: DbQueryClient,
+	runtime: Pick<PersonChatsRuntime, "listPersonChats"> & {
+		personChatApprovals(
+			scope: { organizationId: string; workspaceId: string },
+			userId: string,
+		): Promise<WorkspaceChatApproval[]>;
+	},
+	owner: PersonChatsOwner,
+) {
+	const limit = 200;
+	const index = await runtime.listPersonChats(owner, limit);
+	const workspaceIds = [...new Set(index.map((entry) => entry.workspaceId))];
+	const access = await readWorkspaceUserAccessMany(
+		db,
+		owner.organizationId,
+		owner.userId,
+		workspaceIds,
+	);
+	const results = await Promise.allSettled(
+		workspaceIds.flatMap((workspaceId) => {
+			const workspace = access.get(workspaceId);
+			if (!workspace || !operationAllowed(workspace.role, "app.chat"))
+				return [];
+			return [
+				runtime
+					.personChatApprovals(
+						{ organizationId: owner.organizationId, workspaceId },
+						owner.userId,
+					)
+					.then((chats) =>
+						chats.map((chat) => ({
+							...chat,
+							workspaceId,
+							workspaceName: workspace.name,
+						})),
+					),
+			];
+		}),
+	);
+	return {
+		chats: results
+			.flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+			.sort((a, b) => b.at.localeCompare(a.at)),
+		partial:
+			index.length === limit ||
+			results.some((result) => result.status === "rejected"),
+	};
 }

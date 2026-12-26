@@ -1507,6 +1507,50 @@ describe("WorkspaceChat", () => {
 		expect(host.querySelector("textarea")?.value).toBe("Saved before a reload");
 	});
 
+	it("loads older chat history and focuses the linked change on the shared review card", () => {
+		const fake = fakeClient("c1");
+		fake.feed([
+			{ ...started, at: "2026-11-07T12:01:00.000Z", turnId: "newer", seq: 10 },
+		]);
+		fake.set({
+			state: { ...fake.getSnapshot().state, hasEarlier: true },
+		});
+		mount(fake, undefined, undefined, { chatApproval: "target-approval" });
+		expect(fake.calls).toContainEqual(["loadEarlier"]);
+		act(() =>
+			fake.feed([
+				started,
+				{
+					seq: 2,
+					at,
+					conversationId: "c1",
+					type: "approval.requested",
+					turnId: "t1",
+					stepId: "s1",
+					approvalId: "target-approval",
+					title: "New document “Drill plan”",
+					reason: "staged_for_review",
+					staged: { kind: "output", expiresAt: at },
+				},
+				{
+					seq: 11,
+					at,
+					conversationId: "c1",
+					type: "approval.requested",
+					turnId: "newer",
+					stepId: "s2",
+					approvalId: "another-approval",
+					title: "New document “Roster”",
+					reason: "staged_for_review",
+					staged: { kind: "output", expiresAt: at },
+				},
+			]),
+		);
+		const target = host.querySelector("#approval-target-approval");
+		expect(target?.closest('[data-chat-turn-id="newer"]')).toBeTruthy();
+		expect(document.activeElement).toBe(target);
+	});
+
 	it.each(["applied", "unknown"] as const)(
 		"keeps a staged change with result %s on the review card through Accept all",
 		(status) => {

@@ -65,6 +65,7 @@ export type WorkspaceChatProps = {
 	/** Unread chat rows per conversation id, for the badges in the list. */
 	unreadByConversation?: ReadonlyMap<string, number>;
 	firstUnread?: WorkspaceUnreadAnchor;
+	chatApproval?: string;
 	/**
 	 * The open conversation has finished loading over an open connection and
 	 * its latest message is in view; `null` while it replays, reconnects, is
@@ -141,6 +142,7 @@ export function WorkspaceChat({
 	autoFocusComposer = false,
 	unreadByConversation,
 	firstUnread,
+	chatApproval,
 	onCaughtUp,
 	chatNotifications,
 	onActivity,
@@ -410,6 +412,7 @@ export function WorkspaceChat({
 				starters={starters}
 				turns={state.turns}
 				firstUnread={firstUnread}
+				chatApproval={chatApproval}
 				onCaughtUp={onCaughtUp}
 				seen={state.seen}
 				browserView={state.browserView}
@@ -575,7 +578,7 @@ export function WorkspaceChat({
 								? "Workspace chat is unavailable on this origin. Use Home chat for now."
 								: null))
 				}
-				autoFocus={!embedded || autoFocusComposer}
+				autoFocus={!chatApproval && (!embedded || autoFocusComposer)}
 				busy={running !== null || state.pendingSend !== null}
 				renderFollowUps={(waitingToSend) => (
 					<FollowUps

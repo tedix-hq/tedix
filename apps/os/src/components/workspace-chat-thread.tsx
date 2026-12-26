@@ -54,6 +54,7 @@ export function Thread({
 	starters = STARTER_PROMPTS,
 	turns,
 	firstUnread,
+	chatApproval,
 	onCaughtUp,
 	seen,
 	browserView,
@@ -86,6 +87,7 @@ export function Thread({
 	starters?: readonly Starter[];
 	turns: ChatTurn[];
 	firstUnread?: WorkspaceUnreadAnchor;
+	chatApproval?: string;
 	onCaughtUp?: (chat: CaughtUpChat | null) => void;
 	seen: ReadonlySet<number>;
 	browserView?: WorkspaceChatState["browserView"];
@@ -135,7 +137,20 @@ export function Thread({
 		});
 	};
 	const threadTurns = groupThreadTurns(turns, firstUnread?.turnId);
-	const { visibleTurns, repeatedPrompts, unreadIndex } = threadTurns;
+	const { visibleTurns, repeatedPrompts, unreadIndex, review } = threadTurns;
+	const approvalIndex = chatApproval
+		? visibleTurns.findIndex((turn) => {
+				const approvals =
+					turn.turnId === review?.turnId ? review.approvals : [];
+				return (
+					approvals.some((approval) => approval.approvalId === chatApproval) ||
+					turn.approvals.some(
+						(approval) =>
+							!approval.staged && approval.approvalId === chatApproval,
+					)
+				);
+			})
+		: -1;
 	const {
 		threadKey,
 		scroller,
@@ -156,6 +171,8 @@ export function Thread({
 		pendingId: pendingSend?.clientTurnId,
 		firstUnread,
 		unreadIndex,
+		chatApproval,
+		approvalIndex,
 		hasEarlier,
 		sendConnectionOpen,
 		seen,

@@ -268,6 +268,54 @@ describe("workspace unread API", () => {
 		expect(await open()).toEqual({ roles: { "person-a": null } });
 	});
 
+	it("shows pending chat approvals after marking read and never reads an inaccessible workspace", async () => {
+		const { addWorkspace, client, seedMarker, event } = await setup();
+		await addWorkspace(SECOND, "Design", reader.userId);
+		await addWorkspace(PRIVATE, "Private", "person-b");
+		await seedMarker(SECOND);
+		await event(SECOND, {
+			kind: "run",
+			actorId: "tedi-1",
+			actorKind: "tedi",
+			operation: "approval.requested",
+		});
+		const approval = {
+			conversationId: "chat-1",
+			conversationTitle: "Release checklist",
+			approvalId: "approval-1",
+			title: "New Work Item “Review onboarding”",
+			at: "2026-11-12T10:00:01.000Z",
+			count: 1,
+		};
+		const readApprovals = vi.fn(async () => [approval]);
+		const workerBindings = env as unknown as { WORKSPACE_RUNTIME?: unknown };
+		const previous = workerBindings.WORKSPACE_RUNTIME;
+		onTestFinished(() => {
+			workerBindings.WORKSPACE_RUNTIME = previous;
+		});
+		workerBindings.WORKSPACE_RUNTIME = {
+			listPersonChats: async () => [
+				{ workspaceId: SECOND },
+				{ workspaceId: SECOND },
+				{ workspaceId: PRIVATE },
+			],
+			personChatApprovals: readApprovals,
+		};
+		const caller = client();
+		await caller.markAllRead({});
+		expect((await caller.list({})).groups).toEqual([]);
+		expect(await caller.chatApprovals({})).toEqual({
+			partial: false,
+			chats: [{ ...approval, workspaceId: SECOND, workspaceName: "Design" }],
+		});
+		expect(readApprovals.mock.calls).toEqual([
+			[
+				{ workspaceId: SECOND, organizationId: reader.organizationId },
+				reader.userId,
+			],
+		]);
+	});
+
 	it("counts only requests for a decision while a workspace is muted, and everything again once the mute ends", async () => {
 		const { client, db, event, follow, seedMarker } = await setup();
 		await seedMarker();

@@ -97,6 +97,7 @@ export function ApprovalCard({
 		<ChatCard
 			attention={open && !sent}
 			id={`approval-${approval.approvalId}`}
+			tabIndex={-1}
 			data-decision={approval.decision ?? (sent ? "pending" : "open")}
 			data-testid="workspace-chat-approval"
 			icon={<ShieldCheck />}

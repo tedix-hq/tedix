@@ -9,6 +9,7 @@ import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 export function PhoneWorkspaceChat({
 	workspaceId,
 	conversationId,
+	chatApproval,
 	onConversationChange,
 	onOpenWorkspace,
 	onOpenFiles,
@@ -16,6 +17,7 @@ export function PhoneWorkspaceChat({
 }: {
 	workspaceId: string;
 	conversationId: string | null;
+	chatApproval?: string;
 	onConversationChange: (conversationId: string | null) => void;
 	onOpenWorkspace: () => void;
 	/** The Files tab: the workspace's list of files. */
@@ -54,6 +56,7 @@ export function PhoneWorkspaceChat({
 				autoFocusComposer
 				conversationId={conversationId}
 				firstUnread={firstUnread}
+				chatApproval={chatApproval}
 				unreadByConversation={unreadByConversation}
 				onCaughtUp={setCaughtUpChat}
 				listOpen={listOpen}

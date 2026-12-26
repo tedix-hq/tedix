@@ -42,6 +42,9 @@ export const workspaceUnreadQueryOptions = (workspaceId: string) => ({
 	refetchOnWindowFocus: true,
 });
 
+export const workspaceChatApprovalsQueryOptions = () =>
+	osQuery.workspaceUnread.chatApprovals.queryOptions({ input: {} });
+
 export const unreadListQueryOptions = () => ({
 	...osQuery.workspaceUnread.list.queryOptions({ input: {} }),
 	staleTime: 0,
