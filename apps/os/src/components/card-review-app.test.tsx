@@ -60,6 +60,7 @@ vi.mock("@/lib/api", () => ({
 		userProfile: { getMine: vi.fn() },
 		userSettings: { getContext: vi.fn(), getPreferences: vi.fn() },
 		attention: { decideDeckCard: vi.fn() },
+		workAgentSessions: { attention: vi.fn() },
 	},
 }));
 vi.mock("@/components/decision-learning-feedback", () => ({

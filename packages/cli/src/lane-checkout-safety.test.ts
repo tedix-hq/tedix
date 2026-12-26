@@ -212,35 +212,54 @@ it("resolves a relative Git common directory against the checkout", async () => 
 	}
 });
 
+// Holds the event loop until the command can answer its time limit, so the
+// limit always passes first, however slowly the machine starts the command.
+function holdUntilReady(ready: string) {
+	const deadline = Date.now() + 20_000;
+	while (!existsSync(ready)) {
+		if (Date.now() > deadline) throw new Error("the command did not start");
+		Bun.sleepSync(10);
+	}
+}
+
 // On a busy Mac the time limit passes before a finished Git is noticed.
 it("keeps the output of a Git that finishes at its time limit", async () => {
 	const { root } = gitFixture();
 	writeFileSync(
 		join(root, "git"),
-		"#!/bin/sh\ntrap 'echo answer; exit 0' TERM\nwhile :; do sleep 0.05; done\n",
+		`#!/bin/sh\ntrap 'echo answer; exit 0' TERM\n: > "$READY"\nwhile :; do sleep 0.05; done\n`,
 		{ mode: 0o755 },
 	);
-	const env = { ...process.env, PATH: `${root}:${process.env.PATH}` };
-	expect(await runGit(["status"], { timeout: 500, env })).toBe("answer\n");
-});
+	const ready = join(root, "ready");
+	const env = {
+		...process.env,
+		PATH: `${root}:${process.env.PATH}`,
+		READY: ready,
+	};
+	const answer = runGit(["status"], { timeout: 1, env });
+	holdUntilReady(ready);
+	expect(await answer).toBe("answer\n");
+}, 30_000);
 
 it("keeps stdout and stderr when a lane command succeeds at its time limit", async () => {
-	const result = await laneCommand(
+	const ready = join(gitFixture().root, "ready");
+	const result = laneCommand(
 		"/bin/sh",
 		[
 			"-c",
-			"trap 'echo answer; echo diagnostic >&2; exit 0' TERM\nwhile :; do sleep 0.05; done",
+			`trap 'echo answer; echo diagnostic >&2; exit 0' TERM\n: > "$READY"\nwhile :; do sleep 0.05; done`,
 		],
-		{ timeout: 500 },
+		{ timeout: 1, env: { ...process.env, READY: ready } },
 	);
-	expect(result).toEqual({
+	holdUntilReady(ready);
+	expect(await result).toEqual({
 		status: 0,
 		signal: null,
 		error: undefined,
 		stdout: "answer\n",
 		stderr: "diagnostic\n",
 	});
-});
+}, 30_000);
 
 it("restores a missing origin/main and falls back to it only while fresh enough", async () => {
 	const { root, repo, git } = gitFixture();

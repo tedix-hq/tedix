@@ -92,7 +92,9 @@ function gitStep(args: string[]) {
  * the event loop sees a Git that already finished, and the read then succeeds
  * with an empty answer: a dirty checkout looks clean, a healthy repository
  * has no common directory. Here the limit only signals Git, so a finished one
- * keeps its answer and a running one still fails. The output is closed later,
+ * keeps its answer and a running one still fails. The first signal lets Git
+ * remove its lock files, such as `index.lock`, which would block every later
+ * Git there. A Git that ignores it is killed later, and the output is closed
  * for a child of Git that holds it open.
  */
 export async function runGit(
@@ -153,13 +155,14 @@ function runGitOnce(
 		);
 		let timer = setTimeout(() => {
 			// A process that already exited can still have buffered output.
-			if (child.kill("SIGKILL"))
+			if (child.kill())
 				timeoutError = new PublishTimeout(
 					step,
 					performance.now() - started,
 					timeout,
 				);
 			timer = setTimeout(() => {
+				child.kill("SIGKILL");
 				child.stdout?.destroy();
 				child.stderr?.destroy();
 				reject(

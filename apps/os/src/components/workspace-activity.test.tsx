@@ -42,6 +42,7 @@ vi.mock("@/lib/api", () => ({
 			list: async () => ({ collaborators: [] }),
 		},
 		tedis: { list: async () => ({ data: [] }) },
+		workAgentSessions: { attention: vi.fn() },
 	},
 }));
 vi.mock("./workspace-app-triggers", () => ({
