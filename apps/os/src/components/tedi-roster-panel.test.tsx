@@ -103,3 +103,49 @@ it("shows the billing link when the runtime plan is inactive", async () => {
 		});
 	});
 });
+
+it("keeps the search box when no tedi matches, and hides it when there are none", async () => {
+	getEntitlement.mockResolvedValue({ entitlement: { active: true } });
+	const searchBox = (host: HTMLElement) =>
+		host.querySelector<HTMLInputElement>('input[aria-label="Search tedis"]');
+
+	listTedis.mockImplementation(async ({ search }: { search?: string }) =>
+		search
+			? { data: [], pagination: { total: 0 } }
+			: {
+					data: [{ id: "tedi/1", name: "scout", status: "active" }],
+					pagination: { total: 1 },
+				},
+	);
+	await mountRoster(async (host) => {
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(searchBox(host)).not.toBeNull();
+		});
+		const input = searchBox(host);
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, "nobody");
+			input?.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toContain("No tedis match");
+		});
+		expect(searchBox(host)).toBe(input);
+	});
+
+	listTedis.mockResolvedValue({ data: [], pagination: { total: 0 } });
+	await mountRoster(async (host) => {
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toContain("No tedis yet");
+		});
+		expect(searchBox(host)).toBeNull();
+		expect(host.querySelector('a[href="/team/new"]')?.textContent).toBe(
+			"Add a tedi",
+		);
+	});
+});

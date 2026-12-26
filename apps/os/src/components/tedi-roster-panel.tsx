@@ -77,6 +77,7 @@ export function TediRosterPanel({
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const [status, setStatus] = useState<TediStatusFilter>("all");
+	const [hasTedis, setHasTedis] = useState(false);
 	useEffect(() => {
 		const timeout = setTimeout(() => setDebouncedSearch(search.trim()), 250);
 		return () => clearTimeout(timeout);
@@ -98,7 +99,14 @@ export function TediRosterPanel({
 	}, [tedis.data, onPageChange, page, total]);
 
 	const roster = tedis.data?.data ?? [];
-	const hasFilters = Boolean(search.trim()) || status !== "all";
+	// The debounced term counts too: until it clears, the rows still answer it.
+	const hasFilters =
+		Boolean(search.trim() || debouncedSearch) || status !== "all";
+	// Only an unfiltered answer says whether there is anything to filter. Keep the
+	// last one while another page or sort order loads, so the controls stay put.
+	if (tedis.isSuccess && !hasFilters && hasTedis !== total > 0) {
+		setHasTedis(total > 0);
+	}
 
 	return (
 		<div className="grid min-w-0 gap-8">
@@ -111,43 +119,47 @@ export function TediRosterPanel({
 				}}
 				toolbar={
 					<>
-						<SearchInput
-							aria-label="Search tedis"
-							placeholder="Search by name or role"
-							maxLength={200}
-							containerClassName="w-full lg:max-w-md"
-							value={search}
-							onChange={(event) => {
-								setSearch(event.target.value);
-								onPageChange?.(1);
-							}}
-						/>
-						<Select
-							value={status}
-							onValueChange={(value) => {
-								setStatus(value as TediStatusFilter);
-								onPageChange?.(1);
-							}}
-						>
-							<SelectTrigger
-								aria-label="Filter by status"
-								className="w-full lg:w-44"
-							>
-								<SelectValue>
-									{
-										STATUS_FILTERS.find((entry) => entry.value === status)
-											?.label
-									}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								{STATUS_FILTERS.map((entry) => (
-									<SelectItem key={entry.value} value={entry.value}>
-										{entry.label}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						{hasTedis || hasFilters ? (
+							<>
+								<SearchInput
+									aria-label="Search tedis"
+									placeholder="Search by name or role"
+									maxLength={200}
+									containerClassName="w-full lg:max-w-md"
+									value={search}
+									onChange={(event) => {
+										setSearch(event.target.value);
+										onPageChange?.(1);
+									}}
+								/>
+								<Select
+									value={status}
+									onValueChange={(value) => {
+										setStatus(value as TediStatusFilter);
+										onPageChange?.(1);
+									}}
+								>
+									<SelectTrigger
+										aria-label="Filter by status"
+										className="w-full lg:w-44"
+									>
+										<SelectValue>
+											{
+												STATUS_FILTERS.find((entry) => entry.value === status)
+													?.label
+											}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{STATUS_FILTERS.map((entry) => (
+											<SelectItem key={entry.value} value={entry.value}>
+												{entry.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</>
+						) : null}
 						<Button
 							className="col-span-2 justify-self-start lg:ms-auto"
 							render={
