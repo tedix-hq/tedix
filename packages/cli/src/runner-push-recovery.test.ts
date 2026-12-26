@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { localRouteBackoffs, recordRouteResult } from "./lane-route-health";
 import {
 	completedResult,
 	fixture,
@@ -347,3 +348,60 @@ it("retries a lapsed-credential refusal once, then records a blocker", async () 
 	);
 	expect(blockers).toHaveLength(1);
 });
+
+it.each([
+	{
+		name: "a check refused the change",
+		refusal:
+			'Push refused: the pre-push gate "lint:repo" failed on this change; fix what it reports, then run bun run push again.',
+		paused: false,
+	},
+	{
+		name: "Git timed out",
+		refusal:
+			"Push refused: integration worktree setup failed (Git exit status 124: Git timed out).",
+		paused: false,
+	},
+	{
+		name: "the agent lost its connection before the push",
+		refusal: conflict,
+		disconnected: true,
+		paused: true,
+	},
+])(
+	"counts only route faults toward a pause when $name",
+	async ({ refusal, disconnected, paused }) => {
+		const f = pushFixture();
+		if (disconnected) {
+			f.control.finalMessage = "stream disconnected before completion";
+			f.control.telemetryOutcome = "failed";
+			f.control.exitCode = 1;
+		} else f.incomplete(refusal);
+		f.deps.inspectPush = async () => ({
+			id: "ticket",
+			state: "failed",
+			refusal,
+		});
+		await runTurn(f);
+
+		const settled = readReceipt(f.dir);
+		expect(settled.failure).toMatchObject({ step: "push" });
+		// One earlier route failure: a second one within 30 minutes pauses it.
+		recordRouteResult(
+			f.dir,
+			{
+				...settled,
+				attemptId: "earlier-route-failure",
+				routeHealthAt: Date.now() - 60_000,
+				failure: {
+					category: "runner_error",
+					step: "execution",
+					source: "runner",
+				},
+			},
+			Date.now(),
+		);
+		const backoffs = localRouteBackoffs(f.dir, Date.now());
+		expect([...backoffs.values()].some(({ size }) => size > 0)).toBe(paused);
+	},
+);

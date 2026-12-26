@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isPushConflict } from "./lane-landing";
+import type { RunnerFailure } from "./lane-receipt-schema";
 import type { Receipt } from "./lane-receipts";
 import {
 	LaneResultRefusedError,
@@ -17,7 +18,23 @@ import {
 import { settlementKey } from "./runner-settlement-helpers";
 import type { SettlementHost } from "./runner-settlement-host";
 import { SettlementPush } from "./runner-settlement-push";
+import { recordSettlementRoute } from "./runner-settlement-receipt";
 import { resolveCredentialRefusal } from "./runner-settlement-refusals";
+
+function agentResultFailure(receipt: Receipt): RunnerFailure {
+	return {
+		category: receipt.providerRecovery
+			? "provider_stall"
+			: receipt.transportInterrupted
+				? "transport_interrupted"
+				: "agent_gave_up",
+		step: "agent_result",
+		source:
+			receipt.providerRecovery || receipt.transportInterrupted
+				? "runner"
+				: "agent",
+	};
+}
 
 export class RunnerSettlement {
 	private readonly push: SettlementPush;
@@ -126,6 +143,8 @@ export class RunnerSettlement {
 		const landing = await this.push.reconcile(receipt, path);
 		if (!landing) return;
 		const { pushRefusal } = landing;
+		// Read before the proof check or the push refusal replaces it.
+		const turnFailure = receipt.failure ?? agentResultFailure(receipt);
 		if (
 			receipt.pendingCommitProof !== undefined &&
 			!(await verifyPendingCommitProof(this.host, receipt, path, lease))
@@ -192,6 +211,9 @@ export class RunnerSettlement {
 			return;
 		if (receipt.outcome === "failed") {
 			if (pushRefusal) {
+				// The push does not count against the route, but a route fault
+				// that ended the turn before it still does.
+				recordSettlementRoute(this.host, { ...receipt, failure: turnFailure });
 				receipt.note = `${pushRefusal} ${receipt.note ?? ""}`.slice(0, 1800);
 				receipt.failure = {
 					category: pushRefusal.startsWith(
@@ -220,18 +242,7 @@ export class RunnerSettlement {
 					step: "result_validation",
 					source: "runner",
 				};
-			receipt.failure ??= {
-				category: receipt.providerRecovery
-					? "provider_stall"
-					: receipt.transportInterrupted
-						? "transport_interrupted"
-						: "agent_gave_up",
-				step: "agent_result",
-				source:
-					receipt.providerRecovery || receipt.transportInterrupted
-						? "runner"
-						: "agent",
-			};
+			receipt.failure ??= agentResultFailure(receipt);
 		}
 		await closeoutAttempt(this.host, receipt, path, lease);
 	}
