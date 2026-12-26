@@ -159,9 +159,8 @@ export function poppyIssuerMetadata({ issuer, policy }: PoppyIssuerContext) {
 		token_endpoint_auth_signing_alg_values_supported:
 			PERSONAL_AGENT_ASSERTION_ALGORITHMS,
 		grant_types_supported: [
-			POPPY_CODE_GRANT,
 			POPPY_REFRESH_GRANT,
-			...(direct ? [POPPY_DEVICE_GRANT] : []),
+			...(direct ? [POPPY_CODE_GRANT, POPPY_DEVICE_GRANT] : []),
 		],
 		revocation_endpoint: `${issuer.issuer}/revoke`,
 		revocation_endpoint_auth_methods_supported: ["private_key_jwt"],

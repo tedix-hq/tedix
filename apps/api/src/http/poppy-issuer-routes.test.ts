@@ -198,6 +198,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				"https://other.example",
 				"https://services.other.example/mcp",
 			],
+			grant_types_supported: ["refresh_token"],
 		});
 		expect((await get(`${metadata}/missing`)).status).toBe(404);
 
