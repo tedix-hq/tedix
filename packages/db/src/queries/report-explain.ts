@@ -19,7 +19,6 @@ import {
 import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
-import { compareRoutingOutcomes } from "./work-items/routing-outcome-check";
 import {
 	buildRoutingOutcomesQuery,
 	buildRoutingSpendQuery,
@@ -185,17 +184,7 @@ export async function explainPageReads(
 	for (const [name, query] of usage)
 		if (query)
 			usagePlans.push({ name, plan: await measureReportQuery(db, query) });
-	// Fixed windows, so every run of the report compares the same settled runs.
-	// The earlier one has runs whose task labels only the backfill worked out.
-	const routingCheck = await compareRoutingOutcomes(db, {
-		orgId: input.orgId,
-		windows: [
-			{ since: "2026-12-23T00:00:00.000Z", until: "2026-12-25T00:00:00.000Z" },
-			{ since: "2026-12-14T00:00:00.000Z", until: "2026-12-15T00:00:00.000Z" },
-		],
-	});
 	return [
-		{ name: "routing_outcomes_check", plan: routingCheck },
 		{
 			name: "routing_outcomes_30d",
 			plan: await measureReportQuery(

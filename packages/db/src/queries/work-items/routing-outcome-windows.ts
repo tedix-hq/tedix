@@ -1,9 +1,7 @@
 import { workAttemptOutcomes, workItems } from "../../schema-pg/core";
-import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import { historicalTaskFeatures } from "./realized-task-features";
 import type {
 	RoutingWindowCounts,
 	RoutingWindowOutcomeRow,
@@ -112,17 +110,6 @@ export async function summarizeRoutingWindowOutcomes(
 			row.priced30,
 		),
 	}));
-}
-
-/** Match current predictions against observed historical labels. */
-export function taskFeatureMatch(db: DbQueryClient, features: TaskFeatures) {
-	const realized = historicalTaskFeatures(db);
-	return and(
-		...(["difficulty", "area", "size"] as const).map((key) => {
-			const value = features[key];
-			return value ? eq(realized(key), value) : undefined;
-		}),
-	);
 }
 
 export function compareNullable(a: string | null, b: string | null) {

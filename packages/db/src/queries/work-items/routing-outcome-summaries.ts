@@ -59,7 +59,7 @@ export function summarizeRoutingWindowOutcomes(
  */
 const SELF_REPORTED_WEIGHT = 0.5;
 
-export type RoutingEvidence = "verified" | "self_reported" | "failed";
+type RoutingEvidence = "verified" | "self_reported" | "failed";
 
 const SUCCESS_CREDIT: Record<RoutingEvidence, number> = {
 	verified: 1,
@@ -67,7 +67,7 @@ const SUCCESS_CREDIT: Record<RoutingEvidence, number> = {
 	failed: 0,
 };
 
-export interface RoutingOutcomeParams {
+interface RoutingOutcomeParams {
 	orgId: string;
 	viewerUserId?: string;
 	workKind?: WorkItemKind;
@@ -204,7 +204,7 @@ export function buildRoutingOutcomesQuery(
 		);
 }
 
-export function summarizeRoutingRows(
+function summarizeRoutingRows(
 	rows: Awaited<ReturnType<typeof buildRoutingOutcomesQuery>>,
 ): RoutingOutcomeSummary[] {
 	const routes = new Map<

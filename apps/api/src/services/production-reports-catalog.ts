@@ -155,10 +155,10 @@ export const PRODUCTION_REPORTS: Readonly<
 	page_read_plans: {
 		title: "Page read plans",
 		description:
-			"EXPLAIN ANALYZE of each statement behind the Work page and of the 7-day Usage page's reads over runs and their saved costs, and of the 30-day routing outcome summary, for the caller's organization. Runs the reads once and returns row counts, timings and buffers, never their rows. Also says whether the routing summary from stored facts equals the one worked out from each run's records on two fixed windows.",
+			"EXPLAIN ANALYZE of each statement behind the Work page and of the 7-day Usage page's reads over runs and their saved costs, and of the 30-day routing outcome summary, for the caller's organization. Runs the reads once and returns row counts, timings and buffers, never their rows.",
 		scope: "organization",
 		source: "core_store",
-		timeLimitMs: 25_000,
+		timeLimitMs: 15_000,
 		pages: false,
 	},
 	usage_page_timings: {
