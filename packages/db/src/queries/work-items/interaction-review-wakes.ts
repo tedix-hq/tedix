@@ -59,10 +59,11 @@ function askerCanAct(workInteractions: typeof pgWorkInteractions) {
 		(${workInteractions.creatorType}='external_agent' AND EXISTS (SELECT 1 FROM external_agent_sessions s WHERE s.id=${workInteractions.creatorSessionId} AND s.organization_id=${workInteractions.orgId} AND s.principal_id=${workInteractions.creatorId} AND s.status='active')))`;
 }
 
-/** Only a withdrawal leaves a timer on an expired question; its wake clears it. */
+/** Only a withdrawal leaves a timer on a closed question; its wake clears it. */
 function withdrawalWakeDue(workInteractions: typeof pgWorkInteractions) {
 	return and(
-		eq(workInteractions.status, "expired"),
+		// Changed sources expire a question; the Decisions sweep cancels it.
+		sql`${workInteractions.status} IN ('expired','cancelled')`,
 		sql`EXISTS (SELECT 1 FROM work_due d WHERE d.org_id=${workInteractions.orgId} AND d.kind='interaction-review-dispatch' AND d.object_id=${workInteractions.id})`,
 		onLiveWork(workInteractions),
 		askerCanAct(workInteractions),

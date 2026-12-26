@@ -9,7 +9,11 @@ import type {
 	DeckSweepReceipt,
 } from "../schemas/deck-pipeline";
 import { DecisionEnvelopeSchema } from "../schemas/os-decision-deck";
-import { deckCardExpired, deckCardStale } from "./deck-ask";
+import {
+	deckCardExpired,
+	deckCardStale,
+	deckRequestOutlivesWork,
+} from "./deck-ask";
 import { deckSourceKey, deckSourceLabel } from "./deck-keys";
 import { classifyDeckAsk } from "./deck-qualification";
 import type { DecisionContext } from "../schemas/decision-graph";
@@ -130,6 +134,8 @@ export function planDeckSweep(input: {
 						expiresAt: card.expiresAt,
 						metadata: card.metadata,
 						creatorType: card.creatorType,
+						creatorId: card.creatorId,
+						kind: card.kind,
 					},
 					workItem: { disposition: card.workItemDisposition },
 				},
@@ -183,7 +189,12 @@ export function planDeckSweep(input: {
 			});
 			continue;
 		}
-		if (!task && card.workItemId && card.workItemDisposition === "completed") {
+		if (
+			!task &&
+			card.workItemId &&
+			card.workItemDisposition === "completed" &&
+			!deckRequestOutlivesWork(card)
+		) {
 			add({
 				cardId: card.id,
 				reason: "already_decided",

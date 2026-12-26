@@ -5,6 +5,7 @@ import {
 	workInteractionCardRevisions,
 	workInteractions,
 } from "../../schema-pg/core";
+import type { BatchItem } from "drizzle-orm/batch";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
@@ -165,6 +166,8 @@ export async function appendCardRevision(
 		expectedStatus?: "open" | "cancelled";
 		/** Refuse the revision once anyone has responded to the request. */
 		unanswered?: boolean;
+		/** Writes of the same batch; each must require that this revision exists. */
+		alongside?: (revised: SQL) => BatchItem<"sqlite">[];
 	},
 ) {
 	if (
@@ -329,6 +332,9 @@ export async function appendCardRevision(
 			),
 		...faceWrites,
 		buildCardRevisionLearningStatement(db, p.orgId, id),
+		...(p.alongside?.(
+			sql`EXISTS (SELECT 1 FROM work_interaction_card_revisions WHERE id=${id})`,
+		) ?? []),
 	]);
 	return rows[0] ?? null;
 }

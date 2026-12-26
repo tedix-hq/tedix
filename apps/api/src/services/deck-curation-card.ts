@@ -48,6 +48,7 @@ export async function appendCuration(
 		skipRevisedSince,
 		presentation,
 		unanswered,
+		alongside,
 	}: {
 		orgId: string;
 		actor: { type: string; id: string; sessionId?: string };
@@ -59,6 +60,7 @@ export async function appendCuration(
 		presentation?: DecisionCardPresentation;
 		/** Refuse when anyone has responded to the request meanwhile. */
 		unanswered?: boolean;
+		alongside?: Parameters<typeof saveCardRevision>[1]["alongside"];
 	},
 ) {
 	let history = await listCardRevisions(context.db, orgId, request.id);
@@ -133,6 +135,7 @@ export async function appendCuration(
 		// Keep the draft snapshot tied to this curation revision; actorType identifies its editor.
 		curation,
 		unanswered,
+		alongside,
 		presentation: editedPresentation,
 		summary: presentation
 			? JSON.stringify({

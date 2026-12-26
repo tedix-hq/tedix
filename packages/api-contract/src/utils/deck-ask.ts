@@ -195,6 +195,27 @@ export function informationalCapture(metadata: Record<string, unknown>) {
 	);
 }
 
+type CardRequest = {
+	metadata?: Record<string, unknown> | null;
+	creatorType?: string | null;
+	creatorId?: string | null;
+	kind?: string | null;
+	subject?: string | null;
+	prompt?: string | null;
+};
+
+/** The one rule for a request its Work's state must not withdraw. */
+export function deckRequestOutlivesWork(request: CardRequest) {
+	return outlivesClosedWork({
+		kind: request.kind ?? "",
+		subject: request.subject ?? "",
+		prompt: request.prompt ?? "",
+		creatorType: request.creatorType ?? "",
+		creatorId: request.creatorId ?? "",
+		metadata: request.metadata ?? {},
+	});
+}
+
 /**
  * The card's Work Item finished or was cancelled, so the ask was handled,
  * unless the open request still needs its answer (money, credentials, a
@@ -202,15 +223,7 @@ export function informationalCapture(metadata: Record<string, unknown>) {
  */
 export function deckCardHandled(card: {
 	workItem?: { disposition?: string | null } | null;
-	request?: {
-		metadata?: Record<string, unknown> | null;
-		creatorType?: string | null;
-		creatorId?: string | null;
-		status?: string | null;
-		kind?: string | null;
-		subject?: string | null;
-		prompt?: string | null;
-	} | null;
+	request?: (CardRequest & { status?: string | null }) | null;
 }): boolean {
 	if (agentDecisionReviewIds(card.request?.metadata, card.request?.creatorType))
 		return false;
@@ -220,14 +233,7 @@ export function deckCardHandled(card: {
 	return !(
 		request &&
 		(request.status ?? "open") === "open" &&
-		outlivesClosedWork({
-			kind: request.kind ?? "",
-			subject: request.subject ?? "",
-			prompt: request.prompt ?? "",
-			creatorType: request.creatorType ?? "",
-			creatorId: request.creatorId ?? "",
-			metadata: request.metadata ?? {},
-		})
+		deckRequestOutlivesWork(request)
 	);
 }
 
@@ -252,6 +258,8 @@ export function deckCardStale(
 			expiresAt?: string | null;
 			metadata?: Record<string, unknown> | null;
 			creatorType?: string | null;
+			creatorId?: string | null;
+			kind?: string | null;
 		} | null;
 		workItem?: { disposition?: string | null } | null;
 	},
@@ -264,7 +272,11 @@ export function deckCardStale(
 	// state of the Work Item it is filed under.
 	if (agentDecisionReviewIds(card.request?.metadata, card.request?.creatorType))
 		return false;
-	if (config.blockedDispositions.includes(card.workItem?.disposition ?? ""))
+	// A blocked or expired run pauses the Work; a protected ask still stands.
+	if (
+		config.blockedDispositions.includes(card.workItem?.disposition ?? "") &&
+		!deckRequestOutlivesWork(card.request ?? {})
+	)
 		return true;
 	if (!deadlineOverdue(deckCardDeadline(card), now, timeZone)) return false;
 	const metadata = card.request?.metadata;

@@ -1,6 +1,8 @@
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import type { SweepAction } from "@tedix/api-contract/utils/deck-pipeline";
+import { announceCommittedWorkItemChange } from "@tedix/db/core-store/work-change";
 import type { DbClient } from "@tedix/db/client";
+import { sweptQuestionNotice } from "@tedix/db/queries/work-items/decision-source-retirement";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { cardOriginalBody } from "../services/card-revisions";
@@ -11,7 +13,8 @@ const SWEEP_ACTOR = { type: "system", id: "deck-pipeline" } as const;
 /**
  * Retire through the same immutable curation revision the retire verb writes:
  * one batch cancels the request and records why. A request someone already
- * responded to stays open, also when the response lands mid-retirement.
+ * responded to stays open, also when the response lands mid-retirement. The same
+ * batch notes a withdrawn question on its Work and schedules its asker's wake.
  */
 export async function applyRetirement(
 	db: DbClient,
@@ -43,6 +46,14 @@ export async function applyRetirement(
 			expectedRevision: Number(request.metadata.cardRevision ?? 0),
 			body: cardOriginalBody(request),
 			unanswered: true,
+			alongside: (revised) =>
+				sweptQuestionNotice(db, {
+					request,
+					reason: action.note,
+					cause: action.reason,
+					now: new Date().toISOString(),
+					revised,
+				}),
 			state: DeckCurationStateSchema.parse({
 				schema: "tedix.deck-curation.v1",
 				status: "cancelled",
@@ -62,5 +73,7 @@ export async function applyRetirement(
 			}),
 		},
 	);
+	if (request.workItemId)
+		announceCommittedWorkItemChange(orgId, request.workItemId);
 	return true;
 }

@@ -1,3 +1,4 @@
+import { deckAsk } from "@tedix/api-contract/utils/deck-ask";
 import {
 	organizations,
 	organizationMembers,
@@ -29,6 +30,7 @@ vi.mock("@tedix/db/core-store/scope", async (importOriginal) => ({
 }));
 
 import { sweepOrganizationDeck } from "./deck-organization-sweep";
+import { dispatchInteractionReviews } from "./interaction-follow-through";
 import { sweepDeckPipeline } from "./deck-pipeline-sweep";
 
 beforeEach(() => {
@@ -88,7 +90,15 @@ async function fixture(decisionLearning: Record<string, unknown> = {}) {
 		} as never);
 	await engine.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('${AGENT}','${ORG}','devin','Devin','oauth_client','client-1','user','${USER}');
 		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session-1','${ORG}','${AGENT}','devin:session-1','devin','fixture','fixture','fixture','fixture','explicit','2026-10-01T00:00:00.000Z','2026-10-01T00:00:00.000Z');`);
-	return { db };
+	return { db, engine };
+}
+
+/** The Work's latest Attempt lost its lease; the Work itself stays accepted. */
+async function expireAttempt(
+	engine: Awaited<ReturnType<typeof migratedCoreFixture>>["engine"],
+) {
+	await engine.exec(`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-1','${ORG}','${WORK_OPEN}',1,'test','external_agent','${AGENT}','session-1','devin:session-1','admitted','2026-10-20T00:00:00.000Z','2026-10-20T01:00:00.000Z','2026-10-20T00:00:00.000Z');
+		INSERT INTO work_attempts(id,admission_id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,finished_at,outcome) VALUES('attempt-1','admission-1','${ORG}','${WORK_OPEN}','external_agent','${AGENT}','session-1','devin:session-1','expired',1,'2026-10-20T00:00:00.000Z','2026-10-20T00:00:00.000Z','2026-10-20T01:00:00.000Z','2026-10-20T01:00:00.000Z','expired');`);
 }
 
 let seq = 0;
@@ -178,6 +188,52 @@ describe("deck pipeline sweep", () => {
 		const row = await status(db, raced);
 		expect(row.status).toBe("open");
 		expect(row.metadata.curation).toBeUndefined();
+	});
+
+	it("keeps a protected question open and answerable after the latest Attempt expires", async () => {
+		const { db, engine } = await fixture();
+		await expireAttempt(engine);
+		const ordinary = await card(db);
+		const guarded = await card(db, { metadata: { protected: true } });
+		const receipt = await sweepOrganizationDeck(db, ORG, now);
+		expect(receipt).toMatchObject({ retired: 1, errors: 0 });
+		expect((await status(db, ordinary)).status).toBe("cancelled");
+		const kept = await status(db, guarded);
+		expect(kept.status).toBe("open");
+		// The Decisions list reads the same rule, so the person can still answer.
+		const ask = deckAsk(
+			{
+				kind: "question",
+				request: {
+					subject: "Choose?",
+					metadata: kept.metadata,
+					creatorType: "external_agent",
+				},
+				workItem: { disposition: "expired" },
+			},
+			now,
+		);
+		expect(ask.actionable).toBe(true);
+	});
+
+	it("notes a swept question on its Work and wakes the agent that asked", async () => {
+		const { db, engine } = await fixture();
+		await expireAttempt(engine);
+		const swept = await card(db);
+		await sweepOrganizationDeck(db, ORG, now);
+		const notes = await engine.query<{ body: string }>(
+			"SELECT body FROM work_item_comments WHERE work_item_id=$1",
+			[WORK_OPEN],
+		);
+		expect(notes.rows).toHaveLength(1);
+		expect(notes.rows[0]?.body).toContain("Question withdrawn: Choose option");
+		scope.db = db;
+		await dispatchInteractionReviews({} as CloudflareEnv, Date.now());
+		const directed = await engine.query(
+			"SELECT 1 FROM work_interactions WHERE target_type='external_agent' AND target_id=$1 AND metadata->>'reviewRequestId'=$2",
+			[AGENT, swept],
+		);
+		expect(directed.rows).toHaveLength(1);
 	});
 
 	it("sweeps every learning organization, not only the first 50 by id", async () => {
