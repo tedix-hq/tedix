@@ -161,6 +161,7 @@ mock.module("./shell", () => ({
 }));
 mock.module("./codex-account", () => ({
 	codexAccount: async () => codexAccountState,
+	codexConnection: async () => "unknown",
 }));
 mock.module("electron", () => ({
 	app: {

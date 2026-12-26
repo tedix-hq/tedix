@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
+import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
 import { expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { runDistillModel } from "./lesson-distiller";
@@ -16,29 +17,6 @@ const modelWithoutRate = "@cf/openai/gpt-oss-120b";
 const account = "tenantaccount";
 const keyId = "key/workers-ai";
 
-vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/runner-policy")>()),
-	getOrganizationRunnerPolicy: async () => ({
-		...platformRunnerPolicy,
-		tedixCredits: "off",
-		sourceOrder: [keyId],
-		providers: {
-			[keyId]: {
-				name: "Tenant Workers AI",
-				kind: "api_key",
-				enabled: true,
-				billing: "Own key",
-				apiKey: {
-					vendor: "workers-ai",
-					accountId: account,
-					secretRef: "FIXTURE_KEY",
-				},
-				monthlySpendLimitUsd: 0.01,
-				models: { [model]: {}, [modelWithoutRate]: {} },
-			},
-		},
-	}),
-}));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: async () => ({ encryptedValue: "sealed" }),
 }));
@@ -77,6 +55,32 @@ it("prices a tenant account at the governed rate for the model, reconciles actua
 				}),
 			],
 		);
+		await appendRunnerPolicyRevision(db, {
+			organizationId: org,
+			expectedRevision: 0,
+			updatedAt: "2020-01-01T00:00:00.000Z",
+			updatedBy: "fixture-operator",
+			policy: {
+				...platformRunnerPolicy,
+				tedixCredits: "off",
+				sourceOrder: [keyId],
+				providers: {
+					[keyId]: {
+						name: "Tenant Workers AI",
+						kind: "api_key",
+						enabled: true,
+						billing: "Own key",
+						apiKey: {
+							vendor: "workers-ai",
+							accountId: account,
+							secretRef: "FIXTURE_KEY",
+						},
+						monthlySpendLimitUsd: 0.01,
+						models: { [model]: {}, [modelWithoutRate]: {} },
+					},
+				},
+			},
+		});
 		const env = {
 			AI: undefined as
 				| {
