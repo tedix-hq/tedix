@@ -9,6 +9,7 @@ summary: "Download and set up the Tedix app for Mac"
 read_when:
   - Installing Tedix on a Mac
   - Connecting Claude Code, Codex, Devin or OpenCode to Tedix
+  - Running a first task on a new Mac, or finding out why it still waits
 visibility: public
 ---
 
@@ -158,6 +159,7 @@ right after each reply.
 an existing Tedix CLI sign-in on this Mac.
 
 Choose **Run tasks on this Mac** for an agent you use, or **Continue** to skip this step.
+See [Run your first task on a Mac](#run-your-first-task-on-a-mac) for what happens next.
 Installed apps appear first. Choose **Get** to download a missing app.
 If you install or open an app now, Tedix checks again when you return.
 
@@ -204,27 +206,75 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   To let Tedix hear when a run in that app ends, see
   [Follow finished runs from the T3 app](./notifications.md#follow-finished-runs-from-the-t3-app).
 
-Tasks wait until an agent on this Mac may take them. Choose **Run tasks on
-this Mac** for the agent you want to use. You find the button in the setup
-window, on a task that waits for a computer, and in **Settings → Agents**.
-Tedix then opens each step in your browser:
-
-1. Sign in to the agent's own account, if you are signed out.
-2. Allow this Mac to work for your organization.
-3. Approve the agent on this Mac. An organization owner does this.
-
-The waiting task then starts by itself. You don't need **Connect** for this;
-it lets you use Tedix inside the agent's own app.
-
-To stop an agent taking tasks, switch it off in **Settings → Agents**. Each app shows its own icon. Which agent takes which
-kind of task, the rules file and the project folder are under **Advanced**.
-Tasks run only while Tedix is open, so this also turns on **Open at Login**
-in **Settings → This Mac**. Switching off the last agent turns it off again.
+To stop an agent taking tasks, switch it off in **Settings → Agents**. Which
+agent takes which kind of task, the rules file and the project folder are
+under **Advanced**. Tasks run only while Tedix is open, so turning on an agent
+also turns on **Open at Login** in **Settings → This Mac**. Switching off the last agent turns it off again.
 To see this Mac's agents and what they are doing, open
 [Computers and shared limits](./computers.md).
 
 After a restart, sign in to macOS so Tedix can open and pick up tasks.
 If FileVault is on, someone must unlock the Mac first.
+
+## Run your first task on a Mac
+
+Give a task to Claude Code, Codex or another agent and let it do the work on
+your Mac. On a new Mac you turn the agent on once. After that, tasks start
+by themselves.
+
+You need:
+
+- the Tedix app, open and signed in to your team;
+- an agent app on this Mac and an account for it, such as Claude Code or Codex;
+- an organization owner who approves the agent. If you are an owner, you can
+  do this yourself.
+
+### Turn on the agent
+
+Choose **Run tasks on this Mac** next to the agent, in the setup window or in
+**Settings → Agents**. If you already have a task that waits for a computer,
+open it and choose **Run tasks on this Mac** there. It takes you to
+**Settings → Agents**.
+
+Tedix then opens each step in your browser:
+
+1. If you are signed out of the agent, sign in to its own account.
+2. Allow this Mac to work for your organization.
+3. Approve the agent. The approval page opens by itself. If you are not an
+   owner, ask one to approve it. You can go on working while you wait.
+
+You don't need **Connect** for this. Connect lets you use Tedix inside the
+agent's own app.
+
+### Give it a task
+
+1. Open **Chat** and describe the task. Start small, for example “Write one
+   line with today's date.”
+2. Choose **Prepare a background task**, the task button in the message box.
+   Say what the agent should deliver, choose the agent you turned on and a
+   project, then choose **Start background task**.
+3. Open the task in **Work** to follow it. The page shows the latest run and
+   its result. Read the result before you mark the task complete.
+
+To give the agent a task you already have, open it in **Work** and choose the
+agent under **Run with**.
+
+### If the task still waits
+
+- **“No computer that runs Codex is online.”** Tedix found no Mac with that
+  agent turned on. The name in the message is the agent the task needs. Turn on
+  that agent, or choose another one under **Run with**. Check that the Tedix
+  app is open and the Mac is awake.
+- **The approval is still open.** In **Settings → Agents**, choose
+  **Open approval** next to the agent. Tedix keeps the request, also when you
+  quit the app. After 15 minutes the app stops checking; choose **Retry**
+  once an owner has approved.
+- **You closed the browser before you finished.** Choose **Open sign-in
+  again**, or **Cancel** and start over.
+- **The agent is on and nothing happens.** Choose **Check this Mac** in the
+  Tedix menu. It names the first thing to fix.
+- **Something else holds the task back.** The task page gives the reason. See
+  [Waiting and paused](./computers.md#waiting-and-paused).
 
 ## Run setup again
 

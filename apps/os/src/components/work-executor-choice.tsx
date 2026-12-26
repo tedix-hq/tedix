@@ -11,6 +11,7 @@ import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import { Textarea } from "@/components/kumo/textarea";
 import {
 	Select,
@@ -26,6 +27,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { thisComputer } from "@/lib/this-computer";
 import { absoluteTime } from "@/lib/time";
 import { workStatusDetail } from "@/lib/work-display";
 import {
@@ -35,7 +37,6 @@ import {
 } from "@tedix/api-contract/utils/work-executor-label";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
-import { RunTasksHere } from "./run-tasks-here";
 import { WorkExecutorSelect } from "./work-executor-select";
 
 const sessionHosts = ["codex", "claude-code", "devin"] as const;
@@ -115,7 +116,12 @@ export function WorkExecutorChoice({
 					No computer that runs {workExecutorAgents(wanted)} is online. The task
 					waits until one connects.
 				</Text>
-				<RunTasksHere wanted={wanted} />
+				{/* In the Mac app this address opens Settings > Agents. */}
+				<Link href="/install">
+					{thisComputer() === "other"
+						? "Set up this computer"
+						: "Run tasks on this Mac"}
+				</Link>
 			</div>
 		) : null;
 	const active =
