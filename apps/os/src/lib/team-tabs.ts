@@ -45,6 +45,8 @@ const teamSearchSchema = z.object({
 	/** Members tab filters; an unrecognized value falls back to "all". */
 	role: z.catch(z.optional(z.enum(MEMBER_ROLE_FILTERS)), undefined),
 	status: z.catch(z.optional(z.enum(MEMBER_STATUS_FILTERS)), undefined),
+	/** Words from a member's name or email. */
+	q: z.catch(z.optional(z.string().check(z.maxLength(200))), undefined),
 	/** Opens the invite dialog on the Members tab. */
 	invite: z.catch(z.optional(z.boolean()), undefined),
 	/** Tedis tab sort column and direction. */
@@ -65,6 +67,7 @@ export function validateTeamSearch(
 		page?: number;
 		role?: TeamSearch["role"];
 		status?: TeamSearch["status"];
+		q?: string;
 		invite?: boolean;
 		sort?: TeamSearch["sort"];
 		order?: TeamSearch["order"];

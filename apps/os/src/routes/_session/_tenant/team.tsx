@@ -10,6 +10,7 @@ export const Route = createFileRoute("/_session/_tenant/team")({
 		page: search.page,
 		role: search.role,
 		status: search.status,
+		q: search.q,
 		sort: search.sort,
 		order: search.order,
 	}),
@@ -22,13 +23,13 @@ export const Route = createFileRoute("/_session/_tenant/team")({
 });
 
 function TeamRoute() {
-	const { tab, page, role, status, sort, order, invite } = Route.useSearch();
+	const { tab, page, role, status, q, sort, order, invite } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	return (
 		<TeamPage
 			tab={tab}
 			page={page}
-			memberFilters={{ role, status }}
+			memberFilters={{ role, status, q }}
 			inviting={invite}
 			onInviteClose={() =>
 				void navigate({

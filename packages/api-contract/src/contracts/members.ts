@@ -87,6 +87,13 @@ export const membersContract = oc
 					offset: z.coerce.number().int().min(0).default(0),
 					status: MemberStatusSchema.optional(),
 					role: MemberRoleSchema.optional(),
+					search: z
+						.string()
+						.max(200)
+						.optional()
+						.describe(
+							"Words the member's name or email contains, in any order",
+						),
 				}),
 			)
 			.output(

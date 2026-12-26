@@ -1,7 +1,7 @@
 import { apps, organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { pgTextArray } from "../core-store/pg-sql";
+import { containsWords, pgTextArray } from "../core-store/pg-sql";
 import { pickUnifiedGateway } from "../utils/unified-gateway";
 import { isOrganizationOffboarding } from "./organizations/policy";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
@@ -24,6 +24,7 @@ export async function getMembersByOrganization(
 	opts?: {
 		status?: MemberStatus;
 		role?: MemberRole;
+		search?: string;
 		limit?: number;
 		offset?: number;
 	},
@@ -40,14 +41,14 @@ export async function getMembersByOrganization(
 export async function countMembersByOrganization(
 	db: DbQueryClient,
 	organizationId: string,
-	opts?: { status?: MemberStatus; role?: MemberRole },
+	opts?: { status?: MemberStatus; role?: MemberRole; search?: string },
 ): Promise<number> {
 	return db.$count(organizationMembers, memberFilters(organizationId, opts));
 }
 
 function memberFilters(
 	organizationId: string,
-	opts?: { status?: MemberStatus; role?: MemberRole },
+	opts?: { status?: MemberStatus; role?: MemberRole; search?: string },
 ) {
 	const conditions = [eq(organizationMembers.organizationId, organizationId)];
 
@@ -57,6 +58,15 @@ function memberFilters(
 
 	if (opts?.role) {
 		conditions.push(eq(organizationMembers.role, opts.role));
+	}
+
+	if (opts?.search) {
+		conditions.push(
+			...containsWords(
+				sql`lower(coalesce(${organizationMembers.name}, '') || ' ' || ${organizationMembers.email})`,
+				opts.search,
+			),
+		);
 	}
 
 	return and(...conditions);

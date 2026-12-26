@@ -106,7 +106,7 @@ export const listMembersContract = authedMembersOs.listMembers
 	.use(withAuthorization("team:read", "team:read"))
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const { organizationId, limit, offset, status, role } = input;
+		const { organizationId, limit, offset, status, role, search } = input;
 
 		await requireOrganizationAccess(context, organizationId);
 
@@ -116,11 +116,13 @@ export const listMembersContract = authedMembersOs.listMembers
 			offset,
 			status,
 			role,
+			search,
 		});
 
 		const total = await countMembersByOrganization(db, organizationId, {
 			status,
 			role,
+			search,
 		});
 
 		return {

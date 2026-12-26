@@ -52,6 +52,7 @@ export async function prefetchTeamRoute(
 		page: number;
 		role?: MemberRole;
 		status?: MemberStatus;
+		q?: string;
 		sort?: TediRosterSort;
 		order?: "asc" | "desc";
 	} = {
@@ -86,6 +87,7 @@ export async function prefetchTeamRoute(
 							offset: (deps.page - 1) * MEMBERS_PAGE_SIZE,
 							...(deps.role ? { role: deps.role } : {}),
 							...(deps.status ? { status: deps.status } : {}),
+							...(deps.q ? { search: deps.q } : {}),
 						}),
 					),
 				),

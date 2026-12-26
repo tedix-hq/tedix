@@ -3,6 +3,7 @@ import type {
 	MemberStatus,
 } from "@tedix/api-contract/schemas/organization";
 import { roleLabel } from "@/components/team-member-cells";
+import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
 	SelectContent,
@@ -12,7 +13,12 @@ import {
 } from "@/components/kumo/select";
 import { MEMBER_ROLE_FILTERS, MEMBER_STATUS_FILTERS } from "@/lib/team-tabs";
 
-export type MemberFilters = { role?: MemberRole; status?: MemberStatus };
+export type MemberFilters = {
+	role?: MemberRole;
+	status?: MemberStatus;
+	/** The search a link starts with; typing does not change the link. */
+	q?: string;
+};
 
 const STATUS_FILTER_LABELS: Record<MemberStatus, string> = {
 	active: "Active",
@@ -22,14 +28,26 @@ const STATUS_FILTER_LABELS: Record<MemberStatus, string> = {
 const ALL = "all";
 
 export function TeamMemberFilters({
+	search,
+	onSearchChange,
 	filters,
 	onFiltersChange,
 }: {
+	search: string;
+	onSearchChange: (search: string) => void;
 	filters: MemberFilters;
 	onFiltersChange: (filters: MemberFilters) => void;
 }) {
 	return (
 		<div className="flex flex-wrap items-center gap-2">
+			<SearchInput
+				aria-label="Search members"
+				placeholder="Search by name or email"
+				maxLength={200}
+				containerClassName="w-full sm:w-64"
+				value={search}
+				onChange={(event) => onSearchChange(event.target.value)}
+			/>
 			<Select
 				value={filters.role ?? ALL}
 				onValueChange={(value) =>

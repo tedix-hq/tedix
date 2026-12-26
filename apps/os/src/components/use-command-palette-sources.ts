@@ -7,6 +7,7 @@ import {
 	PALETTE_RUNS_LIMIT,
 } from "@/components/os-command-palette-search";
 import { osQuery } from "@/lib/os-query-options";
+import { membersListQueryOptions } from "@/lib/query-options/admin";
 import { appListQueryOptions } from "@/lib/query-options/apps";
 import {
 	skillCatalogQueryOptions,
@@ -50,9 +51,11 @@ export function useCommandPaletteSources({
 	open,
 	query,
 	currentWorkspaceId,
+	organizationId,
 }: {
 	open: boolean;
 	query: string;
+	organizationId: string | undefined;
 	currentWorkspaceId: string | undefined;
 }) {
 	const commandsOnly = query.startsWith(">");
@@ -110,6 +113,15 @@ export function useCommandPaletteSources({
 	const tedis = useQuery({
 		...tediRosterQueryOptions(PALETTE_LIST_LIMIT, { search: lookupText }),
 		enabled: lookupReady && canSearchTerms,
+	});
+	// Agent seats share this list, so ask for more than the people shown.
+	const people = useQuery({
+		...membersListQueryOptions({
+			organizationId: organizationId ?? "",
+			search: lookupText,
+			limit: PALETTE_LIST_LIMIT * 4,
+		}),
+		enabled: lookupReady && canSearchWork && !!organizationId,
 	});
 	// Chats in workspaces, by title.
 	const recentChats = useQuery({
@@ -200,7 +212,10 @@ export function useCommandPaletteSources({
 			? [{ label: "Chats", query: chats }]
 			: []),
 		...(lookupReady && canSearchWork
-			? [{ label: "Work Items", query: workTitles }]
+			? [
+					{ label: "Work Items", query: workTitles },
+					...(organizationId ? [{ label: "People", query: people }] : []),
+				]
 			: []),
 		...(lookupReady && isWorkId ? [{ label: "Work IDs", query: workIds }] : []),
 		...(lookupReady && canSearchTerms
@@ -260,6 +275,7 @@ export function useCommandPaletteSources({
 		workTitles,
 		workIds,
 		tedis,
+		people,
 		installedApps,
 		workspaceOutputs,
 		workspaceApps,

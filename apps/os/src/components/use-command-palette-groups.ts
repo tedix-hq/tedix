@@ -8,8 +8,10 @@ import {
 	SignOut,
 	SquaresFour,
 	Stack,
+	User,
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
+import { isAgentMemberKind } from "@tedix/api-contract/schemas/browser-agent-seat";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import {
 	CONVERSATION_TITLE_FALLBACK,
@@ -73,6 +75,7 @@ export function useCommandPaletteGroups({
 		isWorkId,
 		lookupReady,
 		outputs,
+		people,
 		recentChats,
 		runs,
 		searchQuery,
@@ -309,6 +312,24 @@ export function useCommandPaletteGroups({
 			run: () =>
 				void navigate({ to: "/team/$tediId", params: { tediId: tedi.id } }),
 		}));
+		// Tedis and agents that sign in as members are not people.
+		const peopleCommands: PaletteCommand[] = (
+			lookupReady && canSearchWork ? (people.data?.data ?? []) : []
+		)
+			.filter((member) => !isAgentMemberKind(member.kind) && !member.tediId)
+			.map((member) => ({
+				id: `person-${member.id}`,
+				title: member.name || member.email,
+				description: ["Person", member.name ? member.email : null]
+					.filter(Boolean)
+					.join(" · "),
+				icon: User,
+				run: () =>
+					void navigate({
+						to: "/team",
+						search: { tab: "members", q: member.email },
+					}),
+			}));
 		const skillEntries = skills.data?.entries ?? [];
 		const skillTitles = new Map(
 			skillEntries.map((skill) => [skill.id, skill.title]),
@@ -432,6 +453,7 @@ export function useCommandPaletteGroups({
 			},
 			{ id: "work-items", label: "Work Items", items: workItemCommands },
 			{ id: "chats", label: "Chats", items: chatCommands },
+			{ id: "people", label: "People", items: peopleCommands },
 			{ id: "tedis", label: "Tedis", items: tediCommands },
 			{ id: "skills", label: "Skills", items: skillCommands },
 			{ id: "runs", label: "Recent runs", items: runCommands },
@@ -454,6 +476,7 @@ export function useCommandPaletteGroups({
 		locale,
 		startCreating,
 		outputs.data,
+		people.data,
 		recentChats.data,
 		runs.data,
 		searchQuery,

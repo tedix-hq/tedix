@@ -13,7 +13,12 @@
  * to and never gets manage affordances.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	Member,
 	MemberRole,
@@ -107,6 +112,7 @@ export function TeamMembersPanel({
 	if (agent?.agentSession && agent.agentOrganizationId)
 		return (
 			<TeamMembersPanelBody
+				key={filters.q}
 				canManage={false}
 				showActivity={false}
 				identityEmail=""
@@ -134,6 +140,7 @@ export function TeamMembersPanel({
 
 	return (
 		<TeamMembersPanelBody
+			key={filters.q}
 			canManage={context.data.authority.permissions.includes("team:manage")}
 			showActivity
 			identityEmail={identity.email}
@@ -176,6 +183,13 @@ function TeamMembersPanelBody({
 }) {
 	const queryClient = useQueryClient();
 	const offset = (page - 1) * MEMBERS_PAGE_SIZE;
+	const [search, setSearch] = useState(filters.q ?? "");
+	// Search when the typing pauses, not on every letter.
+	const [searched, setSearched] = useState(search);
+	useEffect(() => {
+		const timer = window.setTimeout(() => setSearched(search.trim()), 250);
+		return () => window.clearTimeout(timer);
+	}, [search]);
 	const [inviteClicked, setInviteClicked] = useState(false);
 	const showInvite = !isPersonalOrg && (inviteClicked || inviting);
 	const closeInvite = () => {
@@ -197,7 +211,10 @@ function TeamMembersPanelBody({
 			offset,
 			...(filters.role ? { role: filters.role } : {}),
 			...(filters.status ? { status: filters.status } : {}),
+			...(searched ? { search: searched } : {}),
 		}),
+		// Keep the list and the search box in place while the next match loads.
+		placeholderData: keepPreviousData,
 		staleTime: 30_000,
 	});
 
@@ -306,7 +323,7 @@ function TeamMembersPanelBody({
 
 	const data = membersQuery.data;
 	const members = data.data;
-	const filtered = Boolean(filters.role || filters.status);
+	const filtered = Boolean(filters.role || filters.status || searched);
 	const canEditAccess =
 		canManage &&
 		memberToAudit !== null &&
@@ -322,6 +339,11 @@ function TeamMembersPanelBody({
 				toolbar={
 					<>
 						<TeamMemberFilters
+							search={search}
+							onSearchChange={(value) => {
+								setSearch(value);
+								if (page > 1) onPageChange(1);
+							}}
 							filters={filters}
 							onFiltersChange={onFiltersChange}
 						/>
@@ -402,12 +424,18 @@ function TeamMembersPanelBody({
 							}
 							description={
 								filtered
-									? "Try another role or status."
+									? "Try another name, role or status."
 									: "New members will appear here."
 							}
 							action={
 								filtered ? (
-									<Button variant="outline" onClick={() => onFiltersChange({})}>
+									<Button
+										variant="outline"
+										onClick={() => {
+											setSearch("");
+											onFiltersChange({ role: undefined, status: undefined });
+										}}
+									>
 										Clear filters
 									</Button>
 								) : undefined

@@ -32,8 +32,8 @@ export function OsCommandPalette({
 	workspaceActions?: WorkspacePaletteActions;
 	workspaceName?: string;
 }) {
-	const organizationName =
-		useOsOperationalContext().data?.organization.name ?? "Organization";
+	const organization = useOsOperationalContext().data?.organization;
+	const organizationName = organization?.name ?? "Organization";
 	const onMac = Boolean(desktopShell());
 	const navigate = useNavigate();
 	const pathname = useLocation({ select: (location) => location.pathname });
@@ -73,6 +73,7 @@ export function OsCommandPalette({
 		open,
 		query,
 		currentWorkspaceId,
+		organizationId: organization?.id,
 	});
 	const {
 		commandsOnly,
