@@ -57,7 +57,7 @@ export function SiteCreatePanel({
 			void queryClient.invalidateQueries(sitesReconciliationQueryOptions());
 			toast.success(
 				result.readyForAuthoring
-					? `${result.slug} is ready for authoring.`
+					? `${result.slug} is ready to edit.`
 					: `${result.slug} was created. Deploy its theme before adding content.`,
 			);
 		},
@@ -70,7 +70,7 @@ export function SiteCreatePanel({
 			slug: z
 				.string()
 				.trim()
-				.min(1, "Slug is required.")
+				.min(1, "Enter a short name for the site.")
 				.max(63)
 				.regex(
 					/^[a-z0-9]+(-[a-z0-9]+)*$/,
@@ -117,20 +117,21 @@ export function SiteCreatePanel({
 					}}
 				>
 					<p className="col-span-full type-tedix-body text-kumo-subtle">
-						Create a site and its authoring tools. Deploy a theme when you are
-						ready to publish.
+						Choose a name and a starter template for your site. You’ll need a
+						theme before you can publish.
 					</p>
 					<FormField form={createSiteForm} name="name" label="Name">
 						{(field, meta) => (
 							<FormInput field={field} {...meta} maxLength={100} required />
 						)}
 					</FormField>
-					<FormField form={createSiteForm} name="slug" label="Slug">
+					<FormField form={createSiteForm} name="slug" label="Short name">
 						{(field, meta) => (
 							<FormInput
 								field={field}
 								{...meta}
 								maxLength={63}
+								placeholder="my-site"
 								required
 								pattern="[a-z0-9]+(-[a-z0-9]+)*"
 							/>

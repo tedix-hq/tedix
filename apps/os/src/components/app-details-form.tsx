@@ -28,11 +28,11 @@ const UpdateAppSchema = z.object({
 	name: z.string().min(1, "Name is required").max(100),
 	slug: z
 		.string()
-		.min(1)
+		.min(1, "Enter a short name for the app.")
 		.max(100)
 		.regex(
 			/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
-			"Lowercase alphanumeric with hyphens",
+			"Use lowercase letters and numbers. You can put hyphens between them.",
 		),
 	description: z.string().max(500).optional().or(z.literal("")),
 	primaryDomain: z.string().optional().or(z.literal("")),
@@ -118,7 +118,7 @@ export function AppDetailsForm({
 						)}
 					</FormField>
 
-					<FormField form={form} name="slug" label="Short name (slug)">
+					<FormField form={form} name="slug" label="Short name">
 						{(field, meta) => (
 							<FormInput
 								field={field}

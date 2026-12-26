@@ -240,7 +240,7 @@ export function AdminRuntimeProfilesPage() {
 			<DefinitionRevisionDialog
 				open={revision.open}
 				noun="agent settings profile"
-				bodyLabel="Config"
+				bodyLabel="Settings"
 				current={
 					publishing
 						? {

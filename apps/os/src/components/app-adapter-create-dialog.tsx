@@ -44,7 +44,7 @@ function parseAdapterConfig(
 	} catch (error) {
 		return {
 			ok: false,
-			message: `Config is not valid JSON: ${errorMessage(error)}`,
+			message: `The settings aren’t valid JSON: ${errorMessage(error)}`,
 		};
 	}
 }
@@ -122,8 +122,8 @@ function AdapterCreateForm({
 				<DialogHeader>
 					<DialogTitle>Add adapter</DialogTitle>
 					<DialogDescription>
-						Check the config first. Nothing is saved until the check passes and
-						you choose Save.
+						Check the settings first. Nothing is saved until the check passes
+						and you choose Save.
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -170,7 +170,7 @@ function AdapterCreateForm({
 						/>
 					</div>
 					<div className="grid gap-1.5">
-						<Label htmlFor={`${formId}-config`}>Config (JSON)</Label>
+						<Label htmlFor={`${formId}-config`}>Settings (JSON)</Label>
 						<Textarea
 							id={`${formId}-config`}
 							rows={8}
@@ -262,7 +262,7 @@ function AdapterCreateForm({
 								? undefined
 								: trimmedName === ""
 									? "Name the adapter first."
-									: "Check the config first."
+									: "Check the settings first."
 						}
 					>
 						{create.isPending ? "Saving…" : "Save"}

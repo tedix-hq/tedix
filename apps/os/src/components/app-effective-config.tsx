@@ -50,7 +50,7 @@ export function AppEffectiveConfig({ appId }: { appId: string }) {
 	const versions = useQuery(appConfigVersionsQueryOptions(appId));
 
 	if (effective.isPending || versions.isPending) {
-		return <AppTabLoading label="Loading effective configuration" />;
+		return <AppTabLoading label="Loading current settings" />;
 	}
 	const failed = effective.isError
 		? effective
@@ -60,13 +60,10 @@ export function AppEffectiveConfig({ appId }: { appId: string }) {
 	if (failed || !effective.data) {
 		return (
 			<AppTabError
-				title="Effective configuration is unavailable"
+				title="Current settings are unavailable"
 				query={failed ?? effective}
 			>
-				{errorMessage(
-					failed?.error,
-					"The effective configuration could not be read.",
-				)}
+				{errorMessage(failed?.error, "Couldn’t load the current settings.")}
 			</AppTabError>
 		);
 	}
@@ -81,16 +78,16 @@ export function AppEffectiveConfig({ appId }: { appId: string }) {
 
 	return (
 		<SettingsSection
-			heading="Effective configuration"
+			heading="Current settings"
 			headingId="app-effective-config-heading"
 		>
 			<Text as="p" tone="secondary">
 				{activeConfigVersionNumber === null
-					? "No active config version, so these are the live app values."
+					? "No saved version is active. The app uses its own settings."
 					: `Live app values merged with the overrides from version ${activeConfigVersionNumber}.`}
 			</Text>
 			<AppTabTable
-				label="Effective configuration"
+				label="Current settings"
 				headings={
 					<>
 						<TableHead>Setting</TableHead>

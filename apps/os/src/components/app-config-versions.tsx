@@ -73,8 +73,8 @@ export function AppConfigVersions({
 				action.type === "create"
 					? "Draft created"
 					: action.type === "publish"
-						? "Config version published"
-						: "Config version activated",
+						? "Version published"
+						: "Version activated",
 			);
 			await Promise.all([
 				client.invalidateQueries({ queryKey: options.queryKey, exact: true }),
@@ -90,9 +90,7 @@ export function AppConfigVersions({
 			]);
 		},
 		onError: (error) =>
-			toast.error(
-				errorMessage(error, "The config version could not be changed."),
-			),
+			toast.error(errorMessage(error, "Couldn’t change this version.")),
 	});
 	const actionsDisabled =
 		!canManage || changeVersion.isPending || !versions.isSuccess;
@@ -100,7 +98,7 @@ export function AppConfigVersions({
 	return (
 		<SettingsSection
 			id="app-settings-config-versions"
-			heading="Config versions"
+			heading="Saved versions"
 			headingId="app-config-versions-heading"
 		>
 			{canManage && (
@@ -121,26 +119,26 @@ export function AppConfigVersions({
 					</Button>
 				</div>
 			)}
-			{versions.isPending && <AppTabLoading label="Loading config versions" />}
+			{versions.isPending && <AppTabLoading label="Loading saved versions" />}
 			{versions.isError && (
 				<AppTabError
-					title="Config versions could not be loaded"
+					title="Saved versions could not be loaded"
 					query={versions}
 				>
 					{errorMessage(
 						versions.error,
-						"The config versions could not be read.",
+						"The saved versions could not be read.",
 					)}
 				</AppTabError>
 			)}
 			{versions.isSuccess && rows.length === 0 && (
 				<Text as="p" tone="secondary">
-					No config versions yet.
+					No saved versions yet.
 				</Text>
 			)}
 			{rows.length > 0 && (
 				<AppTabTable
-					label="Config versions"
+					label="Saved versions"
 					headings={
 						<>
 							<TableHead>Version</TableHead>
@@ -211,7 +209,7 @@ export function AppConfigVersions({
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Create config draft</DialogTitle>
+						<DialogTitle>Draft new settings</DialogTitle>
 						<DialogDescription>
 							Enter the settings this version should override as a JSON object.
 						</DialogDescription>
@@ -230,7 +228,7 @@ export function AppConfigVersions({
 						}}
 					>
 						<div className="grid gap-2">
-							<Label htmlFor="app-config-draft-json">Config JSON</Label>
+							<Label htmlFor="app-config-draft-json">Settings (JSON)</Label>
 							<Textarea
 								id="app-config-draft-json"
 								value={draftText}

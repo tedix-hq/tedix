@@ -272,7 +272,7 @@ it("publishes a config version without discarding unsaved detail edits", async (
 	await changeInput("Name", "Updated app");
 	await clickButton(
 		"Publish version 2",
-		'table[aria-label="Config versions"] button',
+		'table[aria-label="Saved versions"] button',
 	);
 	expect(api.publishConfigVersion).toHaveBeenCalledWith({
 		appId: APP_ID,
@@ -280,7 +280,7 @@ it("publishes a config version without discarding unsaved detail edits", async (
 	});
 	await settles(() =>
 		expect(
-			host.querySelector('table[aria-label="Config versions"]')?.textContent,
+			host.querySelector('table[aria-label="Saved versions"]')?.textContent,
 		).toContain("Published"),
 	);
 	expect(input("Name")?.value).toBe("Updated app");

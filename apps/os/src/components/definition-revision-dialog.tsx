@@ -129,7 +129,7 @@ function DefinitionRevisionForm({
 		name.trim() === ""
 			? "Add a name first."
 			: !current && effectiveSlug.trim() === ""
-				? "Add a slug first."
+				? "Enter a short name."
 				: !parsed.ok
 					? `Fix the ${bodyLabel.toLowerCase()} first.`
 					: null;
@@ -170,7 +170,7 @@ function DefinitionRevisionForm({
 				<DialogDescription>
 					{current
 						? `Edit what should change. Earlier versions stay as they are, and tedis keep the version they use until someone activates or restores another one. If someone else publishes first, Tedix refuses this one so nothing is overwritten.`
-						: `Name the ${noun} and enter its ${bodyLabel.toLowerCase()} as JSON. It starts as version 1.`}
+						: `Enter a name and add the ${bodyLabel.toLowerCase()} in JSON format. Tedix suggests a short name you can edit.`}
 				</DialogDescription>
 			</DialogHeader>
 			<form
@@ -194,7 +194,8 @@ function DefinitionRevisionForm({
 				/>
 				{!current && (
 					<Input
-						label="Slug"
+						label="Short name"
+						placeholder="team-defaults"
 						maxLength={200}
 						value={effectiveSlug}
 						disabled={busy}

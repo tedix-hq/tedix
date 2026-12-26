@@ -76,8 +76,8 @@ const APP_SETTINGS_SECTION_ITEMS = [
 	["Details", "app-settings-details"],
 	["MCP & access", "app-settings-mcp"],
 	["Tedis", "app-settings-tedis"],
-	["Config versions", "app-settings-config-versions"],
-	["Effective config", "app-settings-effective-config"],
+	["Saved versions", "app-settings-config-versions"],
+	["Current settings", "app-settings-effective-config"],
 	["Secrets", "app-settings-secrets"],
 	["Danger", "app-settings-danger"],
 ] as const;
