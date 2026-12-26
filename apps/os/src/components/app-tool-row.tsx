@@ -120,7 +120,9 @@ function ToolDetail({ tool, id }: { tool: ToolRowData; id: string }) {
 						</ul>
 					)}
 					<Text as="p" role="label" tone="secondary" className="mb-0 mt-2">
-						{hasOutput ? "Has an output schema." : "No output schema."}
+						{hasOutput
+							? "Describes what it returns."
+							: "Doesn't describe what it returns."}
 					</Text>
 					<Text as="p" role="label" tone="secondary" className="mb-0 mt-1">
 						Schema source:{" "}

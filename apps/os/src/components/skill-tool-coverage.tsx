@@ -219,18 +219,20 @@ export function SkillToolCoverage() {
 								detail: tool.readOnly
 									? `${tool.toolId} · read-only`
 									: tool.toolId,
-								chips: tool.hasOutputSchema ? undefined : ["No output schema"],
+								chips: tool.hasOutputSchema
+									? undefined
+									: ["Doesn't describe what it returns"],
 							}))}
 						/>
 						<GapSection
 							id="coverage-missing-output-schema"
-							title="Read-only tools without an output schema"
-							description="Read-only tools should describe what they return."
+							title="Read-only tools that don't describe what they return"
+							description="Without this description, it's harder to know what to expect from a tool."
 							rows={data.readOnlyToolsMissingOutputSchema.map((tool) => ({
 								key: tool.id,
 								title: tool.title,
 								detail: tool.toolId,
-								chips: ["No output schema"],
+								chips: ["Doesn't describe what it returns"],
 							}))}
 						/>
 					</>
