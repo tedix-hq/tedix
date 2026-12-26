@@ -79,12 +79,16 @@ export function CliLoginPage() {
 
 	const [redirectingSlug, setRedirectingSlug] = useState<string | null>(null);
 	const [step, setStep] = useState<ConsentStep>("permissions");
-	const [preset, setPreset] = useState<HumanConsentPreset>("read");
+	const [preset, setPreset] = useState<HumanConsentPreset>(
+		request.runTasks ? "tasks" : "read",
+	);
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		headingRef.current?.focus();
 	}, [step]);
-	const [scopes, setScopes] = useState(defaultCliLoginScopes);
+	const [scopes, setScopes] = useState(() =>
+		defaultCliLoginScopes(request.runTasks ? "tasks" : "read"),
+	);
 	const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
 	const [organizationSearch, setOrganizationSearch] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -223,7 +227,9 @@ export function CliLoginPage() {
 				!selectingMultiple
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.title
 					: step === "permissions"
-						? "Choose CLI permissions"
+						? request.runTasks
+							? "Choose permissions for this Mac"
+							: "Choose CLI permissions"
 						: step === "organizations"
 							? IDENTITY_JOURNEY_COPY.workspaceSelection.title
 							: "Review CLI access"
@@ -233,7 +239,9 @@ export function CliLoginPage() {
 				!selectingMultiple
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.description
 					: step === "permissions"
-						? "Choose what the CLI can request in each selected organization."
+						? request.runTasks
+							? "The Tedix app needs Run tasks so agents on this Mac can do assigned work. You review everything before you approve."
+							: "Choose what the CLI can request in each selected organization."
 						: step === "organizations"
 							? "Choose where the CLI will request access."
 							: "The CLI will request these permissions in the organizations below."

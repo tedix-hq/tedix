@@ -7,6 +7,14 @@ import {
 	defaultCliLoginScopes,
 } from "./cli-login-permissions";
 
+it("starts a Mac app sign-in with write access but no platform administration", () => {
+	expect(defaultCliLoginScopes()).not.toContain("mcp:work.write");
+	const tasks = defaultCliLoginScopes("tasks");
+	expect(tasks).toContain("mcp:work.write");
+	expect(tasks.filter((scope) => scope.endsWith(".admin"))).toEqual([]);
+	expect(tasks).not.toContain("platform:admin");
+});
+
 it("keeps platform administration selected when switching to All", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	const container = document.body.appendChild(document.createElement("div"));

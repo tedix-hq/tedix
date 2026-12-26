@@ -62,6 +62,8 @@ export function buildBrowserWorkspaceSelectionUrl(options: {
 	organization?: string;
 	port: number;
 	state: string;
+	/** The page starts with the permissions that running tasks needs. */
+	runTasks?: boolean;
 }): string {
 	const url = new URL(options.baseUrl ?? DEFAULT_SELECTION_URL);
 	url.searchParams.set("port", String(options.port));
@@ -69,6 +71,7 @@ export function buildBrowserWorkspaceSelectionUrl(options: {
 	if (options.organization) {
 		url.searchParams.set("organization", options.organization);
 	}
+	if (options.runTasks) url.searchParams.set("access", "tasks");
 	return url.toString();
 }
 
@@ -134,6 +137,7 @@ export function selectWorkspaceInBrowser(options: {
 	organization?: string;
 	port?: number;
 	state?: string;
+	runTasks?: boolean;
 	timeoutMs?: number;
 }): Promise<BrowserWorkspaceSelectionSession> {
 	const requestedPort = options.port ?? 0;
@@ -225,6 +229,7 @@ export function selectWorkspaceInBrowser(options: {
 						: {}),
 					port: address.port,
 					state,
+					runTasks: options.runTasks,
 				}),
 			);
 		});

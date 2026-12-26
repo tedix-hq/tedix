@@ -34,8 +34,11 @@ export function cliLoginSelectedPermissions(scopes: readonly string[]) {
 	return permissions.filter(({ name }) => scopes.includes(name));
 }
 
-export function defaultCliLoginScopes(): string[] {
-	return selectConsentPreset(permissions, "read");
+/** What starts selected; platform administration never does. */
+export function defaultCliLoginScopes(
+	preset: "read" | "tasks" = "read",
+): string[] {
+	return selectConsentPreset(organizationPermissions, preset);
 }
 
 export function CliLoginPermissions({

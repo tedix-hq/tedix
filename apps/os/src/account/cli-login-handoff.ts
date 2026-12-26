@@ -14,6 +14,8 @@ export interface CliLoginRequest {
 	selectedTenant?: string;
 	batchSelections: CliLoginOrganizationSelection[];
 	returnScopes: string[];
+	/** The Mac app asks for a sign-in that can run tasks. */
+	runTasks: boolean;
 }
 
 /** Where to send the browser next, or why the login cannot continue. */
@@ -40,6 +42,7 @@ export function readCliLoginRequest(search: string): CliLoginRequest {
 		})),
 		returnScopes: params.getAll("scope"),
 		state: params.get("state"),
+		runTasks: params.get("access") === "tasks",
 	};
 }
 

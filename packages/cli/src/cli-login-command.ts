@@ -92,6 +92,8 @@ export async function runLoginCommand(options: CliOptions) {
 		const selection = await selectWorkspaceInBrowser({
 			openBrowser,
 			...(orgSlugArg ? { organization: orgSlugArg } : {}),
+			// The Mac app signs in so that agents on this Mac can do tasks.
+			runTasks: process.env.TEDIX_DESKTOP_APP === "1",
 		});
 		orgSlugArg = selection.organization;
 		selectedOrganizations = selection.organizations;
