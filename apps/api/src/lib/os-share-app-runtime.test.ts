@@ -633,6 +633,40 @@ describe("Anyone-with-the-link workspace links", () => {
 	});
 });
 
+it("runs an organization link's app for a member and stops once they leave", async () => {
+	const { db, env } = await fixture();
+	await db.insert(organizationMembers).values({
+		id: "member-1",
+		organizationId: "org-1",
+		descopeUserId: "member-user",
+		email: "member@example.test",
+		status: "active",
+	});
+	const link = await seedLink(db, { access: "organization" });
+	const open = (userId: string) =>
+		handleOsShareRedemption(
+			db,
+			link.token,
+			async () => true,
+			async () => ({ userId, email: null }),
+		).then(async (response) => {
+			const { sessionToken } = (await response.json()) as {
+				sessionToken: string;
+			};
+			return handleGuestAppOpen(env, db, { sessionToken });
+		});
+	expect((await open("someone-else")).status).toBe(404);
+	const opened = await open("member-user");
+	expect(opened.status).toBe(200);
+	const { session } = (await opened.json()) as { session: string };
+	expect(await useOutput(env, session)).toMatchObject({
+		output: { id: outputId },
+	});
+	await db.update(organizationMembers).set({ status: "deactivated" });
+	await expect(useOutput(env, session)).rejects.toMatchObject(forbidden);
+	expect((await open("member-user")).status).toBe(404);
+});
+
 describe("owner-approved guest skill reads", () => {
 	const researchGrant = { slot: "research", operations: ["skills.read"] };
 

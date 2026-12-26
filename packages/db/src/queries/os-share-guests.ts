@@ -281,6 +281,33 @@ export function consumeOsShareEmailCode(
 	return consumeEmailCode(db, params);
 }
 
+/**
+ * The email of an active member of the organization, found by their user id
+ * or by that email, or null. An organization link keeps it on the session it
+ * opens, so later app calls can check that the person is still a member.
+ */
+export async function getOsShareMemberEmail(
+	db: DbQueryClient,
+	organizationId: string,
+	member: { userId: string } | { email: string },
+): Promise<string | null> {
+	const [row] = await db
+		.select({ email: organizationMembers.email })
+		.from(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.organizationId, organizationId),
+				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.kind, "human"),
+				"userId" in member
+					? eq(organizationMembers.descopeUserId, member.userId)
+					: eq(organizationMembers.email, member.email),
+			),
+		)
+		.limit(1);
+	return row?.email ?? null;
+}
+
 /** Email-only admission for guests; no user or workspace-collaborator fallback. */
 export async function isOsShareEmailInvited(
 	db: DbQueryClient,

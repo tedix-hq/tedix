@@ -18,6 +18,7 @@ import {
 } from "@tedix/db/queries/os-shares";
 import {
 	getOsShareCreatorName,
+	getOsShareMemberEmail,
 	isOsShareLinkInvitee,
 	isOsShareEmailInvited,
 	touchOsShareSession,
@@ -255,13 +256,22 @@ export async function openOsShareSession(
 		verifiedEmail =
 			email && (await isOsShareEmailInvited(db, link.id, email)) ? email : null;
 	}
+	if (link.access === "organization") {
+		const identity = await identifyRecipient?.();
+		verifiedEmail =
+			identity &&
+			(await getOsShareMemberEmail(db, link.organizationId, identity));
+	}
 	const sessionToken = generateOsShareToken();
 	const linkExpiry = link.expiresAt
 		? Date.parse(link.expiresAt)
 		: Number.POSITIVE_INFINITY;
 	const expiresAt = new Date(
 		Math.min(
-			Date.now() + (verifiedEmail ? 7 * 24 * 60 * 60 * 1000 : SESSION_TTL_MS),
+			Date.now() +
+				(link.access === "invited" && verifiedEmail
+					? 7 * 24 * 60 * 60 * 1000
+					: SESSION_TTL_MS),
 			linkExpiry,
 		),
 	).toISOString();

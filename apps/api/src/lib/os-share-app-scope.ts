@@ -2,6 +2,7 @@ import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { getOsShareLinkById } from "@tedix/db/queries/os-shares";
 import {
+	getOsShareMemberEmail,
 	isOsShareEmailInvited,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
@@ -119,6 +120,23 @@ async function guestLinkApp(
 	return { gadget, revisionId: revision.id };
 }
 
+/**
+ * Whether the person a session was opened for may still use the link: anyone,
+ * someone still on the invite list, or someone still in the organization.
+ */
+async function sessionStillAdmitted(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	email: string | null,
+): Promise<boolean> {
+	if (link.access === "anyone_with_link") return true;
+	if (!email) return false;
+	return link.access === "invited"
+		? isOsShareEmailInvited(db, link.id, email)
+		: (await getOsShareMemberEmail(db, link.organizationId, { email })) !==
+				null;
+}
+
 export async function resolveGuestAppLinkScope(
 	db: DbQueryClient,
 	session: OsShareSessionRow,
@@ -129,10 +147,7 @@ export async function resolveGuestAppLinkScope(
 	if (
 		!link ||
 		!isActive(link, now) ||
-		(link.access !== "anyone_with_link" &&
-			(link.access !== "invited" ||
-				!session.verifiedEmail ||
-				!(await isOsShareEmailInvited(db, link.id, session.verifiedEmail))))
+		!(await sessionStillAdmitted(db, link, session.verifiedEmail))
 	)
 		return null;
 	const opened = await guestLinkApp(db, link, appId);
