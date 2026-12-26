@@ -94,15 +94,20 @@ function countSteps(
 	const changed = fileNames(byKind.get("write") ?? []);
 	const line = [
 		...[...byKind].map(([kind, done]) => {
-			const files = fileNames(done).filter(
-				(file) => kind === "write" || !changed.includes(file),
-			);
-			if ((kind !== "read" && kind !== "write") || files.length === 0)
+			if (kind !== "read" && kind !== "write")
 				return STEP_COUNT[kind]?.(done.length);
+			const files = fileNames(done);
+			if (files.length === 0) return STEP_COUNT[kind]?.(done.length);
+			// A file read to change it is named once, as changed.
+			const shown =
+				kind === "write"
+					? files
+					: files.filter((file) => !changed.includes(file));
 			const others = done.filter(
 				(step) => !step.file && !isListing(step),
 			).length;
-			return `${kind === "read" ? "read" : "changed"} ${nameFiles(files, others)}`;
+			if (shown.length === 0) return others ? STEP_COUNT[kind]?.(others) : null;
+			return `${kind === "read" ? "read" : "changed"} ${nameFiles(shown, others)}`;
 		}),
 		prepared
 			? `prepared ${prepared} ${prepared === 1 ? "change" : "changes"}`
@@ -227,7 +232,7 @@ export function Activity({
 	return (
 		<Collapsible className="workspace-chat-activity" data-live={live}>
 			<CollapsibleTrigger className="workspace-chat-activity-summary">
-				<span className="truncate">{summary}</span>
+				<span className="line-clamp-2 break-words">{summary}</span>
 				<CaretRight aria-hidden className="workspace-chat-caret" />
 				{steps.some((step) => step.status === "unknown") ? (
 					<Badge variant="warning">Result unknown</Badge>

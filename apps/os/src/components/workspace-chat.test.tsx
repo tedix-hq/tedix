@@ -1378,6 +1378,18 @@ describe("WorkspaceChat", () => {
 		// The script still runs, but nothing is being read any more.
 		act(() => fake.feed([done(7, "b")]));
 		expect(activity()).toBe("Read budget.csv and notes.md");
+		// A file read to change it is named once.
+		act(() =>
+			fake.feed([
+				{
+					...read(8, "c", "notes.md"),
+					kind: "write",
+					label: "Editing notes.md",
+				},
+				done(9, "c"),
+			]),
+		);
+		expect(activity()).toBe("Read budget.csv, changed notes.md");
 	});
 
 	it("links a Work notice to its item and leaves other reminders as written", () => {
