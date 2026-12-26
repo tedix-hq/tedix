@@ -11917,6 +11917,11 @@ export const tediCallCosts = pgTable(
 			.where(
 				sql`${t.gatewayId} IN ('provider-key-attempt', 'provider-test', 'provider-voice', 'provider-key-skill', 'provider-document', 'aws-cloudwatch')`,
 			),
+		// Usage reads one period of these few calls; see
+		// getOrgCallCostProvenanceGroups in queries/tedi-usage-reports.ts.
+		index("idx_call_costs_org_bedrock")
+			.on(t.orgId, t.snapshotAt)
+			.where(sql`${t.provider} = 'aws-bedrock'`),
 	],
 );
 export const tediControlPlaneBindingHistory = pgTable(

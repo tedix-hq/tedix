@@ -375,7 +375,7 @@ export async function getOrgCallCostProvenanceGroups(
 	db: DbClient,
 	organizationId: string,
 	fromIso: string,
-	window?: { to: string; provider: string },
+	window?: { to: string; provider: "aws-bedrock" },
 ): Promise<OrgCallCostProvenanceGroup[]> {
 	const hasCost = sql<number>`CASE WHEN ${tediCallCosts.estimatedCostUsd} IS NOT NULL AND ${tediCallCosts.estimatedCostUsd} >= 0 AND ${tediCallCosts.costBasis} != 'unknown' THEN 1 ELSE 0 END`;
 	const hasTokens = sql<number>`CASE WHEN ${tediCallCosts.totalTokens} > 0 THEN 1 ELSE 0 END`;
@@ -399,7 +399,8 @@ export async function getOrgCallCostProvenanceGroups(
 				window
 					? and(
 							lt(tediCallCosts.snapshotAt, window.to),
-							eq(tediCallCosts.provider, window.provider),
+							// A literal, so Postgres can use idx_call_costs_org_bedrock.
+							sql`${tediCallCosts.provider} = ${sql.raw(`'${window.provider}'`)}`,
 						)
 					: undefined,
 			),

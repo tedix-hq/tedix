@@ -1,0 +1,65 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "cea3fbb6-784f-4cc6-a0b2-93d07bdde621",
+	"prevIds": [
+		"ddaa8ae3-3153-4032-a952-9c7bfad32680",
+		"56748f67-152d-44c3-b033-c299f1c635f3"
+	],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_org_bedrock"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_org_bedrock",
+				"n|idx|public.idx_call_costs_org_bedrock",
+				"e|idx|public.idx_call_costs_org_bedrock",
+				"n|rel|public.idx_call_costs_org_bedrock"
+			],
+			"reads": [
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.tedi_call_costs.org_id",
+				"n|col|public.tedi_call_costs.snapshot_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_org_bedrock",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "snapshot_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"provider\" = 'aws-bedrock'",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}
