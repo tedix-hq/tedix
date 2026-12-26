@@ -183,6 +183,17 @@ export const MemoryGraphHealthOutputSchema = z.object({
 		poisonedCount: z.number().int().nonnegative(),
 		oldestPendingAt: z.string().nullable(),
 	}),
+	latestGdsRun: z
+		.object({
+			id: z.string(),
+			status: GraphGdsMaintenanceTaskStatusSchema,
+			createdAt: z.string(),
+			startedAt: z.string().nullable(),
+			completedAt: z.string().nullable(),
+			error: z.string().nullable(),
+		})
+		.nullable()
+		.describe("Newest GDS refresh of this organization, finished or not."),
 });
 
 export const MemoryGraphSyncDrainOutputSchema = z.object({
@@ -253,7 +264,8 @@ export const memoryGraphMaintenance = {
 	/** Graph DB health check */
 	health: oc
 		.route({
-			description: "Check whether the graph database is reachable and healthy.",
+			description:
+				"Check whether the graph database is reachable and healthy, with the newest GDS refresh run and its error.",
 			method: "GET",
 			path: "/memory/graph/health",
 			tags: ["memory-graph"],

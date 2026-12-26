@@ -1,13 +1,15 @@
 import {
 	graphProjectionConsumers,
 	graphProjectionMaintenanceRuns,
-	graphProjectionOutbox,
 	graphProjectionReadiness,
 } from "../schema-pg/core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import type { GraphProjectionMaintenanceEnvironment } from "../schema/graph-projection";
+import {
+	GRAPH_PROJECTION_OUTBOX_PENDING_REASON,
+	type GraphProjectionMaintenanceEnvironment,
+} from "../schema/graph-projection";
 
 export type CommitGraphProjectionMaintenanceGdsSuccessInput = {
 	runtimeEnvironment: GraphProjectionMaintenanceEnvironment;
@@ -15,6 +17,8 @@ export type CommitGraphProjectionMaintenanceGdsSuccessInput = {
 	id: string;
 	watermark: number;
 	epoch: string;
+	/** The refresh's projection lease; success needs it to still be held. */
+	leaseToken: string;
 	result: Record<string, JsonValue>;
 };
 
@@ -22,9 +26,10 @@ export type CommitGraphProjectionMaintenanceGdsSuccessInput = {
  * Atomically publish GDS freshness and the terminal task receipt.
  *
  * Besides cancel/run ownership, the transaction fences the exact consumer
- * cursor and absence of a newer outbox event. A canonical write racing the
- * final verification therefore prevents both the freshness stamp and the
- * completed task receipt.
+ * cursor, the projection epoch and the refresh's unexpired lease. Newer outbox
+ * events do not block it: they are not in Neo4j until a drain takes the lease,
+ * so the stamp stays true for its watermark. Only the GDS columns change, so
+ * the waiting mark those events leave on the readiness row stays.
  */
 export async function writeGraphProjectionMaintenanceGdsSuccess(
 	db: DbClient,
@@ -44,19 +49,13 @@ export async function writeGraphProjectionMaintenanceGdsSuccess(
 			FROM ${graphProjectionConsumers} AS consumer
 			WHERE consumer.organization_id = ${input.organizationId}
 				AND consumer.last_projected_sequence = ${input.watermark}
-		)
-		AND NOT EXISTS (
-			SELECT 1
-			FROM ${graphProjectionOutbox} AS outbox
-			WHERE outbox.organization_id = ${input.organizationId}
-				AND outbox.sequence > ${input.watermark}
+				AND consumer.lease_token = ${input.leaseToken}
+				AND consumer.lease_until > ${now}
 		)`;
 	const [readinessRows, runRows] = await db.batch([
 		db
 			.update(graphProjectionReadiness)
 			.set({
-				state: "ready",
-				reason: null,
 				gdsWatermark: input.watermark,
 				gdsEpoch: input.epoch,
 				updatedAt: now,
@@ -64,7 +63,16 @@ export async function writeGraphProjectionMaintenanceGdsSuccess(
 			.where(
 				and(
 					eq(graphProjectionReadiness.organizationId, input.organizationId),
-					eq(graphProjectionReadiness.state, "ready"),
+					or(
+						eq(graphProjectionReadiness.state, "ready"),
+						and(
+							eq(graphProjectionReadiness.state, "catching_up"),
+							eq(
+								graphProjectionReadiness.reason,
+								GRAPH_PROJECTION_OUTBOX_PENDING_REASON,
+							),
+						),
+					),
 					eq(graphProjectionReadiness.persistedWatermark, input.watermark),
 					eq(graphProjectionReadiness.projectionEpoch, input.epoch),
 					runningGuard,
@@ -100,7 +108,6 @@ export async function writeGraphProjectionMaintenanceGdsSuccess(
 						SELECT 1
 						FROM ${graphProjectionReadiness} AS readiness
 						WHERE readiness.organization_id = ${input.organizationId}
-							AND readiness.state = 'ready'
 							AND readiness.persisted_watermark = ${input.watermark}
 							AND readiness.projection_epoch = ${input.epoch}
 							AND readiness.gds_watermark = ${input.watermark}

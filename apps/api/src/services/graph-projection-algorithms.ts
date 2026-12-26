@@ -5,7 +5,9 @@
  * properties. D1 remains authoritative for whether those properties may be
  * read: the tenant projection lease serializes the shared GDS projection
  * against drain, repair, and another refresh; the freshness stamp is cleared
- * before mutation and restored only if canonical state stays unchanged.
+ * before mutation and restored only if the projected cursor, epoch and lease
+ * stay unchanged. Outbox events still waiting are not in Neo4j and do not
+ * block it.
  */
 
 /// <reference path="../../worker-configuration.d.ts" />
@@ -22,6 +24,7 @@ import {
 	setGraphProjectionReadiness,
 } from "@tedix/db/queries/graph-projection/readiness";
 import { commitGraphProjectionMaintenanceGdsSuccess } from "@tedix/db/queries/graph-projection-maintenance";
+import { GRAPH_PROJECTION_OUTBOX_PENDING_REASON } from "@tedix/db/schema/graph-projection";
 import { getGraphClient } from "../integrations/graph-db/client";
 import { graphProjectionReadAdmission } from "./graph-projection-read-admission";
 
@@ -147,14 +150,16 @@ export async function refreshGraphProjectionAlgorithms(input: {
 			getGraphProjectionReadState(input.db, input.organizationId),
 			getGraphProjectionBacklogStats(input.db, input.organizationId),
 		]);
+		// The outbox trigger marks the row for every waiting update.
+		const readinessHeld =
+			afterReadiness?.state === "ready" ||
+			(afterReadiness?.state === "catching_up" &&
+				afterReadiness.reason === GRAPH_PROJECTION_OUTBOX_PENDING_REASON);
 		if (
-			afterReadiness?.state !== "ready" ||
+			!readinessHeld ||
 			afterReadiness.persistedWatermark !== watermark ||
 			afterReadiness.projectionEpoch !== epoch ||
 			afterBacklog.cursor !== watermark ||
-			afterBacklog.highWaterSequence !== watermark ||
-			afterBacklog.pendingCount !== 0 ||
-			afterBacklog.retryCount !== 0 ||
 			afterBacklog.poisonedCount !== 0
 		) {
 			throw new GraphProjectionAlgorithmRefreshError(
@@ -171,6 +176,7 @@ export async function refreshGraphProjectionAlgorithms(input: {
 				id: input.maintenanceRunId,
 				watermark,
 				epoch,
+				leaseToken,
 				result: {
 					operation: "gds_refresh",
 					organizationId: input.organizationId,

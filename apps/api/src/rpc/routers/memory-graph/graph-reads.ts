@@ -1,3 +1,6 @@
+import { getLatestGraphGdsRefreshRun } from "@tedix/db/queries/graph-projection-maintenance";
+import type { GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
+import { graphGdsTaskFromRun } from "./graph-gds-tasks";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { graphProjectionReadAdmission } from "../../../services/graph-projection-read-admission";
 import { AUTHZ } from "../../orpc-authorization";
@@ -318,17 +321,32 @@ export const graphSimilarDecisions = authed.graph.similarDecisions
 		}
 	});
 
+function latestGraphGdsRun(row: GraphProjectionMaintenanceRun) {
+	const { id, status, createdAt, startedAt, error } = graphGdsTaskFromRun(row);
+	return {
+		id,
+		status,
+		createdAt,
+		startedAt: startedAt ?? null,
+		completedAt: row.completedAt,
+		error,
+	};
+}
+
 export const graphHealth = authed.graph.health
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context }) => {
 		const orgId = requireOrgId(context);
 		const { inspectGraphProjection } =
 			await import("../../../services/graph-projection-inspection");
-		const inspection = await inspectGraphProjection({
-			db: context.db,
-			env: context.env,
-			organizationId: orgId,
-		});
+		const [inspection, gdsRun] = await Promise.all([
+			inspectGraphProjection({
+				db: context.db,
+				env: context.env,
+				organizationId: orgId,
+			}),
+			getLatestGraphGdsRefreshRun(context.db, context.env.ENVIRONMENT, orgId),
+		]);
 		const admission = graphProjectionReadAdmission({
 			inspection,
 		});
@@ -344,5 +362,6 @@ export const graphHealth = authed.graph.health
 			schema: inspection.schema,
 			readiness: inspection.readiness,
 			backlog: inspection.backlog,
+			latestGdsRun: gdsRun && latestGraphGdsRun(gdsRun),
 		};
 	});

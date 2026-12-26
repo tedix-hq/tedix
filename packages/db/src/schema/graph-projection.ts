@@ -154,6 +154,13 @@ export type GraphProjectionConsumer =
 	typeof graphProjectionConsumers.$inferSelect;
 
 /**
+ * The readiness reason the outbox insert trigger writes, with `catching_up`,
+ * for every new graph update. It says updates are waiting, not that what is
+ * already in Neo4j changed.
+ */
+export const GRAPH_PROJECTION_OUTBOX_PENDING_REASON = "outbox_backlog_pending";
+
+/**
  * Product graph reads are enabled only when this D1-owned certification row is
  * `ready`. Neo4j transport reachability alone never implies readiness.
  */

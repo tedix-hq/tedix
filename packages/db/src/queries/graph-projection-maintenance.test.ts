@@ -4,6 +4,7 @@ import {
 	cancelGraphProjectionMaintenance,
 	commitGraphProjectionMaintenanceGdsSuccess,
 	getGraphProjectionMaintenanceRun,
+	getLatestGraphGdsRefreshRun,
 	GraphProjectionMaintenanceIdempotencyError,
 	listActiveGraphProjectionMaintenanceRuns,
 	markGraphProjectionMaintenanceRunning,
@@ -24,7 +25,9 @@ const { id, runtimeEnvironment, organizationId, operation } = reservation;
 const scope = [runtimeEnvironment, organizationId] as const;
 const runKey = [...scope, id] as const;
 const receipt = { operation, organizationId, watermark: 42, epoch: "epoch-1" };
+const leaseToken = "gds-lease";
 const success = {
+	leaseToken,
 	id,
 	runtimeEnvironment,
 	organizationId,
@@ -47,7 +50,8 @@ async function runningFixture() {
 	const { db, engine } = await fixture();
 	await engine.exec(`
 		INSERT INTO graph_projection_consumers
-			(organization_id, last_projected_sequence) VALUES ('org-1', 42);
+			(organization_id, last_projected_sequence, lease_token, lease_until)
+			VALUES ('org-1', 42, '${leaseToken}', '2999-01-01T00:00:00.000Z');
 		INSERT INTO graph_projection_readiness (
 			organization_id, state, projection_epoch, persisted_watermark,
 			gds_watermark, updated_at
@@ -144,12 +148,30 @@ describe("graph projection maintenance lifecycle", () => {
 		).resolves.toMatchObject(unstamped);
 	});
 
-	it("rejects terminal success when a newer outbox event races verification", async () => {
+	it.each([
+		[
+			"cursor",
+			"UPDATE graph_projection_consumers SET last_projected_sequence = 43",
+		],
+		[
+			"epoch",
+			"UPDATE graph_projection_readiness SET projection_epoch = 'epoch-2'",
+		],
+		[
+			"readiness reason",
+			"UPDATE graph_projection_readiness SET state = 'catching_up', reason = 'baseline_repair:next'",
+		],
+		[
+			"lease owner",
+			"UPDATE graph_projection_consumers SET lease_token = 'other'",
+		],
+		[
+			"lease expiry",
+			"UPDATE graph_projection_consumers SET lease_until = '2000-01-01T00:00:00.000Z'",
+		],
+	])("rejects terminal success when the %s moved", async (_name, move) => {
 		const { db, engine } = await runningFixture();
-		await engine.query(
-			"INSERT INTO graph_projection_outbox (sequence, organization_id, event_id, entity_kind, entity_id, operation) VALUES ($1, $2, 'event', 'fact', 'fact-1', 'upsert')",
-			[43, organizationId],
-		);
+		await engine.exec(move);
 
 		await expect(
 			commitGraphProjectionMaintenanceGdsSuccess(db, success),
@@ -163,14 +185,29 @@ describe("graph projection maintenance lifecycle", () => {
 	});
 
 	it("publishes the stable GDS stamp and completed receipt together", async () => {
-		const { db } = await runningFixture();
+		const { db, engine } = await runningFixture();
+		// A newer event that no drain has taken yet does not block the stamp.
+		await engine.query(
+			"INSERT INTO graph_projection_outbox (sequence, organization_id, event_id, entity_kind, entity_id, operation) VALUES ($1, $2, 'event', 'fact', 'fact-1', 'upsert')",
+			[43, organizationId],
+		);
 
 		await commitGraphProjectionMaintenanceGdsSuccess(db, success);
 		await expect(
 			getGraphProjectionMaintenanceRun(db, ...runKey),
 		).resolves.toMatchObject({ status: "completed", result: receipt });
+		// The finished run stays readable for health.
+		await expect(
+			getLatestGraphGdsRefreshRun(db, ...scope),
+		).resolves.toMatchObject({ id, status: "completed" });
 		await expect(
 			getGraphProjectionReadState(db, organizationId),
-		).resolves.toMatchObject({ gdsWatermark: 42, gdsEpoch: "epoch-1" });
+		).resolves.toMatchObject({
+			gdsWatermark: 42,
+			gdsEpoch: "epoch-1",
+			// The waiting update's mark stays.
+			state: "catching_up",
+			reason: "outbox_backlog_pending",
+		});
 	});
 });

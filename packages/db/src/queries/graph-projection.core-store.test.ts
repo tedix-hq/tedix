@@ -243,6 +243,7 @@ describe("Postgres projection", () => {
 				watermark: event.sequence,
 				epoch: "epoch",
 				result: { nodes: 1 },
+				leaseToken: "owner",
 			};
 			expect(
 				await commitGraphProjectionMaintenanceGdsSuccess(db, {

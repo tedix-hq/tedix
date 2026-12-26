@@ -105,6 +105,33 @@ export async function getGraphProjectionMaintenanceRun(
 	return run ?? null;
 }
 
+/** The newest GDS refresh of one organization, whatever its status. */
+export async function getLatestGraphGdsRefreshRun(
+	db: DbClient,
+	runtimeEnvironment: GraphProjectionMaintenanceEnvironment,
+	organizationId: string,
+): Promise<GraphProjectionMaintenanceRun | null> {
+	const [run] = await db
+		.select()
+		.from(graphProjectionMaintenanceRuns)
+		.where(
+			and(
+				eq(
+					graphProjectionMaintenanceRuns.runtimeEnvironment,
+					runtimeEnvironment,
+				),
+				eq(graphProjectionMaintenanceRuns.organizationId, organizationId),
+				eq(graphProjectionMaintenanceRuns.operation, "gds_refresh"),
+			),
+		)
+		.orderBy(
+			desc(graphProjectionMaintenanceRuns.createdAt),
+			desc(graphProjectionMaintenanceRuns.id),
+		)
+		.limit(1);
+	return run ?? null;
+}
+
 /** Queued, running and cancel-requested runs for one organization, newest first. */
 export async function listActiveGraphProjectionMaintenanceRuns(
 	db: DbClient,

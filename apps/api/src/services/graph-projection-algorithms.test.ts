@@ -112,6 +112,80 @@ describe("controlled graph algorithm refresh", () => {
 		expect(mocks.releaseLease).not.toHaveBeenCalled();
 	});
 
+	it("records success for its watermark while newer outbox events wait", async () => {
+		mocks.getBacklog.mockResolvedValueOnce(backlog).mockResolvedValue({
+			...backlog,
+			highWaterSequence: 2_582,
+			pendingCount: 2_570,
+		});
+		mocks.getReadiness.mockResolvedValueOnce(readiness()).mockResolvedValue({
+			...readiness(),
+			state: "catching_up",
+			reason: "outbox_backlog_pending",
+		});
+
+		await expect(
+			refreshGraphProjectionAlgorithms({
+				db,
+				env,
+				organizationId: "org-1",
+				operationId: "workflow-1",
+				maintenanceRunId: "graph-gds-1",
+			}),
+		).resolves.toEqual({ watermark: 12, epoch: "generation-a" });
+		expect(mocks.commitMaintenance).toHaveBeenCalledWith(
+			db,
+			expect.objectContaining({
+				watermark: 12,
+				leaseToken: mocks.acquireLease.mock.calls[0]![2],
+			}),
+		);
+	});
+
+	it.each([
+		[
+			"cursor",
+			() =>
+				mocks.getBacklog
+					.mockResolvedValueOnce(backlog)
+					.mockResolvedValue({ ...backlog, cursor: 13 }),
+		],
+		[
+			"epoch",
+			() =>
+				mocks.getReadiness
+					.mockResolvedValueOnce(readiness())
+					.mockResolvedValue({
+						...readiness(),
+						projectionEpoch: "generation-b",
+					}),
+		],
+		[
+			"readiness for another reason",
+			() =>
+				mocks.getReadiness
+					.mockResolvedValueOnce(readiness())
+					.mockResolvedValue({
+						...readiness(),
+						state: "catching_up",
+						reason: "baseline_repair:repair-2",
+					}),
+		],
+	])("refuses when the %s moves during the refresh", async (_name, move) => {
+		move();
+
+		await expect(
+			refreshGraphProjectionAlgorithms({
+				db,
+				env,
+				organizationId: "org-1",
+				operationId: "workflow-1",
+				maintenanceRunId: "graph-gds-1",
+			}),
+		).rejects.toMatchObject({ reason: "projection_changed_during_refresh" });
+		expect(mocks.commitMaintenance).not.toHaveBeenCalled();
+	});
+
 	it("keeps GDS admission invalid and releases the lease when refresh fails", async () => {
 		mocks.refresh.mockRejectedValueOnce(new Error("GDS unavailable"));
 
