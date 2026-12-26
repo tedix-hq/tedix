@@ -162,7 +162,10 @@ it("withholds a plan reading that a Work note gives in plain words", async () =>
 		expect(entries(state)).not.toContain("41.77");
 		expect(entries(state)).toContain("Import stock is open");
 		expect(entries(state)).toContain("Coverage is 81%");
-		expect(actual.checkBillingFigures(true)).toBe(0);
+		expect(actual.checkBillingFigures(true)).toEqual({
+			matched: 0,
+			done: true,
+		});
 		const kept = actual.keptBillingOriginals();
 		expect(kept["conversation:originals"]).toBeGreaterThan(1);
 		expect(Object.keys(kept)).toEqual(["conversation:originals"]);
@@ -189,6 +192,35 @@ it("withholds a plan reading that a Work note gives in plain words", async () =>
 			"conversation:missing": 1,
 			"conversation:unchanged": 1,
 		});
+	});
+});
+
+it("cleans a long conversation in slices and goes on after a restart", async () => {
+	const name = crypto.randomUUID();
+	const agent = await fixture(name);
+	await agent.turn("read");
+	await agent.turn("echo");
+	await runInDurableObject(agent, (_agent, state) => {
+		saveTurns(state, {
+			tool: "tedix__get_billing_overview",
+			result: `4177 ${"x".repeat(300_000)}`,
+			answer: "You used 4177",
+			echo: "Again: 41.77% used",
+		});
+		// The clean-up job reads it, not the constructor.
+		state.storage.kv.put(DONE, true);
+	});
+	await abortAllDurableObjects();
+	await runInDurableObject(await fixture(name), (actual, state) => {
+		expect(actual.checkBillingFigures(false).done).toBe(false);
+		expect(entries(state)).toContain("41.77");
+	});
+	await abortAllDurableObjects();
+	await runInDurableObject(await fixture(name), (actual, state) => {
+		const { matched, done } = actual.checkBillingFigures(false);
+		expect(done).toBe(true);
+		expect(matched).toBeGreaterThan(2);
+		expect(entries(state)).not.toMatch(/4177|41\.77/);
 	});
 });
 

@@ -31,6 +31,9 @@ const Input = z.strictObject({
 });
 export type WithholdBillingInput = z.infer<typeof Input>;
 
+/** Leaves the caller, who waits 25 seconds, time for the rest. */
+const SCAN_BUDGET_MS = 10_000;
+
 export interface WithheldBillingCounts {
 	conversationRecords: number;
 	parentRecords: number;
@@ -51,7 +54,7 @@ export async function withholdBillingFigures(
 		"ctx" | "env" | "state" | "subAgent" | "hasSubAgent"
 	>,
 	input: WithholdBillingInput,
-): Promise<WithheldBillingCounts> {
+): Promise<WithheldBillingCounts | { unfinished: true }> {
 	const { conversationId, since, figuresSince, countOnly, tediId } = input;
 	const replies = input.replies.map(({ text, day }) => ({
 		day,
@@ -81,9 +84,15 @@ export async function withholdBillingFigures(
 	if (host.hasSubAgent("ConversationFacet", name)) {
 		const facet = await host.subAgent(ConversationFacet, name);
 		using _facet = releaseOnExit(facet);
-		const matched = await facet.checkBillingFigures(countOnly);
+		// Each slice is a call of its own, so a long chat holds nobody up.
+		const deadline = Date.now() + SCAN_BUDGET_MS;
+		let scan = await facet.checkBillingFigures(countOnly);
+		while (!scan.done) {
+			if (Date.now() > deadline) return { unfinished: true };
+			scan = await facet.checkBillingFigures(countOnly);
+		}
 		conversationRecords = countOnly
-			? matched
+			? scan.matched
 			: await facet.withheldRecordCount();
 		if (countOnly) kept = { ...kept, ...(await facet.keptBillingOriginals()) };
 	}

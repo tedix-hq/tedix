@@ -263,39 +263,74 @@ export function withholdConversationFigures(storage: Storage): void {
 	});
 }
 
-export function scanConversationFigures(
+/**
+ * How much of a conversation one slice reads before the agent's other callers
+ * go first. Time stands still while an object computes, so this counts text.
+ */
+const SLICE_CHARS = 250_000;
+/** What an entry costs besides its text. */
+const ENTRY_CHARS = 200;
+
+/** How far a scan got, kept in the conversation so a timeout loses nothing. */
+interface ScanProgress {
+	after: number;
+	state: ReadState;
+	matched: number;
+}
+
+export interface FigureScan {
+	/** Entries and copies that hold a figure, of the whole scan so far. */
+	matched: number;
+	done: boolean;
+}
+
+function scanConversationFigures(storage: Storage, countOnly: boolean): number {
+	for (;;) {
+		const { matched, done } = scanConversationSlice(storage, countOnly);
+		if (done) return matched;
+	}
+}
+
+/** One slice of a conversation. Call it in a transaction, until it is done. */
+export function scanConversationSlice(
 	storage: Storage,
 	countOnly: boolean,
-): number {
-	if (!tableExists(storage, "pi_entries")) return 0;
-	const [first] = storage.sql
-		.exec<{ id: number | null }>(
-			`SELECT min(id) AS id FROM pi_entries WHERE ${WORK_ANSWER_MARKERS.map(() => "instr(record, ?) > 0").join(" OR ")}`,
-			...WORK_ANSWER_MARKERS,
-		)
-		.toArray();
-	if (!first?.id) return 0;
-
-	let matched = 0;
-	const state: ReadState = {
+): FigureScan {
+	if (!tableExists(storage, "pi_entries")) return { matched: 0, done: true };
+	const progressKey = `billing-figures-scan:${countOnly ? "count" : "withhold"}`;
+	const saved = storage.kv.get<ScanProgress>(progressKey);
+	const state: ReadState = saved?.state ?? {
 		conversation: false,
 		turn: false,
 		receipt: false,
 	};
-	// Ids first, then one record at a time: a long conversation does not
-	// fit in the memory this object shares with its siblings.
-	for (const { id } of storage.sql
-		.exec<{ id: number }>(
-			"SELECT id FROM pi_entries WHERE id >= ? ORDER BY id",
-			first.id,
-		)
-		.toArray()) {
-		const { record } = storage.sql
-			.exec<{ record: string }>(
-				"SELECT record FROM pi_entries WHERE id = ?",
-				id,
+	let matched = saved?.matched ?? 0;
+	let after = saved?.after ?? 0;
+	let left = SLICE_CHARS;
+	// One record at a time: a long conversation does not fit in the memory
+	// this object shares with its siblings.
+	for (;;) {
+		const [entry] = storage.sql
+			.exec<{ id: number; record: string }>(
+				"SELECT id, record FROM pi_entries WHERE id > ? ORDER BY id LIMIT 1",
+				after,
 			)
-			.one();
+			.toArray();
+		if (!entry) break;
+		if (left <= 0) {
+			storage.kv.put(progressKey, { after, state, matched });
+			return { matched, done: false };
+		}
+		const { id, record } = entry;
+		after = id;
+		left -= record.length + ENTRY_CHARS;
+		// Before the first Work or billing answer there is nothing to take out.
+		if (
+			!state.conversation &&
+			!state.receipt &&
+			!WORK_ANSWER_MARKERS.some((marker) => record.includes(marker))
+		)
+			continue;
 		const next = JSON.stringify(withheldEntry(JSON.parse(record), state));
 		if (next === record) continue;
 		matched++;
@@ -303,8 +338,19 @@ export function scanConversationFigures(
 		keepOriginal(storage, "pi_entries", String(id), record);
 		storage.sql.exec("UPDATE pi_entries SET record = ? WHERE id = ?", next, id);
 	}
-	if (!state.conversation && !state.receipt) return matched;
+	if (saved) storage.kv.delete(progressKey);
+	matched += scanCopies(storage, state, countOnly);
+	return { matched, done: true };
+}
 
+/** The same for messages and results copied out of the entries table. */
+function scanCopies(
+	storage: Storage,
+	state: ReadState,
+	countOnly: boolean,
+): number {
+	if (!state.conversation && !state.receipt) return 0;
+	let matched = 0;
 	for (const prefix of COPIED_MESSAGES)
 		for (const [key, value] of [...storage.kv.list<unknown>({ prefix })]) {
 			const next = withheldCopy(value, state);

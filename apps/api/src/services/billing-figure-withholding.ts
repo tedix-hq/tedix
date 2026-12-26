@@ -47,6 +47,7 @@ import {
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 
 const RUNTIME_TIMEOUT_MS = 25_000;
+const UnfinishedSchema = z.object({ unfinished: z.literal(true) });
 const RuntimeCountsSchema = z.object({
 	conversationRecords: z.int().nonnegative(),
 	parentRecords: z.int().nonnegative(),
@@ -392,15 +393,18 @@ async function runWithholdingStep(
 				conversation,
 				state.after,
 			);
-			const {
-				counts: { conversationRecords, ...counts },
-				kept,
-			} = await withholdInRuntime(
+			const result = await withholdInRuntime(
 				context,
 				conversation,
 				replies,
 				options.countOnly,
 			);
+			// A long chat goes on where it stopped, with the same request.
+			if (!result) return { next: state, counts: {} };
+			const {
+				counts: { conversationRecords, ...counts },
+				kept,
+			} = result;
 			// The object reports its total each time: count it on the first page.
 			if (!state.after)
 				counts[
@@ -492,7 +496,10 @@ async function withholdInRuntime(
 	conversation: BillingConversation,
 	replies: { text: string; day: string }[],
 	countOnly: boolean,
-): Promise<{ counts: Record<string, number>; kept: Record<string, number> }> {
+): Promise<{
+	counts: Record<string, number>;
+	kept: Record<string, number>;
+} | null> {
 	const tedi = await getTediById(context.db, conversation.tediId);
 	// A deleted agent's objects are deleted with it.
 	if (!tedi)
@@ -528,6 +535,7 @@ async function withholdInRuntime(
 		);
 		throw new Error("Agent runtime did not withhold its saved figures");
 	}
+	if (UnfinishedSchema.safeParse(response.json).success) return null;
 	const body = RuntimeCountsSchema.parse(response.json);
 	return {
 		counts: {

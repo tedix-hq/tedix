@@ -198,7 +198,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	/** Operator RPC; see `request-withhold-billing.ts`. */
 	withholdBillingFigures(
 		input: WithholdBillingInput,
-	): Promise<WithheldBillingCounts> {
+	): Promise<WithheldBillingCounts | { unfinished: true }> {
 		return withholdBillingFigures(this.requestHost(), input);
 	}
 	/** Read-only operator RPCs; see `billing-read-counts.ts`. */

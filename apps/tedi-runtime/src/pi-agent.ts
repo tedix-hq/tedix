@@ -18,7 +18,8 @@ import {
 	compareConversationOriginals,
 	countWithheldRecords,
 	type KeptOriginals,
-	scanConversationFigures,
+	type FigureScan,
+	scanConversationSlice,
 	withholdConversationFigures,
 } from "./withheld-billing-figures";
 class AdmittedPiHarness extends PiHarness {
@@ -140,9 +141,10 @@ export abstract class PiAgent<
 		return countWithheldRecords(this.ctx.storage);
 	}
 
-	checkBillingFigures(countOnly: boolean): number {
+	/** One slice; call again until it is done. */
+	checkBillingFigures(countOnly: boolean): FigureScan {
 		return this.ctx.storage.transactionSync(() =>
-			scanConversationFigures(this.ctx.storage, countOnly),
+			scanConversationSlice(this.ctx.storage, countOnly),
 		);
 	}
 
