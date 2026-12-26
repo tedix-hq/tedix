@@ -105,12 +105,15 @@ export function ConnectionsEmpty() {
  * The recorded accounts. Checking them all takes seconds, so the live status,
  * with reconnect and disconnect, is read only when someone asks for it.
  */
-export function ConnectionsPanel() {
+export function ConnectionsPanel({
+	hideWhenEmpty,
+}: {
+	hideWhenEmpty: boolean;
+}) {
 	const [checking, setChecking] = useState(false);
 	if (checking) return <CheckedConnections />;
 	return (
-		<div className="grid gap-3">
-			<StoredAccounts />
+		<StoredAccounts hideWhenEmpty={hideWhenEmpty}>
 			<Button
 				className="justify-self-start"
 				size="sm"
@@ -119,7 +122,7 @@ export function ConnectionsPanel() {
 			>
 				Check accounts
 			</Button>
-		</div>
+		</StoredAccounts>
 	);
 }
 

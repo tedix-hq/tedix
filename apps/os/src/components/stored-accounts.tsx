@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Plugs } from "@phosphor-icons/react";
 import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { Button } from "@/components/kumo/button";
@@ -9,8 +10,21 @@ import { formatCount } from "@/lib/format";
 import { useStoredAccounts } from "@/lib/stored-accounts";
 
 /** The connected accounts, listed without checking any of them. */
-export function StoredAccounts() {
+export function StoredAccounts({
+	hideWhenEmpty,
+	children,
+}: {
+	hideWhenEmpty?: boolean;
+	children?: ReactNode;
+}) {
 	const { personal, shared, accounts } = useStoredAccounts();
+	if (
+		hideWhenEmpty &&
+		personal.isSuccess &&
+		shared.isSuccess &&
+		!accounts.length
+	)
+		return null;
 	const failed = [personal, shared].filter((query) => query.isError);
 	return (
 		<div className="grid gap-3" data-stored-accounts>
@@ -53,7 +67,7 @@ export function StoredAccounts() {
 					<ListEmpty
 						icon={<Plugs size={20} />}
 						title="No connected accounts yet"
-						description="Connect an app, then attach the resources you need."
+						description="Connect an account to choose which files or messages Tedix can access."
 					/>
 				}
 			>
@@ -79,6 +93,7 @@ export function StoredAccounts() {
 				Tedix checks an account when you use it. See current status in{" "}
 				<Link href="/account/connections">Connections</Link>.
 			</Text>
+			{children}
 		</div>
 	);
 }

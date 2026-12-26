@@ -38,16 +38,7 @@ function AppsEmpty() {
 		<ListEmpty
 			icon={<AppWindow size={20} />}
 			title="No apps yet"
-			description="Browse the catalog to add an app for your organization."
-			action={
-				<Button
-					render={<KumoLink variant="plain" href="/explore/apps" />}
-					size="sm"
-					variant="outline"
-				>
-					Browse apps
-				</Button>
-			}
+			description="Choose an app to use with Tedix. If it needs an account, you can connect it after you add it."
 		/>
 	);
 }
@@ -309,7 +300,11 @@ export function AppsPage({
 					</LayerCard>
 				)}
 			</div>
-			<ConnectionsPanel />
+			<ConnectionsPanel
+				hideWhenEmpty={
+					apps.isSuccess && !apps.hasNextPage && installedApps.length === 0
+				}
+			/>
 			<AppTechnicalDetailsDialog
 				details={details}
 				app={detailRow?.app}
