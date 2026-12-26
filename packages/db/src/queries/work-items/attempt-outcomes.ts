@@ -29,7 +29,6 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkAttemptOutcomeRow } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import { outcomeFailureAttribution } from "./attempt-failure-attribution";
-import { calculatedOutcomeCosts } from "./observed-cost";
 import { visibleWorkItemReference } from "./personal-feed";
 
 export interface WorkAttemptOutcomeSummaryRow {
@@ -122,10 +121,9 @@ interface AttemptOutcomeSummaryParams {
 export function buildAttemptOutcomeQueries(
 	db: DbQueryClient,
 	params: AttemptOutcomeSummaryParams,
-	costs = calculatedOutcomeCosts(),
 ) {
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
-	const reportedCostMicros = costs.reportedMicros;
+	const { reportedCostMicros } = outcomes;
 	const headroom = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{routing,headroom}') = 'number' THEN (${outcomes.metadata} #>> '{routing,headroom}')::numeric END`;
 	const weight = params.recentSince
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
@@ -360,9 +358,8 @@ export function buildAttemptOutcomeQueries(
 export async function summarizeWorkAttemptOutcomes(
 	db: DbQueryClient,
 	params: AttemptOutcomeSummaryParams,
-	costs = calculatedOutcomeCosts(),
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
-	const queries = buildAttemptOutcomeQueries(db, params, costs);
+	const queries = buildAttemptOutcomeQueries(db, params);
 	const [rows, completedProjectCosts] = await Promise.all([
 		queries.attemptSummary,
 		queries.projectCosts,

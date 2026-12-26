@@ -35,6 +35,8 @@ import {
 } from "./subscription-costs";
 import { checkedOutcomeCost } from "./observed-cost";
 
+type AttemptPricing = RoutingPolicy["attemptPricing"];
+
 type RunnerUsageInput = {
 	orgId: string;
 	from: string;
@@ -44,7 +46,9 @@ type RunnerUsageInput = {
 	groupsDeadline?: number;
 	/** Read only metered Bedrock groups of Attempts started in this UTC window, keeping the settlement cutoff. */
 	bedrockWindow?: { from: string; to: string };
-	attemptPricing?: RoutingPolicy["attemptPricing"];
+	attemptPricing?: AttemptPricing | Promise<AttemptPricing>;
+	/** The caller's limit on concurrent reads of the request's connections. */
+	limit?: <T>(read: () => Promise<T>) => Promise<T>;
 	unpricedBefore?: { startedAt: string; attemptId: string };
 };
 
@@ -95,7 +99,7 @@ type ProjectUsage = {
  */
 export function buildRunnerUsageQueries(
 	db: DbQueryClient,
-	input: Omit<RunnerUsageInput, "attemptPricing">,
+	input: Omit<RunnerUsageInput, "attemptPricing" | "limit">,
 ) {
 	const attempts = workAttempts;
 	const items = workItems;
@@ -667,11 +671,14 @@ export async function readRunnerUsage(
 	const bucketLength = input.hourly ? 13 : 10;
 	const before = input.unpricedBefore;
 	const deadline = input.groupsDeadline;
+	const limit = input.limit ?? ((run) => run());
 	const read = async <T>(
 		query: Parameters<typeof withinStatementBudget<T>>[1],
 	): Promise<T[]> => {
 		if (deadline === undefined)
-			return (await db.batch([withoutJit(db), query]))[1] as T[];
+			return limit(
+				async () => (await db.batch([withoutJit(db), query]))[1] as T[],
+			);
 		const remaining = deadline - Date.now();
 		if (remaining <= 0)
 			throw new DOMException(
@@ -682,30 +689,33 @@ export async function readRunnerUsage(
 	};
 	// A run that expired can still get a reading in the next hours.
 	const recentFrom = new Date(reportStart - DAY_MS).toISOString();
-	const [report] = await read(queries.runs);
-	// Bedrock runs are metered, never plan-billed, so a Bedrock window skips them.
-	const recentPlanRuns = input.bedrockWindow
-		? []
-		: await read(queries.planRuns({ from: recentFrom }));
-	// A quota step can use readings and tokens from the beginning of its cycle.
-	// Only the cycles these runs were measured in reach the report, so read
-	// back to the earliest of those instead of the longest cycle there can be.
-	const historyStart = Math.max(
-		earliestPlanWindowStart(recentPlanRuns),
-		reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
-	);
-	const subscriptionRuns =
-		historyStart < Date.parse(recentFrom)
-			? [
-					...(await read(
-						queries.planRuns({
-							from: new Date(historyStart).toISOString(),
-							before: recentFrom,
-						}),
-					)),
-					...recentPlanRuns,
-				]
-			: recentPlanRuns;
+	const readPlanRuns = async () => {
+		// Bedrock runs are metered, never plan-billed, so a Bedrock window skips them.
+		if (input.bedrockWindow) return [];
+		const recent = await read(queries.planRuns({ from: recentFrom }));
+		// A quota step can use readings and tokens from the beginning of its cycle.
+		// Only the cycles these runs were measured in reach the report, so read
+		// back to the earliest of those instead of the longest cycle there can be.
+		const historyStart = Math.max(
+			earliestPlanWindowStart(recent),
+			reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
+		);
+		if (historyStart >= Date.parse(recentFrom)) return recent;
+		const earlier = await read(
+			queries.planRuns({
+				from: new Date(historyStart).toISOString(),
+				before: recentFrom,
+			}),
+		);
+		return [...earlier, ...recent];
+	};
+	const reportRuns = read(queries.runs);
+	// A read with a deadline gives each statement what the last one left.
+	if (deadline !== undefined) await reportRuns;
+	const [[report], subscriptionRuns] = await Promise.all([
+		reportRuns,
+		readPlanRuns(),
+	]);
 	const {
 		groups = [],
 		unpriced = [],
@@ -715,7 +725,7 @@ export async function readRunnerUsage(
 		subscriptionRuns,
 		input.from,
 		input.to,
-		input.attemptPricing,
+		await input.attemptPricing,
 	);
 	const key = (
 		row: Pick<

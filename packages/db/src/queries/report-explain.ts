@@ -19,8 +19,6 @@ import {
 import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
-import { compareOutcomeCosts } from "./work-items/outcome-cost-check";
-import { savedOutcomeCosts } from "./work-items/observed-cost";
 import { buildRoutingSpendQuery } from "./work-items/routing-outcome-summaries";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 import { listWorkOverEstimate } from "./work-items/work-cost-variance";
@@ -154,35 +152,28 @@ export async function explainPageReads(
 			plan: await measureReportQuery(db, read),
 		});
 	const to = input.now.toISOString();
-	const outcomes = buildAttemptOutcomeQueries(
-		db,
-		{
-			orgId: input.orgId,
-			since: from,
-			until: to,
-			limit: 1000,
-			includeProjectCosts: true,
-		},
-		savedOutcomeCosts,
-	);
+	const outcomes = buildAttemptOutcomeQueries(db, {
+		orgId: input.orgId,
+		since: from,
+		until: to,
+		limit: 1000,
+		includeProjectCosts: true,
+	});
 	const usage: Array<[string, { getSQL(): SQL } | undefined]> = [
 		["usage_outcomes_7d", outcomes.attemptSummary],
 		["usage_project_costs_7d", outcomes.projectCosts],
 		[
 			"usage_over_estimate_7d",
-			listWorkOverEstimate(
-				db,
-				{ orgId: input.orgId, from, to },
-				savedOutcomeCosts,
-			),
+			listWorkOverEstimate(db, { orgId: input.orgId, from, to }),
 		],
 		[
 			"usage_provider_spend_7d",
-			buildRoutingSpendQuery(
-				db,
-				{ orgId: input.orgId, since: from, until: to, windowStart: from },
-				savedOutcomeCosts,
-			),
+			buildRoutingSpendQuery(db, {
+				orgId: input.orgId,
+				since: from,
+				until: to,
+				windowStart: from,
+			}),
 		],
 	];
 	const usagePlans: Array<{ name: string; plan: string[] }> = [];
@@ -190,10 +181,6 @@ export async function explainPageReads(
 		if (query)
 			usagePlans.push({ name, plan: await measureReportQuery(db, query) });
 	return [
-		{
-			name: "usage_saved_costs_check",
-			plan: await compareOutcomeCosts(db, { orgId: input.orgId, from, to }),
-		},
 		...workMap,
 		...usagePlans,
 		{

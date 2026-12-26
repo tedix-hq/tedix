@@ -18,6 +18,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"durable_object_inventory",
 	"agent_scorecard_query_plan",
 	"page_read_plans",
+	"usage_page_timings",
 	"legacy_app_metadata_shapes",
 	"legacy_skill_run_fallbacks",
 	"unreserved_token_calls",

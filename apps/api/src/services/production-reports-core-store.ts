@@ -28,6 +28,7 @@ import {
 } from "@tedix/db/queries/billing/unreserved-token-calls";
 import { MACHINE_FINISHED_CALL_RETENTION_MS } from "@tedix/api-contract/schemas/machine-constants";
 import { readMachineHistoryPreflight } from "@tedix/db/queries/machines/tool-calls";
+import { readAgentUsage } from "./agent-usage";
 import { organizationMachineRuntime } from "./organization-machine";
 import type { BaseContext } from "../rpc/context";
 import type {
@@ -73,6 +74,29 @@ export async function runPageReadPlans(
 			now: input.now,
 		}),
 	);
+}
+
+/** The figures stay here: a report row holds timings only. */
+export async function runUsagePageTimings(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const rows: ProductionReportRow[] = [];
+	let slowestMs = 0;
+	while (rows.length < 10 && Date.now() + slowestMs < input.deadline) {
+		const { timings } = await readAgentUsage(
+			input.context,
+			input.organizationId,
+			{ period: "7d" },
+		);
+		slowestMs = Math.max(slowestMs, timings.wallMs);
+		rows.push({ open: rows.length + 1, ...timings });
+	}
+	return {
+		rows,
+		complete: true,
+		nextCursor: null,
+		store: "postgres",
+	};
 }
 
 function planRows(

@@ -24,7 +24,6 @@ import {
 	outcomeFailureAttribution,
 } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import { calculatedOutcomeCosts, observedCostMicros } from "./observed-cost";
 import {
 	compareNullable,
 	summarizeRoutingWindowOutcomes as summarizeWindows,
@@ -89,7 +88,7 @@ export async function summarizeRoutingOutcomes(
 ): Promise<RoutingOutcomeSummary[]> {
 	const outcomes = workAttemptOutcomes;
 	const items = workItems;
-	const cost = observedCostMicros();
+	const cost = outcomes.observedCostMicros;
 	const provider = sql`${outcomes.metadata} #>> '{routing,providerKey}'`;
 	const events = workEvents;
 	// Correlated references name their table: without a join, Drizzle may
@@ -344,15 +343,16 @@ interface RoutingSpendParams {
 export function buildRoutingSpendQuery(
 	db: DbQueryClient,
 	params: RoutingSpendParams,
-	costs = calculatedOutcomeCosts(),
 ) {
 	const outcomes = workAttemptOutcomes;
-	const cost = costs.observedMicros;
+	const cost = outcomes.observedCostMicros;
 	return db
 		.select({
 			tool: outcomes.tool,
 			model: outcomes.model,
-			provider: sql<string | null>`${costs.providerKey}`.as("credit_provider"),
+			provider: sql<string | null>`${outcomes.providerKey}`.as(
+				"credit_provider",
+			),
 			costUsd: sql<number>`coalesce(sum(${cost}), 0) / 1000000.0`
 				.mapWith(Number)
 				.as("credit_cost"),
@@ -367,7 +367,7 @@ export function buildRoutingSpendQuery(
 				eq(outcomes.orgId, params.orgId),
 				gt(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
-				sql`${costs.basis} = 'metered_rate'`,
+				eq(outcomes.costBasis, "metered_rate"),
 			),
 		)
 		.groupBy(

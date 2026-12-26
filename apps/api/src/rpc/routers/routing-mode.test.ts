@@ -422,6 +422,10 @@ it("reports tenant-scoped outcomes for the last 7 and 30 days", async () => {
 		outcome,
 		costMicros: 2_000_000,
 	});
+	// Unchecked rows skip foreign keys, not the trigger that saves their costs.
+	await core.engine.exec(
+		"ALTER TABLE work_attempt_outcomes ENABLE ALWAYS TRIGGER work_attempt_outcomes_costs",
+	);
 	await unchecked(() =>
 		db
 			.insert(workAttemptOutcomes)

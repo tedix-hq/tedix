@@ -2,16 +2,15 @@ import { workBudgetEnvelopes, workAttemptOutcomes } from "../../schema-pg/core";
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemKind } from "../../schema/work-item-enums";
-import { calculatedOutcomeCosts, observedCostMicros } from "./observed-cost";
 import { visibleWorkItemReference } from "./personal-feed";
 
 export function listWorkOverEstimate(
 	db: DbQueryClient,
 	input: { orgId: string; from: string; to: string },
-	costs = calculatedOutcomeCosts(),
 ) {
 	const outcomes = workAttemptOutcomes;
-	const { observedMicros: actual, expectedUsd: expected } = costs;
+	const actual = outcomes.observedCostMicros;
+	const expected = outcomes.expectedCostUsd;
 	const actualUsd = sql<number>`SUM(${actual}) / 1000000.0`;
 	const expectedUsd = sql<number>`SUM(${expected})`;
 	return db
@@ -50,7 +49,7 @@ export async function estimateObservedWorkCost(
 		.select({
 			expectedCostUsd: sql<
 				number | null
-			>`AVG(${observedCostMicros()}) / 1000000.0`
+			>`AVG(${outcomes.observedCostMicros}) / 1000000.0`
 				.mapWith(Number)
 				.as("expected_cost_usd"),
 		})
@@ -82,8 +81,8 @@ export async function summarizeWorkCostVariance(
 	const limit = Math.min(Math.max(Math.trunc(p.limit ?? 500), 1), 500);
 	const outcomes = workAttemptOutcomes;
 	const envelopes = workBudgetEnvelopes;
-	const actual = observedCostMicros();
-	const expected = sql`CASE WHEN jsonb_typeof(${outcomes.metadata} #> '{expectedCostUsd}') = 'number' THEN (${outcomes.metadata} #>> '{expectedCostUsd}')::numeric END`;
+	const actual = outcomes.observedCostMicros;
+	const expected = outcomes.expectedCostUsd;
 	const cohort = db.$with("cost_variance_attempts").as(
 		db
 			.select({

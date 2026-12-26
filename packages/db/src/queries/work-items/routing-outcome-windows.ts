@@ -2,7 +2,6 @@ import { workAttemptOutcomes, workItems } from "../../schema-pg/core";
 import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { reportedOutcomeCostMicros } from "./observed-cost";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { historicalTaskFeatures } from "./realized-task-features";
 import type {
@@ -24,7 +23,7 @@ export async function summarizeRoutingWindowOutcomes(
 	const since30 = new Date(params.now - 30 * day).toISOString();
 	const since7 = new Date(params.now - 7 * day).toISOString();
 	const until = new Date(params.now).toISOString();
-	const cost = reportedOutcomeCostMicros();
+	const cost = outcomes.reportedCostMicros;
 	const tool = sql<string>`coalesce(${outcomes.tool}, ${outcomes.executorType})`;
 	const landed = sql`${outcomes.outcome} in ('succeeded', 'landed_unverified')`;
 	const inLast7 = sql`${outcomes.finishedAt} >= ${since7}`;
