@@ -245,6 +245,13 @@ test("takes quoted billing answers out as it counts, and keeps the originals", a
 			{ chat: "quote", source: "quoted:messages" },
 		]);
 	});
+	// A saved place, as it comes back without a part, is not the start again.
+	expect(
+		await readBillingReadCounts(testEnv, "WORKSPACE", [ws.id.toString()], {
+			table: "key-value records",
+			after: "note",
+		}),
+	).toEqual({ stores: [{ counts: [] }] });
 	// A large store hands back control and goes on behind the last row read.
 	await runInDurableObject(ws, (_instance, { storage }) => {
 		for (const id of ["large 1", "large 2", "large 3"])

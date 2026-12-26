@@ -14,6 +14,7 @@ import { createContext } from "../rpc/context";
 import { runCensus } from "../services/billing-answer-census";
 import {
 	CENSUS_CHECKPOINT,
+	censusRows,
 	type CensusState,
 	firstCensusState,
 	hasCleaned,
@@ -85,6 +86,22 @@ async function countSavedAnswers(
 		env,
 	);
 	await runCensus(context, state, deadline, save);
+	const rows = censusRows(state);
+	console.info(
+		JSON.stringify({
+			event: "billing_answer_census.tick",
+			closing: state.closing,
+			finishedAt: state.finishedAt,
+			open: rows.flatMap(({ track, done }) => (track && !done ? [track] : [])),
+			read: Object.fromEntries(
+				rows.flatMap(({ store, table, filesRead, storesRead }) =>
+					table || !(filesRead ?? storesRead)
+						? []
+						: [[store, filesRead ?? storesRead]],
+				),
+			),
+		}),
+	);
 }
 
 /**

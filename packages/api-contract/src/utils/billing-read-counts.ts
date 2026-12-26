@@ -213,7 +213,8 @@ export async function countInParts(
 	const part = parts[at];
 	if (!part) return { counts: [] };
 	const slice = await Promise.resolve()
-		.then(() => part.read(from?.part === part.id ? from : undefined))
+		// A saved place leaves out the name of the first part, which is empty.
+		.then(() => part.read((from?.part ?? "") === part.id ? from : undefined))
 		.catch((): BillingReadSlice => ({
 			counts: [
 				{ table: "unread", rows: 0, withFigure: 0, quoting: 0, failed: true },
