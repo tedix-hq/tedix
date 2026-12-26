@@ -92,6 +92,9 @@ const adapter: T3Adapter = {
 	stopRetainedTurn: stopRetainedT3Turn,
 	async readRetainedUsage(threadId, turns, managed) {
 		const state = await showT3Thread(threadId, 40);
+		// A thread that never had a run used nothing: an empty, known count.
+		if (!state.thread.latestRunId && !state.thread.activeRunId) return [];
+		if (!turns.length) return;
 		const runIds = new Set<string>();
 		for (const { marker, runId } of turns) {
 			const matching = state.messages.filter(
@@ -103,11 +106,12 @@ const adapter: T3Adapter = {
 		}
 		if (state.thread.activeRunId && runIds.has(state.thread.activeRunId))
 			return;
-		return [...runIds].flatMap((id) => {
+		const samples = [...runIds].flatMap((id) => {
 			const result = extractT3RunTelemetry(state, id);
 			if (runIds.size !== 1) return result.usageSamples ?? [];
 			return managedTurnSamples(managed.workItemId, managed.cwd, result) ?? [];
 		});
+		return samples.length ? samples : undefined;
 	},
 	async probe() {
 		let config: T3Config;

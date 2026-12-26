@@ -2568,6 +2568,9 @@ it("re-admits expired T3 Work in a separate checkout and backs off only the stuc
 		repo,
 		sourceRepo: source,
 		t3Turn: { marker: "prior turn", runId: "run-1" },
+		routing: { executor: "t3" },
+		// Its first try at reading the usage failed.
+		usageRecovery: { tries: 1, retryAt: Date.now() + 3_600_000 },
 	});
 	f.control.history.data = [
 		{
@@ -2603,6 +2606,10 @@ it("re-admits expired T3 Work in a separate checkout and backs off only the stuc
 	await retry.tick();
 	await retry.drain();
 	expect(workStarts(f.events)).toHaveLength(1);
+	// The new Attempt must not lose the token count the old one still owes.
+	expect(readReceipt(f.dir).earlierUsage).toMatchObject([
+		{ attemptId, session, t3Turn: { runId: "run-1" } },
+	]);
 	expect(f.control.installed).toHaveLength(1);
 	expect(f.control.installed[0]).not.toBe(repo);
 	expect(existsSync(repo)).toBe(true);

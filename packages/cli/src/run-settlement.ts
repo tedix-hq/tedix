@@ -10,6 +10,7 @@ import {
 } from "./lane-attempt-pricing";
 import { AgentTurnUnconfirmedError } from "./lane-session";
 import { closeAcpLaneState } from "./acp-lane-session";
+import { addTediTurnUsage } from "./tedi-lane-turn";
 import { TurnEndFollowUpReadError } from "./lane-steps";
 import { readLaneReceipts } from "./lane-receipt-io";
 import {
@@ -372,6 +373,10 @@ export async function settleRun(
 		run.launching = batch.map((message) => message.id);
 		try {
 			exit = await runTurn(followUpBrief);
+			receipt.telemetry = addTediTurnUsage(
+				earlier.telemetry,
+				receipt.telemetry,
+			);
 		} catch (error) {
 			if (error instanceof AgentTurnUnconfirmedError) throw error;
 			// A turn that started and then broke is this run's failure.

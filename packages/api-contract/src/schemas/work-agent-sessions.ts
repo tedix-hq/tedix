@@ -148,7 +148,8 @@ export const ReconcileRunnerUsageInputSchema = z.strictObject({
 	workItemId: z.uuid(),
 	attemptId: z.uuid(),
 	externalSessionKey: z.string().min(1).max(500),
-	usageSamples: LaneTelemetryInputSchema.shape.usageSamples.unwrap().min(1),
+	/** Empty when the agent host confirms the agent never started a turn. */
+	usageSamples: LaneTelemetryInputSchema.shape.usageSamples.unwrap(),
 });
 
 export const LaneTelemetrySchema = z.object({

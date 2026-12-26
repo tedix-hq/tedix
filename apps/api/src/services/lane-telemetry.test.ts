@@ -410,6 +410,12 @@ describe("lane list-price estimates", () => {
 				rateVersionIds: ["rate-platform"],
 				estimatedCostUsd: 0.000448,
 			});
+			// Tedix already metered these calls, so the counts carry no price.
+			expect(
+				await metricsFor(sampledUsage, "org-priced", {
+					routing: { executor: "tedi" },
+				}),
+			).toMatchObject({ tokensIn: 200, tokensOut: 20, estimatedCostUsd: null });
 			// Quota growth and available token prices don't imply a reported charge.
 			const growingQuota = { ...subscription, after: 30 };
 			expect(

@@ -107,6 +107,22 @@ export interface Receipt {
 		/** The server's permanent refusal; recovery stops. */
 		refused?: string;
 	};
+	/** Attempts this receipt replaced whose token counts are still being read. */
+	earlierUsage?: Array<
+		Pick<
+			Receipt,
+			| "itemId"
+			| "attemptId"
+			| "session"
+			| "repo"
+			| "acpSessionId"
+			| "routing"
+			| "usageTurns"
+			| "t3Turn"
+			| "nativeAgentTurn"
+			| "usageRecovery"
+		>
+	>;
 	tediTurn?: z.infer<typeof tediLaneTurnReceiptSchema>;
 	/**
 	 * The native turn in flight, or the one that just ended. A restart recovers

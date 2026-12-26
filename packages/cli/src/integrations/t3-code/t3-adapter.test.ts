@@ -780,7 +780,14 @@ echo '{"runId":"run-1"}'
 			);
 		};
 		try {
+			const usage = (marker: string) =>
+				t3Adapter.readRetainedUsage!("thread-1", [{ marker }], {
+					workItemId: "work-1",
+					cwd: root,
+				});
 			if (sends === 2) {
+				// Only a thread that never ran counts as zero, not an unread turn.
+				expect(await usage("unsent")).toEqual([]);
 				await expect(run()).rejects.toThrow("timed out");
 				const pending = checkpoints.at(-1)!;
 				// Without its own brief at hand, a resumed run must not send another text.
@@ -804,6 +811,7 @@ echo '{"runId":"run-1"}'
 			);
 			expect(new Set(checkpoints.map(({ marker }) => marker)).size).toBe(1);
 			expect(checkpoints.at(-1)).toMatchObject({ turnId: "run-1" });
+			expect(await usage("another turn")).toBeUndefined();
 			expect(readFileSync(received, "utf8")).toBe(
 				`The full brief\n\n${checkpoints.at(-1)!.marker}`,
 			);

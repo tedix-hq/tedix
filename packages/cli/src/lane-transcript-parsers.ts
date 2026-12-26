@@ -34,6 +34,10 @@ export interface TranscriptParser {
 		env: NodeJS.ProcessEnv,
 		cwd?: string,
 	): string | undefined;
+	/** Environment names that carry the agent's own session id, first one wins. */
+	sessionEnv?: readonly string[];
+	/** Files beside the transcript that hold its subagents' requests. */
+	subagentFiles?(path: string): string[];
 	/** Session id carried by the transcript's path, when it has one. */
 	sessionFromPath?(path: string): string | undefined;
 	/** Reads one row after the generic Codex-shaped reader has seen it. */
@@ -123,6 +127,7 @@ function shortLabel(value: unknown) {
 
 export const codexTranscriptParser: TranscriptParser = {
 	locate: codexTranscript,
+	sessionEnv: ["CODEX_SESSION_ID", "CODEX_THREAD_ID"],
 	perMessageUsage: false,
 	row(state, row, inUsageWindow) {
 		const { telemetry, sessionKey } = state;
@@ -165,6 +170,14 @@ export const codexTranscriptParser: TranscriptParser = {
 export const claudeTranscriptParser: TranscriptParser = {
 	locate: (id, env, cwd) =>
 		claudeTranscript(id, claudeConfigDirectory(env, cwd)),
+	sessionEnv: ["CLAUDE_CODE_SESSION_ID"],
+	subagentFiles(path) {
+		const folder = join(path.replace(/\.jsonl$/, ""), "subagents");
+		if (!existsSync(folder)) return [];
+		return readdirSync(folder, { recursive: true, encoding: "utf8" })
+			.filter((name) => name.endsWith(".jsonl"))
+			.map((name) => join(folder, name));
+	},
 	perMessageUsage: true,
 	row(state, row, inUsageWindow) {
 		const { telemetry, messages, calls } = state;

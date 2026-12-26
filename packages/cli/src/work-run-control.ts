@@ -13,6 +13,7 @@ import {
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 import { resolveWorkItemId } from "./work-item-id";
+import { recordAttemptHeld } from "./session-attempt-usage";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 
@@ -120,6 +121,12 @@ export async function workStart(
 			`Attempt ${attemptId} started for ${id}, but its fence could not be stored locally. Settle it explicitly before retrying.`,
 		);
 	}
+	if (isRecord(attempt))
+		recordAttemptHeld(ctx.work.session, {
+			attemptId,
+			startedAt: attempt.startedAt,
+			expiresAt: attempt.expiresAt,
+		});
 	const item =
 		isRecord(call.value) && isRecord(call.value.workItem)
 			? call.value.workItem

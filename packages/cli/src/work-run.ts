@@ -8,6 +8,10 @@ import { workComplete, workSettle } from "./work-settlement";
 import { boardCall } from "./work-native";
 import { nativeCommands } from "./work-native-catalog";
 import { resolveWorkItemId } from "./work-item-id";
+import {
+	recordAttemptHeld,
+	sessionRunnerSample,
+} from "./session-attempt-usage";
 import { fail } from "./work-output";
 import type { WorkContext } from "./work";
 
@@ -77,7 +81,11 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 				const result = await boardCall(
 					ctx,
 					"work.heartbeat_work_attempt",
-					withSession(ctx, { id, attemptId }),
+					withSession(ctx, {
+						id,
+						attemptId,
+						...(await sessionRunnerSample(ctx.work.session, attemptId)),
+					}),
 				);
 				// A conflict arriving after the child exits still rules out settlement.
 				const conflict = result.error && isAttemptConflict(result.error);
@@ -97,6 +105,10 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 					return { kind: "stop" };
 				}
 				expiresAt = renewedExpiry;
+				recordAttemptHeld(ctx.work.session, {
+					attemptId,
+					expiresAt: new Date(renewedExpiry).toISOString(),
+				});
 				return { kind: "renewed", expiresAt: renewedExpiry };
 			} catch (error) {
 				thrown = error;

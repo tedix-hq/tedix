@@ -16,6 +16,7 @@ import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { boundLaneResultMessage } from "./lane-result-parse";
+import type { LaneObservation } from "./lane-telemetry";
 import { machineWriteUnavailable } from "./machine-tools-identity";
 import { machineWorkspaceFolder } from "./lane-machine-workspace-lifecycle";
 import { parseOptions } from "./options";
@@ -57,7 +58,7 @@ export function tediTurnObservationCode(
 			return e;
 		};
 		const [completed, failed, canceled] = await Promise.all([
-			read("run.completed", ["events.usage.model", "events.usage.provider"]), read("run.failed", ["events.payload.error"]), read("run.canceled", [])
+			read("run.completed", ["events.usage"]), read("run.failed", ["events.payload.error"]), read("run.canceled", [])
 		]);
 		if (failed) return { runId: scope.runId, status: "failed", error: failed.payload?.error };
 		if (canceled) return { runId: scope.runId, status: "canceled" };
@@ -65,25 +66,95 @@ export function tediTurnObservationCode(
 		const reply = await read("message.completed", ["events.payload.role", "events.payload.content", "events.payload.text"]);
 		const text = reply?.payload?.content ?? reply?.payload?.text;
 		if (reply?.payload?.role !== "assistant" || typeof text !== "string") throw new Error("Completed Tedi run has no assistant answer");
-		return { runId: scope.runId, status: "completed", text, model: completed.usage?.model, provider: completed.usage?.provider };
+		return { runId: scope.runId, status: "completed", text, model: completed.usage?.model, provider: completed.usage?.provider, usage: completed.usage };
 	}`;
+}
+
+/** A tedi run reports one total; a missing input or output stays unknown. */
+function tediTurnUsage(value: unknown, model: string | null) {
+	if (!isRecord(value)) return;
+	const count = (key: string) => {
+		const tokens = value[key];
+		return typeof tokens === "number" &&
+			Number.isSafeInteger(tokens) &&
+			tokens >= 0
+			? tokens
+			: undefined;
+	};
+	const input = count("inputTokens");
+	const output = count("outputTokens");
+	if (input === undefined || output === undefined) return;
+	const usage = {
+		input,
+		cached: Math.min(input, count("cacheReadTokens") ?? 0),
+		output,
+		reasoning: Math.min(output, count("reasoningTokens") ?? 0),
+	};
+	if (!model) return { usage };
+	return {
+		usage,
+		usageSamples: [
+			{
+				model,
+				granularity: "aggregate" as const,
+				...usage,
+				cacheWrite: Math.min(
+					input - usage.cached,
+					count("cacheWriteTokens") ?? 0,
+				),
+			},
+		],
+	};
+}
+
+/** Each tedi turn reports only itself, so a follow-up adds to the run so far. */
+export function addTediTurnUsage<
+	T extends Pick<LaneObservation, "executor" | "usage" | "usageSamples">,
+>(earlier: T | undefined, latest: T | undefined): T | undefined {
+	if (
+		latest?.executor !== "tedi" ||
+		!earlier ||
+		earlier === latest ||
+		!earlier.usage
+	)
+		return latest;
+	const { usage } = latest;
+	return {
+		...latest,
+		usage: usage
+			? {
+					input: earlier.usage.input + usage.input,
+					cached: earlier.usage.cached + usage.cached,
+					output: earlier.usage.output + usage.output,
+					reasoning: earlier.usage.reasoning + usage.reasoning,
+				}
+			: earlier.usage,
+		usageSamples: [
+			...(earlier.usageSamples ?? []),
+			...(latest.usageSamples ?? []),
+		],
+	};
 }
 
 /**
  * The lane receipt naming the model that served the turn, so the Attempt
- * records it instead of the tedi's name. Tokens stay out: Tedix already meters
- * hosted tedi calls, and a runner report would price them a second time.
+ * records it instead of the tedi's name, and the tokens the turn used. Tedix
+ * meters hosted tedi calls itself, so the server never prices these counts.
  */
 export function tediTurnTelemetry(
 	observed: unknown,
 	turn: { startedAt: string; finishedAt: string; finalMessage: string },
 ): z.input<typeof LaneTelemetryInputSchema> | undefined {
-	if (!isRecord(observed) || typeof observed.model !== "string") return;
+	if (!isRecord(observed)) return;
+	// A turn that several models served names none of them, but has a total.
+	const model = typeof observed.model === "string" ? observed.model : null;
 	const rateScope = process.env.TEDIX_LANE_RATE_SCOPE;
+	const counted = tediTurnUsage(observed.usage, model);
+	if (!model && !counted) return;
 	return {
 		...turn,
 		executor: "tedi",
-		model: observed.model,
+		model,
 		provider: typeof observed.provider === "string" ? observed.provider : null,
 		reasoningEffort: null,
 		brief: "",
@@ -91,6 +162,7 @@ export function tediTurnTelemetry(
 		outcome: "succeeded",
 		tools: {},
 		usage: null,
+		...counted,
 		shas: [],
 		workItems: [],
 		corrections: [],

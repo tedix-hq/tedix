@@ -17,15 +17,18 @@ import type { LocalExecutor } from "./lane-routing";
 import {
 	canRecoverRunnerUsage,
 	recoverRunnerUsage,
+	usageRecoveryEnded,
 } from "./runner-usage-recovery";
 
-export async function reconcileUsage(host: LaneRecoveryHost, row: Receipt) {
+/** Tries once when due; the caller saves the receipt that holds the row. */
+async function tryUsageRecovery(
+	host: LaneRecoveryHost,
+	row: NonNullable<Receipt["earlierUsage"]>[number],
+) {
 	const previous = row.usageRecovery;
 	if (
-		previous?.done ||
-		previous?.refused ||
+		usageRecoveryEnded(row) ||
 		(previous?.retryAt ?? 0) > Date.now() ||
-		(previous?.tries ?? 0) >= 5 ||
 		!canRecoverRunnerUsage(row)
 	)
 		return false;
@@ -48,6 +51,27 @@ export async function reconcileUsage(host: LaneRecoveryHost, row: Receipt) {
 			message,
 		);
 	}
+	return true;
+}
+
+export async function reconcileUsage(host: LaneRecoveryHost, row: Receipt) {
+	if (!(await tryUsageRecovery(host, row))) return false;
+	host.save(host.path({ id: row.itemId, version: row.version }), row);
+	return true;
+}
+
+/** Counts the Attempts an earlier receipt of this Work left uncounted. */
+export async function reconcileEarlierUsage(
+	host: LaneRecoveryHost,
+	row: Receipt,
+) {
+	let tried = false;
+	for (const entry of row.earlierUsage ?? [])
+		tried = (await tryUsageRecovery(host, entry)) || tried;
+	if (!tried) return false;
+	row.earlierUsage = row.earlierUsage?.filter(
+		(entry) => !usageRecoveryEnded(entry),
+	);
 	host.save(host.path({ id: row.itemId, version: row.version }), row);
 	return true;
 }

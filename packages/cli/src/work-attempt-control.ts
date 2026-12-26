@@ -18,6 +18,10 @@ import {
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 import { resolveWorkItemId } from "./work-item-id";
+import {
+	recordAttemptHeld,
+	sessionRunnerSample,
+} from "./session-attempt-usage";
 import type { WorkContext } from "./work";
 
 /** Renew a revoked machine credential once, keeping the same Attempt. */
@@ -86,8 +90,14 @@ export async function workResume(
 			`Could not resume ${id}: ${call.error.message}`,
 		);
 	const attempt = isRecord(call.value) ? call.value.attempt : undefined;
-	if (isRecord(attempt) && typeof attempt.id === "string")
+	if (isRecord(attempt) && typeof attempt.id === "string") {
 		ctx.attemptStore.set(workAttemptKey(ctx, id), attempt.id);
+		recordAttemptHeld(ctx.work.session, {
+			attemptId: attempt.id,
+			startedAt: attempt.startedAt,
+			expiresAt: attempt.expiresAt,
+		});
+	}
 	return ok(ctx, call.value, () =>
 		console.log(
 			`${green("Resumed", ctx.color)} the Attempt on ${id}. Keep heartbeating it as before.`,
@@ -150,7 +160,11 @@ export async function workHeartbeat(
 		step: async ({ expiresAt: leaseExpiry }) => {
 			rateRetryError = undefined;
 			try {
-				const touch = await boardCall(ctx, callable, { id, attemptId });
+				const touch = await boardCall(ctx, callable, {
+					id,
+					attemptId,
+					...(await sessionRunnerSample(ctx.work.session, attemptId)),
+				});
 				if (touch.error) {
 					if (isAttemptRefusal(touch.error, "heartbeat")) {
 						// A later hook must not send another heartbeat for this Attempt.
@@ -238,6 +252,7 @@ export async function workHeartbeat(
 					isRecord(touch.value) && typeof touch.value.expiresAt === "string"
 						? touch.value.expiresAt
 						: undefined;
+				recordAttemptHeld(ctx.work.session, { attemptId, expiresAt });
 				if (expiresAt && Date.parse(expiresAt) > clock.now())
 					ctx.recordScope?.({
 						workItemId: id,

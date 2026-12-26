@@ -59,9 +59,16 @@ export const reconcileRunnerUsageProcedure =
 		if (attempt.outcome !== "expired" && attempt.outcome !== "failed")
 			return { recorded: false };
 		const prior = attempt.metadata.runnerMetrics;
-		if (attempt.outcome === "failed" && isRecord(prior) && prior.usage)
+		const agentNeverRan = input.usageSamples.length === 0;
+		if (
+			(attempt.outcome === "failed" || agentNeverRan) &&
+			isRecord(prior) &&
+			prior.usage
+		)
 			return { recorded: false };
-		const usage = usageFromRunnerSamples(input.usageSamples);
+		const usage = agentNeverRan
+			? { input: 0, output: 0, cached: 0, reasoning: 0 }
+			: usageFromRunnerSamples(input.usageSamples);
 		if (!usage) return { recorded: false };
 		const metrics = await attemptRunnerMetrics(
 			context,

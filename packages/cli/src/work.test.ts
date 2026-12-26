@@ -7,6 +7,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1555,6 +1556,79 @@ describe("canonical work lifecycle", () => {
 		expect(sources[2]).toContain('"dispatchVersion":2');
 		for (const source of sources)
 			expect(source).toContain(`"attemptId":"${ATTEMPT}"`);
+	});
+	test("a session's own transcript is counted once across the Attempts it holds", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-session-usage-"));
+		const previousClaudeDir = process.env.CLAUDE_CONFIG_DIR;
+		process.env.CLAUDE_CONFIG_DIR = configDir;
+		const nativeId = "44444444-4444-4444-8444-444444444444";
+		const otherAttempt = "55555555-5555-4555-8555-555555555555";
+		const project = join(configDir, "projects", "-fictional-repo");
+		const at = (seconds: number) =>
+			new Date(Date.now() + seconds * 1000).toISOString();
+		const request = (id: string, seconds: number) =>
+			`${JSON.stringify({
+				type: "assistant",
+				sessionId: nativeId,
+				uuid: id,
+				timestamp: at(seconds),
+				message: {
+					id,
+					role: "assistant",
+					model: "claude-example",
+					content: [],
+					usage: { input_tokens: 10, output_tokens: 5 },
+				},
+			})}\n`;
+		mkdirSync(join(project, nativeId, "subagents"), { recursive: true });
+		// One request before either Attempt, then six while both are held.
+		writeFileSync(
+			join(project, `${nativeId}.jsonl`),
+			[-120, -50, -40, -30, -20].map((s) => request(`m${s}`, s)).join(""),
+		);
+		writeFileSync(
+			join(project, nativeId, "subagents", "agent-a.jsonl"),
+			[-35, -25].map((s) => request(`a${s}`, s)).join(""),
+		);
+		const session = `claude-code:${nativeId}`;
+		const hold = (attemptId: string) =>
+			makeContext({ session, outcome: "succeeded" }, undefined, (source) =>
+				source.includes("start_work_attempt")
+					? {
+							attempt: {
+								id: attemptId,
+								externalSessionKey: session,
+								startedAt: at(-60),
+								expiresAt: at(300),
+							},
+						}
+					: { id: ITEM, expiresAt: at(300) },
+			);
+		const input = (source: string, key: string) =>
+			Number(
+				new RegExp(`"${key}":.*?"usage":\\{"input":(\\d+)`).exec(source)?.[1],
+			);
+		try {
+			const first = hold(ATTEMPT);
+			const second = hold(otherAttempt);
+			for (const { ctx } of [first, second])
+				expect((await capture(`start ${ITEM}`, ctx)).code).toBe(0);
+			expect((await capture(`heartbeat ${ITEM}`, first.ctx)).code).toBe(0);
+			const renewed = input(first.sources.at(-1)!, "runnerSample");
+			for (const { ctx } of [first, second])
+				expect((await capture(`settle ${ITEM}`, ctx)).code).toBe(0);
+			const settled = [first, second].map(({ sources }) =>
+				input(sources.at(-1)!, "runnerTelemetry"),
+			);
+			expect(renewed).toBe(settled[0]!);
+			expect(settled[0]).toBeGreaterThan(0);
+			expect(settled[1]).toBeGreaterThan(0);
+			expect(settled[0]! + settled[1]!).toBe(60);
+		} finally {
+			if (previousClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+			else process.env.CLAUDE_CONFIG_DIR = previousClaudeDir;
+			rmSync(configDir, { recursive: true, force: true });
+		}
 	});
 	test("a rejected heartbeat stops the watch and later hooks cannot resend it", async () => {
 		const { ctx, sources } = makeContext({ watch: 60 }, ATTEMPT, () => ({

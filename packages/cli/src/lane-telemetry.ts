@@ -12,12 +12,18 @@ import {
 
 export type LaneObservation = z.output<typeof LaneTelemetryInputSchema>;
 
+export type LaneUsageSample = NonNullable<
+	LaneObservation["usageSamples"]
+>[number];
+
 export interface ParsedLane {
 	modelTurns: number;
 	sessionKey: string;
 	cwd: string;
 	source: string;
 	telemetry: LaneObservation;
+	/** Every model request in the order the transcript first recorded it. */
+	requests: Array<{ at: number; sample: LaneUsageSample }>;
 }
 export function laneTranscriptParser(executor: string) {
 	return agentTraits(executor).transcript;
@@ -64,7 +70,11 @@ export async function parseLaneTranscript(
 		codexRequests: new Map(),
 	};
 	let source = "";
-	const samples: NonNullable<LaneObservation["usageSamples"]> = [];
+	const samples: LaneUsageSample[] = [];
+	// First-seen times, matching the insertion order of each sample ledger.
+	const sampleTimes: number[] = [];
+	const messageTimes: number[] = [];
+	const codexRequestTimes: number[] = [];
 	let modelTurns = 0;
 	for await (const line of createInterface({
 		input: createReadStream(path),
@@ -135,6 +145,7 @@ export async function parseLaneTranscript(
 					cacheWrite: last.cache_write_input_tokens ?? 0,
 					...(modelContextWindow && { modelContextWindow }),
 				});
+				sampleTimes.push(Date.parse(at));
 			}
 		}
 		if (row.type === "response_item") {
@@ -190,6 +201,10 @@ export async function parseLaneTranscript(
 			}
 		}
 		parser?.row(state, row, inUsageWindow);
+		if (state.messages.size > messageTimes.length)
+			messageTimes.push(Date.parse(at));
+		if (state.codexRequests.size > codexRequestTimes.length)
+			codexRequestTimes.push(Date.parse(at));
 	}
 	if (!state.sessionKey || !telemetry.startedAt)
 		throw new Error("Transcript has no session identity or timestamps");
@@ -226,6 +241,14 @@ export async function parseLaneTranscript(
 	if (state.codexRequests.size) {
 		samples.splice(0, samples.length, ...state.codexRequests.values());
 	}
+	const times = parser?.perMessageUsage
+		? messageTimes
+		: state.codexRequests.size
+			? codexRequestTimes
+			: sampleTimes;
+	const requests = (
+		parser?.perMessageUsage ? [...state.messages.values()] : samples
+	).map((sample, index) => ({ at: times[index]!, sample }));
 	modelTurns = Math.max(modelTurns, state.codexRequestIds.size);
 	if (samples.length && samples.length <= 10000)
 		telemetry.usageSamples = samples;
@@ -256,6 +279,7 @@ export async function parseLaneTranscript(
 		cwd: state.cwd,
 		source,
 		telemetry,
+		requests,
 		modelTurns: parser?.perMessageUsage ? state.messages.size : modelTurns,
 	};
 }

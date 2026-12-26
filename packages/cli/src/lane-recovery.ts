@@ -18,6 +18,7 @@ import {
 } from "./lane-recovery-results";
 import {
 	archiveEndedRun,
+	reconcileEarlierUsage,
 	reconcileUsage,
 	retrySettlement,
 } from "./lane-recovery-settlement";
@@ -29,6 +30,7 @@ export function createLaneRecovery(host: LaneRecoveryHost) {
 	): Promise<boolean> {
 		if (host.running.has(row.itemId) || host.maintenance.has(row.itemId))
 			return false;
+		if (!essentialOnly && (await reconcileEarlierUsage(host, row))) return true;
 		if (
 			!essentialOnly &&
 			(row.phase === "deferred" || row.phase === "settled") &&

@@ -1,8 +1,10 @@
+import type { LaneObservation } from "./lane-telemetry";
 import { expect, test } from "bun:test";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	createRuntimeStepPoller,
 	tediTurnObservationCode,
+	addTediTurnUsage,
 	tediTurnTelemetry,
 } from "./tedi-lane-turn";
 
@@ -54,10 +56,18 @@ test("throttles event bursts and flushes older pages before returning", async ()
 
 // The lane drops a receipt its schema refuses without a word, and the Attempt
 // then names the tedi instead of the model.
-test("the lane receipt names the model that served the tedi turn", async () => {
+test("the lane receipt names the model and tokens of the tedi turn", async () => {
 	const runId = "tedi-id:mcp:run";
 	const conversationId = "cto:session";
-	const usage = { model: "gpt-6.1-sol", provider: "azure-openai" };
+	const served = { model: "gpt-6.1-sol", provider: "azure-openai" };
+	const usage = {
+		...served,
+		inputTokens: 900,
+		outputTokens: 80,
+		reasoningTokens: 30,
+		cacheReadTokens: 600,
+		cacheWriteTokens: null,
+	};
 	const events: Record<string, object> = {
 		"run.completed": { usage },
 		"message.completed": { payload: { role: "assistant", content: "Done" } },
@@ -82,7 +92,21 @@ test("the lane receipt names the model that served the tedi turn", async () => {
 	expect(observed).toMatchObject({ status: "completed", text: "Done" });
 	expect(
 		LaneTelemetryInputSchema.parse(tediTurnTelemetry(observed, turn)),
-	).toMatchObject({ ...usage, finalMessage: "Done", usage: null });
+	).toMatchObject({
+		...served,
+		finalMessage: "Done",
+		usage: { input: 900, cached: 600, output: 80, reasoning: 30 },
+	});
+	// A follow-up turn reports only itself; the run keeps both.
+	const first = tediTurnTelemetry(observed, turn) as LaneObservation;
+	const second = tediTurnTelemetry(observed, turn) as LaneObservation;
+	expect(addTediTurnUsage(first, second)?.usage).toEqual({
+		input: 1800,
+		cached: 1200,
+		output: 160,
+		reasoning: 60,
+	});
+	expect(addTediTurnUsage(first, first)?.usage?.input).toBe(900);
 
 	events["run.completed"] = {};
 	expect(tediTurnTelemetry(await observe(cognitive), turn)).toBeUndefined();

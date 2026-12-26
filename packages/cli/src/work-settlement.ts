@@ -27,6 +27,10 @@ import { parseObjectArgument } from "./option-values";
 import type { WorkAttemptKey } from "./work-attempt-store";
 import { resolveSettlementCommits } from "./work-settlement-helpers";
 import type { WorkContext } from "./work";
+import {
+	readSessionAttemptUsage,
+	recordAttemptEnded,
+} from "./session-attempt-usage";
 
 export {
 	buildAcceptanceContract,
@@ -114,6 +118,12 @@ export async function workSettle(
 			missingAttemptResult(id).error!,
 			`Could not settle ${id}: no attempt id is cached.`,
 		);
+	// The dispatcher reports the usage of the agent it ran, not its own.
+	const runnerTelemetry =
+		process.env.TEDIX_CLI_COMPONENT === "dispatcher" ||
+		metadata?.runnerTelemetry !== undefined
+			? undefined
+			: await readSessionAttemptUsage(ctx.work.session, attemptId);
 	const call = await boardCall(
 		ctx,
 		callable,
@@ -126,7 +136,14 @@ export async function workSettle(
 			...(settlement ? { settlement } : {}),
 			...(completion.data === undefined ? {} : { complete: completion.data }),
 			...(tediCommit.data ? { tediCommit: tediCommit.data } : {}),
-			...(metadata ? { metadata } : {}),
+			...(metadata || runnerTelemetry
+				? {
+						metadata: {
+							...metadata,
+							...(runnerTelemetry ? { runnerTelemetry } : {}),
+						},
+					}
+				: {}),
 		}),
 		undefined,
 		process.env.TEDIX_CLI_COMPONENT === "dispatcher"
@@ -142,6 +159,7 @@ export async function workSettle(
 		);
 	}
 	ctx.attemptStore.remove(attemptKey ?? workAttemptKey(ctx, id), attemptId);
+	recordAttemptEnded(ctx.work.session, attemptId);
 	ctx.recordScope?.({ workItemId: id, heldUntil: 0 });
 	return terminalWorkResult(
 		ctx,

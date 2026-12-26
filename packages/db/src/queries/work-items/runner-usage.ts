@@ -391,8 +391,15 @@ export function buildRunnerUsageQueries(
 				),
 				cacheRead: component("cacheRead").as("cache_read"),
 				cacheWrite: component("cacheWrite").as("cache_write"),
-				input: reported(runnerInput, receipts.input).as("input"),
-				output: reported(runnerOutput, receipts.output).as("output"),
+				// A run whose agent never started is known to have used nothing.
+				input:
+					sql`CASE WHEN ${confirmedNoTurn} THEN 0 ELSE ${reported(runnerInput, receipts.input)} END`.as(
+						"input",
+					),
+				output:
+					sql`CASE WHEN ${confirmedNoTurn} THEN 0 ELSE ${reported(runnerOutput, receipts.output)} END`.as(
+						"output",
+					),
 				cached: reported(cachedTokens, receipts.cached).as("cached"),
 				missingCostReason: sql<string>`CASE
 					WHEN ${hasReceipt} THEN 'provider_receipt_unpriced'

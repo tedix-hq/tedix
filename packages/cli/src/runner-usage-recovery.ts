@@ -15,6 +15,49 @@ export function rememberUsageTurn(
 	else turns.push(turn);
 }
 
+type UsageReceipt = NonNullable<Receipt["earlierUsage"]>[number];
+
+const MAX_USAGE_RECOVERY_TRIES = 5;
+
+export function usageRecoveryEnded({ usageRecovery }: UsageReceipt) {
+	return (
+		!!usageRecovery?.done ||
+		!!usageRecovery?.refused ||
+		(usageRecovery?.tries ?? 0) >= MAX_USAGE_RECOVERY_TRIES
+	);
+}
+
+/**
+ * A new Attempt replaces the receipt of the one before it. When that one
+ * expired or failed uncounted, keep what is needed to read its usage.
+ */
+export function earlierUsageOf(previous: Receipt): UsageReceipt[] {
+	const uncounted =
+		(previous.outcome === undefined ||
+			previous.outcome === "expired" ||
+			previous.outcome === "failed") &&
+		!previous.telemetry?.usage;
+	return [
+		...(previous.earlierUsage ?? []),
+		...(uncounted && canRecoverRunnerUsage(previous)
+			? [
+					{
+						itemId: previous.itemId,
+						attemptId: previous.attemptId,
+						session: previous.session,
+						repo: previous.repo,
+						acpSessionId: previous.acpSessionId,
+						routing: previous.routing,
+						usageTurns: previous.usageTurns,
+						t3Turn: previous.t3Turn,
+						nativeAgentTurn: previous.nativeAgentTurn,
+						usageRecovery: previous.usageRecovery,
+					},
+				]
+			: []),
+	].filter((entry) => !usageRecoveryEnded(entry));
+}
+
 function recoversUsage(executor: string, repo: string | undefined) {
 	return (
 		hostedAgentAdapters.has(executor) ||
@@ -23,7 +66,7 @@ function recoversUsage(executor: string, repo: string | undefined) {
 }
 
 /** Mirrors the server's checks that a receipt can know locally. */
-export function canRecoverRunnerUsage(receipt: Receipt) {
+export function canRecoverRunnerUsage(receipt: UsageReceipt) {
 	const executor = receipt.session?.split(":")[0];
 	const admitted = receipt.routing?.executor;
 	return (
@@ -33,11 +76,20 @@ export function canRecoverRunnerUsage(receipt: Receipt) {
 		// The server checks the executor recorded at admission, not the session's.
 		typeof admitted === "string" &&
 		recoversUsage(admitted, receipt.repo) &&
-		!!(receipt.usageTurns?.length || receipt.t3Turn || receipt.nativeAgentTurn)
+		// A hosted thread can also confirm that it never ran.
+		(hostedAgentAdapters.has(executor) ||
+			!!(
+				receipt.usageTurns?.length ||
+				receipt.t3Turn ||
+				receipt.nativeAgentTurn
+			))
 	);
 }
 
-export async function recoverRunnerUsage(receipt: Receipt, scope: string[]) {
+export async function recoverRunnerUsage(
+	receipt: UsageReceipt,
+	scope: string[],
+) {
 	const { attemptId, session, repo, acpSessionId, t3Turn, nativeAgentTurn } =
 		receipt;
 	if (!session || !canRecoverRunnerUsage(receipt)) return false;
@@ -64,7 +116,7 @@ export async function recoverRunnerUsage(receipt: Receipt, scope: string[]) {
 					turns.map(({ marker }) => marker),
 				)
 			: undefined;
-	if (!samples?.length) return false;
+	if (!samples || (!samples.length && !hosted)) return false;
 	const reporter = createLaneReporter("work.reconcile_runner_usage", {
 		timeoutMs: 15_000,
 	});

@@ -214,6 +214,9 @@ export async function priceLaneTelemetryUsage(
 		costBasis: "unknown" as "metered_rate" | "subscription_share" | "unknown",
 	};
 	const { telemetry } = params;
+	// Tedix meters hosted tedi calls itself; a price here would count them twice.
+	if (params.executors?.includes("tedi"))
+		return { ...unknown, costReason: "missing_provider_receipt" };
 	if (!telemetry.usage || !telemetry.provider)
 		return { ...unknown, costReason: "missing_model_or_provider" };
 	const policy = await readOrganizationRunnerPolicy(

@@ -20,6 +20,7 @@ import { launchRunAgent } from "./run-agent-launch";
 import { steerRun } from "./run-steering";
 import { settleRun } from "./run-settlement";
 import type { WorkRunner } from "./work-runner";
+import { earlierUsageOf } from "./runner-usage-recovery";
 import {
 	runProviderRouteHost,
 	runCheckoutHost,
@@ -114,6 +115,14 @@ export async function prepareAndRun(
 		nativeResumeCount: previous?.nativeResumeCount,
 		admissionState: previous?.admissionState ?? "not_sent",
 		liveCheckouts: previous?.liveCheckouts,
+		...(previous?.itemId === candidate.id &&
+		previous.version === candidate.version
+			? {
+					earlierUsage: adopted
+						? adopted.earlierUsage
+						: earlierUsageOf(previous),
+				}
+			: {}),
 		// A run that ended before its settlement was accepted still published.
 		...(previous?.itemId === candidate.id &&
 		previous.tediCommit?.state === "published"
