@@ -173,8 +173,14 @@ right away.
 | **Change plan in Billing**                                        | Yes   | No    |
 | Invite people, change roles, remove members                       | Yes   | Yes   |
 | Change or remove an owner                                         | No    | No    |
+| **Fetch approvals**                                               | Yes   | Yes   |
 | **Delegated approvals**, **Work proposals**, **Project sections** | Yes   | No    |
 | **Danger**: retire the organization                               | Yes   | No    |
+
+**Fetch approvals** decides what happens after an agent reads sensitive data.
+Tedix then blocks its requests to public websites. Turn on **Allow fetch
+approvals** to let an owner or admin approve one exact web address at a time.
+Only a person can change this in Tedix OS; an agent cannot.
 
 Admins do not see the owner-only sections in the list on the left of
 **Organization profile**.

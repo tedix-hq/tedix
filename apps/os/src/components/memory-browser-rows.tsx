@@ -210,7 +210,7 @@ export function ruleRow(
 	return {
 		id: rule.id,
 		body: rule.text,
-		source: `${rule.state} · ${rule.origin}`,
+		source: `${rule.state} · ${rule.origin}${rule.proposal ? " · new text waiting" : ""}`,
 		updated: rule.updatedAt ?? rule.createdAt,
 		confidence: null,
 		details: (

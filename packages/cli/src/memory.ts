@@ -57,7 +57,8 @@ export saves a workspace's or a tedi's memory to a file: one JSON revision per
 line, each key's history oldest first, every revision with its content hash.
 It needs workspace admin (workspace) or tedi edit (tedi) access. Pick the
 login profile with the global -w; --workspace here names the memory source or destination.
-import copies a portable bundle into the destination as reviewed revisions.`;
+import copies a portable bundle into the destination as reviewed revisions. It needs
+the sign-in of an organization owner or admin; their agent may run it.`;
 }
 
 function oneLine(text: string): string {

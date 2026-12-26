@@ -5,7 +5,11 @@ import type { SkillCollaborationQuery } from "@tedix/db/queries/os-workspaces/sk
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	AUTHZ,
+	isPersonWithCurrentRole,
+	withAuthorization,
+} from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import {
 	authedSkills,
@@ -64,6 +68,11 @@ export const skillsSetWorkspaceDraftGrant = authedSkills.setWorkspaceDraftGrant
 	.handler(async ({ input, context }) => {
 		const actor = await requireMember(context);
 		assertHumanDraftAdministrator(context, actor);
+		if (!isPersonWithCurrentRole(context))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"An owner or admin changes skill draft access in Tedix OS",
+			);
 		const member = await getMemberByIdForOrganization(context.db, {
 			organizationId: actor.organizationId,
 			memberId: input.memberId,

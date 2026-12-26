@@ -1,16 +1,17 @@
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
-export function isHumanSkillActivator(
+/** A person's sign-in, used by that person or by their agent. */
+export function isSignInSkillActivator(
 	context: Pick<BaseContext, "authType" | "user">,
 ): boolean {
 	return context.authType === "user" && Boolean(context.user?.sub);
 }
 
-export function requireHumanSkillActivation(context: BaseContext): void {
-	if (!isHumanSkillActivator(context)) {
+export function requireSignInForSkillPromotion(context: BaseContext): void {
+	if (!isSignInSkillActivator(context)) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"A signed-in human operator must activate skill proposals; tedis and machine credentials may propose and test, but cannot activate",
+			"Promoting a tedi's skill needs a person's sign-in, used by that person or their agent; tedis and machine credentials may only propose and test",
 		);
 	}
 }

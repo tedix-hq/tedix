@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
 import {
 	EARNED_DELEGATION_GOVERN_SCOPE,
 	earnedDelegationEvidenceReviewerActor,
@@ -190,9 +191,8 @@ describe("earned delegation governance access", () => {
 			authType: "user" as const,
 			userRole: "owner",
 			user: { sub: "user-1" } as never,
-			externalAgentPrincipalId: undefined,
 			headers: new Headers(),
-		};
+		} as unknown as BaseContext;
 		expect(ownerPermissionActor(owner)).toEqual({ type: "user", id: "user-1" });
 		for (const refused of [
 			{ ...owner, userRole: "admin" },
@@ -202,14 +202,15 @@ describe("earned delegation governance access", () => {
 				user: { sub: "user-1", roles: ["platform-admin"] } as never,
 			},
 			{ ...owner, externalAgentPrincipalId: "agent-1" },
-			{
-				...owner,
-				headers: new Headers({ "X-Tedix-Caller-Type": "mcp-edge-user" }),
-			},
+			{ ...owner, ownerHostSessionId: "session-1" },
+			{ ...owner, serviceBindingPrincipal: "mcp-edge" as const },
 			{ ...owner, authType: "apikey" as const },
 			{ ...owner, authType: "tedi" as const },
 		]) {
 			expect(ownerPermissionActor(refused)).toBeNull();
 		}
+		expect(
+			humanDispositionActor({ ...owner, ownerHostSessionId: "session-1" }),
+		).toBeNull();
 	});
 });

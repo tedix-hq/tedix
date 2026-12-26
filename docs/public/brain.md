@@ -55,8 +55,11 @@ Open a fact to see its full text and these sections:
 
 Your organization's **Rules** tab holds rules you write in plain words. A rule's
 details list the source quotes an agent cited for it. If none were recorded,
-Brain says **No source quotes recorded.** A team rule from a member waits for an
-owner or admin to approve it. A personal rule applies only to you.
+Brain says **No source quotes recorded.** A team rule from a member or an
+agent waits for an owner or admin to approve it. If they change the text of a
+team rule in use, the current text stays in use until an owner or admin chooses
+**Approve new text**. Only an owner or admin can retire a team rule. A personal
+rule applies only to you.
 
 ## Ask Brain a question
 

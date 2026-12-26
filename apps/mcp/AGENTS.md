@@ -365,8 +365,9 @@ it. While latched, a tool row declared `public_egress` is refused, and grant
 or policy auto-approval is refused; both carry the plain-English reason.
 Declare egress and sensitivity on the `app_tools` row, never by slug.
 
-An owner or admin can enable `metadata.sensitiveDataEgressApproval` through
-`organizations.update`; the setting change and audit insert share a D1 batch.
+An owner or admin turns on **Allow fetch approvals** in Tedix OS under
+**Organization**. It saves `metadata.sensitiveDataEgressApproval`, which agents
+cannot change; the setting change and audit insert share a D1 batch.
 For an active run, a plain credential-free external HTTPS GET can then create
 an existing OS approval card showing the full URL. Approval binds the run,
 latch time, configuration and exact arguments, consumes once, and leaves the

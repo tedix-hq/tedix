@@ -114,6 +114,11 @@ const DataResidencyApp = lazy(() =>
 	})),
 );
 
+const FetchApprovalSettingsApp = lazy(() =>
+	import("./fetch-approval-settings-app").then((m) => ({
+		default: m.FetchApprovalSettingsApp,
+	})),
+);
 const DelegatedApprovalSettingsApp = lazy(() =>
 	import("./delegated-approval-settings-app").then((m) => ({
 		default: m.DelegatedApprovalSettingsApp,
@@ -436,6 +441,16 @@ function InstalledApp({
 	)
 		return (
 			<WorkGmailDraftApp
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
+		);
+	if (
+		entry === "tedix:app/fetch-approval-settings" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<FetchApprovalSettingsApp
 				key={manifest.config.organizationId}
 				organizationId={manifest.config.organizationId}
 			/>

@@ -56,8 +56,8 @@ export function MemoryRuleWriter() {
 				onChange={(event) => setText(event.target.value)}
 			/>
 			<Text tone="secondary" role="caption">
-				A team rule from a member waits for an owner or admin to approve it.
-				Personal rules apply only to you.
+				A team rule from a member or an agent waits for an owner or admin to
+				approve it. Personal rules apply only to you.
 			</Text>
 			<div className="flex flex-wrap gap-2">
 				<Button
@@ -88,7 +88,7 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 			toast.error("Could not change the rule", {
 				description: errorMessage(
 					error,
-					"It may have changed, or approving needs an owner or admin. The list was reloaded.",
+					"It may have changed, or this needs an owner or admin. The list was reloaded.",
 				),
 			}),
 		onSettled: () => refresh(),
@@ -96,9 +96,13 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 	const update = useMutation({
 		...osQuery.rules.update.mutationOptions(),
 		...options,
-		onSuccess: () => {
+		onSuccess: (saved: Rule) => {
 			setEditing(false);
-			toast.success("Rule updated");
+			toast.success(
+				saved.proposal
+					? "New text saved, waiting for approval"
+					: "Rule updated",
+			);
 		},
 	});
 	const retire = useMutation({
@@ -124,6 +128,21 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 	const change = { ruleId: rule.id, expectedRevision: rule.revision };
 	return (
 		<div className="grid gap-3">
+			{rule.proposal && (
+				<div className="grid gap-1">
+					<Text weight="medium">New text, waiting for approval</Text>
+					<Text className="whitespace-pre-wrap wrap-anywhere">
+						{rule.proposal.text}
+					</Text>
+					{rule.proposal.reason && (
+						<Text tone="secondary">Why: {rule.proposal.reason}</Text>
+					)}
+					<Text tone="secondary" role="caption">
+						The current text stays in use until an owner or admin approves this
+						one.
+					</Text>
+				</div>
+			)}
 			{editing && (
 				<div className="grid gap-2">
 					<Textarea
@@ -152,9 +171,19 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 				</div>
 			)}
 			<div className="flex flex-wrap gap-2">
-				{rule.state === "pending" && rule.scope === "organization" && (
-					<Button disabled={busy} onClick={() => approve.mutate(change)}>
-						Approve
+				{rule.scope === "organization" &&
+					(rule.proposal || rule.state === "pending") && (
+						<Button disabled={busy} onClick={() => approve.mutate(change)}>
+							{rule.proposal ? "Approve new text" : "Approve"}
+						</Button>
+					)}
+				{rule.proposal && (
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onClick={() => update.mutate({ ...change, text: rule.text })}
+					>
+						Keep current text
 					</Button>
 				)}
 				{rule.state === "retired" ? (

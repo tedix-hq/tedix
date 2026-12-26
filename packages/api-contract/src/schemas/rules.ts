@@ -18,6 +18,15 @@ export const RuleSchema = z.object({
 	revision: z.number().int().positive(),
 	reason: z.string().nullable(),
 	source: z.string().nullable(),
+	/** A new text for a team rule in use, waiting for an owner or admin. */
+	proposal: z
+		.object({
+			text: z.string(),
+			reason: z.string().nullable(),
+			source: z.string().nullable(),
+		})
+		.nullable()
+		.default(null),
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 	history: z.array(

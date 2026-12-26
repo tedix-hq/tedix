@@ -24,7 +24,8 @@ list shows each rule's state (active, pending, retired or rejected), origin (wri
 mined), scope, revision and the start of its text; --limit takes 1 to 100 and --offset
 continues from the value a full page prints.
 get prints one rule with its reason, source and the text of every earlier revision.
-Personal rules are visible only to their owner. Approving a rule is for people, in Tedix OS.
+Personal rules are visible only to their owner. Approving or retiring a team rule is for people,
+in Tedix OS. A new text for a team rule in use is shown as proposed until it is approved there.
 Both need ${RULES_SCOPE}; a login without it is refused.`;
 }
 
@@ -95,6 +96,13 @@ export function formatRule(rule: Rule): string[] {
 			.split("\n")
 			.map((l) => `    ${l}`),
 	);
+	if (rule.proposal)
+		lines.push(
+			"  proposed text, waiting for approval:",
+			...clean(rule.proposal.text)
+				.split("\n")
+				.map((l) => `    ${l}`),
+		);
 	if (rule.history.length) {
 		lines.push("  history:");
 		for (const entry of rule.history) {

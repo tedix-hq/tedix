@@ -191,7 +191,7 @@ export const SKILL_WORKSHOP_TOOLS: TediToolSpec[] = [
 		name: "promote_skill",
 		remoteName: "promote_skill",
 		description:
-			"Human-only when applying: promote a tedi-scoped candidate into the baseline org skill library. Defaults to dryRun=true.",
+			"Promote a tedi's skill into the organization's skill library. Applying needs a person's sign-in; their agent may use it. Defaults to dryRun=true.",
 		inputSchema: PROMOTE_SKILL_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "skills/promote",

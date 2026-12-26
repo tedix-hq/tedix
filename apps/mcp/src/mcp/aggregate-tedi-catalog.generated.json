@@ -2469,7 +2469,7 @@
 		{
 			"name": "promote_skill",
 			"remoteName": "promote_skill",
-			"description": "Human-only when applying: promote a tedi-scoped candidate into the baseline org skill library. Defaults to dryRun=true.",
+			"description": "Promote a tedi's skill into the organization's skill library. Applying needs a person's sign-in; their agent may use it. Defaults to dryRun=true.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -17538,7 +17538,7 @@
 		{
 			"name": "promote_skill",
 			"remoteName": "promote_skill",
-			"description": "Human-only when applying: promote a tedi-scoped candidate into the baseline org skill library. Defaults to dryRun=true.",
+			"description": "Promote a tedi's skill into the organization's skill library. Applying needs a person's sign-in; their agent may use it. Defaults to dryRun=true.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

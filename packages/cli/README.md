@@ -597,7 +597,8 @@ origin (written or mined), scope, revision and the start of the text; a full pag
 prints the `--offset` that continues it. `tedix rules get <rule-id> [--json]`
 prints one rule with its reason, source and earlier revisions. Both are read-only,
 need the `mcp:memory` scope, and personal rules are visible only to their owner.
-Approving a pending rule stays with people in Tedix OS.
+Approving or retiring a team rule stays with people in Tedix OS. When a team rule in
+use has a new text waiting for approval, `get` shows it as the proposed text.
 
 ## Role templates
 

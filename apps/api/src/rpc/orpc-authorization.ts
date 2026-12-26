@@ -714,6 +714,11 @@ export function isPersonInTedix(context: BaseContext): boolean {
 	return isProductSession(context) && !isAgent(context);
 }
 
+/** That person, with a role read for this request, for an owner's or admin's decision. */
+export function isPersonWithCurrentRole(context: BaseContext): boolean {
+	return isPersonInTedix(context) && !context.identityIsRemembered;
+}
+
 /**
  * A person signed in to Tedix itself may use this organization's connections.
  * Product sessions carry tenant permissions, not OAuth scopes. An OAuth client,

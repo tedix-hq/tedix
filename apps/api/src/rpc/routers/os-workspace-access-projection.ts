@@ -7,6 +7,7 @@ import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-col
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { isPersonInTedix } from "../orpc-authorization";
 import { requireWorkspace } from "./workspace-guards";
 import { mapGadget, mapGadgetRevision } from "./workspace-mappers";
 
@@ -36,14 +37,10 @@ export async function requireChangeRecordsAccess(
 }
 
 export async function briefAccess(context: BaseContext, workspaceId: string) {
-	if (
-		context.authType !== "user" ||
-		context.browserAgentSeat ||
-		context.externalAgentPrincipalId
-	)
+	if (!isPersonInTedix(context))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Workspace brief requires a signed-in person.",
+			"A person opens the workspace brief in Tedix OS.",
 		);
 	const { workspace, callerId } = await requireWorkspaceCollaboratorAccess(
 		context,
@@ -90,8 +87,8 @@ export async function requireFileActionUndoAccess(
 	context: BaseContext,
 	workspaceId: string,
 ) {
-	const userId = context.authType === "user" ? context.user?.sub : undefined;
-	if (!userId || context.browserAgentSeat || context.externalAgentPrincipalId)
+	const userId = isPersonInTedix(context) ? context.user?.sub : undefined;
+	if (!userId)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Only a person can undo a chat file action",

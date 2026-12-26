@@ -41,7 +41,7 @@ export const OrganizationMetadataSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"Allow an owner or admin to approve one exact public HTTPS GET for an active sensitive-data-locked run; absent means off.",
+			"Allow an owner or admin to approve one exact public HTTPS GET for an active sensitive-data-locked run; absent means off. An owner or admin changes this in Tedix OS.",
 		),
 	secretEgressMode: z
 		.enum(["block", "warn"])

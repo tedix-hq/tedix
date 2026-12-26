@@ -33,7 +33,7 @@ export const rulesContract = oc
 				operationId: "list_rules",
 				summary: "List team rules and your personal rules",
 				description:
-					"List mined and written rules, including pending and retired rules, with their state, origin and revisions. Personal rules are visible only to their owner. Follow nextOffset to read another page.",
+					"List mined and written rules, including pending and retired rules, with their state, origin and revisions. Personal rules are visible only to their owner. The pending state also returns active team rules whose proposal waits for approval. Follow nextOffset to read another page.",
 			})
 			.input(ListRulesInputSchema)
 			.output(ListRulesResultSchema),
@@ -53,7 +53,7 @@ export const rulesContract = oc
 				operationId: "update_rule",
 				summary: "Change a rule, keeping its old text",
 				description:
-					"Requires the revision read from get_rule. Team changes written by an agent wait for owner/admin approval again. A retired rule must first be restored.",
+					"Requires the revision read from get_rule. A new text for an active team rule waits as its proposal, and the current text stays in use until an owner or admin approves it in Tedix OS. Sending the current text withdraws the proposal. A retired rule must first be restored.",
 			})
 			.input(UpdateRuleInputSchema)
 			.output(RuleSchema),
@@ -64,7 +64,7 @@ export const rulesContract = oc
 				operationId: "retire_rule",
 				summary: "Stop delivering a rule",
 				description:
-					"Retain the rule and its evidence so mining cannot recreate it from the same history. Personal rules may be retired only by their owner.",
+					"Retain the rule and its evidence so mining cannot recreate it from the same history. A team rule is retired by an owner or admin in Tedix OS; agents cannot. A person or their agent retires that person's own rules.",
 			})
 			.input(ChangeRuleInputSchema)
 			.output(RuleSchema),
@@ -84,9 +84,9 @@ export const rulesContract = oc
 				method: "POST",
 				path: "/{ruleId}/approve",
 				operationId: "approve_rule",
-				summary: "Approve a pending team rule",
+				summary: "Approve a pending team rule or proposed text",
 				description:
-					"Only a signed-in active organization owner or admin may approve the exact revision. Agents cannot approve, including agents acting for an owner.",
+					"Only an active organization owner or admin in Tedix OS may approve the exact revision. Agents cannot approve, including agents acting for an owner.",
 			})
 			.input(ChangeRuleInputSchema)
 			.output(RuleSchema),

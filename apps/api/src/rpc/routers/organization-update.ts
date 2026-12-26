@@ -17,7 +17,7 @@ import {
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { renameOrganizationUnifiedGateway } from "../../lib/organization-mcp-gateway";
 import { OrganizationGatewaySlugConflictError } from "../../lib/organization-mcp-gateway-slug";
-import { AUTHZ } from "../orpc-authorization";
+import { AUTHZ, isPersonWithCurrentRole } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import {
 	authedOrganizationsOs,
@@ -92,20 +92,15 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 		}
 		if (
 			updates.metadata?.sensitiveDataEgressApproval !== undefined &&
-			(context.authType !== "user" || context.externalAgentPrincipalId)
+			!isPersonWithCurrentRole(context)
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Exact fetch approval settings require a human organization owner or admin",
+				"An owner or admin changes the fetch approval setting in Tedix OS",
 			);
 		if (
 			updates.metadata?.delegatedApprovals !== undefined &&
-			(context.authType !== "user" ||
-				context.userRole !== "owner" ||
-				context.externalAgentPrincipalId ||
-				context.ownerHostSessionId ||
-				context.browserAgentSeat ||
-				context.tediId)
+			(context.userRole !== "owner" || !isPersonWithCurrentRole(context))
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,

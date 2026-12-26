@@ -1,5 +1,6 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { BaseContext } from "../orpc";
+import { isPersonWithCurrentRole } from "../orpc-authorization";
 
 /** Dedicated high-authority scope; ordinary org keys and agent keys fail closed. */
 export const EARNED_DELEGATION_GOVERN_SCOPE = "earned-delegation:govern";
@@ -48,12 +49,11 @@ export function governanceAuthorityActor(
 	return null;
 }
 
+/** Who may apply a decision about a tedi's authority: a person in Tedix OS. */
 export function humanDispositionActor(
-	context: Pick<
-		BaseContext,
-		"apiKey" | "authType" | "organizationId" | "user" | "userRole"
-	>,
+	context: BaseContext,
 ): { type: "user"; id: string } | null {
+	if (!isPersonWithCurrentRole(context)) return null;
 	const actor = governanceAuthorityActor(context);
 	return actor?.type === "user" ? { type: "user", id: actor.id } : null;
 }
@@ -87,21 +87,15 @@ export function earnedDelegationEvidenceReviewerActor(
 /**
  * Who may turn a tedi's permission on or off directly. An owner grant needs
  * no competency evidence, so it is narrower than evidence-backed governance:
- * a signed-in organization owner only. Admins, platform principals, API keys,
- * tedis, and any call arriving through the MCP gateway (a connection an agent
- * drives, even on the owner's own sign-in) are refused.
+ * an organization owner in Tedix OS only. Admins, platform principals, API
+ * keys, tedis, and an agent on the owner's own sign-in are refused.
  */
 export function ownerPermissionActor(
-	context: Pick<
-		BaseContext,
-		"authType" | "externalAgentPrincipalId" | "headers" | "user" | "userRole"
-	>,
+	context: BaseContext,
 ): { type: "user"; id: string } | null {
 	if (
-		context.authType !== "user" ||
+		!isPersonWithCurrentRole(context) ||
 		context.userRole !== "owner" ||
-		context.externalAgentPrincipalId ||
-		context.headers.get("X-Tedix-Caller-Type")?.startsWith("mcp-edge") ||
 		typeof context.user?.sub !== "string"
 	) {
 		return null;

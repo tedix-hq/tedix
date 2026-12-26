@@ -118,7 +118,9 @@ Moving a skill and its native schedule to another tedi is
 `move_skill_to_tedi` (`dryRun` by default; it lists every failing check and
 returns the call that moves it back). The only tedi → org move is promotion
 (`promote_skill`, `dryRun` by default), which updates the row in place and
-still passes the lifecycle gate unless a human forces it.
+still passes the lifecycle gate unless a human forces it. Applying it needs a
+person's sign-in: that person or an agent on their sign-in may promote; tedis
+and machine credentials may not.
 
 Scheduled skills cannot be promoted: `capabilities.schedule` requires an owning
 tedi (`SKILL_SCHEDULE_INVALID`). Activate one with

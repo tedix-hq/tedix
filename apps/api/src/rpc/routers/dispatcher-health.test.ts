@@ -152,12 +152,16 @@ function client(organizationId = "org-1", extra: Partial<BaseContext> = {}) {
 	});
 }
 
-function settingsClient(env: Record<string, string> = {}) {
+function settingsContext(env: Record<string, string> = {}) {
 	const base = context("org-1");
-	return client("org-1", {
+	return {
 		env: { ...base.env, SECRETS_MASTER_KEY: MASTER_KEY, ...env },
 		user: { ...base.user!, permissions: ["settings:manage", "tedis:read"] },
-	});
+	};
+}
+
+function settingsClient(env: Record<string, string> = {}) {
+	return client("org-1", settingsContext(env));
 }
 
 function asRole(role: "member" | "admin" | "owner") {
@@ -751,6 +755,18 @@ describe("dispatcher health router", () => {
 			}),
 			"FORBIDDEN",
 		);
+		const { user } = settingsContext();
+		for (const agent of [
+			{ ownerHostSessionId: "session-1" },
+			{ serviceBindingPrincipal: "mcp-edge" as const },
+		])
+			await rejects(
+				client("org-1", { user, ...agent }).setRunnerPolicy({
+					expectedRevision: 1,
+					policy: machineWritesOff,
+				}),
+				"FORBIDDEN",
+			);
 		const adminRevision = await owner.setRunnerPolicy({
 			expectedRevision: 1,
 			policy: machineWritesOff,

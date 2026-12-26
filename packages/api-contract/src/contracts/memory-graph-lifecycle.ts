@@ -89,6 +89,8 @@ export const memoryGraphLifecycle = {
 			method: "POST",
 			path: "/memory/bundles/import",
 			summary: "Import reviewed revisions into a workspace or tedi",
+			description:
+				"Needs an organization owner's or admin's sign-in. An agent on that sign-in may import. An import cannot write team rules.",
 			mcp: { endpointScope: "mcp:memory.admin" },
 		})
 		.input(MemoryImportInputSchema)

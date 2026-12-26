@@ -25,7 +25,7 @@ const create = os.create
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Personal writes require the owner; agent team changes remain pending; approval requires a human owner or admin",
+					"Personal writes require the owner; an agent's team changes wait for approval; approving or retiring a team rule requires an owner or admin in Tedix OS",
 			},
 			"mcp:memory.write",
 		),
@@ -150,32 +150,87 @@ async function change(
 			ErrorCodes.CONFLICT,
 			"Rule changed; read it again before editing",
 		);
-	if (operation === "approve" && (!who.admin || rule.scope !== "organization"))
+	const team = rule.scope === "organization";
+	if (
+		(operation === "approve" && !(team && who.admin)) ||
+		(operation === "retire" && team && !who.admin)
+	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Only a signed-in owner or admin can approve a team rule",
+			`An owner or admin ${operation}s a team rule in Tedix OS`,
 		);
 	if ((operation === "restore") !== (rule.state === "retired"))
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"Restore a retired rule before changing it",
 		);
-	if (operation === "approve" && rule.state !== "pending")
+	if (operation === "approve" && rule.state !== "pending" && !rule.proposal)
 		throw createError(
 			ErrorCodes.CONFLICT,
-			"Only a pending rule can be approved",
+			"Only a pending rule or proposed text can be approved",
 		);
 	const feed = ruleMetadataRecord(fact.metadata?.learningFeed);
-	const managed = ruleMetadataRecord(fact.metadata?.managedRule);
+	const { proposal: _proposal, ...managed } = ruleMetadataRecord(
+		fact.metadata?.managedRule,
+	);
+	const origin = managed.origin === "written" ? "written" : "mined";
 	const now = new Date().toISOString();
+	const save = async (updates: FactMutationUpdates) => {
+		const adapter = new OrganizationMemoryAdapter(context.db, {
+			organizationId: context.organizationId!,
+		});
+		await adapter.write(
+			{
+				key: fact.id,
+				value: updates.content ?? fact.content,
+				provenance: ruleProvenance(context, who.actor),
+				review: factReviewState(updates.reviewStatus ?? fact.reviewStatus),
+				writtenAt: now,
+			},
+			{ fact, updates },
+		);
+		return toRule(
+			await loadRule(context, context.organizationId!, who.userId, fact.id),
+		);
+	};
+	const current = input.text === fact.content;
+	if (
+		operation === "update" &&
+		team &&
+		rule.state === "active" &&
+		(!who.admin || (current && rule.proposal))
+	)
+		// The text in use stays as it is; only the waiting proposal changes.
+		return save({
+			metadata: {
+				...fact.metadata,
+				managedRule: {
+					...managed,
+					origin,
+					...(current
+						? {}
+						: {
+								proposal: {
+									text: input.text!,
+									...(input.reason ? { reason: input.reason } : {}),
+									...(input.source ? { source: input.source } : {}),
+								},
+							}),
+				},
+			},
+		});
+	const accepted = operation === "approve" ? rule.proposal : null;
+	const text = accepted?.text ?? input.text;
+	const reason = input.reason ?? accepted?.reason;
+	const source = input.source ?? accepted?.source;
 	const updates: FactMutationUpdates = {
 		metadata: {
 			...fact.metadata,
 			managedRule: {
 				...managed,
-				origin: managed.origin === "written" ? "written" : "mined",
-				...(input.reason ? { reason: input.reason } : {}),
-				...(input.source ? { source: input.source } : {}),
+				origin,
+				...(reason ? { reason } : {}),
+				...(source ? { source } : {}),
 			},
 			learningFeed: {
 				...feed,
@@ -201,13 +256,11 @@ async function change(
 	else {
 		updates.archivedAt = null;
 		updates.reviewStatus =
-			operation === "approve" || rule.scope === "personal" || who.admin
-				? "confirmed"
-				: "pending";
+			operation === "approve" || !team || who.admin ? "confirmed" : "pending";
 		updates.status = "active";
 		updates.usePolicy = "can_use_as_instruction";
-		if (input.text !== undefined) {
-			updates.content = input.text;
+		if (text !== undefined) {
+			updates.content = text;
 			// Explicit text is authoritative; the old miner's keyed rendering
 			// describes the previous text and must not replace the new revision.
 			const newFeed = ruleMetadataRecord(updates.metadata?.learningFeed);
@@ -225,29 +278,14 @@ async function change(
 			updates.metadata = { ...updates.metadata, learningFeed: confirmedFeed };
 		}
 	}
-	const adapter = new OrganizationMemoryAdapter(context.db, {
-		organizationId: context.organizationId!,
-	});
-	await adapter.write(
-		{
-			key: fact.id,
-			value: updates.content ?? fact.content,
-			provenance: ruleProvenance(context, who.actor),
-			review: factReviewState(updates.reviewStatus ?? fact.reviewStatus),
-			writtenAt: now,
-		},
-		{ fact, updates },
-	);
-	return toRule(
-		await loadRule(context, context.organizationId!, who.userId, fact.id),
-	);
+	return save(updates);
 }
 const update = os.update
 	.use(
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Personal writes require the owner; agent team changes remain pending; approval requires a human owner or admin",
+					"Personal writes require the owner; an agent's team changes wait for approval; approving or retiring a team rule requires an owner or admin in Tedix OS",
 			},
 			"mcp:memory.write",
 		),
@@ -259,7 +297,7 @@ const retire = os.retire
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Personal writes require the owner; agent team changes remain pending; approval requires a human owner or admin",
+					"Personal writes require the owner; an agent's team changes wait for approval; approving or retiring a team rule requires an owner or admin in Tedix OS",
 			},
 			"mcp:memory.write",
 		),
@@ -271,7 +309,7 @@ const restore = os.restore
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Personal writes require the owner; agent team changes remain pending; approval requires a human owner or admin",
+					"Personal writes require the owner; an agent's team changes wait for approval; approving or retiring a team rule requires an owner or admin in Tedix OS",
 			},
 			"mcp:memory.write",
 		),
@@ -283,7 +321,7 @@ const approve = os.approve
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Personal writes require the owner; agent team changes remain pending; approval requires a human owner or admin",
+					"Personal writes require the owner; an agent's team changes wait for approval; approving or retiring a team rule requires an owner or admin in Tedix OS",
 			},
 			"mcp:memory.write",
 		),

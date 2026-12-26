@@ -13,7 +13,7 @@ import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, createErrorWithData, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
-import { requireHumanSkillActivation } from "./skill-activator-checks";
+import { requireSignInForSkillPromotion } from "./skill-activator-checks";
 import {
 	requireLifecycleOverrideAuthority,
 	updateSkillEntryGated,
@@ -93,7 +93,7 @@ export const skillsPromote = authedSkills.promote
 				blockers: [scheduleBlocker],
 			});
 		}
-		if (existing.tediId) requireHumanSkillActivation(context);
+		if (existing.tediId) requireSignInForSkillPromotion(context);
 		validatedSkillSchedule(existing.content, null);
 
 		if (blockers.length > 0) {

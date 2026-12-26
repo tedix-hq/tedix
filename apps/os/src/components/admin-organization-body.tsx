@@ -79,6 +79,7 @@ const ORGANIZATION_SECTION_ITEMS = [
 	["Plan", "organization-billing"],
 	["Sign-in", "organization-authentication"],
 	["Workspace template sets", "organization-workspace-template-sets"],
+	["Fetch approvals", "organization-fetch-approvals"],
 ] as const;
 
 const ORGANIZATION_OWNER_SECTION_ITEMS = [
@@ -285,6 +286,16 @@ export function AdminOrganizationBody({
 				<WorkspaceAppRenderer
 					manifest={{
 						entry: "tedix:app/workspace-template-settings",
+						capabilities: [],
+						config: { organizationId },
+					}}
+				/>
+			</div>
+
+			<div id="organization-fetch-approvals" className="scroll-mt-24">
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: "tedix:app/fetch-approval-settings",
 						capabilities: [],
 						config: { organizationId },
 					}}

@@ -168,18 +168,68 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 		expectedRevision: approved.revision,
 		text: "Keep evidence with every release.",
 	});
-	expect(changed.state).toBe("pending");
-	expect(await f.delivered()).toEqual([]);
+	expect(changed).toMatchObject({
+		state: "active",
+		text: rule.text,
+		proposal: { text: "Keep evidence with every release." },
+	});
+	expect((await f.delivered()).map((l) => l.text)).toEqual([rule.text]);
 	await f.sqlite.engine.exec(
 		"UPDATE organization_members SET role = 'admin' WHERE id = 'm2'",
 	);
 	expect(
-		(
-			await f
-				.client("member-sub")
-				.approve({ ruleId: rule.id, expectedRevision: changed.revision })
-		).state,
-	).toBe("active");
+		await f
+			.client("member-sub")
+			.approve({ ruleId: rule.id, expectedRevision: changed.revision }),
+	).toMatchObject({
+		state: "active",
+		text: "Keep evidence with every release.",
+		proposal: null,
+	});
+	expect((await f.delivered()).map((l) => l.text)).toEqual([
+		"Keep evidence with every release.",
+	]);
+});
+
+it("binds approval to the proposed text the owner read, and can drop it", async () => {
+	const f = await fixture();
+	const owner = f.client();
+	const agent = f.client("owner-sub", { ownerHostSessionId: "session-1" });
+	const rule = await owner.create({
+		scope: "organization",
+		text: "Keep reports short.",
+	});
+	const first = await agent.update({
+		ruleId: rule.id,
+		expectedRevision: rule.revision,
+		text: "Keep every report short.",
+		reason: "Clearer",
+	});
+	expect(
+		(await owner.list({ state: "pending" })).rules.map((row) => row.id),
+	).toEqual([rule.id]);
+	const second = await agent.update({
+		ruleId: rule.id,
+		expectedRevision: first.revision,
+		text: "Skip reports.",
+	});
+	await expect(
+		owner.approve({ ruleId: rule.id, expectedRevision: first.revision }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	const kept = await owner.update({
+		ruleId: rule.id,
+		expectedRevision: second.revision,
+		text: rule.text,
+	});
+	expect(kept).toMatchObject({
+		state: "active",
+		text: rule.text,
+		proposal: null,
+	});
+	expect((await owner.list({ state: "pending" })).rules).toEqual([]);
+	await expect(
+		owner.approve({ ruleId: rule.id, expectedRevision: kept.revision }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
 it("keeps a held rule out of memory search until a person confirms its new text", async () => {
@@ -213,7 +263,9 @@ it("keeps a held rule out of memory search until a person confirms its new text"
 		expectedRevision: 1,
 		text: "Push every release with the queue script.",
 	});
-	expect(edited.state).toBe("pending");
+	expect(edited.proposal?.text).toBe(
+		"Push every release with the queue script.",
+	);
 	expect(await found("queue script")).toEqual([]);
 	await f.client().approve({ ruleId: id, expectedRevision: edited.revision });
 	expect(await found("queue script")).toEqual([id]);
@@ -353,10 +405,12 @@ it("keeps team rules pending without the owner's own current sign-in", async () 
 		await expect(
 			agent.approve({ ruleId: team.id, expectedRevision: team.revision }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const retired = await agent.retire({
-			ruleId: team.id,
-			expectedRevision: team.revision,
-		});
+		await expect(
+			agent.retire({ ruleId: team.id, expectedRevision: team.revision }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const retired = await f
+			.client()
+			.retire({ ruleId: team.id, expectedRevision: team.revision });
 		expect(
 			(
 				await agent.restore({
@@ -370,6 +424,14 @@ it("keeps team rules pending without the owner's own current sign-in", async () 
 			text: "Prefer concise answers.",
 		});
 		expect(personal).toMatchObject({ ownerUserId: "owner", state: "active" });
+		expect(
+			(
+				await agent.retire({
+					ruleId: personal.id,
+					expectedRevision: personal.revision,
+				})
+			).state,
+		).toBe("retired");
 	}
 	const reworded = await f
 		.client("owner-sub", { ownerHostSessionId: "session-1" })
@@ -378,7 +440,13 @@ it("keeps team rules pending without the owner's own current sign-in", async () 
 			expectedRevision: active.revision,
 			text: "Keep every report short.",
 		});
-	expect(reworded.state).toBe("pending");
+	expect(reworded).toMatchObject({ state: "active", text: active.text });
+	await expect(
+		f.client("member-sub").retire({
+			ruleId: active.id,
+			expectedRevision: reworded.revision,
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 it("leaves learned rules to the rule tools", async () => {

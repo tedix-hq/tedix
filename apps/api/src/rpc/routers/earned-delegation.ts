@@ -102,7 +102,7 @@ function requireHumanDisposer(context: BaseContext): {
 	if (actor) return actor;
 	throw createError(
 		ErrorCodes.FORBIDDEN,
-		"Applying an earned-authority decision requires an independent owner/admin user; API keys may not dispose authority",
+		"An independent owner or admin applies this decision in Tedix OS; agents and API keys may not",
 	);
 }
 
@@ -171,7 +171,7 @@ const setPermission = authed.setPermission
 		if (!actor) {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Only a signed-in organization owner can turn a tedi's permission on or off",
+				"An organization owner turns a tedi's permission on or off in Tedix OS",
 			);
 		}
 		const organizationId = requireOrgIdOrInput(context, input.organizationId);

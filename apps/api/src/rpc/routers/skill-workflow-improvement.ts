@@ -21,7 +21,7 @@ import {
 	authedSkills,
 	sha256Digest,
 } from "./cognitive-shared";
-import { isHumanSkillActivator } from "./skill-activator-checks";
+import { isSignInSkillActivator } from "./skill-activator-checks";
 import {
 	WORKFLOW_IMPROVEMENT_TAG,
 	BASELINE_RUN_TAG_PREFIX,
@@ -291,7 +291,7 @@ export const skillsActivateWorkflowImprovement =
 					revision: baseline.revision + 1,
 					revisionReasoning: appendRevisionReasoning(
 						baseline,
-						`Workflow improvement ${proposal.id} activated by ${isHumanSkillActivator(context) ? `user ${context.user!.sub}` : `${context.authType} caller${context.tediId ? ` (tedi ${context.tediId})` : ""}`} after certified run ${certificationRun.id}: ${input.reason}`,
+						`Workflow improvement ${proposal.id} activated by ${isSignInSkillActivator(context) ? `user ${context.user!.sub}` : `${context.authType} caller${context.tediId ? ` (tedi ${context.tediId})` : ""}`} after certified run ${certificationRun.id}: ${input.reason}`,
 					),
 				},
 				proposalUpdates: {

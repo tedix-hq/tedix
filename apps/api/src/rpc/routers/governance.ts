@@ -221,10 +221,10 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 				{
 					surface:
 						"Forced lifecycle override + tedi-scoped promote/activate (skills.promote, activateWorkflowImprovement, force transitions)",
-					decide: ["human", "apikey"],
+					decide: ["human", "agent on a person's sign-in", "apikey"],
 					propose: ["tedi:any (execute-to-promote usage evidence)"],
 					enforcedBy:
-						"isLifecycleOverrideAuthority() + requireHumanSkillActivation() — apps/api/src/rpc/routers/cognitive.ts",
+						"isLifecycleOverrideAuthority() + requireSignInForSkillPromotion() — apps/api/src/rpc/routers/cognitive.ts",
 					status: "enforced",
 					notes:
 						"Non-forced promotion is mechanical: the skill_usage_events ledger (execute-to-promote) decides, not any caller.",

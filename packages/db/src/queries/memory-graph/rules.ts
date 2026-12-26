@@ -72,7 +72,11 @@ export async function listRules(
 					: options.scope === "organization"
 						? organizationVisible()
 						: undefined,
-				options.state ? sql`${state} = ${options.state}` : undefined,
+				options.state === "pending"
+					? sql`(${state} = 'pending' OR (${memoryFacts.archivedAt} IS NULL AND ${memoryFacts.metadata} #> '{managedRule,proposal}' IS NOT NULL))`
+					: options.state
+						? sql`${state} = ${options.state}`
+						: undefined,
 			),
 		)
 		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))

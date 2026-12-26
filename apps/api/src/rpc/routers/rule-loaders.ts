@@ -7,7 +7,7 @@ import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { auditActor } from "../audit-helpers";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { isPersonInTedix } from "../orpc-authorization";
+import { isPersonWithCurrentRole } from "../orpc-authorization";
 
 export function ruleMetadataRecord(
 	value: JsonValue | undefined | null,
@@ -15,6 +15,20 @@ export function ruleMetadataRecord(
 	return value && typeof value === "object" && !Array.isArray(value)
 		? value
 		: {};
+}
+
+/** A new text for a team rule in use; the current text stays until it is approved. */
+export function ruleProposal(fact: MemoryFact): Rule["proposal"] {
+	const { text, reason, source } = ruleMetadataRecord(
+		ruleMetadataRecord(fact.metadata?.managedRule).proposal,
+	);
+	return typeof text === "string"
+		? {
+				text,
+				reason: typeof reason === "string" ? reason : null,
+				source: typeof source === "string" ? source : null,
+			}
+		: null;
 }
 
 export async function resolveRuleCaller(context: BaseContext) {
@@ -56,8 +70,7 @@ export async function resolveRuleCaller(context: BaseContext) {
 		// An agent on this person's sign-in still manages their personal rules,
 		// but a team rule needs the person in Tedix OS, with their current role.
 		admin:
-			isPersonInTedix(context) &&
-			!context.identityIsRemembered &&
+			isPersonWithCurrentRole(context) &&
 			member?.status === "active" &&
 			["owner", "admin"].includes(member.role),
 	};
@@ -105,6 +118,7 @@ export function toRule(fact: MemoryFact): Rule {
 		revision: history.at(-1)!.revision,
 		reason: typeof managed.reason === "string" ? managed.reason : null,
 		source: typeof managed.source === "string" ? managed.source : fact.source,
+		proposal: ruleProposal(fact),
 		createdAt: fact.createdAt,
 		updatedAt: fact.updatedAt,
 		history,

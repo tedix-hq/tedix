@@ -182,7 +182,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy",
 				summary: "Save a runner policy revision",
 				description:
-					"Owners can edit runner policy. Admins can add own-key providers or change the machine write tools setting.",
+					"Owners can edit runner policy. Admins can add own-key providers or change the machine write tools setting themselves in Tedix OS; an agent on an admin's sign-in cannot.",
 			})
 			.input(setRunnerPolicyInputSchema)
 			.output(runnerPolicyRevisionSchema),

@@ -22,24 +22,21 @@ import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-col
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { isPersonInTedix } from "../orpc-authorization";
 import { authorOs, queryDb, readOs } from "./workspace-library-guards";
 
 type Target = { workspaceId: string; tediId?: string };
 
 /**
- * Only a signed-in person changes how a workspace learns. Agents, browser
- * seats and external principals can read the policy through the runtime but
+ * Only a person in Tedix OS changes how a workspace learns. Agents, including
+ * one on that person's sign-in, follow the policy through the runtime but
  * never edit it.
  */
 function requirePerson(context: BaseContext) {
-	if (
-		context.authType !== "user" ||
-		context.browserAgentSeat ||
-		context.externalAgentPrincipalId
-	)
+	if (!isPersonInTedix(context))
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Memory policy requires a signed-in person.",
+			"A person reads and changes the memory policy in Tedix OS.",
 		);
 }
 

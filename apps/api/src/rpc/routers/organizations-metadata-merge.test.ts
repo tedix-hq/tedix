@@ -243,6 +243,10 @@ describe("exact fetch approval settings", () => {
 		["member", { userRole: "member" }],
 		["scoped API key", scopedApiKey],
 		["external agent", { externalAgentPrincipalId: "agent-1" }],
+		["bound agent session", { ownerHostSessionId: "session" }],
+		["gateway call", { serviceBindingPrincipal: "mcp-edge" }],
+		["chat turn", { workspaceAgentTurnId: "turn" }],
+		["remembered identity", { identityIsRemembered: true }],
 	];
 	it.each(denied)("rejects a %s setting change", async (_kind, overrides) => {
 		await expect(
@@ -380,6 +384,7 @@ describe("delegated approval settings", () => {
 		["admin", { userRole: "admin" }],
 		["external agent", { externalAgentPrincipalId: "agent" }],
 		["owner host", { ownerHostSessionId: "session" }],
+		["gateway call", { serviceBindingPrincipal: "mcp-edge" }],
 		[
 			"browser agent",
 			{

@@ -89,7 +89,7 @@ export const importBundle = authed.importBundle
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Only an active organization owner or admin acting in their own session can import reviewed memory.",
+					"An active organization owner or admin, or an agent on their sign-in, can import reviewed memory.",
 			},
 			"mcp:memory.admin",
 		),
@@ -112,7 +112,7 @@ export const importBundle = authed.importBundle
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Only an organization owner or admin can import memory",
+				"Importing memory needs the sign-in of an organization owner or admin",
 			);
 
 		const actorId = member.userId ?? subject;

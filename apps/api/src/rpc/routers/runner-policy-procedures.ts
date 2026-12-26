@@ -20,6 +20,7 @@ import { requireOrgId } from "../org-scope";
 import {
 	withAuthorization,
 	callerReceivesBillingFigures,
+	isPersonWithCurrentRole,
 	withholdsRoutingFigures,
 } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
@@ -179,15 +180,18 @@ export async function requireOwner(
 					},
 				)
 			: null;
+	const admin =
+		allowMachineWritesAdmin &&
+		member?.status === "active" &&
+		member.role === "admin";
+	if (admin && !isPersonWithCurrentRole(context))
+		throw baseErrorConstructors.FORBIDDEN({
+			message: "Administrators make this change themselves in Tedix OS",
+		});
 	if (
 		!subject ||
 		member?.status !== "active" ||
-		(member.role !== "owner" &&
-			!(
-				allowMachineWritesAdmin &&
-				member.role === "admin" &&
-				!context.externalAgentPrincipalId
-			))
+		(member.role !== "owner" && !admin)
 	)
 		throw baseErrorConstructors.FORBIDDEN({
 			message: "Only an organization owner can change runner policy",
@@ -292,10 +296,9 @@ export const setRunnerPolicy = os.setRunnerPolicy
 export const restoreRunnerProviders = os.restoreRunnerProviders
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
-		if (context.externalAgentPrincipalId)
+		if (!isPersonWithCurrentRole(context))
 			throw baseErrorConstructors.FORBIDDEN({
-				message:
-					"Only a signed-in organization owner or admin can restore providers",
+				message: "An owner or admin restores providers in Tedix OS",
 			});
 		const { organizationId, updatedBy, role } = await requireOwner(
 			context,

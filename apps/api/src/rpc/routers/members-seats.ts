@@ -11,7 +11,7 @@ import {
 } from "../../lib/member-roles";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { createError, ErrorCodes } from "../orpc";
-import { withAuthorization } from "../orpc-authorization";
+import { isPersonInTedix, withAuthorization } from "../orpc-authorization";
 import { authedMembersOs, formatMemberResponse } from "./members-common";
 import { requireOrganizationAccess } from "./members-guards";
 
@@ -80,14 +80,10 @@ export const suspendAgentSeatContract = authedMembersOs.suspendAgentSeat
 	)
 	.handler(async ({ input, context }) => {
 		await requireOrganizationAccess(context, input.organizationId);
-		if (
-			context.authType !== "user" ||
-			!context.userId ||
-			context.browserAgentSeat
-		)
+		if (!context.userId || !isPersonInTedix(context))
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Only a human seat owner or organization admin can suspend an agent",
+				"The seat's owner or an organization admin suspends an agent in Tedix OS",
 			);
 		const seat = await suspendBrowserAgentSeat(context.db, {
 			...input,

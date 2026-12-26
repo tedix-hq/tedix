@@ -373,7 +373,7 @@ export const earnedDelegationContract = oc
 				path: "/decisions/{decisionId}/decision",
 				summary: "Approve and atomically apply, or reject, a proposal",
 				description:
-					"Human or API-key authority only. The server rechecks evidence, expiry, scope, and revision fences before applying.",
+					"An independent owner or admin decides in Tedix OS; agents and API keys cannot. The server rechecks evidence, expiry, scope, and revision fences before applying.",
 				mcp: {
 					tool: "decide_entrustment_decision",
 					kind: "destructive",

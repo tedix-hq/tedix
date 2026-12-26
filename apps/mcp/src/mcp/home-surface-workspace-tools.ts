@@ -85,7 +85,7 @@ export const HOME_SURFACE_WORKSPACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "import_memory_bundle",
 		description:
-			"Import a JSON-lines memory bundle as reviewed revisions in a workspace or tedi.",
+			"Import a JSON-lines memory bundle as reviewed revisions in a workspace or tedi, on an owner's or admin's sign-in.",
 		inputSchema: zodToToolInputJsonSchema(MemoryImportInputSchema),
 		annotations: MUTATING,
 		rpcEndpoint: "memoryGraph/importBundle",

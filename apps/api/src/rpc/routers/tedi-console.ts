@@ -14,7 +14,11 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listOsOutputs } from "../../services/workspace-output-storage-reads";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	AUTHZ,
+	isPersonWithCurrentRole,
+	withAuthorization,
+} from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
@@ -25,15 +29,13 @@ const admin = os.use(withAuthorization("settings:manage", "mcp:tedis.admin"));
 async function requireHumanAdmin(context: BaseContext) {
 	const organizationId = requireOrgId(context);
 	if (
-		context.authType !== "user" ||
+		!isPersonWithCurrentRole(context) ||
 		!context.user?.sub ||
-		context.tediId ||
-		context.externalAgentPrincipalId ||
 		context.user.entityType === "tedi"
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"A human organization administrator must grant console access",
+			"An owner or admin manages console access in Tedix OS",
 		);
 	const member = await getRequestOrganizationMembership(
 		context,
