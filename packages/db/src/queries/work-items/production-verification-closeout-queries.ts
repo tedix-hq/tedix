@@ -125,6 +125,25 @@ export async function listLandedCloseoutCandidates(
 		? params.now
 		: new Date(Date.parse(params.now) - LANDED_GRACE_MS).toISOString();
 	const landingFinishedAt = heldLandingFinishedAt(db, items.orgId, items.id);
+	const latestResultAfterLanding = db
+		.select({
+			superseded: jsonRead(
+				workAttempts.metadata,
+				["supersededByWorkVersion"],
+				"number",
+			).as("superseded"),
+		})
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, items.orgId),
+				eq(workAttempts.workItemId, items.id),
+				inArray(workAttempts.outcome, ["succeeded", "landed_unverified"]),
+				sql`${workAttempts.finishedAt} >= ${items.landedAt}`,
+			),
+		)
+		.orderBy(desc(workAttempts.attemptNumber))
+		.limit(1);
 	// Org and disposition lead idx_work_items_lane_executor; the landing
 	// subqueries run only for accepted low and medium risk rows.
 	return db
@@ -144,7 +163,11 @@ export async function listLandedCloseoutCandidates(
 				ne(items.reviewPolicy, "approval"),
 				sql`${jsonRead(items.metadata, ["shipAndVerify"])} IS NULL`,
 				or(
-					and(isNotNull(items.landedAt), lte(items.landedAt, before)),
+					and(
+						isNotNull(items.landedAt),
+						lte(items.landedAt, before),
+						sql`(${latestResultAfterLanding}) IS NULL`,
+					),
 					sql`${landingFinishedAt} <= ${before}`,
 				),
 				sql`NOT ${latestLandingRefuted(db, items.orgId, items.id)}`,

@@ -577,11 +577,14 @@ it("keeps the whole reason Tedix gave for refusing a result", () => {
 it("reads who revised the Work during a run when an event has no payload", async () => {
 	const session = "t3:fictional-session";
 	const own = { actorType: "external_agent", actorId: "machine" };
-	const check = async (editor: Record<string, string>) => {
+	const check = async (editor: Record<string, string>, landed = false) => {
+		const now = Date.now();
 		const receipt = {
 			itemId: base.workItemId,
 			version: base.workVersion,
 			attemptId: "attempt",
+			admissionState: "admitted",
+			executorKey: "machine",
 			session,
 			phase: "settling",
 			laneResult: {
@@ -609,13 +612,17 @@ it("reads who revised the Work during a run when an event has no payload", async
 					data: [
 						{
 							id: "attempt",
+							workItemId: base.workItemId,
+							admissionId: "admission",
 							executorId: "machine",
 							executorSessionId: "session-row",
 							externalSessionKey: session,
-							expiresAt: new Date(Date.now() + 60_000).toISOString(),
+							startedAt: new Date(now - 60_000).toISOString(),
+							expiresAt: new Date(now + 60_000).toISOString(),
 							metadata: { dispatchVersion: base.workVersion },
 						},
 					],
+					nextCursor: null,
 				};
 			const compact = {
 				workItemId: base.workItemId,
@@ -637,10 +644,15 @@ it("reads who revised the Work during a run when an event has no payload", async
 				nextSequence: null,
 			};
 		};
-		await new LaneResultProof(
+		const proof = new LaneResultProof(
 			call as unknown as DispatcherCall,
 			() => {},
-		).checkResultFence(receipt);
+		);
+		if (landed)
+			return proof.checkCommitCustody(receipt, session, "a".repeat(40), now, {
+				alreadyLanded: true,
+			});
+		await proof.checkResultFence(receipt);
 		return receipt.settlementWorkVersion;
 	};
 	expect(await check({ ...own, actorSessionId: "session-row" })).toBe(
@@ -649,4 +661,7 @@ it("reads who revised the Work during a run when an event has no payload", async
 	await expect(
 		check({ actorType: "user", actorId: "fictional-owner" }),
 	).rejects.toBeInstanceOf(LaneResultRevisionError);
+	expect(
+		await check({ actorType: "user", actorId: "fictional-owner" }, true),
+	).toBe(true);
 });

@@ -145,6 +145,7 @@ export class LaneResultProof {
 		session: string,
 		commitSha: string,
 		committedAt: number,
+		options?: { alreadyLanded: true },
 	) {
 		if (
 			receipt.admissionState !== "admitted" ||
@@ -157,7 +158,11 @@ export class LaneResultProof {
 			);
 		// Attempt pages are newest first. The same fresh read verifies the
 		// live Attempt and supplies the intervals needed for commit custody.
-		const { history } = await this.readFencedWork(receipt, "all");
+		const { history } = await this.readFencedWork(
+			receipt,
+			"all",
+			options?.alreadyLanded,
+		);
 		// A native session can have several Attempts. Bind the commit to the
 		// unique admitted interval, rather than picking its latest Attempt.
 		const originals = history.data.filter(
@@ -249,7 +254,11 @@ export class LaneResultProof {
 	async checkResultFence(receipt: Receipt) {
 		return (await this.readFencedWork(receipt, "latest")).work;
 	}
-	private async readFencedWork(receipt: Receipt, attempts: "latest" | "all") {
+	private async readFencedWork(
+		receipt: Receipt,
+		attempts: "latest" | "all",
+		alreadyLanded = false,
+	) {
 		// A run that cited an earlier commit without declaring a result has no
 		// declaration to compare; the Work and its live Attempt are still checked.
 		const result = receipt.laneResult;
@@ -281,7 +290,7 @@ export class LaneResultProof {
 		if (
 			!work ||
 			work.id !== receipt.itemId ||
-			work.disposition !== "accepted" ||
+			(!alreadyLanded && work.disposition !== "accepted") ||
 			work.version < receipt.version ||
 			!latest ||
 			latest.id !== receipt.attemptId ||
@@ -295,6 +304,10 @@ export class LaneResultProof {
 			throw new LaneOutcomeReadError(
 				"Structured result retained: current Work or original live Attempt fence is unavailable",
 			);
+		// Custody of a landed commit belongs to the original Attempt. Only
+		// settlement may decide whether its result applies to the edited Work.
+		if (alreadyLanded && work.version > receipt.version)
+			return { work, history };
 		const live =
 			result && admittedLaneFence({ ...work, version: receipt.version });
 		const drifted =

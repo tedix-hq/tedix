@@ -145,3 +145,23 @@ export async function attemptSessionEditedWork(
 		.from(sql`(SELECT 1) AS revision_fence`);
 	return Boolean(row?.owned);
 }
+
+/** Every intervening revision must be an edit that kept the accepted outcome. */
+export async function workEditsPreservedOutcome(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	fromVersion: number,
+	toVersion: number,
+) {
+	const version = jsonRead(sql`edit.payload`, ["workItemVersion"], "number");
+	const [row] = await db
+		.select({
+			count: sql<number>`count(DISTINCT ${version})::int`.as("count"),
+		})
+		.from(sql`work_events edit`)
+		.where(sql`edit.org_id = ${attempt.orgId} AND edit.work_item_id = ${attempt.workItemId}
+			AND edit.event_type = 'work.specification_updated'
+			AND ${version} > ${fromVersion} AND ${version} <= ${toVersion}
+			AND NOT (edit.payload -> 'changedFields' ?| ARRAY['doneLooksLike', 'taskContractDeadline', 'workKind', 'runtimeAppProof'])`);
+	return row?.count === toVersion - fromVersion;
+}

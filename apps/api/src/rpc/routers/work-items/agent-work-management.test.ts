@@ -22,6 +22,8 @@ import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-c
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification-closeout";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { outputRevisionBodyKey } from "../../../services/os-output-revision-body-store";
 import type { BaseContext } from "../../orpc";
@@ -682,6 +684,96 @@ it("completes coding Work on a customer's live skill revision only with a comple
 });
 
 describe("owner-granted external-agent Work management", () => {
+	it.each([
+		{ edit: "description", outcome: "succeeded" },
+		{ edit: "done-when", outcome: "succeeded" },
+		{ edit: "done-when", outcome: "landed_unverified" },
+	] as const)(
+		"records a $outcome Attempt once after its owner edits the $edit",
+		async ({ edit, outcome }) => {
+			const { db, context, codingWork, query, sql } = await fixture();
+			await codingWork();
+			await admitBot(db, "current-admission");
+			await insertAttempt(db, {
+				id: "current",
+				admissionId: "current-admission",
+				metadata: { lane: true, dispatchVersion: 1 },
+			});
+			const revised = await updateWorkItemSpecification(db, {
+				orgId: "org",
+				workItemId: id,
+				actor: { type: "user", id: "owner" },
+				riskLevel: "low",
+				...(edit === "description"
+					? { description: "Added context for the run." }
+					: {
+							doneLooksLike: "The fix is on main and verified after release.",
+						}),
+			});
+			const laneResult = {
+				outcome: outcome === "succeeded" ? "completed" : "landed_unverified",
+				workItemId: id,
+				workVersion: 1,
+				contractVersion: 1,
+				outcomeText: contract.doneLooksLike,
+			};
+			const settlement = { mode: "commit", commitShas: ["a".repeat(40)] };
+			await sql.query("UPDATE work_items SET landed_at=$1 WHERE id=$2", [
+				new Date(Date.now() - 1_000).toISOString(),
+				id,
+			]);
+			const close = () =>
+				call(settleAttemptProcedure, context, {
+					id,
+					attemptId: "current",
+					outcome,
+					...(outcome === "succeeded"
+						? { complete: { expectedWorkItemVersion: 1 } }
+						: {}),
+					metadata: { laneResult },
+					settlement,
+				});
+			const first = await close();
+			expect(first).toMatchObject({
+				attempt: {
+					runtimeState: "finished",
+					outcome,
+					metadata: { dispatchVersion: 1, laneResult, settlement },
+				},
+				workItem:
+					edit === "description"
+						? { disposition: "completed", version: revised.version + 1 }
+						: {
+								disposition: "accepted",
+								version: revised.version,
+								handedInAt: null,
+								completedAt: null,
+							},
+			});
+			expect(await close()).toMatchObject({ attempt: first.attempt });
+			expect(
+				await query(
+					"SELECT id FROM work_events WHERE event_type='attempt.settled'",
+				),
+			).toHaveLength(1);
+			const queued = await listWorkItemsPage(db, {
+				orgId: "org",
+				disposition: "accepted",
+				executor: "any-local",
+				dispatchReadyOnly: true,
+			});
+			expect(queued.data.map((work) => work.id)).toEqual(
+				edit === "description" ? [] : [id],
+			);
+			expect(
+				await completeLandedWork(db, {
+					orgId: "org",
+					workItemId: id,
+					now: new Date().toISOString(),
+				}),
+			).toBe(0);
+		},
+	);
 	it("keeps budget and capacity changes reserved despite an organization management grant", async () => {
 		const { context, grant } = await fixture();
 		await grant(["specification", "assignment", "cancellation"]);

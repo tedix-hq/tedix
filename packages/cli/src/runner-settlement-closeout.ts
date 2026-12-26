@@ -41,13 +41,14 @@ export async function closeoutAttempt(
 	if (failureClass === "environment") recordSettlementRoute(host, receipt);
 	const unlanded = recordUnlandedCommits(receipt);
 	const settlement = settlementEvidence(receipt);
+	const requestedVersion = receipt.settlementWorkVersion ?? receipt.version;
 	const complete =
 		receipt.outcome === "succeeded" &&
+		requestedVersion > (receipt.refusedCloseoutVersion ?? 0) &&
 		(receipt.laneResult?.outcome === "completed" ||
 			receipt.laneResult?.outcome === "already_satisfied")
 			? {
-					expectedWorkItemVersion:
-						receipt.settlementWorkVersion ?? receipt.version,
+					expectedWorkItemVersion: requestedVersion,
 				}
 			: undefined;
 	host.save(path, receipt);
@@ -104,14 +105,36 @@ export async function closeoutAttempt(
 		}),
 	];
 	try {
+		if (
+			!sentComplete &&
+			receipt.outcome === "succeeded" &&
+			receipt.refusedCloseoutVersion !== undefined
+		) {
+			// A refused version may only be retried as Attempt settlement.
+			// Check the contract first in case the server predates this split.
+			await host.proof.checkResultFence(receipt);
+		}
 		task = await readTaskResult(host, receipt);
 		let result: z.infer<typeof WorkAttemptCloseoutResultSchema> | undefined;
 		const closeout = () =>
-			host.call<z.infer<typeof WorkAttemptCloseoutResultSchema>>(
-				settleArgs(),
-				receipt.session,
-				receipt.executorKey,
-			);
+			host
+				.call<z.infer<typeof WorkAttemptCloseoutResultSchema>>(
+					settleArgs(),
+					receipt.session,
+					receipt.executorKey,
+				)
+				.catch((error: unknown) => {
+					if (
+						sentComplete &&
+						error instanceof CliReadError &&
+						error.message.includes("Work changed before closeout.")
+					) {
+						receipt.refusedCloseoutVersion =
+							sentComplete.expectedWorkItemVersion;
+						host.save(path, receipt);
+					}
+					throw error;
+				});
 		// An owner comment that lands after the agent's last turn holds
 		// closeout with nobody left to answer it; on 9-10 Dec five Work
 		// Items retried like this every few minutes. Record it once as
@@ -136,8 +159,14 @@ export async function closeoutAttempt(
 				(error.status === 409 || error.code === "CONFLICT")
 			) {
 				const work = await host.proof.checkResultFence(receipt);
-				if (work.version === sentComplete.expectedWorkItemVersion) throw error;
-				sentComplete = { expectedWorkItemVersion: work.version };
+				if (work.version > sentComplete.expectedWorkItemVersion)
+					sentComplete = { expectedWorkItemVersion: work.version };
+				else if (
+					receipt.refusedCloseoutVersion ===
+					sentComplete.expectedWorkItemVersion
+				)
+					sentComplete = undefined;
+				else throw error;
 				result = await settleOnce();
 			} else {
 				if (
@@ -196,11 +225,21 @@ export async function closeoutAttempt(
 			work?.id === receipt.itemId &&
 			work.disposition === "accepted" &&
 			!!work.handedInAt;
+		const earlierResultRecorded =
+			work?.id === receipt.itemId &&
+			work.version > receipt.version &&
+			work.disposition !== "completed" &&
+			attempt?.id === receipt.attemptId &&
+			attempt?.externalSessionKey === receipt.session &&
+			!!attempt?.finishedAt;
 		const terminalCheck =
 			receipt.laneResult?.outcome === "review_verdict" &&
 			work?.id === receipt.itemId &&
 			work.disposition === "completed";
-		if ((sentComplete && !handedInForReview) || terminalCheck) {
+		if (
+			(sentComplete && !handedInForReview && !earlierResultRecorded) ||
+			terminalCheck
+		) {
 			if (
 				work?.id !== receipt.itemId ||
 				work.disposition !== "completed" ||
@@ -218,7 +257,19 @@ export async function closeoutAttempt(
 		}
 		if (handedInForReview)
 			host.log("handed-in", receipt.itemId, "Waiting for Work review");
-		if (sentComplete || handedInForReview || terminalCheck) {
+		if (earlierResultRecorded && !handedInForReview)
+			host.log(
+				"settled-earlier-revision",
+				receipt.itemId,
+				`Recorded revision ${receipt.version}; Work is now revision ${work.version}`,
+			);
+		if (
+			sentComplete ||
+			handedInForReview ||
+			terminalCheck ||
+			earlierResultRecorded ||
+			receipt.refusedCloseoutVersion !== undefined
+		) {
 			receipt.completionPending = false;
 			delete receipt.completionError;
 		}
@@ -237,6 +288,8 @@ export async function closeoutAttempt(
 			!sentComplete &&
 			!handedInForReview &&
 			!terminalCheck &&
+			!earlierResultRecorded &&
+			receipt.refusedCloseoutVersion === undefined &&
 			receipt.outcome === "succeeded"
 		) {
 			await completeWork(host, receipt, !!receipt.existingProof);

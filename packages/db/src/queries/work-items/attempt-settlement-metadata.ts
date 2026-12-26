@@ -18,6 +18,7 @@ export function workAttemptCallerMetadata(
 	const {
 		taskContract: _reservedTaskContract,
 		closedWorkVersion: _reservedClosedWorkVersion,
+		supersededByWorkVersion: _reservedSupersededByWorkVersion,
 		repositoryCandidate: _reservedCandidate,
 		repositoryCandidatePublication: _reservedPublication,
 		...callerMetadata

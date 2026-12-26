@@ -13,7 +13,10 @@ import type { WorkAttempt } from "../../schema/work-attempts";
 import { workEvents, workItems } from "../../schema-pg/core";
 import type { WorkItem } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
-import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
+import {
+	getAuthoritativeWorkItemAttempt,
+	workEditsPreservedOutcome,
+} from "./attempt-authority";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
 import { getWorkAttemptRepositoryAdmission } from "./attempt-repository";
 import { buildAttemptSettlementCasStatements } from "./attempt-settlement-cas";
@@ -64,7 +67,6 @@ export async function settleWorkItemAttempt(
 	const settledAt = params.settledAt ?? new Date().toISOString();
 	noteWorkItemChange(params.orgId, params.workItemId);
 	params = await validateSettlementOutcome(db, params);
-	const completion = params.completion;
 	const { failureReason, summary, runtimeState } =
 		projectSettlementState(params);
 	// A heartbeat from this same Attempt bumps its version without changing who
@@ -106,20 +108,52 @@ export async function settleWorkItemAttempt(
 			params.workItemId,
 		);
 		const result = settlementMetadata.laneResult;
+		const dispatchVersion = prior.metadata.dispatchVersion;
+		const earlierRevision =
+			prior.metadata.lane === true &&
+			typeof dispatchVersion === "number" &&
+			dispatchVersion < currentWork.version;
+		const completion =
+			earlierRevision &&
+			params.completion &&
+			params.completion.expectedWorkItemVersion < currentWork.version
+				? undefined
+				: params.completion;
 		// Runner briefs and results state the outcome as doneLooksLike, or the
 		// title when the contract has none; a title-only contract must match.
 		const outcomeText =
 			currentWork.acceptanceContract?.doneLooksLike ?? currentWork.title;
-		const resultMatches =
+		const resultMatchesOutcome =
 			!!result &&
 			typeof result === "object" &&
 			!Array.isArray(result) &&
-			(result.outcome === "completed" ||
-				result.outcome === "already_satisfied") &&
 			result.workItemId === currentWork.id &&
-			result.workVersion === prior.metadata.dispatchVersion &&
+			result.workVersion === dispatchVersion &&
 			result.contractVersion === currentWork.acceptanceContract?.version &&
 			result.outcomeText === outcomeText;
+		const resultMatches =
+			resultMatchesOutcome &&
+			(result.outcome === "completed" ||
+				result.outcome === "already_satisfied");
+		// Record the Attempt against its dispatch revision. A result can hand in
+		// the edited Work only when the admitted outcome still applies.
+		const earlierResultApplies =
+			earlierRevision &&
+			resultMatchesOutcome &&
+			(result.outcome === "completed" ||
+				result.outcome === "landed_unverified") &&
+			(await getWorkAttemptRepositoryAdmission(db, prior))?.workItemVersion ===
+				dispatchVersion &&
+			(await workEditsPreservedOutcome(
+				db,
+				prior,
+				dispatchVersion,
+				currentWork.version,
+			));
+		const recordsEarlierResultOnly = earlierRevision && !earlierResultApplies;
+		if (earlierRevision) settlementMetadata.dispatchVersion = dispatchVersion;
+		if (recordsEarlierResultOnly)
+			settlementMetadata.supersededByWorkVersion = currentWork.version;
 		settlementMetadata.workLabels = {
 			complexity: currentWork.metadata?.complexity ?? null,
 			risk: currentWork.metadata?.routingRisk ?? null,
@@ -165,6 +199,7 @@ export async function settleWorkItemAttempt(
 			});
 		}
 		const handsIn =
+			!recordsEarlierResultOnly &&
 			(params.outcome === "succeeded" ||
 				params.outcome === "landed_unverified") &&
 			!currentWork.handedInAt &&
@@ -238,6 +273,7 @@ export async function settleWorkItemAttempt(
 		const ownerCompletionAuthorized = completion?.actor.type === "user";
 		const closesWork =
 			completion &&
+			!recordsEarlierResultOnly &&
 			(ownerCompletionAuthorized ||
 				!ownerOnlyCompletionProblem(currentWork, checks)) &&
 			workReviewPolicy(handInItem) === "none";
@@ -248,20 +284,22 @@ export async function settleWorkItemAttempt(
 			passParent,
 			checkId,
 			fence,
-		} = await buildHandInStatements(db, {
-			item: handInItem,
-			// The check brief and result version read what this settlement reports.
-			attempt: { ...prior, metadata: settlementMetadata },
-			outcome: params.outcome,
-			at: settledAt,
-			summary: params.summary ?? summary,
-			review,
-			checks,
-			ownerCompletionAuthorized,
-			laneResult: settlementMetadata.laneResult,
-			winner,
-			handInCheck,
-		});
+		} = recordsEarlierResultOnly
+			? { statements: [] }
+			: await buildHandInStatements(db, {
+					item: handInItem,
+					// The check brief and result version read what this settlement reports.
+					attempt: { ...prior, metadata: settlementMetadata },
+					outcome: params.outcome,
+					at: settledAt,
+					summary: params.summary ?? summary,
+					review,
+					checks,
+					ownerCompletionAuthorized,
+					laneResult: settlementMetadata.laneResult,
+					winner,
+					handInCheck,
+				});
 		// The commits are on main now, so their Check does not wait for a run
 		// that hands the Work in: there may never be one. A Fix that its open
 		// original does not wait for yet gets the Check of its answer here too.
@@ -310,6 +348,7 @@ export async function settleWorkItemAttempt(
 				? reviewStepIsOpen(params.orgId, checkId)
 				: fence;
 		const declaresBlock =
+			!recordsEarlierResultOnly &&
 			result &&
 			typeof result === "object" &&
 			!Array.isArray(result) &&
@@ -380,7 +419,7 @@ export async function settleWorkItemAttempt(
 					: [];
 		const { settleMutation, settleEvent } = buildAttemptSettlementCasStatements(
 			db,
-			params,
+			{ ...params, completion },
 			{
 				prior,
 				currentWork,
@@ -516,6 +555,15 @@ export async function settleWorkItemAttempt(
 				params.orgId,
 				params.workItemId,
 			);
+			// A Work edit can win between the read and the batch. Rebuild the
+			// settlement against that revision without the stale closeout.
+			if (
+				prior.metadata.lane === true &&
+				typeof dispatchVersion === "number" &&
+				current.version > currentWork.version &&
+				tries < SETTLE_VERSION_RETRIES
+			)
+				continue;
 			if (
 				current.version !== completion.expectedWorkItemVersion ||
 				current.disposition !== "accepted"

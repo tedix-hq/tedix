@@ -160,6 +160,7 @@ export interface Receipt {
 	settlementRetries?: number;
 	settlementCheckFailures?: number;
 	settlementWorkVersion?: number;
+	refusedCloseoutVersion?: number;
 	settlementRevisionConflict?: boolean;
 	admissionCheckFailures?: number;
 	admissionRefusals?: number;

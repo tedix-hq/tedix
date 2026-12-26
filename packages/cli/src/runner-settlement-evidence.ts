@@ -156,7 +156,9 @@ export async function verifyPendingCommitProof(
 							receipt.laneResult?.outcome === "landed_unverified" ||
 							receipt.laneResult === undefined)
 							? (session, sha, at) =>
-									host.proof.checkCommitCustody(receipt, session, sha, at)
+									host.proof.checkCommitCustody(receipt, session, sha, at, {
+										alreadyLanded: true,
+									})
 							: undefined,
 				},
 			);

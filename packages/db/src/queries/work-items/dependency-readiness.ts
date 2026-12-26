@@ -130,12 +130,13 @@ type LandingAttempt = ReturnType<typeof alias<typeof workAttempts, "landing">>;
  * a new admission revision, dispatched it again, or granted an Attempt. A
  * request counts only after the latest `work.completion_required`, so Work
  * that a passed Check left for its owner to complete stays held.
+ * Settlement can also record that the revision already changed while it ran.
  */
 function runRequestedAfterLanding(db: DbQueryClient, landing: LandingAttempt) {
 	const events = workEvents;
 	const request = alias(events, "request");
 	const closeout = alias(events, "closeout");
-	return exists(
+	const laterRequest = exists(
 		db
 			.select({ one: sql`1` })
 			.from(request)
@@ -180,6 +181,10 @@ function runRequestedAfterLanding(db: DbQueryClient, landing: LandingAttempt) {
 					),
 				),
 			),
+	);
+	return or(
+		sql`${jsonRead(landing.metadata, ["supersededByWorkVersion"], "number")} IS NOT NULL`,
+		laterRequest,
 	);
 }
 

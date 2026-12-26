@@ -159,7 +159,15 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			let completion:
 				| { actor: WorkActor; expectedWorkItemVersion: number }
 				| undefined;
-			if (complete) {
+			const dispatchVersion = attempt.metadata.dispatchVersion;
+			const closesEarlierRevision =
+				complete &&
+				external &&
+				attempt.metadata.lane === true &&
+				typeof dispatchVersion === "number" &&
+				dispatchVersion <= complete.expectedWorkItemVersion &&
+				complete.expectedWorkItemVersion < workItem.version;
+			if (complete && !closesEarlierRevision) {
 				if (
 					workItem.disposition !== "accepted" ||
 					workItem.version !== complete.expectedWorkItemVersion

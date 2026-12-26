@@ -1017,6 +1017,63 @@ describe("dispatcher admission", () => {
 			requestedFrom: { type: "user", id: "fictional-owner" },
 		});
 	});
+	it("keeps the result and stops settling when the revised Work stays open", async () => {
+		const f = fixture();
+		const work = f.items[0]!;
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(...args: Parameters<typeof cli>) => {
+			const result = await cli<T>(...args);
+			if (args[0][5] !== "settle") return result;
+			const { attemptId, session } = readReceipt(f.dir, work);
+			return {
+				workItem: {
+					...work,
+					version: work.version + 1,
+					disposition: "accepted",
+					handedInAt: null,
+				},
+				attempt: {
+					id: attemptId,
+					externalSessionKey: session,
+					outcome: "succeeded",
+					finishedAt: new Date().toISOString(),
+				},
+			} as T;
+		};
+		await runTurn(f);
+		expect(readReceipt(f.dir, work)).toMatchObject({
+			phase: "settled",
+			outcome: "succeeded",
+			completionPending: false,
+			laneResult: completedResult(work),
+		});
+		expect(f.events.filter(requestsCompletion)).toHaveLength(1);
+	});
+	it("does not resend a refused closeout for the same revision", async () => {
+		const f = fixture();
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(...args: Parameters<typeof cli>) => {
+			const result = await cli<T>(...args);
+			const [command] = args;
+			if (command[5] === "settle" && JSON.parse(command.at(-1)!).complete)
+				throw new CliReadError(
+					"CONFLICT: Work changed before closeout.",
+					"CONFLICT",
+					409,
+				);
+			return result;
+		};
+		await runTurn(f, () => {
+			exposeLiveAttempt(f);
+		});
+		expect(f.events.filter(requestsCompletion)).toHaveLength(1);
+		expect(f.events.filter(({ verb }) => verb === "settle")).toHaveLength(2);
+		expect(readReceipt(f.dir)).toMatchObject({
+			phase: "settled",
+			refusedCloseoutVersion: f.items[0]!.version,
+			completionPending: false,
+		});
+	});
 	it.each([
 		{
 			executor: "codex",
