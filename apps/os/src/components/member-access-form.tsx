@@ -54,18 +54,19 @@ export function MemberAccessForm({
 	const role = ROLE_METADATA[member.role];
 	const [nextRole, setNextRole] = useState(member.role);
 	const roleChanged = nextRole !== member.role;
-	const permissions = describeRolePermissions(member.role);
-	const roleGrants = new Set<Permission>(
-		permissions.map((entry) => entry.permission),
+	const permissions = describeRolePermissions(nextRole);
+	const currentRoleGrants = new Set(
+		describeRolePermissions(member.role).map((entry) => entry.permission),
 	);
+	const previewRoleGrants = permissions.map((entry) => entry.permission);
 	const savedOverrides = (member.customPermissions ?? []).filter(
-		(permission) => !roleGrants.has(permission),
+		(permission) => !currentRoleGrants.has(permission),
 	);
 	const [overrides, setOverrides] = useState<Permission[]>(savedOverrides);
 	// Only what the role does NOT already grant is worth offering: an override
 	// is additive, so granting something the role holds changes nothing.
 	const grantable = TENANT_GRANTABLE_PERMISSIONS.filter(
-		(permission) => !roleGrants.has(permission),
+		(permission) => !currentRoleGrants.has(permission),
 	);
 	const dirty =
 		JSON.stringify([...overrides].sort()) !==
@@ -74,18 +75,6 @@ export function MemberAccessForm({
 	return (
 		<>
 			<DialogBody className="space-y-4 [&_code]:wrap-anywhere">
-				<div className="flex flex-wrap items-baseline gap-2">
-					<Badge variant="secondary">{role.label}</Badge>
-					<Text as="span" role="label" tone="secondary">
-						{permissions.length} from role · {savedOverrides.length} additional
-					</Text>
-				</div>
-				<Text role="body">{role.description}</Text>
-				<Text role="label" tone="secondary">
-					Permissions granted directly by the identity provider also apply but
-					are not listed here.
-				</Text>
-
 				{onRoleChange && member.role !== "owner" ? (
 					<div className="grid gap-2">
 						<KumoSelect<MemberRole>
@@ -103,15 +92,16 @@ export function MemberAccessForm({
 								</KumoSelect.Option>
 							))}
 						</KumoSelect>
-						{roleChanged ? (
-							<Text role="body">
-								The {roleLabel(nextRole)} role replaces {role.label}.{" "}
-								{ROLE_METADATA[nextRole].description} Any additional permissions
-								stay in place.
-							</Text>
-						) : null}
 					</div>
-				) : null}
+				) : (
+					<Badge variant="secondary">{role.label}</Badge>
+				)}
+				<Text role="body">{ROLE_METADATA[nextRole].description}</Text>
+				{roleChanged && (
+					<Text role="label" tone="secondary">
+						Current role: {role.label}. Extra permissions stay in place.
+					</Text>
+				)}
 
 				<MemberRolePermissions permissions={permissions} />
 
@@ -121,8 +111,8 @@ export function MemberAccessForm({
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<Text className="mb-2" role="label" tone="secondary">
-							Granted on top of the role. Cannot exceed what Owner holds, so
-							platform authority can never be granted here.
+							These add to the role. Permissions from your sign-in provider can
+							also apply.
 						</Text>
 						{overrides.length === 0 && !canManage ? (
 							<Text role="body" tone="secondary">
@@ -174,7 +164,14 @@ export function MemberAccessForm({
 					<CollapsibleDefaultContent keepMounted>
 						<MemberCapabilityScopes
 							organizationId={organizationId}
-							permissions={[...roleGrants, ...overrides]}
+							permissions={[
+								...new Set([
+									...previewRoleGrants,
+									...(roleChanged
+										? (member.customPermissions ?? [])
+										: overrides),
+								]),
+							]}
 						/>
 					</CollapsibleDefaultContent>
 				</Collapsible>
