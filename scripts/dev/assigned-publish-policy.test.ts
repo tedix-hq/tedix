@@ -50,7 +50,8 @@ test("judges each commit with the bare origin's policy, including changes remove
 	for (const path of [
 		"docs/public/billing.md",
 		"apps/os/src/components/work-approval-dialog.tsx",
-		"apps/cms/templates/blog/src/components/Footer.astro",
+		"apps/cms/templates/blog/src/styles/theme.css",
+		"apps/cms/templates/portfolio/src/components/ProjectCard.astro",
 		"apps/api/src/services/memory-search-filter.test.ts",
 		// Listed by name after a full read.
 		"apps/api/src/lib/ooxml/presentation-image.ts",
@@ -76,6 +77,10 @@ test("judges each commit with the bare origin's policy, including changes remove
 		"packages/api-contract/src/utils/deck-ask.ts",
 		"packages/new-area/src/rows.ts",
 		"scripts/local-reset.ts",
+		// Website theme files that load content on the server for each visit.
+		"apps/cms/templates/portfolio/src/pages/work/index.astro",
+		"apps/cms/templates/portfolio/src/components/blocks/SelectedWork.astro",
+		"apps/cms/templates/tedix/src/layouts/Base.astro",
 		// Screens and tests that protect something themselves.
 		"apps/os/src/worker.ts",
 		"apps/os/src/lib/step-up-auth.ts",

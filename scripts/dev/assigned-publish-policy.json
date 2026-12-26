@@ -59,10 +59,14 @@
 			"paths": ["^apps/os/src/.*\\.(css|ts|tsx)$"]
 		},
 		{
-			"reason": "Public website themes: page markup and styles only",
+			"reason": "Public website themes: styles, and parts that only draw what the page gives them. Pages and layouts load content and choose what a visitor gets",
 			"paths": [
-				"^apps/cms/templates/[a-z]+/src/(components|layouts|pages|styles)/.*\\.(astro|css)$",
-				"^apps/docs/template/.*\\.(astro|css)$"
+				"^apps/cms/templates/[a-z]+/src/styles/[a-z]+\\.css$",
+				"^apps/cms/templates/blog/src/components/(Pagination|PostCard)\\.astro$",
+				"^apps/cms/templates/marketing/src/components/blocks/(FAQ|Features|Logos|Stats|Testimonials)\\.astro$",
+				"^apps/cms/templates/portfolio/src/components/(ProjectCard|blocks/Clients|blocks/Statement)\\.astro$",
+				"^apps/cms/templates/tedix/src/components/(ComparisonTable|CroppedImage|PostCard)\\.astro$",
+				"^apps/docs/template/(AgentPageHandoff\\.astro|CatalogGrid\\.astro|HubLinks\\.astro|tedix-theme\\.css)$"
 			]
 		},
 		{

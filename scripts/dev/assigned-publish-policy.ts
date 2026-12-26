@@ -14,8 +14,10 @@ const policyPath = "scripts/dev/assigned-publish-policy.json";
  * database and shared package code, configuration, scripts and new areas.
  *
  * Only the path counts, never the text of a file. Add a server or database
- * file to `everyday` only by its exact name, after reading all of it: it may
- * write text or count rows, but decide nothing about who may see or do what.
+ * file, or an Astro part of a website theme, to `everyday` only by its exact
+ * name, after reading all of it: it may write text, draw what it is given or
+ * count rows, but load nothing else and decide nothing about who may see or do
+ * what.
  */
 type Area = { reason: string; paths: string[] };
 type Policy = { version: 7; review: Area[]; everyday: Area[] };
