@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import postgres from "postgres";
 import {
@@ -104,5 +107,73 @@ test("upgrades a populated database from an older release without losing rows", 
 		expect(
 			await sql`SELECT p.key, o.slug FROM projects p JOIN organizations o ON o.id = p.org_id`,
 		).toEqual([{ key: "UP", slug: "upgrade-cooperative" }]);
+	});
+}, 180_000);
+
+// No other check runs the installer itself, so its recovery steps could stop
+// working while the runner's own resume tests stay green.
+test("a killed first install is released and finished with installer commands", async () => {
+	const installer = (url: string, ...args: string[]) => {
+		const child = spawn(
+			"bun",
+			["scripts/selfhost/install-schema.ts", ...args, "--database-url", url],
+			{ cwd: fileURLToPath(new URL("../../..", import.meta.url)) },
+		);
+		let output = "";
+		child.stdout.on("data", (data) => (output += data));
+		child.stderr.on("data", (data) => (output += data));
+		const done = once(child, "close").then(([code]) => ({ code, output }));
+		return { child, done };
+	};
+	await withDatabase(async (sql, _query, url) => {
+		const ledgerRows = async () => {
+			const [{ present }] =
+				await sql`SELECT to_regclass('core_copy_migrations') IS NOT NULL AS present`;
+			if (!present) return 0;
+			const [{ n }] =
+				await sql`SELECT count(*)::int AS n FROM core_copy_migrations`;
+			return n as number;
+		};
+		const first = installer(url, "install");
+		while ((await ledgerRows()) < 5) {
+			if (first.child.exitCode !== null)
+				throw new Error((await first.done).output);
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		first.child.kill("SIGKILL");
+		await first.done;
+		expect(await ledgerRows()).toBeLessThan(CORE_COPY_MIGRATIONS.length);
+
+		const refused = await installer(url, "install").done;
+		expect(refused.code).toBe(1);
+		const owner = /release .*--owner (\S+) --verified-quiescent/.exec(
+			refused.output,
+		)?.[1];
+		if (!owner) throw new Error(refused.output);
+		await sql`UPDATE core_copy_schema_locks SET expires_at = now() - interval '1 second'`;
+		// Another test's index build on the same server also blocks a release.
+		await expect
+			.poll(
+				async () =>
+					(
+						await installer(
+							url,
+							"release",
+							"--owner",
+							owner,
+							"--verified-quiescent",
+						).done
+					).output,
+				{ timeout: 30_000 },
+			)
+			.toContain('"released":true');
+
+		const resumed = await installer(url, "install").done;
+		expect(resumed).toMatchObject({ code: 0 });
+		expect(await ledgerRows()).toBe(CORE_COPY_MIGRATIONS.length);
+		// A leftover marker would let a later upgrade skip naming deferred ones.
+		expect(
+			await sql`SELECT to_regclass('selfhost_first_install') AS marker`,
+		).toEqual([{ marker: null }]);
 	});
 }, 180_000);

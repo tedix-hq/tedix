@@ -208,9 +208,10 @@ runner in `scripts/db/pg-migrations`, the code behind Ship's schema step. It
 takes the same rollout lock, records each migration and the SHA-256 of its
 file in `core_copy_migrations`, and skips ones already recorded. Each
 migration commits together with its ledger row; a migration that builds
-indexes `CONCURRENTLY` records each finished step. If an install stops
-partway, run `install` again: it continues from the first unfinished
-migration or step. It refuses to run when a recorded migration file has
+indexes `CONCURRENTLY` records each finished step. If a migration fails, fix
+the cause and run `install` again: it continues from the first unfinished
+migration or step. If the installer itself was killed, see
+[below](#resume-a-killed-install). It refuses to run when a recorded migration file has
 changed since it was applied. `check` runs the API's own gate (`postgresSchemaIssue`
 in `apps/api/src/core-schema.ts`) and exits 3 when the API would answer
 `503 schema_behind`. `--seed` adds one fictional organization
@@ -221,13 +222,34 @@ If you change that schema, run
 `bun run --cwd packages/db db:migrate:generate -- --name <change>` to write
 the next migration, then `install` again to apply it.
 
-Production holds ten "deferred" migrations (index builds, drops) back from
-populated databases. A first install into an empty database applies them. An
-upgrade applies them only when named: `--allow-deferred name1,name2`. The
+Production holds "deferred" migrations (index builds, drops) back from
+populated databases. A first install into an empty database applies them, also
+when it is interrupted and resumed. An upgrade applies them only when named: `--allow-deferred name1,name2`. The
 refusal message lists the names.
 
 `--at <commit>` uses that commit's migration list and required-migration list,
 to rehearse an upgrade from an older main.
+
+### Resume a killed install
+
+An installer that was killed (`kill -9`, a power cut) leaves its rollout lock
+in the database, so the next `install` refuses and prints the command that
+releases it:
+
+```sh
+bun scripts/selfhost/install-schema.ts release --database-url "$CORE_DATABASE_URL" \
+  --owner <id from the refusal> --verified-quiescent
+```
+
+1. Check that the earlier installer is no longer running.
+   `--verified-quiescent` states that you did.
+2. Wait until the lock's five-minute lease has ended, then run `release`. It
+   refuses while the lease runs, for another owner, or while Postgres is still
+   changing the schema or building an index in any database on that server.
+3. Run `install` again. It continues from the first unfinished migration.
+
+Resume a first install from the same commit. A newer commit may add deferred
+migrations, which you then have to name with `--allow-deferred`.
 
 ## Stores the core Workers need
 

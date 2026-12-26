@@ -3,21 +3,29 @@
  *
  *   bun scripts/selfhost/install-schema.ts install --database-url <url> [--at <commit>] [--seed] [--allow-deferred a,b]
  *   bun scripts/selfhost/install-schema.ts check   --database-url <url> [--at <commit>]
+ *   bun scripts/selfhost/install-schema.ts release --database-url <url> --owner <id> --verified-quiescent
  *
  * `install` applies packages/db/drizzle-pg through the Postgres migration
  * runner (scripts/db/pg-migrations/runner.ts), the code behind Ship's schema
  * step, so the ledger (`core_copy_migrations`, with each file's SHA-256), the
  * rollout lock, the deferred-migration rule and the history check are the
- * production ones. Each migration commits with its ledger row, so an
- * interrupted install resumes by running `install` again.
+ * production ones. Each migration commits with its ledger row, so after a
+ * failed migration `install` continues where it stopped. An installer that was
+ * killed also leaves the rollout lock behind: `install` then refuses and prints
+ * the `release` command to run first.
+ * `release` removes that lock through `releaseSchemaRolloutLock`, which refuses
+ * while the five-minute lease runs, for another owner, or while schema changes
+ * are still active. `--verified-quiescent` states that you checked the earlier
+ * installer is no longer running.
  * `check` runs the API's own gate (`postgresSchemaIssue`, apps/api/src/core-schema.ts)
  * and exits 3 when the API would answer 503 `schema_behind`.
  * `--at <commit>` uses that commit's migration list and required-migration
  * list instead of this checkout's, to rehearse an upgrade from an older main.
  * `--seed` adds one fictional organization (idempotent).
  * Production holds "deferred" migrations (index builds, drops) back from
- * populated databases. A first install into an empty database applies them;
- * an upgrade applies them only when named in `--allow-deferred a,b`.
+ * populated databases. A first install into an empty database applies them,
+ * also when it is interrupted and resumed; an upgrade applies them only when
+ * named in `--allow-deferred a,b`.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -26,6 +34,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hyperdriveQuery } from "../../apps/core-copy/src/hyperdrive-query.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "../../apps/core-copy/src/schema-rollout.ts";
+import type { PgQuery } from "../db/core-copy-types.ts";
+import { RolloutError } from "../db/pg-migrations/errors.ts";
+import {
+	inspectSchemaRolloutLock,
+	releaseSchemaRolloutLock,
+} from "../db/pg-migrations/lock.ts";
 import { applyMigrations } from "../db/pg-migrations/runner.ts";
 
 const SEED_ORGANIZATION = {
@@ -58,12 +72,73 @@ async function loadGenerated<T>(
 	return (await import(pathToFileURL(file).href)) as T;
 }
 
+// Exists only while a first install is unfinished. It holds the deferred
+// migrations that install may apply, so a resume can tell itself from an
+// upgrade, and a leftover row never authorizes a migration added later.
+const FIRST_INSTALL_TABLE = "selfhost_first_install";
+
+async function rememberFirstInstall(query: PgQuery, deferred: string[]) {
+	await query(
+		`CREATE TABLE IF NOT EXISTS ${FIRST_INSTALL_TABLE} (deferred_migration text PRIMARY KEY)`,
+		[],
+	);
+	for (const name of deferred)
+		await query(
+			`INSERT INTO ${FIRST_INSTALL_TABLE} VALUES ($1) ON CONFLICT DO NOTHING`,
+			[name],
+		);
+}
+
+async function unfinishedFirstInstall(query: PgQuery): Promise<string[]> {
+	const table = await query(`SELECT to_regclass($1) IS NOT NULL AS present`, [
+		`public.${FIRST_INSTALL_TABLE}`,
+	]);
+	if (!table.rows[0]?.present) return [];
+	const { rows } = await query(
+		`SELECT deferred_migration FROM ${FIRST_INSTALL_TABLE}`,
+		[],
+	);
+	return rows
+		.map((row) => String(row.deferred_migration))
+		.filter((name) => DEFERRED_BUNDLED_MIGRATIONS[name]);
+}
+
+/** Prints a refusal, with the release command when a lock causes it. */
+async function reportRefusal(query: PgQuery, error: RolloutError) {
+	console.error(error.message);
+	const { lock } = await inspectSchemaRolloutLock(query);
+	if (!lock) return;
+	console.error(
+		`\nIf that installer was killed, check that it is no longer running, then ` +
+			`release its lock${lock.expired ? "" : ` after ${lock.expiresAt}`} and run install again:\n` +
+			`  bun scripts/selfhost/install-schema.ts release --database-url <url> --owner ${lock.ownerId} --verified-quiescent`,
+	);
+}
+
+async function release(url: string, ownerId: string): Promise<number> {
+	const { query, end } = hyperdriveQuery(url);
+	try {
+		const result = await releaseSchemaRolloutLock(query, {
+			ownerId,
+			verifiedQuiescent: true,
+		});
+		console.log(JSON.stringify({ event: "schema_lock_release", ...result }));
+		return 0;
+	} catch (error) {
+		if (!(error instanceof RolloutError)) throw error;
+		console.error(error.message);
+		return 1;
+	} finally {
+		await end();
+	}
+}
+
 async function install(
 	url: string,
 	at: string | undefined,
 	seed: boolean,
 	allow: string[] | undefined,
-) {
+): Promise<number> {
 	const { CORE_COPY_MIGRATIONS } = await loadGenerated<{
 		CORE_COPY_MIGRATIONS: { name: string; sql: string }[];
 	}>("apps/core-copy/src/migrations.generated.ts", at);
@@ -83,12 +158,24 @@ async function install(
 		const deferred = CORE_COPY_MIGRATIONS.map((m) => m.name).filter(
 			(name) => DEFERRED_BUNDLED_MIGRATIONS[name],
 		);
-		const allowDeferred = allow ?? (fresh ? deferred : []);
+		let allowDeferred: string[];
+		if (fresh) {
+			allowDeferred = allow ?? deferred;
+			await rememberFirstInstall(query, allowDeferred);
+		} else {
+			allowDeferred = [
+				...new Set([
+					...(allow ?? []),
+					...(await unfinishedFirstInstall(query)),
+				]),
+			];
+		}
 		const result = await applyMigrations(query, {
 			migrations: CORE_COPY_MIGRATIONS,
 			deferred: DEFERRED_BUNDLED_MIGRATIONS,
 			...(allowDeferred.length ? { allowDeferred } : {}),
 		});
+		await query(`DROP TABLE IF EXISTS ${FIRST_INSTALL_TABLE}`, []);
 		const modes: Record<string, number> = {};
 		for (const { mode } of result.receipts)
 			modes[mode] = (modes[mode] ?? 0) + 1;
@@ -123,6 +210,11 @@ async function install(
 				}),
 			);
 		}
+		return 0;
+	} catch (error) {
+		if (!(error instanceof RolloutError)) throw error;
+		await reportRefusal(query, error);
+		return 1;
 	} finally {
 		await end();
 	}
@@ -171,19 +263,32 @@ async function check(url: string, at: string | undefined): Promise<number> {
 
 const [command] = process.argv.slice(2);
 const url = arg("database-url") ?? process.env.CORE_DATABASE_URL;
-if (!url || (command !== "install" && command !== "check")) {
+const owner = arg("owner");
+const releasable =
+	owner !== undefined && process.argv.includes("--verified-quiescent");
+if (
+	!url ||
+	!(
+		command === "install" ||
+		command === "check" ||
+		(command === "release" && releasable)
+	)
+) {
 	console.error(
-		"usage: install-schema.ts install|check --database-url <url> [--at <commit>] [--seed]",
+		"usage: install-schema.ts install|check --database-url <url> [--at <commit>] [--seed] [--allow-deferred a,b]\n" +
+			"       install-schema.ts release --database-url <url> --owner <id> --verified-quiescent",
 	);
 	process.exit(2);
 }
 const at = arg("at");
 if (command === "install")
-	await install(
+	process.exitCode = await install(
 		url,
 		at,
 		process.argv.includes("--seed"),
 		arg("allow-deferred")?.split(",").filter(Boolean),
 	);
+else if (command === "release")
+	process.exitCode = await release(url, owner as string);
 else process.exitCode = await check(url, at);
 process.exit(process.exitCode ?? 0);
