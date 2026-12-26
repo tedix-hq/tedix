@@ -312,6 +312,7 @@ export const projectsContract = oc
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List projects",
+				description: "Show or list your organization's projects.",
 			})
 			.input(
 				z

@@ -58,6 +58,7 @@ export function buildDiscoverySearch(
 		legacyCatalogFor,
 		preferredTediNamespace,
 		namespaceOrganizations,
+		platformNamespaces,
 		defaultOrganization,
 		skillOrganizationId,
 		currentOrganizationId,
@@ -296,6 +297,12 @@ export function buildDiscoverySearch(
 			rankedEntries.sort((a, b) => {
 				const delta = (b.score ?? 0) - (a.score ?? 0);
 				if (delta !== 0) return delta;
+				// Only a tie: "create a task" means Tedix's own task before one in
+				// a connected app, and naming the app already scores higher.
+				const platform =
+					Number(platformNamespaces.has(b.namespace)) -
+					Number(platformNamespaces.has(a.namespace));
+				if (platform !== 0) return platform;
 				return a.namespace === b.namespace
 					? a.tool.localeCompare(b.tool)
 					: (namespaceRank.get(a.namespace) ?? 0) -

@@ -113,7 +113,7 @@ export const tedisContract = oc
 				path: "" as `/${string}`,
 				summary: "List tedis",
 				description:
-					"List the current organization's live tedis. Set includeRetired to list its retired tedis instead — deleting a tedi retires it rather than destroying it, so a retired worker's memory, rationale, skills, artifacts and growth history remain in the platform keyed by the id returned here. Retirement renames slug to free the name for a replacement worker; retiredSlug carries the name the worker answered to.",
+					"List the current organization's agents (live tedis). Set includeRetired to list its retired tedis instead — deleting a tedi retires it rather than destroying it, so a retired worker's memory, rationale, skills, artifacts and growth history remain in the platform keyed by the id returned here. Retirement renames slug to free the name for a replacement worker; retiredSlug carries the name the worker answered to.",
 				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(

@@ -54,7 +54,7 @@ export const outputsContract = oc.router({
 			path: "/outputs",
 			summary: "List outputs",
 			description:
-				"Lists outputs whose current revision you can read. A page may be short or empty after access checks; continue with nextOffset until it is null.",
+				"Find documents, notes, sheets and presentations in a workspace. Lists outputs whose current revision you can read. A page may be short or empty after access checks; continue with nextOffset until it is null.",
 		})
 		.input(
 			z.strictObject({
@@ -140,7 +140,7 @@ export const outputsContract = oc.router({
 			path: "/outputs",
 			summary: "Create a Tedix OS output",
 			description:
-				"Create an Output and its first revision. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
+				"Write and save a document, note, sheet or presentation in a workspace. Creates an Output and its first revision. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
 		})
 		.input(
 			z.object({
@@ -192,6 +192,8 @@ export const outputsContract = oc.router({
 			method: "GET",
 			path: "/outputs/{outputId}",
 			summary: "Get an OS output and its current revision",
+			description:
+				"Open and read a document, note, sheet or presentation: an output with its current revision.",
 		})
 		.input(
 			outputIdInput.extend({

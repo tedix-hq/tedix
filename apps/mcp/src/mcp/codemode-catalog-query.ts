@@ -13,9 +13,10 @@ export function normalizeSearchTerms(query: string): string[] {
 }
 
 /**
- * Connecting words in a question ("costs by tedi and model") would otherwise
- * match hundreds of `_by_` names and `and` descriptions and push the tools
- * that hold the answer off the page.
+ * Connecting and question words ("costs by tedi and model", "where can I see
+ * this approval") would otherwise match hundreds of `_by_` names, `and`
+ * descriptions and `cancel` tools, and push the tools that hold the answer off
+ * the page.
  */
 const QUERY_FILLER_TERMS = new Set([
 	"a",
@@ -25,10 +26,21 @@ const QUERY_FILLER_TERMS = new Set([
 	"as",
 	"at",
 	"by",
+	"can",
+	"could",
+	"did",
+	"do",
+	"does",
 	"for",
 	"from",
+	"has",
+	"have",
+	"how",
+	"i",
 	"in",
 	"is",
+	"it",
+	"its",
 	"me",
 	"my",
 	"of",
@@ -36,9 +48,23 @@ const QUERY_FILLER_TERMS = new Set([
 	"or",
 	"our",
 	"per",
+	"should",
+	"that",
 	"the",
+	"there",
+	"this",
 	"to",
+	"us",
+	"was",
+	"we",
+	"what",
+	"when",
+	"where",
+	"which",
 	"with",
+	"would",
+	"you",
+	"your",
 ]);
 
 // Each term can be scored against every row in the catalog.
@@ -46,7 +72,10 @@ export const MAX_QUERY_TERMS = 16;
 
 /** A discovery query's search terms, without filler words when any remain. */
 export function searchQueryTerms(query: string): string[] {
-	const terms = normalizeSearchTerms(query);
+	// "to-do" would split into two filler words; Tedix tools call it a task.
+	const terms = normalizeSearchTerms(
+		query.replace(/\bto-?do(s?)\b/gi, "task$1"),
+	);
 	const meaningful = terms.filter((term) => !QUERY_FILLER_TERMS.has(term));
 	return (meaningful.length > 0 ? meaningful : terms).slice(0, MAX_QUERY_TERMS);
 }

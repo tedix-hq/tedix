@@ -193,7 +193,8 @@ export const resourcesContract = oc.router({
 			method: "GET",
 			path: "/workspaces/{workspaceId}/resources",
 			summary: "List external resources selected for a Workspace",
-			description: "List workspace resources without credentials.",
+			description:
+				"Show the files and linked resources in a workspace, without credentials.",
 		})
 		.route({
 			mcp: {

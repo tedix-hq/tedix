@@ -145,6 +145,33 @@ describe("discover.describe", () => {
 	});
 });
 
+it("answers a plain question with Tedix's own tool on a tie", async () => {
+	const rows = [
+		tool({
+			toolId: "aaa__cancel_theme",
+			description: "Cancel this theme",
+			toolTypeId: "mcp",
+		}),
+		tool({
+			toolId: "aaa__add_tasks",
+			description: "Create a task",
+			toolTypeId: "mcp",
+		}),
+		tool({
+			toolId: "tedix__create_work_items",
+			description: "Add a task",
+			config: { transport: "rpc", endpoint: "workItems/create" },
+		}),
+	];
+	const { results } = await search(
+		discovery(contextFor(rows)),
+		"where can I add this task",
+	);
+	expect(results.map((row) => row.callable)).not.toContain("aaa.cancel_theme");
+	const created = await search(discovery(contextFor(rows)), "create a to-do");
+	expect(created.results[0]!.callable).toBe("work.create_work_items");
+});
+
 it("sends only authorized descriptions for ranking and uses the returned order", async () => {
 	const rankDiscovery = vi.fn<DiscoveryRanker>(async () => ({
 		rankedIds: ["work.list_items", "work.get_item"],

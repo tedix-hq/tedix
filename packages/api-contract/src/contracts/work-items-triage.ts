@@ -99,6 +99,8 @@ export const workItemTriageProcedures = {
 			method: "POST",
 			path: "/{id}/cancel",
 			summary: "Cancel Work Item",
+			description:
+				"Cancel a Work Item (task) that is no longer needed. Its owner or steward can do this.",
 		})
 		.input(
 			z.object({

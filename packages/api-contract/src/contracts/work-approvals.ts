@@ -49,6 +49,7 @@ export const workApprovalsContract = oc
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List Work approval inbox",
+				description: "See the Work that is waiting for your approval.",
 			})
 			.input(ListWorkApprovalInboxInputSchema)
 			.output(ListWorkApprovalInboxResultSchema),

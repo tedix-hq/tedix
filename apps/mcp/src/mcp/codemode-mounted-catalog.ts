@@ -81,6 +81,8 @@ export function buildMountedCatalog(
 	);
 	// Connect mounts several organizations; each mounted tool records its own.
 	const namespaceOrganizations = new Map<string, string>();
+	// Namespaces of Tedix's own tools, as opposed to connected apps.
+	const platformNamespaces = new Set<string>([CONNECT_PLATFORM_NAMESPACE]);
 
 	for (const {
 		toolId,
@@ -117,6 +119,7 @@ export function buildMountedCatalog(
 		if (typeof toolOrganizationId === "string" && toolOrganizationId) {
 			namespaceOrganizations.set(ns, toolOrganizationId);
 		}
+		if (platformRouterRoot(tool)) platformNamespaces.add(ns);
 		const projection = cachedCatalogProjection(tool, ns, safeName, () => {
 			const paymentPolicy = getToolPaymentPolicy(tool);
 			// Declared write capability folded onto the catalog's annotations, so
@@ -306,6 +309,7 @@ export function buildMountedCatalog(
 		quarantinedByNamespace,
 		preferredTediNamespace,
 		namespaceOrganizations,
+		platformNamespaces,
 		defaultOrganization,
 		skillOrganizationId,
 		currentOrganizationId,

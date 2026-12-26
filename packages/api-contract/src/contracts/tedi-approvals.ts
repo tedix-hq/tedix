@@ -382,7 +382,7 @@ export const tediApprovalsContract = oc
 				path: "" as `/${string}`,
 				summary: "List approval requests",
 				description:
-					"List approval requests for the current organization with optional filters. Held Home delegations are not listed here: the parent Home run is the approval (id `home-delegation:<runId>`). Read them with `kernelRuntime.listPendingHomeDelegations` and answer with `kernelRuntime.respondApproval`.",
+					"See what is waiting for approval: list approval requests for the current organization with optional filters. Held Home delegations are not listed here: the parent Home run is the approval (id `home-delegation:<runId>`). Read them with `kernelRuntime.listPendingHomeDelegations` and answer with `kernelRuntime.respondApproval`.",
 				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(

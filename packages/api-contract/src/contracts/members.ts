@@ -77,7 +77,7 @@ export const membersContract = oc
 				path: "/{organizationId}/members",
 				summary: "List organization members",
 				description:
-					"List all members of an organization with pagination and filtering",
+					"Show who is on your team: list all members of an organization with pagination and filtering",
 				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(

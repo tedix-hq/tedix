@@ -131,6 +131,8 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "" as `/${string}`,
 				summary: "Create Work Item",
+				description:
+					"Create or add a Work Item: a new task or to-do for a person or an agent on your team.",
 				successStatus: 201,
 			})
 			.input(CreateWorkItemInputSchema)
@@ -141,6 +143,8 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List Work Items",
+				description:
+					"List Work Items: your organization's tasks and to-dos. Show open tasks with openOnly, or find a task by its title with titleContains.",
 			})
 			.input(ListWorkItemsInputSchema.optional())
 			.output(ListWorkItemsResultSchema),
@@ -168,6 +172,8 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "/{id}",
 				summary: "Get Work Item",
+				description:
+					"Read one Work Item (task) by its ID, with its latest run.",
 			})
 			.input(GetWorkItemInputSchema)
 			.output(GetWorkItemResultSchema),
@@ -316,6 +322,7 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "/{id}/complete",
 				summary: "Complete Work Item",
+				description: "Mark a Work Item (task) as done.",
 			})
 			.input(CompleteWorkItemInputSchema)
 			.output(WorkItemSchema),
@@ -370,6 +377,7 @@ export const workItemsContract = oc
 				method: "POST",
 				path: "/{id}/comments",
 				summary: "Add Work Item comment",
+				description: "Add a comment or note to a Work Item (task).",
 				successStatus: 201,
 				mcp: {
 					tool: "add_work_item_comment",
