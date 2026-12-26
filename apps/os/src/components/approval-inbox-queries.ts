@@ -143,7 +143,8 @@ export function useApprovalInboxQueries({
 	const focusedRow = focused.data?.data[0];
 	const everywhere = collect(
 		pendingHome.data?.runSet,
-		focusedRow && !pending.some((approval) => approval.id === focusedRow.id)
+		focusedRow?.status === "pending" &&
+			!pending.some((approval) => approval.id === focusedRow.id)
 			? [...pending, focusedRow]
 			: pending,
 		homeApprovals,

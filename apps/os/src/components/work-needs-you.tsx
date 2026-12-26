@@ -344,6 +344,7 @@ export function WorkNeedsYou({
 					<WorkApprovalsPage
 						focusProposalId={search.proposal}
 						focusApprovalId={search.approval}
+						onFocusResolved={() => navigate({ ...search, approval: undefined })}
 						view={search.approvals ?? "waiting"}
 						filter={{ tedi: search.tedi, tool: search.tool }}
 						onFilterChange={(next) =>

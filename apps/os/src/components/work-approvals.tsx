@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
 import { ActivityHistory } from "@/components/activity-history";
 import { useApprovalInbox } from "@/components/approval-inbox";
@@ -14,12 +14,14 @@ import { WorkStartHistory } from "./work-start-approval-history";
 export function WorkApprovalsPage({
 	focusProposalId,
 	focusApprovalId,
+	onFocusResolved,
 	filter,
 	onFilterChange,
 	view = "waiting",
 }: {
 	focusProposalId?: string;
 	focusApprovalId?: string;
+	onFocusResolved?: () => void;
 	/** Which part shows; the Work toolbar picks it and the URL keeps it. */
 	view?: ApprovalsView;
 	/** The tedi and tool the list is narrowed to (carried in the URL). */
@@ -38,6 +40,13 @@ export function WorkApprovalsPage({
 	const visibilityRef = usePushConversation<HTMLDivElement>(visibilityKey);
 	const inbox = useApprovalInbox({ focusApprovalId, showExpired: true });
 	const { workStartPending } = inbox;
+	// Only dismiss the link we just decided, even if navigation happened during the save.
+	const resolvedFocus = Boolean(
+		focusApprovalId && inbox.outcome?.approvalId === focusApprovalId,
+	);
+	useEffect(() => {
+		if (resolvedFocus) onFocusResolved?.();
+	}, [resolvedFocus, onFocusResolved]);
 	return (
 		<div ref={visibilityRef} className="grid min-w-0 gap-4">
 			{view === "auto" ? (
@@ -64,7 +73,7 @@ export function WorkApprovalsPage({
 					inbox={inbox}
 					workStartPending={workStartPending}
 					focusProposalId={focusProposalId}
-					focusApprovalId={focusApprovalId}
+					focusApprovalId={resolvedFocus ? undefined : focusApprovalId}
 					filter={activeFilter}
 					onFilterChange={changeFilter}
 				/>

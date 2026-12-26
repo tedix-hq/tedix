@@ -20,6 +20,7 @@ export type ApprovalChoice = "approved" | "rejected" | "recommended";
 
 /** The confirmation a person reads after a decision is recorded. */
 export type ApprovalOutcome = {
+	approvalId?: string;
 	status: "approved" | "rejected";
 	count: number;
 	title: string;
@@ -46,7 +47,15 @@ function approvalOutcome(
 	const subject = sentence(
 		count > 1 ? `${count} requests: ${item.title}` : item.title,
 	);
-	const base = { status, count, title: item.title };
+	const base = {
+		status,
+		count,
+		title: item.title,
+		approvalId:
+			count === 1 && item.target.plane === "runtime"
+				? item.target.approvalId
+				: undefined,
+	};
 	if (status === "rejected")
 		return { ...base, message: `Rejected: ${subject} Nothing ran.` };
 	const ran = executions.filter(
