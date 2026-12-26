@@ -144,8 +144,8 @@ Mac**, expand **Advanced**, and find **Task details**. Turn **Let tedis edit
 files and run commands** on or off. When it is off, tedis can only read. This
 setting applies to that Mac only.
 
-**For your whole organization.** In Tedix OS, open the shared supervision
-settings in the runner policy and turn off **Allow machine write tools**. When
+**For your whole organization.** In Tedix OS, open **Connected computers**
+in the runner policy and turn off **Allow file changes and commands**. When
 it is off, writes and commands are blocked on every connected Mac, whatever
 each Mac's own setting says. Only people who can edit runner policy, such as
 admins with settings permission, can change this switch. When it is on, each
@@ -153,12 +153,12 @@ Mac uses its own setting.
 
 Read tools stay on as long as a Mac serves machine tools for your organization.
 To stop all machine tool calls on a Mac, open **Settings → This Mac** in the
-Tedix Desktop app and choose **Pause machine tools**, or choose it from the
+Tedix Desktop app and choose **Pause remote requests**, or choose it from the
 menu bar icon. While it is paused, the Mac runs no new call, and each call
 that arrives fails at once with a note that you paused it. Choose **Resume
-machine tools** to allow calls again. The app writes
+remote requests** to allow calls again. The app writes
 `~/.tedix/machine-tools/paused.json` while machine tools are paused.
-To stop a Mac from serving tasks, pause it in the Tedix Desktop app. Tasks run
+To stop assigned work separately, choose **Pause Work on This Mac** in the Tedix menu bar. Tasks run
 only while Tedix is open. For more about a Mac's agents, see
 [Computers and shared limits](./computers.md).
 
@@ -217,7 +217,7 @@ For the organization-wide record of who did what, see
 - **A write from a tedi chat waits for the Mac's owner.** When a tedi asks to
   write or run a command during a Tedix OS Home chat, the request appears as
   **Review machine write** in Work approvals, and the Desktop app shows a
-  notification, **Machine write needs approval**. Only the computer's owner can
+  notification, **Review a request to change this Mac**. Only the computer's owner can
   approve it. Nothing runs until they do. Check this on your own Mac before you
   rely on it, because this approval path has not been confirmed in a live
   check yet.
@@ -445,7 +445,7 @@ Do not ask a tedi to type a password. What it types is stored with the call.
   closes all of them.
 - Closing happens while Tedix is running on the Mac. If Tedix is not running,
   nobody can use the terminals, and each one still ends after 24 hours.
-- Choosing **Pause machine tools** stops tedis from using terminals but leaves
+- Choosing **Pause remote requests** stops tedis from using terminals but leaves
   the programs in them running. The 2-hour limit still counts.
 
 When Tedix restarts on the Mac, for example after an update, a new call waits up

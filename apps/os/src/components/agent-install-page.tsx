@@ -16,7 +16,7 @@ export function AgentInstallPage() {
 			description={
 				computer === "other"
 					? "Connect Tedix to your coding tools from a terminal."
-					: "Use Tedix Desktop to connect apps and run tasks on your Mac."
+					: "Choose which apps Tedix can use on your Mac to do work for your team."
 			}
 		>
 			{computer === "other" ? (

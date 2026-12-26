@@ -133,7 +133,7 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 			id: "computer",
 			title: "Set up this computer",
 			description:
-				"Let Tedix work with the coding agents on your computer and run tasks there.",
+				"Choose which apps can do work for your team on this computer.",
 			to: "/install",
 			done: (computers.data?.data.length ?? 0) > 0,
 		},

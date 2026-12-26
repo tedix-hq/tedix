@@ -209,7 +209,7 @@ export function createDesktopPanel({
 			if (needsSignIn && Notification.isSupported()) {
 				const notification = new Notification({
 					title: "Sign in again to Tedix",
-					body: "Tedix can’t run tasks until you sign in again.",
+					body: "Sign in again so this Mac can receive work.",
 				});
 				notification.on("click", desktopMenu.checkThisMac);
 				notification.show();

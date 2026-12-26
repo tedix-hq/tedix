@@ -48,7 +48,7 @@ export function nextFix(
 		};
 	if (!setup.signedIn && state.status.runners.some((runner) => runner.enabled))
 		return {
-			text: "This Mac's Tedix sign-in ended, so tasks wait. Sign in again.",
+			text: "Sign in to Tedix again so this Mac can receive work.",
 			fix: {
 				label: "Sign in again",
 				kind: "plain",
@@ -96,7 +96,7 @@ export function nextFix(
 		};
 	if (tasksStopped(state))
 		return {
-			text: "Tasks are not running on this Mac.",
+			text: "This Mac can’t receive work right now.",
 			fix: {
 				label: "Restart",
 				kind: "plain",

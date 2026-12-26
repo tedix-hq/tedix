@@ -40,9 +40,9 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   Return for Tedix Cloud, or choose **On This Mac** for a local model.
   Escape closes the launcher. A right click (or Control-click) opens a
   short menu: **Open Tedix**, **New Chat…**, a line when tasks are paused
-  or not running, **Pause Tasks** or **Resume Tasks**, **Settings…** and
+  or not running, **Pause Work on This Mac** or **Resume Work on This Mac**, **Settings…** and
   **Quit Tedix**. Pause and Quit ask first while tasks run; paused tasks
-  stay paused, also when the app opens again, until **Resume Tasks**.
+  stay paused, also when the app opens again, until **Resume Work on This Mac**.
   The app menu is short too: About, **Check for Updates…**, **Settings…**
   (`Cmd+,`), Hide and Quit; **File → New Chat** is `Cmd+N`. Opened at login, Tedix
   starts in the menu bar without a window.
@@ -55,9 +55,9 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   Press / to search. Escape clears a search. Press Escape again or choose
   **Close** to return to the window you were using.
 - **See and pause machine tools.** On a Mac that serves machine tools, the
-  menu bar menu has **Pause Machine Tools** (or **Resume Machine Tools**) and
+  menu bar menu has **Pause Remote Requests** (or **Resume Remote Requests**) and
   a line for machine writes waiting for your approval. **Settings → This
-  Mac → Machine tools** lists the latest calls from
+  Mac → Remote requests** lists the latest calls from
   `~/.tedix/machine-tools/audit.jsonl` with who asked, and the waiting
   approvals. Pausing writes `~/.tedix/machine-tools/paused.json`; the CLI then
   refuses every new call until you resume.
@@ -225,7 +225,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   with **Try again**, or up to date and when it was checked. A tool's switch starts or stops only that
   tool's runner: the supervisor reads `~/.tedix/supervisor-runners.json`
   by itself, so other tools keep their tasks.
-  **Run tasks on this Mac** signs the agent in if it is signed out, opens
+  **Use Claude Code** (or **Use** followed by the app name) prompts you to sign in if needed, opens
   this Mac's separate authorization in the browser, then opens the approval
   of the new runner and starts it once you approve. No project
   folder is needed for non-code tasks. Enabling tasks turns on the visible

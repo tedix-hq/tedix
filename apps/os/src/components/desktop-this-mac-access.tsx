@@ -28,7 +28,7 @@ function LinkedMacItem({
 						link?.error ??
 						(linked
 							? `Linked on ${absoluteDate(linked.linkedAt)}. ${linked.lastSeenAt ? `Last check-in: ${absoluteTime(linked.lastSeenAt)}.` : "No check-in recorded yet."} Revoke it under Computers in Tedix.`
-							: "Link this Mac to your organization so agents can use its tools. It appears under Computers, where you can revoke it.")}
+							: "Let agents in your organization use tools on this Mac. You can remove access in Computers.")}
 				</span>
 			}
 			tone={link?.error ? "warn" : undefined}
@@ -92,7 +92,7 @@ export function ThisMacAccess({
 								signIn?.error ??
 								(organizations.length
 									? organizations.map((org) => org.name).join(", ")
-									: "Sign in to an organization to enable its tasks.")}
+									: "Sign in to receive work from your organization.")}
 						</span>
 					}
 					tone={signIn?.error ? "warn" : undefined}
@@ -151,7 +151,7 @@ export function ThisMacAccess({
 			{showLink ? <LinkedMacItem api={api} state={state} /> : null}
 			{state.openAtLogin !== undefined ? (
 				<SettingsRow
-					description="Turned on when an agent runs tasks on this Mac."
+					description="Tedix opens when you sign in so this Mac can receive work."
 					title="Open at Login"
 				>
 					<PanelToggle

@@ -303,7 +303,7 @@ export function toolView(
 	);
 	const running = view === "tasks" ? steps[`run:${tool.executor}`] : undefined;
 	const openStep = (key: string, approval?: boolean): PanelActionDesc => ({
-		label: approval ? "Open approval" : "Open sign-in again",
+		label: approval ? "View request" : "Open sign-in again",
 		kind: "plain",
 		command: { type: "setup", action: "open-sign-in", id: key },
 		key: `${tool.id}:open-sign-in`,
@@ -403,7 +403,7 @@ export function toolView(
 			ready: false,
 			sub: tool.canSignIn
 				? tool.id === "codex" || tool.id === "claude"
-					? "Install the Tedix plugin with hooks."
+					? "Install the Tedix plugin to add team instructions to chats."
 					: ""
 				: tool.note,
 			action:
@@ -514,14 +514,14 @@ export function toolView(
 			...base,
 			ready: view === "connection",
 			tone: view === "tasks" && runner?.enabled ? "warn" : undefined,
-			sub: "Tedix in ChatGPT has no hooks, so it cannot add your team's instructions or task context to your chats. Choose Add hooks to use the Tedix plugin from this app instead; you stay signed in.",
-			action: plain("Add hooks", "replace-plugin", "Adding hooks…"),
+			sub: "Your current plugin can’t add team instructions or task details to ChatGPT. Replace it with the plugin included with Tedix. You’ll stay signed in.",
+			action: plain("Replace plugin", "replace-plugin", "Replacing plugin…"),
 		};
 	if (view === "connection")
 		return {
 			ready: true,
 			sub: reviewInChatGPT
-				? "In ChatGPT, open Settings → Hooks and allow Tedix. This lets Tedix add your team's instructions when a chat starts and add related task context to your messages, and, if Show my sessions in Tedix is on, save a summary of each session."
+				? "In ChatGPT, go to Settings → Hooks and allow Tedix to add team instructions and task details to chats. If “Show my sessions in Tedix” is on, Tedix also saves a summary of each session."
 				: "",
 		};
 	if (
@@ -534,8 +534,8 @@ export function toolView(
 			ready: false,
 			tone: "warn",
 			sub: reviewInChatGPT
-				? "In ChatGPT, open Settings → Hooks and allow Tedix. This lets Tedix add your team's instructions when a chat starts and add related task context to your messages, and, if Show my sessions in Tedix is on, save a summary of each session."
-				: "Before ChatGPT runs tasks, open ChatGPT and allow the Tedix hooks in Settings → Hooks. They let Tedix add your team's instructions and task context to the chat.",
+				? "In ChatGPT, go to Settings → Hooks and allow Tedix to add team instructions and task details to chats. If “Show my sessions in Tedix” is on, Tedix also saves a summary of each session."
+				: "To work with ChatGPT, go to Settings → Hooks in ChatGPT and allow Tedix to add team instructions and task details to chats.",
 			action: reviewInChatGPT
 				? openAgentApp(state, tool)
 				: state.setup.desktopApps.chatgpt
@@ -563,7 +563,7 @@ export function toolView(
 		return {
 			...base,
 			ready: false,
-			sub: `Waiting for ${state.setup.organizationProfiles.find((org) => org.id === runner.organization)?.name ?? orgName(runner.organization)} to see the ${tool.name} runner online…`,
+			sub: `Connecting ${tool.name} to ${state.setup.organizationProfiles.find((org) => org.id === runner.organization)?.name ?? orgName(runner.organization)}…`,
 		};
-	return { ...base, ready: true, sub: "Running tasks" };
+	return { ...base, ready: true, sub: "Ready to receive work" };
 }

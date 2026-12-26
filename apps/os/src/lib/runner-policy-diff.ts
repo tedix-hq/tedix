@@ -97,15 +97,15 @@ export function diffRunnerPolicies(
 	) {
 		lines.push(
 			next.machineWriteMode === "off"
-				? "Disabled machine write tools across the organization"
-				: "Allowed machine write tools according to each machine's settings",
+				? "Blocked changes and commands on all connected computers"
+				: "Allowed changes and commands where each computer permits them",
 		);
 	}
 	if ((previous.rules ?? "") !== (next.rules ?? "")) {
 		lines.push(
 			next.rules
-				? `Supervision rules skill: ${previous.rules ?? "none"} → ${next.rules}`
-				: `Cleared supervision rules skill (was ${previous.rules})`,
+				? `Default instructions for agents: ${previous.rules ?? "none"} → ${next.rules}`
+				: `Cleared default instructions for agents (was ${previous.rules})`,
 		);
 	}
 

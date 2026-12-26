@@ -199,13 +199,13 @@ export function trayMenuItems({
 			? []
 			: [
 					{
-						label: `Machine edits: ${status.machineWrite ? "on" : "off"}`,
+						label: `File Changes and Commands: ${status.machineWrite ? "on" : "off"}`,
 						click: () => openSettings("this-mac"),
 					},
 					...(machineApprovals > 0
 						? [
 								{
-									label: `${machineApprovals} machine ${machineApprovals === 1 ? "write" : "writes"} to approve`,
+									label: `${machineApprovals} ${machineApprovals === 1 ? "request" : "requests"} to change this Mac`,
 									click: () =>
 										void openOsPage("/work?tab=needs-you&type=approvals"),
 								},
@@ -213,8 +213,8 @@ export function trayMenuItems({
 						: []),
 					{
 						label: status.machineToolsPaused
-							? "Resume Machine Tools"
-							: "Pause Machine Tools",
+							? "Resume Remote Requests"
+							: "Pause Remote Requests",
 						click: () => void pauseMachineTools(!status.machineToolsPaused),
 					},
 				]),

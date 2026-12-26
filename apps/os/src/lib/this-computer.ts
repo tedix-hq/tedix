@@ -5,9 +5,9 @@ export const DESKTOP_SETUP_LINK = "tedix://setup";
 
 /** What the desktop app's "Set up this Mac" window does, in three lines. */
 export const MAC_SETUP_LINES = [
-	"Signs you in on this Mac. The command-line tool is included.",
-	"Adds the Tedix plugin to Claude Code, Codex, Devin and OpenCode.",
-	"Lets Tedix run tasks on this Mac, and shows each step first.",
+	"Sign in to Tedix on this Mac.",
+	"Choose which apps to connect, like Claude Code or Codex.",
+	"Decide which apps can start assigned work automatically.",
 ];
 /** The app is not yet signed by Apple, so macOS asks once. */
 export const MAC_FIRST_OPEN_NOTE =

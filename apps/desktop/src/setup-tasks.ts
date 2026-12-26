@@ -78,7 +78,7 @@ const agentSignedOut = (tool: Tool) =>
 	"signed-out";
 
 /**
- * Everything between "Run tasks on this Mac" and the first task: the agent's
+ * Everything between choosing an app and the first task: the agent's
  * own sign-in when it is signed out, this Mac's authorization, the approval
  * and the runner. `openBrowser` shows the approval to the person who pressed
  * the button; a resumed enrollment has nobody waiting and opens nothing.
@@ -141,9 +141,7 @@ export async function enableTasks(
 		)
 			return "";
 		if (!profile || !enrollment)
-			throw new Error(
-				"The sign-in names no organization. Sign in again and choose one.",
-			);
+			throw new Error("Sign in again and choose an organization to work with.");
 		const orgLabel = profile.name;
 		steps[runKey]!.organization = profile.org;
 		const selectors = [
@@ -161,14 +159,14 @@ export async function enableTasks(
 			"--agent-harness",
 			tool.executor,
 		];
-		say(`Enrolling the ${tool.name} runner for ${orgLabel} on this Mac…`);
+		say(`Setting up ${tool.name} for ${orgLabel} on this Mac…`);
 		const approvalDeadline = Date.now() + 15 * 60_000;
 		let enrolled = { ok: false, output: "" };
 		for (;;) {
-			if (cancelled.has(runKey)) throw new Error("Enrollment stopped.");
+			if (cancelled.has(runKey)) throw new Error("Setup stopped.");
 			if (runnerEnrollmentKey(tool) !== enrollment)
 				throw new Error(
-					"Return to the original Tedix account and organization to resume enrollment.",
+					"To finish setup, switch back to the Tedix account and organization you started with.",
 				);
 			enrolled = await tedix(enrollArgs, {
 				env: probeEnv,
@@ -181,7 +179,7 @@ export async function enableTasks(
 				timeoutMs: 60_000,
 			});
 			stops[runKey] = stopWaiting;
-			if (cancelled.has(runKey)) throw new Error("Enrollment stopped.");
+			if (cancelled.has(runKey)) throw new Error("Setup stopped.");
 			if (enrolled.ok) break;
 			if (!/waiting for owner approval/i.test(enrolled.output)) {
 				// A decided request needs an explicit retry. A connection failure
@@ -201,25 +199,27 @@ export async function enableTasks(
 			const firstLook = steps[runKey]!.address !== approvalUrl;
 			steps[runKey]!.approval = true;
 			if (approvalUrl) steps[runKey]!.address = approvalUrl;
-			say(`Waiting for ${orgLabel} to approve the ${tool.name} runner…`);
-			// The same approval opens once; "Open approval" shows it again.
+			say(
+				`Waiting for an owner of ${orgLabel} to approve ${tool.name} on this Mac…`,
+			);
+			// The same approval opens once; "View request" shows it again.
 			if (approvalUrl && firstLook)
 				await openBrowser?.(approvalUrl).catch(() => {});
 			if (Date.now() >= approvalDeadline)
 				throw new Error(
-					`The ${orgLabel} approval for the ${tool.name} runner is still waiting. Open the approval link, then try again.`,
+					`An owner of ${orgLabel} needs to approve ${tool.name} on this Mac. Choose View request to check the status.`,
 				);
 			await new Promise((resolve) => setTimeout(resolve, 5000));
 		}
 		if (runnerEnrollmentKey(tool) !== enrollment)
 			throw new Error(
-				"Return to the original Tedix account and organization to resume enrollment.",
+				"To finish setup, switch back to the Tedix account and organization you started with.",
 			);
 		await must(Promise.resolve(enrolled));
 		delete steps[runKey]!.approval;
 		delete steps[runKey]!.address;
 		delete stops[runKey];
-		say(`Starting the ${tool.name} runner for ${orgLabel} on this Mac…`);
+		say(`Starting ${tool.name} for ${orgLabel} on this Mac…`);
 		const sameOrg = readRunners().filter(
 			(runner) => runner.organization === profile.org,
 		);
@@ -292,6 +292,6 @@ export async function enableTasks(
 		// this tool's runner; the other tools keep their tasks.
 		await startRunnersIfStopped();
 		setRunnerEnrollmentPending(enrollment, false);
-		return `Waiting for ${orgLabel} to see the ${tool.name} runner online.`;
+		return `Checking that ${tool.name} can receive work from ${orgLabel}.`;
 	});
 }

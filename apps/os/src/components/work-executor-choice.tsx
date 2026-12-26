@@ -113,14 +113,14 @@ export function WorkExecutorChoice({
 		noComputer && wanted !== null ? (
 			<div className="grid justify-items-start gap-2">
 				<Text tone="secondary">
-					No computer that runs {workExecutorAgents(wanted)} is online. The task
-					waits until one connects.
+					This task is waiting for a computer with {workExecutorAgents(wanted)}.
+					Open Tedix on a computer you’ve already set up, or set up this one.
 				</Text>
 				{/* In the Mac app this address opens Settings > Agents. */}
 				<Link href="/install">
 					{thisComputer() === "other"
 						? "Set up this computer"
-						: "Run tasks on this Mac"}
+						: "Set up this Mac"}
 				</Link>
 			</div>
 		) : null;
@@ -185,7 +185,7 @@ export function WorkExecutorChoice({
 								setStarting(true);
 							}}
 						>
-							Start session
+							Set up task
 						</Button>
 					) : null}
 					{canStart && starting ? (
@@ -196,7 +196,7 @@ export function WorkExecutorChoice({
 								start.mutate();
 							}}
 						>
-							<Label htmlFor={hostId}>Host</Label>
+							<Label htmlFor={hostId}>Which app should do this?</Label>
 							<Select
 								value={host}
 								items={WORK_EXECUTOR_LABELS}
@@ -205,7 +205,10 @@ export function WorkExecutorChoice({
 								}}
 								disabled={start.isPending}
 							>
-								<SelectTrigger id={hostId} aria-label="Host">
+								<SelectTrigger
+									id={hostId}
+									aria-label="Which app should do this?"
+								>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -217,15 +220,15 @@ export function WorkExecutorChoice({
 								</SelectContent>
 							</Select>
 							<Textarea
-								aria-label="Brief"
-								placeholder="What the session should do and how it proves it."
+								aria-label="Task instructions"
+								placeholder="What should the app do? How should it check the result?"
 								value={brief}
 								maxLength={10000}
 								onChange={(event) => setBrief(event.target.value)}
 							/>
 							<Text tone="secondary">
-								The brief becomes the task description. A connected Mac starts a
-								fresh session when it has capacity.
+								These instructions replace the task description. Work starts
+								when a connected Mac is available.
 							</Text>
 							{noComputerNote ??
 								(readiness.data?.ready ? (
@@ -240,8 +243,8 @@ export function WorkExecutorChoice({
 								: null}
 							{readiness.isError ? (
 								<Text tone="error">
-									Readiness is unavailable. The session still checks it before
-									it starts.
+									Tedix couldn’t check whether this task can start. It will
+									check again before starting.
 								</Text>
 							) : null}
 							<div className="flex gap-2">
@@ -255,7 +258,7 @@ export function WorkExecutorChoice({
 										!brief.trim()
 									}
 								>
-									Start {WORK_EXECUTOR_LABELS[host]} session
+									Send to {WORK_EXECUTOR_LABELS[host]}
 								</Button>
 								<Button
 									type="button"
@@ -302,13 +305,13 @@ export function WorkExecutorChoice({
 							{!starting && readiness.isPending ? (
 								<Skeleton
 									role="status"
-									aria-label="Loading waiting reason"
+									aria-label="Checking why this task is waiting"
 									className="h-5 w-48 max-w-full"
 								/>
 							) : null}
 							{!starting && readiness.isError ? (
 								<LoadError
-									title="Waiting reason is unavailable."
+									title="Couldn’t check why this task is waiting."
 									onRetry={() => readiness.refetch()}
 									retrying={readiness.isFetching}
 								/>
@@ -317,20 +320,20 @@ export function WorkExecutorChoice({
 					) : attempts.isPending ? (
 						<Skeleton
 							role="status"
-							aria-label="Checking session status"
+							aria-label="Checking task status"
 							className="h-5 w-48 max-w-full"
 						/>
 					) : null}
 					{attempts.isError ? (
 						<LoadError
-							title="Session status is unavailable."
+							title="Couldn’t check task status."
 							onRetry={() => attempts.refetch()}
 							retrying={attempts.isFetching}
 						/>
 					) : null}
 					{start.isError ? (
 						<Text tone="error">
-							Could not start the session. Your brief is kept here.
+							Couldn’t send the task. Your instructions are still here.
 						</Text>
 					) : null}
 				</>

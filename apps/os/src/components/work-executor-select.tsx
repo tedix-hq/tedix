@@ -45,14 +45,14 @@ export function WorkExecutorSelect({
 	);
 	return (
 		<>
-			<Label htmlFor={id}>Run with</Label>
+			<Label htmlFor={id}>Who should do this task?</Label>
 			<Select
 				value={value}
 				items={items}
 				onValueChange={(next) => onChange(WorkExecutorSchema.parse(next))}
 				disabled={disabled}
 			>
-				<SelectTrigger id={id} aria-label="Run with">
+				<SelectTrigger id={id} aria-label="Who should do this task?">
 					<SelectValue placeholder="Choose a person or agent" />
 				</SelectTrigger>
 				<SelectContent>

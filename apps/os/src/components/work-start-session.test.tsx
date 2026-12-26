@@ -112,13 +112,13 @@ const button = (container: HTMLElement, label: string) =>
 		(row) => row.textContent === label,
 	);
 
-describe("Start session", () => {
+describe("Set up task", () => {
 	it("says that no computer can pick the task up instead of ready to start", async () => {
 		const container = await render({ noComputers: true });
-		const note = "No computer that runs Claude Code is online";
+		const note = "This task is waiting for a computer with Claude Code";
 		expect(container.textContent).toContain(note);
 		expect(container.querySelector('a[href="/install"]')).not.toBeNull();
-		await act(async () => button(container, "Start session")?.click());
+		await act(async () => button(container, "Set up task")?.click());
 		expect(container.textContent).toContain(note);
 		expect(container.textContent).not.toContain("Ready to start.");
 	});
@@ -126,9 +126,9 @@ describe("Start session", () => {
 	it("queues the assigned host with the edited brief on the current version", async () => {
 		mocks.updateSpecification.mockResolvedValue({});
 		const container = await render();
-		await act(async () => button(container, "Start session")?.click());
+		await act(async () => button(container, "Set up task")?.click());
 		const brief = container.querySelector<HTMLTextAreaElement>(
-			"textarea[aria-label='Brief']",
+			"textarea[aria-label='Task instructions']",
 		);
 		expect(brief?.value).toBe("Ship the example change.");
 		await act(async () => {
@@ -139,9 +139,7 @@ describe("Start session", () => {
 			setValue?.call(brief, "Ship it and attach the proof.");
 			brief?.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		await act(async () =>
-			button(container, "Start Claude Code session")?.click(),
-		);
+		await act(async () => button(container, "Send to Claude Code")?.click());
 		expect(mocks.updateSpecification).toHaveBeenCalledWith({
 			id,
 			expectedWorkItemVersion: 3,
@@ -161,7 +159,7 @@ describe("Start session", () => {
 			.mockReturnValueOnce(readinessRequest.promise)
 			.mockResolvedValueOnce(ready);
 		const container = await render({ seedStatus: false });
-		const start = () => button(container, "Start session");
+		const start = () => button(container, "Set up task");
 		const retry = () => button(container, "Retry");
 		const loading = () => container.querySelector('[role="status"]');
 

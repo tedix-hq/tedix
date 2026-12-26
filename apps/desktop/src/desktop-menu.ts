@@ -276,8 +276,8 @@ export function createDesktopMenu({
 	function runnerMessage(): string {
 		if (isolatedDesktop || restartState.pending) return "";
 		if (restartState.error) return restartState.error;
-		if (runnersPaused()) return "Tasks are paused";
-		return runnersRunning() ? "" : "Tasks are not running";
+		if (runnersPaused()) return "Work on this Mac is paused";
+		return runnersRunning() ? "" : "This Mac isn’t receiving work";
 	}
 
 	/**
@@ -285,12 +285,15 @@ export function createDesktopMenu({
 	 */
 	function runnersItem(): MenuItemConstructorOptions {
 		if (isolatedDesktop)
-			return { label: "Manage tasks in Tedix (Stable)", enabled: false };
+			return {
+				label: "Manage work on this Mac in Tedix (Stable)",
+				enabled: false,
+			};
 		if (restartState.pending)
-			return { label: "Starting Tasks…", enabled: false };
+			return { label: "Connecting This Mac…", enabled: false };
 		return runnersPaused() || !runnersRunning()
 			? {
-					label: "Resume Tasks",
+					label: "Resume Work on This Mac",
 					click: () => {
 						// A menu item built before a successful Resume may still fire.
 						if (runnersPaused() || !runnersRunning()) void restartRunners();
@@ -298,7 +301,7 @@ export function createDesktopMenu({
 				}
 			: {
 					// Pausing stops the tasks running on this Mac, so it says how many.
-					label: "Pause Tasks",
+					label: "Pause Work on This Mac",
 					click: () => void pauseAsked(),
 				};
 	}
@@ -325,8 +328,8 @@ export function createDesktopMenu({
 			machineNoticesSeen.set(key, now + 60 * 60_000);
 			const path = `/work?tab=needs-you&type=approvals&approval=${id}`;
 			const notice = new Notification({
-				title: "Machine write needs approval",
-				body: "A tedi is waiting for approval to use your computer.",
+				title: "Review a request to change this Mac",
+				body: "A tedi wants to change files or run a command. Review the request before allowing it.",
 			});
 			machineNotices.add(notice);
 			notice.once("click", () => {

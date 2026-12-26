@@ -288,8 +288,8 @@ export function createDesktopUpdates({
 				return working("Restarting…", async () => {
 					const result = await restartSupervisor();
 					if (!result.ok)
-						throw new Error("Tasks on this Mac did not start again.");
-					reportUpdateResult("Tasks run again.");
+						throw new Error("This Mac couldn’t resume work after the update.");
+					reportUpdateResult("This Mac can receive work again.");
 				});
 			if (!readyVersion() && !cliOffer()) return checkForUpdates(true);
 		}

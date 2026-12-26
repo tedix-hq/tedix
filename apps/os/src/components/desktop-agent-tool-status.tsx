@@ -61,11 +61,11 @@ export function runnerStatusRow(
 		controls: [
 			<span className="inline-flex items-center gap-2" key="tasks">
 				<span className="type-tedix-body text-kumo-subtle">
-					Tasks on this Mac
+					Allow on this Mac
 				</span>
 				<PanelToggle
 					checked={runner.enabled}
-					label={`Let ${name ?? "this tool"} work on Tedix tasks from this Mac`}
+					label={`Let ${name ?? "this tool"} do assigned work on this Mac`}
 					onChange={(on) =>
 						void api.set(runner.index, "enabled", on).catch(() => {})
 					}
@@ -141,7 +141,7 @@ export function toolStatusRow(
 	const runner = runnerFor(state, named);
 	const sub =
 		named.account === "signed-out" && named.canSignInAccount && view.sub
-			? "Not signed in yet. Tedix opens the sign-in for you."
+			? "You’ll need to sign in first."
 			: view.sub;
 	const enrollment = state.setup.steps[`run:${named.executor}`];
 	const on = Boolean(runner?.enabled);
@@ -168,18 +168,20 @@ export function toolStatusRow(
 				? "Local Tedix plugin missing"
 				: named.tedix === "checking"
 					? "Checking local plugin…"
-					: "Local plugin inventory unavailable";
+					: "Couldn’t check installed plugins";
 	const lines: React.ReactNode[] = [
 		codex ? (
 			<div key="codex">
 				<div>
-					{named.desktop ? "Codex installed in ChatGPT" : "Codex CLI installed"}{" "}
+					{named.desktop
+						? "Codex installed in ChatGPT"
+						: "Codex command-line tool installed"}{" "}
 					·{" "}
 					{named.account === "signed-in"
 						? "Signed in"
 						: named.account === "signed-out"
 							? "Signed out"
-							: "Sign-in unverified"}
+							: "Couldn’t check sign-in"}
 				</div>
 				<div
 					aria-live="polite"
@@ -293,17 +295,17 @@ export function toolStatusRow(
 				size="sm"
 				variant="outline"
 			>
-				Run tasks on this Mac
+				Use {named.name}
 			</Button>
 		) : (
 			<span className="inline-flex items-center gap-2" key="tasks">
 				<span className="type-tedix-body text-kumo-subtle">
-					Tasks on this Mac
+					Allow on this Mac
 				</span>
 				<PanelToggle
 					checked={on}
 					disabled={Boolean(view.working)}
-					label={`Let ${named.name} work on Tedix tasks from this Mac`}
+					label={`Let ${named.name} do assigned work on this Mac`}
 					onChange={(next) => {
 						const command = tasksToggleCommand(state, named, next);
 						if (command) void runPanelCommand(api, command).catch(() => {});

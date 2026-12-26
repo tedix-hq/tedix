@@ -42,7 +42,7 @@ it.each([
 	try {
 		await act(async () => render(policy));
 		const input = host.querySelector<HTMLInputElement>(
-			'input[aria-label="Supervision rules skill"]',
+			'input[aria-label="Default instructions for agents"]',
 		)!;
 		const save = host.querySelector<HTMLButtonElement>(
 			'button[type="submit"]',

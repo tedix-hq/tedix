@@ -40,23 +40,23 @@ export function SupervisionDefaultsSection({
 		onUpdate({ rules }, () => setRulesDraft(null));
 
 	return (
-		<SettingsSection aria-label="Machine supervision">
+		<SettingsSection aria-label="Connected computers">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Machine supervision</SectionTitle>
+					<SectionTitle>Connected computers</SectionTitle>
 					<SectionDescription>
-						Shared supervision settings inherited automatically when teammates
-						enable tasks in the Tedix desktop app.
+						These settings apply when teammates let Tedix use apps on their
+						computers.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsRows>
 				<SettingsRow
-					title="Allow machine write tools"
-					description="Turn this off to block writes and commands on every connected machine. When on, each machine uses its own setting."
+					title="Allow file changes and commands"
+					description="Turn off to block changes and commands on all connected computers. When on, each computer’s own permissions apply."
 				>
 					<Switch
-						aria-label="Allow machine write tools"
+						aria-label="Allow file changes and commands"
 						checked={policy.machineWriteMode !== "off"}
 						disabled={!canEditMachineWrites || busy}
 						onCheckedChange={(checked) =>
@@ -65,11 +65,11 @@ export function SupervisionDefaultsSection({
 					/>
 				</SettingsRow>
 				<SettingsRow
-					title="Coordinate tasks across connected Macs"
-					description="Enrolled runners on teammates’ Macs share unassigned tasks. Each task uses the same model choice and fallback order, with no extra CLI flags."
+					title="Share unassigned tasks across Macs"
+					description="Available Macs can pick up work that hasn’t been assigned. They try the same AI models in the same order."
 				>
 					<Switch
-						aria-label="Coordinate tasks across connected Macs"
+						aria-label="Share unassigned tasks across Macs"
 						checked={Boolean(policy.coordinated)}
 						disabled={!canEdit || busy}
 						onCheckedChange={(checked) =>
@@ -79,8 +79,8 @@ export function SupervisionDefaultsSection({
 				</SettingsRow>
 				<SettingsRow
 					className="sm:grid-cols-1 sm:[&>[data-slot=setting-row-control]]:justify-self-stretch"
-					title="Supervision rules skill"
-					description="Skill ID or slug loaded into every runner’s operating rules across this organization unless a machine sets its own override."
+					title="Default instructions for agents"
+					description="Enter the ID or short name of a skill. Agents use its instructions unless their computer has its own setting."
 				>
 					{canEdit ? (
 						<form
@@ -92,12 +92,12 @@ export function SupervisionDefaultsSection({
 							}}
 						>
 							<Input
-								aria-label="Supervision rules skill"
+								aria-label="Default instructions for agents"
 								className="w-full sm:w-80"
 								disabled={busy}
 								maxLength={120}
 								onChange={(event) => setRulesDraft(event.target.value)}
-								placeholder="Skill ID or slug (optional)"
+								placeholder="Skill ID or short name (optional)"
 								size="sm"
 								value={currentRules}
 							/>

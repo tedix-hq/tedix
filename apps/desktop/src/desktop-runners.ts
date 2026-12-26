@@ -69,10 +69,12 @@ export function createDesktopRunners({
 			void publish().catch(reportPanelError);
 			const result = await restart;
 			if (!result.ok)
-				throw new Error(lastLine(result.output) || "The runners did not start");
-			notes.lastOutput = "Runners restarted";
+				throw new Error(
+					lastLine(result.output) || "This Mac couldn’t start receiving work",
+				);
+			notes.lastOutput = "This Mac can receive work again";
 		} catch (error) {
-			restartState.error = `Could not restart runners: ${error instanceof Error ? error.message : String(error)}`;
+			restartState.error = `Could not resume work on this Mac: ${error instanceof Error ? error.message : String(error)}`;
 			notes.lastOutput = restartState.error;
 			log(`runners: ${restartState.error}`);
 		} finally {
@@ -95,7 +97,7 @@ export function createDesktopRunners({
 			restartState.error = "";
 			notes.lastOutput = "";
 		} catch (error) {
-			notes.lastOutput = `Could not pause runners: ${error instanceof Error ? error.message : String(error)}`;
+			notes.lastOutput = `Could not pause work on this Mac: ${error instanceof Error ? error.message : String(error)}`;
 		} finally {
 			notes.busy = false;
 			await refresh();
@@ -124,9 +126,7 @@ export function createDesktopRunners({
 				{ timeoutMs: 15_000 },
 			);
 			if (!result.ok)
-				throw new Error(
-					lastLine(result.output) || "The runner did not restart",
-				);
+				throw new Error(lastLine(result.output) || "The app did not restart");
 			log(`runners: ${lastLine(result.output)}`);
 			notes.lastOutput = "";
 		} catch (error) {

@@ -134,8 +134,8 @@ a save; if Tedix refuses the change, the form shows the error.
 1. Install the Tedix app on the Mac and sign in, as described in
    [Desktop app (beta)](./desktop-app.md#use-tedix-cloud). The **Computers**
    page shows a **Set up this computer** link when no computer has reported yet.
-2. In **Settings → Agents**, choose **Run tasks on this Mac** for each agent
-   this Mac should use, and follow
+2. In **Settings → Agents**, choose **Use** next to each app you want to use
+   (for example, **Use Codex**) and follow
    [the steps in your browser](./desktop-app.md#turn-on-the-agent). Tasks run
    only while Tedix is open, so Tedix also turns on **Open at login**. Sign in
    to macOS after a restart. If FileVault is on, someone must unlock the Mac

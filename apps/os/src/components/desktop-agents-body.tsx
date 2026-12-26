@@ -124,9 +124,14 @@ export function AgentsBody({
 	const organizations = state.setup.organizationProfiles;
 	return (
 		<>
+			<p className="type-tedix-body text-kumo-subtle">
+				Choose which apps Tedix can use on this Mac. Once approved, they can
+				automatically start work your team assigns. Connect lets you use Tedix
+				inside an app.
+			</p>
 			{Boolean(organizations?.length) && (
 				<PanelGroup>
-					<SettingsRow title="Organization for tasks">
+					<SettingsRow title="Organization">
 						<Select
 							disabled={
 								state.busy ||
@@ -141,7 +146,7 @@ export function AgentsBody({
 							}
 							value={state.setup.organization || null}
 						>
-							<SelectTrigger aria-label="Organization for tasks">
+							<SelectTrigger aria-label="Organization">
 								<SelectValue placeholder="Choose an organization">
 									{
 										organizations?.find(

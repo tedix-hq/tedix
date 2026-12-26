@@ -158,7 +158,7 @@ right after each reply.
 **Sign in**, finish in your browser and return to Tedix. The app can reuse
 an existing Tedix CLI sign-in on this Mac.
 
-Choose **Run tasks on this Mac** for an agent you use, or **Continue** to skip this step.
+Choose **Use Claude Code**, **Use Codex** or another app. Choose **Continue** to skip this step.
 See [Run your first task on a Mac](#run-your-first-task-on-a-mac) for what happens next.
 Installed apps appear first. Choose **Get** to download a missing app.
 If you install or open an app now, Tedix checks again when you return.
@@ -231,9 +231,9 @@ You need:
 
 ### Turn on the agent
 
-Choose **Run tasks on this Mac** next to the agent, in the setup window or in
+Choose **Use** followed by the app name, such as **Use Codex**, during setup or in
 **Settings → Agents**. If you already have a task that waits for a computer,
-open it and choose **Run tasks on this Mac** there. It takes you to
+open it and choose **Set up this Mac**. That opens
 **Settings → Agents**.
 
 Tedix then opens each step in your browser:
@@ -257,16 +257,16 @@ agent's own app.
    its result. Read the result before you mark the task complete.
 
 To give the agent a task you already have, open it in **Work** and choose the
-agent under **Run with**.
+agent under **Who should do this task?**.
 
 ### If the task still waits
 
-- **“No computer that runs Codex is online.”** Tedix found no Mac with that
+- **“This task is waiting for a computer with Codex.”** Tedix found no Mac with that
   agent turned on. The name in the message is the agent the task needs. Turn on
-  that agent, or choose another one under **Run with**. Check that the Tedix
+  that agent, or choose another one under **Who should do this task?**. Check that the Tedix
   app is open and the Mac is awake.
 - **The approval is still open.** In **Settings → Agents**, choose
-  **Open approval** next to the agent. Tedix keeps the request, also when you
+  **View request** next to the agent. Tedix keeps the request, also when you
   quit the app. After 15 minutes the app stops checking; choose **Retry**
   once an owner has approved.
 - **You closed the browser before you finished.** Choose **Open sign-in

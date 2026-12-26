@@ -38,8 +38,8 @@ export function connectAppsScreen(
 		const tasks = settingUp
 			? undefined
 			: runner?.enabled
-				? done("Runs tasks")
-				: button("Run tasks on this Mac", "plain", () => {
+				? done("Allowed")
+				: button(`Use ${named.name}`, "plain", () => {
 						if (runner && now.setup.signedIn)
 							void tedixShell.set(runner.index, "enabled", true);
 						else act("run-tasks", tool.id);
@@ -56,7 +56,7 @@ export function connectAppsScreen(
 			note: [
 				named.bothInstalled ? "Connects the desktop app." : "",
 				named.account === "signed-out" && named.canSignInAccount
-					? "Not signed in yet. Tedix opens the sign-in for you."
+					? "You’ll need to sign in first."
 					: view.sub,
 			]
 				.filter(Boolean)
@@ -234,12 +234,12 @@ export function connectAppsScreen(
 		);
 	}
 	return {
-		headline: "Choose who works on your tasks",
+		headline: "Which apps can Tedix use on this Mac?",
 		sentence: el(
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			"Tasks wait until an agent on this Mac may take them. Choose Run tasks on this Mac for one you use, or continue without one. You can change this later in Settings > Agents.",
+			"Choose an app to do work for your team, like fixing a bug. Once approved, it can start assigned work automatically on this Mac. To skip this step, choose Continue. You can set this up later in Settings → Agents.",
 		),
 		rows,
 		primary: {

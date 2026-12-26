@@ -49,11 +49,11 @@ export function ThisMacBody({
 		organizations?.find((org) => org.id === id)?.name ?? orgName(id);
 	const tasksRow = noRunner
 		? {
-				title: "This Mac does not run tasks yet",
+				title: "Choose an app to do work on this Mac",
 				sub:
 					state.setup.app.state === "in"
-						? "Turn on an agent in Agents to run tasks here."
-						: "Sign in and turn on an agent in Agents to run tasks here.",
+						? "In Settings → Agents, choose an app like Claude Code or Codex."
+						: "Sign in, then choose an app in Settings → Agents.",
 				controls: [
 					{
 						label: "Computers",
@@ -68,11 +68,11 @@ export function ThisMacBody({
 					title:
 						state.setup.loginRecovery?.state === "expiring"
 							? "This Mac’s sign-in ends soon"
-							: "Sign in again to keep running tasks",
+							: "Sign in again to resume work",
 					sub:
 						state.setup.loginRecovery?.state === "expiring"
-							? "Renew your sign-in in your browser to keep tasks running."
-							: "Tasks wait until you sign in again in your browser.",
+							? "Sign in again in your browser to keep working on this Mac."
+							: "This Mac can receive work after you sign in again in your browser.",
 					tone: "warn" as const,
 					controls: [
 						{
@@ -96,20 +96,20 @@ export function ThisMacBody({
 				}
 			: {
 					title: state.app.paused
-						? "Tasks are paused"
+						? "Work on this Mac is paused"
 						: runnerState === "retrying"
-							? "Retrying tasks…"
+							? "Reconnecting…"
 							: runnerState === "attention"
-								? "Tasks need your action"
+								? "This Mac needs your attention"
 								: runnerState === "starting"
-									? "Starting tasks…"
+									? "Connecting to Tedix…"
 									: stopped
-										? "Tasks are not running"
+										? "This Mac can’t receive work"
 										: !status.runners.some((r) => r.enabled && !r.running)
 											? runs
 												? `${runs} ${runs === 1 ? "task" : "tasks"} running`
-												: "Ready for tasks"
-											: "Starting tasks…",
+												: "Ready to receive work"
+											: "Connecting to Tedix…",
 					tone: needsRecovery ? ("warn" as const) : undefined,
 					sub:
 						(needsRecovery || runnerState === "starting") && state.app.problem
@@ -149,13 +149,13 @@ export function ThisMacBody({
 	return (
 		<>
 			<ThisMacAccess api={api} state={state} />
-			<PanelGroup title="Tasks on this Mac">
+			<PanelGroup title="Work on this Mac">
 				{serving !== undefined ? (
 					<SettingsRow
 						description={
 							servingOrganization && organizations
 								? `The name shown for this Mac in ${organizationName(servingOrganization)}.`
-								: "How this Mac is named on Machines and Work."
+								: "The name shown in Computers and Work."
 						}
 						title="Mac name"
 					>
@@ -187,7 +187,7 @@ export function ThisMacBody({
 								{status.runnerFileProblem}
 							</span>
 						}
-						title="Runner list unavailable"
+						title="Couldn’t load the list of apps"
 						tone="warn"
 					/>
 				) : (
@@ -207,7 +207,7 @@ export function ThisMacBody({
 				</p>
 				{state.taskNotificationMode && api.taskNotifications ? (
 					<SettingsRow
-						description="Choose which tasks alert you. Tedix shows requests in the app while you’re using it."
+						description="Choose when to get alerts. While you’re using Tedix, requests appear in the app."
 						title="Task notifications"
 					>
 						<KumoSelect
@@ -232,12 +232,12 @@ export function ThisMacBody({
 					</SettingsRow>
 				) : state.taskNotifications !== undefined && api.taskNotifications ? (
 					<SettingsRow
-						description="When a task on this Mac finishes, fails or needs your answer, unless Tedix is the window in front."
-						title="Notify about tasks"
+						description="Get an alert when work finishes, fails or needs your answer while you’re using another app."
+						title="Task notifications"
 					>
 						<PanelToggle
 							checked={state.taskNotifications}
-							label="Notify about tasks"
+							label="Task notifications"
 							onChange={(on) =>
 								reportSettingFailure(
 									api.taskNotifications?.(on),

@@ -21,7 +21,7 @@ function render({ setup, status }: PanelState): void {
 			? "Finish signing in in your browser…"
 			: (step?.error ??
 				(expired
-					? "Tedix can’t run tasks until you sign in again."
+					? "Sign in again so this Mac can receive work."
 					: `Your Tedix sign-in ${expiry ? `ends on ${expiry}` : "ends soon"}.`));
 	} else if (loginRecovered) {
 		const runners = status.runners.filter(
@@ -36,7 +36,7 @@ function render({ setup, status }: PanelState): void {
 					runner.running &&
 					(runner.lastSuccessfulAdmissionPassAt ?? 0) >= loginRecovered.at,
 			)
-				? "Tasks are running again."
+				? "This Mac can receive work again."
 				: "This Mac is signed in again.";
 	} else {
 		message.textContent = "";

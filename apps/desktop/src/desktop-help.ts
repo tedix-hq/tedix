@@ -44,7 +44,7 @@ export function createGetHelp({
 		closeSettings();
 		const prefill = {
 			title: "An agent will not connect on this Mac",
-			expected: "The agent connects to Tedix and can run tasks.",
+			expected: "The app connects to Tedix and can start assigned work.",
 			actual: report,
 			page: "Mac app: Settings > Setup details",
 		};

@@ -245,7 +245,7 @@ export async function restartSupervisor() {
 	return result;
 }
 
-/** How many of the switched-on runners are running. */
+/** How many of the switched-on apps are ready. */
 async function runnersUp(): Promise<
 	{ running: number; enabled: number } | undefined
 > {
@@ -275,34 +275,34 @@ async function reload(
 	say: (line: string) => void,
 ): Promise<{ down?: string; runners: string }> {
 	if (!lastUpdate?.down && !(await supervisorLoaded())) return { runners: "" };
-	say("Restarting this Mac's runners…");
+	say("Reconnecting apps on this Mac…");
 	const restart = await restartSupervisor();
 	let now: Awaited<ReturnType<typeof runnersUp>>;
 	for (let waited = 0; restart.ok && waited < 180; waited += 5) {
 		await new Promise((resolve) => setTimeout(resolve, 5000));
 		now = await runnersUp();
 		say(
-			`Waiting for runners: ${now?.running ?? 0} of ${now?.enabled ?? 0} running…`,
+			`Connecting apps on this Mac… ${now?.running ?? 0} of ${now?.enabled ?? 0} ready`,
 		);
 		if (now && now.running >= now.enabled) break;
 	}
 	const why = !restart.ok
-		? "They did not start again."
+		? "Check that Tedix is open."
 		: !(await supervisorLoaded())
-			? "They did not start again."
+			? "Check that Tedix is open."
 			: !now || (now.enabled > 0 && now.running === 0)
 				? "Nothing started within three minutes."
 				: "";
 	if (!why)
 		return {
-			runners: ` ${now?.running} of ${now?.enabled} runners are running.`,
+			runners: ` ${now?.running} of ${now?.enabled} apps are ready.`,
 		};
-	const down = `Tasks on this Mac are not running. ${why} Choose Restart in Settings → This Mac to try again.`;
+	const down = `Apps on this Mac couldn’t reconnect. ${why} Open Settings → This Mac and choose Retry.`;
 	lastUpdate = { ok: false, down: true, text: down, at: Date.now() };
 	log(`cli: ${down}`);
 	if (Notification.isSupported())
 		new Notification({
-			title: "Tedix runners are down on this Mac",
+			title: "Tedix couldn’t resume work on this Mac",
 			body: down,
 		}).show();
 	return { down, runners: "" };
@@ -496,7 +496,7 @@ export function updateCli(): Promise<void> {
 		say(`Putting version ${version} in place…`);
 		await install(bytes, version);
 		if (linkedToApp() && supervisorWatchesUpdates())
-			return `Updated to ${version}; version ${have} is kept. Runners will restart automatically after waiting for active tasks.`;
+			return `Updated to ${version}. You can switch back to ${have}. Tedix will reconnect your apps after current tasks finish.`;
 		const { runners } = linkedToApp() ? await reload(say) : { runners: "" };
 		return `Updated to ${version}; version ${have} is kept.${runners}`;
 	});

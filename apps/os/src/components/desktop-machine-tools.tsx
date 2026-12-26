@@ -80,23 +80,23 @@ export function MachineToolsPanel({
 		: undefined;
 	return (
 		<PanelGroup
-			description="Tedis and members can ask this Mac to read files, and with edits on, to change files and run commands."
-			title="Machine tools"
+			description="Tedis and team members can ask this Mac to read files. If you allow changes, they can also edit files and run commands."
+			title="Remote requests"
 		>
 			<SettingsRow
 				description={
 					paused
-						? "This Mac answers no new call until you resume. Calls that arrive now fail at once."
+						? "This Mac rejects new requests until you resume."
 						: status.machineToolsUp
 							? `${status.machineName || "This Mac"} is connected. ${status.machineWrite ? "Edits and commands are on." : "Tedis can only read."}`
-							: "Machine tools are not running on this Mac."
+							: "This Mac isn’t accepting requests from your team."
 				}
 				title={
 					paused
-						? "Machine tools are paused"
+						? "Remote requests are paused"
 						: status.machineToolsUp
 							? "Tedis can use this Mac"
-							: "Machine tools are off"
+							: "Remote requests are off"
 				}
 			>
 				{togglePause ? (
@@ -106,7 +106,7 @@ export function MachineToolsPanel({
 						size="sm"
 						variant={paused ? "default" : "outline"}
 					>
-						{paused ? "Resume machine tools" : "Pause machine tools"}
+						{paused ? "Resume remote requests" : "Pause remote requests"}
 					</Button>
 				) : null}
 			</SettingsRow>
@@ -114,7 +114,10 @@ export function MachineToolsPanel({
 				<SettingsRow
 					description={`${tediNames[approval.tediId] ?? "A tedi"} asked ${relativeTime(approval.createdAt)}`}
 					key={approval.id}
-					title={sanitizeUntrustedText(approval.description) || "Machine write"}
+					title={
+						sanitizeUntrustedText(approval.description) ||
+						"Request to make changes"
+					}
 				>
 					<Button
 						onClick={() => void api.openOs(approvalPath(approval.id))}
@@ -148,8 +151,8 @@ export function MachineToolsPanel({
 				))
 			) : (
 				<SettingsRow
-					description="Calls tedis and members make on this Mac show here."
-					title="No machine tool calls yet"
+					description="Requests from tedis and team members appear here."
+					title="No requests yet"
 				/>
 			)}
 		</PanelGroup>

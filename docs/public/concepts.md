@@ -88,7 +88,7 @@ individual runs and runtime changes, while permissions stay limited per action.
 | Technical term | What you see in Tedix OS | Meaning                                                        |
 | -------------- | ------------------------ | -------------------------------------------------------------- |
 | Attempt        | Run                      | One recorded try at a task.                                    |
-| Executor       | Run with                 | The person, agent, or tool chosen to do the task.              |
+| Executor       | Who should do this task? | The person, agent, or tool chosen to do the task.              |
 | Dispatcher     | Runner                   | The process that picks up tasks on a connected machine.        |
 | Disposition    | Status                   | Whether a task is proposed, accepted, completed, or cancelled. |
 | Evidence       | Supporting records       | Links, files, or reports people can review to check a result.  |
