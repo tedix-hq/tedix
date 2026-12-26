@@ -25,9 +25,10 @@ Three things keep this working and each breaks silently:
   and are reached through `import("./worker-app")`. **Never add a static import
   of `./rpc/**` or `./workflows/**` to `index.ts`** — it re-eagers the whole
   graph.
-- Durable Objects must be real exported classes, so they stay eager. Workflows
-  are lazy shims that dynamically import their implementation when `run()`
-  fires.
+- Durable Objects must be exported classes. The Agent-based ones load their code
+  with their first object (`src/kernel/deferred-objects.ts`), because their SDKs
+  are most of what a new isolate would evaluate. Workflows are lazy shims that
+  dynamically import their implementation when `run()` fires.
 - Runtime types come only from the generated `worker-configuration.d.ts`.
   Do not add `@cloudflare/workers-types` to this program (a dependency, a
   `types` entry, or a triple-slash in a package it imports): a second copy of
@@ -73,9 +74,10 @@ A new isolate also has to parse the Worker. `deploy:production` therefore builds
 separate modules (`scripts/build-worker.ts`), and the `new_module_registry` flag
 lets the runtime parse a module only when something imports it. As one 19 MB
 script, a cold isolate took 3 to 4 s to answer the gateway's grant check, which
-the gateway refuses after four seconds. Something every request imports
-dynamically belongs in `REQUEST_ENTRIES` there. Local development and tests
-bundle `src/index.ts` as one script. To check a change to the build, run
+the gateway refuses after four seconds. A module that a gateway check imports
+dynamically belongs in `REQUEST_ENTRIES` there: the first file outside that group
+loads about 100 others, 10 MB in all. Local development and tests bundle
+`src/index.ts` as one script. To check a change to the build, run
 `bun scripts/build-worker.ts`, then `bunx wrangler deploy --config
 dist/wrangler.json --env production --dry-run`, which lists every module.
 

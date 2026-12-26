@@ -95,15 +95,8 @@ vi.mock("./worker-app", async () => {
 	};
 });
 
-// The Durable Object exports pull the real kernel graph, which cannot evaluate
-// under vitest. These tests only exercise the default fetch export.
-vi.mock("./kernel/kernel-do", () => ({ KernelDOv4: class {} }));
-vi.mock("./kernel/kernel-voice-do", () => ({ KernelVoiceDO: class {} }));
 vi.mock("./services/machine-connection-do", () => ({
 	MachineConnectionDO: class {},
-}));
-vi.mock("./kernel/kernel-voice-input-do", () => ({
-	KernelVoiceInputDO: class {},
 }));
 
 import worker, { InternalEntrypoint, McpEntrypoint } from "./index";

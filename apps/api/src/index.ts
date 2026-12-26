@@ -14,12 +14,14 @@ installCoreChangeSink((changes) =>
 );
 
 // Durable Objects (wrangler.jsonc durable_objects bindings) must be exported
-// as concrete classes at startup; their import graph is the eager floor.
+// as classes at startup. The Agent-based ones load with their first object.
 // KERNEL binding → KernelDOv4 (migration v9 force-restart rename; the
 // conceptual `KernelDO` survives as a type alias in kernel-do.ts).
-export { KernelDOv4 } from "./kernel/kernel-do";
-export { KernelVoiceDO } from "./kernel/kernel-voice-do";
-export { KernelVoiceInputDO } from "./kernel/kernel-voice-input-do";
+export {
+	KernelDOv4,
+	KernelVoiceDO,
+	KernelVoiceInputDO,
+} from "./kernel/deferred-objects";
 // Bound as MACHINE_CONNECTIONS where an installation has the connection
 // service; without the binding the class is exported and never used.
 export { MachineConnectionDO } from "./services/machine-connection-do";

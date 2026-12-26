@@ -30,14 +30,25 @@ export const WORKER_BUILD_DIR = join(appRoot, "dist/worker");
 
 const DEPLOY_CONFIG = join(appRoot, "dist/wrangler.json");
 
-/** Dynamic imports that every request, or a gateway read, makes first. */
+/**
+ * Dynamic imports that every request, or a gateway check, makes first. One
+ * missing entry costs far more than its own size: `app` files import each
+ * other, so the first of them loads about 100 files and 10 MB.
+ */
 const REQUEST_ENTRIES = new Set([
 	"apps/api/src/worker-app.ts",
 	"apps/api/src/http/mcp-grant-app.ts",
 	"apps/api/src/http/mcp-session-auth-app.ts",
 	"apps/api/src/http/mcp-app-discovery-app.ts",
+	"apps/api/src/lib/provider-facts-cache.ts",
+	"apps/api/src/rpc/routers/descope-aih-env.ts",
+	"apps/api/src/services/agent-review-access.ts",
+	"apps/api/src/services/descope-mcp-server-reconcile.ts",
 	"packages/db/src/d1-ledger.ts",
+	"packages/db/src/core-store/postgres.ts",
 	"packages/db/src/core-store/scope.ts",
+	"packages/db/src/queries/auth-context-cache.ts",
+	"packages/db/src/queries/migration-inspection.ts",
 ]);
 /** Smaller shared pieces of `app` join a neighbour. */
 const MERGE_BELOW_BYTES = 100_000;
