@@ -31,6 +31,7 @@
 		"DESCOPE_PROJECT_ID": "example-descope-project",
 		"OS_URL": "https://os.workers.example.invalid",
 		"SESSION_BROKER_URL": "https://auth.workers.example.invalid",
+		"WORKSPACE_JURISDICTION": "",
 		"TEDIX_BILLING_SETTLEMENT_MODE": "disabled",
 		"TEDIX_FLEET_AUTHORITY_MODE": "disabled",
 		"TEDIX_RUNTIME_ENTITLEMENT_GRANTS": "[{\"key\":\"browser-runtime\",\"status\":\"active\",\"source\":\"operator\"}]"
@@ -60,11 +61,6 @@
 			"binding": "OS_SESSION_BROKER",
 			"service": "acme-session-broker",
 			"entrypoint": "OsSessionBroker"
-		},
-		{
-			"binding": "WORKSPACE_RUNTIME",
-			"service": "acme-workspace-storage",
-			"entrypoint": "InternalEntrypoint"
 		}
 	],
 	"durable_objects": {
@@ -72,6 +68,11 @@
 			{
 				"name": "COLLAB_ROOM",
 				"class_name": "CollabRoom"
+			},
+			{
+				"name": "WORKSPACE",
+				"class_name": "WorkspaceDO",
+				"script_name": "acme-workspace-storage"
 			}
 		]
 	}
