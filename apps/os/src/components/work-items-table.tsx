@@ -308,7 +308,6 @@ function WorkRowActions({
 			{isOpen(item) ? (
 				<>
 					<DropdownMenuSeparator />
-					<DropdownMenuLabel>Change priority</DropdownMenuLabel>
 					<DropdownMenuRadioGroup
 						value={item.priority}
 						onValueChange={(value) => {
@@ -316,6 +315,7 @@ function WorkRowActions({
 								onPriority(item, value as WorkItem["priority"]);
 						}}
 					>
+						<DropdownMenuLabel>Change priority</DropdownMenuLabel>
 						{(Object.keys(PRIORITY_LABELS) as WorkItem["priority"][]).map(
 							(priority) => (
 								<DropdownMenuRadioItem key={priority} value={priority}>
