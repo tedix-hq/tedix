@@ -16,17 +16,22 @@ import { fileURLToPath } from "node:url";
 import { get } from "node:http";
 import { parseEnv } from "node:util";
 import { parse } from "jsonc-parser";
-import { renderWorkerdConfig, type SelfhostModule } from "./selfhost-capnp";
+import {
+	LOG_SCHEMA_CONFIG,
+	LOG_SCHEMA_WORKER,
+	renderWorkerdConfig,
+	type SelfhostModule,
+} from "./selfhost-capnp";
 import {
 	CORE_APP_IDS,
 	CORE_APP_PORTS,
 	CORE_APP_SOURCE_CONFIGS,
-	SELFHOST_WORKERD_REPORTED,
 	SELFHOST_WORKERD_SHA256,
 	SELFHOST_WORKERD_VERSION,
 	VITE_BUILD_OUTPUT,
 } from "./selfhost-core-defaults";
 import { buildSelfhostProfile } from "./selfhost-profile";
+import { assertPinnedWorkerd } from "./selfhost-runtime";
 import type {
 	Json,
 	JsonObject,
@@ -224,6 +229,11 @@ function generate(
 	const rendered = renderWorkerdConfig(input);
 	for (const directory of rendered.directories)
 		mkdirSync(join(out, relative(installDir, directory)), { recursive: true });
+	cpSync(
+		join(here, "../selfhost/log-schema/worker.js"),
+		join(out, LOG_SCHEMA_WORKER),
+	);
+	write(join(out, LOG_SCHEMA_CONFIG), rendered.logSchemaConfig);
 	const config = join(out, "config.capnp");
 	write(config, rendered.config);
 	return { config, ports: input.ports };
@@ -277,12 +287,7 @@ async function verify(
 	profile: SelfhostProfile,
 	ports: Record<string, number>,
 ) {
-	const version = spawnSync(runtime, ["--version"], { encoding: "utf8" });
-	const reported = version.stdout?.split("\n")[0]?.trim();
-	if (reported !== SELFHOST_WORKERD_REPORTED)
-		throw new Error(
-			`expected ${SELFHOST_WORKERD_REPORTED} (release ${SELFHOST_WORKERD_VERSION}), found ${reported || version.error?.message}`,
-		);
+	assertPinnedWorkerd(runtime);
 	const env = { ...process.env };
 	for (const worker of profile.workers)
 		for (const name of worker.requiredSecrets)

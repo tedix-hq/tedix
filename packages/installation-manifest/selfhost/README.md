@@ -22,8 +22,8 @@ curl -sLO https://github.com/cloudflare/workerd/releases/download/v1.20261223.1/
 shasum -a 256 workerd-darwin-arm64.gz && gunzip workerd-darwin-arm64.gz && chmod +x workerd-darwin-arm64
 ```
 
-Install the schema into a Postgres ([below](#schema-install-and-upgrade)),
-then generate, start and check all five Workers:
+Generate the configuration, [install the schema](#schema-install-and-upgrade),
+then start and check all five Workers:
 
 ```sh
 # Public values the OS build bakes in
@@ -33,14 +33,18 @@ export TEDIX_BUILD_API_URL=https://api.example.test \
   TEDIX_BUILD_DESCOPE_BASE_URL=https://auth.example.test \
   TEDIX_BUILD_SESSION_BROKER_URL=https://auth.example.test
 
+export SELFHOST_WORKERD_BIN=/path/to/workerd
+
+bun run --cwd packages/installation-manifest selfhost:config \
+  --database-url "$CORE_DATABASE_URL"
+bun scripts/selfhost/install-schema.ts install --database-url "$CORE_DATABASE_URL"
 bun run --cwd packages/installation-manifest selfhost:verify \
-  --database-url "$CORE_DATABASE_URL" \
-  --runtime /path/to/workerd
+  --database-url "$CORE_DATABASE_URL" --no-build
 ```
 
-`selfhost:verify` bundles each Worker, writes `selfhost/.out/`
-(git-ignored), starts workerd, asks every Worker for `/health` and stops it.
-`selfhost:config` does the same without starting anything. To keep it running:
+`selfhost:config` bundles each Worker and writes `selfhost/.out/`
+(git-ignored). `selfhost:verify` does the same, then starts workerd, asks
+every Worker for `/health` and stops it. To keep it running:
 
 ```sh
 /path/to/workerd serve --experimental packages/installation-manifest/selfhost/.out/config.capnp
@@ -199,9 +203,24 @@ of Descope is not done.
 ## Schema install and upgrade
 
 ```sh
-bun scripts/selfhost/install-schema.ts install --database-url "$CORE_DATABASE_URL" --seed
-bun scripts/selfhost/install-schema.ts check   --database-url "$CORE_DATABASE_URL"
+bun scripts/selfhost/install-schema.ts install --database-url "$CORE_DATABASE_URL" --runtime /path/to/workerd --seed
+bun scripts/selfhost/install-schema.ts check   --database-url "$CORE_DATABASE_URL" --runtime /path/to/workerd
 ```
+
+Both cover Postgres and the log databases. Run `install` after
+`selfhost:config` and before starting a newer API. Running it again changes
+nothing.
+
+| Option             | Meaning                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| `--runtime`        | The pinned workerd. Also `SELFHOST_WORKERD_BIN`                                                     |
+| `--install-dir`    | The generated directory, `selfhost/.out` by default                                                 |
+| `--only`           | `postgres` or `logs`, when they are on different machines. `postgres` needs no workerd              |
+| `--at <commit>`    | Use that commit's migrations and required-migration list, to rehearse an upgrade from an older main |
+| `--allow-deferred` | [Deferred migrations](#postgres) to apply                                                           |
+| `--seed`           | Add one fictional organization (`org_selfhost_demo`)                                                |
+
+### Postgres
 
 `install` applies `packages/db/drizzle-pg` through the Postgres migration
 runner in `scripts/db/pg-migrations`, the code behind Ship's schema step. It
@@ -214,8 +233,7 @@ migration or step. If the installer itself was killed, see
 [below](#resume-a-killed-install). It refuses to run when a recorded migration file has
 changed since it was applied. `check` runs the API's own gate (`postgresSchemaIssue`
 in `apps/api/src/core-schema.ts`) and exits 3 when the API would answer
-`503 schema_behind`. `--seed` adds one fictional organization
-(`org_selfhost_demo`). Run `install` before starting a newer API.
+`503 schema_behind`.
 
 The migrations come from the core schema in `packages/db/src/schema-pg`.
 If you change that schema, run
@@ -226,9 +244,6 @@ Production holds "deferred" migrations (index builds, drops) back from
 populated databases. A first install into an empty database applies them, also
 when it is interrupted and resumed. An upgrade applies them only when named: `--allow-deferred name1,name2`. The
 refusal message lists the names.
-
-`--at <commit>` uses that commit's migration list and required-migration list,
-to rehearse an upgrade from an older main.
 
 ### Resume a killed install
 
@@ -251,6 +266,20 @@ bun scripts/selfhost/install-schema.ts release --database-url "$CORE_DATABASE_UR
 Resume a first install from the same commit. A newer commit may add deferred
 migrations, which you then have to name with `--allow-deferred`.
 
+### Log databases
+
+`install` applies `packages/db/logs-db/migrations` to `LOGS_DB` and each
+numbered log database. It runs workerd with `log-schema.capnp` from the
+generated directory: one Worker on the D1 service and `state/` the API uses,
+with no open port. Each migration commits together with its row in
+`tedix_logs_migrations`, which holds its name and the SHA-256 of its file, so
+an interrupted install continues where it stopped. It refuses a database
+whose recorded migration file has changed, and one that has tables but no
+record of migrations.
+
+`check` prints one line per log database with the number of `pending`
+migrations and exits 3 when any is behind. It works while the core runs.
+
 ## Stores the core Workers need
 
 With `CORE_STORE=postgres` the core tables live in Postgres. These stores stay
@@ -267,8 +296,5 @@ outside it:
 | session intent and rotation stores (`apps/session-broker`)                                                     | sign-in intents, refresh rotation                                                                 | workerd Durable Object SQLite when `session-broker` joins | Not in the five core Workers.                                                                                                                                                         |
 
 Durable object stores create and migrate their own tables when the object
-starts, so the install step does not touch them. The D1 databases need their
-own migration step with a ledger; that is separate Work. Until it exists they
-start empty: chat answers `500` and the audit jobs fail with `no such table`.
-For a local proof, stop workerd and apply `packages/db/logs-db/migrations` to
-each file in `state/d1/D1Database/` with `sqlite3`.
+starts, so the install step does not touch them. The D1 log databases get
+theirs from [`install`](#log-databases).

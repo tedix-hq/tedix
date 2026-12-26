@@ -43,6 +43,13 @@
 			"owner": "packages/db:d1-observability-wrapper",
 			"binding": "D1Database db",
 			"reason": "observeD1 only proxies the bound D1's prepare and batch to time each statement and count rows for heavy-use logging; it issues no SQL of its own, so every statement still comes from @tedix/db/queries/*."
+		},
+		"packages/installation-manifest/selfhost/log-schema/worker.js": {
+			"storagePlane": "provisioning-control-plane",
+			"disposition": "approved",
+			"owner": "packages/installation-manifest:selfhost-log-schema",
+			"binding": "D1Database env[LOGS_DB, LOGS_DB_n]",
+			"reason": "The self-host install step applies packages/db/logs-db/migrations and commits each file with its ledger row in one D1 batch, before any table exists. It runs only under workerd test on the operator's machine and has no route."
 		}
 	}
 }

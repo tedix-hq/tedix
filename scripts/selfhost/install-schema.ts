@@ -1,8 +1,9 @@
 /**
- * Self-host schema install and upgrade for the core Postgres store.
+ * Self-host schema install and upgrade: the core Postgres store and the log
+ * databases.
  *
- *   bun scripts/selfhost/install-schema.ts install --database-url <url> [--at <commit>] [--seed] [--allow-deferred a,b]
- *   bun scripts/selfhost/install-schema.ts check   --database-url <url> [--at <commit>]
+ *   bun scripts/selfhost/install-schema.ts install --database-url <url> --runtime <workerd> [--install-dir <dir>] [--at <commit>] [--seed] [--allow-deferred a,b]
+ *   bun scripts/selfhost/install-schema.ts check   --database-url <url> --runtime <workerd> [--install-dir <dir>] [--at <commit>]
  *   bun scripts/selfhost/install-schema.ts release --database-url <url> --owner <id> --verified-quiescent
  *
  * `install` applies packages/db/drizzle-pg through the Postgres migration
@@ -19,6 +20,10 @@
  * installer is no longer running.
  * `check` runs the API's own gate (`postgresSchemaIssue`, apps/api/src/core-schema.ts)
  * and exits 3 when the API would answer 503 `schema_behind`.
+ * `install` and `check` then do the same for the log databases
+ * (./log-databases.ts); `check` also exits 3 when one of them is behind.
+ * `--only postgres` or `--only logs` does one half, when the two are on
+ * different machines.
  * `--at <commit>` uses that commit's migration list and required-migration
  * list instead of this checkout's, to rehearse an upgrade from an older main.
  * `--seed` adds one fictional organization (idempotent).
@@ -30,7 +35,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hyperdriveQuery } from "../../apps/core-copy/src/hyperdrive-query.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "../../apps/core-copy/src/schema-rollout.ts";
@@ -41,6 +46,13 @@ import {
 	releaseSchemaRolloutLock,
 } from "../db/pg-migrations/lock.ts";
 import { applyMigrations } from "../db/pg-migrations/runner.ts";
+import {
+	assertLogDatabaseTarget,
+	runLogDatabases,
+	type LogDatabaseTarget,
+} from "./log-databases.ts";
+
+const DEFAULT_INSTALL_DIR = "packages/installation-manifest/selfhost/.out";
 
 const SEED_ORGANIZATION = {
 	id: "org_selfhost_demo",
@@ -262,33 +274,66 @@ async function check(url: string, at: string | undefined): Promise<number> {
 }
 
 const [command] = process.argv.slice(2);
+const only = arg("only");
 const url = arg("database-url") ?? process.env.CORE_DATABASE_URL;
 const owner = arg("owner");
-const releasable =
-	owner !== undefined && process.argv.includes("--verified-quiescent");
-if (
-	!url ||
-	!(
-		command === "install" ||
-		command === "check" ||
-		(command === "release" && releasable)
-	)
-) {
+const releasing =
+	command === "release" &&
+	owner !== undefined &&
+	process.argv.includes("--verified-quiescent");
+const runtime = arg("runtime") ?? process.env.SELFHOST_WORKERD_BIN;
+const logs: LogDatabaseTarget | null =
+	only !== "postgres" && runtime
+		? {
+				runtime: resolve(runtime),
+				installDir: resolve(arg("install-dir") ?? DEFAULT_INSTALL_DIR),
+			}
+		: null;
+const migrating =
+	(command === "install" || command === "check") &&
+	(only === undefined || only === "postgres" || only === "logs") &&
+	(only === "postgres" || logs !== null);
+if (!(releasing || migrating) || (!url && (releasing || only !== "logs"))) {
 	console.error(
-		"usage: install-schema.ts install|check --database-url <url> [--at <commit>] [--seed] [--allow-deferred a,b]\n" +
+		"usage: install-schema.ts install|check --database-url <url> --runtime <workerd> [--install-dir <dir>] [--only postgres|logs] [--at <commit>] [--seed] [--allow-deferred a,b]\n" +
 			"       install-schema.ts release --database-url <url> --owner <id> --verified-quiescent",
 	);
 	process.exit(2);
 }
 const at = arg("at");
-if (command === "install")
-	process.exitCode = await install(
-		url,
-		at,
-		process.argv.includes("--seed"),
-		arg("allow-deferred")?.split(",").filter(Boolean),
-	);
-else if (command === "release")
-	process.exitCode = await release(url, owner as string);
-else process.exitCode = await check(url, at);
-process.exit(process.exitCode ?? 0);
+
+async function run(): Promise<number> {
+	if (releasing) return release(url as string, owner as string);
+	let code = 0;
+	if (logs) assertLogDatabaseTarget(logs);
+	if (only !== "logs") {
+		code =
+			command === "install"
+				? await install(
+						url as string,
+						at,
+						process.argv.includes("--seed"),
+						arg("allow-deferred")?.split(",").filter(Boolean),
+					)
+				: await check(url as string, at);
+		// A refused Postgres install stops before the log databases.
+		if (command === "install" && code) return code;
+	}
+	if (logs) {
+		const states = runLogDatabases(
+			command === "install" ? "install" : "check",
+			logs,
+			at,
+		);
+		if (states.some((state) => state.error)) return 1;
+		if (states.some((state) => state.pending)) code = 3;
+	}
+	return code;
+}
+
+process.exit(
+	await run().catch((error) => {
+		console.error(error instanceof Error ? error.message : error);
+		return 1;
+	}),
+);

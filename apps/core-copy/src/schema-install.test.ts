@@ -125,6 +125,8 @@ test("a killed first install is released and finished with installer commands", 
 		const done = once(child, "close").then(([code]) => ({ code, output }));
 		return { child, done };
 	};
+	// The log databases need a generated installation and workerd.
+	const postgres = ["install", "--only", "postgres"];
 	await withDatabase(async (sql, _query, url) => {
 		const ledgerRows = async () => {
 			const [{ present }] =
@@ -134,7 +136,7 @@ test("a killed first install is released and finished with installer commands", 
 				await sql`SELECT count(*)::int AS n FROM core_copy_migrations`;
 			return n as number;
 		};
-		const first = installer(url, "install");
+		const first = installer(url, ...postgres);
 		while ((await ledgerRows()) < 5) {
 			if (first.child.exitCode !== null)
 				throw new Error((await first.done).output);
@@ -144,7 +146,7 @@ test("a killed first install is released and finished with installer commands", 
 		await first.done;
 		expect(await ledgerRows()).toBeLessThan(CORE_COPY_MIGRATIONS.length);
 
-		const refused = await installer(url, "install").done;
+		const refused = await installer(url, ...postgres).done;
 		expect(refused.code).toBe(1);
 		const owner = /release .*--owner (\S+) --verified-quiescent/.exec(
 			refused.output,
@@ -168,7 +170,7 @@ test("a killed first install is released and finished with installer commands", 
 			)
 			.toContain('"released":true');
 
-		const resumed = await installer(url, "install").done;
+		const resumed = await installer(url, ...postgres).done;
 		expect(resumed).toMatchObject({ code: 0 });
 		expect(await ledgerRows()).toBe(CORE_COPY_MIGRATIONS.length);
 		// A leftover marker would let a later upgrade skip naming deferred ones.
