@@ -49,6 +49,7 @@ const COUNTS = [
 	"skipped",
 	"filesRead",
 	"storesRead",
+	"storesRemoved",
 	"storesUnavailable",
 	"tablesRead",
 	"unreadableObjects",

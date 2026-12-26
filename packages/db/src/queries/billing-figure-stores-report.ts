@@ -662,6 +662,10 @@ export async function readBillingFigureLogs(
 				store: binding,
 				table: tableName,
 				code: errorCode(error),
+				reason: String(
+					((error as Error).cause as Error | undefined)?.message ??
+						(error as Error).message,
+				).slice(0, 200),
 				rows: size,
 			});
 			if (size > LOG_ROWS.least) {

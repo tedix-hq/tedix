@@ -740,7 +740,12 @@ type CountStores = (
 	context: BaseContext,
 	ids: string[],
 	from: BillingReadPosition | undefined,
-) => Promise<BillingReadPage>;
+) => Promise<
+	BillingReadPage & {
+		/** Of the stores read, those whose organization is gone: nobody opens them. */
+		removed?: number;
+	}
+>;
 
 /** A page of counts from the agents' runtime, which owns these stores. */
 export async function runtimeBillingReads(
@@ -792,15 +797,20 @@ const homeStore: CountStores = async ({ db, env }, ids, from) => {
 			id,
 		]),
 	);
-	return countInStores(ids, from, (id, at) => {
+	let removed = 0;
+	const page = await countInStores(ids, from, async (id, at) => {
 		const organizationId = organizations.get(id);
-		if (!organizationId) throw new Error("Home of a removed organization");
+		if (!organizationId) {
+			removed++;
+			return { counts: [] };
+		}
 		return durableObjectStubByName(
 			env.KERNEL,
 			env,
 			organizationId,
 		).billingReadCounts(at);
 	});
+	return { ...page, removed };
 };
 
 const roomStore: CountStores = ({ env }, ids, from) => {
@@ -880,7 +890,12 @@ export async function countStoredBillingReads(
 	if (!at) throw new Error("Unknown kind of store");
 	const namespace =
 		namespaceId || (await findNamespaceId(credentials, at.className));
-	const read = { store: at.className, storesRead: 0, storesUnavailable: 0 };
+	const read = {
+		store: at.className,
+		storesRead: 0,
+		storesRemoved: 0,
+		storesUnavailable: 0,
+	};
 	const tables = new Map<string, ProductionReportRow>();
 	const page = (nextCursor: string | null) => ({
 		rows: [...tables.values(), read],
@@ -927,11 +942,13 @@ export async function countStoredBillingReads(
 						setTimeout(() => resolve(null), COUNT_STORES_TIMEOUT_MS),
 					),
 				])
-			: { stores: [] };
+			: { stores: [], removed: 0 };
 		// Nothing of this page is counted; the caller retries the same cursor.
 		if (!counted) throw new Error("Counting stored billing reads timed out");
 		open = undefined;
-		const { stores, next } = counted;
+		const { stores, next, removed = 0 } = counted;
+		read.storesRemoved += removed;
+		read.storesRead -= removed;
 		for (const [position, store] of stores.entries()) {
 			if ("error" in store) {
 				read.storesUnavailable++;

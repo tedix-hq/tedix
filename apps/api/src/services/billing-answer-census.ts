@@ -67,6 +67,16 @@ export async function runCensus(
 	}
 }
 
+/** What failed and why: a database wraps its own message in the statement. */
+const reasons = (error: unknown) => {
+	const text = (value: unknown) =>
+		value instanceof Error ? value.message.slice(0, 200) : undefined;
+	return {
+		error: text(error) ?? "unknown",
+		cause: text((error as { cause?: unknown } | null)?.cause),
+	};
+};
+
 /** One page of a track. A failed page is asked for again, not passed. */
 async function readPage(
 	context: BaseContext,
@@ -113,7 +123,7 @@ async function readPage(
 				event: "billing_answer_census.page_failed",
 				track: name,
 				failures: track.failures + 1,
-				error: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+				...reasons(error),
 			}),
 		);
 		state.tracks[name] = { ...track, failures: track.failures + 1 };
