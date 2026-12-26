@@ -5,18 +5,20 @@ import type { DbQueryClient } from "../../query-client";
 
 import { normalizeTenantScope } from "../../tenant-scope";
 import {
-	lexicalProbes,
 	recallTerms,
-	weighLexicalTerms,
-	type WeightedTerm,
+	selectPostgresLexicalTerms,
 } from "./lexical-recall-terms";
-import { describeLexicalTerms, tsTerms, tsText } from "./postgres-lexical-pool";
+import {
+	LEXICAL_RECALL_DENSITY_SAMPLE,
+	postgresLexicalPool,
+	samplePostgresLexicalMatches,
+	tsTerms,
+} from "./postgres-lexical-pool";
 import {
 	eligible,
 	eligibleColumns,
 	POSTGRES_RECALL_CANDIDATES,
 	POSTGRES_RECALL_POOL,
-	recallableColumns,
 	withinBudget,
 } from "./recall-query";
 import type { RecallCandidate, RecallScope } from "./recall-types";
@@ -47,20 +49,12 @@ export async function lexicalRecall(
 	const left = () =>
 		budgetMs === undefined ? undefined : budgetMs - (Date.now() - started);
 	const search = async (
-		weighted: WeightedTerm[],
+		terms: string[],
 		remainingMs: number | undefined,
+		sampledDense?: boolean,
+		densePool = POSTGRES_RECALL_CANDIDATES,
 	): Promise<RecallCandidate[]> => {
-		const match = tsTerms(weighted.map(({ term }) => term));
-		// ts_rank alone does not know that "postgres" says more than "decide".
-		// Rank each word by itself and add the ranks up by how rare it is.
-		const rankOf = (vector: SQL) =>
-			sql<number>`(${sql.join(
-				weighted.map(
-					({ term, weight }) =>
-						sql`${weight}::float8 * ts_rank(${vector}, ${tsTerms([term])})`,
-				),
-				sql` + `,
-			)})`;
+		const match = tsTerms(terms);
 		// Limit the tenant's (organization_id, id) index walk before
 		// parsing names. A limit on matches alone still lets a global GIN
 		// bitmap or a tenant scan grow with the corpus. Inactive rows count
@@ -87,7 +81,7 @@ export async function lexicalRecall(
 			.orderBy(entity.id)
 			.limit(POSTGRES_RECALL_POOL)
 			.as("entity_pool");
-		const entityRank = rankOf(sql`${entityPool.vector}`);
+		const entityRank = sql<number>`ts_rank(${entityPool.vector}, ${match})`;
 		const rankedEntities = db.$with("ranked_entities").as(
 			db
 				.select({
@@ -134,7 +128,7 @@ export async function lexicalRecall(
 		const entityIds = db
 			.select({
 				factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
-				rank: sql<number | null>`NULL::float8`.as("arm_rank"),
+				rank: sql<number | null>`NULL::real`.as("arm_rank"),
 				name: sql<string | null>`ranked_mentions.name`.as("arm_name"),
 			})
 			.from(rankedMentions).crossJoin(sql`LATERAL (
@@ -143,86 +137,123 @@ export async function lexicalRecall(
 					OFFSET 0
 				) AS matched_mention`);
 
-		// One bounded read per word and per pair of rare words. A single read
-		// for "any of these words" filled its limit with whatever matched the
-		// commonest one, so a full sentence found none of the facts it asked
-		// about (26 Dec 2026). The reads share POSTGRES_RECALL_POOL index rows.
-		// Stays raw: Drizzle's $with cannot emit AS MATERIALIZED, which plans
-		// each match for all rows (the GIN bitmap) while the LIMIT stops it
-		// early. With the LIMIT in the same query level, Postgres chose a
-		// sequential scan that parsed every fact's text until enough matched.
-		const probes = lexicalProbes(weighted);
-		const probeRows = Math.floor(POSTGRES_RECALL_POOL / probes.length);
-		const probeMatch = (vectorMatch: SQL) =>
+		let candidates;
+		let density;
+		let dense: SQL | undefined;
+		if (sampledDense === undefined) {
+			// Single-term searches can choose the plan in the ranked
+			// statement without a separate round trip.
+			const sample = postgresLexicalPool(
+				db,
+				scope,
+				contentVector,
+				LEXICAL_RECALL_DENSITY_SAMPLE,
+			);
+			density = db.$with("lexical_density").as(
+				db
+					.select({
+						dense:
+							sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
+								"dense",
+							),
+					})
+					.from(sample),
+			);
+			dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
+		}
+		// Read a bounded number of index matches before ranking them. With
+		// the LIMIT in the same query level, Postgres chose a sequential scan
+		// that parsed every fact's text until enough matched. Stays raw:
+		// Drizzle's $with cannot emit AS MATERIALIZED, which plans the match
+		// read for all rows (the GIN bitmap) while the LIMIT stops it early.
+		// The pool limit counts ineligible matches too, so a term held mostly
+		// by archived, private or stale facts stops after POSTGRES_RECALL_POOL
+		// rows. With archived_at IS NULL in the match, Postgres read a term
+		// common in archived facts through the partial index of live facts
+		// and tested every live fact's vector before the LIMIT could stop it.
+		// Long texts store their vector out of line, and every read of it
+		// fetches and decompresses it again. Only eligible rows are ranked,
+		// and each branch's match is its index condition alone: a single OR
+		// with the backfill branch was rechecked on every row (18 Dec 2026).
+		// The CTE ranks each row as the scan pulls it, so stop pulling at
+		// POSTGRES_RECALL_CANDIDATES eligible rows. Ranking every eligible row
+		// of the pool read out-of-line vectors for about a third of the
+		// statement's buffers locally, and the statement still stopped at its
+		// budget in production (20 Dec 2026).
+		const sparseMatch = (vectorMatch: SQL) =>
 			db
 				.select({
-					factId: sql<string>`${memoryFacts.id}`.as("probe_fact_id"),
+					factId: sql<string>`${memoryFacts.id}`.as("sparse_fact_id"),
 					eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
-						"probe_eligible",
+						"sparse_eligible",
 					),
+					rank: sql<number>`CASE WHEN ${eligibleColumns(db, scope)}
+							THEN ts_rank(${contentVector}, ${match}) END`.as("sparse_rank"),
 				})
 				.from(memoryFacts)
 				.where(
 					and(
+						dense && sql`NOT ${dense}`,
 						eq(memoryFacts.organizationId, organizationId),
-						recallableColumns(),
 						vectorMatch,
 					),
 				);
-		// A separate indexable branch keeps historical rows searchable during
-		// the vector backfill: a single OR was rechecked on every row.
-		const probeMatches = probeMatch(
-			sql`${storedVector} @@ probe.query`,
+		// Use the stored-vector GIN index for populated rows. A separate
+		// indexable branch keeps historical rows searchable during backfill.
+		const sparseMatches = sparseMatch(
+			sql`${storedVector} @@ ${match}`,
 		).unionAll(
-			probeMatch(
-				sql`${storedVector} IS NULL AND ${fallbackVector} @@ probe.query`,
+			sparseMatch(
+				sql`${storedVector} IS NULL AND ${fallbackVector} @@ ${match}`,
 			),
 		);
-		// Long texts store their vector out of line, so choose the candidates
-		// from the probes that found them and rank only those.
-		const contentArm = db
+		const sparseArm = db
 			.select({
-				factId: sql<string>`probed.fact_id`.as("fact_id"),
-				rank: sql<number | null>`content_rank.rank`.as("arm_rank"),
+				factId: sql<string>`sparse_matches.fact_id`.as("fact_id"),
+				rank: sql<number | null>`sparse_matches.rank`.as("arm_rank"),
 				name: sql<string | null>`NULL::text`.as("arm_name"),
 			})
-			.from(sql`(
-				SELECT hit.probe_fact_id AS fact_id, max(probe.weight) AS weight
-				FROM (
-					SELECT to_tsquery('simple', words) AS query, weight
-					FROM unnest(
-						${sql.param(probes.map(({ terms }) => tsText(terms, "&")))}::text[],
-						${sql.param(probes.map(({ weight }) => weight))}::float8[]
-					) AS asked(words, weight)
-				) AS probe
-				CROSS JOIN LATERAL (
-					WITH hits AS MATERIALIZED (${probeMatches})
-					SELECT probe_fact_id FROM (
-						SELECT probe_fact_id, probe_eligible FROM hits LIMIT ${probeRows}
-					) AS pool WHERE probe_eligible
-				) AS hit
-				GROUP BY hit.probe_fact_id
-				ORDER BY weight DESC, fact_id
-				LIMIT ${POSTGRES_RECALL_CANDIDATES}
-			) AS probed`)
-			.crossJoin(sql`LATERAL (
-				SELECT ${rankOf(sql`parsed.vector`)} AS rank FROM (
-					SELECT (${contentVector}) || ''::tsvector AS vector FROM ${memoryFacts}
-					WHERE ${memoryFacts.id} = probed.fact_id OFFSET 0
-				) AS parsed
-				OFFSET 0
-			) AS content_rank`)
-			.orderBy(desc(sql`content_rank.rank`), sql`probed.fact_id`)
+			.from(
+				sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
+					SELECT sparse_fact_id, sparse_rank FROM (
+						SELECT sparse_fact_id, sparse_eligible, sparse_rank FROM sparse_hits LIMIT ${POSTGRES_RECALL_POOL}
+					) AS sparse_pool WHERE sparse_eligible LIMIT ${POSTGRES_RECALL_CANDIDATES}
+					) AS sparse_matches(fact_id, rank)`,
+			)
+			.orderBy(desc(sql`sparse_matches.rank`), sql`sparse_matches.fact_id`)
 			.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-		const candidates = contentArm.unionAll(entityIds);
+		// Matches are tested and then ranked: decompress each vector once.
+		const parsedFacts = postgresLexicalPool(
+			db,
+			scope,
+			sql`(${contentVector}) || ''::tsvector`,
+			densePool,
+		);
+		const denseRank = sql<
+			number | null
+		>`ts_rank(${parsedFacts.contentVector}, ${match})`;
+		const denseArm = db
+			.select({
+				factId: sql<string>`${parsedFacts.factId}`.as("fact_id"),
+				rank: denseRank.as("arm_rank"),
+				name: sql<string | null>`NULL::text`.as("arm_name"),
+			})
+			.from(parsedFacts)
+			.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
+			.orderBy(desc(denseRank), parsedFacts.factId)
+			.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+		candidates =
+			sampledDense === undefined
+				? sparseArm.unionAll(denseArm).unionAll(entityIds)
+				: sampledDense
+					? denseArm.unionAll(entityIds)
+					: sparseArm.unionAll(entityIds);
 		// Group names once with the candidate IDs instead of joining back to
 		// ranked entities for each fact. string_agg keeps repeated mentions
-		// and ignores the content arm's nulls, so content-only hits reuse rank.
-		// A name counts twice a mention in the text ('C'). As 'A' it counted
-		// ten times, so every fact about a common name beat the subject.
+		// and ignores the content arms' nulls, so content-only hits reuse rank.
 		const score = sql<number>`CASE WHEN lexical_candidates.names IS NULL
 				THEN lexical_candidates.arm_rank
-				ELSE ${rankOf(sql`(${contentVector} || setweight(to_tsvector('simple', lexical_candidates.names), 'C'))`)} END`;
+				ELSE ts_rank(${contentVector} || setweight(to_tsvector('simple', lexical_candidates.names), 'A'), ${match}) END`;
 		// Keep the bounded arms on the driver side of the join. With
 		// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
 		// index and checked candidates while walking tenant facts; distinct
@@ -241,7 +272,7 @@ export async function lexicalRecall(
 			.groupBy(sql`lexical_candidate_ids.fact_id`)
 			.as("lexical_candidates");
 		const ranked = db
-			.with(rankedEntities)
+			.with(...(density ? [density] : []), rankedEntities)
 			.select({
 				factId: candidateIds.factId,
 				score: sql<number>`ranked_fact.lexical_score`,
@@ -258,20 +289,37 @@ export async function lexicalRecall(
 			.limit(40);
 		return withinBudget(db, ranked, remainingMs);
 	};
-	const only = (term: string): WeightedTerm => ({ term, weight: 1 });
-	if (parsed.length < 2) return search(parsed.map(only), budgetMs);
-	const described = await describeLexicalTerms(
+	if (parsed.length < 2) return search(parsed, budgetMs);
+	const matches = await samplePostgresLexicalMatches(
 		db,
 		scope,
 		parsed,
 		contentVector,
 		budgetMs === undefined ? undefined : Math.min(100, budgetMs / 4),
 	);
-	const kept = weighLexicalTerms(described);
-	const rows = await search(kept, left());
-	if (rows.length || kept.length === parsed.length) return rows;
-	// No eligible fact holds the rare words. Search the words left out.
-	const words = new Set(kept.map(({ term }) => term));
-	const others = described.filter(({ term }) => !words.has(term));
-	return search(weighLexicalTerms(others), left());
+	if (!matches) return search(parsed, left());
+	// The sample includes every live row up to its limit, even misses.
+	// An empty sample means there are no facts to rank via either arm.
+	if (!matches.length) return [];
+	const searchSampled = (terms: string[]) => {
+		const termMask = terms.reduce(
+			(mask, term) => mask | (1 << parsed.indexOf(term)),
+			0,
+		);
+		const hits = matches.filter((mask) => (mask & termMask) !== 0).length;
+		return search(terms, left(), hits > 0 && hits * 2 >= matches.length);
+	};
+	const rare = selectPostgresLexicalTerms(parsed, matches);
+	if (rare.length === parsed.length) return searchSampled(parsed);
+	// If the rarer terms match no eligible fact, retry with all terms, but
+	// rank only the facts the sample just read: the retry runs on what is
+	// left of the budget. Some term hit at least two sampled facts, or every
+	// term would have counted as rare. The density test cannot choose this
+	// plan: ineligible sampled facts count as misses, and with most live
+	// facts stale the full sparse search ran instead. Most search timeouts
+	// on 18 Dec 2026 were that retry, in searches that then returned nothing.
+	const rows = await searchSampled(rare);
+	return rows.length
+		? rows
+		: search(parsed, left(), true, LEXICAL_RECALL_DENSITY_SAMPLE);
 }
