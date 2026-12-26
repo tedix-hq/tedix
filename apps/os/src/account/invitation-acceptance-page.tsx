@@ -132,10 +132,7 @@ function InvitationAcceptanceContent() {
 				<section className="product-login-panel" aria-label="Finish invitation">
 					<TedixBrandMark />
 					<h1>Finish joining your organization</h1>
-					<p>
-						This invitation link has already been used or expired. Sign in with
-						the invited email address to finish joining.
-					</p>
+					<p>Sign in with the email address this invitation was sent to.</p>
 					<TedixSignUpOrInFlow
 						redirectUrl={recoveryUrl(recoveryTarget)}
 						onSuccess={(event) => {

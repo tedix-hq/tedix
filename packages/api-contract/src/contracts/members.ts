@@ -214,6 +214,12 @@ export const membersContract = oc
 			.output(
 				z.object({
 					data: MemberSchema,
+					inviteUrl: z
+						.url()
+						.optional()
+						.describe(
+							"The page where the invited person joins after signing in with that email address.",
+						),
 				}),
 			),
 

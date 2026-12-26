@@ -112,6 +112,7 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 		// so OS also exposes a sign-in recovery path for the still-pending D1 row.
 		// `addTenantRoles` covers both new and pre-existing identities idempotently.
 		const descopeTenantId = await getDescopeTenantId(db, organizationId);
+		let joinUrl: string | undefined;
 		if (descopeTenantId) {
 			const mgmt = getDescopeManagement(context.env);
 			if (mgmt) {
@@ -175,11 +176,15 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 					),
 					"user.updateCustomAttribute",
 				);
+				// The same page without the emailed token: it asks for a sign-in with
+				// the invited address, so it is safe for an admin to pass on.
+				joinUrl = inviteUrl.toString();
 			}
 		}
 
 		return {
 			data: formatMemberResponse(member),
+			...(joinUrl ? { inviteUrl: joinUrl } : {}),
 		};
 	});
 

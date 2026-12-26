@@ -73,9 +73,14 @@ what each role allows.
 2. Under **Email addresses**, enter up to 20 addresses. Press Enter, a comma
    or a semicolon after each one.
 3. Choose a **Role**: **Admin**, **Member** or **Viewer**.
-4. Choose **Create invitation**. Each person appears as **Invited** until
+4. Choose **Send invitation**. Each person appears as **Invited** until
    they accept. If an address could not be invited, Tedix shows
    **Invitation not confirmed for** that address with the reason.
+
+If the email does not arrive, copy the link shown after you send one
+invitation and pass it on yourself. It only works for the invited address. To
+send the email again, open the **⋯** menu on that person's row and choose
+**Send invitation again**.
 
 Personal organizations cannot invite other people.
 

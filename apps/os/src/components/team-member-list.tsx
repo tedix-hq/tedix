@@ -27,6 +27,7 @@ export function TeamMemberList({
 	identityEmail,
 	onAudit,
 	onIdentify,
+	onInviteAgain,
 	onRemove,
 	page,
 	onPageChange,
@@ -38,6 +39,7 @@ export function TeamMemberList({
 	identityEmail: string;
 	onAudit: (member: Member, trigger: HTMLElement | null) => void;
 	onIdentify: (member: Member) => void;
+	onInviteAgain: (member: Member) => void;
 	onRemove: (member: Member) => void;
 	page: number;
 	onPageChange: (page: number) => void;
@@ -98,6 +100,7 @@ export function TeamMemberList({
 											canEditMember={canEditMember}
 											onAudit={onAudit}
 											onIdentify={onIdentify}
+											onInviteAgain={onInviteAgain}
 											onRemove={onRemove}
 										/>
 									</TableCell>
@@ -129,6 +132,7 @@ export function TeamMemberList({
 								canEditMember={canEditMember}
 								onAudit={onAudit}
 								onIdentify={onIdentify}
+								onInviteAgain={onInviteAgain}
 								onRemove={onRemove}
 							/>
 

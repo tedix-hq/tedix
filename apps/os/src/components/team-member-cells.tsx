@@ -3,7 +3,12 @@ import type {
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
 import { ASSIGNABLE_ROLES, ROLE_METADATA } from "@tedix/auth/rbac-definitions";
-import { DotsThree, ShieldCheck, Trash } from "@phosphor-icons/react";
+import {
+	DotsThree,
+	PaperPlaneTilt,
+	ShieldCheck,
+	Trash,
+} from "@phosphor-icons/react";
 import { useRef } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
@@ -88,12 +93,14 @@ export function MemberActionsMenu({
 	canEditMember,
 	onAudit,
 	onIdentify,
+	onInviteAgain,
 	onRemove,
 }: {
 	member: Member;
 	canEditMember: boolean;
 	onAudit: (member: Member, trigger: HTMLElement | null) => void;
 	onIdentify: (member: Member) => void;
+	onInviteAgain: (member: Member) => void;
 	onRemove: (member: Member) => void;
 }) {
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -116,6 +123,12 @@ export function MemberActionsMenu({
 					<ShieldCheck className="size-4" />
 					View access
 				</DropdownMenuItem>
+				{canEditMember && member.status === "invited" ? (
+					<DropdownMenuItem onClick={() => onInviteAgain(member)}>
+						<PaperPlaneTilt className="size-4" />
+						Send invitation again
+					</DropdownMenuItem>
+				) : null}
 				{canEditMember && member.status === "active" ? (
 					<DropdownMenuItem onClick={() => onIdentify(member)}>
 						Edit identity

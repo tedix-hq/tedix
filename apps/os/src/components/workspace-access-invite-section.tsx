@@ -1,5 +1,6 @@
 import type { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { Button } from "@/components/kumo/button";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Text } from "@/components/kumo/text";
 import { FreshLink } from "@/components/share-link-form";
 import { InvitePeopleField } from "@/components/workspace-invite-people";
@@ -24,6 +25,7 @@ export function InviteSection({
 	inviteEmails,
 	busy,
 	invited,
+	canInviteToTeam,
 }: ReturnType<typeof useWorkspaceAccess>["inviteSection"]) {
 	const added = invited?.added ?? [];
 	const addedNames = formatNameList(added.map(personLabel));
@@ -97,6 +99,21 @@ export function InviteSection({
 							</Text>
 						))}
 					</ul>
+				) : null}
+				{canInviteToTeam ? (
+					<Button
+						className="justify-self-start"
+						size="sm"
+						variant="outline"
+						render={
+							<OsRouterLink
+								to="/team"
+								search={{ tab: "members", invite: true }}
+							/>
+						}
+					>
+						Invite to your team
+					</Button>
 				) : null}
 				{added.length === 0 ? null : addedTedis === added.length ? (
 					// A tedi gets no notice and opens no link: it has access now.

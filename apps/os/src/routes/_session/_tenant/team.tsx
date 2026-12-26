@@ -22,13 +22,20 @@ export const Route = createFileRoute("/_session/_tenant/team")({
 });
 
 function TeamRoute() {
-	const { tab, page, role, status, sort, order } = Route.useSearch();
+	const { tab, page, role, status, sort, order, invite } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	return (
 		<TeamPage
 			tab={tab}
 			page={page}
 			memberFilters={{ role, status }}
+			inviting={invite}
+			onInviteClose={() =>
+				void navigate({
+					replace: true,
+					search: (previous) => ({ ...previous, invite: undefined }),
+				})
+			}
 			rosterSort={sort ? { key: sort, direction: order ?? "asc" } : undefined}
 			onRosterSortChange={(next) =>
 				void navigate({

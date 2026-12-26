@@ -37,6 +37,12 @@ import { errorMessage } from "@/lib/orpc-error";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 
+/** One sent invitation and the link the invited person can also open. */
+export interface SentInvitation {
+	data: Member;
+	inviteUrl?: string;
+}
+
 const MAX_INVITE_RECIPIENTS = 20;
 
 const inviteEmailSchema = z.email("Enter a valid email address.");
@@ -77,9 +83,9 @@ function parseInviteRecipients(
 
 async function inviteRecipientsSequentially(
 	emails: readonly string[],
-	invite: (email: string) => Promise<Member>,
-): Promise<{ invited: Member[]; errors: Record<string, string> }> {
-	const invited: Member[] = [];
+	invite: (email: string) => Promise<SentInvitation>,
+): Promise<{ invited: SentInvitation[]; errors: Record<string, string> }> {
+	const invited: SentInvitation[] = [];
 	const errors: Record<string, string> = {};
 	for (const email of emails) {
 		try {
@@ -101,7 +107,7 @@ export function InviteMemberDialog({
 }: {
 	open: boolean;
 	organizationId: string;
-	onSettled: (members: Member[]) => void | Promise<void>;
+	onSettled: (invited: SentInvitation[]) => void | Promise<void>;
 	onCancel: () => void;
 }) {
 	const formId = useId();
@@ -135,14 +141,9 @@ export function InviteMemberDialog({
 
 	const inviteMutation = useMutation({
 		mutationFn: (emails: string[]) =>
-			inviteRecipientsSequentially(emails, async (email) => {
-				const { data } = await osApi.members.inviteMember({
-					organizationId,
-					email,
-					role,
-				});
-				return data;
-			}),
+			inviteRecipientsSequentially(emails, (email) =>
+				osApi.members.inviteMember({ organizationId, email, role }),
+			),
 		onSuccess: async ({ invited, errors }) => {
 			setRecipientErrors(errors);
 			setRecipients((current) => current.filter((email) => email in errors));
@@ -345,10 +346,10 @@ export function InviteMemberDialog({
 					</Button>
 					<Button disabled={pending} form={formId} type="submit">
 						{pending
-							? "Creating…"
+							? "Sending…"
 							: recipientCount > 1
-								? `Create ${recipientCount} invitations`
-								: "Create invitation"}
+								? `Send ${recipientCount} invitations`
+								: "Send invitation"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

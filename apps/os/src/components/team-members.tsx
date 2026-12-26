@@ -21,7 +21,11 @@ import type {
 import type { Permission } from "@tedix/auth/rbac-definitions";
 import { ArrowsClockwise, UserPlus } from "@phosphor-icons/react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { InviteMemberDialog } from "@/components/invite-member-dialog";
+import {
+	InviteMemberDialog,
+	type SentInvitation,
+} from "@/components/invite-member-dialog";
+import { FreshLink } from "@/components/share-link-form";
 import { roleLabel } from "@/components/team-member-cells";
 import {
 	TeamMemberFilters,
@@ -81,12 +85,17 @@ export function TeamMembersPanel({
 	onPageChange,
 	filters = {},
 	onFiltersChange,
+	inviting = false,
+	onInviteClose,
 }: {
 	filters?: MemberFilters;
 	onFiltersChange?: (filters: MemberFilters) => void;
 	/** 1-based page from the route's validated search — never component state. */
 	page: number;
 	onPageChange: (page: number) => void;
+	/** The link asked for the invite dialog; closing it clears the link. */
+	inviting?: boolean;
+	onInviteClose?: () => void;
 }) {
 	const context = useOsOperationalContext();
 	const identity = useOsIdentity();
@@ -134,6 +143,8 @@ export function TeamMembersPanel({
 			page={page}
 			filters={filters}
 			onFiltersChange={onFiltersChange ?? (() => {})}
+			inviting={inviting}
+			onInviteClose={onInviteClose}
 		/>
 	);
 }
@@ -148,7 +159,11 @@ function TeamMembersPanelBody({
 	onPageChange,
 	filters,
 	onFiltersChange,
+	inviting = false,
+	onInviteClose,
 }: {
+	inviting?: boolean;
+	onInviteClose?: () => void;
 	filters: MemberFilters;
 	onFiltersChange: (filters: MemberFilters) => void;
 	organizationId: string;
@@ -161,13 +176,19 @@ function TeamMembersPanelBody({
 }) {
 	const queryClient = useQueryClient();
 	const offset = (page - 1) * MEMBERS_PAGE_SIZE;
-	const [showInvite, setShowInvite] = useState(false);
+	const [inviteClicked, setInviteClicked] = useState(false);
+	const showInvite = !isPersonalOrg && (inviteClicked || inviting);
+	const closeInvite = () => {
+		setInviteClicked(false);
+		if (inviting) onInviteClose?.();
+	};
 	const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
 	const [memberToAudit, setMemberToAudit] = useState<Member | null>(null);
 	const [accessOpen, setAccessOpen] = useState(false);
 	const accessOpener = useRef<HTMLElement | null>(null);
 	const [memberToIdentify, setMemberToIdentify] = useState<Member | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
+	const [invitation, setInvitation] = useState<SentInvitation | null>(null);
 
 	const membersQuery = useQuery({
 		...membersListQueryOptions({
@@ -188,6 +209,20 @@ function TeamMembersPanelBody({
 			),
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.member() }),
 		]);
+	}
+
+	/** One invitation shows its link, for when the email does not arrive. */
+	function showInvitations(sent: SentInvitation[]) {
+		const [only] = sent;
+		const linked = sent.length === 1 && only?.inviteUrl ? only : null;
+		setInvitation(linked);
+		setNotice(
+			linked || !only
+				? null
+				: sent.length === 1
+					? `Invitation sent to ${only.data.email}`
+					: `${sent.length} invitations sent`,
+		);
 	}
 
 	const permissionsMutation = useMutation({
@@ -214,6 +249,19 @@ function TeamMembersPanelBody({
 		},
 	});
 
+	const inviteAgainMutation = useMutation({
+		mutationFn: (member: Member) =>
+			osApi.members.inviteMember({
+				organizationId,
+				email: member.email,
+				role: member.role,
+			}),
+		onSuccess: async (sent) => {
+			showInvitations([sent]);
+			await invalidateMembers();
+		},
+	});
+
 	const removeMutation = useMutation({
 		mutationFn: (member: Member) =>
 			osApi.members.removeMember({ organizationId, memberId: member.id }),
@@ -224,6 +272,7 @@ function TeamMembersPanelBody({
 		},
 	});
 
+	const memberActionError = removeMutation.error ?? inviteAgainMutation.error;
 	const total = membersQuery.data?.pagination.total ?? 0;
 	const lastPage = Math.ceil(total / MEMBERS_PAGE_SIZE);
 	const needsPageCorrection =
@@ -300,7 +349,7 @@ function TeamMembersPanelBody({
 							{canManage ? (
 								<Button
 									disabled={isPersonalOrg}
-									onClick={() => setShowInvite(true)}
+									onClick={() => setInviteClicked(true)}
 									size="sm"
 									title={
 										isPersonalOrg
@@ -327,11 +376,21 @@ function TeamMembersPanelBody({
 							{notice}
 						</Text>
 					) : null}
-					{removeMutation.error ? (
+					{invitation?.inviteUrl ? (
+						<div className="mb-3 max-w-xl" aria-live="polite">
+							<FreshLink
+								title={`Invitation sent to ${invitation.data.email}`}
+								url={invitation.inviteUrl}
+								note="No email after a few minutes? Send them this link. It works only for that address."
+								onDismiss={() => setInvitation(null)}
+							/>
+						</div>
+					) : null}
+					{memberActionError ? (
 						<Alert className="mb-3" variant="destructive">
 							<AlertTitle>The last member action failed</AlertTitle>
 							<AlertDescription>
-								{errorMessage(removeMutation.error, "The request failed.")}
+								{errorMessage(memberActionError, "The request failed.")}
 							</AlertDescription>
 						</Alert>
 					) : null}
@@ -366,6 +425,7 @@ function TeamMembersPanelBody({
 								setAccessOpen(true);
 							}}
 							onIdentify={setMemberToIdentify}
+							onInviteAgain={(member) => inviteAgainMutation.mutate(member)}
 							onRemove={setMemberToRemove}
 							page={page}
 							onPageChange={onPageChange}
@@ -389,16 +449,10 @@ function TeamMembersPanelBody({
 				<InviteMemberDialog
 					open={showInvite}
 					organizationId={organizationId}
-					onCancel={() => setShowInvite(false)}
-					onSettled={async (members) => {
+					onCancel={closeInvite}
+					onSettled={async (sent) => {
 						await invalidateMembers({ throwOnError: true });
-						if (members.length > 0) {
-							setNotice(
-								members.length === 1
-									? `Invitation created for ${members[0]?.email}`
-									: `${members.length} invitations created`,
-							);
-						}
+						if (sent.length > 0) showInvitations(sent);
 					}}
 				/>
 			) : null}

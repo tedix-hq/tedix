@@ -21,10 +21,15 @@ export function TeamPage({
 	onPageChange,
 	memberFilters,
 	onMemberFiltersChange,
+	inviting,
+	onInviteClose,
 	rosterSort,
 	onRosterSortChange,
 }: {
 	memberFilters?: MemberFilters;
+	/** The link asked for the invite dialog on the Members tab. */
+	inviting?: boolean;
+	onInviteClose?: () => void;
 	/** Tedis tab sort from the route's search; absent keeps name order. */
 	rosterSort?: { key: TediRosterSort; direction: "asc" | "desc" };
 	onRosterSortChange?: (sort: {
@@ -78,6 +83,8 @@ export function TeamPage({
 							filters={memberFilters}
 							onFiltersChange={(filters) => onMemberFiltersChange?.(filters)}
 							onPageChange={(nextPage) => onPageChange?.(nextPage)}
+							inviting={inviting}
+							onInviteClose={onInviteClose}
 						/>
 					) : tab === "roles" ? (
 						<TeamRolesPanel />
