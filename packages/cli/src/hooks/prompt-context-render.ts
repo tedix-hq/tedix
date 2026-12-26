@@ -68,7 +68,7 @@ export function render(
 	let textCap = TEXT_LIMIT;
 	for (;;) {
 		delete delivered.preferences;
-		delete delivered.lessons;
+		delete delivered.shownLessons;
 		const text = compose(
 			binding,
 			data,
@@ -191,10 +191,10 @@ function compose(
 		});
 		// The caller supplies ranked lessons; the budget keeps the first ones.
 		const items = all.slice(0, Math.max(lessonCap, 0));
-		delivered.lessons =
-			Boolean(unchanged.lessons) || items.length === all.length;
-		if (!all.length && !unchanged.lessons) noLessons = true;
-		else if (all.length && !unchanged.lessons) {
+		delivered.shownLessons = items.length === all.length;
+		// Approved lessons that do not fit this turn need no line.
+		if (!all.length) noLessons = !Number(lessons.matched);
+		else {
 			lines.push(
 				`Team lessons: ${items.length} of ${Number(lessons.matched) || all.length} approved for ${outside ? "this host, outside any repository" : "this repository and host"} (yours and your organization's; Tedix memory; [id] = fact id prefix)${lessons.truncated === true || items.length < all.length ? "; more were omitted for space" : ""}.`,
 			);
@@ -285,7 +285,6 @@ function compose(
 	// hook that never asked; alone it stays silent like any empty turn.
 	if (noLessons && lines.length > 1)
 		lines.push("Team lessons: none approved for this repository and host.");
-	if (lines.length > 1 && !unchanged.preferences && !unchanged.lessons)
-		lines.push(STATUS_HINT);
+	if (lines.length > 1 && !unchanged.preferences) lines.push(STATUS_HINT);
 	return lines.join("\n");
 }

@@ -286,17 +286,23 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 				/* Keep the original unavailable result; never attempt a third read. */
 			}
 		}
+		const scope = contextHash([
+			principal,
+			binding.mcpUrl,
+			binding.preferencesWorkspaceId,
+			binding.preferencesOutputId,
+			binding.credentialOrganizationId,
+		]);
+		const previous = session ? readDelivery(env, session, scope) : {};
 		let selection: LessonSelection | undefined;
 		if (isObject(data.lessons) && Array.isArray(data.lessons.lessons)) {
 			selection = await selectPromptLessons(
 				data.lessons.lessons as AgentSessionLesson[],
 				{
 					prompt: typeof event.prompt === "string" ? event.prompt : undefined,
-					cwd: typeof event.cwd === "string" ? event.cwd : binding.root,
-					repo: lessons.repo,
-					branch: binding.branch,
 					workTitle: data.work?.item?.title,
 					sessionId: session,
+					shownIds: previous.shownLessons,
 					budgetBytes: LESSON_BYTES,
 				},
 			);
@@ -363,17 +369,9 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 				}
 			}
 		}
-		const scope = contextHash([
-			principal,
-			binding.mcpUrl,
-			binding.preferencesWorkspaceId,
-			binding.preferencesOutputId,
-			binding.credentialOrganizationId,
-		]);
 		const hashes = deliveryHashes(data);
-		const previous = session ? readDelivery(env, session, scope) : {};
 		const unchanged: ContextDelivery = {};
-		for (const name of ["preferences", "lessons", "staleRequests"] as const)
+		for (const name of ["preferences", "staleRequests"] as const)
 			if (hashes[name] && hashes[name] === previous[name])
 				unchanged[name] = hashes[name];
 		// A claimed OS answer is delivered even when the shared context fails.
@@ -408,12 +406,16 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 				!boundedContext(message, budget).includes(TRUNCATION_NOTE)
 			) {
 				const receipt = { ...previous };
-				for (const name of ["preferences", "lessons", "staleRequests"] as const)
+				for (const name of ["preferences", "staleRequests"] as const)
 					if (delivered[name] && hashes[name]) receipt[name] = hashes[name];
+				if (delivered.shownLessons && selection)
+					receipt.shownLessons = [
+						...(previous.shownLessons ?? []),
+						...selection.selectedLessonIds,
+					];
 				writeDelivery(env, session, scope, receipt);
 				if (
-					(delivered.lessons || selection?.holdout) &&
-					!unchanged.lessons &&
+					(delivered.shownLessons || selection?.holdout) &&
 					selection?.selectedLessonIds.length
 				) {
 					try {

@@ -1,4 +1,4 @@
-/** Session delivery receipts contain hashes only, never document or prompt text. */
+/** Session delivery receipts contain hashes and lesson ids only, never document or prompt text. */
 import { createHash } from "node:crypto";
 import {
 	mkdirSync,
@@ -14,7 +14,8 @@ import { isObject, type JsonObject } from "./hook-json";
 export interface ContextDelivery {
 	focus?: string;
 	preferences?: string;
-	lessons?: string;
+	/** Ids of lessons already in this session's context. */
+	shownLessons?: string[];
 	staleRequests?: string;
 }
 
@@ -37,13 +38,22 @@ export function readDelivery(
 	try {
 		const saved: unknown = JSON.parse(readFileSync(path(env, session), "utf8"));
 		if (!isObject(saved) || saved.scope !== scope) return {};
-		return Object.fromEntries(
-			["focus", "preferences", "lessons", "staleRequests"].flatMap((key) =>
-				typeof saved[key] === "string" && /^[a-f0-9]{64}$/.test(saved[key])
-					? [[key, saved[key]]]
-					: [],
+		return {
+			...Object.fromEntries(
+				["focus", "preferences", "staleRequests"].flatMap((key) =>
+					typeof saved[key] === "string" && /^[a-f0-9]{64}$/.test(saved[key])
+						? [[key, saved[key]]]
+						: [],
+				),
 			),
-		);
+			...(Array.isArray(saved.shownLessons)
+				? {
+						shownLessons: saved.shownLessons.filter(
+							(id): id is string => typeof id === "string",
+						),
+					}
+				: {}),
+		};
 	} catch {
 		return {};
 	}
@@ -75,10 +85,8 @@ export function clearDelivery(env: NodeJS.ProcessEnv, session: string): void {
 
 export function deliveryHashes(data: JsonObject): ContextDelivery {
 	const hashes: ContextDelivery = {};
-	for (const key of ["preferences", "lessons"] as const) {
-		if (isObject(data[key]) && data[key].unavailable !== true)
-			hashes[key] = contextHash(data[key]);
-	}
+	if (isObject(data.preferences) && data.preferences.unavailable !== true)
+		hashes.preferences = contextHash(data.preferences);
 	if (isObject(data.requests) && Array.isArray(data.requests.data)) {
 		const stale = data.requests.data
 			.filter((row: JsonObject) => row.status === "dropped_risk")

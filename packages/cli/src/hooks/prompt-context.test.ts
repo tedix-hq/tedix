@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileGatewayCooldown } from "../gateway-cooldown";
 import type { JsonObject } from "./hook-json";
+import { selectPromptLessons } from "./lesson-selection";
 import { runPromptContext } from "./prompt-context";
 import { repoSlug } from "./prompt-context-boundary";
 
@@ -73,7 +74,7 @@ async function run(
 	try {
 		await runPromptContext({
 			env: { TEDIX_CONFIG_DIR: configDir, TEDIX_NEEDS_YOU: "0" },
-			stdin: "{}",
+			stdin: JSON.stringify({ prompt: "Which change needs validation?" }),
 			cwd: process.cwd(),
 			write: (line) => lines.push(line),
 			read: async (args) => {
@@ -102,6 +103,32 @@ async function run(
 }
 
 describe("tedix hooks prompt-context", () => {
+	test("a turn gets only fitting lessons, once per session", async () => {
+		const lesson = (id: string, text: string) => ({ ...LESSON, id, text });
+		const lessons = [
+			lesson(
+				"account",
+				"Sign in with the shared test account, never your own.",
+			),
+			lesson("docs", "Write public docs in plain English."),
+			lesson("leftover", "Answer the question; do not redo the task."),
+			...["a", "b", "c", "d"].map((id) => lesson(id, `Close work item ${id}.`)),
+		];
+		const pick = async (prompt: string, shownIds: string[] = []) =>
+			(await selectPromptLessons(lessons, { prompt, shownIds }))
+				.selectedLessonIds;
+		const signIn = "Try the login page with a test account";
+		expect(await pick(signIn)).toEqual(["account"]);
+		expect(await pick(signIn, ["account"])).toEqual([]);
+		// One shared word, and a phrase most lessons hold, are not a fit.
+		expect(await pick("Please answer: which work item is this task?")).toEqual(
+			[],
+		);
+		expect(
+			await pick(`<task-notification>${signIn}</task-notification>`),
+		).toEqual([]);
+	});
+
 	test("repo slugs drop credentials and reject invalid origins", () => {
 		expect(repoSlug("git@github.com:tedix-hq/tedix.git")).toBe(
 			"github.com/tedix-hq/tedix",

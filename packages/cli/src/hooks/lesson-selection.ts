@@ -1,29 +1,35 @@
 /** Prompt text lives only in this function's call frame; only lesson ids leave it. */
 import type { AgentSessionLesson } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { isHoldoutSession } from "@tedix/api-contract/utils/lesson-holdout";
+import { STOP_WORDS } from "@tedix/context-core/text-utils";
 
-const STOP = new Set(
-	"the and for with from this that have into please can you our are use should".split(
-		" ",
-	),
-);
-function terms(text: string): string[] {
-	const normalized = text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-	// Keep the number attached to its name; bare numbers would match unrelated projects.
-	const identifiers = (
-		normalized.match(/[a-z0-9]+(?:[-_.][a-z0-9]+)+/g) ?? []
-	).filter((word) => /[a-z]/.test(word) && /\d/.test(word));
-	return [
-		...normalized
-			.split(/[^a-z0-9]+/)
-			.filter(
-				(word) =>
-					!STOP.has(word) &&
-					(word.length > 2 || (/[a-z]/.test(word) && /\d/.test(word))),
-			),
-		...identifiers,
-	];
+/** A phrase that many lessons share ("work item") says nothing about one. */
+const PHRASE_LESSON_LIMIT = 3;
+/** Notices the host sends itself; no person or agent asked anything. */
+const AUTOMATED_NOTICE = /^\s*(?:<task-notification>|\[SYSTEM NOTIFICATION\b)/;
+/** Who sent an agent message, not what it is about. */
+const SENDER_LINE = /^\s*\[[^\]]*\bsent this message, not the user\.\]/;
+
+/** Neighboring telling words: "sign in with a test account" holds "test account". */
+function phrases(text: string): Set<string> {
+	const found = new Set<string>();
+	for (const clause of text.toLowerCase().split(/[.,;:!?()"“”|`\n]+/)) {
+		const words = clause
+			.split(/[^\p{L}\p{N}]+/u)
+			.filter(Boolean)
+			.map((word) =>
+				word.length < 2 || STOP_WORDS.has(word)
+					? ""
+					: word.length > 4
+						? word.replace(/(?:ing|ed|es|s)$/, "")
+						: word,
+			);
+		for (let i = 1; i < words.length; i++)
+			if (words[i - 1] && words[i]) found.add(`${words[i - 1]} ${words[i]}`);
+	}
+	return found;
 }
+
 export interface LessonSelection {
 	lessons: AgentSessionLesson[];
 	/** Includes learned lessons withheld by the stable holdout. */
@@ -31,64 +37,56 @@ export interface LessonSelection {
 	holdout: boolean;
 }
 
-/** BM25 with bounded query size and deterministic ties; no prompt or score is persisted. */
+/**
+ * The few lessons that fit this turn, or none. A lesson fits when it shares a
+ * phrase with the turn that few other lessons hold. Single shared words do
+ * not count: ranking by words filled every place on every turn, mostly with
+ * lessons the session already had.
+ */
 export async function selectPromptLessons(
 	lessons: AgentSessionLesson[],
 	context: {
 		prompt?: string;
-		cwd?: string;
-		repo?: string;
 		workTitle?: string;
-		branch?: string;
 		sessionId?: string;
+		/** Lessons already in this session's context. */
+		shownIds?: readonly string[];
 		budgetBytes?: number;
 		limit?: number;
 	},
 ): Promise<LessonSelection> {
-	const query = [
-		...new Set(
-			terms(
-				`${context.cwd ?? ""} ${context.repo ?? ""} ${context.workTitle ?? ""} ${context.branch ?? ""} ${context.prompt?.slice(0, 16000) ?? ""}`,
-			),
-		),
-	].slice(0, 256);
+	const prompt = (context.prompt ?? "").slice(0, 16_000);
+	const asked = AUTOMATED_NOTICE.test(prompt)
+		? new Set<string>()
+		: phrases(`${prompt.replace(SENDER_LINE, "")}\n${context.workTitle ?? ""}`);
 	const documents = lessons.map((lesson) => ({
 		lesson,
-		words: terms(`${lesson.scope?.topic ?? ""} ${lesson.text}`),
+		phrases: phrases(`${lesson.scope?.topic ?? ""}\n${lesson.text}`),
 	}));
-	const avg =
-		documents.reduce((n, d) => n + d.words.length, 0) /
-			Math.max(1, documents.length) || 1;
-	const frequency = new Map<string, number>();
-	for (const d of documents)
-		for (const term of new Set(d.words))
-			frequency.set(term, (frequency.get(term) ?? 0) + 1);
-	const ranked = documents
-		.map(({ lesson, words }, index) => {
-			const counts = new Map<string, number>();
-			for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
-			let score = 0;
-			for (const term of query) {
-				const tf = counts.get(term) ?? 0;
-				const df = frequency.get(term) ?? 0;
-				if (tf)
-					score +=
-						(Math.log(1 + (documents.length - df + 0.5) / (df + 0.5)) *
-							tf *
-							2.2) /
-						(tf + 1.2 * (0.25 + (0.75 * words.length) / avg));
-			}
-			return { lesson, score, index };
-		})
-		.sort((a, b) => b.score - a.score || a.index - b.index);
+	const holders = new Map<string, number>();
+	for (const document of documents)
+		for (const phrase of document.phrases)
+			holders.set(phrase, (holders.get(phrase) ?? 0) + 1);
+	const shown = new Set(context.shownIds);
+	const fitting = documents
+		.map(({ lesson, phrases }, index) => ({
+			lesson,
+			index,
+			shared: [...phrases].filter(
+				(phrase) =>
+					asked.has(phrase) && holders.get(phrase)! <= PHRASE_LESSON_LIMIT,
+			).length,
+		}))
+		.filter(({ lesson, shared }) => shared > 0 && !shown.has(lesson.id))
+		.sort((a, b) => b.shared - a.shared || a.index - b.index);
 	const chosen: AgentSessionLesson[] = [];
 	let bytes = 0;
-	for (const { lesson } of ranked) {
+	for (const { lesson } of fitting) {
 		const size = Buffer.byteLength(lesson.text, "utf8") + 16;
 		if (bytes + size > (context.budgetBytes ?? 2800)) continue;
 		chosen.push(lesson);
 		bytes += size;
-		if (chosen.length >= (context.limit ?? 6)) break;
+		if (chosen.length >= (context.limit ?? 3)) break;
 	}
 	const holdout = context.sessionId
 		? await isHoldoutSession(context.sessionId)
