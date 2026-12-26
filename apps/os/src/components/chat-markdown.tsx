@@ -3,6 +3,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	Children,
 	cloneElement,
+	createContext,
 	type ComponentProps,
 	isValidElement,
 	type MouseEvent,
@@ -60,6 +61,64 @@ interface MarkdownNode {
 	value?: string;
 	properties?: { className?: unknown };
 	children?: MarkdownNode[];
+}
+
+const ReplyLabels = createContext<ReadonlyMap<object, string> | null>(null);
+
+function cellText(node: MarkdownNode): string {
+	return node.value ?? node.children?.map(cellText).join("") ?? "";
+}
+
+// Keep short comparisons side by side. Wider tables use Kumo's stacked
+// layout on phones only when every column has a readable label.
+function ReplyTable({ node, children }: ComponentProps<"table"> & ExtraProps) {
+	const rows =
+		(node as MarkdownNode | undefined)?.children?.flatMap(
+			(section) =>
+				section.children?.filter((child) => child.tagName === "tr") ?? [],
+		) ?? [];
+	const headers =
+		rows[0]?.children
+			?.filter((cell) => cell.tagName === "th")
+			.map((cell) => cellText(cell).trim()) ?? [];
+	const labels = new Map<object, string>();
+	if (headers.length > 3 && headers.every(Boolean)) {
+		for (const row of rows.slice(1))
+			row.children
+				?.filter((cell) => cell.tagName === "td")
+				.forEach((cell, i) => {
+					const label = headers[i];
+					if (label) labels.set(cell, label);
+				});
+	}
+	return (
+		<ReplyLabels.Provider value={labels}>
+			<Table
+				containerClassName="chat-markdown-table"
+				scrollLabel="Reply table"
+				mobileLayout={labels.size ? "stacked" : "scroll"}
+			>
+				{children}
+			</Table>
+		</ReplyLabels.Provider>
+	);
+}
+
+function ReplyCell({
+	node,
+	style,
+	children,
+}: ComponentProps<"td"> & ExtraProps) {
+	const labels = useContext(ReplyLabels);
+	return (
+		<TableCell
+			label={node && labels?.get(node)}
+			style={style}
+			className="whitespace-normal align-top"
+		>
+			{children}
+		</TableCell>
+	);
 }
 
 function markdownText(children: ReactNode): string {
@@ -314,19 +373,10 @@ export function ChatMarkdown({
 								className="mr-2 size-3.5 align-middle accent-[var(--primary)]"
 							/>
 						) : null,
-					table: ({ children }) => (
-						<Table
-							containerClassName="chat-markdown-table"
-							scrollLabel="Reply table"
-						>
-							{children}
-						</Table>
-					),
+					table: ReplyTable,
 					thead: ({ children }) => <TableHeader>{children}</TableHeader>,
 					tbody: ({ children }) => <TableBody>{children}</TableBody>,
 					tr: ({ children }) => <TableRow>{children}</TableRow>,
-					// Body cells wrap, so a column of prose does not stretch the table;
-					// the container still scrolls sideways when the columns cannot fit.
 					th: ({ children, style }) => (
 						<TableHead
 							style={style}
@@ -335,11 +385,7 @@ export function ChatMarkdown({
 							{children}
 						</TableHead>
 					),
-					td: ({ children, style }) => (
-						<TableCell style={style} className="whitespace-normal align-top">
-							{children}
-						</TableCell>
-					),
+					td: ReplyCell,
 					// `react-markdown` renders a fenced block as `pre > code`, so the
 					// block is claimed here and `ChatCodeBlock` brings its own `<pre>`.
 					pre: ReplyBlock,

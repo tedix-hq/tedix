@@ -54,7 +54,7 @@
 	}
 
 	/* Icon actions stay on the title's row; only a connection notice needs its own. */
-	.workspace-chat-header:not([data-embedded])
+	.workspace-chat-header
 		.workspace-chat-header-actions:not(:has(.workspace-chat-connection)) {
 		flex-basis: auto;
 		margin-inline-start: auto;
@@ -71,7 +71,7 @@
 
 .workspace-chat-header strong {
 	min-width: 0;
-	flex: 1 1 auto;
+	flex: 1 1 0%;
 }
 
 .workspace-chat-connection {
@@ -753,7 +753,7 @@
 
 .workspace-chat-composer-input.workspace-chat-composer-input {
 	min-height: 44px;
-	max-height: 40vh;
+	max-height: calc(var(--viewport-tedix-height, 100dvh) * 0.4);
 	padding: 6px 8px;
 	border: 0;
 	background: transparent;
@@ -769,6 +769,8 @@
 }
 
 .workspace-chat-composer-files {
+	max-height: max(80px, var(--viewport-tedix-height, 100dvh) * 0.2);
+	overflow-y: auto;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px;

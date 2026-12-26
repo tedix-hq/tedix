@@ -100,6 +100,25 @@ export function ComposerInput({
 	const [composerScrollTop, setComposerScrollTop] = useState(0);
 	const historyPosition = useRef<ComposerPrompt | null>(null);
 	const historyCaret = useRef<number | null>(null);
+	// Opening the keyboard can shrink a full draft without a new input event.
+	// Keep the last line visible only if the reader was already at the bottom.
+	useLayoutEffect(() => {
+		const field = textarea.current;
+		if (!field || typeof ResizeObserver === "undefined") return;
+		let previous = field.clientHeight;
+		const observer = new ResizeObserver(() => {
+			const height = field.clientHeight;
+			if (
+				height < previous &&
+				field.selectionStart === field.value.length &&
+				field.scrollTop + previous >= field.scrollHeight - 2
+			)
+				field.scrollTop = field.scrollHeight;
+			previous = height;
+		});
+		observer.observe(field);
+		return () => observer.disconnect();
+	}, [textarea]);
 	useLayoutEffect(() => {
 		// Sending, or another conversation's draft, ends the walk through history.
 		if (historyPosition.current?.text !== draft) historyPosition.current = null;

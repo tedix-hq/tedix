@@ -281,7 +281,7 @@ function AttachedFile({
 							type="button"
 							size="sm"
 							variant="ghost"
-							className="min-w-0 px-1"
+							className="min-w-0 shrink! px-1"
 							aria-label={`Preview ${file.title}`}
 							title="Preview"
 							onClick={onOpen}

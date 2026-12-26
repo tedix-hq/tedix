@@ -95,8 +95,12 @@ describe("ChatMarkdown tables", () => {
 		);
 
 		expect(html).toContain("<table");
-		expect(html).toContain(">Capture is incomplete: 32191 of 32491</td>");
-		expect(html).toContain(">Upstream timed out</td>");
+		expect(html).toContain('data-mobile-layout="stacked"');
+		expect(html).toContain(">Error</span>");
+		expect(html).toContain(
+			">Capture is incomplete: 32191 of 32491</span></td>",
+		);
+		expect(html).toContain(">Upstream timed out</span></td>");
 		expect(html).toContain(">capture</code>");
 		expect(html).not.toContain("external_factory_run_");
 	});

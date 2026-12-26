@@ -124,20 +124,24 @@
 		color: var(--text-color-kumo-subtle);
 	}
 
-	/* Words stay whole in cells; a table too wide for the pane scrolls. */
+	/* Break long identifiers before they push other columns off screen. */
 	.chat-markdown-table {
 		border: 1px solid var(--color-kumo-hairline);
 		border-radius: 8px;
-		overflow-wrap: normal;
+		overflow-wrap: anywhere;
 	}
 
 	.chat-markdown-table td {
 		font-variant-numeric: tabular-nums;
 	}
+	.chat-markdown-table td > span[aria-hidden="true"] {
+		max-width: 44%;
+		overflow-wrap: anywhere;
+	}
 
 	/*
 	 * Code: one hairline frame, a small header with the language and copy,
-	 * and a body that scrolls sideways rather than wrapping.
+	 * and a wrapping body. Copy preserves the original line breaks.
 	 */
 	.chat-markdown-code {
 		min-width: 0;
@@ -170,8 +174,8 @@
 	.chat-markdown-code-body pre {
 		font-size: var(--text-tedix-control) !important;
 		line-height: 1.6 !important;
-		white-space: pre !important;
-		overflow-wrap: normal;
+		white-space: pre-wrap !important;
+		overflow-wrap: anywhere;
 	}
 
 	.chat-markdown-code[data-folded="true"] .chat-markdown-code-body {
