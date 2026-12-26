@@ -146,7 +146,7 @@ function RecentCard() {
 			<LayerCardPrimary className="p-0">
 				{failed ? (
 					<LoadError
-						className="m-3"
+						className="m-3 w-auto"
 						title="Couldn't load all recent activity"
 						onRetry={retry}
 						retrying={retrying}

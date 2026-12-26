@@ -1,5 +1,5 @@
 import { Banner } from "@cloudflare/kumo/components/banner";
-import { WarningCircle } from "@phosphor-icons/react";
+import { Info, Warning, WarningCircle } from "@phosphor-icons/react";
 import {
 	Children,
 	isValidElement,
@@ -17,29 +17,60 @@ import {
 
 type AlertVariant = "default" | "destructive" | "info" | "warning";
 
+/*
+ * The tint and the icon carry the variant; the words stay in the normal text
+ * colours. A neutral note has no icon of its own.
+ */
 const ALERT_VARIANTS = {
-	default: "secondary",
-	destructive: "error",
-	info: "default",
-	warning: "alert",
+	default: {
+		banner: "secondary",
+		className: "bg-kumo-contrast/3",
+		iconClassName: "text-kumo-subtle",
+		icon: null,
+	},
+	destructive: {
+		banner: "error",
+		className: "bg-kumo-danger-tint/50",
+		iconClassName: "text-kumo-danger",
+		icon: <WarningCircle aria-hidden />,
+	},
+	info: {
+		banner: "default",
+		className: "bg-kumo-info-tint/50",
+		iconClassName: "text-kumo-info",
+		icon: <Info aria-hidden />,
+	},
+	warning: {
+		banner: "alert",
+		className: "bg-kumo-warning-tint/50",
+		iconClassName: "text-kumo-warning",
+		icon: <Warning aria-hidden />,
+	},
 } as const;
 
-type AlertProps = Omit<ComponentProps<typeof Banner>, "variant"> & {
+type AlertProps = Omit<
+	ComponentProps<typeof Banner>,
+	"size" | "text" | "title" | "variant"
+> & {
+	title?: ReactNode;
 	variant?: AlertVariant;
 };
 
+/**
+ * One layout for every inline notice: icon, title over description, action.
+ * The action sits beside the text and drops below it when there is no room.
+ */
 function Alert({
 	action,
 	children,
 	className,
 	description,
 	icon,
-	size,
-	text,
 	title,
 	variant = "default",
 	...props
 }: AlertProps) {
+	const style = ALERT_VARIANTS[variant];
 	const body = Children.toArray(children);
 	const first = body[0];
 	// Older alerts put a decorative icon before their title or description.
@@ -51,61 +82,45 @@ function Alert({
 	) {
 		icon = body.shift();
 	}
-	const heading = plainSlotText(body[0], AlertTitle);
-	if (title === undefined && heading !== undefined) {
-		title = heading;
-		body.shift();
-	}
-	let content = description ?? text;
-	if (body.length) {
-		const message =
-			body.length === 1
-				? (plainSlotText(body[0], AlertDescription) ??
-					(typeof body[0] === "string" ? body[0] : undefined))
-				: undefined;
-		content =
-			description == null && message !== undefined ? (
-				message
-			) : (
-				<>
-					{description}
-					{body}
-				</>
-			);
-	}
-	if (typeof content === "number") content = String(content);
+	const mark = icon === undefined ? style.icon : icon;
 
 	return (
 		<Banner
 			data-slot="alert"
 			data-variant={variant}
 			role={variant === "destructive" ? "alert" : undefined}
-			variant={ALERT_VARIANTS[variant]}
-			// Compact Banner uses spans for text; legacy rich bodies need flow content.
-			size={size ?? (isValidElement(content) ? "base" : "sm")}
-			title={title}
-			description={content || (title ? undefined : <></>)}
-			icon={icon}
-			action={action}
+			variant={style.banner}
 			className={cn(
-				"group/alert min-w-0 text-left [overflow-wrap:anywhere] [&>span>svg:not([class*='size-'])]:size-4 [&>div>div:first-child]:min-w-0 [&>div>div:first-child]:flex-1",
-				variant === "destructive" && "text-kumo-danger",
+				"min-w-0 border border-kumo-hairline px-3 py-2.5 text-left text-kumo-default type-tedix-control [overflow-wrap:anywhere]",
+				style.className,
 				className,
 			)}
 			{...props}
-		/>
+		>
+			<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+				<div className="flex min-w-0 flex-[1_1_11rem] items-start gap-2">
+					{mark && (
+						<span
+							className={cn(
+								"flex h-lh shrink-0 items-center [&>svg]:size-4",
+								style.iconClassName,
+							)}
+						>
+							{mark}
+						</span>
+					)}
+					<div className="min-w-0 flex-1">
+						{title && <AlertTitle>{title}</AlertTitle>}
+						{description && <AlertDescription>{description}</AlertDescription>}
+						{body}
+					</div>
+				</div>
+				{action && (
+					<div className="flex shrink-0 items-center gap-2">{action}</div>
+				)}
+			</div>
+		</Banner>
 	);
-}
-
-function plainSlotText(child: ReactNode, slot: typeof AlertTitle) {
-	if (
-		isValidElement<{ children?: ReactNode }>(child) &&
-		child.type === slot &&
-		Object.keys(child.props).every((prop) => prop === "children") &&
-		typeof child.props.children === "string"
-	) {
-		return child.props.children;
-	}
 }
 
 function AlertTitle({ className, ...props }: ComponentProps<"div">) {
@@ -113,7 +128,7 @@ function AlertTitle({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="alert-title"
 			className={cn(
-				"font-medium type-tedix-control [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-kumo-strong",
+				"font-medium text-kumo-strong type-tedix-control",
 				className,
 			)}
 			{...props}
@@ -126,7 +141,8 @@ function AlertDescription({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="alert-description"
 			className={cn(
-				"text-balance text-kumo-subtle type-tedix-body group-data-[variant=destructive]/alert:text-kumo-danger [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-kumo-strong [&_p:not(:last-child)]:mb-4",
+				// Alone, the description is the message; under a title it steps back.
+				"text-pretty text-kumo-subtle type-tedix-control first:text-kumo-default not-first:mt-0.5",
 				className,
 			)}
 			{...props}
@@ -183,50 +199,44 @@ function LoadError({
 			: undefined;
 	const trace = traceId ?? record?.traceId ?? record?.data?.traceId;
 	return (
-		<Alert variant="destructive" className={className} {...props}>
-			<div
-				data-slot="load-error"
-				className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 text-kumo-default sm:grid-cols-[auto_minmax(0,1fr)_auto]"
-			>
-				<WarningCircle aria-hidden className="mt-0.5 size-5 text-kumo-danger" />
-				<div className="min-w-0 [overflow-wrap:anywhere]">
-					<AlertTitle>{title}</AlertTitle>
-					{help !== null && (
-						<div
-							data-slot="load-error-help"
-							className="text-kumo-subtle type-tedix-body"
-						>
-							{help ||
-								(code && LOAD_ERROR_HELP[code]) ||
-								"Try again in a moment."}
-						</div>
-					)}
-					{(message || details || typeof trace === "string") && (
-						<Collapsible className="mt-2 text-kumo-subtle type-tedix-caption">
-							<CollapsibleDefaultTrigger>Details</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent keepMounted>
-								<div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-									{message && <div>{message}</div>}
-									{details}
-									{typeof trace === "string" && <div>Trace ID: {trace}</div>}
-								</div>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-					)}
-				</div>
-				{onRetry && (
+		<Alert
+			data-slot="load-error"
+			variant="destructive"
+			className={className}
+			title={title}
+			action={
+				onRetry && (
 					<Button
 						type="button"
+						size="sm"
 						variant="outline"
 						onClick={() => void onRetry()}
 						disabled={retrying || retryDisabled}
 						aria-busy={retrying}
-						className="col-span-2 w-full sm:col-span-1 sm:w-auto"
 					>
 						{retrying ? "Trying again…" : retryLabel}
 					</Button>
-				)}
-			</div>
+				)
+			}
+			{...props}
+		>
+			{help !== null && (
+				<AlertDescription data-slot="load-error-help">
+					{help || (code && LOAD_ERROR_HELP[code]) || "Try again in a moment."}
+				</AlertDescription>
+			)}
+			{(message || details || typeof trace === "string") && (
+				<Collapsible className="mt-1 text-kumo-subtle type-tedix-caption">
+					<CollapsibleDefaultTrigger>Details</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent keepMounted>
+						<div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+							{message && <div>{message}</div>}
+							{details}
+							{typeof trace === "string" && <div>Trace ID: {trace}</div>}
+						</div>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			)}
 		</Alert>
 	);
 }

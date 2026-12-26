@@ -157,7 +157,7 @@ export function AppCodeDraftEditor({
 		);
 	const loadError = access.isError && (
 		<Alert
-			className="m-4"
+			className="m-4 w-auto"
 			variant="destructive"
 			title="Could not load app editor access"
 			description={errorMessage(access.error)}

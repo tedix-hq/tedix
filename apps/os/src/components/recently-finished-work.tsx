@@ -48,6 +48,7 @@ export function RecentlyFinishedWork({
 			<LayerCardPrimary className="p-0">
 				{completed.isError ? (
 					<LoadError
+						className="m-3 w-auto"
 						title="Finished work could not be loaded"
 						onRetry={completed.refetch}
 					/>

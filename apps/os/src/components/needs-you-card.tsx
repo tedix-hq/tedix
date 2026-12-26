@@ -76,6 +76,7 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 			<LayerCardPrimary className="p-0">
 				{failed && (
 					<LoadError
+						className="m-3 w-auto"
 						title="Some requests could not be loaded"
 						onRetry={() => Promise.all([list.retry(), chatApprovals.refetch()])}
 					/>

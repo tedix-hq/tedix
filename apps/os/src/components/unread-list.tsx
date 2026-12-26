@@ -41,7 +41,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 	if (list.isLoadingError)
 		return (
 			<LoadError
-				className="m-4"
+				className="m-4 w-auto"
 				title="Unread items could not be loaded."
 				onRetry={() => list.refetch()}
 				retrying={list.isFetching}
@@ -49,7 +49,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 		);
 	const refreshWarning = list.isRefetchError ? (
 		<UnreadRefreshWarning
-			className="mx-4 mt-3 mb-2"
+			className="mx-4 mt-3 mb-2 w-auto"
 			retrying={list.isFetching}
 			onRetry={() => void list.refetch()}
 		/>

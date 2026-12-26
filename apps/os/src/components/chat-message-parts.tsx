@@ -222,25 +222,20 @@ export function ApprovalInputGate({
 			variant="warning"
 			role="status"
 			className="mx-auto w-full max-w-3xl"
-		>
-			<div className="flex w-full items-center justify-between gap-3">
-				<span className="min-w-0">
-					<Text as="strong" role="body" tone="strong" className="block">
-						Waiting for your approval
-					</Text>
-					<Text as="span" role="label" tone="secondary" className="block">
-						{count > 1
-							? `${count} requests are waiting above.`
-							: "The request is waiting above, or reply ‘approve’."}
-					</Text>
-				</span>
-				{onShow ? (
+			title="Waiting for your approval"
+			description={
+				count > 1
+					? `${count} requests are waiting above.`
+					: "The request is waiting above, or reply ‘approve’."
+			}
+			action={
+				onShow && (
 					<Button size="sm" variant="outline" onClick={onShow}>
 						Show
 					</Button>
-				) : null}
-			</div>
-		</Alert>
+				)
+			}
+		/>
 	);
 }
 

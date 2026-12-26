@@ -1,31 +1,51 @@
-import { Banner as KumoBanner } from "@cloudflare/kumo/components/banner";
 import type { ComponentProps } from "react";
 
-import { cn } from "../../lib/utils";
+import { Alert, type AlertProps } from "./alert";
+import { Button } from "./button";
+import { Link } from "./link";
 
-type BannerProps = ComponentProps<typeof KumoBanner>;
+const ALERT_VARIANT = {
+	default: "info",
+	alert: "warning",
+	error: "destructive",
+	secondary: "default",
+} as const;
 
-function Banner({ className, ...props }: BannerProps) {
+type BannerProps = Omit<AlertProps, "variant"> & {
+	variant?: keyof typeof ALERT_VARIANT;
+};
+
+/** A page-level status banner. It shares the inline alert's one layout. */
+function Banner({ variant = "default", ...props }: BannerProps) {
 	return (
-		<KumoBanner
-			data-slot="banner"
-			className={cn(
-				"min-w-0 flex-wrap gap-2 wrap-anywhere [&>div>div:first-child]:min-w-0",
-				className,
-			)}
-			{...props}
-		/>
+		<Alert data-slot="banner" variant={ALERT_VARIANT[variant]} {...props} />
 	);
 }
 
+/** `primary` is for the one fix that ends the problem; retries stay quiet. */
 function BannerAction({
-	className,
+	href,
+	variant = "secondary",
 	...props
-}: ComponentProps<typeof KumoBanner.Action>) {
+}: Omit<ComponentProps<typeof Button>, "render" | "size" | "variant"> & {
+	href?: string;
+	variant?: "primary" | "secondary";
+}) {
 	return (
-		<KumoBanner.Action
+		<Button
 			data-slot="banner-action"
-			className={cn("shrink-0 max-sm:min-h-11 coarse:min-h-11", className)}
+			size="sm"
+			variant={variant === "primary" ? "default" : "outline"}
+			render={
+				href === undefined ? undefined : (
+					<Link
+						href={href}
+						role="link"
+						variant="current"
+						className="no-underline!"
+					/>
+				)
+			}
 			{...props}
 		/>
 	);

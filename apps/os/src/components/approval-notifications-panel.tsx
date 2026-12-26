@@ -217,7 +217,7 @@ export function ActivityPanel({
 					  shown.count === 0 &&
 					  (here || waitingInDecisions === 0) ? (
 						<LoadError
-							className="mx-4 my-3"
+							className="mx-4 my-3 w-auto"
 							error={inbox.readError}
 							onRetry={inbox.retryReads}
 							retrying={inbox.readRetrying}
@@ -249,7 +249,7 @@ export function ActivityPanel({
 						<div className="grid grid-cols-[minmax(0,1fr)]">
 							{inbox.readError ? (
 								<LoadError
-									className="mx-4 my-3"
+									className="mx-4 my-3 w-auto"
 									error={inbox.readError}
 									onRetry={inbox.retryReads}
 									retrying={inbox.readRetrying}

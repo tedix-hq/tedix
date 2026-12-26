@@ -10,7 +10,8 @@ export function SampleDataBadge({ show = isSampleData() }: { show?: boolean }) {
 	if (!show) return null;
 	return (
 		<Badge
-			variant="warning"
+			variant="outline"
+			className="text-kumo-subtle"
 			title={OS_COPY.sampleData.description}
 			data-testid="sample-data-badge"
 		>

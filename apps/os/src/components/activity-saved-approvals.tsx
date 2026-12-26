@@ -30,7 +30,7 @@ export function ActivitySavedApprovals({ canChange }: { canChange: boolean }) {
 				<LoadingArea className="h-20" label="Loading saved rules" />
 			) : rules.isError ? (
 				<LoadError
-					className="mx-4 my-3"
+					className="mx-4 my-3 w-auto"
 					title="Saved rules could not be loaded."
 					error={rules.error}
 					onRetry={() => void rules.refetch()}
