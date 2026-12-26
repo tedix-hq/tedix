@@ -662,7 +662,7 @@ test("escape", async () => {
 						faults.some(([name]) => name === gate),
 				),
 			);
-			expect(faulty).toContain("left out 1 new file");
+			expect(faulty).toContain("1 new file(s) are not in Git yet");
 			expect(faulty).toMatch(/drizzle\/\w+\/snapshot\.json:\d+: /);
 			for (const [gate, path] of faults) {
 				const alone = await lint(`bun scripts/${gate}`);

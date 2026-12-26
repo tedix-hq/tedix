@@ -68,7 +68,7 @@ function run([script, ...args]: string[]): Promise<Result> {
 	});
 }
 
-/** Says which files one gate leaves out, so a pass does not seem to cover them. */
+/** Says which files three gates leave out, so a pass does not seem to cover them. */
 function newFilesNote(): string | undefined {
 	const listed = spawnSync(
 		"git",
@@ -77,7 +77,7 @@ function newFilesNote(): string | undefined {
 	);
 	const count = (listed.stdout ?? "").split("\0").filter(Boolean).length;
 	return count
-		? `note: lint-public-quality.ts reads only files Git tracks and left out ${count} new file(s); git add them to check them too`
+		? `note: ${count} new file(s) are not in Git yet, so check-package-boundaries.ts, lint-d1.ts and lint-public-quality.ts left them out; git add them to check them too`
 		: undefined;
 }
 

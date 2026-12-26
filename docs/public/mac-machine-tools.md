@@ -318,9 +318,10 @@ This needs Docker running on the Mac, and the first run takes about five minutes
 while packages install.
 
 The code rules give the same result there as in a normal copy of the project.
-In both, `scripts/lint-public-quality.ts` reads only files that Git tracks, so
-the tedi runs `git add` on a new file first. `bun run lint:repo` says how many
-new files that rule left out. The container has the packages of the main branch,
+In both, `scripts/check-package-boundaries.ts`, `scripts/lint-d1.ts` and
+`scripts/lint-public-quality.ts` read only files that Git tracks, so the tedi
+runs `git add` on a new file first. `bun run lint:repo` says how many new files
+they left out. The container has the packages of the main branch,
 so a package that the task adds is missing there.
 
 The plain `node` command runs with Bun inside the task's copy without asking
