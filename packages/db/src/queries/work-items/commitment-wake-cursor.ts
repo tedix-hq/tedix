@@ -1,9 +1,6 @@
 import { eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	platformCronCheckpoints as checkpoints,
-	platformCronExecutions as executions,
-} from "../../schema-pg/core";
+import { platformCronCheckpoints as checkpoints } from "../../schema-pg/core";
 import { binary } from "./commitment-changes";
 
 export type CommitmentWakeCursor = NonNullable<
@@ -52,26 +49,7 @@ export async function lastCommitmentWakeCheckpoint(
 		.from(checkpoints)
 		.where(eq(checkpoints.scheduleId, "commitment-wakes"))
 		.limit(1);
-	if (cursor) return cursor.through;
-	const [row] = await db
-		.select({
-			successful: sql<
-				string | null
-			>`max(CASE WHEN ${executions.status} = 'success' THEN ${executions.scheduledAt} END)`.as(
-				"successful",
-			),
-			firstFire: sql<string | null>`min(${executions.scheduledAt})`.as(
-				"firstFire",
-			),
-		})
-		.from(executions)
-		.where(eq(executions.scheduleId, "commitment-wakes"));
-	const legacy = row?.successful ?? row?.firstFire;
-	if (!legacy) return null;
-	// Success covered the eligible boundary; a first failed fire also owes its initial window.
-	const eligible =
-		Math.floor((Date.parse(legacy) - 30_000) / 120_000) * 120_000;
-	return new Date(eligible - (row?.successful ? 0 : 120_000)).toISOString();
+	return cursor?.through ?? null;
 }
 
 export async function advanceCommitmentWakeCheckpoint(

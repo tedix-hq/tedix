@@ -10,7 +10,6 @@ import {
 	appCatalog,
 	apps,
 	organizations,
-	platformCronCheckpoints,
 	runtimeSubmissions,
 	skillEntries,
 	skillRuns,
@@ -58,9 +57,6 @@ describe("legacy production reports", () => {
 					aggregateApps: [{ slug: "a", appId: "app-a", connectionLabel: "L" }],
 				},
 			}),
-			app("scope-sync", {
-				mcpConfig: { scopeSync: { syncMethod: "POST" } },
-			}),
 			app("slug-only", {
 				mcpConfig: { inactiveAggregateApps: [{ slug: "b" }] },
 			}),
@@ -79,8 +75,7 @@ describe("legacy production reports", () => {
 		expect(
 			await readLegacyAppMetadataReport(db as unknown as DbQueryClient),
 		).toEqual({
-			apps: 8,
-			scopeSyncLegacyKeys: 1,
+			apps: 7,
 			aggregateEntriesWithoutAppId: 1,
 			catalogBaseAppsWithoutAutoSync: 1,
 			openApiAppsWithConnectionLabel: 1,
@@ -112,10 +107,6 @@ describe("legacy production reports", () => {
 		await db
 			.insert(skillEntries)
 			.values([
-				skill(
-					"skill-guard",
-					'return { summary: "Outside the local slot window; no reads or writes." };',
-				),
 				skill("skill-current", "export default {};"),
 				skill("skill-empty", null),
 			]);
@@ -202,10 +193,6 @@ describe("legacy production reports", () => {
 				kind: "repo_commit_write",
 			}),
 		]);
-		await db.insert(platformCronCheckpoints).values({
-			scheduleId: "commitment-wakes",
-			through: "2026-12-15T00:00:00Z",
-		});
 		const cron = (id: string, startedAt: string) => ({
 			id,
 			tediId,
@@ -228,11 +215,9 @@ describe("legacy production reports", () => {
 				now,
 			),
 		).toEqual({
-			factoryWorkflowsWithSlotGuard: 1,
 			openWorkflowSubmissionsWithoutEpoch: 2,
 			ownerToolApprovalsWithoutDispatchHash: 1,
 			repoCommitApprovalsWithoutFingerprint: 1,
-			commitmentWakeCheckpointRows: 1,
 			cronLedgerRows: 2,
 			cronLedgerRowsLast24h: 1,
 		});

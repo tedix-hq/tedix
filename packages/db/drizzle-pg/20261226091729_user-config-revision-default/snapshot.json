@@ -1,0 +1,29 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "4045b47e-08bd-443c-b793-7b50e1412d49",
+	"prevIds": ["aeeeedc1-3439-4276-b1b8-5be6f61d44cf"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "user_configs", "revision"],
+			"writes": ["s|colprop|public.user_configs.revision.default"],
+			"reads": [
+				"n|tbl|public.user_configs",
+				"n|sch|public",
+				"n|col|public.user_configs.revision"
+			],
+			"sqlHash": "94bedaa71ee5fea1"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"user_configs\",\"revision\"]",
+			"set": {
+				"default": "1"
+			}
+		}
+	]
+}

@@ -1,25 +1,6 @@
 import { UpdateAppInputSchema } from "@tedix/api-contract/schemas/app";
 import { describe, expect, it } from "vite-plus/test";
-import { mergeAppMetadataPatch, normalizeAppMetadata } from "./app-metadata";
-
-describe("normalizeAppMetadata", () => {
-	it("drops removed custom Descope management endpoint fallbacks", () => {
-		const metadata = normalizeAppMetadata({
-			mcpConfig: {
-				scopeSync: {
-					registerPath: "/legacy/create",
-					syncPathTemplate: "/legacy/{resourceId}",
-					syncMethod: "PATCH",
-				},
-			},
-		});
-
-		expect(metadata.mcpConfig?.scopeSync).toEqual({
-			enabled: false,
-			strategy: "descope-api",
-		});
-	});
-});
+import { mergeAppMetadataPatch } from "./app-metadata";
 
 describe("mergeAppMetadataPatch", () => {
 	it.each([{ codeMode: true }, { serverName: "Updated" }, {}])(

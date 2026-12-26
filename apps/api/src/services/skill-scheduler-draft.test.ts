@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
 	recordSkillScheduleRetry: vi.fn(),
 	recordSkillScheduleError: vi.fn(async () => undefined),
 	advanceSkillScheduleToSlot: vi.fn(),
-	migrateFactorySlotGuard: vi.fn(async () => true),
 	recordSkillScheduleDispatch: vi.fn(),
 }));
 const raiseSkillStoppedNotice = vi.hoisted(() =>
@@ -31,7 +30,6 @@ vi.mock("@tedix/db/queries/skill-schedules/dispatch", async (load) => ({
 	advanceSkillScheduleToSlot: mocks.advanceSkillScheduleToSlot,
 	listDueSkillSchedules: mocks.listDueSkillSchedules,
 	listSchedulesWithFailedLastRun: mocks.listSchedulesWithFailedLastRun,
-	migrateFactorySlotGuard: mocks.migrateFactorySlotGuard,
 	recordSkillScheduleDispatch: mocks.recordSkillScheduleDispatch,
 	recordSkillScheduleError: mocks.recordSkillScheduleError,
 	recordSkillScheduleRetry: mocks.recordSkillScheduleRetry,

@@ -16,7 +16,7 @@ function amount(column: string): SQL {
 	);
 }
 
-/** Report 1 (Work 5f4c9376): payment policies by network and revision-zero user configs. */
+/** Report 1 (Work 5f4c9376): payment policies by network. */
 export function settingsPolicyPreflightChecks(): PreflightCheck[] {
 	const max = amount("p.max_amount");
 	const perTransaction = amount("p.max_transaction_amount");
@@ -36,10 +36,6 @@ export function settingsPolicyPreflightChecks(): PreflightCheck[] {
 				FROM mcp_payment_policies AS p
 				LEFT JOIN ${X402_SHORT_NETWORKS} ON m.legacy = p.network
 				GROUP BY p.network, m.legacy ORDER BY p.network`,
-		},
-		{
-			check: "user_configs at revision 0",
-			statement: sql`SELECT count(*)::int AS rows FROM user_configs WHERE revision = 0`,
 		},
 	];
 }

@@ -143,7 +143,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_app_metadata_shapes: {
 		title: "Legacy app metadata shapes",
 		description:
-			"Across every app: how many still hold old scopeSync keys (registerPath, syncPathTemplate, syncMethod), have aggregate entries without appId, are catalog base apps without a boolean autoSync, or hold a connectionLabel (OpenAPI apps, all apps, and apps with a labelled aggregate entry). One counting read.",
+			"Across every app: how many have aggregate entries without appId, are catalog base apps without a boolean autoSync, or hold a connectionLabel (OpenAPI apps, all apps, and apps with a labelled aggregate entry). One counting read.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 20_000,
@@ -152,7 +152,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_skill_run_fallbacks: {
 		title: "Legacy skill run and approval fallbacks",
 		description:
-			"Across the installation: factory workflows still holding the template-v1 slot guard; skill runs missing their skill revision (and how many of those are their skill's latest run); open skill-workflow submissions without a workflow epoch; pending or approved owner tool approvals without a dispatch hash and repo commit approvals without a change fingerprint; whether the commitment-wake checkpoint row exists; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
+			"Across the installation: skill runs missing their skill revision (and how many of those are their skill's latest run); open skill-workflow submissions without a workflow epoch; pending or approved owner tool approvals without a dispatch hash and repo commit approvals without a change fingerprint; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -186,9 +186,9 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 	},
 	legacy_settings_policy_preflight: {
-		title: "Payment policies by network and revision-zero user configs",
+		title: "Payment policies by network",
 		description:
-			"Count payment policies and their configured spending limits by network, marking networks stored under an old short name, and count user configs still at revision zero. Uses a replica when available and skips counts above the query cost limit. Counts only.",
+			"Count payment policies and their configured spending limits by network, marking networks stored under an old short name. Uses a replica when available and skips counts above the query cost limit. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -208,7 +208,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_identity_preflight: {
 		title: "Legacy identity scopes and bindings before their clean-up",
 		description:
-			"For Work 07aeeb7a: apps whose mcpConfig.toolScopes hold a bare mcp:<area> scope; tedi access keys last replaced before 26 October 2026; members and viewers whose saved permissions hold settings:manage without every os permission; active api_key principals split by their key's last use (30 days, older, never, no key row); and principals per binding and status without a scope ceiling. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+			"For Work 07aeeb7a: apps whose mcpConfig.toolScopes hold a bare mcp:<area> scope; tedi access keys last replaced before 26 October 2026; members and viewers whose saved permissions hold settings:manage without every os permission; active api_key principals split by their key's last use (30 days, older, never, no key row); and principals per binding and status without a scope ceiling. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only. Also lists, before they are closed: old-format open approvals by organization and tedi, active api_key principals by name with last key use, retired tedis that still hold an access key, and members without a canonical user by organization (no names or addresses).",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

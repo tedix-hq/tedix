@@ -31,8 +31,6 @@ export interface RetentionBacklogReportRow {
  */
 export interface LegacyAppMetadataReport {
 	apps: number;
-	/** mcpConfig.scopeSync.registerPath, syncPathTemplate or syncMethod set. */
-	scopeSyncLegacyKeys: number;
 	/** Apps with an aggregateApps or inactiveAggregateApps entry without appId. */
 	aggregateEntriesWithoutAppId: number;
 	/** Catalog base apps without a boolean mcpConfig.autoSync. */
@@ -50,15 +48,12 @@ export interface LegacyAppMetadataReport {
  * fallback can be deleted: zero means no stored row needs it.
  */
 export interface LegacySkillRunFallbacksReport {
-	/** Factory workflow.ts still holding the template-v1 slot guard. */
-	factoryWorkflowsWithSlotGuard: number;
 	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
 	openWorkflowSubmissionsWithoutEpoch: number;
 	/** Pending or approved, unconsumed owner tool approvals without target.dispatchHash. */
 	ownerToolApprovalsWithoutDispatchHash: number;
 	/** Pending or approved repo commit approvals without a changeFingerprint. */
 	repoCommitApprovalsWithoutFingerprint: number;
-	commitmentWakeCheckpointRows: number;
 	cronLedgerRows: number;
 	cronLedgerRowsLast24h: number;
 }

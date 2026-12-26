@@ -159,6 +159,60 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 				WHERE m.kind = 'human' AND m.status = 'active' AND m.user_id IS NULL`,
 		},
 		{
+			check:
+				"old-format open approvals by organization, tedi and status (listed before they are expired)",
+			statement: sql`SELECT o.name AS organization, t.name AS tedi,
+				CASE WHEN a.action_type = 'mcp.tool_call' THEN 'tool call' ELSE 'repo commit' END AS kind,
+				a.status AS status, count(*)::int AS approvals,
+				count(*) FILTER (WHERE a.expires_at IS NOT NULL AND a.expires_at::timestamptz <= ${now.toISOString()}::timestamptz)::int AS "pastExpiry",
+				left(min(a.created_at), 10) AS oldest, left(max(a.created_at), 10) AS newest
+				FROM tedi_approval_requests a
+				LEFT JOIN organizations o ON o.id = a.org_id
+				LEFT JOIN tedis t ON t.id = a.tedi_id
+				WHERE a.status IN ('pending', 'approved') AND (
+					(a.action_type = 'mcp.tool_call' AND a.consumed_at IS NULL
+						AND coalesce(jsonb_typeof(a.payload -> 'target'), 'null') <> 'null'
+						AND coalesce(jsonb_typeof(a.payload #> '{target,dispatchHash}'), 'null') = 'null')
+					OR (a.payload ->> 'kind' = 'repo_commit_write'
+						AND coalesce(jsonb_typeof(a.payload -> 'changeFingerprint'), 'null') = 'null'))
+				GROUP BY o.name, t.name, 3, a.status ORDER BY count(*) DESC, o.name, t.name`,
+		},
+		{
+			check:
+				"active api_key principals by name with the bound key's last use (listed before the unused ones are disabled)",
+			statement: sql`SELECT o.name AS organization, p.display_name AS principal, p.key AS key,
+				CASE WHEN k.id IS NULL THEN 'no key row' WHEN k.last_used_at IS NULL THEN 'never used'
+					WHEN left(k.last_used_at, 10) >= ${since} THEN 'used within 30 days' ELSE 'idle' END AS usage,
+				left(k.last_used_at, 10) AS "lastUsed", left(p.created_at, 10) AS created
+				FROM external_agent_principals p
+				LEFT JOIN organizations o ON o.id = p.organization_id
+				LEFT JOIN api_keys k ON k.id = p.credential_binding_id AND k.organization_id = p.organization_id
+				WHERE p.credential_binding_type = 'api_key' AND p.status = 'active'
+				ORDER BY o.name, k.last_used_at DESC NULLS LAST, p.display_name`,
+		},
+		{
+			check:
+				"retired tedis that still hold an access key (listed before the keys are deleted)",
+			statement: sql`SELECT o.name AS organization, t.name AS tedi, left(t.retired_at, 10) AS retired,
+				left(k.updated_at, 10) AS "keyReplaced", t.descope_user_id IS NOT NULL AS "hasIdentity"
+				FROM tedi_secrets k JOIN tedis t ON t.id = k.tedi_id
+				LEFT JOIN organizations o ON o.id = t.organization_id
+				WHERE k.name = 'DESCOPE_ACCESS_KEY' AND t.retired_at IS NOT NULL
+				ORDER BY o.name, t.name`,
+		},
+		{
+			check:
+				"active human members without a canonical user, by organization (no names or addresses)",
+			statement: sql`SELECT o.name AS organization, m.role AS role, left(m.invited_at, 10) AS invited,
+				m.invite_accepted_at IS NOT NULL AS accepted, m.last_active_at IS NOT NULL AS "everActive",
+				EXISTS (SELECT 1 FROM users u WHERE u.id = m.descope_user_id) AS "matchingUser",
+				EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_type = 'user'
+					AND i.subject = m.descope_user_id) AS "matchingIdentity"
+				FROM organization_members m LEFT JOIN organizations o ON o.id = m.organization_id
+				WHERE m.kind = 'human' AND m.status = 'active' AND m.user_id IS NULL
+				ORDER BY o.name, m.invited_at`,
+		},
+		{
 			check: "external_agent_principals by binding and status",
 			statement: sql`SELECT p.credential_binding_type AS binding, p.status AS status,
 				count(*)::int AS principals,

@@ -21,8 +21,6 @@ async function fixture() {
 	await db.run(sql`INSERT INTO mcp_payment_policies (id, organization_id, network, max_amount, max_transaction_amount)
 		VALUES ('mcp-payment-policy:org-a:solana-devnet', 'org-a', 'solana-devnet', '5', NULL),
 			('mcp-payment-policy:org-a:solana%3Adevnet', 'org-a', 'solana:devnet', '10', '1')`);
-	await db.run(sql`INSERT INTO user_configs (id, user_id, namespace, key, value, revision)
-		VALUES ('config-1', 'user-1', 'ns', 'k', '{}', 0)`);
 	await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, topic_key, archived_at)
 		VALUES ('fact-1', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018', NULL),
 			('fact-2', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018:2', '2026-11-01'),
@@ -120,9 +118,6 @@ describe("legacy clean-up preflight reports", () => {
 		expect(
 			settings.rows.find((row) => row.network === "solana-devnet"),
 		).toMatchObject({ shortName: true, policies: 1 });
-		expect(byCheck(settings.rows, "user_configs at revision 0")).toMatchObject({
-			rows: 1,
-		});
 		expect(byCheck(columns.rows, "users.id that is not a UUID")).toMatchObject({
 			rows: 1,
 		});

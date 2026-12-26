@@ -14311,7 +14311,7 @@ export const userConfigs = pgTable(
 		namespace: text("namespace").notNull(),
 		key: text("key").notNull(),
 		value: jsonb("value").$type<Record<string, JsonValue>>().notNull(),
-		revision: bigint("revision", { mode: "number" }).notNull().default(0),
+		revision: bigint("revision", { mode: "number" }).notNull().default(1),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",

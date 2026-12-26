@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { skillEntries, skillRuns, skillSchedules } from "../../schema-pg/core";
-import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
+import type { SkillSchedule } from "../../schema/cognitive";
 
 export async function listDueSkillSchedules(
 	db: DbClient,
@@ -38,31 +38,6 @@ export async function advanceSkillScheduleToSlot(
 				eq(skillSchedules.nextFireAt, schedule.nextFireAt),
 			),
 		);
-}
-
-/** Only migrate the exact generated guard, fenced against concurrent skill edits. */
-export async function migrateFactorySlotGuard(
-	db: DbClient,
-	skill: Pick<SkillEntry, "id" | "organizationId" | "revision" | "files">,
-	files: NonNullable<SkillEntry["files"]>,
-): Promise<boolean> {
-	const applied = await db
-		.update(skillEntries)
-		.set({
-			files,
-			revision: skill.revision + 1,
-			updatedAt: new Date().toISOString(),
-		})
-		.where(
-			and(
-				eq(skillEntries.id, skill.id),
-				eq(skillEntries.organizationId, skill.organizationId),
-				eq(skillEntries.revision, skill.revision),
-				eq(skillEntries.files, skill.files!),
-			),
-		)
-		.returning({ id: skillEntries.id });
-	return applied.length === 1;
 }
 
 export async function recordSkillScheduleDispatch(

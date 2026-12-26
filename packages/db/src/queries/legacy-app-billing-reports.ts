@@ -21,9 +21,6 @@ export async function readLegacyAppMetadataReport(
 	const [appCounts] = await db
 		.select({
 			apps: sql<number>`count(*)`.mapWith(Number).as("apps"),
-			scopeSyncLegacyKeys: count(
-				sql`(${present(["mcpConfig", "scopeSync", "registerPath"])} OR ${present(["mcpConfig", "scopeSync", "syncPathTemplate"])} OR ${present(["mcpConfig", "scopeSync", "syncMethod"])})`,
-			).as("scope_sync_legacy_keys"),
 			aggregateEntriesWithoutAppId: count(aggregateEntryMissingAppId()).as(
 				"aggregate_entries_without_app_id",
 			),
@@ -44,7 +41,6 @@ export async function readLegacyAppMetadataReport(
 		.from(apps);
 	return {
 		apps: appCounts?.apps ?? 0,
-		scopeSyncLegacyKeys: appCounts?.scopeSyncLegacyKeys ?? 0,
 		aggregateEntriesWithoutAppId: appCounts?.aggregateEntriesWithoutAppId ?? 0,
 		catalogBaseAppsWithoutAutoSync:
 			appCounts?.catalogBaseAppsWithoutAutoSync ?? 0,

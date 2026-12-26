@@ -1,0 +1,1 @@
+ALTER TABLE "user_configs" ALTER COLUMN "revision" SET DEFAULT 1;

@@ -17,7 +17,6 @@ import {
 } from "../core-store/pg-sql";
 import {
 	billingCostRollups as rollups,
-	platformCronCheckpoints as checkpoints,
 	runtimeSubmissions as submissions,
 	skillEntries as skills,
 	tediApprovalRequests as approvals,
@@ -45,16 +44,6 @@ export async function readLegacySkillRunFallbacksReport(
 	const openSubmission = sql`${submissions.status} IN ('admitted', 'running', 'reserved')`;
 	const liveApproval = sql`${approvals.status} IN ('pending', 'approved')`;
 
-	const [skillCounts] = await db
-		.select({
-			factoryWorkflowsWithSlotGuard: countWhere(
-				containsText(
-					sql`${skills.files}::text`,
-					"Outside the local slot window",
-				),
-			).as("factory_workflows_with_slot_guard"),
-		})
-		.from(skills);
 	const [submissionCounts] = await db
 		.select({
 			openWorkflowSubmissionsWithoutEpoch: countWhere(
@@ -72,13 +61,6 @@ export async function readLegacySkillRunFallbacksReport(
 			).as("repo_commit_approvals_without_fingerprint"),
 		})
 		.from(approvals);
-	const [checkpointCounts] = await db
-		.select({
-			commitmentWakeCheckpointRows: countWhere(
-				sql`${checkpoints.scheduleId} = 'commitment-wakes'`,
-			).as("commitment_wake_checkpoint_rows"),
-		})
-		.from(checkpoints);
 	const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 	const [cronCounts] = await db
 		.select({
@@ -91,16 +73,12 @@ export async function readLegacySkillRunFallbacksReport(
 		})
 		.from(cron);
 	return {
-		factoryWorkflowsWithSlotGuard:
-			skillCounts?.factoryWorkflowsWithSlotGuard ?? 0,
 		openWorkflowSubmissionsWithoutEpoch:
 			submissionCounts?.openWorkflowSubmissionsWithoutEpoch ?? 0,
 		ownerToolApprovalsWithoutDispatchHash:
 			approvalCounts?.ownerToolApprovalsWithoutDispatchHash ?? 0,
 		repoCommitApprovalsWithoutFingerprint:
 			approvalCounts?.repoCommitApprovalsWithoutFingerprint ?? 0,
-		commitmentWakeCheckpointRows:
-			checkpointCounts?.commitmentWakeCheckpointRows ?? 0,
 		cronLedgerRows: cronCounts?.cronLedgerRows ?? 0,
 		cronLedgerRowsLast24h: cronCounts?.cronLedgerRowsLast24h ?? 0,
 	};

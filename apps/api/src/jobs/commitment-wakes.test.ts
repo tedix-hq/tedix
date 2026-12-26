@@ -149,21 +149,6 @@ describe("commitment wakes", () => {
 		).toHaveLength(2);
 	});
 
-	it("keeps the initial failed scan boundary until a successful cron receipt", async () => {
-		const { seed, db } = await fixture();
-		expect(await lastCommitmentWakeCheckpoint(db)).toBeNull();
-		await seed(
-			`INSERT INTO platform_cron_executions(id,schedule_id,cron,scheduled_at,started_at,status,affected_row_counts,created_at) VALUES ('tick-1','commitment-wakes','*/2 * * * *','${after}','${after}','failure','{}','${after}'),('tick-2','commitment-wakes','*/2 * * * *','${through}','${through}','running','{}','${through}')`,
-		);
-		expect(await lastCommitmentWakeCheckpoint(db)).toBe(
-			"2026-10-16T11:56:00.000Z",
-		);
-		await seed(
-			"UPDATE platform_cron_executions SET status='success' WHERE id='tick-2'",
-		);
-		expect(await lastCommitmentWakeCheckpoint(db)).toBe(after);
-	});
-
 	it("retains accepted windows on later failure and retries with the same delivery key", async () => {
 		const { seed, db, env } = await fixture();
 		await advanceCommitmentWakeCheckpoint(db, after);
@@ -187,13 +172,6 @@ describe("commitment wakes", () => {
 		);
 		await dispatchCommitmentWakes(env(fetch), later);
 		expect(keys[1]).toBe(keys[2]);
-		// Health receipts cannot jump over replay progress.
-		await seed(
-			`INSERT INTO platform_cron_executions(id,schedule_id,cron,scheduled_at,started_at,status,affected_row_counts,created_at) VALUES ('healthy','commitment-wakes','*/2 * * * *','2026-10-19T12:00:00.000Z','${after}','success','{}','${after}')`,
-		);
-		expect(await lastCommitmentWakeCheckpoint(db)).toBe(
-			"2026-10-16T12:06:00.000Z",
-		);
 	});
 
 	it("retains the window for an unacknowledged failure even with a foreign tenant receipt", async () => {

@@ -14,7 +14,6 @@ import {
 	advanceSkillScheduleToSlot,
 	listDueSkillSchedules,
 	listSchedulesWithFailedLastRun,
-	migrateFactorySlotGuard,
 	recordSkillScheduleDispatch,
 	recordSkillScheduleError,
 	recordSkillScheduleRetry,
@@ -64,44 +63,7 @@ describe("skill schedules", () => {
 		await engine.exec(seedSchedules);
 	});
 
-	it("migrates local slots without overwriting run history or concurrent skill edits", async () => {
-		const files = { "scripts/workflow.ts": "old" };
-		await engine.query(
-			"UPDATE skill_entries SET files = $1 WHERE id = 'skill-1'",
-			[files],
-		);
-		const skill = {
-			id: "skill-1",
-			organizationId: "org-1",
-			revision: 1,
-			files,
-		};
-		expect(
-			await migrateFactorySlotGuard(
-				db,
-				{ ...skill, organizationId: "other" },
-				{ "scripts/workflow.ts": "new" },
-			),
-		).toBe(false);
-		expect(
-			await migrateFactorySlotGuard(db, skill, {
-				"scripts/workflow.ts": "new",
-			}),
-		).toBe(true);
-		expect(
-			await migrateFactorySlotGuard(db, skill, {
-				"scripts/workflow.ts": "stale",
-			}),
-		).toBe(false);
-		const {
-			rows: [migrated],
-		} = await engine.query(
-			"SELECT files, revision::int FROM skill_entries WHERE id = 'skill-1'",
-		);
-		expect(migrated).toMatchObject({
-			files: { "scripts/workflow.ts": "new" },
-			revision: 2,
-		});
+	it("moves a timer to its local slot once without overwriting run history", async () => {
 		await engine.exec(
 			"UPDATE skill_schedules SET last_run_id = 'previous-run'",
 		);

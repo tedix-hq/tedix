@@ -26,9 +26,6 @@ function normalizeMcpConfig(
 		if (ss.strategy !== "descope-api" && ss.strategy !== "resource-metadata") {
 			ss.strategy = "descope-api";
 		}
-		delete ss.registerPath;
-		delete ss.syncPathTemplate;
-		delete ss.syncMethod;
 		if (ss.lastError == null) delete ss.lastError;
 		next.scopeSync = ss;
 	}
