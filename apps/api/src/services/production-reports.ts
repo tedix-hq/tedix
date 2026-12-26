@@ -108,12 +108,18 @@ const RUNNERS: Record<
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	session_entries_upgrade: runSessionEntriesUpgrade,
 	inspect_signin_wallet_stores: (input) => {
-		const stores = productionWriteGrant(
+		const grant = productionWriteGrant(
 			"inspect_signin_wallet_stores",
 			input.context.env,
-		)?.stores;
-		if (!stores) throw new Error("Missing approved inventory");
-		return runStoreInspection(input, stores);
+		);
+		if (!grant?.stores) throw new Error("Missing approved inventory");
+		return runStoreInspection(
+			input,
+			grant.stores,
+			"fixedList" in grant.stores && grant.stores.fixedList
+				? grant.approvalRequestId
+				: undefined,
+		);
 	},
 	tedi_session_store_census: runTediSessionStoreCensus,
 	migrate_nonlive_session_stores: (input) => {

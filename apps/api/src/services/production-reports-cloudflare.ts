@@ -257,6 +257,7 @@ export async function runStoreInspection(
 		| { intents: number; subscriptions: number }
 		| { maxIntents: number; subscriptions: number }
 		| { maxIntents: number; maxSubscriptions: number },
+	fixedListApproval?: string,
 ): Promise<ProductionReportRun> {
 	const env = input.context.env;
 	const credentials = cloudflareReportCredentials(env);
@@ -273,10 +274,32 @@ export async function runStoreInspection(
 				await findNamespaceId(credentials, name),
 			)
 		).sort();
-	const [intents, subscriptions] = await Promise.all([
+	let [intents, subscriptions] = await Promise.all([
 		inventory("SessionIntentOwner"),
 		inventory("McpSubscriptionDurableObject"),
 	]);
+	const kv = env.IDENTITY_ROUTING_KV;
+	const key = "store-inspection:" + fixedListApproval;
+	const fingerprint = (kind: string, id: string) =>
+		createHash("sha256")
+			.update(key + ":" + kind + ":" + id)
+			.digest("hex");
+	const originalCounts = [intents.length, subscriptions.length] as const;
+	if (fixedListApproval) {
+		if (!kv || !("maxSubscriptions" in approved))
+			throw new Error("Snapshot unavailable");
+		if (input.cursor) {
+			const hashes = await kv.get<string[]>(key, "json");
+			if (!Array.isArray(hashes)) throw new Error("Snapshot unavailable");
+			const saved = new Set(hashes);
+			intents = intents.filter((id) => saved.has(fingerprint("intent", id)));
+			subscriptions = subscriptions.filter((id) =>
+				saved.has(fingerprint("subscription", id)),
+			);
+			if (intents.length + subscriptions.length !== hashes.length)
+				throw new Error("Original store missing");
+		}
+	}
 	if (
 		("maxIntents" in approved
 			? intents.length > approved.maxIntents
@@ -294,6 +317,18 @@ export async function runStoreInspection(
 	const targets = [...subscriptions, ...intents];
 	// Bind a bounded grant to the exact sorted inventory before opening any owner.
 	if ("maxIntents" in approved && !input.cursor) {
+		if (fixedListApproval && kv) {
+			if ((await kv.get(key)) !== null)
+				throw new Error("Snapshot already exists");
+			await kv.put(
+				key,
+				JSON.stringify([
+					...intents.map((id) => fingerprint("intent", id)),
+					...subscriptions.map((id) => fingerprint("subscription", id)),
+				]),
+				{ expirationTtl: 3600 },
+			);
+		}
 		return {
 			rows: [
 				{
@@ -353,7 +388,14 @@ export async function runStoreInspection(
 		throw new Error("No time left for a store check");
 	return {
 		rows: [
-			{ ...counts, inspected: at - start, through: at, total: targets.length },
+			{
+				...counts,
+				inspected: at - start,
+				through: at,
+				total: targets.length,
+				laterIntents: originalCounts[0] - intents.length,
+				laterSubscriptions: originalCounts[1] - subscriptions.length,
+			},
 		],
 		complete: at === targets.length,
 		nextCursor: at < targets.length ? version + ":" + at : null,

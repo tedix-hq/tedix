@@ -88,7 +88,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	inspect_signin_wallet_stores: {
 		title: "Check sign-in and subscription store baselines (writes)",
 		description:
-			"Writes. With a sign-in limit, the first page records the exact inventory without opening stores. Follow each cursor to verify the same inventory and upgrade older tables. Changes to saved records roll back the upgrade. Returns counts only.",
+			"Writes. With a sign-in limit, the first page records the exact inventory without opening stores. Follow each cursor to verify the original stores and upgrade older tables. A fixed-list grant counts later additions separately. Otherwise any inventory change stops the run. Changes to saved records roll back the upgrade. Returns counts only.",
 		scope: "platform",
 		source: "cloudflare_api",
 		// Leave room for admission and the receipt inside the 15 s MCP call.

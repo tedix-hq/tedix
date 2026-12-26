@@ -589,6 +589,31 @@ describe("production reports", () => {
 		await expect(
 			runStoreInspection(input, { maxIntents: 2, maxSubscriptions: 0 }),
 		).rejects.toThrow("inventory changed");
+		let hashes: string | null = null;
+		Object.assign(input.context.env, {
+			IDENTITY_ROUTING_KV: {
+				get: async () => hashes && JSON.parse(hashes),
+				put: async (_key: string, value: string) => {
+					hashes = value;
+				},
+			},
+		});
+		const fixed = { maxIntents: 1, maxSubscriptions: 1 };
+		const locked = await runStoreInspection(input, fixed, "approval");
+		const next = { ...input, cursor: locked.nextCursor! };
+		intentCount = 2;
+		await expect(
+			runStoreInspection(next, fixed, "approval"),
+		).resolves.toMatchObject({ rows: [{ inspected: 2, laterIntents: 1 }] });
+		expect(inspect.mock.calls).toEqual([["saved0"]]);
+		inspect.mockClear();
+		open.mockClear();
+		savedId = "replacement";
+		await expect(runStoreInspection(next, fixed, "approval")).rejects.toThrow(
+			"Original store missing",
+		);
+		savedId = "saved";
+		intentCount = 1;
 		const bounded = { maxIntents: 2, maxSubscriptions: 2 };
 		const snapshot = await runStoreInspection(input, bounded);
 		expect(snapshot.rows).toEqual([
