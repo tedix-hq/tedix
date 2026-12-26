@@ -1,0 +1,9 @@
+{
+	"client_id": "https://raw.githubusercontent.com/tedix-hq/tedix/main/examples/poppy-validator/agent.json",
+	"client_name": "Poppy validator (test)",
+	"jwks_uri": "https://raw.githubusercontent.com/tedix-hq/tedix/main/examples/poppy-validator/jwks.json",
+	"redirect_uris": [
+		"https://raw.githubusercontent.com/tedix-hq/tedix/main/examples/poppy-validator/callback"
+	],
+	"token_endpoint_auth_method": "private_key_jwt"
+}
