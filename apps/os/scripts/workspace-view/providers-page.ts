@@ -38,14 +38,14 @@ export const changesData = (path: string) =>
  */
 export const fetchSignedIn = (route: Route) => route.fetch().catch(() => null);
 
+const policy = z.looseObject({
+	providers: z.record(z.string(), z.unknown()).optional(),
+});
 const policyResponse = z.object({
 	json: z.object({
-		current: z
-			.object({
-				revision: z.number(),
-				policy: z.looseObject({ providers: z.record(z.string(), z.unknown()) }),
-			})
-			.nullish(),
+		current: z.object({ revision: z.number(), policy }).nullable(),
+		/** What applies until the organization saves a policy of its own. */
+		inherited: policy.optional(),
 	}),
 });
 const secretsResponse = z.object({
@@ -65,10 +65,8 @@ const routingResponse = z.object({ json: z.object({ canEdit: z.boolean() }) });
  * browser's copy of the runner policy; the organization's saved policy,
  * secrets and real providers are only read. Admins hold the secrets read open
  * to see the loading state, then see the missing key; members never request
- * secrets and see why the hint is hidden. Only owners are offered Replace key,
- * so for an admin the page is opened once more with this browser's copy of the
- * edit flag switched on. That shows the owner's Key row; the account gains no
- * access, and every change stays blocked.
+ * secrets and see why the hint is hidden. Only owners are offered Replace key;
+ * the test admin owns the test organization. Every change stays blocked.
  */
 export async function checkSignedInProviders(
 	page: Page,
@@ -84,7 +82,6 @@ export async function checkSignedInProviders(
 
 	const refused: string[] = [];
 	let secretsRequests = 0;
-	let previewOwner = false;
 	let releaseSecrets!: () => void;
 	const secretsHeld = new Promise<void>((resolve) => {
 		releaseSecrets = resolve;
@@ -120,24 +117,15 @@ export async function checkSignedInProviders(
 					.json.data.some((secret) => secret.name === fixtureSecret);
 				return route.fulfill({ response, json: body });
 			}
-			if (path === routingPath && previewOwner) {
-				const response = await fetchSignedIn(route);
-				if (!response) return route.abort();
-				const body = await response.json();
-				routingResponse.parse(body);
-				body.json.canEdit = true;
-				return route.fulfill({ response, json: body });
-			}
 			if (path !== policyPath) return route.fallback();
 			const response = await fetchSignedIn(route);
 			if (!response) return route.abort();
 			const body = await response.json();
-			const current = policyResponse.parse(body).json.current;
-			if (!current)
-				throw new Error("The organization has no saved runner policy.");
-			seen.revision = current.revision;
-			body.json.current.policy.providers = {
-				...current.policy.providers,
+			const { current, inherited } = policyResponse.parse(body).json;
+			seen.revision = current?.revision;
+			const shown = current ? body.json.current.policy : body.json.inherited;
+			shown.providers = {
+				...(current?.policy ?? inherited)?.providers,
 				[fixtureProviderId]: fixtureProvider,
 			};
 			return route.fulfill({ response, json: body });
@@ -145,7 +133,7 @@ export async function checkSignedInProviders(
 	);
 	page.on("response", (response) => {
 		const path = procedure(response.request());
-		if (previewOwner || (path !== contextPath && path !== routingPath)) return;
+		if (path !== contextPath && path !== routingPath) return;
 		// Members may not read routing settings; the page then allows no edits.
 		if (path === routingPath && response.status() === 403) {
 			seen.canEdit = false;
@@ -209,29 +197,14 @@ export async function checkSignedInProviders(
 		// Replace key is shown to whoever may change saved providers (owners).
 		if ((await replace.count()) !== (seen.canEdit ? 1 : 0))
 			throw new Error("Replace key did not match the viewer's edit access.");
-		const ownerFix = "Calls fail until you replace the key.";
 		const fix = seen.canEdit
-			? ownerFix
+			? "Calls fail until you replace the key."
 			: "Calls fail until an owner replaces the key.";
 		await key.getByText(fix, { exact: true }).waitFor({ timeout });
 		states.push(
 			`missing: Missing badge, "${fix}", Replace key ${seen.canEdit ? "shown" : "not shown (owners only)"}`,
 		);
 		await shot("missing");
-		if (!seen.canEdit) {
-			previewOwner = true;
-			await page.reload({ timeout });
-			await dialog.getByRole("tab", { name: "Overview" }).click({ timeout });
-			await key.getByText("Missing", { exact: true }).waitFor({ timeout });
-			await replace.waitFor({ timeout });
-			if (!(await replace.isEnabled()))
-				throw new Error("Replace key was shown but could not be used.");
-			await key.getByText(ownerFix, { exact: true }).waitFor({ timeout });
-			states.push(
-				`missing, simulated owner view: Missing badge, "${ownerFix}", Replace key shown`,
-			);
-			await shot("missing-owner-view");
-		}
 	} else {
 		await key
 			.getByText("Only owners and admins see the hint", { exact: true })

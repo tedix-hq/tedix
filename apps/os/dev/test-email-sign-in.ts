@@ -218,8 +218,12 @@ async function newOrdinaryContext(browser: Browser) {
 	return browser.newContext({ serviceWorkers: "block", userAgent });
 }
 
-/** The link of an invitation email, or undefined for any other message. */
-export function extractInvitationLink(text: string, origin: string) {
+/** The invitation link to `tenantId`, or undefined for any other message. */
+export function extractInvitationLink(
+	text: string,
+	origin: string,
+	tenantId: string,
+) {
 	for (const candidate of text.match(/https?:\/\/[^\s<>"')\]]+/gi) ?? []) {
 		const link = URL.parse(candidate);
 		if (
@@ -229,7 +233,8 @@ export function extractInvitationLink(text: string, origin: string) {
 			!link.password &&
 			["member_id", "tenant_id", "t"].every(
 				(name) => link.searchParams.getAll(name).length === 1,
-			)
+			) &&
+			link.searchParams.get("tenant_id") === tenantId
 		)
 			return link.href;
 	}
@@ -237,16 +242,24 @@ export function extractInvitationLink(text: string, origin: string) {
 }
 
 /**
- * Joins the organization that invited the test account, by opening the newest
- * invitation email in a clean browser. A new account needs this once: until
+ * Joins the organization `tenantId` that invited the test account, by opening
+ * its newest invitation email in a clean browser. A new account needs this once: until
  * then its membership is only pending and the normal sign-in finds no member.
  */
-export async function acceptTestInvitation(inbox: TestInbox, origin: string) {
+export async function acceptTestInvitation(
+	inbox: TestInbox,
+	origin: string,
+	tenantId: string,
+) {
 	let stage = "reading the test account's mailbox";
 	try {
 		let link: string | undefined;
 		for (const id of await inbox.list()) {
-			link = extractInvitationLink((await inbox.read(id)).Text, origin);
+			link = extractInvitationLink(
+				(await inbox.read(id)).Text,
+				origin,
+				tenantId,
+			);
 			if (link) break;
 		}
 		stage = "looking for an invitation email";

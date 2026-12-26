@@ -547,22 +547,81 @@ explicit write-refusal check.
 ### Check Work as the signed-in test account
 
 An agent credential cannot show what a signed-in person sees. To check that,
-sign in as the designated test account through the normal `/login` page. Set
-`TEDIX_TEST_SIGNIN_EMAIL` to that account's address in your environment, keep
-the runner environment from above, and add `--sign-in`:
+any run that holds a running Attempt signs in as a test account itself,
+without asking anyone. Name your own Work and keep the runner environment from
+above:
+
+```bash
+TEDIX_WORK_ITEM_ID=<your-work-id> \
+  bun apps/os/scripts/check-workspace-view.ts --sign-in \
+  --open "https://work-store-check-test.os.tedix.dev/work" [screenshot-dir]
+```
+
+There are two test accounts: an **admin**, and a plain **member** who cannot
+see billing. The command signs in as the admin. Add `--member` right after
+`--sign-in` to sign in as the member. Every `--sign-in` command below needs
+`TEDIX_WORK_ITEM_ID`; the examples leave it out.
+
+#### Limits for test sign-ins
+
+These limits are the same for every run, including independent Checks:
+
+- **Your own Work only.** Tedix must confirm that your session holds the
+  running Attempt on the Work you name.
+- **Only the two test accounts.** Never sign in as a real person.
+- **Only the organization Work store check (test)**, at
+  `https://work-store-check-test.os.tedix.dev`. Another organization opens only
+  at a workspace that the Work names in its title, description or accepted
+  outcome, written as `Test workspace: <workspace link>`. A Check may also use
+  a workspace named by the Work it checks. Comments do not count.
+- **Only disposable content.** Delete what you create, unless the Work says to
+  keep it.
+- **No consent step.** Consent and extra sign-in confirmation stay with a
+  person.
+- **No change to roles, billing or settings** outside that organization.
+- **No code, sign-in link, token or account address** in comments, files,
+  commits or messages.
+
+The command refuses a run, account or organization outside these limits, never
+opens a consent screen, and keeps the address out of its output and
+screenshots. What you create, and what you write about it, is up to you.
+
+Your own look does not replace an independent Check. Where the Work needs one,
+the Check still decides.
+
+#### How the sign-in works
+
+A fresh browser opens the page signed out, lands on `/login`, and asks for an
+email sign-in link. The agent's own session reads the link from the tedi
+mailbox that receives the test account's mail, so it needs
+`tedis.list_tedis` and `tedis.list_tedi_email_inbox`. The browser opens the
+link and checks that the session belongs to the test account. Runs share the
+two accounts, so if two sign in at the same moment, the command waits a few
+seconds and tries again, up to three times.
+
+To open the Work page and one Work Item of the test organization:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]
 ```
 
-A fresh browser opens the Work Item signed out, lands on `/login`, and asks
-for an email sign-in link. The agent's own session reads the link from the tedi
-mailbox that receives the test account's mail, so it needs
-`tedis.list_tedis` and `tedis.list_tedi_email_inbox`. The browser opens the
-link, checks that the session belongs to the test account, then saves
-`work.png` (the Planned tab) and `work-item.png` in the screenshot folder. It
-prints the page links, the account's sign-in subject, and the screenshot paths,
-never the address. Use only the designated test account, never a real person's.
+It saves `work.png` (the Planned tab) and `work-item.png` in the screenshot
+folder. It prints the page links, the account's sign-in subject, and the
+screenshot paths.
+
+The addresses come from the computer the run is on: on a Mac, from two
+Keychain items; elsewhere, from the runner's environment. Whoever looks after
+the computer adds each one once. On a Mac, these commands ask for the address,
+so it never appears in a file, Work or chat:
+
+```bash
+security add-generic-password -a "$USER" -s TEDIX_TEST_SIGNIN_EMAIL -w
+security add-generic-password -a "$USER" -s TEDIX_TEST_MEMBER_SIGNIN_EMAIL -w
+```
+
+If an address is missing, the command says which one. For steps that none of
+the commands below cover, such as editing in two windows, see
+"Which sign-in to use" in `docs/engineering/platform/connect-signin-check.md`.
 
 If sign-in fails, the error names the step and any Descope error code. For
 example, `Descope E062115` means Descope treats the test account's address as
@@ -572,10 +631,7 @@ check opens headless Chromium under its ordinary Chrome name.
 
 ### See Tedix OS as a member without billing access
 
-There are two test accounts: an admin, used above, and a plain **member** who
-cannot see billing. To use the member, set `TEDIX_TEST_MEMBER_SIGNIN_EMAIL`
-instead and add `--member` right after `--sign-in`. It works with `--work`,
-`--apps`, `--open` and `--ask`:
+The test member works with `--work`, `--apps`, `--open` and `--ask`:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in --member --work <work-item-id> [screenshot-dir]
@@ -589,6 +645,7 @@ bun apps/os/scripts/check-workspace-view.ts --sign-in --member \
 ```
 
 Use a workspace the member can open, and a question that asks for no changes.
+Without `--member`, the same command asks as the test admin.
 The command starts a new chat, waits up to four minutes for the reply, then
 deletes the chat. It prints `shown`, the text on screen including the steps the
 agent took, `status`, and the path of `chat.png`, with the account's address
@@ -602,27 +659,26 @@ the chat. The command closes that dialog before it asks the question. Tedix
 saves this, so the test account does not see the dialog again.
 
 A newly invited test account has to accept its invitation once before its
-first sign-in. This opens the newest invitation email in a fresh browser and
-prints the account's sign-in subject:
+first sign-in. This finds the newest invitation to the test organization,
+opens it in a fresh browser and prints the account's sign-in subject:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in --member --accept-invitation
 ```
 
 If the link was already used or has expired, the command says so. Try the
-normal sign-in first; if that fails too, ask an owner or admin for a new
-invitation. Never change the test member's role or give it extra permissions:
-other checks rely on it having neither.
+normal sign-in first; if that fails too, invite the test member again as the
+test admin. Never change the test member's role or give it extra permissions,
+in the test organization either: other checks rely on it having neither.
 
 ### Check how Tedix handles a computer's answers
 
 When a computer finishes a task for an agent, it sends its answer and repeats
-it until Tedix confirms it. An independent Check can prove on Tedix Cloud that
-Tedix confirms only what it stored. Name a test organization the test admin
-belongs to:
+it until Tedix confirms it. This proves on Tedix Cloud that Tedix confirms only
+what it stored:
 
 ```bash
-bun apps/os/scripts/check-workspace-view.ts --sign-in --machine-answers <test-organization>
+bun apps/os/scripts/check-workspace-view.ts --sign-in --machine-answers
 ```
 
 The command signs in as the test admin and plays a computer named
@@ -634,8 +690,8 @@ The command signs in as the test admin and plays a computer named
 
 It takes a little over two minutes, because Tedix waits two minutes before a
 call times out. It prints both call IDs, then switches **answer-check** off.
-Record the output on the Check. The command refuses the organization the agent
-works in, so no test calls appear among a team's real ones.
+Record the output on the Work Item. The calls stay in the test organization, so
+none appear among a team's real ones.
 
 It does not cover exporting or restoring machine state. Only a signed-in owner
 or admin can do that, and agents must not. The restore rules, such as
@@ -650,10 +706,8 @@ may not see key hints. Sign in the same way as above, once as the test admin
 and once as a test member:
 
 ```bash
-TEDIX_TEST_SIGNIN_EMAIL=<test admin address> \
-  bun apps/os/scripts/check-workspace-view.ts --sign-in --providers admin [screenshot-dir]
-TEDIX_TEST_MEMBER_SIGNIN_EMAIL=<test member address> \
-  bun apps/os/scripts/check-workspace-view.ts --sign-in --providers member [screenshot-dir]
+bun apps/os/scripts/check-workspace-view.ts --sign-in --providers admin [screenshot-dir]
+bun apps/os/scripts/check-workspace-view.ts --sign-in --providers member [screenshot-dir]
 ```
 
 The check adds a test-only provider, **Verification fixture**, to the
@@ -666,20 +720,15 @@ tries to send.
   shows a loading placeholder. It then lets the list through, confirms the
   fixture's key really is absent, and that the row shows **Missing**.
   **Replace key** must appear only when the account may change saved
-  providers, which today means an owner. The test admin is not an owner, so
-  the check then opens the page again as an owner would see it and confirms
-  that **Replace key** is there. This changes only what the test browser
-  shows: the account gets no extra access, and the check never presses the
-  button. The result calls this state `simulated owner view`.
+  providers. The test admin owns the test organization, so it appears. The
+  check never presses it.
 - As the member, the check confirms the row says **Only owners and admins see
   the hint**, that no **Replace key** is offered, and that the browser never
   asked for the key list.
 
 It saves a screenshot of each state and prints the account's sign-in subject,
-the saved settings revision it read, and any blocked changes. Run both and
-check that the revision is the same. The member account must have the
-**member** role, and its sign-in mail must reach a tedi mailbox the runner can
-read.
+the saved settings revision it read (`null` until the organization saves its
+own), and any blocked changes. Run both.
 
 ### Check the apps pages at phone size as the signed-in test account
 
@@ -704,18 +753,18 @@ does not fail the command, so read the numbers and look at the screenshots.
 
 ### Open one Tedix OS link as the signed-in test account
 
-A Check can open any single page of its organization's Tedix OS, such as an
-Output, or a cloud Computer preview link that a tedi shared in chat. Sign in
-the same way as above:
+A run can open any single page of the test organization's Tedix OS, such as an
+Output, or a cloud Computer preview link that a tedi shared in chat there:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in --open "<os-link>" [screenshot-dir]
 ```
 
-The link must be on the organization's own OS host, for example
-`https://<slug>.os.tedix.dev/outputs/<output-id>?view=read`. A link on any
-other host is refused before sign-in, and so are sign-in and API addresses
-other than a Computer preview's `/api/computer-preview/open/...`.
+The link must be on the test organization's own address, for example
+`https://work-store-check-test.os.tedix.dev/outputs/<output-id>?view=read`, or
+be a test workspace that your Work names. Any other link is refused before
+sign-in, and so are sign-in and API addresses other than a Computer preview's
+`/api/computer-preview/open/...`.
 
 The command prints:
 
@@ -923,12 +972,15 @@ the gateway execution IDs and the fixture's principal ID to the Work Item.
 
 ### Check sign-in confirmation dialogs with the test account
 
-A runner can check the confirmations for ending agent sign-ins and turning off
-an application on `/account/authorizations` and in **Member sign-ins** on
+This check answers a consent screen, which the
+[limits for test sign-ins](#limits-for-test-sign-ins) leave out. Run it only
+when your Work asks for this check by name.
+
+It covers the confirmations for ending agent sign-ins and turning off an
+application on `/account/authorizations` and in **Member sign-ins** on
 `/admin/organization`, signed in as the designated test account, an admin of
-the organization. The test account's owner allows agents to use it for checks.
-The check creates its own disposable fixtures, an OpenCode sign-in and a
-Devin application authorization, and ends only those:
+the organization. The check creates its own disposable fixtures, an OpenCode
+sign-in and a Devin application authorization, and ends only those:
 
 ```bash
 TEDIX_TEST_SIGNIN_EMAIL=<test account address> \
@@ -1127,58 +1179,24 @@ dispatcher already renews.
 
 ### Check Inbox, Decisions and request pages with the test account
 
-A checking agent signs in as the designated test account itself, the same way
-as in [Check Work as the signed-in test account](#check-work-as-the-signed-in-test-account).
-It does not wait for a person to hand over a tab. With a browser tool, open a
-private or otherwise isolated browser profile on the normal `/login` page and
-enter the address from `TEDIX_TEST_SIGNIN_EMAIL`. Read the sign-in email from
-the tedi mailbox that receives the test account's mail with
-`tedis.list_tedi_email_inbox`, and open its link in the same profile within
-seconds. Never write the address, the link or a code into a comment, file,
-commit or chat. Use only the test account, never a person's own account. If
-the sign-in asks for consent or MFA, that step stays with a person.
+A run does not wait for a person to hand over a tab. Open each page as in
+[Open one Tedix OS link](#open-one-tedix-os-link-as-the-signed-in-test-account):
 
-A runner passes `TEDIX_TEST_SIGNIN_EMAIL` (the test admin) and
-`TEDIX_TEST_MEMBER_SIGNIN_EMAIL` (the test member) only to Check lanes, the
-independent checks of another Work. Other lanes never inherit them. The runner
-reads each from its own environment or, on a Mac, from a Keychain item with the
-same name. Whoever looks after the runner Mac adds each item once in a
-terminal; the command asks for the address, so it never appears in a file,
-Work or chat:
+- `/inbox`: confirm that the notice list or its empty state loads.
+- `/work?tab=needs-you&type=decisions`: confirm that the Decisions list or its
+  empty state loads.
 
-```bash
-security add-generic-password -a "$USER" -s TEDIX_TEST_SIGNIN_EMAIL -w
-security add-generic-password -a "$USER" -s TEDIX_TEST_MEMBER_SIGNIN_EMAIL -w
-```
+The command blocks changes, so notices and decisions stay as they are. Record
+the organization, the OS SHA from `/version.json`, and what rendered on each
+page on the Work Item.
 
-The runner reads the items when each Check lane starts. A lane without one
-reports the missing address instead of signing in.
-
-Codex and T3 lanes cannot receive the variables from the runner. A Check there
-sets `TEDIX_CHECK_WORK_ID` to its own Work ID before a `--sign-in` command:
-
-```bash
-TEDIX_CHECK_WORK_ID=<check-work-id> \
-  bun apps/os/scripts/check-workspace-view.ts --sign-in --apps [screenshot-dir]
-```
-
-The command reads the Keychain items only after Tedix confirms that this
-session holds the running Attempt on that Work and that the Work is an
-independent Check. Any other lane is refused.
-
-Then open `/inbox` and confirm the notice list or its empty state loads, and
-open `/work?tab=needs-you&type=decisions` and confirm the Decisions list or its
-empty state loads. Leave notices and decisions unchanged. Record the
-organization, the OS SHA from `/version.json`, and what rendered on each page
-on the Work Item.
-
-A request page shows its answer buttons only to the person it is addressed
-to; another account sees the card without them. To check a card as its
-recipient sees it, create a request addressed to the test account with
-`work interaction-create` and open `/work/interactions/<request-id>`. A Check
-that needs a signed-in page uses this path instead of waiting for owner
-evidence. A test-account check does not establish access under a runner's
-external-agent session.
+A request page shows its answer buttons only to the person it is addressed to;
+another account sees the card without them. To check a card as its recipient
+sees it, use a request in the test organization that is addressed to the test
+account, and open `/work/interactions/<request-id>`. Work that needs a
+signed-in page uses this path instead of waiting for owner evidence. A
+test-account check does not establish access under a runner's external-agent
+session.
 
 ### Request budgets
 

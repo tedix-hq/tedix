@@ -13,7 +13,7 @@ import { CliReadError } from "./hooks/cli-json-read";
 import { runnerFailure } from "./lane-receipt-schema";
 import type { WorkAttempt } from "./lane-receipts";
 import { runSessionTurn } from "./runner-session";
-import { checkLaneTestSignInEnv } from "./lane-test-signin";
+import { laneTestSignInEnv } from "./lane-test-signin";
 import type { runSettlementHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
 import type { SteerRunResult } from "./run-steering";
@@ -119,7 +119,7 @@ export function createRunTurn(
 		syncLeaseCost,
 		thread,
 	} = input;
-	const checkEnv = checkLaneTestSignInEnv(item);
+	const testSignInEnv = laneTestSignInEnv();
 	const monitor =
 		item.workKind === "coding"
 			? contextCostMonitor(receipt.limits?.usdPerMillionTokens, (message) => {
@@ -175,7 +175,7 @@ export function createRunTurn(
 					admitted: true,
 					agentIdentity,
 					...(ownKeyEnv ? { providerEnv: ownKeyEnv } : {}),
-					...(checkEnv ? { checkEnv } : {}),
+					...(testSignInEnv ? { testSignInEnv } : {}),
 					...(definition
 						? {
 								configured: {

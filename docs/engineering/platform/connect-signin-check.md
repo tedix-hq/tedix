@@ -34,10 +34,18 @@ Both paths work for the test account:
 - **Connect sign-in, consent and tokens:** use the six-digit email code on the
   consent page. The scripts on this page do that.
 
-If you write your own headless check for the email link, sign in with
-`withTestEmailSession` from `apps/os/dev/test-email-sign-in.ts`. Descope refuses
+The email link follows the
+[limits for test sign-ins](../../public/agent-guide.md#limits-for-test-sign-ins),
+which every run shares. The scripts on this page that answer the consent page
+are outside them: run those only when your Work asks for that check by name.
+
+For steps that no `--sign-in` command covers, write your own check around
+`testSignIn` in `apps/os/scripts/workspace-view/sign-in-fixture.ts`. Its
+`check(path, useSession)` applies the same limits and hands you the signed-in
+page. That page can still be on the sign-in address, so start by opening your
+page in the test organization. Descope refuses
 the link with E062115 ("unverified email or phone") when the browser names
-itself `HeadlessChrome`, even though the account's address is verified. The
+itself `HeadlessChrome`, even though the account's address is verified; the
 helper opens Chromium under its ordinary Chrome name.
 
 ## Run it

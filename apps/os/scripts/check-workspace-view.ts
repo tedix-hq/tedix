@@ -14,18 +14,9 @@ import { checkChat } from "./workspace-view/chat-page";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
 import { checkHome } from "./workspace-view/home-page";
 import { checkInteractionView } from "./workspace-view/interaction-page";
-import { parseOsLink } from "./workspace-view/open-link";
 import { saveBaselines } from "./workspace-view/report";
 import { checkSidebarPages } from "./workspace-view/sidebar-pages";
-import {
-	acceptInvitationAsTestAccount,
-	askWithTestSignIn,
-	checkAppsWithTestSignIn,
-	checkLinkWithTestSignIn,
-	checkMachineAnswersWithTestSignIn,
-	checkProvidersWithTestSignIn,
-	checkWithTestSignIn,
-} from "./workspace-view/sign-in-fixture";
+import { testSignIn } from "./workspace-view/sign-in-fixture";
 import { checkTeam } from "./workspace-view/team-page";
 import { checkWorkView } from "./workspace-view/work-page";
 import {
@@ -117,95 +108,38 @@ async function checkOsView() {
 			"The runner session must belong to the specified Payments test organization.",
 		);
 	if (signIn) {
-		if (acceptInvitation) {
-			const proof = await acceptInvitationAsTestAccount(
-				osUrl,
-				slug!,
-				claims.organizationId,
-				authorization,
-				account,
-			);
-			console.log(JSON.stringify({ ...proof, account, agentSessionId }));
-			return;
-		}
-		if (ask) {
-			const proof = await askWithTestSignIn(
-				osUrl,
-				slug!,
-				claims.organizationId,
-				authorization,
-				id,
-				z.string().trim().min(1).parse(process.argv[4]),
-				process.argv[5] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-				account,
-			);
-			console.log(JSON.stringify({ ...proof, account, agentSessionId }));
-			return;
-		}
-		if (openLink) {
-			const proof = await checkLinkWithTestSignIn(
-				osUrl,
-				slug!,
-				claims.organizationId,
-				authorization,
-				parseOsLink(process.argv[3], osUrl),
-				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-				account,
-			);
-			console.log(JSON.stringify({ ...proof, agentSessionId }));
-			return;
-		}
-		if (machineAnswers) {
-			const proof = await checkMachineAnswersWithTestSignIn(
-				osUrl,
-				slug!,
-				claims.organizationId,
-				authorization,
-				z
-					.string()
-					.regex(/^[a-z0-9-]+$/)
-					.parse(process.argv[3]),
-			);
-			console.log(JSON.stringify({ ...proof, agentSessionId }));
-			return;
-		}
-		if (apps) {
-			const proof = await checkAppsWithTestSignIn(
-				osUrl,
-				slug!,
-				claims.organizationId,
-				authorization,
-				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-				account,
-			);
-			console.log(JSON.stringify({ ...proof, agentSessionId }));
-			return;
-		}
-		if (providers) {
-			const proof = await checkProvidersWithTestSignIn(
-				osUrl,
-				slug!,
-				claims.organizationId,
-				authorization,
-				z.enum(["admin", "member"]).parse(process.argv[3]),
-				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-			);
-			console.log(JSON.stringify({ ...proof, agentSessionId }));
-			return;
-		}
-		if (!work || chat)
-			throw new Error(
-				"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --machine-answers <test-organization>\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.",
-			);
-		const proof = await checkWithTestSignIn(
-			osUrl,
-			slug!,
-			claims.organizationId,
-			authorization,
-			id,
-			account,
+		const usage =
+			"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --machine-answers\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.";
+		const [command, first, second, third] = process.argv.slice(2);
+		const known =
+			acceptInvitation ||
+			ask ||
+			openLink ||
+			(machineAnswers && !first) ||
+			apps ||
+			providers ||
+			(work && !chat);
+		if (!known) throw new Error(usage);
+		const dir = (value: string | undefined) =>
+			value ?? join(tmpdir(), `tedix-os-check-${Date.now()}`);
+		const signedIn = await testSignIn(
+			{ slug, authorization, claims },
+			providers ? z.enum(["admin", "member"]).parse(first) : account,
 		);
-		console.log(JSON.stringify({ ...proof, agentSessionId }));
+		const checks: Record<string, () => Promise<object>> = {
+			"--accept-invitation": signedIn.acceptInvitation,
+			"--ask": () =>
+				signedIn.ask(id, z.string().trim().min(1).parse(second), dir(third)),
+			"--open": () => signedIn.open(first, dir(second)),
+			"--machine-answers": signedIn.machineAnswers,
+			"--apps": () => signedIn.apps(dir(first)),
+			"--providers": () => signedIn.providers(dir(second)),
+			"--work": () => signedIn.work(id, dir(second)),
+		};
+		const proof = await checks[command!]!();
+		console.log(
+			JSON.stringify({ ...proof, account: signedIn.account, agentSessionId }),
+		);
 		return;
 	}
 	if (baselines) {

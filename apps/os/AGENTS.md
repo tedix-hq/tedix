@@ -362,6 +362,10 @@ interaction changes in the affected screen and viewport. Exercise additional
 browser, theme, or viewport configurations when they change the behavior
 being verified.
 
+To check your own change as a signed-in person, run
+`scripts/check-workspace-view.ts --sign-in` as the test admin or test member. Any run may, within the
+[limits for test sign-ins](../../docs/public/agent-guide.md#limits-for-test-sign-ins).
+
 When Work changes a page an independent Check will judge, record the
 deployed page before your change lands: open it read-only under your agent
 session with `apps/os/scripts/check-workspace-view.ts` (see

@@ -1,6 +1,4 @@
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { buildSurfaceUrl } from "@tedix/tenant-directory";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright";
 import * as z from "zod";
 import {
@@ -10,17 +8,26 @@ import {
 	withTestEmailSession,
 } from "../../dev/test-email-sign-in";
 import {
-	checkLaneTestSignInEnv,
+	laneTestSignInEnv,
 	TEST_SIGNIN_ENV,
 	type TestAccount,
 } from "../../../../packages/cli/src/lane-test-signin";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
+import type { resolveAgentSession } from "./agent-session";
 import { checkSignedInApps } from "./apps-page";
 import { askWorkspace } from "./ask-workspace";
 import { readGateway } from "./gateway";
 import { checkMachineAnswers } from "./machine-answers";
 import { checkSignedInLink } from "./open-link";
 import { checkSignedInProviders } from "./providers-page";
+import {
+	limitPage,
+	namedTestWorkspaces,
+	parseTestLink,
+	readAdmittedBrief,
+	testOsUrl,
+	withoutAddress,
+} from "./sign-in-limits";
 import { checkSignedInWork } from "./work-page";
 
 /**
@@ -81,313 +88,154 @@ function tediMailboxInbox(
 	};
 }
 
-export async function checkWithTestSignIn(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	id: string,
-	account: TestAccount,
-) {
-	return signInAsTestAccount(
-		account,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-		(page) =>
-			checkSignedInWork(
-				page,
-				osUrl,
-				id,
-				process.argv[4] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
-			),
-		// Opening the Work Item signed out leads to the normal /login page.
-		new URL(`/work/items/${id}`, osUrl),
-	);
-}
-
-/** Opens Browse apps and Installed apps at 375x812 as the test account. */
-export async function checkAppsWithTestSignIn(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	screenshotDir: string,
-	account: TestAccount,
-) {
-	const start = new URL("/apps", osUrl);
-	const view = await signInAsTestAccount(
-		account,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-		(page) => keepFailure(checkSignedInApps(page, osUrl, screenshotDir)),
-		start,
-	);
-	if ("failed" in view) throw new Error(`Apps check failed: ${view.failed}`);
-	return view;
-}
-
-/** Opens one link on the organization's OS host as the test account. */
-export async function checkLinkWithTestSignIn(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	link: URL,
-	screenshotDir: string,
-	account: TestAccount,
-) {
-	const view = await signInAsTestAccount(
-		account,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-		(page) => keepFailure(checkSignedInLink(page, link, screenshotDir)),
-		// Not every link leads a signed-out browser to /login; Work does.
-		new URL("/work", osUrl),
-	);
-	if ("failed" in view) throw new Error(`Link check failed: ${view.failed}`);
-	return view;
-}
-
 /**
- * Checks which computer answers Tedix confirms, as the test admin of a
- * separate test organization. The agent's own organization is refused, so
- * the check never adds computer calls to a real team's records.
+ * Prepares one test sign-in for the run that asks for it. Every signed-in
+ * check goes through here, so the limits in sign-in-limits.ts hold for all of
+ * them: an admitted run, a designated account, and a permitted organization.
  */
-export async function checkMachineAnswersWithTestSignIn(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	testSlug: string,
-) {
-	const testOsUrl = buildSurfaceUrl("os", testSlug);
-	if (!testOsUrl || testSlug === tenantSlug)
-		throw new Error(
-			"Name a separate test organization, not the one this agent works in.",
-		);
-	const view = await signInAsTestAccount(
-		"admin",
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-		(page) =>
-			keepFailure(
-				(async () => {
-					const session = await readBrowserSession(page, testOsUrl);
-					if (!session.authenticated)
-						throw new Error("The browser was not signed in on the OS host.");
-					return {
-						...(await checkMachineAnswers(page, testOsUrl)),
-						tenantId: session.tenantId,
-						signedInSubject: session.subject,
-					};
-				})(),
-			),
-		new URL("/work", testOsUrl),
-	);
-	if ("failed" in view)
-		throw new Error(`Computer answers check failed: ${view.failed}`);
-	return view;
-}
-
-/** Asks one question in a new chat of a workspace as the test account. */
-export async function askWithTestSignIn(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	workspaceId: string,
-	question: string,
-	screenshotDir: string,
+export async function testSignIn(
+	session: Pick<
+		Awaited<ReturnType<typeof resolveAgentSession>>,
+		"slug" | "authorization" | "claims"
+	>,
 	account: TestAccount,
 ) {
-	const view = await signInAsTestAccount(
-		account,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-		(page) =>
-			keepFailure(
-				askWorkspace(page, osUrl, workspaceId, question, screenshotDir),
-			),
-		new URL("/work", osUrl),
-	);
-	if ("failed" in view) throw new Error(`Chat check failed: ${view.failed}`);
-	return view;
-}
-
-/** Accepts the test account's invitation, once, before its first sign-in. */
-export async function acceptInvitationAsTestAccount(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	account: TestAccount,
-) {
-	const { inbox, login } = await testAccountInbox(
-		account,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-	);
-	return acceptTestInvitation(inbox, login.origin);
-}
-
-/** The sign-in wrapper hides errors; keep the page check's own first line. */
-const keepFailure = <T>(check: Promise<T>) =>
-	check.catch((error: Error) => ({ failed: error.message.split("\n")[0] }));
-
-/**
- * The runner passes the address to Check lanes in their environment. Codex and
- * T3 lanes cannot receive one per run, so there a Check names itself in
- * TEDIX_CHECK_WORK_ID. The runner Mac's Keychain item is read only when Tedix
- * confirms this session holds the running Attempt on that Check.
- */
-async function readCheckLaneAddress(
-	gateway: AgentBrowserGateway,
-	authorization: string,
-	account: TestAccount,
-) {
-	const checkId = process.env.TEDIX_CHECK_WORK_ID;
-	if (!checkId) return;
-	const id = z.uuid().parse(checkId);
-	const { workItem, attempts } = z
-		.object({
-			workItem: z.object({
-				metadata: z.looseObject({ reviewStep: z.unknown() }).nullish(),
-			}),
-			attempts: z.array(
-				z.object({
-					runtimeState: z.string(),
-					externalSessionKey: z.string().nullish(),
-				}),
-			),
-		})
-		.parse(
-			(
-				await readGateway(
-					gateway,
-					authorization,
-					`async () => {
-						const id = ${JSON.stringify(id)};
-						const { workItem } = await work.get_work_items_by_id({ id });
-						const { data } = await work.list_work_item_attempts({ id, limit: 1 });
-						return {
-							workItem: { metadata: workItem.metadata },
-							attempts: data.map(({ runtimeState, externalSessionKey }) =>
-								({ runtimeState, externalSessionKey })),
-						};
-					}`,
-				)
-			).value,
-		);
-	const [attempt] = attempts;
-	if (
-		attempt?.runtimeState !== "running" ||
-		attempt.externalSessionKey !== process.env.TEDIX_AGENT_SESSION
-	)
-		throw new Error(
-			"This session does not hold a running Attempt on that Work.",
-		);
-	return checkLaneTestSignInEnv(workItem)?.[TEST_SIGNIN_ENV[account]];
-}
-
-/**
- * Opens Providers in a fresh browser as the test admin
- * (TEDIX_TEST_SIGNIN_EMAIL) or the test member
- * (TEDIX_TEST_MEMBER_SIGNIN_EMAIL).
- */
-export async function checkProvidersWithTestSignIn(
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	role: TestAccount,
-	screenshotDir: string,
-) {
-	const start = new URL("/account/settings/models", osUrl);
-	const view = await signInAsTestAccount(
-		role,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
-		async (page) => {
-			// The sign-in wrapper hides errors; keep the page check's own step.
-			try {
-				return {
-					...(await checkSignedInProviders(page, osUrl, screenshotDir, role)),
-					signedInSubject: (await readBrowserSession(page, start.origin))
-						.subject,
-				};
-			} catch (error) {
-				return { failed: (error as Error).message.split("\n")[0] };
-			}
-		},
-		start,
-	);
-	if ("failed" in view)
-		throw new Error(`Providers check as ${role} failed: ${view.failed}`);
-	return view;
-}
-
-async function testAccountInbox(
-	account: TestAccount,
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-) {
+	const { slug, authorization, claims } = session;
 	const gateway: AgentBrowserGateway = {
 		service: { fetch: (request) => fetch(request) },
-		tenantSlug,
-		organizationId: z.string().parse(organizationId),
+		tenantSlug: slug!,
+		organizationId: z.string().parse(claims.organizationId),
 	};
+	const named = namedTestWorkspaces(
+		await readAdmittedBrief(gateway, authorization),
+	);
 	const variable = TEST_SIGNIN_ENV[account];
-	const email = (
-		process.env[variable] ||
-		(await readCheckLaneAddress(gateway, authorization, account))
-	)
-		?.trim()
-		.toLowerCase();
+	const email = laneTestSignInEnv()?.[variable]?.toLowerCase();
 	if (!email)
 		throw new Error(
-			`Set ${variable} to the designated test ${account} account's address. A Check on a runner Mac can set TEDIX_CHECK_WORK_ID to its own Work ID instead.`,
+			`This computer has no address for the test ${account}. Whoever looks after it has to add ${variable}.`,
 		);
-	return {
-		inbox: tediMailboxInbox(gateway, authorization, email),
-		// Sign-in lives on the shared OS host, e.g. os.tedix.dev for tedix.os.tedix.dev.
-		login: new URL(
-			"/login",
-			`https://${new URL(osUrl).host.replace(/^[^.]+\./, "")}`,
-		),
-	};
-}
-
-async function signInAsTestAccount<T>(
-	account: TestAccount,
-	osUrl: string,
-	tenantSlug: string,
-	organizationId: unknown,
-	authorization: string,
-	useSession: (page: Page) => Promise<T>,
-	start: URL,
-) {
-	const { inbox, login } = await testAccountInbox(
-		account,
-		osUrl,
-		tenantSlug,
-		organizationId,
-		authorization,
+	const inbox = tediMailboxInbox(gateway, authorization, email);
+	// Sign-in lives on the shared OS host, e.g. os.tedix.dev for acme.os.tedix.dev.
+	const login = new URL(
+		"/login",
+		`https://${new URL(testOsUrl).host.replace(/^[^.]+\./, "")}`,
 	);
-	return withTestEmailSession(inbox, login, useSession, start);
+
+	/** Runs one page check signed in on `osUrl`, starting from `path`. */
+	const check = async <T>(
+		path: string,
+		useSession: (page: Page) => Promise<T>,
+		osUrl = testOsUrl,
+	): Promise<T> => {
+		let signedIn = false;
+		const attempt = () =>
+			withTestEmailSession(
+				inbox,
+				login,
+				async (page) => {
+					signedIn = true;
+					await limitPage(page, osUrl, email);
+					// The sign-in wrapper hides errors; keep the check's own first line.
+					return useSession(page).then(
+						(result) => ({ result }),
+						(error: Error) => ({ failed: error.message.split("\n")[0] }),
+					);
+				},
+				// A signed-out page on the organization's host leads to /login and
+				// back, so the session ends up on that host.
+				new URL(path, osUrl),
+			);
+		// Runs share two accounts. When two sign in at the same moment, each can
+		// see the other's email and stop; wait a different time and ask again.
+		const retry = async (error: unknown) => {
+			if (signedIn) throw error;
+			await delay(5_000 + Math.random() * 15_000);
+			return attempt();
+		};
+		const view = await attempt().catch(retry).catch(retry);
+		const safe = withoutAddress(view, email);
+		if ("failed" in safe)
+			throw new Error(`The signed-in check failed: ${safe.failed}`);
+		return safe.result;
+	};
+
+	return {
+		account,
+		/** For a check of your own; it stays in the test organization. */
+		check: <T>(path: string, useSession: (page: Page) => Promise<T>) =>
+			check(path, useSession),
+		work: (id: string, screenshotDir: string) =>
+			check(`/work/items/${id}`, (page) =>
+				checkSignedInWork(page, testOsUrl, id, screenshotDir),
+			),
+		/** Browse apps and Installed apps at 375x812. */
+		apps: (screenshotDir: string) =>
+			check("/apps", (page) =>
+				checkSignedInApps(page, testOsUrl, screenshotDir),
+			),
+		/** One link in the test organization or a test workspace the Work names. */
+		open: (value: string | undefined, screenshotDir: string) => {
+			const link = parseTestLink(value, named);
+			// Not every link leads a signed-out browser to /login; Work does.
+			return check(
+				"/work",
+				(page) => checkSignedInLink(page, link, screenshotDir),
+				link.origin,
+			);
+		},
+		/** One question in a new chat of a test workspace. */
+		ask: (workspaceId: string, question: string, screenshotDir: string) => {
+			const osUrl = named.get(workspaceId) ?? testOsUrl;
+			return check(
+				"/work",
+				(page) =>
+					askWorkspace(page, osUrl, workspaceId, question, screenshotDir),
+				osUrl,
+			);
+		},
+		providers: (screenshotDir: string) =>
+			check("/account/settings/models", async (page) => ({
+				...(await checkSignedInProviders(
+					page,
+					testOsUrl,
+					screenshotDir,
+					account,
+				)),
+				signedInSubject: (
+					await readBrowserSession(page, new URL(testOsUrl).origin)
+				).subject,
+			})),
+		/** Which computer answers Tedix confirms. */
+		machineAnswers: () =>
+			check("/work", async (page) => {
+				const session = await readBrowserSession(
+					page,
+					new URL(testOsUrl).origin,
+				);
+				if (!session.authenticated)
+					throw new Error("The browser was not signed in on the OS host.");
+				return {
+					...(await checkMachineAnswers(page, testOsUrl)),
+					tenantId: session.tenantId,
+					signedInSubject: session.subject,
+				};
+			}),
+		/**
+		 * Accepts the account's invitation to the test organization, once,
+		 * before its first sign-in. Invitation emails do not name their
+		 * organization, so the test admin's own session there supplies its ID.
+		 */
+		acceptInvitation: async () => {
+			const admin = await testSignIn(session, "admin");
+			const { tenantId } = await admin.check("/work", (page) =>
+				readBrowserSession(page, new URL(testOsUrl).origin),
+			);
+			return acceptTestInvitation(
+				inbox,
+				login.origin,
+				z.string().min(1).parse(tenantId),
+			);
+		},
+	};
 }

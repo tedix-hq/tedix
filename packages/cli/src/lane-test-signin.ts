@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 
 /**
- * The designated test accounts' addresses, for Check lanes that sign in through
- * the normal /login page (docs/public/agent-guide.md): an admin, and a plain
- * member without billing access. They come from this machine's private
+ * The designated test accounts' addresses, for lanes that sign in through the
+ * normal /login page (docs/public/agent-guide.md): an admin, and a plain member
+ * without billing access. They come from this machine's private
  * configuration only: the dispatcher's own environment, or a macOS Keychain
  * item of the same name. They are never logged.
  */
@@ -24,16 +24,17 @@ function readKeychainAddress(name: string): string | undefined {
 	return result.stdout.trim() || undefined;
 }
 
-/** Only an independent Check of another Work gets the addresses. */
-export function checkLaneTestSignInEnv(
-	item: { metadata?: { reviewStep?: unknown } | null },
+/**
+ * Every admitted lane gets the addresses, to check its own Work. The Keychain
+ * comes first, so a lane cannot put another account in its place on a Mac.
+ */
+export function laneTestSignInEnv(
 	env: NodeJS.ProcessEnv = process.env,
 	readKeychain: (name: string) => string | undefined = readKeychainAddress,
 ): NodeJS.ProcessEnv | undefined {
-	if (item.metadata?.reviewStep !== "check") return;
 	const found: NodeJS.ProcessEnv = {};
 	for (const name of Object.values(TEST_SIGNIN_ENV)) {
-		const address = env[name]?.trim() || readKeychain(name);
+		const address = readKeychain(name) || env[name]?.trim();
 		if (address && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address))
 			found[name] = address;
 	}

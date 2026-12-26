@@ -23,7 +23,7 @@ import { beginFileLock } from "./local-file-lock";
 import { parseServeOptions } from "./lane-serve-options";
 import { installLaneService } from "./lane-service";
 import { laneChildEnv } from "./lane-child-env";
-import { checkLaneTestSignInEnv } from "./lane-test-signin";
+import { laneTestSignInEnv } from "./lane-test-signin";
 import { buildStatusReport, renderStatusReport } from "./status";
 import {
 	laneProcessIdentity,
@@ -639,34 +639,18 @@ test("keeps the selected organization and workspace when dropping inherited iden
 	).toEqual(scope);
 });
 
-test("only a Check lane gets the test sign-in addresses", () => {
-	const check = { metadata: { reviewStep: "check" } };
-	const keychain = (name: string) =>
-		name === "TEDIX_TEST_SIGNIN_EMAIL" ? "keychain@example.test" : undefined;
-	for (const reviewStep of [undefined, "fix"]) {
-		expect(
-			checkLaneTestSignInEnv({ metadata: { reviewStep } }, {}, keychain),
-		).toBeUndefined();
-	}
-	expect(checkLaneTestSignInEnv(check, {}, keychain)).toEqual({
-		TEDIX_TEST_SIGNIN_EMAIL: "keychain@example.test",
-	});
+test("a lane cannot replace a designated test address from the Keychain", () => {
+	const env = {
+		TEDIX_TEST_SIGNIN_EMAIL: "person@example.test",
+		TEDIX_TEST_MEMBER_SIGNIN_EMAIL: " member@example.test ",
+	};
 	expect(
-		checkLaneTestSignInEnv(
-			check,
-			{
-				TEDIX_TEST_SIGNIN_EMAIL: " env@example.test ",
-				TEDIX_TEST_MEMBER_SIGNIN_EMAIL: "member@example.test",
-			},
-			() => {
-				throw new Error("Keychain must not be read for an environment value");
-			},
+		laneTestSignInEnv(env, (name) =>
+			name === "TEDIX_TEST_SIGNIN_EMAIL" ? "keychain@example.test" : undefined,
 		),
 	).toEqual({
-		TEDIX_TEST_SIGNIN_EMAIL: "env@example.test",
+		TEDIX_TEST_SIGNIN_EMAIL: "keychain@example.test",
 		TEDIX_TEST_MEMBER_SIGNIN_EMAIL: "member@example.test",
 	});
-	expect(
-		checkLaneTestSignInEnv(check, {}, () => "not an address"),
-	).toBeUndefined();
+	expect(laneTestSignInEnv({}, () => "not an address")).toBeUndefined();
 });

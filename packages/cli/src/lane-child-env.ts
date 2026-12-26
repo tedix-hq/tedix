@@ -25,7 +25,7 @@ export function laneChildEnv(env = process.env): NodeJS.ProcessEnv {
 		"TEDIX_DEVIN_LANE_ROOT",
 		"TEDIX_DEVIN_HEADLESS",
 		"TEDIX_LANE_AGENT_STORE",
-		// Only a Check lane gets these, through checkLaneTestSignInEnv.
+		// Only an admitted lane gets these, through laneTestSignInEnv.
 		...Object.values(TEST_SIGNIN_ENV),
 	])
 		delete child[key];
