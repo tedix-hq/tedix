@@ -87,7 +87,7 @@ new isolates spent 1.8 to 3.6 s of CPU on their first one. In a local workerd
 three things made up most of that CPU: parsing the agent SDKs in `start`,
 building every core table and its relations, and registering the modules nobody
 loads. The first two are gone from a grant check: its queries import from
-`schema-pg/access.ts` instead of `core.ts`, and its client has no `db.query.*`.
+`packages/db/src/schema-pg/access.ts` instead of `core.ts`, and its client has no `db.query.*`.
 That took a first check from 170 to 120 ms of CPU locally. Compare refusals in
 the production logs before relying on that figure.
 
