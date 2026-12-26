@@ -87,22 +87,19 @@ export async function getOsWorkspaceDefaultAppId(
 	organizationId: string,
 	workspaceId: string,
 ): Promise<string | null> {
+	// Look each current version up by its ID. Joined on the organization as
+	// well, Postgres read every version in the organization once per app
+	// whenever its statistics did not know the organization yet.
+	const opensByDefault = sql`(select ${osGadgetRevisions.manifest}::jsonb #>> '{navigation,workspaceDefault}' from ${osGadgetRevisions} where ${osGadgetRevisions.id} = ${osGadgets.currentRevisionId})`;
 	const [row] = await db
 		.select({ id: osGadgets.id })
 		.from(osGadgets)
-		.innerJoin(
-			osGadgetRevisions,
-			and(
-				eq(osGadgetRevisions.id, osGadgets.currentRevisionId),
-				eq(osGadgetRevisions.organizationId, osGadgets.organizationId),
-			),
-		)
 		.where(
 			and(
 				eq(osGadgets.organizationId, organizationId),
 				eq(osGadgets.workspaceId, workspaceId),
 				eq(osGadgets.status, "active"),
-				sql`${osGadgetRevisions.manifest}::jsonb #>> '{navigation,workspaceDefault}' = 'true'`,
+				sql`${opensByDefault} = 'true'`,
 			),
 		)
 		.orderBy(asc(osGadgets.name), asc(osGadgets.id))
