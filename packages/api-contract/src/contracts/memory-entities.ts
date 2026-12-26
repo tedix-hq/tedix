@@ -392,6 +392,8 @@ export const memoryEntitiesContract = oc
 					tool: "list_entity_resolution_proposals",
 					kind: "read",
 					scope: "mcp:memory.admin",
+					endpointScope: true,
+					approvedMachineScopes: ["mcp:memory.admin"],
 				},
 			})
 			.input(PageInputSchema.strict())
@@ -413,6 +415,8 @@ export const memoryEntitiesContract = oc
 					tool: "review_entity_resolution",
 					kind: "destructive",
 					scope: "mcp:memory.admin",
+					endpointScope: true,
+					approvedMachineScopes: ["mcp:memory.admin"],
 				},
 			})
 			.input(ReviewMemoryEntityResolutionInputSchema)

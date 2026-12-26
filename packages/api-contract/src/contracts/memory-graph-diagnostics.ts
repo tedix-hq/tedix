@@ -33,7 +33,9 @@ export const memoryGraphInsights = {
 				tool: "get_memory_expertise",
 				renameFrom: "expertise_memory_graph",
 				kind: "read",
-				scope: "mcp:memory.write",
+				scope: "mcp:memory.read",
+				endpointScope: true,
+				approvedMachineScopes: ["tedis:read"],
 			},
 		})
 		.input(
@@ -192,6 +194,8 @@ export const memoryGraphDiagnostics = {
 					tool: "resolve_memory_gap",
 					renameFrom: "gaps_resolve",
 					scope: "mcp:memory.write",
+					endpointScope: true,
+					approvedMachineScopes: ["tedis:write"],
 				},
 			})
 			.input(

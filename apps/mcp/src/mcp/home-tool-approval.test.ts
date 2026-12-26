@@ -11,6 +11,7 @@ import * as toolExecution from "./tool-execution";
 import { admitGatewayCall } from "./gateway-guard";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { fetchConnectionToken } from "./handler-connection-credentials";
 import { homeApprovedToolScopes } from "./handler-egress";
 import type { ToolExecutionContext } from "./handler-types";
@@ -212,4 +213,83 @@ it("delegates memory admin to every approved graph maintenance call", () => {
 				),
 				endpoint,
 			).toContain("mcp:memory.admin");
+});
+
+it.each([
+	["memoryGraph/expertise", "mcp:memory.read", ["tedis:read"]],
+	["memoryGraph/gaps/resolve", "mcp:memory.write", ["tedis:write"]],
+	[
+		"memoryEntities/listResolutionProposals",
+		"mcp:memory.admin",
+		["mcp:memory.admin"],
+	],
+	["memoryEntities/reviewResolution", "mcp:memory.admin", ["mcp:memory.admin"]],
+	["osShares/shares/update", "mcp:apps.write", ["apps:write"]],
+	["osShares/shares/previewChange", "mcp:apps.write", ["apps:write"]],
+	["osShares/shares/invitees/list", "mcp:apps.write", ["apps:write"]],
+	["osWorkspaces/workspaces/exportMemory", "mcp:apps.write", ["apps:write"]],
+	[
+		"osWorkspaces/workspaces/previewArchivedCleanup",
+		"mcp:apps.write",
+		["apps:write"],
+	],
+	["osWorkspaces/schedules/cancelTedi", "mcp:apps.write", []],
+	["osWorkspaces/schedules/createTedi", "mcp:apps.write", ["apps:write"]],
+	["osWorkspaces/schedules/updateTedi", "mcp:apps.write", ["apps:write"]],
+	["osWorkspaces/schedules/cancelChat", "mcp:apps.write", []],
+	["osWorkspaces/gadgets/run", "mcp:apps.write", ["apps:write"]],
+	[
+		"osWorkspaces/executions/archiveDetachedOutputs",
+		"mcp:apps.admin",
+		["mcp:apps.admin"],
+	],
+	["skills/moveToTedi", "mcp:skills.write", ["tedis:write"]],
+	["skills/runWorkflowCancel", "mcp:skills.write", ["tedis:write"]],
+	["skills/runWorkflowSendEvent", "mcp:skills.write", ["tedis:write"]],
+	["tediAppAssignments/mcpAccessHealth", "mcp:tedis.read", ["tedis:read"]],
+	["tedis/portableGitReadAccess", "mcp:tedis.write", []],
+] as const)(
+	"%s declares its gateway scope and delegates only its API scopes",
+	(endpoint, gatewayScope, apiScopes) => {
+		const route = CONTRACT_MCP_ROUTES.get(endpoint)!;
+		const toolId = `tedix__${route.tool}`;
+		const config = { transport: "rpc", endpoint } as const;
+		const readOnlyHint =
+			route.kind === undefined ? undefined : route.kind === "read";
+		expect(route.scope).toBe(gatewayScope);
+		expect(
+			resolveMcpToolRequiredScopes(
+				{ toolId, config, toolTypeId: "rpc", annotations: { readOnlyHint } },
+				"tedix",
+				undefined,
+				{ fallbackOnAuthenticatedAuthMode: true },
+			),
+		).toEqual([gatewayScope]);
+		expect(
+			homeApprovedToolScopes(
+				toolId,
+				config,
+				"rpc",
+				undefined,
+				{},
+				readOnlyHint,
+			),
+		).toEqual(apiScopes);
+	},
+);
+
+it("delegates conversation authority only when approved cleanup preview includes conversations", () => {
+	expect(
+		homeApprovedToolScopes(
+			"tedix__preview_archived_os_cleanup",
+			{
+				endpoint: "osWorkspaces/workspaces/previewArchivedCleanup",
+				transport: "rpc",
+			},
+			"rpc",
+			undefined,
+			{ kinds: ["conversations"] },
+			true,
+		),
+	).toEqual(["apps:write", "tedis:write"]);
 });

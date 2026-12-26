@@ -9,6 +9,7 @@ import {
 	WORKSPACE_VIEWER_META_KEY,
 } from "@tedix/auth/workspace-viewer-token";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import type { ToolExecutionContext } from "./handler-types";
 import { resolveRpcOrganizationId } from "./handler-caller-scope";
@@ -287,7 +288,7 @@ export async function buildRpcToolHeaders(
 			headers["X-Tedix-Approved-Tool-User"] =
 				ctx.callerIdentity.approvedToolUserId;
 		}
-		const approvedScopes = homeApprovedToolScopes(
+		let approvedScopes = homeApprovedToolScopes(
 			ctx.toolId,
 			config,
 			transport,
@@ -295,7 +296,29 @@ export async function buildRpcToolHeaders(
 			params,
 			ctx.readOnlyHint,
 		);
-		if (ctx.callerIdentity.approvedToolUserId && transport === "rpc")
+		const route =
+			transport === "rpc" ? CONTRACT_MCP_ROUTES.get(endpoint) : undefined;
+		// Home approval can be granted by a member with os:approve or by
+		// policy. An ordinary receipt cannot confer an administrative scope.
+		const adminScope = route?.approvedMachineScopes?.find((scope) =>
+			scope.endsWith(".admin"),
+		);
+		if (
+			adminScope &&
+			!ctx.callerIdentity.approvedToolUserId &&
+			!ctx.callerIdentity.scopes?.some(
+				(scope) =>
+					scope === adminScope ||
+					(adminScope === "mcp:memory.admin" && scope === "platform:admin") ||
+					scope === "*",
+			)
+		)
+			approvedScopes = [];
+		if (
+			transport === "rpc" &&
+			(ctx.callerIdentity.approvedToolUserId ||
+				route?.approvedMachineScopes !== undefined)
+		)
 			headers["X-Tedix-Tedi-Scopes"] = approvedScopes.join(" ");
 		else if (approvedScopes.length > 0)
 			headers["X-Tedix-Tedi-Scopes"] = [

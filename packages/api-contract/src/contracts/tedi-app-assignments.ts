@@ -202,7 +202,10 @@ export const tediAppAssignmentsContract = oc
 				mcp: {
 					tool: "get_tedi_mcp_access_health",
 					renameFrom: "mcp_access_health",
-					scope: "mcp:tedis.write",
+					kind: "read",
+					scope: "mcp:tedis.read",
+					endpointScope: true,
+					approvedMachineScopes: ["tedis:read"],
 				},
 			})
 			.input(ValidateTediMcpAccessBatchInputSchema)

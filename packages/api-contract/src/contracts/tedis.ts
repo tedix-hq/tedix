@@ -189,10 +189,14 @@ export const tedisContract = oc
 				path: "/portable-git-read-access",
 				summary:
 					"Issue short-lived read access to the tedi's Artifacts Git repo",
+				description:
+					"Requires an interactive organization user with permission to update tedis.",
 				mcp: {
 					tool: "issue_portable_git_read_access",
 					renameFrom: "portable_git_read_access",
 					scope: "mcp:tedis.write",
+					endpointScope: true,
+					approvedMachineScopes: [],
 				},
 			})
 			.input(PortableTediGitReadAccessInputSchema)

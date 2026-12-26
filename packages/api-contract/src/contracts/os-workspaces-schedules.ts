@@ -39,10 +39,13 @@ export const schedulesContract = oc.router({
 			method: "DELETE",
 			path: "/schedules/tedis/{tediId}/{id}",
 			summary: "Cancel a scheduled tedi reminder or task",
+			description: "Requires a signed-in person who can cancel this schedule.",
 			mcp: {
 				tool: "cancel_tedi_schedule",
 				renameFrom: "schedules_cancel_tedi",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: [],
 			},
 		})
 		.input(CancelOsTediScheduleInputSchema)
@@ -57,7 +60,9 @@ export const schedulesContract = oc.router({
 			mcp: {
 				tool: "create_tedi_schedule",
 				renameFrom: "schedules_create_tedi",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: ["apps:write"],
 			},
 		})
 		.input(CreateOsTediScheduleInputSchema)
@@ -72,7 +77,9 @@ export const schedulesContract = oc.router({
 			mcp: {
 				tool: "update_tedi_schedule",
 				renameFrom: "schedules_update_tedi",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: ["apps:write"],
 			},
 		})
 		.input(UpdateOsTediScheduleInputSchema)
@@ -82,10 +89,13 @@ export const schedulesContract = oc.router({
 			method: "DELETE",
 			path: "/schedules/workspaces/{workspaceId}/{id}",
 			summary: "Cancel your scheduled workspace reminder or task",
+			description: "Requires the signed-in person who owns the reminder.",
 			mcp: {
 				tool: "cancel_workspace_chat_schedule",
 				renameFrom: "schedules_cancel_chat",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: [],
 			},
 		})
 		.input(CancelOsChatScheduleInputSchema)

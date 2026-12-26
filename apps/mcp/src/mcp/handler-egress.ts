@@ -1,4 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
@@ -130,12 +131,29 @@ export function homeApprovedToolScopes(
 			mcpConfig,
 			{ fallbackOnAuthenticatedAuthMode: true, toolCall: { arguments: args } },
 		);
+		const endpoint = readToolConfigExtension(config, "endpoint");
+		const reviewed =
+			transport === "rpc" && typeof endpoint === "string"
+				? CONTRACT_MCP_ROUTES.get(endpoint)?.approvedMachineScopes
+				: undefined;
+		if (reviewed) {
+			// A receipt is bound to the exact tool and arguments. Only the API
+			// authority for that request crosses the binding.
+			if (required.length === 0) return [];
+			if (
+				endpoint === "osWorkspaces/workspaces/previewArchivedCleanup" &&
+				Array.isArray(args.kinds) &&
+				args.kinds.includes("conversations")
+			)
+				return [...reviewed, "tedis:write"];
+			return [...reviewed];
+		}
 		const machine = delegatedMachineScopes(required);
 		// The skill runner still uses AUTHZ.tedisWrite. Translate only this
 		// approved dispatch, rather than granting tedi management to skills.write.
 		if (
 			transport === "rpc" &&
-			readToolConfigExtension(config, "endpoint") === "skills/runWorkflow" &&
+			endpoint === "skills/runWorkflow" &&
 			required.includes("mcp:skills.write")
 		)
 			machine.push("tedis:write");

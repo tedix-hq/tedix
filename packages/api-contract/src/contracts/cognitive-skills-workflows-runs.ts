@@ -111,7 +111,9 @@ export function createSkillWorkflowRunProcedures() {
 					tool: "cancel_skill_workflow",
 					kind: "destructive",
 					nameScopes: { cancel_skill_workflow: "mcp:skills" },
-					scope: "mcp:skills.admin",
+					scope: "mcp:skills.write",
+					endpointScope: true,
+					approvedMachineScopes: ["tedis:write"],
 				},
 			})
 			.input(

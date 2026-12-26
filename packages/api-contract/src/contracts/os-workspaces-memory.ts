@@ -31,7 +31,9 @@ export const workspaceMemoryContract = oc.router({
 			mcp: {
 				tool: "export_os_workspace_memory",
 				kind: "read",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: ["apps:write"],
 			},
 		})
 		.input(OsWorkspaceMemoryExportInputSchema)

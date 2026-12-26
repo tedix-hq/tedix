@@ -44,7 +44,9 @@ export function createSkillMoveProcedures() {
 				mcp: {
 					tool: "move_skill_to_tedi",
 					kind: "write",
-					scope: "mcp:skills.admin",
+					scope: "mcp:skills.write",
+					endpointScope: true,
+					approvedMachineScopes: ["tedis:write"],
 				},
 			})
 			.input(SkillMoveToTediInputSchema)
@@ -65,7 +67,9 @@ export function createSkillWorkflowEventProcedures() {
 					tool: "send_skill_workflow_event",
 					kind: "destructive",
 					nameScopes: { send_skill_workflow_event: "mcp:skills" },
-					scope: "mcp:skills.admin",
+					scope: "mcp:skills.write",
+					endpointScope: true,
+					approvedMachineScopes: ["tedis:write"],
 				},
 			})
 			.input(

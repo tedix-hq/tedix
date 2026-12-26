@@ -362,7 +362,9 @@ export const osSharesContract = oc
 					mcp: {
 						tool: "update_os_share_link",
 						renameFrom: "shares_update",
-						scope: "mcp:apps.admin",
+						scope: "mcp:apps.write",
+						endpointScope: true,
+						approvedMachineScopes: ["apps:write"],
 					},
 				})
 				.input(
@@ -440,6 +442,8 @@ export const osSharesContract = oc
 						tool: "preview_os_share_change",
 						kind: "read",
 						scope: "mcp:apps.write",
+						endpointScope: true,
+						approvedMachineScopes: ["apps:write"],
 					},
 				})
 				.input(
@@ -586,7 +590,9 @@ export const osSharesContract = oc
 						mcp: {
 							tool: "list_os_share_invitees",
 							kind: "read",
-							scope: "mcp:apps.admin",
+							scope: "mcp:apps.write",
+							endpointScope: true,
+							approvedMachineScopes: ["apps:write"],
 						},
 					})
 					.input(inviteeScopeInput.strict())

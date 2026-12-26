@@ -34,6 +34,8 @@ export interface McpRouteMeta {
 	metered?: boolean;
 	/** Use `scope` (true), or this explicit floor, before name and namespace rules. */
 	endpointScope?: true | string;
+	/** API scopes for this exact approved RPC call. An empty list delegates no machine authority. */
+	approvedMachineScopes?: string[];
 	/** Name-only fallbacks that also cover native tools and previously stored rows. */
 	nameScopes?: Record<string, string>;
 	/** Messaging aliases on Home; other mounts keep the ordinary endpoint scope. */

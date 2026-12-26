@@ -327,6 +327,65 @@ it("never delegates a write scope for an approved Home read", async () => {
 	expect(scopes).not.toContain("apps:write");
 });
 
+it("replaces inherited authority with the exact scopes for an approved share change", async () => {
+	const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+	await new ToolHandler().execute(
+		{
+			shareId: "11111111-2222-4333-8444-555555555555",
+			note: "Synthetic share",
+		},
+		{
+			...ctx({ endpoint: "osShares/shares/update" }, apiFetch),
+			toolId: "tedix__update_os_share_link",
+			callerIdentity: {
+				authType: "service",
+				kernel: true,
+				tediId: "tedi_1",
+				organizationId: "org_1",
+				scopes: ["mcp:apps.admin", "platform:admin"],
+				homeApprovedCall: true,
+			},
+		},
+	);
+
+	const [request] = apiFetch.mock.calls[0]!;
+	expect(request.headers.get("X-Tedix-Tedi-Scopes")).toBe("apps:write");
+});
+
+it.each([
+	{ scopes: ["mcp:memory.read"], expected: "" },
+	{
+		scopes: ["mcp:memory.admin", "mcp:apps.admin"],
+		expected: "mcp:memory.admin",
+	},
+])(
+	"delegates memory governance only when already held on ordinary Home approval",
+	async ({ scopes, expected }) => {
+		const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+		await new ToolHandler().execute(
+			{ limit: 1 },
+			{
+				...ctx(
+					{ endpoint: "memoryEntities/listResolutionProposals" },
+					apiFetch,
+				),
+				toolId: "tedix__list_entity_resolution_proposals",
+				callerIdentity: {
+					authType: "service",
+					kernel: true,
+					tediId: "tedi_1",
+					organizationId: "org_1",
+					scopes,
+					homeApprovedCall: true,
+				},
+			},
+		);
+
+		const [request] = apiFetch.mock.calls[0]!;
+		expect(request.headers.get("X-Tedix-Tedi-Scopes")).toBe(expected);
+	},
+);
+
 it.each(["delegated-mcp", "aih-m2m"] as const)(
 	"forwards only signed chat dispatch authority to Work activity (%s)",
 	async (credentialMode) => {

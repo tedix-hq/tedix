@@ -381,7 +381,9 @@ export const gadgetsContract = oc.router({
 			mcp: {
 				tool: "run_os_gadget",
 				kind: "destructive",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: ["apps:write"],
 			},
 		})
 		.input(
@@ -553,6 +555,8 @@ export const executionsContract = oc.router({
 				tool: "archive_detached_os_gadget_execution_outputs",
 				kind: "write",
 				scope: "mcp:apps.admin",
+				endpointScope: true,
+				approvedMachineScopes: ["mcp:apps.admin"],
 			},
 		})
 		.input(

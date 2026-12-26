@@ -1521,7 +1521,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "get_memory_expertise",
 		renameFrom: "expertise_memory_graph",
 		kind: "read",
-		scope: "mcp:memory.write",
+		scope: "mcp:memory.read",
+		endpointScope: true,
+		approvedMachineScopes: ["tedis:read"],
 	},
 	"memoryGraph/promote": { scope: "mcp:memory.write" },
 	"memoryGraph/review": { scope: "mcp:memory.write" },
@@ -1563,6 +1565,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "resolve_memory_gap",
 		renameFrom: "gaps_resolve",
 		scope: "mcp:memory.write",
+		endpointScope: true,
+		approvedMachineScopes: ["tedis:write"],
 	},
 	"memoryGraph/gaps/report": {
 		tool: "get_memory_gap_report",
@@ -1769,11 +1773,15 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "list_entity_resolution_proposals",
 		kind: "read",
 		scope: "mcp:memory.admin",
+		endpointScope: true,
+		approvedMachineScopes: ["mcp:memory.admin"],
 	},
 	"memoryEntities/reviewResolution": {
 		tool: "review_entity_resolution",
 		kind: "destructive",
 		scope: "mcp:memory.admin",
+		endpointScope: true,
+		approvedMachineScopes: ["mcp:memory.admin"],
 	},
 	"memoryEntities/listEntityMergeHistory": {
 		tool: "list_entity_merge_history",
@@ -1981,7 +1989,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osShares/shares/update": {
 		tool: "update_os_share_link",
 		renameFrom: "shares_update",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osShares/shares/previewRevoke": {
 		tool: "preview_os_share_revocation",
@@ -1992,6 +2002,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "preview_os_share_change",
 		kind: "read",
 		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osShares/shares/revoke": {
 		tool: "revoke_os_share_link",
@@ -2022,7 +2034,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osShares/shares/invitees/list": {
 		tool: "list_os_share_invitees",
 		kind: "read",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osShares/shares/invitees/add": {
 		hidden: true,
@@ -2111,7 +2125,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/workspaces/exportMemory": {
 		tool: "export_os_workspace_memory",
 		kind: "read",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osWorkspaces/workspaces/readBrief": { hidden: true },
 	"osWorkspaces/workspaces/setMemoryMode": { hidden: true },
@@ -2209,7 +2225,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/workspaces/previewArchivedCleanup": {
 		tool: "preview_archived_os_cleanup",
 		kind: "read",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osWorkspaces/workspaces/previewBlueprintUpgrade": {
 		tool: "preview_os_blueprint_upgrade",
@@ -2332,22 +2350,30 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/schedules/cancelTedi": {
 		tool: "cancel_tedi_schedule",
 		renameFrom: "schedules_cancel_tedi",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: [],
 	},
 	"osWorkspaces/schedules/createTedi": {
 		tool: "create_tedi_schedule",
 		renameFrom: "schedules_create_tedi",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osWorkspaces/schedules/updateTedi": {
 		tool: "update_tedi_schedule",
 		renameFrom: "schedules_update_tedi",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osWorkspaces/schedules/cancelChat": {
 		tool: "cancel_workspace_chat_schedule",
 		renameFrom: "schedules_cancel_chat",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: [],
 	},
 	"osWorkspaces/schedules/list": {
 		tool: "list_os_workspace_schedules",
@@ -2475,7 +2501,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/gadgets/run": {
 		tool: "run_os_gadget",
 		kind: "destructive",
-		scope: "mcp:apps.admin",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: ["apps:write"],
 	},
 	"osWorkspaces/gadgets/delete": {
 		tool: "delete_os_gadget",
@@ -2674,6 +2702,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "archive_detached_os_gadget_execution_outputs",
 		kind: "write",
 		scope: "mcp:apps.admin",
+		endpointScope: true,
+		approvedMachineScopes: ["mcp:apps.admin"],
 	},
 	"osWorkspaces/executions/export": {
 		hidden: true,
@@ -3590,7 +3620,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"skills/moveToTedi": {
 		tool: "move_skill_to_tedi",
 		kind: "write",
-		scope: "mcp:skills.admin",
+		scope: "mcp:skills.write",
+		endpointScope: true,
+		approvedMachineScopes: ["tedis:write"],
 	},
 	"skills/portfolioBalance": {
 		tool: "get_skill_portfolio_balance",
@@ -3662,7 +3694,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "cancel_skill_workflow",
 		kind: "destructive",
 		nameScopes: { cancel_skill_workflow: "mcp:skills" },
-		scope: "mcp:skills.admin",
+		scope: "mcp:skills.write",
+		endpointScope: true,
+		approvedMachineScopes: ["tedis:write"],
 	},
 	"skills/startWorkItemWatch": {
 		tool: "start_work_item_watch",
@@ -3679,7 +3713,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "send_skill_workflow_event",
 		kind: "destructive",
 		nameScopes: { send_skill_workflow_event: "mcp:skills" },
-		scope: "mcp:skills.admin",
+		scope: "mcp:skills.write",
+		endpointScope: true,
+		approvedMachineScopes: ["tedis:write"],
 	},
 	"skills/runWorkflowHistory": {
 		tool: "list_skill_workflow_history",
@@ -3798,7 +3834,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"tediAppAssignments/mcpAccessHealth": {
 		tool: "get_tedi_mcp_access_health",
 		renameFrom: "mcp_access_health",
-		scope: "mcp:tedis.write",
+		kind: "read",
+		scope: "mcp:tedis.read",
+		endpointScope: true,
+		approvedMachineScopes: ["tedis:read"],
 	},
 	"tediAppAssignments/runMcpAccessHealthWorkflow": { scope: "mcp:tedis.write" },
 	"tediAppAssignments/create": { scope: "mcp:tedis.write" },
@@ -3943,6 +3982,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "issue_portable_git_read_access",
 		renameFrom: "portable_git_read_access",
 		scope: "mcp:tedis.write",
+		endpointScope: true,
+		approvedMachineScopes: [],
 	},
 	"tedis/portableImportBegin": {
 		tool: "begin_portable_tedi_import",

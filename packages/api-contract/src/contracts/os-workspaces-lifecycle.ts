@@ -104,7 +104,9 @@ export const workspaceLifecycleContract = oc.router({
 			mcp: {
 				tool: "preview_archived_os_cleanup",
 				kind: "read",
-				scope: "mcp:apps.admin",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: ["apps:write"],
 			},
 		})
 		.input(OsArchivedPurgeInputSchema.omit({ dryRun: true }))
