@@ -17,6 +17,7 @@ import {
 	withoutQuotedReads,
 	withoutRoutingFigures,
 	NOTICES_SINCE,
+	REPEATS_UNTIL,
 	wasWithheld,
 	WITHHELD_NOTICES,
 	withoutWorkAnswerFigures,
@@ -47,8 +48,6 @@ const TEDI_EVENTS = "tedi_runtime_events";
 const KERNEL_EVENTS = "kernel_runtime_events";
 /** Rows one page rewrites, and rows one atomic write holds. */
 const PAGE_ROWS = 100;
-/** Each comparison holds both records and their serialized JSON in memory. */
-const COMPARISON_ROWS = 4;
 const WRITE_ROWS = 25;
 /** Rows one search page reads; each may hold a large result. */
 const FIND_ROWS = 250;
@@ -237,6 +236,8 @@ export async function countBillingConversations(
 export async function nextBillingConversation(
 	db: DbQueryClient,
 	after: string,
+	/** Only these, by their key. */
+	only?: string[] | null,
 ): Promise<BillingConversation | null> {
 	const key = CONVERSATION_KEY;
 	const isRead = eq(withheldRecords.source, READ_SOURCE);
@@ -270,6 +271,7 @@ export async function nextBillingConversation(
 			and(
 				inArray(withheldRecords.source, [READ_SOURCE, RECEIPT_SOURCE]),
 				sql`${key} > ${after}`,
+				only ? anyIds(key, only) : undefined,
 			),
 		)
 		.groupBy(key)
@@ -488,7 +490,7 @@ export async function withholdConversationEvents(
 		.limit(PAGE_ROWS);
 	const changes = rows.flatMap((row) => {
 		const at = isoTime(row.createdAt);
-		if (at < conversation.since) return [];
+		if (at < conversation.since || at >= REPEATS_UNTIL) return [];
 		const { reads, figuresSince } = conversation;
 		const readAt = row.runId ? reads[row.runId] : undefined;
 		const next = eventWithoutFigures(
@@ -1379,7 +1381,8 @@ export async function listWithheldReplies(
 	db: DbQueryClient,
 	conversation: BillingConversation,
 	after: string,
-	limit = 40,
+	/** The most one call to the agent runtime takes. */
+	limit = 100,
 ) {
 	const rows = await db
 		.select({
@@ -1481,6 +1484,11 @@ export const CHANGED_TABLES: readonly { table: string; created: string }[] = [
 	).values(),
 ];
 const COMPARE_ROWS = 500;
+/**
+ * Originals one page compares, by their length: each is held next to the row
+ * readers see and the JSON text of both, in a job runner that others share.
+ */
+const COMPARE_CHARS = 1_000_000;
 
 /** One page of a changed table: rows with a notice but without an original. */
 export async function countUnkeptRows(
@@ -1563,24 +1571,26 @@ async function currentRows(
 export async function compareOriginals(
 	db: DbQueryClient,
 	after: string,
+	maxChars = COMPARE_CHARS,
 ): Promise<{ counts: Record<string, number>; next: string | null }> {
-	const page = await db
-		.select({
-			id: withheldRecords.id,
-			source: withheldRecords.source,
-			key: withheldRecords.sourceKey,
-			record: withheldRecords.record,
-			createdAt: withheldRecords.sourceCreatedAt,
-		})
-		.from(withheldRecords)
-		.where(
-			and(
-				sql`${withheldRecords.id} > ${after}`,
-				sql`${withheldRecords.source} LIKE '%:%'`,
-			),
-		)
-		.orderBy(asc(withheldRecords.id))
-		.limit(COMPARISON_ROWS);
+	const page = (await db.all(sql`SELECT id, source, source_key AS key,
+			record, source_created_at AS "createdAt", listed
+		FROM (SELECT p.*, count(*) OVER ()::int AS listed,
+				sum(p.size) OVER (ORDER BY p.id) - p.size AS before
+			FROM (SELECT id, source, source_key, record, source_created_at,
+					octet_length(record::text) AS size
+				FROM withheld_records
+				WHERE id > ${after} AND source LIKE '%:%'
+				ORDER BY id LIMIT ${PAGE_ROWS}) AS p) AS sized
+		WHERE before < ${maxChars} ORDER BY id`)) as Array<{
+		id: string;
+		source: string;
+		key: string;
+		record: Row;
+		createdAt: string;
+		/** Originals in this page, before large ones ended it early. */
+		listed: number;
+	}>;
 	const counts: Record<string, number> = {};
 	const add = (name: string) => {
 		counts[name] = (counts[name] ?? 0) + 1;
@@ -1624,7 +1634,10 @@ export async function compareOriginals(
 	}
 	return {
 		counts,
-		next: page.length === COMPARISON_ROWS ? page.at(-1)!.id : null,
+		next:
+			page.length === PAGE_ROWS || page.length < (page[0]?.listed ?? 0)
+				? page.at(-1)!.id
+				: null,
 	};
 }
 

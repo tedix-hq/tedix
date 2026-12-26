@@ -20,10 +20,19 @@ export const WITHHELD_ANSWER = `This answer used billing figures, so it is no lo
 /** Before this time nothing wrote the notices that stand in for a figure. */
 export const NOTICES_SINCE = "2026-12-25T21:49:13";
 export const WITHHELD_NOTICES = [
-	"so it is no longer shown",
+	"billing figures, so it is no longer shown",
 	`[see ${BILLING_FIGURES_PATH}]`,
 	"is withheld because it could contain billing figures",
 ];
+
+/**
+ * Agents get no billing answers or routing receipts any more, and by this time
+ * their chats and notes were clean. What they wrote later cannot repeat a
+ * figure, so an amount or a share in it is an ordinary one. Without this end a
+ * check of chats in use would find new ones each time. A quoted answer goes
+ * whenever it was written: the count of every store looks for those.
+ */
+export const REPEATS_UNTIL = "2026-12-26T22:00:00";
 
 /** Whether a saved text had figures taken out after it was first saved. */
 export const wasWithheld = (text: string, createdAt: string): boolean =>

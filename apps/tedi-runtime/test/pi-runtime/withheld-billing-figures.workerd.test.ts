@@ -1,7 +1,10 @@
 import { getAgentByName } from "agents";
 import { env } from "cloudflare:workers";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
-import { WITHHELD_ANSWER } from "@tedix/api-contract/utils/withheld-billing";
+import {
+	REPEATS_UNTIL,
+	WITHHELD_ANSWER,
+} from "@tedix/api-contract/utils/withheld-billing";
 import { expect, it } from "vite-plus/test";
 import { countBillingReads } from "@tedix/api-contract/utils/billing-read-counts";
 import { countAgentBillingReads } from "../../src/billing-read-counts";
@@ -23,7 +26,7 @@ interface Part {
 	name?: string;
 }
 interface Stored {
-	model?: { role: string; content: string | Part[] }[];
+	model?: { role: string; content: string | Part[]; timestamp?: number }[];
 }
 
 interface SavedTurns {
@@ -35,7 +38,12 @@ interface SavedTurns {
 }
 
 /** Rewrites the fixture's saved turns as if they had read these figures. */
-function saveTurns(state: DurableObjectState, saved: SavedTurns) {
+function saveTurns(
+	state: DurableObjectState,
+	saved: SavedTurns,
+	/** When the turns after the first were saved. */
+	echoedAt = 2,
+) {
 	let answers = 0;
 	for (const { id, record } of state.storage.sql
 		.exec<{ id: number; record: string }>(
@@ -43,7 +51,10 @@ function saveTurns(state: DurableObjectState, saved: SavedTurns) {
 		)
 		.toArray()) {
 		const entry = JSON.parse(record) as Stored;
-		for (const { role, content } of entry.model ?? []) {
+		for (const message of entry.model ?? []) {
+			const { role, content } = message;
+			if (role === "user" || role === "assistant" || role === "toolResult")
+				message.timestamp = answers ? echoedAt : 1;
 			if (typeof content === "string" || role === "user") continue;
 			for (const part of content) {
 				if (part.type === "toolCall" && answers === 0) part.name = saved.tool;
@@ -142,6 +153,45 @@ it("replays an old routing receipt and its echo without their figures", async ()
 	expect(replayed).not.toMatch(/4\.?177|41\.77/);
 	for (const kept of ["Import stock runs on codex", "3 of 8 rows"])
 		expect(replayed).toContain(kept);
+});
+
+it("leaves what a chat says long after it read figures alone", async () => {
+	const name = crypto.randomUUID();
+	const agent = await fixture(name);
+	await agent.turn("read");
+	await agent.turn("echo");
+	const later = Date.parse(`${REPEATS_UNTIL}Z`);
+	await runInDurableObject(agent, (_agent, state) => {
+		saveTurns(
+			state,
+			{
+				tool: "tedix__get_billing_overview",
+				result: '{"used":4177}',
+				answer: "You used 4177",
+				echo: "Coverage is 81%. The part costs $64.",
+			},
+			later,
+		);
+		// The answer of that later turn, saved after the first scan.
+		state.storage.kv.put(DONE, true);
+		state.storage.kv.put("facet-submission-result:later", {
+			text: "The part costs $64.",
+		});
+	});
+	await abortAllDurableObjects();
+	await runInDurableObject(await fixture(name), (actual, state) => {
+		expect(actual.checkBillingFigures(true).matched).toBeGreaterThan(0);
+		actual.checkBillingFigures(false);
+		expect(entries(state)).not.toContain("4177");
+		expect(entries(state)).toContain("Coverage is 81%. The part costs $64.");
+		expect(state.storage.kv.get("facet-submission-result:later")).toEqual({
+			text: "The part costs $64.",
+		});
+		expect(actual.checkBillingFigures(true)).toEqual({
+			matched: 0,
+			done: true,
+		});
+	});
 });
 
 it("withholds a plan reading that a Work note gives in plain words", async () => {

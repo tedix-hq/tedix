@@ -29,6 +29,8 @@ const LISTED_FILES = 1_000;
 const PART_FILES = 100;
 /** One job opens six connections at a time, whatever it asks for. */
 const FILE_READS = 6;
+/** A larger file is held as a whole only once it is known to name a read. */
+const HELD_BYTES = 256 * 1024;
 /** Of a larger file only is known whether it names a read. */
 const FILE_BYTES = 4 * 1024 * 1024;
 const FILE_RESERVE_MS = 3_000;
@@ -62,14 +64,18 @@ const CLEANED_KINDS: readonly (readonly [string, RegExp])[] = [
 	["by owner", /^[\da-f]{8}-[\da-f-]{27}\//],
 ];
 
+/** Written before old rows leave a log database; nothing serves these files. */
+const ROW_ARCHIVE = /^d1-archive\//;
+
 /** Folders the code names, never one that a person or agent named. */
 const folder = (key: string) => {
+	if (ROW_ARCHIVE.test(key)) return "archived database rows";
 	const kind = CLEANED_KINDS.find(([, pattern]) => pattern.test(key));
 	if (kind) return kind[0];
 	const [first = ""] = key.split("/");
 	return key.includes("/") && /^[a-z][a-z-]{2,30}$/.test(first)
 		? first
-		: "by owner";
+		: "other files";
 };
 
 /** Counts per folder and column. No name or text of a file is in it. */
@@ -120,7 +126,7 @@ async function readFile(
 	const zipped =
 		key.endsWith(".gz") || file.httpMetadata?.contentEncoding === "gzip";
 	const large = file.size > FILE_BYTES;
-	if (!zipped && !large) {
+	if (!zipped && file.size <= HELD_BYTES) {
 		const text = await file.text();
 		if (isPacked(text)) return { is: "packed" };
 		return namesBillingRead(text) ? { is: "named", text } : { is: "read" };
@@ -182,16 +188,17 @@ async function cleanFile(
 	name: FileBucket,
 	bucket: R2Bucket,
 	key: string,
-): Promise<boolean> {
-	if (!CLEANED_KINDS.some(([, pattern]) => pattern.test(key))) return false;
+): Promise<"cleaned" | "notCleaned" | null> {
+	if (!CLEANED_KINDS.some(([, pattern]) => pattern.test(key))) return null;
 	const [file, organizationId] = await Promise.all([
 		bucket.get(key),
 		findFileOrganization(db, key),
 	]);
-	if (!file || !organizationId) return false;
+	// Deleted since, or the agent it belonged to is gone.
+	if (!file || !organizationId) return "notCleaned";
 	const text = await file.text();
 	const next = cleanSavedText(text);
-	if (next === text) return false;
+	if (next === text) return "notCleaned";
 	const { httpMetadata, customMetadata, uploaded, etag } = file;
 	await keepOriginal(
 		db,
@@ -205,13 +212,12 @@ async function cleanFile(
 		new Date(),
 	);
 	// Saved over in between: the next count reads it again.
-	return Boolean(
-		await bucket.put(key, next, {
-			httpMetadata,
-			customMetadata,
-			onlyIf: { etagMatches: etag },
-		}),
-	);
+	const saved = await bucket.put(key, next, {
+		httpMetadata,
+		customMetadata,
+		onlyIf: { etagMatches: etag },
+	});
+	return saved ? "cleaned" : "notCleaned";
 }
 
 export async function countFiles(
@@ -258,9 +264,15 @@ export async function countFiles(
 			parts.map((part, at) => readPart(bucketName, part, `${range}:${at}`)),
 		)) {
 			addCounts(total, counts);
-			for (const key of quoting)
-				if (await cleanFile(input.context.db, bucketName, bucket, key))
-					addCounts(total, { [folder(key)]: { cleaned: 1 } });
+			for (const key of quoting) {
+				const result = await cleanFile(
+					input.context.db,
+					bucketName,
+					bucket,
+					key,
+				);
+				if (result) addCounts(total, { [folder(key)]: { [result]: 1 } });
+			}
 		}
 		cursor =
 			truncated && inRange.length === objects.length

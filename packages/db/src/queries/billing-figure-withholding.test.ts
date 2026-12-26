@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { REPEATS_UNTIL } from "@tedix/api-contract/utils/withheld-billing";
 import type { DbClient } from "../client";
 import { postgresClientView } from "../core-store/client";
 import { configureLogStore } from "../log-stores";
@@ -182,6 +183,11 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		VALUES ('earlier', 'org_a', 'tedi_a', 'message.completed', 'chat', 'run_early',
 			${JSON.stringify({ content: "Coverage is 81%" })}::jsonb, 'tedi-runtime', '2026-01-02T09:00:00.000Z')`);
 	await recent("plain", "message.completed", { content: "Closed 3 tasks." });
+	// So late that the chat no longer holds a figure to repeat.
+	await pg.db.run(sql`INSERT INTO tedi_runtime_events
+		(id, organization_id, tedi_id, kind, conversation_id, run_id, payload, runtime_backend, created_at)
+		VALUES ('much_later', 'org_a', 'tedi_a', 'message.completed', 'chat', 'run_later',
+			${JSON.stringify({ content: "Coverage is 81%, for $64" })}::jsonb, 'tedi-runtime', ${REPEATS_UNTIL.replace("T", " ")})`);
 	await pg.db.run(sql`INSERT INTO tedi_artifacts
 		(id, organization_id, tedi_id, kind, name, uri, mime_type, run_id, created_at)
 		VALUES ('deliverable', 'org_a', 'tedi_a', 'report', 'Briefing',
@@ -255,6 +261,9 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	const quotedText = (await nextBillingConversation(db, receipts.key))!;
 	expect(quotedText.conversationId).toBe("x_text");
 	expect(await nextBillingConversation(db, quotedText.key)).toBeNull();
+	expect(await nextBillingConversation(db, "", [receipts.key])).toEqual(
+		receipts,
+	);
 
 	const pass = async (countOnly: boolean) => {
 		const options = { now: NOW, countOnly };
@@ -380,11 +389,11 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		}),
 	);
 
-	const compareAll = async () => {
+	const compareAll = async (maxChars?: number) => {
 		const counts: Record<string, number> = {};
 		let after = "";
 		for (;;) {
-			const page = await compareOriginals(db, after);
+			const page = await compareOriginals(db, after, maxChars);
 			for (const [key, count] of Object.entries(page.counts))
 				counts[key] = (counts[key] ?? 0) + count;
 			if (page.next === null) return counts;
@@ -401,6 +410,8 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 	expect(
 		Object.keys(compared).filter((name) => !name.endsWith(":originals")),
 	).toEqual([]);
+	// Large originals end a page early, and none is passed over.
+	expect(await compareAll(1)).toEqual(compared);
 	const unkept = async () => {
 		let missing = 0;
 		for (const table of CHANGED_TABLES)

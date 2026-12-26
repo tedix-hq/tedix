@@ -119,26 +119,49 @@ type StepState = z.infer<typeof StepSchema>;
 const CountsSchema = z.record(z.string(), z.int());
 /** `left`: still to withhold. `kept`: the comparison with the originals. */
 const TotalsSchema = z.object({ left: CountsSchema, kept: CountsSchema });
-const StateSchema = z.union([
-	StepSchema,
-	/** Go over the same rows once more and count what still holds a figure. */
-	TotalsSchema.extend({ phase: z.literal("check"), at: StepSchema }),
-	TotalsSchema.extend({ phase: z.literal("retry") }),
-	TotalsSchema.extend({ phase: z.literal("finished") }),
-]);
+const ScopeSchema = z.object({
+	/**
+	 * Go over chats that read figures, and what their runs wrote, and no other
+	 * store: over these chats, by their key, or over all of them.
+	 */
+	only: z.union([z.literal("chats"), z.array(z.string())]).optional(),
+	/**
+	 * Chats in which a check found something left, or null once it found
+	 * something elsewhere, so that the next pass has to go over every store.
+	 */
+	found: z.array(z.string()).nullable().optional(),
+});
+type Scope = z.infer<typeof ScopeSchema>;
+const StateSchema = z.intersection(
+	ScopeSchema,
+	z.union([
+		StepSchema,
+		/** Go over the same rows once more and count what still holds a figure. */
+		TotalsSchema.extend({ phase: z.literal("check"), at: StepSchema }),
+		TotalsSchema.extend({ phase: z.literal("retry") }),
+		TotalsSchema.extend({ phase: z.literal("finished") }),
+	]),
+);
 export type WithholdingState = z.infer<typeof StateSchema>;
 
 /** Where the clean-up job keeps its state. */
-export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-6";
+export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-7";
 const FIRST_EVENTS_STATE = {
 	phase: "events",
 	conversation: "",
 	stores: null,
 } satisfies StepState;
-// Searches again: earlier passes looked for quoted reads in Work answers only.
-export const FIRST_WITHHOLDING_STATE: StepState = {
-	phase: "find",
-	stores: null,
+/**
+ * Starts with the check of the chats. The pass before went over every store,
+ * and its check found something left in chats only: they are in use, and it
+ * took every later amount in them for a figure. See `REPEATS_UNTIL`.
+ */
+export const FIRST_WITHHOLDING_STATE: WithholdingState = {
+	phase: "check",
+	at: FIRST_EVENTS_STATE,
+	left: {},
+	kept: {},
+	only: "chats",
 };
 
 const FIRST_QUOTES_STATE: StepState = {
@@ -157,6 +180,8 @@ interface WithholdingStep<State> {
 	counts: Record<string, number>;
 	/** What a check found out about the kept originals. */
 	kept?: Record<string, number>;
+	/** The chat this step went over. */
+	chat?: string;
 }
 
 function sum(
@@ -176,25 +201,48 @@ export async function runWithholdingJobStep(
 	now: Date,
 ): Promise<WithholdingStep<WithholdingState>> {
 	if (state.phase === "finished") return { next: state, counts: {} };
-	if (state.phase === "retry") state = FIRST_EVENTS_STATE;
+	if (state.phase === "retry")
+		state = state.found
+			? { ...FIRST_EVENTS_STATE, only: state.found }
+			: { phase: "find", stores: null };
+	const scope = state.only ? { only: state.only } : {};
 	if (state.phase === "end")
 		return {
-			next: { phase: "check", at: FIRST_EVENTS_STATE, left: {}, kept: {} },
+			next: {
+				...scope,
+				phase: "check",
+				at: FIRST_EVENTS_STATE,
+				left: {},
+				kept: {},
+			},
 			counts: {},
 		};
-	if (state.phase !== "check")
-		return runWithholdingStep(context, state, { now, countOnly: false });
+	if (state.phase !== "check") {
+		const step = await runWithholdingStep(context, state, {
+			...scope,
+			now,
+			countOnly: false,
+		});
+		return { ...step, next: { ...scope, ...step.next } };
+	}
 	const step = await runWithholdingStep(context, state.at, {
+		...scope,
 		now,
 		countOnly: true,
 	});
 	const left = sum(state.left, step.counts);
 	const kept = sum(state.kept, step.kept);
+	let found = state.found === undefined ? [] : state.found;
+	if (Object.values(step.counts).some((count) => count > 0))
+		found = found && step.chat ? [...new Set([...found, step.chat])] : null;
 	if (step.next.phase !== "end")
-		return { next: { phase: "check", at: step.next, left, kept }, counts: {} };
+		return {
+			next: { ...scope, phase: "check", at: step.next, left, kept, found },
+			counts: {},
+		};
 	const done = Object.values(left).every((count) => count === 0);
 	return {
-		next: { phase: done ? "finished" : "retry", left, kept },
+		next: { phase: done ? "finished" : "retry", left, kept, found },
 		counts: {},
 	};
 }
@@ -225,12 +273,17 @@ async function inEachStore<At, Page>(
 	return { pages, rest };
 }
 
+/** A check goes on with the kept originals. */
+const afterStores = ({ countOnly }: WithholdOptions): StepState =>
+	countOnly ? { phase: "unkept", table: 0, after: "" } : { phase: "end" };
+
 async function runWithholdingStep(
 	context: Pick<BaseContext, "env"> & { db: DbClient },
 	state: StepState,
-	options: WithholdOptions,
+	options: WithholdOptions & Pick<Scope, "only">,
 ): Promise<WithholdingStep<StepState>> {
 	const { db } = context;
+	const chats = Array.isArray(options.only) ? options.only : null;
 	const stores = eventStores(db);
 	switch (state.phase) {
 		case "find": {
@@ -273,6 +326,7 @@ async function runWithholdingStep(
 			const conversation = await nextBillingConversation(
 				db,
 				state.conversation,
+				chats,
 			);
 			if (!conversation)
 				return { next: { phase: "runs", after: "" }, counts: {} };
@@ -295,6 +349,7 @@ async function runWithholdingStep(
 				next: Object.keys(rest).length
 					? { ...state, stores: rest }
 					: { ...FIRST_EVENTS_STATE, conversation: conversation.key },
+				chat: conversation.key,
 				counts: byTable(({ matched }) => matched),
 				kept: sum(
 					{},
@@ -311,7 +366,9 @@ async function runWithholdingStep(
 			const last = runs.at(-1);
 			if (!last)
 				return {
-					next: { phase: "skills", after: "" },
+					next: options.only
+						? { phase: "runtime", conversation: "", after: "" }
+						: { phase: "skills", after: "" },
 					counts: {},
 				};
 			const counts: Record<string, number> = {};
@@ -382,8 +439,13 @@ async function runWithholdingStep(
 			const conversation = await nextBillingConversation(
 				db,
 				state.conversation,
+				chats,
 			);
-			if (!conversation) return { next: FIRST_QUOTES_STATE, counts: {} };
+			if (!conversation)
+				return {
+					next: options.only ? afterStores(options) : FIRST_QUOTES_STATE,
+					counts: {},
+				};
 			if (!conversation.conversationId)
 				return {
 					next: { phase: "runtime", conversation: conversation.key, after: "" },
@@ -417,6 +479,7 @@ async function runWithholdingStep(
 				next: next
 					? { ...state, after: next }
 					: { phase: "runtime", conversation: conversation.key, after: "" },
+				chat: conversation.key,
 				counts,
 				kept: state.after ? {} : kept,
 			};
@@ -441,13 +504,7 @@ async function runWithholdingStep(
 		case "files": {
 			const files = await nextFileRevisions(db, state.after);
 			const last = files.at(-1);
-			if (!last)
-				return {
-					next: options.countOnly
-						? { phase: "unkept", table: 0, after: "" }
-						: { phase: "end" },
-					counts: {},
-				};
+			if (!last) return { next: afterStores(options), counts: {} };
 			const results = await Promise.all(
 				files.map((file) => withholdFile(context, file, options)),
 			);

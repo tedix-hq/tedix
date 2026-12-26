@@ -400,6 +400,7 @@ export async function runBillingFiguresWithheld({
 				source: "job",
 				phase: state?.phase ?? null,
 				...(state?.phase === "check" ? { checking: state.at.phase } : {}),
+				...(state?.found ? { chatsWithSomethingLeft: state.found.length } : {}),
 				...(step && "conversation" in step
 					? await countBillingConversations(context.db, step.conversation)
 					: {}),

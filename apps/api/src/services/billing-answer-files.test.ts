@@ -61,9 +61,9 @@ it("reads every saved text file once, over several pages and calls", async () =>
 	}
 	expect({ read, pages }).toEqual({ read: 21, pages: 3 });
 	expect(totals).toEqual({
-		"by owner filesRead": 20,
-		"by owner rows": 1,
-		"by owner quoting": 1,
+		"other files filesRead": 20,
+		"other files rows": 1,
+		"other files quoting": 1,
 		"evidence filesRead": 1,
 		"evidence rows": 1,
 		"evidence quoting": 0,
@@ -98,6 +98,7 @@ it("takes quoted answers out of files, but not out of those read by checksum", a
 	);
 	const files = new Map<string, string | Uint8Array>([
 		["agent-session-events/v1/a.json.gz", zipped],
+		["d1-archive/v1/a.ndjson.gz", zipped],
 		["tedi_a/harness/runs/1/events.jsonl", log],
 		["zz/other.md", quote],
 	]);
@@ -130,12 +131,13 @@ it("takes quoted answers out of files, but not out of those read by checksum", a
 		).rows
 			.map(({ table, quoting, cleaned }) => ({ table, quoting, cleaned }))
 			.sort((a, b) => String(a.table).localeCompare(String(b.table)));
-	expect(await count("R2_BUCKET -t")).toEqual([
+	expect(await count("R2_BUCKET -d")).toEqual([
 		{ table: "agent-session-events", quoting: 1, cleaned: undefined },
 	]);
 	expect(await count("R2_BUCKET -")).toEqual([
 		{ table: "agent-session-events", quoting: 1, cleaned: undefined },
-		{ table: "by owner", quoting: 1, cleaned: undefined },
+		{ table: "archived database rows", quoting: 1, cleaned: undefined },
+		{ table: "other files", quoting: 1, cleaned: undefined },
 		{ table: "recorded agent runs", quoting: 1, cleaned: 1 },
 	]);
 	expect(files.get("tedi_a/harness/runs/1/events.jsonl")).toBe(

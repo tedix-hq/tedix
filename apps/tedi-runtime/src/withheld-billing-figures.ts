@@ -16,6 +16,7 @@ import {
 	callsBillingRead,
 	holdsBillingFigure,
 	holdsRoutingFigures,
+	REPEATS_UNTIL,
 	wasWithheld,
 	withholdBillingFigures,
 	withoutRoutingFigures,
@@ -44,6 +45,11 @@ interface ReadState {
 	turn: boolean;
 	receipt: boolean;
 }
+
+const REPEATS_UNTIL_MS = Date.parse(`${REPEATS_UNTIL}Z`);
+/** Saved so late that it cannot repeat a figure. */
+const isLater = (message: Pick<Message, "timestamp"> | undefined) =>
+	message !== undefined && message.timestamp >= REPEATS_UNTIL_MS;
 
 interface StoredEntry {
 	kind?: string;
@@ -93,6 +99,7 @@ function withheldAssistant(
 }
 
 function withheldMessage(message: Message, state: ReadState): Message {
+	if (isLater(message)) return message;
 	if (message.role === "user") {
 		state.turn = false;
 		return message;
@@ -120,7 +127,7 @@ function withheldMessage(message: Message, state: ReadState): Message {
 }
 
 function withheldEntry<T extends StoredEntry>(entry: T, state: ReadState): T {
-	if (!entry.model) return entry;
+	if (!entry.model || isLater(entry.model[0])) return entry;
 	if (entry.kind !== "pi.compaction") {
 		const model = entry.model.map((message) => withheldMessage(message, state));
 		if (state.conversation)
@@ -365,6 +372,9 @@ function scanCopies(
 			keepOriginal(storage, "kv", key, JSON.stringify(value));
 			storage.kv.put(key, next);
 		}
+	// A result does not say when it was saved. The first scan cleaned all there
+	// were, so any found by a later one is newer.
+	if (storage.kv.get(DONE)) return matched;
 	for (const [key, value] of [
 		...storage.kv.list<unknown>({ prefix: COPIED_RESULTS }),
 	]) {
@@ -449,9 +459,10 @@ export function withholdParentCopies(
 		if (tableExists(storage, "session_entries"))
 			for (const row of storage.sql
 				.exec<{ id: string; type: string; content: string; ts: number }>(
-					"SELECT id, type, content, ts FROM session_entries WHERE session_key = ? AND ts >= ? AND (role != 'user' OR type != 'message')",
+					"SELECT id, type, content, ts FROM session_entries WHERE session_key = ? AND ts >= ? AND ts < ? AND (role != 'user' OR type != 'message')",
 					input.sessionKey,
 					input.sinceMs,
+					REPEATS_UNTIL_MS,
 				)
 				.toArray()) {
 				const figures =
