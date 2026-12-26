@@ -10,6 +10,7 @@ import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	cleanupGroups,
+	countRuntimeRecords,
 	countWithheldRecords,
 	DERIVED_TABLES,
 	eventStores,
@@ -143,6 +144,12 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		VALUES ('home_reply', 'org_a', 'message.completed', 'home', 'home_run',
 			${JSON.stringify({ content: "Used 41.77%" })}::jsonb, 'custom', '2026-01-02 10:00:06')`);
 
+	const request = (id: string, status: string) =>
+		pg.db.run(sql`INSERT INTO work_interactions
+			(id, org_id, work_item_id, kind, status, subject, prompt, creator_type, creator_id, target_type, target_id, resolution_fence, created_at)
+			VALUES (${id}, 'org_a', 'work_a', 'question', ${status}, 'Which plan?', 'get_org_usage returned 4177 credits.', 'tedi', 'tedi_a', 'user', 'user_a', ${id}, '2026-01-03T16:00:00.000Z')`);
+	await request("closed_request", "resolved");
+	await request("open_request", "open");
 	const comment = (id: string, body: string, at: string) =>
 		pg.db.run(sql`INSERT INTO work_item_comments
 			(id, org_id, work_item_id, author_type, author_id, body, created_at)
@@ -233,7 +240,13 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"core:skill_runs": 1,
 		"LOGS_DB:skill_run_artifacts": 1,
 		"quoted work_item_comments": 1,
+		"quoted work_interactions": 1,
 	});
+	expect(
+		await db.all(
+			sql`SELECT id FROM work_interactions WHERE prompt LIKE '%4177%'`,
+		),
+	).toEqual([{ id: "open_request" }]);
 	expect(await pass(true)).toEqual({});
 
 	const readable = JSON.stringify([
@@ -279,6 +292,13 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 			days: ["2026-01-02"],
 		}),
 	);
+	for (const id of ["one", "two"])
+		await db.run(sql`INSERT INTO platform_cron_executions
+			(id, schedule_id, cron, scheduled_at, started_at, affected_row_counts)
+			VALUES (${id}, 'billing-figure-withholding', '*/2 * * * *', ${id}, ${id}, '{"agent_runtime:daily_logs": 2, "core:reads": 9}'::jsonb)`);
+	expect(await countRuntimeRecords(db)).toEqual([
+		{ source: "agent_runtime:daily_logs", rows: 4 },
+	]);
 	const originals = JSON.stringify(
 		await db.all(sql`SELECT record FROM withheld_records`),
 	);

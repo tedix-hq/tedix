@@ -46,6 +46,8 @@ const WRITE_ROWS = 25;
 /** Rows one search page reads; each may hold a large result. */
 const FIND_ROWS = 250;
 const QUOTE_ROWS = 1_000;
+/** JSON columns are larger, and are read whole. */
+const QUOTE_JSON_ROWS = 200;
 /** Each file is one object read. */
 const FILE_ROWS = 20;
 /** How long after a run its own notes and facts may still be written. */
@@ -703,7 +705,10 @@ export function cleanupGroups(runs: FigureRun[]): Array<{
 	];
 }
 
-type TextTable = Omit<DerivedTable, "where">;
+type TextTable = Omit<DerivedTable, "where"> & {
+	/** Rows someone still has to answer: counted, and left as they are. */
+	open?: SQL;
+};
 
 /** The row without figures, or nothing when it holds none. */
 function recordChange(
@@ -879,6 +884,9 @@ export async function withholdSkillRuns(
 	};
 }
 
+const requestIsOpen = (column: string) =>
+	sql`EXISTS (SELECT 1 FROM work_interactions AS i WHERE i.id = t.${sql.identifier(column)} AND i.status = 'open')`;
+
 /** Notes and file excerpts that may quote a read without a run to find them by. */
 export const QUOTING_TABLES: readonly TextTable[] = [
 	{
@@ -905,6 +913,49 @@ export const QUOTING_TABLES: readonly TextTable[] = [
 		created: "at",
 		text: ["summary"],
 	},
+	{
+		table: "work_interactions",
+		organization: "org_id",
+		created: "created_at",
+		text: ["subject", "prompt"],
+		json: ["metadata"],
+		open: sql`t.status = 'open'`,
+	},
+	{
+		table: "work_interaction_card_revisions",
+		organization: "org_id",
+		created: "created_at",
+		text: ["body", "summary", "instruction"],
+		json: ["proposal"],
+		open: requestIsOpen("request_id"),
+	},
+	{
+		table: "work_interaction_responses",
+		organization: "org_id",
+		created: "responded_at",
+		text: ["body"],
+		json: ["metadata"],
+		open: requestIsOpen("interaction_id"),
+	},
+	{
+		table: "decision_exposures",
+		organization: "organization_id",
+		created: "occurred_at",
+		json: ["snapshot", "context"],
+	},
+	{
+		table: "learning_interaction_events",
+		organization: "organization_id",
+		created: "created_at",
+		json: ["metadata"],
+	},
+	{
+		table: "kernel_runtime_runs",
+		organization: "organization_id",
+		created: "created_at",
+		text: ["preview", "progress_detail"],
+		json: ["metadata"],
+	},
 ];
 
 /** One page of a table, for lines that name a billing read and its figures. */
@@ -913,21 +964,29 @@ export async function withholdQuotedReads(
 	table: TextTable,
 	after: string,
 	options: WithholdOptions,
-): Promise<{ matched: number; next: string | null }> {
+): Promise<{ matched: number; open: number; next: string | null }> {
+	const limit = table.json ? QUOTE_JSON_ROWS : QUOTE_ROWS;
 	const body = sql`concat_ws(' ', ${sql.join(
-		(table.text ?? []).map((column) => sql`t.${sql.identifier(column)}`),
+		[...(table.text ?? []), ...(table.json ?? [])].map(
+			(column) => sql`t.${sql.identifier(column)}`,
+		),
 		sql`, `,
 	)})`;
 	const rows = (await db.all(
 		sql`SELECT t.id, CASE WHEN ${sql.join(
 			BILLING_FIGURE_TOOLS.map((tool) => sql`strpos(${body}, ${tool}) > 0`),
 			sql` OR `,
-		)} THEN to_jsonb(t) END AS record
+		)} THEN to_jsonb(t) END AS record, ${table.open ?? sql`false`} AS is_open
 			FROM ${sql.identifier(table.table)} AS t
-			WHERE t.id > ${after} ORDER BY t.id LIMIT ${QUOTE_ROWS}`,
-	)) as Array<{ id: string; record: Row | null }>;
-	const changes = rows.flatMap(({ record }) =>
-		record ? recordChange(table, record, withoutQuotedReads) : [],
+			WHERE t.id > ${after} ORDER BY t.id LIMIT ${limit}`,
+	)) as Array<{ id: string; record: Row | null; is_open: boolean }>;
+	const quoting = rows.flatMap(({ record, is_open }) =>
+		(record ? recordChange(table, record, withoutQuotedReads) : []).map(
+			(change) => ({ change, is_open }),
+		),
+	);
+	const changes = quoting.flatMap(({ change, is_open }) =>
+		is_open ? [] : [change],
 	);
 	if (!options.countOnly)
 		await applyChanges(
@@ -939,7 +998,8 @@ export async function withholdQuotedReads(
 		);
 	return {
 		matched: changes.length,
-		next: rows.length === QUOTE_ROWS ? rows.at(-1)!.id : null,
+		open: quoting.length - changes.length,
+		next: rows.length === limit ? rows.at(-1)!.id : null,
 	};
 }
 
@@ -1123,4 +1183,16 @@ export function countWithheldRecords(db: DbQueryClient) {
 		.from(withheldRecords)
 		.groupBy(withheldRecords.source)
 		.orderBy(withheldRecords.source);
+}
+
+/**
+ * What the agent runtime moved out of its own copies, from the job's receipts:
+ * those originals stay in each agent's own store. `conversation_records` was
+ * reported once per page by earlier passes, so it is left out.
+ */
+export async function countRuntimeRecords(db: DbQueryClient) {
+	return (await db.all(sql`SELECT c.key AS source, sum(c.value::int)::int AS rows
+		FROM platform_cron_executions AS e, jsonb_each_text(e.affected_row_counts) AS c
+		WHERE e.schedule_id = 'billing-figure-withholding' AND c.key LIKE 'agent_runtime:%' AND c.key <> 'agent_runtime:conversation_records'
+		GROUP BY c.key ORDER BY c.key`)) as Array<{ source: string; rows: number }>;
 }

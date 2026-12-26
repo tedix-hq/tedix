@@ -1,7 +1,10 @@
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
 import { readBillingFigureStores } from "@tedix/db/queries/billing-figure-stores-report";
-import { countWithheldRecords } from "@tedix/db/queries/billing-figure-withholding";
+import {
+	countRuntimeRecords,
+	countWithheldRecords,
+} from "@tedix/db/queries/billing-figure-withholding";
 import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions/checkpoints";
 import type { LogArchiveSource } from "@tedix/db/utils/log-archive";
 import {
@@ -183,6 +186,7 @@ export async function runBillingFiguresWithheld({
 		rows: [
 			{ source: "job", phase: state?.phase ?? null },
 			...(await countWithheldRecords(context.db)),
+			...(await countRuntimeRecords(context.db)),
 			...left.map(([source, count]) => ({ source, left: count })),
 		],
 		complete: state?.phase === "finished",

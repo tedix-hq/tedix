@@ -89,13 +89,25 @@ const StateSchema = z.union([
 export type WithholdingState = z.infer<typeof StateSchema>;
 
 /** Where the clean-up job keeps its state. */
-export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-2";
+export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-3";
 const FIRST_PAGE = { createdAt: "", id: "" };
+/**
+ * Pass 2 covered everything else and its check found nothing left. This pass
+ * counts what the agent runtime keeps, then adds the tables of Work requests,
+ * their answers and what learning kept.
+ */
+const FIRST_NEW_TABLE = QUOTING_TABLES.findIndex(
+	({ table }) => table === "work_interactions",
+);
+const FIRST_NEW_STATE = {
+	phase: "quotes",
+	table: FIRST_NEW_TABLE,
+	after: "",
+} satisfies StepState;
 export const FIRST_WITHHOLDING_STATE: WithholdingState = {
-	phase: "find",
-	store: 0,
-	kind: "tool.started",
-	after: FIRST_PAGE,
+	phase: "runtime",
+	conversation: "",
+	after: "",
 };
 const FIRST_EVENTS_STATE = {
 	phase: "events",
@@ -129,7 +141,7 @@ export async function runWithholdingJobStep(
 	if (state.phase === "finished") return { next: state, counts: {} };
 	if (state.phase === "end")
 		return {
-			next: { phase: "check", at: FIRST_EVENTS_STATE, left: {} },
+			next: { phase: "check", at: FIRST_NEW_STATE, left: {} },
 			counts: {},
 		};
 	if (state.phase !== "check")
@@ -263,7 +275,7 @@ async function runWithholdingStep(
 				db,
 				state.conversation,
 			);
-			if (!conversation) return { next: FIRST_QUOTES_STATE, counts: {} };
+			if (!conversation) return { next: FIRST_NEW_STATE, counts: {} };
 			if (!conversation.conversationId)
 				return {
 					next: { phase: "runtime", conversation: conversation.key, after: "" },
@@ -274,7 +286,14 @@ async function runWithholdingStep(
 				conversation,
 				state.after,
 			);
-			const counts = await withholdInRuntime(context, conversation, replies);
+			const { conversationRecords, ...counts } = await withholdInRuntime(
+				context,
+				conversation,
+				replies,
+			);
+			// The object reports its total each time: count it on the first page.
+			if (!state.after)
+				counts["agent_runtime:conversation_totals"] = conversationRecords ?? 0;
 			return {
 				next: next
 					? { ...state, after: next }
@@ -284,8 +303,8 @@ async function runWithholdingStep(
 		}
 		case "quotes": {
 			const table = QUOTING_TABLES[state.table];
-			if (!table) return { next: { phase: "files", after: "" }, counts: {} };
-			const { matched, next } = await withholdQuotedReads(
+			if (!table) return { next: { phase: "end" }, counts: {} };
+			const { matched, open, next } = await withholdQuotedReads(
 				db,
 				table,
 				state.after,
@@ -296,7 +315,10 @@ async function runWithholdingStep(
 					next === null
 						? { ...state, table: state.table + 1, after: "" }
 						: { ...state, after: next },
-				counts: { [`core:${table.table}`]: matched },
+				counts: {
+					[`core:${table.table}`]: matched,
+					...(open ? { [`core:${table.table}:open`]: open } : {}),
+				},
 			};
 		}
 		case "files": {
@@ -350,7 +372,7 @@ async function withholdInRuntime(
 		});
 	const body = response.json as Record<string, number>;
 	return {
-		"agent_runtime:conversation_records": Number(body.conversationRecords),
+		conversationRecords: Number(body.conversationRecords),
 		"agent_runtime:parent_records": Number(body.parentRecords),
 		"agent_runtime:daily_logs": Number(body.dailyLogs),
 	};
