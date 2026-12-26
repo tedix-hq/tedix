@@ -126,7 +126,9 @@ it.each([
 	);
 	expect(host.querySelector('[data-testid="feed"]')).toBeNull();
 	await act(async () =>
-		host.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(),
+		[...host.querySelectorAll<HTMLElement>('[role="tab"]')]
+			.find((tab) => tab.textContent === label)!
+			.click(),
 	);
 	const next = workHomeSearch(navigate.mock.calls[0]![0]);
 	expect(next.q).toBe("release");

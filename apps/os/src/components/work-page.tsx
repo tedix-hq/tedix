@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { WorkInsightWatch } from "./work-insight-watch";
 import { rememberWorkQueue } from "@/lib/work-queue-return";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { KumoTabs } from "@/components/kumo/tabs";
 import {
 	Select,
 	SelectContent,
@@ -127,35 +127,33 @@ export function WorkPage({
 				}
 			: {}),
 	};
+	// Page sections use the same underlined tabs as Team and Skills.
 	const segments = (
-		<SegmentedControl
-			ariaLabel={decisionText("Show Work")}
-			className="max-sm:w-full max-sm:flex-wrap max-sm:overflow-x-visible max-sm:[scrollbar-gutter:auto] lg:shrink-0"
+		<KumoTabs
+			aria-label={decisionText("Show Work")}
+			variant="underline"
 			value={tab}
 			onValueChange={(value) =>
 				navigate({
-					tab: value,
+					tab: value as (typeof WORK_TABS)[number],
 					group: search.group,
 					q: search.q,
 					...(search.project ? { project: search.project } : {}),
 					...(search.kind ? { kind: search.kind } : {}),
 				})
 			}
-			options={WORK_TABS.map((value) => ({
+			tabs={WORK_TABS.map((value) => ({
 				value,
 				label: counts[value] ? (
 					<>
-						{decisionText(TAB_LABELS[value])}{" "}
-						<span className="text-kumo-subtle tabular-nums">
+						{decisionText(TAB_LABELS[value])}
+						<span className="ms-1.5 text-kumo-subtle tabular-nums">
 							{counts[value]}
 						</span>
 					</>
 				) : (
 					decisionText(TAB_LABELS[value])
 				),
-				ariaLabel: counts[value]
-					? `${decisionText(TAB_LABELS[value])}, ${counts[value]}`
-					: decisionText(TAB_LABELS[value]),
 			}))}
 		/>
 	);

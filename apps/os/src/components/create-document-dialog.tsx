@@ -55,6 +55,8 @@ type Props = {
 	onNewFolder?: () => void;
 	/** A side panel uses a quiet button; a page keeps the filled one. */
 	variant?: "default" | "ghost";
+	/** A page header uses the standard size; panels keep the small one. */
+	size?: "sm" | "default";
 };
 
 type CreationKind = "document" | "sheet" | "presentation";
@@ -74,7 +76,12 @@ export function NewResourceMenu(props: Props) {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
-					render={<Button size="sm" variant={props.variant ?? "default"} />}
+					render={
+						<Button
+							size={props.size ?? "sm"}
+							variant={props.variant ?? "default"}
+						/>
+					}
 					disabled={appKind !== null}
 				>
 					<Plus size={16} />

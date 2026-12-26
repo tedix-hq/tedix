@@ -190,7 +190,7 @@ export function SkillsPage({
 
 	return (
 		<PageShell
-			width="xl"
+			width="full"
 			title={surface.label}
 			description="Reusable instructions and workflows your tedis can run, and what runs on its own."
 			tabs={

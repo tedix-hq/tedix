@@ -132,7 +132,11 @@ export function BrainPage() {
 	const navigate = brainRoute.useNavigate();
 	const health = useQuery({ ...memoryHealthQueryOptions(), staleTime: 60_000 });
 	return (
-		<PageShell title={surface.label} description={surface.description}>
+		<PageShell
+			width="full"
+			title={surface.label}
+			description={surface.description}
+		>
 			{organizationId && (
 				<WorkspaceAppRenderer
 					manifest={{

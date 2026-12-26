@@ -274,6 +274,7 @@ export function OutputsPage() {
 			actions={
 				<>
 					<NewResourceMenu
+						size="default"
 						onAppCreated={(gadget) =>
 							void navigate({
 								to: "/workspace/$workspaceId",
