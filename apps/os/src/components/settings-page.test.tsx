@@ -424,8 +424,15 @@ describe("SettingsPage", () => {
 			"Automatic when allowed",
 		];
 		const customize = "Customize organization defaults for your account";
-		const first = await render();
-		await act(async () => button(first, customize)!.click());
+		async function renderDefaults(inherited: boolean) {
+			const page = await render();
+			await vi.waitFor(() => {
+				expect(button(page, inherited ? customize : choices[0]!)).toBeDefined();
+			});
+			if (inherited) await act(async () => button(page, customize)!.click());
+			return page;
+		}
+		const first = await renderDefaults(true);
 		for (const choice of choices) {
 			await act(async () => button(first, choice)!.click());
 			await flush();
@@ -438,10 +445,8 @@ describe("SettingsPage", () => {
 		for (const userId of ["birch", "pine"]) {
 			for (const organizationId of ["second", "first"]) {
 				scope = { userId, organizationId };
-				const reloaded = await render();
 				const enabled = userId === "pine" && organizationId === "first";
-				if (!enabled)
-					await act(async () => button(reloaded, customize)!.click());
+				const reloaded = await renderDefaults(!enabled);
 				for (const choice of choices) {
 					expect(button(reloaded, choice)?.getAttribute("aria-pressed")).toBe(
 						String(enabled),
