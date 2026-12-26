@@ -132,7 +132,7 @@ export function useCanvasStageLayout({
 		openStagePane,
 		closeStagedPreview,
 	} = stage;
-	const { workspaces, workspaceId, documentsLoaded, documentCount } = data;
+	const { workspaceDetail, workspaceId, documentsLoaded, documentCount } = data;
 
 	const showCanvasResources = () => {
 		setTransitionEnabled(true);
@@ -191,7 +191,7 @@ export function useCanvasStageLayout({
 	});
 
 	const workspaceMissing =
-		workspaces.data !== undefined && workspaceId === null;
+		workspaceDetail.data !== undefined && workspaceId === null;
 	const canvasView = canvasColumnView({
 		pane: mobilePane,
 		libraryOpen: resourceRailOpen,

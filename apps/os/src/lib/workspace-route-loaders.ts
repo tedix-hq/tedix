@@ -5,6 +5,7 @@ import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
+	workspaceDetailQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import {
@@ -17,55 +18,15 @@ import {
 	withFirstPaintDeadline,
 } from "@/lib/route-params";
 
-export async function prefetchCanvasRoute(
+export function prefetchCanvasRoute(
 	queryClient: QueryClient,
-	requestedWorkspaceId?: string,
+	workspaceId: string,
 ) {
-	const workspacesPromise = queryClient.ensureQueryData(
-		activeWorkspacesQueryOptions(),
-	);
-	/*
-	 * Warm the resource caches WITHOUT blocking first paint. This loader used to
-	 * await gadgets and outputs too, which held the whole route on three reads --
-	 * on a cold API isolate the pending screen sat for tens of seconds with no
-	 * feedback and no bound. The resource rail and the workpiece pane each carry
-	 * their own skeletons for exactly these queries, so the only read the route
-	 * genuinely needs before painting is the workspace list (membership and the
-	 * fallback id). `void` + allSettled: a failed prefetch surfaces where the
-	 * component retries it, never as a route error.
-	 */
-	const warmResources = (workspaceId: string) => {
-		void Promise.allSettled([
-			queryClient.ensureQueryData(canvasGadgetsQueryOptions(workspaceId)),
-			queryClient.ensureQueryData(canvasOutputsQueryOptions(workspaceId)),
-		]);
-	};
-	// The fallback warm-up follows the list whenever it lands, deadline or not,
-	// so a slow list still primes the rail instead of leaving it cold.
-	const resolveWorkspaceId = (workspaces: {
-		items: readonly { id: string }[];
-	}) =>
-		requestedWorkspaceId &&
-		workspaces.items.some(({ id }) => id === requestedWorkspaceId)
-			? requestedWorkspaceId
-			: workspaces.items[0]?.id;
-	if (requestedWorkspaceId) warmResources(requestedWorkspaceId);
-	void workspacesPromise.then(
-		(workspaces) => {
-			const workspaceId = resolveWorkspaceId(workspaces);
-			if (workspaceId && workspaceId !== requestedWorkspaceId) {
-				warmResources(workspaceId);
-			}
-		},
-		() => undefined,
-	);
-
-	const workspaces = await withFirstPaintDeadline(workspacesPromise);
-	// Past the deadline (or on a failed read) the route renders its shell and
-	// `CanvasPage`'s own `activeWorkspaces` query resolves the selection; the
-	// loader's return value is warm-up evidence, not a render input.
-	if (!workspaces) return { workspaceId: requestedWorkspaceId };
-	return { workspaceId: resolveWorkspaceId(workspaces) };
+	// The route and Canvas share the exact workspace read. The access boundary
+	// still verifies membership while the resource panes load independently.
+	void queryClient.prefetchQuery(workspaceDetailQueryOptions(workspaceId));
+	void queryClient.prefetchQuery(canvasGadgetsQueryOptions(workspaceId));
+	void queryClient.prefetchQuery(canvasOutputsQueryOptions(workspaceId));
 }
 
 /*
@@ -77,11 +38,8 @@ export async function prefetchCanvasRoute(
  * exposure that parked the workspace route past the stall watchdog — `osApi`
  * bounds one attempt at 15s and the query client retries twice, so a cold
  * apps/api isolate can hold one ensured read for ~48s against a 20s watchdog.
- * The difference from the canvas loader is that HERE the await also decided
- * whether the resource exists: a rejected read rejected the loader, so a
- * transport timeout and a genuine 404 were the same outcome to the operator.
- * That is the dishonest case — telling someone their run is gone because an
- * isolate was cold.
+ * A rejected read rejected the loader, so a transport timeout and a genuine
+ * 404 showed the same result to the person opening the page.
  *
  * So the verdict moves to the only layer that can tell those apart: the
  * component's own query, which distinguishes a settled `NOT_FOUND` from every

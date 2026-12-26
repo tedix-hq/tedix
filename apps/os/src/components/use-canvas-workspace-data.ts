@@ -22,11 +22,11 @@ import { useAppEditTools } from "@/components/app-edit-webmcp-tools";
 import { useWorkspaceWebMcpTools } from "@/components/workspace-webmcp-tools";
 import { osApi } from "@/lib/api";
 import {
-	activeWorkspacesQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputLibraryQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
+	workspaceDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import {
@@ -107,7 +107,9 @@ export function useCanvasWorkspaceData({
 		update: (current: CanvasWorkpieceSelection[]) => CanvasWorkpieceSelection[],
 	) => void;
 }) {
-	const workspaces = useQuery(activeWorkspacesQueryOptions());
+	const workspaceDetail = useQuery(
+		workspaceDetailQueryOptions(requestedWorkspaceId),
+	);
 	const touchWorkspace = useMutation({
 		mutationFn: (workspaceId: string) =>
 			osApi.osWorkspaces.workspacePreferences.touch({ workspaceId }),
@@ -116,9 +118,10 @@ export function useCanvasWorkspaceData({
 				queryKey: osQueryKeys.workspacePreferences(),
 			}),
 	});
-	const selectedWorkspace = workspaces.data?.items.find(
-		(workspace) => workspace.id === requestedWorkspaceId,
-	);
+	const selectedWorkspace =
+		workspaceDetail.data?.workspace.status === "active"
+			? workspaceDetail.data.workspace
+			: undefined;
 	const workspaceId = selectedWorkspace?.id ?? null;
 	const operationalContext = useOsOperationalContext();
 	const authority = operationalContext.data?.authority;
@@ -179,21 +182,6 @@ export function useCanvasWorkspaceData({
 			search: {},
 		});
 	};
-
-	// An explicit workspace route is authoritative. Do not replace it with the
-	// directory or another workspace while a just-created workspace catches up
-	// with a stale directory response.
-	useEffect(() => {
-		if (!workspaces.data) return;
-		if (workspaceId === requestedWorkspaceId) return;
-		if (!workspaceId) return;
-		void navigate({
-			to: "/workspace/$workspaceId",
-			params: { workspaceId },
-			search: {},
-			replace: true,
-		});
-	}, [navigate, requestedWorkspaceId, workspaceId, workspaces.data]);
 
 	useEffect(() => {
 		if (workspaceId) recordWorkspaceVisit(workspaceId);
@@ -388,7 +376,7 @@ export function useCanvasWorkspaceData({
 	);
 
 	return {
-		workspaces,
+		workspaceDetail,
 		selectedWorkspace,
 		workspaceId,
 		operationalContext,

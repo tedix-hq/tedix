@@ -251,7 +251,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			chatConversations: chatState.chatConversations,
 			writeCanvasSearch,
 			stageContentRef: stage.stageContentRef,
-			workspaces: data.workspaces,
+			workspaceDetail: data.workspaceDetail,
 			selectedWorkspace: data.selectedWorkspace,
 			workspaceId,
 			repositoryTitles: data.repositoryTitles,

@@ -7,17 +7,11 @@ import { useState } from "react";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
+import { Empty } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
 import type { OutputStateFilter } from "@/lib/canvas-deliverables";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
-import { SURFACE_ICONS } from "@/lib/surface-icons";
+import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 import { WorkspaceRunners } from "@/components/workspace-runners";
 import { WorkspaceSchedules } from "@/components/workspace-schedules";
 import type { WorkspaceSource } from "@/lib/workspace-sources";
@@ -36,10 +30,8 @@ import type { ResourceListQuery } from "./canvas-resource-list-query";
 import { CanvasResourceSourcesSection } from "./canvas-resource-sources-section";
 import { useWorkspaceFileUploads } from "./workspace-file-upload";
 
-const CanvasIcon = SURFACE_ICONS.workspaces;
-
 export function CanvasResourceRail({
-	workspaces,
+	workspaceDetail,
 	workspaceId,
 	gadgets,
 	outputs,
@@ -51,7 +43,7 @@ export function CanvasResourceRail({
 	onAddSource,
 	onFileGone,
 }: {
-	workspaces: ResourceListQuery<{ id: string }>;
+	workspaceDetail: ReturnType<typeof useCanvasWorkspaceData>["workspaceDetail"];
 	workspaceId: string | null;
 	gadgets: ResourceListQuery<Pick<OsGadget, "id" | "name" | "description">>;
 	outputs: ResourceListQuery<OsOutputLibraryItem>;
@@ -123,7 +115,7 @@ export function CanvasResourceRail({
 		) ?? [];
 	const loadingWorkspace =
 		workspaceId !== null &&
-		(workspaces.isPending || resources.isPending || gadgets.isPending);
+		(workspaceDetail.isPending || resources.isPending || gadgets.isPending);
 	const emptyWorkspace =
 		workspaceId !== null &&
 		!loadingWorkspace &&
@@ -153,32 +145,18 @@ export function CanvasResourceRail({
 				{loadingWorkspace && (
 					<WorkspacePaneSkeleton label="Loading workspace overview" />
 				)}
-				{!loadingWorkspace && workspaces.isPending && (
-					<WorkspacePaneSkeleton label="Loading workspaces" />
+				{!loadingWorkspace && workspaceDetail.isPending && (
+					<WorkspacePaneSkeleton label="Loading workspace" />
 				)}
-				{workspaces.isError && (
+				{workspaceDetail.isError && (
 					<LoadError
-						title="Workspaces are unavailable"
-						error={workspaces.error}
+						title="Workspace is unavailable"
+						error={workspaceDetail.error}
 						onRetry={() => {
-							void workspaces.refetch();
+							void workspaceDetail.refetch();
 						}}
-						retrying={workspaces.isFetching}
+						retrying={workspaceDetail.isFetching}
 					/>
-				)}
-				{workspaces.data && workspaces.data.items.length === 0 && (
-					<Empty appearance="quiet">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<CanvasIcon size={16} />
-							</EmptyMedia>
-							<EmptyTitle>No workspaces yet</EmptyTitle>
-							<EmptyDescription>
-								Create a workspace to keep your files and conversations
-								together.
-							</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
 				)}
 				{emptyWorkspace && workspaceId && (
 					<Empty
@@ -207,7 +185,7 @@ export function CanvasResourceRail({
 						</div>
 					</Empty>
 				)}
-				{!loadingWorkspace && workspaces.data && workspaceId !== null && (
+				{!loadingWorkspace && workspaceId !== null && (
 					<div className="canvas-resource-library-sections">
 						<CanvasResourceAppsSection
 							workspaceId={workspaceId}

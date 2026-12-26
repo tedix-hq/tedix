@@ -22,6 +22,7 @@ import {
 const osWorkspacesApi = vi.hoisted(() => ({
 	workspaces: {
 		list: vi.fn(),
+		get: vi.fn(),
 		create: vi.fn(),
 		update: vi.fn(),
 		archive: vi.fn(),
@@ -556,6 +557,7 @@ beforeEach(() => {
 		...emptyList,
 		items: [workspaceFixture()],
 	});
+	workspaces.get.mockResolvedValue({ workspace: workspaceFixture() });
 	workspacePreferences.list.mockResolvedValue(emptyList);
 	gadgets.list.mockResolvedValue({ ...emptyList, items: [gadgetFixture()] });
 	gadgets.get.mockResolvedValue({
@@ -643,14 +645,11 @@ it("renders the workspace trail and working pane controls in the shell", async (
 it("keeps a pending blueprint update open on Escape so a failure stays visible", async () => {
 	const { workspaces, blueprints, gadgets } = osWorkspacesApi;
 	gadgets.list.mockResolvedValue(emptyList);
-	workspaces.list.mockResolvedValue({
-		items: [
-			workspaceFixture({
-				sourceBlueprintId: "reporting-blueprint",
-				sourceBlueprintRevisionNumber: 1,
-			}),
-		],
-		truncated: false,
+	workspaces.get.mockResolvedValue({
+		workspace: workspaceFixture({
+			sourceBlueprintId: "reporting-blueprint",
+			sourceBlueprintRevisionNumber: 1,
+		}),
 	});
 	blueprints.get.mockResolvedValue({
 		blueprint: { name: "Reporting" },

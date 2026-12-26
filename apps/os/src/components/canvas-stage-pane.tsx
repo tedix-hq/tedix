@@ -114,7 +114,7 @@ export function CanvasStagePane({
 	chatConversations,
 	writeCanvasSearch,
 	stageContentRef,
-	workspaces,
+	workspaceDetail,
 	selectedWorkspace,
 	workspaceId,
 	repositoryTitles,
@@ -186,7 +186,7 @@ export function CanvasStagePane({
 	chatConversations: readonly ConversationSummary[];
 	writeCanvasSearch: (next: CanvasSearch, replace?: boolean) => void;
 	stageContentRef: RefObject<HTMLDivElement | null>;
-	workspaces: ReturnType<typeof useCanvasWorkspaceData>["workspaces"];
+	workspaceDetail: ReturnType<typeof useCanvasWorkspaceData>["workspaceDetail"];
 	selectedWorkspace: ReturnType<
 		typeof useCanvasWorkspaceData
 	>["selectedWorkspace"];
@@ -313,7 +313,7 @@ export function CanvasStagePane({
 				) : null}
 				{canvasView === "library" ? (
 					<CanvasResourceRail
-						workspaces={workspaces}
+						workspaceDetail={workspaceDetail}
 						workspaceId={workspaceId}
 						gadgets={gadgets}
 						outputs={outputLibrary}
