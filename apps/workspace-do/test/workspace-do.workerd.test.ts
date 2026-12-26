@@ -5631,7 +5631,7 @@ test.each(["cancel", "pass"])(
 				? { workItemId, text: expect.stringContaining("Stopped") }
 				: {
 						workItemId,
-						text: "“Paging” is live in Tedix OS, and you can use it now. An independent Check tried it there and it passed: “Next opens page two in production”",
+						text: "“Paging” is live in Tedix OS, and you can use it now. An independent Check tried it there and it passed.",
 						links: [{ label: "View evidence", href: "/work/items/proof" }],
 						details: [`Release on os: ${sha}`],
 					},

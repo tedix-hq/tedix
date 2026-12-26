@@ -44,12 +44,9 @@ export function liveRunUpdate(
 			typeof last.receipt.sha === "string" &&
 			typeof last.checkWorkItemId === "string"
 		) {
-			const expected = item.acceptanceContract?.doneLooksLike
-				?.replace(/\s+/g, " ")
-				.trim()
-				.slice(0, 400);
+			// Never quote what was asked for: it reads as what the Check observed.
 			return {
-				text: `${title} is live in ${place}, and you can use it now. An independent Check tried it there and it passed${expected ? `: “${expected}”` : "."}`,
+				text: `${title} is live in ${place}, and you can use it now. An independent Check tried it there and it passed.`,
 				links: [workLink("View evidence", last.checkWorkItemId)],
 				details: [`Release on ${surface}: ${last.receipt.sha}`],
 			};
