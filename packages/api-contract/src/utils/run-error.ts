@@ -133,6 +133,18 @@ function stripFraming(text: string): string {
 	}
 }
 
+function recoveryAdvice(reason: string): string | null {
+	const field =
+		/Input validation failed: \(root\): Unrecognized key: "([\w.-]{1,64})"/.exec(
+			reason,
+		)?.[1];
+	if (field)
+		return `The tool rejected the field “${field}”. Ask the skill author to remove or rename it before retrying.`;
+	if (/^[^\n:]{1,80} public list export missing:/i.test(reason))
+		return "The catalog import could not find the public list. Ask the skill author to check how the importer reads the source site.";
+	return null;
+}
+
 /**
  * One readable line from a stored run error: no exception class, no machine
  * code, no JSON diagnostics such as a trace id. Returns null when nothing
@@ -149,7 +161,9 @@ export function plainRunErrorReason(
 		const detail = stripFraming(
 			withoutJson(unescapeJsonString(failure[2] ?? "")),
 		);
-		const reason = LONE_ERROR_CODE.test(detail) ? plainCode(detail) : detail;
+		const reason =
+			recoveryAdvice(detail) ??
+			(LONE_ERROR_CODE.test(detail) ? plainCode(detail) : detail);
 		return reason ? `${failure[1]} failed: ${reason}` : failure[1]!;
 	}
 	let text: string | null = null;
@@ -166,6 +180,8 @@ export function plainRunErrorReason(
 		// text is JSON, was already read above.
 		return null;
 	}
+	const advice = recoveryAdvice(text);
+	if (advice) return advice;
 	text = text.replace(/\s+/g, " ").trim();
 	// Framing and braces alone, such as a lone `{` opening a JSON diagnostic,
 	// are not a reason.
