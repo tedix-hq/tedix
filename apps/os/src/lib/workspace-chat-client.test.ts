@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	createWorkspaceChatClient,
 	type SocketLike,
 } from "./workspace-chat-client";
+import {
+	openWorkspaceChatEarly,
+	takeWorkspaceChatClient,
+} from "./workspace-chat-early";
 import type {
 	WorkspaceChatClientMessage,
 	WorkspaceChatServerMessage,
@@ -208,5 +212,46 @@ describe("createWorkspaceChatClient", () => {
 			conversationId: "selected",
 		});
 		expect(client.getConversationId()).toBe("selected");
+	});
+});
+
+describe("a chat opened before its page", () => {
+	it("goes only to the page that asked for it, and closes if none does", () => {
+		vi.useFakeTimers();
+		const urls: string[] = [];
+		const closed: string[] = [];
+		vi.stubGlobal(
+			"WebSocket",
+			class extends FakeSocket {
+				constructor(readonly url: string) {
+					super();
+					urls.push(url);
+				}
+				override close() {
+					closed.push(this.url);
+				}
+			},
+		);
+		vi.stubGlobal("window", { location: { origin: "http://localhost" } });
+		try {
+			openWorkspaceChatEarly("ws-1", null);
+			const other = takeWorkspaceChatClient({
+				workspaceId: "ws-2",
+				conversationId: null,
+			});
+			takeWorkspaceChatClient({ workspaceId: "ws-1", conversationId: null });
+			expect(urls).toHaveLength(2);
+			expect(urls[0]).toContain("ws-1");
+			expect(urls[1]).toContain("ws-2");
+			vi.advanceTimersByTime(10_000);
+			expect(closed).toEqual([]);
+			openWorkspaceChatEarly("ws-1", null);
+			vi.advanceTimersByTime(10_000);
+			expect(closed).toEqual([urls[0]]);
+			other.close();
+		} finally {
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
 	});
 });

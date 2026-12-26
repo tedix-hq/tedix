@@ -1,9 +1,10 @@
 import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
-import {
-	createWorkspaceChatClient,
-	type WorkspaceChatClient,
-	type WorkspaceChatSnapshot,
+import type {
+	WorkspaceChatClient,
+	WorkspaceChatClientOptions,
+	WorkspaceChatSnapshot,
 } from "./workspace-chat-client";
+import { takeWorkspaceChatClient } from "./workspace-chat-early";
 import { initialWorkspaceChatState } from "./workspace-chat-state";
 
 export type WorkspaceChatHandle = {
@@ -38,7 +39,9 @@ const idle = () => IDLE;
 export function useWorkspaceChat(
 	workspaceId: string,
 	conversationId: string | null,
-	createClient: typeof createWorkspaceChatClient = createWorkspaceChatClient,
+	createClient: (
+		options: WorkspaceChatClientOptions,
+	) => WorkspaceChatClient = takeWorkspaceChatClient,
 	onOutputChanged?: () => void,
 ): WorkspaceChatHandle {
 	const outputChanged = useRef(onOutputChanged);

@@ -2,9 +2,12 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
 	canvasGadgetsQueryOptions,
+	canvasOutputLibraryQueryOptions,
 	canvasOutputsQueryOptions,
 	workspaceDetailQueryOptions,
+	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { lazy, Suspense } from "react";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -21,7 +24,7 @@ import { preloadable } from "@/lib/preloadable";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { validateWorkspaceSearch } from "@/lib/canvas-search";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
-import { requireUuidRouteParam } from "@/lib/route-params";
+import { isUuidRouteParam, requireUuidRouteParam } from "@/lib/route-params";
 import { CanvasPending } from "@/routes/-pending";
 import {
 	parseTediChatConversationId,
@@ -49,11 +52,27 @@ export const Route = createFileRoute(
 			search.workpiece === undefined &&
 			window.matchMedia("(max-width: 959px)").matches,
 	}),
-	beforeLoad: () => {
+	beforeLoad: ({ cause, context, params, search }) => {
 		const tenant = resolveOsTenant(window.location.hostname);
 		if (shouldRenderOrganizationLauncher(tenant, __LOCAL_FIRST_RUN_ENABLED__)) {
 			throw redirect({ to: "/account/organizations" });
 		}
+		const { workspaceId } = params;
+		if (cause !== "enter" || !isUuidRouteParam(workspaceId)) return;
+		// The page waits for the access check and the chat. Both start at the
+		// click, not after the page's code has loaded and drawn.
+		void context.queryClient.prefetchQuery(
+			osQuery.osCollaborators.access.queryOptions({
+				input: { workspaceId },
+				staleTime: 0,
+				retry: false,
+			}),
+		);
+		void import("@/lib/workspace-chat-early")
+			.then((chat) =>
+				chat.openWorkspaceChatEarly(workspaceId, search.conversation ?? null),
+			)
+			.catch(() => undefined);
 	},
 	loader: ({ context, deps, params }) => {
 		const workspaceId = requireUuidRouteParam(params.workspaceId);
@@ -65,6 +84,10 @@ export const Route = createFileRoute(
 		void queryClient.prefetchQuery(workspaceDetailQueryOptions(workspaceId));
 		void queryClient.prefetchQuery(canvasGadgetsQueryOptions(workspaceId));
 		void queryClient.prefetchQuery(canvasOutputsQueryOptions(workspaceId));
+		void queryClient.prefetchQuery(
+			canvasOutputLibraryQueryOptions(workspaceId),
+		);
+		void queryClient.prefetchQuery(workspaceResourcesQueryOptions(workspaceId));
 	},
 	component: WorkspaceRoute,
 	pendingComponent: CanvasPending,
