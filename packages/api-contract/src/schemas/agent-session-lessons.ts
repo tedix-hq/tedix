@@ -284,6 +284,15 @@ export const BackfillLessonTriggersResultSchema = z.object({
 	updated: z.number(),
 	remaining: z.number(),
 });
+export const UpdateLessonTriggersResultSchema =
+	BackfillLessonTriggersResultSchema.extend({
+		waitingForApproval: z
+			.boolean()
+			.default(false)
+			.describe(
+				"True when the new triggers of a team rule wait for an owner or admin; the current ones stay in use",
+			),
+	});
 export const RecordLessonIncidentInputSchema = z.strictObject({
 	eventId: z.string().min(1).max(200),
 	reason: z.string().min(1).max(2000),

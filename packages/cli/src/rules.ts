@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { lessonTriggerLines } from "@tedix/api-contract/utils/lesson-triggers";
 import {
 	ListRulesResultSchema,
 	RuleSchema,
@@ -25,7 +26,7 @@ mined), scope, revision and the start of its text; --limit takes 1 to 100 and --
 continues from the value a full page prints.
 get prints one rule with its reason, source and the text of every earlier revision.
 Personal rules are visible only to their owner. Approving or retiring a team rule is for people,
-in Tedix OS. A new text for a team rule in use is shown as proposed until it is approved there.
+in Tedix OS. New text or triggers for a team rule in use are shown as proposed until approved there.
 Both need ${RULES_SCOPE}; a login without it is refused.`;
 }
 
@@ -96,7 +97,19 @@ export function formatRule(rule: Rule): string[] {
 			.split("\n")
 			.map((l) => `    ${l}`),
 	);
-	if (rule.proposal)
+	if (rule.triggers)
+		lines.push(
+			"  triggers:",
+			...lessonTriggerLines(rule.triggers).map((l) => `    ${clean(l)}`),
+		);
+	if (rule.proposal?.triggers)
+		lines.push(
+			"  proposed triggers, waiting for approval:",
+			...lessonTriggerLines(rule.proposal.triggers).map(
+				(l) => `    ${clean(l)}`,
+			),
+		);
+	if (rule.proposal && rule.proposal.text !== rule.text)
 		lines.push(
 			"  proposed text, waiting for approval:",
 			...clean(rule.proposal.text)

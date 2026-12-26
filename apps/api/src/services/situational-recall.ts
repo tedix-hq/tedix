@@ -15,12 +15,14 @@ import {
 import type { ApprovedAgentLessonRow } from "@tedix/db/queries/memory-graph/agent-lesson-statements";
 import { setAgentLessonTriggers } from "@tedix/db/queries/memory-graph/agent-lesson-triggers";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { getRule } from "@tedix/db/queries/memory-graph/rules";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import type { BaseContext } from "../rpc/orpc";
+import { lessonFeed } from "../rpc/routers/agent-session-lesson-metadata";
 import {
 	observedLearningActor,
 	observedLearningEventId,
@@ -33,11 +35,7 @@ import type { RecordLessonIncidentInputSchema } from "@tedix/api-contract/schema
 export function triggersOf(
 	metadata: ApprovedAgentLessonRow["metadata"],
 ): LessonTriggers | undefined {
-	const feed = metadata?.learningFeed;
-	if (!feed || typeof feed !== "object" || Array.isArray(feed))
-		return undefined;
-	const parsed = LessonTriggersSchema.safeParse(feed.triggers);
-	return parsed.success ? parsed.data : undefined;
+	return LessonTriggersSchema.safeParse(lessonFeed(metadata)?.triggers).data;
 }
 async function recallRows(context: BaseContext, organizationId: string) {
 	const actor = observedLearningActor(context);
@@ -59,6 +57,27 @@ export async function updateTriggers(
 		throw new ORPCError("NOT_FOUND", {
 			message: "Approved lesson unavailable",
 		});
+	const team = await getRule(
+		context.db,
+		{ organizationId: org },
+		null,
+		lessonId,
+	);
+	// recallRows returns a personal lesson only to its owner. Every other one
+	// reaches the whole team, so changing when it is shown is a team decision.
+	if (team || !lessonFeed(row.metadata)?.ownerUserId) {
+		const { resolveRuleCaller } = await import("../rpc/routers/rule-loaders");
+		const who = await resolveRuleCaller(context);
+		if (!who.admin) {
+			if (!team)
+				throw new ORPCError("FORBIDDEN", {
+					message: "An owner or admin changes this rule in Tedix OS",
+				});
+			const { proposeRuleTriggers } = await import("../rpc/routers/rules");
+			await proposeRuleTriggers(context, who, team, triggers);
+			return { updated: 0, remaining: 0, waitingForApproval: true };
+		}
+	}
 	if (
 		!(await setAgentLessonTriggers(
 			context.db,
@@ -70,7 +89,7 @@ export async function updateTriggers(
 		throw new ORPCError("CONFLICT", {
 			message: "Lesson changed; re-read before editing triggers",
 		});
-	return { updated: 1, remaining: 0 };
+	return { updated: 1, remaining: 0, waitingForApproval: false };
 }
 /** Bounded and retryable: missing inference never replaces a person's triggers. */
 export async function backfillTriggers(

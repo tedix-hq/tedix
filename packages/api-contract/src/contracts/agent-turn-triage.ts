@@ -10,6 +10,7 @@ import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
 	UpdateLessonTriggersInputSchema,
+	UpdateLessonTriggersResultSchema,
 	BackfillLessonTriggersInputSchema,
 	BackfillLessonTriggersResultSchema,
 	RecordLessonIncidentInputSchema,
@@ -275,9 +276,11 @@ export const agentTurnTriageContract = oc
 				method: "POST",
 				path: "/session-lessons/triggers",
 				summary: "Edit an approved lesson's situational triggers",
+				description:
+					"Your own rule changes at once. New triggers for a team rule wait as its proposal, and the current ones stay in use until an owner or admin approves them in Tedix OS.",
 			})
 			.input(UpdateLessonTriggersInputSchema)
-			.output(BackfillLessonTriggersResultSchema),
+			.output(UpdateLessonTriggersResultSchema),
 		backfillLessonTriggers: oc
 			.route({
 				mcp: { tool: "backfill_lesson_triggers", kind: "write" },

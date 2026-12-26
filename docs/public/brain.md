@@ -58,7 +58,8 @@ details list the source quotes an agent cited for it. If none were recorded,
 Brain says **No source quotes recorded.** A team rule from a member or an
 agent waits for an owner or admin to approve it. If they change the text of a
 team rule in use, the current text stays in use until an owner or admin chooses
-**Approve new text**. Only an owner or admin can retire a team rule. A personal
+**Approve new text**. New triggers, the files, commands and words that bring a
+rule up, wait the same way until they choose **Approve new triggers**. Only an owner or admin can retire a team rule. A personal
 rule applies only to you.
 
 ## Ask Brain a question

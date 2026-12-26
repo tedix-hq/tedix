@@ -1,12 +1,18 @@
+import { createRouterClient } from "@orpc/server";
+import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
+import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
+import { rulesContractRouter } from "../rpc/routers/rules";
 import {
+	backfillTriggers,
 	recallDispatchBrief,
 	recordIncident,
+	triggersOf,
 	updateTriggers,
 } from "./situational-recall";
 const { model } = vi.hoisted(() => ({ model: vi.fn() }));
@@ -22,7 +28,7 @@ async function fixture() {
 		[project, org],
 	);
 	await engine.query(
-		"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,created_at,metadata) VALUES ($1,$2,'learning-feed:example','Check the companion configuration.','preference','active','confirmed','can_use_as_instruction','2026-01-01T00:00:00Z',$3)",
+		"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,visibility,created_at,metadata) VALUES ($1,$2,'learning-feed:example','Check the companion configuration.','preference','active','confirmed','can_use_as_instruction','org','2026-01-01T00:00:00Z',$3)",
 		[
 			lesson,
 			org,
@@ -33,14 +39,158 @@ async function fixture() {
 			}),
 		],
 	);
-	const context = {
-		db,
-		authType: "user",
-		user: { sub: "example-user" },
-		env: {},
-	} as BaseContext;
-	return { engine, context };
+	await engine.query(
+		`INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
+		 ('m1',$1,'example-user','example-user','owner@example.test','owner','active','human'),
+		 ('m2',$1,'member-user','member-user','member@example.test','member','active','human')`,
+		[org],
+	);
+	const caller = (sub = "example-user", extra: Partial<BaseContext> = {}) =>
+		({
+			db,
+			authType: "user",
+			user: { sub, roles: [], permissions: [] },
+			env: { ENVIRONMENT: "test" },
+			headers: new Headers(),
+			url: new URL("https://api.example.test"),
+			organizationId: org,
+			...extra,
+		}) as BaseContext;
+	const context = caller();
+	const inUse = async (id = lesson) => {
+		const rows = await listApprovedAgentLessons(
+			db,
+			{ organizationId: org },
+			"learning-feed:",
+			{ viewerUserId: "example-user" },
+		);
+		const row = rows.find((r) => r.id === id)!;
+		return { text: row.content, triggers: triggersOf(row.metadata), row };
+	};
+	return { engine, caller, context, inUse };
 }
+it("keeps a team rule's triggers in use until an owner approves an agent's or member's change", async () => {
+	const { caller, context, inUse } = await fixture();
+	const owner = createRouterClient(rulesContractRouter, { context });
+	const first: LessonTriggers = { commands: ["deploy"] };
+	const muted: LessonTriggers = { repos: ["example.test/none"] };
+	expect(await updateTriggers(context, org, lesson, first)).toMatchObject({
+		updated: 1,
+		waitingForApproval: false,
+	});
+	const before = await inUse();
+	for (const other of [
+		caller("member-user"),
+		caller("example-user", { externalAgentPrincipalId: "agent-1" }),
+		caller("example-user", { ownerHostSessionId: "session-1" }),
+		caller("example-user", { identityIsRemembered: true }),
+	]) {
+		expect(await updateTriggers(other, org, lesson, muted)).toMatchObject({
+			updated: 0,
+			waitingForApproval: true,
+		});
+		expect((await inUse()).triggers).toEqual(first);
+	}
+	const waiting = (await owner.list({ state: "pending" })).rules[0]!;
+	expect(waiting).toMatchObject({
+		id: lesson,
+		state: "active",
+		triggers: first,
+		proposal: { text: before.text, triggers: muted },
+	});
+	const change = { ruleId: lesson, expectedRevision: waiting.revision };
+	await expect(
+		createRouterClient(rulesContractRouter, {
+			context: caller("member-user"),
+		}).approve(change),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(await owner.approve(change)).toMatchObject({
+		state: "active",
+		triggers: muted,
+		proposal: null,
+	});
+	const after = await inUse();
+	expect(after.text).toBe(before.text);
+	// Approving triggers does not turn a learned rule into a written one.
+	expect(after.row.metadata?.learningFeed).toEqual({
+		...(before.row.metadata?.learningFeed as object),
+		triggers: muted,
+	});
+});
+
+it("keeps waiting triggers and waiting text apart until both are approved", async () => {
+	const { caller, context, inUse } = await fixture();
+	const owner = createRouterClient(rulesContractRouter, { context });
+	const member = caller("member-user");
+	const triggers = { keywords: ["companion"] };
+	await updateTriggers(member, org, lesson, triggers);
+	let rule = await owner.get({ ruleId: lesson });
+	rule = await createRouterClient(rulesContractRouter, {
+		context: member,
+	}).update({
+		ruleId: lesson,
+		expectedRevision: rule.revision,
+		text: "Check both configurations.",
+	});
+	expect(rule.proposal).toMatchObject({
+		text: "Check both configurations.",
+		triggers,
+	});
+	rule = await owner.update({
+		ruleId: lesson,
+		expectedRevision: rule.revision,
+		text: "Check the companion file.",
+	});
+	expect(rule).toMatchObject({
+		text: "Check the companion file.",
+		triggers: null,
+		proposal: { text: "Check the companion file.", triggers },
+	});
+	rule = await owner.update({
+		ruleId: lesson,
+		expectedRevision: rule.revision,
+		text: rule.text,
+	});
+	expect(rule.proposal).toBeNull();
+	expect((await inUse()).triggers).toBeUndefined();
+});
+
+it("changes a person's own triggers at once and still backfills a team rule", async () => {
+	const { engine, caller, inUse } = await fixture();
+	const own = "44444444-4444-4444-8444-444444444444";
+	await engine.query(
+		"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,visibility,metadata) VALUES ($1,$2,'learning-feed:own','Prefer short answers.','preference','active','confirmed','can_use_as_instruction','private',$3)",
+		[
+			own,
+			org,
+			JSON.stringify({ learningFeed: { ownerUserId: "example-user" } }),
+		],
+	);
+	const agent = caller("example-user", {
+		externalAgentPrincipalId: "agent-1",
+	});
+	expect(
+		await updateTriggers(agent, org, own, { keywords: ["answer"] }),
+	).toMatchObject({ updated: 1, waitingForApproval: false });
+	expect((await inUse(own)).triggers).toEqual({ keywords: ["answer"] });
+	await expect(
+		updateTriggers(caller("member-user"), org, own, {}),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	model.mockResolvedValue('{"keywords":["configuration"]}');
+	expect(await backfillTriggers(agent, org, 10)).toEqual({
+		updated: 1,
+		remaining: 0,
+	});
+	expect((await inUse()).triggers).toEqual({ keywords: ["configuration"] });
+	// A rule widened to the team keeps its first owner, who may be a member.
+	await engine.query("UPDATE memory_facts SET visibility='org' WHERE id=$1", [
+		own,
+	]);
+	expect(await updateTriggers(agent, org, own, {})).toMatchObject({
+		waitingForApproval: true,
+	});
+	expect((await inUse(own)).triggers).toEqual({ keywords: ["answer"] });
+});
 it("prefixes a dispatched lane without hooks and never shares a sender's private lesson", async () => {
 	const { context, engine } = await fixture();
 	await updateTriggers(context, org, lesson, {

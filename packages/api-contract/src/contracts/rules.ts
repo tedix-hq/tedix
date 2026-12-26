@@ -53,7 +53,7 @@ export const rulesContract = oc
 				operationId: "update_rule",
 				summary: "Change a rule, keeping its old text",
 				description:
-					"Requires the revision read from get_rule. A new text for an active team rule waits as its proposal, and the current text stays in use until an owner or admin approves it in Tedix OS. Sending the current text withdraws the proposal. A retired rule must first be restored.",
+					"Requires the revision read from get_rule. A new text for an active team rule waits as its proposal, and the current text stays in use until an owner or admin approves it in Tedix OS. Sending the current text withdraws the proposal, including proposed triggers. A retired rule must first be restored.",
 			})
 			.input(UpdateRuleInputSchema)
 			.output(RuleSchema),
@@ -84,7 +84,7 @@ export const rulesContract = oc
 				method: "POST",
 				path: "/{ruleId}/approve",
 				operationId: "approve_rule",
-				summary: "Approve a pending team rule or proposed text",
+				summary: "Approve a pending team rule or its proposed change",
 				description:
 					"Only an active organization owner or admin in Tedix OS may approve the exact revision. Agents cannot approve, including agents acting for an owner.",
 			})

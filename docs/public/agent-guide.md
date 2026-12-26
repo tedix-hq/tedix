@@ -1969,7 +1969,9 @@ Approved memory lessons can carry `learningFeed.triggers`: `pathGlobs`,
 `commands`, `keywords`, and optional `repos` and `organizations` constraints.
 Use `update_lesson_triggers` to edit them, or `backfill_lesson_triggers` to
 infer missing triggers in bounded batches with a small model. Existing triggers
-are preserved. These are memory records, not repository rules or CI gates.
+are preserved. An edit to your own personal rule applies at once. An edit to a
+team rule waits: the reply says `waitingForApproval`, and the current triggers
+stay in use until an owner or admin approves the new ones in Tedix OS. These are memory records, not repository rules or CI gates.
 
 A session shows a lesson at two moments, and each lesson once per session until
 its context is cleared or compacted:

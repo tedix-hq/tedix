@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { LessonTriggersSchema } from "./agent-session-lessons";
 
 export const RuleScopeSchema = z.enum(["organization", "personal"]);
 export const RuleStateSchema = z.enum([
@@ -18,10 +19,16 @@ export const RuleSchema = z.object({
 	revision: z.number().int().positive(),
 	reason: z.string().nullable(),
 	source: z.string().nullable(),
-	/** A new text for a team rule in use, waiting for an owner or admin. */
+	/** The files, commands and words that bring this rule up. */
+	triggers: LessonTriggersSchema.nullable().default(null),
+	/**
+	 * A change to a team rule in use, waiting for an owner or admin. `text`
+	 * repeats the current text when only the triggers would change.
+	 */
 	proposal: z
 		.object({
 			text: z.string(),
+			triggers: LessonTriggersSchema.nullable().default(null),
 			reason: z.string().nullable(),
 			source: z.string().nullable(),
 		})

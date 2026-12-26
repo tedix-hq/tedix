@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
+import { lessonTriggerLines } from "@tedix/api-contract/utils/lesson-triggers";
 import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
@@ -78,6 +79,25 @@ export function MemoryRuleWriter() {
 	);
 }
 
+function TriggerLines({
+	title,
+	triggers,
+}: {
+	title: string;
+	triggers: Rule["triggers"];
+}) {
+	return (
+		<div className="grid gap-1">
+			<Text weight="medium">{title}</Text>
+			{lessonTriggerLines(triggers).map((line) => (
+				<Text key={line} className="wrap-anywhere">
+					{line}
+				</Text>
+			))}
+		</div>
+	);
+}
+
 /** Edit, retire, restore or approve one rule at the revision the page read. */
 export function MemoryRuleActions({ rule }: { rule: Rule }) {
 	const refresh = useRuleRefresh();
@@ -99,7 +119,7 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 		onSuccess: (saved: Rule) => {
 			setEditing(false);
 			toast.success(
-				saved.proposal
+				saved.proposal && saved.proposal.text !== saved.text
 					? "New text saved, waiting for approval"
 					: "Rule updated",
 			);
@@ -125,21 +145,35 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 		retire.isPending ||
 		restore.isPending ||
 		approve.isPending;
+	const newText = rule.proposal && rule.proposal.text !== rule.text;
 	const change = { ruleId: rule.id, expectedRevision: rule.revision };
 	return (
 		<div className="grid gap-3">
 			{rule.proposal && (
-				<div className="grid gap-1">
-					<Text weight="medium">New text, waiting for approval</Text>
-					<Text className="whitespace-pre-wrap wrap-anywhere">
-						{rule.proposal.text}
-					</Text>
+				<div className="grid gap-2">
+					{newText && (
+						<div className="grid gap-1">
+							<Text weight="medium">New text, waiting for approval</Text>
+							<Text className="whitespace-pre-wrap wrap-anywhere">
+								{rule.proposal.text}
+							</Text>
+						</div>
+					)}
+					{rule.proposal.triggers && (
+						<>
+							<TriggerLines
+								title="New triggers, waiting for approval"
+								triggers={rule.proposal.triggers}
+							/>
+							<TriggerLines title="Triggers in use" triggers={rule.triggers} />
+						</>
+					)}
 					{rule.proposal.reason && (
 						<Text tone="secondary">Why: {rule.proposal.reason}</Text>
 					)}
 					<Text tone="secondary" role="caption">
-						The current text stays in use until an owner or admin approves this
-						one.
+						The rule stays as it is until an owner or admin approves this
+						change.
 					</Text>
 				</div>
 			)}
@@ -174,7 +208,13 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 				{rule.scope === "organization" &&
 					(rule.proposal || rule.state === "pending") && (
 						<Button disabled={busy} onClick={() => approve.mutate(change)}>
-							{rule.proposal ? "Approve new text" : "Approve"}
+							{!rule.proposal
+								? "Approve"
+								: newText
+									? rule.proposal.triggers
+										? "Approve new text and triggers"
+										: "Approve new text"
+									: "Approve new triggers"}
 						</Button>
 					)}
 				{rule.proposal && (
@@ -183,7 +223,7 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 						disabled={busy}
 						onClick={() => update.mutate({ ...change, text: rule.text })}
 					>
-						Keep current text
+						{rule.proposal.triggers ? "Keep current rule" : "Keep current text"}
 					</Button>
 				)}
 				{rule.state === "retired" ? (

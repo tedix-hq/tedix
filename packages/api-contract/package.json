@@ -801,6 +801,7 @@
 		"./schemas/calendar-coordinator": "./src/schemas/calendar-coordinator.ts",
 		"./schemas/decision-learning": "./src/schemas/decision-learning.ts",
 		"./utils/lesson-holdout": "./src/utils/lesson-holdout.ts",
+		"./utils/lesson-triggers": "./src/utils/lesson-triggers.ts",
 		"./utils/decision-learning": "./src/utils/decision-learning.ts",
 		"./schemas/card-revisions": "./src/schemas/card-revisions.ts",
 		"./utils/deck-action-boundary": "./src/utils/deck-action-boundary.ts",

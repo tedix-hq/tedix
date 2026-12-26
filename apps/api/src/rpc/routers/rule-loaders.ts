@@ -1,4 +1,8 @@
 import type { MemoryRevision } from "@tedix/agent-governance/types";
+import {
+	LessonTriggersSchema,
+	type LessonTriggers,
+} from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
@@ -17,14 +21,21 @@ export function ruleMetadataRecord(
 		: {};
 }
 
-/** A new text for a team rule in use; the current text stays until it is approved. */
+function ruleTriggers(value: JsonValue | undefined): LessonTriggers | null {
+	return LessonTriggersSchema.safeParse(value).data ?? null;
+}
+
+/** A change to a team rule in use; the current one stays until it is approved. */
 export function ruleProposal(fact: MemoryFact): Rule["proposal"] {
-	const { text, reason, source } = ruleMetadataRecord(
+	const proposal = ruleMetadataRecord(
 		ruleMetadataRecord(fact.metadata?.managedRule).proposal,
 	);
-	return typeof text === "string"
+	const { text, reason, source } = proposal;
+	const triggers = ruleTriggers(proposal.triggers);
+	return typeof text === "string" || triggers
 		? {
-				text,
+				text: typeof text === "string" ? text : fact.content,
+				triggers,
 				reason: typeof reason === "string" ? reason : null,
 				source: typeof source === "string" ? source : null,
 			}
@@ -118,6 +129,7 @@ export function toRule(fact: MemoryFact): Rule {
 		revision: history.at(-1)!.revision,
 		reason: typeof managed.reason === "string" ? managed.reason : null,
 		source: typeof managed.source === "string" ? managed.source : fact.source,
+		triggers: ruleTriggers(feed.triggers),
 		proposal: ruleProposal(fact),
 		createdAt: fact.createdAt,
 		updatedAt: fact.updatedAt,

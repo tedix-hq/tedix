@@ -1,4 +1,5 @@
 import { implement } from "@orpc/server";
+import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
 import { listRules } from "@tedix/db/queries/memory-graph/rules";
 import {
@@ -6,6 +7,7 @@ import {
 	type FactMutationUpdates,
 } from "@tedix/db/queries/memory-graph/fact-review";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -126,6 +128,53 @@ const get = os.get
 		);
 	});
 
+type RuleCaller = Awaited<ReturnType<typeof resolveRuleCaller>>;
+
+async function saveRule(
+	context: BaseContext,
+	who: RuleCaller,
+	fact: MemoryFact,
+	updates: FactMutationUpdates,
+	writtenAt = new Date().toISOString(),
+) {
+	const adapter = new OrganizationMemoryAdapter(context.db, {
+		organizationId: context.organizationId!,
+	});
+	await adapter.write(
+		{
+			key: fact.id,
+			value: updates.content ?? fact.content,
+			provenance: ruleProvenance(context, who.actor),
+			review: factReviewState(updates.reviewStatus ?? fact.reviewStatus),
+			writtenAt,
+		},
+		{ fact, updates },
+	);
+	return toRule(
+		await loadRule(context, context.organizationId!, who.userId, fact.id),
+	);
+}
+
+/** New triggers for a team rule in use wait beside any text that already waits. */
+export function proposeRuleTriggers(
+	context: BaseContext,
+	who: RuleCaller,
+	fact: MemoryFact,
+	triggers: LessonTriggers,
+) {
+	const managed = ruleMetadataRecord(fact.metadata?.managedRule);
+	return saveRule(context, who, fact, {
+		metadata: {
+			...fact.metadata,
+			managedRule: {
+				...managed,
+				origin: managed.origin === "written" ? "written" : "mined",
+				proposal: { ...ruleMetadataRecord(managed.proposal), triggers },
+			},
+		},
+	});
+}
+
 async function change(
 	context: BaseContext,
 	input: {
@@ -167,7 +216,7 @@ async function change(
 	if (operation === "approve" && rule.state !== "pending" && !rule.proposal)
 		throw createError(
 			ErrorCodes.CONFLICT,
-			"Only a pending rule or proposed text can be approved",
+			"Only a pending rule or a proposed change can be approved",
 		);
 	const feed = ruleMetadataRecord(fact.metadata?.learningFeed);
 	const { proposal: _proposal, ...managed } = ruleMetadataRecord(
@@ -175,24 +224,9 @@ async function change(
 	);
 	const origin = managed.origin === "written" ? "written" : "mined";
 	const now = new Date().toISOString();
-	const save = async (updates: FactMutationUpdates) => {
-		const adapter = new OrganizationMemoryAdapter(context.db, {
-			organizationId: context.organizationId!,
-		});
-		await adapter.write(
-			{
-				key: fact.id,
-				value: updates.content ?? fact.content,
-				provenance: ruleProvenance(context, who.actor),
-				review: factReviewState(updates.reviewStatus ?? fact.reviewStatus),
-				writtenAt: now,
-			},
-			{ fact, updates },
-		);
-		return toRule(
-			await loadRule(context, context.organizationId!, who.userId, fact.id),
-		);
-	};
+	const save = (updates: FactMutationUpdates) =>
+		saveRule(context, who, fact, updates, now);
+	const triggers = rule.proposal?.triggers;
 	const current = input.text === fact.content;
 	if (
 		operation === "update" &&
@@ -211,6 +245,7 @@ async function change(
 						? {}
 						: {
 								proposal: {
+									...(triggers ? { triggers } : {}),
 									text: input.text!,
 									...(input.reason ? { reason: input.reason } : {}),
 									...(input.source ? { source: input.source } : {}),
@@ -220,6 +255,29 @@ async function change(
 			},
 		});
 	const accepted = operation === "approve" ? rule.proposal : null;
+	const lifecycle = {
+		...ruleMetadataRecord(fact.metadata?.memoryLifecycle),
+		lastReview: {
+			actorId: who.actor.actorId,
+			operation,
+			at: now,
+			archived: operation === "retire",
+		},
+	};
+	if (
+		accepted?.triggers &&
+		accepted.text === fact.content &&
+		rule.state === "active"
+	)
+		// Only when the rule is shown changes; its text and evidence stay.
+		return save({
+			metadata: {
+				...fact.metadata,
+				managedRule: { ...managed, origin },
+				learningFeed: { ...feed, triggers: accepted.triggers },
+				memoryLifecycle: lifecycle,
+			},
+		});
 	const text = accepted?.text ?? input.text;
 	const reason = input.reason ?? accepted?.reason;
 	const source = input.source ?? accepted?.source;
@@ -231,9 +289,14 @@ async function change(
 				origin,
 				...(reason ? { reason } : {}),
 				...(source ? { source } : {}),
+				// A person's own new text does not decide the waiting triggers.
+				...(operation === "update" && triggers
+					? { proposal: { triggers } }
+					: {}),
 			},
 			learningFeed: {
 				...feed,
+				...(accepted?.triggers ? { triggers: accepted.triggers } : {}),
 				autoConfirmed: false,
 				...(operation === "retire"
 					? { retired: true }
@@ -241,15 +304,7 @@ async function change(
 						? { retired: false }
 						: {}),
 			},
-			memoryLifecycle: {
-				...ruleMetadataRecord(fact.metadata?.memoryLifecycle),
-				lastReview: {
-					actorId: who.actor.actorId,
-					operation,
-					at: now,
-					archived: operation === "retire",
-				},
-			},
+			memoryLifecycle: lifecycle,
 		},
 	};
 	if (operation === "retire") updates.archivedAt = now;
