@@ -99,7 +99,20 @@ instead of sending data unencrypted.
 ## Where data is stored
 
 Everything except Postgres is under `state/` in the installation directory.
-Back up Postgres and `state/` together, with workerd stopped.
+Back up Postgres and `state/` together, with workerd stopped. Stop the
+[health timer](#health-in-tedix) first: it starts a stopped workerd again.
+
+```sh
+systemctl stop tedix-health.timer tedix-health.service tedix-core
+pg_dump -Fc -d core > core.dump
+tar -C /opt/tedix/core -cf state.tar state
+systemctl start tedix-core tedix-health.timer
+```
+
+Keep the generated installation directory, the workerd binary and the secrets
+with them. To restore, unpack them to the same paths on the new machine, run
+`pg_restore --exit-on-error -d core core.dump` into an empty database, then
+start workerd.
 
 | Data                                                         | Place                                                     |
 | ------------------------------------------------------------ | --------------------------------------------------------- |
@@ -136,8 +149,8 @@ see the same data.
   Cloudflare. Durable Object migrations become one list of classes; a fresh
   installation has no earlier state.
 - **Code sandbox:** `worker_loaders` work. workerd is
-  [not a hardened sandbox](https://workerd.dev/docs/limitations): code written
-  by agents or organizations needs a virtual machine or similar around it.
+  [not a hardened sandbox](https://workerd.dev/docs/security): see
+  [Code from agents and organizations](#code-from-agents-and-organizations).
 - **Rate limits:** workerd's own, which count in memory. Every limit in the
   core set has a 60 second window, so a restart forgets at most one minute of
   calls. That replaced a separate rate limit Worker.
@@ -211,6 +224,9 @@ Both cover Postgres and the log databases. Run `install` after
 `selfhost:config` and before starting a newer API. Running it again changes
 nothing.
 
+Restart workerd after `install`. An API that started before the schema was
+ready keeps answering `503 schema_behind` until it restarts.
+
 | Option             | Meaning                                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------- |
 | `--runtime`        | The pinned workerd. Also `SELFHOST_WORKERD_BIN`                                                     |
@@ -279,6 +295,51 @@ record of migrations.
 
 `check` prints one line per log database with the number of `pending`
 migrations and exits 3 when any is behind. It works while the core runs.
+
+## Health in Tedix
+
+`scripts/selfhost/report-health.ts` runs outside workerd, so it can report a
+workerd that has stopped. It asks each core Worker for `/health`, reads disk,
+memory and Postgres connections, and writes one receipt to Postgres. Tedix OS
+shows it as `installation-health` under Maintenance schedule health: "Failed"
+with the reason until the next healthy report, or "Late" when healthy reports
+stop coming. Bundle it, copy it to the machine and run it every two minutes:
+
+```sh
+bun build scripts/selfhost/report-health.ts --target bun --outfile report-health.js
+```
+
+```ini
+# tedix-health.service, started by a timer with OnCalendar=*:0/2
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/tedix/health.env
+ExecStart=/usr/local/bin/bun /opt/tedix/report-health.js --install-dir /opt/tedix/core --os-host os.example.test
+# Exit code 2: no Worker answered. "+" runs this line as root.
+ExecStopPost=+/bin/sh -c 'if [ "$EXIT_STATUS" = 2 ]; then systemctl restart tedix-core; fi'
+```
+
+`health.env` holds `CORE_DATABASE_URL` and nothing else. While workerd is
+down, OS is down too and shows the failure once it is back. For an alert
+during that time, watch the service's exit code from another machine.
+
+Traces and logs that workerd sends to an OpenTelemetry collector are dropped
+when its queue is full or it stops. Missing data there does not mean healthy.
+
+## Code from agents and organizations
+
+Code an agent runs through MCP cannot open a network connection or read local
+files. But workerd sets no processor or memory limit on it, and all five
+Workers share one process: one endless loop stops the whole installation until
+workerd is killed. So:
+
+- Run workerd in its own virtual machine, as a user without other rights, with
+  nothing else on that machine except its Postgres and PgBouncer.
+- Set `MemoryMax=`, `Restart=always` and `TimeoutStopSec=10` on its systemd
+  service. A frozen workerd ignores a normal stop.
+- Run the health report above, which restarts a frozen workerd.
+- Use one installation per organization when the organizations do not trust
+  each other. Do not let strangers run code in a shared one.
 
 ## Stores the core Workers need
 

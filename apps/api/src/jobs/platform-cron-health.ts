@@ -50,9 +50,12 @@ export function buildPlatformCronHealth(input: {
 				? "Memory reflection needs the tedi runtime or fleet authority"
 				: !fleetEnabled && definition.requiresFleet
 					? "Fleet authority is intentionally disabled"
-					: definition.requiresBinding && !input.env[definition.requiresBinding]
-						? `${definition.requiresBinding} is not configured`
-						: null;
+					: fleetEnabled && definition.selfHostedOnly
+						? "Only a self-hosted installation reports this"
+						: definition.requiresBinding &&
+							  !input.env[definition.requiresBinding]
+							? `${definition.requiresBinding} is not configured`
+							: null;
 		const enabled = optOutReason === null;
 		const graceMinutes = Math.max(
 			5,

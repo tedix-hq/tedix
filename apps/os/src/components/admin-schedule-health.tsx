@@ -45,6 +45,18 @@ const RUN_STATUS_LABEL: Record<string, string> = {
 	failure: "Failed",
 };
 
+const CAPACITY_LABEL: [key: string, label: string][] = [
+	["diskUsedPercent", "Disk % used"],
+	["memoryUsedPercent", "Memory % used"],
+	["databaseConnections", "Database connections"],
+	["databaseConnectionsMax", "Database connection limit"],
+];
+
+/** The self-host reporter writes a sentence; other jobs store JSON diagnostics. */
+function failureSentence(error: string | null | undefined): string | null {
+	return error && !error.startsWith("{") ? error : null;
+}
+
 /** Read-only freshness table for API maintenance schedules (platform admins). */
 export function AdminScheduleHealth() {
 	const health = useQuery(
@@ -92,36 +104,54 @@ export function AdminScheduleHealth() {
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{schedules.map((job) => (
-							<TableRow key={job.id}>
-								<TableCell>
-									{job.id}
-									<Text role="caption" tone="secondary">
-										{job.cron}
-									</Text>
-								</TableCell>
-								<TableCell>
-									<Badge variant={STATE_VARIANT[job.state] ?? "secondary"}>
-										{STATE_LABEL[job.state] ?? job.state}
-									</Badge>
-								</TableCell>
-								<TableCell>
-									{job.latest
-										? `${RUN_STATUS_LABEL[job.latest.status] ?? job.latest.status} · ${relativeTime(job.latest.startedAt)}`
-										: "Never"}
-								</TableCell>
-								<TableCell className="min-w-28 whitespace-normal">
-									{job.lastSuccessAt ? absoluteTime(job.lastSuccessAt) : "—"}
-								</TableCell>
-								<TableCell className="min-w-28 whitespace-normal">
-									{job.nextExpectedAt ? absoluteTime(job.nextExpectedAt) : "—"}
-								</TableCell>
-								<TableCell>
-									{job.countsLast24h.success} / {job.countsLast24h.failure} /{" "}
-									{job.countsLast24h.running}
-								</TableCell>
-							</TableRow>
-						))}
+						{schedules.map((job) => {
+							const failure =
+								job.state === "failed"
+									? failureSentence(job.latest?.error)
+									: null;
+							const capacity = CAPACITY_LABEL.flatMap(([key, label]) => {
+								const value = job.latest?.affectedRowCounts[key];
+								return value === undefined ? [] : [`${label}: ${value}`];
+							}).join(" · ");
+							return (
+								<TableRow key={job.id}>
+									<TableCell>
+										{job.id}
+										<Text role="caption" tone="secondary">
+											{job.cron}
+										</Text>
+									</TableCell>
+									<TableCell className="min-w-40 whitespace-normal">
+										<Badge variant={STATE_VARIANT[job.state] ?? "secondary"}>
+											{STATE_LABEL[job.state] ?? job.state}
+										</Badge>
+										{failure ? <Text role="caption">{failure}</Text> : null}
+									</TableCell>
+									<TableCell className="min-w-44 whitespace-normal">
+										{job.latest
+											? `${RUN_STATUS_LABEL[job.latest.status] ?? job.latest.status} · ${relativeTime(job.latest.startedAt)}`
+											: "Never"}
+										{capacity ? (
+											<Text role="caption" tone="secondary">
+												{capacity}
+											</Text>
+										) : null}
+									</TableCell>
+									<TableCell className="min-w-28 whitespace-normal">
+										{job.lastSuccessAt ? absoluteTime(job.lastSuccessAt) : "—"}
+									</TableCell>
+									<TableCell className="min-w-28 whitespace-normal">
+										{job.nextExpectedAt
+											? absoluteTime(job.nextExpectedAt)
+											: "—"}
+									</TableCell>
+									<TableCell>
+										{job.countsLast24h.success} / {job.countsLast24h.failure} /{" "}
+										{job.countsLast24h.running}
+									</TableCell>
+								</TableRow>
+							);
+						})}
 					</TableBody>
 				</Table>
 			)}

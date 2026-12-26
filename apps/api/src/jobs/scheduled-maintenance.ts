@@ -297,7 +297,7 @@ export async function dispatchStaggeredMaintenance(
 	}
 
 	// Project recurring Work: one item per template and month, idempotent.
-	if (fleetEnabled && maintenanceIsDue("recurring-work", event)) {
+	if (maintenanceIsDue("recurring-work", event)) {
 		await trackPlatformCronPath(env, event, "recurring-work", async () => {
 			const { fileRecurringWork } = await import("./recurring-work");
 			const { coreDb } = await import("@tedix/db/core-store/scope");

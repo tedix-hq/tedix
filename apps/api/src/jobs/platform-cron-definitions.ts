@@ -73,6 +73,7 @@ export const PLATFORM_CRON_IDS = [
 	"work-routing",
 	"routing-outcome-snapshots",
 	"billing-figure-withholding",
+	"installation-health",
 ] as const;
 export type PlatformCronId = (typeof PLATFORM_CRON_IDS)[number];
 
@@ -81,7 +82,10 @@ interface PlatformCronDefinition {
 	cron: string;
 	intervalMinutes: number;
 	requiresFleet?: boolean;
+	/** Written from outside workerd by scripts/selfhost/report-health.ts. */
+	selfHostedOnly?: boolean;
 	requiresBinding?:
+		| "SKILL_RUNTIME"
 		| "TEDI_SERVICE"
 		| "TEDI_MCP_ACCESS_HEALTH_WORKFLOW"
 		| "IDENTITY_ROUTING_KV"
@@ -92,7 +96,6 @@ const everyTwoMinuteIds = [
 	"agent-session-event-drain",
 	"provider-event-maintenance",
 	"graph-projection-drain",
-	"skill-schedule-dispatch",
 	"app-trigger-dispatch",
 	"orphan-run-sweep",
 	"delegated-run-deadline-sweep",
@@ -125,6 +128,18 @@ const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 
 export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 	...everyTwoMinutes,
+	{
+		id: "installation-health",
+		cron: "*/2 * * * *",
+		intervalMinutes: 2,
+		selfHostedOnly: true,
+	},
+	{
+		id: "skill-schedule-dispatch",
+		cron: "*/2 * * * *",
+		intervalMinutes: 2,
+		requiresBinding: "SKILL_RUNTIME",
+	},
 	{
 		id: "dispatcher-health-alarm",
 		cron: "*/15 * * * *",
@@ -322,6 +337,7 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		id: "external-agent-mcp-client-reaper",
 		cron: MAINTENANCE_CRONS["external-agent-mcp-client-reaper"],
 		intervalMinutes: 60,
+		requiresFleet: true,
 	},
 	{
 		id: "recurring-work",

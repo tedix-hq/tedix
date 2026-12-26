@@ -40,15 +40,18 @@ export async function dispatchInstallationTick(
 			return dispatchGraphProjectionDrains(env, event);
 		},
 	);
-	await trackPlatformCronPath(
-		env,
-		event,
-		"skill-schedule-dispatch",
-		async () => {
-			const { dispatchDueSkillSchedulesTick } = await import("./platform-tick");
-			return dispatchDueSkillSchedulesTick(env, event);
-		},
-	);
+	if (env.SKILL_RUNTIME) {
+		await trackPlatformCronPath(
+			env,
+			event,
+			"skill-schedule-dispatch",
+			async () => {
+				const { dispatchDueSkillSchedulesTick } =
+					await import("./platform-tick");
+				return dispatchDueSkillSchedulesTick(env, event);
+			},
+		);
+	}
 	await trackPlatformCronPath(env, event, "app-trigger-dispatch", async () => {
 		const { dispatchDueAppTriggersTick } = await import("./platform-tick");
 		return dispatchDueAppTriggersTick(env, event);
