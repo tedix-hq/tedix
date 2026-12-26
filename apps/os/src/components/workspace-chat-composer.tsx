@@ -54,6 +54,7 @@ export function Composer({
 	draftConversationId,
 	draftScope,
 	newDraftScope,
+	initialDraft,
 	isolateNewDraftFiles,
 	state,
 	workspaceId,
@@ -79,6 +80,7 @@ export function Composer({
 	slot?: (canChooseWorkspace: boolean) => ReactNode;
 	draftScope?: string;
 	newDraftScope?: string;
+	initialDraft?: string;
 	isolateNewDraftFiles?: boolean;
 	placeholder?: string;
 	/** What the message box is called for screen readers. */
@@ -134,8 +136,10 @@ export function Composer({
 		draftConversationId === null
 			? (newDraftScope ?? conversationScope)
 			: conversationScope;
-	const [draft, setDraftText] = useState(() =>
-		readWorkspaceChatDraft(textScope, draftConversationId),
+	const [draft, setDraftText] = useState(
+		() =>
+			readWorkspaceChatDraft(textScope, draftConversationId) ||
+			(draftConversationId === null ? (initialDraft ?? "") : ""),
 	);
 	const recipientPicker = useComposerRecipients({
 		workspaceId,
@@ -185,6 +189,7 @@ export function Composer({
 		if (
 			previous.workspaceId === workspaceId &&
 			previous.draftConversationId === null &&
+			draftConversationId !== null &&
 			submitted?.conversationId === null &&
 			client?.getConversationId() === draftConversationId
 		) {
@@ -223,12 +228,16 @@ export function Composer({
 		setSelectedFiles(readDraftAttachments(attachmentKey));
 		setPickedTediId(null);
 		uploads.clear();
-		setDraftText(readWorkspaceChatDraft(textScope, draftConversationId));
+		setDraftText(
+			readWorkspaceChatDraft(textScope, draftConversationId) ||
+				(draftConversationId === null ? (initialDraft ?? "") : ""),
+		);
 		setSubmitted(null);
 	}, [
 		attachmentKey,
 		client,
 		draftConversationId,
+		initialDraft,
 		submitted,
 		textScope,
 		workspaceId,

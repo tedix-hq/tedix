@@ -39,6 +39,9 @@ const CHAT_STARTERS = [
 	{ label: "Make a sheet to track…", text: "Make a sheet to track " },
 ];
 
+const NEW_SKILL_PROMPT =
+	"Save a draft skill with a script for this task so I can use Test run in Skills. Keep it turned off, leave it unscheduled, and link me to the saved skill. Ask me if you need more details.\n\n";
+
 export function ChatTediThread({
 	workspaceId,
 	defaultWorkspace,
@@ -52,6 +55,7 @@ export function ChatTediThread({
 	onStartSideChat,
 	onCarryAnswer,
 	carried,
+	draftSkill,
 	onFreshChat,
 	onSelectConversation,
 	onConversationCreated,
@@ -75,6 +79,7 @@ export function ChatTediThread({
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	/** This new chat's draft quotes an answer; it stays apart from other drafts. */
 	carried?: { draftScope: string; onBack: () => void };
+	draftSkill?: true;
 	onFreshChat: (tediId: string | null | undefined) => void;
 	onSelectConversation: (conversationId: string | null) => void;
 	onConversationCreated: (conversationId: string) => void;
@@ -256,13 +261,20 @@ export function ChatTediThread({
 				loadingRecipient={!conversationId && loadingRecipient}
 				modelDefault="personChat"
 				placeholder={chatComposerPlaceholder(conversationId !== null)}
-				emptyText="Ask a question, or ask for a doc, sheet or deck."
+				emptyText={
+					draftSkill
+						? "Pick a tedi and describe the task you want it to repeat."
+						: "Ask a question, or ask for a doc, sheet or deck."
+				}
 				// Outside a workspace: nothing here is "this workspace".
-				starters={CHAT_STARTERS}
+				starters={draftSkill ? [] : CHAT_STARTERS}
 				composerLabel="Message Tedix"
 				draftScope={draftScope}
-				newDraftScope={carried?.draftScope}
-				isolateNewDraftFiles={carried !== undefined}
+				newDraftScope={
+					draftSkill ? `${draftScope}:new-skill` : carried?.draftScope
+				}
+				initialDraft={draftSkill ? NEW_SKILL_PROMPT : undefined}
+				isolateNewDraftFiles={draftSkill || carried !== undefined}
 				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker

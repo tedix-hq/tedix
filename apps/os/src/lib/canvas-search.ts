@@ -189,6 +189,7 @@ export type ChatSearch = CarriedAnswerSearch & {
 	workspace?: string;
 	details?: string;
 	branch?: string;
+	draftSkill?: true;
 };
 
 /**
@@ -238,6 +239,9 @@ export function validateChatSearch(
 		...(branch ? { branch } : {}),
 		...(from && answer ? { from, answer } : {}),
 		...(recipient ? { recipient } : {}),
+		...(!conversation && !answer && search.draftSkill === true
+			? { draftSkill: true }
+			: {}),
 	};
 }
 

@@ -510,6 +510,41 @@ it.each([
 	},
 );
 
+it("starts a skill request in chat and sends it only when the person chooses to", async () => {
+	const { host, router, recipient, desktopDraft } = await mountTopics(
+		`/chat?workspace=${desktop.id}`,
+		null,
+	);
+	await fillDraft(host, "Unrelated unsent chat");
+	await act(async () => {
+		await router.navigate({
+			to: "/chat",
+			search: { workspace: desktop.id, draftSkill: true },
+		});
+	});
+	expect(host.textContent).toContain("Pick a tedi and describe the task");
+	const prompt = host.querySelector("textarea")!.value;
+	expect(prompt).toContain("Save a draft skill with a script");
+	const sends = () =>
+		desktopDraft.calls.filter(([name]) => name === "sendTurn");
+	expect(sends()).toEqual([]);
+
+	await act(async () => recipient("Send to Workspace agent")!.click());
+	const option = [
+		...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+	].find((item) => item.textContent?.trim() === helper.name)!;
+	await act(async () => option.click());
+	const text = prompt + "Summarize open requests every Monday when I ask.";
+	await fillDraft(host, text);
+	await act(async () => sendButton(host).click());
+	expect(sends()).toEqual([["sendTurn", { text, tediId: helper.id }]]);
+
+	await act(async () => {
+		await router.navigate({ to: "/chat", search: { workspace: desktop.id } });
+	});
+	expect(host.querySelector("textarea")!.value).toBe("Unrelated unsent chat");
+});
+
 it("quotes an answer in a new private chat and keeps every draft when the person goes back", async () => {
 	const at = "2026-12-18T12:00:00Z";
 	const chats = { ...support, name: "Chats", visibility: "private" };

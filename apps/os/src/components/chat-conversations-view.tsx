@@ -140,7 +140,7 @@ export function ChatConversations() {
 		setKeepDirectoryFocus(fromDirectory);
 		void navigate({
 			to: "/chat",
-			search: { workspace: workspaceId },
+			search: { workspace: workspaceId, draftSkill: search.draftSkill },
 			replace: true,
 			resetScroll: false,
 		}).then(() => {
@@ -308,6 +308,7 @@ export function ChatConversations() {
 									defaultWorkspace={personalWorkspace}
 									draftScope={`chat:${JSON.stringify([account, tediWorkspaceId])}`}
 									carried={carried}
+									draftSkill={search.draftSkill}
 									briefRecipient={
 										carried
 											? carriedAnswerRecipient(search.recipient)

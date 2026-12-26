@@ -96,7 +96,7 @@ function SkillCollectionRow({
 	);
 }
 
-export function SkillsEmpty() {
+export function SkillsEmpty({ canCreate }: { canCreate: boolean }) {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>
@@ -105,8 +105,9 @@ export function SkillsEmpty() {
 				</EmptyMedia>
 				<EmptyTitle>No skills yet</EmptyTitle>
 				<EmptyDescription>
-					Skills are recorded by tedis as they learn, or authored through the
-					Skill Workshop — both appear here.
+					{canCreate
+						? "Choose New skill to describe a task you want a tedi to repeat."
+						: "Saved skills will appear here."}
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>

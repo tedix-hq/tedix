@@ -1,4 +1,4 @@
-import { UploadSimple } from "@phosphor-icons/react";
+import { Plus, UploadSimple } from "@phosphor-icons/react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { WorkflowDefinitionHealth } from "@tedix/api-contract/contracts/workflows";
@@ -12,6 +12,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { KumoSelect } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { ListEmpty, ListState } from "@/components/list-state";
@@ -291,12 +292,25 @@ export function SkillsPage({
 											</CollapsibleDefaultTrigger>
 										) : null}
 										{canManage ? (
-											<Button
-												variant="outline"
-												onClick={() => setShowImport(true)}
-											>
-												<UploadSimple size={14} /> Import bundle
-											</Button>
+											<>
+												<Button
+													variant="outline"
+													onClick={() => setShowImport(true)}
+												>
+													<UploadSimple size={14} /> Import bundle
+												</Button>
+												<Button
+													variant="default"
+													render={
+														<OsRouterLink
+															to="/chat"
+															search={{ draftSkill: true }}
+														/>
+													}
+												>
+													<Plus size={14} /> New skill
+												</Button>
+											</>
 										) : null}
 									</>
 								) : null}
@@ -375,7 +389,7 @@ export function SkillsPage({
 												description="Try another search, or show every skill."
 											/>
 										) : (
-											<SkillsEmpty />
+											<SkillsEmpty canCreate={canManage} />
 										)
 									}
 								>

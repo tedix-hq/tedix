@@ -105,6 +105,7 @@ export type WorkspaceChatProps = {
 	/** Storage namespace for both fresh and established drafts. */
 	draftScope?: string;
 	newDraftScope?: string;
+	initialDraft?: string;
 	isolateNewDraftFiles?: boolean;
 	/**
 	 * The host lists the conversations beside the thread on wide screens, so
@@ -156,6 +157,7 @@ export function WorkspaceChat({
 	composerSlot,
 	draftScope,
 	newDraftScope,
+	initialDraft,
 	isolateNewDraftFiles,
 	embedded = false,
 	placeholder,
@@ -262,6 +264,7 @@ export function WorkspaceChat({
 		slot: composerSlot,
 		draftScope,
 		newDraftScope,
+		initialDraft,
 		isolateNewDraftFiles,
 		placeholder,
 		label: composerLabel,
