@@ -105,6 +105,14 @@ async function visibleWorkspaceActivity(
 		return null;
 	if (summary.action) {
 		item.action = summary.action;
+		if (
+			summary.action.resource === "conversation" &&
+			(summary.action.operation === "turn.started" ||
+				(summary.action.operation === "turn.finished" &&
+					summary.action.outcome === "applied"))
+		) {
+			item.conversationId = summary.conversationId;
+		}
 		item.title = null;
 		item.summary = null;
 	}

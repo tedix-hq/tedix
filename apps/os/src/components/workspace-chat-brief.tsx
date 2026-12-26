@@ -1,3 +1,4 @@
+import { Notebook } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-revision";
@@ -113,30 +114,34 @@ export function WorkspaceChatBrief({
 	const reviewCount =
 		state.conversations.filter((row) => row.pendingApprovals).length +
 		(brief.data?.pendingCount ?? 0);
+	const label = preview ? "Catch up" : "Brief";
+	const count = preview ? changes.length : reviewCount;
 	return (
 		<>
 			<Button
 				variant="ghost"
 				size="sm"
+				className="shrink-0"
+				aria-label={count ? `${label} · ${count}` : label}
 				title={
 					preview
 						? `Catch up on this workspace · Since your last visit: ${preview}`
-						: "Catch up on this workspace"
+						: "Workspace brief"
 				}
 				onClick={() => {
 					setSeen(changes);
 					setOpen(true);
 				}}
 			>
-				{preview ? (
-					<>
-						Catch up · {changes.length}
-						<span className="hidden max-w-36 truncate lg:inline">
-							{preview}
-						</span>
-					</>
-				) : (
-					<>Brief{reviewCount ? ` · ${reviewCount}` : ""}</>
+				<Notebook aria-hidden className="sm:hidden" />
+				<span className={count ? undefined : "hidden sm:inline"}>
+					<span className="hidden sm:inline">
+						{count ? `${label} · ` : label}
+					</span>
+					{count || null}
+				</span>
+				{preview && (
+					<span className="hidden max-w-36 truncate lg:inline">{preview}</span>
 				)}
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>

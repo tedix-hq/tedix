@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,9 +12,14 @@ const api = vi.hoisted(() => ({
 	activity: vi.fn(),
 	listReadinessProjection: vi.fn(),
 	listAttemptCliProjection: vi.fn(),
+	listActivity: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
-	osApi: { osWorkspaces: { workspaces: api }, workItems: api },
+	osApi: {
+		osWorkspaces: { workspaces: api },
+		workItems: api,
+		userProfile: { getMine: vi.fn() },
+	},
 }));
 
 (
@@ -60,6 +66,9 @@ async function openChanges() {
 let root = createRoot(host);
 let visitNumber = 0;
 async function visit(viewerId = "alex", workspaceId = "team", state = initial) {
+	client.setQueryData(userProfileQueryOptions().queryKey, {
+		id: `member-${viewerId}`,
+	});
 	await act(async () =>
 		root.render(
 			<Brief
@@ -85,7 +94,16 @@ it("keeps each person's workspace position through failed loads and reloads", as
 	api.activity.mockRejectedValueOnce(new Error("Offline"));
 	await visit();
 	api.activity.mockResolvedValue({
-		items: [{ workspaceId: "team", seq: 2, title: "Budget", entityId: "a/b" }],
+		items: [
+			{
+				workspaceId: "team",
+				seq: 2,
+				title: "Budget",
+				entityId: "a/b",
+				kind: "output",
+				actor: { kind: "user", id: "sam" },
+			},
+		],
 		next: null,
 	});
 	await visit("sam");
@@ -108,6 +126,50 @@ it("keeps each person's workspace position through failed loads and reloads", as
 	expect(host.textContent).toBe("Brief");
 });
 
+it("skips own uploads and messages while counting a teammate's earlier edit and message", async () => {
+	const output = {
+		workspaceId: "team",
+		kind: "output",
+		entityId: "budget",
+		title: "Budget",
+	};
+	const message = { workspaceId: "team", kind: "run", conversationId: "chat" };
+	const own = [
+		{ ...output, seq: 4, actor: { kind: "user", id: "member-alex" } },
+		{ ...message, seq: 3, actor: { kind: "user", id: "alex" } },
+	];
+	const peers = [
+		{ ...output, seq: 2, actor: { kind: "user", id: "sam" } },
+		{ ...message, seq: 1, actor: { kind: "user", id: "sam" } },
+	];
+	const state = {
+		...initial,
+		conversations: [
+			{ id: "chat", title: "Planning", lastTurnAt: at, updatedAt: at },
+		],
+	};
+	api.activity.mockResolvedValue({ items: [], next: null });
+	await visit("alex", "team", state);
+	api.activity.mockResolvedValue({ items: [...own, ...peers], next: null });
+	await visit("alex", "team", state);
+	expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(
+		"Catch up · 2",
+	);
+	const changes = await openChanges();
+	expect(
+		[...changes.querySelectorAll("li")].map((row) => row.textContent),
+	).toEqual(["Updated · Budget", "New messages · Planning"]);
+	api.activity.mockResolvedValue({
+		items: own.map((row) => ({ ...row, seq: row.seq + 4 })),
+		next: null,
+	});
+	await visit("alex", "team", state);
+	expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(
+		"Brief",
+	);
+	expect(await openChanges()).toBeNull();
+});
+
 it("links new decisions and all changed tasks using current runs after a tab returns", async () => {
 	const start = {
 		type: "turn.started",
@@ -119,7 +181,7 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 		authorKind: "person",
 		authorId: "alex",
 	} as const;
-	const ids = ["one", "two", "three"];
+	const ids = ["one", "two", "three", "mine"];
 	const state = applyWorkspaceChatEvents(initial, [
 		start,
 		...ids.map((id, i) => ({
@@ -160,8 +222,17 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 			document.dispatchEvent(new Event("visibilitychange"));
 		});
 		api.listAttemptCliProjection.mockResolvedValue(
-			runs(["queued", "waiting", "failed"]),
+			runs(["queued", "waiting", "failed", "failed"]),
 		);
+		api.listActivity.mockImplementation(async ({ workItemId }) => ({
+			events: [
+				{
+					authorType: workItemId === "mine" ? "user" : "external_agent",
+					authorId: workItemId === "mine" ? "member-alex" : "runner",
+					createdAt: new Date(Date.now() + 1_000).toISOString(),
+				},
+			],
+		}));
 		await act(async () =>
 			root.render(
 				<Brief

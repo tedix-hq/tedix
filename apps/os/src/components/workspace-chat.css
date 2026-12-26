@@ -33,6 +33,16 @@
 	}
 }
 
+@media (max-width: 767px) {
+	.workspace-chat-header {
+		gap: 4px;
+	}
+
+	.workspace-chat-header .chat-header-context {
+		display: none;
+	}
+}
+
 .workspace-chat-header strong {
 	min-width: 0;
 	flex: 1 1 auto;

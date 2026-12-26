@@ -947,9 +947,36 @@ it("filters recorded workspace activity on the server and preserves safe action 
 	);
 	await publishAction(env, team.id, "missing-artifact", "missing-revision");
 	await publishAction(env, team.id, "recorded-hold");
+	for (const workspace of [team, privateWorkspace]) {
+		await publishWorkspaceAction(db, {
+			organizationId: "org-1",
+			workspaceId: workspace.id,
+			kind: "run",
+			id: `chat-turn-${workspace.id}`,
+			revision: 1,
+			actor: { kind: "user", id: OWNER },
+			changeRecordId: `chat-turn-${workspace.id}`,
+			at: "2026-11-08T10:00:01Z",
+			summary: {
+				conversationId: `chat-${workspace.id}`,
+				action: {
+					resource: "conversation",
+					operation: "turn.started",
+					outcome: "applied",
+					surface: "workspace_object",
+				},
+			},
+		});
+	}
 	const other = member(env, OTHER);
 	const page = await other.workspaces.activity({ limit: 50 });
 	expect(page.coverage).toBe("recorded_only");
+	expect(page.items.filter((item) => item.conversationId)).toEqual([
+		expect.objectContaining({
+			conversationId: `chat-${team.id}`,
+			actor: { kind: "user", id: OWNER },
+		}),
+	]);
 	expect(page.items.some((item) => item.entityId === "private-action")).toBe(
 		false,
 	);

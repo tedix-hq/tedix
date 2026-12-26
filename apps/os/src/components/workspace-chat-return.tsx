@@ -1,4 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { osApi } from "@/lib/api";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -8,7 +10,7 @@ import { latestLinkedWork } from "./workspace-chat-linked-work";
 
 type Visit = {
 	seq: number;
-	chats: Record<string, string | null>;
+	at?: string;
 	decisions: string[];
 	work: Record<string, string>;
 };
@@ -22,7 +24,6 @@ function readVisit(key: string): Visit | null {
 	try {
 		const value = JSON.parse(localStorage.getItem(key) ?? "null");
 		return Number.isSafeInteger(value?.seq) &&
-			value.chats &&
 			Array.isArray(value.decisions) &&
 			value.work
 			? value
@@ -32,36 +33,78 @@ function readVisit(key: string): Visit | null {
 	}
 }
 
-async function changedFiles(workspaceId: string, previous: Visit | null) {
+async function changedActivity(
+	workspaceId: string,
+	previous: Visit | null,
+	viewerIds: ReadonlySet<string>,
+) {
 	const files = new Map<string, Change>();
+	const chats = new Set<string>();
 	let seq = previous?.seq ?? 0;
 	let before: string | undefined;
 	do {
 		const page = await osApi.osWorkspaces.workspaces.activity({
 			workspaceId,
-			kinds: ["output"],
+			kinds: ["output", "run"],
 			limit: 100,
 			before,
 		});
 		for (const item of page.items) {
 			if (item.workspaceId !== workspaceId) continue;
 			seq = Math.max(seq, item.seq);
-			if (!previous || item.seq <= previous.seq || files.has(item.entityId))
+			if (
+				!previous ||
+				item.seq <= previous.seq ||
+				(item.actor.kind === "user" && viewerIds.has(item.actor.id))
+			)
 				continue;
-			files.set(item.entityId, {
-				label: `Updated · ${item.title || "File"}`,
-				href: `/outputs/${encodeURIComponent(item.entityId)}`,
-			});
+			if (item.kind === "output" && !files.has(item.entityId)) {
+				files.set(item.entityId, {
+					label: `Updated · ${item.title || "File"}`,
+					href: `/outputs/${encodeURIComponent(item.entityId)}`,
+				});
+			} else if (item.conversationId && previous.at) {
+				chats.add(item.conversationId);
+			}
 		}
 		before =
 			previous && page.items.every((item) => item.seq > previous.seq)
 				? (page.next ?? undefined)
 				: undefined;
 	} while (before);
-	return { seq, files: [...files.values()] };
+	return { seq, files: [...files.values()], chats };
 }
 
-async function changedWork(state: WorkspaceChatState, previous: Visit | null) {
+async function workChangedByOthers(
+	workItemId: string,
+	since: string,
+	viewerIds: ReadonlySet<string>,
+) {
+	let cursor: { at: string; id: string } | undefined;
+	do {
+		const page = await osApi.workItems.listActivity({
+			workItemId,
+			cursor,
+			limit: 50,
+		});
+		for (const event of page.events) {
+			if (event.createdAt <= since) return false;
+			if (
+				event.authorId &&
+				(event.authorType !== "user" || !viewerIds.has(event.authorId))
+			)
+				return true;
+		}
+		cursor = page.nextCursor ?? undefined;
+	} while (cursor);
+	return false;
+}
+
+async function changedWork(
+	state: WorkspaceChatState,
+	previous: Visit | null,
+	viewerIds: ReadonlySet<string>,
+) {
 	const cards = latestLinkedWork(
 		state.turns.filter((turn) => turn.conversationId === state.conversationId),
 	);
@@ -100,7 +143,13 @@ async function changedWork(state: WorkspaceChatState, previous: Visit | null) {
 				row?.workItem.version,
 			]);
 			work[id] = version;
-			if (!previous || previous.work[id] === version) continue;
+			if (
+				!row ||
+				!previous?.at ||
+				previous.work[id] === version ||
+				!(await workChangedByOthers(id, previous.at, viewerIds))
+			)
+				continue;
 			const label = decision
 				? "Needs a decision"
 				: stalled
@@ -121,14 +170,13 @@ async function loadVisit(
 	workspaceId: string,
 	state: WorkspaceChatState,
 	previous: Visit | null,
+	viewerIds: ReadonlySet<string>,
 ) {
-	const [{ seq, files }, { work, changes }] = await Promise.all([
-		changedFiles(workspaceId, previous),
-		changedWork(state, previous),
+	const at = new Date().toISOString();
+	const [{ seq, files, chats }, { work, changes }] = await Promise.all([
+		changedActivity(workspaceId, previous, viewerIds),
+		changedWork(state, previous, viewerIds),
 	]);
-	const chats = Object.fromEntries(
-		state.conversations.map((row) => [row.id, row.lastTurnAt]),
-	);
 	const decisions = state.waiting.map((request) => request.approvalId);
 	const requests: Change[] = [];
 	const replies: Change[] = [];
@@ -147,12 +195,12 @@ async function loadVisit(
 				chat: row.id,
 				decision: true,
 			});
-		} else if (row.lastTurnAt && row.lastTurnAt !== previous.chats[row.id]) {
+		} else if (chats.has(row.id)) {
 			replies.push({ label: `New messages · ${title}`, chat: row.id });
 		}
 	}
 	return {
-		visit: { seq, work, chats, decisions },
+		visit: { seq, work, at, decisions },
 		changes: [...requests, ...changes, ...files, ...replies],
 	};
 }
@@ -166,6 +214,7 @@ export function useWorkspaceChatReturn(
 		ready && state.conversationsLoaded && state.viewerId
 			? `tedix.chat.visit.v1:${JSON.stringify([state.viewerId, workspaceId])}`
 			: null;
+	const queryClient = useQueryClient();
 	const [summary, setChanges] = useState<Change[]>([]);
 	const currentState = useEffectEvent(() => state);
 	useEffect(() => {
@@ -175,7 +224,17 @@ export function useWorkspaceChatReturn(
 			setChanges([]);
 			if (!key || document.hidden) return;
 			const previous = readVisit(key);
-			void loadVisit(workspaceId, currentState(), previous)
+			const state = currentState();
+			void queryClient
+				.fetchQuery(userProfileQueryOptions())
+				.then(({ id }) =>
+					loadVisit(
+						workspaceId,
+						state,
+						previous,
+						new Set([id, state.viewerId ?? id]),
+					),
+				)
 				.then(({ visit, changes }) => {
 					if (token !== generation || document.hidden) return;
 					localStorage.setItem(key, JSON.stringify(visit));
@@ -191,7 +250,7 @@ export function useWorkspaceChatReturn(
 			generation++;
 			document.removeEventListener("visibilitychange", visit);
 		};
-	}, [key, workspaceId]);
+	}, [key, queryClient, workspaceId]);
 	return summary.filter(
 		(change) =>
 			"href" in change ||

@@ -161,6 +161,7 @@ export const WorkspaceActivityItemSchema = z.object({
 	summary: z.string().nullable(),
 	occurredAt: z.string(),
 	action: WorkspaceActionSchema.optional(),
+	conversationId: z.string().optional(),
 	artifact: z
 		.strictObject({ outputId: z.string(), revisionId: z.string() })
 		.optional(),
