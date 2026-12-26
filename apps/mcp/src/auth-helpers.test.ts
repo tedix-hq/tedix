@@ -148,8 +148,7 @@ describe("multi-organization MCP consent", () => {
 				...config,
 				waitUntil: vi.fn(),
 				isReadOnlyCall: async () => true,
-				maxBudgetMs: 500,
-				liveCheckBudgetMs: () => 2000,
+				maxBudgetMs: 3750,
 			};
 			fetch.mockResolvedValueOnce(
 				Response.json({
@@ -174,9 +173,10 @@ describe("multi-organization MCP consent", () => {
 				() => (settled = true),
 			);
 			await live.promise;
-			await vi.advanceTimersByTimeAsync(500);
+			await vi.advanceTimersByTimeAsync(3749);
 			expect(settled).toBe(false);
-			await vi.advanceTimersByTimeAsync(1500);
+			expect(fetch).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(1);
 			await expect(outcome).resolves.toEqual({
 				ok: false,
 				unavailable: true,
@@ -202,7 +202,7 @@ describe("multi-organization MCP consent", () => {
 				const outcome = resolveHumanMcpSelection(
 					{ ...payload, scope: "platform:admin" },
 					apiEnv(fetch),
-					{ ...config, waitUntil: vi.fn(), liveCheckBudgetMs: () => 20_000 },
+					{ ...config, waitUntil: vi.fn(), maxBudgetMs: 20_000 },
 				);
 				// The read cache hashes the request before it reaches the binding.
 				while (fetch.mock.calls.length === 0)

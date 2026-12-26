@@ -330,23 +330,14 @@ does not start and logs no session failure; look for `tool_call.pre_tool_deadlin
 The session lookup retries a 503 once on a fresh API request only
 if the first answer arrived within two seconds. A live session check still
 unanswered after three seconds also sends one more API request outside the
-coalesced read cache and uses whichever answers first, as the grant check does:
-on 21 Dec one reached a busy API isolate 5.8 s late and missed its 10 s budget,
-while warm API isolates answer it in under 200 ms. The human grant check
-(30 s otherwise) is capped to the time left before that deadline, less 250 ms
-(`preToolBudgetMs`), so a slow grant answers a retryable 503
-`grant_check_timeout` instead of running into the deadline (`after_auth_client`,
-16 Dec 2026: grant reads of 4 to 6 s). A grant check that must wait for
-apps/api, with no cached selection to answer (a cold isolate or a platform
-admin token), first extends the deadline to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`
-(30 s from request start): a new API isolate took 4 to 7 s to start the
-call and 4 to 8 s to answer it, so allows landed 13.1 to 16.2 s after request
-start (18 and 19 Dec), and 21 to 23 s minutes after an API deploy (20 Dec).
+coalesced read cache and uses whichever answers first, when the budget permits.
+A human grant check for `tools/call` uses the remaining four-second budget
+less 250 ms for the refusal. It never extends the deadline. A slow check
+returns a retryable 503 `grant_check_timeout` without starting the tool.
+A second request after three seconds needs at least two seconds left,
+so it can run on longer checks such as `tools/list`, not on this path.
 A grant check with no kept snapshot starts its provider reads alongside the
-ledger read. A live grant check still unanswered after three seconds sends one
-more API request outside the coalesced read cache. The first allow or definitive
-refusal wins; an unavailable result waits for the other request if it already
-started. Both use the original budget. Size any new auth-stage wait the same way.
+ledger read.
 
 ## Sensitive-data latch
 

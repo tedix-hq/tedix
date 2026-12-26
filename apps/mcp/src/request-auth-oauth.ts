@@ -5,7 +5,6 @@ import {
 	type MultiOrgMcpSelection,
 } from "./human-mcp-grant-cache";
 import {
-	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
 	PRE_TOOL_REFUSAL_RESERVE_MS,
 	type requestPhaseTimings,
 } from "./mcp/phase-timings";
@@ -101,11 +100,6 @@ export async function authenticateRequestOAuth({
 			isReadOnlyCall: () => isReadOnlyToolCall(request, earlyResolvedApp),
 			waitUntil: (promise) => ctx.waitUntil(promise),
 			maxBudgetMs: phaseTimings.preToolBudgetMs(PRE_TOOL_REFUSAL_RESERVE_MS),
-			liveCheckBudgetMs: () => {
-				if (phaseTimings.preToolBudgetMs() === undefined) return;
-				phaseTimings.extendDeadline(PRE_TOOL_LIVE_GRANT_DEADLINE_MS);
-				return phaseTimings.preToolBudgetMs(PRE_TOOL_REFUSAL_RESERVE_MS);
-			},
 		});
 		markAuth("grant");
 		if (!resolved.ok) return humanMcpGrantFailureResponse(resolved, hostname);

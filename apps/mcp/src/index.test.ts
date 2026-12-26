@@ -577,6 +577,41 @@ it.each([
 	},
 );
 
+it("refuses a stalled human grant within the tool deadline without a second API call", async () => {
+	const grant = await realHumanGrant();
+	resolveGateway.mockResolvedValue(authenticatedGateway);
+	const started = Promise.withResolvers<void>();
+	const fetch = vi.fn(() => {
+		started.resolve();
+		return new Promise<Response>(() => {});
+	});
+	vi.mocked(resolveHumanMcpSelection).mockImplementationOnce(
+		(_payload, env, options) =>
+			grant.resolveHumanMcpSelection(grantPayload, env, {
+				...options,
+				...grantConfig,
+			}),
+	);
+	vi.useFakeTimers();
+	try {
+		const response = worker.fetch(
+			callTool(grantAudience, "code", { Authorization: "Bearer fixture" }),
+			productionEnv({ API_SERVICE: { fetch } }),
+			executionContext().ctx,
+		);
+		await started.promise;
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const refusal = await response;
+		expect(refusal.status).toBe(503);
+		expect(await refusal.json()).toMatchObject({
+			reason: "grant_check_timeout",
+		});
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it("keeps a cold grant check alive and refreshes the verified selection off the read path", async () => {
 	const grant = await realHumanGrant();
 	const payload = { ...grantPayload, sub: "fixture-cache-user" };
