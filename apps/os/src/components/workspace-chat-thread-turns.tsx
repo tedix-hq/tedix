@@ -1,7 +1,7 @@
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import type { ComponentProps, Ref } from "react";
 import { groupRepeatedRunUpdates } from "@/lib/workspace-chat-run-updates";
-import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
+import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { launchedRuns } from "./workspace-chat-linked-work";
 import { withCurrentWorkNotices } from "./workspace-chat-notice";
 import { TurnView, type StagedReview } from "./workspace-chat-turn";
@@ -118,7 +118,6 @@ type TurnListProps = Pick<
 	foldReply: (turnId: string, folded: boolean) => void;
 	readingMode: boolean;
 	models: ReadonlyArray<{ id: string; label: string }>;
-	browserView?: WorkspaceChatState["browserView"];
 	onContinue: ((turn: ChatTurn) => void) | null;
 	onEdit: ((turn: ChatTurn) => void) | null;
 };
@@ -144,7 +143,6 @@ export function renderThreadTurns(
 		foldReply,
 		readingMode,
 		models,
-		browserView,
 		onContinue,
 		onRetry,
 		onEdit,
@@ -210,9 +208,6 @@ export function renderThreadTurns(
 						: null
 				}
 				turn={turn}
-				browserView={
-					browserView?.turnId === turn.turnId ? browserView.view : null
-				}
 			/>
 		);
 	});

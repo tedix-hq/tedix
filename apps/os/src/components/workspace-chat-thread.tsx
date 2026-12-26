@@ -1,3 +1,5 @@
+import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
@@ -183,6 +185,14 @@ export function Thread({
 	});
 	return (
 		<div className="workspace-chat-thread-frame">
+			{browserView?.view &&
+			turns.some((turn) => turn.turnId === browserView.turnId) ? (
+				<WorkspaceAppRenderer
+					key={browserView.turnId}
+					manifest={{ entry: BROWSER_VIEW_ENTRY, capabilities: [] }}
+					browserView={browserView.view}
+				/>
+			) : null}
 			{conversationId && readingMode ? (
 				<ChatFindBar
 					key={`find:${threadKey}`}
@@ -312,7 +322,6 @@ export function Thread({
 							onContinue,
 							onRetry,
 							onEdit,
-							browserView,
 						})}
 				{pendingSend ? (
 					<div className="workspace-chat-turn" data-pending="true">

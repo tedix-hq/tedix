@@ -30,9 +30,6 @@ import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions"
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
 import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
 import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card";
-import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
-import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { ChatApproval, ChatTurn } from "@/lib/workspace-chat-state";
@@ -122,7 +119,6 @@ export function TurnView({
 	canSaveFiles,
 	viewerId,
 	turn,
-	browserView,
 	tediNames,
 	modelLabel,
 	onDecide,
@@ -154,7 +150,6 @@ export function TurnView({
 	/** The person reading; their own messages carry no name. */
 	viewerId: string | null;
 	turn: ChatTurn;
-	browserView: GuestBrowserView | null;
 	tediNames: Record<string, string>;
 	/** The catalog name of the model that answered, else its id. */
 	modelLabel: string | undefined;
@@ -321,12 +316,6 @@ export function TurnView({
 					</Text>
 				) : null}
 				<TurnThought turn={turn} />
-				{browserView ? (
-					<WorkspaceAppRenderer
-						manifest={{ entry: BROWSER_VIEW_ENTRY, capabilities: [] }}
-						browserView={browserView}
-					/>
-				) : null}
 				{turn.steps.length > 0 ? (
 					<Activity
 						steps={turn.steps}

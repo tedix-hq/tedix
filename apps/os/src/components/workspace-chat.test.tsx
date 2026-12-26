@@ -211,6 +211,51 @@ function mount(
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
+it("keeps the live browser mounted across player changes and removes it when the stream ends", () => {
+	const fake = fakeClient("c1");
+	fake.feed([started]);
+	const state = fake.getSnapshot().state;
+	fake.set({
+		state: {
+			...state,
+			browserView: {
+				type: "browser.view",
+				conversationId: "c1",
+				turnId: "t1",
+				view: { host: "example.org", url: "about:blank" },
+			},
+		},
+	});
+	mount(fake);
+	const frame = host.querySelector(
+		'iframe[title="Live browser view of example.org"]',
+	);
+	expect(frame).toBeTruthy();
+	const player = frame!.closest("section")!;
+	expect(player.closest(".workspace-chat-thread")).toBeNull();
+	for (const label of [
+		"Expand browser",
+		"Restore floating browser",
+		"Minimize browser",
+	]) {
+		act(() =>
+			player
+				.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
+				.click(),
+		);
+	}
+	expect(player.hidden).toBe(true);
+	act(() =>
+		Array.from(host.querySelectorAll("button"))
+			.find((b) => b.textContent?.includes("Show browser"))!
+			.click(),
+	);
+	expect(player.hidden).toBe(false);
+	expect(host.querySelector("iframe")).toBe(frame);
+	act(() => fake.set({ state }));
+	expect(frame!.isConnected).toBe(false);
+});
+
 it("routes a new private /read directly even with a pinned agent", async () => {
 	const fake = fakeClient(null);
 	const opened = vi.fn();
