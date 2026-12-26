@@ -45,6 +45,7 @@ export type ApprovalTool = Pick<AppTool, "toolId" | "title"> &
 	>;
 
 export interface DestructiveApprovalOptions {
+	checkReplayInput?: () => Promise<string | null>;
 	/** Gateway-derived binding, never a public tool argument. */
 	sensitiveDataEgress?: SensitiveDataEgressApproval;
 	/** Per-call receipt provenance, delivered only after successful consumption. */

@@ -1,3 +1,4 @@
+import { ownerToolApproval } from "./owner-tool-approval";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createExecutionRefs } from "./codemode-credit-admission";
 import * as gateway from "./gateway-guard";
@@ -111,6 +112,32 @@ describe("platform product namespaces in Code Mode", () => {
 			.spyOn(gateway, "admitGatewayCall")
 			.mockRejectedValue(new Error("stop at admission"));
 		try {
+			const requestOwnerToolApproval = vi.fn(async () => ({
+				approved: false,
+				status: "pending",
+				approvalRequestId: "request",
+				url: "https://example.test",
+			}));
+			const agent = {
+				app: { organizationId: "example-org" },
+				appSlug: "example",
+				callerIdentity: { authType: "user", userId: "requester" },
+				apiClient: { mcpGovernance: { requestOwnerToolApproval } },
+			} as unknown as ServerContext;
+			for (const input of [{ tediId: "another-target" }, { min: "5" }]) {
+				await expect(
+					groups.get("work")!.fns.list_work_items!(input),
+				).rejects.toThrow("stop at admission");
+				const result = await ownerToolApproval(
+					agent,
+					tool,
+					admit.mock.calls.at(-1)![0].approval,
+				);
+				expect(result?.content[0]).toMatchObject({
+					text: expect.stringContaining("No approval was requested"),
+				});
+			}
+			expect(requestOwnerToolApproval).not.toHaveBeenCalled();
 			const replay = jsonSchemaToInputSchema(tool.inputSchema, {
 				toolId: tool.toolId,
 				lenient: false,
@@ -120,6 +147,10 @@ describe("platform product namespaces in Code Mode", () => {
 					groups.get("work")!.fns.list_work_items!(input),
 				).rejects.toThrow("stop at admission");
 				const call = admit.mock.calls.at(-1)![0];
+				await ownerToolApproval(agent, tool, call.approval);
+				expect(requestOwnerToolApproval).toHaveBeenLastCalledWith(
+					expect.objectContaining({ args: call.args }),
+				);
 				const checked = await replay["~standard"].validate(input);
 				expect(checked).toEqual({ value: call.approval?.args });
 				expect(call.args).toEqual(call.approval?.args);

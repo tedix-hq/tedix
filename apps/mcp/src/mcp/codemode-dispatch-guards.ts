@@ -1,4 +1,6 @@
 import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
+import { jsonSchemaToInputSchema } from "./utils/schema";
+import { readProjection, withReadDetail } from "./read-detail";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
@@ -77,12 +79,10 @@ export async function admitCodeModeInnerTool({
 	if (executionRefs.approvalResult)
 		throw new Error("Destructive approval pending");
 	const { _meta, ...provided } = args;
-	// Direct MCP replay applies RPC schema defaults. Bind those same values
-	// before policy, approval and execution so the approved call stays exact.
-	const toolArgs =
-		tool.config?.transport === "rpc" && isRecord(tool.inputSchema)
-			? applyInputSchemaDefaults(provided, tool.inputSchema)
-			: provided;
+	const rpc = tool.config?.transport === "rpc" && isRecord(tool.inputSchema);
+	const toolArgs = rpc
+		? applyInputSchemaDefaults(provided, tool.inputSchema)
+		: provided;
 	const inlineExtra = isRecord(_meta) ? { _meta } : undefined;
 	const callPayloadChars = getJsonSize(toolArgs);
 	if (
@@ -197,6 +197,28 @@ export async function admitCodeModeInnerTool({
 		toolGateway,
 		approval: {
 			toolName,
+			// Only parked calls cross from Code Mode to native MCP. Refuse a
+			// lossy replay before asking someone to approve a different target.
+			checkReplayInput: rpc
+				? async () => {
+						const schema = jsonSchemaToInputSchema(
+							codeModeToolInputSchema(withReadDetail(tool)),
+							{
+								toolId: tool.toolId,
+								readDetail: readProjection(tool) !== undefined,
+								lenient: false,
+							},
+						);
+						const checked = await schema["~standard"].validate(toolArgs);
+						if (checked.issues)
+							return checked.issues[0]?.message ?? "Invalid input";
+						const extra = Object.keys(toolArgs).filter(
+							(key) => !Object.hasOwn(checked.value, key),
+						);
+						if (extra.length) return `Unsupported input: ${extra.join(", ")}`;
+						return null;
+					}
+				: undefined,
 			// Replaying a partially executed program could repeat writes.
 			allowSyncMrtr:
 				isModernMcpRequest(executionRefs.approvalExtra?._meta) &&

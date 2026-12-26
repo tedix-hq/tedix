@@ -207,6 +207,13 @@ export async function ownerToolApproval(
 			options?.extra?._meta?.["com.tedix/approvalRequestId"];
 		const approvalRequesterUserId =
 			options?.extra?._meta?.["com.tedix/approvalRequesterUserId"];
+		if (!replay && !approvalRequestId) {
+			const problem = await options?.checkReplayInput?.();
+			if (problem)
+				return approvalFailure(
+					`${tool.toolId}: ${problem}. Check the tool inputs. No approval was requested.`,
+				);
+		}
 		const configHash = await sha256Hex(JSON.stringify(tool.config ?? {}));
 		const workspaceTargetRaw = replay
 			? options?.extra?._meta?.["com.tedix/workspaceConnectionTarget"]
