@@ -100,7 +100,11 @@ export function createDesktopWindows({
 
 	async function showLaunchWindow(): Promise<void> {
 		// Saved window bounds and a closed setup window do not prove sign-in.
-		const browserSession = windowState.os?.webContents.session;
+		// After an update the restored page may still be renewing its session.
+		// Let that page handle sign-in instead of opening Welcome over it.
+		const browserSession = windowState.restoring
+			? undefined
+			: windowState.os?.webContents.session;
 		// Only a clear "not signed in" opens the welcome screen. A slow or failed
 		// answer opens Tedix as usual: its page asks to sign in when it must.
 		let signedOut = false;
