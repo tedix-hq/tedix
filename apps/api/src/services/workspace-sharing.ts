@@ -208,7 +208,7 @@ export async function addWorkspaceCollaborator(
 			ErrorCodes.NOT_FOUND,
 			input.tediId
 				? "No active tedi in this workspace's organization"
-				: "No Tedix account uses that email. Send them a share link instead.",
+				: "No Tedix account uses that email. Ask them to set up their own Tedix account, then try again.",
 		);
 	if (
 		person.userId === access.callerId ||

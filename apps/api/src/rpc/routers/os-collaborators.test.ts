@@ -489,8 +489,15 @@ describe("workspace collaborators", () => {
 			expect.objectContaining({ workspaceId, principalIds: [KAI, LEE, ZOE] }),
 		]);
 	});
-	it("hands use collaborators only the use allowlist", async () => {
+	it("limits an invited guest to the workspace until access is removed", async () => {
 		const { env, workspaceId } = await seed();
+		const { workspace: other } = await workspacesAs(
+			env,
+			ROBIN,
+		).workspaces.create({
+			name: "Organization workspace",
+			visibility: "org",
+		});
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		await invite(env, workspaceId, KAI, "ZOE@example.test", "use");
 
@@ -504,6 +511,9 @@ describe("workspace collaborators", () => {
 		]);
 		expect(opened.capability.actingUserId).toBe(ZOE);
 		expect((await as(env, ZOE).presence({ workspaceId })).role).toBe("use");
+		await expect(
+			as(env, ZOE).open({ workspaceId: other.id }),
+		).rejects.toMatchObject(DENIED);
 
 		await expect(as(env, ZOE).list({ workspaceId })).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -514,6 +524,13 @@ describe("workspace collaborators", () => {
 
 		const kai = await as(env, KAI).open({ workspaceId });
 		expect(kai.capability.operations).toContain("sharing.write");
+		await as(env, KAI).remove({
+			workspaceId,
+			target: { kind: "user", userId: ZOE },
+		});
+		await expect(as(env, ZOE).open({ workspaceId })).rejects.toMatchObject(
+			DENIED,
+		);
 	});
 
 	it("loads an opened workspace's app revisions in one query", async () => {

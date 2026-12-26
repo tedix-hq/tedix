@@ -109,12 +109,18 @@ it.each([
 	},
 );
 
-it("builds the workspace address without a key", () => {
-	const workspaceId = "11111111-1111-4111-8111-111111111111";
-	expect(workspaceAddress("https://os.example.test", workspaceId)).toBe(
-		`https://os.example.test/shared/workspace/${workspaceId}`,
-	);
-});
+it.each([
+	["https://example.os.tedix.dev", "https://os.tedix.dev"],
+	["http://localhost:3010", "http://localhost:3010"],
+])(
+	"builds an invited guest's address from %s without a key",
+	(origin, guestOrigin) => {
+		const workspaceId = "11111111-1111-4111-8111-111111111111";
+		expect(workspaceAddress(origin, workspaceId)).toBe(
+			`${guestOrigin}/shared/workspace/${workspaceId}`,
+		);
+	},
+);
 
 it("identifies the failed invite without exposing the network error", () => {
 	const error = new TypeError("Failed to fetch");

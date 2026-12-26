@@ -3,8 +3,10 @@ import type {
 	OsCollaboratorRole,
 	OsCollaboratorTarget,
 } from "@tedix/api-contract/schemas/os-collaborators";
+import { OS_LAUNCHER_ORIGIN } from "@/account/launcher-routing";
 import { errorMessage } from "@/lib/orpc-error";
 import { sourceLabel } from "@/lib/workspace-sources";
+import { resolveOsTenant } from "@/shared/os-tenant";
 
 export const ROLE_LABEL: Record<OsCollaboratorRole, string> = {
 	use: "Can use",
@@ -19,9 +21,13 @@ export function workspaceShareUrl(
 	return `${origin}/shared/workspace/${encodeURIComponent(workspaceId)}#share=${encodeURIComponent(key)}`;
 }
 
-/** The address an invited person opens after signing in; it carries no key. */
+/** The launcher lets guests sign in with their own account, without joining the host tenant. */
 export function workspaceAddress(origin: string, workspaceId: string): string {
-	return `${origin}/shared/workspace/${encodeURIComponent(workspaceId)}`;
+	const base =
+		origin && resolveOsTenant(new URL(origin).hostname).kind === "local"
+			? origin
+			: OS_LAUNCHER_ORIGIN;
+	return `${base}/shared/workspace/${encodeURIComponent(workspaceId)}`;
 }
 
 /** The addresses typed or pasted into the invite field, each one once. */

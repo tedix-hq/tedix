@@ -27,7 +27,6 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { useHighlightedIds } from "@/hooks/use-highlighted-ids";
 import { useWorkspacePublicLink } from "@/hooks/use-workspace-public-link";
 import { osApi } from "@/lib/api";
-import { orpcErrorCode } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import {
@@ -106,9 +105,6 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 					result.failed.push({
 						email: address,
 						message: inviteFailureText(target.label, error),
-						noAccount:
-							"email" in target.recipient &&
-							orpcErrorCode(error) === "NOT_FOUND",
 					});
 				}
 			}
@@ -292,19 +288,14 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			...(data?.collaborators ?? []).map((person) => person.userId),
 		]),
 	);
-	const missingAccount = invited?.failed.some((person) => person.noAccount);
 	const context = useQuery({
 		...operationalContextQueryOptions(),
-		enabled: props.visibility === "org" || missingAccount === true,
+		enabled: props.visibility === "org",
 	}).data;
 	// Only an organization workspace names the organization.
 	const organization =
 		(props.visibility === "org" ? context?.organization.name : null) ??
 		"your organization";
-	const canInviteToTeam =
-		missingAccount === true &&
-		context?.organization.type !== "personal" &&
-		context?.authority.permissions.includes("team:manage") === true;
 	const {
 		access,
 		accessLabel,
@@ -375,7 +366,6 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			inviteEmails,
 			busy,
 			invited,
-			canInviteToTeam,
 		},
 		peopleSection: {
 			visibility: props.visibility,

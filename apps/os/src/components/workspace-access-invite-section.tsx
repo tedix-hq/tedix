@@ -1,6 +1,5 @@
 import type { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { Button } from "@/components/kumo/button";
-import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Text } from "@/components/kumo/text";
 import { FreshLink } from "@/components/share-link-form";
 import { InvitePeopleField } from "@/components/workspace-invite-people";
@@ -25,7 +24,6 @@ export function InviteSection({
 	inviteEmails,
 	busy,
 	invited,
-	canInviteToTeam,
 }: ReturnType<typeof useWorkspaceAccess>["inviteSection"]) {
 	const added = invited?.added ?? [];
 	const addedNames = formatNameList(added.map(personLabel));
@@ -41,8 +39,12 @@ export function InviteSection({
 					text: "They sign in with their own Tedix account and use their own AI model and connected accounts, never yours. Tedix tells them in the browser if they turned notifications on, and the workspace shows as new under their Shared with you list. No email is sent, so you may still want to send them the link.",
 				}}
 			>
-				Add people
+				Invite to this workspace
 			</SectionHeading>
+			<Text role="label" tone="secondary" className="m-0">
+				Guests use their own Tedix account. This invite gives them access to
+				this workspace only.
+			</Text>
 			<div className="flex flex-col gap-2 sm:flex-row">
 				<InvitePeopleField
 					text={email}
@@ -100,21 +102,6 @@ export function InviteSection({
 						))}
 					</ul>
 				) : null}
-				{canInviteToTeam ? (
-					<Button
-						className="justify-self-start"
-						size="sm"
-						variant="outline"
-						render={
-							<OsRouterLink
-								to="/team"
-								search={{ tab: "members", invite: true }}
-							/>
-						}
-					>
-						Invite to your team
-					</Button>
-				) : null}
 				{added.length === 0 ? null : addedTedis === added.length ? (
 					// A tedi gets no notice and opens no link: it has access now.
 					<Text
@@ -128,7 +115,7 @@ export function InviteSection({
 				) : (
 					<div data-invited-link>
 						<FreshLink
-							title={`Added ${addedNames}. Tedix tells ${addedTedis ? "the people" : "them"}; you can also send this link`}
+							title={`Added ${addedNames}. Copy the workspace link to send to your guests.`}
 							url={workspaceAddress(origin, workspaceId)}
 						/>
 					</div>

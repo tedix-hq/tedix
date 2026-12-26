@@ -10,8 +10,7 @@ export const ROLE_VERB: Record<OsCollaboratorRole, string> = {
 
 export type InviteResult = {
 	added: OsCollaborator[];
-	/** `noAccount` marks an address that can still be invited to the team. */
-	failed: { email: string; message: string; noAccount?: boolean }[];
+	failed: { email: string; message: string }[];
 };
 
 /** Marks the Copy link button beside General access as the one just used. */
