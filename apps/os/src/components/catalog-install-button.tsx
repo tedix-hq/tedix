@@ -1,6 +1,11 @@
 import { DownloadSimple } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
+import { accountToConnect, appConnectHref } from "@/components/apps-page-model";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
@@ -8,6 +13,7 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connections";
 
 export function CatalogInstallButton({
 	appId,
@@ -34,12 +40,35 @@ export function CatalogInstallButton({
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.apps() }),
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.catalog() }),
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.connections() }),
 			]);
 		},
 	});
+	const addedId = mutation.data?.app.id;
+	const personal = useInfiniteQuery({
+		...installedAppConnectionsQueryOptions("personal"),
+		enabled: Boolean(addedId),
+	});
+	const shared = useInfiniteQuery({
+		...installedAppConnectionsQueryOptions("organization"),
+		enabled: Boolean(addedId),
+	});
+	const account = accountToConnect(
+		[personal, shared]
+			.flatMap((query) => query.data?.pages.flatMap((page) => page.rows) ?? [])
+			.filter((row) => row.references.some((use) => use.appId === addedId)),
+	);
 	return (
 		<>
-			{mutation.isSuccess ? (
+			{mutation.isSuccess && account ? (
+				<Button
+					size="sm"
+					role="link"
+					render={<KumoLink variant="plain" href={appConnectHref(account)} />}
+				>
+					Connect your account
+				</Button>
+			) : mutation.isSuccess ? (
 				<Button variant="outline" render={<KumoLink href="/apps" />}>
 					Open installed apps
 				</Button>

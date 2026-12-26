@@ -19,21 +19,21 @@ organization; connecting an account gives it access to a provider such as Notion
 ## Find and install an app
 
 1. Check the organization name in the sidebar, then select **Browse apps**
-   (`/explore/apps`). Search by name or narrow the list with **All categories**.
-2. Open the app’s listing. Check the publisher, description and
-   **Installability**. If the button says **Not installable**, the listing
-   explains why. If the listing includes a **Tools** tab, you can preview its tools.
-3. Select **Review installation**. Check the app and organization, then select
-   **Install for organization**. Choose **Manage installed apps** to return
-   to the list.
+   (`/explore/apps`). Apps under **Ready to add** work today. Search by name or
+   narrow the full list with **All categories**.
+2. Open the app’s listing and check the publisher and description. An app
+   marked **Not available yet** cannot be added so far. If the listing
+   includes a **Tools** tab, you can preview its tools.
+3. Select **Add app**, check the app’s name, then confirm with **Add app**.
+   Choose **Connect your account** to continue.
 
 ## Connect an account
 
 1. On **Installed apps**, select **Needs setup** to find apps waiting for an
    account. Choose **Connect** beside the app.
-2. On **Connections**, check whose account you’re connecting. The **Only
-   you** tab is for your personal connection. Use the **Organization** tab if
-   you’re authorized to connect a shared account. Select **Connect** beside the provider.
+2. Check whose account you’re connecting. The **Only you** tab is for your
+   personal connection. Use the **Organization** tab if you’re authorized to
+   connect a shared account. Then select **Continue**.
 3. Follow the provider’s setup prompts. If asked to sign in, check the account
    and review the requested permissions before granting access. Return to
    **Installed apps** and open the app by name. **Overview → App lifecycle**

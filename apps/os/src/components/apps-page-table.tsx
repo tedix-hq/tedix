@@ -3,6 +3,7 @@ import type {
 	EligibilityResult,
 } from "@tedix/api-contract/schemas/app-gating";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { AppChip } from "@/components/app-chip";
 import { AppLogo } from "@/components/app-logo";
 import {
@@ -120,17 +121,19 @@ function AppRowActionItems({
 
 function AppConnectButton({
 	app,
-	connectQuery,
+	connectAccount,
 }: {
 	app: AppListItem;
-	connectQuery: string;
+	connectAccount: ConnectionInventoryRow;
 }) {
 	return (
 		<Button
 			size="sm"
 			role="link"
 			aria-label={`Connect an account for ${app.name}`}
-			render={<KumoLink variant="plain" href={appConnectHref(connectQuery)} />}
+			render={
+				<KumoLink variant="plain" href={appConnectHref(connectAccount)} />
+			}
 		>
 			Connect
 		</Button>
@@ -182,11 +185,11 @@ export function AppsTable({
 				{
 					header: "Account",
 					width: "13rem",
-					accessor: ({ app, connection, connectQuery }) => (
+					accessor: ({ app, connection, connectAccount }) => (
 						<span className="flex flex-wrap items-center gap-2">
 							<AppChip tone={connection.tone}>{connection.label}</AppChip>
-							{connectQuery != null ? (
-								<AppConnectButton app={app} connectQuery={connectQuery} />
+							{connectAccount != null ? (
+								<AppConnectButton app={app} connectAccount={connectAccount} />
 							) : null}
 						</span>
 					),
@@ -210,7 +213,12 @@ export function AppsTable({
 				/>
 			)}
 			rowActionsLabel={({ app }) => `Actions for ${app.name}`}
-			collectionItem={({ app, connection, connectQuery, providerLogoUrl }) => (
+			collectionItem={({
+				app,
+				connection,
+				connectAccount,
+				providerLogoUrl,
+			}) => (
 				<li data-app-row="" className="flex min-w-0 items-center">
 					<KumoLink
 						variant="collection"
@@ -231,8 +239,8 @@ export function AppsTable({
 						</span>
 					</KumoLink>
 					<span className="flex shrink-0 items-center gap-1 pe-2">
-						{connectQuery != null ? (
-							<AppConnectButton app={app} connectQuery={connectQuery} />
+						{connectAccount != null ? (
+							<AppConnectButton app={app} connectAccount={connectAccount} />
 						) : null}
 						<RowActionsMenu label={`Actions for ${app.name}`}>
 							<AppRowActionItems

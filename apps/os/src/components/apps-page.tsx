@@ -75,7 +75,7 @@ export function AppsPage({
 		gateway,
 		includedCount,
 	} = useInstalledApps();
-	const setupRows = appRows.filter((row) => row.connectQuery != null);
+	const setupRows = appRows.filter((row) => row.connectAccount != null);
 	const setupApp = setupRows[0];
 	const searchIds = new Set(
 		filterInstalledApps(installedApps, search.q).map((app) => app.id),
@@ -83,11 +83,12 @@ export function AppsPage({
 	const matchingRows = appRows
 		.filter((row) => searchIds.has(row.app.id))
 		.sort(
-			(a, b) => Number(b.connectQuery != null) - Number(a.connectQuery != null),
+			(a, b) =>
+				Number(b.connectAccount != null) - Number(a.connectAccount != null),
 		);
 	const rowsByFilter = {
 		all: matchingRows,
-		setup: matchingRows.filter((row) => row.connectQuery != null),
+		setup: matchingRows.filter((row) => row.connectAccount != null),
 		connected: matchingRows.filter((row) => row.connection.tone === "done"),
 	};
 	const filteredRows = rowsByFilter[filter];
@@ -117,7 +118,7 @@ export function AppsPage({
 				</Button>
 			}
 		>
-			{setupApp && setupApp.connectQuery != null && (
+			{setupApp && setupApp.connectAccount != null && (
 				<Banner
 					variant="alert"
 					icon={<Plugs aria-hidden />}
@@ -130,7 +131,7 @@ export function AppsPage({
 					action={
 						<BannerAction
 							variant="secondary"
-							href={appConnectHref(setupApp.connectQuery)}
+							href={appConnectHref(setupApp.connectAccount)}
 						>
 							Connect
 						</BannerAction>

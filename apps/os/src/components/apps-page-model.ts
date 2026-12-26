@@ -194,8 +194,18 @@ export function appServiceStatus(check?: AppServiceCheck): AppStatus {
 	}
 }
 
-export function appConnectHref(providerName: string) {
-	return `/account/connections?q=${encodeURIComponent(providerName)}&status=all`;
+/** The account to connect for an app: the person's own one before a shared one. */
+export function accountToConnect(rows: readonly ConnectionInventoryRow[]) {
+	const missing = rows.filter(needsAccountSetup);
+	return missing.find((row) => row.scope === "user") ?? missing[0];
+}
+
+/** Opens the review step of that account's sign-in. */
+export function appConnectHref(row: ConnectionInventoryRow) {
+	const search = new URLSearchParams({ connect: row.provider.appId });
+	if (row.connectionInstanceId)
+		search.set("connectionInstanceId", row.connectionInstanceId);
+	return `/${row.scope === "user" ? "account" : "admin"}/connections?${search}`;
 }
 
 export const APP_FILTERS = [
