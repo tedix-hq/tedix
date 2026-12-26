@@ -174,12 +174,14 @@ export async function deleteOpenChat(page: Page) {
 	if (!new URL(page.url()).searchParams.has("conversation"))
 		throw new Error("The page shows no saved chat to delete.");
 	await page
-		.getByRole("button", { name: "Delete conversation", exact: true })
-		.first()
+		.getByRole("button", { name: "Conversation actions", exact: true })
 		.click();
 	await page
+		.getByRole("menuitem", { name: "Delete conversation", exact: true })
+		.click();
+	await page
+		.getByRole("alertdialog")
 		.getByRole("button", { name: "Delete", exact: true })
-		.last()
 		.click();
 	await page.waitForURL((url) => !url.searchParams.has("conversation"), {
 		timeout: 30_000,
