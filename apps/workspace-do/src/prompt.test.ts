@@ -7,6 +7,7 @@ import {
 	buildSystemPrompt,
 	dynamicPromptSuffix,
 	markOtherReplies,
+	workspaceBindingGuidance,
 	staticPromptPrefix,
 } from "./prompt";
 import { describeBinding } from "./binding-declarations";
@@ -25,6 +26,10 @@ describe("prompt", () => {
 		expect(prompt).toContain(BINDING_NAMES.join(", "));
 		expect(prompt).toContain("describe_binding");
 		expect(prompt).not.toContain("env.outputs: list");
+		expect(prompt).not.toContain("takeOver");
+		expect(workspaceBindingGuidance("apps")).toContain("takeOver");
+		expect(workspaceBindingGuidance("work")).toContain("startRun");
+		expect(workspaceBindingGuidance("machine")).toContain("retryOnReconnect");
 		for (const name of BINDING_NAMES)
 			expect(describeBinding(name)).toBeTruthy();
 		const gmailSearch = 'env.tedi.list({ query: "search_threads" })';

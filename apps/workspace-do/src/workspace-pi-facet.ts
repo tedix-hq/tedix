@@ -36,6 +36,7 @@ import {
 	CONTINUE_AFTER_REVIEW_TOOL,
 	DESCRIBE_BINDING_TOOL,
 	priorConversation,
+	workspaceBindingGuidance,
 	RUN_CODE_TOOL,
 } from "./prompt";
 import { runnerTurnModel } from "./runner-model";
@@ -541,12 +542,16 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					replay: "safe",
 					execute: async ({ name }) => {
 						const declaration = describeBinding(String(name));
+						const guidance = this.#turn().plan.tediId
+							? workspaceBindingGuidance(String(name))
+							: "";
 						return {
 							output: [
 								{
 									type: "text",
-									text:
-										declaration ?? `No binding named ${JSON.stringify(name)}.`,
+									text: declaration
+										? [declaration, guidance].filter(Boolean).join("\n\n")
+										: `No binding named ${JSON.stringify(name)}.`,
 								},
 							],
 							isError: declaration === null,
