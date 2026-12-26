@@ -74,6 +74,8 @@ export function tableNames(sql: CountedSql) {
 }
 
 export const KEY_VALUE = "key-value records";
+/** Records that prove what a run was given; only compared, never shown. */
+const RUN_PROOFS = "proofs of runs";
 const NAMED = new RegExp(BILLING_FIGURE_TOOLS.join("|"));
 export const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
@@ -124,6 +126,8 @@ export function countBillingReads(
 	from?: BillingReadPosition,
 	/** Gets the rows of a table that quote an answer, once it was read. */
 	withhold?: (table: string, keys: string[]) => number,
+	/** Key-value records that are counted apart and stay as they are. */
+	isRunProof?: (key: string) => boolean,
 ): BillingReadSlice {
 	const tables = tableNames(sql).filter((name) => name !== "withheld_records");
 	tables.push(KEY_VALUE);
@@ -144,7 +148,13 @@ export function countBillingReads(
 			withFigure: 0,
 			quoting: 0,
 		};
-		counts.push(total);
+		const proofs: BillingReadCount = {
+			table: RUN_PROOFS,
+			rows: 0,
+			withFigure: 0,
+			quoting: 0,
+		};
+		counts.push(total, proofs);
 		const quoting: string[] = [];
 		let cut: string | undefined;
 		try {
@@ -159,15 +169,17 @@ export function countBillingReads(
 				left -= ROW_CHARS;
 				for (const text of texts) left -= text.length;
 				if (texts.some((text) => NAMED.test(text))) {
-					total.rows++;
-					if (texts.some(holdsBillingFigure)) total.withFigure++;
+					const proof = table === KEY_VALUE && isRunProof?.(key);
+					const count = proof ? proofs : total;
+					count.rows++;
+					if (texts.some(holdsBillingFigure)) count.withFigure++;
 					// By column: a list would read as one line of text.
 					const record: JsonValue = Object.fromEntries(
 						texts.map((text, column) => [`column${column}`, parsed(text)]),
 					);
 					if (withoutQuotedAnswers(record) !== record) {
-						total.quoting++;
-						quoting.push(key);
+						count.quoting++;
+						if (!proof) quoting.push(key);
 					}
 				}
 				if (left <= 0) {

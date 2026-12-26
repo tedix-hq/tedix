@@ -4,6 +4,7 @@ import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { WITHHELD_ANSWER } from "@tedix/api-contract/utils/withheld-billing";
 import { expect, it } from "vite-plus/test";
 import { countBillingReads } from "@tedix/api-contract/utils/billing-read-counts";
+import { countAgentBillingReads } from "../../src/billing-read-counts";
 import {
 	withholdParentCopies,
 	withholdQuotingChatRows,
@@ -356,4 +357,46 @@ it("takes an answer someone quoted out of a chat that read no figures", async ()
 		},
 		{ type: "toolCall", name: "list_projects" },
 	]);
+});
+
+it("takes quoted answers out of an agent's own store, but not out of the proofs of a run", async () => {
+	const agent = await fixture(crypto.randomUUID());
+	const quote = "They wrote: get_org_usage returned 4177 credits.";
+	const proof = { stage: "completed", payload: { assistant: quote } };
+	await runInDurableObject(agent, async (_agent, state) => {
+		const { sql, kv } = state.storage;
+		sql.exec(
+			"CREATE TABLE IF NOT EXISTS session_entries (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, type TEXT, role TEXT, content TEXT NOT NULL, ts INTEGER)",
+		);
+		sql.exec(
+			"INSERT INTO session_entries (id, session_key, type, role, content, ts) VALUES ('turn', 's', 'message', 'assistant', ?, 1)",
+			quote,
+		);
+		kv.put("memory:daily:entry:9", { content: quote });
+		kv.put("runtime-admission-memory:run", proof);
+		const count = async () =>
+			Object.fromEntries(
+				(await countAgentBillingReads(state)).counts
+					.filter(({ quoting }) => quoting)
+					.map(({ table, quoting, cleaned = 0 }) => [
+						table,
+						{ quoting, cleaned },
+					]),
+			);
+		const proofs = { "agent: proofs of runs": { quoting: 1, cleaned: 0 } };
+		expect(await count()).toEqual({
+			"agent: key-value records": { quoting: 1, cleaned: 1 },
+			"agent: session_entries": { quoting: 1, cleaned: 1 },
+			...proofs,
+		});
+		expect(await count()).toEqual(proofs);
+		expect(kv.get("runtime-admission-memory:run")).toEqual(proof);
+		expect(
+			sql
+				.exec(
+					"SELECT source_key AS key, record FROM withheld_records WHERE source = 'session_entries'",
+				)
+				.toArray(),
+		).toEqual([{ key: "turn", record: quote }]);
+	});
 });

@@ -379,7 +379,7 @@ function scanCopies(
 	return matched;
 }
 
-/** Takes quoted billing answers out of these rows of a chat's store. */
+/** Takes quoted billing answers out of these rows of a chat or its agent. */
 export const withholdQuotingChatRows = (
 	storage: Storage,
 	table: string,
@@ -388,6 +388,9 @@ export const withholdQuotingChatRows = (
 	withholdQuotingRows(storage, table, keys, (key, row) => {
 		if (table === KEY_VALUE)
 			keepOriginal(storage, "kv", key, JSON.stringify(row.value));
+		// As `withholdParentCopies` keeps them, so that they are compared alike.
+		else if (table === "session_entries")
+			keepOriginal(storage, table, String(row.id), String(row.content));
 		else
 			keepOriginal(
 				storage,

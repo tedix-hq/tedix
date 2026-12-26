@@ -25,6 +25,7 @@ import type { AgentTediDO } from "./do";
 import { durableCodemodeRuntimeName } from "./durable-codemode-runtime-name";
 import { releaseOnExit } from "./rpc-lifetime";
 import { refuseFleetOperatorRequest } from "./session-store-upgrade";
+import { withholdQuotingChatRows } from "./withheld-billing-figures";
 
 /** Fleet-scoped: a paused or retired agent has no host that resolves. */
 export const BILLING_READ_COUNTS_PATH = "/__internal/billing-read-counts";
@@ -67,13 +68,33 @@ interface CodeRuns {
 	billingReadCounts(from?: BillingReadPosition): Promise<BillingReadSlice>;
 }
 
-/** An agent's own store, and the record of code it ran on each computer. */
+/**
+ * What a run was given and how it ended. A redelivery compares these exactly,
+ * or only asks whether they are there; no read returns their text.
+ */
+const RUN_PROOF =
+	/^(?:runtime-admission-|tedix:pi:|workflow-image-cleanup:|computer-|wfctx:|facet-dispatch-)/;
+
+/**
+ * An agent's own store, and the record of code it ran on each computer. Quoted
+ * answers in the agent's store are taken out on the way.
+ */
 export async function countAgentBillingReads(
 	ctx: DurableObjectState,
 	from?: BillingReadPosition,
 ): Promise<BillingReadSlice> {
 	const parts: StorePart[] = [
-		{ id: "", name: "agent", read: (at) => countBillingReads(ctx.storage, at) },
+		{
+			id: "",
+			name: "agent",
+			read: (at) =>
+				countBillingReads(
+					ctx.storage,
+					at,
+					(table, keys) => withholdQuotingChatRows(ctx.storage, table, keys),
+					(key) => RUN_PROOF.test(key),
+				),
+		},
 	];
 	const { exports, facets } = ctx as DurableObjectState & {
 		exports: { CodemodeRuntime: unknown };
