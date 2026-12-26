@@ -93,7 +93,12 @@ async function readArchives(
 	input: ProductionReportRunInput,
 ): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
 	const bucket = input.context.env.TEDI_R2_BUCKET;
-	if (!bucket) return { rows: [], complete: true, nextCursor: null };
+	if (!bucket)
+		return {
+			rows: [{ store: "archive", error: "binding_unavailable" }],
+			complete: false,
+			nextCursor: null,
+		};
 	const source = createR2ParquetLogArchiveSource(bucket);
 	const objects = await listArchivedObjects(bucket, source);
 	const start = Number(input.cursor?.slice(ARCHIVE_CURSOR.length) || 0);
@@ -123,13 +128,12 @@ async function readArchives(
 					total.rows = Number(total.rows) + matched;
 					total.runs = Number(total.runs) + runs;
 					read++;
-				} catch (error) {
+				} catch {
 					complete = false;
 					total.unreadableObjects = Number(total.unreadableObjects) + 1;
 					console.warn("[production-report] archived event count failed", {
 						table: object.table,
 						month: object.month,
-						error: String(error),
 					});
 				}
 			}),
@@ -138,9 +142,12 @@ async function readArchives(
 	}
 	return {
 		rows: [
-			...[...totals.values()].filter(
-				(row) => row.rows || row.unreadableObjects,
-			),
+			...totals.values(),
+			...(start === 0
+				? ARCHIVED_TABLES.filter(
+						(table) => !objects.some((object) => object.table === table),
+					).map((table) => ({ store: "archive", table, rows: 0 }))
+				: []),
 			{ store: "archive", tablesRead: read, archivedObjects: objects.length },
 		],
 		complete,
@@ -164,7 +171,14 @@ export async function runBillingFigureStores(
 	return {
 		rows: [
 			...page.rows,
-			{ store: "core and logs", tablesRead: page.read },
+			{
+				store: "core and logs",
+				blocksRead: page.read,
+				failedBlocks: page.rows.reduce(
+					(total, row) => total + (row.counts ?? 0),
+					0,
+				),
+			},
 		] as ProductionReportRow[],
 		complete: false,
 		nextCursor: page.nextCursor ?? `${ARCHIVE_CURSOR}0`,

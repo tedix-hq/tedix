@@ -39,6 +39,11 @@ import {
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 
 const RUNTIME_TIMEOUT_MS = 25_000;
+const RuntimeCountsSchema = z.object({
+	conversationRecords: z.int().nonnegative(),
+	parentRecords: z.int().nonnegative(),
+	dailyLogs: z.int().nonnegative(),
+});
 
 const CursorSchema = z.object({ createdAt: z.string(), id: z.string() });
 
@@ -84,37 +89,22 @@ const StateSchema = z.union([
 	StepSchema,
 	/** Go over the same rows once more and count what still holds a figure. */
 	z.object({ phase: z.literal("check"), at: StepSchema, left: LeftSchema }),
+	z.object({ phase: z.literal("retry"), left: LeftSchema }),
 	z.object({ phase: z.literal("finished"), left: LeftSchema }),
 ]);
 export type WithholdingState = z.infer<typeof StateSchema>;
 
 /** Where the clean-up job keeps its state. */
-export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-3";
+export const WITHHOLDING_CHECKPOINT = "billing-figure-withholding:pass-4";
 const FIRST_PAGE = { createdAt: "", id: "" };
-/**
- * Pass 2 covered everything else and its check found nothing left. This pass
- * counts what the agent runtime keeps, then adds the tables of Work requests,
- * their answers and what learning kept.
- */
-const FIRST_NEW_TABLE = QUOTING_TABLES.findIndex(
-	({ table }) => table === "work_interactions",
-);
-const FIRST_NEW_STATE = {
-	phase: "quotes",
-	table: FIRST_NEW_TABLE,
-	after: "",
-} satisfies StepState;
-export const FIRST_WITHHOLDING_STATE: WithholdingState = {
-	phase: "runtime",
-	conversation: "",
-	after: "",
-};
 const FIRST_EVENTS_STATE = {
 	phase: "events",
 	conversation: "",
 	store: 0,
 	after: null,
 } satisfies StepState;
+// The earlier passes retained the read index and the originals in withheld_records.
+export const FIRST_WITHHOLDING_STATE = FIRST_EVENTS_STATE;
 
 const FIRST_QUOTES_STATE: StepState = {
 	phase: "quotes",
@@ -139,9 +129,10 @@ export async function runWithholdingJobStep(
 	now: Date,
 ): Promise<WithholdingStep<WithholdingState>> {
 	if (state.phase === "finished") return { next: state, counts: {} };
+	if (state.phase === "retry") state = FIRST_WITHHOLDING_STATE;
 	if (state.phase === "end")
 		return {
-			next: { phase: "check", at: FIRST_NEW_STATE, left: {} },
+			next: { phase: "check", at: FIRST_EVENTS_STATE, left: {} },
 			counts: {},
 		};
 	if (state.phase !== "check")
@@ -156,7 +147,12 @@ export async function runWithholdingJobStep(
 	return {
 		next:
 			next.phase === "end"
-				? { phase: "finished", left }
+				? {
+						phase: Object.values(left).every((count) => count === 0)
+							? "finished"
+							: "retry",
+						left,
+					}
 				: { phase: "check", at: next, left },
 		counts: {},
 	};
@@ -264,9 +260,7 @@ async function runWithholdingStep(
 			if (next !== null)
 				return { next: { phase: "skills", after: next }, counts };
 			return {
-				next: options.countOnly
-					? FIRST_QUOTES_STATE
-					: { phase: "runtime", conversation: "", after: "" },
+				next: { phase: "runtime", conversation: "", after: "" },
 				counts,
 			};
 		}
@@ -275,7 +269,7 @@ async function runWithholdingStep(
 				db,
 				state.conversation,
 			);
-			if (!conversation) return { next: FIRST_NEW_STATE, counts: {} };
+			if (!conversation) return { next: FIRST_QUOTES_STATE, counts: {} };
 			if (!conversation.conversationId)
 				return {
 					next: { phase: "runtime", conversation: conversation.key, after: "" },
@@ -290,10 +284,15 @@ async function runWithholdingStep(
 				context,
 				conversation,
 				replies,
+				options.countOnly,
 			);
 			// The object reports its total each time: count it on the first page.
 			if (!state.after)
-				counts["agent_runtime:conversation_totals"] = conversationRecords ?? 0;
+				counts[
+					options.countOnly
+						? "agent_runtime:conversation"
+						: "agent_runtime:conversation_totals"
+				] = conversationRecords ?? 0;
 			return {
 				next: next
 					? { ...state, after: next }
@@ -303,7 +302,7 @@ async function runWithholdingStep(
 		}
 		case "quotes": {
 			const table = QUOTING_TABLES[state.table];
-			if (!table) return { next: { phase: "end" }, counts: {} };
+			if (!table) return { next: { phase: "files", after: "" }, counts: {} };
 			const { matched, open, next } = await withholdQuotedReads(
 				db,
 				table,
@@ -347,10 +346,11 @@ async function withholdInRuntime(
 	context: Pick<BaseContext, "env"> & { db: DbClient },
 	conversation: BillingConversation,
 	replies: { text: string; day: string }[],
+	countOnly: boolean,
 ): Promise<Record<string, number>> {
 	const tedi = await getTediById(context.db, conversation.tediId);
 	// A deleted agent's objects are deleted with it.
-	if (!tedi) return { "agent_runtime:deleted_agents": 1 };
+	if (!tedi) return countOnly ? {} : { "agent_runtime:deleted_agents": 1 };
 	const response = await agentAdminFetch(
 		context as BaseContext,
 		tedi,
@@ -362,6 +362,7 @@ async function withholdInRuntime(
 				since: conversation.since,
 				figuresSince: conversation.figuresSince,
 				replies,
+				countOnly,
 			},
 			timeoutMs: RUNTIME_TIMEOUT_MS,
 		},
@@ -370,11 +371,11 @@ async function withholdInRuntime(
 		throw new Error("Agent runtime did not withhold its saved figures", {
 			cause: "ok" in response ? `HTTP ${response.status}` : response.failure,
 		});
-	const body = response.json as Record<string, number>;
+	const body = RuntimeCountsSchema.parse(response.json);
 	return {
-		conversationRecords: Number(body.conversationRecords),
-		"agent_runtime:parent_records": Number(body.parentRecords),
-		"agent_runtime:daily_logs": Number(body.dailyLogs),
+		conversationRecords: body.conversationRecords,
+		"agent_runtime:parent_records": body.parentRecords,
+		"agent_runtime:daily_logs": body.dailyLogs,
 	};
 }
 
@@ -399,14 +400,6 @@ async function withholdFile(
 	// An index row can outlive a revision that was thinned out.
 	if (!saved) return "unreadable";
 	const content = withoutQuotedReads(saved.content);
-	if (content === saved.content) return "clean";
-	if (options.countOnly) return "withheld";
-	const body = await storeOutputRevisionBody(
-		bucket,
-		file.organizationId,
-		content,
-	);
-	await keepFileRevision(context.db, file, saved.content, options.now);
 	const runtime = context.env.WORKSPACE_RUNTIME as unknown as Pick<
 		WorkspaceOutputRuntime,
 		"outputQuery"
@@ -416,6 +409,25 @@ async function withholdFile(
 		workspaceId: file.workspaceId,
 	};
 	const { revisionId } = file;
+	if (options.countOnly || content === saved.content) {
+		const stored = await runtime.outputQuery(scope, {
+			op: "revision",
+			revisionId,
+		});
+		if (
+			!stored ||
+			stored.bodyR2Key !== bodyR2Key ||
+			stored.contentSha256 !== contentSha256
+		)
+			return "unreadable";
+		return content === saved.content ? "clean" : "withheld";
+	}
+	const body = await storeOutputRevisionBody(
+		bucket,
+		file.organizationId,
+		content,
+	);
+	await keepFileRevision(context.db, file, saved.content, options.now);
 	const moved = await runtime.outputQuery(scope, {
 		op: "rebody",
 		revisionId,

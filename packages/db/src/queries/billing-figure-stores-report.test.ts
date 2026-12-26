@@ -57,7 +57,7 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		rows.push(...page.rows);
 		cursor = page.nextCursor ?? undefined;
 	} while (cursor);
-	expect(rows).toEqual([
+	expect(rows.filter((row) => row.rows !== 0)).toEqual([
 		expect.objectContaining({
 			store: "core",
 			table: "tedi_runtime_events",
@@ -76,4 +76,7 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			oldestDay: "2026-01-02",
 		}),
 	]);
+	expect(rows).toContainEqual(
+		expect.objectContaining({ store: "core", table: "organizations", rows: 0 }),
+	);
 }, 120_000);

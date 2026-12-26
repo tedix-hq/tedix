@@ -192,63 +192,74 @@ const READ_MARKERS = [...BILLING_FIGURE_TOOLS, ...ROUTING_RECEIPT_MARKERS];
 export function withholdConversationFigures(storage: Storage): void {
 	if (storage.kv.get(DONE)) return;
 	storage.transactionSync(() => {
+		scanConversationFigures(storage, false);
 		storage.kv.put(DONE, true);
-		if (!tableExists(storage, "pi_entries")) return;
-		const [first] = storage.sql
-			.exec<{ id: number | null }>(
-				`SELECT min(id) AS id FROM pi_entries WHERE ${READ_MARKERS.map(() => "instr(record, ?) > 0").join(" OR ")}`,
-				...READ_MARKERS,
-			)
-			.toArray();
-		if (!first?.id) return;
+	});
+}
 
-		const state: ReadState = {
-			conversation: false,
-			turn: false,
-			receipt: false,
-		};
-		// Ids first, then one record at a time: a long conversation does not
-		// fit in the memory this object shares with its siblings.
-		for (const { id } of storage.sql
-			.exec<{ id: number }>(
-				"SELECT id FROM pi_entries WHERE id >= ? ORDER BY id",
-				first.id,
-			)
-			.toArray()) {
-			const { record } = storage.sql
-				.exec<{ record: string }>(
-					"SELECT record FROM pi_entries WHERE id = ?",
-					id,
-				)
-				.one();
-			const next = JSON.stringify(withheldEntry(JSON.parse(record), state));
-			if (next === record) continue;
-			keepOriginal(storage, "pi_entries", String(id), record);
-			storage.sql.exec(
-				"UPDATE pi_entries SET record = ? WHERE id = ?",
-				next,
+export function scanConversationFigures(
+	storage: Storage,
+	countOnly: boolean,
+): number {
+	if (!tableExists(storage, "pi_entries")) return 0;
+	const [first] = storage.sql
+		.exec<{ id: number | null }>(
+			`SELECT min(id) AS id FROM pi_entries WHERE ${READ_MARKERS.map(() => "instr(record, ?) > 0").join(" OR ")}`,
+			...READ_MARKERS,
+		)
+		.toArray();
+	if (!first?.id) return 0;
+
+	let matched = 0;
+	const state: ReadState = {
+		conversation: false,
+		turn: false,
+		receipt: false,
+	};
+	// Ids first, then one record at a time: a long conversation does not
+	// fit in the memory this object shares with its siblings.
+	for (const { id } of storage.sql
+		.exec<{ id: number }>(
+			"SELECT id FROM pi_entries WHERE id >= ? ORDER BY id",
+			first.id,
+		)
+		.toArray()) {
+		const { record } = storage.sql
+			.exec<{ record: string }>(
+				"SELECT record FROM pi_entries WHERE id = ?",
 				id,
-			);
-		}
-		if (!state.conversation && !state.receipt) return;
+			)
+			.one();
+		const next = JSON.stringify(withheldEntry(JSON.parse(record), state));
+		if (next === record) continue;
+		matched++;
+		if (countOnly) continue;
+		keepOriginal(storage, "pi_entries", String(id), record);
+		storage.sql.exec("UPDATE pi_entries SET record = ? WHERE id = ?", next, id);
+	}
+	if (!state.conversation && !state.receipt) return matched;
 
-		for (const prefix of COPIED_MESSAGES)
-			for (const [key, value] of [...storage.kv.list<unknown>({ prefix })]) {
-				const next = withheldCopy(value, state);
-				if (JSON.stringify(next) === JSON.stringify(value)) continue;
-				keepOriginal(storage, "kv", key, JSON.stringify(value));
-				storage.kv.put(key, next);
-			}
-		for (const [key, value] of [
-			...storage.kv.list<unknown>({ prefix: COPIED_RESULTS }),
-		]) {
-			const cleaned = withoutRoutingFigures(value as JsonValue);
-			const next = state.conversation ? plain(cleaned) : cleaned;
-			if (next === value) continue;
+	for (const prefix of COPIED_MESSAGES)
+		for (const [key, value] of [...storage.kv.list<unknown>({ prefix })]) {
+			const next = withheldCopy(value, state);
+			if (JSON.stringify(next) === JSON.stringify(value)) continue;
+			matched++;
+			if (countOnly) continue;
 			keepOriginal(storage, "kv", key, JSON.stringify(value));
 			storage.kv.put(key, next);
 		}
-	});
+	for (const [key, value] of [
+		...storage.kv.list<unknown>({ prefix: COPIED_RESULTS }),
+	]) {
+		const cleaned = withoutRoutingFigures(value as JsonValue);
+		const next = state.conversation ? plain(cleaned) : cleaned;
+		if (next === value) continue;
+		matched++;
+		if (countOnly) continue;
+		keepOriginal(storage, "kv", key, JSON.stringify(value));
+		storage.kv.put(key, next);
+	}
+	return matched;
 }
 
 /** The kept start of a conversation, or the messages beside a summary. */
@@ -289,6 +300,7 @@ export function withholdParentCopies(
 		sinceMs: number;
 		figuresSinceMs: number | null;
 		replies: WithheldReply[];
+		countOnly?: boolean;
 	},
 ): number {
 	let withheld = 0;
@@ -315,13 +327,14 @@ export function withholdParentCopies(
 								figures && holdsBillingFigure(row.content),
 							));
 				if (next === row.content) continue;
+				withheld++;
+				if (input.countOnly) continue;
 				keepOriginal(storage, "session_entries", row.id, row.content);
 				storage.sql.exec(
 					"UPDATE session_entries SET content = ? WHERE id = ?",
 					next,
 					row.id,
 				);
-				withheld++;
 			}
 		for (const [key, value] of [
 			...storage.kv.list<{ content?: string }>({
@@ -329,13 +342,16 @@ export function withholdParentCopies(
 			}),
 		]) {
 			const text = value.content;
-			if (!text || withoutReplies(text, input.replies) === text) continue;
+			if (!text) continue;
+			const content = withoutReplies(text, input.replies);
+			if (content === text) continue;
+			withheld++;
+			if (input.countOnly) continue;
 			keepOriginal(storage, "kv", key, JSON.stringify(value));
 			storage.kv.put(key, {
 				...value,
-				content: withoutReplies(text, input.replies),
+				content,
 			});
-			withheld++;
 		}
 		const recent = storage.kv.get<{ content: string }[]>("memory:daily:recent");
 		const next = recent?.map((entry) => ({
@@ -343,6 +359,8 @@ export function withholdParentCopies(
 			content: withoutReplies(entry.content, input.replies),
 		}));
 		if (next?.some((entry, at) => entry.content !== recent![at]!.content)) {
+			withheld++;
+			if (input.countOnly) return;
 			keepOriginal(
 				storage,
 				"kv",
@@ -350,7 +368,6 @@ export function withholdParentCopies(
 				JSON.stringify(recent),
 			);
 			storage.kv.put("memory:daily:recent", next);
-			withheld++;
 		}
 	});
 	return withheld;

@@ -264,7 +264,10 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 			list.push({
 				key: `core:${entry.schema}.${entry.table}:${from}`,
 				store: "core",
-				table: entry.table,
+				table:
+					entry.schema === "public"
+						? entry.table
+						: `${entry.schema}.${entry.table}`,
 				run: (budgetMs) =>
 					countCoreTable(
 						db,
@@ -362,13 +365,13 @@ export async function readBillingFigureStores(
 				try {
 					const matched = await run(COUNT_BUDGET_MS);
 					read++;
-					return matched;
+					return matched.length ? matched : [{ store, table, rows: 0 }];
 				} catch (error) {
 					const cause = (error as { cause?: { code?: string } })?.cause;
 					console.warn("[production-report] billing figure count failed", {
 						store,
 						table,
-						error: String(cause ?? error),
+						code: cause?.code,
 					});
 					return [
 						{

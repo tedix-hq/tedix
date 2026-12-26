@@ -17,6 +17,7 @@ const Input = z.strictObject({
 	since: z.string().min(1),
 	/** First billing read, or null when it only read a routing receipt. */
 	figuresSince: z.string().min(1).nullable(),
+	countOnly: z.boolean().default(false),
 	replies: z
 		.array(z.strictObject({ text: z.string(), day: z.iso.date() }))
 		.max(100),
@@ -42,7 +43,7 @@ export async function withholdBillingFigures(
 			{ ok: false, error: "invalid_input" },
 			{ status: 400 },
 		);
-	const { conversationId, since, figuresSince } = input.data;
+	const { conversationId, since, figuresSince, countOnly } = input.data;
 	const replies = input.data.replies.map(({ text, day }) => ({
 		day,
 		text,
@@ -58,16 +59,19 @@ export async function withholdBillingFigures(
 	const name = sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_");
 	let conversationRecords = 0;
 	if (host.hasSubAgent("ConversationFacet", name)) {
-		// Opening the conversation withholds its own history.
 		const facet = await host.subAgent(ConversationFacet, name);
 		using _facet = releaseOnExit(facet);
-		conversationRecords = await facet.withheldRecordCount();
+		const matched = await facet.checkBillingFigures(countOnly);
+		conversationRecords = countOnly
+			? matched
+			: await facet.withheldRecordCount();
 	}
 	const parentRecords = withholdParentCopies(host.ctx.storage, {
 		sessionKey,
 		sinceMs: Date.parse(since),
 		figuresSinceMs: figuresSince === null ? null : Date.parse(figuresSince),
 		replies,
+		countOnly,
 	});
 
 	let dailyLogs = 0;
@@ -91,7 +95,7 @@ export async function withholdBillingFigures(
 			const content = withoutReplies(saved, replies);
 			if (content !== saved) files.push({ path, content });
 		}
-		if (files.length)
+		if (files.length && !countOnly)
 			// A flush in between makes this push fail; the caller sends it again.
 			await commitDailyLogs({
 				artifacts: host.env.ARTIFACTS,

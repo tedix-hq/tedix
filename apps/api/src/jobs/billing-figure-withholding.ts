@@ -37,6 +37,7 @@ export async function withholdSavedBillingFigures(
 		);
 		for (const [name, count] of Object.entries(step.counts))
 			if (count) totals[name] = (totals[name] ?? 0) + count;
+		if (state.phase === "retry") break;
 		// Leave the stores at least as much time for everyone else.
 		await scheduler.wait(Date.now() - startedAt);
 	}

@@ -168,12 +168,22 @@ it("withholds replies waiting for the daily log and keeps the rest", async () =>
 			{ content: reply },
 			{ content: "Shipped 12 fixes" },
 		]);
-		withholdParentCopies(storage, {
+		const input = {
 			sessionKey: "chat",
 			sinceMs: 0,
 			figuresSinceMs: 0,
 			replies: [{ text: reply, shown: WITHHELD_ANSWER }],
+		};
+		expect(withholdParentCopies(storage, { ...input, countOnly: true })).toBe(
+			2,
+		);
+		expect(storage.kv.get("memory:daily:entry:1")).toEqual({
+			content: `asked about usage\n${reply}`,
 		});
+		expect(withholdParentCopies(storage, input)).toBe(2);
+		expect(withholdParentCopies(storage, { ...input, countOnly: true })).toBe(
+			0,
+		);
 		expect(storage.kv.get("memory:daily:entry:1")).toEqual({
 			content: `asked about usage\n${WITHHELD_ANSWER}`,
 		});

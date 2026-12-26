@@ -12,6 +12,7 @@ import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
 import {
 	countWithheldRecords,
+	scanConversationFigures,
 	withholdConversationFigures,
 } from "./withheld-billing-figures";
 class AdmittedPiHarness extends PiHarness {
@@ -122,6 +123,12 @@ export abstract class PiAgent<
 	/** Rows taken out of this conversation because they held billing figures. */
 	withheldRecordCount(): number {
 		return countWithheldRecords(this.ctx.storage);
+	}
+
+	checkBillingFigures(countOnly: boolean): number {
+		return this.ctx.storage.transactionSync(() =>
+			scanConversationFigures(this.ctx.storage, countOnly),
+		);
 	}
 
 	protected get appProjection(): PiApplicationProjection {
