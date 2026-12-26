@@ -3,6 +3,10 @@ import {
 	findCatalogEntry,
 	type ModelOverride,
 } from "@tedix/api-contract/schemas/model-catalog";
+import type {
+	ModelFallbackReason,
+	OwnProviderFailedError,
+} from "@tedix/api-contract/schemas/model-fallback";
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	effectiveProviders,
@@ -288,5 +292,9 @@ export interface SelectedKernelModel {
 	forOperation: () => SelectedKernelModel;
 	/** Route planning owns its single fallback and deadline. */
 	forRouteOperation?: () => SelectedKernelModel;
-	retryModel?: () => Promise<SelectedKernelModel | null>;
+	retryModel?: (
+		reason?: ModelFallbackReason,
+	) => Promise<SelectedKernelModel | null>;
+	/** Set on an organization's own provider: names its failure for the person. */
+	ownProviderError?: (error: unknown) => OwnProviderFailedError | null;
 }

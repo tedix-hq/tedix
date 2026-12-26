@@ -23,6 +23,7 @@ import {
 import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
+import { OwnProviderFailedError } from "@tedix/api-contract/schemas/model-fallback";
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import type { DbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
@@ -846,6 +847,15 @@ describe("runKernelTurnWork progress seam", () => {
 				"I stopped before finishing. Your message is saved; I’ll try again automatically in 20 seconds.",
 			failureNotice: "I stopped before finishing. Try again?",
 		},
+		{
+			name: "an own key at its rate limit",
+			kernel: async () => {
+				throw new OwnProviderFailedError("openai/x", "rate_limited", null);
+			},
+			retryNotice:
+				"OpenAI reached the rate limit on your organization's key. Your message is saved; I’ll try again automatically in 20 seconds.",
+			failureNotice: "Wait a minute, then send your message again.",
+		},
 	])(
 		"retries once for $name, then offers a manual retry",
 		async ({ kernel, retryNotice, failureNotice }) => {
@@ -904,6 +914,24 @@ describe("runKernelTurnWork progress seam", () => {
 			expect(scheduleRouteRedrive).toHaveBeenCalledOnce();
 		},
 	);
+
+	it("names a rejected own key at once and does not retry it", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const scheduleRouteRedrive = vi.fn(async () => {});
+		const failed = new OwnProviderFailedError("anthropic/x", "key_rejected", 0);
+		const result = await runKernelTurnWork(
+			stubDeps({
+				scheduleRouteRedrive,
+				kernel: async () => {
+					throw new Error("route failed", { cause: failed });
+				},
+			}),
+			turnInput(),
+		);
+		expect(result.status).toBe("failed");
+		expect(result.assistantMessage.content).toBe(failed.message);
+		expect(scheduleRouteRedrive).not.toHaveBeenCalled();
+	});
 
 	const EU_FIX =
 		"An administrator must add REGIONAL_MODEL_KEY for a verified EU provider. No model request was sent.";

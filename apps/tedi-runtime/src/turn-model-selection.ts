@@ -177,6 +177,7 @@ export function selectChatModelForTurn(
 				model,
 				primaryRef,
 				resolveAiStreamDeadlines(env.TEDI_AI_REQUEST_TIMEOUT_MS),
+				findCatalogEntry(primaryRef, catalog?.entries)?.payer,
 			),
 			identity,
 		};

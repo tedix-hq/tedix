@@ -1,3 +1,5 @@
+import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
+
 const TURN_FAILURE_NOTICE_PREFIX =
 	/^This turn ended without a reply\b[^]*?\bReason:\s*/;
 
@@ -150,6 +152,8 @@ export function delegationFailureNotice(finalMessage: string): string | null {
 		.replace(/^workflow errored before terminal:\s*/i, "")
 		.replace(/\s+/g, " ")
 		.trim();
+	const ownProvider = ownProviderFailedText(reasonText);
+	if (ownProvider) return `I couldn't finish this request. ${ownProvider}`;
 	const reading = FAILURE_READINGS.find((entry) =>
 		entry.match.test(reasonText),
 	);

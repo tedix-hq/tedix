@@ -26,6 +26,7 @@ import {
 	type ProviderErrorClass,
 	providerErrorText,
 } from "@tedix/context-core/provider-error";
+import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
 
 /**
  * Terminal disposition for a provider fault. Joins the existing partial/terminal
@@ -55,6 +56,16 @@ export function providerErrorWorkflowResult(
 	error: unknown,
 ): ProviderErrorWorkflowResult | null {
 	const verdict = classifyProviderError(error);
+	// The organization's own key or gateway failed. The chat agent already spent
+	// its retries, and a re-drive only reads the same saved failure again.
+	const ownProvider = ownProviderFailedText(providerErrorText(error));
+	if (ownProvider)
+		return {
+			text: "",
+			stopReason: PROVIDER_ERROR_STOP_REASON,
+			error: ownProvider,
+			providerErrorFamily: verdict.family,
+		};
 	// The facet already gave an empty loop answer one tools-off final report
 	// (`facet-turn-stop.ts`); a turn that is still empty after that is
 	// deterministic for this payload. Re-driving it burned the full retry

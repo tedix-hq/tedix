@@ -91,6 +91,14 @@ your credits. Then:
 
 ## When your own key or gateway fails
 
+In a chat, the reply names the provider whose key failed and what to do next.
+Your message stays in the conversation.
+
+- **Key refused**: an organization owner checks or replaces the key.
+- **No credit or quota left**: an owner adds credit with the provider.
+- **Rate limit reached**: wait a minute and send the message again.
+- **No answer from the provider**: try again later or choose another model.
+
 When a call to your own key or gateway fails because the vendor is
 unavailable or out of credits or quota, the organization chooses what happens
 next. Owners set this with **Fall back to Tedix included** on **Settings >

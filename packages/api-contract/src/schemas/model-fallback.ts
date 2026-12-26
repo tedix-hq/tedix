@@ -98,15 +98,125 @@ export function fallbackPayerAllowed(
 	return from === to || (from === "tenant" && tedixIncluded);
 }
 
-/** Raised when an own provider failed and the organization chose own providers only. */
-export class OwnProviderFallbackStoppedError extends Error {
-	readonly reason: ModelFallbackReason;
-	constructor(ref: string, reason: ModelFallbackReason, cause: unknown) {
+/** Why a call on the organization's own key or gateway failed. */
+export type OwnProviderFailure =
+	| "key_rejected"
+	| "balance_exhausted"
+	| "rate_limited"
+	| "unavailable";
+
+const BALANCE_EXHAUSTED =
+	/insufficient[_\s-]*(?:quota|credits|balance|funds)|credit balance is too low|credits are depleted|out of credits|billing[_\s-]*hard[_\s-]*limit/i;
+const KEY_REJECTED =
+	/api[_\s-]*key (?:not valid|expired)|invalid[_\s-]*api[_\s-]*key/i;
+const NO_CONNECTION =
+	/^(?:fetch failed|failed to fetch|cannot connect to api\b|network connection lost)/i;
+
+/**
+ * Read a provider's own reply, or the lack of one. Only `statusCode` counts:
+ * Tedix's own errors carry `status`, and must never be blamed on the key.
+ */
+export function ownProviderFailure(error: unknown): OwnProviderFailure | null {
+	if (!error || typeof error !== "object") return null;
+	const { statusCode, message, responseBody, name } = error as {
+		statusCode?: unknown;
+		message?: unknown;
+		responseBody?: unknown;
+		name?: unknown;
+	};
+	if (typeof statusCode !== "number")
+		return name === "ModelStreamDeadlineError" ||
+			(typeof message === "string" && NO_CONNECTION.test(message))
+			? "unavailable"
+			: null;
+	const text = `${message ?? ""} ${responseBody ?? ""}`;
+	if (statusCode === 402) return "balance_exhausted";
+	if ([400, 403, 429].includes(statusCode) && BALANCE_EXHAUSTED.test(text))
+		return "balance_exhausted";
+	if (statusCode === 401 || statusCode === 403) return "key_rejected";
+	if (statusCode === 400 && KEY_REJECTED.test(text)) return "key_rejected";
+	if (statusCode === 429) return "rate_limited";
+	return statusCode >= 500 || statusCode === 408 ? "unavailable" : null;
+}
+
+const PROVIDER_NAMES: Record<string, string> = {
+	anthropic: "Anthropic",
+	openai: "OpenAI",
+	google: "Google",
+	"aws-bedrock": "Amazon Bedrock",
+	"azure-openai": "Azure OpenAI",
+	"workers-ai": "Cloudflare Workers AI",
+	cloudflare: "Cloudflare",
+};
+
+function ownProviderName(ref: string): string {
+	const [provider = "", gateway] = ref.split("/");
+	return provider === "gateway"
+		? `your gateway "${gateway}"`
+		: (PROVIDER_NAMES[provider] ?? provider);
+}
+
+const OWN_PROVIDER_FAILED = "Your own provider failed: ";
+const OWN_PROVIDER_FAILED_END = "Tedix did not switch to its own models.";
+
+/**
+ * A call on the organization's own key or gateway failed and nothing else may
+ * answer. The message is what the person reads. It also identifies the failure
+ * after an RPC or a stored run keeps only the text.
+ */
+export class OwnProviderFailedError extends Error {
+	override readonly name = "OwnProviderFailedError";
+	readonly failure: OwnProviderFailure;
+	/** What happened, without the next step. */
+	readonly summary: string;
+	constructor(ref: string, failure: OwnProviderFailure, cause: unknown) {
+		const provider = ownProviderName(ref);
+		// The chat agent retries errors that say "rate limit" or "temporarily
+		// unavailable" a few times itself; the other two must not say either.
+		const [summary, nextStep] = {
+			key_rejected: [
+				`${provider} refused your organization's key.`,
+				"Ask an organization owner to check or replace it in Settings > Providers, then send your message again.",
+			],
+			balance_exhausted: [
+				`the ${provider} account behind your organization's key has no credit or quota left.`,
+				`Ask an organization owner to add credit with ${provider}, then send your message again.`,
+			],
+			rate_limited: [
+				`${provider} reached the rate limit on your organization's key.`,
+				"Wait a minute, then send your message again. If it keeps happening, ask an organization owner to raise the limit with the provider.",
+			],
+			unavailable: [
+				`${provider} did not answer. The service is temporarily unavailable or could not be reached.`,
+				"Try again in a few minutes, or choose another model.",
+			],
+		}[failure] as [string, string];
 		super(
-			`${ref} on the organization's own provider failed (${reason.replaceAll("_", " ")}). This organization allows own providers only, so the call stopped and no call was made on Tedix credits. An organization owner can allow fallback to Tedix included on Settings > Providers.`,
+			`${OWN_PROVIDER_FAILED}${summary} ${nextStep} Your message is saved. ${OWN_PROVIDER_FAILED_END}`,
 			{ cause },
 		);
-		this.name = "OwnProviderFallbackStoppedError";
-		this.reason = reason;
+		this.failure = failure;
+		this.summary = summary[0]!.toUpperCase() + summary.slice(1);
 	}
+}
+
+/** The own-provider failure behind an error, through the errors that wrap it. */
+export function findOwnProviderFailedError(
+	error: unknown,
+): OwnProviderFailedError | null {
+	let current = error;
+	for (let depth = 0; depth < 6 && current instanceof Error; depth++) {
+		if (current instanceof OwnProviderFailedError) return current;
+		current = current.cause;
+	}
+	return null;
+}
+
+/** The own-provider message inside a stored or relayed error text. */
+export function ownProviderFailedText(text: string): string | null {
+	const start = text.indexOf(OWN_PROVIDER_FAILED);
+	const end = text.indexOf(OWN_PROVIDER_FAILED_END, start);
+	return start < 0 || end < 0
+		? null
+		: text.slice(start, end + OWN_PROVIDER_FAILED_END.length);
 }

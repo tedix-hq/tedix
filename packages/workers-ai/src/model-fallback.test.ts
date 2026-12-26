@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { withModelFallback } from "./model-fallback";
-import { OwnProviderFallbackStoppedError } from "@tedix/api-contract/schemas/model-fallback";
+import { OwnProviderFailedError } from "@tedix/api-contract/schemas/model-fallback";
 import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelFallbackPolicy } from "@tedix/api-contract/schemas/model-fallback";
 const a = "azure-openai/gpt-6.1-sol",
@@ -62,10 +62,46 @@ describe("governed model fallback", () => {
 			tedixIncluded: false,
 		});
 		await expect(f.model.doGenerate()).rejects.toBeInstanceOf(
-			OwnProviderFallbackStoppedError,
+			OwnProviderFailedError,
 		);
 		expect(f.second).not.toHaveBeenCalled();
 		expect(f.record).not.toHaveBeenCalled();
+	});
+	it.each([
+		[401, "invalid x-api-key", "key_rejected"],
+		[400, "API key not valid. Please pass a valid API key.", "key_rejected"],
+		[
+			400,
+			"Your credit balance is too low to access the API.",
+			"balance_exhausted",
+		],
+		[429, "Your prepayment credits are depleted.", "balance_exhausted"],
+		[429, "This request would exceed your rate limit.", "rate_limited"],
+		[undefined, "fetch failed", "unavailable"],
+	])(
+		"names an own provider failure %s %s and calls nothing else",
+		async (statusCode, message, failure) => {
+			const f = fixture(
+				async () => {
+					throw Object.assign(new Error(message), { statusCode });
+				},
+				undefined,
+				{ from: "tenant", to: "tedix", tedixIncluded: false },
+			);
+			await expect(f.model.doGenerate()).rejects.toMatchObject({ failure });
+			expect(f.second).not.toHaveBeenCalled();
+		},
+	);
+	it("does not blame the key for Tedix's own refusal", async () => {
+		const refusal = Object.assign(new Error("Unavailable"), { status: 403 });
+		const f = fixture(
+			async () => {
+				throw refusal;
+			},
+			undefined,
+			{ from: "tenant", to: "tedix", tedixIncluded: false },
+		);
+		await expect(f.model.doGenerate()).rejects.toBe(refusal);
 	});
 	it("moves a failing own provider to Tedix included when allowed and records both payers", async () => {
 		const f = fixture(fail402, undefined, {

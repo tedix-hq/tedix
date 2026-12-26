@@ -8,7 +8,12 @@ import {
 	type ModelProviderId,
 } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
-import { fallbackPayerAllowed } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	fallbackPayerAllowed,
+	findOwnProviderFailedError,
+	OwnProviderFailedError,
+	ownProviderFailure,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
@@ -199,7 +204,21 @@ export function kernelModel(
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Kernel model became unavailable",
 			});
-		route.retryModel = async () => {
+		if (payerOf(primaryRef) === "tenant")
+			route.ownProviderError = (error) => {
+				let cause = error;
+				for (let depth = 0; depth < 6 && cause instanceof Error; depth++) {
+					// The planner's own time limit is how a silent provider ends here.
+					const failure =
+						ownProviderFailure(cause) ??
+						(cause.name === "TimeoutError" ? "unavailable" : null);
+					if (failure)
+						return new OwnProviderFailedError(primaryRef, failure, cause);
+					cause = cause.cause;
+				}
+				return findOwnProviderFailedError(error);
+			};
+		route.retryModel = async (reason = "provider_unavailable") => {
 			const policy = await hooks.load();
 			if (policy.maxTransitions < 1) return null;
 			for (const ref of policy.ladder[primaryRef] ?? []) {
@@ -223,7 +242,7 @@ export function kernelModel(
 				await hooks.record({
 					from: primaryRef,
 					to: ref,
-					reason: "provider_unavailable",
+					reason,
 					fromPayer: payerOf(primaryRef),
 					toPayer: payerOf(ref),
 					ordinal: 1,

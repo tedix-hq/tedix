@@ -212,7 +212,7 @@ export async function persistTurnLedger(
 				? billingDenialCode
 					? (residencyDenialMessage ??
 						`Billing policy denied inference (${billingDenialCode})`)
-					: "Model unavailable"
+					: (options.ownProviderMessage ?? "Model unavailable")
 				: null,
 			delegationError: autoDispatch?.error ?? null,
 			delegationWorkOrder: dispatchWorkOrder,

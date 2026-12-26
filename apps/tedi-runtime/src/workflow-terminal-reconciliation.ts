@@ -1,6 +1,7 @@
 /** Authoritative terminal reconciliation for tracked ChatTurnWorkflow runs. */
 
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { isDurableObjectTurnResetError } from "./durable-object-recovery";
 
@@ -151,6 +152,9 @@ export function decideWorkflowTerminalReconciliation(
  */
 export function turnFailureNoticeText(error: string): string {
 	const reason = scrubText(error).replace(/\s+/g, " ").trim();
+	const ownProvider = ownProviderFailedText(reason);
+	if (ownProvider)
+		return `This turn ended without a reply. Reason: ${ownProvider}`;
 	const clipped =
 		reason.length > 300 ? `${reason.slice(0, 297).trimEnd()}...` : reason;
 	if (

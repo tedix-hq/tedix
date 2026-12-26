@@ -190,6 +190,11 @@ it.each(["platform", "tenant"] as const)(
 				return { route, next: await route?.retryModel?.() };
 			});
 			expect(route?.modelRef).toBe(primaryRef);
+			expect(
+				route?.ownProviderError?.(
+					Object.assign(new Error("refused"), { statusCode: 401 }),
+				)?.failure,
+			).toBe(tenant ? "key_rejected" : undefined);
 			expect(next?.modelRef).toBe(fallbackRef);
 			expect(typeof next?.model === "object" && next.model.modelId).toBe(
 				fallbackDeployment,

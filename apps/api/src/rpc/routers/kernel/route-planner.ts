@@ -197,10 +197,14 @@ async function planKernelRouteWithRecovery(
 			})
 			.catch(async (error) => {
 				if (model) record(model, startedAt, error);
+				const ownProvider = args.abortSignal?.aborted
+					? null
+					: (model?.ownProviderError?.(error) ?? null);
+				if (ownProvider?.failure === "key_rejected") throw ownProvider;
 				if (
 					!model ||
 					args.abortSignal?.aborted ||
-					!routeRetryable(error) ||
+					(!routeRetryable(error) && !ownProvider) ||
 					(args.env?.TEDIX_LOCAL_DEMO_ENABLED === "true" &&
 						!NoObjectGeneratedError.isInstance(error))
 				)
@@ -210,8 +214,14 @@ async function planKernelRouteWithRecovery(
 					(args.generationTimeoutMs ?? KERNEL_LLM_FLAT_TIMEOUT_MS) -
 					(Date.now() - startedAt);
 				const fallbackModel = model.retryModel
-					? await model.retryModel()
+					? await model.retryModel(
+							ownProvider?.failure === "balance_exhausted"
+								? "credits_exhausted"
+								: undefined,
+						)
 					: null;
+				// Nothing else may answer: say which key failed.
+				if (ownProvider && !fallbackModel) throw ownProvider;
 				// An invalid decision still warrants one structured re-ask when
 				// no other provider is eligible. An outage does not.
 				const retryModel =

@@ -21,6 +21,10 @@
  *    module, so a value import back would create a cycle.
  */
 
+import {
+	findOwnProviderFailedError,
+	type OwnProviderFailedError,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { billingPolicyDenialDetail } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	readDelegationDepth,
@@ -177,6 +181,8 @@ export async function runKernelTurnWork(
 	let billingDenialDetail = "";
 	// The answer began but did not finish (output or step limit).
 	let answerIncomplete = false;
+	// An object keeps the value visible to TypeScript after the callback below.
+	const ownProvider: { error: OwnProviderFailedError | null } = { error: null };
 	let kernelResult = await deps
 		.kernel(
 			buildKernelTurnContext(deps, input, {
@@ -199,6 +205,7 @@ export async function runKernelTurnWork(
 		)
 		.catch((e) => {
 			answerIncomplete = isHomeAnswerIncompleteError(e);
+			ownProvider.error = findOwnProviderFailedError(e);
 			billingDenialCode = billingPolicyDenialCode(e);
 			billingDenialDetail = billingPolicyDenialDetail(
 				e instanceof Error ? e.message : String(e),
@@ -370,6 +377,9 @@ export async function runKernelTurnWork(
 	const routeRetryScheduled =
 		modelUnavailable &&
 		!billingDenialCode &&
+		// The same key fails again until someone replaces it or adds credit.
+		ownProvider.error?.failure !== "key_rejected" &&
+		ownProvider.error?.failure !== "balance_exhausted" &&
 		!observeOnly &&
 		!deps.plannerAbortSignal?.aborted &&
 		routeRetryCount === 0 &&
@@ -389,15 +399,19 @@ export async function runKernelTurnWork(
 						billingDenialCode,
 						billingDenialDetail,
 					))
-				: answerIncomplete
+				: ownProvider.error
 					? routeRetryScheduled
-						? HOME_ANSWER_STOPPED_RETRY_SCHEDULED_MESSAGE
-						: HOME_ANSWER_STOPPED_MESSAGE
-					: routeRetryScheduled
-						? "The configured model did not produce a valid route decision. Your message is saved; I’ll retry it automatically in 20 seconds."
-						: routeRetryCount > 0
-							? KERNEL_MODEL_UNAVAILABLE_MESSAGE
-							: "The configured model did not produce a valid route decision. Your message is saved, but automatic retry is unavailable for this run."
+						? `${ownProvider.error.summary} Your message is saved; I’ll try again automatically in 20 seconds.`
+						: ownProvider.error.message
+					: answerIncomplete
+						? routeRetryScheduled
+							? HOME_ANSWER_STOPPED_RETRY_SCHEDULED_MESSAGE
+							: HOME_ANSWER_STOPPED_MESSAGE
+						: routeRetryScheduled
+							? "The configured model did not produce a valid route decision. Your message is saved; I’ll retry it automatically in 20 seconds."
+							: routeRetryCount > 0
+								? KERNEL_MODEL_UNAVAILABLE_MESSAGE
+								: "The configured model did not produce a valid route decision. Your message is saved, but automatic retry is unavailable for this run."
 			: writeProposalActive && writeProposal && writeApprovalRequestId
 				? writeWillAutoResolve
 					? `${writeApprovalDecision?.source === "session" ? "Authorized for this conversation" : "Authorized by tenant policy"}: executing \`${writeProposal.toolName}\` on ${writeProposal.appSlug}.`
@@ -426,6 +440,7 @@ export async function runKernelTurnWork(
 		billingDenialCode,
 		residencyDenialMessage,
 		answerIncomplete,
+		ownProviderMessage: ownProvider.error?.message ?? null,
 		pendingDelegationRunId,
 		evidence,
 		delegation,

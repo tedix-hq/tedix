@@ -2,6 +2,7 @@ import type { LanguageModel } from "ai";
 import type { SelectedKernelModel } from "./llm";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
+import { OwnProviderFailedError } from "@tedix/api-contract/schemas/model-fallback";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { KernelContext } from "./context-types";
 import { planKernelRoute as runPlanKernelRoute } from "./route-planner";
@@ -799,6 +800,37 @@ describe("configured route fallback", () => {
 		expect(result?.modelRef).toBe("azure-openai/recovered");
 		expect(primary.doStreamCalls).toHaveLength(0);
 	});
+	it.each([
+		["key_rejected", 0],
+		["unavailable", 1],
+	] as const)(
+		"keeps a failed own provider's reason (%s) when nothing else may answer",
+		async (failure, fallbackLookups) => {
+			const failed = new OwnProviderFailedError("openai/x", failure, null);
+			const model = new MockLanguageModelV3({
+				doGenerate: async () => {
+					throw new Error("provider reply");
+				},
+			});
+			const retryModel = vi.fn(async () => null);
+			await expect(
+				runPlanKernelRoute({
+					model: {
+						...selected(model),
+						forOperation: () => ({
+							...selected(model),
+							retryModel,
+							ownProviderError: () => failed,
+						}),
+					},
+					context: EMPTY_CONTEXT,
+					content: "Status",
+				}),
+			).rejects.toBe(failed);
+			expect(retryModel).toHaveBeenCalledTimes(fallbackLookups);
+			expect(model.doGenerateCalls).toHaveLength(1);
+		},
+	);
 	it("propagates a billing denial without selecting a fallback", async () => {
 		const denial = "Inference blocked by billing policy: entitlement_inactive";
 		const model = new MockLanguageModelV3({

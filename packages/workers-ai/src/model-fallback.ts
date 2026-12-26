@@ -2,7 +2,8 @@ import {
 	fallbackFailureReason,
 	fallbackPayerAllowed,
 	ModelFallbackPolicySchema,
-	OwnProviderFallbackStoppedError,
+	OwnProviderFailedError,
+	ownProviderFailure,
 	type ModelFallbackPolicy,
 	type ModelFallbackStep,
 } from "@tedix/api-contract/schemas/model-fallback";
@@ -56,12 +57,13 @@ export function withModelStreamDeadlines<T extends object>(
 	primary: T,
 	primaryRef: string,
 	deadlines: ModelStreamDeadlines,
+	payer: ModelPayer = "tedix",
 ): T {
 	return withModelFallback(primary, {
 		primaryRef,
 		deadlines,
 		load: async () => ({ version: 1, maxTransitions: 0, ladder: {} }),
-		payer: () => "tedix",
+		payer: () => payer,
 		tedixIncluded: false,
 		resolve: () => null,
 		record: async () => {},
@@ -78,6 +80,15 @@ export function withModelFallback<T extends object>(
 	// Later calls start on the model the last call moved to, so an unavailable
 	// model is not tried, and paid for in failed calls, on every call.
 	let current = { model: primary, ref: options.primaryRef };
+	/** Name the organization's own key when it is the reason a call ends. */
+	const stopped = (ref: string, error: unknown): unknown => {
+		// The turn keeps finished work when its total time ran out.
+		if (error instanceof ModelStreamDeadlineError && error.phase === "total")
+			return error;
+		const failure =
+			options.payer(ref) === "tenant" ? ownProviderFailure(error) : null;
+		return failure ? new OwnProviderFailedError(ref, failure, error) : error;
+	};
 	return new Proxy(primary, {
 		get(target, key, receiver) {
 			const original = Reflect.get(target, key, receiver);
@@ -126,8 +137,15 @@ export function withModelFallback<T extends object>(
 							const result = deadline
 								? await untilAborted(pending, deadline.signal)
 								: await pending;
-							if (key === "doStream")
-								return await readyStream(result, deadline, budget?.dispose);
+							if (key === "doStream") {
+								const servedBy = ref;
+								return await readyStream(
+									result,
+									deadline,
+									budget?.dispose,
+									(error) => stopped(servedBy, error),
+								);
+							}
 							deadline?.dispose();
 							budget?.dispose();
 							return result;
@@ -139,10 +157,16 @@ export function withModelFallback<T extends object>(
 							callSignal?.throwIfAborted();
 							const stalled = error instanceof ModelStreamDeadlineError;
 							const rejected = autoRouterRejected(ref, error);
+							const from = options.payer(ref);
+							const own = from === "tenant" ? ownProviderFailure(error) : null;
 							const reason =
 								fallbackFailureReason(error) ??
-								(rejected || stalled ? "provider_unavailable" : null);
-							if (!reason) throw error;
+								(rejected || stalled || own === "unavailable"
+									? "provider_unavailable"
+									: own === "balance_exhausted"
+										? "credits_exhausted"
+										: null);
+							if (!reason) throw stopped(ref, error);
 							if (
 								!options.deadlines &&
 								!rejected &&
@@ -157,9 +181,8 @@ export function withModelFallback<T extends object>(
 								transitions >=
 								Math.min(policy.maxTransitions, options.deadlines ? 1 : 5)
 							)
-								throw error;
+								throw stopped(ref, error);
 							candidates = [...(policy.ladder[ref] ?? []), ...candidates];
-							const from = options.payer(ref);
 							const next = candidates.find(
 								(candidate) =>
 									!visited.has(candidate) &&
@@ -169,16 +192,12 @@ export function withModelFallback<T extends object>(
 										options.tedixIncluded,
 									),
 							);
-							if (!next) {
-								if (from === "tenant" && !options.tedixIncluded)
-									throw new OwnProviderFallbackStoppedError(ref, reason, error);
-								throw error;
-							}
+							if (!next) throw stopped(ref, error);
 							candidates = candidates.filter((candidate) => candidate !== next);
 							const resolved = await bounded(
 								Promise.resolve(options.resolve(next)),
 							);
-							if (!resolved) throw error;
+							if (!resolved) throw stopped(ref, error);
 							await bounded(
 								options.record({
 									from: ref,
@@ -212,6 +231,7 @@ async function readyStream(
 	result: unknown,
 	deadline?: StreamDeadline,
 	onDone?: () => void,
+	stopped: (error: unknown) => unknown = (error) => error,
 ): Promise<unknown> {
 	const dispose = () => {
 		deadline?.dispose();
@@ -271,12 +291,17 @@ async function readyStream(
 					if (part.done) {
 						reader.releaseLock();
 						controller.close();
-					} else controller.enqueue(part.value);
+					} else if ((part.value as { type?: string })?.type === "error")
+						controller.enqueue({
+							...part.value,
+							error: stopped((part.value as { error?: unknown }).error),
+						});
+					else controller.enqueue(part.value);
 				} catch (error) {
 					dispose();
 					void reader.cancel(error).catch(() => {});
 					reader.releaseLock();
-					controller.error(error);
+					controller.error(stopped(error));
 				}
 			},
 			async cancel(reason) {

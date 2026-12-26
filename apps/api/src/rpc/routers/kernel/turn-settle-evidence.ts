@@ -108,6 +108,7 @@ export function buildTurnBodyEvidence(
 		billingDenialCode,
 		residencyDenialMessage,
 		answerIncomplete,
+		ownProviderMessage,
 		assistantContent,
 	} = options;
 	const { routerVersion } = options.evidence;
@@ -189,7 +190,8 @@ export function buildTurnBodyEvidence(
 						kind: "model" as const,
 						message: answerIncomplete
 							? "Home stopped before finishing its answer"
-							: "Configured kernel model did not produce a valid route decision",
+							: (ownProviderMessage ??
+								"Configured kernel model did not produce a valid route decision"),
 						retryable: true,
 					}
 			: null,

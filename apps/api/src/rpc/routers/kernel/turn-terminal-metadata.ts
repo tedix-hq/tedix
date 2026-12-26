@@ -50,6 +50,8 @@ export type TurnSettlementOptions = {
 	billingDenialCode: BillingPolicyDenialCode | null;
 	residencyDenialMessage: string | null;
 	answerIncomplete: boolean;
+	/** The organization's own key or gateway failed; what the person reads. */
+	ownProviderMessage: string | null;
 	pendingDelegationRunId: string | null;
 	evidence: ReturnType<typeof prepareTurnTerminalEvidence>;
 	delegation: Awaited<ReturnType<typeof runTurnDelegationPhase>>;
