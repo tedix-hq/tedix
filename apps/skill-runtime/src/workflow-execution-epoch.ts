@@ -19,6 +19,7 @@ type WorkflowExecutionEpochOutcome = "completed" | "failed" | null;
 export interface WorkflowExecutionEpochOutcomeEvidence {
 	outcome: Exclude<WorkflowExecutionEpochOutcome, null>;
 	terminalFingerprint: string | null;
+	recordedAt?: string;
 }
 
 export function epochStartPath(executionEpoch: number): string {
@@ -137,17 +138,17 @@ export async function hasWorkflowExecutionEpochStarted(
 	);
 }
 
-/** Record a factory-level failure before the dynamic tenant module can run. */
+/** Replays return the original finish time from the sealed outcome. */
 export async function recordWorkflowExecutionEpochOutcome(input: {
 	db: DbClient;
 	runId: string;
 	executionEpoch: number;
 	outcome: Exclude<WorkflowExecutionEpochOutcome, null>;
 	terminalFingerprint?: string | null;
-}): Promise<void> {
+}): Promise<string> {
 	const db = skillRuntimeDb(input.db);
 	const path = `epochs/${input.executionEpoch}/${input.outcome}.json`;
-	const recordedAt = new Date().toISOString();
+	let recordedAt = new Date().toISOString();
 	const content = JSON.stringify({
 		executionEpoch: input.executionEpoch,
 		outcome: input.outcome,
@@ -181,8 +182,10 @@ export async function recordWorkflowExecutionEpochOutcome(input: {
 				`WORKFLOW_EPOCH_OUTCOME_CONFLICT: epoch ${input.executionEpoch} already has a different terminal outcome`,
 			);
 		}
+		recordedAt = existing.recordedAt ?? recordedAt;
 	}
 	await backfillWorkflowArtifactSha256(db, input.runId, path);
+	return recordedAt;
 }
 
 /** Read terminal proof emitted by the exact execution epoch. */
@@ -203,17 +206,24 @@ export async function getWorkflowExecutionEpochOutcome(
 				? "failed"
 				: null;
 		if (!outcome) continue;
+		let recordedAt: string | undefined;
 		let terminalFingerprint: string | null = null;
 		try {
 			const parsed = JSON.parse(row.content_inline ?? "null") as {
 				terminalFingerprint?: unknown;
+				recordedAt?: unknown;
 			} | null;
+			if (
+				typeof parsed?.recordedAt === "string" &&
+				Number.isFinite(Date.parse(parsed.recordedAt))
+			)
+				recordedAt = parsed.recordedAt;
 			terminalFingerprint =
 				typeof parsed?.terminalFingerprint === "string"
 					? parsed.terminalFingerprint
 					: null;
 		} catch {}
-		return { outcome, terminalFingerprint };
+		return { outcome, terminalFingerprint, recordedAt };
 	}
 	return null;
 }

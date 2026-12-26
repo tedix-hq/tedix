@@ -36,6 +36,8 @@ import {
 	logSkillRuntimeWarning,
 } from "./control-log";
 import { listWorkflowCallReceiptStorage } from "./db-artifacts";
+import { finishWorkflowExecution } from "./workflow-finish";
+import { bindWatchFinishedNotifier } from "./watch-finished";
 import { loadSkillRunSnapshot } from "./db-runs";
 import {
 	resolveNamespaceSlugs,
@@ -68,7 +70,6 @@ import { withWorkflowEvidenceRetry } from "./workflow-evidence";
 import {
 	fingerprintWorkflowError,
 	fingerprintWorkflowOutput,
-	recordWorkflowExecutionEpochOutcome,
 	recordWorkflowExecutionEpochStarted,
 } from "./workflow-execution-epoch";
 import { assertWorkflowExecutionEpochRuntimePin } from "./workflow-runtime-pin";
@@ -118,6 +119,8 @@ function normalizeWorkflowResult(value: unknown): unknown {
 export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 	async ({ env, metadata, ctx }) => {
 		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		bindWatchFinishedNotifier(env, loadSkillRunSnapshot);
+		let skillSlug: string | null = null;
 		let executionEpoch: number | null = null;
 		return withCoreStore(
 			env,
@@ -161,6 +164,7 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 							`WORKFLOW_ENVIRONMENT_MISMATCH: run ${meta.runId} belongs to ${snapshot.runtimeEnvironment}, not ${env.ENVIRONMENT}`,
 						);
 					}
+					skillSlug = snapshot.skillSlug;
 					executionEpoch = snapshot.executionEpoch;
 					await withWorkflowEvidenceRetry(
 						"epoch.started",
@@ -531,7 +535,11 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 											},
 											() =>
 												withCoreStore(env, async () => {
-													await recordWorkflowExecutionEpochOutcome({
+													await finishWorkflowExecution({
+														env,
+														orgId: meta.orgId!,
+														skillSlug,
+														result: output,
 														db: skillRuntimeDb(),
 														runId: meta.runId!,
 														executionEpoch: snapshot.executionEpoch,
@@ -559,7 +567,11 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 											},
 											() =>
 												withCoreStore(env, async () => {
-													await recordWorkflowExecutionEpochOutcome({
+													await finishWorkflowExecution({
+														env,
+														orgId: meta.orgId!,
+														skillSlug,
+														error,
 														db: skillRuntimeDb(),
 														runId: meta.runId!,
 														executionEpoch: snapshot.executionEpoch,
@@ -590,7 +602,11 @@ export const SkillWorkflow = createDynamicWorkflowEntrypoint<SkillWorkflowEnv>(
 							await withWorkflowEvidenceRetry(
 								"epoch.failed",
 								() =>
-									recordWorkflowExecutionEpochOutcome({
+									finishWorkflowExecution({
+										env,
+										orgId: meta.orgId!,
+										skillSlug,
+										error: err,
 										db: skillRuntimeDb(),
 										runId: meta.runId!,
 										executionEpoch: executionEpoch!,

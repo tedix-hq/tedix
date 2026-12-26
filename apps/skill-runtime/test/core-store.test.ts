@@ -1,3 +1,6 @@
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/core";
+import { ensureWorkflowSubmissionStarted } from "../src/workflow-submission";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	type CoreChange,
 	installCoreChangeSink,
@@ -311,6 +314,21 @@ describe("skill runtime core store: PostgreSQL", () => {
 					},
 				});
 				await createSkillRun(db, input);
+				expect(
+					await ensureWorkflowSubmissionStarted({
+						db,
+						runId,
+						organizationId: "org",
+						tediId: "tedi",
+					}),
+				).toBe(true);
+				expect(
+					await updateSkillRunAfterControl(db, runId, "queued", {
+						restart: true,
+						expectedExecutionEpoch: 0,
+						requireAdmissionMarker: true,
+					}),
+				).toBe(true);
 				await putArtifact(runId, "factory/context.json", "null");
 				const workflow = await workflowFactory({
 					env,
@@ -338,6 +356,33 @@ describe("skill runtime core store: PostgreSQL", () => {
 				);
 				if (failTenant) await expect(result).rejects.toThrow("tenant failed");
 				else await expect(result).resolves.toEqual({ saved: true });
+				expect(await getSkillRun(db, runId, "production")).toMatchObject({
+					status: outcome,
+					error: failTenant ? "Error: tenant failed" : null,
+					completedAt: (await inlineJson(runId, `epochs/0/${outcome}.json`))
+						.recordedAt,
+				});
+				expect(
+					await db
+						.select({ result: skillRuns.result })
+						.from(skillRuns)
+						.where(eq(skillRuns.id, runId)),
+				).toEqual([{ result: failTenant ? null : { saved: true } }]);
+				expect(
+					await db
+						.select({ kind: tediRuntimeEvents.kind })
+						.from(tediRuntimeEvents)
+						.where(
+							eq(tediRuntimeEvents.id, `skill-run:org:${runId}:0:${outcome}`),
+						),
+				).toEqual([{ kind: failTenant ? "skill.failed" : "skill.used" }]);
+				if (failTenant)
+					expect(
+						await getWorkItemBySourceIntentId(db, {
+							orgId: "org",
+							sourceIntentId: "skill-run-failed:skill",
+						}),
+					).toMatchObject({ metadata: { lastRunId: runId } });
 				expect(steps).toEqual(
 					failTenant
 						? ["tedix epoch 0 failed fence"]
@@ -621,7 +666,10 @@ describe("skill runtime core store: PostgreSQL", () => {
 		await rejects(record("completed", "other"), conflict);
 		await rejects(record("failed", "out"), conflict);
 		expect(await at(getWorkflowExecutionEpochOutcome)).toEqual([
-			{ outcome: "completed", terminalFingerprint: "out" },
+			expect.objectContaining({
+				outcome: "completed",
+				terminalFingerprint: "out",
+			}),
 			null,
 		]);
 

@@ -373,6 +373,7 @@
 		"./queries/trajectory-mining/reads": "./src/queries/trajectory-mining/reads.ts",
 		"./queries/trajectory-mining/refs": "./src/queries/trajectory-mining/refs.ts",
 		"./queries/skill-runs/create": "./src/queries/skill-runs/create.ts",
+		"./queries/skill-runs/terminal": "./src/queries/skill-runs/terminal.ts",
 		"./queries/skill-runs/lifecycle": "./src/queries/skill-runs/lifecycle.ts",
 		"./queries/skill-runs/list": "./src/queries/skill-runs/list.ts",
 		"./queries/skill-runs/reports": "./src/queries/skill-runs/reports.ts",

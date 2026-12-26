@@ -184,9 +184,10 @@ export async function reconcileSkillRun(
 		result?: unknown;
 		error?: string | null;
 		expectedExecutionEpoch?: number;
+		completedAt?: string;
 	},
 ): Promise<boolean> {
-	const now = new Date().toISOString();
+	const now = patch.completedAt ?? new Date().toISOString();
 	const isTerminal = ["completed", "failed", "canceled"].includes(patch.status);
 	// RETURNING captures the execution epoch + restart intent ATOMICALLY with
 	// the CAS so the terminal usage stamp below can be pinned to the epoch this
