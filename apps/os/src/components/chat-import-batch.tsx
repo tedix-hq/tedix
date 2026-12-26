@@ -12,7 +12,8 @@ import { absoluteDate } from "@/lib/time";
 /** What happened to one chosen conversation. */
 export type ChatImportOutcome =
 	| { status: "imported" | "existing" | "updated"; address: ChatImportAddress }
-	| { status: "failed"; reason: string };
+	/** `final`: the file itself rules this conversation out; a new try changes nothing. */
+	| { status: "failed"; reason: string; final?: true };
 
 /** One import of several conversations; `outcomes` fills up as it runs. */
 export type ChatImportBatch = {
@@ -226,7 +227,7 @@ export function ChatImportResults({
 											: STATUS[outcome.status]}
 								</Text>
 							</div>
-							{outcome && (
+							{outcome && !("final" in outcome) && (
 								<Button
 									variant="ghost"
 									size="sm"

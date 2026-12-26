@@ -65,6 +65,9 @@ const CLAUDE_EXPORT_HELP =
 /** Keeps the touch height of a link without pushing wrapped lines apart. */
 const INLINE_LINK = "max-sm:-my-3 coarse:-my-3";
 
+/** The file's content cannot be imported, however often it is read. */
+class UnreadableExport extends Error {}
+
 async function readExport(
 	request: ChatExportRequest,
 	signal: AbortSignal,
@@ -81,7 +84,7 @@ async function readExport(
 				once: true,
 			});
 			worker.onmessage = ({ data }: MessageEvent<ChatExportResponse>) => {
-				if ("error" in data) reject(new Error(data.error));
+				if ("error" in data) reject(new UnreadableExport(data.error));
 				else resolve(data);
 			};
 			worker.onerror = () =>
@@ -284,6 +287,7 @@ export function ChatImportApp({
 			return {
 				status: "failed",
 				reason: errorMessage(error, "The conversation could not be imported."),
+				...(error instanceof UnreadableExport ? { final: true as const } : {}),
 			};
 		}
 	}
@@ -328,7 +332,7 @@ export function ChatImportApp({
 	const unsaved =
 		batch?.rows.filter(({ start }) => {
 			const outcome = batch.outcomes.get(start);
-			return !outcome || outcome.status === "failed";
+			return !outcome || (outcome.status === "failed" && !outcome.final);
 		}) ?? [];
 
 	return (
