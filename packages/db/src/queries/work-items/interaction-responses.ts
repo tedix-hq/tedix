@@ -13,6 +13,7 @@ import {
 /** Record answers to Work interaction requests. */
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { answersAsTarget } from "./approval-actors";
+import { outboundInteractionOverlays } from "./outbound-overlays";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import { auditWriteTable } from "../audit-delivery/tables";
 import {
@@ -131,6 +132,13 @@ export async function respondToWorkInteraction(
 		throw new WorkControlError(
 			"INVALID_TRANSITION",
 			"Use Allow one more run to grant a lane retry.",
+		);
+	// All generic callers (including automatic/delegated answers) must use the
+	// outbound action's atomic save, never resolve only its request.
+	if ((await outboundInteractionOverlays(db, p.orgId, [request.id])).length)
+		throw new WorkControlError(
+			"INVALID_TRANSITION",
+			"Use the Outbound card to decide this draft; nothing was changed or sent.",
 		);
 	// A resolved question takes only the asked user's correction of a tedi's
 	// auto reply; the trigger mirrors this.

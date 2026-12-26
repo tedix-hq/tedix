@@ -8,6 +8,7 @@ import { type OutboundState } from "@tedix/api-contract/schemas/outbound";
 import type { AutomationEvent } from "@tedix/api-contract/schemas/automation-events";
 import type { BaseContext } from "../orpc";
 import { outboundRouter } from "./work-outbound";
+import { saveInteractionResponse } from "./work-interaction-respond";
 import { refreshDecisionSourceCards } from "../../services/decision-sources";
 
 const gmail = vi.hoisted(() => ({
@@ -62,7 +63,10 @@ const state: OutboundState = {
 	},
 };
 
-async function fixture(overrides: Partial<OutboundState> = {}) {
+async function fixture(
+	overrides: Partial<OutboundState> = {},
+	kind = "question",
+) {
 	const core = await migratedCoreFixture();
 	const { engine } = core;
 	await engine.query(
@@ -109,13 +113,14 @@ async function fixture(overrides: Partial<OutboundState> = {}) {
 		],
 	);
 	await engine.query(
-		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at) VALUES($1,$2,$3,'question','Review reply','Draft','user','rosa','user','rosa',$4,$5)",
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at) VALUES($1,$2,$3,$6,'Review reply','Draft','user','rosa','user','rosa',$4,$5)",
 		[
 			QUESTION,
 			ORG,
 			WORK,
 			"2026-10-17T10:00:00Z",
 			overrides.stageExpiresAt ?? null,
+			kind,
 		],
 	);
 	const queue = vi.fn(
@@ -160,7 +165,201 @@ beforeEach(() => {
 	gmail.credential.mockReset().mockResolvedValue("fictional-token");
 });
 
+const plainAnswer = (decisionChoice: string) => ({
+	requestId: QUESTION,
+	expectedRequestVersion: 1,
+	responseKind: "answer" as const,
+	body:
+		decisionChoice === "reject"
+			? "Please do not send this."
+			: "Approve and send this now.",
+	resolvesRequest: true,
+	metadata: { decisionChoice },
+});
+
+async function answerFixture(who = "rosa", kind = "question") {
+	const f = await fixture({}, kind);
+	const context = {
+		db: f.db,
+		authType: "user",
+		userId: who,
+		user: { sub: `${who}-sub` },
+		userRole: "owner",
+		organizationId: ORG,
+		headers: new Headers(),
+		url: new URL("https://api.example.test/rpc"),
+		env: { AUTOMATION_EVENTS: { send: f.queue }, EMAIL: { send: f.sendMail } },
+	} as unknown as BaseContext;
+	return { ...f, context };
+}
+
 describe("outbound authorization and delivery", () => {
+	it("rejects the draft and resolves its request together through a plain answer", async () => {
+		const { context, client, sendMail, engine } = await answerFixture();
+		const result = await saveInteractionResponse(
+			plainAnswer("reject"),
+			context,
+		);
+		expect(
+			(
+				await engine.query("SELECT status FROM work_interactions WHERE id=$1", [
+					QUESTION,
+				])
+			).rows[0],
+		).toEqual({ status: "resolved" });
+		expect(result.response.metadata.action).toBe("reject");
+		expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+			"rejected",
+		);
+		expect(gmail.send).not.toHaveBeenCalled();
+		expect(sendMail).not.toHaveBeenCalled();
+	});
+	it.each(["approve", "approve_send", "approve_manual", "other"])(
+		"refuses plain %s without changing or sending anything",
+		async (choice) => {
+			const { context, client, engine, sendMail } = await answerFixture();
+			await expect(
+				saveInteractionResponse(plainAnswer(choice), context),
+			).rejects.toThrow("Outbound card");
+			expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+				"waiting_on_you",
+			);
+			expect(
+				(
+					await engine.query(
+						"SELECT status,version FROM work_interactions WHERE id=$1",
+						[QUESTION],
+					)
+				).rows[0],
+			).toMatchObject({ status: "open", version: 1 });
+			expect(gmail.send).not.toHaveBeenCalled();
+			expect(sendMail).not.toHaveBeenCalled();
+		},
+	);
+	it("does not let another person reject through a plain answer", async () => {
+		const { context, client } = await answerFixture("lina");
+		await expect(
+			saveInteractionResponse(plainAnswer("reject"), context),
+		).rejects.toThrow("another person");
+		expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+			"waiting_on_you",
+		);
+	});
+	it("refuses a delegated plain answer even with a trusted approved responder", async () => {
+		const { context, client, engine, sendMail } = await answerFixture();
+		const delegated = {
+			...context,
+			authType: "service-binding",
+			tediId: REVIEWER,
+			userId: undefined,
+			user: undefined,
+			headers: new Headers({ "X-Tedix-Approved-Work-Responder": "rosa-sub" }),
+		} as BaseContext;
+		await expect(
+			saveInteractionResponse(plainAnswer("reject"), delegated),
+		).rejects.toThrow("Use the Outbound card");
+		expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+			"waiting_on_you",
+		);
+		expect(
+			(
+				await engine.query(
+					"SELECT status,version FROM work_interactions WHERE id=$1",
+					[QUESTION],
+				)
+			).rows[0],
+		).toMatchObject({ status: "open", version: 1 });
+		expect(gmail.send).not.toHaveBeenCalled();
+		expect(sendMail).not.toHaveBeenCalled();
+	});
+	it("lets only one of two simultaneous plain rejections commit", async () => {
+		const { context, client, engine } = await answerFixture();
+		const results = await Promise.allSettled([
+			saveInteractionResponse(plainAnswer("reject"), context),
+			saveInteractionResponse(plainAnswer("reject"), context),
+		]);
+		expect(
+			results.filter((result) => result.status === "fulfilled"),
+		).toHaveLength(1);
+		expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+			"rejected",
+		);
+		expect(
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM work_interaction_responses WHERE interaction_id=$1",
+					[QUESTION],
+				)
+			).rows[0],
+		).toEqual({ n: 1 });
+	});
+	it("refuses non-resolving plain updates too, before any card effect", async () => {
+		const { context, client } = await answerFixture();
+		await expect(
+			saveInteractionResponse(
+				{ ...plainAnswer("approve"), resolvesRequest: false },
+				context,
+			),
+		).rejects.toThrow("Outbound card");
+		expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+			"waiting_on_you",
+		);
+	});
+	it.each(["input_provided", "answer"] as const)(
+		"accepts only the matching response kind on an input request: %s",
+		async (responseKind) => {
+			const { context, client, engine, sendMail } = await answerFixture(
+				"rosa",
+				"input",
+			);
+			const answer = { ...plainAnswer("reject"), responseKind };
+			if (responseKind === "input_provided") {
+				const result = await saveInteractionResponse(answer, context);
+				expect(result.response.responseKind).toBe("input_provided");
+				expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+					"rejected",
+				);
+			} else {
+				await expect(saveInteractionResponse(answer, context)).rejects.toThrow(
+					"Outbound card",
+				);
+				expect((await client().get({ workItemId: WORK })).outbound.status).toBe(
+					"waiting_on_you",
+				);
+				expect(
+					(
+						await engine.query(
+							"SELECT status,version FROM work_interactions WHERE id=$1",
+							[QUESTION],
+						)
+					).rows[0],
+				).toMatchObject({ status: "open", version: 1 });
+			}
+			expect(gmail.send).not.toHaveBeenCalled();
+			expect(sendMail).not.toHaveBeenCalled();
+		},
+	);
+	it("keeps the Outbound card rejection working and credits the original author of a legacy draft", async () => {
+		const { client, engine } = await fixture();
+		expect(
+			(await client().act({ ...pending, action: "reject" })).outbound.status,
+		).toBe("rejected");
+		expect(
+			(
+				await engine.query(
+					"SELECT actor_type,actor_id,cause,body FROM work_interaction_card_revisions WHERE request_id=$1 ORDER BY revision",
+					[QUESTION],
+				)
+			).rows,
+		).toEqual([
+			{
+				actor_type: state.author.type,
+				actor_id: state.author.id,
+				cause: "initial",
+				body: state.draft.body,
+			},
+		]);
+	});
 	it("keeps the linked email through refresh and requires fresh review after a recipient edit or early expiry", async () => {
 		const { db, client, engine, queue } = await fixture();
 		await engine.query(

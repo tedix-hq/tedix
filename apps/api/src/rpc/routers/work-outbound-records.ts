@@ -70,6 +70,7 @@ export async function save(
 	response?: Parameters<typeof saveOutbound>[1]["response"],
 	createInteraction = false,
 	revisionFeedback?: Parameters<typeof saveOutbound>[1]["revisionFeedback"],
+	expectedRequestVersion?: number,
 ) {
 	const actor = await verifiedActiveWorkActor(context, requireOrgId(context));
 	if (["reviewing", "feedback"].includes(state.status))
@@ -78,7 +79,9 @@ export async function save(
 			reviewRequestedAt: new Date().toISOString(),
 			reviewTimedOutAt: undefined,
 		};
-	if (!createInteraction) {
+	// Reject preserves the wording; saveOutbound records any missing initial
+	// revision in its atomic batch, without advancing the request beforehand.
+	if (!createInteraction && action !== "reject") {
 		const { listCardRevisions } =
 			await import("@tedix/db/queries/work-items/card-revisions");
 		const history = await listCardRevisions(
@@ -111,6 +114,7 @@ export async function save(
 			orgId: requireOrgId(context),
 			workItemId: current.workItemId,
 			expectedVersion: current.version,
+			expectedRequestVersion,
 			state,
 			actor,
 			action,

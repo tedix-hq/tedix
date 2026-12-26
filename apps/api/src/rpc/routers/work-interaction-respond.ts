@@ -6,6 +6,8 @@ import {
 } from "@tedix/db/queries/work-items/coordination-replies";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
+import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import type * as z from "zod";
 import { requireOrgId } from "../org-scope";
 import {
@@ -75,6 +77,77 @@ export async function saveInteractionResponse(
 		};
 	}
 	try {
+		// Resolve canonical Work before delegation or decision effects run.
+		const [outbound] = await outboundInteractionOverlays(context.db, orgId, [
+			input.requestId,
+		]);
+		if (outbound) {
+			if (context.authType !== "user" || actor.type !== "user")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Use the Outbound card to decide this draft; an answer passed on for another person cannot decide or send it.",
+				);
+			if (outbound.record.outbound.ownerUserId !== actor.id)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"This Outbound card is addressed to another person",
+				);
+			const outboundRequest = await getWorkInteraction(context.db, {
+				orgId,
+				interactionId: input.requestId,
+			});
+			const expectedKind =
+				outboundRequest?.kind === "input"
+					? "input_provided"
+					: outboundRequest?.kind === "question"
+						? "answer"
+						: null;
+			if (
+				!input.resolvesRequest ||
+				input.responseKind !== expectedKind ||
+				input.metadata.decisionChoice !== "reject" ||
+				input.responseId
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Use the Outbound card to review or approve this draft. Only rejection can be answered here; nothing was changed or sent.",
+				);
+			const { actOnOutboundDraft } = await import("./work-outbound-decision");
+			await actOnOutboundDraft(
+				context,
+				{
+					workItemId: outbound.workItemId,
+					expectedVersion: outbound.record.version,
+					action: "reject",
+					feedback: input.body,
+				},
+				input.expectedRequestVersion,
+			);
+			const request = await getWorkInteraction(context.db, {
+				orgId,
+				interactionId: input.requestId,
+			});
+			const responses = await listWorkInteractionResponses(context.db, {
+				orgId,
+				interactionId: input.requestId,
+				resolvedRequestVersion: input.expectedRequestVersion + 1,
+				limit: 1,
+			});
+			const response = responses.find(
+				(row) =>
+					row.resolvedRequestVersion === input.expectedRequestVersion + 1 &&
+					row.metadata.action === "reject",
+			);
+			if (!request || !response)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Reload the Outbound card to see the rejection",
+				);
+			return {
+				request: requestOutput(request),
+				response: responseOutput(response),
+			};
+		}
 		const plainUpdate =
 			responder.type === "user" &&
 			input.responseKind === "coordination_update" &&

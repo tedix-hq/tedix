@@ -83,6 +83,7 @@ export async function saveOutbound(
 		orgId: string;
 		workItemId: string;
 		expectedVersion: number;
+		expectedRequestVersion?: number;
 		state: OutboundState;
 		actor: {
 			type: "user" | "tedi" | "external_agent" | "system";
@@ -148,7 +149,7 @@ export async function saveOutbound(
 						? sql`${jsonRead(workItems.metadata, ["outbound", "status"])}='sending'`
 						: p.createInteraction
 							? undefined
-							: sql`EXISTS (SELECT 1 FROM work_interactions q WHERE q.org_id=${p.orgId} AND q.id=${p.state.interactionId} AND q.work_item_id=${p.workItemId} AND q.target_type='user' AND q.target_id=${p.state.ownerUserId} AND q.kind IN ('question','input') AND q.status='open' AND (q.expires_at IS NULL OR q.expires_at>${p.now}))`,
+							: sql`EXISTS (SELECT 1 FROM work_interactions q WHERE q.org_id=${p.orgId} AND q.id=${p.state.interactionId} AND q.work_item_id=${p.workItemId} AND q.target_type='user' AND q.target_id=${p.state.ownerUserId} AND q.kind IN ('question','input') AND q.status='open' AND (q.expires_at IS NULL OR q.expires_at>${p.now}) ${p.expectedRequestVersion === undefined ? sql`` : sql`AND q.version=${p.expectedRequestVersion}`} ${p.action === "reject" ? sql`AND ${p.actor.type}='user' AND q.target_id=${p.actor.id}` : sql``})`,
 				),
 			)
 			.returning({ id: workItems.id }),
@@ -285,6 +286,9 @@ export async function saveOutbound(
 		);
 	}
 	const revisionId = crypto.randomUUID();
+	// A legacy draft's first revision belongs to its original writer, not
+	// the person rejecting it. Keep this check and insertion in the same batch.
+	const initialRevision = sql`NOT EXISTS (SELECT 1 FROM work_interaction_card_revisions WHERE org_id=${p.orgId} AND request_id=${p.state.interactionId})`;
 	statements.push(
 		db.insert(revisions).select(
 			db
@@ -320,9 +324,17 @@ export async function saveOutbound(
 					>`CASE WHEN NOT EXISTS (SELECT 1 FROM work_interaction_card_revisions WHERE org_id=${p.orgId} AND request_id=${p.state.interactionId}) THEN 'initial' WHEN ${p.action}='restore' THEN 'restore' WHEN ${p.actor.type}='user' THEN 'human_edit' ELSE 'agent_rewrite' END`.as(
 						"cause",
 					),
-					actorType: sql<string>`${p.actor.type}`.as("actor_type"),
-					actorId: sql<string>`${p.actor.id}`.as("actor_id"),
-					actorSessionId: sql<string | null>`${p.actor.sessionId ?? null}`.as(
+					actorType:
+						sql<string>`CASE WHEN ${initialRevision} THEN ${p.state.author.type} ELSE ${p.actor.type} END`.as(
+							"actor_type",
+						),
+					actorId:
+						sql<string>`CASE WHEN ${initialRevision} THEN ${p.state.author.id} ELSE ${p.actor.id} END`.as(
+							"actor_id",
+						),
+					actorSessionId: sql<
+						string | null
+					>`CASE WHEN ${initialRevision} THEN ${p.state.author.sessionId ?? null} ELSE ${p.actor.sessionId ?? null} END`.as(
 						"actor_session_id",
 					),
 					instruction: sql<

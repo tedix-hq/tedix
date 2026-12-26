@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { cancelWorkInteraction } from "./interaction-transitions";
+import { respondToWorkInteraction } from "./interaction-responses";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
 import {
 	listOutbound,
@@ -9,6 +10,10 @@ import {
 	sweepStuckOutboundReviews,
 } from "./outbound";
 import { outboundInteractionOverlays } from "./outbound-overlays";
+import {
+	insertReplyDraft,
+	recordAutoReplyDelivery,
+} from "./reply-draft-writes";
 import { getOutboundPolicy, putOutboundPolicy } from "./outbound-policy";
 
 const WORK = "11111111-1111-4111-8111-111111111111";
@@ -62,6 +67,10 @@ const approval = {
 async function fixture(
 	kind: "question" | "input" = "question",
 	expiresAt: string | null = null,
+	metadata: {
+		schema?: string;
+		triage?: { status: string; urgency: string };
+	} = {},
 ) {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
@@ -71,7 +80,7 @@ async function fixture(
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('membership','org','rosa','rosa','rosa@example.test','active','owner');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${REVIEWER}','org','Partnership reviewer','partnership-reviewer','active');
 		INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,metadata) VALUES('${WORK}','org','Reply to Lina','hygiene','2027-01-01T00:00:00.000Z','fictional-revision','${NOW}','{"keep":"original"}');
-		INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at) VALUES('${QUESTION}','org','${WORK}','${kind}','Review reply','Draft','user','rosa','user','rosa','${NOW}',${expiresAt ? `'${expiresAt}'` : "NULL"});
+		INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at,metadata) VALUES('${QUESTION}','org','${WORK}','${kind}','Review reply','Draft','user','rosa','user','rosa','${NOW}',${expiresAt ? `'${expiresAt}'` : "NULL"},'${JSON.stringify(metadata)}');
 	`);
 	const read = async (query: string, params: unknown[] = []) =>
 		(await engine.query(query, params)).rows[0];
@@ -79,6 +88,117 @@ async function fixture(
 }
 
 describe("outbound Work on migrated Postgres", () => {
+	it("refuses an automatic reply on a canonical outbound request before writing a response or delivery", async () => {
+		const { db, read } = await fixture("question", null, {
+			schema: "tedix.decision-capture.v1",
+			triage: { status: "ok", urgency: "later" },
+		});
+		await saveOutbound(db, submission);
+		await insertReplyDraft(db, {
+			id: "auto-draft",
+			orgId: "org",
+			interactionId: QUESTION,
+			drafterId: REVIEWER,
+			body: "Do not send",
+			rationale: "Fictional recommendation",
+			delivery: "auto",
+			now: NOW,
+		});
+		await expect(
+			recordAutoReplyDelivery(db, {
+				orgId: "org",
+				interactionId: QUESTION,
+				draftId: "auto-draft",
+				actor: OWNER,
+				via: "hook",
+				responseId: "auto-response",
+				now: NOW,
+			}),
+		).rejects.toThrow("Outbound card");
+		expect(
+			await read("SELECT status,version FROM work_interactions WHERE id=$1", [
+				QUESTION,
+			]),
+		).toMatchObject({ status: "open", version: 1 });
+		expect(
+			(await listOutbound(db, "org", undefined, 10))[0]?.outbound.status,
+		).toBe("reviewing");
+		expect(
+			await read("SELECT count(*)::int AS n FROM work_interaction_responses"),
+		).toEqual({ n: 0 });
+		expect(
+			await read("SELECT count(*)::int AS n FROM work_interaction_deliveries"),
+		).toEqual({ n: 0 });
+	});
+	it("refuses generic answers rather than resolving only the outbound request", async () => {
+		const { db, read } = await fixture();
+		await saveOutbound(db, submission);
+		await expect(
+			respondToWorkInteraction(db, {
+				id: "plain-answer",
+				orgId: "org",
+				interactionId: QUESTION,
+				expectedVersion: 1,
+				responder: OWNER,
+				responseKind: "answer",
+				body: "Reject",
+				resolvesRequest: true,
+				metadata: { decisionChoice: "reject" },
+				now: NOW,
+			}),
+		).rejects.toThrow("Outbound card");
+		expect(
+			await read("SELECT status,version FROM work_interactions WHERE id=$1", [
+				QUESTION,
+			]),
+		).toMatchObject({ status: "open", version: 1 });
+		expect(
+			(await listOutbound(db, "org", undefined, 10))[0]?.outbound.status,
+		).toBe("reviewing");
+	});
+	it("fences rejection on both versions and changes nothing after a concurrent answer", async () => {
+		const { db, engine, read } = await fixture();
+		await saveOutbound(db, submission);
+		const batch = db.batch.bind(db);
+		vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+			// A competing non-resolving reply must have the receipt required by
+			// the real Postgres transition guard, not a naked version update.
+			await engine.exec(`
+					INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,response_kind,body,resolves_request,responded_at,metadata)
+					VALUES('competing-reply','org','${QUESTION}',2,'competing-fence','user','rosa','answer','Still reviewing',false,'${NOW}','{}');
+
+				`);
+			return batch(statements);
+		});
+		expect(
+			await saveOutbound(db, {
+				...submission,
+				expectedVersion: 2,
+				expectedRequestVersion: 1,
+				state: { ...state, status: "rejected" },
+				action: "reject",
+				response: {
+					body: state.draft.body,
+					before: state.draft.body,
+					resolves: true,
+				},
+			}),
+		).toBe(false);
+		expect(
+			(await listOutbound(db, "org", undefined, 10))[0]?.outbound.status,
+		).toBe("reviewing");
+		expect(await read("SELECT id FROM work_interaction_responses")).toEqual({
+			id: "competing-reply",
+		});
+		expect(
+			await read("SELECT count(*)::int AS n FROM work_interaction_responses"),
+		).toEqual({ n: 1 });
+		expect(
+			await read("SELECT status FROM work_interactions WHERE id=$1", [
+				QUESTION,
+			]),
+		).toEqual({ status: "open" });
+	});
 	it("does not overwrite a verdict that arrives between candidate selection and the timeout CAS", async () => {
 		const { read, db, engine } = await fixture();
 		await saveOutbound(db, submission);

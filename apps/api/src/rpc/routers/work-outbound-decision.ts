@@ -26,6 +26,7 @@ import {
 export async function actOnOutboundDraft(
 	context: BaseContext,
 	input: OutboundActInput,
+	expectedRequestVersion?: number,
 ) {
 	const actor = await human(context);
 	const current = await record(context, input.workItemId);
@@ -174,6 +175,7 @@ export async function actOnOutboundDraft(
 			keptHunks: input.keptHunks,
 			parentRevision: input.restoreRevision,
 		},
+		expectedRequestVersion,
 	);
 	const learningClientEventId = `outbound:${current.workItemId}:${next.version}`;
 	if (delivery) next = await deliverOutbound(context, next, state, delivery);

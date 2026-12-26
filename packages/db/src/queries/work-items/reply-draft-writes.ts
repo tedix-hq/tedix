@@ -23,6 +23,7 @@ import {
 import { selectedStoredColumns } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import { getAutoReplyResponse } from "./reply-draft-reads";
+import { outboundInteractionOverlays } from "./outbound-overlays";
 import type { ReplyDraftDelivery } from "./reply-drafts";
 
 /** Response `metadata.source` of an auto draft answering in the tedi's name. */
@@ -150,6 +151,13 @@ export async function recordAutoReplyDelivery(
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			"Only the question's asker or asked user records draft delivery",
+		);
+	// This writer bypasses respondToWorkInteraction. Never close just the
+	// request of a canonical outbound draft, including automatic deliveries.
+	if ((await outboundInteractionOverlays(db, p.orgId, [request.id])).length)
+		throw new WorkControlError(
+			"INVALID_TRANSITION",
+			"Use the Outbound card to decide this draft; nothing was changed or sent.",
 		);
 	const [draft] = await db
 		.select()
