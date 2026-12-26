@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	appendFileSync,
 	chmodSync,
 	existsSync,
 	mkdirSync,
@@ -20,6 +21,7 @@ import {
 	machineAttemptWorkspace,
 } from "@tedix/api-contract/schemas/machine-grants";
 import { registerAttemptCheckout, setAttemptStepLog } from "./attempt-checkout";
+import { GATES } from "../../../scripts/lint-repo";
 import { needsContainer } from "./attempt-container";
 import { isOwnCheckout } from "./attempt-mark";
 import { canPushRetainedLane } from "./lane-landing";
@@ -395,12 +397,16 @@ describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
 	}, 60_000);
 });
 
-test("only Vite+ tests and formatting go to the container", () => {
+test("only Vite+ tests, formatting and lint gates go to the container", () => {
 	for (const command of [
 		"bunx vp test run src/a.test.ts",
 		"cd packages/db && CI=1 bunx vp test run -t 'a | b' 2>&1 | tail -40",
 		"bun run format packages/cli/src/a.ts; bun run format:check",
 		"bunx vp fmt --check",
+		"bun run lint:repo 2>&1 | tail -40",
+		"CI=1 bun run lint:repo; echo 'exit; done'",
+		"bun scripts/lint-kumo.ts\nbun scripts/lint-os.ts",
+		...GATES.map((gate) => `bun scripts/${gate.join(" ")}`),
 	])
 		expect([command, needsContainer(command)]).toEqual([command, true]);
 	// The copy would lose a commit or a new file.
@@ -409,6 +415,17 @@ test("only Vite+ tests and formatting go to the container", () => {
 		"bun run format a.ts && git commit -am x",
 		"echo x > a.ts",
 		"echo bunx vp test",
+		"bun run lint:repo && git push",
+		"bun run lint:repo\ncurl example.test",
+		"X=1 curl example.test; bun run lint:repo",
+		"echo 'bun run lint:repo'",
+		"bun run lint:repository",
+		"bun run lint",
+		"bun scripts/lint-repo.ts.sh",
+		"bun scripts/lint-kumo.tsx",
+		"bun scripts/lint-kumo-scan-config.ts",
+		"bun scripts/../lint-kumo.ts",
+		"bunx scripts/lint-kumo.ts",
 	])
 		expect([command, needsContainer(command)]).toEqual([command, false]);
 });
@@ -563,6 +580,102 @@ test("escape", async () => {
 			expect(
 				await call("run_command", { workspace, command: plain }),
 			).toContain("Attempt has ended");
+		},
+		30 * 60_000,
+	);
+
+	test(
+		"runs the lint gates on the files a normal checkout has",
+		async () => {
+			const { checkout, run } = await lane(
+				Date.now() + 30 * 60_000,
+				join(import.meta.dir, "../../.."),
+			);
+			const lint = async (command: string) => {
+				const started = Date.now();
+				const output = await run(command, 600);
+				console.log(`$ ${command} (${Date.now() - started} ms)\n${output}`);
+				return output;
+			};
+			// The first run may have to build the image.
+			const clean = await lint("bun run lint:repo");
+			expect(clean).toStartWith("Exit code 0");
+			expect(clean).toContain(`lint:repo: ${GATES.length} gates passed`);
+			const each = await lint(
+				GATES.map(
+					(gate) => `bun scripts/${gate.join(" ")}; echo "gate exit $?"`,
+				).join("; "),
+			);
+			expect(each.match(/^gate exit 0$/gm)).toHaveLength(GATES.length);
+
+			const add = (path: string, text: string) =>
+				appendFileSync(join(checkout, path), text);
+			// One fault for each gate that loads oxc-parser.
+			const faults: Array<[gate: string, path: string, text: string]> = [
+				[
+					"check-package-exports.ts",
+					"packages/cli/src/account.ts",
+					// Split, or the gate would find it in this file.
+					`import "${"@tedix"}/api-contract/src/schemas/machines";\n`,
+				],
+				[
+					"lint-kumo.ts",
+					"apps/os/src/router.tsx",
+					'export const fault = "bg-emerald-500";\n',
+				],
+				[
+					"lint-contracts.ts",
+					"packages/api-contract/src/contracts/aeo.ts",
+					'export const fault = oc.route({ path: "/fault/", tags: ["Bad Tag"] });\n',
+				],
+				[
+					"lint-os.ts",
+					"apps/os/src/router.tsx",
+					'export const key = { queryKey: ["fault"] };\n',
+				],
+				[
+					"lint-agent-names.ts",
+					"packages/cli/src/lane-command.ts",
+					'export const fault = (agent: string) => agent === "claude";\n',
+				],
+			];
+			for (const [, path, text] of faults) add(path, text);
+			// These ask Git: one for a tracked file, one for main's snapshots.
+			add(".changeset/README.md", "See /Users/somebody/notes/.\n");
+			const digest = new Bun.CryptoHasher("sha256")
+				.update("cutover")
+				.digest("hex");
+			writeFileSync(
+				join(checkout, "scripts/demo-identity-hashes.json"),
+				JSON.stringify([{ words: 1, sha256: digest }]),
+			);
+			add("docs/new-file.md", "Not in Git yet.\n");
+			const faulty = await lint("bun run lint:repo");
+			expect(faulty).toStartWith("Exit code 1");
+			expect(
+				[...faulty.matchAll(/^FAIL scripts\/(\S+)/gm)].map(([, gate]) => gate),
+			).toEqual(
+				GATES.map(([gate]) => gate!).filter(
+					(gate) =>
+						gate === "lint-public-quality.ts" ||
+						gate === "lint-demo-identities.ts" ||
+						faults.some(([name]) => name === gate),
+				),
+			);
+			expect(faulty).toContain("left out 1 new file");
+			expect(faulty).toMatch(/drizzle\/\w+\/snapshot\.json:\d+: /);
+			for (const [gate, path] of faults) {
+				const alone = await lint(`bun scripts/${gate}`);
+				expect(alone).toStartWith("Exit code 1");
+				expect(alone).toContain(path);
+			}
+			// The image holds main's manifests; a deleted one must not come back.
+			const deleted = `${PACKAGE}/package.json`;
+			rmSync(join(checkout, deleted));
+			expect(
+				await lint(`bun scripts/lint-agent-names.ts; ls ${deleted}`),
+			).toContain("No such file");
+			expect(containers()).toBe("");
 		},
 		30 * 60_000,
 	);

@@ -2,8 +2,8 @@
  * The container that code written by a tedi runs in on the owner's Mac: no
  * network, no mounted folders, no credentials and an unprivileged user, with
  * the packages of origin/main's lockfile. assigned-checks.ts judges a tedi's
- * commits in it; packages/cli/src/attempt-container.ts runs a tedi's own tests
- * and formatting in it.
+ * commits in it; packages/cli/src/attempt-container.ts runs a tedi's own tests,
+ * formatting and lint gates in it.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -111,7 +111,7 @@ export const dockerEnv = (): NodeJS.ProcessEnv => ({
 export function docker(
 	args: string[],
 	timeoutMs: number,
-	input = "",
+	input: string | Buffer = "",
 ): Promise<Exit> {
 	const started = Date.now();
 	return new Promise((resolve) => {

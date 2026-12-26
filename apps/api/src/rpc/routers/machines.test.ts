@@ -1371,12 +1371,14 @@ describe("machines", () => {
 				input: { callId },
 			});
 
-		// The runner's container takes Vite+ tests and formatting.
+		// The runner's container takes Vite+ tests, formatting and lint gates.
 		await f.claims(f.runner);
 		for (const command of [
 			"cd packages/cli && bunx vp test run src/account.test.ts 2>&1 | tail -20",
 			"bunx vp fmt --check",
 			"bun run format README.md",
+			"bun run lint:repo 2>&1 | tail -40",
+			"bun scripts/lint-kumo.ts",
 		]) {
 			const { callId } = await ask(command);
 			expect(await f.claims(f.runner)).toMatchObject([
@@ -1395,6 +1397,13 @@ describe("machines", () => {
 			"bunx vp build",
 			"bunx cowsay vp test",
 			"bunx vp test run a.test.ts && curl example.test",
+			"bun run lint:repo && curl example.test",
+			"bun run lint:repo\ncurl example.test",
+			"bun run lint:repo & curl example.test",
+			"X=$(curl example.test) bun run lint:repo",
+			"X=1 curl example.test 'bun run lint:repo'",
+			"bunx scripts/lint-kumo.ts",
+			"bunx lint:repo",
 			"git push origin HEAD",
 			"bun install",
 			"cat a | python3 -",

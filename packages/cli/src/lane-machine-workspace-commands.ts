@@ -26,10 +26,10 @@ export type MachineCommandContext = {
 };
 
 /** Told after a failed command, so the tedi knows how to reach the owner. */
-const SANDBOX_NOTE = `This ran in the checkout sandbox: no network, no files outside the checkout and its temporary folder ($TMPDIR), and only basic tools, Git, Bun and the TypeScript checker start (run a script with bash file.sh or bun file.ts). Vite+ tests and the formatter need a call of their own: bunx vp test run <file> or bun run format <files>, with at most a cd before and a filter such as tail after. If the task needs more, run the same command with "${MACHINE_ASK_OWNER_MARK}" at its end to ask the Mac's owner.`;
+const SANDBOX_NOTE = `This ran in the checkout sandbox: no network, no files outside the checkout and its temporary folder ($TMPDIR), and only basic tools, Git, Bun and the TypeScript checker start (run a script with bash file.sh or bun file.ts). Vite+ tests, the formatter and the repository's lint gates need a call of their own: bunx vp test run <file>, bun run format <files>, bun run lint:repo or bun scripts/<gate>.ts, with at most a cd before and a filter such as tail after. If the task needs more, run the same command with "${MACHINE_ASK_OWNER_MARK}" at its end to ask the Mac's owner.`;
 
 const CONTAINER_NOTE =
-	"This ran on a copy of the checkout in a Linux container: no network, no files of this Mac, and the packages of main's lockfile. Changes to files the checkout already has come back; new files do not, and the migration snapshots in packages/db/drizzle are missing there.";
+	"This ran on a copy of the checkout in a Linux container: no network, no files of this Mac, and the packages of main's lockfile. Changes to files the checkout already has come back; new files do not. Only the lint gates get the migration snapshots in packages/db/drizzle.";
 
 function statusLine(
 	ran: Awaited<ReturnType<typeof runShellCommand>>,

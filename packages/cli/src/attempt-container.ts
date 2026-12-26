@@ -2,7 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MACHINE_CONTAINER_STEP } from "@tedix/api-contract/schemas/machine-grants";
+import {
+	MACHINE_CONTAINER_STEP,
+	MACHINE_LINT_STEP,
+} from "@tedix/api-contract/schemas/machine-grants";
 import {
 	CONTAINER_LABEL,
 	CONTAINER_LIMITS,
@@ -13,6 +16,7 @@ import {
 	mustDocker,
 	requireDocker,
 	SandboxUnavailable,
+	sandboxFailure,
 	trustedGit,
 } from "../../../scripts/dev/assigned-container";
 import {
@@ -24,10 +28,10 @@ import type { attemptSandbox } from "./attempt-sandbox";
 import { runShellCommand } from "./lane-shell-command";
 
 /**
- * Runs a tedi's Vite+ tests and its formatter. Both load native modules, which
- * the checkout's macOS sandbox refuses for a good reason (attempt-sandbox.ts),
- * so the whole command runs in the container of the publish checks instead, on
- * a copy of the checkout.
+ * Runs a tedi's Vite+ tests, its formatter and the repository's lint gates.
+ * They load native modules, which the checkout's macOS sandbox refuses for a
+ * good reason (attempt-sandbox.ts), so the whole command runs in the container
+ * of the publish checks instead, on a copy of the checkout.
  *
  * This Mac's side only moves bytes. The copy is packed, and changed files are
  * unpacked, by programs inside the checkout's macOS sandbox: a link to an
@@ -37,7 +41,7 @@ import { runShellCommand } from "./lane-shell-command";
 
 /** The project offers this container when its main branch has the recipe. */
 const RECIPE = "scripts/dev/assigned-container.ts";
-/** A gigabyte of migration snapshots that only the migration generator reads. */
+/** A gigabyte of migration snapshots that only a lint gate reads here. */
 const LEFT_OUT = ":!packages/db/drizzle/*/snapshot.json";
 const LOADED = "/tmp/.checkout-loaded";
 const TAR = "/usr/bin/bsdtar";
@@ -45,18 +49,25 @@ const TAR = "/usr/bin/bsdtar";
 const BESIDE =
 	/^(?:cat|cd|echo|grep|head|ls|pwd|sed|set|sort|tail|true|uniq|wc)\b/;
 
-/**
- * Whether a command is only Vite+ tests or formatting, with a folder change or
- * a filter around it. This picks the place that can run it and guards nothing:
- * both places hold any command. Others stay in the checkout itself, because
- * what they create or commit would be lost with the copy.
- */
-export function needsContainer(command: string): boolean {
-	const steps = command
+/** Leaves only the image's packages, so a file the tedi deleted is gone here too. */
+const EMPTY = "find . -name node_modules -prune -o -type f -exec rm -f {} +";
+
+/** The programs a command starts, without quoted text and leading settings. */
+const commandSteps = (command: string) =>
+	command
 		.replace(/'[^']*'|"[^"]*"/g, "text")
 		.split(/&&|\|\||[;|\n]/)
 		.map((step) => step.trim().replace(/^(?:\w+=\S*\s+)+/, ""))
 		.filter(Boolean);
+
+/**
+ * Whether a command is only Vite+ tests, formatting or lint gates, with a
+ * folder change or a filter around it. This picks the place that can run it
+ * and guards nothing: both places hold any command. Others stay in the checkout
+ * itself, because what they create or commit would be lost with the copy.
+ */
+export function needsContainer(command: string): boolean {
+	const steps = commandSteps(command);
 	return (
 		steps.some((step) => MACHINE_CONTAINER_STEP.test(step)) &&
 		steps.every(
@@ -241,6 +252,9 @@ export async function runInContainer(
 			images.delete(base);
 			await start();
 		}
+		const lints = commandSteps(command).some((step) =>
+			MACHINE_LINT_STEP.test(step),
+		);
 		const gone = new Set(await listed("--deleted"));
 		const sent = new Set(
 			(
@@ -250,7 +264,7 @@ export async function runInContainer(
 					"--exclude-standard",
 					"--",
 					".",
-					LEFT_OUT,
+					...(lints ? [] : [LEFT_OUT]),
 				)
 			).filter((path) => !gone.has(path)),
 		);
@@ -260,9 +274,35 @@ export async function runInContainer(
 			inContainer([
 				"sh",
 				"-c",
-				`tar -xf - && git init --quiet && touch ${LOADED}`,
+				`${EMPTY} && tar -xf - && git init --quiet && touch ${LOADED}`,
 			]),
 		);
+		// A gate that asks Git for its files must see the checkout's own list. With
+		// an empty one it would read nothing and pass.
+		const index = await run(["git", "ls-files", "--stage", "-z"]);
+		if (index.status !== 0)
+			throw new Error(
+				`Git could not list the checkout: ${index.stderr.trim()}`,
+			);
+		const indexed = await docker(
+			[
+				"exec",
+				"--interactive",
+				name,
+				"git",
+				"update-index",
+				"-z",
+				"--index-info",
+			],
+			60_000,
+			index.stdout,
+		);
+		if (indexed.status !== 0)
+			throw sandboxFailure(
+				"The container could not take the checkout's file list",
+				indexed,
+				60_000,
+			);
 		stopped();
 		const ran = await runShellCommand(
 			command.replaceAll(checkout, CONTAINER_WORK),

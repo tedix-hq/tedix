@@ -74,12 +74,19 @@ export const MACHINE_ATTEMPT_CHECKOUT_TOOLS: readonly string[] = [
 /** A command that carries this comment goes to the owner instead of the sandbox. */
 export const MACHINE_ASK_OWNER_MARK = "# ask-owner";
 /**
- * One step of a command that needs native modules: Vite+ tests or formatting.
- * The server lets it pass without a card and the runner runs it in a container
- * on a copy of the checkout, so both must read the same rule.
+ * One step that runs the repository's lint gates: all of them, or one that
+ * scripts/lint-repo.ts lists. A CLI test compares the names with that list.
  */
-export const MACHINE_CONTAINER_STEP =
-	/^bunx\s+vp\s+(?:test|fmt)(?=\s|$)|^bun\s+run\s+format(?::check)?(?=\s|$)/;
+export const MACHINE_LINT_STEP =
+	/^bun\s+(?:run\s+lint:repo|scripts\/(?:check-package-(?:boundaries|exports)|lint-(?:agent-names|authz|contracts|d1|db-access|demo-identities|do-jurisdiction|import-cycles|kumo|loader-sandbox|os|public-quality|remote-d1|tool-class|worker-route-authz|wrangler))\.ts)(?=\s|$)/;
+/**
+ * One step of a command that needs native modules: Vite+ tests, formatting or
+ * the lint gates. The server lets it pass without a card and the runner runs it
+ * in a container on a copy of the checkout, so both must read the same rule.
+ */
+export const MACHINE_CONTAINER_STEP = new RegExp(
+	`^bunx\\s+vp\\s+(?:test|fmt)(?=\\s|$)|^bun\\s+run\\s+format(?::check)?(?=\\s|$)|${MACHINE_LINT_STEP.source}`,
+);
 const ATTEMPT_WORKSPACE =
 	/^lane-([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
 

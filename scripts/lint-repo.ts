@@ -11,8 +11,9 @@
  * not to package.json; each one's header states its rule.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { detachedGitEnv } from "./oss/git-env.ts";
 
 /** Each entry is one script under scripts/ and its arguments. */
 export const GATES: string[][] = [
@@ -67,6 +68,19 @@ function run([script, ...args]: string[]): Promise<Result> {
 	});
 }
 
+/** Says which files one gate leaves out, so a pass does not seem to cover them. */
+function newFilesNote(): string | undefined {
+	const listed = spawnSync(
+		"git",
+		["ls-files", "--others", "--exclude-standard", "-z"],
+		{ cwd: REPO_ROOT, encoding: "utf8", env: detachedGitEnv() },
+	);
+	const count = (listed.stdout ?? "").split("\0").filter(Boolean).length;
+	return count
+		? `note: lint-public-quality.ts reads only files Git tracks and left out ${count} new file(s); git add them to check them too`
+		: undefined;
+}
+
 if (import.meta.main) {
 	const startedAll = Date.now();
 	const results: Result[] = [];
@@ -89,6 +103,8 @@ if (import.meta.main) {
 		if (output) console.error(output.replace(/^/gm, "  "));
 	}
 
+	const note = newFilesNote();
+	if (note) console.log(note);
 	const elapsed = seconds(Date.now() - startedAll);
 	if (failed.length) {
 		console.error(
