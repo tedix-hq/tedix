@@ -124,18 +124,22 @@ export function reconcileLiveReadOnlyTools(
 			.map((tool) => tool.name)
 			.filter((name): name is string => typeof name === "string"),
 	);
-	const reason = !live
-		? "The live MCP tool catalog could not be verified."
-		: live.truncated
-			? "The live MCP tool catalog was too large to verify completely."
-			: "The live MCP catalog does not declare this tool read-only.";
+	const liveNames = new Set((live?.items ?? []).map((tool) => tool.name));
+	const reason = (name: string) =>
+		!live
+			? "The live MCP tool catalog could not be verified."
+			: live.truncated
+				? "The live MCP tool catalog was too large to verify completely."
+				: liveNames.has(name)
+					? "The live MCP catalog does not declare this tool read-only."
+					: "The app does not offer this tool for direct reads.";
 	return tools.map((tool) =>
 		tool.connectionState !== "connected" || liveReadOnlyNames.has(tool.name)
 			? tool
 			: {
 					...tool,
 					connectionState: "unavailable" as const,
-					connectionReason: reason,
+					connectionReason: reason(tool.name),
 					connectProviderId: null,
 				},
 	);

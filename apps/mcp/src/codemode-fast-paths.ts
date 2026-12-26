@@ -32,6 +32,10 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
+	isMcpToolVisibleToCaller,
+	resolveMcpToolRequiredScopes,
+} from "@tedix/mcp-shared/auth/tool-scopes";
+import {
 	NATIVE_CATALOG_REQUIRED_SCOPES,
 	withNativeCatalogTools,
 } from "./mcp/native-catalog-tools";
@@ -43,6 +47,7 @@ import { extractCallerIdentity } from "./mcp/caller-identity-headers";
 import { codeModeAnalyticsSessionId } from "./mcp/caller-identity-resolution";
 import { buildMcpCodeModeAnalyticsDataPoint } from "@tedix/api-contract/schemas/mcp-analytics";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
+import { resolveWireAnnotations } from "./mcp/tool-registration-policy";
 import { sortToolsDeterministically } from "./mcp/tools-list-order";
 import { paginateSortedToolsList } from "./mcp/tools-list-pagination";
 import type { ResolvedApp } from "./resolution-types";
@@ -123,9 +128,43 @@ function compactCodeModeToolDescription(resolvedApp: ResolvedApp): string {
 	].join(" ");
 }
 
-// The stateless fast path advertises `code` (plus configured catalog rows and
-// explicit `codeModeNativeTools` opt-ins) and never `ask` — see
-// docs/engineering/mcp/codemode.md.
+/**
+ * Reads this app offers for a person's direct call (`/read`). A Code Mode app
+ * hides its named tools, so the API's live read-only check before that call
+ * would refuse every one of them. A service caller passes the scope gates, so
+ * this list is the permission decision: only a read-only tool whose own ID,
+ * never a namespace or `*` key, is mapped to read permissions.
+ */
+function isReviewedDirectRead(
+	tool: ResolvedApp["tools"][number],
+	mcpConfig: Record<string, unknown> | undefined,
+): boolean {
+	const toolScopes = mcpConfig?.toolScopes;
+	if (
+		tool.enabled !== true ||
+		!isRecord(toolScopes) ||
+		!Object.hasOwn(toolScopes, tool.toolId) ||
+		resolveWireAnnotations(tool)?.readOnlyHint !== true
+	)
+		return false;
+	const namespace = resolveMcpToolNamespace(
+		tool,
+		mcpConfig?.codeModeNamespaces as Record<string, string> | undefined,
+	);
+	// False when the tool has no valid mapping, which the resolver throws for.
+	if (
+		!isMcpToolVisibleToCaller(tool, namespace, mcpConfig, {
+			authType: "service",
+		})
+	)
+		return false;
+	const scopes = resolveMcpToolRequiredScopes(tool, namespace, mcpConfig);
+	return scopes.length > 0 && scopes.every((scope) => scope.endsWith(".read"));
+}
+
+// The stateless fast path advertises `code` (plus configured catalog rows,
+// explicit `codeModeNativeTools` opt-ins, and reviewed direct reads for the
+// kernel) and never `ask` — see docs/engineering/mcp/codemode.md.
 export function compactCodeModeTools(
 	resolvedApp: ResolvedApp,
 	requestHeaders: Headers,
@@ -217,6 +256,27 @@ export function compactCodeModeTools(
 			securitySchemes,
 			_meta: { ...nativeCatalogToolMeta(tool), securitySchemes },
 		});
+	}
+	if (
+		caller.authType === "service" &&
+		requestHeaders.get("x-tedix-auth-kernel") === "true"
+	) {
+		const listed = new Set(tools.map((tool) => tool.name));
+		for (const tool of resolvedApp.tools ?? []) {
+			if (
+				names.get(tool.toolId) !== 1 ||
+				listed.has(tool.toolId) ||
+				!isReviewedDirectRead(tool, config)
+			)
+				continue;
+			tools.push({
+				name: tool.toolId,
+				title: tool.title,
+				description: tool.description ?? "",
+				inputSchema: tool.inputSchema,
+				annotations: resolveWireAnnotations(tool),
+			});
+		}
 	}
 	// Directory listings read the display name from `annotations.title`
 	// (the 2025-03-26 location); newer clients read the top-level `title`.

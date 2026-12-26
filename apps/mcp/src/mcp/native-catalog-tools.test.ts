@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
+import { compactCodeModeTools } from "../codemode-fast-paths";
+import type { ResolvedApp } from "../resolution-types";
 import { withNativeCatalogTools } from "./native-catalog-tools";
 import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
 import { enforceNativeToolScopeGate } from "./tool-registration-policy";
@@ -50,4 +52,63 @@ describe("built-in native catalog pair", () => {
 			},
 		});
 	});
+});
+
+it("lists only exactly mapped read-only tools, and only for the kernel's direct reads", () => {
+	const tool = (toolId: string, over: Record<string, unknown> = {}) => ({
+		id: toolId,
+		toolId,
+		title: toolId,
+		description: toolId,
+		inputSchema: { type: "object", properties: {} },
+		annotations: { readOnlyHint: true, destructiveHint: false },
+		writeCapability: "read",
+		enabled: true,
+		toolTypeId: "mcp",
+		config: { transport: "mcp", mcpToolName: toolId },
+		...over,
+	});
+	const app = {
+		app: { id: "app", slug: "fictional-docs", name: "Fictional Docs" },
+		metadata: {
+			mcpConfig: {
+				authMode: "public",
+				codeMode: true,
+				toolScopes: {
+					search_docs: ["mcp:content.read"],
+					edit_docs: ["mcp:content.read"],
+					write_scoped: ["mcp:content.write"],
+					disabled_docs: ["mcp:content.read"],
+					"*": ["mcp:content.read"],
+				},
+			},
+		},
+		tools: [
+			tool("search_docs"),
+			tool("unmapped_docs"),
+			tool("write_scoped"),
+			tool("disabled_docs", { enabled: false }),
+			tool("edit_docs", {
+				annotations: { readOnlyHint: false },
+				writeCapability: "write",
+			}),
+		],
+	} as unknown as ResolvedApp;
+	const own = new Set(app.tools.map((row) => row.toolId));
+	const names = (headers: Record<string, string>) =>
+		compactCodeModeTools(app, new Headers(headers))
+			.map((row) => String(row.name))
+			.filter((name) => own.has(name));
+	const service = { "x-tedix-auth-type": "service" };
+
+	expect(names({ ...service, "x-tedix-auth-kernel": "true" })).toEqual([
+		"search_docs",
+	]);
+	expect(names(service)).toEqual([]);
+	expect(
+		names({
+			"x-tedix-auth-type": "oauth",
+			"x-tedix-auth-scopes": "mcp:content.read",
+		}),
+	).toEqual([]);
 });

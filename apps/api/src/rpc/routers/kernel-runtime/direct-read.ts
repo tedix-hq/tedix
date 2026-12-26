@@ -350,6 +350,13 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 							true,
 						);
 					}
+					if (!tool) {
+						throw new DirectReadFailure(
+							`"${input.appSlug}" does not offer "${input.toolName}" for direct reads`,
+							"policy",
+							false,
+						);
+					}
 					throw createError(
 						ErrorCodes.FORBIDDEN,
 						`Tool "${input.toolName}" is not declared read-only`,

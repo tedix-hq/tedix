@@ -158,7 +158,11 @@ context); the session lane (`server-factory.ts`) adds `ask`. Any other tool is
 listed only when its exact registered name is in `mcpConfig.codeModeNativeTools`
 (`code-mode-native-tools.ts`); this applies to the bootstrap `get_info` and
 `get_profile`, the skill helpers `list_skills` and `read_skill`, and widget
-tools. Unlisted bootstrap tools still answer `tools/call` for existing clients
+tools. The Tedix API's own service calls (marked as the kernel) also see each
+read-only tool whose exact ID is mapped to `.read` scopes in
+`mcpConfig.toolScopes`: the direct-read route checks this list before it runs a
+person's `/read` call. Namespace and `*` keys do not list a tool there.
+Unlisted bootstrap tools still answer `tools/call` for existing clients
 (the CLI calls `get_info`), and every tool stays reachable as a Code Mode
 callable through `discover.search`. Request-scoped targeting keeps large
 aggregates cheap: a concrete `tools/call` registers only that tool; a `code`
