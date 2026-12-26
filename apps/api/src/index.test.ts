@@ -111,7 +111,8 @@ import { REQUIRED_CORE_MIGRATIONS } from "./core-schema-migrations.generated";
 
 const env = {
 	CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
-} as CloudflareEnv;
+	TEDIX_FLEET_AUTHORITY_MODE: "disabled",
+} as unknown as CloudflareEnv;
 const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
 const call = (url: string, init?: RequestInit) =>
 	worker.fetch(new Request(url, init), env, ctx);
@@ -139,6 +140,19 @@ describe("apps/api entrypoint liveness short-circuit", () => {
 		);
 		const body = (await res.json()) as Record<string, unknown>;
 		expect(body.deployedSha).toBe("3cea01c4b3e07a325f08c9ccd6ca06fc5cb1b95a");
+	});
+
+	it("names a missing fleet authority mode on /health", async () => {
+		const res = await worker.fetch(
+			new Request("https://api.tedix.dev/health"),
+			{ CORE_STORE: "postgres" } as CloudflareEnv,
+			ctx,
+		);
+		expect(res.status).toBe(503);
+		expect(await res.json()).toMatchObject({
+			error: "fleet_authority_mode_invalid",
+			message: expect.stringContaining("TEDIX_FLEET_AUTHORITY_MODE"),
+		});
 	});
 
 	it("does NOT short-circuit /health/skill-runtime", async () => {
@@ -425,7 +439,8 @@ describe("Postgres schema readiness", () => {
 		const env = {
 			CORE_STORE: "postgres",
 			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
-		} as CloudflareEnv;
+			TEDIX_FLEET_AUTHORITY_MODE: "disabled",
+		} as unknown as CloudflareEnv;
 		const background: Promise<unknown>[] = [];
 		const ctx = {
 			waitUntil: (promise: Promise<unknown>) => background.push(promise),

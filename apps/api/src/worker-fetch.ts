@@ -97,10 +97,11 @@ export async function serveFetch(
 			{ status: manifest ? 200 : 503, headers },
 		);
 	}
-	// Report schema readiness without evaluating the app graph. The separate
-	// /health/skill-runtime route still checks the runtime service binding.
+	// Report settings and schema readiness without evaluating the app graph.
 	if (request.method === "GET" && pathname === "/health") {
-		const issue = await postgresSchemaIssue(env, ctx);
+		const { fleetAuthorityModeIssue } = await import("./lib/fleet-authority");
+		const issue =
+			fleetAuthorityModeIssue(env) ?? (await postgresSchemaIssue(env, ctx));
 		// deployedSha is the unauthenticated answer to "is my commit live".
 		// Deploy job conclusions are not: a superseded deploy exits 0 having
 		// shipped nothing, so green means "ran", not "shipped".

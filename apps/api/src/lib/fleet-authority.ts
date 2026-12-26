@@ -41,6 +41,23 @@ export function resolveFleetAuthorityMode(
 	}
 }
 
+export function fleetAuthorityModeIssue(env: FleetAuthorityEnv) {
+	try {
+		resolveFleetAuthorityMode(env);
+		return null;
+	} catch (error) {
+		if (
+			!(error instanceof FleetAuthorityUnavailableError) ||
+			error.reason !== "invalid-mode"
+		)
+			throw error;
+		return {
+			error: "fleet_authority_mode_invalid",
+			message: error.message,
+		};
+	}
+}
+
 export function resolveFleetAuthorityDb(env: FleetAuthorityEnv): DbClient {
 	assertFleetAuthorityAvailable(env);
 	return coreDb(env);

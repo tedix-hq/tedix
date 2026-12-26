@@ -35,16 +35,24 @@ export TEDIX_BUILD_API_URL=https://api.example.test \
 
 export SELFHOST_WORKERD_BIN=/path/to/workerd
 
+# Set the fleet authority mode for this installation
+echo 'TEDIX_FLEET_AUTHORITY_MODE=disabled' > selfhost.env
+
 bun run --cwd packages/installation-manifest selfhost:config \
-  --database-url "$CORE_DATABASE_URL"
+  --database-url "$CORE_DATABASE_URL" --vars-file "$PWD/selfhost.env"
 bun scripts/selfhost/install-schema.ts install --database-url "$CORE_DATABASE_URL"
 bun run --cwd packages/installation-manifest selfhost:verify \
-  --database-url "$CORE_DATABASE_URL" --no-build
+  --database-url "$CORE_DATABASE_URL" --vars-file "$PWD/selfhost.env" --no-build
 ```
 
 `selfhost:config` bundles each Worker and writes `selfhost/.out/`
 (git-ignored). `selfhost:verify` does the same, then starts workerd, asks
-every Worker for `/health` and stops it. To keep it running:
+every Worker for `/health` and stops it. Without
+`TEDIX_FLEET_AUTHORITY_MODE` no scheduled job runs, and the API's `/health`
+reports the missing setting with HTTP 503. This profile skips scheduled
+skills. In Tedix OS, Maintenance schedule health shows
+`skill-schedule-dispatch` as off with "SKILL_RUNTIME is not configured".
+To keep workerd running:
 
 ```sh
 /path/to/workerd serve --experimental packages/installation-manifest/selfhost/.out/config.capnp

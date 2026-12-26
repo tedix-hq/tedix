@@ -1,4 +1,7 @@
-import { fleetAuthorityIsEnabled } from "../lib/fleet-authority";
+import {
+	fleetAuthorityIsEnabled,
+	fleetAuthorityModeIssue,
+} from "../lib/fleet-authority";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { dispatchInstallationTick } from "./scheduled-installation";
 import { dispatchStaggeredMaintenance } from "./scheduled-maintenance";
@@ -16,6 +19,8 @@ async function dispatchScheduled(
 	const backgroundPaths: Promise<void>[] = [];
 	const scheduledAt = new Date(event.scheduledTime);
 	const cron = event.cron;
+	const modeIssue = fleetAuthorityModeIssue(env);
+	if (modeIssue) console.error(`[Scheduled] ${modeIssue.message}`);
 	const fleetEnabled = fleetAuthorityIsEnabled(env);
 
 	console.log(

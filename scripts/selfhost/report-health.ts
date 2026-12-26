@@ -29,18 +29,32 @@ const WORKERS = {
 const FULL_PERCENT = 90;
 const INTERVAL_MS = 120_000;
 
-async function workerProblem(
+async function checkWorker(
 	name: string,
 	port: number,
-): Promise<string | null> {
+): Promise<{ answered: boolean; problem: string | null }> {
 	try {
 		const response = await fetch(`http://127.0.0.1:${port}/health`, {
 			headers: name === "os" && osHost ? { host: osHost } : {},
 			signal: AbortSignal.timeout(10_000),
 		});
-		return response.ok ? null : `${name} answered ${response.status}`;
+		if (response.ok) return { answered: true, problem: null };
+		let problem = `${name} answered ${response.status}`;
+		if (name === "api") {
+			const body = (await response.json().catch(() => null)) as {
+				error?: unknown;
+				message?: unknown;
+			} | null;
+			if (
+				body?.error === "fleet_authority_mode_invalid" &&
+				typeof body.message === "string"
+			) {
+				problem += ` (${body.message})`;
+			}
+		}
+		return { answered: true, problem };
 	} catch {
-		return `${name} did not answer`;
+		return { answered: false, problem: `${name} did not answer` };
 	}
 }
 
@@ -71,13 +85,15 @@ const databaseUrl = process.env.CORE_DATABASE_URL;
 if (!databaseUrl) throw new Error("Set CORE_DATABASE_URL");
 
 const started = Date.now();
-const problems = (
-	await Promise.all(
-		Object.entries(WORKERS).map(([name, port]) => workerProblem(name, port)),
-	)
-).filter((problem) => problem !== null);
-const workersHealthy = Object.keys(WORKERS).length - problems.length;
-if (workersHealthy === 0)
+const checks = await Promise.all(
+	Object.entries(WORKERS).map(([name, port]) => checkWorker(name, port)),
+);
+const problems = checks
+	.map(({ problem }) => problem)
+	.filter((problem) => problem !== null);
+const workersHealthy = checks.length - problems.length;
+const anyWorkerAnswered = checks.some(({ answered }) => answered);
+if (!anyWorkerAnswered)
 	problems.splice(0, problems.length, "No Worker answered");
 
 const disk = statfsSync(installDir);
@@ -120,5 +136,5 @@ try {
 	await store.close();
 }
 console.log(problems.length > 0 ? problems.join("; ") : "healthy");
-if (workersHealthy === 0) process.exitCode = 2;
+if (!anyWorkerAnswered) process.exitCode = 2;
 else if (problems.length > 0) process.exitCode = 1;
