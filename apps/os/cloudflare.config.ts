@@ -108,12 +108,16 @@ export default defineConfig(({ mode }) => {
 					worker: service("mcp", "public-installation-mcp"),
 					exportName: "InternalEntrypoint",
 				}),
-				// Workspace chat: the pane's WebSocket upgrade is forwarded to the
-				// object that owns the workspace (apps/workspace-do).
-				WORKSPACE_RUNTIME: bindings.worker({
+				// Workspace chat: the pane's WebSocket upgrade goes straight to the
+				// object that owns the workspace (apps/workspace-do). Through that
+				// Worker's entrypoint, most connects first wait 0.4 s for it to start.
+				WORKSPACE: bindings.durableObject({
 					worker: service("workspace-do", "public-installation-workspace-do"),
-					exportName: "InternalEntrypoint",
+					exportName: "WorkspaceDO",
 				}),
+				// Must equal DO_JURISDICTION of apps/workspace-do. It is not named
+				// DO_JURISDICTION here because that would also move COLLAB_ROOM.
+				WORKSPACE_JURISDICTION: bindings.text(production ? "eu" : ""),
 				// The isolated lane has no session broker.
 				...(!local
 					? {

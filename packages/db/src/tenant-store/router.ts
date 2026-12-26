@@ -7,7 +7,10 @@
  * jurisdiction is part of every object ID and must never change for existing
  * data.
  */
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import {
+	durableObjectStubByName,
+	workspaceObjectName,
+} from "@tedix/worker-kit/durable-objects";
 import type { TenantScope } from "../tenant-scope";
 
 /** A tenant scope that names one workspace, which one TenantStore serves. */
@@ -29,13 +32,10 @@ export function requireWorkspaceScope(
 	};
 }
 
-/**
- * The `idFromName` key: `org:workspace`. Each part is URI-encoded, so an ID
- * that contains `:` cannot collide with another pair.
- */
+/** The `idFromName` key of the object that owns `scope`'s workspace data. */
 export function tenantStoreName(scope: TenantScope): string {
 	const { organizationId, workspaceId } = requireWorkspaceScope(scope);
-	return `${encodeURIComponent(organizationId)}:${encodeURIComponent(workspaceId)}`;
+	return workspaceObjectName(organizationId, workspaceId);
 }
 
 /** The stub for the object that owns `scope`'s workspace data. */

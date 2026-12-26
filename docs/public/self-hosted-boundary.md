@@ -77,8 +77,9 @@ control, and incident response are yours.
 
 Workspace storage also needs the separate `apps/workspace-do` Worker. Deploy
 it with its SQLite Durable Object migration, D1 and R2 bindings, and connections
-to the tedi runtime and MCP Worker. Then deploy API, MCP, and OS with their
-`WORKSPACE_RUNTIME` service binding pointing at its `InternalEntrypoint`.
+to the tedi runtime and MCP Worker. Then deploy API and MCP with their
+`WORKSPACE_RUNTIME` service binding pointing at its `InternalEntrypoint`, and OS
+with its `WORKSPACE` binding pointing at its `WorkspaceDO` class.
 Existing data must be migrated before old storage is removed. See
 [Workspace storage](./installation-manifests.md#workspace-storage) for the
 deployment order, example configs, and the remaining EU R2 and MCP analytics

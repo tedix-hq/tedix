@@ -7,6 +7,10 @@ import {
 import { OS_WORKSPACE_INSPECTION_HEADER } from "@tedix/api-contract/schemas/os-workspace-inspections";
 import { LOCAL_DEMO_ORGANIZATION_ID } from "@tedix/auth/local-demo";
 import { readTextCapped } from "@tedix/worker-kit/capped-body";
+import {
+	durableObjectStubByName,
+	workspaceObjectName,
+} from "@tedix/worker-kit/durable-objects";
 import { withSecurityHeaders, refuse } from "./os-worker-responses";
 import { isLocalDemoOrigin } from "./os-worker-sessions";
 import {
@@ -63,18 +67,11 @@ export async function handleWorkspaceChatUpgrade(
 	if (!/^[0-9a-f-]{36}$/i.test(workspaceId) && !localDemo) {
 		return refuse(404, "Malformed workspace chat path.");
 	}
-	const upstream = env.WORKSPACE_RUNTIME
-		? {
-				fetch: serviceBindingFetch(env.WORKSPACE_RUNTIME),
-				base: "https://workspace.internal",
-			}
-		: localDemo
-			? {
-					fetch: globalThis.fetch.bind(globalThis),
-					base: LOCAL_WORKSPACE_OBJECT_URL,
-				}
-			: null;
-	const available = upstream !== null && Boolean(env.API_SERVICE);
+	const { WORKSPACE: workspaces, WORKSPACE_JURISDICTION: jurisdiction } = env;
+	// Without its jurisdiction, the same name addresses a different, empty object.
+	const available =
+		(workspaces ? jurisdiction !== undefined : localDemo) &&
+		Boolean(env.API_SERVICE);
 	// A plain GET is the browser's probe: a socket that fails before it opens
 	// cannot tell "the object is away" from "this origin has no object lane",
 	// and the pane says something different for each.
@@ -106,7 +103,7 @@ export async function handleWorkspaceChatUpgrade(
 			}),
 		);
 	}
-	if (!upstream || !env.API_SERVICE) {
+	if (!available || !env.API_SERVICE) {
 		return refuse(503, "Workspace chat is unavailable on this origin.");
 	}
 	if (!organizationId && localDemo) {
@@ -122,6 +119,21 @@ export async function handleWorkspaceChatUpgrade(
 	if (!organizationId) {
 		return refuse(503, "Organization is unavailable.");
 	}
+	const upstream = workspaces
+		? {
+				fetch: serviceBindingFetch(
+					durableObjectStubByName(
+						workspaces,
+						{ DO_JURISDICTION: jurisdiction },
+						workspaceObjectName(organizationId, workspaceId),
+					),
+				),
+				base: "https://workspace.internal",
+			}
+		: {
+				fetch: globalThis.fetch.bind(globalThis),
+				base: LOCAL_WORKSPACE_OBJECT_URL,
+			};
 	const apiHeaders: Record<string, string> = {};
 	const authorization = request.headers.get("Authorization");
 	const cookie = request.headers.get("Cookie");
@@ -178,7 +190,7 @@ export async function handleWorkspaceChatUpgrade(
 	headers.set(WORKSPACE_ID_HEADER, workspaceId);
 	// The object writes turns under this actor; it never sees a credential.
 	if (presence.userId) headers.set(WORKSPACE_ACTOR_HEADER, presence.userId);
-	if (organizationId) headers.set(WORKSPACE_ORG_HEADER, organizationId);
+	headers.set(WORKSPACE_ORG_HEADER, organizationId);
 	if (changeChat) {
 		const body = await readTextCapped(request, 4096);
 		if (body === null) return refuse(413, "Conversation action is too large.");

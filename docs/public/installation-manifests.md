@@ -335,13 +335,14 @@ apps. An API deployment alone does not provide workspace storage.
 The workspace example declares these connections using the existing manifest
 schema; no new resource kind is needed:
 
-| Worker       | Binding                              | Target                                        |
-| ------------ | ------------------------------------ | --------------------------------------------- |
-| API, MCP, OS | `WORKSPACE_RUNTIME`                  | Workspace Worker's `InternalEntrypoint`       |
-| Workspace    | `WORKSPACE`                          | Its own SQLite `WorkspaceDO` class            |
-| Workspace    | `TEDI_AGENT`                         | `AgentTediDO` in `apps/tedi-runtime`          |
-| Workspace    | `CORE_HYPERDRIVE`, `R2_BUCKET`, `AI` | Core Postgres, document R2 bucket, Workers AI |
-| Workspace    | `MCP_SERVICE`                        | Installation MCP Worker (default entrypoint)  |
+| Worker    | Binding                              | Target                                        |
+| --------- | ------------------------------------ | --------------------------------------------- |
+| API, MCP  | `WORKSPACE_RUNTIME`                  | Workspace Worker's `InternalEntrypoint`       |
+| OS        | `WORKSPACE`                          | `WorkspaceDO` in the Workspace Worker         |
+| Workspace | `WORKSPACE`                          | Its own SQLite `WorkspaceDO` class            |
+| Workspace | `TEDI_AGENT`                         | `AgentTediDO` in `apps/tedi-runtime`          |
+| Workspace | `CORE_HYPERDRIVE`, `R2_BUCKET`, `AI` | Core Postgres, document R2 bucket, Workers AI |
+| Workspace | `MCP_SERVICE`                        | Installation MCP Worker (default entrypoint)  |
 
 Use the same workspace Worker name for its manifest `scriptName`, the
 `workspace-service` resource, and the `workspace-state` resource. The overlay
@@ -358,7 +359,10 @@ For an existing installation:
 2. Generate your private workspace overlay, inject the secret values listed
    separately, and deploy the workspace Worker with its SQLite migration.
    Keep its public routes and `workersDev` disabled; callers use service bindings.
-3. Deploy API, MCP, and OS with `WORKSPACE_RUNTIME` pointing at that Worker.
+3. Deploy API and MCP with `WORKSPACE_RUNTIME` pointing at that Worker, and OS
+   with `WORKSPACE` pointing at its `WorkspaceDO` class. Set
+   `WORKSPACE_JURISDICTION` on OS to the workspace Worker's `DO_JURISDICTION`
+   value. If they differ, chats open empty.
    Configure model access separately for chat; adding storage does not
    configure an AI Gateway or choose models.
 4. Verify document reads, saves, and workspace chat against your deployed

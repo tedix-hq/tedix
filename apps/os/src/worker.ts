@@ -100,7 +100,7 @@ import { handleApiRequest } from "./os-worker-api";
 import { serveOsAsset } from "./os-worker-assets";
 
 /** Structural slice of a Durable Object namespace so tests stay DOM-lib clean. */
-export interface CollabRoomNamespace {
+export interface DurableObjectNamespaceLike {
 	idFromName(name: string): unknown;
 	get(id: unknown): { fetch(request: Request): Promise<Response> };
 }
@@ -114,7 +114,7 @@ export interface OsRouterEnv extends OsSessionBrokerEnv {
 	 */
 	readonly API_SERVICE?: FetcherLike;
 	/** Collaborative-editing rooms; absent in the zero-account local lane. */
-	readonly COLLAB_ROOM?: CollabRoomNamespace;
+	readonly COLLAB_ROOM?: DurableObjectNamespaceLike;
 	/**
 	 * Service binding to the MCP edge worker. Required for the widget bridge
 	 * in deployed environments: a public fetch to *.mcp.tedix.dev from this
@@ -125,13 +125,15 @@ export interface OsRouterEnv extends OsSessionBrokerEnv {
 	readonly TEDIX_AGENT_BROWSER_APP_FIXTURE?: string;
 	readonly TEDIX_LOCAL_DEMO_ENABLED?: string;
 	/**
-	 * Service binding to the workspace objects worker (`apps/workspace-do`,
-	 * entrypoint `InternalEntrypoint`): `/workspace/{id}/chat` upgrades are
-	 * forwarded to its `/subscribe` after this Worker authorized the caller.
-	 * Absent on the zero-account local lane, which forwards to the mock object
-	 * at `LOCAL_WORKSPACE_OBJECT_URL` instead.
+	 * The workspace objects (`WorkspaceDO` in `apps/workspace-do`):
+	 * `/workspace/{id}/chat` upgrades are forwarded to the object's
+	 * `/subscribe` after this Worker authorized the caller. Absent on the
+	 * zero-account local lane, which forwards to the mock object at
+	 * `LOCAL_WORKSPACE_OBJECT_URL` instead.
 	 */
-	readonly WORKSPACE_RUNTIME?: FetcherLike;
+	readonly WORKSPACE?: DurableObjectNamespaceLike;
+	/** Where workspace objects live; empty means no restriction. */
+	readonly WORKSPACE_JURISDICTION?: string;
 	/** Release sha stamped by deploy:production; "unknown" outside a deploy. */
 	readonly GIT_SHA?: string;
 	readonly RELEASE_REPOSITORY?: string;

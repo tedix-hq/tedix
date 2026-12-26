@@ -94,6 +94,17 @@ export function durableObjectStubByName<ID, S>(
 	return addressed.get(addressed.idFromName(name));
 }
 
+/**
+ * The name of the object that holds one workspace: `org:workspace`. Each part
+ * is URI-encoded, so an ID that contains `:` cannot collide with another pair.
+ */
+export function workspaceObjectName(
+	organizationId: string,
+	workspaceId: string,
+): string {
+	return `${encodeURIComponent(organizationId)}:${encodeURIComponent(workspaceId)}`;
+}
+
 /** `newUniqueId` on the jurisdiction-selected namespace. */
 export function durableObjectNewUniqueId<ID>(
 	namespace: {

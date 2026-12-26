@@ -9,6 +9,17 @@ const organizationId = "22222222-2222-4222-8222-222222222222";
 function chatEnv(role = "build", presenceWorkspaceId = workspaceId) {
 	const apiRequests: Request[] = [];
 	const objectRequests: Request[] = [];
+	const objectNames: string[] = [];
+	const euObjects = {
+		idFromName: (name: string) => name,
+		get: (name: unknown) => ({
+			fetch: async (request: Request) => {
+				objectNames.push(String(name));
+				objectRequests.push(request);
+				return new Response("object-upgrade");
+			},
+		}),
+	};
 	const env: OsRouterEnv = {
 		ASSETS: { fetch: async () => new Response("shell") },
 		API_SERVICE: {
@@ -24,14 +35,19 @@ function chatEnv(role = "build", presenceWorkspaceId = workspaceId) {
 				});
 			},
 		},
-		WORKSPACE_RUNTIME: {
-			fetch: async (request) => {
-				objectRequests.push(request);
-				return new Response("object-upgrade");
+		WORKSPACE: {
+			idFromName: () => {
+				throw new Error("Addressed an object outside its jurisdiction");
 			},
-		},
+			get: euObjects.get,
+			jurisdiction: (value: string) => {
+				expect(value).toBe("eu");
+				return euObjects;
+			},
+		} as OsRouterEnv["WORKSPACE"],
+		WORKSPACE_JURISDICTION: "eu",
 	};
-	return { env, apiRequests, objectRequests };
+	return { env, apiRequests, objectNames, objectRequests };
 }
 
 function chatRequest() {
@@ -95,7 +111,7 @@ describe("workspace chat organization routing", () => {
 	});
 
 	it("authenticates with the Descope tenant and subscribes under the canonical organization", async () => {
-		const { env, apiRequests, objectRequests } = chatEnv();
+		const { env, apiRequests, objectNames, objectRequests } = chatEnv();
 		const response = await handleOsRequest(chatRequest(), env, async () => ({
 			provisioned: true,
 			organizationId,
@@ -105,7 +121,7 @@ describe("workspace chat organization routing", () => {
 		expect(apiRequests[0]?.headers.get("X-Tedix-Tenant-Id")).toBe(
 			"auth-tenant-acme",
 		);
-		expect(objectRequests).toHaveLength(1);
+		expect(objectNames).toEqual([`${organizationId}:${workspaceId}`]);
 		const forwarded = objectRequests[0]!;
 		expect(forwarded.headers.get("X-Workspace-Org")).toBe(organizationId);
 		expect(forwarded.headers.get("X-Workspace-Id")).toBe(workspaceId);
@@ -123,6 +139,21 @@ describe("workspace chat organization routing", () => {
 			provisioned: true,
 			descopeTenantId: "auth-tenant-acme",
 		}));
+		expect(response.status).toBe(503);
+		expect(objectRequests).toHaveLength(0);
+	});
+
+	it("refuses to connect when the jurisdiction of the objects is not set", async () => {
+		const { env, objectRequests } = chatEnv();
+		const response = await handleOsRequest(
+			chatRequest(),
+			{ ...env, WORKSPACE_JURISDICTION: undefined },
+			async () => ({
+				provisioned: true,
+				organizationId,
+				descopeTenantId: "auth-tenant-acme",
+			}),
+		);
 		expect(response.status).toBe(503);
 		expect(objectRequests).toHaveLength(0);
 	});

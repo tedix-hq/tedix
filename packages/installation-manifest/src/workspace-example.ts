@@ -109,7 +109,11 @@ export const workspaceInstallationManifest: InstallationManifest = {
 			workersDev: false,
 			routes: [],
 			bindings: [
-				workspaceRuntime,
+				{
+					kind: "durable-object",
+					name: "WORKSPACE",
+					resource: "workspace-state",
+				},
 				{ kind: "assets", name: "ASSETS", resource: "os-assets" },
 				{
 					kind: "durable-object",
@@ -147,6 +151,7 @@ export const workspaceInstallationManifest: InstallationManifest = {
 				SESSION_BROKER_URL: "https://auth.workers.example.invalid",
 				DESCOPE_BASE_URL: "https://auth.workers.example.invalid",
 				DESCOPE_PROJECT_ID: "example-descope-project",
+				WORKSPACE_JURISDICTION: "",
 			},
 		},
 	],
