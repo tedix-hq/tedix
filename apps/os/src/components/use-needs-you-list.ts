@@ -24,7 +24,16 @@ import {
 	type WorkHomeSearch,
 	workTitleFilter,
 } from "@/lib/work-home-search";
-import { interactionSubject } from "@/lib/work-interaction-display";
+import {
+	isUrgentRuntimeApproval,
+	deadlineOverdue,
+} from "@tedix/api-contract/utils/deck-ask";
+import { plainApprovalTitle } from "@/lib/approval-titles";
+import { relativeTime } from "@/lib/time";
+import {
+	decisionCaptureSummary,
+	interactionSubject,
+} from "@/lib/work-interaction-display";
 
 export const NEEDS_YOU_LABELS: Record<NeedsYouType, string> = {
 	decisions: "Decisions",
@@ -47,6 +56,7 @@ export const APPROVALS_VIEW_LABELS: Record<ApprovalsView, string> = {
 };
 
 export const SORT_LABELS = {
+	priority: "Priority",
 	recent: "Most recent",
 	blocked: "Most Work blocked",
 };
@@ -58,8 +68,46 @@ type NeedsYouRow = {
 	detail: string | null;
 	at: string | null;
 	href: string;
+	urgency?: string | null;
+	dueAt?: string | null;
+	expiresAt?: string | null;
+	handoff?: boolean;
 	blockedWorkItems?: { id: string; title: string }[];
 };
+
+/** Use recorded urgency and deadlines, never guess from the wording or age. */
+export function needsYouPriority(row: NeedsYouRow, now: Date) {
+	const due = Date.parse(row.dueAt ?? "");
+	const expiry = Date.parse(row.expiresAt ?? "");
+	const deadline = Math.min(
+		Number.isFinite(due) ? due : Infinity,
+		expiry > now.getTime() ? expiry : Infinity,
+	);
+	const remaining = deadline - now.getTime();
+	const soon = remaining <= 86400000;
+	let reason = row.urgency === "now" ? "Urgent" : null;
+	if (soon && deadline === due && row.dueAt)
+		reason = deadlineOverdue(row.dueAt, now)
+			? "Overdue"
+			: "Due " + relativeTime(row.dueAt, now);
+	else if (soon && row.expiresAt)
+		reason = "Expires " + relativeTime(row.expiresAt, now);
+	// An imminent deadline outranks a newly arrived urgent request.
+	let rank = 4;
+	if (remaining <= 3600000) rank = 0;
+	else if (row.urgency === "now") rank = 1;
+	else if (row.blockedWorkItems?.length) rank = 2;
+	else if (soon) rank = 3;
+	else if (row.urgency === "later") rank = 5;
+	return {
+		row,
+		rank,
+		reason,
+		deadline,
+		canWait: rank === 5,
+		priority: rank < 4,
+	};
+}
 
 export function compareNeedsYouByBlockedWork(a: NeedsYouRow, b: NeedsYouRow) {
 	return (b.blockedWorkItems?.length ?? 0) - (a.blockedWorkItems?.length ?? 0);
@@ -172,6 +220,12 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 				// counted where it can be found.
 				type: kind === "question" ? "questions" : "decisions",
 				title: subject,
+				handoff:
+					row.request.kind === "handoff" &&
+					row.request.metadata?.schema !== "tedix.work-proposal.v1",
+				dueAt: row.request.dueAt,
+				expiresAt: row.request.expiresAt,
+				urgency: decisionCaptureSummary(row.request.metadata)?.urgency,
 				// The project says what it is about; who asked only when there is none.
 				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),
 				at: row.request.requestedAt,
@@ -212,7 +266,17 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			list.push({
 				key: `approval:${row.id}`,
 				type: "approvals",
-				title: row.description,
+				title: plainApprovalTitle(
+					row.description || row.review.summary,
+					row.payload,
+				),
+				urgency: isUrgentRuntimeApproval({
+					review: row.review,
+					payload: row.payload ?? {},
+				})
+					? "now"
+					: null,
+				expiresAt: row.expiresAt,
 				detail: null,
 				at: row.createdAt,
 				href: workHref({

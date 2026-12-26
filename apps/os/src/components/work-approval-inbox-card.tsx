@@ -51,7 +51,7 @@ export function ApprovalCard({
 	return (
 		<li
 			aria-label={title}
-			className="grid gap-3 p-4 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
+			className="grid gap-3 p-4 max-sm:data-focused-approval:gap-2 max-sm:data-focused-approval:p-3 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
 			data-approval-card=""
 			data-focused-approval={focused ? "true" : undefined}
 		>

@@ -25,6 +25,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { useNow } from "@/lib/use-now";
 import { relativeTime } from "@/lib/time";
 import {
 	APPROVALS_VIEWS,
@@ -38,6 +39,7 @@ import {
 import {
 	APPROVALS_VIEW_LABELS,
 	compareNeedsYouByBlockedWork,
+	needsYouPriority,
 	NEEDS_YOU_LABELS,
 	SORT_LABELS,
 	TYPE_LABELS,
@@ -77,10 +79,23 @@ function NeedsYouTable({
 	list: ReturnType<typeof useNeedsYouList>;
 	sort: keyof typeof SORT_LABELS;
 }) {
-	const rows =
+	const ordered =
 		sort === "blocked"
 			? list.rows.toSorted(compareNeedsYouByBlockedWork)
 			: list.rows;
+	const now = new Date(useNow(ordered.length > 0, 60000));
+	const rows = ordered.map((row) => needsYouPriority(row, now));
+	if (sort === "priority")
+		rows.sort(
+			(a, b) =>
+				a.rank - b.rank ||
+				compareNeedsYouByBlockedWork(a.row, b.row) ||
+				a.deadline - b.deadline,
+		);
+	const firstCount =
+		sort === "priority"
+			? Math.min(3, rows.filter((item) => item.priority).length)
+			: 0;
 	return (
 		<ListState
 			query={{
@@ -117,52 +132,84 @@ function NeedsYouTable({
 					</TableRow>
 				</TableHeader>
 				<TableBody>
-					{rows.map((row) => (
-						<TableRow key={row.key}>
-							<TableCell className="whitespace-normal">
-								{/* One block child: a stacked cell is a flex row. */}
-								<div className="min-w-0">
-									<Link variant="record" href={row.href}>
-										{row.title}
-									</Link>
-									{row.detail ? (
-										<Text as="p" role="caption" tone="secondary">
-											{row.detail}
-										</Text>
-									) : null}
-									{row.blockedWorkItems ? (
-										<div className="mt-1">
-											<Text as="p" role="caption" tone="secondary">
-												Blocks {row.blockedWorkItems.length} Work{" "}
-												{row.blockedWorkItems.length === 1 ? "Item" : "Items"}
-											</Text>
-											{row.blockedWorkItems.length > 0 ? (
-												<ul className="list-disc ps-4 type-tedix-body">
-													{row.blockedWorkItems.map((item) => (
-														<li key={item.id}>
-															<Link href={`/work/items/${item.id}`}>
-																{item.title}
-															</Link>
-														</li>
-													))}
-												</ul>
+					{rows.map(({ row, canWait, reason }, index) => {
+						const label = row.handoff ? "Handoff" : TYPE_LABELS[row.type];
+						const group =
+							sort !== "priority"
+								? null
+								: canWait
+									? "Can wait"
+									: index < firstCount
+										? "Check first"
+										: "Other requests";
+						const start =
+							group &&
+							(index === 0
+								? firstCount > 0 || canWait
+								: index === firstCount ||
+									(canWait && !rows[index - 1]?.canWait));
+						return (
+							<TableRow key={row.key}>
+								<TableCell className="whitespace-normal">
+									{/* One block child: a stacked cell is a flex row. */}
+									<div className="min-w-0 w-full">
+										{start ? (
+											<h3 className="mb-2 font-semibold">{group}</h3>
+										) : null}
+										<div className="mb-1 flex items-center gap-2 text-kumo-subtle type-tedix-label">
+											{reason ? (
+												<Badge variant="warning">{reason}</Badge>
+											) : null}
+											<span className="sm:hidden">{label}</span>
+											{row.at ? (
+												<time className="ms-auto sm:hidden" dateTime={row.at}>
+													{relativeTime(row.at, now)}
+												</time>
 											) : null}
 										</div>
+										<Link variant="record" href={row.href}>
+											{row.title}
+										</Link>
+										{row.detail ? (
+											<Text as="p" role="caption" tone="secondary">
+												{row.detail}
+											</Text>
+										) : null}
+										{row.blockedWorkItems ? (
+											<div className="mt-1">
+												<Text as="p" role="caption" tone="secondary">
+													Blocks {row.blockedWorkItems.length} Work{" "}
+													{row.blockedWorkItems.length === 1 ? "Item" : "Items"}
+												</Text>
+												{row.blockedWorkItems.length > 0 ? (
+													<ul className="list-disc ps-4 type-tedix-body">
+														{row.blockedWorkItems.map((item) => (
+															<li key={item.id}>
+																<Link href={`/work/items/${item.id}`}>
+																	{item.title}
+																</Link>
+															</li>
+														))}
+													</ul>
+												) : null}
+											</div>
+										) : null}
+									</div>
+								</TableCell>
+								<TableCell className="max-sm:hidden!" label="Type">
+									<Badge variant={TYPE_BADGE[row.type]}>{label}</Badge>
+								</TableCell>
+								<TableCell
+									className="tabular-nums max-sm:hidden!"
+									label="Waiting since"
+								>
+									{row.at ? (
+										<time dateTime={row.at}>{relativeTime(row.at)}</time>
 									) : null}
-								</div>
-							</TableCell>
-							<TableCell label="Type">
-								<Badge variant={TYPE_BADGE[row.type]}>
-									{TYPE_LABELS[row.type]}
-								</Badge>
-							</TableCell>
-							<TableCell className="tabular-nums" label="Waiting since">
-								{row.at ? (
-									<time dateTime={row.at}>{relativeTime(row.at)}</time>
-								) : null}
-							</TableCell>
-						</TableRow>
-					))}
+								</TableCell>
+							</TableRow>
+						);
+					})}
 				</TableBody>
 			</Table>
 		</ListState>
@@ -193,7 +240,7 @@ export function WorkNeedsYou({
 					rows: type ? list.rows.filter((row) => row.type === type) : list.rows,
 				}
 			: undefined;
-	const [sort, setSort] = useState<keyof typeof SORT_LABELS>("recent");
+	const [sort, setSort] = useState<keyof typeof SORT_LABELS>("priority");
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
 	const types: Record<NeedsYouType | "all", string> = {
@@ -329,6 +376,7 @@ export function WorkNeedsYou({
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
+								<SelectItem value="priority">{SORT_LABELS.priority}</SelectItem>
 								<SelectItem value="recent">{SORT_LABELS.recent}</SelectItem>
 								<SelectItem value="blocked">{SORT_LABELS.blocked}</SelectItem>
 							</SelectContent>

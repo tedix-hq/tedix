@@ -262,6 +262,44 @@ it("orders undated rows predictably ahead of the newest dated row", async () => 
 	]);
 });
 
+it("keeps a deadline ahead of a newer request marked for later", async () => {
+	const request = {
+		kind: "question",
+		metadata: {
+			schema: "tedix.decision-capture.v1",
+			host: "codex",
+			triage: { urgency: "later" },
+		},
+	};
+	useDeckCount.mockReturnValue({
+		...emptyQueue,
+		requests: [
+			{
+				request: {
+					...request,
+					id: "later",
+					subject: "Review copy",
+					requestedAt: "2026-12-13T12:00:00Z",
+				},
+			},
+			{
+				request: {
+					...request,
+					id: "due",
+					subject: "Confirm print run",
+					requestedAt: "2026-12-10T12:00:00Z",
+					dueAt: new Date(Date.now() + 1800000).toISOString(),
+				},
+			},
+		],
+	});
+	await render(<NeedsYou />);
+	expect(rowTitles()).toEqual(["Confirm print run", "Review copy"]);
+	expect(host.querySelector("tbody tr:last-child")?.textContent).toContain(
+		"Can wait",
+	);
+});
+
 it("links the Work held by each question and sorts by the number of items", async () => {
 	useDeckCount.mockReturnValue({
 		...emptyQueue,
@@ -292,6 +330,8 @@ it("links the Work held by each question and sorts by the number of items", asyn
 		],
 	});
 	await render(<NeedsYou />);
+	expect(rowTitles()[0]).toBe("Older question");
+	await chooseOption("Sort", "Most recent");
 	expect(rowTitles()[0]).toBe("Newer question");
 	await chooseOption("Sort", "Most Work blocked");
 	expect(rowTitles()[0]).toBe("Older question");
