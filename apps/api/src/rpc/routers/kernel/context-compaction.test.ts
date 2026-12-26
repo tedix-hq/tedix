@@ -172,6 +172,15 @@ it("refuses persisted checkpoints from edited or truncated histories", () => {
 	expect(
 		applyPersistedHistoryCheckpoint(history.slice(0, 1), checkpoint),
 	).toBeNull();
+	// A figure withheld from an earlier message may still be in the summary.
+	const withheld = history.with(0, { role: "user", content: "[see /usage]" });
+	expect(applyPersistedHistoryCheckpoint(withheld, checkpoint)).toBeNull();
+	expect(
+		applyPersistedHistoryCheckpoint(withheld, {
+			...checkpoint,
+			withheldFigures: 1,
+		}),
+	).not.toBeNull();
 });
 
 describe("routeAttemptPromptTokens", () => {

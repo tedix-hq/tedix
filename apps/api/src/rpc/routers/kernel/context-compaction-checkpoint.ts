@@ -1,3 +1,4 @@
+import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
 
 const CHECKPOINT_MARKER = "[conversation checkpoint]";
@@ -15,6 +16,19 @@ export interface KernelHistoryCheckpoint {
 	 * append-only, so a match at `compactedMessages - 1` means the fold lines up.
 	 */
 	boundaryFingerprint?: string;
+	/** Withheld billing figures in the compacted messages; absent means none. */
+	withheldFigures?: number;
+}
+
+/** Counts the notices that stand where a billing figure was, fold excluded. */
+export function countWithheldFigures(
+	messages: readonly TediSessionMessage[],
+): number {
+	let count = 0;
+	for (const { content } of messages)
+		if (!content.startsWith(CHECKPOINT_MARKER))
+			count += content.split(BILLING_FIGURES_PATH).length - 1;
+	return count;
 }
 
 /** Small, stable, dependency-free fingerprint of one replay message. */
@@ -40,12 +54,15 @@ export function composePersistedCheckpoint(
 	return {
 		...next,
 		compactedMessages: previous.compactedMessages + next.compactedMessages - 1,
+		withheldFigures:
+			(previous.withheldFigures ?? 0) + (next.withheldFigures ?? 0),
 	};
 }
 
 /**
  * Reuse the persisted checkpoint only if it still matches the canonical
- * history. Otherwise the caller replays the full transcript.
+ * history. Otherwise the caller replays the full transcript. A summary written
+ * before a figure was withheld from its messages can still state that figure.
  */
 export function applyPersistedHistoryCheckpoint(
 	history: readonly TediSessionMessage[],
@@ -56,7 +73,9 @@ export function applyPersistedHistoryCheckpoint(
 	const last = history[folded - 1];
 	if (
 		!last ||
-		historyMessageFingerprint(last) !== checkpoint.boundaryFingerprint
+		historyMessageFingerprint(last) !== checkpoint.boundaryFingerprint ||
+		countWithheldFigures(history.slice(0, folded)) !==
+			(checkpoint.withheldFigures ?? 0)
 	)
 		return null;
 	return [renderCheckpointMessage(checkpoint), ...history.slice(folded)];

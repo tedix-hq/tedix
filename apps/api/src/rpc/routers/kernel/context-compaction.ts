@@ -7,6 +7,7 @@ import {
 	selectKernelRetainIndex,
 } from "./context-compaction-budget";
 import {
+	countWithheldFigures,
 	historyMessageFingerprint,
 	type KernelHistoryCheckpoint,
 	renderCheckpointMessage,
@@ -166,6 +167,7 @@ export async function compactKernelHistory(
 		boundaryIndex,
 		source,
 		boundaryFingerprint: historyMessageFingerprint(prefix[prefix.length - 1]!),
+		withheldFigures: countWithheldFigures(prefix),
 	};
 
 	return {
