@@ -1,4 +1,7 @@
-import { memoryFacts } from "@tedix/db/schema-pg/core";
+import {
+	learningInteractionEvents,
+	memoryFacts,
+} from "@tedix/db/schema-pg/core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -12,7 +15,10 @@ import {
 	organizationMemoryWriter,
 	storeOrganizationMemoryReview,
 } from "../../services/organization-memory-binding";
+import { AGENT_SESSION_IMPORT_LEARNING_SURFACE } from "../../services/agent-session-decision-import";
 import { isReplaceableLesson } from "../../services/learning-feed-lessons";
+import { prepareOwners } from "../../services/lesson-plan";
+import { lastingRules } from "../../services/lesson-reduce";
 import { selectSessionLessons } from "./agent-session-lesson-selectors";
 import type { BaseContext } from "../orpc";
 import { review } from "./memory-graph/review-lifecycle";
@@ -189,6 +195,88 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 	expect((await f.delivered()).map((l) => l.text)).toEqual([
 		"Keep evidence with every release.",
 	]);
+});
+
+it("holds back a person's own lesson for an approved or retired team rule, not for one that waits", async () => {
+	const f = await fixture();
+	const owner = f.client();
+	const agent = f.client("owner-sub", {
+		externalAgentPrincipalId: "agent-1",
+		externalAgentSessionId: "session-1",
+	});
+	await f.db.insert(learningInteractionEvents).values({
+		id: crypto.randomUUID(),
+		organizationId: "org-1",
+		actorType: "user",
+		actorId: "member",
+		clientEventId: "reply-1",
+		eventKind: "answered",
+		scopeKind: "personal",
+		scopeId: "member",
+		surface: AGENT_SESSION_IMPORT_LEARNING_SURFACE,
+		occurredAt: "2026-12-01T00:00:00.000Z",
+	});
+	const learned = async (rule: string) => {
+		const [person] = await prepareOwners(f.db, "org-1", "member");
+		expect(person?.ownerUserId).toBe("member");
+		return (
+			lastingRules(
+				[
+					{
+						rule,
+						subject: "work",
+						eventIds: ["reply-1"],
+						sessions: ["s1", "s2"],
+						repos: ["general"],
+						newestAt: "2026-12-01T00:00:00.000Z",
+						standing: true,
+					},
+				],
+				person!.blocked,
+			).length === 1
+		);
+	};
+	const first = "Keep evidence with each decision.";
+	const reworded = "Write release notes before lunch.";
+
+	const waiting = await agent.create({ scope: "organization", text: first });
+	expect(waiting.state).toBe("pending");
+	expect(await learned(first)).toBe(true);
+	const changed = await agent.update({
+		ruleId: waiting.id,
+		expectedRevision: waiting.revision,
+		text: reworded,
+	});
+	expect(changed.state).toBe("pending");
+	expect(await learned(reworded)).toBe(true);
+
+	const approved = await owner.approve({
+		ruleId: waiting.id,
+		expectedRevision: changed.revision,
+	});
+	expect(await learned(reworded)).toBe(false);
+	// The owner never decided on the wording it had while it waited.
+	expect(await learned(first)).toBe(true);
+	const retired = await owner.retire({
+		ruleId: waiting.id,
+		expectedRevision: approved.revision,
+	});
+	expect(retired.state).toBe("retired");
+	expect(await learned(reworded)).toBe(false);
+	// An agent restoring it does not undo what the owner decided.
+	const restored = await agent.restore({
+		ruleId: waiting.id,
+		expectedRevision: retired.revision,
+	});
+	expect(restored.state).toBe("pending");
+	expect(await learned(reworded)).toBe(false);
+
+	const refused = await agent.create({ scope: "organization", text: first });
+	await owner.retire({
+		ruleId: refused.id,
+		expectedRevision: refused.revision,
+	});
+	expect(await learned(first)).toBe(false);
 });
 
 it("binds approval to the proposed text the owner read, and can drop it", async () => {

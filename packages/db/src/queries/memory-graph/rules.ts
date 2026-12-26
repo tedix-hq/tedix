@@ -84,7 +84,10 @@ export async function listRules(
 		.offset(options.offset);
 }
 
-/** Managed rules are settled even when pending or retired; miners cannot rewrite them. */
+/**
+ * Every managed rule, also one that waits or is retired: miners cannot rewrite
+ * them. A team rule that waits does not hold back a person's own lessons.
+ */
 export async function listRuleMiningGuards(
 	db: DbQueryClient,
 	scope: TenantScope,

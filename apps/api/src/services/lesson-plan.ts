@@ -188,7 +188,7 @@ export function planLessons(
 	return lessons;
 }
 
-function ownerOfRow(row: CurrentLearningFeedLessonRow): string | null {
+function ownerOfRow(row: { metadata: unknown }): string | null {
 	const owner = rec(rec(row.metadata).learningFeed).ownerUserId;
 	return typeof owner === "string" && owner ? owner : null;
 }
@@ -206,6 +206,31 @@ function rulesOf(content: string): string[] {
 		.slice(1)
 		.filter((line) => line.startsWith("- "))
 		.map((line) => line.slice(2).trim());
+}
+
+/**
+ * The wording of a team rule an owner or admin approved or retired. Text that
+ * only waits for approval, which any agent can write, is not part of it.
+ */
+function decidedRuleTexts(row: {
+	content: string;
+	reviewStatus: string | null;
+	metadata: unknown;
+}): string[] {
+	const meta = rec(row.metadata);
+	const revisions = Array.isArray(meta.memoryAdapterRevisions)
+		? meta.memoryAdapterRevisions.map(rec)
+		: [];
+	const decided =
+		row.reviewStatus !== "pending" || rec(meta.learningFeed).retired === true;
+	return [
+		...new Set([
+			...(decided ? [row.content] : []),
+			...revisions
+				.filter((revision) => revision.review === "approved")
+				.map((revision) => String(revision.value)),
+		]),
+	];
 }
 
 export interface HistorySignature {
@@ -226,9 +251,9 @@ export interface OwnerPreparation {
 	signature: HistorySignature;
 	/** Nothing changed since the last complete run. */
 	skip: boolean;
-	/** Events a person-reviewed or person-archived lesson covers. */
+	/** Events a person-reviewed or person-archived lesson or rule covers. */
 	covered: string[];
-	/** Rules of those lessons: never learned again. */
+	/** Rules of those lessons: never learned again. A waiting team rule is none. */
 	blocked: string[];
 }
 
@@ -280,11 +305,20 @@ export async function prepareOwners(
 			{ organizationId: orgId },
 			owner.ownerUserId,
 		);
+		// The person's own rules settle every wording they had.
+		const ruleTexts = (row: CurrentLearningFeedLessonRow) =>
+			ownerOfRow(row) === owner.ownerUserId
+				? managedRuleTexts(row)
+				: decidedRuleTexts(row);
 		const settled = [
 			...new Map(
 				[...current, ...archived, ...guards].map((row) => [row.id, row]),
 			).values(),
-		].filter((row) => !isReplaceableLesson(row));
+		].filter(
+			(row) =>
+				!isReplaceableLesson(row) &&
+				(!row.metadata?.managedRule || ruleTexts(row).length > 0),
+		);
 		const signature: HistorySignature = {
 			version: MAP_REDUCE_VERSION,
 			events: owner.events,
@@ -312,7 +346,7 @@ export async function prepareOwners(
 			covered: [...new Set(settled.flatMap(evidenceOf))],
 			blocked: settled.flatMap((row) =>
 				row.metadata?.managedRule
-					? [...managedRuleTexts(row), ...rulesOf(row.content)]
+					? ruleTexts(row).flatMap((text) => [text, ...rulesOf(text)])
 					: rulesOf(row.content),
 			),
 		});
