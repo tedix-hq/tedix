@@ -1,4 +1,4 @@
-import { tracing } from "@tedix/worker-kit/tracing";
+import { tracing } from "cloudflare:workers";
 import { runWithTelemetrySpan } from "@tedix/worker-kit/telemetry";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";

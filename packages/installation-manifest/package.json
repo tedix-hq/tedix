@@ -21,6 +21,7 @@
 		"check": "bun run type-check && bun run test:run",
 		"clean": "true",
 		"selfhost:profile": "bun src/selfhost-profile-cli.ts",
+		"selfhost:config": "bun src/selfhost-profile-cli.ts --config",
 		"selfhost:verify": "bun src/selfhost-profile-cli.ts --verify",
 		"identity:preflight": "bun src/identity-readiness-cli.ts",
 		"overlay": "bun src/wrangler-overlay-cli.ts",

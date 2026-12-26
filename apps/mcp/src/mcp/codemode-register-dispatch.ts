@@ -19,7 +19,7 @@ import {
 	runStatelessCodeMode,
 } from "@tedix/tedi-codemode-core/run-stateless-code";
 import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
-import { tracing } from "@tedix/worker-kit/tracing";
+import { tracing } from "cloudflare:workers";
 import { skipsCreditAdmission } from "./codemode-credit-admission";
 
 export function runRegisteredCodeMode({

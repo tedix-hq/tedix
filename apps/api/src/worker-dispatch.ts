@@ -1,4 +1,4 @@
-import { tracing } from "@tedix/worker-kit/tracing";
+import { tracing } from "cloudflare:workers";
 
 type AppModule = typeof import("./worker-app");
 

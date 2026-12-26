@@ -59,15 +59,9 @@
 				"src/worker-app.ts!",
 				"src/workflows/*.ts!",
 				"scripts/**/*.{ts,mjs,js}!",
-				"eval/**/*.{ts,js}!",
-				"selfhost/*.ts"
+				"eval/**/*.{ts,js}!"
 			],
-			"project": [
-				"src/**/*.ts!",
-				"scripts/**/*.{ts,mjs,js}!",
-				"eval/**/*.ts!",
-				"selfhost/*.ts"
-			],
+			"project": ["src/**/*.ts!", "scripts/**/*.{ts,mjs,js}!", "eval/**/*.ts!"],
 			"ignoreFiles": ["src/rpc/public-rest-operations.ts"],
 			"ignoreUnresolved": ["src/index.ts"]
 		},

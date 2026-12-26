@@ -1,14 +1,23 @@
-/** The runtime release this profile was written and checked against. */
-export const SELFHOST_RUNTIME_VERSION = "0.6.3";
+/**
+ * The workerd release this profile was written and checked against. It is
+ * pinned on its own: the repository's tests run the version Wrangler and
+ * Miniflare bring.
+ */
+export const SELFHOST_WORKERD_VERSION = "1.20261223.1";
 
-/** SHA-256 of the gzip each runtime release asset ships as, from the release page. */
-export const SELFHOST_RUNTIME_RELEASE_SHA256: Record<string, string> = {
-	"aarch64-apple-darwin":
-		"2df6b08369345db8c1f9a5edcf3932cecaa6fb35f4658575a6db17df28c22371",
-	"aarch64-unknown-linux-gnu":
-		"6d617cdf9f049e43ca6a4e37c4cce5d8e35395c8e86b371c984d32ba7d803bf5",
-	"x86_64-unknown-linux-gnu":
-		"5084a083472cf036551a7eac63fa24d22bb9a56323c517f63205724c12783047",
+/** What `workerd --version` prints for that release. */
+export const SELFHOST_WORKERD_REPORTED = "workerd 2026-12-23";
+
+/** SHA-256 of the gzip each release asset ships as, from the release page. */
+export const SELFHOST_WORKERD_SHA256: Record<string, string> = {
+	"workerd-darwin-64.gz":
+		"9443941a71d8bff67f432354d6a8b44889e5cecd0d2aa7f550569eeeb0003efd",
+	"workerd-darwin-arm64.gz":
+		"aeb93fc5c47838fe97735bbfbbc5c91899227b5a5be59db6a9be8e42289f317c",
+	"workerd-linux-64.gz":
+		"2e748c9b469139bd740d01a7ed9cadc6b54f071c5e371b72921a7efe48ac4dc6",
+	"workerd-linux-arm64.gz":
+		"6c6e315297d1d40b2a3d663ff5f380e84d53681b67944223d21250b624b42098",
 };
 
 export const CORE_APP_IDS = [
@@ -29,13 +38,17 @@ export const CORE_APP_SOURCE_CONFIGS: Record<CoreAppId, string> = {
 	mcp: "cloudflare.config.ts",
 };
 
-/** Self-host variable names that replace the Hyperdrive bindings. */
-export const CORE_DATABASE_VARS = {
-	CORE_HYPERDRIVE: "CORE_DATABASE_URL",
-	CORE_HYPERDRIVE_CACHED: "CORE_DATABASE_CACHED_URL",
-} as const;
-
-/** Where each app's vite build leaves the static files its Worker serves. */
-export const ASSET_DIRECTORIES: Partial<Record<CoreAppId, string>> = {
-	os: ".cloudflare/output/v1/workers/default/assets",
+/** The loopback port each core Worker listens on. */
+export const CORE_APP_PORTS: Record<CoreAppId, number> = {
+	api: 8787,
+	os: 8788,
+	"workspace-do": 8789,
+	"tedi-runtime": 8790,
+	mcp: 8791,
 };
+
+/** Where a Vite build leaves a Worker's modules and static files. */
+export const VITE_BUILD_OUTPUT = ".cloudflare/output/v1/workers/default";
+
+/** The value the public export writes in place of a private var. */
+export const OVERLAY_PLACEHOLDER = "configured-via-private-overlay";

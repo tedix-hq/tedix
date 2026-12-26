@@ -15,7 +15,7 @@ import {
 } from "@cloudflare/computer/tools";
 import { createAITools } from "@cloudflare/computer/tools/ai-sdk";
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
-import { tracing } from "@tedix/worker-kit/tracing";
+import { tracing } from "cloudflare:workers";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { createGovernedComputerGitClient } from "./computer-git-policy";

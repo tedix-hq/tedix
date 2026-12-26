@@ -11,7 +11,7 @@ import {
 	isTransientD1ReadError,
 } from "@tedix/db/utils/d1-retry";
 import { ORPCError, os } from "@orpc/server";
-import { tracing } from "@tedix/worker-kit/tracing";
+import { tracing } from "cloudflare:workers";
 import { requestCorrelation } from "./request-correlation";
 import { isDurableObjectResetError } from "../lib/durable-object-reset";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";

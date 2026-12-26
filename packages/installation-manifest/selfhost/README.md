@@ -1,55 +1,111 @@
 # Self-host build profile
 
-Generates self-host runtime configs for the core Workers (`api`, `os`,
-`workspace-do`, `tedi-runtime`, `mcp`) from their checked-in Worker configs.
-Nothing checked in changes. The runtime is pinned to the version in
-`SELFHOST_RUNTIME_VERSION` (`src/selfhost-core-defaults.ts`, with the SHA-256 of each
-release asset); `--verify` refuses any other version.
+Generates one [workerd](https://workerd.dev) configuration, `config.capnp`,
+that runs the core Workers (`api`, `os`, `workspace-do`, `tedi-runtime`,
+`mcp`) on one machine. It reads their checked-in Worker configs; nothing
+checked in changes. This is for local proof: it is not a supported
+installation yet.
+
+A Wrangler configuration is not enough: workerd reads one Worker from it and
+refuses service bindings, Worker loaders and private addresses
+([compatibility](https://workerd.dev/docs/cloudflare-compat)).
+
+## Run it
+
+workerd is pinned to `SELFHOST_WORKERD_VERSION`
+(`src/selfhost-core-defaults.ts`), separately from the version the
+repository's tests use. Download that release, compare its SHA-256 with
+`SELFHOST_WORKERD_SHA256`, and unpack it:
 
 ```sh
-# Static files the OS Worker serves (public values are baked into the build)
-TEDIX_BUILD_API_URL=... TEDIX_BUILD_DESCOPE_PROJECT_ID=... \
-  TEDIX_BUILD_DESCOPE_BASE_URL=... TEDIX_BUILD_OS_URL=... \
-  TEDIX_BUILD_SESSION_BROKER_URL=... bun run --cwd apps/os build
-
-# Write apps/*/wrangler.selfhost.jsonc and the rate limit Worker, refresh the report
-bun run --cwd packages/installation-manifest selfhost:profile [--env production] [--prefix tedix]
-
-# The same, then `deploy --dry-run` of the pinned runtime for every generated config
-SELFHOST_RUNTIME_BIN=/path/to/runtime \
-  bun run --cwd packages/installation-manifest selfhost:verify
+curl -sLO https://github.com/cloudflare/workerd/releases/download/v1.20261223.1/workerd-darwin-arm64.gz
+shasum -a 256 workerd-darwin-arm64.gz && gunzip workerd-darwin-arm64.gz && chmod +x workerd-darwin-arm64
 ```
 
-The runtime bundles Workers with esbuild; put it on `PATH` or set the
-runtime's esbuild override variable.
+Install the schema into a Postgres ([below](#schema-install-and-upgrade)),
+then generate, start and check all five Workers:
 
-`--env` picks the Wrangler environment (`production` by default; an
-environment a config does not declare uses its top level). The generated
-`wrangler.selfhost.jsonc` and `entry.generated.ts` files are git-ignored.
+```sh
+# Public values the OS build bakes in
+export TEDIX_BUILD_API_URL=https://api.example.test \
+  TEDIX_BUILD_OS_URL=https://os.example.test \
+  TEDIX_BUILD_DESCOPE_PROJECT_ID=... \
+  TEDIX_BUILD_DESCOPE_BASE_URL=https://auth.example.test \
+  TEDIX_BUILD_SESSION_BROKER_URL=https://auth.example.test
 
-## What changes
+bun run --cwd packages/installation-manifest selfhost:verify \
+  --database-url "$CORE_DATABASE_URL" \
+  --runtime /path/to/workerd
+```
 
-- **Postgres:** `hyperdrive` becomes the secrets `CORE_DATABASE_URL` and
-  `CORE_DATABASE_CACHED_URL`; `CORE_STORE` is `postgres`. Supply secrets
-  (`requiredSecrets` in `profile-report.json`) in `.dev.vars` or `.env` beside
-  each config.
-- **Tracing:** source imports `tracing` from `@tedix/worker-kit/tracing`,
-  which uses the runtime's tracing and falls back to a no-op without it.
-- **Rate limits:** each `ratelimits` entry becomes a service binding to the
-  `tedix-rate-limiter` Worker (`selfhost/rate-limiter`), one entrypoint per
-  namespace, counting per key in a SQLite object.
-- **R2:** a second binding to the same bucket gets `<bucket>-<binding>`, so
-  those bindings stop sharing objects. `jurisdiction` is not carried over.
-- **Durable objects:** migrations are replayed into one `selfhost-v1` list of
-  classes; a fresh installation has no earlier state.
+`selfhost:verify` bundles each Worker, writes `selfhost/.out/`
+(git-ignored), starts workerd, asks every Worker for `/health` and stops it.
+`selfhost:config` does the same without starting anything. To keep it running:
+
+```sh
+/path/to/workerd serve --experimental packages/installation-manifest/selfhost/.out/config.capnp
+```
+
+| Option           | Meaning                                                                           |
+| ---------------- | --------------------------------------------------------------------------------- |
+| `--database-url` | Also `SELFHOST_DATABASE_URL`. The password is written to `.out/postgres-password` |
+| `--vars-file`    | `KEY=VALUE` lines for vars the checked-in configs leave empty (`unsetVars`)       |
+| `--env`          | Wrangler environment, `production` by default                                     |
+| `--out`          | Output directory. `state/` inside it holds everything the installation stores     |
+| `--no-build`     | Reuse the bundles already in the output directory                                 |
+
+Secrets are not written anywhere: workerd reads each one from the environment
+variable of the same name when it starts (`requiredSecrets` in
+`profile-report.json`).
+
+| Worker         | Address          |
+| -------------- | ---------------- |
+| `api`          | `127.0.0.1:8787` |
+| `os`           | `127.0.0.1:8788` |
+| `workspace-do` | `127.0.0.1:8789` |
+| `tedi-runtime` | `127.0.0.1:8790` |
+| `mcp`          | `127.0.0.1:8791` |
+
+Tedix OS answers only for the host in `TEDIX_BUILD_OS_URL`, and asks the API
+about any other. A proxy in front of it must pass that host through.
+
+## What the configuration does
+
+D1, KV, R2, Queues, Workflows, cron triggers and rate limits are Workers that
+workerd carries inside its binary (`bundled = "/workerd/<name>.js"`). Static
+assets and the Cache API are service types. All of them keep their data on the
+local disk, and workerd marks them experimental, so it needs `--experimental`.
+The core Workers share one of each, so two bindings to one bucket or database
+see the same data.
+
+- **Postgres:** each `hyperdrive` binding connects to the address you give.
+  There is no pooling or query cache; put a pooler such as PgBouncer there.
+  workerd does not let other code reach that or any private address.
+- **Service bindings and Durable Objects:** bound across Workers as on
+  Cloudflare. Durable Object migrations become one list of classes; a fresh
+  installation has no earlier state.
+- **Code sandbox:** `worker_loaders` work. workerd is
+  [not a hardened sandbox](https://workerd.dev/docs/limitations): code written
+  by agents or organizations needs a virtual machine or similar around it.
+- **Rate limits:** workerd's own, which count in memory. Every limit in the
+  core set has a 60 second window, so a restart forgets at most one minute of
+  calls. That replaced a separate rate limit Worker.
+- **Jurisdictions:** `DO_JURISDICTION` and `WORKSPACE_JURISDICTION` are
+  emptied; workerd throws on `jurisdiction()`.
+- **Email:** workerd has no `cloudflare:email`, so `selfhost/shims` supplies a
+  module that refuses to build a message. No Worker receives inbound email.
+- **Workflows:** where two Workers declare one name, each gets its Worker's id
+  appended.
 
 ## Left out
 
-`profile-report.json` lists every dropped binding. `provider` entries (Browser, Images, Analytics, AI Search, Agent Memory, Artifacts) are the
-list for the provider adapters. `topology` entries are bindings to Workers or
-durable object classes outside the core set or in another Worker. `platform`
-entries are runtime gaps (version metadata). Each change that is not a drop is
-in `adjustments`. `bun src/selfhost-profile-cli.ts --check` fails when the report is out of date.
+`profile-report.json` lists every dropped binding. `provider` entries (Browser,
+Images, Analytics, AI Search, Agent Memory, Artifacts) are the list for the
+provider adapters. `topology` entries are bindings to Workers outside the core
+set. `platform` entries are workerd gaps (version metadata, Worker identity
+tokens). Each change that is not a drop is in `adjustments`.
+`bun run selfhost:profile` rewrites the report and
+`bun src/selfhost-profile-cli.ts --check` fails when it is out of date.
 
 ## EU provider adapters
 
@@ -133,13 +189,13 @@ outside it:
 
 | Store                                                                                                          | Used by                                                                                           | Self-host home                                            | Why                                                                                                                                                                                   |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOGS_DB`, `LOGS_DB_1`, `LOGS_DB_2` (D1, `apps/api`)                                                           | audit, telemetry and runtime-event history; retention jobs in `apps/api/src/jobs/d1-retention.ts` | runtime D1                                                | Append-only history written in bulk and trimmed by D1-shaped retention code. Keeping it out of core Postgres keeps the core database small. Schema: `packages/db/logs-db/migrations`. |
-| `WorkspaceDO`, `OrganizationLogStore`, `OrganizationInteractionStore` (`workspace-do`)                         | tenant store (workspaces, memory, outputs, chat), per-organization log and interactions           | runtime Durable Object SQLite                             | One SQLite database per object, used with synchronous `storage.sql` and `transactionSync`. Core Postgres has no equivalent.                                                           |
-| `McpSubscriptionDurableObject` (`mcp`)                                                                         | wallet store                                                                                      | runtime Durable Object SQLite                             | Same: per-object SQLite with its own Drizzle migrations.                                                                                                                              |
-| `AgentTediDO`, `TediComputerWorkspaceDO`, `WorkspaceAppHostDO`, `VoiceCallDO`, `VoiceInputDO` (`tedi-runtime`) | session entries, runtime admission, Poppy conversations, delegation state, Telegram secrets       | runtime Durable Object SQLite                             | Per-object state tied to the object's single-threaded execution.                                                                                                                      |
-| `KernelDOv4`, `KernelVoiceDO`, `KernelVoiceInputDO`, `MachineConnectionDO`, `PlacedJobRunner` (`api`)          | kernel and machine-connection state                                                               | runtime Durable Object SQLite                             | Per-object state.                                                                                                                                                                     |
-| `CollabRoom` (`os`)                                                                                            | draft room                                                                                        | runtime Durable Object SQLite                             | Per-object state.                                                                                                                                                                     |
-| session intent and rotation stores (`apps/session-broker`)                                                     | sign-in intents, refresh rotation                                                                 | runtime Durable Object SQLite when `session-broker` joins | Not in the five core Workers.                                                                                                                                                         |
+| `LOGS_DB`, `LOGS_DB_1`, `LOGS_DB_2` (D1, `apps/api`)                                                           | audit, telemetry and runtime-event history; retention jobs in `apps/api/src/jobs/d1-retention.ts` | workerd D1                                                | Append-only history written in bulk and trimmed by D1-shaped retention code. Keeping it out of core Postgres keeps the core database small. Schema: `packages/db/logs-db/migrations`. |
+| `WorkspaceDO`, `OrganizationLogStore`, `OrganizationInteractionStore` (`workspace-do`)                         | tenant store (workspaces, memory, outputs, chat), per-organization log and interactions           | workerd Durable Object SQLite                             | One SQLite database per object, used with synchronous `storage.sql` and `transactionSync`. Core Postgres has no equivalent.                                                           |
+| `McpSubscriptionDurableObject` (`mcp`)                                                                         | wallet store                                                                                      | workerd Durable Object SQLite                             | Same: per-object SQLite with its own Drizzle migrations.                                                                                                                              |
+| `AgentTediDO`, `TediComputerWorkspaceDO`, `WorkspaceAppHostDO`, `VoiceCallDO`, `VoiceInputDO` (`tedi-runtime`) | session entries, runtime admission, Poppy conversations, delegation state, Telegram secrets       | workerd Durable Object SQLite                             | Per-object state tied to the object's single-threaded execution.                                                                                                                      |
+| `KernelDOv4`, `KernelVoiceDO`, `KernelVoiceInputDO`, `MachineConnectionDO`, `PlacedJobRunner` (`api`)          | kernel and machine-connection state                                                               | workerd Durable Object SQLite                             | Per-object state.                                                                                                                                                                     |
+| `CollabRoom` (`os`)                                                                                            | draft room                                                                                        | workerd Durable Object SQLite                             | Per-object state.                                                                                                                                                                     |
+| session intent and rotation stores (`apps/session-broker`)                                                     | sign-in intents, refresh rotation                                                                 | workerd Durable Object SQLite when `session-broker` joins | Not in the five core Workers.                                                                                                                                                         |
 
 Durable object stores create and migrate their own tables when the object
 starts, so the install step does not touch them. The D1 databases need their

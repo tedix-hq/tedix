@@ -1,4 +1,4 @@
-import { tracing } from "@tedix/worker-kit/tracing";
+import { tracing } from "cloudflare:workers";
 import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas/mcp-grant";
 import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
