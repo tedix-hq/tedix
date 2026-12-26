@@ -46,6 +46,8 @@ export interface AppRuntimeBridgeOptions {
 	onCall: (method: unknown, args: unknown) => Promise<AppRuntimeHostResult>;
 	/** Fill the pane; otherwise follow the app's reported content height. */
 	layout?: "content" | "fill";
+	/** A proposed app can draw inside the card without taking over the screen. */
+	preview?: boolean;
 	/** The host's Translate, wired to the app document once it is ready. */
 	translation?: AppRuntimeTranslationChannel;
 	/** Light/dark mode scoped to this gadget frame, independent of the OS shell. */
@@ -85,6 +87,7 @@ export function useAppRuntimeFrameBridge({
 	title,
 	onCall,
 	layout = "content",
+	preview = false,
 	translation,
 	colorMode,
 	outputRevisions = [],
@@ -140,10 +143,11 @@ export function useAppRuntimeFrameBridge({
 		// Copy buttons need the clipboard and the host's Translate needs the
 		// browser's on-device translator and language detector; the proxy passes
 		// the grants to the guest.
-		iframe.setAttribute(
-			"allow",
-			"clipboard-write; translator; language-detector",
-		);
+		if (!preview)
+			iframe.setAttribute(
+				"allow",
+				"clipboard-write; translator; language-detector",
+			);
 		iframe.style.cssText = "width:100%;border:0;background:transparent";
 		// A filled pane keeps a usable floor on a phone, where the panel scrolls
 		// instead of bounding its height.
@@ -231,6 +235,7 @@ export function useAppRuntimeFrameBridge({
 				return;
 			}
 			if (data.method === APP_RUNTIME_PRESENT_METHOD) {
+				if (preview) return;
 				const active =
 					(data.params as { active?: unknown } | null)?.active === true;
 				// Covering the whole page needs the person's own tap, so an app
@@ -302,11 +307,11 @@ export function useAppRuntimeFrameBridge({
 		};
 		window.addEventListener("message", onMessage);
 		host.appendChild(iframe);
-		iframe.src = widgetSandboxUrl({
-			clipboardWrite: {},
-			translator: {},
-			languageDetector: {},
-		}).href;
+		iframe.src = widgetSandboxUrl(
+			preview
+				? {}
+				: { clipboardWrite: {}, translator: {}, languageDetector: {} },
+		).href;
 		return () => {
 			alive = false;
 			setPresenting(false);
@@ -317,7 +322,7 @@ export function useAppRuntimeFrameBridge({
 		};
 		// The document is re-sent through the ref when it changes; the iframe is
 		// re-created only when the app identity (title) or layout changes.
-	}, [title, layout, attempt]);
+	}, [title, layout, preview, attempt]);
 
 	useAppRuntimePresentation(frameRoot, container, presenting, setPresenting);
 

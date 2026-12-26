@@ -1,3 +1,8 @@
+import {
+	APP_RUNTIME_CLIENT_ENTRIES,
+	APP_RUNTIME_SERVER_ENTRIES,
+	appRuntimeFilesBytes,
+} from "@tedix/api-contract/schemas/os-app-runtime";
 import type {
 	AppDraftWaiting,
 	StagedAppDraft,
@@ -6,32 +11,52 @@ import type { WorkspaceScope } from "./env";
 import type { BindingTurn } from "./workspace-binding-call";
 import type { WorkspaceBindingHost } from "./workspace-bindings-types";
 
-/**
- * What the card for a new app shows: its name, what it is for, the size
- * of each file and the titles of the workspace files it may read. The source
- * itself stays with the held call, so the card never loses the name to a
- * large file.
- */
-export function newAppCardInput(request: unknown, mayRead: string[]): unknown {
+// Keep chat replay bounded. A partial client could show a different screen.
+const APP_APPROVAL_PREVIEW_MAX_BYTES = 64 * 1024;
+
+/** The held call keeps the full source; only the browser files go to preview. */
+export function newAppCardInput(
+	request: unknown,
+	mayRead: string[],
+	showPreview: boolean,
+): unknown {
 	if (!request || typeof request !== "object") return request;
 	const { name, description, files } = request as Record<string, unknown>;
+	const entries =
+		files && typeof files === "object" && !Array.isArray(files)
+			? Object.entries(files).filter(
+					(entry): entry is [string, string] => typeof entry[1] === "string",
+				)
+			: [];
+	const previewFiles = Object.fromEntries(
+		entries.filter(
+			([path]) =>
+				path !== "README.md" &&
+				!APP_RUNTIME_SERVER_ENTRIES.some((entry) => entry === path),
+		),
+	);
 	return {
+		kind: "app.create",
 		...(typeof name === "string" ? { name: name.slice(0, 120) } : {}),
 		...(typeof description === "string"
 			? { description: description.slice(0, 2_000) }
 			: {}),
-		...(mayRead.length ? { mayRead } : {}),
-		files:
-			files && typeof files === "object" && !Array.isArray(files)
-				? Object.fromEntries(
-						Object.entries(files)
-							.slice(0, 50)
-							.map(([path, text]) => [
-								path.slice(0, 80),
-								`${typeof text === "string" ? text.length : 0} characters`,
-							]),
-					)
-				: {},
+		mayRead,
+		files: Object.fromEntries(
+			entries
+				.slice(0, 50)
+				.map(([path, text]) => [
+					path.slice(0, 80),
+					`${text.length} characters`,
+				]),
+		),
+		...(showPreview &&
+		APP_RUNTIME_CLIENT_ENTRIES.some((path) =>
+			Object.hasOwn(previewFiles, path),
+		) &&
+		appRuntimeFilesBytes(previewFiles) <= APP_APPROVAL_PREVIEW_MAX_BYTES
+			? { previewFiles }
+			: {}),
 	};
 }
 

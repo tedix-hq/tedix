@@ -42,9 +42,22 @@ function connectionRenameName(current: string, draft: string): string | null {
 	return name && name !== current && name.length <= 120 ? name : null;
 }
 
+function connectionVerb(operations: readonly string[]): string {
+	if (operations.every((operation) => operation === "outputs.read"))
+		return "Reads";
+	if (
+		operations.every((operation) =>
+			["outputs.read", "outputs.write", "outputs.patch"].includes(operation),
+		)
+	) {
+		return operations.includes("outputs.read") ? "Reads and edits" : "Edits";
+	}
+	return "Uses";
+}
+
 /**
  * What a workspace app uses, in plain words: one row per declared resource
- * with how the code refers to it, what it may do, and whether it is ready.
+ * with what the app may do and whether the connection is ready.
  * Connect opens the workspace's connected-apps list, where the account
  * behind a resource is connected or reconnected. Rename changes the name
  * the workspace shows for a resource; Remove takes it out of the workspace,
@@ -124,8 +137,7 @@ export function WorkspaceAppConnections({
 			) : null}
 			{!loadError && !loading && detail.data && rows.length === 0 ? (
 				<Text as="p" role="body" tone="secondary" className="m-0">
-					This app uses no external resources. Declare one under{" "}
-					<code>resourceGrants</code> in manifest.json.
+					This app uses no external resources.
 				</Text>
 			) : null}
 			{rows.length > 0 ? (
@@ -180,30 +192,12 @@ export function WorkspaceAppConnections({
 											</Button>
 										</form>
 									) : (
-										<Text as="p" role="body" className="m-0 truncate">
-											{row.label}
+										<Text as="p" role="body" className="m-0 wrap-anywhere">
+											{resource
+												? `${connectionVerb(row.operations)} ${row.label}`
+												: row.label}
 										</Text>
 									)}
-									<Text
-										as="p"
-										role="label"
-										tone="secondary"
-										className="m-0 truncate"
-									>
-										Referenced in code as <code>{row.slot}</code> · Can{" "}
-										{row.operations.join(", ")}
-									</Text>
-									{resource?.availability?.reason &&
-									row.status === "needs_connection" ? (
-										<Text
-											as="p"
-											role="label"
-											tone="error"
-											className="mt-1 mb-0 leading-relaxed"
-										>
-											{resource.availability.reason}
-										</Text>
-									) : null}
 									{action === "remove" ? (
 										<Text
 											as="p"
@@ -289,14 +283,7 @@ export function WorkspaceAppConnections({
 			) : null}
 			{capabilities.length > 0 ? (
 				<Text as="p" role="label" tone="secondary" className="m-0">
-					It also calls these Tedix tools:{" "}
-					{capabilities.map((capability, index) => (
-						<span key={capability}>
-							{index > 0 ? ", " : null}
-							<code>{capability}</code>
-						</span>
-					))}
-					.
+					This app also uses Tedix tools.
 				</Text>
 			) : null}
 		</section>

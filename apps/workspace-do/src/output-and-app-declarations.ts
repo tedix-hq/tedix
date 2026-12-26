@@ -126,7 +126,10 @@ interface Apps {
    * reads lets the app read files of this workspace, read only: { budget: outputId } gives the file a lower snake_case name.
    * The person sees "May read: <file titles>" on the card. client.js then reads the file's current content each time it runs:
    *   const { settings } = await tedix.call("context");
-   *   const sheet = await tedix.call("outputs.read", { slot: settings.reads.budget }); // { kind: "sheet", columns, rows }
+   *   const sheet = settings.preview
+   *     ? { kind: "sheet", columns: ["Item", "Cost"], rows: [["Example", 42]] }
+   *     : await tedix.call("outputs.read", { slot: settings.reads.budget });
+   * Before approval only the browser runs. When settings.preview is true, use invented example values that match the app's layout in place of file and server calls. Keep the browser files under 64 KiB for the preview.
    * To show a file's content, bind it with reads; do not copy its rows into the app. server.js cannot read files.
    */
   create(input: { name: string; description?: string; files: Record<string, string>; reads?: Record<string, string> }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;

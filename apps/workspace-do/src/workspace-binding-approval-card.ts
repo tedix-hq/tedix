@@ -67,13 +67,14 @@ export function bindingApprovalCard(
 				? "This action needs a person's decision in every approval mode."
 				: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
 		policy: error.decision.gate,
-		input: boundedEventInput(
+		input:
 			binding === "apps" && method === "create"
-				? newAppCardInput(request, mayRead)
-				: binding === "apps" && method === "allowRead"
-					? { ...(request as object), mayRead }
-					: request,
-		),
+				? newAppCardInput(request, mayRead, !appliesNow)
+				: boundedEventInput(
+						binding === "apps" && method === "allowRead"
+							? { ...(request as object), mayRead }
+							: request,
+					),
 		...(target ? { target: { id: target.id, title: target.title } } : {}),
 		...(appliesNow ? { automatic: true as const } : {}),
 		...(ownComputer &&

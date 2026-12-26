@@ -1,5 +1,5 @@
 import { ShieldCheck } from "@phosphor-icons/react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -40,6 +40,10 @@ export {
 	approvalStatus,
 } from "./workspace-chat-approval-preview";
 
+const NewAppApprovalPreview = lazy(async () => ({
+	default: (await import("./new-app-approval-preview")).NewAppApprovalPreview,
+}));
+
 /** `likeThis` also approves the same kind of action for the rest of that turn. */
 export type DecideApproval = (
 	approvalId: string,
@@ -67,6 +71,12 @@ export function ApprovalCard({
 	const decided = approval.decision ?? sent;
 	const input = objectValue(approval.input);
 	const target = approvalTarget(approval);
+	const newApp =
+		input?.kind === "app.create" || approval.title === "Creating a new app";
+	const { previewFiles, ...requestDetails } = input ?? {};
+	const mayRead = Array.isArray(input?.mayRead)
+		? input.mayRead.filter((name): name is string => typeof name === "string")
+		: [];
 	const outputAction = typeof input?.outputId === "string" && target;
 	const newTitle =
 		outputAction &&
@@ -87,7 +97,7 @@ export function ApprovalCard({
 	});
 	const action = approvalAction(approval);
 	const appEdit = appEditRequestFrom(approval.input);
-	const preview = appEdit ? "" : approvalPreview(input);
+	const preview = appEdit || newApp ? "" : approvalPreview(input);
 	const failed = approval.execution?.status === "failed";
 	const subject = approvalSubject(approval);
 	const page = webPageRequest(approval);
@@ -101,7 +111,13 @@ export function ApprovalCard({
 			data-decision={approval.decision ?? (sent ? "pending" : "open")}
 			data-testid="workspace-chat-approval"
 			icon={<ShieldCheck />}
-			title={approvalTitle(approval)}
+			title={
+				newApp
+					? target
+						? `Create ${target}`
+						: "Create a new app"
+					: approvalTitle(approval)
+			}
 			status={
 				<Badge
 					variant={approvalBadge(approval)}
@@ -196,7 +212,7 @@ export function ApprovalCard({
 					{page.url}
 				</Text>
 			) : null}
-			{action ? (
+			{!newApp && action ? (
 				<Text
 					role="body"
 					className="workspace-chat-approval-target"
@@ -210,7 +226,7 @@ export function ApprovalCard({
 						</>
 					) : null}
 				</Text>
-			) : target ? (
+			) : !newApp && target ? (
 				<Text
 					as="strong"
 					role="body"
@@ -223,28 +239,69 @@ export function ApprovalCard({
 						: null}
 				</Text>
 			) : null}
-			<Text role="body" tone="secondary">
-				{approval.execution?.status === "unknown"
-					? approval.execution.error
-					: failed
-						? "The workspace could not apply this action. See Technical details for the recorded error."
-						: applied
-							? page
-								? "The agent read this page."
-								: "The workspace applied this change."
-							: approval.decision === "deny"
-								? "The action was denied."
-								: approval.automatic
-									? "Applying…"
-									: approval.decision === "approve"
-										? "Your approval was recorded. The action's result has not been recorded."
-										: page
-											? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
-											: action
-												? "This happens only if you approve it."
-												: "Review the proposed change, then approve or deny it."}
-			</Text>
+			{newApp && open ? (
+				<>
+					{typeof input?.description === "string" &&
+					input.description.trim() ? (
+						<Text role="body" className="wrap-anywhere">
+							{input.description}
+						</Text>
+					) : null}
+					<Text role="body" className="wrap-anywhere">
+						{mayRead.length > 0 ? (
+							<>
+								<strong>May read</strong> {mayRead.join(", ")}
+							</>
+						) : input?.kind === "app.create" ? (
+							"It won’t have access to workspace files."
+						) : null}
+					</Text>
+					{previewFiles ? (
+						<Suspense
+							fallback={
+								<Text role="caption" tone="secondary">
+									Loading preview…
+								</Text>
+							}
+						>
+							<NewAppApprovalPreview
+								name={target ?? "new app"}
+								files={previewFiles}
+							/>
+						</Suspense>
+					) : (
+						<Text role="caption" tone="secondary">
+							A preview is unavailable for this app.
+						</Text>
+					)}
+				</>
+			) : (
+				<Text role="body" tone="secondary">
+					{approval.execution?.status === "unknown"
+						? newApp
+							? "Tedix could not confirm whether the app was created."
+							: approval.execution.error
+						: failed
+							? "The workspace could not apply this action. See Technical details for the recorded error."
+							: applied
+								? page
+									? "The agent read this page."
+									: "The workspace applied this change."
+								: approval.decision === "deny"
+									? "The action was denied."
+									: approval.automatic
+										? "Applying…"
+										: approval.decision === "approve"
+											? "Your approval was recorded. The action's result has not been recorded."
+											: page
+												? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
+												: action
+													? "This happens only if you approve it."
+													: "Review the proposed change, then approve or deny it."}
+				</Text>
+			)}
 			{open &&
+				!newApp &&
 				!approval.automatic &&
 				(approval.reviewExplanation || approval.reason.includes(" ")) && (
 					<Text role="body" tone="secondary">
@@ -288,8 +345,19 @@ export function ApprovalCard({
 							Error: {approval.execution.error}
 						</Text>
 					) : null}
+					{newApp ? (
+						<Text role="caption" tone="mono-secondary">
+							Request ID: {approval.approvalId}
+						</Text>
+					) : null}
 					{approval.input !== undefined ? (
-						<pre>{JSON.stringify(approval.input, null, 2)}</pre>
+						<pre>
+							{JSON.stringify(
+								newApp && input ? requestDetails : approval.input,
+								null,
+								2,
+							)}
+						</pre>
 					) : null}
 				</CollapsibleDefaultContent>
 			</Collapsible>

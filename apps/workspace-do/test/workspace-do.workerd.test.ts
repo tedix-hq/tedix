@@ -1495,8 +1495,12 @@ test("a new app may read a sheet of its workspace once the person approves the c
 	if (requested?.type !== "approval.requested")
 		throw new Error("Creating the app did not ask for approval");
 	expect(requested.input).toMatchObject({
+		kind: "app.create",
 		name: "Budget tracker",
 		mayRead: ["Trip budget"],
+	});
+	expect(requested.input).toHaveProperty("previewFiles", {
+		"client.js": app.files["client.js"],
 	});
 
 	await ws.scriptModel(own, [{ text: "Your app is ready." }]);

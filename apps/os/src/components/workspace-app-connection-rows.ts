@@ -10,11 +10,6 @@ export type AppConnectionRow = {
 	status: "connected" | "needs_connection" | "not_attached";
 };
 
-function slotLabel(slot: string): string {
-	const words = slot.replace(/_+/g, " ").trim();
-	return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /**
  * The app's declared resources (`resourceGrants`), each matched to the active
  * workspace resource filling the same slot. The app can reach only these, and
@@ -32,7 +27,7 @@ export function appConnectionRows(
 			) ?? null;
 		return {
 			slot: grant.slot,
-			label: resource?.name ?? slotLabel(grant.slot),
+			label: resource?.name ?? "Unattached connection",
 			operations: grant.operations,
 			resource,
 			status: !resource
