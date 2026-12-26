@@ -105,12 +105,6 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		reason:
 			"Drops tables and a column; applied only with explicit owner authorization",
 	}),
-	[MEMORY_RECALL_VECTOR_MIGRATION]: Object.freeze({
-		name: MEMORY_RECALL_VECTOR_MIGRATION,
-		sha256: MEMORY_RECALL_VECTOR_DIGEST,
-		reason:
-			"Roll out through the reviewed recall vector column, trigger, and index checks",
-	}),
 	"20261130184500_work_review_policy_hand_in": Object.freeze({
 		name: "20261130184500_work_review_policy_hand_in",
 		sha256: "c00f7e7ed2cd0f8aa9e7a244afdec9187a6176ac0d0f7e47b3ebdc1c6c07cefa",

@@ -49,6 +49,7 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261129121720_app-tool-csp-domains-tool-index",
 	"20261129152153_hot-read-domain-sequence-indexes",
 	"20261129162021_work_attempt_inspections",
+	"20261129200100_memory-recall-vector",
 	"20261130115940_work_attempt_outcomes",
 	"20261130122302_runner_policy",
 	"20261130133446_routing_mode",
