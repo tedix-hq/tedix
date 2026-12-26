@@ -396,6 +396,7 @@
 	transition: opacity var(--duration-tedix-fast) var(--ease-tedix-standard);
 }
 
+.workspace-chat-reply-hover:has([aria-expanded="false"]),
 .workspace-chat-turn:hover .workspace-chat-reply-hover,
 .workspace-chat-user:hover .workspace-chat-message-actions,
 :is(.workspace-chat-reply-hover, .workspace-chat-message-actions):focus-within {

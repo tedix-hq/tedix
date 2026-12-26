@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CaretRight } from "@phosphor-icons/react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -79,6 +80,7 @@ export function isTurnStopped(turn: ChatTurn): boolean {
 }
 
 export function TurnFooter({
+	replyActions,
 	turn,
 	modelLabel,
 	reviewText,
@@ -88,6 +90,7 @@ export function TurnFooter({
 	turn: ChatTurn;
 	modelLabel: string | undefined;
 	reviewText: string | undefined;
+	replyActions?: ReactNode;
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
 }) {
@@ -133,6 +136,7 @@ export function TurnFooter({
 				<Working label={openingLine(turn)} since={startedAt} />
 			) : (
 				<ReplyActions
+					replyActions={replyActions}
 					text={
 						reviewText ?? (turn.reply && turn.replyDone ? turn.reply : null)
 					}

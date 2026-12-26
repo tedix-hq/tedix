@@ -1,6 +1,6 @@
 import { formatDateTime } from "@/lib/time";
 import { ArrowClockwise, Check, Copy } from "@phosphor-icons/react";
-import { useContext } from "react";
+import { type ReactNode, useContext } from "react";
 import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import { Button } from "@/components/kumo/button";
 import {
@@ -112,11 +112,13 @@ export function StepDetail({ step }: { step: ChatStep }) {
  * (its tooltip says what was recorded), copy, and send the message again.
  */
 export function ReplyActions({
+	replyActions,
 	text,
 	startedAt,
 	details,
 	onRetry,
 }: {
+	replyActions?: ReactNode;
 	/** The finished reply; `null` offers no copy. */
 	text: string | null;
 	startedAt: number;
@@ -124,10 +126,10 @@ export function ReplyActions({
 	onRetry: (() => void) | null;
 }) {
 	const time = formatDayAwareTimestamp(startedAt);
-	if (!time && !text && !onRetry) return null;
+	if (!time && !text && !onRetry && !replyActions) return null;
 	return (
 		<div
-			className="workspace-chat-reply-hover"
+			className="workspace-chat-reply-hover flex-wrap text-kumo-subtle"
 			data-testid="workspace-chat-reply-actions-hover"
 		>
 			{time && details.length ? (
@@ -170,6 +172,7 @@ export function ReplyActions({
 					variant="ghost"
 				/>
 			) : null}
+			{replyActions}
 		</div>
 	);
 }

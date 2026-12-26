@@ -10,11 +10,10 @@ export function StartSideChatButton({ onClick }: { onClick: () => void }) {
 	return (
 		<Button
 			onClick={onClick}
-			size="xs"
+			size="icon-sm"
+			title="Start side chat"
 			variant="ghost"
 			icon={<ChatCircleDots aria-hidden />}
-		>
-			Start side chat
-		</Button>
+		/>
 	);
 }

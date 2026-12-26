@@ -5,11 +5,10 @@ export function ContinueInNewChatButton({ onClick }: { onClick: () => void }) {
 	return (
 		<Button
 			onClick={onClick}
-			size="xs"
+			size="icon-sm"
+			title="Continue in new chat"
 			variant="ghost"
 			icon={<ArrowBendUpRight aria-hidden />}
-		>
-			Continue in new chat
-		</Button>
+		/>
 	);
 }

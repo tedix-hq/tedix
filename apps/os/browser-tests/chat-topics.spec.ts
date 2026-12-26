@@ -281,7 +281,8 @@ try {
 		await useFixture(phone);
 		await openChat(phone, server.origin + freshPath(privateTopic.id));
 		const toggle = phone.getByRole("button", {
-			name: "Toggle conversation list",
+			name: "Chats",
+			exact: true,
 		});
 		await toggle.click();
 		const back = phone.getByRole("button", { name: "Return to conversation" });
@@ -312,10 +313,8 @@ try {
 		await saveScreenshot(phone, "chat-topics-phone.png");
 		await phone.keyboard.press("Escape");
 		await toggle.waitFor();
-		await phone.waitForFunction(
-			() =>
-				document.activeElement?.getAttribute("aria-label") ===
-				"Toggle conversation list",
+		assert.ok(
+			await toggle.evaluate((button) => document.activeElement === button),
 		);
 		assert.equal(await directory.isVisible(), false);
 		await draftIs(phone, "");

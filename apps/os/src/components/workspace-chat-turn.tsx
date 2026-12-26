@@ -367,39 +367,6 @@ export function TurnView({
 						className="workspace-chat-prose"
 						data-streaming={!turn.replyDone}
 					>
-						<div className="flex flex-wrap gap-1 empty:hidden">
-							{onToggleReply && turn.status === "done" ? (
-								<ChatReplyDisclosure
-									folded={foldedReply}
-									onToggle={onToggleReply}
-								/>
-							) : null}
-							{onStartSideChat && turn.status === "done" ? (
-								<StartSideChatButton
-									onClick={() => onStartSideChat(turn.reply)}
-								/>
-							) : null}
-							{onCarryAnswer && turn.status === "done" ? (
-								<ContinueInNewChatButton
-									onClick={() =>
-										onCarryAnswer({
-											id: turn.turnId,
-											text: turn.reply,
-											tediId: turn.respondingTediId,
-										})
-									}
-								/>
-							) : null}
-							{onUseReply && turn.status === "done" ? (
-								<Button
-									onClick={() => onUseReply(turn.reply)}
-									size="xs"
-									variant="ghost"
-								>
-									Use as conclusion
-								</Button>
-							) : null}
-						</div>
 						{onToggleReply &&
 						turn.status === "done" &&
 						foldedReply ? null : turn.plainNotice ? (
@@ -413,6 +380,15 @@ export function TurnView({
 						) : (
 							<ChatMarkdown content={turn.reply} preserveLineBreaks />
 						)}
+						{onUseReply && turn.status === "done" ? (
+							<Button
+								onClick={() => onUseReply(turn.reply)}
+								size="xs"
+								variant="ghost"
+							>
+								Use as conclusion
+							</Button>
+						) : null}
 					</div>
 				) : null}
 				<WorkReportHistory reports={repeatedReports.get(turn.turnId)} />
@@ -549,6 +525,36 @@ export function TurnView({
 					workspaceId={workspaceId}
 				/>
 				<TurnFooter
+					replyActions={
+						turn.status === "done" &&
+						turn.reply &&
+						(!reviewResult || replyAfterReview) ? (
+							<>
+								{onToggleReply ? (
+									<ChatReplyDisclosure
+										folded={foldedReply}
+										onToggle={onToggleReply}
+									/>
+								) : null}
+								{onStartSideChat ? (
+									<StartSideChatButton
+										onClick={() => onStartSideChat(turn.reply)}
+									/>
+								) : null}
+								{onCarryAnswer ? (
+									<ContinueInNewChatButton
+										onClick={() =>
+											onCarryAnswer({
+												id: turn.turnId,
+												text: turn.reply,
+												tediId: turn.respondingTediId,
+											})
+										}
+									/>
+								) : null}
+							</>
+						) : null
+					}
 					turn={turn}
 					modelLabel={modelLabel}
 					reviewText={

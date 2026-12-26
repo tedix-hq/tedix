@@ -1,3 +1,4 @@
+import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 
 export function ChatReplyDisclosure({
@@ -7,14 +8,24 @@ export function ChatReplyDisclosure({
 	folded: boolean;
 	onToggle: () => void;
 }) {
-	return (
+	return folded ? (
 		<Button
-			aria-expanded={!folded}
+			aria-expanded={false}
 			onClick={onToggle}
-			size="xs"
+			size="sm"
 			variant="ghost"
+			icon={<CaretDown aria-hidden />}
 		>
-			{folded ? "Expand reply" : "Fold reply"}
+			Expand reply
 		</Button>
+	) : (
+		<Button
+			aria-expanded
+			onClick={onToggle}
+			size="icon-sm"
+			variant="ghost"
+			title="Fold reply"
+			icon={<CaretUp aria-hidden />}
+		/>
 	);
 }

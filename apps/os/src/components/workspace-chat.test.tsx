@@ -631,7 +631,7 @@ describe("WorkspaceChat", () => {
 			mount(fake, undefined, onStart);
 
 			const start = [...host.querySelectorAll("button")].find(
-				(button) => button.textContent === "Start side chat",
+				(button) => button.getAttribute("aria-label") === "Start side chat",
 			)!;
 			act(() => start.click());
 			const appendToParent = onStart.mock.calls[0]![1];

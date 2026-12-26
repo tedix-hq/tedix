@@ -1,3 +1,4 @@
+import { ArrowSquareIn } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -154,9 +155,16 @@ export function ChatImportApp() {
 				confirm.reset();
 			}}
 		>
-			<DialogTrigger render={<Button size="sm" variant="ghost" />}>
-				Import<span className="sr-only"> conversation</span>
-			</DialogTrigger>
+			<DialogTrigger
+				render={
+					<Button
+						size="icon-sm"
+						variant="ghost"
+						title="Import conversation"
+						icon={<ArrowSquareIn aria-hidden />}
+					/>
+				}
+			/>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Import a conversation</DialogTitle>

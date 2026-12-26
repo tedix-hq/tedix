@@ -79,7 +79,9 @@ async function mountChat(queryClient: QueryClient, path: string) {
 	});
 	const click = async (label: string) => {
 		const button = [...document.querySelectorAll("button")].find(
-			(candidate) => candidate.textContent?.trim() === label,
+			(candidate) =>
+				candidate.textContent?.trim() === label ||
+				candidate.getAttribute("aria-label") === label,
 		);
 		if (!button) throw new Error(`Missing button: ${label}`);
 		await act(async () => button.click());

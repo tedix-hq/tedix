@@ -72,7 +72,7 @@ export function ChatThreadMessageRow({
 		<>
 			{canFold || canStartSideChat || canCarryAnswer ? (
 				<li
-					className={`-mb-3 flex gap-1 opacity-0 transition-opacity duration-tedix-fast focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none coarse:opacity-100 [&:has(+*:hover)]:opacity-100 ${message.role === "user" ? "justify-end" : ""}`}
+					className={`flex gap-1 text-kumo-subtle ${folded ? "" : "-mb-3 opacity-0"} transition-opacity duration-tedix-fast focus-within:opacity-100 hover:opacity-100 motion-reduce:transition-none coarse:opacity-100 [&:has(+*:hover)]:opacity-100 ${message.role === "user" ? "justify-end" : ""}`}
 				>
 					{canFold ? (
 						<ChatReplyDisclosure
