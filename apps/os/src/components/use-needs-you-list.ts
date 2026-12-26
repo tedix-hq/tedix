@@ -1,3 +1,7 @@
+import {
+	hasOsApprovalAuthority,
+	isActionableRuntimeApproval,
+} from "./chat-approval-authority";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
@@ -67,11 +71,7 @@ function needsYouSortTime(at: NeedsYouRow["at"]): number {
 	return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER;
 }
 
-/**
- * Everything that waits for the signed-in person, as one list: the Decisions
- * queue (decisions, approvals and questions, the same cards and count as the
- * sidebar badge) plus proposed work for those who may accept it.
- */
+/** Needs you includes the full approval inbox, even requests routed to the feed. */
 export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	const { apps, pending, failed, truncated, retry: retryApps } = useWorkApps();
 	const installed = apps.find((app) => app.role === "deck");
@@ -83,7 +83,8 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 				: undefined,
 	);
 	const queue = useDeckCount(config.success ? config.data : undefined);
-	const role = useOsOperationalContext().data?.authority?.role;
+	const authority = useOsOperationalContext().data?.authority;
+	const role = authority?.role;
 	const mayDecideProposed = role === "owner" || role === "admin";
 	const title = workTitleFilter(search.q)?.toLowerCase();
 	const inGroupOrProject = Boolean(search.group || search.project);
@@ -197,7 +198,12 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 				}),
 			});
 		}
-		for (const row of queue.approvals.data?.data ?? []) {
+		for (const row of queue.pendingRuntimeApprovals ?? []) {
+			if (
+				!hasOsApprovalAuthority(authority) ||
+				!isActionableRuntimeApproval(row)
+			)
+				continue;
 			if (
 				inGroupOrProject ||
 				(title && !row.description.toLowerCase().includes(title))
@@ -255,7 +261,8 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	}, [
 		queue.requests,
 		queue.work,
-		queue.approvals.data,
+		queue.pendingRuntimeApprovals,
+		authority,
 		queue.factoryCount,
 		proposedRows,
 		scope.data,

@@ -32,7 +32,9 @@ vi.mock("@/lib/api", async (original) => {
 vi.mock("@/lib/use-deck-count", () => ({ useDeckCount }));
 
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({ data: { authority: { role: "member" } } }),
+	useOsOperationalContext: () => ({
+		data: { authority: { role: "member", permissions: ["os:approve"] } },
+	}),
 }));
 
 vi.mock("@/lib/use-work-apps", async (original) => ({
@@ -54,6 +56,10 @@ vi.mock("./work-approvals", () => ({
 	),
 }));
 
+const review = {
+	decisionMode: "approve_or_reject",
+	timeout: { expired: false },
+};
 const emptyQueue = { requests: [], work: [], approvals: {}, factoryCount: 0 };
 let client: QueryClient;
 let host: HTMLDivElement;
@@ -232,7 +238,19 @@ it("orders undated rows predictably ahead of the newest dated row", async () => 
 	];
 	useDeckCount.mockReturnValue({
 		...emptyQueue,
-		approvals: { data: { data: approvals } },
+		pendingRuntimeApprovals: [
+			...approvals.map((row) => ({ ...row, review })),
+			{
+				id: "expired",
+				description: "Expired",
+				review: { ...review, timeout: { expired: true } },
+			},
+			{
+				id: "notice",
+				description: "Notice",
+				review: { ...review, decisionMode: "no_action" },
+			},
+		],
 	});
 	await render(<NeedsYou />);
 	expect(rowTitles()).toEqual([
@@ -335,7 +353,7 @@ it("counts one project's work above the tabs and says when it cannot", async () 
 				blockedWorkItems: [{ id: "quiet", title: "quiet" }],
 			},
 		],
-		approvals: { data: { data: [{ id: "a", description: "No project" }] } },
+		pendingRuntimeApprovals: [{ id: "a", description: "No project", review }],
 	});
 	client.setDefaultOptions({ queries: { enabled: false } });
 	client.setQueryData(

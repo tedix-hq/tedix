@@ -21,6 +21,7 @@ import { homeApprovalItem, runtimeApprovalItem } from "./approval-inbox-items";
 import {
 	approvalsForAuthority,
 	hasOsApprovalAuthority,
+	isActionableRuntimeApproval,
 } from "./chat-approval-authority";
 import { approvalsFromRunSet } from "./chat-approvals-from-run-set";
 
@@ -31,15 +32,6 @@ function isActionableHomeApproval(approval: {
 	return (
 		approval.expired !== true &&
 		(approval.decisionMode ?? "approve_or_reject") === "approve_or_reject"
-	);
-}
-
-function isActionableRuntimeApproval(approval: {
-	review: { decisionMode: string; timeout: { expired: boolean } };
-}): boolean {
-	return (
-		approval.review.decisionMode === "approve_or_reject" &&
-		!approval.review.timeout.expired
 	);
 }
 

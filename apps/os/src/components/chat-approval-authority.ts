@@ -7,6 +7,15 @@ export function hasOsApprovalAuthority(
 	return authority?.permissions.includes("os:approve") ?? false;
 }
 
+export function isActionableRuntimeApproval(approval: {
+	review: { decisionMode: string; timeout: { expired: boolean } };
+}): boolean {
+	return (
+		approval.review.decisionMode === "approve_or_reject" &&
+		!approval.review.timeout.expired
+	);
+}
+
 export function approvalsForAuthority(
 	cards: readonly ApprovalCardData[],
 	authority:

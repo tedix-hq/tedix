@@ -229,6 +229,7 @@ export function useDecisionInbox(
 				factories.refetch(),
 			]),
 		approvalRequests,
+		pendingRuntimeApprovals: runtimeApprovals,
 		approvals: {
 			...approvals,
 			data: runtimeData,
