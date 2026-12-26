@@ -49,10 +49,10 @@ export function SkillActionFeedback({ actions }: { actions: SkillActions }) {
 				<div role="alert">
 					<Text role="label" tone="error">
 						{needsTest
-							? "This version hasn't passed a test run yet; run a test first, then turn it back on."
+							? "This version hasn't passed a test yet. Run a test, then turn it on."
 							: errorMessage(
 									turnBackOn.error,
-									"The skill could not be turned back on.",
+									"The skill could not be turned on.",
 								)}
 					</Text>
 					{needsTest && executable && canRun && canTurnBackOn ? (

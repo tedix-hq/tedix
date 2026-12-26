@@ -108,17 +108,22 @@ export function SkillMetricsSection({ skillId }: { skillId: string }) {
 export function SkillRetrievalOutcomes({ skillId }: { skillId: string }) {
 	const outcomes = useQuery(skillRetrievalOutcomesQueryOptions(skillId));
 	const counts = outcomes.data;
+	// Nothing to say about a skill no agent has picked, such as a new one.
+	if (
+		outcomes.isPending ||
+		(counts && counts.succeeded + counts.failed + counts.unknown === 0)
+	)
+		return null;
 	return (
 		<PageSection aria-labelledby="skill-retrieval-outcomes-title">
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle id="skill-retrieval-outcomes-title">
-						Outcomes when retrieved
+						When an agent picked it
 					</SectionTitle>
 					<SectionDescription>
-						Workflow outcomes from the past 24 hours when this skill was added
-						to an agent's context. “Could not verify” means we couldn't confirm
-						a matching workflow result.
+						How its runs ended in the past 24 hours. “Could not verify” means no
+						matching run was found.
 						{counts?.truncated ? " Results cover a limited sample." : ""}
 					</SectionDescription>
 				</SectionHeading>

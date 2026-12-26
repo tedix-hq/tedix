@@ -26,7 +26,7 @@ export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
 				disabled={turnBackOn.isPending}
 				onClick={() => turnBackOn.mutate()}
 			>
-				{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
+				{turnBackOn.isPending ? "Turning on…" : "Turn on"}
 			</Button>
 		);
 	}

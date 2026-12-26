@@ -42,7 +42,7 @@ export function SkillActionMenu({
 					disabled={turnBackOn.isPending}
 					onClick={() => turnBackOn.mutate()}
 				>
-					{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
+					{turnBackOn.isPending ? "Turning on…" : "Turn on"}
 				</DropdownMenuItem>
 			) : null}
 			{canAskToKeep && !askIsPrimary ? (

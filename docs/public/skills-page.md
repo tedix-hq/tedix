@@ -27,12 +27,12 @@ archive it. To decide between a skill, an automation and a flow, read
 Everyone in the organization who can open Tedix OS can find a skill and read
 its overview, runs, versions, settings and files. Changing a skill needs more:
 
-| You want to                                      | You need                  |
-| ------------------------------------------------ | ------------------------- |
-| Search, filter, open and read a skill            | Any member or viewer role |
-| Run a skill, copy it or move it to a folder      | The owner or admin role   |
-| Run a test, turn a skill off or back on, archive | The owner or admin role   |
-| Change a schedule                                | The owner or admin role   |
+| You want to                                 | You need                  |
+| ------------------------------------------- | ------------------------- |
+| Search, filter, open and read a skill       | Any member or viewer role |
+| Run a skill, copy it or move it to a folder | The owner or admin role   |
+| Run a test, turn a skill on or off, archive | The owner or admin role   |
+| Change a schedule                           | The owner or admin role   |
 
 If a button in this guide is missing, your role is usually the reason. Ask an
 owner or admin, or see [Manage organization settings and members](./organization-settings.md) for how roles are set.
@@ -135,9 +135,9 @@ before. The banner on its page says why it is a draft and what to do next.
 4. Choose **Run test**. Tedix opens the run so you can follow it.
 
 The test counts only when the run finishes and reports that it passed. The
-version then shows **Test passed** on the **Versions** tab, and **Turn back
-on** is offered. If you choose **Turn back on** before a version has passed,
-the page asks you to run a test first.
+version then shows **Test passed** on the **Versions** tab, and **Turn on** is
+offered. If you choose **Turn on** before a version has passed, the page asks
+you to run a test first.
 
 To run an active skill once without a test, choose **Run now**, select the
 tedi and fill in the values.
@@ -155,9 +155,10 @@ skill runs on its own, in your time zone. Each row shows the time in words, an
 - **Open latest run** opens the most recent scheduled run.
 
 Each change is saved as a new version of the skill. A skill with no schedule
-shows **No schedule**: it runs only when someone starts it. This page changes
-a schedule; it does not add one. A schedule is declared in the skill's
-`SKILL.md`, so ask the skill's author to add it.
+shows **No schedule**: it runs only when someone starts it. To run it every
+morning, choose **Add schedule**, then pick the days and the time. The skill
+has to be turned on and have an owner first; the page says which one is
+missing.
 
 To stop all scheduled runs and keep the skill, open **More skill actions** and
 choose **Turn off**. The skill becomes a draft until you turn it back on.

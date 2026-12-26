@@ -96,13 +96,19 @@ export function useSkillActions({
 		setTestRun(false);
 		setDialogOpen(true);
 	};
-	const openRun = () => {
+	const openDialog = (test: boolean) => {
+		const tedis = roster.data?.data ?? [];
+		const tediId =
+			skill?.tediId ?? (tedis.length === 1 ? tedis[0]!.id : undefined);
+		if (tediId) runForm.setFieldValue("tediId", tediId);
 		runForm.setFieldValue("paramsText", "{}");
 		setFieldValues(initialSkillRunFieldValues(runFields));
 		setFieldErrors({});
-		setTestRun(false);
+		setTestRun(test);
 		setDialogOpen(true);
 	};
+	const openRun = () => openDialog(false);
+	const openTest = () => openDialog(true);
 	const requestedRun = useSearch({
 		from: "/_session/_tenant/skills/$skillId",
 		select: (search) => search.run === true,
@@ -117,13 +123,6 @@ export function useSkillActions({
 		});
 		// openRun reads the latest run fields; the request is handled once.
 	}, [requestedRun, skill, executable, canRun]);
-	const openTest = () => {
-		runForm.setFieldValue("paramsText", "{}");
-		setFieldValues(initialSkillRunFieldValues(runFields));
-		setFieldErrors({});
-		setTestRun(true);
-		setDialogOpen(true);
-	};
 
 	const runNow = useMutation({
 		mutationFn: (input: { tediId: string; params: Record<string, unknown> }) =>

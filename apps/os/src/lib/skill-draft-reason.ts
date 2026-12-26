@@ -144,7 +144,7 @@ export function skillDraftReason(input: {
 		kind = "failed_runs";
 		title = `Draft after ${failedInARow} failed runs in a row`;
 		why = [
-			`Its last ${failedInARow} runs failed${latestAt ? `, most recently on ${latestAt}` : ""}. Tedix turns a skill off after ${FAILED_RUNS_BEFORE_TURN_OFF} failed runs in a row and keeps it off until someone turns it back on.`,
+			`Its last ${failedInARow} runs failed${latestAt ? `, most recently on ${latestAt}` : ""}. Tedix turns a skill off after ${FAILED_RUNS_BEFORE_TURN_OFF} failed runs in a row and keeps it off until someone turns it on.`,
 			...errorLine,
 			...changedSinceRuns,
 		];
@@ -187,16 +187,16 @@ export function skillDraftReason(input: {
 		if (lastFailedRunId)
 			next.push("Open the failed run, see what went wrong and fix it.");
 		if (!input.canTurnOn) {
-			next.push("Ask an owner or admin to turn this skill back on.");
+			next.push("Ask an owner or admin to turn this skill on.");
 		} else if (executable) {
 			next.push(
 				testFirst
-					? "Run a test. Tedix normally turns a skill on only after a test run of this version has passed."
+					? "Run a test. Tedix turns a skill on after a test of this version has passed."
 					: "Run a test if this version has not passed one yet.",
 			);
-			next.push("Turn it back on.");
+			next.push("Turn it on.");
 		} else {
-			next.push("Turn it back on when its instructions are ready.");
+			next.push("Turn it on when its instructions are ready.");
 		}
 		if (schedulePaused)
 			next.push(
