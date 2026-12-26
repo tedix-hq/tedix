@@ -22,6 +22,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { SkillRunStepRecordsSection } from "@/components/skill-run-lifecycle";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { partitionEventGates } from "@/components/run-event-gates";
@@ -225,6 +226,7 @@ export function RunSupportingRecords({
 							/>
 						)}
 					/>
+					<SkillRunStepRecordsSection runId={run.id} />
 					<RunEvidenceSection
 						title="Event gates"
 						description="Where the run waited for a response, and what it received."

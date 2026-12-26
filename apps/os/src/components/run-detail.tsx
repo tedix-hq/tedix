@@ -28,10 +28,7 @@ import {
 	SkillRunStepsSection,
 	useSkillRunFailedItem,
 } from "@/components/skill-run-steps";
-import {
-	SkillRunPauseResume,
-	SkillRunStepRecordsSection,
-} from "@/components/skill-run-lifecycle";
+import { SkillRunPauseResume } from "@/components/skill-run-lifecycle";
 import { SkillRunUsefulnessSection } from "@/components/skill-run-usefulness";
 import { useRunWebMcpTools } from "@/components/run-webmcp-tools";
 import { RunTimeline } from "@/components/run-timeline";
@@ -371,8 +368,8 @@ function RunDetail({ runId }: { runId: string }) {
 				cost={runCostReading(run.id, costs).reading}
 				failureItem={failureItem}
 			/>
-			<SkillRunStepRecordsSection runId={runId} />
-			<SkillRunUsefulnessSection runId={runId} />
+			{/* Without a Work Item there is no goal to compare the run with. */}
+			{run.workItemId ? <SkillRunUsefulnessSection runId={runId} /> : null}
 			<RunTimeline runId={runId} />
 			<RunSupportingRecords
 				inspection={inspect.data}
