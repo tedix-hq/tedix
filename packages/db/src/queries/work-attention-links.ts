@@ -2,9 +2,20 @@ import {
 	osGadgetExecutions,
 	osWorkspaces,
 	tediObjectives,
+	workAttempts,
 	workItems,
 } from "../schema-pg/core";
-import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 
 export async function listUnattendedObjectives(
@@ -12,31 +23,72 @@ export async function listUnattendedObjectives(
 	orgId: string,
 	since: string,
 ) {
-	// Seek one heartbeat per linked Work Item, regardless of its Attempt history.
-	const lastAttentionAt = sql<
-		string | null
-	>`max((select a.heartbeat_at from work_attempts a where a.org_id = ${orgId} and a.work_item_id = ${workItems.id} order by a.heartbeat_at desc limit 1))`;
-	return db
-		.select({
-			id: tediObjectives.id,
-			title: tediObjectives.title,
-			lastAttentionAt: lastAttentionAt.as("objective_last_attention_at"),
-		})
-		.from(tediObjectives)
-		.leftJoin(
-			workItems,
+	// Find attended objectives from the recent heartbeat range, then read
+	// historical timestamps only for the unattended objectives on the page.
+	const attended = db.$with("attended_objectives").as(
+		db
+			.selectDistinct({ objectiveId: workItems.objectiveId })
+			.from(workAttempts)
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.orgId, workAttempts.orgId),
+					eq(workItems.id, workAttempts.workItemId),
+				),
+			)
+			.where(
+				and(
+					eq(workAttempts.orgId, orgId),
+					gte(workAttempts.heartbeatAt, since),
+					isNotNull(workItems.objectiveId),
+				),
+			),
+	);
+	const page = db.$with("unattended_objectives").as(
+		db
+			.select({
+				id: tediObjectives.id,
+				title: tediObjectives.title,
+				priority: tediObjectives.priority,
+			})
+			.from(tediObjectives)
+			.leftJoin(attended, eq(attended.objectiveId, tediObjectives.id))
+			.where(
+				and(
+					eq(tediObjectives.orgId, orgId),
+					eq(tediObjectives.status, "active"),
+					isNull(attended.objectiveId),
+				),
+			)
+			.orderBy(tediObjectives.priority)
+			.limit(100),
+	);
+	const latestHeartbeat = db
+		.select({ heartbeatAt: workAttempts.heartbeatAt })
+		.from(workAttempts)
+		.where(
 			and(
-				eq(workItems.orgId, orgId),
-				eq(workItems.objectiveId, tediObjectives.id),
+				eq(workAttempts.orgId, orgId),
+				eq(workAttempts.workItemId, workItems.id),
 			),
 		)
-		.where(
-			and(eq(tediObjectives.orgId, orgId), eq(tediObjectives.status, "active")),
-		)
-		.groupBy(tediObjectives.id)
-		.having(sql`${lastAttentionAt} is null or ${lastAttentionAt} < ${since}`)
-		.orderBy(tediObjectives.priority)
-		.limit(100);
+		.orderBy(desc(workAttempts.heartbeatAt))
+		.limit(1);
+	const lastAttentionAt = db
+		.select({ at: sql`max((${latestHeartbeat}))` })
+		.from(workItems)
+		.where(and(eq(workItems.orgId, orgId), eq(workItems.objectiveId, page.id)));
+	return db
+		.with(attended, page)
+		.select({
+			id: page.id,
+			title: page.title,
+			lastAttentionAt: sql<string | null>`(${lastAttentionAt})`.as(
+				"objective_last_attention_at",
+			),
+		})
+		.from(page)
+		.orderBy(page.priority);
 }
 
 export async function readAttentionFactoryLinks(

@@ -1,0 +1,62 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "4f5c0942-dac0-4bde-a3e4-48c3e81fcba5",
+	"prevIds": ["cea3fbb6-784f-4cc6-a0b2-93d07bdde621"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempts",
+				"idx_work_attempt_org_heartbeat"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_org_heartbeat",
+				"n|idx|public.idx_work_attempt_org_heartbeat",
+				"e|idx|public.idx_work_attempt_org_heartbeat",
+				"n|rel|public.idx_work_attempt_org_heartbeat"
+			],
+			"reads": [
+				"n|tbl|public.work_attempts",
+				"n|sch|public",
+				"n|col|public.work_attempts.org_id",
+				"n|col|public.work_attempts.heartbeat_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempts",
+				"name": "idx_work_attempt_org_heartbeat",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "heartbeat_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

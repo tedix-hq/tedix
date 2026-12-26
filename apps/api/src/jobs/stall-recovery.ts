@@ -4,6 +4,7 @@ import type { DbClient } from "@tedix/db/client";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
 import { PlatformCronPathError } from "./platform-cron-receipts";
 import {
+	countContinuityPageResults,
 	countContinuityResults,
 	getStallReceipt,
 	hasContinuityFix,
@@ -57,29 +58,85 @@ export async function assessContinuity(
 	environment = "production",
 ): Promise<ContinuityAssessment> {
 	const policy = continuityPolicy(scope.policy);
+	const window = continuityWindow(scope, now, policy.cadence);
+	const delivered = window
+		? await countContinuityResults(db, scope, window.start, window.end)
+		: 0;
+	return continuityAssessment(
+		scope,
+		now,
+		environment,
+		policy.idleHours,
+		window,
+		delivered,
+	);
+}
+
+function continuityWindow(
+	scope: ContinuityScope,
+	now: number,
+	cadence: z.infer<typeof ContinuityPolicySchema>["cadence"],
+) {
+	if (!cadence) return null;
+	const interval = cadence.everyHours * 3_600_000;
+	const anchor = Date.parse(scope.createdAt);
+	const periods = Math.floor((now - anchor) / interval);
+	if (!(periods >= 1)) return null;
+	return {
+		description: cadence.description,
+		required: cadence.minResults,
+		start: new Date(anchor + (periods - 1) * interval).toISOString(),
+		end: new Date(anchor + periods * interval).toISOString(),
+	};
+}
+
+export async function assessContinuityPage(
+	db: DbClient,
+	scopes: ContinuityScope[],
+	now: number,
+	environment: string,
+): Promise<ContinuityAssessment[]> {
+	const windows: Parameters<typeof countContinuityPageResults>[1] = [];
+	const assessments = scopes.map((scope) => {
+		const policy = continuityPolicy(scope.policy);
+		const window = continuityWindow(scope, now, policy.cadence);
+		const index = windows.length;
+		if (window) {
+			const { orgId, kind, id } = scope;
+			windows.push({ orgId, kind, id, start: window.start, end: window.end });
+		}
+		return { scope, idleHours: policy.idleHours, window, index };
+	});
+	const delivered = await countContinuityPageResults(db, windows);
+	return assessments.map(({ scope, idleHours, window, index }) =>
+		continuityAssessment(
+			scope,
+			now,
+			environment,
+			idleHours,
+			window,
+			window ? delivered[index]! : 0,
+		),
+	);
+}
+
+function continuityAssessment(
+	scope: ContinuityScope,
+	now: number,
+	environment: string,
+	idleHours: number,
+	window: ReturnType<typeof continuityWindow>,
+	delivered: number,
+): ContinuityAssessment {
 	const idlePeriod = Math.floor(
-		(now - Date.parse(scope.lastActivityAt)) / (policy.idleHours * 3_600_000),
+		(now - Date.parse(scope.lastActivityAt)) / (idleHours * 3_600_000),
 	);
 	const idle = idlePeriod >= 1;
-	let promise: ContinuityAssessment["promise"] = null;
-	if (policy.cadence) {
-		const interval = policy.cadence.everyHours * 3_600_000;
-		const anchor = Date.parse(scope.createdAt);
-		const periods = Math.floor((now - anchor) / interval);
-		if (periods >= 1) {
-			const end = new Date(anchor + periods * interval).toISOString();
-			const start = new Date(anchor + (periods - 1) * interval).toISOString();
-			const delivered = await countContinuityResults(db, scope, start, end);
-			promise = {
-				description: policy.cadence.description,
-				status: delivered >= policy.cadence.minResults ? "kept" : "missed",
-				delivered,
-				required: policy.cadence.minResults,
-				start,
-				end,
-			};
-		}
-	}
+	const promise: ContinuityAssessment["promise"] = window && {
+		...window,
+		status: delivered >= window.required ? "kept" : "missed",
+		delivered,
+	};
 	const cause = !scope.hasOwner
 		? "no owner"
 		: scope.failedCount > 0

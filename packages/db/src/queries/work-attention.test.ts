@@ -188,18 +188,23 @@ it("seeks latest heartbeats per Work Item without scanning Attempt history", asy
 	const heartbeatRead = last;
 	// Enough finished history that reading it all would cost more than the seeks.
 	await engine.exec(`
+		INSERT INTO work_items (id,org_id,objective_id,title,admission_spec_revision,created_at)
+		SELECT 'linked-' || n,'org-example','boundary','Linked','test','${old}'
+		FROM generate_series(1,5000) AS n;
 		INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,attempt_number,
 			started_at,heartbeat_at,runtime_state,outcome,finished_at)
 		SELECT 'history-' || n,'org-example','item-old','tedi','tedi-example',n + 2,
 			'${old}','${old}','finished','succeeded','${since}'
 		FROM generate_series(1,5000) AS n;
 		ANALYZE work_attempts;
+		ANALYZE work_items;
 	`);
 	const plan = (
 		await engine.query(`EXPLAIN ${heartbeatRead.query}`, heartbeatRead.params)
 	).rows
 		.map((row) => row["QUERY PLAN"])
 		.join("\n");
+	expect(plan).toContain("idx_work_attempt_org_heartbeat");
 	expect(plan).toContain("idx_work_attempt_org_item_heartbeat");
 	expect(plan).not.toContain("Seq Scan on work_attempts");
 });

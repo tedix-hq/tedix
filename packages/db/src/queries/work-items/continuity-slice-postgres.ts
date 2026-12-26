@@ -1,4 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
+import { anyIds } from "../../core-store/pg-sql";
 import {
 	projects,
 	skillRuns,
@@ -44,6 +45,7 @@ export function readContinuityScopeSlicePostgres(
 		workAfter,
 		workLimit,
 		recoveryOnly = false,
+		historyScopeKeys,
 		continuations,
 	}: ContinuitySliceParams & { continuations?: ContinuityScopeSlice[] },
 ): Promise<ContinuityScopeSlice[]> {
@@ -288,6 +290,8 @@ export function readContinuityScopeSlicePostgres(
 	);
 	const pastWork = (afterId: SQL | typeof scopePage.workAfter) =>
 		or(isNull(afterId), gt(work.id, afterId));
+	const includeHistory = (key: typeof scopePage.key) =>
+		historyScopeKeys === undefined ? undefined : anyIds(key, historyScopeKeys);
 	const workEnd = (scopeColumn: typeof work.projectId) =>
 		db
 			.select({ id: work.id })
@@ -317,9 +321,9 @@ export function readContinuityScopeSlicePostgres(
 				workAfter: scopePage.workAfter,
 				workEnd: sql<
 					string | null
-				>`CASE ${scopePage.kind} WHEN 'project' THEN (${workEnd(work.projectId)}) ELSE (${workEnd(work.objectiveId)}) END`.as(
-					"workEnd",
-				),
+				>`CASE WHEN ${includeHistory(scopePage.key) ?? sql`true`} THEN
+					CASE ${scopePage.kind} WHEN 'project' THEN (${workEnd(work.projectId)}) ELSE (${workEnd(work.objectiveId)}) END
+				END`.as("workEnd"),
 			})
 			.from(scopePage),
 	);
@@ -342,7 +346,7 @@ export function readContinuityScopeSlicePostgres(
 					or(isNull(page.workEnd), lte(work.id, page.workEnd)),
 				),
 			)
-			.where(eq(page.kind, "project"))
+			.where(and(eq(page.kind, "project"), includeHistory(page.key)))
 			.unionAll(
 				db
 					.select(scopeWorkSelection)
@@ -356,7 +360,7 @@ export function readContinuityScopeSlicePostgres(
 							or(isNull(page.workEnd), lte(work.id, page.workEnd)),
 						),
 					)
-					.where(eq(page.kind, "objective")),
+					.where(and(eq(page.kind, "objective"), includeHistory(page.key))),
 			),
 	);
 	const workCounts = db.$with("work_counts").as(

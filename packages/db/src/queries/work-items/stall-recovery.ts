@@ -47,4 +47,6 @@ export interface ContinuitySliceParams {
 	workLimit: number;
 	/** Cron can omit empty, unconfigured scopes; interactive inventory cannot. */
 	recoveryOnly?: boolean;
+	/** When projecting Attention, only scopes with receipts need history. */
+	historyScopeKeys?: readonly string[];
 }

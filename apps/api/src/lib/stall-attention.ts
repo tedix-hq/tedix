@@ -5,7 +5,7 @@ import {
 	listContinuityHumanAsks,
 } from "@tedix/db/queries/work-items/stall-receipts";
 import { listContinuityScopes } from "@tedix/db/queries/work-items/continuity-history";
-import { assessContinuity } from "../jobs/stall-recovery";
+import { assessContinuityPage } from "../jobs/stall-recovery";
 
 /** How long a page read or an agent's attention read may reuse an inventory. */
 export const CONTINUITY_INVENTORY_REUSE_MS = 60_000;
@@ -28,14 +28,28 @@ async function continuityScopes(
 	after: string,
 	environment: string,
 	reuseMs: number,
+	historyScopeKeys?: string[],
 ): Promise<ContinuityScope[]> {
-	if (reuseMs <= 0) return listContinuityScopes(db, after, orgId, environment);
-	const key = JSON.stringify([orgId, environment, after]);
+	if (reuseMs <= 0)
+		return listContinuityScopes(
+			db,
+			after,
+			orgId,
+			environment,
+			historyScopeKeys,
+		);
+	const key = JSON.stringify([orgId, environment, after, historyScopeKeys]);
 	const recent = recentInventories.get(key);
 	// Callers add to a scope while assessing it, so each gets its own copy.
 	if (recent && now >= recent.at && now - recent.at < reuseMs)
 		return structuredClone(recent.scopes);
-	const scopes = await listContinuityScopes(db, after, orgId, environment);
+	const scopes = await listContinuityScopes(
+		db,
+		after,
+		orgId,
+		environment,
+		historyScopeKeys,
+	);
 	if (recentInventories.size >= 500) recentInventories.clear();
 	recentInventories.set(key, { at: now, scopes: structuredClone(scopes) });
 	return scopes;
@@ -55,6 +69,14 @@ export async function readContinuity(
 	environment = "production",
 	reuseInventoryMs = 0,
 ) {
+	// Attention only shows stalls backed by accepted recoveries. It can count
+	// kept cadence promises using the scope's creation time and completed Work.
+	const [attentionReceipts, asks] = userId
+		? await Promise.all([
+				listStallReceipts(db, orgId, undefined, environment),
+				listContinuityHumanAsks(db, orgId, userId, now.toISOString()),
+			])
+		: ([undefined, []] as const);
 	const scopes = await continuityScopes(
 		db,
 		orgId,
@@ -62,22 +84,17 @@ export async function readContinuity(
 		after,
 		environment,
 		reuseInventoryMs,
+		attentionReceipts?.map((receipt) => receipt.key).sort(),
 	);
-	const assessments = await Promise.all(
-		scopes.map((scope) =>
-			assessContinuity(db, scope, now.getTime(), environment),
-		),
-	);
-	const [receipts, asks] = await Promise.all([
-		listStallReceipts(
-			db,
-			orgId,
-			scopes.map((scope) => scope.key),
-			environment,
-		),
-		userId
-			? listContinuityHumanAsks(db, orgId, userId, now.toISOString())
-			: Promise.resolve([]),
+	const [assessments, receipts] = await Promise.all([
+		assessContinuityPage(db, scopes, now.getTime(), environment),
+		attentionReceipts ??
+			listStallReceipts(
+				db,
+				orgId,
+				scopes.map((scope) => scope.key),
+				environment,
+			),
 	]);
 	const accepted = new Map(receipts.map((r) => [r.key, r]));
 	const stalls = [];

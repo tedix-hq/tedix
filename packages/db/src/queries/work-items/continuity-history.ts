@@ -63,6 +63,7 @@ export function readContinuityScopeSlice(
 		workAfter,
 		workLimit,
 		recoveryOnly = false,
+		historyScopeKeys,
 	}: ContinuitySliceParams,
 ): Promise<ContinuityScopeSlice[]> {
 	return readContinuityScopeSlicePostgres(db, {
@@ -74,6 +75,7 @@ export function readContinuityScopeSlice(
 		workAfter,
 		workLimit,
 		recoveryOnly,
+		historyScopeKeys,
 	});
 }
 
@@ -312,24 +314,31 @@ export async function listContinuityScopes(
 	after = "",
 	orgId?: string,
 	environment = "production",
+	historyScopeKeys?: readonly string[],
 ): Promise<ContinuityScope[]> {
 	const scopes: ContinuityScope[] = [];
 	const workspaceActivity: ContinuityHistorySeen = new Map();
+	const historyKeys = historyScopeKeys && new Set(historyScopeKeys);
+	const scopesPerStatement = historyKeys
+		? CONTINUITY_SCOPE_BATCH_SIZE
+		: CONTINUITY_SCOPES_PER_STATEMENT;
 	let cursor = after;
 	while (scopes.length < CONTINUITY_SCOPE_BATCH_SIZE) {
 		const scopeLimit = Math.min(
-			CONTINUITY_SCOPES_PER_STATEMENT,
+			scopesPerStatement,
 			CONTINUITY_SCOPE_BATCH_SIZE - scopes.length,
 		);
+		const historyLimit = historyKeys
+			? Math.max(1, Math.min(historyKeys.size, scopeLimit))
+			: CONTINUITY_SCOPES_PER_STATEMENT;
 		const slices = await readContinuityScopeSlice(db, {
 			after: cursor,
 			orgId,
 			environment,
 			scopeLimit,
 			workAfter: null,
-			workLimit: Math.floor(
-				CONTINUITY_WORK_ITEMS_PER_STATEMENT / CONTINUITY_SCOPES_PER_STATEMENT,
-			),
+			workLimit: Math.floor(CONTINUITY_WORK_ITEMS_PER_STATEMENT / historyLimit),
+			historyScopeKeys,
 		});
 		if (slices.length === 0) break;
 
@@ -338,12 +347,18 @@ export async function listContinuityScopes(
 		const note = (key: string, activity: string | null) =>
 			history.set(key, [...(history.get(key) ?? []), activity]);
 		const links: Array<{ key: string; owner: string }> = [];
-		for (const row of await readContinuityHistory(
-			db,
-			slices,
-			environment,
-			workspaceActivity,
-		)) {
+		const historyScopes = historyKeys
+			? slices.filter((scope) => historyKeys.has(scope.key))
+			: slices;
+		const historyRows = historyScopes.length
+			? await readContinuityHistory(
+					db,
+					historyScopes,
+					environment,
+					workspaceActivity,
+				)
+			: [];
+		for (const row of historyRows) {
 			if (row.source === "session") note(row.key!, row.activity);
 			else if (row.source === "link")
 				links.push({ key: row.key!, owner: historyOwner(row.orgId!, row.id!) });

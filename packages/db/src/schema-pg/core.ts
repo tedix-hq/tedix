@@ -14951,6 +14951,7 @@ export const workAttempts = pgTable(
 		),
 		index("idx_work_attempt_expiry").on(t.runtimeState, t.expiresAt),
 		index("idx_work_attempt_org_started").on(t.orgId, t.startedAt),
+		index("idx_work_attempt_org_heartbeat").on(t.orgId, t.heartbeatAt),
 		index("idx_work_attempt_org_item_heartbeat").on(
 			t.orgId,
 			t.workItemId,

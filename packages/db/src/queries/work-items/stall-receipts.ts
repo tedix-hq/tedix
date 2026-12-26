@@ -7,18 +7,29 @@ import {
 	workInteractions,
 	workItems,
 } from "../../schema-pg/core";
-import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gt,
+	gte,
+	isNull,
+	lt,
+	ne,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type ContinuityScope } from "./stall-recovery";
 
-/** Count canonical completed Work, not model turns or heartbeat traffic. */
-export async function countContinuityResults(
+function continuityResultCount(
 	db: DbQueryClient,
-	scope: Pick<ContinuityScope, "orgId" | "kind" | "id">,
-	start: string,
-	end: string,
-): Promise<number> {
-	const [row] = await db
+	scope: Record<"orgId" | "kind" | "id", string | SQL>,
+	start: string | SQL,
+	end: string | SQL,
+) {
+	return db
 		.select({ count: sql<number>`count(*)`.as("count") })
 		.from(workItems)
 		.where(
@@ -39,7 +50,40 @@ export async function countContinuityResults(
 				),
 			),
 		);
+}
+
+/** Count canonical completed Work, not model turns or heartbeat traffic. */
+export async function countContinuityResults(
+	db: DbQueryClient,
+	scope: Pick<ContinuityScope, "orgId" | "kind" | "id">,
+	start: string,
+	end: string,
+): Promise<number> {
+	const [row] = await continuityResultCount(db, scope, start, end);
 	return Number(row?.count ?? 0);
+}
+
+export async function countContinuityPageResults(
+	db: DbQueryClient,
+	windows: (Pick<ContinuityScope, "orgId" | "kind" | "id"> & {
+		start: string;
+		end: string;
+	})[],
+): Promise<number[]> {
+	if (!windows.length) return [];
+	const count = continuityResultCount(
+		db,
+		{ orgId: sql`w."orgId"`, kind: sql`w.kind`, id: sql`w.id` },
+		sql`w."start"`,
+		sql`w."end"`,
+	);
+	const rows = await db
+		.select({ count: sql<number>`(${count})`.as("delivered_count") })
+		.from(
+			sql`ROWS FROM (jsonb_to_recordset(${JSON.stringify(windows)}::jsonb) AS ("orgId" text, kind text, id text, "start" text, "end" text)) WITH ORDINALITY AS w`,
+		)
+		.orderBy(sql`w.ordinality`);
+	return rows.map((row) => Number(row.count));
 }
 
 /** One project's Work landed in [start, end) and Work still open now. */
@@ -86,14 +130,14 @@ export async function getStallReceipt(
 	return row ?? null;
 }
 
-/** Latest accepted recovery per scope, with one bound candidate set. */
+/** Latest accepted recovery per scope, optionally limited to a candidate set. */
 export async function listStallReceipts(
 	db: DbQueryClient,
 	orgId: string,
-	keys: string[],
+	keys: string[] | undefined,
 	environment: string,
 ) {
-	if (!keys.length) return [];
+	if (keys?.length === 0) return [];
 
 	const target = sql<string>`${learningInteractionEvents.targetType} || ':' || ${learningInteractionEvents.targetId}`;
 	const receipts = db.$with("receipts").as(
@@ -123,7 +167,7 @@ export async function listStallReceipts(
 					sql`${jsonRead(learningInteractionEvents.metadata, ["environment"])} = ${environment}`,
 					eq(learningInteractionEvents.actorType, "service"),
 					eq(learningInteractionEvents.actorId, "stall-recovery"),
-					anyIds(target, keys),
+					keys ? anyIds(target, keys) : undefined,
 				),
 			),
 	);

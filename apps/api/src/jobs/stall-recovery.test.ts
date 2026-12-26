@@ -2,12 +2,14 @@ import { learningInteractionEvents } from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { listContinuityScopes } from "@tedix/db/queries/work-items/continuity-history";
 import { getStallReceipt } from "@tedix/db/queries/work-items/stall-receipts";
+import { readContinuity } from "../lib/stall-attention";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
 import {
 	assessContinuity,
+	assessContinuityPage,
 	recoverStall,
 	dispatchStallRecovery,
 } from "./stall-recovery";
@@ -44,6 +46,60 @@ async function fixture({ configured = true } = {}) {
 }
 
 describe("autonomous stall recovery", () => {
+	it("keeps batched cadence assessments aligned with their scopes and windows", async () => {
+		const { db, engine, scope } = await fixture();
+		await engine.exec(`
+			INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition,admission_spec_revision,completed_at)
+			VALUES ('at-start','fictional-orchard','Start','orchard','${createdAt}','completed','test','2026-10-16T12:00:00.000Z'),
+				('at-end','fictional-orchard','End','orchard','${createdAt}','completed','test','${now}'),
+				('foreign','fictional-forest','Foreign','forest','${createdAt}','completed','test','2026-10-16T12:00:00.000Z');
+		`);
+		const project = await scope();
+		const policy = JSON.stringify({
+			cadence: { everyHours: 24, minResults: 1, description: "Daily result" },
+		});
+		const scopes = [
+			{ ...project, policy },
+			project,
+			{
+				...project,
+				kind: "objective" as const,
+				key: "objective:orchard",
+				policy,
+			},
+		];
+		const results = await assessContinuityPage(
+			db,
+			scopes,
+			Date.parse(now),
+			"production",
+		);
+		expect(results.map((result) => result.promise?.delivered ?? null)).toEqual([
+			1,
+			null,
+			0,
+		]);
+		expect(results).toEqual(
+			await Promise.all(
+				scopes.map((entry) => assessContinuity(db, entry, Date.parse(now))),
+			),
+		);
+		await engine.query("UPDATE projects SET metadata=$1 WHERE id='orchard'", [
+			JSON.stringify({ continuity: JSON.parse(policy) }),
+		]);
+		const attention = await readContinuity(
+			db,
+			project.orgId,
+			new Date(now),
+			"",
+			"ada",
+		);
+		expect(attention.promises).toMatchObject([
+			{ scopeId: project.id, status: "kept", delivered: 1 },
+		]);
+		expect(attention.stalls).toEqual([]);
+	});
+
 	it("dispatches an empty scope's explicit missed schedule without waking another tenant", async () => {
 		const { engine, db } = await fixture({ configured: false });
 		await engine.query("UPDATE projects SET metadata=$1 WHERE id='orchard'", [
@@ -102,8 +158,30 @@ describe("autonomous stall recovery", () => {
 		});
 	});
 	it("resumes once per incident", async () => {
-		const { send, recover } = await fixture();
+		const { db, engine, send, recover } = await fixture();
+		await engine.exec(`
+			INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition,admission_spec_revision)
+			VALUES ('open','fictional-orchard','Open','orchard','${createdAt}','accepted','test');
+		`);
+		const attention = () =>
+			readContinuity(
+				db,
+				"fictional-orchard",
+				new Date(now),
+				"",
+				"ada",
+				"production",
+				60_000,
+			);
+		expect((await attention()).stalls).toEqual([]);
 		expect(await recover()).toBe(true);
+		expect((await attention()).stalls).toMatchObject([
+			{
+				scopeId: "orchard",
+				cause: "open work has not advanced",
+				reason: "tedi resume requested",
+			},
+		]);
 		expect(await recover()).toBe(false);
 		expect(send).toHaveBeenCalledTimes(1);
 	});

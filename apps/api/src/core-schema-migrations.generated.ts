@@ -192,4 +192,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226023325_outcome-usage-facts",
 	"20261226023714_outcome-usage-facts-backfill",
 	"20261226032457_bedrock-usage-index",
+	"20261226041946_work-attempt-heartbeat-range",
 ];
