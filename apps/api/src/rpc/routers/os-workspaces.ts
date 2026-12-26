@@ -8,9 +8,6 @@ import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
-import { installDocument, installOutputEditor } from "./os-editor-blueprints";
-import { saveWorkspaceBlueprint } from "./os-blueprint-save";
-import { osBlueprintApplyProcedures } from "./os-blueprint-apply";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
@@ -20,8 +17,6 @@ import * as workspaceLibrary from "./os-workspace-library";
 import * as workspaceActivity from "./os-workspace-activity";
 import * as workspaceInspections from "./os-workspace-inspections";
 import * as workspaceResources from "./os-workspace-resources";
-import * as workspaceFiles from "./os-workspace-files";
-import * as workspaceSchedules from "./os-workspace-schedules";
 import * as workspaceWork from "./os-workspace-work";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import * as resourceLifecycle from "./os-resource-lifecycle";
@@ -60,7 +55,6 @@ import {
 	gadgetsRestore,
 	gadgetsRename,
 } from "./gadget-writes";
-import { gadgetsRun } from "./gadget-run";
 import {
 	executionsList,
 	executionsCopyOutput,
@@ -68,30 +62,7 @@ import {
 	executionsGet,
 	executionsExport,
 } from "./os-workspace-executions";
-import {
-	blueprintsList,
-	blueprintsCreate,
-	blueprintsGet,
-	blueprintsRevisions,
-	blueprintsRevise,
-	blueprintsPublish,
-	blueprintsSetVisibility,
-} from "./os-workspace-blueprints";
-import { blueprintsPreflight } from "./blueprint-preflight";
-import { blueprintsInstantiate } from "./blueprint-materialize";
-import {
-	blueprintsGallery,
-	blueprintsGalleryPage,
-	blueprintsGalleryStarter,
-	blueprintsSetFeatured,
-	blueprintsInstantiateFromGallery,
-} from "./blueprint-gallery";
-import {
-	blueprintsExport,
-	blueprintsImport,
-	workspacesPreviewBlueprintUpgrade,
-	workspacesDecideBlueprintUpgrade,
-} from "./blueprint-package";
+import { deferred } from "../deferred";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -277,8 +248,14 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		reviewBriefMemory,
 		undoFileAction,
 		conversationCharges: workspaceConversationCharges,
-		previewBlueprintUpgrade: workspacesPreviewBlueprintUpgrade,
-		decideBlueprintUpgrade: workspacesDecideBlueprintUpgrade,
+		previewBlueprintUpgrade: deferred(async () => {
+			const blueprintPackage = await import("./blueprint-package");
+			return blueprintPackage.workspacesPreviewBlueprintUpgrade;
+		}),
+		decideBlueprintUpgrade: deferred(async () => {
+			const blueprintPackage = await import("./blueprint-package");
+			return blueprintPackage.workspacesDecideBlueprintUpgrade;
+		}),
 	},
 	conversations: {
 		...osAgentBrowserChatProcedures,
@@ -293,17 +270,34 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 	workspacePreferences: workspaceLibrary.osWorkspacePreferenceProcedures,
 	resources: {
 		...workspaceResources.osWorkspaceResourceProcedures,
-		requestFileUpload: workspaceFiles.requestFileUpload,
-		confirmFileUpload: workspaceFiles.confirmFileUpload,
-		confirmChatFileUpload: workspaceFiles.confirmChatFileUpload,
-		saveChatFile: workspaceFiles.saveChatFile,
-		getFile: workspaceFiles.getFile,
+		requestFileUpload: deferred(
+			async () => (await import("./os-workspace-files")).requestFileUpload,
+		),
+		confirmFileUpload: deferred(
+			async () => (await import("./os-workspace-files")).confirmFileUpload,
+		),
+		confirmChatFileUpload: deferred(
+			async () => (await import("./os-workspace-files")).confirmChatFileUpload,
+		),
+		saveChatFile: deferred(
+			async () => (await import("./os-workspace-files")).saveChatFile,
+		),
+		getFile: deferred(
+			async () => (await import("./os-workspace-files")).getFile,
+		),
 	},
-	schedules: workspaceSchedules.osWorkspaceScheduleProcedures,
+	schedules: deferred(
+		async () =>
+			(await import("./os-workspace-schedules")).osWorkspaceScheduleProcedures,
+	),
 	work: workspaceWork.osWorkspaceWorkProcedures,
 	gadgets: {
-		installDocument,
-		installOutputEditor,
+		installDocument: deferred(
+			async () => (await import("./os-editor-blueprints")).installDocument,
+		),
+		installOutputEditor: deferred(
+			async () => (await import("./os-editor-blueprints")).installOutputEditor,
+		),
 		installWorkDefaults,
 		workApps,
 		search: gadgetsSearch,
@@ -315,7 +309,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		archive: gadgetsArchive,
 		restore: gadgetsRestore,
 		rename: gadgetsRename,
-		run: gadgetsRun,
+		run: deferred(async () => (await import("./gadget-run")).gadgetsRun),
 		...resourceLifecycle.osGadgetLifecycleProcedures,
 	},
 	executions: {
@@ -330,26 +324,9 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...osOutputProcedures,
 		...resourceLifecycle.osOutputLifecycleProcedures,
 	},
-	blueprints: {
-		saveWorkspace: saveWorkspaceBlueprint,
-		...osBlueprintApplyProcedures,
-		list: blueprintsList,
-		create: blueprintsCreate,
-		get: blueprintsGet,
-		revisions: blueprintsRevisions,
-		revise: blueprintsRevise,
-		publish: blueprintsPublish,
-		...resourceLifecycle.osBlueprintLifecycleProcedures,
-		preflight: blueprintsPreflight,
-		instantiate: blueprintsInstantiate,
-		export: blueprintsExport,
-		import: blueprintsImport,
-		setVisibility: blueprintsSetVisibility,
-		gallery: blueprintsGallery,
-		galleryPage: blueprintsGalleryPage,
-		galleryStarter: blueprintsGalleryStarter,
-		setFeatured: blueprintsSetFeatured,
-		instantiateFromGallery: blueprintsInstantiateFromGallery,
-	},
+	blueprints: deferred(
+		async () =>
+			(await import("./os-workspace-blueprint-router")).blueprintRouter,
+	),
 	inspections: workspaceInspections.osWorkspaceInspectionProcedures,
 });

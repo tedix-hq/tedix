@@ -34,6 +34,10 @@ describe("lazy namespace isolation", () => {
 		await expect(
 			matcher.match("POST", "/audit/search", undefined),
 		).resolves.toMatchObject({ path: ["audit", "search"] });
+		// Deferred again inside its namespace.
+		await expect(
+			matcher.match("POST", "/osWorkspaces/blueprints/list", undefined),
+		).resolves.toMatchObject({ path: ["osWorkspaces", "blueprints", "list"] });
 	});
 
 	/**

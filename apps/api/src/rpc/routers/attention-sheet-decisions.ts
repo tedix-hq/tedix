@@ -14,6 +14,7 @@ import {
 	factoryVerdictLearning,
 	verdictCells,
 } from "@tedix/api-contract/utils/card-review";
+import { osWorkspaceScheduleProcedures } from "./os-workspace-schedules";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import {
 	rowReviewResultMetadata,
@@ -85,7 +86,7 @@ export async function decideFactoryCard(
 		// derived from the reviewer's delegated sources, which only that
 		// skill's own runs may read and write.
 		const started = await call(
-			osWorkspacesContractRouter.schedules.runNow,
+			osWorkspaceScheduleProcedures.runNow,
 			{
 				workspaceId: source.workspaceId,
 				skillId: source.run.skillId,

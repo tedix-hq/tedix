@@ -25,7 +25,7 @@
  * and covers every procedure in this tree.
  */
 
-import { Lazy } from "@orpc/server";
+import { deferred } from "../deferred";
 
 /**
  * Defer a namespace's implementation — and, transitively, its contract and Zod
@@ -66,10 +66,7 @@ import { Lazy } from "@orpc/server";
  * Guarded by lazy-namespace-isolation.test.ts.
  */
 const lazyRouter = <T>(load: () => Promise<T>): T =>
-	new Lazy({
-		meta: {},
-		loader: async () => ({ default: await load() }),
-	}) as unknown as T;
+	deferred(load) as unknown as T;
 
 // =============================================================================
 // ROUTER TREE
