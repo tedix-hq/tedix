@@ -1,7 +1,7 @@
 import {
 	type BillingReadPosition,
 	countBillingReads,
-} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { expect, test } from "vite-plus/test";
@@ -203,8 +203,8 @@ test("counts rows that quote a billing read, except the kept originals", async (
 		stores: [
 			{
 				counts: [
-					{ table: "conversations", rows: 2, quoting: 1 },
-					{ table: "key-value records", rows: 1, quoting: 1 },
+					{ table: "conversations", rows: 2, withFigure: 1, quoting: 1 },
+					{ table: "key-value records", rows: 1, withFigure: 1, quoting: 1 },
 				],
 			},
 			{ error: "unavailable" },

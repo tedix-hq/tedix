@@ -55,6 +55,12 @@
  */
 import type { FetcherLike } from "@tedix/api-client/internal";
 import {
+	type BillingReadPosition,
+	type CountedStorage,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import {
+	ROOM_BILLING_READ_COUNTS_PATH,
 	WORKSPACE_ROOM_APP_STATE_PATH,
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 } from "@tedix/api-contract/utils/workspace-room";
@@ -143,6 +149,14 @@ export class CollabRoom {
 			return outputRevisionRequest(room, request);
 		if (new URL(request.url).pathname === WORKSPACE_ROOM_APP_STATE_PATH)
 			return appStateRequest(room, request);
+		// Operator count over every room, from the API's namespace binding.
+		if (new URL(request.url).pathname === ROOM_BILLING_READ_COUNTS_PATH)
+			return Response.json(
+				countBillingReads(
+					room.state.storage as unknown as CountedStorage,
+					((await request.json()) as { from?: BillingReadPosition }).from,
+				),
+			);
 		return upgrade(room, request);
 	}
 

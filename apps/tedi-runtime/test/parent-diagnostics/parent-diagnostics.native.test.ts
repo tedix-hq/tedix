@@ -4,7 +4,9 @@ import { getAgentByName } from "agents";
 import { expect, it } from "vite-plus/test";
 import { ConversationFacet } from "../../src/conversation-facet";
 import { handleWithholdBilling } from "../../src/request-withhold-billing";
-import type { DiagnosticParent } from "./worker";
+import { handleBillingReadCounts } from "../../src/billing-read-counts";
+import { durableCodemodeRuntimeName } from "../../src/durable-codemode-runtime-name";
+import type { CodemodeRuntime, DiagnosticParent } from "./worker";
 function namespace() {
 	return (
 		env as unknown as { TEDI_AGENT: DurableObjectNamespace<DiagnosticParent> }
@@ -167,4 +169,102 @@ it("withholds a retired agent's saved answers, and leaves a reused object alone"
 		reusedObjects: 0,
 	});
 	expect(await saved()).not.toContain("4177");
+});
+
+async function codeRuns(ctx: DurableObjectState) {
+	const { facets, exports } = ctx as unknown as {
+		exports: { CodemodeRuntime: unknown };
+		facets: {
+			get(name: string, start: () => { class: unknown }): CodemodeRuntime;
+		};
+	};
+	const name = await durableCodemodeRuntimeName("computer-pc:scratch");
+	return facets.get(`codemode:${name}`, () => ({
+		class: exports.CodemodeRuntime,
+	}));
+}
+
+it("withholds and counts billing answers in an agent's own store, its code runs and one chat", async () => {
+	const agentName = crypto.randomUUID();
+	const ns = namespace();
+	const id = ns.idFromName(agentName);
+	const answer = "get_org_usage returned 4177 credits";
+	await runInDurableObject(ns.get(id), async (instance, ctx) => {
+		instance.setState({ ...instance.state, slug: "old" });
+		ctx.storage.kv.put("memory:daily:entry:1", { content: answer });
+		ctx.storage.kv.put("durable-code:registered-workspace:pc:scratch", {});
+		await (await codeRuns(ctx)).saveOldRuns();
+		const chat = await instance.subAgent(ConversationFacet, "chat");
+		await chat.setState({ ...(await chat.state), note: answer } as never);
+	});
+	await abortAllDurableObjects();
+	const count = async (body: object) => {
+		const response = await handleBillingReadCounts(
+			new Request("https://fixture/__internal/billing-read-counts", {
+				method: "POST",
+				headers: {
+					"X-Service-Binding": "true",
+					"X-Tedix-Admin-Token": "parent-diagnostics-token",
+				},
+				body: JSON.stringify(body),
+			}),
+			env as unknown as Cloudflare.Env,
+		);
+		expect(response.status).toBe(200);
+		return response.json();
+	};
+	expect(
+		await count({
+			store: "agents",
+			objects: [id.toString()],
+			names: [agentName],
+		}),
+	).toEqual({
+		ok: true,
+		stores: [
+			{
+				counts: [
+					{
+						table: "agent: key-value records",
+						rows: 1,
+						withFigure: 1,
+						quoting: 1,
+					},
+					{
+						table: "code runs: cm_executions",
+						rows: 1,
+						withFigure: 0,
+						quoting: 0,
+					},
+					{
+						table: "code runs: cm_log",
+						rows: 2,
+						withFigure: 0,
+						quoting: 0,
+					},
+				],
+			},
+		],
+	});
+	const saved = await runInDurableObject(ns.get(id), async (_instance, ctx) =>
+		(await codeRuns(ctx)).saved(),
+	);
+	expect(JSON.stringify([saved.runs[1], saved.calls])).not.toContain("4177");
+	expect(saved.runs[0]).toMatchObject({ result: '{"items":4177}' });
+	expect(saved.calls[0]!.result).toContain("due in 3 days");
+	expect(saved.originals).toHaveLength(3);
+	expect(
+		saved.originals.every(({ record }) => String(record).includes("4177")),
+	).toBe(true);
+	expect(
+		await count({
+			store: "chats",
+			objects: [
+				{ agentName, conversationId: "old:chat" },
+				{ agentName, conversationId: "old:gone" },
+			],
+		}),
+	).toMatchObject({
+		stores: [{ counts: [{ rows: 1, quoting: 1 }] }, { counts: [] }],
+	});
 });

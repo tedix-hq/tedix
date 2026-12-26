@@ -6,6 +6,7 @@
  * serves.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	callsBillingRead,
 	holdsBillingFigure,
@@ -184,6 +185,73 @@ export function countWithheldRecords(storage: Storage): number {
 				.exec<{ n: number }>("SELECT count(*) AS n FROM withheld_records")
 				.one().n
 		: 0;
+}
+
+const CODE_RUNS_DONE = "billing-figures-withheld:code-runs:v1";
+/** The same notice, in the form each column is read in. */
+const CODE_RUN_NOTICES: Record<string, string> = {
+	result: JSON.stringify(WITHHELD_ANSWER),
+	logs: JSON.stringify([WITHHELD_ANSWER]),
+	error: WITHHELD_ANSWER,
+};
+type CodeRunRow = Record<string, string | number | null>;
+
+/**
+ * Runs in the constructor of an agent's record of code it ran, before anything
+ * reads it. A run that called a billing read loses its answers whole; any other
+ * run loses the figures of an answer it quotes.
+ */
+export function withholdCodeRunFigures(storage: Storage): void {
+	if (storage.kv.get(CODE_RUNS_DONE) || !tableExists(storage, "cm_executions"))
+		return;
+	storage.transactionSync(() => {
+		const readers = new Set<string>();
+		const clean = (
+			table: "cm_executions" | "cm_log",
+			columns: readonly string[],
+			read: (row: CodeRunRow) => boolean,
+		) => {
+			// Row ids first, then one row at a time: a result can be large.
+			for (const { at } of storage.sql
+				.exec<{ at: number }>(`SELECT rowid AS at FROM ${table}`)
+				.toArray()) {
+				const row = storage.sql
+					.exec<CodeRunRow>(`SELECT * FROM ${table} WHERE rowid = ?`, at)
+					.one();
+				const called = read(row);
+				const changed = columns.flatMap((column) => {
+					const saved = row[column];
+					if (typeof saved !== "string") return [];
+					const next = !called
+						? withoutQuotedAnswers(saved)
+						: /\d/.test(saved)
+							? CODE_RUN_NOTICES[column]!
+							: saved;
+					return next === saved ? [] : [[column, next] as const];
+				});
+				if (!changed.length) continue;
+				keepOriginal(storage, table, String(at), JSON.stringify(row));
+				storage.sql.exec(
+					`UPDATE ${table} SET ${changed.map(([column]) => `${column} = ?`).join(", ")} WHERE rowid = ?`,
+					...changed.map(([, next]) => next),
+					at,
+				);
+			}
+		};
+		clean("cm_log", ["result"], ({ execution_id, connector, method }) => {
+			const called = callsBillingRead({ name: `${connector}.${method}` });
+			if (called) readers.add(String(execution_id));
+			return called;
+		});
+		clean(
+			"cm_executions",
+			["result", "error", "logs"],
+			({ id, code }) =>
+				readers.has(String(id)) ||
+				callsBillingRead({ name: "run_code", arguments: { code } }),
+		);
+		storage.kv.put(CODE_RUNS_DONE, true);
+	});
 }
 
 /** Runs in a conversation facet's constructor, before its history opens. */

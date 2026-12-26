@@ -1,4 +1,9 @@
+import { withholdCodeRunFigures } from "./withheld-billing-figures";
 import { CodemodeRuntime as NativeCodemodeRuntime } from "@cloudflare/codemode";
+import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { TEDI_DURABLE_CODE_TRANSPORT_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
 import {
 	DURABLE_CODE_RECOVERY_MESSAGE,
@@ -8,6 +13,14 @@ import {
 
 /** Keeps the SDK's existing facet name, SQLite journal and public operations. */
 export class TedixCodemodeRuntime extends NativeCodemodeRuntime {
+	constructor(ctx: DurableObjectState, env: unknown) {
+		super(ctx, env as never);
+		withholdCodeRunFigures(ctx.storage);
+	}
+	/** Read-only operator RPC; see `billing-read-counts.ts`. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
+	}
 	protected recoveryNow(): number {
 		return Date.now();
 	}

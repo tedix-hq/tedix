@@ -1,3 +1,4 @@
+export { BillingReadCounter } from "../../src/billing-read-counter";
 export { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
 export {
 	WorkspaceAppCapability,

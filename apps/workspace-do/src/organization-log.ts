@@ -37,7 +37,7 @@ import {
 	type BillingReadPosition,
 	countBillingReads,
 	tableNames,
-} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
+} from "@tedix/api-contract/utils/billing-read-counts";
 import {
 	archivedManifestKeys,
 	closeCheckpoints,

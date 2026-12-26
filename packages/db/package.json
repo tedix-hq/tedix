@@ -155,7 +155,6 @@
 		"./tenant-store/migrations": "./src/tenant-store/migrations.ts",
 		"./tenant-store/outputs-schema": "./src/tenant-store/outputs-schema.ts",
 		"./tenant-store/store": "./src/tenant-store/store.ts",
-		"./queries/durable-sqlite/billing-read-counts": "./src/queries/durable-sqlite/billing-read-counts.ts",
 		"./queries/durable-sqlite/store-baseline": "./src/queries/durable-sqlite/store-baseline.ts",
 		"./wallet-store/store": "./src/wallet-store/store.ts",
 		"./session-intent-store/store": "./src/session-intent-store/store.ts",

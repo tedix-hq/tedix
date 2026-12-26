@@ -36,7 +36,8 @@ export async function agentAdminFetch(
 		| "/__admin/agent-memory/inspect"
 		| "/__admin/agent-memory/delete-profile"
 		| "/__admin/private-delegation-check"
-		| "/__internal/withhold-billing-figures",
+		| "/__internal/withhold-billing-figures"
+		| "/__internal/billing-read-counts",
 	options: {
 		method: "GET" | "POST";
 		body?: unknown;

@@ -8,6 +8,7 @@ export default defineConfig({
 			main: path.resolve(import.meta.dirname, "worker.ts"),
 			additionalExports: {
 				AgentTediDO: "DurableObject",
+				CodemodeRuntime: "DurableObject",
 				ConversationFacet: "DurableObject",
 			},
 			miniflare: {

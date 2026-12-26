@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import {
-	durableObjectNamespace,
+	type BillingReadPage,
+	type BillingReadPosition,
+	countInStores,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import { ROOM_BILLING_READ_COUNTS_PATH } from "@tedix/api-contract/utils/workspace-room";
+import {
+	durableObjectIdFromName,
 	durableObjectIdFromString,
+	durableObjectNamespace,
+	durableObjectStubByName,
 } from "@tedix/worker-kit/durable-objects";
 import {
 	PRODUCTION_REPORT_ROW_LIMIT,
@@ -12,6 +20,7 @@ import {
 	countMissingResponses,
 	countOpenSessions,
 } from "@tedix/db/queries/organization-store-census";
+import { listOrganizationIds } from "@tedix/db/queries/billing-figure-stores-report";
 import { readTediObjectNames } from "@tedix/db/queries/tedi-object-names";
 import type { BaseContext } from "../rpc/context";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
@@ -757,40 +766,117 @@ export async function runOrganizationStoreCensus(
 	};
 }
 
-/** Each organization's and workspace's own stores, and their binding there. */
-const BILLING_READ_STORES = [
-	{ className: ORGANIZATION_STORE_CLASS, store: "ORGANIZATION_INTERACTIONS" },
-	{ className: ORGANIZATION_LOG_CLASS, store: "ORGANIZATION_LOG" },
-	{ className: WORKSPACE_CLASS, store: "WORKSPACE" },
-] as const;
+type CountStores = (
+	context: BaseContext,
+	ids: string[],
+	from: BillingReadPosition | undefined,
+) => Promise<BillingReadPage>;
+
+/** A page of counts from the agents' runtime, which owns these stores. */
+export async function runtimeBillingReads(
+	context: BaseContext,
+	edgeSlug: string,
+	body: Record<string, unknown>,
+): Promise<BillingReadPage> {
+	const response = await agentAdminFetch(
+		context,
+		{ slug: edgeSlug },
+		"/__internal/billing-read-counts",
+		{ method: "POST", body, timeoutMs: COUNT_STORES_TIMEOUT_MS },
+	);
+	if (!("ok" in response) || !response.ok || !isRecord(response.json))
+		throw new Error("Agent runtime could not count its stores");
+	return response.json as unknown as BillingReadPage;
+}
+
+const workspaceStore =
+	(store: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG" | "WORKSPACE") =>
+	({ env }: BaseContext, ids: string[], from?: BillingReadPosition) => {
+		const runtime = (
+			env as unknown as { WORKSPACE_RUNTIME?: StoredBillingReads }
+		).WORKSPACE_RUNTIME;
+		if (!runtime) throw new Error("Workspace runtime binding unavailable");
+		return runtime.storedBillingReadCounts(store, ids, from);
+	};
+
+const runtimeStore =
+	(store: "computers" | "apps" | "agents"): CountStores =>
+	async (context, objects, from) => {
+		const names = await readTediObjectNames(context.db);
+		if (!names.edgeSlug) throw new Error("No live tedi to route the count by");
+		return runtimeBillingReads(context, names.edgeSlug, {
+			store,
+			objects,
+			from,
+			...(store === "agents" && {
+				names: [...new Set([...names.live, ...names.retired, ...names.former])],
+			}),
+		});
+	};
+
+/** Home has to be opened by its organization, or it forgets whose it is. */
+const homeStore: CountStores = async ({ db, env }, ids, from) => {
+	const organizations = new Map(
+		(await listOrganizationIds(db)).map((id) => [
+			durableObjectIdFromName(env.KERNEL, env, id).toString(),
+			id,
+		]),
+	);
+	return countInStores(ids, from, (id, at) => {
+		const organizationId = organizations.get(id);
+		if (!organizationId) throw new Error("Home of a removed organization");
+		return durableObjectStubByName(
+			env.KERNEL,
+			env,
+			organizationId,
+		).billingReadCounts(at);
+	});
+};
+
+const roomStore: CountStores = ({ env }, ids, from) => {
+	const rooms = env.APP_DRAFT_ROOM as DurableObjectNamespace;
+	return countInStores(ids, from, async (id, at) => {
+		const response = await durableObjectNamespace(rooms, env)
+			.get(durableObjectIdFromString(rooms, env, id))
+			.fetch(`https://collab.internal${ROOM_BILLING_READ_COUNTS_PATH}`, {
+				method: "POST",
+				body: JSON.stringify({ from: at }),
+			});
+		if (!response.ok) throw new Error("Document room could not be counted");
+		return response.json();
+	});
+};
+
+/** Every kind of store that keeps text of people, agents or apps. */
+const BILLING_READ_STORES: readonly {
+	className: string;
+	read: CountStores;
+}[] = [
+	{
+		className: ORGANIZATION_STORE_CLASS,
+		read: workspaceStore("ORGANIZATION_INTERACTIONS"),
+	},
+	{
+		className: ORGANIZATION_LOG_CLASS,
+		read: workspaceStore("ORGANIZATION_LOG"),
+	},
+	{ className: WORKSPACE_CLASS, read: workspaceStore("WORKSPACE") },
+	{ className: TEDI_CLASS, read: runtimeStore("agents") },
+	{ className: "TediComputerWorkspaceDO", read: runtimeStore("computers") },
+	{ className: "WorkspaceAppHostDO", read: runtimeStore("apps") },
+	{ className: "CollabRoom", read: roomStore },
+	{ className: "KernelDOv4", read: homeStore },
+];
 export const OWN_STORES_CURSOR = "stores:";
 const COUNTED_STORES = 25;
 const COUNT_STORES_TIMEOUT_MS = 6_000;
 
-interface BillingReadPosition {
-	table: string;
-	after: string;
-}
-
 interface StoredBillingReads {
 	storedBillingReadCounts(
-		store: (typeof BILLING_READ_STORES)[number]["store"],
+		store: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG" | "WORKSPACE",
 		objectIds: string[],
 		from?: BillingReadPosition,
-	): Promise<{
-		stores: Array<
-			| {
-					counts: {
-						table: string;
-						rows: number;
-						quoting: number;
-						failed?: true;
-					}[];
-			  }
-			| { error: "unavailable" }
-		>;
-		next?: { store: number; from: BillingReadPosition | null };
-	}>;
+	): Promise<BillingReadPage>;
 }
 
 /**
@@ -803,13 +889,15 @@ export async function countStoredBillingReads(
 ): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const runtime = (
-		input.context.env as unknown as { WORKSPACE_RUNTIME?: StoredBillingReads }
-	).WORKSPACE_RUNTIME;
-	if (!runtime) throw new Error("Workspace runtime binding unavailable");
-	const [index = "0", namespaceId, objectCursor = "", object, table, after] = (
-		input.cursor ?? ""
-	)
+	const [
+		index = "0",
+		namespaceId,
+		objectCursor = "",
+		object,
+		table,
+		after,
+		part,
+	] = (input.cursor ?? "")
 		.slice(OWN_STORES_CURSOR.length)
 		.split("|")
 		.map(decodeURIComponent);
@@ -854,10 +942,12 @@ export async function countStoredBillingReads(
 		}
 		const counted = ids.length
 			? await Promise.race([
-					runtime.storedBillingReadCounts(
-						at.store,
+					at.read(
+						input.context,
 						ids,
-						open && table && after !== undefined ? { table, after } : undefined,
+						open && table !== undefined && after !== undefined
+							? { table, after, ...(part && { part }) }
+							: undefined,
 					),
 					new Promise<null>((resolve) =>
 						setTimeout(() => resolve(null), COUNT_STORES_TIMEOUT_MS),
@@ -874,15 +964,23 @@ export async function countStoredBillingReads(
 				continue;
 			}
 			if (position !== next?.store) read.storesRead++;
-			for (const { table, rows, quoting, failed } of store.counts) {
+			for (const {
+				table,
+				rows,
+				withFigure = 0,
+				quoting,
+				failed,
+			} of store.counts) {
 				const total = tables.get(table) ?? {
 					store: at.className,
 					table,
 					rows: 0,
+					withFigure: 0,
 					quoting: 0,
 					failed: 0,
 				};
 				total.rows = Number(total.rows) + rows;
+				total.withFigure = Number(total.withFigure) + withFigure;
 				total.quoting = Number(total.quoting) + quoting;
 				total.failed = Number(total.failed) + (failed ? 1 : 0);
 				tables.set(table, total);
@@ -893,7 +991,9 @@ export async function countStoredBillingReads(
 				cursorAt(
 					cursor,
 					ids[next.store]!,
-					...(next.from ? [next.from.table, next.from.after] : []),
+					...(next.from
+						? [next.from.table, next.from.after, next.from.part ?? ""]
+						: []),
 				),
 			);
 		const info = isRecord(json.result_info) ? json.result_info : null;

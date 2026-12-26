@@ -1,6 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import type { WorkspaceStub, Workspace } from "@cloudflare/computer";
 import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import {
 	createTediWorkspaceVfs,
 	type TediComputerExecution,
 } from "./computer-workspace-vfs";
@@ -43,6 +47,11 @@ export class TediComputerWorkspaceDO extends DurableObject<ComputerWorkspaceEnv>
 				: null;
 		},
 	});
+
+	/** Read-only operator RPC; see `billing-read-counts.ts`. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
+	}
 
 	async initialize(identity: ComputerWorkspaceIdentity): Promise<void> {
 		if (!identity.ownerId || !identity.tediId || !identity.scope)

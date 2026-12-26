@@ -319,12 +319,11 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:
-			"For Work 053c8403: per core store table, logs database table, archived event table, and table of each organization's and workspace's own stores, how many saved rows name a billing figure tool. Core rows also report how many hold code calling a billing read and how many contain figure-like text, and in how many one line quotes a read with its figure. Successful reads with no matches return zero. Failed reads have no match count and must be resolved before treating the inventory as complete. Counts only. Pages by table, in blocks of a large one, then by store.",
+			"For Works 053c8403 and bb615848: the totals of a count that runs in the background over every store. First its progress, then one entry per store: the core store, each logs database, the archived events, the organizations', workspaces', agents' and app hosts' own stores, agents' computers, live document rooms, Home, saved chats, saved files and the knowledge graph. Then one entry per table with a match: `rows` name a billing read, and `quoting` of them give its answer. A store or row that could not be read is counted as failed or unavailable, never as empty. Counts only.",
 		scope: "platform",
 		source: "core_store",
-		// Leave time for admission and the Work receipt within the 15s gateway call.
 		timeLimitMs: 12_000,
-		pages: true,
+		pages: false,
 		postgresOnly: true,
 	},
 	billing_figures_withheld: {

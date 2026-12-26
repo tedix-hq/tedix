@@ -1,0 +1,175 @@
+/**
+ * Counts saved rows that name a billing read, in the stores agents and apps
+ * keep in this Worker (Work bb615848). Only counts leave a store.
+ */
+import { sessionKeyFromTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
+import {
+	type BillingReadPage,
+	type BillingReadPosition,
+	type BillingReadSlice,
+	countBillingReads,
+	countInParts,
+	countInStores,
+	type StorePart,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import {
+	durableObjectIdFromName,
+	durableObjectIdFromString,
+	durableObjectNamespace,
+	durableObjectStubByName,
+} from "@tedix/worker-kit/durable-objects";
+import * as z from "zod";
+import { REGISTERED_COMPUTER_PREFIX } from "./computer-codemode-routing";
+import { ConversationFacet } from "./conversation-facet";
+import type { AgentTediDO } from "./do";
+import { durableCodemodeRuntimeName } from "./durable-codemode-runtime-name";
+import { releaseOnExit } from "./rpc-lifetime";
+import { refuseFleetOperatorRequest } from "./session-store-upgrade";
+
+/** Fleet-scoped: a paused or retired agent has no host that resolves. */
+export const BILLING_READ_COUNTS_PATH = "/__internal/billing-read-counts";
+
+const From = z.strictObject({
+	table: z.string(),
+	after: z.string(),
+	part: z.string().optional(),
+});
+const Input = z.discriminatedUnion("store", [
+	z.strictObject({
+		store: z.enum(["computers", "apps"]),
+		objects: z.array(z.string().min(1)).max(100),
+		from: From.optional(),
+	}),
+	z.strictObject({
+		store: z.literal("agents"),
+		objects: z.array(z.string().min(1)).max(100),
+		/** An agent's object has to be opened by its name, when it has one. */
+		names: z.array(z.string().min(1)).max(50_000),
+		from: From.optional(),
+	}),
+	z.strictObject({
+		store: z.literal("chats"),
+		objects: z
+			.array(
+				z.strictObject({
+					agentName: z.string().min(1),
+					conversationId: z.string().min(1),
+				}),
+			)
+			.max(100),
+		from: From.optional(),
+	}),
+]);
+
+interface CodeRuns {
+	billingReadCounts(from?: BillingReadPosition): Promise<BillingReadSlice>;
+}
+
+/** An agent's own store, and the record of code it ran on each computer. */
+export async function countAgentBillingReads(
+	ctx: DurableObjectState,
+	from?: BillingReadPosition,
+): Promise<BillingReadSlice> {
+	const parts: StorePart[] = [
+		{ id: "", name: "agent", read: (at) => countBillingReads(ctx.storage, at) },
+	];
+	const { exports, facets } = ctx as DurableObjectState & {
+		exports: { CodemodeRuntime: unknown };
+		facets: { get(name: string, start: () => { class: unknown }): CodeRuns };
+	};
+	for (const [key] of ctx.storage.kv.list({
+		prefix: REGISTERED_COMPUTER_PREFIX,
+	})) {
+		const name = await durableCodemodeRuntimeName(
+			`computer-${key.slice(REGISTERED_COMPUTER_PREFIX.length)}`,
+		);
+		parts.push({
+			id: name,
+			name: "code runs",
+			read: (at) =>
+				facets
+					.get(`codemode:${name}`, () => ({ class: exports.CodemodeRuntime }))
+					.billingReadCounts(at),
+		});
+	}
+	return countInParts(parts, from);
+}
+
+/** One saved conversation of an agent, or nothing when it is gone. */
+export async function countChatBillingReads(
+	host: Pick<AgentTediDO, "state" | "subAgent" | "hasSubAgent">,
+	conversationId: string,
+	from?: BillingReadPosition,
+): Promise<BillingReadSlice> {
+	const name = sessionKeyFromTediConversationId({
+		conversationId,
+		tediRef: host.state.slug,
+	}).replace(/[^a-zA-Z0-9_-]/g, "_");
+	if (!host.hasSubAgent("ConversationFacet", name)) return { counts: [] };
+	const facet = await host.subAgent(ConversationFacet, name);
+	using _facet = releaseOnExit(facet);
+	return facet.billingReadCounts(from);
+}
+
+function countPage(
+	input: z.infer<typeof Input>,
+	env: Cloudflare.Env,
+): Promise<BillingReadPage> {
+	if (input.store === "chats")
+		return countInStores(input.objects, input.from, (chat, from) =>
+			durableObjectStubByName(
+				env.TEDI_AGENT,
+				env,
+				chat.agentName,
+			).chatBillingReadCounts(chat.conversationId, from),
+		);
+	if (input.store === "agents") {
+		const names = new Map(
+			input.names.map((name) => [
+				durableObjectIdFromName(env.TEDI_AGENT, env, name).toString(),
+				name,
+			]),
+		);
+		return countInStores(input.objects, input.from, (id, from) => {
+			const name = names.get(id);
+			return (
+				name
+					? durableObjectStubByName(env.TEDI_AGENT, env, name)
+					: durableObjectNamespace(env.TEDI_AGENT, env).get(
+							durableObjectIdFromString(env.TEDI_AGENT, env, id),
+						)
+			).billingReadCounts(from);
+		});
+	}
+	const binding =
+		input.store === "apps"
+			? env.WORKSPACE_APP_HOST
+			: env.TEDI_COMPUTER_WORKSPACE;
+	return countInStores(input.objects, input.from, (id, from) =>
+		(
+			durableObjectNamespace(binding as typeof env.WORKSPACE_APP_HOST, env).get(
+				durableObjectIdFromString(
+					binding as typeof env.WORKSPACE_APP_HOST,
+					env,
+					id,
+				),
+			) as unknown as CodeRuns
+		).billingReadCounts(from),
+	);
+}
+
+/** Operator call from the API's count of every store. */
+export async function handleBillingReadCounts(
+	request: Request,
+	env: Cloudflare.Env,
+): Promise<Response> {
+	const refused = await refuseFleetOperatorRequest(request, env);
+	if (refused) return refused;
+	const input = Input.safeParse(await request.json().catch(() => null));
+	if (!input.success)
+		return Response.json(
+			{ ok: false, error: "invalid_input" },
+			{ status: 400 },
+		);
+	return Response.json({ ok: true, ...(await countPage(input.data, env)) });
+}

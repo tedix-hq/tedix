@@ -17,7 +17,7 @@ import type { WorkstationLeaseRefs } from "@tedix/db/queries/durable-sqlite/orga
 import {
 	type BillingReadPosition,
 	countBillingReads,
-} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { storeCensus } from "./organization-store-census";
 
 export interface InteractionStoreHost {

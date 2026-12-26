@@ -57,6 +57,10 @@ import {
 	WITHHOLD_BILLING_PATH,
 } from "./request-withhold-billing";
 import {
+	BILLING_READ_COUNTS_PATH,
+	handleBillingReadCounts,
+} from "./billing-read-counts";
+import {
 	agentStatusPayload,
 	agentWakePayload,
 	cronSyncEdgeDecision,
@@ -155,6 +159,11 @@ const worker = {
 			isServiceBinding(request.headers)
 		)
 			return handleWithholdBilling(request, env);
+		if (
+			url.pathname === BILLING_READ_COUNTS_PATH &&
+			isServiceBinding(request.headers)
+		)
+			return handleBillingReadCounts(request, env);
 		// Fleet-scoped operator read over the whole namespace; counts only.
 		if (
 			url.pathname === SESSION_STORE_CENSUS_PATH &&

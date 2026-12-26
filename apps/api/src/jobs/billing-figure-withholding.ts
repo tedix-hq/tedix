@@ -10,6 +10,13 @@ import {
 	runWithholdingJobStep,
 	WITHHOLDING_CHECKPOINT,
 } from "../services/billing-figure-withholding";
+import { createContext } from "../rpc/context";
+import { runCensusStep } from "../services/billing-answer-census";
+import {
+	CENSUS_CHECKPOINT,
+	firstCensusState,
+	parseCensusState,
+} from "../services/billing-answer-census-state";
 import {
 	ANSWERS_CHECKPOINT,
 	firstAnswersState,
@@ -18,14 +25,14 @@ import {
 } from "../services/quoted-billing-answers";
 
 /** Below the two-minute interval, so ticks do not pile up. */
-const TICK_BUDGET_MS = 75_000;
+const TICK_BUDGET_MS = 90_000;
 
 /** The part of a tick that goes to Work text until it holds no answer. */
 const ANSWERS_BUDGET_MS = 25_000;
 
 async function withholdQuotedAnswersOnce(
 	db: DbClient,
-): Promise<Record<string, number>> {
+): Promise<{ counts: Record<string, number>; finished: boolean }> {
 	const saved = await getPlatformCronCheckpoint(db, ANSWERS_CHECKPOINT);
 	let state = saved ? parseAnswersState(saved) : firstAnswersState(new Date());
 	const before = state.changed;
@@ -40,13 +47,41 @@ async function withholdQuotedAnswersOnce(
 			JSON.stringify(state),
 		);
 	}
-	return Object.fromEntries(
+	const counts = Object.fromEntries(
 		Object.entries(state.changed).flatMap(([table, count]) =>
 			count > (before[table] ?? 0)
 				? [[`core:${table}:answers`, count - (before[table] ?? 0)]]
 				: [],
 		),
 	);
+	return { counts, finished: state.phase === "finished" };
+}
+
+/** The part of a tick that counts what every store holds. */
+const CENSUS_BUDGET_MS = 25_000;
+
+async function countSavedAnswers(
+	env: CloudflareEnv,
+	db: DbClient,
+	budgetMs: number,
+): Promise<void> {
+	const saved = await getPlatformCronCheckpoint(db, CENSUS_CHECKPOINT);
+	let state = saved ? parseCensusState(saved) : firstCensusState(new Date());
+	const context = createContext(
+		new Request("https://api.internal/billing-answer-census"),
+		env,
+	);
+	const deadline = Date.now() + budgetMs;
+	while (!state.finishedAt && Date.now() < deadline) {
+		const failures = state.failures;
+		state = await runCensusStep(context, state);
+		await putPlatformCronCheckpoint(
+			db,
+			CENSUS_CHECKPOINT,
+			JSON.stringify(state),
+		);
+		if (state.failures > failures) break;
+	}
 }
 
 /**
@@ -57,12 +92,18 @@ export async function withholdSavedBillingFigures(
 	env: CloudflareEnv,
 ): Promise<Record<string, number>> {
 	const db = coreDb(env);
-	const answers = await withholdQuotedAnswersOnce(db);
+	const deadline = Date.now() + TICK_BUDGET_MS;
+	const { counts: answers, finished } = await withholdQuotedAnswersOnce(db);
 	const saved = await getPlatformCronCheckpoint(db, WITHHOLDING_CHECKPOINT);
 	let state = saved ? parseWithholdingState(saved) : FIRST_WITHHOLDING_STATE;
+	if (finished)
+		await countSavedAnswers(
+			env,
+			db,
+			state.phase === "finished" ? deadline - Date.now() : CENSUS_BUDGET_MS,
+		);
 	if (state.phase === "finished") return answers;
 	const totals: Record<string, number> = { ...answers };
-	const deadline = Date.now() + TICK_BUDGET_MS;
 	while (state.phase !== "finished" && Date.now() < deadline) {
 		const startedAt = Date.now();
 		const step = await runWithholdingJobStep({ env, db }, state, new Date());

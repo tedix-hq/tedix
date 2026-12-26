@@ -22,6 +22,9 @@ export const WORKSPACE_ROOM_OUTPUT_REVISION_PATH =
 /** Internal route on the room that tells its members an app's own state changed. */
 export const WORKSPACE_ROOM_APP_STATE_PATH = "/__internal/app-state";
 
+/** Internal route on every room that counts its rows naming a billing read. */
+export const ROOM_BILLING_READ_COUNTS_PATH = "/__internal/billing-read-counts";
+
 /** Which app changed. The new state is not sent: a screen reads it as its own caller. */
 export interface WorkspaceAppStateNotice {
 	appId: string;

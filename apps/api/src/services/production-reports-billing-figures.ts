@@ -1,6 +1,9 @@
 import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
-import { readBillingFigureStores } from "@tedix/db/queries/billing-figure-stores-report";
+import {
+	type QuotingChat,
+	readBillingFigureStores,
+} from "@tedix/db/queries/billing-figure-stores-report";
 import {
 	countBillingConversations,
 	countRuntimeRecords,
@@ -13,9 +16,26 @@ import {
 	WITHHOLDING_CHECKPOINT,
 } from "./billing-figure-withholding";
 import {
+	CENSUS_CHECKPOINT,
+	censusRows,
+	parseCensusState,
+} from "./billing-answer-census-state";
+import {
+	countFiles,
+	countGraph,
+	FILES_CURSOR,
+	GRAPH_CURSOR,
+} from "./billing-answer-files";
+import {
 	countStoredBillingReads,
 	OWN_STORES_CURSOR,
+	runtimeBillingReads,
 } from "./production-reports-cloudflare";
+import {
+	ANSWERS_CHECKPOINT,
+	parseAnswersState,
+} from "./quoted-billing-answers";
+import { readTediObjectNames } from "@tedix/db/queries/tedi-object-names";
 import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
@@ -161,25 +181,108 @@ async function readArchives(
 	};
 }
 
-/**
- * Core store and logs databases first, then the archived event tables, then
- * the stores each organization and workspace has of its own.
- */
-export async function runBillingFigureStores(
+const CHATS_CURSOR = "chats:";
+/** Chats one call of the agents' runtime looks up. */
+const CHATS_PER_CALL = 50;
+
+/** Saved chats that hold a quoted answer in the events already counted. */
+async function readChats(
 	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	if (input.cursor?.startsWith(OWN_STORES_CURSOR)) {
-		const page = await countStoredBillingReads(input);
+	chats: readonly QuotingChat[],
+): Promise<BillingReadsPage> {
+	const names = await readTediObjectNames(input.context.db);
+	const agents = new Map(
+		Object.entries(names.owners).map(([name, { tediId }]) => [tediId, name]),
+	);
+	// A retired agent's chats open for nobody.
+	const objects = chats.flatMap(({ tediId, conversationId }) => {
+		const agentName = agents.get(tediId);
+		return agentName ? [{ agentName, conversationId }] : [];
+	});
+	const [at, table, after] = (input.cursor ?? "")
+		.slice(CHATS_CURSOR.length)
+		.split("|")
+		.map(decodeURIComponent);
+	const start = Number(at);
+	const batch = objects.slice(start, start + CHATS_PER_CALL);
+	if (!batch.length || !names.edgeSlug)
 		return {
-			...page,
-			complete: page.complete && page.nextCursor === null,
-			store: null,
+			rows: [{ store: "agent chats", storesRead: 0 }],
+			complete: true,
+			nextCursor: `${FILES_CURSOR}0`,
 		};
+	const { stores, next } = await runtimeBillingReads(
+		input.context,
+		names.edgeSlug,
+		{
+			store: "chats",
+			objects: batch,
+			...(table && after !== undefined && { from: { table, after } }),
+		},
+	);
+	const total = {
+		store: "agent chats",
+		table: "saved chat",
+		rows: 0,
+		withFigure: 0,
+		quoting: 0,
+		failed: 0,
+	};
+	let [storesRead, storesUnavailable] = [0, 0];
+	for (const [index, store] of stores.entries()) {
+		if ("error" in store) {
+			storesUnavailable++;
+			continue;
+		}
+		if (index !== next?.store) storesRead++;
+		for (const count of store.counts) {
+			total.rows += count.rows;
+			total.withFigure += count.withFigure;
+			total.quoting += count.quoting;
+			if (count.failed) total.failed++;
+		}
 	}
-	if (input.cursor?.startsWith(ARCHIVE_CURSOR)) {
-		const page = await readArchives(input);
-		return { ...page, complete: false, store: "r2" };
+	return {
+		rows: [total, { store: "agent chats", storesRead, storesUnavailable }],
+		complete: storesUnavailable === 0,
+		nextCursor: `${CHATS_CURSOR}${[
+			start + (next?.store ?? batch.length),
+			...(next?.from ? [next.from.table, next.from.after] : []),
+		]
+			.map(encodeURIComponent)
+			.join("|")}`,
+	};
+}
+
+export interface BillingReadsPage {
+	rows: ProductionReportRow[];
+	/** Conversations to look up later in the agents' own stores. */
+	chats?: QuotingChat[];
+	complete: boolean;
+	nextCursor: string | null;
+}
+
+/**
+ * One page of the count: core store and logs databases, the archived event
+ * tables, every other kind of store, the chats those events point to, saved
+ * files, and the knowledge graph.
+ */
+export async function countBillingReadsPage(
+	input: ProductionReportRunInput,
+	chats: readonly QuotingChat[],
+): Promise<BillingReadsPage> {
+	const { cursor } = input;
+	if (cursor?.startsWith(OWN_STORES_CURSOR)) {
+		const page = await countStoredBillingReads(input);
+		return { ...page, nextCursor: page.nextCursor ?? `${CHATS_CURSOR}0` };
 	}
+	if (cursor?.startsWith(CHATS_CURSOR)) return readChats(input, chats);
+	if (cursor?.startsWith(FILES_CURSOR)) {
+		const page = await countFiles(input);
+		return { ...page, nextCursor: page.nextCursor ?? GRAPH_CURSOR };
+	}
+	if (cursor === GRAPH_CURSOR) return countGraph(input);
+	if (cursor?.startsWith(ARCHIVE_CURSOR)) return readArchives(input);
 	const page = await readBillingFigureStores(input.context.db, input);
 	return {
 		rows: [
@@ -193,8 +296,24 @@ export async function runBillingFigureStores(
 				),
 			},
 		] as ProductionReportRow[],
-		complete: false,
+		chats: page.chats,
+		complete: true,
 		nextCursor: page.nextCursor ?? `${ARCHIVE_CURSOR}0`,
+	};
+}
+
+/** Totals of the count that runs in the background; see its service. */
+export async function runBillingFigureStores({
+	context,
+}: ProductionReportRunInput): Promise<ProductionReportRun> {
+	const saved = await getPlatformCronCheckpoint(context.db, CENSUS_CHECKPOINT);
+	const state = saved ? parseCensusState(saved) : null;
+	return {
+		rows: state
+			? censusRows(state)
+			: [{ store: "count", phase: "not started" }],
+		complete: state !== null && state.finishedAt !== null,
+		nextCursor: null,
 		store: "postgres",
 	};
 }
@@ -211,6 +330,11 @@ export async function runBillingFiguresWithheld({
 	const { left, kept } =
 		state && "left" in state ? state : { left: {}, kept: {} };
 	const step = state?.phase === "check" ? state.at : state;
+	const savedAnswers = await getPlatformCronCheckpoint(
+		context.db,
+		ANSWERS_CHECKPOINT,
+	);
+	const answers = savedAnswers ? parseAnswersState(savedAnswers) : null;
 	const originals = new Map<string, ProductionReportRow>();
 	for (const [name, count] of Object.entries(kept)) {
 		const at = name.lastIndexOf(":");
@@ -230,6 +354,14 @@ export async function runBillingFiguresWithheld({
 					? await countBillingConversations(context.db, step.conversation)
 					: {}),
 			},
+			{ source: "quoted answers", phase: answers?.phase ?? null },
+			...Object.entries({ ...answers?.changed, ...answers?.left }).map(
+				([table]) => ({
+					source: `quoted answers: ${table}`,
+					changed: answers?.changed[table] ?? 0,
+					left: answers?.left[table] ?? 0,
+				}),
+			),
 			...(await countWithheldRecords(context.db)),
 			...(await countRuntimeRecords(context.db)),
 			...Object.entries(left).map(([source, count]) => ({
@@ -238,7 +370,7 @@ export async function runBillingFiguresWithheld({
 			})),
 			...originals.values(),
 		],
-		complete: state?.phase === "finished",
+		complete: state?.phase === "finished" && answers?.phase === "finished",
 		nextCursor: null,
 		store: "postgres",
 	};

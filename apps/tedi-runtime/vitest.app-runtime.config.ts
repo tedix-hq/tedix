@@ -16,6 +16,7 @@ export default defineConfig({
 	plugins: [
 		cloudflareTest(({ inject }) => ({
 			main: path.resolve(import.meta.dirname, "test/app-runtime/worker.ts"),
+			additionalExports: { BillingReadCounter: "DurableObject" },
 			miniflare: {
 				compatibilityDate: "2026-10-01",
 				compatibilityFlags: ["nodejs_compat"],

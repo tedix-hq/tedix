@@ -6,7 +6,8 @@ export type ComputerCodeBinding = ComputerWorkspaceScope & {
 	environment?: ComputerEnvironment | null;
 };
 
-const REGISTRY_PREFIX = "durable-code:registered-workspace:";
+/** Names every computer whose code runs this agent keeps. */
+export const REGISTERED_COMPUTER_PREFIX = "durable-code:registered-workspace:";
 const EXECUTION_PREFIX = "durable-code:workspace:";
 
 type RoutingStorage = Pick<DurableObjectStorage, "get" | "put" | "list">;
@@ -73,13 +74,14 @@ export class ComputerCodeRouting {
 
 	async isRegistered(scopeId: string): Promise<boolean> {
 		return (
-			(await this.storage.get(`${REGISTRY_PREFIX}${scopeId}`)) !== undefined
+			(await this.storage.get(`${REGISTERED_COMPUTER_PREFIX}${scopeId}`)) !==
+			undefined
 		);
 	}
 
 	async register(scopeId: string, scope: ComputerCodeBinding): Promise<void> {
 		if (!scopeId) throw new Error("Computer runtime scope ID is required");
-		await this.putImmutable(`${REGISTRY_PREFIX}${scopeId}`, scope);
+		await this.putImmutable(`${REGISTERED_COMPUTER_PREFIX}${scopeId}`, scope);
 	}
 
 	async record(executionId: string, scope: ComputerCodeBinding): Promise<void> {
@@ -93,7 +95,9 @@ export class ComputerCodeRouting {
 			`${EXECUTION_PREFIX}${executionId}`,
 		);
 		if (existing !== undefined) return parseScope(existing);
-		const registered = await this.storage.list({ prefix: REGISTRY_PREFIX });
+		const registered = await this.storage.list({
+			prefix: REGISTERED_COMPUTER_PREFIX,
+		});
 		let owner: ComputerCodeBinding | undefined;
 		for (const value of registered.values()) {
 			const scope = parseScope(value);

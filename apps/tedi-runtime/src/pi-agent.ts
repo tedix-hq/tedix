@@ -1,4 +1,8 @@
 import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import {
 	PiApplicationSession,
 	entrySessionMessage,
 } from "./pi-session-messages";
@@ -73,6 +77,10 @@ export abstract class PiAgent<
 	Env extends Cloudflare.Env,
 	State,
 > extends PiFacetAdmission<Env, State> {
+	/** Read-only operator RPC; see `billing-read-counts.ts`. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
+	}
 	protected readonly piRegistry: Registry = createRegistry();
 	private projectionReady?: PiApplicationProjection;
 	protected abstract projection(): PiApplicationProjection;

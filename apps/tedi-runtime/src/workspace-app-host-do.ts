@@ -1,5 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+	type BillingReadPosition,
+	type BillingReadSlice,
+	countBillingReads,
+	countInParts,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import type { BillingReadCounter } from "./billing-read-counter";
+import {
 	APP_SESSION_TTL_SECONDS,
 	verifyWorkspaceAppSession,
 } from "@tedix/auth/workspace-app-session";
@@ -364,10 +371,91 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			return proxyAppStorage(await this.#facet(session), input);
 		});
 	}
+	/**
+	 * Read-only operator RPC: counts rows in this host's own records and in the
+	 * storage of each of its apps. See `billing-read-counts.ts`.
+	 */
+	async billingReadCounts(
+		from?: BillingReadPosition,
+	): Promise<BillingReadSlice> {
+		return countInParts(
+			[
+				{
+					id: "",
+					name: "app host",
+					read: (at) => countBillingReads(this.ctx.storage, at),
+				},
+				...[...(await this.#appNames())].map((name) => ({
+					id: name,
+					name: "app storage",
+					read: (at?: BillingReadPosition) => this.#countApp(name, at),
+				})),
+			],
+			from,
+		);
+	}
+	/** Apps with storage here; a cut of access forgets which ones ran. */
+	async #appNames(): Promise<Set<string>> {
+		const names = new Set<string>();
+		for (const [key] of this.ctx.storage.kv.list({ prefix: "code:" }))
+			names.add(key.slice(5));
+		const [organizationId, workspaceId] = (
+			this.ctx.storage.kv.get<string>("scope") ?? ""
+		).split(":");
+		if (!organizationId || !workspaceId) return names;
+		const [{ coreDb, withCoreStore }, { listOsGadgets }] = await Promise.all([
+			import("@tedix/db/core-store/scope"),
+			import("@tedix/db/queries/os-workspaces/gadgets"),
+		]);
+		const apps = await withCoreStore(this.env, () =>
+			listOsGadgets(coreDb(this.env), organizationId, {
+				workspaceId,
+				limit: 500,
+			}),
+		);
+		for (const { id } of apps) names.add(`app:${id}`);
+		return names;
+	}
+	/** Waits its turn like a call, and stops the app so none of its code runs. */
+	#countApp(name: string, from?: BillingReadPosition) {
+		const [, gadgetId, , draftId = "main"] = name.split(":");
+		return this.#inTurn(`${gadgetId}:${draftId}`, name, async () => {
+			const { exports, facets } = this.ctx as unknown as {
+				exports: { BillingReadCounter: unknown };
+				facets: {
+					abort(name: string, reason: Error): void;
+					get(
+						name: string,
+						start: () => { class: unknown },
+					): BillingReadCounter;
+				};
+			};
+			const stop = () => {
+				try {
+					facets.abort(name, new Error("App paused to count its rows"));
+				} catch {
+					// It was not running.
+				}
+			};
+			stop();
+			try {
+				return await facets
+					.get(name, () => ({ class: exports.BillingReadCounter }))
+					.billingReadCounts(from);
+			} finally {
+				stop();
+			}
+		});
+	}
 	/** Run one step against an app after the steps already queued for it. */
-	async #queued<T>(session: VerifiedSession, run: () => Promise<T>) {
-		const key = `${session.gadgetId}:${session.previewId ?? "main"}`;
-		const name = appFacetName(session);
+	#queued<T>(session: VerifiedSession, run: () => Promise<T>) {
+		return this.#inTurn(
+			`${session.gadgetId}:${session.previewId ?? "main"}`,
+			appFacetName(session),
+			run,
+		);
+	}
+	async #inTurn<T>(key: string, name: string, run: () => Promise<T>) {
 		// Retained RPC references must be revoked before another caller enters
 		// the same program, including while an earlier call awaits an API reply.
 		const previous = this.#calls.get(key) ?? Promise.resolve();

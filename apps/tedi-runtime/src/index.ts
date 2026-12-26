@@ -10,6 +10,7 @@ import {
 import type { ChatTurnParams } from "./chat-turn-input";
 import type { ChatTurnWorkflow as ChatTurnImplementation } from "./chat-turn-workflow";
 
+export { BillingReadCounter } from "./billing-read-counter";
 export { InertRuntimeDO } from "./inert-runtime-do";
 export { WorkspaceServiceProxy } from "@cloudflare/computer";
 export {

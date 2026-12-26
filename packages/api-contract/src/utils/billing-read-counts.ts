@@ -1,13 +1,39 @@
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
-import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
+/**
+ * Counts saved rows that name a billing read, inside one object's own store.
+ * It has no dependency but the rule itself, so every Worker can use it.
+ */
+import type { JsonValue } from "../schemas/common";
+import { BILLING_FIGURE_TOOLS } from "./billing-figure-tools";
+import { withoutQuotedAnswers } from "./quoted-billing-answers";
+import { holdsBillingFigure } from "./withheld-billing";
+
+/** The parts of an object's storage that the count reads. */
+export interface CountedSql {
+	exec(
+		query: string,
+		...bindings: (string | number)[]
+	): {
+		toArray(): Record<string, unknown>[];
+		raw(): Iterable<unknown[]>;
+	};
+}
+export interface CountedStorage {
+	sql: CountedSql;
+	kv: {
+		list(options?: {
+			startAfter?: string;
+		}): Iterable<readonly [string, unknown]>;
+	};
+}
 
 /** Rows of one table that name a billing read. No text of a row leaves a store. */
 export interface BillingReadCount {
 	table: string;
 	/** Rows that name a billing read. */
 	rows: number;
-	/** Of those, rows that quote the read's answer. */
+	/** Of those, rows that also hold something that reads like a figure. */
+	withFigure: number;
+	/** Of those, rows where one text quotes the read's answer. */
 	quoting: number;
 	/** Set when the table could not be read; its counts say nothing then. */
 	failed?: true;
@@ -15,8 +41,11 @@ export interface BillingReadCount {
 
 /** Where the next slice of a store starts: behind this row of this table. */
 export interface BillingReadPosition {
+	/** Empty at the start of a part. */
 	table: string;
 	after: string;
+	/** Which part, for a store that keeps parts apart. */
+	part?: string;
 }
 
 export interface BillingReadSlice {
@@ -32,14 +61,14 @@ const SLICE_CHARS = 4_000_000;
 /** What a row costs besides its text. */
 const ROW_CHARS = 200;
 
-export function tableNames(sql: SqlStorage) {
+export function tableNames(sql: CountedSql) {
 	return sql
-		.exec<{ name: string }>(
+		.exec(
 			`SELECT name FROM sqlite_master WHERE type = 'table'
 				AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`,
 		)
 		.toArray()
-		.map((row) => row.name);
+		.map((row) => String(row.name));
 }
 
 const KEY_VALUE = "key-value records";
@@ -48,12 +77,12 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** The rows of a table behind `after`, each with the key to go on from. */
 function* tableRows(
-	sql: SqlStorage,
+	sql: CountedSql,
 	table: string,
 	after: string | undefined,
 ): Generator<[key: string, values: unknown[]]> {
 	const [shape] = sql
-		.exec<{ keyed: number }>(
+		.exec(
 			"SELECT sql NOT LIKE '%WITHOUT ROWID%' AS keyed FROM sqlite_master WHERE name = ?",
 			table,
 		)
@@ -75,7 +104,7 @@ function* tableRows(
 }
 
 function* keyValueRows(
-	kv: SyncKvStorage,
+	kv: CountedStorage["kv"],
 	after: string | undefined,
 ): Generator<[key: string, values: unknown[]]> {
 	for (const [key, value] of kv.list(
@@ -89,12 +118,12 @@ function* keyValueRows(
  * the kept originals. Call again with `next` until there is none.
  */
 export function countBillingReads(
-	{ sql, kv }: Pick<DurableObjectStorage, "sql" | "kv">,
+	{ sql, kv }: CountedStorage,
 	from?: BillingReadPosition,
 ): BillingReadSlice {
 	const tables = tableNames(sql).filter((name) => name !== "withheld_records");
 	tables.push(KEY_VALUE);
-	const start = from ? tables.indexOf(from.table) : 0;
+	const start = from?.table ? tables.indexOf(from.table) : 0;
 	if (start < 0) throw new Error("Unknown table to go on from");
 	const counts: BillingReadCount[] = [];
 	const slice = (next?: BillingReadPosition): BillingReadSlice => ({
@@ -105,7 +134,12 @@ export function countBillingReads(
 	for (let at = start; at < tables.length; at++) {
 		const table = tables[at]!;
 		const after = at === start ? from?.after : undefined;
-		const total: BillingReadCount = { table, rows: 0, quoting: 0 };
+		const total: BillingReadCount = {
+			table,
+			rows: 0,
+			withFigure: 0,
+			quoting: 0,
+		};
 		counts.push(total);
 		try {
 			for (const [key, values] of table === KEY_VALUE
@@ -120,6 +154,7 @@ export function countBillingReads(
 				for (const text of texts) left -= text.length;
 				if (texts.some((text) => NAMED.test(text))) {
 					total.rows++;
+					if (texts.some(holdsBillingFigure)) total.withFigure++;
 					// By column: a list would read as one line of text.
 					const record: JsonValue = Object.fromEntries(
 						texts.map((text, column) => [`column${column}`, parsed(text)]),
@@ -142,6 +177,45 @@ function parsed(text: string): JsonValue {
 	} catch {
 		return text;
 	}
+}
+
+/** One part of a store with rows of its own, such as the storage of one app. */
+export interface StorePart {
+	id: string;
+	/** Leads the name of its tables. */
+	name: string;
+	read: (
+		from?: BillingReadPosition,
+	) => BillingReadSlice | Promise<BillingReadSlice>;
+}
+
+/** Counts one slice of a store that keeps parts apart, one part at a time. */
+export async function countInParts(
+	list: readonly StorePart[],
+	from?: BillingReadPosition,
+): Promise<BillingReadSlice> {
+	const parts = [...list].sort((a, b) => (a.id < b.id ? -1 : 1));
+	const at = parts.findIndex(({ id }) => id >= (from?.part ?? ""));
+	const part = parts[at];
+	if (!part) return { counts: [] };
+	const slice = await Promise.resolve()
+		.then(() => part.read(from?.part === part.id ? from : undefined))
+		.catch((): BillingReadSlice => ({
+			counts: [
+				{ table: "unread", rows: 0, withFigure: 0, quoting: 0, failed: true },
+			],
+		}));
+	const following = parts[at + 1];
+	const next = slice.next
+		? { ...slice.next, part: part.id }
+		: following && { table: "", after: "", part: following.id };
+	return {
+		counts: slice.counts.map((count) => ({
+			...count,
+			table: `${part.name}: ${count.table}`,
+		})),
+		...(next && { next }),
+	};
 }
 
 type Unavailable = { error: "unavailable" };

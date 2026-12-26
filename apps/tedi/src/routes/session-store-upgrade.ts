@@ -17,6 +17,7 @@ const PATHS = [
 	"/__internal/session-store/upgrade",
 	"/__internal/session-store/census",
 	"/__internal/withhold-billing-figures",
+	"/__internal/billing-read-counts",
 ];
 sessionStoreUpgrade.on("POST", PATHS, async (c) => {
 	if (!isServiceBinding(c.req.raw.headers)) {

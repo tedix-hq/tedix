@@ -47,7 +47,13 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 		postgresClientView(db),
 	);
 
+	insert.run("quoted", '{"result":"get_org_usage returned 4177 credits"}');
+	sqlite.exec(
+		"UPDATE tedi_runtime_events SET conversation_id = 'chat_b' WHERE id = 'quoted'",
+	);
+
 	const rows = [];
+	const chats = [];
 	let cursor: string | undefined;
 	do {
 		const page = await readBillingFigureStores(db, {
@@ -56,6 +62,7 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			cursor,
 		});
 		rows.push(...page.rows);
+		chats.push(...page.chats);
 		cursor = page.nextCursor ?? undefined;
 	} while (cursor);
 	expect(rows.filter((row) => row.rows !== 0)).toEqual([
@@ -73,11 +80,15 @@ it("counts rows that name a billing tool in core and logs tables", async () => {
 			store: "LOGS_DB",
 			table: "tedi_runtime_events",
 			kind: "tool.started",
-			rows: 1,
+			rows: 2,
 			runs: 1,
 			oldestDay: "2026-01-02",
 		}),
 	]);
+	expect(rows.filter((row) => row.store === "LOGS_DB" && row.quoting)).toEqual([
+		expect.objectContaining({ table: "tedi_runtime_events", quoting: 1 }),
+	]);
+	expect(chats).toEqual([{ tediId: "tedi_a", conversationId: "chat_b" }]);
 	expect(rows).toContainEqual(
 		expect.objectContaining({ store: "core", table: "organizations", rows: 0 }),
 	);

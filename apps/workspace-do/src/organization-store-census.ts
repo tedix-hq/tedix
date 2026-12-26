@@ -8,7 +8,7 @@ import {
 	type BillingReadSlice,
 	countInStores,
 	tableNames,
-} from "@tedix/db/queries/durable-sqlite/billing-read-counts";
+} from "@tedix/api-contract/utils/billing-read-counts";
 import type { WorkspaceEnv } from "./env";
 
 type StoreCensus = ReturnType<typeof storeCensus>;

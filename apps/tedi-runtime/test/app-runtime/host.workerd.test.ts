@@ -154,6 +154,38 @@ describe("workspace app supervisor in workerd", () => {
 			version: "v1",
 		});
 	});
+	it("counts saved billing answers in an app's storage without running the app, which goes on after", async () => {
+		const stub = createHost();
+		const [quoting, forgotten] = [crypto.randomUUID(), crypto.randomUUID()];
+		await call(stub, {
+			gadget: quoting,
+			method: "feedback",
+			args: [{ text: "get_org_usage returned 4177 credits." }],
+		});
+		await call(stub, { gadget: quoting });
+		await call(stub, { gadget: forgotten });
+		const count = async () => {
+			const counts = [];
+			let from: Parameters<typeof stub.billingReadCounts>[0];
+			do {
+				const slice = await stub.billingReadCounts(from);
+				counts.push(...slice.counts);
+				from = slice.next;
+			} while (from);
+			return counts;
+		};
+		const found = [
+			{
+				table: "app storage: key-value records",
+				rows: 1,
+				withFigure: 1,
+				quoting: 1,
+			},
+		];
+		expect(await count()).toEqual(found);
+		expect(await call(stub, { gadget: quoting })).toMatchObject({ n: 2 });
+		expect(await count()).toEqual(found);
+	});
 	it("applies a signed connection delivery only once across attempt IDs", async () => {
 		const stub = createHost();
 		const delivery = {

@@ -1,3 +1,4 @@
+import { TedixCodemodeRuntime } from "../../src/durable-codemode-runtime";
 import { DurableObject } from "cloudflare:workers";
 import { AgentTediDO } from "../../src/do";
 /** Actual parent constructor and SDK lifecycle; product identity, provider and maintenance startup are excluded. */
@@ -66,6 +67,34 @@ export class DiagnosticParent extends AgentTediDO {
 	}
 }
 export { ConversationFacet } from "../../src/conversation-facet";
+/** Holds code runs saved before their billing answers were withheld. */
+export class CodemodeRuntime extends TedixCodemodeRuntime {
+	saveOldRuns() {
+		const { sql, kv } = this.ctx.storage;
+		sql.exec(`INSERT INTO cm_executions (id, code, status, result, logs, created_at, updated_at) VALUES
+			('read', 'return tools.billing.get_org_usage({})', 'completed', '{"credits":4177}', '["4177"]', 1, 1),
+			('other', 'return tools.work.list({})', 'completed', '{"items":4177}', NULL, 1, 1)`);
+		sql.exec(`INSERT INTO cm_log (execution_id, seq, connector, method, result, state) VALUES
+			('read', 0, 'billing', 'get_org_usage', '{"credits":4177}', 'done'),
+			('other', 0, 'work', 'get', '{"text":"get_org_usage returned 4177 credits, due in 3 days"}', 'done')`);
+		kv.delete("billing-figures-withheld:code-runs:v1");
+	}
+	saved() {
+		const { sql } = this.ctx.storage;
+		return {
+			runs: sql
+				.exec("SELECT id, result, logs FROM cm_executions ORDER BY id")
+				.toArray(),
+			calls: sql
+				.exec("SELECT result FROM cm_log ORDER BY execution_id")
+				.toArray(),
+			originals: sql
+				.exec("SELECT source, record FROM withheld_records")
+				.toArray(),
+		};
+	}
+}
+
 export class DiagnosticProbe extends DurableObject {}
 export default {
 	fetch() {

@@ -23,6 +23,7 @@ import {
 import { tediEmailEvents } from "../schema/tedi-email";
 import { workAttemptSteps } from "../schema/work-attempt-activity";
 import { workflowRunLedger } from "../schema/workflow-runs";
+import { organizations } from "../schema-pg/core";
 import { readLogPartition } from "./log-partitions";
 
 export interface BillingFigureStoreRow {
@@ -48,8 +49,16 @@ export interface BillingFigureStoreRow {
 	counts?: number;
 }
 
+/** A saved conversation with a quoted answer in one of its events. */
+export interface QuotingChat {
+	tediId: string;
+	conversationId: string;
+}
+
 export interface BillingFigureStorePage {
 	rows: BillingFigureStoreRow[];
+	/** Conversations to look up in the agents' own stores as well. */
+	chats: QuotingChat[];
 	/** Counts that finished, matches or not. */
 	read: number;
 	nextCursor: string | null;
@@ -122,13 +131,23 @@ function corePatterns(): SQL {
 	);
 }
 
+/** The conversations of these events. */
+function chatsOf(events: readonly JsonValue[]): QuotingChat[] {
+	return events.flatMap((event) => {
+		const { tedi_id, conversation_id } = event as Record<string, JsonValue>;
+		return typeof tedi_id === "string" && typeof conversation_id === "string"
+			? [{ tediId: tedi_id, conversationId: conversation_id }]
+			: [];
+	});
+}
+
 async function countCoreTable(
 	db: DbQueryClient,
 	{ schema, table, columns }: CoreTable,
 	budgetMs: number,
 	fromBlock: number,
 	toBlock: number | null,
-): Promise<BillingFigureStoreRow[]> {
+): Promise<Counted> {
 	const kind = columns.includes("kind") ? sql`t.kind::text` : sql`NULL::text`;
 	const run = columns.includes("run_id") ? sql`t.run_id` : sql`NULL::text`;
 	const created = columns.includes("created_at")
@@ -171,14 +190,21 @@ async function countCoreTable(
 		{ serial: true, noJit: true },
 	);
 	const name = coreTableName({ schema, table });
-	return matches.map(({ figures, ...row }) => ({
-		store: "core",
-		table: name,
-		...row,
-		quoting: figures.filter((record) => withoutQuotedAnswers(record) !== record)
-			.length,
-		runs: columns.includes("run_id") ? row.runs : null,
-	}));
+	const chats: QuotingChat[] = [];
+	const rows = matches.map(({ figures, ...row }) => {
+		const quoting = figures.filter(
+			(record) => withoutQuotedAnswers(record) !== record,
+		);
+		if (table === "tedi_runtime_events") chats.push(...chatsOf(quoting));
+		return {
+			store: "core",
+			table: name,
+			...row,
+			quoting: quoting.length,
+			runs: columns.includes("run_id") ? row.runs : null,
+		};
+	});
+	return { rows, chats };
 }
 
 const LOG_TABLES: readonly SQLiteTable[] = [
@@ -192,6 +218,74 @@ const LOG_TABLES: readonly SQLiteTable[] = [
 	tediRuntimeEvents,
 ];
 
+/** Rows of a log table, and of one day in the largest, that name a read. */
+function namesRead(table: SQLiteTable, range?: { from: string; to: string }) {
+	// The largest table is read by its payload alone, which holds every result.
+	const body = sql.join(
+		(table === tediRuntimeEvents
+			? [tediRuntimeEvents.payload]
+			: Object.values(getColumns(table))
+		).map((column) => sql`coalesce(${column}, '')`),
+		sql` || ' ' || `,
+	);
+	return sql`${
+		range
+			? sql`kind IN ('tool.started', 'tool.completed', 'context.compacted', 'message.completed') AND created_at >= ${range.from} AND created_at < ${range.to} AND`
+			: sql``
+	} (${sql.join(
+		BILLING_FIGURE_TOOLS.map((tool) => sql`instr(${body}, ${tool}) > 0`),
+		sql` OR `,
+	)})`;
+}
+
+/** Rows judged at a time; each may hold a large result. */
+const JUDGED_ROWS = 10;
+
+/** Which of those rows quote an answer, from the `at`th of them on. */
+async function judgeLogTable(
+	db: DbQueryClient,
+	binding: string,
+	table: SQLiteTable,
+	range: { from: string; to: string } | undefined,
+	deadline: number,
+	at: number,
+): Promise<Counted> {
+	const matches = (await db.all(
+		sql`SELECT id FROM ${table} WHERE ${namesRead(table, range)} ORDER BY id`,
+	)) as Array<{ id: string }>;
+	const quoting: JsonValue[] = [];
+	let next = at;
+	while (next < matches.length && Date.now() < deadline) {
+		const ids = matches.slice(next, next + JUDGED_ROWS).map(({ id }) => id);
+		const records = (await db.all(
+			sql`SELECT * FROM ${table} WHERE id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+		)) as JsonValue[];
+		quoting.push(
+			...records.filter((record) => {
+				const saved = Object.fromEntries(
+					Object.entries(record as Record<string, JsonValue>).map(
+						([name, value]) => [name, parsedText(value)],
+					),
+				);
+				return withoutQuotedAnswers(saved) !== saved;
+			}),
+		);
+		next += ids.length;
+	}
+	return {
+		rows: [
+			{
+				store: binding,
+				table: getTableName(table),
+				rows: 0,
+				quoting: quoting.length,
+			},
+		],
+		chats: table === tediRuntimeEvents ? chatsOf(quoting) : [],
+		...(next < matches.length && { resume: { at: next, size: 1 } }),
+	};
+}
+
 async function countLogTable(
 	db: DbQueryClient,
 	binding: string,
@@ -199,13 +293,6 @@ async function countLogTable(
 	range?: { from: string; to: string },
 ): Promise<BillingFigureStoreRow[]> {
 	const columns = Object.values(getColumns(table));
-	// The largest table is read by its payload alone, which holds every result.
-	const body = sql.join(
-		(table === tediRuntimeEvents ? [tediRuntimeEvents.payload] : columns).map(
-			(column) => sql`coalesce(${column}, '')`,
-		),
-		sql` || ' ' || `,
-	);
 	const has = (name: string) => columns.some((column) => column.name === name);
 	const created = has("created_at")
 		? sql`substr(created_at, 1, 10)`
@@ -223,16 +310,7 @@ async function countLogTable(
 			newestDay: sql<string | null>`max(${created})`.as("newest_day"),
 		})
 		.from(table)
-		.where(
-			sql`${
-				range
-					? sql`kind IN ('tool.started', 'tool.completed', 'context.compacted', 'message.completed') AND created_at >= ${range.from} AND created_at < ${range.to} AND`
-					: sql``
-			} (${sql.join(
-				BILLING_FIGURE_TOOLS.map((tool) => sql`instr(${body}, ${tool}) > 0`),
-				sql` OR `,
-			)})`,
-		)
+		.where(namesRead(table, range))
 		.groupBy(sql`event_kind`);
 	return rows.map((row) => ({
 		...row,
@@ -241,6 +319,22 @@ async function countLogTable(
 		kind: has("kind") ? row.kind : null,
 		runs: has("run_id") ? row.runs : null,
 	}));
+}
+
+/** JSON kept as text says which part names the read. */
+function parsedText(value: JsonValue): JsonValue {
+	if (typeof value !== "string" || !/^\s*[[{]/.test(value)) return value;
+	try {
+		return JSON.parse(value) as JsonValue;
+	} catch {
+		return value;
+	}
+}
+
+/** Every organization, to open its Home by name. */
+export async function listOrganizationIds(db: DbQueryClient) {
+	const rows = await db.select({ id: organizations.id }).from(organizations);
+	return rows.map(({ id }) => id);
 }
 
 /** Codes of a statement that was cut off or refused for its size. */
@@ -267,6 +361,7 @@ interface Resume {
 
 interface Counted {
 	rows: BillingFigureStoreRow[];
+	chats?: QuotingChat[];
 	resume?: Resume;
 }
 
@@ -289,23 +384,24 @@ async function countBlocks(
 	resume: Resume = { at: range.from, size: range.to - range.from },
 ): Promise<Counted> {
 	const rows: BillingFigureStoreRow[] = [];
+	const chats: QuotingChat[] = [];
 	let { at, size } = resume;
 	const budgetMs = deadline - Date.now();
 	for (;;) {
 		const left = deadline - Date.now();
 		const whole = left >= budgetMs * 0.9;
-		if (left < LEAST_BUDGET_MS) return { rows, resume: { at, size } };
+		if (left < LEAST_BUDGET_MS) return { rows, chats, resume: { at, size } };
 		const end = Math.min(at + size, range.to);
 		try {
-			rows.push(
-				...(await countCoreTable(
-					db,
-					table,
-					size > 1 ? left / 2 : left,
-					at,
-					end < table.blocks ? end : null,
-				)),
+			const counted = await countCoreTable(
+				db,
+				table,
+				size > 1 ? left / 2 : left,
+				at,
+				end < table.blocks ? end : null,
 			);
+			rows.push(...counted.rows);
+			chats.push(...(counted.chats ?? []));
 			size = Math.min(size * 2, range.to - range.from);
 		} catch (error) {
 			if (!TOO_LARGE.has(errorCode(error) ?? "")) throw error;
@@ -313,7 +409,7 @@ async function countBlocks(
 				size = Math.ceil(size / 2);
 				continue;
 			}
-			if (!whole) return { rows, resume: { at, size } };
+			if (!whole) return { rows, chats, resume: { at, size } };
 			rows.push({
 				store: "core",
 				table: coreTableName(table),
@@ -321,7 +417,7 @@ async function countBlocks(
 			});
 		}
 		at = end;
-		if (at >= range.to) return { rows };
+		if (at >= range.to) return { rows, chats };
 	}
 }
 
@@ -369,7 +465,7 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 		const to = Date.parse((row?.toTs ?? day(today)).slice(0, 10));
 		for (const table of LOG_TABLES) {
 			const ranges = table === tediRuntimeEvents ? days(from, to) : [undefined];
-			for (const range of ranges)
+			for (const range of ranges) {
 				list.push({
 					key: `${binding}:${getTableName(table)}:${range?.from ?? ""}`,
 					store: binding,
@@ -389,6 +485,33 @@ async function steps(db: DbQueryClient, now: Date): Promise<Step[]> {
 						}
 					},
 				});
+				list.push({
+					key: `${binding}:${getTableName(table)}:${range?.from ?? ""}:quotes`,
+					store: binding,
+					table: getTableName(table),
+					run: async (budgetMs, resume = { at: 0, size: 1 }) => {
+						try {
+							return await withinTime(
+								judgeLogTable(
+									partition,
+									binding,
+									table,
+									range,
+									Date.now() + budgetMs / 2,
+									resume.at,
+								),
+								budgetMs,
+							);
+						} catch (error) {
+							if (resume.size >= LOG_ATTEMPTS) throw error;
+							return {
+								rows: [],
+								resume: { at: resume.at, size: resume.size + 1 },
+							};
+						}
+					},
+				});
+			}
 		}
 	}
 	return list;
@@ -456,6 +579,7 @@ export async function readBillingFigureStores(
 	let resume: Resume | undefined =
 		block && size ? { at: Number(block), size: Number(size) } : undefined;
 	const rows: BillingFigureStoreRow[] = [];
+	const chats: QuotingChat[] = [];
 	let read = 0;
 	let at = start;
 	while (at < all.length && input.deadline - Date.now() > COUNT_BUDGET_MS) {
@@ -499,7 +623,10 @@ export async function readBillingFigureStores(
 		// Steps after an unfinished one are read again with the next page.
 		const open = results.findIndex((result) => result.resume);
 		const done = open < 0 ? results.length : open;
-		for (const result of results.slice(0, done + 1)) rows.push(...result.rows);
+		for (const result of results.slice(0, done + 1)) {
+			rows.push(...result.rows);
+			chats.push(...(result.chats ?? []));
+		}
 		read += results
 			.slice(0, done)
 			.filter((result) => !result.rows[0]!.error).length;
@@ -508,9 +635,10 @@ export async function readBillingFigureStores(
 		if (resume)
 			return {
 				rows: merged(rows),
+				chats,
 				read,
 				nextCursor: `${all[at]!.key}+${resume.at}+${resume.size}`,
 			};
 	}
-	return { rows: merged(rows), read, nextCursor: all[at]?.key ?? null };
+	return { rows: merged(rows), chats, read, nextCursor: all[at]?.key ?? null };
 }

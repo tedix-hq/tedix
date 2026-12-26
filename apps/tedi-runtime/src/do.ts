@@ -1,3 +1,8 @@
+import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
+import {
+	countAgentBillingReads,
+	countChatBillingReads,
+} from "./billing-read-counts";
 import { AgentTediDOLifecycle } from "./do-lifecycle";
 import { recoverParentFiber, scheduleStartupRecovery } from "./do-recovery";
 import { createTurnSessionRepo } from "./do-turn-session";
@@ -195,6 +200,13 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		input: WithholdBillingInput,
 	): Promise<WithheldBillingCounts> {
 		return withholdBillingFigures(this.requestHost(), input);
+	}
+	/** Read-only operator RPCs; see `billing-read-counts.ts`. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countAgentBillingReads(this.ctx, from);
+	}
+	chatBillingReadCounts(conversationId: string, from?: BillingReadPosition) {
+		return countChatBillingReads(this, conversationId, from);
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
 	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {

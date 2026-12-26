@@ -1,6 +1,10 @@
 /** Org-scoped durable kernel execution, reconciliation, progress and wake recovery. */
 // Database queries, context, and their consumers load inside async operations.
 // A static import here evaluates the full D1 schema on every Worker startup.
+import {
+	type BillingReadPosition,
+	countBillingReads,
+} from "@tedix/api-contract/utils/billing-read-counts";
 import { withStore } from "./kernel-execution";
 import { kernelInboxWake } from "./kernel-inbox-wake";
 import { kernelRecovery } from "./kernel-recovery";
@@ -43,6 +47,11 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 
 	override async onStart(): Promise<void> {
 		return kernelRecovery.onStart.call(this);
+	}
+
+	/** Read-only operator RPC; see `billing-answer-census.ts`. */
+	billingReadCounts(from?: BillingReadPosition) {
+		return countBillingReads(this.ctx.storage, from);
 	}
 
 	private inboxWakeDelayMs(): number {
