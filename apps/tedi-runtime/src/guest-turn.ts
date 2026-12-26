@@ -52,6 +52,9 @@ const PERSONAL_ACCOUNT_IN_WORKSPACE =
 	"Personal accounts such as Gmail are not used in workspace chats, even private ones; they are only read for their owner in Home chat. Tell the person to ask the same question in Home chat. Nothing from this chat is passed on.";
 /** Work activity counts what the sender may see, so the API needs to know them. */
 const WORK_ACTIVITY_CALLABLE = /\.list_activity$/;
+/** One answer for a project that is missing and one the sender may not see. */
+const REPORT_UNAVAILABLE =
+	"This report is not available here. Say so without guessing why or what it holds.";
 const CALLABLE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 /** Who asked goes to the Worker log; a guest call writes no database row. */
@@ -238,12 +241,19 @@ export async function guestToolRun(
 		const message = error instanceof Error ? error.message : String(error);
 		if (message.includes(PERSONAL_ACCOUNT_HOME_CHAT_ONLY))
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
-		return done(
-			approvalNeeded(message, input.tool) ?? {
+		const approval = approvalNeeded(message, input.tool);
+		if (approval) return done(approval);
+		// Reading activity changes nothing, so a failed read reports its reason,
+		// such as a name that matched nobody, instead of an unknown result.
+		if (WORK_ACTIVITY_CALLABLE.test(input.tool))
+			return done({
 				status: "error",
-				message: errorText(error),
-			},
-		);
+				message: /\b(FORBIDDEN|NOT_FOUND)\b/.test(message)
+					? REPORT_UNAVAILABLE
+					: errorText(error),
+				notApplied: true,
+			});
+		return done({ status: "error", message: errorText(error) });
 	}
 }
 

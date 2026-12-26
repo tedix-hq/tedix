@@ -175,6 +175,27 @@ assert.deepEqual(activityCalls, [
 	},
 ]);
 
+// A failed activity read says why, but not that a hidden project exists.
+for (const [thrown, shown] of [
+	["BAD_REQUEST: No tedi has this name", /No tedi has this name/],
+	["FORBIDDEN: Private review project", /^This report is not available here/],
+] as const) {
+	const failed = await guestToolRun.call(
+		{
+			...host,
+			signWorkspaceViewer: async () => "signed",
+			getMcpRuntime: async () => ({
+				executeTool: async () => {
+					throw new Error(thrown);
+				},
+			}),
+		},
+		{ ...organizationTurn, tool: "work.list_activity" },
+	);
+	assert.ok(failed.status === "error" && failed.notApplied);
+	assert.match(failed.message, shown);
+}
+
 // A personal account the gateway keeps to Home chat is a refusal, not an error.
 const personalRefusal = await guestToolRun.call(
 	{
