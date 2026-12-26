@@ -24,7 +24,10 @@ import { str } from "@earendil-works/pi-schema";
 import type { PiApprovalWait } from "./workspace-pi-alarm";
 import { createFacetWake } from "./workspace-pi-wake";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import {
+	durableObjectIdFromName,
+	durableObjectStubByName,
+} from "@tedix/worker-kit/durable-objects";
 import {
 	hydrateWorkspaceImages,
 	type WorkspaceImageAttachment,
@@ -107,6 +110,7 @@ const images = (callId: string) => `workspace-pi-images:${callId}`;
 function facetLifecycle(
 	ctx: DurableObjectState,
 	wake: Pick<ReturnType<typeof createFacetWake>, "get" | "set">,
+	namedId: () => DurableObjectId,
 ) {
 	const storage = new Proxy(ctx.storage, {
 		get(target, key) {
@@ -120,6 +124,7 @@ function facetLifecycle(
 	const state = new Proxy(ctx, {
 		get(target, key) {
 			if (key === "storage") return storage;
+			if (key === "id" && target.id.name === undefined) return namedId();
 			const value = Reflect.get(target, key, target);
 			return typeof value === "function" ? value.bind(target) : value;
 		},
@@ -146,7 +151,19 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		},
 		background: (work) => this.ctx.waitUntil(work),
 	});
-	readonly #lifecycle = facetLifecycle(this.ctx, this.#wake);
+	// An alarm can reopen the workspace without its name after a local restart.
+	// Facets share the parent ID. Restore its name from the admitted turn only
+	// if the namespace resolves it back to this same object.
+	readonly #lifecycle = facetLifecycle(this.ctx, this.#wake, () => {
+		const id = durableObjectIdFromName(
+			this.env.WORKSPACE,
+			this.env,
+			tenantStoreName(this.#turn().plan.scope),
+		);
+		if (!id.equals(this.ctx.id))
+			throw new Error("Chat turn belongs to a different workspace");
+		return id;
+	});
 	#active?: PiTurn;
 	#model?: { turnId: string; port: ModelPort };
 	#shownModel?: string;
