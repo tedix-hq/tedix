@@ -7,6 +7,7 @@ import { normalizeTenantScope } from "../../tenant-scope";
 import {
 	recallTerms,
 	selectPostgresLexicalTerms,
+	withoutEverydayWords,
 } from "./lexical-recall-terms";
 import {
 	LEXICAL_RECALL_DENSITY_SAMPLE,
@@ -37,7 +38,9 @@ export async function lexicalRecall(
 	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
-	const parsed = recallTerms(query);
+	// Everyday words match most of the memory and fill the bounded reads before
+	// the facts about the question's subject are reached.
+	const parsed = withoutEverydayWords(recallTerms(query));
 
 	if (!parsed.length || (budgetMs !== undefined && budgetMs <= 0)) return [];
 	// Keep the migration-owned vector out of ordinary fact projections. The

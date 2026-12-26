@@ -133,6 +133,43 @@ describe("canonical hybrid recall queries", () => {
 		);
 		expect(recallIds(recalled)).toEqual(["target"]);
 	});
+	it.each([
+		[
+			"What did we decide about the harbour cutover and the old cobalt vessel?",
+			"what did we about the and",
+			"The harbour cutover retires the cobalt vessel",
+		],
+		[
+			"Was haben wir zum Umbau der Werft und dem alten Kobalt entschieden?",
+			"was haben wir zum der und dem",
+			"Umbau der Werft: Kobalt wird ersetzt",
+		],
+	])(
+		"searches a full sentence by its subject: %s",
+		async (question, everyday, subject) => {
+			const { db, engine, add } = await fixture();
+			// The facts sampled for word frequency hold none of the everyday
+			// words, while more other facts hold them than one search reads.
+			await engine.query(
+				`INSERT INTO memory_facts (id, organization_id, content, fact_type, confidence, visibility)
+				 SELECT 'sampled-' || i, 'fictional-a', 'unrelated note ' || i, 'technical', 0.99, 'org'
+					FROM generate_series(1, 40) i`,
+			);
+			await engine.query(
+				`INSERT INTO memory_facts (id, organization_id, content, fact_type, confidence, visibility)
+				 SELECT 'talk-' || i, 'fictional-a', $1 || ' note ' || i, 'technical', 0.5, 'org'
+					FROM generate_series(1, 1200) i`,
+				[everyday],
+			);
+			await add("subject", subject, "fictional-a", { confidence: "0.4" });
+			await engine.exec("ANALYZE memory_facts");
+			expect(recallIds(await lexicalRecall(db, liveScope, question))).toEqual([
+				"subject",
+			]);
+			// A question of only everyday words is still searched.
+			expect(await lexicalRecall(db, liveScope, everyday)).not.toHaveLength(0);
+		},
+	);
 	it("records bounded tenant-fenced recall access without increasing confidence", async () => {
 		const { db, add, engine } = await fixture();
 		await add("a-local", "cobalt");
