@@ -2,6 +2,8 @@ import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/wor
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { OsIdentityContext } from "@/lib/os-identity-context";
+import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
 import { WorkItemRunSection } from "./work-item-run-section";
 import {
 	reconcileWorkRunDrafts,
@@ -9,6 +11,7 @@ import {
 } from "@/lib/work-run-drafts";
 
 const START = Date.parse("2026-11-19T10:00:00.000Z");
+const ACCOUNT = "test-account";
 const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT_ID = "44444444-4444-4444-8444-444444444444";
 const CHANGE_REFERENCE =
@@ -108,11 +111,21 @@ const mount = async (
 	const host = document.createElement("div");
 	document.body.append(host);
 	let root = createRoot(host);
-	const element = () => <WorkItemRunSection itemId={WORK_ITEM_ID} {...props} />;
+	let subject = ACCOUNT;
+	const element = () => (
+		<OsIdentityContext.Provider
+			value={{ name: "Test member", email: "", subject }}
+		>
+			<WorkItemRunSection itemId={WORK_ITEM_ID} {...props} />
+		</OsIdentityContext.Provider>
+	);
 	await act(async () => root.render(element()));
 	const entry = {
 		host,
-		rerender: () => act(async () => root.render(element())),
+		rerender: (nextSubject = subject) => {
+			subject = nextSubject;
+			return act(async () => root.render(element()));
+		},
 		remount: async () => {
 			act(() => root.unmount());
 			root = createRoot(host);
@@ -150,6 +163,7 @@ it("keeps the hosted follow-up ID until the exact Attempt has a delivery receipt
 	const activity = run();
 	const message = activity.messages[0]!;
 	saveWorkRunDraft(
+		ACCOUNT,
 		WORK_ITEM_ID,
 		{
 			attemptId: ATTEMPT_ID,
@@ -162,16 +176,48 @@ it("keeps the hosted follow-up ID until the exact Attempt has a delivery receipt
 		storage,
 	);
 	expect(
-		reconcileWorkRunDrafts(WORK_ITEM_ID, activity, storage).activeDraft
+		reconcileWorkRunDrafts(ACCOUNT, WORK_ITEM_ID, activity, storage).activeDraft
 			?.requestId,
 	).toBe(message.id);
 	const acknowledged = run({
 		messages: [{ ...message, deliveredAt: message.createdAt }],
 	});
 	expect(
-		reconcileWorkRunDrafts(WORK_ITEM_ID, acknowledged, storage)
+		reconcileWorkRunDrafts(ACCOUNT, WORK_ITEM_ID, acknowledged, storage)
 			.clearedRequestIds,
 	).toEqual([message.id]);
+});
+
+it("restores unsent text on reload only for its account and clears it on sign-out", async () => {
+	useRunState();
+	const legacyKey = `tedix:work-run-drafts:v1:${WORK_ITEM_ID}`;
+	localStorage.setItem(
+		legacyKey,
+		JSON.stringify({
+			[ATTEMPT_ID]: {
+				attemptId: ATTEMPT_ID,
+				text: "Unowned text",
+				updatedAt: START,
+			},
+		}),
+	);
+	const { host, remount, rerender } = await mount();
+	const text = () => host.querySelector("textarea")?.value;
+
+	expect(text()).toBe("");
+	await typeInto(host, "Unsent follow-up");
+	await remount();
+	expect(text()).toBe("Unsent follow-up");
+
+	await rerender("another-account");
+	expect(text()).toBe("");
+	await remount();
+	expect(text()).toBe("");
+
+	forgetSignedInDeviceData();
+	expect(localStorage.getItem(legacyKey)).toBeNull();
+	await rerender(ACCOUNT);
+	expect(text()).toBe("");
 });
 
 it("shows no filler rows for facts the run did not report", async () => {
@@ -495,7 +541,7 @@ describe("WorkItemRunSection exact session states", () => {
 
 	it("keeps the exact Attempt's saved draft recoverable when the run does not match", async () => {
 		const text = "Draft for this session.";
-		saveWorkRunDraft(WORK_ITEM_ID, {
+		saveWorkRunDraft(ACCOUNT, WORK_ITEM_ID, {
 			attemptId: ATTEMPT_ID,
 			text,
 			reference: CHANGE_REFERENCE,

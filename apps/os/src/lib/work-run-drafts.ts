@@ -20,7 +20,8 @@ export interface DraftStorageLike {
 	removeItem(key: string): void;
 }
 
-const STORAGE_PREFIX = "tedix:work-run-drafts:v1:";
+const LEGACY_PREFIX = "tedix:work-run-drafts:v1:";
+const STORAGE_PREFIX = "tedix:work-run-drafts:v2:";
 
 function defaultStorage(): DraftStorageLike | null {
 	try {
@@ -32,8 +33,29 @@ function defaultStorage(): DraftStorageLike | null {
 	}
 }
 
-function storageKey(workItemId: string): string {
-	return `${STORAGE_PREFIX}${workItemId}`;
+function storageKey(account: string, workItemId: string): string {
+	return `${STORAGE_PREFIX}${encodeURIComponent(account)}:${workItemId}`;
+}
+
+function clearDraftKeys(prefixes: string[]) {
+	try {
+		const storage = globalThis.localStorage;
+		for (const key of Object.keys(storage)) {
+			if (prefixes.some((prefix) => key.startsWith(prefix)))
+				storage.removeItem(key);
+		}
+	} catch {
+		// Storage may be unavailable in private mode.
+	}
+}
+
+/** Old drafts have no owner and cannot safely be restored. */
+export function clearUnownedWorkRunDrafts() {
+	clearDraftKeys([LEGACY_PREFIX]);
+}
+
+export function clearWorkRunDrafts() {
+	clearDraftKeys([LEGACY_PREFIX, STORAGE_PREFIX]);
 }
 
 function isDraft(value: unknown): value is WorkRunDraft {
@@ -54,12 +76,13 @@ function isDraft(value: unknown): value is WorkRunDraft {
 }
 
 export function readWorkRunDrafts(
+	account: string | undefined,
 	workItemId: string,
 	storage: DraftStorageLike | null = defaultStorage(),
 ): Record<string, WorkRunDraft> {
-	if (!storage || !workItemId) return {};
+	if (!storage || !account || !workItemId) return {};
 	try {
-		const raw = storage.getItem(storageKey(workItemId));
+		const raw = storage.getItem(storageKey(account, workItemId));
 		if (!raw) return {};
 		const parsed: unknown = JSON.parse(raw);
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
@@ -77,41 +100,46 @@ export function readWorkRunDrafts(
 }
 
 function writeWorkRunDrafts(
+	account: string | undefined,
 	workItemId: string,
 	drafts: Record<string, WorkRunDraft>,
 	storage: DraftStorageLike | null = defaultStorage(),
 ): void {
-	if (!storage || !workItemId) return;
+	if (!storage || !account || !workItemId) return;
 	try {
 		const entries = Object.keys(drafts);
-		if (entries.length === 0) storage.removeItem(storageKey(workItemId));
-		else storage.setItem(storageKey(workItemId), JSON.stringify(drafts));
+		if (entries.length === 0)
+			storage.removeItem(storageKey(account, workItemId));
+		else
+			storage.setItem(storageKey(account, workItemId), JSON.stringify(drafts));
 	} catch {
 		// Ignore quota/private-mode storage failures; in-memory state still works.
 	}
 }
 
 export function saveWorkRunDraft(
+	account: string | undefined,
 	workItemId: string,
 	draft: WorkRunDraft,
 	storage: DraftStorageLike | null = defaultStorage(),
 ): Record<string, WorkRunDraft> {
-	const drafts = readWorkRunDrafts(workItemId, storage);
+	const drafts = readWorkRunDrafts(account, workItemId, storage);
 	const next = { ...drafts, [draft.attemptId]: draft };
-	writeWorkRunDrafts(workItemId, next, storage);
+	writeWorkRunDrafts(account, workItemId, next, storage);
 	return next;
 }
 
 export function removeWorkRunDraft(
+	account: string | undefined,
 	workItemId: string,
 	attemptId: string,
 	storage: DraftStorageLike | null = defaultStorage(),
 ): Record<string, WorkRunDraft> {
-	const drafts = readWorkRunDrafts(workItemId, storage);
+	const drafts = readWorkRunDrafts(account, workItemId, storage);
 	if (!(attemptId in drafts)) return drafts;
 	const next = { ...drafts };
 	delete next[attemptId];
-	writeWorkRunDrafts(workItemId, next, storage);
+	writeWorkRunDrafts(account, workItemId, next, storage);
 	return next;
 }
 
@@ -124,6 +152,7 @@ export function removeWorkRunDraft(
  *   Attempt; they are returned in `staleDrafts` for safe manual recovery.
  */
 export function reconcileWorkRunDrafts(
+	account: string | undefined,
 	workItemId: string,
 	run: Pick<ListWorkAttemptStepsResult, "attemptId" | "live" | "messages">,
 	storage: DraftStorageLike | null = defaultStorage(),
@@ -133,7 +162,7 @@ export function reconcileWorkRunDrafts(
 	staleDrafts: WorkRunDraft[];
 	clearedRequestIds: string[];
 } {
-	const stored = readWorkRunDrafts(workItemId, storage);
+	const stored = readWorkRunDrafts(account, workItemId, storage);
 	const messages = new Map(
 		run.messages.map((message) => [message.id, message]),
 	);
@@ -155,7 +184,7 @@ export function reconcileWorkRunDrafts(
 		next[attemptId] = draft;
 	}
 
-	if (changed) writeWorkRunDrafts(workItemId, next, storage);
+	if (changed) writeWorkRunDrafts(account, workItemId, next, storage);
 
 	const activeAttemptId = run.live ? run.attemptId : null;
 	const activeDraft = activeAttemptId ? next[activeAttemptId] : undefined;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
@@ -15,6 +15,7 @@ import {
 import { RunSkeleton, runOutcome } from "@/components/run-labels";
 import { useWorkItemRun } from "@/components/work-item-run";
 import { WorkItemRunView } from "@/components/work-item-run-view";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { formatDurationBetween } from "@/lib/time";
 import { sumWorkRunCost } from "@/lib/work-attempt-telemetry";
 import {
@@ -29,13 +30,7 @@ import {
  * The Run section of the task page. It appears once the newest Attempt has
  * reported a step or is in progress.
  */
-export function WorkItemRunSection({
-	itemId,
-	names,
-	focusAttemptId,
-	focusFilePath,
-	exactAttempt,
-}: {
+type WorkItemRunSectionProps = {
 	itemId: string;
 	names?: ReadonlyMap<string, string>;
 	focusAttemptId?: string;
@@ -45,10 +40,30 @@ export function WorkItemRunSection({
 		canFollowUp: boolean;
 		delivery: "runner" | "workstation";
 	};
-}) {
+};
+
+export function WorkItemRunSection(props: WorkItemRunSectionProps) {
+	const account = useContext(OsIdentityContext)?.subject;
+	return (
+		<AccountWorkItemRunSection
+			key={JSON.stringify([account, props.itemId])}
+			account={account}
+			{...props}
+		/>
+	);
+}
+
+function AccountWorkItemRunSection({
+	account,
+	itemId,
+	names,
+	focusAttemptId,
+	focusFilePath,
+	exactAttempt,
+}: WorkItemRunSectionProps & { account: string | undefined }) {
 	const [selected, setSelected] = useState("");
 	const [savedDrafts, setSavedDrafts] = useState<Record<string, WorkRunDraft>>(
-		() => readWorkRunDrafts(itemId),
+		() => readWorkRunDrafts(account, itemId),
 	);
 	const {
 		run,
@@ -65,14 +80,14 @@ export function WorkItemRunSection({
 	} = useWorkItemRun(itemId, exactAttempt?.id ?? (selected || undefined));
 
 	useEffect(() => {
-		setSavedDrafts(readWorkRunDrafts(itemId));
-	}, [itemId]);
-
-	useEffect(() => {
 		if (!run) return;
-		const { drafts, clearedRequestIds } = reconcileWorkRunDrafts(itemId, run);
+		const { drafts, clearedRequestIds } = reconcileWorkRunDrafts(
+			account,
+			itemId,
+			run,
+		);
 		if (clearedRequestIds.length > 0) setSavedDrafts(drafts);
-	}, [itemId, run]);
+	}, [account, itemId, run]);
 
 	const activeAttemptId = run?.live && !selected ? run.attemptId : null;
 	const recovery = Object.entries(savedDrafts)
@@ -112,7 +127,9 @@ export function WorkItemRunSection({
 							size="sm"
 							variant="ghost"
 							onClick={() =>
-								setSavedDrafts(removeWorkRunDraft(itemId, draftAttemptId))
+								setSavedDrafts(
+									removeWorkRunDraft(account, itemId, draftAttemptId),
+								)
 							}
 						>
 							Dismiss draft
@@ -184,8 +201,8 @@ export function WorkItemRunSection({
 				onSavedDraftChange={(draft) => {
 					setSavedDrafts(
 						draft
-							? saveWorkRunDraft(itemId, draft)
-							: removeWorkRunDraft(itemId, attemptId),
+							? saveWorkRunDraft(account, itemId, draft)
+							: removeWorkRunDraft(account, itemId, attemptId),
 					);
 				}}
 				history={

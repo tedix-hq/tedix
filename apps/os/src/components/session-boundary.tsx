@@ -9,6 +9,7 @@ import {
 	installOsRealtimeWakeProbes,
 } from "@/lib/capability-lifecycle";
 import { openChatDrafts } from "@/lib/chat-draft-storage";
+import { clearUnownedWorkRunDrafts } from "@/lib/work-run-drafts";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import {
 	type BrokerPrefix,
@@ -22,8 +23,15 @@ import {
 } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
 
+const LOCAL_IDENTITY = {
+	name: "Local Owner",
+	email: "owner@localhost.invalid",
+	subject: "local",
+};
+
 function OsCapabilityLifecycleBoundary({ children }: { children: ReactNode }) {
 	useEffect(() => {
+		clearUnownedWorkRunDrafts();
 		const removePageLifecycle = installOsCapabilityPageLifecycle(window);
 		const removeWakeProbes = installOsRealtimeWakeProbes(
 			window,
@@ -189,7 +197,11 @@ export function SessionBoundary({
 	if (host.kind === "local") {
 		openChatDrafts("local");
 		return (
-			<OsCapabilityLifecycleBoundary>{children}</OsCapabilityLifecycleBoundary>
+			<OsCapabilityLifecycleBoundary>
+				<OsIdentityContext.Provider value={LOCAL_IDENTITY}>
+					{children}
+				</OsIdentityContext.Provider>
+			</OsCapabilityLifecycleBoundary>
 		);
 	}
 	const brokerPrefix =
