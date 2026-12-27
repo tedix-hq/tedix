@@ -5,11 +5,13 @@ import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { MAIN_FETCH_CONFIG } from "../../../scripts/dev/push-fetch";
 import { writeWorkspaceCredentials } from "./credential-store";
 import { laneCommand } from "./lane-command";
 import { landedDeployments } from "./lane-deployments";
@@ -30,6 +32,7 @@ import {
 	options,
 	readReceipt,
 	saveReceipt,
+	until,
 } from "./runner-serve.test-support";
 
 function commit(
@@ -284,6 +287,50 @@ it("restores a missing origin/main and falls back to it only while fresh enough"
 	await expect(
 		provisionLaneWorktree(repo, join(root, "stale")),
 	).rejects.toThrow("missing.git");
+}, 30_000);
+
+it("maintains the shared source after a fetch and keeps both kinds of saved commit", async () => {
+	const { repo, git } = gitFixture();
+	git(["config", "maintenance.auto", "false"]);
+	const tree = git(["rev-parse", "HEAD^{tree}"]);
+	const saved = [
+		"refs/workspace-snapshots/saved",
+		"refs/lane-evicted/saved",
+	].map((ref) => {
+		const head = git(["commit-tree", tree, "-p", "HEAD", "-m", ref]);
+		git(["update-ref", ref, head]);
+		return { ref, head };
+	});
+
+	expect((await fetchLaneMain(repo)).fetched).toBe(true);
+	const common = join(repo, ".git");
+	const packDir = join(common, "objects", "pack");
+	await until(
+		() =>
+			readdirSync(packDir).some((file) => /^loose-.*\.pack$/.test(file)) &&
+			!existsSync(join(common, "objects", "maintenance.lock")),
+		6_000,
+	);
+	git(["commit-graph", "verify"]);
+	expect(
+		existsSync(
+			join(common, "objects", "info", "commit-graphs", "commit-graph-chain"),
+		),
+	).toBe(true);
+	const packed = readFileSync(join(common, "packed-refs"), "utf8");
+	const connectivityTips = git([
+		...MAIN_FETCH_CONFIG,
+		"rev-list",
+		"--no-walk",
+		"--exclude-hidden=fetch",
+		"--all",
+	]).split("\n");
+	expect(connectivityTips).toContain(git(["rev-parse", "origin/main"]));
+	for (const { ref, head } of saved) {
+		expect(connectivityTips).not.toContain(head);
+		expect(packed).toContain(`${head} ${ref}\n`);
+		expect(git(["rev-parse", `${ref}^{commit}`])).toBe(head);
+	}
 }, 30_000);
 
 it("shares queued proof fetches but never stale results or a failed queue entry", async () => {

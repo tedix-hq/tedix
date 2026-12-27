@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { statSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
+import { MAIN_FETCH_CONFIG } from "../../../scripts/dev/push-fetch";
 import { PublishTimeout } from "../../../scripts/dev/push-timeout";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
@@ -32,11 +33,16 @@ function sourceLockGit(repo: string, args: string[]): Promise<string> {
 	const step = `git ${args[0]} under the source lock`;
 	const limit = publishTimeLeft(step, SOURCE_LOCK_GIT_TIMEOUT_MS);
 	const started = performance.now();
+	const fetchConfig = args[0] === "fetch" ? MAIN_FETCH_CONFIG : [];
 	return new Promise((resolve, reject) => {
-		const child = spawn("git", ["-C", repo, ...NO_AUTO_MAINTENANCE, ...args], {
-			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
+		const child = spawn(
+			"git",
+			["-C", repo, ...NO_AUTO_MAINTENANCE, ...fetchConfig, ...args],
+			{
+				detached: true,
+				stdio: ["ignore", "pipe", "pipe"],
+			},
+		);
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;
@@ -75,8 +81,9 @@ const SOURCE_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
 const SOURCE_MAINTENANCE_STAMP = "tedix-maintenance-started";
 
 /**
- * Starts `git maintenance run --auto` in the background at most hourly per
- * repository. It holds no Tedix lock and nobody waits for it.
+ * Starts compaction and commit-graph maintenance at most hourly per
+ * repository. Git serializes the tasks with its maintenance lock.
+ * These tasks preserve refs and objects and do not hold a Tedix lock.
  */
 async function startSourceMaintenance(repo: string): Promise<void> {
 	try {
@@ -88,11 +95,24 @@ async function startSourceMaintenance(repo: string): Promise<void> {
 			// No stamp yet: maintenance has not been started here.
 		}
 		writeFileSync(stamp, `${new Date().toISOString()}\n`);
-		spawn("git", ["-C", repo, "maintenance", "run", "--auto", "--quiet"], {
-			detached: true,
-			stdio: "ignore",
-			env: detachedGitEnv(),
-		}).unref();
+		const child = spawn(
+			"git",
+			[
+				"-C",
+				repo,
+				"maintenance",
+				"run",
+				"--quiet",
+				"--task=pack-refs",
+				"--task=commit-graph",
+				"--task=loose-objects",
+			],
+			{ detached: true, stdio: "ignore", env: detachedGitEnv() },
+		);
+		child.on("error", () => {
+			// A later fetch can start the next hourly run.
+		});
+		child.unref();
 	} catch {
 		// Skipped maintenance is retried after a later fetch.
 	}

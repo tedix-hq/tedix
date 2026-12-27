@@ -1,5 +1,18 @@
 import { GIT_TIMEOUT_MS, runBounded } from "./push-timeout";
 
+// Check fetched commits against branches, tracking refs, and tags. Custom
+// namespaces such as saved runner work are not starting refs for this walk.
+export const MAIN_FETCH_CONFIG = [
+	"-c",
+	"fetch.hideRefs=refs/",
+	"-c",
+	"fetch.hideRefs=!refs/heads/",
+	"-c",
+	"fetch.hideRefs=!refs/remotes/",
+	"-c",
+	"fetch.hideRefs=!refs/tags/",
+];
+
 const mainRefCollision =
 	/^error: cannot lock ref 'refs\/remotes\/origin\/main': is at [a-f0-9]{40,64} but expected [a-f0-9]{40,64}$/;
 
@@ -10,7 +23,7 @@ export function fetchPushMain(
 ) {
 	const fetch = () =>
 		runBounded(
-			["git", "fetch", "--quiet", "origin", "main"],
+			["git", ...MAIN_FETCH_CONFIG, "fetch", "--quiet", "origin", "main"],
 			deadline - Date.now(),
 			{
 				cwd,

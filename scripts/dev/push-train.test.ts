@@ -611,7 +611,11 @@ describe("a single-lane push whose git step times out", () => {
 		writeFileSync(
 			join(bin, "git"),
 			`#!/bin/sh
-if [ "$1" = fetch ]; then echo x >> '${f.root}/fetches'; exec sleep 60; fi
+stall_fetch() {
+  while [ "$1" = -c ]; do shift 2; done
+  if [ "$1" = fetch ]; then echo x >> '${f.root}/fetches'; exec sleep 60; fi
+}
+stall_fetch "$@"
 PATH='${env.PATH}' exec git "$@"
 `,
 			{ mode: 0o755 },
