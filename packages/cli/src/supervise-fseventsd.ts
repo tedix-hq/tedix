@@ -1,23 +1,18 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { join } from "node:path";
 import { DISPATCHER_HEALTH_REPORT_INTERVAL_MS } from "@tedix/api-contract/schemas/dispatcher-health";
-import {
-	type FseventsdEpisode,
-	fseventsdMarker,
-	GIB,
-	readFseventsdEpisode,
-} from "./fseventsd-hold";
 import { redact } from "./hooks/decision-capture-redact";
 import { laneCommand } from "./lane-command";
 import { notifyMacOwner } from "./supervise-login";
 import { configDir, supervisorLog } from "./supervise-runtime";
 
+const GIB = 1024 ** 3;
 /** Normal is 5-10 MB. A leak has reached 80 GiB within hours. */
 const ALERT_BYTES = 2 * GIB;
 /** Hovering around the limit is one episode; a real drop ends it. */
 const REARM_BYTES = ALERT_BYTES / 2;
-/** While runs are held, the owner is reminded this often. */
+/** While the service stays large, the owner is reminded this often. */
 const REMIND_MS = 60 * 60_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const SNAPSHOT_LINE_LIMIT = 500;
@@ -25,6 +20,15 @@ const SNAPSHOT_LINE_LIMIT = 500;
 interface Reading {
 	pid: number;
 	bytes: number;
+}
+
+/** The current episode. Saved so a supervisor restart does not repeat it. */
+interface Episode {
+	pid: number;
+	notified: boolean;
+	/** Memory at the last growth step; the next one is at twice this. */
+	bytes: number;
+	alertedAt: number;
 }
 
 /** The `mem` column of `top`: "5312K", "77G", with an optional change mark. */
@@ -80,9 +84,8 @@ export interface FseventsdDeps {
 
 /**
  * One check of the macOS file event service. It alerts past 2 GiB, again each
- * time the memory doubles, and holds new runs once it takes an eighth of the
- * Mac's memory. The free-memory floor does not catch this: macOS swaps the
- * service out and keeps pages available until the swap files fill the disk.
+ * time the memory doubles, and every hour once it takes an eighth of the Mac's
+ * memory. It never holds runners back: the free-memory floor does that.
  */
 export function fseventsdCheck(
 	env: NodeJS.ProcessEnv,
@@ -95,12 +98,14 @@ export function fseventsdCheck(
 	now: () => number = Date.now,
 ): () => Promise<void> {
 	const directory = join(configDir(env), "supervisor");
-	const marker = fseventsdMarker(configDir(env));
-	const holdBytes = Math.max(2 * ALERT_BYTES, physicalBytes / 8);
-	// Saved, so a supervisor restart does not repeat the alert.
-	let episode: FseventsdEpisode | undefined = readFseventsdEpisode(
-		configDir(env),
-	);
+	const marker = join(directory, "fseventsd-alert.json");
+	const largeBytes = Math.max(2 * ALERT_BYTES, physicalBytes / 8);
+	let episode: Episode | undefined;
+	try {
+		episode = JSON.parse(readFileSync(marker, "utf8")) as Episode;
+	} catch {
+		// No episode is open.
+	}
 	let unreadable = false;
 
 	const save = (name: string, text: string) => {
@@ -114,12 +119,10 @@ export function fseventsdCheck(
 		}
 	};
 	const size = (bytes: number) => `${(bytes / GIB).toFixed(1)} GiB`;
-	const alert = (reading: Reading, held: boolean) =>
+	const alert = (reading: Reading) =>
 		deps.notify(
-			held
-				? "Restart needed: Tedix is holding new runs"
-				: "This Mac’s file event service needs a restart",
-			`fseventsd uses ${size(reading.bytes)} of memory; about 10 MB is normal. Run “sudo killall fseventsd” in Terminal. It asks for an admin password. ${held ? "Tedix starts no new run until you do." : `Past ${size(holdBytes)} Tedix holds new runs.`}`,
+			"This Mac’s file event service needs a restart",
+			`fseventsd uses ${size(reading.bytes)} of memory; about 10 MB is normal. To fix it, run “sudo killall fseventsd” in Terminal. It asks for an admin password.`,
 		);
 
 	return async () => {
@@ -141,18 +144,14 @@ export function fseventsdCheck(
 		}
 		if (!episode && reading.bytes <= ALERT_BYTES) return;
 		const at = now();
-		const held = reading.bytes >= holdBytes;
 		const grown = !episode || reading.bytes >= 2 * (episode.bytes ?? 0);
-		const step = grown || (held && !episode?.held);
-		const due = step || (held && at - episode!.alertedAt >= REMIND_MS);
-		if (!due && episode!.notified) {
-			episode = { ...episode!, held, checkedAt: at };
-			save("fseventsd-alert.json", JSON.stringify(episode));
-			return;
-		}
+		const due =
+			grown ||
+			(reading.bytes >= largeBytes && at - episode!.alertedAt >= REMIND_MS);
+		if (!due && episode!.notified) return;
 		// Each growth step keeps its own list, to compare who was running.
 		let saved = "";
-		if (step) {
+		if (grown) {
 			const processes = await deps.processes();
 			const path =
 				processes &&
@@ -164,19 +163,17 @@ export function fseventsdCheck(
 				? `; processes saved to ${path}`
 				: "; the process list could not be saved";
 		}
-		const notified = alert(reading, held);
+		const notified = alert(reading);
 		if (due)
 			supervisorLog(
 				env,
-				`fseventsd: ${size(reading.bytes)} of memory (pid ${reading.pid})${held ? "; new runs are held" : ""}${saved}; ${notified ? "owner alerted" : "the alert was not shown, trying again"}`,
+				`fseventsd: ${size(reading.bytes)} of memory (pid ${reading.pid})${saved}; ${notified ? "owner alerted" : "the alert was not shown, trying again"}`,
 			);
 		episode = {
 			pid: reading.pid,
 			notified,
-			bytes: due ? reading.bytes : episode!.bytes,
+			bytes: grown ? reading.bytes : episode!.bytes,
 			alertedAt: due ? at : episode!.alertedAt,
-			checkedAt: at,
-			held,
 		};
 		save("fseventsd-alert.json", JSON.stringify(episode));
 	};

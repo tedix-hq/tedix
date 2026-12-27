@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fseventsdHoldReason } from "./fseventsd-hold";
 import { fseventsdCheck, parseTopMemory } from "./supervise-fseventsd";
 
 const GIB = 1024 ** 3;
@@ -17,7 +16,7 @@ function machine() {
 	directories.push(directory);
 	const env = { TEDIX_CONFIG_DIR: directory };
 	const state = {
-		pid: process.pid,
+		pid: 100,
 		now: Date.now(),
 		shown: true,
 		alerts: [] as string[],
@@ -54,7 +53,6 @@ function machine() {
 	return {
 		state,
 		start,
-		held: () => fseventsdHoldReason(directory, state.now),
 		snapshots: () => files(/^fseventsd-.*\.txt$/),
 		log: () => {
 			try {
@@ -68,7 +66,7 @@ function machine() {
 	};
 }
 
-test("fseventsd growth alerts again as it doubles and holds new runs until a restart", async () => {
+test("fseventsd growth alerts again as it doubles, and hourly while large", async () => {
 	const mac = machine();
 	let at = mac.start();
 	await at(0.01);
@@ -81,37 +79,31 @@ test("fseventsd growth alerts again as it doubles and holds new runs until a res
 	at = mac.start(); // A supervisor restart keeps the episode.
 	await at(4);
 	expect(mac.state.alerts).toHaveLength(1);
-	expect(mac.held()).toBeUndefined();
 
 	mac.state.now += 1000;
 	await at(4.2);
 	expect(mac.state.alerts).toHaveLength(2);
-	expect(mac.held()).toBeUndefined();
 
-	mac.state.now += 1000;
+	mac.state.now += 60 * 60_000;
+	await at(7); // Not large yet on a 64 GiB Mac.
+	expect(mac.state.alerts).toHaveLength(2);
 	await at(8);
 	expect(mac.state.alerts).toHaveLength(3);
 	expect(mac.state.alerts[2]).toContain("sudo killall fseventsd");
-	expect(mac.state.alerts[2]).toContain("no new run");
-	expect(mac.held()).toContain("sudo killall fseventsd");
-
 	mac.state.now += 59 * 60_000;
 	await at(8);
 	expect(mac.state.alerts).toHaveLength(3);
 	mac.state.now += 60_000;
 	await at(8);
 	expect(mac.state.alerts).toHaveLength(4);
-	expect(mac.snapshots()).toHaveLength(3); // A reminder saves no new list.
-	expect(mac.log()).toHaveLength(4);
-
-	// Nobody checking for half an hour releases the hold.
-	mac.state.now += 31 * 60_000;
-	expect(mac.held()).toBeUndefined();
+	expect(mac.snapshots()).toHaveLength(2); // A reminder saves no new list.
 
 	await at(0.01); // Restarted.
-	expect(mac.held()).toBeUndefined();
 	await at(3);
 	expect(mac.state.alerts).toHaveLength(5);
+	mac.state.pid = 200; // Restarted and grown again between checks.
+	await at(3);
+	expect(mac.state.alerts).toHaveLength(6);
 });
 
 test("an alert macOS did not show is tried again without another snapshot", async () => {

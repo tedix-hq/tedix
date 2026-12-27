@@ -55,13 +55,11 @@ export function checkMachineAdmission(
 		held,
 		alreadyReserved,
 		preparing,
-		fileEventsHold,
 	}: {
 		count: number;
 		held: number;
 		alreadyReserved: boolean;
 		preparing: number;
-		fileEventsHold?: string;
 	},
 ) {
 	const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
@@ -71,9 +69,8 @@ export function checkMachineAdmission(
 	const needed = alreadyReserved
 		? 0
 		: (preparing + 1) * settings.checkoutReserveBytes;
-	const holdReason = fileEventsHold
-		? fileEventsHold
-		: availableDiskBytes < settings.minAvailableDiskBytes
+	const holdReason =
+		availableDiskBytes < settings.minAvailableDiskBytes
 			? `Free disk space ${freeDiskGB} GB is below the ${diskFloorGB} GB floor; new runs are held`
 			: availableDiskBytes - settings.minAvailableDiskBytes < needed
 				? `Free disk space ${freeDiskGB} GB cannot cover the ${diskFloorGB} GB floor and ${(needed / 1e9).toFixed(1)} GB for ${preparing + 1} checkout preparations; new runs are held`

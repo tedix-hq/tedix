@@ -190,9 +190,8 @@ is normal) it saves the list of running processes as
 `~/.tedix/supervisor/fseventsd-<time>.txt`, writes one line to
 `supervisor.log` and shows a notification. To fix it, restart the service
 with `sudo killall fseventsd`, which needs an admin password. The alert comes
-back each time the memory doubles. Once the service takes an eighth of the
-Mac's memory (8 GiB on a 64 GiB Mac), new runs are held and you are reminded
-every hour. Running work continues, and new runs start again after the restart.
+back each time the memory doubles, and every hour once the service takes an
+eighth of the Mac's memory (8 GiB on a 64 GiB Mac). Runners keep working.
 
 The [host agent](./how-work-is-organized.md#work-run-glossary) keeps runners active on this machine. They
 pick up accepted Work for one executor in one workspace each (Codex, Claude
