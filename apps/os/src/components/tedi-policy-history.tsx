@@ -41,8 +41,6 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 
 export {
 	PolicyDiffList,
-	policyDiffPathLabel,
-	policyValueLabel,
 	toggleComparedRevision,
 } from "@/components/tedi-policy-diff";
 

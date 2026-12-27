@@ -6,7 +6,7 @@ import type {
 	WorkflowDefinitionHealthStatus,
 } from "@tedix/api-contract/contracts/workflows";
 import type { ChipTone } from "@/components/skill-chip";
-import { formatCount, humanize, sentenceCase } from "@/lib/format";
+import { humanize, sentenceCase } from "@/lib/format";
 import type { SkillsSearch } from "@/lib/skills-search";
 
 export const CATALOG_VIEW_LABELS: Record<SkillsSearch["catalogView"], string> =
@@ -87,27 +87,6 @@ export function skillOwnerLabel(
 	return tediNames[skill.tediId] ?? "a tedi";
 }
 
-/** Usage evidence from the catalog counters — honest "no runs" over a fake 0%. */
-export function evidenceLabel(
-	skill: Pick<SkillEntry, "successCount" | "failureCount">,
-): string {
-	const total = skill.successCount + skill.failureCount;
-	if (total === 0) return "no recorded uses";
-	const parts = [
-		`${formatCount(skill.successCount)} ${
-			skill.successCount === 1 ? "success" : "successes"
-		}`,
-	];
-	if (skill.failureCount > 0) {
-		parts.push(
-			`${formatCount(skill.failureCount)} ${
-				skill.failureCount === 1 ? "failure" : "failures"
-			}`,
-		);
-	}
-	return parts.join(" · ");
-}
-
 export function healthTone(status: WorkflowDefinitionHealthStatus): ChipTone {
 	switch (status) {
 		case "healthy":
@@ -175,14 +154,6 @@ export function skillDetailLabel(skill: SkillEntry): string {
 	];
 	if (skill.paceLayer) parts.push(`${humanize(skill.paceLayer)} layer`);
 	return parts.join(" · ");
-}
-
-/** Share of recorded uses that succeeded, or null when none are recorded. */
-export function skillSuccessRate(
-	skill: Pick<SkillEntry, "successCount" | "failureCount">,
-): number | null {
-	const total = skill.successCount + skill.failureCount;
-	return total === 0 ? null : skill.successCount / total;
 }
 
 export type SkillFolderGroup = { path: string | null; skills: SkillEntry[] };

@@ -44,13 +44,6 @@ import {
 	snapshotDrift,
 } from "./learning-evidence-helpers";
 
-export {
-	EXPERTISE_LEVEL_VARIANTS,
-	type ExpertiseRow,
-	expertiseRows,
-	type GrowthMetricRow,
-} from "./learning-evidence-helpers";
-
 function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 	useOsFormattingPreferences();
 	const filled = Math.max(

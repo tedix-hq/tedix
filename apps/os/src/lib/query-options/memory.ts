@@ -30,9 +30,6 @@ export const memoryHealthQueryOptions = () =>
 export const memoryHealthFindingsQueryOptions = () =>
 	osQuery.memoryGraph.healthFindings.queryOptions({});
 
-export const knowledgeListQueryOptions = (limit: number) =>
-	osQuery.knowledge.list.queryOptions({ input: { limit } });
-
 export const tediKnowledgeMapQueryOptions = (
 	tediId: string,
 	depth: number,

@@ -37,8 +37,6 @@ import {
 } from "./cost-reading-labels";
 
 export {
-	ABSENT_DETAIL,
-	ABSENT_LABEL,
 	type AbsentReason,
 	type CostFloorReason,
 	type CostReading,

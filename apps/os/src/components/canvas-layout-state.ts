@@ -31,18 +31,6 @@ import {
 } from "./canvas-layout-storage";
 
 export {
-	CANVAS_CHAT_AND_DIVIDER_WIDTH,
-	CANVAS_CHAT_MIN_WIDTH,
-	CANVAS_FILES_WIDTH_DEFAULT,
-	CANVAS_FILES_WIDTH_KEY,
-	CANVAS_FILES_WIDTH_MAX,
-	CANVAS_FILES_WIDTH_MIN,
-	CANVAS_PANEL_WIDTH_DEFAULT,
-	CANVAS_PANEL_WIDTH_KEY,
-	CANVAS_PANEL_WIDTH_MAX,
-	CANVAS_PANEL_WIDTH_MIN,
-	CANVAS_STAGE_CLOSED_KEY_PREFIX,
-	clampCanvasPanelWidth,
 	persistCanvasChatCollapsed,
 	persistCanvasStageClosed,
 	restoreCanvasChatCollapsed,
