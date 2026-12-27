@@ -30,7 +30,7 @@ export interface ProviderEventsCommandContext extends NativeToolContext {
 	confirm?: (message: string) => Promise<boolean>;
 }
 
-const StatusListSchema = z.array(ProviderEventStatusSchema);
+const StatusListSchema = z.object({ data: z.array(ProviderEventStatusSchema) });
 const ReconcileSchema = z.object({ queued: z.boolean() });
 type Status = z.infer<typeof ProviderEventStatusSchema>;
 
@@ -53,17 +53,14 @@ async function call<T>(
 	input: Record<string, unknown>,
 	schema: z.ZodType<T>,
 ): Promise<T> {
-	const raw = await callConfiguredNativeTool(
-		ctx,
-		`providerEvents.${tool}`,
-		input,
-	);
+	const callable = `connections.${tool}`;
+	const raw = await callConfiguredNativeTool(ctx, callable, input);
 	const normalized = normalizeCodeResult(raw);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	return parseServerResponse(
 		schema,
 		normalized.value,
-		`The providerEvents.${tool} response`,
+		`The ${callable} response`,
 	);
 }
 
@@ -91,7 +88,7 @@ export async function runProviderEventsCommand(
 		if (id && !z.uuid().safeParse(id).success)
 			throw new Error(`"${id}" is not a subscription ID (a UUID)`);
 		if (verb === "list") {
-			const subs = await call(
+			const { data: subs } = await call(
 				ctx,
 				"list_provider_event_subscriptions",
 				{},
