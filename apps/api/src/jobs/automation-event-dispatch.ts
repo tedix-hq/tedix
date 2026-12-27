@@ -123,12 +123,6 @@ export async function handleAutomationEventMessage(
 					await sleep(backoff);
 				}
 			}
-			console.log(
-				JSON.stringify({
-					event: "gateway_change_record_queue.stored",
-					...storageDelivery,
-				}),
-			);
 			return "ack";
 		} catch (error) {
 			console.warn(
