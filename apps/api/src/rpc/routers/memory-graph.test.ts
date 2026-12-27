@@ -276,6 +276,79 @@ it("validates list limits for memory gaps and the optimization backlog; readers 
 	expect(await db.select().from(memoryDomains)).toEqual([]);
 });
 
+it("lists only gaps visible to the caller", async () => {
+	const { db } = await migratedCoreFixture();
+	const organizationId = "00000000-0000-4000-8000-000000000503";
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "calling-tedi");
+	await seedCoreTedi(db, organizationId, "other-tedi");
+	const gap = { organizationId, factType: "gap" } as const;
+	await db.insert(memoryFacts).values([
+		{
+			...gap,
+			id: "org-gap",
+			content: "Org gap",
+			visibility: "org",
+			confidence: 0.6,
+		},
+		{
+			...gap,
+			id: "shared-gap",
+			tediId: "other-tedi",
+			content: "Shared gap",
+			visibility: "shared",
+			confidence: 0.7,
+		},
+		{
+			...gap,
+			id: "own-gap",
+			tediId: "calling-tedi",
+			content: "Own gap",
+			visibility: "private",
+			confidence: 0.8,
+		},
+		{
+			...gap,
+			id: "other-gap",
+			tediId: "other-tedi",
+			content: "Other private gap",
+			visibility: "private",
+			confidence: 0.9,
+		},
+	]);
+	const context = {
+		db,
+		organizationId,
+		authType: "user",
+		userId: "reader",
+		user: { sub: "reader", permissions: ["tedis:read"] },
+		headers: new Headers(),
+		env: { ENVIRONMENT: "test" } as CloudflareEnv,
+		url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+	} as BaseContext;
+	const listAsPerson = createRouterClient(gapsList, { context });
+	const listAsTedi = createRouterClient(gapsList, {
+		context: {
+			...context,
+			authType: "tedi",
+			tediId: "calling-tedi",
+			tediScopes: ["tedis:read"],
+		},
+	});
+
+	const ids = ({ gaps }: Awaited<ReturnType<typeof listAsPerson>>) =>
+		gaps.map(({ id }) => id);
+	expect(ids(await listAsPerson({}))).toEqual(["shared-gap", "org-gap"]);
+	expect(ids(await listAsTedi({ limit: 3 }))).toEqual([
+		"own-gap",
+		"shared-gap",
+		"org-gap",
+	]);
+	expect(ids(await listAsTedi({ tediId: "other-tedi", limit: 1 }))).toEqual([
+		"shared-gap",
+	]);
+});
+
 it("executes active optimization signals without changing finished or foreign signals", async () => {
 	const sqlite = await migratedCoreFixture();
 

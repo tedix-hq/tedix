@@ -9,6 +9,7 @@ import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { and, desc, eq, isNull, not, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type MemoryFact } from "../../schema/memory-facts";
+import { readableFactVisibility } from "./fact-search";
 
 export async function listGaps(
 	db: DbClient,
@@ -17,6 +18,7 @@ export async function listGaps(
 		domainId?: string;
 		severity?: string;
 		tediId?: string;
+		callerTediId?: string;
 		limit?: number;
 	},
 ): Promise<MemoryFact[]> {
@@ -25,6 +27,7 @@ export async function listGaps(
 		eq(memoryFacts.organizationId, orgId),
 		eq(memoryFacts.factType, "gap"),
 		isNull(memoryFacts.archivedAt),
+		readableFactVisibility(options?.callerTediId),
 	];
 
 	if (options?.domainId) {

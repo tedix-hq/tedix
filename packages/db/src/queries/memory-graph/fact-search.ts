@@ -198,8 +198,21 @@ export async function listPrivateFactsOfTedis(
 // ============================================================================
 
 export interface VisibilityAwareSearchParams extends FactSearchParams {
-	/** When set, applies visibility rules: private (own) + shared + org */
+	/** Authenticated tedi identity that also grants access to its own private facts. */
 	visibilityTediId?: string;
+}
+
+export function readableFactVisibility(callerTediId?: string) {
+	return or(
+		eq(memoryFacts.visibility, "org"),
+		eq(memoryFacts.visibility, "shared"),
+		callerTediId
+			? and(
+					eq(memoryFacts.visibility, "private"),
+					eq(memoryFacts.tediId, callerTediId),
+				)
+			: undefined,
+	)!;
 }
 
 export async function searchFactsWithVisibility(
@@ -207,31 +220,10 @@ export async function searchFactsWithVisibility(
 	params: VisibilityAwareSearchParams,
 ): Promise<MemoryFact[]> {
 	params = { ...params, ...normalizeTenantScope(params) };
-	const conditions = [eq(memoryFacts.organizationId, params.organizationId)];
-
-	if (params.visibilityTediId) {
-		// Tedi sees: org facts + shared facts + own private facts
-		conditions.push(
-			or(
-				eq(memoryFacts.visibility, "org"),
-				eq(memoryFacts.visibility, "shared"),
-				and(
-					eq(memoryFacts.visibility, "private"),
-					eq(memoryFacts.tediId, params.visibilityTediId),
-				),
-			)!,
-		);
-	} else {
-		// No tedi identity: least-privileged read — org + shared only, never
-		// any tedi's private facts. Mirrors isMemorySearchFactEligible in
-		// apps/api's tenant visibility rules.
-		conditions.push(
-			or(
-				eq(memoryFacts.visibility, "org"),
-				eq(memoryFacts.visibility, "shared"),
-			)!,
-		);
-	}
+	const conditions = [
+		eq(memoryFacts.organizationId, params.organizationId),
+		readableFactVisibility(params.visibilityTediId),
+	];
 
 	if (params.domainId) {
 		conditions.push(eq(memoryFacts.domainId, params.domainId));

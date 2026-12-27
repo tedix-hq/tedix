@@ -137,6 +137,7 @@ export const gapsList = authed.gaps.list
 				domainId,
 				severity: input.severity,
 				tediId: input.tediId,
+				callerTediId: context.tediId,
 				limit: input.limit,
 			},
 		);

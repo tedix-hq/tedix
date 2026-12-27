@@ -724,7 +724,12 @@ describe("Postgres facts", () => {
 	it("filters before paging and counts all active gaps by severity", async () => {
 		const scope = { organizationId: "gap-severity" };
 		const domain = await getOrCreateDomain(db, scope, "Severity");
-		const gap = { ...scope, domainId: domain.id, factType: "gap" as const };
+		const gap = {
+			...scope,
+			domainId: domain.id,
+			factType: "gap",
+			visibility: "org",
+		} as const;
 		await addBulk(
 			Array.from({ length: 60 }, (_, i) => ({
 				id: `minor-${i}`,
