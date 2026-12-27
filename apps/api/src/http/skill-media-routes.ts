@@ -63,6 +63,7 @@ export function registerSkillMediaRoutes(
 		const exp = Number(c.req.query("exp"));
 		const sig = c.req.query("sig") ?? "";
 		const downloadName = c.req.query("download") || undefined;
+		const includeBillingFigures = c.req.query("billing") === "1";
 		const { verifyMediaToken } = await import("../lib/skill-media-url");
 		const ok = await verifyMediaToken({
 			secret: c.env.SECRETS_MASTER_KEY,
@@ -72,6 +73,7 @@ export function registerSkillMediaRoutes(
 			sig,
 			nowMs: Date.now(),
 			downloadName,
+			includeBillingFigures,
 		});
 		if (!ok) return c.text("Invalid or expired media token", 403);
 
@@ -95,6 +97,15 @@ export function registerSkillMediaRoutes(
 
 		let body: ArrayBuffer | Uint8Array = media.bytes;
 		let mimeType = media.mimeType;
+		if (downloadName && !includeBillingFigures) {
+			const { exportWithoutBillingFigures } =
+				await import("../lib/skill-export-billing-figures");
+			const bytes =
+				media.bytes instanceof Uint8Array
+					? media.bytes
+					: new Uint8Array(media.bytes);
+			body = exportWithoutBillingFigures(bytes) ?? media.bytes;
+		}
 		if (!downloadName) {
 			const { renderMediaRendition } = await import("../lib/image-renditions");
 			const rendition = await renderMediaRendition(
@@ -115,7 +126,9 @@ export function registerSkillMediaRoutes(
 			headers: {
 				"Content-Type": mimeType,
 				"Content-Length": String(body.byteLength),
-				"Cache-Control": "private, max-age=900",
+				"Cache-Control": includeBillingFigures
+					? "private, no-store"
+					: "private, max-age=900",
 				"Content-Disposition": downloadName
 					? attachmentDisposition(downloadName)
 					: "inline",

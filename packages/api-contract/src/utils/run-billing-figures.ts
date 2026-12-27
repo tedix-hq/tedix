@@ -118,9 +118,12 @@ const RETURNED = new Set([
 	"content",
 	"data",
 	"delta",
+	"engine",
 	"error",
 	"payload",
 	"preview",
+	"result",
+	"resultSummary",
 ]);
 
 /**

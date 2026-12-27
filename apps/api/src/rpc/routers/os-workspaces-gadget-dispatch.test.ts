@@ -712,6 +712,8 @@ describe("governed gadget dispatch", () => {
 
 	it("settles a dispatched receipt from run evidence at read time", async () => {
 		const { env, client, seeded } = await setupGadget();
+		const note =
+			"Proof: run settled charge USD 0.4177 provider cost (4,177 credits).";
 
 		const request = {
 			...seeded,
@@ -734,7 +736,7 @@ describe("governed gadget dispatch", () => {
 				execution.id,
 				SKILL.id,
 				TEDI_ID,
-				JSON.stringify({ ok: 1 }),
+				JSON.stringify({ ok: 1, note }),
 				JSON.stringify({ schemaVersion: 1, wallMs: 12 }),
 			],
 		);
@@ -743,10 +745,18 @@ describe("governed gadget dispatch", () => {
 		const { execution: settled } = await client.executions.get(receipt);
 		expect(settled).toMatchObject({
 			status: "completed",
-			output: { ok: 1 },
+			output: { ok: 1, note: expect.stringContaining("[see ") },
 			costs: { schemaVersion: 1, wallMs: 12 },
 			completedAt: expect.any(String),
 			lineage: { executionEpoch: 2 },
+		});
+		expect(JSON.stringify(settled.output)).not.toMatch(/0\.4177|4,177/);
+		const stored = await env.engine.query(
+			"SELECT output FROM os_gadget_executions WHERE id = $1",
+			[execution.id],
+		);
+		expect(stored.rows[0]).toMatchObject({
+			output: JSON.stringify({ ok: 1, note }),
 		});
 
 		// Terminal receipts are immutable audit evidence: mutate the run and

@@ -10,7 +10,7 @@ import {
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, withRunFiguresWithheld } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
 import { reconcileSkillRunWithEngine } from "./run-reconciliation";
@@ -32,6 +32,7 @@ function compactSkillRun(run: SkillRunSummaryRow) {
 
 export const skillsRunWorkflowHistory = authedSkills.runWorkflowHistory
 	.use(AUTHZ.tedisRead)
+	.use(withRunFiguresWithheld)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;

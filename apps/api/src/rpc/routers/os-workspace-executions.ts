@@ -66,7 +66,7 @@ export const executionsList = readOs.executions.list.handler(
 				),
 		);
 		return {
-			items: settledPage.map(mapGadgetExecution),
+			items: settledPage.map((row) => mapGadgetExecution(context, row)),
 			truncated,
 			nextOffset: truncated ? (input.offset ?? 0) + input.limit : null,
 		};
@@ -278,6 +278,7 @@ export const archiveDetachedOutputs = authed.executions.archiveDetachedOutputs
 export const executionsGet = readOs.executions.get.handler(
 	async ({ input, context }) => ({
 		execution: mapGadgetExecution(
+			context,
 			await readWorkspaceExecutionOutput(
 				context,
 				await settleExecutionFromRunEvidence(

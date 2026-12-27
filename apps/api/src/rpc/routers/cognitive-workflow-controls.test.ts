@@ -732,11 +732,13 @@ describe("skill workflow control epoch fencing", () => {
 });
 
 describe("skill workflow inspection reconciliation", () => {
-	it("returns the engine-reconciled run instead of a stale stored status", async () => {
+	it("returns the reconciled run with billing figures withheld from readers without billing access", async () => {
+		const note =
+			"Proof: run settled charge USD 0.4177 provider cost (4,177 credits).";
 		const completed = {
 			...RUN,
 			status: "completed" as const,
-			result: { certification: { status: "passed" } },
+			result: { certification: { status: "passed" }, note },
 			completedAt: "2026-07-12T00:00:03.000Z",
 		};
 		mocks.getSkillRun
@@ -746,17 +748,27 @@ describe("skill workflow inspection reconciliation", () => {
 		const fetch = runtimeFetch({
 			status: "completed",
 			completedAt: completed.completedAt,
-			engine: { status: "complete" },
+			engine: { status: "complete", output: { note } },
 		});
-		const inspection = await workflowClient({ fetch }).inspectWorkflowRun({
-			runId: RUN.id,
-		});
+		const client = workflowClient({ fetch });
+		const inspection = await client.inspectWorkflowRun({ runId: RUN.id });
+		const status = await client.runWorkflowStatus({ runId: RUN.id });
 
-		expect(inspection.run).toMatchObject({
-			status: "completed",
-			result: completed.result,
-			engine: { status: "complete" },
-		});
+		for (const run of [inspection.run, status]) {
+			expect(run).toMatchObject({
+				status: "completed",
+				result: {
+					certification: { status: "passed" },
+					note: expect.stringContaining("[see "),
+				},
+				engine: {
+					status: "complete",
+					output: { note: expect.stringContaining("[see ") },
+				},
+			});
+			expect(JSON.stringify(run)).not.toMatch(/0\.4177|4,177/);
+		}
+		expect(completed.result.note).toBe(note);
 		expect(mocks.listRunArtifactsPage).toHaveBeenLastCalledWith(
 			expect.anything(),
 			{ organizationId: RUN.organizationId },

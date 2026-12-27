@@ -36,7 +36,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 		const { executionId, requestFingerprint, readExisting, persist } =
 			await createGadgetRunReceipts(context, gadget, input);
 		const existing = await readExisting();
-		if (existing) return { execution: mapGadgetExecution(existing) };
+		if (existing) return { execution: mapGadgetExecution(context, existing) };
 
 		const {
 			revision,
@@ -84,7 +84,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					...(decisions ? { decisions } : {}),
 				}),
 			});
-			return { execution: mapGadgetExecution(row) };
+			return { execution: mapGadgetExecution(context, row) };
 		};
 
 		// Manifest-level failures deny before governed policy and budget checks.
@@ -162,7 +162,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			if (row.approvalRequestId !== parked.approvalRequestId) {
 				await cancelDuplicateGadgetApproval(context, orgId, parked);
 			}
-			return { execution: mapGadgetExecution(row) };
+			return { execution: mapGadgetExecution(context, row) };
 		}
 
 		const budget = await authorizeGadgetInference(context, {
@@ -241,6 +241,6 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			executionEpoch: dispatched.executionEpoch ?? 0,
 			billingReservationId: budget.reservationId,
 		});
-		return { execution: mapGadgetExecution(row) };
+		return { execution: mapGadgetExecution(context, row) };
 	},
 );

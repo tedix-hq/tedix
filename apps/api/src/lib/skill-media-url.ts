@@ -70,9 +70,10 @@ function tokenMessage(
 	runId: string,
 	path: string,
 	exp: number,
-	downloadName?: string,
+	downloadName: string | undefined,
+	includeBillingFigures: boolean | undefined,
 ): string {
-	return `${runId}|${path}|${exp}${downloadName ? `|download:${downloadName}` : ""}`;
+	return `${runId}|${path}|${exp}${downloadName ? `|download:${downloadName}` : ""}${includeBillingFigures ? "|billing" : ""}`;
 }
 
 /** Mint a signed media URL. `ttlSeconds` default 900 (15 min). */
@@ -84,12 +85,19 @@ export async function signMediaUrl(opts: {
 	nowMs: number;
 	ttlSeconds?: number;
 	downloadName?: string;
+	includeBillingFigures?: boolean;
 }): Promise<{ url: string; expiresAt: string }> {
 	const downloadName = normalizedDownloadName(opts.downloadName);
 	const exp = Math.floor(opts.nowMs / 1000) + (opts.ttlSeconds ?? 900);
 	const sig = await hmac(
 		opts.secret,
-		tokenMessage(opts.runId, opts.path, exp, downloadName),
+		tokenMessage(
+			opts.runId,
+			opts.path,
+			exp,
+			downloadName,
+			opts.includeBillingFigures,
+		),
 	);
 	const u = new URL(
 		`/skill-media/${encodeURIComponent(opts.runId)}/${opts.path.split("/").map(encodeURIComponent).join("/")}`,
@@ -98,6 +106,7 @@ export async function signMediaUrl(opts: {
 	u.searchParams.set("exp", String(exp));
 	u.searchParams.set("sig", sig);
 	if (downloadName) u.searchParams.set("download", downloadName);
+	if (opts.includeBillingFigures) u.searchParams.set("billing", "1");
 	return { url: u.toString(), expiresAt: new Date(exp * 1000).toISOString() };
 }
 
@@ -110,6 +119,7 @@ export async function verifyMediaToken(opts: {
 	sig: string;
 	nowMs: number;
 	downloadName?: string;
+	includeBillingFigures?: boolean;
 }): Promise<boolean> {
 	if (!Number.isFinite(opts.exp) || opts.exp * 1000 < opts.nowMs) return false;
 	let downloadName: string | undefined;
@@ -120,7 +130,13 @@ export async function verifyMediaToken(opts: {
 	}
 	const expected = await hmac(
 		opts.secret,
-		tokenMessage(opts.runId, opts.path, opts.exp, downloadName),
+		tokenMessage(
+			opts.runId,
+			opts.path,
+			opts.exp,
+			downloadName,
+			opts.includeBillingFigures,
+		),
 	);
 	if (expected.length !== opts.sig.length) return false;
 	let diff = 0;

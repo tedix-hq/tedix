@@ -22,6 +22,7 @@ import { reconcileSkillRunWithEngine } from "./run-reconciliation";
 
 export const skillsRunWorkflowStatus = authedSkills.runWorkflowStatus
 	.use(AUTHZ.tedisRead)
+	.use(withRunFiguresWithheld)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;

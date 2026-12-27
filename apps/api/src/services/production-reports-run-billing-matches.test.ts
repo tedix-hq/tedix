@@ -14,8 +14,8 @@ it("counts matches in stored results and decoded export bodies without returning
 	const sensitive =
 		"Proof: run settled charge USD 0.4177 provider cost (4,177 credits).";
 	vi.mocked(readStoredRunResultsForReport)
+		.mockResolvedValueOnce([{ id: "run-a", result: { note: sensitive } }])
 		.mockResolvedValueOnce([
-			{ id: "run-a", result: { note: sensitive } },
 			{
 				id: "run-b",
 				result: { note: "The store sold an item for USD 0.4177." },
@@ -80,8 +80,20 @@ it("counts matches in stored results and decoded export bodies without returning
 	expect(results.rows).toEqual([
 		{ location: "skill_runs.result", read: 2, matches: 1 },
 	]);
-	const transition = await run(results.nextCursor);
-	const exports = await run(transition.nextCursor);
+	expect(results.nextCursor).toBe("exports:");
+	expect(readStoredRunResultsForReport).toHaveBeenNthCalledWith(
+		2,
+		context.db,
+		"run-a",
+		expect.any(Number),
+	);
+	expect(readStoredRunResultsForReport).toHaveBeenNthCalledWith(
+		3,
+		context.db,
+		"run-b",
+		expect.any(Number),
+	);
+	const exports = await run(results.nextCursor);
 	expect(exports.rows).toEqual([
 		{
 			location: expect.stringContaining("skill_run_artifacts"),

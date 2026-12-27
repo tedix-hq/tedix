@@ -122,6 +122,42 @@ describe("signed skill-media paths", () => {
 			`attachment; filename="___ (2026).png"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%E6%9B%B8%20%282026%29.png`,
 		);
 	});
+
+	it("withholds figures from a downloaded export unless the signed URL grants access", async () => {
+		const text =
+			"Proof: run settled charge USD 0.4177 provider cost (4,177 credits).";
+		getRunArtifact.mockResolvedValue({
+			contentInline: JSON.stringify({
+				value: { bytesBase64Encoded: btoa(text), mimeType: "text/plain" },
+			}),
+			contentR2Key: null,
+		});
+		const options = {
+			baseUrl: "https://media.example.test",
+			secret: env.SECRETS_MASTER_KEY,
+			runId: "run-1",
+			path: "outputs/report.json",
+			downloadName: "report.txt",
+			nowMs: Date.now(),
+		};
+		const { url } = await signMediaUrl(options);
+		const response = await app.request(url, undefined, env);
+		expect(response.status).toBe(200);
+		const filtered = await response.text();
+		expect(filtered).toContain("[see ");
+		expect(filtered).not.toMatch(/0\.4177|4,177/);
+
+		const permitted = await signMediaUrl({
+			...options,
+			includeBillingFigures: true,
+		});
+		expect(
+			await (await app.request(permitted.url, undefined, env)).text(),
+		).toBe(text);
+		const modified = new URL(url);
+		modified.searchParams.set("billing", "1");
+		expect((await app.request(modified, undefined, env)).status).toBe(403);
+	});
 });
 
 describe("malformed stored MIME metadata", () => {

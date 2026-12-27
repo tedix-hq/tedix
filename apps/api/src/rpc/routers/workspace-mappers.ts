@@ -22,6 +22,7 @@ import {
 	OsGadgetManifestSchema,
 } from "@tedix/api-contract/schemas/os-gadgets";
 import { type OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
+import { withoutRunFigures } from "@tedix/api-contract/utils/run-billing-figures";
 import { parseOsWorkspaceSummaryPayload } from "@tedix/db/queries/os-workspaces/summaries";
 import type {
 	OsBlueprintRevisionRow,
@@ -38,6 +39,8 @@ import type {
 	OsWorkspaceSummaryRow,
 } from "@tedix/db/schema/os-workspaces";
 import { parseBlueprintLineage } from "../../services/os-blueprint-portability";
+import { callerReceivesBillingFigures } from "../orpc-authorization";
+import type { BaseContext } from "../orpc";
 
 /**
  * Re-read the instantiation preflight from its JSON column. A row written by an
@@ -179,8 +182,10 @@ export function parseJsonColumn(
 }
 
 export function mapGadgetExecution(
+	context: BaseContext,
 	row: OsGadgetExecutionRow,
 ): OsGadgetExecution {
+	const output = parseJsonColumn(row.output);
 	return {
 		id: row.id,
 		organizationId: row.organizationId,
@@ -194,7 +199,10 @@ export function mapGadgetExecution(
 			JSON.parse(row.policyDecision),
 		),
 		input: parseJsonColumn(row.input),
-		output: parseJsonColumn(row.output),
+		output:
+			row.runId && !callerReceivesBillingFigures(context)
+				? withoutRunFigures(output)
+				: output,
 		error: row.error,
 		costs: parseJsonColumn(row.costs),
 		evidenceRefs:

@@ -8,6 +8,7 @@ import {
 	readDeclaredExportCandidatesForReport,
 	readStoredRunResultsForReport,
 } from "@tedix/db/queries/run-result-and-export-report";
+import { exportWithoutBillingFigures } from "../lib/skill-export-billing-figures";
 import {
 	extractMediaBytes,
 	MAX_GADGET_EXPORT_ARTIFACT_BYTES,
@@ -21,7 +22,6 @@ import type {
 
 const RESULTS = "results:";
 const EXPORTS = "exports:";
-const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 
 type ExportCheck = "matches" | "clear" | "nonText" | "unreadable";
 
@@ -61,15 +61,9 @@ async function checkExport(
 		)
 			return "unreadable";
 
-		let value: string;
-		try {
-			// Inspect the exported bytes instead of their base64 storage representation.
-			value = utf8.decode(media.bytes);
-		} catch {
-			return "nonText";
-		}
-		if (value.includes("\0")) return "nonText";
-		return withoutRunFigures(value) === value ? "clear" : "matches";
+		const filtered = exportWithoutBillingFigures(media.bytes);
+		if (filtered === null) return "nonText";
+		return filtered === media.bytes ? "clear" : "matches";
 	} catch {
 		// Storage and parse errors can carry private values. Report only the count.
 		return "unreadable";
@@ -94,24 +88,39 @@ export async function runResultAndExportBillingMatches({
 	if (!/^(?:results|exports):[a-zA-Z0-9_-]*$/.test(cursor))
 		throw new Error("Invalid report cursor");
 	if (cursor.startsWith(RESULTS)) {
-		const runs = await readStoredRunResultsForReport(
-			context.db,
-			cursor.slice(RESULTS.length) || undefined,
-			deadline,
-		);
-		const last = runs.at(-1);
+		let after = cursor.slice(RESULTS.length) || undefined;
+		let read = 0;
+		let matches = 0;
+		let nextCursor = cursor;
+		// Leave time to emit the receipt and return the last fully counted batch.
+		while (Date.now() < deadline - 1_000) {
+			const batch = await readStoredRunResultsForReport(
+				context.db,
+				after,
+				deadline - 500,
+			);
+			const last = batch.at(-1);
+			if (!last) {
+				nextCursor = EXPORTS;
+				break;
+			}
+			read += batch.length;
+			matches += batch.filter(
+				({ result }) => withoutRunFigures(result) !== result,
+			).length;
+			after = last.id;
+			nextCursor = RESULTS + after;
+		}
 		return {
 			rows: [
 				{
 					location: "skill_runs.result",
-					read: runs.length,
-					matches: runs.filter(
-						({ result }) => withoutRunFigures(result) !== result,
-					).length,
+					read,
+					matches,
 				},
 			],
 			complete: false,
-			nextCursor: last ? RESULTS + last.id : EXPORTS,
+			nextCursor,
 			store: "postgres",
 		};
 	}

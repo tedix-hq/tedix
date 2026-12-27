@@ -1,8 +1,10 @@
 import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
+import { runReadWithoutFigures } from "@tedix/api-contract/utils/run-billing-figures";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { hasWorkAttemptReadGrant } from "@tedix/db/queries/work-items/admission-specifications";
 import { requireWorkspaceCollaboratorAccess } from "../../../services/workspace-collaborator-access";
+import { callerReceivesBillingFigures } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import {
@@ -72,7 +74,15 @@ export const readAttemptResourceProcedure =
 			}
 			case "skill_run": {
 				const run = await getSkillRunForEnvironment(context, id, orgId);
-				if (run) return { kind, run: publicSkillRun(run) };
+				if (run) {
+					const projected = publicSkillRun(run);
+					return {
+						kind,
+						run: callerReceivesBillingFigures(context)
+							? projected
+							: runReadWithoutFigures(projected, false),
+					};
+				}
 				break;
 			}
 			case "workspace": {

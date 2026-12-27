@@ -12,6 +12,7 @@ import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { SkillRunRuntimeEnvironment } from "@tedix/db/queries/skill-runs/shared";
 import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { exportWithoutBillingFigures } from "../../lib/skill-export-billing-figures";
 import {
 	extractMediaBytes,
 	MAX_GADGET_EXPORT_ARTIFACT_BYTES,
@@ -20,6 +21,7 @@ import {
 } from "../../lib/skill-media-url";
 import { untrustedContentBaseUrl } from "../../lib/untrusted-origin";
 import { readGadgetExecutionBody } from "../../services/os-gadget-execution-body-store";
+import { callerReceivesBillingFigures } from "../orpc-authorization";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { executionWorkspaceRuntime } from "./workspace-execution-output";
@@ -350,19 +352,24 @@ export async function exportExecution(
 		row.id,
 		descriptor.extension,
 	);
+	const includeBillingFigures = callerReceivesBillingFigures(context);
+	const bytes = includeBillingFigures
+		? media.bytes
+		: (exportWithoutBillingFigures(media.bytes) ?? media.bytes);
 	const signed = await signMediaUrl({
 		baseUrl: untrustedContentBaseUrl(context.env, context.env.API_URL),
 		secret: context.env.SECRETS_MASTER_KEY,
 		runId: row.runId,
 		path: descriptor.artifactPath,
 		downloadName: fileName,
+		includeBillingFigures,
 		nowMs: Date.now(),
 		ttlSeconds: 300,
 	});
 	return {
 		descriptor,
 		fileName,
-		sizeBytes: media.bytes.byteLength,
+		sizeBytes: bytes.byteLength,
 		url: signed.url,
 		urlExpiresAt: signed.expiresAt,
 	};
