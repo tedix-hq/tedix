@@ -125,11 +125,12 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 				pagedClient(ctx.client),
 				"memory.get_latest_growth_snapshot",
 				input,
-			)) as (Snapshot & { tediId?: string }) | null;
+			)) as Partial<Snapshot> | null;
 			if (ctx.json) console.log(JSON.stringify(value, null, 2));
+			// The gateway wraps a missing snapshot as { data: null }.
 			else
 				console.log(
-					value ? renderGrowthTable([value]) : "No growth snapshots.",
+					renderGrowthTable(value?.snapshotDate ? [value as Snapshot] : []),
 				);
 			return 0;
 		}

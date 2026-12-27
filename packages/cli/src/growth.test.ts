@@ -94,7 +94,10 @@ describe("tedix growth", () => {
 	it("says so for an empty list and a tedi without a latest snapshot", async () => {
 		const list = await run(() => ({ result: { data: [] } }), ["list", TEDI]);
 		expect(list).toMatchObject({ code: 0, out: "No growth snapshots." });
-		const latest = await run(() => ({ result: null }), ["latest", TEDI]);
+		const latest = await run(
+			() => ({ result: { data: null } }),
+			["latest", TEDI],
+		);
 		expect(latest).toMatchObject({ code: 0, out: "No growth snapshots." });
 	});
 });
