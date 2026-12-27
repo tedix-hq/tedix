@@ -103,7 +103,7 @@ function DialogSurface({
 					)}
 					{...props}
 				>
-					<LayerCard className="flex min-h-0 w-full flex-col overflow-hidden rounded-none rounded-t-xl bg-kumo-elevated p-1.5 shadow-tedix-overlay max-sm:border-t max-sm:border-kumo-hairline max-sm:pr-[max(0.375rem,env(safe-area-inset-right))] max-sm:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] max-sm:pl-[max(0.375rem,env(safe-area-inset-left))] sm:rounded-xl">
+					<LayerCard className="flex min-h-0 w-full flex-col overflow-hidden rounded-none rounded-t-xl bg-kumo-elevated p-1.5 shadow-tedix-overlay sm:p-0 max-sm:border-t max-sm:border-kumo-hairline max-sm:pr-[max(0.375rem,env(safe-area-inset-right))] max-sm:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] max-sm:pl-[max(0.375rem,env(safe-area-inset-left))] sm:rounded-xl">
 						{!isDesktop && !alert && (
 							<div
 								aria-hidden
@@ -112,7 +112,7 @@ function DialogSurface({
 								<div className="h-1 w-10 rounded-full bg-kumo-fill" />
 							</div>
 						)}
-						<LayerCard.Primary className="min-h-0 flex-1 gap-0 rounded-md p-0">
+						<LayerCard.Primary className="min-h-0 flex-1 gap-0 rounded-md p-0 sm:rounded-none">
 							<Drawer.Content
 								data-slot="dialog-body"
 								className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable] [scroll-padding-block:8rem] sm:p-5"

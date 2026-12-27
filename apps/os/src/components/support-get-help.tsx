@@ -262,7 +262,7 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 									<AlertDescription>{error}</AlertDescription>
 								</Alert>
 							) : null}
-							<DialogFooter className="flex-col sm:flex-col">
+							<DialogFooter className="max-sm:flex-col max-sm:items-stretch sm:justify-between">
 								<p className="text-kumo-subtle type-tedix-caption">
 									Leave out private messages, customer data and credentials.
 								</p>
