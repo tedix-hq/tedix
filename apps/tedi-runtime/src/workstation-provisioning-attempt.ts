@@ -198,7 +198,11 @@ export function workstationRefreshKey(
 }
 
 export async function observeWorkstationRefresh(
-	input: { leaseId: string; refreshId: string },
+	input: {
+		leaseId: string;
+		refreshId: string;
+		preparation?: "shell" | "repository";
+	},
 	deps: {
 		inspect(key: string): Promise<FiberInspection | null>;
 		latest(): Promise<FiberInspection | null>;
@@ -234,9 +238,12 @@ export async function observeWorkstationRefresh(
 		const readiness = receipt.readiness as
 			| { toolsReady?: boolean; repoReady?: boolean }
 			| undefined;
+		// A lease whose checkout failed never reports repoReady, but its shell
+		// works: a shell selection needs only the tools.
 		if (
 			receipt.ready === true ||
-			(readiness?.toolsReady === true && readiness?.repoReady === true)
+			(readiness?.toolsReady === true &&
+				(input.preparation === "shell" || readiness.repoReady === true))
 		)
 			return receipt;
 		return {

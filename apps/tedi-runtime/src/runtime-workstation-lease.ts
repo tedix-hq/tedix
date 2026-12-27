@@ -195,7 +195,11 @@ export const runtimeWorkstationLease = {
 		// The durable fiber owns native recovery; foreground calls only observe it.
 		if (refreshId)
 			return observeWorkstationRefresh(
-				{ leaseId: request.leaseId, refreshId },
+				{
+					leaseId: request.leaseId,
+					refreshId,
+					preparation: request.preparation,
+				},
 				{
 					inspect: (key) => this.inspectFiberByKey(key),
 					latest: () =>

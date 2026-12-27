@@ -4,6 +4,8 @@ import { collectComputerExecutionWake } from "./computer-execution-wake";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { reconcileWorkstation } from "./workstation";
+import { runtimeWorkstationLease } from "./runtime-workstation-lease";
+import type { RuntimeWorkstationLeaseHost } from "./runtime-workstation-host";
 import { ComputerEnvironmentController } from "./computer-environment";
 import type { ComputerEnvironmentActions } from "./computer-environment-types";
 import {
@@ -730,6 +732,107 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	expectReceipt(await rec(fallback.open("shell")), { ready: true, cwd });
 	await fallback.exec({ command: "ls" });
 	assert.deepEqual(started, [{ leaseId: "terminal-2", cwd }]);
+}
+
+// After the checkout fails, the edge keeps reporting the lease as blocked with
+// repoReady false. The shell fallback must still run commands on that same
+// computer, through the real native refresh, however old the lease is.
+{
+	const scope = "failed-checkout-shell";
+	const cwd = "/home/tedi/workstation";
+	let toolsReady = true;
+	let provisions = 0;
+	let wakes = 0;
+	const fibers = new Map<string, Receipt>();
+	const host = {
+		...runtimeWorkstationLease,
+		owner: {},
+		state: { tediId: "t", slug: "cto" },
+		ensureIdentity: async () => {},
+		resolveWorkstationTurnBinding: async () => null,
+		inspectFiberByKey: async (key: string) => fibers.get(key) ?? null,
+		listFibers: async () => [],
+		startFiber: async (
+			name: string,
+			run: (ctx: { stash(value: unknown): void }) => Promise<void>,
+			options: { idempotencyKey: string },
+		) => {
+			const fiber: Receipt = { name, fiberId: options.idempotencyKey };
+			fibers.set(options.idempotencyKey, fiber);
+			await run({
+				stash: (value) => {
+					fiber.snapshot = structuredClone(value);
+				},
+			});
+			fiber.status = "completed";
+			return { ...fiber, accepted: true };
+		},
+		env: {
+			TEDI_SERVICE: {
+				fetch: async (request: Request) => {
+					if (request.url.endsWith("/wake")) wakes++;
+					return Response.json({
+						ok: true,
+						ready: false,
+						status: "blocked",
+						setupError: null,
+						workstation: { status: "blocked" },
+						workstationLease: { status: "blocked" },
+						workstationPersistence: { status: "persisted" },
+						bootstrap: { nextAction: "open_computer" },
+						readiness: { toolsReady, repoReady: false },
+						repoSync: {
+							configured: true,
+							status: "failed",
+							executionState: "terminal",
+							error: "GitHub clone failed",
+						},
+					});
+				},
+			},
+		},
+	} as unknown as RuntimeWorkstationLeaseHost;
+	const started: Receipt[] = [];
+	const controller = computer(scope, {
+		open: async () => ({ ok: true, leaseId: `no-checkout-${++provisions}` }),
+		status: (selected, timeoutMs, refreshNative) =>
+			runtimeWorkstationLease.readWorkstationStatusTool.call(
+				host,
+				selected,
+				null,
+				timeoutMs,
+				refreshNative ? selected.revalidationId : undefined,
+			),
+		start: async ({ leaseId }, input) => {
+			started.push({ leaseId, cwd: input.cwd });
+			return { ok: true };
+		},
+	});
+	const age = async (times: Receipt) =>
+		store.put(scope, { ...(await controller.selected()), ...times });
+	// The second open also asks the computer to probe the failed checkout.
+	for (const _attempt of [1, 2])
+		assert.match(
+			String((await rec(controller.open("repository"))).instruction),
+			/repository: false/,
+		);
+	const probes = wakes;
+	expectReceipt(await rec(controller.open("shell")), { ready: true, cwd });
+	assert.equal(wakes, probes + 1, "the shell needs its own fresh receipt");
+	await controller.exec({ command: "ls" });
+	await age({ checkedAt: Date.now() - 31_000 });
+	await controller.exec({ command: "ls" });
+	// Past the startup grace, a blocked checkout must not replace the disk.
+	await age({ checkedAt: 0, openedAt: Date.now() - 7 * 60_000 });
+	await controller.exec({ command: "ls" });
+	assert.deepEqual(started, Array(3).fill({ leaseId: "no-checkout-1", cwd }));
+	assert.equal(provisions, 1);
+	// Without its tools the computer cannot run anything, checkout or not.
+	toolsReady = false;
+	await age({ checkedAt: 0, openedAt: Date.now() });
+	const refused = await rec(controller.exec({ command: "ls" }));
+	assert.equal(refused.executed, false);
+	assert.equal(started.length, 3);
 }
 
 // A blocked lease with setup still in progress must be allowed to become ready.

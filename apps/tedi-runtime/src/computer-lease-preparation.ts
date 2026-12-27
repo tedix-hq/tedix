@@ -57,8 +57,10 @@ export class ComputerLeasePreparation {
 			const current = await this.store.get<ComputerEnvironment>(this.key);
 			if (current?.leaseId !== environment.leaseId)
 				throw new Error("Computer selection changed during acquisition");
+			// The checkout's refresh cannot vouch for the shell; it asks the body anew.
+			const { revalidationId: _checkout, ...retained } = current;
 			const shell: ComputerEnvironment = {
-				...current,
+				...retained,
 				preparation: "shell",
 				cwd: SHELL_CWD,
 				ready: false,
@@ -247,7 +249,15 @@ export class ComputerLeasePreparation {
 			// Classified BEFORE the envelope check: a dead lease very often reports
 			// `ok: false`, and refusing to look at it there is what made a blocked
 			// lease unrecoverable in the first place.
-			const failure = failedLeaseFromStatus(status, leaseWaitedMs(environment));
+			// A failed checkout leaves its lease `blocked` for good. That is no slow
+			// start for a shell whose tools are ready, so the grace never runs out;
+			// a dead lease or a setup error still fails on sight.
+			const failure = failedLeaseFromStatus(
+				status,
+				preparation === "shell" && isLeasePreparationReady(status, preparation)
+					? 0
+					: leaseWaitedMs(environment),
+			);
 			if (failure) {
 				if (context.replay)
 					return {

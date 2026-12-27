@@ -142,6 +142,8 @@ export type WorkstationReleaseInput = {
 export type WorkstationStatusInput = {
 	kernelRunId?: string;
 	leaseId: string;
+	/** What the caller needs ready; a shell runs without the checkout. */
+	preparation?: "shell" | "repository";
 	traceBundleId?: string;
 	traceId?: string;
 	workItemId?: string;
