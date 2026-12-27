@@ -18,6 +18,7 @@
 		"./queries/run-result-and-export-report": "./src/queries/run-result-and-export-report.ts",
 		"./queries/billing-figure-withholding": "./src/queries/billing-figure-withholding.ts",
 		"./queries/quoted-billing-answers": "./src/queries/quoted-billing-answers.ts",
+		"./queries/duplicate-index-report": "./src/queries/duplicate-index-report.ts",
 		"./queries/stored-tool-references-report": "./src/queries/stored-tool-references-report.ts",
 		"./queries/cutover-loss-report": "./src/queries/cutover-loss-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",

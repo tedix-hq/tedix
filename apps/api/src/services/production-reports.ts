@@ -20,6 +20,7 @@ import {
 import {
 	runCmsDocsPreflight,
 	runColumnFixPreflight,
+	runDuplicateIndexes,
 	runCutoverLossAccounting,
 	runGraphRepairState,
 	runIdentityPreflight,
@@ -158,6 +159,7 @@ const RUNNERS: Record<
 	open_run_records: (input) => runRunRecords(input, { dryRun: true }),
 	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
 	leftover_table_preflight: runLeftoverTablePreflight,
+	duplicate_indexes: runDuplicateIndexes,
 };
 
 export async function runProductionReport(

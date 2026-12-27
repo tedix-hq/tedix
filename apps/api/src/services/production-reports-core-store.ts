@@ -26,6 +26,7 @@ import {
 } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
 import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
 import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
+import { readDuplicateIndexes } from "@tedix/db/queries/duplicate-index-report";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
 	listUnreservedTokenCallGroups,
@@ -351,5 +352,28 @@ export async function runLeftoverTablePreflight(
 		...core,
 		rows: [...core.rows, ...logs.rows],
 		complete: core.complete && logs.complete,
+	};
+}
+
+/** Each server counts its own index use, so the primary and the replica are both read. */
+export async function runDuplicateIndexes(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const { db, env } = input.context;
+	const [primary, cached] = await Promise.all([
+		readDuplicateIndexes(db),
+		withCachedCoreRead(
+			env,
+			db,
+			"production_report.duplicate_indexes",
+			readDuplicateIndexes,
+		),
+	]);
+	return {
+		// Without a replica the second read reaches the primary again.
+		rows: [...primary, ...cached.filter((row) => row.server === "replica")],
+		complete: true,
+		nextCursor: null,
+		store: "postgres",
 	};
 }

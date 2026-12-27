@@ -375,4 +375,14 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	duplicate_indexes: {
+		title: "Indexes that repeat another index",
+		description:
+			"Each core store index that matches another index of the same table exactly (columns, order, operator classes, collations, expressions and condition) and is neither unique nor behind a constraint: both definitions, their sizes, how often each was used on the primary and on the replica, and the table's row changes since the counters started. Reads the database catalog and counters only, never a table's rows.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });
