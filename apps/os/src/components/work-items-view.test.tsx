@@ -15,7 +15,8 @@ vi.mock("@/lib/query-options/work", () => ({
 	}),
 	workTriageQueryOptions: () => ({ queryKey: ["work-triage"] }),
 }));
-vi.mock("./work-items-filters", () => ({
+vi.mock("./work-items-filters", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./work-items-filters")>()),
 	MoreFilters: () => null,
 	TitleSearch: () => null,
 	WorkProjectKindFilters: () => null,
@@ -23,15 +24,84 @@ vi.mock("./work-items-filters", () => ({
 vi.mock("./work-operations-shared", () => ({
 	useWorkPrincipalNames: () => ({}),
 }));
-vi.mock("./work-items-table", () => ({
-	WorkTable: ({ items }: { items: { title: string }[] }) => (
-		<ul>
-			{items.map(({ title }) => (
-				<li key={title}>{title}</li>
-			))}
-		</ul>
-	),
-}));
+it.each([false, true])(
+	"moves through the list with the keyboard (done: %s), not while typing",
+	async (done) => {
+		const item = (id: string) => ({
+			id,
+			title: `Task ${id}`,
+			disposition: done ? "completed" : "accepted",
+			priority: "normal",
+			workKind: "coding",
+			executorId: null,
+			accountableOwnerId: null,
+			createdAt: "2026-12-18T00:00:00Z",
+			updatedAt: "2026-12-18T00:00:00Z",
+			version: 1,
+		});
+		readPage.mockReset().mockResolvedValue({
+			data: [item("one"), item("two")],
+			pagination: { total: 2 },
+		});
+		const container = document.body.appendChild(document.createElement("div"));
+		const field = document.body.appendChild(document.createElement("input"));
+		const root = createRoot(container);
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const press = (key: string, target: EventTarget = document.body) =>
+			act(async () => {
+				target.dispatchEvent(
+					new KeyboardEvent("keydown", { key, bubbles: true, composed: true }),
+				);
+			});
+		const active = () =>
+			[...container.querySelectorAll("tr[data-active]")].map((row) =>
+				row.querySelector("a")?.getAttribute("href"),
+			);
+		const sheet = () =>
+			document.body.textContent?.includes("Keyboard shortcuts");
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkItemsView filters={{}} onFiltersChange={vi.fn()} done={done} />
+					</QueryClientProvider>,
+				);
+			});
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain("Task two"),
+			);
+			await press("j", field);
+			await press("?", field);
+			expect(active()).toEqual([]);
+			expect(sheet()).toBe(false);
+
+			await press("j");
+			expect(active()).toEqual(["/work/items/one"]);
+			await press("ArrowDown");
+			expect(active()).toEqual(["/work/items/two"]);
+			await press("k");
+			expect(active()).toEqual(["/work/items/one"]);
+			const opened: (string | null)[] = [];
+			const onClick = (event: Event) => {
+				event.preventDefault();
+				opened.push((event.target as Element).getAttribute("href"));
+			};
+			document.addEventListener("click", onClick, true);
+			await press("Enter");
+			document.removeEventListener("click", onClick, true);
+			expect(opened).toEqual(["/work/items/one"]);
+			await press("?");
+			expect(sheet()).toBe(true);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			container.remove();
+			field.remove();
+		}
+	},
+);
 
 it("retries only the failed next page and hides Show more while that error is shown", async () => {
 	const page = (title: string, nextPage?: number) => ({

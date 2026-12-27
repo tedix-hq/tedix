@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { cn } from "@/components/kumo/cn";
 import {
 	DataTable,
 	RowActionsMenu,
@@ -53,6 +54,7 @@ import {
 	workOwnerName,
 	type PrincipalNames,
 } from "./work-item-status";
+import { listRowProps, useListShortcuts } from "./use-list-shortcuts";
 
 type WorkItemSummary = Pick<
 	WorkItem,
@@ -338,15 +340,18 @@ function WorkRow({
 	item,
 	context,
 	actions,
+	activeId,
 }: {
 	item: WorkItemRow;
 	context: RowContext;
 	actions: ReactNode;
+	activeId: string | undefined;
 }) {
 	const facts = rowFacts(item, context);
 	const title = plainWorkText(item.title);
+	const row = listRowProps(item.id, activeId);
 	return (
-		<li className="flex min-w-0 items-start">
+		<li {...row} className={cn("flex min-w-0 items-start", row.className)}>
 			<div className="min-w-0 flex-1">
 				<Link
 					variant="collection"
@@ -495,6 +500,7 @@ export function WorkTable({
 		requests,
 		capabilityLinks,
 	};
+	const { activeId, sheet } = useListShortcuts(items.map((item) => item.id));
 	const actions = (item: WorkItemRow) => (
 		<WorkRowActions
 			item={item}
@@ -508,7 +514,9 @@ export function WorkTable({
 	);
 	return (
 		<>
+			{sheet}
 			<DataTable
+				rowProps={(item) => listRowProps(item.id, activeId)}
 				data={[...items]}
 				columns={workColumns(context)}
 				rowKey="id"
@@ -517,7 +525,12 @@ export function WorkTable({
 				rowActions={actions}
 				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
 				collectionItem={(item) => (
-					<WorkRow item={item} context={context} actions={actions(item)} />
+					<WorkRow
+						item={item}
+						context={context}
+						actions={actions(item)}
+						activeId={activeId}
+					/>
 				)}
 				collectionLabel="Tasks"
 			/>

@@ -15,7 +15,9 @@ const testFiles = args.filter(
 
 if (testFiles.length === 0) {
 	run("test:unit", []);
-	run("test:workerd", args);
+	// A name filter can match no workerd file; the whole unit suite still ran.
+	const filtered = args.some((arg) => !arg.startsWith("-"));
+	run("test:workerd", filtered ? [...args, "--passWithNoTests"] : args);
 } else {
 	for (const [suite, worker] of [
 		["test:unit", false],

@@ -129,9 +129,9 @@ export function useListShortcuts(ids: readonly string[]): {
 
 	useEffect(() => {
 		if (!activeId) return;
-		document
-			.querySelector(`[data-list-row][data-active]`)
-			?.scrollIntoView?.({ block: "nearest" });
+		// A list may draw a row twice (table and phone list); the hidden one ignores this.
+		for (const row of document.querySelectorAll("[data-list-row][data-active]"))
+			row.scrollIntoView?.({ block: "nearest" });
 	}, [activeId]);
 
 	return {

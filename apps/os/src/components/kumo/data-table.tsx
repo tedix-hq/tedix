@@ -71,6 +71,8 @@ export interface DataTableProps<T = Record<string, unknown>> extends Omit<
 	tableClassName?: string;
 	scrollLabel?: string;
 	rowClassName?: string | ((row: T, index: number) => string);
+	/** Extra attributes for one table row, such as a keyboard highlight. */
+	rowProps?: (row: T, index: number) => React.ComponentProps<"tr">;
 	/** The current sort; headers with a `sortKey` show it and toggle it. */
 	sort?: DataTableSort;
 	onSortChange?: (sort: DataTableSort) => void;
@@ -254,6 +256,7 @@ export function DataTable<T extends Record<string, unknown>>({
 	tableClassName,
 	scrollLabel = "Data table",
 	rowClassName,
+	rowProps,
 	sort,
 	onSortChange,
 	rowActions,
@@ -449,10 +452,12 @@ export function DataTable<T extends Record<string, unknown>>({
 							typeof rowClassName === "function"
 								? rowClassName(row, index)
 								: rowClassName;
+						const extra = rowProps?.(row, index);
 						return (
 							<TableRow
 								key={selection?.getRowId(row) ?? rowKey(row, index, rowKeyProp)}
-								className={rowClasses}
+								{...extra}
+								className={cn(rowClasses, extra?.className)}
 							>
 								{selection ? (
 									<TableCell className="w-10">{selectRow(row)}</TableCell>
