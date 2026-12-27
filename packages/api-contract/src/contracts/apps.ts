@@ -119,7 +119,8 @@ export const appsContract = oc
 				method: "GET",
 				path: "/{appId}",
 				summary: "Get app by ID",
-				description: "Get detailed information about a specific app",
+				description:
+					"Get one app’s settings and metadata by UUID (appId). Use list_app_tools to inspect its tools.",
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
@@ -135,7 +136,8 @@ export const appsContract = oc
 				method: "GET",
 				path: "/slug/{slug}",
 				summary: "Get app by slug",
-				description: "Get app information by its unique slug",
+				description:
+					"Get one app’s settings and metadata by its exact slug. The result includes the app ID for subsequent calls.",
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(SlugParamSchema)
@@ -365,7 +367,7 @@ export const appsContract = oc
 
 				summary: "Get app with tools by slug",
 				description:
-					"Get app data with enabled tools. Internal callers may narrow tools by endpoint prefix or tool ID to avoid loading unrelated schemas.",
+					"Get an app and its enabled tools by slug. Internal callers can filter by toolIds or endpointPrefixes to load fewer schemas.",
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppWithToolsBySlugInputSchema)
@@ -429,7 +431,7 @@ export const appsContract = oc
 
 				summary: "Get app with tools by ID",
 				description:
-					"Get app data with enabled tools, optionally narrowed by tool ID",
+					"Get an app and its enabled tools by UUID (appId). Pass toolIds to limit the result or use list_app_tools to include disabled tools.",
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppWithToolsByIdInputSchema)
@@ -468,13 +470,6 @@ export const appsContract = oc
 			.input(AppIdParamSchema)
 			.output(AppScopeManifestOutputSchema),
 
-		/**
-		 * Get app by ID or slug (MCP/Code Mode friendly)
-		 * POST /rpc/apps/getByIdOrSlug
-		 * Resolves by UUID when appIdOrSlug is a valid UUID, otherwise by slug.
-		 * Used by get_app and update_app MCP tools so tedis can reference apps
-		 * by name or ID without the ToolHandler security override corrupting the lookup.
-		 */
 		getByIdOrSlug: oc
 			.route({
 				method: "GET",
@@ -482,7 +477,7 @@ export const appsContract = oc
 
 				summary: "Get app by ID or slug",
 				description:
-					"Get detailed information about an app by its UUID or slug, org-scoped",
+					"Get one app in the current organization when appIdOrSlug may be either a UUID or a slug. Returns the same app details as get_app.",
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdOrSlugParamSchema)
