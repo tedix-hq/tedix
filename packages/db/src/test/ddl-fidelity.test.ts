@@ -14,6 +14,20 @@ import { expect, it } from "vite-plus/test";
 
 const QUERIES_DIR = new URL("../queries/", import.meta.url);
 
+/**
+ * Tables one test file may create although the schema lacks them. Each entry
+ * holds for that file only; the same table in another file still fails.
+ */
+const TABLES_OUTSIDE_SCHEMA: Record<string, readonly string[]> = {
+	"legacy-cleanup-preflight-reports.test.ts": [
+		// Dropped by a deferred migration; the report counts them in production until then.
+		"memory_fact_citation_backfills",
+		"jobs",
+		// Scratch table for the duplicate index report.
+		"twins",
+	],
+};
+
 async function realColumnsByTable(): Promise<Map<string, Set<string>>> {
 	const config = readFileSync(
 		new URL("../../drizzle.config.ts", import.meta.url),
@@ -104,6 +118,7 @@ it("declares no table or column the schema does not have", async () => {
 		for (const { table, columns } of parseDeclaredTables(text)) {
 			// This Postgres migration ledger is owned by apps/core-copy.
 			if (table === "core_copy_migrations") continue;
+			if (TABLES_OUTSIDE_SCHEMA[file]?.includes(table)) continue;
 			const actual = real.get(table);
 			if (!actual) {
 				mismatches.push(`${file}: unknown table ${table}`);
