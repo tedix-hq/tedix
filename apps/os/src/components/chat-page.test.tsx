@@ -424,7 +424,7 @@ it.each(["topic click", "direct reload"])(
 
 		await fillDraft(host);
 		expect(recipient("Loading recipient…")).not.toBeNull();
-		expect(sendButton(host).disabled).toBe(true);
+		// Sent early, the message is held until this workspace's default is known.
 		await act(async () => sendButton(host).click());
 		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual(
 			[],
@@ -437,7 +437,6 @@ it.each(["topic click", "direct reload"])(
 			await act(async () => {});
 			expect(recipient("Send to CTO")).not.toBeNull();
 		});
-		await act(async () => sendButton(host).click());
 		// With neither answerer field set, a first turn uses this workspace's default.
 		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual([
 			["sendTurn", { text: "Fresh question" }],

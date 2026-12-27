@@ -123,7 +123,10 @@ afterEach(() => {
 	host.remove();
 });
 
-function mount(fake: ReturnType<typeof fakeClient>) {
+function mount(
+	fake: ReturnType<typeof fakeClient>,
+	props: { loadingRecipient?: boolean } = {},
+) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -137,6 +140,7 @@ function mount(fake: ReturnType<typeof fakeClient>) {
 					onOpenList={() => {}}
 					onSelectConversation={() => {}}
 					workspaceId="ws-1"
+					{...props}
 				/>
 			</QueryClientProvider>,
 		);
@@ -228,6 +232,31 @@ describe("a mention sent before the list of agents has loaded", () => {
 			]),
 		);
 	});
+});
+
+it("takes a message typed while the recipient loads and sends it once known", async () => {
+	const fake = fakeWorkspaceChatClient("c1");
+	mount(fake, { loadingRecipient: true });
+	expect(textarea().disabled).toBe(false);
+	type("hello early");
+	act(() =>
+		textarea().dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key: "Enter",
+				bubbles: true,
+				cancelable: true,
+			}),
+		),
+	);
+	expect(fake.calls).toEqual([]);
+	expect(host.textContent).toContain("Your message goes out as soon as");
+
+	mount(fake, { loadingRecipient: false });
+	await vi.waitFor(() =>
+		expect(fake.calls).toEqual([
+			["sendTurn", expect.objectContaining({ text: "hello early" })],
+		]),
+	);
 });
 
 describe("messages sent while the agent works", () => {

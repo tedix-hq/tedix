@@ -231,7 +231,7 @@ export function WorkspaceChat({
 			personChat: Boolean(tediId) || modelDefault === "personChat",
 			state,
 		});
-	const { chatOff, send, sendNewConversation, continueTurn } =
+	const { chatOff, composerOff, send, sendNewConversation, continueTurn } =
 		useWorkspaceChatSend({
 			sideChatParentId,
 			workspaceId,
@@ -292,6 +292,7 @@ export function WorkspaceChat({
 		isolateNewDraftFiles,
 		placeholder,
 		label: composerLabel,
+		recipientLoading: loadingRecipient,
 	};
 	useRememberSeenReplies(
 		workspaceId,
@@ -354,7 +355,7 @@ export function WorkspaceChat({
 					key="composer"
 					{...composerProps}
 					onSend={sendNewConversation}
-					disabledReason={viewOnly ? VIEW_ONLY_CHAT_REASON : chatOff}
+					disabledReason={viewOnly ? VIEW_ONLY_CHAT_REASON : composerOff}
 					autoFocus={autoFocusComposer}
 					busy={false}
 					onStop={null}
@@ -620,7 +621,7 @@ export function WorkspaceChat({
 				disabledReason={
 					viewOnly
 						? VIEW_ONLY_CHAT_REASON
-						: (chatOff ??
+						: (composerOff ??
 							(connection.phase === "unavailable"
 								? "Workspace chat is unavailable on this origin. Use Home chat for now."
 								: null))

@@ -75,11 +75,13 @@ export function useWorkspaceChatSend({
 		enabled: !isLocalSession(),
 	});
 	const planOff = isLocalSession() ? null : chatPlanBlockReason(plan.data);
-	const chatOff = isLocalAiUnavailable()
+	const localAiOff = isLocalAiUnavailable()
 		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
-		: loadingRecipient
-			? "Loading recipient…"
-			: planOff;
+		: null;
+	const chatOff =
+		localAiOff ?? (loadingRecipient ? "Loading recipient…" : planOff);
+	// The message box stays open while the recipient loads: it holds the message.
+	const composerOff = localAiOff ?? (loadingRecipient ? null : planOff);
 	const send = useCallback(
 		(
 			text: string,
@@ -207,5 +209,5 @@ export function useWorkspaceChatSend({
 			...(sentModelId ? { modelId: sentModelId } : {}),
 		});
 
-	return { chatOff, send, sendNewConversation, continueTurn };
+	return { chatOff, composerOff, send, sendNewConversation, continueTurn };
 }

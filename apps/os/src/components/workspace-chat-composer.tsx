@@ -72,6 +72,7 @@ export function Composer({
 	onSend,
 	onDirectReadCreated,
 	disabledReason,
+	recipientLoading = false,
 	autoFocus,
 	busy,
 	onStop,
@@ -110,6 +111,8 @@ export function Composer({
 	client: WorkspaceChatClient | null;
 	draftConversationId: string | null;
 	disabledReason: string | null;
+	/** Who answers is not known yet; a message sent now waits for it. */
+	recipientLoading?: boolean;
 	autoFocus: boolean;
 	busy: boolean;
 	/** Stops the running turn; `null` when nothing is running. */
@@ -126,14 +129,17 @@ export function Composer({
 		text: string;
 		files: WorkspaceChatComposerFile[];
 		answerer?: string;
-		/** Sent before the tedis were known: who it names is read when it goes out. */
-		mentionUnread?: boolean;
+		/**
+		 * Sent before the recipient or the tedis it names were known: who answers
+		 * is read when it goes out.
+		 */
+		answererUnread?: "recipient" | "mention";
 		focus?: WorkspaceChatFocus;
 		backgroundTask?: StartWorkspaceRun;
 	};
 	const waitingToSend = useRef<Submission[]>([]);
 	const [waitingCount, setWaitingCount] = useState(0);
-	const [waitingForRoster, setWaitingForRoster] = useState(false);
+	const [waitingFor, setWaitingFor] = useState<"recipient" | "mention">();
 	const [submitted, setSubmitted] = useState<
 		| (Submission & {
 				id: string;
@@ -305,9 +311,11 @@ export function Composer({
 		}
 		const next = waitingToSend.current[0];
 		if (!next) return;
-		if (next.mentionUnread) {
-			if (recipientPicker.roster === "loading") return;
-			if (recipientPicker.roster === "failed") {
+		if (next.answererUnread) {
+			if (recipientLoading) return;
+			const mention = hasMention(next.text);
+			if (mention && recipientPicker.roster === "loading") return;
+			if (mention && recipientPicker.roster === "failed") {
 				restoreSubmissions(waitingToSend.current.splice(0));
 				toast.error(
 					"The list of agents didn't load, so your message was not sent. Send it again to retry.",
@@ -324,8 +332,8 @@ export function Composer({
 	// Every change to the held messages also draws the composer again.
 	useEffect(() => {
 		setWaitingCount(waitingToSend.current.length);
-		setWaitingForRoster(
-			!submitted && waitingToSend.current[0]?.mentionUnread === true,
+		setWaitingFor(
+			submitted ? undefined : waitingToSend.current[0]?.answererUnread,
 		);
 	});
 
@@ -369,17 +377,22 @@ export function Composer({
 			recipientPicker.roster !== "ready" && hasMention(draft);
 		if (mentionUnread && recipientPicker.roster === "failed")
 			recipientPicker.reloadRoster();
+		const answererUnread = recipientLoading
+			? "recipient"
+			: mentionUnread
+				? "mention"
+				: undefined;
 		const focus = appSelection.read();
 		const submission: Submission = {
 			text: draft,
 			files: selected,
 			...(focus ? { focus } : {}),
-			...(mentionUnread
-				? { mentionUnread }
+			...(answererUnread
+				? { answererUnread }
 				: { answerer: resolveComposerAnswerer(draft, recipientPicker) }),
 		};
 		// In a new chat the first send also assigns the conversation id.
-		if (submitted || mentionUnread || waitingToSend.current.length)
+		if (submitted || answererUnread || waitingToSend.current.length)
 			waitingToSend.current.push(submission);
 		else if (!sendSubmission(submission)) return;
 		appSelection.clear?.(focus);
@@ -394,7 +407,7 @@ export function Composer({
 	};
 	return (
 		<>
-			{renderFollowUps?.(waitingForRoster ? 0 : waitingCount)}
+			{renderFollowUps?.(waitingFor ? 0 : waitingCount)}
 			<ChatMessageBox
 				draft={draft}
 				setDraft={setDraft}
@@ -458,6 +471,7 @@ export function Composer({
 						/>
 						{draft.trim() &&
 						!disabledReason &&
+						!recipientLoading &&
 						!command &&
 						!submitted &&
 						!uploads.busy &&
@@ -485,9 +499,11 @@ export function Composer({
 					</>
 				}
 			>
-				{waitingForRoster ? (
+				{waitingFor ? (
 					<p className="type-tedix-caption px-1 text-kumo-subtle" role="status">
-						Your message goes out as soon as the list of agents has loaded.
+						{waitingFor === "recipient"
+							? "Your message goes out as soon as the recipient has loaded."
+							: "Your message goes out as soon as the list of agents has loaded."}
 					</p>
 				) : null}
 				<WorkspaceChatFocusChip
