@@ -4678,6 +4678,16 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 		nameScopes: { list_work_item_events: "mcp:work" },
 	},
+	"productionReports/queryLogs": {
+		tool: "query_production_logs",
+		kind: "read",
+		scope: "mcp:observe.read",
+	},
+	"productionReports/listWorkers": {
+		tool: "list_production_workers",
+		kind: "read",
+		scope: "mcp:observe.read",
+	},
 	"productionReports/list": {
 		tool: "list_production_reports",
 		kind: "read",

@@ -113,7 +113,11 @@ async function fixture() {
 		}),
 	);
 	runner.agent.mockResolvedValue(agent);
-	const clientFor = (env: Record<string, string> = {}, orgId = ORG_ID) =>
+	const clientFor = (
+		env: Record<string, string> = {},
+		orgId = ORG_ID,
+		scopes = "mcp:work.read mcp:work.write",
+	) =>
 		createRouterClient(productionReportsContractRouter, {
 			context: {
 				db,
@@ -123,12 +127,94 @@ async function fixture() {
 					"X-Service-Binding": "true",
 					"X-Tedix-Org-Id": orgId,
 					"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
-					"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
+					"X-Tedix-Tedi-Scopes": scopes,
 				}),
 			} as unknown as BaseContext,
 		});
 	return { clientFor, db, engine };
 }
+
+describe("production logs", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	async function logsClients() {
+		const { clientFor } = await fixture();
+		return (operator = ORG_ID, scopes = "mcp:observe.read") =>
+			clientFor(
+				{
+					PRODUCTION_REPORT_OPERATOR_ORGS: operator,
+					CF_ACCOUNT_ID: "account",
+					CF_OBSERVABILITY_TOKEN: "logs-token",
+					PRODUCTION_REPORT_CF_API_TOKEN: "list-token",
+				},
+				ORG_ID,
+				scopes,
+			);
+	}
+
+	it("reaches Cloudflare only for the operator organization, the read scope and the fixed query", async () => {
+		const clientFor = await logsClients();
+		const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+			Response.json({
+				success: true,
+				result: {
+					run: { status: "COMPLETED" },
+					events: {
+						events: [
+							{
+								timestamp: 0,
+								$metadata: { service: "tedix-api" },
+								source: {
+									message:
+										"Bearer abcdefghijklmnop failed for person@example.com",
+									privateField: "unreviewed",
+								},
+							},
+						],
+					},
+				},
+			}),
+		);
+		await expect(clientFor(OTHER_ORG_ID).queryLogs({})).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(clientFor(OTHER_ORG_ID).listWorkers({})).rejects.toMatchObject(
+			{ code: "FORBIDDEN" },
+		);
+		await expect(
+			clientFor(ORG_ID, "mcp:work.read").queryLogs({}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			clientFor().queryLogs({ method: "DELETE", path: "/workers" } as never),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(fetched).not.toHaveBeenCalled();
+
+		const result = await clientFor().queryLogs({ service: "tedix-api" });
+		expect(fetched).toHaveBeenCalledOnce();
+		expect(String(fetched.mock.calls[0]![0])).toBe(
+			"https://api.cloudflare.com/client/v4/accounts/account/workers/observability/telemetry/query",
+		);
+		expect(result.rows).toEqual([
+			expect.objectContaining({ service: "tedix-api" }),
+		]);
+		expect(JSON.stringify(result)).not.toMatch(
+			/abcdefghijklmnop|person@example|unreviewed|logs-token/,
+		);
+	});
+
+	it("reports an unfinished query as a failure, not as no events", async () => {
+		const clientFor = await logsClients();
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			Response.json({
+				success: true,
+				result: { run: { status: "STARTED" }, events: { events: [] } },
+			}),
+		);
+		await expect(clientFor().queryLogs({})).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+	});
+});
 
 describe("production reports", () => {
 	afterEach(() => vi.restoreAllMocks());

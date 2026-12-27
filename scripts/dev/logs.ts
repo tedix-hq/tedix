@@ -1,9 +1,7 @@
 import {
-	compactRow,
 	type LogEvent,
-	requestKey,
-	workerErrors,
-} from "./logs-compact.ts";
+	workerLogRows,
+} from "@tedix/api-contract/utils/worker-log-row";
 import {
 	buildQuery,
 	filterGatewayEvents,
@@ -42,11 +40,7 @@ if (import.meta.main) {
 			result.events.events,
 			gatewayText,
 		);
-		const errors = workerErrors(events);
-		for (const event of events) {
-			const key = event.$workers?.outcome === "exception" && requestKey(event);
-			console.log(compactRow(event, key ? errors.get(key) : undefined));
-		}
+		for (const row of workerLogRows(events)) console.log(JSON.stringify(row));
 		console.error(
 			`${events.length} events; ${new Date(query.timeframe.from).toISOString()} to ${new Date(query.timeframe.to).toISOString()}`,
 		);

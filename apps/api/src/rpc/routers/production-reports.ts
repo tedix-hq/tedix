@@ -14,6 +14,11 @@ import {
 	runProductionReport,
 } from "../../services/production-reports";
 import { PRODUCTION_REPORTS } from "../../services/production-reports-catalog";
+import {
+	listProductionWorkers,
+	productionLogsUnavailableReason,
+	queryProductionLogs,
+} from "../../services/production-logs";
 import { productionWriteRefusal } from "../../services/production-reports-write-grants";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
@@ -28,6 +33,37 @@ const authed = implement(productionReportsContract)
 
 const RUNNER_ONLY =
 	"Only a runner's verified external agent session may run a report, and only for the Work of its own active admitted Attempt";
+
+/** Run one Cloudflare read for the operator organization, or refuse it. */
+async function readCloudflare<T>(
+	kind: "logs" | "workers",
+	context: BaseContext,
+	organizationId: string,
+	read: () => Promise<T>,
+): Promise<T> {
+	const unavailable = productionLogsUnavailableReason(
+		kind,
+		context.env,
+		organizationId,
+	);
+	if (unavailable) throw createError(ErrorCodes.FORBIDDEN, unavailable);
+	try {
+		return await read();
+	} catch (error) {
+		console.warn(
+			JSON.stringify({
+				signal: "production_logs.failed",
+				kind,
+				organizationId,
+				message: error instanceof Error ? error.message : String(error),
+			}),
+		);
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Cloudflare could not be read; this says nothing about whether events exist",
+		);
+	}
+}
 
 /** The verified runner and its active admitted Attempt on the named Work Item. */
 async function requireAdmittedRunner(
@@ -60,6 +96,24 @@ async function requireAdmittedRunner(
 }
 
 export const productionReportsContractRouter = {
+	queryLogs: authed.queryLogs
+		.use(withAuthorization("settings:manage", "mcp:observe.read"))
+		.use(withOrg)
+		.handler(({ input, context }) =>
+			readCloudflare("logs", context, context.organizationId, () =>
+				queryProductionLogs(context.env, input),
+			),
+		),
+
+	listWorkers: authed.listWorkers
+		.use(withAuthorization("settings:manage", "mcp:observe.read"))
+		.use(withOrg)
+		.handler(({ context }) =>
+			readCloudflare("workers", context, context.organizationId, () =>
+				listProductionWorkers(context.env),
+			),
+		),
+
 	list: authed.list
 		.use(
 			withAuthorization(

@@ -76,6 +76,14 @@ function productionReportOperatorOrganizations(
 	);
 }
 
+/** Whether this organization operates the installation. */
+export function isProductionReportOperator(
+	env: BaseContext["env"],
+	organizationId: string,
+): boolean {
+	return productionReportOperatorOrganizations(env).has(organizationId);
+}
+
 /** Why the report cannot run for this caller, or null when it can. */
 export function productionReportUnavailableReason(
 	id: ProductionReportId,
@@ -85,7 +93,7 @@ export function productionReportUnavailableReason(
 	const definition = PRODUCTION_REPORTS[id];
 	if (
 		definition.scope === "platform" &&
-		!productionReportOperatorOrganizations(env).has(organizationId)
+		!isProductionReportOperator(env, organizationId)
 	)
 		return "Platform reports run only for the installation's operator organization (PRODUCTION_REPORT_OPERATOR_ORGS).";
 	if (definition.writes && !productionWriteGrant(id, env))

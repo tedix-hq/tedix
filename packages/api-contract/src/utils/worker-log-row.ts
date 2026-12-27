@@ -44,14 +44,15 @@ export function workerErrors(events: LogEvent[]) {
 	return errors;
 }
 
-export function compactRow(event: LogEvent, error?: WorkerError) {
+/** The reviewed fields of one log event. Fields not listed here never leave. */
+export function workerLogRow(event: LogEvent, error?: WorkerError) {
 	const source = event.source ?? {};
 	const timing = Object.fromEntries(
 		Object.entries(source).filter(
 			([key, value]) => typeof value === "number" && /(?:Ms|_ms)$/.test(key),
 		),
 	);
-	return JSON.stringify({
+	return {
 		time: new Date(event.timestamp).toISOString(),
 		service: event.$metadata?.service,
 		trace: event.$metadata?.traceId,
@@ -482,5 +483,14 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...timing,
 		wallTimeMs: event.$workers?.wallTimeMs,
 		cpuTimeMs: event.$workers?.cpuTimeMs,
+	};
+}
+
+/** One row per event, with a thrown error's name and message on its invocation. */
+export function workerLogRows(events: LogEvent[]) {
+	const errors = workerErrors(events);
+	return events.map((event) => {
+		const key = event.$workers?.outcome === "exception" && requestKey(event);
+		return workerLogRow(event, key ? errors.get(key) : undefined);
 	});
 }

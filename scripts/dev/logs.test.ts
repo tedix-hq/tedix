@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
-import { compactRow } from "./logs-compact.ts";
+import { workerLogRow } from "@tedix/api-contract/utils/worker-log-row";
 import {
 	buildQuery,
 	filterGatewayEvents,
 	usage,
 	wantsHelp,
 } from "./logs-query.ts";
+
+const compactRow = (...args: Parameters<typeof workerLogRow>) =>
+	JSON.stringify(workerLogRow(...args));
 
 test("searches help-like option values while standalone help never queries", () => {
 	for (const help of ["--help", "-h"]) {

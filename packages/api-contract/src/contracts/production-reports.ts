@@ -3,6 +3,12 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
+	ListProductionWorkersInputSchema,
+	ListProductionWorkersOutputSchema,
+	QueryProductionLogsInputSchema,
+	QueryProductionLogsOutputSchema,
+} from "../schemas/production-logs";
+import {
 	ListProductionReportsInputSchema,
 	ListProductionReportsOutputSchema,
 	RunProductionReportInputSchema,
@@ -10,6 +16,36 @@ import {
 } from "../schemas/production-reports";
 
 export const productionReportsContract = oc.errors(baseErrors).router({
+	queryLogs: oc
+		.route({
+			method: "GET",
+			summary: "Read production Worker logs",
+			description:
+				"Read-only. Returns recent log events of the installation's own Cloudflare Workers as short rows, filtered by Worker, literal text or trace. It cannot change, deploy or delete anything and never returns secrets or raw events. Runs only for the installation's operator organization.",
+			mcp: {
+				tool: "query_production_logs",
+				kind: "read",
+				scope: "mcp:observe.read",
+			},
+		})
+		.input(QueryProductionLogsInputSchema)
+		.output(QueryProductionLogsOutputSchema),
+
+	listWorkers: oc
+		.route({
+			method: "GET",
+			summary: "List the Workers that run in production",
+			description:
+				"Read-only. Names the installation's Cloudflare Workers with when each was created and last updated. Shows no code, settings or secrets. Runs only for the installation's operator organization.",
+			mcp: {
+				tool: "list_production_workers",
+				kind: "read",
+				scope: "mcp:observe.read",
+			},
+		})
+		.input(ListProductionWorkersInputSchema)
+		.output(ListProductionWorkersOutputSchema),
+
 	list: oc
 		.route({
 			method: "GET",

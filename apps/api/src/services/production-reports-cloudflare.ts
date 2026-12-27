@@ -69,7 +69,8 @@ function namespacePageCount(info: unknown, page: number): number | null {
 	return null;
 }
 
-async function cloudflareGet(
+/** The only way reports reach Cloudflare: one GET inside the account. */
+export async function cloudflareGet(
 	credentials: { token: string; accountId: string },
 	path: string,
 	query: Record<string, string>,

@@ -2033,6 +2033,14 @@ bun run logs -- --service tedix-api --gateway --since 20m
 bun run logs -- --trace <cloudflare-trace-id> --since <ISO-start> --until <ISO-end>
 ```
 
+An agent without that checkout, such as a tedi, uses two read-only gateway
+tools instead. `analytics.query_production_logs` returns the same short rows for
+a `service`, literal `text` or `traceId`, over `sinceMinutes` (20 by default).
+`analytics.list_production_workers` names the Workers that run. Both need
+`mcp:observe.read` and work only for the installation's operator organization.
+The Cloudflare tokens stay on the API Worker, and neither tool can change,
+deploy or delete anything.
+
 The command wraps `cf o11y telemetry query`, uses the
 `cloudflare-workers` dataset, and prints one compact JSON row per event. It
 does not log in, store credentials, or change the account. A missing login or

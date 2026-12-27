@@ -249,6 +249,8 @@
 		"./utils/attention-copy": "./src/utils/attention-copy.ts",
 		"./schemas/repository-observer": "./src/schemas/repository-observer.ts",
 		"./contracts/repository-observer": "./src/contracts/repository-observer.ts",
+		"./utils/worker-log-row": "./src/utils/worker-log-row.ts",
+		"./schemas/production-logs": "./src/schemas/production-logs.ts",
 		"./schemas/production-reports": "./src/schemas/production-reports.ts",
 		"./contracts/production-reports": "./src/contracts/production-reports.ts",
 		"./schemas/support": "./src/schemas/support.ts",

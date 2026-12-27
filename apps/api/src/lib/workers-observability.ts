@@ -165,6 +165,51 @@ function readEvents(result: Record<string, unknown>): TelemetryEvent[] {
 	return eventsContainer.events.filter(isObject) as TelemetryEvent[];
 }
 
+/** Worker log events that match every given filter. */
+export async function queryWorkerLogEvents(
+	env: ObservabilityEnv,
+	input: {
+		fromMs: number;
+		toMs: number;
+		service?: string;
+		traceId?: string;
+		text?: string;
+		limit: number;
+	},
+): Promise<Record<string, unknown>[]> {
+	const filters = [
+		["$metadata.service", input.service],
+		["$metadata.traceId", input.traceId],
+	].flatMap(([key, value]) =>
+		value
+			? [{ kind: "filter", key, operation: "eq", type: "string", value }]
+			: [],
+	);
+	const result = await runTelemetryQuery(env, {
+		queryId: "tedix-production-logs",
+		timeframe: { from: input.fromMs, to: input.toMs },
+		dry: true,
+		view: "events",
+		limit: input.limit,
+		parameters: {
+			datasets: ["cloudflare-workers"],
+			filterCombination: "and",
+			filters,
+			...(input.text ? { needle: { value: input.text, isRegex: false } } : {}),
+			limit: input.limit,
+		},
+	});
+	// A partial answer must not read as "nothing was logged".
+	const status = isObject(result.run) ? result.run.status : undefined;
+	if (
+		status !== "COMPLETED" ||
+		!isObject(result.events) ||
+		!Array.isArray(result.events.events)
+	)
+		throw new Error("Workers Observability query did not complete");
+	return result.events.events.filter(isObject);
+}
+
 function readTraces(result: Record<string, unknown>): TelemetryTrace[] {
 	return Array.isArray(result.traces)
 		? (result.traces.filter(isObject) as TelemetryTrace[])
