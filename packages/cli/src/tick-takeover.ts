@@ -107,6 +107,14 @@ export async function takeOverRetainedRuns(
 	for (const row of retained) {
 		if (row.liveCheckouts?.length) await host.watchLiveCheckouts(row);
 		if (hasSettledOutcome(row)) continue;
+		// The comment that hands the commits back can fail on a busy Mac.
+		if (
+			row.phase === "deferred" &&
+			row.leaseRejected &&
+			row.unpushedCommits?.length &&
+			row.unpushedCommented !== JSON.stringify([row.repo, row.unpushedCommits])
+		)
+			await host.leases.handBackCommits(row);
 		if (row.leaseRejected && row.phase !== "deferred") {
 			// Its turn can outlive the stop and queue a push later.
 			host.leases.withdrawPush(row);
@@ -117,6 +125,7 @@ export async function takeOverRetainedRuns(
 				!(await host.stopForResume(row))
 			) {
 				holdOrphan(row, "Cannot confirm the expired run stopped");
+				await host.leases.handBackCommits(row);
 				continue;
 			}
 			await host.leases.releaseExpired(row);
@@ -319,6 +328,7 @@ export async function takeOverRetainedRuns(
 						"T3 run could not be confirmed stopped; retaining the checkout and Attempt receipt";
 					blockers.set(row.itemId, reason);
 					host.log("orphan-unverified", row.itemId, reason);
+					await host.leases.handBackCommits(row);
 					continue;
 				}
 				if (

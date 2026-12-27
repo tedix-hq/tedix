@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
@@ -35,6 +36,7 @@ type LeaseHost = {
 	latestAttempt: ReturnType<typeof latestLeaseAttempt>;
 	archiveEndedRun: (receipt: Receipt, attempt: WorkAttempt) => Promise<void>;
 	reconcileUsage: (receipt: Receipt) => Promise<unknown>;
+	recordUnpushedCommits: (receipt: Receipt) => Promise<void>;
 	renewLease: ReturnType<RunnerDeps["createHeartbeat"]>;
 	log: RunnerLog["log"];
 	save: (path: string, receipt: Receipt) => void;
@@ -266,8 +268,20 @@ export class RunnerLeases {
 			receipt,
 		);
 		this.withdrawPush(receipt);
+		await this.handBackCommits(receipt);
 		await this.host.reconcileUsage(receipt);
 		this.host.maintenance.scheduleCleanup(receipt, ownRun);
+	}
+
+	/**
+	 * A run that lost its lease can no longer push, and its turn may have
+	 * committed after the last time the checkout was read. Say on the Work what
+	 * is there while the checkout still exists. On 27 Dec 2026 two commits made
+	 * on a stalled Mac were on no record.
+	 */
+	async handBackCommits(receipt: Receipt) {
+		if (receipt.repo && existsSync(join(receipt.repo, ".git")))
+			await this.host.recordUnpushedCommits(receipt);
 	}
 
 	async renewRun(receipt: Receipt) {

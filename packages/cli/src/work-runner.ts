@@ -389,6 +389,7 @@ export class WorkRunner {
 			archiveEndedRun: (row, attempt) =>
 				this.recovery.archiveEndedRun(row, attempt),
 			reconcileUsage: (row) => this.recovery.reconcileUsage(row),
+			recordUnpushedCommits: (row) => this.recordUnpushedCommits(row),
 			renewLease: this.execution.renewLease,
 			log: this.log,
 			save: this.save.bind(this),

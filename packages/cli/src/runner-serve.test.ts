@@ -2814,6 +2814,62 @@ it("re-admits expired T3 Work in a separate checkout and backs off only the stuc
 	).toBeUndefined();
 });
 
+it.each(["stopped", "pending"] as const)(
+	"hands back a commit made after an expired run was last read (T3 turn %s)",
+	async (turn) => {
+		const f = fixture();
+		const work = f.items[0]!;
+		const repo = join(f.dir, "runs", `${work.id}-${work.version}`, "repo");
+		mkdirSync(join(repo, ".git"), { recursive: true });
+		const attemptId = "99999999-9999-4999-8999-999999999999";
+		const session = "t3:thread-1";
+		saveReceipt(f.dir, {
+			phase: "running",
+			admissionState: "admitted",
+			attemptId,
+			session,
+			executorKey: "key",
+			repo,
+			unpushedCommits: [],
+			t3Turn: { marker: "turn", runId: "run-1" },
+		});
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				runtimeState: "expired",
+				outcome: "expired",
+				metadata: { dispatchVersion: work.version },
+			},
+		];
+		f.items.splice(0);
+		f.deps.t3StopRetainedTurn = async () =>
+			turn === "stopped"
+				? { status: "stopped" as const }
+				: {
+						status: "pending" as const,
+						check: {
+							runId: "run-1",
+							activity: "busy",
+							unchangedSince: Date.now(),
+						},
+					};
+		const commit = "a".repeat(40);
+		f.control.unpushedCommits = [commit];
+		const runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+		expect(readReceipt(f.dir).unpushedCommits).toEqual([commit]);
+		expect(
+			f.events.filter(
+				(event) =>
+					event.verb === "comment" &&
+					event.args.some((arg) => arg.includes(commit)),
+			),
+		).toHaveLength(1);
+	},
+);
+
 describe("an expired run whose T3 session started a later turn", () => {
 	async function laterTurn() {
 		const f = fixture();
