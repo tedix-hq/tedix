@@ -36,9 +36,15 @@ export const skillCatalogQueryOptions = (
 		input: { ...normalizePagedSearch(input), summary: true },
 	});
 
-export const skillCatalogPagesQueryOptions = (limit: number) =>
+export const skillCatalogPagesQueryOptions = (
+	limit: number,
+	filter?: Pick<
+		ClientInput<typeof osApi.skills.listByOrg>,
+		"excludeArchived" | "excludeImprovements"
+	>,
+) =>
 	osQuery.skills.listByOrg.infiniteOptions({
-		input: (offset: number) => ({ limit, offset, summary: true }),
+		input: (offset: number) => ({ ...filter, limit, offset, summary: true }),
 		initialPageParam: 0,
 		getNextPageParam: ({ total }, _pages, offset) =>
 			offset + limit < total ? offset + limit : undefined,

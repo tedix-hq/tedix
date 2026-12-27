@@ -5,10 +5,10 @@ import type { SkillRunSummary } from "@tedix/api-contract/schemas/skill-run-sche
 import { useEffect, useMemo, useState } from "react";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { skillRunSchema } from "@/components/skill-detail-params";
+import { useSkillCatalog } from "@/hooks/use-skill-catalog";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	skillCatalogQueryOptions,
 	workflowDefinitionHealthQueryOptions,
 	WORKFLOW_DEFINITIONS_LIMIT,
 } from "@/lib/query-options/skills";
@@ -57,16 +57,8 @@ export function useSkillActions({
 	const [folderDraft, setFolderDraft] = useState("");
 	const [duplicateOpen, setDuplicateOpen] = useState(false);
 	// The folders other skills already use, offered when moving this one.
-	const folderCatalog = useQuery({
-		...skillCatalogQueryOptions({
-			limit: 500,
-			offset: 0,
-			excludeArchived: true,
-			excludeImprovements: true,
-		}),
-		enabled: folderDialogOpen,
-	});
-	const folders = skillFolderPaths(folderCatalog.data?.entries ?? []);
+	const folderCatalog = useSkillCatalog({ enabled: folderDialogOpen });
+	const folders = skillFolderPaths(folderCatalog.entries);
 	const canRun = useCanManageTedis();
 	const executable = Boolean(skill?.files?.["scripts/workflow.ts"]);
 	const [turnOffOpen, setTurnOffOpen] = useState(false);

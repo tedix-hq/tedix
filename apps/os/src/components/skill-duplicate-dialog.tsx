@@ -16,13 +16,11 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
+import { useSkillCatalog } from "@/hooks/use-skill-catalog";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
-import {
-	skillCatalogQueryOptions,
-	skillDetailQueryOptions,
-} from "@/lib/query-options/skills";
+import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 
 /** The skill address the server mints from a title (skill-validation slugify). */
 function skillSlug(title: string): string {
@@ -76,17 +74,10 @@ export function SkillDuplicateDialog({
 	const [issues, setIssues] = useState<ValidationIssue[]>([]);
 	// The list shows shortened instructions, so copy from the full skill.
 	const detail = useQuery(skillDetailQueryOptions(skillId));
-	const catalog = useQuery(
-		skillCatalogQueryOptions({
-			limit: 500,
-			offset: 0,
-			excludeArchived: true,
-			excludeImprovements: true,
-		}),
-	);
+	const catalog = useSkillCatalog();
 	const title = name.trim();
 	const slug = skillSlug(title);
-	const taken = (catalog.data?.entries ?? []).find(
+	const taken = catalog.entries.find(
 		(entry) =>
 			entry.title.trim().toLowerCase() === title.toLowerCase() ||
 			(slug !== "" && entry.slug === slug),
@@ -95,14 +86,14 @@ export function SkillDuplicateDialog({
 	const duplicate = useMutation({
 		mutationFn: async (source: SkillEntry) => {
 			const input = skillDuplicateInput(source, title);
-			// Folder and lineage are not part of what validation checks.
-			const {
-				folderPath: _folderPath,
-				sourceSkillId: _sourceSkillId,
-				sourceRevision: _sourceRevision,
-				...checkable
-			} = input;
-			const checked = await osApi.skills.validate(checkable);
+			// Validation refuses fields it does not check, so name each one here.
+			const checked = await osApi.skills.validate({
+				title: input.title,
+				description: input.description,
+				summary: input.summary,
+				content: input.content,
+				files: input.files,
+			});
 			if (checked.errors.length > 0) {
 				setIssues(checked.errors);
 				return null;
@@ -127,7 +118,10 @@ export function SkillDuplicateDialog({
 	const busy = duplicate.isPending;
 	const loadError = detail.isError
 		? "The skill could not be read, so it cannot be copied."
-		: null;
+		: catalog.isError
+			? "The names of your other skills could not be checked. Close this and try again."
+			: null;
+	const ready = Boolean(source && title && catalog.complete && !taken);
 
 	return (
 		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -143,7 +137,7 @@ export function SkillDuplicateDialog({
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (!source || !title || taken) return;
+						if (!source || !ready) return;
 						setIssues([]);
 						duplicate.reset();
 						duplicate.mutate(source);
@@ -197,10 +191,7 @@ export function SkillDuplicateDialog({
 						>
 							Cancel
 						</Button>
-						<Button
-							type="submit"
-							disabled={!source || !title || Boolean(taken) || busy}
-						>
+						<Button type="submit" disabled={!ready || busy}>
 							<Copy size={14} />
 							{busy ? "Duplicating…" : "Duplicate"}
 						</Button>

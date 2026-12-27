@@ -15,9 +15,11 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/lib/api", () => ({ osApi: {} }));
 vi.mock("@/lib/os-query-options", () => ({ osQueryKeys: {} }));
 vi.mock("@/lib/query-options/skills", () => ({
-	skillCatalogQueryOptions: () => ({
+	skillCatalogPagesQueryOptions: () => ({
 		queryKey: ["skills"],
-		queryFn: async () => ({ entries: [] }),
+		queryFn: async () => ({ entries: [], total: 0 }),
+		initialPageParam: 0,
+		getNextPageParam: () => undefined,
 	}),
 }));
 vi.mock("@/lib/query-options/tedis", () => ({
