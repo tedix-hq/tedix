@@ -1,5 +1,4 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { assertDescopeOk } from "@tedix/auth/descope";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import { getDescopeManagement } from "../../lib/descope-management";
 import type { JWTPayload } from "@tedix/auth/types";
@@ -19,7 +18,10 @@ import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { SELF_SERVICE_TENANT_PREFIX } from "./organization-create";
-import { hasDescopeOwnerRoles } from "./organizations-descope-membership";
+import {
+	hasDescopeOwnerRoles,
+	renameDescopeTenant,
+} from "./organizations-descope-membership";
 import { authedOrganizationsOs, mapOrgToContract } from "./organizations-base";
 
 /**
@@ -165,12 +167,10 @@ export const completeOsOnboardingContract =
 			// Enabling OS without a rename needs no provider display-name write.
 			// Personal tenants can already have a different, unique provider name.
 			if (mgmt && input.name !== existing.name) {
-				assertDescopeOk(
-					await mgmt.management.tenant.patchTenant(existing.descopeTenantId, {
-						name: input.name,
-					}),
-					"tenant.patchTenant",
-				);
+				await renameDescopeTenant(mgmt, {
+					name: input.name,
+					tenantId: existing.descopeTenantId,
+				});
 			}
 
 			await installDefaultWorkApps(db, input.organizationId, {

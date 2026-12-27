@@ -108,47 +108,85 @@ function isDuplicateTenantError(
 }
 
 /**
- * Create the personal tenant by ID. Descope reports a duplicate tenant ID and
- * a duplicate tenant name as the same E073307, and tenant names are unique
- * per project, so fallback names like "Personal organization" collide across
- * users. Distinguish the two by reloading: an ID conflict means a concurrent
- * sign-in won the create; a name conflict is retried once with a user-unique
- * suffix. Returns whether this call created the tenant.
+ * A provider display name no other tenant holds. The suffix comes from the
+ * tenant rather than its owner, so one person can own two organizations with
+ * the same taken name.
  */
-async function createPersonalDescopeTenant(
+function uniqueTenantName(name: string, tenantId: string): string {
+	return `${name} ${tenantId.slice(-8)}`;
+}
+
+/**
+ * Create a tenant by ID. Descope reports a duplicate tenant ID and a duplicate
+ * tenant name as the same E073307, and tenant names are unique per project, so
+ * names like "Personal organization" or "Acme" collide across users.
+ * Distinguish the two by reloading: an ID conflict means a concurrent request
+ * won the create; a name conflict is retried once with a tenant-unique suffix.
+ * Returns whether this call created the tenant.
+ */
+export async function createDescopeTenantById(
 	mgmt: NonNullable<ReturnType<typeof getDescopeManagement>>,
-	input: { name: string; tenantId: string; userId: string },
+	input: { name: string; tenantId: string },
 ): Promise<boolean> {
+	const { tenantId } = input;
 	const created = await mgmt.management.tenant.createWithId(
-		input.tenantId,
+		tenantId,
 		input.name,
 		[],
 	);
 	if (created.ok) return true;
-	if (!isDuplicateTenantError(created.error)) {
-		throw descopeFailure(
-			"Failed to create personal Descope tenant",
-			created.error,
-		);
-	}
-	const reloaded = await mgmt.management.tenant.load(input.tenantId);
-	if (reloaded.ok) return false;
+	if ((await mgmt.management.tenant.load(tenantId)).ok) return false;
+	if (!isDuplicateTenantError(created.error))
+		throw descopeFailure("Failed to create Descope tenant", created.error);
 	const renamed = await mgmt.management.tenant.createWithId(
-		input.tenantId,
-		`${input.name} ${input.userId.slice(-8)}`,
+		tenantId,
+		uniqueTenantName(input.name, tenantId),
 		[],
 	);
 	if (renamed.ok) return true;
-	throw descopeFailure(
-		"Failed to create personal Descope tenant",
-		renamed.error,
-	);
+	// A concurrent request may have won the create with the same suffix.
+	if ((await mgmt.management.tenant.load(tenantId)).ok) return false;
+	throw descopeFailure("Failed to create Descope tenant", renamed.error);
+}
+
+/** Rename a tenant, keeping its provider name unique when the name is taken. */
+export async function renameDescopeTenant(
+	mgmt: NonNullable<ReturnType<typeof getDescopeManagement>>,
+	input: { name: string; tenantId: string },
+): Promise<void> {
+	const { tenantId } = input;
+	let renamed = await mgmt.management.tenant.patchTenant(tenantId, {
+		name: input.name,
+	});
+	if (!renamed.ok && isDuplicateTenantError(renamed.error))
+		renamed = await mgmt.management.tenant.patchTenant(tenantId, {
+			name: uniqueTenantName(input.name, tenantId),
+		});
+	if (!renamed.ok)
+		throw descopeFailure("Failed to rename Descope tenant", renamed.error);
 }
 
 function isNewTenantPropagationError(
 	error: DescopeSdkError | null | undefined,
 ): boolean {
 	return error?.errorCode === "E112201";
+}
+
+/** Associate a user, waiting while a tenant made moments ago propagates. */
+async function addUserToTenant(
+	mgmt: NonNullable<ReturnType<typeof getDescopeManagement>>,
+	input: { loginId: string; tenantId: string; createdTenant: boolean },
+) {
+	const { loginId, tenantId } = input;
+	let association = await mgmt.management.user.addTenant(loginId, tenantId);
+	if (!input.createdTenant) return association;
+	for (const delayMs of DESCOPE_NEW_TENANT_ASSOCIATION_RETRY_DELAYS_MS) {
+		if (association.ok || !isNewTenantPropagationError(association.error))
+			break;
+		await new Promise((resolve) => setTimeout(resolve, delayMs));
+		association = await mgmt.management.user.addTenant(loginId, tenantId);
+	}
+	return association;
 }
 
 function descopeFailure(operation: string, error?: DescopeSdkError | null) {
@@ -169,14 +207,12 @@ export async function ensureDescopeOwnerRoles(
 		loginId: string;
 		userId: string;
 		isAlreadyAssociated: boolean;
+		createdTenant: boolean;
 	},
 ): Promise<void> {
 	const roles = descopeTenantRolesForMemberRole("owner");
 	if (!input.isAlreadyAssociated) {
-		const association = await mgmt.management.user.addTenant(
-			input.loginId,
-			input.tenantId,
-		);
+		const association = await addUserToTenant(mgmt, input);
 		if (!association.ok && !isAlreadyPresentDescopeError(association.error))
 			throw descopeFailure(
 				"Failed to associate organization creator",
@@ -219,7 +255,7 @@ export async function ensurePersonalDescopeTenantMembership(
 	const existingTenant = await mgmt.management.tenant.load(input.tenantId);
 	const createdTenant = existingTenant.ok
 		? false
-		: await createPersonalDescopeTenant(mgmt, input);
+		: await createDescopeTenantById(mgmt, input);
 
 	const loadedUser = await mgmt.management.user.loadByUserId(input.userId);
 	if (!loadedUser.ok) {
@@ -246,26 +282,11 @@ export async function ensurePersonalDescopeTenantMembership(
 		);
 	if (alreadyProvisioned) return;
 
-	let tenantMembership = await mgmt.management.user.addTenant(
+	const tenantMembership = await addUserToTenant(mgmt, {
 		loginId,
-		input.tenantId,
-	);
-	if (createdTenant && isNewTenantPropagationError(tenantMembership.error)) {
-		for (const delayMs of DESCOPE_NEW_TENANT_ASSOCIATION_RETRY_DELAYS_MS) {
-			await new Promise((resolve) => setTimeout(resolve, delayMs));
-			tenantMembership = await mgmt.management.user.addTenant(
-				loginId,
-				input.tenantId,
-			);
-			if (
-				tenantMembership.ok ||
-				isAlreadyPresentDescopeError(tenantMembership.error) ||
-				!isNewTenantPropagationError(tenantMembership.error)
-			) {
-				break;
-			}
-		}
-	}
+		tenantId: input.tenantId,
+		createdTenant,
+	});
 	if (
 		!tenantMembership.ok &&
 		!isAlreadyPresentDescopeError(tenantMembership.error)

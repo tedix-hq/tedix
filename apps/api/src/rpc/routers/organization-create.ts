@@ -17,7 +17,9 @@ import {
 	createOrganization,
 	generateUniqueSlug,
 	getOrganizationByDescopeId,
+	getOrganizationHoldingTenantId,
 } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { upsertUserForExternalIdentity } from "@tedix/db/queries/users";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -33,6 +35,7 @@ import {
 } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
+	createDescopeTenantById,
 	descopeTenantRolesForMemberRole,
 	ensureDescopeOwnerRoles,
 	hasDescopeOwnerRoles,
@@ -222,17 +225,11 @@ async function createOrganizationResources(
 			}
 		};
 		try {
-			const tenantResult = await mgmt.management.tenant.createWithId(
-				desiredTenantId,
-				input.name,
-				[],
-			);
-			if (tenantResult.ok) {
-				descopeTenantId = desiredTenantId;
-			} else {
-				// Not ok — may be a replay where the tenant already exists.
-				await adoptIfExists();
-			}
+			await createDescopeTenantById(mgmt, {
+				name: input.name,
+				tenantId: desiredTenantId,
+			});
+			descopeTenantId = desiredTenantId;
 		} catch (error) {
 			console.warn("[Organizations] Failed to create Descope tenant", {
 				exception: safeExceptionTopology(error),
@@ -420,19 +417,24 @@ async function createOrganizationForUser(
 	// Use a separate namespace from personal and platform-provisioned tenants.
 	// Requests for the same address by different verified subjects cannot
 	// derive the same tenant ID. An address or email alone proves nothing.
-	const tenantId = await selfServiceTenantId(
-		env.DESCOPE_PROJECT_ID,
-		userId,
+	const reservationKey: ReservationKey =
 		input.slug === undefined
 			? ["name", input.name]
-			: ["slug", input.slug.toLowerCase()],
+			: ["slug", input.slug.toLowerCase()];
+	let { tenantId, org } = await findReservation(
+		context,
+		userId,
+		reservationKey,
 	);
-	let org = await getOrganizationByDescopeId(db, tenantId);
 	const slugConflict = (slug: string) =>
 		createError(ErrorCodes.CONFLICT, `Slug "${slug}" is already taken`);
 	if (!org && input.slug && !(await checkSlugAvailable(db, input.slug))) {
 		// The initial lookup could have raced with reservation of this slug.
-		org = await getOrganizationByDescopeId(db, tenantId);
+		({ tenantId, org } = await findReservation(
+			context,
+			userId,
+			reservationKey,
+		));
 		if (!org) throw slugConflict(input.slug);
 	}
 
@@ -474,18 +476,16 @@ async function createOrganizationForUser(
 			);
 		} catch (error) {
 			if (!isUniqueConstraintError(error)) throw error;
-			org = await getOrganizationByDescopeId(db, tenantId);
+			({ tenantId, org } = await findReservation(
+				context,
+				userId,
+				reservationKey,
+			));
 			if (!org) {
 				if (!(await checkSlugAvailable(db, slug))) throw slugConflict(slug);
 				throw error;
 			}
 		}
-	}
-	if (input.slug && org.slug !== input.slug.toLowerCase()) {
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"This organization already has a different URL.",
-		);
 	}
 	if (!(await isActiveCreator(context, org.id, userId, canonicalUserId))) {
 		throw createError(
@@ -493,23 +493,15 @@ async function createOrganizationForUser(
 			"Only the active organization creator can resume setup.",
 		);
 	}
-	if (org.features?.os) return mapOrgToContract(org);
-
 	const currentRoles = profile.userTenants?.find(
 		(membership) => membership.tenantId === tenantId,
 	)?.roleNames;
 	try {
 		if (!hasDescopeOwnerRoles(currentRoles)) {
 			const existing = await mgmt.management.tenant.load(tenantId);
-			if (!existing.ok) {
-				const created = await mgmt.management.tenant.createWithId(
-					tenantId,
-					org.name,
-					[],
-				);
-				if (!created.ok && !(await mgmt.management.tenant.load(tenantId)).ok)
-					assertDescopeOk(created, "tenant.createWithId");
-			}
+			const createdTenant =
+				!existing.ok &&
+				(await createDescopeTenantById(mgmt, { name: org.name, tenantId }));
 			assertDescopeOk(
 				await mgmt.management.tenant.updateDefaultRoles(tenantId, ["member"]),
 				"tenant.updateDefaultRoles",
@@ -519,6 +511,7 @@ async function createOrganizationForUser(
 				loginId,
 				userId,
 				isAlreadyAssociated: currentRoles !== undefined,
+				createdTenant,
 			});
 		}
 	} catch (error) {
@@ -543,13 +536,39 @@ async function createOrganizationForUser(
 
 export const SELF_SERVICE_TENANT_PREFIX = "org_self-";
 
-async function selfServiceTenantId(
-	projectId: string,
+type ReservationKey = [kind: "name" | "slug", value: string];
+
+/**
+ * The caller's unfinished organization for this address, or the tenant ID a
+ * new one must use. An organization that is already open, was retired or has
+ * moved to another address keeps its tenant ID, so the next ID is tried.
+ */
+async function findReservation(
+	{ db, env }: BaseContext,
 	userId: string,
-	key: [kind: "name" | "slug", value: string],
-): Promise<string> {
-	const digest = await sha256Hex(JSON.stringify([projectId, userId, key]));
-	return SELF_SERVICE_TENANT_PREFIX + digest.slice(0, 32);
+	key: ReservationKey,
+) {
+	const [kind, value] = key;
+	for (let finished = 0; ; finished++) {
+		const digest = await sha256Hex(
+			JSON.stringify([
+				env.DESCOPE_PROJECT_ID,
+				userId,
+				finished ? [...key, finished] : key,
+			]),
+		);
+		const tenantId = SELF_SERVICE_TENANT_PREFIX + digest.slice(0, 32);
+		const org = await getOrganizationHoldingTenantId(db, tenantId);
+		if (
+			!org ||
+			!(
+				org.features?.os ||
+				isOrganizationOffboarding(org.metadata) ||
+				(kind === "slug" && org.slug !== value)
+			)
+		)
+			return { tenantId, org };
+	}
 }
 
 /** Match the creation procedure before the launcher disables a taken slug. */
@@ -557,7 +576,7 @@ export async function canResumeOrganizationSlug(
 	context: BaseContext,
 	slug: string,
 ) {
-	const { db, env, user, userId } = context;
+	const { user, userId } = context;
 	if (
 		context.authType !== "user" ||
 		context.oidcScopes !== undefined ||
@@ -565,12 +584,11 @@ export async function canResumeOrganizationSlug(
 		!userId
 	)
 		return false;
-	const tenantId = await selfServiceTenantId(env.DESCOPE_PROJECT_ID, user.sub, [
+	const { org } = await findReservation(context, user.sub, [
 		"slug",
 		slug.toLowerCase(),
 	]);
-	const org = await getOrganizationByDescopeId(db, tenantId);
-	if (!org || org.features?.os || org.slug !== slug.toLowerCase()) return false;
+	if (!org) return false;
 	return isActiveCreator(context, org.id, user.sub, userId);
 }
 

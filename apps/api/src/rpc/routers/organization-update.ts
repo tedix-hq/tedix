@@ -3,7 +3,6 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { auditActor } from "../audit-helpers";
 import { requireProposalTriageOwner } from "./work-items/triage-policy";
-import { assertDescopeOk } from "@tedix/auth/descope";
 import { isOAuthClientToken } from "@tedix/auth/jwt";
 import { getDescopeManagement } from "../../lib/descope-management";
 import { validateEmbeddedTediSelection } from "../../services/embedded-tedi-selection";
@@ -26,6 +25,7 @@ import {
 	mapOrgToContract,
 } from "./organizations-base";
 import { assertGithubWorkstationCredentialsAuthority } from "./organization-create";
+import { renameDescopeTenant } from "./organizations-descope-membership";
 
 /**
  * Contract-based update procedure implementation
@@ -206,16 +206,18 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 				updates.metadata.tediWidget.tediSelection,
 			);
 		// Sync the tenant name with a partial update.
-		if (existing.descopeTenantId && updates.name) {
+		// An unchanged name may differ there because another tenant holds it.
+		if (
+			existing.descopeTenantId &&
+			updates.name &&
+			updates.name !== existing.name
+		) {
 			const mgmt = getDescopeManagement(context.env);
-			if (mgmt) {
-				assertDescopeOk(
-					await mgmt.management.tenant.patchTenant(existing.descopeTenantId, {
-						name: updates.name ?? existing.name,
-					}),
-					"tenant.patchTenant",
-				);
-			}
+			if (mgmt)
+				await renameDescopeTenant(mgmt, {
+					name: updates.name,
+					tenantId: existing.descopeTenantId,
+				});
 		}
 
 		const setting = updates.metadata?.sensitiveDataEgressApproval;

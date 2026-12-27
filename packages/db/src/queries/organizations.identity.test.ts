@@ -21,6 +21,7 @@ import {
 	bindOrganizationExternalIdentity,
 	generateUniqueSlug,
 	getOrganizationByDescopeId,
+	getOrganizationHoldingTenantId,
 	getOrganizationByExternalIdentity,
 	getOrganizationById,
 	getOrganizationBySlug,
@@ -238,6 +239,10 @@ describe("retireOrganization", () => {
 		).toBeUndefined();
 		expect(await isSlugAvailable(db, "acme")).toBe(true);
 		expect(await getOrganizationByDescopeId(db, "T_acme")).toBeUndefined();
+		// Creation must still see that the retired organization holds the ID.
+		expect(await getOrganizationHoldingTenantId(db, "T_acme")).toMatchObject({
+			metadata: { retiredAt: expect.any(String) },
+		});
 		await expect(
 			getOrganizationByDescopeId(db, "T_bystander"),
 		).resolves.toMatchObject({

@@ -424,6 +424,28 @@ describe("organizations.completeOsOnboarding", () => {
 		expect(mocks.patchTenant).not.toHaveBeenCalled();
 	});
 
+	it("enables a workspace renamed to a name another tenant already holds", async () => {
+		const context = userContext();
+		context.env.DESCOPE_PROJECT_ID = "P3fictional";
+		context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
+		mocks.patchTenant
+			.mockResolvedValueOnce(providerFailure("E073307"))
+			.mockResolvedValueOnce({ ok: true });
+		const { descopeTenantId } = await mocks.getOrganizationById();
+		const client = await clientFor(context);
+		await expect(
+			client.completeOsOnboarding({
+				organizationId: ORGANIZATION_ID,
+				name: "Acme",
+				slug: "personal-a1b2c3d4",
+			}),
+		).resolves.toMatchObject({ name: "Acme", features: { os: true } });
+		expect(mocks.patchTenant.mock.calls).toEqual([
+			[descopeTenantId, { name: "Acme" }],
+			[descopeTenantId, { name: `Acme ${descopeTenantId.slice(-8)}` }],
+		]);
+	});
+
 	it("holds a reserved organization until the creator has both roles in its own tenant", async () => {
 		const context = userContext();
 		context.env.DESCOPE_PROJECT_ID = "P3fictional";
@@ -663,7 +685,7 @@ describe("personal Descope tenant reconciliation", () => {
 		expect(mgmt.management.user.addTenantRoles).not.toHaveBeenCalled();
 	});
 
-	it("retries tenant creation with a user-unique name when the name collides", async () => {
+	it("retries tenant creation with a tenant-unique name when the name collides", async () => {
 		// Descope tenant names are unique per project, so the empty-profile
 		// fallback name ("Personal Workspace") collides with the first user that
 		// took it and reports E073307 — the same code as a duplicate tenant ID.
@@ -675,7 +697,7 @@ describe("personal Descope tenant reconciliation", () => {
 		expect(mgmt.management.tenant.createWithId).toHaveBeenNthCalledWith(
 			2,
 			"personal_user-1",
-			"Personal Workspace user-1",
+			"Personal Workspace l_user-1",
 			[],
 		);
 		expect(mgmt.management.user.addTenant).toHaveBeenCalledWith(
@@ -737,7 +759,7 @@ describe("personal Descope tenant reconciliation", () => {
 		const creation = managementClient({ loadTenant: { ok: false } });
 		creation.management.tenant.createWithId.mockResolvedValue(DENIED);
 		await expect(reconcile(creation)).rejects.toThrow(
-			/Failed to create personal Descope tenant/,
+			/Failed to create Descope tenant/,
 		);
 		expect(creation.management.user.addTenant).not.toHaveBeenCalled();
 		await expect(

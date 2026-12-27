@@ -241,6 +241,22 @@ export async function getOrganizationByDescopeId(
 	);
 }
 
+/**
+ * The organization holding a tenant ID, retired ones included: the ID stays
+ * unique after retirement. Uncached, so a new reservation is seen at once.
+ */
+export async function getOrganizationHoldingTenantId(
+	db: DbClient,
+	descopeTenantId: string,
+): Promise<Organization | undefined> {
+	const [row] = await db
+		.select()
+		.from(organizations)
+		.where(eq(organizations.descopeTenantId, descopeTenantId))
+		.limit(1);
+	return row;
+}
+
 export async function getOrganizationByExternalIdentity(
 	db: DbClient,
 	identity: ExternalIdentity,

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 	updateOrganization: vi.fn(),
 	checkSlugAvailable: vi.fn(),
 	getOrganizationByDescopeId: vi.fn(),
+	getOrganizationHoldingTenantId: vi.fn(),
 	bindOrganizationExternalIdentity: vi.fn(),
 	addMember: vi.fn(),
 	getMemberByUserId: vi.fn(),
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 	loadDescopeUser: vi.fn(),
 	loadDescopeTenant: vi.fn(),
 	createDescopeTenant: vi.fn(),
+	patchTenant: vi.fn(),
 	updateDefaultRoles: vi.fn(),
 	addTenant: vi.fn(),
 	addTenantRoles: vi.fn(),
@@ -41,6 +43,7 @@ vi.mock("@tedix/auth/client", async (importOriginal) => ({
 			tenant: {
 				load: mocks.loadDescopeTenant,
 				createWithId: mocks.createDescopeTenant,
+				patchTenant: mocks.patchTenant,
 				updateDefaultRoles: mocks.updateDefaultRoles,
 			},
 			user: {
@@ -69,6 +72,7 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	updateOrganization: mocks.updateOrganization,
 	isSlugAvailable: mocks.checkSlugAvailable,
 	getOrganizationByDescopeId: mocks.getOrganizationByDescopeId,
+	getOrganizationHoldingTenantId: mocks.getOrganizationHoldingTenantId,
 	bindOrganizationExternalIdentity: mocks.bindOrganizationExternalIdentity,
 }));
 
@@ -123,6 +127,8 @@ function clientFor(overrides?: Partial<BaseContext>) {
 function seedMetadata(metadata: Record<string, unknown>) {
 	mocks.getOrganizationById.mockResolvedValue({ ...organization, metadata });
 }
+
+const duplicateTenant = { ok: false, error: { errorCode: "E073307" } };
 
 function seedHumanOwner() {
 	mocks.getMemberByUserId.mockResolvedValue({
@@ -211,6 +217,37 @@ describe("organizations.update metadata merge", () => {
 		expect(mocks.updateOrganization.mock.lastCall?.[2]).toHaveProperty(
 			"metadata",
 			{ ...storedSettings, ...profile },
+		);
+	});
+
+	it("saves a profile whose name another tenant holds", async () => {
+		const saved = {
+			...organization,
+			descopeTenantId: "org_self-0123456789abcdef",
+		};
+		mocks.getOrganizationById.mockResolvedValue(saved);
+		mocks.updateOrganization.mockImplementation(async (_db, _id, updates) => ({
+			...saved,
+			...updates,
+		}));
+		mocks.patchTenant
+			.mockResolvedValueOnce(duplicateTenant)
+			.mockResolvedValueOnce({ ok: true });
+		const context = adminContext();
+		context.env.DESCOPE_MANAGEMENT_KEY = "test-management-key";
+		const client = clientFor({ env: context.env });
+		await client.update({
+			organizationId: ORGANIZATION_ID,
+			name: "Acme",
+			description: "Unchanged name",
+		});
+		expect(mocks.patchTenant).not.toHaveBeenCalled();
+		await expect(
+			client.update({ organizationId: ORGANIZATION_ID, name: "Globex" }),
+		).resolves.toMatchObject({ name: "Globex" });
+		expect(mocks.patchTenant).toHaveBeenLastCalledWith(
+			"org_self-0123456789abcdef",
+			{ name: "Globex 89abcdef" },
 		);
 	});
 
@@ -358,6 +395,31 @@ describe("provider organization recovery", () => {
 			}),
 		);
 	});
+	it("sets up a provider customer whose name another tenant holds", async () => {
+		mocks.checkSlugAvailable.mockResolvedValue(true);
+		mocks.loadDescopeTenant.mockResolvedValue({ ok: false });
+		mocks.createDescopeTenant
+			.mockResolvedValueOnce(duplicateTenant)
+			.mockResolvedValueOnce({ ok: true });
+		mocks.updateDefaultRoles.mockResolvedValue({ ok: true });
+		mocks.addTenantRoles.mockResolvedValue({ ok: true });
+		mocks.createOrganization.mockImplementation(async (_db, row) => ({
+			...organization,
+			...row,
+		}));
+		mocks.upsertUserForExternalIdentity.mockResolvedValue({ id: "owner" });
+		const context = adminContext();
+		context.env.DESCOPE_MANAGEMENT_KEY = "test-management-key";
+		Object.assign(context.env, { TEDIX_BILLING_SETTLEMENT_MODE: "disabled" });
+		await expect(
+			createOrganizationForProvider(context, { ...input, slug: "garage" }),
+		).resolves.toMatchObject({ name: "Garage", descopeTenantId: "org_key" });
+		expect(mocks.createDescopeTenant).toHaveBeenLastCalledWith(
+			"org_key",
+			"Garage org_key",
+			[],
+		);
+	});
 	it("refuses a taken handle when there is no matching provider tenant", async () => {
 		mocks.checkSlugAvailable.mockResolvedValue(false);
 		await expect(
@@ -428,8 +490,9 @@ describe("self-service organization creation", () => {
 				throw Object.assign(new Error("duplicate slug"), { code: "23505" });
 			return (reserved = { ...organization, ...row });
 		});
-		mocks.getOrganizationByDescopeId.mockImplementation(async (_db, tenantId) =>
-			reserved?.descopeTenantId === tenantId ? reserved : undefined,
+		mocks.getOrganizationHoldingTenantId.mockImplementation(
+			async (_db, tenantId) =>
+				reserved?.descopeTenantId === tenantId ? reserved : undefined,
 		);
 		mocks.checkSlugAvailable.mockImplementation(async () => !reserved);
 		mocks.createDescopeTenant.mockImplementation(async (tenantId: string) => {
@@ -506,12 +569,103 @@ describe("self-service organization creation", () => {
 		expect(workerIds).toEqual([expect.any(String), workerIds[0], workerIds[0]]);
 	});
 
+	it("finishes concurrent creates and a second organization when the display name is taken", async () => {
+		const reserved = new Map<string, typeof organization>();
+		const tenants = new Map<string, string>([["org_other", "Acme"]]);
+		mocks.createOrganization.mockImplementation(async (_db, row) => {
+			if (reserved.has(row.descopeTenantId))
+				throw Object.assign(new Error("duplicate tenant"), { code: "23505" });
+			const created = { ...organization, ...row };
+			reserved.set(row.descopeTenantId, created);
+			return created;
+		});
+		mocks.getOrganizationHoldingTenantId.mockImplementation(
+			async (_db, tenantId) => reserved.get(tenantId),
+		);
+		mocks.createDescopeTenant.mockImplementation(
+			async (tenantId: string, name: string) => {
+				// Let both concurrent requests see the refusal before either renames.
+				await new Promise((resolve) => setTimeout(resolve));
+				if (tenants.has(tenantId) || [...tenants.values()].includes(name))
+					return duplicateTenant;
+				tenants.set(tenantId, name);
+				return ok;
+			},
+		);
+		mocks.loadDescopeTenant.mockImplementation(async (tenantId: string) =>
+			tenants.has(tenantId) ? ok : failed,
+		);
+		const client = creator();
+		const [first, concurrent] = await Promise.all([
+			client.create({ name: "Acme", slug: "acme-new" }),
+			client.create({ name: "Acme", slug: "acme-new" }),
+		]);
+		// Plain name twice, then the same suffixed name twice: one of them wins.
+		expect(mocks.createDescopeTenant).toHaveBeenCalledTimes(4);
+		const retry = await client.create({ name: "Acme Two", slug: "acme-new" });
+		const second = await client.create({ name: "Acme", slug: "acme-labs" });
+		for (const result of [concurrent, retry])
+			expect(result.descopeTenantId).toBe(first.descopeTenantId);
+		// The person keeps the name they chose; only the provider's copy differs.
+		expect([first.name, second.name]).toEqual(["Acme", "Acme"]);
+		expect([...tenants]).toEqual([
+			["org_other", "Acme"],
+			...[first, second].map(({ descopeTenantId }) => [
+				descopeTenantId,
+				`Acme ${descopeTenantId!.slice(-8)}`,
+			]),
+		]);
+	});
+
+	it.each([
+		[
+			"was retired",
+			{ slug: "acme-retired-1", metadata: { retiredAt: "2026" } },
+		],
+		["moved to another address", { slug: "acme-inc" }],
+	])(
+		"creates a new organization at an address whose earlier one %s",
+		async (_case, change) => {
+			const held = new Map<string, object>();
+			mocks.createOrganization.mockImplementation(async (_db, row) => {
+				const created = { ...organization, ...row };
+				held.set(row.descopeTenantId, created);
+				return created;
+			});
+			mocks.getOrganizationHoldingTenantId.mockImplementation(
+				async (_db, tenantId) => held.get(tenantId),
+			);
+			mocks.createDescopeTenant.mockResolvedValue(ok);
+			const client = creator();
+			const earlier = await client.create(input);
+			held.set(earlier.descopeTenantId!, { ...earlier, ...change });
+			const later = await client.create(input);
+			expect(later.descopeTenantId).not.toBe(earlier.descopeTenantId);
+			expect((await client.create(input)).descopeTenantId).toBe(
+				later.descopeTenantId,
+			);
+			expect(mocks.createOrganization).toHaveBeenCalledTimes(2);
+		},
+	);
+
+	it("refuses the address of the caller's open organization", async () => {
+		mocks.checkSlugAvailable.mockResolvedValue(false);
+		mocks.getOrganizationHoldingTenantId.mockResolvedValueOnce({
+			...organization,
+			features: { os: true },
+		});
+		await expect(
+			creator().create({ name: "Foo", slug: "acme" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.createOrganization).not.toHaveBeenCalled();
+	});
+
 	it("rejects a matching email on a legacy slug and a revoked owner on a known reservation", async () => {
 		mocks.checkSlugAvailable.mockResolvedValue(false);
 		await expect(
 			creator("another-subject").create(input),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		mocks.getOrganizationByDescopeId.mockResolvedValue(organization);
+		mocks.getOrganizationHoldingTenantId.mockResolvedValue(organization);
 		mocks.getMemberAccessByUserId.mockResolvedValue({
 			userId: "human-owner",
 			kind: "human",
