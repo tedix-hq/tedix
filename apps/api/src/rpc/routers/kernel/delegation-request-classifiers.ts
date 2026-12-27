@@ -20,35 +20,69 @@ export function isOwnMachineRequest(content: string): boolean {
 
 const TEDIX_SOURCE_REPOSITORY =
 	/\btedix-hq\/tedix(?:\.git)?(?![\w-]|\.[\w.-])/i;
-const ACTION_BOUNDARY =
-	/[;,\n]|[.!?](?=\s|$)|\s+&&\s+|\s+(?:and|then|but|und)\s+/i;
+const REQUEST_BOUNDARY = /[;\n]|[.!?](?=\s|$)|\s+&&\s+|,?\s+(?:then|but)\s+/i;
+const ACTION_BOUNDARY = /,|\s+(?:and|or|und)\s+/i;
 const REQUEST_PREFIX =
-	/^\s*(?:[-*]\s+)?(?:(?:please|then|also|next|bitte)\s+)*(?:(?:can|could|would|will) you\s+)?(?:please\s+)?`?/i;
+	/^\s*(?:[-*]\s+)?(?:(?:please|then|now|also|next|bitte|make sure to)\s+)*(?:(?:can|could|would|will) you\s+)?(?:please\s+)?`?/i;
+const NON_ACTION =
+	/^(?:do not|don['’]t|never|without|avoid|skip|explain|describe|what|why|how|whether)\b/i;
 const CODING_ACTION =
-	/^(?:fix|refactor|implement|patch|commit|rebase|behebe)\b/i;
-const PUSH_COMMAND = /^(?:(?:run|execute)\s+`?)?(?:git|bun\s+run)\s+push\b/i;
-const PUBLICATION_ACTION =
-	/^(?:push|pushe|ship|commit|publish|merge|land|get)\b/i;
+	/^(?:fix|refactor|implement|patch|commit|rebase|behebe)\b|^(?:add|update|change|edit|make)\b.*\b(?:tests?|readme|code|files?|changes?|label)\b/i;
+const PUSH_COMMAND =
+	/^(?:(?:run|execute)\s+`?)?(?:git|bun\s+run)\s+push\b(?!\s+(?:is|does|means|would|should|can|will)\b)/i;
+const CODE_OBJECT = String.raw`(?:(?:the|these|those|this|your|my|a)\s+)?(?:fix|changes?|commits?|branch|patch|pull request)`;
+const CODE_OR_PRONOUN = `(?:${CODE_OBJECT}|it|this|them)`;
 const GIT_DESTINATION =
-	/\b(?:to|into|onto|on|auf|nach)\s+(?:the\s+)?`?(?:(?:origin\/)?main|origin|refs\/heads\/[^\s`]+|(?:remote\s+)?branch)\b/i;
-const PUSH_EXISTING_CODE =
-	/^push\s+(?:(?:the|these|those|this|your|my|a)\s+)?(?:fix|changes?|commits?|branch|patch)\b/i;
-const PUSH_AFTER_CODING = /^push(?:\s+(?:it|when|after)\b.*)?$/i;
+	/(?:upstream|(?:to|into|onto|on|auf|nach)\s+(?:the\s+)?`?(?:(?:origin\/)?main|origin(?:\s+main)?|refs\/heads\/[^\s`]+|(?:remote\s+)?branch))/
+		.source;
+const ACTION_END = String.raw`(?:\s+(?:when|after|once|if)\b.*)?$`;
+const PUSH_ACTION = new RegExp(
+	String.raw`^(?:push|pushe)(?:\s+${CODE_OR_PRONOUN})?(?:\s+${GIT_DESTINATION})?${ACTION_END}`,
+	"i",
+);
+const PUBLISH_TO_GIT = new RegExp(
+	String.raw`^(?:(?:ship|commit|publish|merge|land)(?:\s+${CODE_OR_PRONOUN})?|get\s+${CODE_OR_PRONOUN})\s+${GIT_DESTINATION}${ACTION_END}`,
+	"i",
+);
+const PUBLISH_OBJECT = new RegExp(
+	String.raw`^(?:publish|merge|land)\s+${CODE_OBJECT}${ACTION_END}`,
+	"i",
+);
+const PUBLISH_PRONOUN = new RegExp(
+	String.raw`^(?:publish|merge|land)\s+(?:it|this|them)${ACTION_END}`,
+	"i",
+);
 
 /** Free-text ingress and older orders have no declared Git push capability. */
 export function requestsRepositoryPush(content: string): boolean {
-	const actions = delegationRequestContent(content)
-		.split(ACTION_BOUNDARY)
-		.map((clause) => clause.replace(REQUEST_PREFIX, "").trim());
-	const codingRequest = actions.some((action) => CODING_ACTION.test(action));
-
-	return actions.some(
-		(action) =>
-			(PUSH_COMMAND.test(action) && !/\s(?:--dry-run|-n)\b/.test(action)) ||
-			(PUBLICATION_ACTION.test(action) && GIT_DESTINATION.test(action)) ||
-			(codingRequest &&
-				(PUSH_EXISTING_CODE.test(action) || PUSH_AFTER_CODING.test(action))),
-	);
+	let previousAction: string | undefined;
+	for (const request of delegationRequestContent(content).split(
+		REQUEST_BOUNDARY,
+	)) {
+		for (const clause of request.split(ACTION_BOUNDARY)) {
+			const action = clause
+				.replace(REQUEST_PREFIX, "")
+				.trim()
+				.replace(/`$/, "");
+			if (!action) continue;
+			// A conjunction can join verbs within an explanation or prohibition.
+			if (NON_ACTION.test(action)) {
+				previousAction = action;
+				break;
+			}
+			if (
+				(PUSH_COMMAND.test(action) && !/\s(?:--dry-run|-n)\b/.test(action)) ||
+				PUSH_ACTION.test(action) ||
+				PUBLISH_TO_GIT.test(action) ||
+				PUBLISH_OBJECT.test(action) ||
+				(PUBLISH_PRONOUN.test(action) &&
+					(!previousAction || CODING_ACTION.test(previousAction)))
+			)
+				return true;
+			previousAction = action;
+		}
+	}
+	return false;
 }
 
 export const CLOUD_PUSH_REFUSAL =

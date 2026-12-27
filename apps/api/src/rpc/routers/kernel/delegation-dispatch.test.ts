@@ -258,6 +258,18 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 		"Fix the bug. Push when tests pass.",
 		"Fix the bug, test it, push.",
 		"Behebe den Fehler und pushe auf main.",
+		"Push the fix.",
+		"Then push the fix.",
+		"Now push it to main.",
+		"Update the README and push.",
+		"Make the change on main and push",
+		"Change the label and push the change",
+		"Add a test, then push it.",
+		"Fix the bug and push upstream.",
+		"Fix the bug and make sure to push it to main.",
+		"Land it.",
+		"Publish the fix.",
+		"Merge this.",
 	]) {
 		expect(decide(request), request).toMatchObject({
 			mode: "blocked",
@@ -273,7 +285,11 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 		"Add a push to talk button.",
 		"Commit locally; the Mac runner will push to main.",
 		"Draft the changelog and land this in the Notion page.",
+		"Get the logs on main. Change no files, run no tool, reply OK only.",
 		"Fix the bug, but do not git push.",
+		"Fix the bug, but don't commit or push to main.",
+		"Explain how to commit and push to main.",
+		"Run git push --dry-run.",
 	]) {
 		expect(decide(request), request).toMatchObject({ mode: "needs_approval" });
 	}

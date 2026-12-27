@@ -197,7 +197,10 @@ describe("kernel runtime router: core", () => {
 		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
 	});
 
-	it("delivers a person's Git push question as written", async () => {
+	it.each([
+		"Change no files. In two sentences, explain what git push does in tedix-hq/tedix.",
+		"Get the logs on main. Change no files, run no tool, reply OK only. Repository: tedix-hq/tedix.",
+	])("delivers a person's message as written: %s", async (content) => {
 		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
@@ -208,8 +211,6 @@ describe("kernel runtime router: core", () => {
 			status: "queued" as const,
 		}));
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-		const content =
-			"Change no files. In two sentences, explain what git push does in tedix-hq/tedix.";
 		await client.enqueueMessage({
 			content,
 			delegateToTediId: "tedi-cpo",
