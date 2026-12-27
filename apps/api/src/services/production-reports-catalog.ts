@@ -133,6 +133,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
+	delete_home_page_copies: {
+		title: "Delete the unread Home page copies (writes)",
+		description:
+			"For Work 1a1807c8, in two calls. The first saves the unread Home page copies in personal stores, with a recovery point per store, to private storage and deletes nothing. The second reads every store again and drops the copied tables. Deletes nothing unless the backup holds the approved 206 rows in 3 stores and every row still matches it. Returns counts and the backup's digest.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12_000,
+		pages: false,
+		writes: true,
+	},
 	output_body_shapes: {
 		title: "Stored file bodies per shape",
 		description:

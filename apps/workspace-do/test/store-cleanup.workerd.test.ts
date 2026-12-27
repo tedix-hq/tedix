@@ -298,3 +298,30 @@ test("a failed version write rolls back the schema upgrade", async () => {
 		).toBe(false);
 	});
 });
+
+test("drops the Home page copies only when every saved row still matches", async () => {
+	const store = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
+		organizationId: "org_test",
+		workspaceId: crypto.randomUUID(),
+	});
+	const rpc = store as unknown as WorkspaceRpc;
+	expect(await rpc.homePageCopies()).toBeNull();
+	await runInDurableObject(store, (_instance, { storage }) => {
+		storage.sql.exec(
+			`CREATE TABLE personal_home_pages (kind TEXT NOT NULL, page_key TEXT NOT NULL,
+				position INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (kind, page_key, position));
+			INSERT INTO personal_home_pages VALUES ('b', 'k', 0, '{}'), ('a', 'k', 0, '{"x":1}')`,
+		);
+	});
+	const saved = (await rpc.homePageCopies())!;
+	expect(saved.bookmark).toBeTruthy();
+	expect(saved.rows.map(({ kind }) => kind)).toEqual(["a", "b"]);
+	await runInDurableObject(store, (instance) => {
+		expect(() => instance.dropHomePageCopies(saved.rows.slice(1))).toThrow(
+			"changed since the backup",
+		);
+		expect(instance.dropHomePageCopies(saved.rows)).toBe(2);
+		expect(instance.dropHomePageCopies(saved.rows)).toBe(0);
+	});
+	expect(await rpc.homePageCopies()).toBeNull();
+});

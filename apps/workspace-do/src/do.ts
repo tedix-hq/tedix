@@ -2,6 +2,11 @@ import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read
 import type { ActivityPageInput } from "./workspace-rpc";
 import { countWorkspaceBillingReads } from "./workspace-billing-reads";
 import { countWithheldTitles } from "./withheld-billing";
+import {
+	dropHomePageCopies,
+	type HomePageCopyRow,
+	readHomePageCopies,
+} from "./home-page-copies";
 import { countHomePageCopies } from "./schema-sweep";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
@@ -113,6 +118,18 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			withheldTitles: countWithheldTitles(this.svc.store),
 			homePageCopies: countHomePageCopies(this.ctx.storage.sql),
 		};
+	}
+
+	/** The unread Home page copies and the recovery point that still has them. */
+	async homePageCopies() {
+		const rows = readHomePageCopies(this.ctx.storage.sql);
+		return (
+			rows && { bookmark: await this.ctx.storage.getCurrentBookmark(), rows }
+		);
+	}
+
+	dropHomePageCopies(saved: HomePageCopyRow[]) {
+		return dropHomePageCopies(this.ctx.storage, saved);
 	}
 
 	/** Takes quoted billing answers out as it counts; returns counts only. */

@@ -9,6 +9,7 @@ import {
 	runBillingFigureStores,
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
+import { deleteHomePageCopies } from "./production-reports-home-copies";
 import { runGraphOnlyMemory } from "./production-reports-graph";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
@@ -140,6 +141,7 @@ const RUNNERS: Record<
 	},
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
+	delete_home_page_copies: deleteHomePageCopies,
 	output_body_shapes: (input) => runOutputBodySweep(input, { rewrite: false }),
 	rewrite_output_bodies: (input) =>
 		runOutputBodySweep(input, { rewrite: true }),

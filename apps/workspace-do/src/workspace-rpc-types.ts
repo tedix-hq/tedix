@@ -26,6 +26,7 @@ import type {
 	OsWorkspaceChangeRecordsExport,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import type { ChangeRecordQuery } from "./accountability-adapter";
+import type { HomePageCopyRow } from "./home-page-copies";
 import type { runWorkspaceRecoveryDrill } from "./workspace-recovery-drill";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 import type { Message } from "@earendil-works/pi-ai";
@@ -107,6 +108,11 @@ export interface WorkspaceRpc
 		withheldTitles: { replaced: number; restored: number; kept: number };
 		homePageCopies: number | null;
 	};
+	homePageCopies(): Promise<{
+		bookmark: string;
+		rows: HomePageCopyRow[];
+	} | null>;
+	dropHomePageCopies(saved: HomePageCopyRow[]): number;
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,
 		phase: WorkspaceRecoveryDrillPhase,

@@ -397,6 +397,16 @@ const WORKSPACE_CLASS = "WorkspaceDO";
 const WORKSPACE_OBJECT_PAGE = 50;
 const WORKSPACE_SWEEP_TIMEOUT_MS = 5_000;
 
+/** Every workspace store that holds data, by object ID. */
+export async function listWorkspaceStoreIds(env: BaseContext["env"]) {
+	const credentials = cloudflareReportCredentials(env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	return listStoredObjectIds(
+		credentials,
+		await findNamespaceId(credentials, WORKSPACE_CLASS),
+	);
+}
+
 interface WorkspaceSchemaSweep {
 	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
 		expectedVersion: number;
