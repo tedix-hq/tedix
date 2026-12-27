@@ -9,21 +9,22 @@ afterAll(() => Object.defineProperty(process, "platform", platform));
 const reject = async () => {
 	throw new Error("Permission denied");
 };
-mock.module("electron", () => ({ app: {} }));
+mock.module("electron", () => ({
+	app: {},
+	BrowserWindow: class {},
+	dialog: {},
+	nativeImage: {},
+	net: {},
+	Notification: class {},
+	shell: {},
+}));
 const restartSupervisor =
 	mock<() => Promise<{ ok: boolean; output: string }>>(reject);
-mock.module("./cli", () => ({ restartSupervisor }));
-mock.module("./runners", () => ({
-	pauseRunners: reject,
-	removeLoginService: undefined,
-	startRunners: undefined,
-}));
-mock.module("./runner-state", () => ({
-	runnersPaused: undefined,
-	runnersRunning: undefined,
-}));
-mock.module("./setup-state", () => ({ refreshSetup: undefined }));
-mock.module("./setup-tasks", () => ({ resumeTaskEnrollments: undefined }));
+// Each mock keeps the real module, so a new export cannot stop this file loading.
+const cli = await import("./cli");
+mock.module("./cli", () => ({ ...cli, restartSupervisor }));
+const realRunners = await import("./runners");
+mock.module("./runners", () => ({ ...realRunners, pauseRunners: reject }));
 
 const { createDesktopRunners } = await import("./desktop-runners");
 

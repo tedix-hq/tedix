@@ -42,14 +42,6 @@ const showRestarting = mock(async () => {
 });
 
 let activeRuns = 1;
-mock.module("./status", () => ({
-	loadStatus: async () => ({
-		cliFound: true,
-		notes: [],
-		runners: [],
-		activeRuns,
-	}),
-}));
 mock.module("electron", () => ({
 	BaseWindow: class {},
 	BrowserWindow: class {},
@@ -57,6 +49,9 @@ mock.module("electron", () => ({
 	screen: {},
 	powerMonitor: { getSystemIdleTime: () => 301 },
 	clipboard: {},
+	dialog: {},
+	session: {},
+	WebContentsView: class {},
 	Notification: class {},
 	nativeImage: {},
 	shell: {},
@@ -66,6 +61,7 @@ mock.module("electron", () => ({
 		getVersion: () => "1.0.0",
 		isPackaged: true,
 		isReady: () => true,
+		on: () => {},
 	},
 	Menu: {
 		buildFromTemplate: (items: MenuItemConstructorOptions[]) => {
@@ -110,7 +106,20 @@ mock.module("node:child_process", () => ({
 		callback(null);
 	},
 }));
+// Each mock keeps the real module, so a new export cannot stop this file loading.
+const status = await import("./status");
+mock.module("./status", () => ({
+	...status,
+	loadStatus: async () => ({
+		cliFound: true,
+		notes: [],
+		runners: [],
+		activeRuns,
+	}),
+}));
+const realCli = await import("./cli");
 mock.module("./cli", () => ({
+	...realCli,
 	cliProgress: () => ({ reloadedAt: 0 }),
 	lookForCliUpdate: async () => {
 		requests.push("command-line tool");
@@ -121,22 +130,34 @@ mock.module("./cli", () => ({
 	takeUpdateClick: () => undefined,
 	updateCli,
 }));
+const desktopWindowState = await import("./desktop-window-state");
 mock.module("./desktop-window-state", () => ({
+	...desktopWindowState,
 	tell: async () => 1,
 	windowColour: () => "#fff",
 	windowState: { mainWindow: { isVisible: () => true }, layoutMain: () => {} },
 }));
+const realSetupState = await import("./setup-state");
 mock.module("./setup-state", () => ({
+	...realSetupState,
 	refreshSetup: async () => {},
 	setupState: () => ({ cli }),
 }));
 const preferences = {};
+const setupRuntime = await import("./setup-runtime");
 mock.module("./setup-runtime", () => ({
+	...setupRuntime,
 	settings: () => preferences,
 	saveSettings: (change: object) => Object.assign(preferences, change),
 }));
-mock.module("./local-mode", () => ({ reloadLocalTedix: () => false }));
+const localMode = await import("./local-mode");
+mock.module("./local-mode", () => ({
+	...localMode,
+	reloadLocalTedix: () => false,
+}));
+const runnerState = await import("./runner-state");
 mock.module("./runner-state", () => ({
+	...runnerState,
 	runnersPaused: () => false,
 	runnersProblem: () => undefined,
 	runnersRunning: () => false,
