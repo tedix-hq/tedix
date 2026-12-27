@@ -300,7 +300,18 @@ interface Web {
  *   watch. The person chooses there whether it starts signed out or keeps their saved sign-ins. It is listed only while Tedix Desktop is open there. Opening asks the person in chat and then
  *   on the Mac, where they have two minutes to answer. Open one https URL, then snapshot to read the page text
  *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
- *   on the opened site. Never type a password or other secret: call handoff so the person signs in, wait
+ *   on the opened site. A click, key, choice, drag or upload uses up the targets: snapshot again after it.
+ *   scroll moves the page, or the area a target is in, by x and y pixels. hover takes a target or the exact
+ *   text shown there, for menus that open under the pointer. press sends one key, such as Enter, Escape,
+ *   ArrowDown, Shift+Tab or Meta+a, to a target or to what has the focus; copy and paste are not available.
+ *   select picks an option, by its label, in a control that a snapshot lists with options. drag moves a
+ *   target to another target or to the place showing toText. wait_for waits up to 20 seconds for visible
+ *   text or for the control with that label. screenshot attaches a picture of the visible part of the
+ *   page to the step, with password, code and card fields and embedded pages blacked out; use it for layout
+ *   and images, and snapshot for text. upload asks the person to pick a file for a file control or upload
+ *   button, on their Mac: say first which file you need. You cannot name a path or see the file's name.
+ *   There is no way to run a script in the page.
+ *   Never type a password or other secret: call handoff so the person signs in, wait
  *   until they hand back, then snapshot again. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
  *   its id and site; do not open another. Closing a shared tab ends your access and leaves it open for them.
@@ -328,7 +339,9 @@ interface Machine {
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
-   * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text};
+   * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
+   *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
+   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "screenshot", tab} | {action: "upload", tab, target};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.

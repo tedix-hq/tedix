@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BrowserWindow, screen, WebContentsView } from "electron";
+import { BrowserWindow, dialog, screen, WebContentsView } from "electron";
 
 const guests = new WeakSet<Electron.WebContents>();
 const restrictedSessions = new WeakSet<Electron.Session>();
@@ -145,6 +145,32 @@ export function createBrowserSurface(
 			layout();
 		},
 	};
+}
+
+/**
+ * The person picks files for the page in the Mac's own dialog. The tedi learns
+ * neither their names nor where they are. Null when the tab is not on screen.
+ */
+export async function pickBrowserFiles(
+	win: BrowserWindow,
+	message: string,
+	multiple: boolean,
+) {
+	// A docked tab that was just brought forward appears a moment later.
+	for (let tries = 0; tries < 20; tries++) {
+		if (win.isDestroyed() || win.isVisible()) break;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	if (win.isDestroyed() || !win.isVisible()) return null;
+	const picked = await dialog.showOpenDialog(win, {
+		message,
+		buttonLabel: "Add to page",
+		properties: [
+			"openFile",
+			...(multiple ? (["multiSelections"] as const) : []),
+		],
+	});
+	return picked.canceled ? [] : picked.filePaths;
 }
 
 export function secureBrowserUrl(value: string) {

@@ -1,5 +1,6 @@
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { workspaceAccounts } from "./accounts";
+import { IMAGE_COUNT } from "./attachments";
 import { workspaceMachine } from "./machine";
 import type {
 	WorkspaceBindingContext,
@@ -30,6 +31,23 @@ export function workspaceMachineBinding(
 				combineBackgroundResults: (input) =>
 					host.combineBackgroundResults(turn, input),
 				waitUntil: (promise) => host.ctx.waitUntil(promise),
+				viewPicture:
+					codeRun && codeRun.id === turn.runId
+						? ({ callId, data }) => {
+								if (!codeRun.supportsImages)
+									return "This model cannot view pictures. Read the page with snapshot instead.";
+								const images = codeRun.imageAttachments;
+								if (images.some((image) => image.resourceId === callId)) return;
+								if (images.length >= IMAGE_COUNT)
+									return `At most ${IMAGE_COUNT} pictures fit in one step. Look at this one in the next step with env.machine.read({ callId }).`;
+								images.push({
+									resourceId: callId,
+									mimeType: "image/jpeg",
+									size: data.length,
+									data,
+								});
+							}
+						: undefined,
 				blockInvestigation: (block) =>
 					host.blockInvestigation(
 						scope,

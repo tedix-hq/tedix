@@ -109,8 +109,29 @@ const MachineChatTurnSchema = z.strictObject({
 });
 export const LocalChatServerSchema = z.enum(["lmstudio", "ollama"]);
 
+const BROWSER_WAIT_MAX_SECONDS = 20;
 const tab = z.uuid();
 const target = z.uuid();
+const shownText = z.string().trim().min(1).max(200);
+const scrollBy = z.number().int().min(-10_000).max(10_000).optional();
+const BROWSER_KEY =
+	/^(?:(?:Alt|Control|Meta|Shift)\+){0,4}(?:Enter|Tab|Escape|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|F(?:[1-9]|1[0-2])|[^\s\p{C}])$/u;
+/**
+ * One key, with modifiers in front of it. Checked here and not as a schema
+ * pattern, because some model providers refuse a tool with such a pattern.
+ */
+const browserKey = z
+	.string()
+	.min(1)
+	.max(40)
+	.refine((key) => BROWSER_KEY.test(key), {
+		message:
+			"Use one key such as Enter, Escape, ArrowDown, Shift+Tab or Meta+a",
+	})
+	// The clipboard is the person's, and can hold a password they copied.
+	.refine((key) => !/(?:Control|Meta)\+(?:.*\+)?[cvx]$/i.test(key), {
+		message: "Copy, cut and paste are not available",
+	});
 export const BrowserActionSchema = z.discriminatedUnion("action", [
 	z.strictObject({
 		action: z.literal("open"),
@@ -131,6 +152,73 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 		target,
 		text: z.string().min(1).max(1024),
 	}),
+	z
+		.strictObject({
+			action: z.literal("scroll"),
+			tab,
+			/** Scrolls the area this control is in; the page when omitted. */
+			target: target.optional(),
+			/** Pixels to the right; negative goes left. */
+			x: scrollBy,
+			/** Pixels down; negative goes up. */
+			y: scrollBy,
+		})
+		.refine((input) => input.x || input.y, "Give x or y"),
+	z
+		.strictObject({
+			action: z.literal("hover"),
+			tab,
+			target: target.optional(),
+			/** The exact text shown there, for something that is not a control. */
+			text: shownText.optional(),
+		})
+		.refine(
+			(input) => (input.target === undefined) !== (input.text === undefined),
+			"Give either target or text",
+		),
+	z.strictObject({
+		action: z.literal("press"),
+		tab,
+		/** Focused first; without it the key goes to what has the focus. */
+		target: target.optional(),
+		key: browserKey,
+	}),
+	z.strictObject({
+		action: z.literal("select"),
+		tab,
+		target,
+		option: z.string().min(1).max(200),
+	}),
+	z
+		.strictObject({
+			action: z.literal("drag"),
+			tab,
+			target,
+			to: target.optional(),
+			/** The exact text shown where to drop it. */
+			toText: shownText.optional(),
+		})
+		.refine(
+			(input) => (input.to === undefined) !== (input.toText === undefined),
+			"Give either to or toText",
+		),
+	// No CSS selector: one could test a password or a hidden token bit by bit.
+	z
+		.strictObject({
+			action: z.literal("wait_for"),
+			tab,
+			text: shownText.optional(),
+			/** The label of a control, as a snapshot gives it. */
+			control: shownText.optional(),
+			seconds: z.number().int().min(1).max(BROWSER_WAIT_MAX_SECONDS).optional(),
+		})
+		.refine(
+			(input) => (input.text === undefined) !== (input.control === undefined),
+			"Give either text or control",
+		),
+	z.strictObject({ action: z.literal("screenshot"), tab }),
+	/** The person picks the file on their Mac; no path is given or returned. */
+	z.strictObject({ action: z.literal("upload"), tab, target }),
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
 const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);

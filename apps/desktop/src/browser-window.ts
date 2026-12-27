@@ -5,6 +5,7 @@ import { controlPage } from "./browser-control";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
+	pickBrowserFiles,
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
@@ -52,6 +53,14 @@ export async function openBrowserWindow(
 		onClose() {
 			close();
 			return "Closed";
+		},
+		pickFiles(multiple) {
+			win.show();
+			return pickBrowserFiles(
+				win,
+				`The Tedi using this tab asks for a file. ${origin} receives what you pick.`,
+				multiple,
+			);
 		},
 	});
 	function render() {
@@ -115,7 +124,9 @@ export async function openBrowserWindow(
 		},
 		async run(action: BrowserAction) {
 			// A page's own script or a click can lead to Tedix after the tab opened.
-			if (action.action === "snapshot" && refusedTedix && !control.human) {
+			const looks =
+				action.action === "snapshot" || action.action === "screenshot";
+			if (looks && refusedTedix && !control.human) {
 				refusedTedix = false;
 				return TEDIX_PAGE_REFUSED;
 			}

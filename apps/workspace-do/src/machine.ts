@@ -18,6 +18,7 @@ import type { WorkspaceScope } from "./env";
 import {
 	buildCommandFollowup,
 	machineRpc,
+	type MachinePicture,
 	showMachineCall,
 	type MachineCallInput,
 } from "./machine-rpc";
@@ -144,6 +145,8 @@ export function workspaceMachine(deps: {
 		kind: "checkout" | "review",
 	) => Promise<void>;
 	combineBackgroundResults?: (input: { jobs?: unknown }) => Promise<unknown>;
+	/** Shows the model a picture a machine returned; says why it cannot. */
+	viewPicture?: (picture: MachinePicture) => string | undefined;
 	waitForFile?: boolean;
 	privateRead?: true;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
@@ -402,7 +405,7 @@ export function workspaceMachine(deps: {
 				await wait(POLL_MS);
 				const first = await pending();
 				if (first && first.status !== "pending" && first.status !== "claimed")
-					return showMachineCall(first);
+					return showMachineCall(first, deps.viewPicture);
 				readFile(input.machine, async (active) => {
 					while (active() && Date.now() < deadline) {
 						const answer = await pending();
@@ -456,7 +459,7 @@ export function workspaceMachine(deps: {
 				if (!current) continue;
 				if (current.status !== "pending" && current.status !== "claimed") {
 					signal?.removeEventListener("abort", stop);
-					return showMachineCall(current);
+					return showMachineCall(current, deps.viewPicture);
 				}
 				const waitMs =
 					current.status === "pending"
@@ -474,12 +477,12 @@ export function workspaceMachine(deps: {
 							next: "This chat will continue when the checkout is ready, or report that it failed. End this turn without polling or opening another checkout.",
 						};
 					}
-					return showMachineCall(current);
+					return showMachineCall(current, deps.viewPicture);
 				}
 			}
 		},
 		read: async (input: { callId?: unknown }) =>
-			showMachineCall(await readCall(input?.callId)),
+			showMachineCall(await readCall(input?.callId), deps.viewPicture),
 		/**
 		 * Tells a connected runner about one accepted task so it starts at
 		 * once. Never throws: a machine that is refused, missing or slow

@@ -8,6 +8,7 @@ import {
 	type WorkspaceUserMessage,
 } from "./attachments";
 import type { OutputDetail, WorkspaceDataPort } from "./data-port";
+import { showMachineCall } from "./machine-rpc";
 
 const scope = {
 	organizationId: "org_test",
@@ -97,6 +98,57 @@ test.each([
 		);
 	},
 );
+
+test("a computer's picture reaches the model as a picture, never as text", async () => {
+	const data = "/9j/2Q==";
+	const call = {
+		callId: "10000000-0000-4000-8000-000000000002",
+		machine: "Studio",
+		tool: "browser_tab" as const,
+		status: "done" as const,
+		result: `data:image/jpeg;base64,${data}`,
+		createdAt: "2026-12-27T00:00:00.000Z",
+	};
+	const imageAttachments: WorkspaceToolResultMessage["imageAttachments"] = [];
+	const shown = JSON.stringify([
+		showMachineCall(call, ({ callId, data }) => {
+			imageAttachments.push({
+				resourceId: callId,
+				mimeType: "image/jpeg",
+				size: data.length,
+				data,
+			});
+			return undefined;
+		}),
+		showMachineCall(call, () => "This model cannot view pictures."),
+		showMachineCall(call),
+	]);
+	expect(shown).not.toContain(data);
+	expect(shown).toContain("This model cannot view pictures.");
+
+	const message: WorkspaceToolResultMessage = {
+		role: "toolResult",
+		toolCallId: "call",
+		toolName: "run_code",
+		isError: false,
+		content: [{ type: "text", text: "screenshot result" }],
+		timestamp: 1,
+		imageAttachments,
+	};
+	const get = mock(async () => null);
+	const [seen] = await hydrateWorkspaceImages(
+		[message],
+		{ get } as unknown as R2Bucket,
+		scope,
+		true,
+	);
+	expect(seen?.content).toContainEqual({
+		type: "image",
+		mimeType: "image/jpeg",
+		data,
+	});
+	expect(get).not.toHaveBeenCalled();
+});
 
 function document(
 	id: string,

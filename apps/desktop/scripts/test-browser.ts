@@ -326,7 +326,7 @@ async function test() {
 		const snapshot = { action: "snapshot", tab: shared.tab };
 		for (const who of strangers) {
 			assert.deepEqual(await list(...who), []);
-			for (const action of ["snapshot", "handoff", "close"])
+			for (const action of ["snapshot", "screenshot", "handoff", "close"])
 				await assert.rejects(call({ action, tab: shared.tab }, ...who));
 		}
 		await page.executeJavaScript(`
@@ -354,6 +354,33 @@ async function test() {
 				/Request human control/,
 			);
 		}
+		assert.match(
+			await call({ action: "screenshot", tab: shared.tab }),
+			/^data:image\/jpeg/,
+		);
+		// The tedi's own pointer pauses nothing; the person's click does, at once.
+		assert.match(
+			await call({ action: "hover", tab: shared.tab, text: "Test" }),
+			/Hovering/,
+		);
+		assert.equal((await list())[0].paused, false);
+		const waiting = call({
+			action: "wait_for",
+			tab: shared.tab,
+			text: "Never",
+		});
+		await delay(100);
+		page.sendInputEvent({
+			type: "mouseDown",
+			x: 5,
+			y: 5,
+			button: "left",
+			clickCount: 1,
+		});
+		assert.match(await waiting, /Paused/);
+		await waitFor(async () => (await label("control")) === "Hand back");
+		await press("control");
+		await waitFor(async () => !(await list())[0].paused);
 		const target = JSON.parse(await call(snapshot)).controls[0].target;
 		// The tedi stays on the site; the person's own input pauses it.
 		await page.executeJavaScript(
@@ -539,6 +566,14 @@ async function test() {
 		await waitFor(async () => (await list()).length === 1);
 		assert(!page.isDevToolsOpened(), "Sharing closes DevTools");
 		await waitFor(async () => (await width()) === full);
+		const { tab } = (await list())[0]!;
+		// The appearance and the tedi's steps use the same debugger connection.
+		assert.match(await call({ action: "screenshot", tab }), /^data:image/);
+		assert.match(
+			await call({ action: "press", tab, key: "Escape" }),
+			/^Pressed/,
+		);
+		assert(await read(dark), "The appearance outlasts a tedi's steps");
 		const item = await openMenu();
 		for (const label of ["Toggle DevTools", "Show device toolbar"]) {
 			assert.equal(item(label).enabled, false);

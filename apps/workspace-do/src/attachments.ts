@@ -44,6 +44,8 @@ export interface WorkspaceImageAttachment {
 	mimeType: string;
 	size: number;
 	outputId?: string;
+	/** Base64 of a small picture from a computer, which no file holds. */
+	data?: string;
 }
 
 export type WorkspaceUserMessage = UserMessage & {
@@ -180,6 +182,16 @@ export async function hydrateWorkspaceImages(
 				content.push({
 					type: "text",
 					text: `[${label} exceeded the image budget for this request.]`,
+				});
+				continue;
+			}
+			if (image.data) {
+				room -= image.size;
+				count--;
+				content.push({
+					type: "image",
+					data: image.data,
+					mimeType: image.mimeType,
 				});
 				continue;
 			}

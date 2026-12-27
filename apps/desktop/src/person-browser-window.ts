@@ -7,6 +7,7 @@ import {
 	guardBrowserNavigation,
 	isLocalHost,
 	personBrowserUrl,
+	pickBrowserFiles,
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
@@ -84,7 +85,7 @@ export function openPersonBrowser(
 	privateTab: boolean,
 	onClose: () => void,
 	onDockChange: () => void,
-	/** The tedi handed control over; bring this docked tab forward. */
+	/** The tedi needs the person here; bring this docked tab forward. */
 	onHandoff: () => void,
 	/** Asks the OS page which chat is open. */
 	readOpenChat: () => Promise<BrowserChat | null>,
@@ -257,6 +258,10 @@ export function openPersonBrowser(
 			`${share?.chat.tedi.name} can no longer use this tab: you left its chat.`,
 		);
 	}
+	function bringForward() {
+		if (floating) win.show();
+		else onHandoff();
+	}
 	/** Pauses the tedi before the person moves the page. */
 	function takeControl() {
 		if (share && !share.control.human) share.control.transfer();
@@ -278,7 +283,7 @@ export function openPersonBrowser(
 		const answer = await dialog.showMessageBox(win, {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			detail: `${name} can see this page and use it on ${origin} as you: read, click, type, scroll, drag and choose options. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: ["Cancel", "Let it use this tab"],
 			defaultId: 0,
 			cancelId: 0,
@@ -313,6 +318,14 @@ export function openPersonBrowser(
 			onClose() {
 				endShare(`${name} is done with this tab.`);
 				return "Your access ended. The person's tab stays open.";
+			},
+			pickFiles(multiple) {
+				bringForward();
+				return pickBrowserFiles(
+					win,
+					`${name} asks for a file. ${origin} receives what you pick.`,
+					multiple,
+				);
 			},
 			onInput: takeControl,
 		});
@@ -602,10 +615,7 @@ export function openPersonBrowser(
 				paused: control.human,
 				async run(action: Parameters<typeof control.run>[0]) {
 					const result = await control.run(action);
-					if (action.action === "handoff" && control.human) {
-						if (floating) win.show();
-						else onHandoff();
-					}
+					if (action.action === "handoff" && control.human) bringForward();
 					return result;
 				},
 			};

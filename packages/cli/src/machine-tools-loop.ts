@@ -114,6 +114,9 @@ export async function answerMachineToolCall(
 				throw new Error("Invalid machine image preview");
 			return { ok: true, result };
 		}
+		// A picture of the tab is checked as one and passes unchanged.
+		if (known === "browser_tab" && machineImageData(result))
+			return { ok: true, result };
 		return { ok: true, result: bound(scrubText(result)) };
 	} catch (error) {
 		return {

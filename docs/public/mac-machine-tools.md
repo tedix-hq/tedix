@@ -143,10 +143,15 @@ In the Tedix Desktop app, open a tab from the side panel's plus menu under
 the tedi answers in, choose **Let (tedi) use this tab** above the page. Tedix
 asks once for each site and names the tedi and the site.
 
-The tedi can then read the page's visible text, click and type, on that site
-and from that chat only. It cannot read password fields. Another tedi, or the
-same tedi in another chat, cannot reach the tab. The Mac must be linked, with
-file changes and commands turned on.
+The tedi can then use the page on that site and from that chat only. It can
+read the visible text, click, type, scroll, point at things, press keys, choose
+from lists, drag, wait for something to appear and take a picture of the page.
+It cannot read password fields, copy or paste, or run scripts in the page. In
+pictures, password, code and card fields and pages embedded from elsewhere are
+blacked out.
+
+Another tedi, or the same tedi in another chat, cannot reach the tab. The Mac
+must be linked, with file changes and commands turned on.
 
 - **Take control** pauses the tedi. So does clicking or typing in the page, or
   using the address bar. Choose **Hand back** when you are done.
@@ -155,8 +160,11 @@ file changes and commands turned on.
   Tedix, and after 30 minutes. It stays on while the Tedix window is hidden.
 
 The tedi can read the page but not fill in passwords, one-time codes or card
-details; it asks you to take control for those. Tedix's own pages cannot be
-shared, so a tedi cannot approve its own requests.
+details; it asks you to take control for those. If the page needs a file, the
+tedi asks, and your Mac opens a file dialog. Only a file you pick there goes to
+the page; the tedi never chooses one.
+
+Tedix's own pages cannot be shared, so a tedi cannot approve its own requests.
 
 A new chat can take a tab once you have sent its first message.
 

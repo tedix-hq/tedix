@@ -236,6 +236,23 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		await image.run("read_machine_tool_result", { callId }),
 		read,
 	);
+	// A browser tab answers with text, or with a picture the tedi must see.
+	const tab = crypto.randomUUID();
+	const screenshot = build({
+		write: true,
+		answer: {
+			tool: "browser_tab",
+			status: "done",
+			result: "data:image/jpeg;base64,/9j/2Q==",
+		},
+	});
+	assert.deepEqual(
+		await screenshot.run("use_machine_browser", {
+			machine: "Studio",
+			request: { action: "screenshot", tab },
+		}),
+		read,
+	);
 }
 
 // Listing needs no machine and passes the machines through.

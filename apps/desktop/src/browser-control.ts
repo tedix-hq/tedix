@@ -1,8 +1,33 @@
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import { operatePage } from "./browser-page";
+import {
+	closedFields,
+	drag,
+	maskedPicture,
+	type MouseStep,
+	nativeAccess,
+	type NativePage,
+	pressKey,
+} from "./browser-native";
+import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
+
+type Action<Name extends BrowserAction["action"]> = Extract<
+	BrowserAction,
+	{ action: Name }
+>;
 
 // Targets of an earlier turn, or of an earlier share of the same page, are stale.
 let epochs = 0;
+const PAUSED = "Paused for human control. Wait for handback.";
+const OFF_SITE = "Outside approved site";
+/** Shorter than the caller waits for an answer. */
+const PICK_MS = 95_000;
+const WAIT_SECONDS = 10;
+const MOUSE_EVENTS = {
+	mouseMoved: "mouseMove",
+	mousePressed: "mouseDown",
+	mouseReleased: "mouseUp",
+} as const;
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * A tedi's use of one page. It is locked to one site and waits while the person
@@ -18,13 +43,20 @@ export function controlPage(
 		onClose: () => string;
 		/** The person clicked or typed while the tedi had control. */
 		onInput?: () => void;
+		/** Asks the person for files; null when the tab could not be shown. */
+		pickFiles: (multiple: boolean) => Promise<string[] | null>;
 	},
 ) {
 	let human = false;
 	let busy = false;
+	let picking = false;
 	let ended = false;
 	let epoch = ++epochs;
+	/** The tedi's own mouse step on its way to the page. */
+	let expected: (PagePoint & { type: string }) | null = null;
+	const native = nativeAccess(page);
 	const onSite = () => URL.parse(page.getURL())?.origin === origin;
+	// The tedi's keys do not pass here; its mouse steps do.
 	function onKey(event: Electron.Event, input: Electron.Input) {
 		if (human) return;
 		event.preventDefault();
@@ -37,6 +69,14 @@ export function controlPage(
 	}
 	function onMouse(event: Electron.Event, mouse: Electron.MouseInputEvent) {
 		if (human) return;
+		if (
+			expected?.type === mouse.type &&
+			Math.abs(expected.x - mouse.x) <= 1 &&
+			Math.abs(expected.y - mouse.y) <= 1
+		) {
+			expected = null;
+			return;
+		}
 		event.preventDefault();
 		if (mouse.type === "mouseDown") host.onInput?.();
 	}
@@ -48,6 +88,222 @@ export function controlPage(
 		human = !human;
 		epoch = ++epochs;
 		host.onTransfer();
+	}
+
+	function inPage(
+		action: BrowserAction,
+		{ dropping = false, fields = false, gesture = false } = {},
+	) {
+		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${dropping},${fields})`;
+		return page.executeJavaScriptInIsolatedWorld(
+			101,
+			[{ code }],
+			gesture,
+		) as Promise<PageAnswer>;
+	}
+	/** Why the step that began in this epoch may not go on. */
+	function interrupted(started: number) {
+		if (ended) return "The person ended your access to this tab.";
+		if (started !== epoch) return PAUSED;
+		return onSite() ? undefined : OFF_SITE;
+	}
+	function mouseOf({ send }: NativePage) {
+		let held = false;
+		return async (type: MouseStep, at: PagePoint) => {
+			const zoom = page.getZoomFactor();
+			const point = { x: Math.round(at.x * zoom), y: Math.round(at.y * zoom) };
+			if (type !== "mouseMoved") held = type === "mousePressed";
+			expected = { type: MOUSE_EVENTS[type], ...point };
+			try {
+				await send("Input.dispatchMouseEvent", {
+					type,
+					...at,
+					...(held ? { button: "left", buttons: 1 } : {}),
+					...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }),
+				});
+			} finally {
+				expected = null;
+			}
+		};
+	}
+	/**
+	 * Chromium drops clicks and keys until a new page has painted, and a page
+	 * that loads in a hidden window never paints. A picture makes it paint.
+	 */
+	async function painted() {
+		for (let tries = 0; tries < 10; tries++) {
+			const picture = await Promise.race([
+				page.capturePage(undefined, { stayHidden: true }).catch(() => null),
+				delay(500).then(() => null),
+			]);
+			if (picture && !picture.isEmpty()) return true;
+			await delay(50);
+		}
+		return false;
+	}
+	const NOT_PAINTED =
+		"The page is not ready, so nothing was done. Wait, then try again.";
+	const OPENS_FILE =
+		"This asks for a file. Use upload with the control's target.";
+
+	const hover = (action: Action<"hover">, started: number) =>
+		native(async (access) => {
+			const place = await inPage(action);
+			if (typeof place === "string" || !("point" in place)) return place;
+			const stop = interrupted(started);
+			if (stop) return stop;
+			await mouseOf(access)("mouseMoved", place.point);
+			return "Hovering. Take a snapshot to see what it shows.";
+		});
+
+	const press = (action: Action<"press">, started: number) =>
+		native(async (access) => {
+			if (!(await painted())) return NOT_PAINTED;
+			const fields = (await closedFields(access)).length > 0;
+			const ready = await inPage(action, { fields });
+			if (typeof ready === "string") return ready;
+			const stop = interrupted(started);
+			if (stop) return stop;
+			await pressKey(access, action.key);
+			await delay(50);
+			return access.chooser() ? OPENS_FILE : `Pressed ${action.key}`;
+		});
+
+	const dragTo = (action: Action<"drag">, started: number) =>
+		native(async (access) => {
+			if (!(await painted())) return NOT_PAINTED;
+			const start = await inPage(action);
+			if (typeof start === "string" || !("point" in start)) return start;
+			return drag(
+				access,
+				mouseOf(access),
+				start.point,
+				async () => {
+					const stop = interrupted(started);
+					if (stop) return stop;
+					const end = await inPage(action, { dropping: true });
+					return typeof end === "string" || !("point" in end)
+						? String(end)
+						: end.point;
+				},
+				() => interrupted(started) !== undefined,
+			);
+		});
+
+	async function waitFor(action: Action<"wait_for">, started: number) {
+		const seconds = action.seconds ?? WAIT_SECONDS;
+		const until = Date.now() + seconds * 1000;
+		do {
+			const stop = interrupted(started);
+			if (stop) return stop;
+			// A page that is loading may not answer; the next look asks the new one.
+			const found = await Promise.race([
+				inPage(action).catch(() => ""),
+				delay(1000).then(() => ""),
+			]);
+			if (found) return found;
+			await delay(250);
+		} while (Date.now() < until);
+		return `Not there after ${seconds} seconds. Take a snapshot to see the page.`;
+	}
+
+	const screenshot = (action: Action<"screenshot">, started: number) =>
+		native(async (access) => {
+			const look = async () => {
+				const page = await inPage(action);
+				if (typeof page === "string" || !("hidden" in page))
+					return String(page);
+				page.hidden.push(...(await closedFields(access)));
+				return page;
+			};
+			await painted();
+			for (let attempt = 0; attempt < 4; attempt++) {
+				const before = await look();
+				if (typeof before === "string") return before;
+				const picture = await Promise.race([
+					page.capturePage(undefined, { stayHidden: true }),
+					delay(5000).then(() => undefined),
+				]);
+				const after = await look();
+				const stop = interrupted(started);
+				if (stop) return stop;
+				if (!picture) break;
+				// What moved meanwhile may be somewhere else in the picture.
+				if (JSON.stringify(before) !== JSON.stringify(after)) {
+					await delay(200);
+					continue;
+				}
+				const masked = maskedPicture(picture, before.hidden, before.width);
+				if (masked) return masked;
+				break;
+			}
+			return "No picture could be taken now. Use snapshot, or try again.";
+		});
+
+	async function upload(action: Action<"upload">, started: number) {
+		if (picking) return "The person is still being asked for a file.";
+		const asked = await native(async (access) => {
+			const clicked = await inPage(action, { gesture: true });
+			if (clicked !== "Clicked") return String(clicked);
+			for (let tries = 0; tries < 30 && !access.chooser(); tries++)
+				await delay(50);
+			const chooser = access.chooser();
+			if (!chooser) return "Clicked, but the page did not ask for a file.";
+			const { frameTree } = await access.send("Page.getFrameTree");
+			return chooser.backendNodeId && chooser.frameId === frameTree.frame.id
+				? { ...chooser, backendNodeId: chooser.backendNodeId }
+				: "The page wants a file in a way only the person can give. Request human control.";
+		});
+		if (typeof asked === "string") return asked;
+		const stop = interrupted(started);
+		if (stop) return stop;
+		picking = true;
+		const answer = host
+			.pickFiles(asked.mode === "selectMultiple")
+			.then(async (files) => {
+				const stop = interrupted(started);
+				if (stop) return stop;
+				if (!files)
+					return "The tab is not on screen. Ask the person to open it, then try again.";
+				if (!files.length) return "The person chose no file.";
+				await native(({ send }) =>
+					send("DOM.setFileInputFiles", {
+						files,
+						backendNodeId: asked.backendNodeId,
+					}),
+				);
+				return `The person added ${files.length === 1 ? "a file" : `${files.length} files`}. Take a snapshot to see the page.`;
+			})
+			.catch(() => "The file could not be added. Take a fresh snapshot.")
+			.finally(() => {
+				picking = false;
+			});
+		return Promise.race([
+			answer,
+			delay(PICK_MS).then(
+				() =>
+					"The person has not picked a file yet. If they still do, it is added to the page. Take a snapshot later to check.",
+			),
+		]);
+	}
+
+	function perform(action: BrowserAction, started: number) {
+		switch (action.action) {
+			case "hover":
+				return hover(action, started);
+			case "press":
+				return press(action, started);
+			case "drag":
+				return dragTo(action, started);
+			case "wait_for":
+				return waitFor(action, started);
+			case "screenshot":
+				return screenshot(action, started);
+			case "upload":
+				return upload(action, started);
+			default:
+				return inPage(action);
+		}
 	}
 	return {
 		get human() {
@@ -64,25 +320,20 @@ export function controlPage(
 			page.off("before-mouse-event", onMouse);
 		},
 		async run(action: BrowserAction) {
-			if (human) return "Paused for human control. Wait for handback.";
+			if (human) return PAUSED;
 			if (busy) return "Browser busy";
 			if (action.action === "close") return host.onClose();
 			if (action.action === "handoff") {
 				transfer();
 				return "Waiting for human control to finish";
 			}
-			if (!onSite()) return "Outside approved site";
+			if (!onSite()) return OFF_SITE;
 			busy = true;
 			const started = epoch;
 			try {
-				const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch})`;
-				const result = (await page.executeJavaScriptInIsolatedWorld(101, [
-					{ code },
-				])) as string;
+				const result = await perform(action, started);
 				if (ended) return "The person ended your access to this tab.";
-				return started === epoch
-					? result
-					: "Paused for human control. Wait for handback.";
+				return started === epoch ? String(result) : PAUSED;
 			} finally {
 				busy = false;
 			}

@@ -1,3 +1,5 @@
+import { holdDebugger, releaseDebugger } from "./page-debugger";
+
 type Size = { width: number; height: number };
 export type Device = Size & { name: string; kind: "Phone" | "Tablet" };
 export type Appearance = "system" | "light" | "dark";
@@ -26,14 +28,14 @@ export function emulatePage(page: Electron.WebContents) {
 	let size: Size | null = null;
 	let scale = 1;
 	let appearance: Appearance = "system";
+	const user = {};
 	function send(method: string, params: object = {}) {
 		if (page.isDestroyed()) return;
-		if (!page.debugger.isAttached()) page.debugger.attach("1.3");
+		holdDebugger(page, user);
 		void page.debugger.sendCommand(method, params).catch(() => {});
 	}
 	function release() {
-		if (size || appearance !== "system" || page.isDestroyed()) return;
-		if (page.debugger.isAttached()) page.debugger.detach();
+		if (!size && appearance === "system") releaseDebugger(page, user);
 	}
 	function sendAppearance() {
 		send("Emulation.setEmulatedMedia", {
