@@ -184,7 +184,9 @@ describe("CMS external-agent site tools", () => {
 	const writeScope = "mcp:content.write";
 	const adminScope = "mcp:content.admin";
 	const headCommit = "a".repeat(40);
+	const agentScopes = [readScope, writeScope, adminScope];
 	let liveScopes: string[] = [readScope];
+	let principalMetadata: Record<string, unknown> = {};
 	let websiteReadApproved = false;
 	const dispatch = vi.fn(async (_request: Request) =>
 		Response.json({ success: true, data: { id: "home" } }),
@@ -212,6 +214,7 @@ describe("CMS external-agent site tools", () => {
 		dispatch.mockClear();
 		artifactsGet.mockClear();
 		liveScopes = [readScope];
+		principalMetadata = { allowedScopes: agentScopes };
 		websiteReadApproved = false;
 		jwt.validateToken.mockReset().mockRejectedValue(new Error("Invalid token"));
 		vi.mocked(getCmsTemplateSelection).mockImplementation(
@@ -232,7 +235,12 @@ describe("CMS external-agent site tools", () => {
 				return Response.json({ json: { approved: websiteReadApproved } });
 			return Response.json({
 				json: {
-					principal: { id: principalId, organizationId, metadata: {} },
+					principal: {
+						id: principalId,
+						organizationId,
+						credentialBindingType: "aih_m2m",
+						metadata: principalMetadata,
+					},
 					session: { id: sessionId },
 					credentialScopes: liveScopes,
 				},
@@ -697,7 +705,7 @@ describe("CMS external-agent site tools", () => {
 		}
 	});
 
-	it("denies cross-tenant, unsigned hop, invalid token, revoked session, and requests outside the authorized read", async () => {
+	it("denies cross-tenant, unsigned hop, invalid token, revoked session, an agent without a scope list, and requests outside the authorized read", async () => {
 		const { token } = await issue();
 		expect((await call(token, { slug: "foreign" })).status).toBe(403);
 		expect(
@@ -726,6 +734,8 @@ describe("CMS external-agent site tools", () => {
 		apiFetch.mockResolvedValueOnce(
 			Response.json({ reason: "session_ended" }, { status: 403 }),
 		);
+		expect((await call(token)).status).toBe(401);
+		principalMetadata = {};
 		expect((await call(token)).status).toBe(401);
 		expect(dispatch).not.toHaveBeenCalled();
 	});
