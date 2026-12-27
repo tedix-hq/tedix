@@ -50,7 +50,6 @@
 		"ci/full-suite-hourly.test.ts",
 		"ci/test-shard.ts",
 		"ci/affected-suite.test.ts",
-		"ci/backfill-commit-watch.mjs",
 		"ci/notify-repository-observer.mjs",
 		"ci/notify-repository-observer.test.ts",
 		"ci/preflight-bun-test-selection.test.ts",
