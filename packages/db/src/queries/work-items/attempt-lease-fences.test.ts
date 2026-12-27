@@ -338,6 +338,17 @@ it("queues a complete cloud bundle only as the cloud Attempt releases the Work",
 		baseSha,
 		parts: 2,
 	});
+	// Work already queued for a local runner hands over; another tedi's does not.
+	const queued = {
+		executorType: "external_agent" as const,
+		executorId: "codex",
+	};
+	expect(
+		await readSavedCloudPush(db, { ...item, ...queued }, attempt!),
+	).toEqual(handoff);
+	expect(
+		await readSavedCloudPush(db, { ...item, executorId: "other" }, attempt!),
+	).toBeUndefined();
 	const settle = {
 		orgId: "org",
 		workItemId,

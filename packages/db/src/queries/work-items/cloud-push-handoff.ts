@@ -17,6 +17,14 @@ import {
 	workAssignmentPayload,
 } from "./work-item-lifecycle-statements";
 
+/**
+ * Work a person accepted for a local runner stays assigned to that runner
+ * while Home lets a tedi try it first, so it needs no new assignment.
+ */
+function runnerQueued(item: WorkItem): boolean {
+	return item.executorType === "external_agent" && Boolean(item.executorId);
+}
+
 export async function readSavedCloudPush(
 	db: DbQueryClient,
 	item: WorkItem,
@@ -27,8 +35,10 @@ export async function readSavedCloudPush(
 		item.workKind !== "coding" ||
 		item.handedInAt ||
 		item.riskLevel === "critical" ||
-		item.executorType !== "tedi" ||
-		item.executorId !== attempt.executorId ||
+		!(
+			runnerQueued(item) ||
+			(item.executorType === "tedi" && item.executorId === attempt.executorId)
+		) ||
 		item.metadata?.onlyExecutor === true ||
 		item.metadata?.needsOwner ||
 		item.dispatchState === "held" ||
@@ -106,18 +116,26 @@ export function buildCloudPushHandoffStatement(
 	]);
 	const otherRepository = (value: SQL) =>
 		sql`coalesce(nullif(${value}, ''), ${RUNNER_ONLY_REPOSITORY}) <> ${RUNNER_ONLY_REPOSITORY}`;
+	const keepsRunner = runnerQueued(item);
 	const fence = and(
 		eq(workItems.orgId, item.orgId),
 		eq(workItems.id, item.id),
 		eq(workItems.version, handoff.workVersion),
 		eq(workItems.admissionSpecRevision, item.admissionSpecRevision),
 		eq(workItems.disposition, "accepted"),
-		eq(workItems.executorType, "tedi"),
-		eq(workItems.executorId, attempt.executorId),
+		eq(workItems.executorType, item.executorType!),
+		eq(workItems.executorId, item.executorId!),
 		sql`${workItems.dispatchState} IS DISTINCT FROM 'held'`,
 		sql`NOT (${otherRepository(pinnedRepository)} OR ${otherRepository(provenanceRepository)})`,
+		keepsRunner ||
+			(item.executorType === "tedi" && item.executorId === attempt.executorId)
+			? undefined
+			: sql`false`,
 	)!;
-	const executor = { type: "external_agent" as const, id: "any-local" };
+	const executor = {
+		type: "external_agent" as const,
+		id: keepsRunner ? item.executorId! : "any-local",
+	};
 	const statement = db
 		.update(workItems)
 		.set({
@@ -134,19 +152,21 @@ export function buildCloudPushHandoffStatement(
 		.where(and(fence, winner));
 	return {
 		fence: sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${fence} FOR UPDATE)`,
-		statements: [
-			statement,
-			lifecycleEventInsert(db, {
-				orgId: item.orgId,
-				workItemId: item.id,
-				disposition: "accepted",
-				expectedVersion: handoff.workVersion,
-				eventType: WORK_ASSIGNED_EVENT_TYPE,
-				actor: { type: "system", id: "home" },
-				occurredAt: at,
-				payload: workAssignmentPayload(executor, item),
-				after: winner,
-			}),
-		],
+		statements: keepsRunner
+			? [statement]
+			: [
+					statement,
+					lifecycleEventInsert(db, {
+						orgId: item.orgId,
+						workItemId: item.id,
+						disposition: "accepted",
+						expectedVersion: handoff.workVersion,
+						eventType: WORK_ASSIGNED_EVENT_TYPE,
+						actor: { type: "system", id: "home" },
+						occurredAt: at,
+						payload: workAssignmentPayload(executor, item),
+						after: winner,
+					}),
+				],
 	};
 }
