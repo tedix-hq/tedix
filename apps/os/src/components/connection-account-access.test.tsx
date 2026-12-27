@@ -4,9 +4,10 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ConnectionAccountAccess } from "./connection-account-access";
 
-const { roster, catalog } = vi.hoisted(() => ({
+const { roster, catalog, accountAccess } = vi.hoisted(() => ({
 	roster: vi.fn(),
 	catalog: vi.fn(),
+	accountAccess: vi.fn(),
 }));
 
 vi.mock("@/lib/query-options/tedis", () => ({
@@ -23,19 +24,7 @@ vi.mock("@/lib/os-query-options", () => ({
 			listOrganizationAccountAccess: {
 				queryOptions: () => ({
 					queryKey: ["account-access"],
-					queryFn: async () => ({
-						accounts: [
-							{
-								providerId: "mail",
-								accountId: "mail-account",
-								accountGrants: {
-									mode: "selected",
-									tediIds: ["agent-id"],
-									skills: [{ id: "skill-id", revision: 1 }],
-								},
-							},
-						],
-					}),
+					queryFn: accountAccess,
 				}),
 			},
 		},
@@ -53,6 +42,20 @@ it.each([
 ])(
 	"keeps account rows visible when the $lookup fails",
 	async ({ failed, id, name }) => {
+		accountAccess.mockResolvedValue({
+			accounts: [
+				{
+					providerId: "mail",
+					providerName: "Mail",
+					accountId: "mail-account",
+					accountGrants: {
+						mode: "selected",
+						tediIds: ["agent-id"],
+						skills: [{ id: "skill-id", revision: 1 }],
+					},
+				},
+			],
+		});
 		roster.mockResolvedValue({
 			data: [{ id: "agent-id", name: "Mail agent" }],
 		});
@@ -91,3 +94,68 @@ it.each([
 		}
 	},
 );
+
+it("names each server, filters stale accounts and says when none are stale", async () => {
+	roster.mockResolvedValue({ data: [] });
+	catalog.mockResolvedValue({ entries: [] });
+	const account = (id: string, name: string, lastUsedAt: string | null) => ({
+		providerId: id,
+		providerName: name,
+		accountId: null,
+		label: null,
+		providerGrants: { mode: "all" },
+		accountGrants: null,
+		lastUsedAt,
+	});
+	const recent = account(
+		"3nzknuud0xmbmgxrmypepiocp9u",
+		"Home approval test target",
+		"2026-12-26T00:00:00.000Z",
+	);
+	accountAccess.mockResolvedValue({
+		accounts: [recent, account("old", "Old mail OAuth", null)],
+	});
+
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	const client = new QueryClient();
+	const rows = () =>
+		[...container.querySelectorAll("[data-account-row]")].map((row) =>
+			[...row.querySelectorAll("td")].map((cell) => cell.textContent),
+		);
+	const toggle = () =>
+		act(async () => {
+			container.querySelector<HTMLElement>('[role="switch"]')!.click();
+		});
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<ConnectionAccountAccess now={new Date("2026-12-27T00:00:00.000Z")} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(rows()).toHaveLength(2));
+		expect(rows()).toEqual([
+			[
+				"Home approval test target",
+				"Everyone in the organization",
+				expect.any(String),
+			],
+			["Old mail", "Everyone in the organization", "No recorded use"],
+		]);
+
+		await toggle();
+		expect(rows().map(([name]) => name)).toEqual(["Old mail"]);
+
+		accountAccess.mockResolvedValue({ accounts: [recent] });
+		await act(() => client.refetchQueries({ queryKey: ["account-access"] }));
+		await vi.waitFor(() =>
+			expect(container.textContent).toContain("No stale accounts"),
+		);
+		expect(rows()).toEqual([]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});

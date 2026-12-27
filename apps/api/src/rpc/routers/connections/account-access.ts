@@ -221,7 +221,8 @@ export const listOrganizationAccountAccess =
 					ordered.slice(start, start + 6).map(async ([key, account]) => {
 						const { providerId, connectionInstanceId, ownerUserId, subject } =
 							account;
-						if (!providers.has(providerId)) return null;
+						const provider = providers.get(providerId);
+						if (!provider) return null;
 						let { label } = account;
 						if (connectionInstanceId && subject && label === null) {
 							const instance = await getConnectionInstance(
@@ -277,6 +278,7 @@ export const listOrganizationAccountAccess =
 						]);
 						return {
 							providerId,
+							providerName: provider.name,
 							accountId: connectionInstanceId ?? null,
 							label,
 							credentialEvidence: connectionInstanceId

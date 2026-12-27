@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/connection-account-access";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { friendlyProviderName } from "@/components/account-list-model";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { Switch } from "@/components/kumo/switch";
 import {
@@ -149,7 +150,11 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 								data-account-row={row.accountId ?? row.providerId}
 							>
 								<TableCell className="whitespace-normal">
-									{row.providerId}
+									{friendlyProviderName({
+										appId: row.providerId,
+										// An API not yet updated sends no name.
+										name: row.providerName ?? row.providerId,
+									})}
 									{row.label ? ` · ${row.label}` : ""}
 								</TableCell>
 								<TableCell className="whitespace-normal">

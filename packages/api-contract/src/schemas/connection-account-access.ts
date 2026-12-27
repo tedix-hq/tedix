@@ -17,6 +17,7 @@ export const OrganizationAccountAccessInputSchema = z.strictObject({
 
 const OrganizationAccountAccessRowSchema = z.object({
 	providerId: z.string(),
+	providerName: z.string().describe("The connected app or server's name."),
 	accountId: z.uuid().nullable(),
 	label: z.string().nullable(),
 	credentialEvidence: z.enum(["recorded_grant", "vault_present"]),

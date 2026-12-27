@@ -1,7 +1,14 @@
 import { join } from "node:path";
 
-const args = process.argv.slice(2);
 const cwd = join(import.meta.dir, "..");
+// A name filter becomes the files it matches, so only their suites run.
+const testPaths = [...new Bun.Glob("src/**/*.test.{ts,tsx}").scanSync({ cwd })];
+const args = process.argv.slice(2).flatMap((arg) => {
+	const matches = arg.startsWith("-")
+		? []
+		: testPaths.filter((path) => path.includes(arg));
+	return matches.length > 0 ? matches : [arg];
+});
 const testFiles = args.filter(
 	(arg) => !arg.startsWith("-") && /\.test\.tsx?$/.test(arg),
 );

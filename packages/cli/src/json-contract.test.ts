@@ -108,6 +108,7 @@ async function installTransportFixtures(src: string) {
 			if (source.includes("connections.list_organization_account_access")) {
 				const account = {
 					providerId: "example",
+					providerName: "Example",
 					accountId: null,
 					label: "Archive",
 					credentialEvidence: "vault_present",
