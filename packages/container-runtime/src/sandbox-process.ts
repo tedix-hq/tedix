@@ -138,19 +138,21 @@ printf '\\n'
 [ ! -e "$dir/ended-at" ] || cat "$dir/ended-at"`;
 
 const WAIT_SCRIPT = `${CURRENT_PROCESS_SCRIPT}
-dir=$1; dead_checks=0
+dir=$1; dead_checks=0; checks=0
 while [ ! -e "$dir/exit-code" ]; do
   if [ -e "$dir/pid" ]; then
     current "$dir/pid" || exit 4
     # The child can exit before the supervisor writes its atomic exit record.
     if ! kill -0 "$pid" 2>/dev/null; then
       dead_checks=$((dead_checks + 1))
-      [ "$dead_checks" -lt 25 ] || exit 4
+      [ "$dead_checks" -lt 40 ] || exit 4
     else
       dead_checks=0
     fi
   fi
-  sleep 0.2
+  # Short commands usually end within the first second.
+  checks=$((checks + 1))
+  if [ "$checks" -le 20 ]; then sleep 0.05; else sleep 0.2; fi
 done`;
 
 const KILL_SCRIPT = `${CURRENT_PROCESS_SCRIPT}

@@ -27,6 +27,9 @@ vi.mock("@tedix/container-runtime/sandbox", () => ({
 		getProcess = fixture.getProcess;
 	},
 }));
+vi.mock("@cloudflare/sandbox", () => ({
+	SandboxFileError: { is: () => false },
+}));
 vi.mock("./egress", () => ({ outboundEgressHandler: vi.fn() }));
 import { TediWorkstationRuntimeSandbox } from "./index";
 const request = {

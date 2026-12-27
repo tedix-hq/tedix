@@ -3,14 +3,7 @@ import { workstationExec, type WorkstationRuntimeBody } from "./computer-body";
 import {
 	WORKSTATION_GH_HOSTS_PATH,
 	WORKSTATION_GIT_CREDENTIALS_PATH,
-	WORKSTATION_HOME,
 } from "./paths";
-
-type GitHubCredentialPaths = {
-	configDir: string;
-	ghHostsPath: string;
-	gitCredentialsPath: string;
-};
 
 const WORKSTATION_CREDENTIAL_HYDRATION_TIMEOUT_MS = 30_000;
 
@@ -79,8 +72,6 @@ process.stdout.write(JSON.stringify({
 `;
 }
 
-export type GitIdentityHydrationResult = { email: string; name: string };
-
 function shellSingleQuote(value: string): string {
 	return `'${value.replace(/'/g, "'\\''")}'`;
 }
@@ -99,54 +90,38 @@ function shellSingleQuote(value: string): string {
  * checkout in the lease and is set whether or not brokered GitHub authority is
  * available: identity is who the tedi is, credentials are what it may push.
  */
-export async function hydrateGitIdentity(
-	sandbox: WorkstationRuntimeBody,
-	tediConfig: TediConfig,
-): Promise<GitIdentityHydrationResult> {
+export function gitIdentityCommands(tediConfig: TediConfig): string[] {
 	const name = tediConfig.displayName.trim() || tediConfig.slug;
-	const email = `${tediConfig.slug}@tedix.tech`;
-	await checkedExec(
-		sandbox,
-		[
-			`git config --global user.name ${shellSingleQuote(name)}`,
-			`git config --global user.email ${shellSingleQuote(email)}`,
-		].join(" && "),
-		{ timeout: WORKSTATION_CREDENTIAL_HYDRATION_TIMEOUT_MS },
-	);
-	return { email, name };
+	return [
+		`git config --global user.name ${shellSingleQuote(name)}`,
+		`git config --global user.email ${shellSingleQuote(`${tediConfig.slug}@tedix.tech`)}`,
+	];
 }
 
-export async function hydrateGitHubCliCredentials(
-	sandbox: WorkstationRuntimeBody,
+/**
+ * GitHub authority belongs at the Worker egress boundary, never on a Sandbox
+ * filesystem. The broker mints a repository-scoped GitHub App token only for
+ * the upstream request. Always remove artifacts written by older bodies,
+ * including shell-only and no-repository leases: container disk is not a
+ * credential boundary and can outlive the task that wrote it.
+ */
+export function gitHubCliCleanupCommands(): string[] {
+	return [
+		`rm -f -- ${shellSingleQuote(WORKSTATION_GIT_CREDENTIALS_PATH)} ${shellSingleQuote(WORKSTATION_GH_HOSTS_PATH)}`,
+		"git config --global --unset-all credential.helper || true",
+		"git config --global --unset-all http.https://github.com/.proactiveAuth || true",
+		"git config --global credential.interactive false",
+		"git config --global http.lowSpeedLimit 1",
+		"git config --global http.lowSpeedTime 30",
+	];
+}
+
+export function brokeredGitHubCredentials(
 	tediConfig: TediConfig,
-	paths: GitHubCredentialPaths = {
-		configDir: `${WORKSTATION_HOME}/.config/gh`,
-		ghHostsPath: WORKSTATION_GH_HOSTS_PATH,
-		gitCredentialsPath: WORKSTATION_GIT_CREDENTIALS_PATH,
-	},
-): Promise<GitHubCredentialHydrationResult> {
-	// GitHub authority belongs at the Worker egress boundary, never on a
-	// Sandbox filesystem. The broker mints a repository-scoped GitHub App token
-	// only for the upstream request. Always remove artifacts written by older
-	// bodies, including shell-only and no-repository leases: container disk is
-	// not a credential boundary and can outlive the task that wrote it.
-	await checkedExec(
-		sandbox,
-		[
-			`mkdir -p ${shellSingleQuote(paths.configDir)}`,
-			`rm -f -- ${shellSingleQuote(paths.gitCredentialsPath)} ${shellSingleQuote(paths.ghHostsPath)}`,
-			"(git config --global --unset-all credential.helper || true)",
-			"(git config --global --unset-all http.https://github.com/.proactiveAuth || true)",
-			"git config --global credential.interactive false",
-			"git config --global http.lowSpeedLimit 1",
-			"git config --global http.lowSpeedTime 30",
-		].join(" && "),
-		{ timeout: WORKSTATION_CREDENTIAL_HYDRATION_TIMEOUT_MS },
-	);
-	if (!tediConfig.repoConfig?.repoUrl) {
-		return { configured: false, status: "missing" };
-	}
-	return { configured: true, status: "brokered" };
+): GitHubCredentialHydrationResult {
+	return tediConfig.repoConfig?.repoUrl
+		? { configured: true, status: "brokered" }
+		: { configured: false, status: "missing" };
 }
 
 /**
@@ -188,19 +163,4 @@ export async function probeGitHubCliCredentials(
 	} catch {
 		return { status: "unavailable" };
 	}
-}
-
-async function checkedExec(
-	sandbox: WorkstationRuntimeBody,
-	command: string,
-	options: { timeout: number },
-) {
-	const result = await workstationExec(sandbox, command, options);
-	if (
-		result.exitCode !== 0 ||
-		result.timedOut ||
-		result.signal !== undefined ||
-		result.truncated
-	)
-		throw new Error("Workstation credential configuration failed");
 }

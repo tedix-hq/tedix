@@ -56,6 +56,10 @@ interface TediWorkstationState extends DurableObjectState {
 export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRuntimeEnv> {
 	readonly #exports: TediWorkstationState["exports"];
 	#outboundParams: unknown;
+	/** Policy this object last applied to the running container. */
+	#appliedPolicy: string | undefined;
+	/** Command defaults from the running container's image. */
+	#commandEnvironment: Record<string, string> | undefined;
 	#snapshotFence: WorkstationSnapshotFence | null | undefined;
 	#containerAccesses = 0;
 	#idleSnapshot?: Promise<void>;
@@ -72,11 +76,13 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	}
 
 	protected override async commandEnvironment() {
+		if (this.#commandEnvironment) return this.#commandEnvironment;
 		try {
 			const response = await this.files.readFile(
 				"/usr/local/share/tedix-command-env.json",
 			);
-			return await response.json<Record<string, string>>();
+			this.#commandEnvironment = await response.json<Record<string, string>>();
+			return this.#commandEnvironment;
 		} catch (error) {
 			// A running container can still use the previous image during rollout.
 			if (SandboxFileError.is(error) && error.code === "ENOENT") {
@@ -408,7 +414,10 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	}
 
 	protected override async configureContainer(): Promise<void> {
+		this.#appliedPolicy = undefined;
+		this.#commandEnvironment = undefined;
 		this.#outboundParams ??= await this.ctx.storage.get("outbound-params");
+		const policy = JSON.stringify(this.#outboundParams);
 		const outbound = this.#exports.WorkstationOutbound({
 			props: {
 				className: "TediWorkstationRuntimeSandbox",
@@ -417,10 +426,21 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 			},
 		});
 		await configureOutboundInterception(this.container, outbound);
+		this.#appliedPolicy = policy;
 	}
 
 	async setOutboundPolicy(params: unknown): Promise<void> {
 		await this.withContainerAccess(async () => {
+			// Every request registers its policy, usually the one in force already.
+			// A container start applies the policy again before anything runs in it.
+			if (
+				this.container.running &&
+				this.#appliedPolicy !== undefined &&
+				this.#appliedPolicy === JSON.stringify(params)
+			) {
+				await this.afterContainerAccess();
+				return;
+			}
 			this.#outboundParams = params;
 			this.#snapshotFence = snapshotFenceFromOutboundParams(params);
 			await this.ctx.storage.put("outbound-params", params);

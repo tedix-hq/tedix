@@ -42,9 +42,15 @@ import {
 	markWorkstationBodyStatus,
 	scheduleWorkstationEnvelope,
 } from "./envelope";
-import { promoteWorkstationJobEvidence } from "./process-evidence";
+import {
+	promoteWorkstationJobEvidence,
+	workstationJobAwaitingEvidence,
+} from "./process-evidence";
+import { waitedProcessReceipt } from "./process";
 import { parseCwd, readBootstrapReadiness } from "./bootstrap-readiness";
+import type { NativeProcess } from "@tedix/container-runtime/sandbox";
 import { startCheckoutOperation } from "../../../workstation/checkout-lock";
+import { withWorkstationObservationDeadline } from "../../../workstation/computer-body";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import { workstationProcessAccessForRequest } from "./process-access";
 import { admitNativeCheckout } from "./native-checkout-admission";
@@ -53,6 +59,13 @@ import {
 	parseWorkstationJobKind,
 	DEPENDENCY_GATED_JOB_KINDS,
 } from "./process-input";
+
+/**
+ * How long a plain command's start request waits for it to finish. A finished
+ * command is answered here, without a second request; a longer one keeps running
+ * and is collected through process/wait.
+ */
+const INLINE_RESULT_WAIT_MS = 10_000;
 
 export async function startWorkstationProcess(c: Context<AppEnv>) {
 	const phases = workstationRequestPhases();
@@ -280,7 +293,8 @@ export async function startWorkstationProcess(c: Context<AppEnv>) {
 		true,
 		executionCommand,
 	);
-	let execution: { id: string } | null = null;
+	let execution: Awaited<ReturnType<typeof startCheckoutOperation>> | null =
+		null;
 	const launchStartedAt = Date.now();
 	try {
 		execution = await startCheckoutOperation(c.get("sandbox"), {
@@ -326,6 +340,14 @@ export async function startWorkstationProcess(c: Context<AppEnv>) {
 		}
 	}
 	phases.mark("launch", launchStartedAt);
+	const waitStartedAt = Date.now();
+	const finished =
+		jobKind === "command" && execution
+			? await phases.time("inlineResult", () =>
+					finishedJob(c, execution!.process, processId, body.tailBytes),
+				)
+			: null;
+	const waitedMs = Date.now() - waitStartedAt;
 	const status = repoReady(state.repoSync) ? "ready" : "degraded";
 	const envelope = scheduleWorkstationEnvelope(
 		c,
@@ -338,6 +360,10 @@ export async function startWorkstationProcess(c: Context<AppEnv>) {
 			session,
 			sessionId: session.sessionId,
 		},
+		finished
+			? (leaseWritten) =>
+					promoteWorkstationJobEvidence(c, finished, body, leaseWritten)
+			: undefined,
 	);
 	const startedJob: WorkstationJobStatus = {
 		id: processId,
@@ -397,10 +423,37 @@ export async function startWorkstationProcess(c: Context<AppEnv>) {
 				eventType: "workstation.process.started",
 			}),
 		},
+		...(finished
+			? {
+					completed: waitedProcessReceipt(
+						workstationJobAwaitingEvidence(c, finished, body),
+						waitedMs,
+					),
+				}
+			: {}),
 		repoSync: state.repoSync,
 		sandboxKind: ACTIVE_WORKSTATION_BINDING.adapterKind,
 		timings: phases.timings(),
 		tools: state.tools,
 		...envelope,
 	});
+}
+
+/** The job's final status, or null when it is still running or unreadable. */
+async function finishedJob(
+	c: Context<AppEnv>,
+	process: NativeProcess,
+	processId: string,
+	tailBytes: unknown,
+): Promise<WorkstationJobStatus | null> {
+	try {
+		await withWorkstationObservationDeadline(
+			() => process.waitForExit({ timeout: INLINE_RESULT_WAIT_MS }),
+			{ timeoutMs: INLINE_RESULT_WAIT_MS, operation: "inline result" },
+		);
+	} catch {
+		return null;
+	}
+	const job = await readJobStatus(c, processId, { tailBytes });
+	return job.terminal ? job : null;
 }

@@ -58,6 +58,68 @@ export async function recordArtifactRow(
 	});
 }
 
+/** The run and conversation that may own this job's artifact rows, if any. */
+function artifactRowOwner(
+	c: Context<AppEnv>,
+	job: WorkstationJobStatus,
+	evidence: WorkstationProcessEvidence,
+): { conversationId: string; runId: string } | null {
+	const runId = resolveWorkstationArtifactScopeRunId(evidence);
+	const conversationId = job.context?.conversationId?.trim();
+	return runId &&
+		conversationId &&
+		job.context?.kernelRunId === runId &&
+		evidence.kernelRunId === runId &&
+		evidence.conversationId === conversationId &&
+		job.context.participantTediId === c.get("tediConfig").id
+		? { conversationId, runId }
+		: null;
+}
+
+function artifactRowId(runId: string, processId: string, idPart: string) {
+	return `${runId}:artifact:workstation_process:${sanitizeArtifactIdPart(processId)}:${idPart}`;
+}
+
+/**
+ * The receipt for a job whose evidence is saved right after the reply. The
+ * locators are derived from the job, so they are already the final ones.
+ */
+export function workstationJobAwaitingEvidence(
+	c: Context<AppEnv>,
+	job: WorkstationJobStatus,
+	body: Record<string, unknown> | null,
+): WorkstationJobStatus {
+	const r2Refs = c.env.TEDI_STORAGE
+		? workstationProcessArtifactRefs(c, job.processId).refs
+		: [];
+	const planned = buildWorkstationProcessEvidence(c, job, {
+		artifactRefs: r2Refs,
+		body,
+	});
+	const owner = c.env.API_SERVICE ? artifactRowOwner(c, job, planned) : null;
+	const artifactRefs = [
+		...r2Refs,
+		...(owner
+			? workstationSourceArtifactRefs(r2Refs).map(
+					(ref, index) =>
+						`artifact://${artifactRowId(owner.runId, job.processId, workstationArtifactDescriptor(ref, index).idPart)}`,
+				)
+			: []),
+	];
+	const pending = {
+		reason: "saving_after_reply",
+		status: "skipped" as const,
+	};
+	return {
+		...job,
+		artifactRefs,
+		artifactWriteStatus: pending,
+		artifactRowPersistence: pending,
+		workstationEvidencePersistence: pending,
+		evidence: { ...planned, artifactRefs },
+	};
+}
+
 export async function recordWorkstationProcessArtifactRows(
 	c: Context<AppEnv>,
 	job: WorkstationJobStatus,
@@ -76,17 +138,10 @@ export async function recordWorkstationProcessArtifactRows(
 	if (!c.env.API_SERVICE) {
 		return { reason: "api_service_binding_unavailable", status: "skipped" };
 	}
-	const conversationId = job.context?.conversationId?.trim();
-	if (
-		!conversationId ||
-		!job.context?.kernelRunId ||
-		job.context.kernelRunId !== runId ||
-		evidence.kernelRunId !== runId ||
-		evidence.conversationId !== conversationId ||
-		job.context.participantTediId !== c.get("tediConfig").id
-	) {
+	const owner = artifactRowOwner(c, job, evidence);
+	if (!owner)
 		return { reason: "conversation_provenance_unavailable", status: "skipped" };
-	}
+	const { conversationId } = owner;
 
 	const tediConfig = c.get("tediConfig");
 	const safeProcessId = sanitizeArtifactIdPart(evidence.processId);
@@ -111,7 +166,11 @@ export async function recordWorkstationProcessArtifactRows(
 	const results = await Promise.all(
 		refs.map(async (ref, index) => {
 			const descriptor = workstationArtifactDescriptor(ref, index);
-			const artifactId = `${runId}:artifact:workstation_process:${safeProcessId}:${descriptor.idPart}`;
+			const artifactId = artifactRowId(
+				runId,
+				evidence.processId,
+				descriptor.idPart,
+			);
 			if (trustedExistingIds.has(artifactId)) return { artifactId };
 			const metadata = compactArtifactMetadata({
 				subKind: "workstation_process",
@@ -497,6 +556,8 @@ export async function promoteWorkstationJobEvidence(
 	c: Context<AppEnv>,
 	job: WorkstationJobStatus,
 	body: Record<string, unknown> | null,
+	/** Another write to the same lease row that must land first. */
+	leaseWritten?: Promise<unknown>,
 ): Promise<WorkstationJobStatus> {
 	const artifactResult = await writeWorkstationProcessArtifacts(c, job, body);
 	const artifactRowPersistence = await recordWorkstationProcessArtifactRows(
@@ -532,6 +593,7 @@ export async function promoteWorkstationJobEvidence(
 			);
 		}
 	}
+	await leaseWritten;
 	const persistence = await persistWorkstationProcessEvidence(c, evidence);
 	await addWorkItemProcessComment(c, evidence, {
 		stdoutTail: job.stdoutTail,

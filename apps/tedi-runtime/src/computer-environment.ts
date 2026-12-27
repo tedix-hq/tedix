@@ -52,6 +52,10 @@ const closings = new WeakMap<
 >();
 const OPEN_COMPUTER_WAIT_MS = 5 * 60_000;
 const OPERATION_READINESS_WAIT_MS = 20_000;
+// A confirmed computer is trusted this long without another native refresh.
+// Every command still checks its lease and checkout before it starts, and an
+// idle computer keeps its disk when it sleeps after nine minutes.
+const READY_CONFIRMATION_MS = 5 * 60_000;
 const UNCONFIRMED_READINESS =
 	"Computer readiness and ownership are unconfirmed after the foreground deadline; reopen this same acquisition, do not reprovision";
 
@@ -480,16 +484,24 @@ export class ComputerEnvironmentController {
 	 * observation forward so work that is actively reading or executing does not
 	 * reopen into another native refresh on its next call. A transport timeout
 	 * carries no answer and stamps nothing; a concurrent revalidation keeps its
-	 * own pending ready bit.
+	 * own pending ready bit. A refusal because the checkout is gone withdraws the
+	 * confirmation, so the next operation refreshes the computer first.
 	 */
 	private async observeLiveReceipt(
 		environment: ComputerEnvironment,
 		receipt: Record<string, unknown>,
 	): Promise<void> {
 		if (receipt.requestTimedOut === true) return;
+		const checkoutLost =
+			receipt.status === 409 &&
+			String(record(receipt.body).error).startsWith("repo_not_ready");
 		await withAcquisitionLock(this.store, this.key, async () => {
 			const current = await this.store.get<ComputerEnvironment>(this.key);
 			if (current?.leaseId !== environment.leaseId || !current.ready) return;
+			if (checkoutLost) {
+				await this.store.put(this.key, { ...current, ready: false });
+				return;
+			}
 			const checkedAt = Date.now();
 			if ((current.checkedAt ?? 0) >= checkedAt) return;
 			await this.store.put(this.key, { ...current, checkedAt });
@@ -540,7 +552,10 @@ export class ComputerEnvironmentController {
 				throw new Error("Computer selection changed before operation");
 			if (this.ownerRunId) await this.store.put(ownerKey, this.ownerRunId);
 			const selected = { ...current };
-			if (selected.ready && Date.now() - (selected.checkedAt ?? 0) > 30_000) {
+			if (
+				selected.ready &&
+				Date.now() - (selected.checkedAt ?? 0) > READY_CONFIRMATION_MS
+			) {
 				selected.ready = false;
 				await this.store.put(this.key, selected);
 			}

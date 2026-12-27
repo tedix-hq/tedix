@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { TediConfig } from "../types";
 import type { WorkstationRuntimeBody } from "./computer-body";
 
 vi.mock("@cloudflare/sandbox", () => ({
@@ -25,79 +24,7 @@ vi.mock("./computer-body", async (importOriginal) => ({
 		(body.writeFile as (...args: unknown[]) => unknown)(...args),
 }));
 
-import {
-	hydrateGitHubCliCredentials,
-	hydrateGitIdentity,
-	probeGitHubCliCredentials,
-} from "./github-credentials";
-
-describe("hydrateGitHubCliCredentials", () => {
-	it("keeps GitHub authority off the workstation filesystem", async () => {
-		const sandbox = {
-			nativeExec: vi
-				.fn()
-				.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" }),
-			writeFile: vi.fn().mockResolvedValue(undefined),
-		} as unknown as TestBody;
-		const config = {
-			secrets: { GITHUB_PAT: "github-token" },
-			repoConfig: { branch: "main", repoUrl: "https://github.com/tedix/tedix" },
-		} as unknown as TediConfig;
-
-		const result = await hydrateGitHubCliCredentials(sandbox, config, {
-			configDir: "/home/tedi/.config/gh",
-			ghHostsPath: "/home/tedi/.config/gh/hosts.yml",
-			gitCredentialsPath: "/home/tedi/.git-credentials",
-		});
-
-		expect(result).toEqual({ configured: true, status: "brokered" });
-		const commands = sandbox.nativeExec.mock.calls.map(([command]) =>
-			String(command),
-		);
-		expect(commands.join("\n")).toContain("rm -f --");
-		expect(commands.join("\n")).toContain("--unset-all credential.helper");
-		expect(commands.join("\n")).toContain(
-			"--unset-all http.https://github.com/.proactiveAuth",
-		);
-		expect(commands.join("\n")).not.toContain("github-token");
-		expect(commands.join("\n")).not.toContain("extraHeader");
-		expect(sandbox.writeFile).not.toHaveBeenCalled();
-		expect(sandbox.nativeExec).toHaveBeenLastCalledWith(
-			expect.stringContaining(
-				"git config --global credential.interactive false",
-			),
-			{ timeout: 30_000 },
-		);
-		expect(sandbox.nativeExec).toHaveBeenLastCalledWith(
-			expect.stringContaining("git config --global http.lowSpeedTime 30"),
-			{ timeout: 30_000 },
-		);
-	});
-
-	it("scrubs legacy credentials when no repository is configured", async () => {
-		const sandbox = {
-			nativeExec: vi
-				.fn()
-				.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" }),
-			writeFile: vi.fn(),
-		} as unknown as TestBody;
-		const config = { secrets: {} } as unknown as TediConfig;
-
-		await expect(hydrateGitHubCliCredentials(sandbox, config)).resolves.toEqual(
-			{
-				configured: false,
-				status: "missing",
-			},
-		);
-		expect(sandbox.nativeExec).toHaveBeenCalledTimes(1);
-		expect(
-			sandbox.nativeExec.mock.calls
-				.map(([command]) => String(command))
-				.join("\n"),
-		).toContain("rm -f --");
-		expect(sandbox.writeFile).not.toHaveBeenCalled();
-	});
-});
+import { probeGitHubCliCredentials } from "./github-credentials";
 
 describe("probeGitHubCliCredentials", () => {
 	it.each([
@@ -148,67 +75,3 @@ describe("probeGitHubCliCredentials", () => {
 		});
 	});
 });
-
-describe("hydrateGitIdentity", () => {
-	function identitySandbox(): TestBody {
-		return {
-			nativeExec: vi
-				.fn()
-				.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" }),
-			writeFile: vi.fn().mockResolvedValue(undefined),
-		} as unknown as TestBody;
-	}
-
-	it("commits as the tedi's own first-class identity", async () => {
-		const sandbox = identitySandbox();
-		const config = {
-			displayName: "CTO",
-			slug: "test-workstation",
-			secrets: {},
-		} as unknown as TediConfig;
-
-		const result = await hydrateGitIdentity(sandbox, config);
-
-		expect(result).toEqual({
-			email: "test-workstation@tedix.tech",
-			name: "CTO",
-		});
-		expect(sandbox.nativeExec).toHaveBeenCalledWith(
-			"git config --global user.name 'CTO' && git config --global user.email 'test-workstation@tedix.tech'",
-			{ timeout: 30_000 },
-		);
-	});
-
-	it("quotes an identity that carries shell metacharacters", async () => {
-		const sandbox = identitySandbox();
-		const config = {
-			displayName: "Ana's Tedi; rm -rf /",
-			slug: "ana",
-			secrets: {},
-		} as unknown as TediConfig;
-
-		await hydrateGitIdentity(sandbox, config);
-
-		expect(sandbox.nativeExec).toHaveBeenCalledWith(
-			"git config --global user.name 'Ana'\\''s Tedi; rm -rf /' && git config --global user.email 'ana@tedix.tech'",
-			{ timeout: 30_000 },
-		);
-	});
-});
-
-it.each([{ timedOut: true }, { truncated: true }, { signal: 15 }])(
-	"rejects incomplete credential configuration %j",
-	async (extra) => {
-		const body = {
-			nativeExec: vi
-				.fn()
-				.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "", ...extra }),
-		} as unknown as TestBody;
-		await expect(
-			hydrateGitIdentity(body, {
-				slug: "cto",
-				displayName: "CTO",
-			} as TediConfig),
-		).rejects.toThrow("credential configuration failed");
-	},
-);

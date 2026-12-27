@@ -37,14 +37,9 @@ const processMocks = vi.hoisted(() => ({
 }));
 
 const githubCredentialMocks = vi.hoisted(() => ({
-	hydrateGitHubCliCredentials: vi.fn(async () => ({
-		configured: true,
-		status: "brokered",
-	})),
-	hydrateGitIdentity: vi.fn(async () => ({
-		email: "developer@example.com",
-		name: "CTO",
-	})),
+	brokeredGitHubCredentials: () => ({ configured: true, status: "brokered" }),
+	gitHubCliCleanupCommands: () => [],
+	gitIdentityCommands: () => [],
 	probeGitHubCliCredentials: async () => ({ status: "valid" }),
 }));
 
@@ -123,24 +118,13 @@ import {
 	bootstrapProbeCommand,
 	verifiedInstallCommandForLockfile,
 } from "./workstation/bootstrap-install";
-import { probeTool } from "./workstation/process-runtime";
 import { withWorkstationCommitProvenance } from "./workstation/commit-provenance";
 import { isWorkstationRequest } from "./workstation/shared";
 import { WORKSTATION_HEADER } from "./workstation/constants";
 import { stageWorkstationSpool } from "./workstation/process-evidence";
 import { unpreparedCheckoutProbeCommand } from "./workstation/recovery-checkpoint";
 import { workstation } from "./workstation/router";
-import {
-	clearWorkstationReadinessCache,
-	prepareWorkstationFast,
-} from "./workstation/prepare";
-it("omits a blank version so tool metadata can be persisted", async () => {
-	const probe = await probeTool(
-		async () => ({ ...completeOutput, stdout: "  \n " }),
-		"gh --version",
-	);
-	expect(probe).toStrictEqual({ ok: true });
-});
+import { prepareWorkstationFast } from "./workstation/prepare";
 
 const workdir = "/home/tedi/workstation/repos/tedix/tedix";
 const repo = {
@@ -192,9 +176,11 @@ function nativeFixture(
 		...completeOutput,
 		stdout: command.includes("packageJson=")
 			? probe
-			: command.includes("rev-parse HEAD")
-				? "a".repeat(40)
-				: "ready",
+			: command.includes("tool.%s")
+				? "placement=placement-1\ntool.git=ok git version 2.51.0\ntool.gh=ok gh version 2.80.0\n"
+				: command.includes("rev-parse HEAD")
+					? "a".repeat(40)
+					: "ready",
 	});
 	const handle = {
 		id: "native-1",
@@ -403,7 +389,6 @@ beforeEach(() => {
 	repoSyncInFlight.clear();
 	bootstrapInstallInFlight.clear();
 	bootstrapInstallLaunchFailedAt.clear();
-	clearWorkstationReadinessCache();
 });
 
 it("uploads exact buffered binary bytes", async () => {
@@ -577,6 +562,67 @@ describe("native process lifecycle and artifacts", () => {
 				),
 			).toBe(false);
 		}
+	});
+	it("answers a finished command from its start request and saves its evidence", async () => {
+		const f = nativeFixture();
+		f.raw.launchExecution.mockImplementation(async (request) => {
+			const result: WorkstationLaunchResult = {
+				state: "started",
+				executionId: request.executionId,
+				nativeId: "native-1",
+				metadata: request.metadata,
+			};
+			f.associations.set(request.executionId, result);
+			return result;
+		});
+		f.handle.output.mockResolvedValue({
+			...completeOutput,
+			stdout:
+				"placement=p\ntool.git=ok git version 2\ntool.gh=ok gh version 2\n",
+		});
+		const evidence = expect.stringContaining("short/terminal/evidence.json");
+		const start = (processId: string, kind: string) =>
+			f.request("process/start", {
+				processId,
+				kind,
+				command: "pwd",
+				cwd: "/home/tedi/workstation",
+			});
+		const short = await start("short", "command");
+		expect(short.body.completed).toMatchObject({
+			ok: true,
+			terminal: true,
+			exitCode: 0,
+			stdoutTail: "root and descendant output\n",
+			artifactRefs: expect.arrayContaining([evidence]),
+			artifactWriteStatus: { reason: "saving_after_reply" },
+		});
+		await vi.waitFor(() =>
+			expect(f.storage.put).toHaveBeenCalledWith(
+				evidence,
+				expect.anything(),
+				expect.anything(),
+			),
+		);
+	});
+	it("leaves a command that is still running to process/wait", async () => {
+		const f = nativeFixture();
+		const original = f.raw.exec.getMockImplementation()!;
+		f.raw.exec.mockImplementation(async (argv) => ({
+			...(await original(argv)),
+			waitForExit: vi.fn(async () => {
+				throw new Error("still running");
+			}),
+		}));
+		const r = await f.request("process/start", {
+			processId: "long",
+			kind: "command",
+			command: "sleep 60",
+			cwd: "/home/tedi/workstation",
+		});
+		expect(r.body).toMatchObject({ ok: true, job: { running: true } });
+		expect(r.body.completed).toBeUndefined();
+		expect(f.storage.put).not.toHaveBeenCalled();
 	});
 	it("does not replay a failed foreground dispatch", async () => {
 		const f = nativeFixture();
@@ -1852,55 +1898,26 @@ it("reuses an authorized persisted cancellation without killing again", async ()
 	expect(f.handle.kill).not.toHaveBeenCalled();
 });
 
-describe("workstation readiness cache", () => {
-	it("reuses unchanged probes and invalidates placement, generation, and repo changes", async () => {
-		const identity = {
-			placement: "placement-1",
-			generationId: "generation-1",
-			repoSha: "a".repeat(40),
-		};
-		const exec = vi.fn(async (command: string) => ({
-			...completeOutput,
-			stdout: command.includes(".tedix-container-placement")
-				? `placement=${identity.placement}\nrepo=${identity.repoSha}\n`
-				: command === "git --version"
-					? "git version 2.51.0\n"
-					: "gh version 2.80.0\n",
-		}));
-		const launcher = {
-			arm: vi.fn(async () => ({
-				bodyKind: "workstation" as const,
-				externalId: "test-computer",
-				generationId: identity.generationId,
-				issuedAt: "2026-10-27T00:00:00.000Z",
-				status: "armed" as const,
-				tediId: "tedi-1",
-				token: "token",
-				tokenExpiresAt: "2026-10-28T00:00:00.000Z",
-				tokenHash: "hash",
-				trackingEnabled: true,
-			})),
-			exec,
-			writeBodyGenerationProof: vi.fn(async () => {}),
-		};
+describe("workstation preparation", () => {
+	it("registers the egress policy before the container can start", async () => {
 		const setOutboundPolicy = vi.fn(async () => {});
-		const sandbox = {
-			mkdir: vi.fn(async () => {}),
-			setOutboundPolicy,
-			writeFile: vi.fn(async () => ({ success: true })),
-		};
+		const mkdir = vi.fn(async () => {});
+		const exec = vi.fn(async () => ({
+			...completeOutput,
+			stdout: `placement=placement-1\ncheckout=${"a".repeat(40)}\ntool.git=ok git version 2.51.0\ntool.gh=ok gh version 2.80.0\n`,
+		}));
 		const values = {
-			runtimeBodyLauncher: launcher,
-			sandbox,
+			runtimeBodyLauncher: {
+				arm: vi.fn(async () => ({ generationId: "generation-1" })),
+				exec,
+				writeBodyGenerationProof: vi.fn(async () => {}),
+			},
+			sandbox: { mkdir, setOutboundPolicy },
 			tediConfig: {
 				...tediConfig,
 				secrets: {},
-				repoConfig: {
-					branch: "main",
-					repoUrl: "https://github.com/tedix/tedix.git",
-				},
+				repoConfig: { branch: "main", repoUrl: repo.repoUrl },
 			},
-			workstationBodyInstance: { id: "body-id", name: "body-name" },
 			workstationRuntimeSelection: {
 				leaseId: "lease-1",
 				participantTediId: "participant-tedi",
@@ -1913,28 +1930,25 @@ describe("workstation readiness cache", () => {
 			set: vi.fn(),
 		} as unknown as Parameters<typeof prepareWorkstationFast>[0];
 
-		await prepareWorkstationFast(context);
-		await prepareWorkstationFast(context);
-		const policy = expect.objectContaining({
-			leaseId: "lease-1",
-			workstationId: "test-computer",
-			tediId: "participant-tedi",
-			workItemId: "work-123",
-			tedixAllowedHosts: ["__tedix-egress-deny-all__.invalid"],
-		});
-		expect(setOutboundPolicy.mock.calls).toEqual([[policy], [policy]]);
-		expect(setOutboundPolicy).toHaveBeenCalledBefore(sandbox.mkdir);
-		expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(1);
+		const state = await prepareWorkstationFast(context);
 
-		for (const [index, update] of [
-			{ placement: "placement-2" },
-			{ generationId: "generation-2" },
-			{ repoSha: "b".repeat(40) },
-		].entries()) {
-			Object.assign(identity, update);
-			await prepareWorkstationFast(context);
-			expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(index + 2);
-		}
+		expect(setOutboundPolicy.mock.calls).toEqual([
+			[
+				expect.objectContaining({
+					leaseId: "lease-1",
+					workstationId: "test-computer",
+					tediId: "participant-tedi",
+					workItemId: "work-123",
+					tedixAllowedHosts: ["__tedix-egress-deny-all__.invalid"],
+				}),
+			],
+		]);
+		expect(setOutboundPolicy).toHaveBeenCalledBefore(mkdir);
+		expect(mkdir).toHaveBeenCalledBefore(exec);
+		expect(state).toMatchObject({
+			checkoutSha: "a".repeat(40),
+			toolsReady: true,
+		});
 	});
 });
 

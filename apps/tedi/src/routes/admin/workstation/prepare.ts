@@ -1,14 +1,7 @@
 import type { AppEnv } from "../../../types";
+import { WORKSTATION_REPOS_DIR } from "../../../workstation/paths";
 import {
-	WORKSTATION_DIR,
-	WORKSTATION_REPOS_DIR,
-	WORKSTATION_HOME,
-	WORKSTATION_GH_HOSTS_PATH,
-	WORKSTATION_GIT_CREDENTIALS_PATH,
-} from "../../../workstation/paths";
-import {
-	hydrateGitIdentity,
-	hydrateGitHubCliCredentials,
+	brokeredGitHubCredentials,
 	probeGitHubCliCredentials,
 } from "../../../workstation/github-credentials";
 import {
@@ -23,31 +16,29 @@ import {
 	type WorkstationPreparation,
 	type WorkstationRequestPhases,
 	type WorkstationState,
-	type WorkstationExecOptions,
 	type WorkstationSessionSelection,
 } from "./types";
 import { workstationRequestPhases } from "./timings";
 import {
 	ensureWorkstationEgressGuard,
-	writeWorkstationEgressGuardMarker,
+	bootWorkstationBody,
 	prepareWorkstationBodyGeneration,
 	writeWorkstationBodyGenerationProof,
 	execInRuntimeBody,
 	assertCheckoutAuthority,
 	blockedSetupState,
-	repoReady,
-	shellSingleQuote,
 } from "./shared";
+import {
+	parseWorkstationPreparation,
+	workstationPreparationCommand,
+} from "./prepare-command";
 import {
 	ACTIVE_WORKSTATION_PROFILE,
 	REPO_SYNC_OPTIONS,
 	WORKSTATION_BOOTSTRAP_INSTALL_LAUNCH_BACKOFF_MS,
 	WORKSTATION_BOOTSTRAP_INSTALL_TIMEOUT_MS,
 } from "./constants";
-import {
-	probeWorkstationTools,
-	workstationSessionSelection,
-} from "./process-runtime";
+import { workstationSessionSelection } from "./process-runtime";
 import { buildJobCommand } from "./process-command";
 import { processContextFromBody } from "./process-context";
 import {
@@ -56,36 +47,6 @@ import {
 	bootstrapInstallLaunchFailedAt,
 } from "./in-flight";
 import { verifiedInstallCommandForLockfile } from "./bootstrap-install";
-
-const WORKSTATION_PLACEMENT_MARKER = `${WORKSTATION_HOME}/.tedix-container-placement`;
-const READINESS_CACHE_MAX_ENTRIES = 32;
-
-type ReadinessCacheEntry = {
-	bodyGenerationKey: string;
-	containerPlacementId: string;
-	preparation: WorkstationPreparation;
-	repoConfig: string;
-	repoFingerprint: string;
-	repoSync: RepoSyncResult;
-	tools: WorkstationState["tools"];
-};
-
-const readinessCache = new Map<string, ReadinessCacheEntry>();
-
-export function clearWorkstationReadinessCache(): void {
-	readinessCache.clear();
-}
-
-function readinessCacheKey(c: {
-	get: <K extends keyof AppEnv["Variables"]>(key: K) => AppEnv["Variables"][K];
-}): string {
-	const config = c.get("tediConfig");
-	return `${config.id}:${c.get("workstationRuntimeSelection")?.workstationId ?? c.get("workstationBodyInstance")?.name ?? "default"}`;
-}
-
-function repoConfigKey(config: AppEnv["Variables"]["tediConfig"]): string {
-	return JSON.stringify(config.repoConfig ?? null);
-}
 
 function configuredRepoWorkdir(
 	config: AppEnv["Variables"]["tediConfig"],
@@ -113,15 +74,6 @@ function configuredRepoWorkdir(
 	}
 }
 
-function cacheReadiness(key: string, entry: ReadinessCacheEntry): void {
-	readinessCache.delete(key);
-	readinessCache.set(key, entry);
-	if (readinessCache.size > READINESS_CACHE_MAX_ENTRIES) {
-		const oldest = readinessCache.keys().next().value;
-		if (oldest) readinessCache.delete(oldest);
-	}
-}
-
 /** Prepare the native body after registering its egress policy. */
 export async function prepareWorkstationFast(
 	c: {
@@ -138,95 +90,60 @@ export async function prepareWorkstationFast(
 ): Promise<WorkstationState> {
 	const sandbox = c.get("sandbox");
 	const tediConfig = c.get("tediConfig");
-	// Registering egress policy is a DO-storage write and ordering is
-	// LOAD-BEARING: a fresh container with no params is allow-ALL-public, so
-	// the policy must be in storage before anything boots a body. It is cheap,
-	// and it runs on every request for exactly that reason.
+	// The policy must be in storage before anything boots a body: a fresh
+	// container with no params is allow-ALL-public.
 	await phases.time("prepare.egressPolicy", () =>
 		ensureWorkstationEgressGuard(c),
 	);
-	await phases.time("prepare.egressGuardMarker", () =>
-		writeWorkstationEgressGuardMarker(c),
-	);
-	const bodyGeneration = await phases.time("prepare.bodyGeneration", () =>
+	await phases.time("prepare.boot", () => bootWorkstationBody(c));
+	await phases.time("prepare.bodyGeneration", () =>
 		prepareWorkstationBodyGeneration(c),
 	);
+	const prepared = await phases.time("prepare.container", () =>
+		execInRuntimeBody(
+			c,
+			workstationPreparationCommand(
+				tediConfig,
+				configuredRepoWorkdir(tediConfig),
+			),
+			{ timeout: 30_000 },
+		),
+	);
+	if (
+		prepared.exitCode !== 0 ||
+		prepared.timedOut ||
+		prepared.signal !== undefined ||
+		prepared.truncated
+	)
+		throw new Error(
+			`Workstation preparation failed (exit ${prepared.exitCode}): ${prepared.stderr.trim().slice(-300)}`,
+		);
+	const { checkoutSha, containerPlacementId, tools } =
+		parseWorkstationPreparation(prepared.stdout);
 	await phases.time("prepare.bodyGenerationProof", () =>
 		writeWorkstationBodyGenerationProof(c),
 	);
-	const exec = (command: string, options?: WorkstationExecOptions) =>
-		execInRuntimeBody(c, command, options);
-	const repoWorkdir = configuredRepoWorkdir(tediConfig);
-	const placement = await phases.time("prepare.mkdir", () =>
-		exec(
-			`set -eu; mkdir -p ${WORKSTATION_DIR} ${WORKSTATION_REPOS_DIR} ${WORKSTATION_HOME}/.config/gh; marker=${shellSingleQuote(WORKSTATION_PLACEMENT_MARKER)}; if [ ! -s "$marker" ]; then cat /proc/sys/kernel/random/uuid > "$marker"; fi; printf 'placement=%s\\n' "$(cat "$marker")"; ${repoWorkdir ? `printf 'repo=%s:%s\\n' "$(git -C ${shellSingleQuote(repoWorkdir)} rev-parse HEAD 2>/dev/null || true)" "$(cksum ${shellSingleQuote(`${repoWorkdir}.sync-process.json`)} 2>/dev/null | cut -d ' ' -f 1,2 || true)"` : "printf 'repo=\\n'"}`,
-			{ timeout: 5000 },
-		),
-	);
-	const observations = Object.fromEntries(
-		placement.stdout
-			.split(/\r?\n/)
-			.map((line) => line.split("=", 2))
-			.filter((pair): pair is [string, string] => pair.length === 2),
-	);
-	const containerPlacementId = observations.placement || null;
-	const repoFingerprint = observations.repo ?? "";
-	const bodyGenerationKey = bodyGeneration
-		? `${bodyGeneration.generationId}:${bodyGeneration.tokenHash}`
-		: null;
-	const cacheKey = readinessCacheKey(c);
-	const cached = readinessCache.get(cacheKey);
-	const reusable =
-		cached &&
-		bodyGenerationKey &&
-		containerPlacementId &&
-		cached.bodyGenerationKey === bodyGenerationKey &&
-		cached.containerPlacementId === containerPlacementId &&
-		cached.preparation === preparation &&
-		cached.repoConfig === repoConfigKey(tediConfig) &&
-		cached.repoFingerprint === repoFingerprint
-			? cached
-			: null;
-	// Before anything can commit: the tedi commits as ITSELF. Sequential on
-	// purpose — `git config --global` takes a lock on `~/.gitconfig`, and the
-	// credential hydration below writes the same file.
-	await phases.time("prepare.gitIdentity", () =>
-		hydrateGitIdentity(sandbox, tediConfig),
-	);
-	const [hydratedCredentials, readiness] = await Promise.all([
-		phases.time("prepare.githubCredentials", () =>
-			hydrateGitHubCliCredentials(sandbox, tediConfig, {
-				configDir: `${WORKSTATION_HOME}/.config/gh`,
-				ghHostsPath: WORKSTATION_GH_HOSTS_PATH,
-				gitCredentialsPath: WORKSTATION_GIT_CREDENTIALS_PATH,
-			}),
-		),
-		reusable
-			? phases.time("prepare.readinessCacheHit", async () => ({
-					repoSync: reusable.repoSync,
-					tools: reusable.tools,
-				}))
-			: Promise.all([
-					preparation === "shell"
-						? Promise.resolve<RepoSyncResult>({
-								configured: false,
-								strategy: ACTIVE_WORKSTATION_PROFILE.repoStrategy,
-								status: "not_configured",
-							})
-						: phases.time("prepare.repoSyncStatus", () =>
-								readRepoSyncStatus(sandbox, tediConfig, REPO_SYNC_OPTIONS),
-							),
-					phases.time("prepare.toolProbes", () => probeWorkstationTools(exec)),
-				]).then(([repoSync, tools]) => ({ repoSync, tools })),
-	]);
-	const { repoSync, tools } = readiness;
+	const repoSync: RepoSyncResult =
+		preparation === "shell"
+			? {
+					configured: false,
+					strategy: ACTIVE_WORKSTATION_PROFILE.repoStrategy,
+					status: "not_configured",
+				}
+			: await phases.time("prepare.repoSyncStatus", () =>
+					readRepoSyncStatus(sandbox, tediConfig, {
+						...REPO_SYNC_OPTIONS,
+						checkoutReady: checkoutSha !== null,
+					}),
+				);
+	const brokered = brokeredGitHubCredentials(tediConfig);
 	const credentials =
-		hydratedCredentials.configured &&
+		brokered.configured &&
 		repoSync.configured &&
 		repoSync.repoUrl &&
 		repoSync.status === "failed"
 			? {
-					...hydratedCredentials,
+					...brokered,
 					probe: await phases.time("prepare.githubCredentialProbe", () =>
 						probeGitHubCliCredentials(
 							sandbox,
@@ -236,32 +153,15 @@ export async function prepareWorkstationFast(
 						),
 					),
 				}
-			: hydratedCredentials;
-	const toolsReady = Object.values(tools).every((tool) => tool.ok);
-	if (
-		!reusable &&
-		bodyGenerationKey &&
-		containerPlacementId &&
-		toolsReady &&
-		(!repoSync.configured || repoReady(repoSync))
-	) {
-		cacheReadiness(cacheKey, {
-			bodyGenerationKey,
-			containerPlacementId,
-			preparation,
-			repoConfig: repoConfigKey(tediConfig),
-			repoFingerprint,
-			repoSync,
-			tools,
-		});
-	}
+			: brokered;
 	return {
 		preparation,
+		checkoutSha,
 		containerPlacementId,
 		credentials,
 		repoSync,
 		tools,
-		toolsReady,
+		toolsReady: Object.values(tools).every((tool) => tool.ok),
 	};
 }
 
@@ -269,7 +169,6 @@ export function scheduleRepoSync(c: Context<AppEnv>): void {
 	const tediConfig = c.get("tediConfig");
 	const key = tediConfig.id;
 	if (repoSyncInFlight.has(key)) return;
-	readinessCache.delete(readinessCacheKey(c));
 	const task: Promise<void> = syncRepoIfConfigured(
 		c.get("sandbox"),
 		tediConfig,

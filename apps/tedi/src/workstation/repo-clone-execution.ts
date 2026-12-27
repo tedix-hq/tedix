@@ -77,7 +77,7 @@ type RepoCloneExecution = {
 	startedAt: string;
 };
 
-function repoCloneExecutionPath(workdir: string): string {
+export function repoCloneExecutionPath(workdir: string): string {
 	return `${workdir}.sync-process.json`;
 }
 
@@ -172,7 +172,7 @@ export function isGitCredentialUnavailableError(error: unknown): boolean {
 	);
 }
 
-function repoSyncErrorMarkerPath(workdir: string): string {
+export function repoSyncErrorMarkerPath(workdir: string): string {
 	return `${workdir}.sync-error.json`;
 }
 export async function readRepoSyncErrorMarker(

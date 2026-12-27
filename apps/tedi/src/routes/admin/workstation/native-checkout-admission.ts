@@ -75,6 +75,14 @@ export async function admitNativeCheckout(
 			ok: true,
 		};
 	}
+	// This request's preparation already read the ready checkout, and the job
+	// itself refuses to run if the commit differs from the admitted one.
+	if (state.checkoutSha && repoReady(state.repoSync))
+		return {
+			checkoutSha: state.checkoutSha,
+			containerPlacementId: null,
+			ok: true,
+		};
 	if (!repoReady(state.repoSync)) {
 		scheduleRepoSync(c);
 		// Wait for the sync we just scheduled so repo-root callers do not have

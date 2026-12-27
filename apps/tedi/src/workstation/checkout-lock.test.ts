@@ -19,7 +19,6 @@ function fixture() {
 		getProcess: vi.fn(async () => process),
 		pathExists: vi.fn(async () => ({ pathExists: true })),
 		writeFile: vi.fn(async () => undefined),
-		renamePath: vi.fn(async () => ({ success: true })),
 	};
 	return {
 		process,
@@ -33,7 +32,7 @@ describe("operation-owned checkout authorization", () => {
 		const f = fixture();
 		const authorize = vi.fn(async () => {
 			expect(f.raw.pathExists).toHaveBeenCalledOnce();
-			expect(f.raw.renamePath).not.toHaveBeenCalled();
+			expect(f.raw.writeFile).not.toHaveBeenCalled();
 		});
 		const result = await startCheckoutOperation(f.body, {
 			command: "printf user-output",
@@ -42,7 +41,7 @@ describe("operation-owned checkout authorization", () => {
 		});
 		expect(result.process).toBe(f.process);
 		expect(authorize).toHaveBeenCalledOnce();
-		expect(f.raw.renamePath).toHaveBeenCalledOnce();
+		expect(f.raw.writeFile).toHaveBeenCalledOnce();
 		expect(f.raw.launchExecution.mock.calls[0]?.[0]).toMatchObject({
 			timeout: 40_000,
 		});
@@ -96,14 +95,13 @@ describe("operation-owned checkout authorization", () => {
 			resume();
 			await vi.advanceTimersByTimeAsync(1);
 			expect(f.raw.writeFile).not.toHaveBeenCalled();
-			expect(f.raw.renamePath).not.toHaveBeenCalled();
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 	it("preserves an authorized execution when publication acknowledgement is lost", async () => {
 		const f = fixture();
-		f.raw.renamePath.mockRejectedValue(new Error("lost response"));
+		f.raw.writeFile.mockRejectedValue(new Error("lost response"));
 		await expect(
 			startCheckoutOperation(f.body, {
 				command: "mutation",
@@ -116,19 +114,6 @@ describe("operation-owned checkout authorization", () => {
 		});
 		expect(f.process.kill).not.toHaveBeenCalled();
 	});
-	it("treats a failed staging write as an unknown dispatch", async () => {
-		const f = fixture();
-		f.raw.writeFile.mockRejectedValue(new Error("staging failed"));
-		await expect(
-			startCheckoutOperation(f.body, {
-				command: "mutation",
-				authorize: vi.fn(),
-			}),
-		).rejects.toMatchObject({
-			observation: "unavailable",
-		});
-		expect(f.raw.renamePath).not.toHaveBeenCalled();
-	});
 	it("keeps control markers out of stdout and bounds abandoned authorization", () => {
 		const command = checkoutOperationCommand({
 			command: "printf user-output",
@@ -137,7 +122,7 @@ describe("operation-owned checkout authorization", () => {
 			allowClosing: false,
 		});
 		expect(command).toContain("flock -x -w 30");
-		expect(command).toContain("-ge 300");
+		expect(command).toContain("-ge 600");
 		expect(command).toContain("printf acquired >");
 		expect(command).not.toContain("sleep infinity");
 		expect(command).toContain("workstation is closing");

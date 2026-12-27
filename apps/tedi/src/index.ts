@@ -50,7 +50,7 @@ import { WorkstationGeneration } from "./runtime/workstation-generation";
 import { createSelectedWorkstationOutboundHandlerParams } from "./runtime/workstation-egress";
 import type { AppEnv, TediEnv } from "./types";
 import { workstationSandboxId } from "./workstation/egress-guard";
-import { WORKSTATION_HOME } from "./workstation/paths";
+import { WORKSTATION_BODY_PROOF_PATH } from "./workstation/paths";
 import { getWorkstationLeaseBundle } from "./workstation/persistence";
 
 const USER_HEARTBEAT_DEBOUNCE_MS = 5 * 60 * 1000;
@@ -434,7 +434,7 @@ app.use("*", async (c, next) => {
 		externalId: selectedWorkstation.workstationId,
 		namespace: sandboxNamespace,
 		env: c.env,
-		proofEnvPath: `${WORKSTATION_HOME}/.tedix-body-generation.env`,
+		proofEnvPath: WORKSTATION_BODY_PROOF_PATH,
 		record: {
 			kind: "workstationLease",
 			id: selectedWorkstation.leaseId,

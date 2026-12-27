@@ -57,8 +57,8 @@ export function checkoutOperationCommand(input: {
 				]),
 		`printf acquired > ${quote(`${input.directory}/acquired`)}`,
 		// This bounded wait belongs to the supervised process, not its caller.
-		`i=0; while [ ! -f ${quote(`${input.directory}/authorized`)} ]; do i=$((i+1)); if [ "$i" -ge 300 ]; then exit 75; fi; sleep 0.1; done`,
-		`test ! -L ${quote(`${input.directory}/authorized`)} && test "$(cat ${quote(`${input.directory}/authorized`)})" = ${quote(input.token ?? input.directory)} || exit 75`,
+		// Only the complete token opens the gate, so a partial write keeps waiting.
+		`gate=${quote(`${input.directory}/authorized`)}; i=0; until [ -f "$gate" ] && [ ! -L "$gate" ] && [ "$(cat "$gate")" = ${quote(input.token ?? input.directory)} ]; do i=$((i+1)); if [ "$i" -ge 600 ]; then exit 75; fi; sleep 0.05; done`,
 		// Keep flock in the supervising shell while the actual command runs.
 		`bash -lc ${quote(input.command)}`,
 	].join("\n");
@@ -118,8 +118,13 @@ export async function startCheckoutOperation(
 			async () => {
 				for (;;) {
 					assertObserving();
-					const status = await readStatus();
-					if (status.state !== "running") {
+					const [status, acquired] = await Promise.all([
+						readStatus(),
+						body.pathExists(`${directory}/acquired`).catch(() => {
+							throw new WorkstationDispatchUnknownError(id);
+						}),
+					]);
+					if (status.state !== "running" && status.state !== "starting") {
 						if (
 							status.state === "exited" &&
 							status.exit.code === LOCK_CONFLICT_EXIT
@@ -127,13 +132,8 @@ export async function startCheckoutOperation(
 							throw new CheckoutAdmissionPendingError(id, "contention");
 						throw new Error("Checkout operation ended before authorization");
 					}
-					if (
-						await body.pathExists(`${directory}/acquired`).catch(() => {
-							throw new WorkstationDispatchUnknownError(id);
-						})
-					)
-						break;
-					await new Promise((resolve) => setTimeout(resolve, 100));
+					if (acquired) break;
+					await new Promise((resolve) => setTimeout(resolve, 50));
 				}
 				assertObserving();
 				await input.authorize();
@@ -141,19 +141,8 @@ export async function startCheckoutOperation(
 				if ((await readStatus()).state !== "running")
 					throw new Error("Checkout operation lost its native incarnation");
 				assertObserving();
-				await body
-					.writeFile(`${directory}/authorization.tmp`, token)
-					.catch(() => {
-						throw new WorkstationDispatchUnknownError(id);
-					});
-				if ((await readStatus()).state !== "running")
-					throw new Error("Checkout operation ended before gate publication");
-				assertObserving();
 				gateDispatched = true;
-				await body.renamePath(
-					`${directory}/authorization.tmp`,
-					`${directory}/authorized`,
-				);
+				await body.writeFile(`${directory}/authorized`, token);
 			},
 			{ timeoutMs: ADMISSION_MS, operation: "checkout authorization" },
 		);

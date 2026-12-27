@@ -5,7 +5,6 @@ import {
 	createWorkstationLease,
 } from "@tedix/api-contract/schemas/workstation";
 import { WORKSTATION_DIR, WORKSTATION_HOME } from "../../../workstation/paths";
-import { WORKSTATION_EGRESS_GUARD_VERSION } from "../../../workstation/egress-guard";
 import { type RepoSyncResult } from "../../../workstation/repo-sync";
 import {
 	workstationExec,
@@ -31,7 +30,6 @@ import {
 	WORKSTATION_JOBS_DIR,
 	WORKSTATION_BOOTSTRAP_PACKAGE_CACHE_DIR,
 	WORKSTATION_PATHS,
-	WORKSTATION_EGRESS_GUARD_MARKER,
 	WORKSTATION_EGRESS_GUARD_BOOT_TIMEOUT_MS,
 	WORKSTATION_LEASE_NOT_FOUND,
 } from "./constants";
@@ -224,7 +222,7 @@ export async function ensureWorkstationEgressGuard(c: {
 	// from packet #1. Ordering is load-bearing: a fresh container with no params is
 	// allow-ALL-public (the static __outbound__ handler only SSRF-blocks
 	// private/metadata/internal hosts; it does not deny public egress). So this
-	// setOutboundPolicy must run before the marker-write boots the body — do not
+	// setOutboundPolicy must run before bootWorkstationBody — do not
 	// reorder the boot ahead of it.
 	const sandbox = c.get("sandbox");
 	await sandbox.setOutboundPolicy(
@@ -241,12 +239,11 @@ export async function ensureWorkstationEgressGuard(c: {
 }
 
 /**
- * Write the marker whose side effect is booting the body under the policy
- * {@link ensureWorkstationEgressGuard} just registered. Separate because the
- * policy registration is a DO-storage write that must precede every boot,
- * while this is a container round trip that only has to happen once per body.
+ * Boot the body under the policy {@link ensureWorkstationEgressGuard} just
+ * registered. The first container access starts it, so give that access the
+ * whole boot budget and surface its own error.
  */
-export async function writeWorkstationEgressGuardMarker(c: {
+export async function bootWorkstationBody(c: {
 	get: <K extends keyof AppEnv["Variables"]>(key: K) => AppEnv["Variables"][K];
 }): Promise<void> {
 	const launcher = c.get("runtimeBodyLauncher");
@@ -254,16 +251,10 @@ export async function writeWorkstationEgressGuardMarker(c: {
 	await withWorkstationObservationDeadline(
 		async () => {
 			await c.get("sandbox").mkdir(WORKSTATION_HOME, { recursive: true });
-			await c
-				.get("sandbox")
-				.writeFile(
-					WORKSTATION_EGRESS_GUARD_MARKER,
-					`${WORKSTATION_EGRESS_GUARD_VERSION}\n`,
-				);
 		},
 		{
 			timeoutMs: WORKSTATION_EGRESS_GUARD_BOOT_TIMEOUT_MS,
-			operation: "egress marker",
+			operation: "container boot",
 		},
 	);
 }

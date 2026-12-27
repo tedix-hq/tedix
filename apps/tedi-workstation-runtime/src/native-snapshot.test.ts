@@ -175,6 +175,30 @@ describe("workstation HTTPS interception trust", () => {
 		);
 	});
 
+	it("applies a changed policy once and every policy again after a restart", async () => {
+		const { container } = fixture;
+		const applied = () => container.interceptOutboundHttps.mock.calls.length;
+		container.start.mockImplementation(() => {
+			container.running = true;
+		});
+		container.exec.mockImplementation(async () => execResult());
+		const instance = await workstation();
+		await instance.readFile("/workspace");
+		await instance.setOutboundPolicy({ ...policy });
+		expect(applied()).toBe(1);
+		await instance.setOutboundPolicy({ ...policy, traceId: "trace-2" });
+		expect(applied()).toBe(2);
+		expect(fixture.rows.get("outbound-params")).toMatchObject({
+			traceId: "trace-2",
+		});
+		container.running = false;
+		await instance.readFile("/workspace");
+		expect(applied()).toBe(3);
+		// A reloaded object cannot know what its container has.
+		await host().setOutboundPolicy({ ...policy, traceId: "trace-2" });
+		expect(applied()).toBe(4);
+	});
+
 	it("fails the start when the CA cannot be trusted", async () => {
 		fixture.container.exec.mockResolvedValueOnce(
 			execResult(1, "", "CA did not arrive"),

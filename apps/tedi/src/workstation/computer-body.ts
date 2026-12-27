@@ -76,7 +76,6 @@ export type WorkstationRuntimeBody = {
 		| { status: "not_running" | "missing_fence" }
 	>;
 	pathExists(path: string): Promise<boolean>;
-	renamePath(from: string, to: string): Promise<void>;
 	destroy(): Promise<void>;
 	launchExecution(
 		request: WorkstationLaunchRequest,

@@ -8,7 +8,6 @@ import {
 	WORKSTATION_HOME,
 	WORKSTATION_REPOS_DIR,
 } from "../../../workstation/paths";
-import { WORKSTATION_EGRESS_GUARD_VERSION } from "../../../workstation/egress-guard";
 
 export const WORKSTATION_HEADER = "X-Tedix-Workstation";
 export const WORKSTATION_CONVERSATION_HEADER =
@@ -108,9 +107,7 @@ export const WORKSTATION_PATHS = new Set([
 
 export const CHECKOUT_CLOSING_MARKER = `${WORKSTATION_DIR}/locks/checkout.closing`;
 
-export const WORKSTATION_EGRESS_GUARD_MARKER = `${WORKSTATION_HOME}/.tedix-egress-guard-${WORKSTATION_EGRESS_GUARD_VERSION}`;
-
-// The marker-write exec forces a cold Computer host to boot. Computer owns a
+// The first container access forces a cold Computer host to boot. Computer owns a
 // 180s connection budget including one native restart, so the edge must remain
 // alive beyond that complete recovery window rather than abandon valid work.
 export const WORKSTATION_EGRESS_GUARD_BOOT_TIMEOUT_MS = 195_000;

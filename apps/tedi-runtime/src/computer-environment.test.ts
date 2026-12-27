@@ -228,7 +228,7 @@ assert.equal(
 			wait: async () => {
 				values.set(scope, {
 					...(await store.get<Receipt>(scope)),
-					checkedAt: Date.now() - 40_000,
+					checkedAt: Date.now() - 400_000,
 				});
 				return {
 					ok: true,
@@ -256,6 +256,50 @@ assert.equal(
 		0,
 		"the next call uses the live readiness evidence",
 	);
+}
+
+// A command that ended with its start reply needs no second request. A start
+// refused because the checkout is gone must refresh before the next command.
+{
+	let started: Receipt = {
+		ok: true,
+		completed: { ok: true, terminal: true, exitCode: 0, stdoutTail: "/work" },
+	};
+	let refreshes = 0;
+	const collected: string[] = [];
+	const controller = computer(
+		"scope-inline-result",
+		{
+			start: async () => started,
+			wait: async () => assert.fail("the start reply holds the result"),
+			status: async (_environment, _timeoutMs, refreshNative) => {
+				if (refreshNative) refreshes++;
+				return actions.status();
+			},
+		},
+		{
+			watch: {
+				detached: async () => assert.fail("inline result holds completion"),
+				collected: async (id) => collected.push(id),
+			},
+		},
+	);
+	await controller.open();
+	refreshes = 0;
+	const result = await rec(controller.exec({ command: "pwd" }));
+	expectReceipt(result, { terminal: true, exitCode: 0, stdout: "/work" });
+	assert.deepEqual(collected, [result.executionId]);
+	const completed = started;
+	started = {
+		ok: false,
+		status: 409,
+		body: { error: "repo_not_ready: native checkout disappeared" },
+	};
+	assert.equal((await rec(controller.exec({ command: "pwd" }))).ok, false);
+	assert.equal(refreshes, 0);
+	started = completed;
+	assert.equal((await rec(controller.exec({ command: "pwd" }))).ok, true);
+	assert.equal(refreshes, 1);
 }
 
 // A detached command arms a wake before returning. A running read waits once,
@@ -1114,7 +1158,7 @@ for (const operation of ["file", "exec"] as const) {
 		);
 		await controller.open("repository", `${scope}:open`);
 		const selected = (await controller.selected())!;
-		values.set(scope, { ...selected, checkedAt: Date.now() - 60_000 });
+		values.set(scope, { ...selected, checkedAt: Date.now() - 600_000 });
 		warming = true;
 		const result =
 			operation === "file"
@@ -1342,7 +1386,7 @@ for (const reopen of [false, true]) {
 	await controller.file("write", input);
 	values.set(scope, {
 		...(await controller.selected()),
-		checkedAt: Date.now() - 60_000,
+		checkedAt: Date.now() - 600_000,
 	});
 	const failed = await rec(controller.file("read", { path: input.path }));
 	assert.equal(failed.executed, false);

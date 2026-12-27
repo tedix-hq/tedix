@@ -4,7 +4,7 @@ import {
 	type WorkstationOperationLock,
 	type WorkstationSeatRole,
 } from "@tedix/api-contract/schemas/workstation";
-import { hydrateGitHubCliCredentials } from "../../../workstation/github-credentials";
+import type { GitHubCredentialHydrationResult } from "../../../workstation/github-credentials";
 import { type RepoSyncResult } from "../../../workstation/repo-sync";
 import { workstationExec } from "../../../workstation/computer-body";
 import type { AppEnv } from "../../../types";
@@ -23,7 +23,9 @@ export type WorkstationState = {
 	preparation?: WorkstationPreparation;
 	/** Opaque filesystem marker that changes when Computer replaces the container. */
 	containerPlacementId: string | null;
-	credentials: Awaited<ReturnType<typeof hydrateGitHubCliCredentials>>;
+	credentials: GitHubCredentialHydrationResult;
+	/** Commit of the ready checkout, observed by this request's preparation. */
+	checkoutSha?: string | null;
 	repoSync: RepoSyncResult;
 	setupError?: string;
 	tools: Record<"gh" | "git", ToolProbe>;

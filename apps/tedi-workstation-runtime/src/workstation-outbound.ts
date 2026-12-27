@@ -10,13 +10,17 @@ import type {
 // inherit an entrypoint's environment. Install the CA into the system bundle on
 // every configure (a restored snapshot carries the previous container's CA) so
 // Git, curl, Python and Node/Bun (via NODE_EXTRA_CA_CERTS in the image) verify.
+// Rebuilding the bundle takes most of a second, so the CA that was last trusted
+// is kept beside it and an identical one is not installed again.
 const TRUST_INTERCEPTION_CA = `
 ca=/etc/cloudflare/certs/cloudflare-containers-ca.crt
 i=0
 while [ ! -s "$ca" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 [ -s "$ca" ] || { echo "CA did not arrive at $ca" >&2; exit 1; }
+trusted=/var/lib/tedix-trusted-interception-ca.crt
+cmp -s "$ca" "$trusted" && exit 0
 cp "$ca" /usr/local/share/ca-certificates/cloudflare-containers-ca.crt
-update-ca-certificates --fresh >/dev/null
+update-ca-certificates --fresh >/dev/null && cp "$ca" "$trusted"
 `;
 
 export class WorkstationOutbound extends WorkerEntrypoint<

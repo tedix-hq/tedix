@@ -251,6 +251,21 @@ export async function workstationProcessStatus(c: Context<AppEnv>) {
 	});
 }
 
+/** What a caller that waited for a job receives, from either route. */
+export function waitedProcessReceipt(
+	job: WorkstationJobStatus,
+	waitedMs: number,
+) {
+	return {
+		...job,
+		ok: true,
+		found: true,
+		processId: job.processId,
+		waitedMs,
+		job,
+	};
+}
+
 export async function waitWorkstationProcess(c: Context<AppEnv>) {
 	const body = await parseJsonBody(c);
 	if (!body) return c.json({ ok: false, error: "Invalid JSON body" }, 400);
@@ -302,12 +317,7 @@ export async function waitWorkstationProcess(c: Context<AppEnv>) {
 			)
 		: final;
 	return c.json({
-		...promoted,
-		ok: true,
-		found: true,
-		processId,
-		waitedMs: Date.now() - started,
-		job: promoted,
+		...waitedProcessReceipt(promoted, Date.now() - started),
 		timings: phases.timings(),
 	});
 }

@@ -134,10 +134,14 @@ export class ComputerEnvironmentExecution {
 					await this.watch?.collected(id);
 				return { ...started, executionId: id };
 			}
-			// Container-side waiting avoids Durable Object polling. The wait transport
+			// A short command's result arrives with the start reply. Otherwise wait
+			// container-side, which avoids Durable Object polling. The wait transport
 			// adds 5s to this budget; neither deadline kills the process.
-			const result = record(await this.actions.wait(environment, id, 90_000));
-			await this.observeLiveReceipt(environment, result);
+			let result = record(started.completed);
+			if (result.terminal !== true) {
+				result = record(await this.actions.wait(environment, id, 90_000));
+				await this.observeLiveReceipt(environment, result);
+			}
 			const waitedUntil = Date.now();
 			const waitMs = waitedUntil - dispatchedUntil;
 			if (result.requestTimedOut === true || result.terminal !== true)

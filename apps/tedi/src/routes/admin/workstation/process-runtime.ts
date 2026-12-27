@@ -56,62 +56,6 @@ export async function parseJsonBody(c: Context<AppEnv>) {
 	}
 }
 
-/**
- * Probe one workstation tool.
- *
- * The returned object is persisted into `metadata.tools` and validated against
- * a JSON-value schema, which has no `undefined`. An explicit
- * `version: undefined` property therefore fails validation at
- * `metadata.tools -> <tool> -> version`, the wake route 500s, and the
- * provisioning fiber throws on its first poll, permanently freezing the lease.
- * So omit the
- * key entirely rather than setting it to `undefined`.
- */
-export async function probeTool(
-	exec: (
-		command: string,
-		options?: WorkstationExecOptions,
-	) => Promise<WorkstationExecResult>,
-	command: string,
-): Promise<ToolProbe> {
-	try {
-		const result = await exec(command, { timeout: 15_000 });
-		if (result.exitCode === 0 && !result.timedOut) {
-			const version = (result.stdout || "").trim().split("\n")[0]?.trim();
-			return version ? { ok: true, version } : { ok: true };
-		}
-		return {
-			ok: false,
-			error: (
-				result.stderr ||
-				result.stdout ||
-				`exit ${result.exitCode}`
-			).trim(),
-		};
-	} catch (err) {
-		return {
-			ok: false,
-			error: err instanceof Error ? err.message : String(err),
-		};
-	}
-}
-
-export async function probeWorkstationTools(
-	exec: (
-		command: string,
-		options?: WorkstationExecOptions,
-	) => Promise<WorkstationExecResult>,
-): Promise<Record<"gh" | "git", ToolProbe>> {
-	// Probe without a pipe: `gh --version | head -n 1` takes the pipeline's exit
-	// code from `head`, so a missing `gh` still reported exit 0 with empty
-	// stdout and the probe claimed ok. probeTool keeps only the first line.
-	const [git, gh] = await Promise.all([
-		probeTool(exec, "git --version"),
-		probeTool(exec, "gh --version"),
-	]);
-	return { gh, git };
-}
-
 export type JobObservationDiagnostics = {
 	retainedEvidence: string;
 	nativeRegistry: string;

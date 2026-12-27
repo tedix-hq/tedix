@@ -33,6 +33,8 @@ const DEFAULT_REPO_MARKER_FILE = ".git/tedix-workstation-repo.json";
 
 export type RepoSyncOptions = {
 	authorize?: () => Promise<void>;
+	/** The caller just saw this checkout complete, with no clone or sync error. */
+	checkoutReady?: boolean;
 	originalPreflight?: RepoTreePreflight;
 	markerFile?: string;
 	repoStrategy?: WorkstationRepoStrategy;
@@ -235,6 +237,15 @@ export async function readRepoSyncStatus(
 				workdir,
 			});
 		}
+		if (options.checkoutReady)
+			return {
+				branch,
+				configured: true,
+				repoUrl: repo.repoUrl,
+				status: "updated",
+				strategy: repoStrategy,
+				workdir,
+			};
 		const execution = await observeRepoCloneExecution(sandbox, {
 			branch,
 			repoUrl: repo.repoUrl,

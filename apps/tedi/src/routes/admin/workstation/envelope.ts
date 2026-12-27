@@ -17,7 +17,10 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { Context } from "hono";
-import { upsertWorkstationLeaseBundle } from "../../../workstation/persistence";
+import {
+	getWorkstationLeaseBundle,
+	upsertWorkstationLeaseBundle,
+} from "../../../workstation/persistence";
 
 import {
 	getWorkstationLeaseBundle as getWorkstationLeaseRowBundle,
@@ -452,6 +455,23 @@ export async function markWorkstationBodyStatus(
 }
 
 /**
+ * The envelope rewrites the whole lease row from the bundle it is given. An
+ * earlier command may still have been saving its evidence there when this
+ * request read it, so read the row again for the write after the reply.
+ */
+async function currentLeaseSession(
+	c: Context<AppEnv>,
+	session: WorkstationSessionSelection | undefined,
+): Promise<WorkstationSessionSelection | undefined> {
+	if (!session?.leaseBundle || !coreStoreReady(c.env)) return session;
+	const leaseBundle = await getWorkstationLeaseBundle(
+		coreDb(c.env),
+		session.leaseId,
+	).catch(() => null);
+	return leaseBundle ? { ...session, leaseBundle } : session;
+}
+
+/**
  * Return the envelope immediately. Keep the worker alive while persisting
  * the lease heartbeat, container identity and launcher status.
  */
@@ -461,6 +481,8 @@ export function scheduleWorkstationEnvelope(
 	status: WorkstationStatus,
 	sessionKind: WorkstationSessionKind,
 	input: Parameters<typeof persistentWorkstationEnvelope>[4] = {},
+	/** More work for after the reply; receives the lease write to order by. */
+	afterReply?: (leaseWritten: Promise<unknown>) => Promise<unknown>,
 ): {
 	workstation: Workstation;
 	workstationLease: WorkstationLease;
@@ -473,15 +495,23 @@ export function scheduleWorkstationEnvelope(
 		sessionKind,
 		input,
 	);
-	const persisted = persistentWorkstationEnvelope(
-		c,
-		state,
-		status,
-		sessionKind,
-		input,
-	).then(() => markWorkstationBodyStatus(c, status));
+	const leaseWritten = currentLeaseSession(c, input.session).then((session) =>
+		persistentWorkstationEnvelope(c, state, status, sessionKind, {
+			...input,
+			session,
+		}),
+	);
+	const background = Promise.all([
+		leaseWritten.then(() => markWorkstationBodyStatus(c, status)),
+		afterReply?.(leaseWritten),
+	]).catch((error) =>
+		console.warn(
+			"[workstation] work after the reply failed",
+			errorMessage(error),
+		),
+	);
 	try {
-		c.executionCtx.waitUntil(persisted);
+		c.executionCtx.waitUntil(background);
 	} catch {
 		// executionCtx is absent under test; the write still runs detached.
 	}

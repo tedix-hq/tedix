@@ -123,6 +123,7 @@ export class WorkstationGeneration
 		return workstationExec(sandbox, command, options);
 	}
 
+	/** Write the proof into the 0600 file the preparation command created. */
 	async writeBodyGenerationProof(): Promise<void> {
 		const generation = await this.arm({ requireToken: true });
 		if (!generation.token) return;
@@ -131,20 +132,6 @@ export class WorkstationGeneration
 			`export TEDIX_BODY_GENERATION_ID=${shellSingleQuote(generation.generationId)}`,
 			`export TEDIX_BODY_GENERATION_TOKEN=${shellSingleQuote(generation.token)}`,
 		].join("\n");
-		const path = shellSingleQuote(this.sandboxParams.proofEnvPath);
-		const prepared = await workstationExec(
-			sandbox,
-			`set -eu; mkdir -p "$(dirname -- ${path})"; umask 077; : > ${path}; chmod 600 ${path}`,
-			{ timeout: 5_000 },
-		);
-		if (
-			prepared.exitCode !== 0 ||
-			prepared.timedOut ||
-			prepared.signal !== undefined ||
-			prepared.truncated
-		) {
-			throw new Error("Unable to prepare runtime body credential file");
-		}
 		await withWorkstationObservationDeadline(
 			() =>
 				workstationWriteFile(
