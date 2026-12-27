@@ -30,6 +30,9 @@ export interface MachineAdmissionStatus {
 }
 
 export const MACHINE_RUN_CAP_REACHED = "Machine run cap reached";
+/** Holds only this Work: the runner that started first prepares it. */
+export const PREPARING_ELSEWHERE =
+	"Another runner on this computer is preparing this Work";
 
 export function readAvailableDisk(path: string): number {
 	try {

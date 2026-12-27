@@ -49,6 +49,11 @@ export type PreparedRunInput = {
 export type PreparedRunState = {
 	restoringSession: boolean;
 	admitted: boolean;
+	/**
+	 * The dependency install of the run's checkout while the session is opened
+	 * beside it. Admission waits for it, and the run does not end before it.
+	 */
+	dependencies?: Promise<void>;
 	/** Keeps an adopted Attempt's lease alive until the run's own watch starts. */
 	adoptedLease?: () => void;
 	admissionSent: boolean;

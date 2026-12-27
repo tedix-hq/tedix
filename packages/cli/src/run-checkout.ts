@@ -74,7 +74,12 @@ export async function prepareRunCheckout(
 	} = input;
 	// Retry eligibility is the server's call: admission refuses a revision a
 	// verifier rejected and one whose crash budget is spent.
-	const rules = await runner.rules.forRun();
+
+	// Read beside the checkout: on 27 Dec 2026 the two reads took 15 s before
+	// it started. Without rules nothing is admitted, so the result is awaited
+	// before this stage ends.
+	const rulesRead = runner.rules.forRun();
+	rulesRead.catch(() => {});
 	const runs = join(runner.directory, "runs");
 	const dir = join(runs, `${item.id}-${item.version}`);
 	const missing: Array<{
@@ -445,7 +450,15 @@ export async function prepareRunCheckout(
 	}
 	// Every executor with a checkout gets its dependencies, so a check run
 	// can type-check and test without first asking the person to install.
-	if (!receipt.repoFree) await runner.deps.installDependencies(repo);
+	if (!receipt.repoFree) {
+		const installing = runner.deps.installDependencies(repo);
+		// Opening a hosted session starts no process in the checkout, so it need
+		// not wait for the install. Other tools start an agent there.
+		if (hosted) {
+			installing.catch(() => {});
+			laneState.dependencies = installing;
+		} else await installing;
+	}
 	const forceFreshProviderRecovery =
 		executorTraits.freshSessionAfterProviderStall &&
 		previous?.providerRecovery?.reason === "provider_stall" &&
@@ -623,6 +636,7 @@ export async function prepareRunCheckout(
 		}
 		return thread;
 	};
+	const rules = await rulesRead;
 	return {
 		...input,
 		checkoutName,

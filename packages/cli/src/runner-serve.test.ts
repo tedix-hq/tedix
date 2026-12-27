@@ -1538,6 +1538,54 @@ describe("dispatcher admission", () => {
 		await replacement.drain();
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
 	});
+	it("opens a T3 session beside the install but admits nothing when the install fails", async () => {
+		const f = fixture({ executor: "t3" });
+		f.items[0]!.metadata = {
+			executor: "t3",
+			laneDispatch: { executor: "t3", model: "claudeAgent/test" },
+		};
+		f.control.releaseTurnsImmediately = true;
+		f.deps.t3Probe = async () => ({
+			environmentId: "test",
+			capabilities: [],
+			providers: [
+				{
+					id: "claudeAgent",
+					available: true,
+					models: [{ id: "test" }],
+					headroom: () => 90,
+				},
+			],
+		});
+		f.deps.prepareHostedSession = async () => ({
+			thread: { id: "thread-1", cliVersion: "0.1.17" },
+			model: "test",
+			modelProvider: "claudeAgent",
+			openSession: async () => {
+				throw new Error("Use the simulated launcher");
+			},
+		});
+		const opened = Promise.withResolvers<void>();
+		const prepare = f.deps.prepareHostedSession!;
+		f.deps.prepareHostedSession = async (...args) => {
+			opened.resolve();
+			return prepare(...args);
+		};
+		// Fails only once the session is open, so a serial start would hang.
+		f.deps.installDependencies = async () => {
+			await opened.promise;
+			throw new Error("Install failed");
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(workStarts(f.events)).toHaveLength(0);
+		expect(readReceipt(f.dir)).toMatchObject({
+			phase: "deferred",
+			admissionState: "not_sent",
+			preparationFailure: { message: "Error: Install failed" },
+		});
+	});
 	it("resumes an undelivered first turn with its full brief", async () => {
 		const f = fixture({ executor: "t3" });
 		f.items[0]!.metadata = {

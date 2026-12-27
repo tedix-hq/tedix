@@ -28,6 +28,7 @@ import {
 	MACHINE_RUN_CAP_REACHED,
 	MachineAdmissionSettings,
 	type MachineAdmissionStatus,
+	PREPARING_ELSEWHERE,
 	readAvailableDisk,
 } from "./scheduler-admission-checks";
 import { receiptIndex, refreshReceiptIndex } from "./receipt-index";
@@ -54,6 +55,9 @@ let machineLockLibrary:
 	| undefined;
 
 const RECEIPT_NAME = /^[\da-f-]{36}-\d+\.json$/i;
+/** The Work a receipt belongs to, whichever runner and revision wrote it. */
+const receiptWork = (path: string) =>
+	RECEIPT_NAME.test(basename(path)) ? basename(path).slice(0, 36) : undefined;
 
 const State = z.object({
 	roots: z.array(z.string()),
@@ -312,7 +316,7 @@ export function machineAdmission(
 		for (const path of reservations.keys()) candidates.add(path);
 		const active = new Map<string, string | undefined>();
 		const sharedAccounts = new Map<string, string>();
-		let preparing = 0;
+		const preparing: string[] = [];
 		for (const path of candidates) {
 			const { row, liveProcess, liveAttempt, unsettledAttempt } = readReceipt(
 				checkPath(path),
@@ -338,7 +342,8 @@ export function machineAdmission(
 					liveProcess ||
 					unsettledAttempt)
 			) {
-				if (!reservation.receiptSeen || row?.phase === "preparing") preparing++;
+				if (!reservation.receiptSeen || row?.phase === "preparing")
+					preparing.push(path);
 				active.set(
 					path,
 					reservation.executor ??
@@ -369,11 +374,12 @@ export function machineAdmission(
 			state,
 			active,
 			sharedAccounts,
+			preparing,
 			status: checkMachineAdmission(settings, sample, availableDiskBytes, {
 				count: active.size,
 				held,
 				alreadyReserved: active.has(reservedReceipt ?? ""),
-				preparing,
+				preparing: preparing.length,
 			}),
 		};
 	};
@@ -441,10 +447,27 @@ export function machineAdmission(
 			try {
 				return inspectLocked(
 					undefined,
-					({ state, active, status }) => {
+					({ state, active, preparing, status }) => {
 						if (status.holdReason && !(continuing && active.has(receipt))) {
 							save(state);
 							return { status };
+						}
+						// Several runners here can serve the same Work: runners of one
+						// tool for different projects, or an any-local runner beside a
+						// tool's own. Each prepared a checkout and all but one lost at
+						// admission. Once an Attempt exists the server decides.
+						const work = receiptWork(receipt);
+						if (
+							work &&
+							!continuing &&
+							preparing.some(
+								(path) =>
+									dirname(path) !== dirname(receipt) &&
+									receiptWork(path) === work,
+							)
+						) {
+							save(state);
+							return { status: { ...status, holdReason: PREPARING_ELSEWHERE } };
 						}
 						const key = createHash("sha256").update(receipt).digest("hex");
 						if (state.reservations[key] && !continuing) {

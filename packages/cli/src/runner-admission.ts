@@ -19,6 +19,7 @@ import type {
 } from "./lane-dispatch-projection";
 import { type RunnerDeps } from "./runner-deps";
 import { tryRunFolderLock } from "./lane-run-guard";
+import { PREPARING_ELSEWHERE } from "./scheduler-admission-checks";
 import type { WorkRunner } from "./work-runner";
 import {
 	admissionReassignmentError,
@@ -167,6 +168,17 @@ export class RunnerAdmission {
 		);
 		if (!reservation.release) {
 			const reason = reservation.status.holdReason!;
+			// This runner is fine; it looks at the Work again on its next pass.
+			if (reason === PREPARING_ELSEWHERE) {
+				this.host.log(
+					"skipped",
+					candidate.id,
+					reason,
+					undefined,
+					candidate.version,
+				);
+				return;
+			}
 			this.host.events.admissionErrors.set("runner", reason);
 			this.host.log(
 				"scheduler-admission-held",
@@ -236,11 +248,23 @@ export class RunnerAdmission {
 		onHold: () => void;
 		onSent: () => void;
 	}) {
-		const readiness = await this.host.call<QueueReadiness>(
-			["work", "readiness", item.id],
-			receipt.session,
-			receipt.executorKey,
-		);
+		// Preparation can take minutes. Admission fences the revision current
+		// at start, so an edit meanwhile would admit a revision this brief was
+		// not built from. Re-read and stop before any Attempt exists.
+		const [readiness, current] = await Promise.all([
+			this.host.call<QueueReadiness>(
+				["work", "readiness", item.id],
+				receipt.session,
+				receipt.executorKey,
+			),
+			this.host.call<{ workItem?: DispatchItem }>([
+				"work",
+				"get",
+				item.id,
+				"--input",
+				'{"detail":"full","view":"item"}',
+			]),
+		]);
 		if (readiness.ready !== true) {
 			this.rememberAttemptLimit(candidate, readiness);
 			receipt.sharedDeferral = readiness.reasons.some((reason) =>
@@ -255,16 +279,6 @@ export class RunnerAdmission {
 				`Admission not ready: ${JSON.stringify(readiness.reasons)}`,
 			);
 		}
-		// Preparation can take minutes. Admission fences the revision current
-		// at start, so an edit meanwhile would admit a revision this brief was
-		// not built from. Re-read and stop before any Attempt exists.
-		const current = await this.host.call<{ workItem?: DispatchItem }>([
-			"work",
-			"get",
-			item.id,
-			"--input",
-			'{"detail":"full","view":"item"}',
-		]);
 		assertPreparationStillCurrent(item, current.workItem, required);
 		if (this.host.admissionClosed) throw new RunnerStoppingError();
 		const health = this.host.availability[executor];

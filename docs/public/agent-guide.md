@@ -1474,7 +1474,9 @@ settle before stopping it and switching that project to the new duty.
 A runner without `--project` leaves a project's Work alone when that project
 has its own enabled runner with a different `--repo` on the same computer and
 the Work names no repository. Work that names one in
-`metadata.laneDispatch.repository` starts on any runner that has it.
+`metadata.laneDispatch.repository` starts on any runner that has it. When
+several runners on one computer could start the same Work, the first one
+prepares it and the others leave it until it has an Attempt.
 
 The Scheduler saves placement decisions on the server in each Attempt's
 `metadata.routing`: the rule, executor, actual and configured models, skipped routes and

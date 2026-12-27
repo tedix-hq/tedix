@@ -247,6 +247,8 @@ export async function finalizeRun(
 	laneState: PreparedRunState,
 	{ candidate, path, receipt, savedResult, interrupted }: PreparedRunInput,
 ): Promise<boolean> {
+	// An install left behind would write into a checkout nobody holds any more.
+	await laneState.dependencies?.catch(() => {});
 	laneState.providerRequests?.close("attempt_ended");
 	laneState.ownKeyRelay?.close();
 	await laneState.nativeAgent?.close();

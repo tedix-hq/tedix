@@ -14,6 +14,7 @@ import { basename, join } from "node:path";
 import type { MachineMemory } from "./machine-memory";
 import { refreshReceiptIndex } from "./receipt-index";
 import { machineAdmission } from "./scheduler-admission";
+import { PREPARING_ELSEWHERE } from "./scheduler-admission-checks";
 
 const admissionImport = `import { machineAdmission } from ${JSON.stringify(new URL("./scheduler-admission.ts", import.meta.url).pathname)};`;
 const healthyMemory: MachineMemory = {
@@ -110,6 +111,28 @@ it("reserves disk across dispatchers until a checkout finishes preparing", () =>
 	expect(first.claimExecutor?.("executor", 1)).toBeNull();
 	writeRunningReceipt(receipt(), "normal");
 	expect(other.reserve(receipt(2)).token).toBeDefined();
+});
+
+it("lets one of two runners prepare the same Work until the first has an Attempt", () => {
+	const { options, receipt } = fixture(3);
+	const otherLane = join(options.configRoot, "dispatchers", "other-lane");
+	mkdirSync(otherLane, { recursive: true });
+	const otherReceipt = join(otherLane, basename(receipt()));
+	const first = machineAdmission(options).reserve(receipt());
+	const other = machineAdmission(options);
+	expect(first.token).toBeDefined();
+	expect(other.reserve(otherReceipt).status.holdReason).toBe(
+		PREPARING_ELSEWHERE,
+	);
+	writeJson(receipt(), { machineReservation: first.token, phase: "preparing" });
+	expect(other.reserve(otherReceipt).status.holdReason).toBe(
+		PREPARING_ELSEWHERE,
+	);
+	// Other Work is not held, and a failed preparation frees this one.
+	const unrelated = other.reserve(join(otherLane, basename(receipt(2))));
+	expect(unrelated.token).toBeDefined();
+	first.release?.();
+	expect(other.reserve(otherReceipt).token).toBeDefined();
 });
 
 it("rechecks the configured disk floor before reserving and claiming an executor", () => {
