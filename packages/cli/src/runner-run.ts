@@ -155,6 +155,7 @@ export async function prepareAndRun(
 					nativeAgentTurn: adopted.nativeAgentTurn,
 					usageTurns: adopted.usageTurns,
 					pendingTurnEnd,
+					resumeFault: adopted.resumeFault,
 					pushConflictFollowUps: adopted.pushConflictFollowUps,
 					runnerPublishes: adopted.runnerPublishes,
 					publishFollowUps: adopted.publishFollowUps,

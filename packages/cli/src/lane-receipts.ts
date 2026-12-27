@@ -150,6 +150,8 @@ export interface Receipt {
 	/** One attempt to restore this same native session and its Tedix registration. */
 	sessionRecovery?: "pending" | "attempted";
 	transportInterrupted?: boolean;
+	/** Server or network faults that stopped a resume before its turn started. */
+	resumeFault?: { count: number; retryAt: number };
 	approvalWait?: { id: string; expiresAt: string };
 	nativeResumeCount?: number;
 	/** The next step number of this run's log. */

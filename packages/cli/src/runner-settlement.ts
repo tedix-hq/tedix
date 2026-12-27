@@ -191,6 +191,19 @@ export class RunnerSettlement {
 			)
 				return;
 		}
+		// A run that lost its runner while it waited for an approval ends as
+		// that wait, keeping its checkout and session for after the decision.
+		if (
+			receipt.outcome === "failed" &&
+			receipt.failure?.step === "process_recovery" &&
+			receipt.approvalWait &&
+			!receipt.held &&
+			!pushRefusal
+		) {
+			receipt.outcome = "cancelled";
+			delete receipt.failure;
+			receipt.note = `Waiting for exact-call approval ${receipt.approvalWait.id}`;
+		}
 		// Reconcile any push and landed proof before handing the checkout to a
 		// fresh Attempt. A dead process without a result is an interruption.
 		if (

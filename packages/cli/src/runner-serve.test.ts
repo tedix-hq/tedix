@@ -1796,6 +1796,75 @@ describe("dispatcher admission", () => {
 		expect(readReceipt(f.dir)).toMatchObject({ phase: "admitted", attemptId });
 	});
 
+	it("resumes a left run again after a network fault stops its preparation", async () => {
+		const f = fixture();
+		const attemptId = "fictional-left-attempt";
+		saveReceipt(f.dir, {
+			phase: "admitted",
+			admissionState: "admitted",
+			attemptId,
+			session: "codex:left-session",
+			executorKey: "local-acme",
+			repo: f.dir,
+		});
+		exposeLiveAttempt(f);
+		const cli = f.deps.cli!;
+		let faults = 1;
+		f.deps.cli = (async (args, env, ...rest) => {
+			// The session registration is sent once, without a read retry.
+			if (args[4] === "agent" && args[5] === "start" && faults-- > 0)
+				throw new Error(
+					"ECONNRESET: The socket connection was closed unexpectedly.",
+				);
+			return cli(args, env, ...rest);
+		}) as typeof cli;
+		f.deps.turnEndRetryMs = () => 0;
+		f.control.uniqueAttempts = true;
+		f.control.heartbeatExpiry = true;
+		f.control.releaseTurnsImmediately = true;
+		const runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+		expect(f.briefs).toHaveLength(0);
+		expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+		expect(readReceipt(f.dir)).toMatchObject({ phase: "admitted", attemptId });
+
+		await runner.tick();
+		await runner.drain();
+		expect(f.briefs).toHaveLength(1);
+		expect(readReceipt(f.dir)).toMatchObject({ attemptId });
+		expect(readReceipt(f.dir).outcome).not.toBe("failed");
+	});
+
+	it("keeps a run that lost its runner during an approval wait resumable", async () => {
+		const f = fixture();
+		const approvalWait = {
+			id: "55555555-5555-4555-8555-555555555555",
+			expiresAt: new Date(Date.now() + 60_000).toISOString(),
+		};
+		saveReceipt(f.dir, {
+			phase: "running",
+			admissionState: "admitted",
+			attemptId: "fictional-waiting-attempt",
+			session: "codex:waiting-session",
+			executorKey: "local-acme",
+			repo: f.dir,
+			approvalWait,
+		});
+		exposeLiveAttempt(f);
+		const runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+		const settle = f.events.find(({ verb }) => verb === "settle")!.args;
+		expect(settle[settle.indexOf("--outcome") + 1]).toBe("cancelled");
+		expect(readReceipt(f.dir)).toMatchObject({
+			phase: "deferred",
+			outcome: "cancelled",
+			session: "codex:waiting-session",
+			approvalWait,
+		});
+	});
+
 	it("hands a killed agent's checkout to a fresh Attempt when the old lease is too short to resume", async () => {
 		const f = fixture();
 		const { repo: source, git } = gitFixture();

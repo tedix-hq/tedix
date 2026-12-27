@@ -91,7 +91,7 @@ export function resumeAfterRestart(
 		host.log("restart-resume-paused", row.itemId, reason);
 		return true;
 	};
-	if (routePaused()) return;
+	if (routePaused() || Date.now() < (row.resumeFault?.retryAt ?? 0)) return;
 	startOwnRun(host.running, row.itemId, () =>
 		host
 			.call<{ workItem?: DispatchItem }>([
@@ -142,6 +142,7 @@ export function recoverPendingTurnEnd(
 	row: Receipt,
 	attempt: WorkAttempt,
 ) {
+	if (Date.now() < (row.resumeFault?.retryAt ?? 0)) return;
 	host.log(
 		"turn-end-read-recovery",
 		row.itemId,

@@ -7,6 +7,7 @@ import {
 	RestartResumeFallback,
 	RestartSessionLost,
 	runnerFailure,
+	MAX_CONNECTION_WAITS,
 } from "./lane-receipt-schema";
 import { attemptEnded, isSettlementOutcome } from "./lane-retry-state";
 import {
@@ -17,6 +18,7 @@ import {
 	AgentStopUnconfirmedError,
 	AgentTurnUnconfirmedError,
 } from "./lane-session";
+import { transientReadFailure } from "./read-retry";
 import {
 	RunnerStoppingError,
 	WorkRevisedDuringPreparationError,
@@ -30,7 +32,15 @@ import type { WorkRunner } from "./work-runner";
 export async function handleRunFailure(
 	runner: WorkRunner,
 	laneState: PreparedRunState,
-	{ candidate, path, receipt, previous, adopt, adopted }: PreparedRunInput,
+	{
+		candidate,
+		path,
+		receipt,
+		previous,
+		adopt,
+		adopted,
+		savedResult,
+	}: PreparedRunInput,
 	error: unknown,
 ) {
 	if (laneState.restoringSession) {
@@ -128,6 +138,34 @@ export async function handleRunFailure(
 			receipt.note = String(error).slice(0, 1800);
 			runner.log("restart-resume-paused", candidate.id, receipt.note);
 		}
+		return;
+	}
+	// A run left by an earlier runner keeps its Attempt and session through a
+	// passing fault: the turn has not started, so a later pass resumes it.
+	const faults = (adopted?.resumeFault?.count ?? 0) + 1;
+	if (
+		adopted &&
+		!savedResult &&
+		laneState.failureStep === "preparation" &&
+		faults <= MAX_CONNECTION_WAITS &&
+		transientReadFailure(error)
+	) {
+		laneState.preflightPaused = true;
+		Object.assign(receipt, adopted, {
+			machineReservation: receipt.machineReservation,
+			// Short enough that the Attempt lease outlives the wait.
+			resumeFault: {
+				count: faults,
+				retryAt:
+					Date.now() +
+					Math.min(60_000, runner.recovery.turnEndRetryDelayMs(faults)),
+			},
+		});
+		runner.log(
+			"restart-resume-paused",
+			candidate.id,
+			`Attempt ${receipt.attemptId} resumes later (fault ${faults}/${MAX_CONNECTION_WAITS}): ${String(error).slice(0, 600)}`,
+		);
 		return;
 	}
 	receipt.failure = runnerFailure(
