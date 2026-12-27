@@ -186,6 +186,8 @@ export type ChatTurn = {
 	reply: string;
 	replyDeltas?: Array<{ seq: number; text: string }>;
 	replyThroughSeq?: number;
+	/** Cut-off attempts at the reply: text between the two events is dropped. */
+	replyRestarts?: Array<{ afterSeq: number; seq: number }>;
 	replyDoneSeq?: number;
 	/** When the completed reply arrived. */
 	replyCompletedAt?: string;

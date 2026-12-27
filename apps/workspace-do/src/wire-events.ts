@@ -340,6 +340,15 @@ export type WireEventBody =
 	  }
 	| {
 			/**
+			 * The model call was cut off and is made again. The reply text this
+			 * turn showed between `afterSeq` and this event no longer counts.
+			 */
+			type: "reply.restarted";
+			turnId: string;
+			afterSeq: number;
+	  }
+	| {
+			/**
 			 * With Tedix credits off the turn is answered on the sender's own
 			 * computer: `waiting` until it picks the turn up, then `answering`.
 			 */

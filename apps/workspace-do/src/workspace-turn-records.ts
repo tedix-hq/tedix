@@ -12,13 +12,45 @@ import type { TurnRow } from "./workspace-chat-rows";
 import type { LoopEvent } from "./turn-code-run";
 
 interface WorkspaceTurnRecordsHost {
-	readonly store: Pick<WorkspaceStorage, "delete" | "exec" | "put" | "run">;
-	readonly events: Pick<SqlEventLedger, "append">;
+	readonly store: Pick<
+		WorkspaceStorage,
+		"delete" | "exec" | "get" | "put" | "run"
+	>;
+	readonly events: Pick<SqlEventLedger, "append" | "latestSeq">;
 	readonly ctx: DurableObjectState;
 	readonly turn: (turnId: string) => TurnRow | undefined;
 }
 
+/** The last event before the model call under way; its reply comes after. */
+export const replyStartKey = (turnId: string) => `reply-start:${turnId}`;
+
 export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
+	/**
+	 * A model call begins. When it is a cut-off call made again, the text that
+	 * call already showed no longer counts: the model writes the reply anew.
+	 */
+	function beginReply(turnId: string, restarted: boolean) {
+		const turn = host.turn(turnId);
+		if (!turn) return;
+		const key = replyStartKey(turnId);
+		const afterSeq = host.store.get<number>(key);
+		if (
+			restarted &&
+			afterSeq !== undefined &&
+			host.store.exec(
+				"SELECT seq FROM events WHERE turn_id = ? AND type = 'assistant.delta' AND seq > ? LIMIT 1",
+				turnId,
+				afterSeq,
+			).length
+		)
+			host.events.append(turn.conversation_id, {
+				type: "reply.restarted",
+				turnId,
+				afterSeq,
+			});
+		host.store.put(key, host.events.latestSeq());
+	}
+
 	function emitLoopEvent(
 		conversationId: string,
 		turnId: string,
@@ -201,5 +233,5 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 		);
 	}
 
-	return { emitLoopEvent, saveProgress, persist };
+	return { beginReply, emitLoopEvent, saveProgress, persist };
 }

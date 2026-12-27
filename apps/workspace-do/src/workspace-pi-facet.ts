@@ -101,8 +101,15 @@ const approvalDecision = defineSignal({
 const APPROVAL_RECHECK_MS = 60_000;
 const APPROVAL_ACCESS_RETRY_MS = 1_000;
 const addedMessages = "workspace-pi-added";
+/** The model call under way: Pi's run and the replies it had before. */
+const openedCall = "workspace-pi-opened-call";
 const modelError = "workspace-pi-error";
 const modelErrorCode = "workspace-pi-error-code";
+/**
+ * How long reply text collects before it is shown. A model sends a word at a
+ * time, and showing each one costs a call, a row and a push of its own.
+ */
+const SHOW_TEXT_MS = 50;
 /** How long a turn waits for the one before it to end. */
 const SETTLE_MS = 3_000;
 const images = (callId: string) => `workspace-pi-images:${callId}`;
@@ -171,9 +178,12 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	/** The turn whose move to Tedix credits is already in the chat. */
 	#shownFallback?: string;
 	#running?: Promise<WorkspacePiResult>;
-	/** Reply text that waits for the call under way, then goes in one. */
+	/** Reply text that waits for the next call, which takes all of it. */
 	#text = "";
 	#sendingText?: Promise<void>;
+	/** Set while something waits for all text; ends the pause between calls. */
+	#flushing = false;
+	#endPause?: () => void;
 	#waiting?: AbortController;
 	#compacting?: AbortController;
 	readonly #pi = new PiHarness({
@@ -337,6 +347,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			!this.#turn().report &&
 			!isLocalChatModelId(plan.modelId) &&
 			own.at(-1)?.role === "toolResult";
+		// The same call again was cut off: what it showed is written anew.
+		const call = `${this.#turn().operationId}:${own.filter(({ role }) => role === "assistant").length}`;
+		const restarted = this.ctx.storage.kv.get<string>(openedCall) === call;
+		this.ctx.storage.kv.put(openedCall, call);
 		let sent: AddedMessage[] | undefined;
 		const open = async (progress?: TurnProgress, sequence?: number) => {
 			sent = await this.#parent(plan).beginWorkspacePiModelCall(
@@ -347,6 +361,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					sequence,
 					model: this.#namesModel(plan, model) ? model : undefined,
 					takeMessages,
+					restarted,
 				},
 			);
 		};
@@ -396,7 +411,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		return true;
 	}
 
-	/** Show reply text; what arrives during one call goes with the next. */
+	/** Show reply text at once, then what arrived every `SHOW_TEXT_MS`. */
 	#showText(plan: TurnPlan, text: string) {
 		if (this.#turn().report) return;
 		this.#text += text;
@@ -409,6 +424,14 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					type: "text_delta",
 					data,
 				});
+				if (!this.#flushing)
+					await new Promise<void>((resolve) => {
+						const timer = setTimeout(resolve, SHOW_TEXT_MS);
+						this.#endPause = () => {
+							clearTimeout(timer);
+							resolve();
+						};
+					});
 			}
 			this.#sendingText = undefined;
 		};
@@ -419,12 +442,16 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 
 	/** All reply text so far is with the workspace, or this throws. */
 	async #textShown() {
+		this.#flushing = true;
+		this.#endPause?.();
 		try {
 			await this.#sendingText;
 		} catch (error) {
 			this.#sendingText = undefined;
 			this.#text = "";
 			throw error;
+		} finally {
+			this.#flushing = false;
 		}
 	}
 

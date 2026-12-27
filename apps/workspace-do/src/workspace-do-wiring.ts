@@ -118,7 +118,7 @@ export function wireWorkspaceDo(
 		scheduleAlarm,
 		recordConversationActivity: (event) =>
 			activity.recordConversationActivity(event),
-		push: (event) => socket.push(event),
+		push: (events) => socket.push(events),
 		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
 		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
 		flushActivity: () => activity.flushActivity(),

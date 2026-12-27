@@ -133,6 +133,30 @@ describe("createWorkspaceChatClient", () => {
 		expect(client.getSnapshot().state.lastError).toBeNull();
 	});
 
+	it("shows a reply that started again without the cut-off text, also when that text comes later", () => {
+		const { client, sockets, hello, advance } = harness();
+		const socket = sockets[0]!;
+		socket.open();
+		hello(socket);
+		const reply = () => {
+			advance(20);
+			return client.getSnapshot().state.turns.at(-1)?.reply;
+		};
+		socket.receive(delta(3, "Once upon"));
+		expect(reply()).toBe("Once upon");
+		socket.receive({
+			type: "reply.restarted",
+			seq: 5,
+			at: "2026-11-07T12:00:01.000Z",
+			conversationId: "c1",
+			turnId: "t1",
+			afterSeq: 2,
+		});
+		socket.receive(delta(4, " a time"));
+		socket.receive(delta(6, "A story."));
+		expect(reply()).toBe("A story.");
+	});
+
 	it("resends the same turn id after a lost acceptance without losing its first prompt", () => {
 		const { client, sockets, hello, advance } = harness();
 		const first = sockets[0]!;

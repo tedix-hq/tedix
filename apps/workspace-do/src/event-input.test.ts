@@ -7,6 +7,7 @@ import {
 	sumUsageTotals,
 } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
+import { createWorkspaceEvents } from "./workspace-do-events";
 
 function memoryStorage(db = new Database(":memory:")): WorkspaceStorage {
 	return {
@@ -76,6 +77,46 @@ test("workspace change hints preserve source cursors across restore and replay",
 	restored.replayChangeHints(25, [...suffix]);
 	expect(restored.changeHints()).toEqual(ledger.changeHints());
 	expect(restored.changeHints(25)).toEqual(suffix);
+});
+
+test("events that wait for a push go out together, in order, and before later work", async () => {
+	const log: unknown[] = [];
+	let finishPush = () => {};
+	const { events, afterPushes } = createWorkspaceEvents({
+		ctx: { waitUntil: () => {} } as unknown as DurableObjectState,
+		store: memoryStorage(),
+		push: (batch) => {
+			log.push(batch.map((event) => event.seq));
+			return new Promise((resolve) => {
+				finishPush = resolve;
+			});
+		},
+		recordConversationActivity: () => {},
+		diagnostics: () => ({}),
+		scheduleAlarm: async () => {},
+		markPersonChats: () => {},
+		flushPersonChatsSoon: () => {},
+		flushActivity: async () => {},
+	});
+	const write = (text: string) =>
+		events.append("chat", {
+			type: "assistant.delta",
+			turnId: "turn",
+			messageId: "turn",
+			text,
+		});
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+	write("one");
+	await settle();
+	for (const text of ["two", "three", "four"]) write(text);
+	afterPushes(async () => void log.push("renamed"));
+	write("five");
+	expect(log).toEqual([[1]]);
+	for (let i = 0; i < 3; i += 1) {
+		finishPush();
+		await settle();
+	}
+	expect(log).toEqual([[1], [2, 3, 4], "renamed", [5]]);
 });
 
 describe("usageByConversation", () => {

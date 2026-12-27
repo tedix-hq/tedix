@@ -34,10 +34,20 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 		const finished = host.events.ofTurn(turnId, "turn.finished").at(-1);
 		const through =
 			finished?.type === "turn.finished" ? finished.replyThroughSeq : undefined;
+		const last = through ?? Infinity;
+		const restarts = host.events
+			.ofTurn(turnId, "reply.restarted")
+			.flatMap((event) =>
+				event.type === "reply.restarted" && event.seq <= last ? [event] : [],
+			);
 		const partial = host.events
 			.ofTurn(turnId, "assistant.delta")
 			.map((event) =>
-				event.type === "assistant.delta" && event.seq <= (through ?? Infinity)
+				event.type === "assistant.delta" &&
+				event.seq <= last &&
+				!restarts.some(
+					({ afterSeq, seq }) => event.seq > afterSeq && event.seq < seq,
+				)
 					? event.text
 					: "",
 			)

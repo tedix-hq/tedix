@@ -220,7 +220,8 @@ the image bytes are loaded for the model request.
   conversations in `archived`), `delete_conversation` (refused while a reply
   is working; every socket gets `conversation.deleted`), `ping`; the
   object answers with ledger events (`turn.started`, `assistant.delta`,
-  `step.started`/`step.finished`, `approval.requested`, `turn.finished`, …)
+  `reply.restarted` (a cut-off model call is made again; the reply text after
+  its `afterSeq` no longer counts), `step.started`/`step.finished`, `approval.requested`, `turn.finished`, …)
   that each carry a `seq` cursor, plus `hello`, `turn.accepted` and `error`.
   `hello` lists every request in the workspace still waiting for a person
   (`waiting`), and a waiting request and its decision are sent to every open

@@ -560,6 +560,15 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 	  })
 	| (Stamped & {
+			/**
+			 * The model call was cut off and is made again. The reply text this
+			 * turn showed between `afterSeq` and this event no longer counts.
+			 */
+			type: "reply.restarted";
+			turnId: string;
+			afterSeq: number;
+	  })
+	| (Stamped & {
 			/** Tedix credits are off: the sender's own computer answers this turn. */
 			type: "turn.runner";
 			turnId: string;

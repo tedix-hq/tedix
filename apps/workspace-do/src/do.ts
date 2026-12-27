@@ -398,9 +398,12 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			/** The model to name in the chat. */
 			model?: string;
 			takeMessages: boolean;
+			/** The same call was cut off before; its reply starts again. */
+			restarted: boolean;
 		},
 	) {
 		await this.assertWorkspacePiTurn(scope, turnId);
+		this.svc.turnRecords.beginReply(turnId, call.restarted);
 		if (call.progress)
 			this.saveTurnProgress(scope, turnId, call.progress, call.sequence);
 		if (call.model)

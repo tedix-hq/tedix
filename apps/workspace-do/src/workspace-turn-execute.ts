@@ -62,7 +62,10 @@ import type { TurnPlan } from "./workspace-plan-types";
 import { isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import { GuestProfileError } from "./workspace-guest-profile";
-import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
+import {
+	type createWorkspaceTurnRecords,
+	replyStartKey,
+} from "./workspace-turn-records";
 import {
 	chooseFileSearch,
 	chooseInvestigationFile,
@@ -874,6 +877,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							host.store.delete(`turn-retry-reason:${turnId}`);
 							deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turnId));
 							host.store.delete(piApprovalKey(turnId));
+							host.store.delete(replyStartKey(turnId));
 						}
 						host.forgetBrowserView(conversationId, turnId);
 						host.stagedReceipts.delete(turnId);

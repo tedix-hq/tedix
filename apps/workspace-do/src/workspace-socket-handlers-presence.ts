@@ -1,4 +1,5 @@
 import { RpcTarget } from "cloudflare:workers";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
 import {
 	GuestBrowserViewSchema,
@@ -324,46 +325,88 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		})();
 	}
 
-	async function push(event: WireEvent) {
-		for (const ws of host.ctx.getWebSockets()) {
-			const attachment = ws.deserializeAttachment() as
-				| (WorkspaceSession & { conversationId?: string | null })
-				| null;
-			const access = await workspaceSessionAccess(host.env, attachment);
-			if (access !== "allowed") {
-				// Closed either way: a socket that missed this event replays it
-				// from its cursor when it reconnects.
-				closeNotAllowed(ws, access, "push");
-				continue;
-			}
-			// A request that waits for a person, and its decision, reach every
-			// open chat: the workspace owes the answer, whichever chat asked.
-			if (
-				attachment?.conversationId &&
-				attachment.conversationId !== event.conversationId &&
-				!(
-					(event.type === "approval.requested" ||
-						event.type === "approval.decided") &&
-					!event.automatic
-				)
-			)
-				continue;
-			if (!attachment) continue;
-			const [visible] = await host.visibleWorkEvents(attachment, [event]);
-			if (!visible) continue;
-			const current = ws.deserializeAttachment() as typeof attachment | null;
-			if (
-				current?.conversationId !== attachment.conversationId ||
-				current?.actorId !== attachment.actorId
-			)
-				continue;
-			try {
-				ws.send(JSON.stringify(visible));
-			} catch {
-				/* a closed socket is dropped by the runtime */
-			}
+	/**
+	 * Send events to the open chats, in order. Every push reads each viewer's
+	 * current access first, once however many events and sockets it covers.
+	 */
+	async function push(events: readonly WireEvent[]) {
+		const sockets = host.ctx.getWebSockets();
+		if (!sockets.length) return;
+		const accessOf = new Map<string, Promise<WorkspaceAccess>>();
+		const readAccess = (session: WorkspaceSession | null) => {
+			const key = JSON.stringify(
+				session && [
+					session.scope,
+					session.actorId,
+					session.actorKind,
+					session.scopes,
+				],
+			);
+			const read =
+				accessOf.get(key) ?? workspaceSessionAccess(host.env, session);
+			accessOf.set(key, read);
+			return read;
+		};
+		// One client of its own: the scope that saved an event may close first.
+		await withCoreStore(
+			host.env,
+			() => Promise.all(sockets.map((ws) => pushTo(ws, events, readAccess))),
+			undefined,
+			undefined,
+			"workspace-do.push",
+			true,
+		).catch((error: unknown) => {
+			workspaceLog.warn("Workspace push failed", {
+				event: "workspace.push_failed",
+				error,
+				...host.diagnostics(),
+			});
+			// Every open chat reconnects and replays what it missed.
+			for (const ws of sockets) closeRetry(ws, "push");
+		});
+	}
+
+	async function pushTo(
+		ws: WebSocket,
+		events: readonly WireEvent[],
+		readAccess: (session: WorkspaceSession | null) => Promise<WorkspaceAccess>,
+	) {
+		const attachment = ws.deserializeAttachment() as
+			| (WorkspaceSession & { conversationId?: string | null })
+			| null;
+		const access = await readAccess(attachment);
+		if (access !== "allowed") {
+			// Closed either way: a socket that missed these events replays them
+			// from its cursor when it reconnects.
+			closeNotAllowed(ws, access, "push");
+			return;
+		}
+		if (!attachment) return;
+		// A request that waits for a person, and its decision, reach every
+		// open chat: the workspace owes the answer, whichever chat asked.
+		const followed = events.filter(
+			(event) =>
+				!attachment.conversationId ||
+				attachment.conversationId === event.conversationId ||
+				((event.type === "approval.requested" ||
+					event.type === "approval.decided") &&
+					!event.automatic),
+		);
+		if (!followed.length) return;
+		const visible = await host.visibleWorkEvents(attachment, followed);
+		const current = ws.deserializeAttachment() as typeof attachment | null;
+		if (
+			current?.conversationId !== attachment.conversationId ||
+			current?.actorId !== attachment.actorId
+		)
+			return;
+		try {
+			for (const event of visible) ws.send(JSON.stringify(event));
+		} catch {
+			/* a closed socket is dropped by the runtime */
 		}
 	}
+
 	return {
 		closeDenied,
 		closeRetry,

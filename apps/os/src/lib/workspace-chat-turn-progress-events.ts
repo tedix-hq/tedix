@@ -13,9 +13,13 @@ type TurnProgressEvent = Extract<
 			| "turn.own_key_fallback"
 			| "turn.runner"
 			| "turn.retrying"
+			| "reply.restarted"
 			| "turn.finished";
 	}
 >;
+
+const inRestart = (cut: { afterSeq: number; seq: number }, seq: number) =>
+	seq > cut.afterSeq && seq < cut.seq;
 
 export function reduceTurnProgressEvent(
 	turns: ChatTurn[],
@@ -44,6 +48,9 @@ export function reduceTurnProgressEvent(
 		case "assistant.delta":
 			return place(event.turnId)((turn) => {
 				if (event.seq > (turn.replyThroughSeq ?? Infinity)) return turn;
+				// Earlier history can bring text of a cut-off attempt after the restart.
+				if (turn.replyRestarts?.some((cut) => inRestart(cut, event.seq)))
+					return turn;
 				if (
 					turn.replyDone &&
 					turn.replyDeltas === undefined &&
@@ -155,6 +162,22 @@ export function reduceTurnProgressEvent(
 				...turn,
 				runner: { machine: event.machine, state: event.state },
 			}));
+		case "reply.restarted":
+			return place(event.turnId)((turn) => {
+				// A finished or stopped reply already says which text counts.
+				if (turn.replyDone || event.seq > (turn.replyThroughSeq ?? Infinity))
+					return turn;
+				const cut = { afterSeq: event.afterSeq, seq: event.seq };
+				const replyDeltas = (turn.replyDeltas ?? []).filter(
+					(delta) => !inRestart(cut, delta.seq),
+				);
+				return {
+					...turn,
+					replyRestarts: [...(turn.replyRestarts ?? []), cut],
+					replyDeltas,
+					reply: replyDeltas.map((delta) => delta.text).join(""),
+				};
+			});
 		case "turn.retrying":
 			return place(event.turnId)((turn) => ({
 				...turn,

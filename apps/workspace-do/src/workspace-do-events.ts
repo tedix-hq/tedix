@@ -11,7 +11,8 @@ interface EventDependencies {
 	diagnostics(): Partial<WorkspaceLogFields>;
 	scheduleAlarm(due: number): Promise<void>;
 	recordConversationActivity(event: WireEvent): void;
-	push(event: WireEvent): Promise<void>;
+	/** Sends events to the open chats, in the order given. */
+	push(events: readonly WireEvent[]): Promise<void>;
 	markPersonChats(userIds: string[]): void;
 	flushPersonChatsSoon(): void;
 	flushActivity(): Promise<void>;
@@ -21,9 +22,32 @@ export function createWorkspaceEvents(deps: EventDependencies) {
 	const { ctx, store } = deps;
 	let pushSerial: Promise<void> = Promise.resolve();
 
+	/** Events that wait for the push under way; they go out in one push. */
+	let waiting: WireEvent[] | undefined;
+
 	function afterPushes(work: () => Promise<void>): void {
+		// Later events must not join a push that goes out before `work`.
+		waiting = undefined;
 		pushSerial = pushSerial.then(work);
 		trackWorkspaceWaitUntil(ctx, pushSerial);
+	}
+
+	/**
+	 * A push reads every viewer's access, which takes longer than a model needs
+	 * for its next word. One push per event fell behind a long reply, delayed
+	 * every other chat of the workspace and kept its events in memory.
+	 */
+	function pushSoon(event: WireEvent): void {
+		if (waiting) {
+			waiting.push(event);
+			return;
+		}
+		const events = [event];
+		afterPushes(() => {
+			if (waiting === events) waiting = undefined;
+			return deps.push(events);
+		});
+		waiting = events;
 	}
 
 	const events = new SqlEventLedger(store, (event) => {
@@ -55,7 +79,7 @@ export function createWorkspaceEvents(deps: EventDependencies) {
 			deps.markPersonChats(
 				conversationParticipants(store, event.conversationId),
 			);
-		afterPushes(() => deps.push(event));
+		pushSoon(event);
 		// Unread badges and chat notifications read the activity feed. A
 		// post, a finished turn and a question go there now instead of
 		// waiting for the next keepalive alarm.

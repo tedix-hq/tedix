@@ -88,6 +88,7 @@ function reduceSelectedConversationEvent(
 		case "step.finished":
 		case "turn.runner":
 		case "turn.retrying":
+		case "reply.restarted":
 			return { turns: reduceTurnProgressEvent(state.turns, event) };
 		case "work.card":
 		case "work.offer":

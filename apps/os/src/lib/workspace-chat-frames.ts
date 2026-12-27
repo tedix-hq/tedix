@@ -41,6 +41,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"app_draft.staged",
 	"tedi_approval.requested",
 	"turn.retrying",
+	"reply.restarted",
 	"turn.runner",
 	"turn.finished",
 	"conversation.updated",

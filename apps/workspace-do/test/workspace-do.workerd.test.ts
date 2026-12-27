@@ -9133,6 +9133,56 @@ describe("stopped, failed and interrupted turns", () => {
 		);
 	});
 
+	test("a reply cut off by a restart starts again without lost or repeated text", async () => {
+		const own = await newWorkspaceScope();
+		const { ws, send, chatEvents } = workspaceChat(own);
+		await ws.scriptModel(own, [{ ...slowReply, tokensPerSecond: 8 }]);
+		const turn = await send("Tell me slowly");
+		const deltas = async () =>
+			ofType(await chatEvents(turn.conversationId), "assistant.delta");
+		await expect
+			.poll(async () => (await deltas()).length, { timeout: 10_000 })
+			.toBeGreaterThanOrEqual(2);
+		const again = "A whole reply, written again from the start.";
+		await runInDurableObject(ws, (_instance, state) =>
+			state.storage.kv.put("test:restartScript", [{ text: again }]),
+		);
+		await runInDurableObject(ws, (_instance, state) =>
+			state.abort("restart"),
+		).catch(() => {});
+		await expect
+			.poll(
+				async () => {
+					const stub = workspace(own);
+					const stored = await stub.readTurn(own, turn.turnId);
+					if (stored?.status === "running") await runDurableObjectAlarm(stub);
+					return (await stub.readTurn(own, turn.turnId))?.status;
+				},
+				{ timeout: 20_000 },
+			)
+			.toBe("finished");
+		const events = await conversationEvents(
+			workspace(own),
+			own,
+			turn.conversationId,
+		);
+		const restarts = ofType(events, "reply.restarted");
+		expect(restarts).toHaveLength(1);
+		const [{ afterSeq, seq }] = restarts as [(typeof restarts)[number]];
+		const shown = ofType(events, "assistant.delta");
+		// The cut-off text is marked; what counts is the reply, once.
+		expect(
+			shown.filter((event) => event.seq > afterSeq && event.seq < seq).length,
+		).toBeGreaterThanOrEqual(2);
+		expect(
+			shown
+				.filter((event) => event.seq <= afterSeq || event.seq > seq)
+				.map((event) => event.text)
+				.join(""),
+		).toBe(again);
+		expect(ofType(events, "assistant.done")).toMatchObject([{ text: again }]);
+	});
+
 	test("a step-limited turn keeps a partial reply after the workspace restarts", async () => {
 		const own = await newWorkspaceScope();
 		const ws = workspace(own);

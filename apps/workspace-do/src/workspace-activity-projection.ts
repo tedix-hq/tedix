@@ -140,6 +140,7 @@ export function createWorkspaceActivityProjection(
 				"turn.own_key_fallback",
 				"turn.usage",
 				"turn.retrying",
+				"reply.restarted",
 				"turn.runner",
 				"message.queue_updated",
 				"message.queue_removed",
