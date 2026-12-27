@@ -48,11 +48,10 @@ export function TediRuntimeActions({
 					? "Wake requested"
 					: action === "repair"
 						? "Repair completed"
-						: "Configuration synced",
+						: "Settings synced",
 			);
 		},
-		onError: (error) =>
-			toast.error(errorMessage(error, "Runtime action failed")),
+		onError: (error) => toast.error(errorMessage(error, "That did not work")),
 	});
 
 	return (
@@ -86,7 +85,7 @@ export function TediRuntimeActions({
 			</div>
 			{runtime.isError ? (
 				<LoadError
-					title="Runtime status could not be loaded"
+					title="Could not load how this tedi is running"
 					error={runtime.error}
 					onRetry={() => runtime.refetch()}
 					retrying={runtime.isFetching}
@@ -114,7 +113,7 @@ export function TediLifecycleSettings({
 		requireStepUp: requireRotateStepUp,
 		StepUpDialog: RotateStepUpDialog,
 	} = useStepUpAuth({
-		title: "Confirm access-key rotation",
+		title: "Replace the access key?",
 		description:
 			"This replaces the tedi’s access key and asks it to reload its settings.",
 		onFailure: (message) => toast.error(message),
@@ -130,7 +129,7 @@ export function TediLifecycleSettings({
 			toast.success(message);
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to rotate tedi access key")),
+			toast.error(errorMessage(error, "Could not replace the access key")),
 	});
 	const retire = useMutation({
 		mutationFn: () => osApi.tedis.delete({ tediId }),
@@ -143,11 +142,11 @@ export function TediLifecycleSettings({
 			navigate({ to: "/team", search: { tab: "tedis", page: 1 } });
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to retire tedi")),
+			toast.error(errorMessage(error, "Could not retire the tedi")),
 	});
 
 	return (
-		<SettingsSection heading="Lifecycle">
+		<SettingsSection heading="Access key and retiring">
 			<Button
 				variant="outline"
 				disabled={!canManage || rotateAccessKey.isPending}
@@ -186,7 +185,7 @@ export function TediLifecycleSettings({
 				open={retireOpen}
 				onOpenChange={setRetireOpen}
 				title="Retire this tedi?"
-				description="The worker identity and runtime stop immediately. Memory, rationale, skills, artifacts, growth history, and audit records are kept."
+				description="The tedi stops working right away. Its memory, skills, files and history are kept."
 				confirmLabel="Retire tedi"
 				pendingLabel="Retiring…"
 				destructive

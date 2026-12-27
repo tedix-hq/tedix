@@ -178,6 +178,6 @@ describe("AppDataBrowser", () => {
 		expect(toasts.success).not.toHaveBeenCalled();
 		expect(
 			document.querySelector('ol[aria-label="Saved records"]')?.textContent,
-		).toContain("Revision 5");
+		).toContain("Version 5");
 	});
 });

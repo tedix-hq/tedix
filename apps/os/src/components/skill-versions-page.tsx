@@ -150,7 +150,7 @@ function VersionRow({
 }) {
 	const [open, setOpen] = useState<"source" | "compare" | null>(null);
 	const observed = row.observed;
-	const name = `Revision ${row.revision ?? "unknown"}`;
+	const name = `Version ${row.revision ?? "unknown"}`;
 	const currentFiles =
 		row.current && entry
 			? {
@@ -177,7 +177,7 @@ function VersionRow({
 					`${observed.workerVersionTag ?? observed.workerVersionId ?? "legacy / not recorded"} · compatibility ${observed.executionCompatibilityHash ?? "not recorded"}`,
 				],
 				[
-					"Runtime variants",
+					"Ways it ran",
 					`${observed.runtimeVariants.length} · drift ${observed.runtimeDriftBlocked ? "blocked" : observed.runtimeDriftObserved ? "observed" : "not observed"}`,
 				],
 				[
@@ -263,7 +263,7 @@ function VersionRow({
 						<Button
 							size="sm"
 							variant="outline"
-							aria-label={`Compare ${name.toLowerCase()} with revision ${row.previousRevision}`}
+							aria-label={`Compare ${name.toLowerCase()} with version ${row.previousRevision}`}
 							onClick={() => setOpen("compare")}
 						>
 							Compare with previous

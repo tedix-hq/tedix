@@ -170,7 +170,9 @@ function OutputDetail({
 							{relativeTime(revision.createdAt)}
 						</DetailFact>
 						{revision.note && (
-							<DetailFact label="Revision note">{revision.note}</DetailFact>
+							<DetailFact label="Note on this version">
+								{revision.note}
+							</DetailFact>
 						)}
 						{revision.producedBy && (
 							<DetailFact label="Made by">

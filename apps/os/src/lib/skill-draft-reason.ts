@@ -135,7 +135,7 @@ export function skillDraftReason(input: {
 	const changedSinceRuns =
 		settled.length > 0 && onThisRevision.length === 0
 			? [
-					`Revision ${skill.revision} was saved after those runs and has not run yet.`,
+					`Version ${skill.revision} was saved after those runs and has not run yet.`,
 				]
 			: [];
 

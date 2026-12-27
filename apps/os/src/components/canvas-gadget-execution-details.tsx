@@ -197,7 +197,7 @@ export function RunDetails({
 	const technicalRows = (
 		[
 			["Run ID", execution.id],
-			["Version", execution.revision ? `Revision ${execution.revision}` : null],
+			["Version", execution.revision ? `Version ${execution.revision}` : null],
 			[
 				"Permission check",
 				`${execution.policyDecision.allowed ? "Allowed" : "Not allowed"}${

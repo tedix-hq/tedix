@@ -26,7 +26,7 @@ export { CreateTediReadiness } from "@/components/create-tedi-readiness";
 
 const CHANNEL_OPTIONS: Array<{ value: CreateTediChannel; label: string }> = [
 	{ value: "telegram", label: "Telegram" },
-	{ value: "webchat", label: "Webchat only" },
+	{ value: "webchat", label: "Chat in Tedix only" },
 	{ value: "none", label: "Connect later" },
 ];
 
@@ -34,18 +34,18 @@ const TELEGRAM_DM_POLICY_OPTIONS: Array<{
 	value: TelegramDmPolicy;
 	label: string;
 }> = [
-	{ value: "pairing", label: "Pairing (recommended)" },
-	{ value: "open", label: "Open DMs" },
-	{ value: "disabled", label: "Disable DMs" },
+	{ value: "pairing", label: "Approve each person (recommended)" },
+	{ value: "open", label: "Anyone" },
+	{ value: "disabled", label: "Off" },
 ];
 
 const TELEGRAM_GROUP_POLICY_OPTIONS: Array<{
 	value: TelegramGroupPolicy;
 	label: string;
 }> = [
-	{ value: "open", label: "Open in groups" },
-	{ value: "allowlist", label: "Allowlist only" },
-	{ value: "disabled", label: "Disable groups" },
+	{ value: "open", label: "Anyone in the group" },
+	{ value: "allowlist", label: "Only people I list" },
+	{ value: "disabled", label: "Off" },
 ];
 
 export function CreateTediChannelSelect({
@@ -61,7 +61,7 @@ export function CreateTediChannelSelect({
 				form={form}
 				name="channel"
 				label="Connection"
-				description="Connect a channel now or launch without one."
+				description="Connect a messaging app now, or do it later."
 			>
 				{(field, meta) => (
 					<FormSelect
@@ -112,7 +112,7 @@ export function CreateTediChannelFields({
 							form={form}
 							name="telegramBotToken"
 							label="Telegram bot token"
-							description="Required for immediate Telegram connectivity."
+							description="Needed to connect Telegram now. You get it from @BotFather in Telegram."
 						>
 							{(field, meta) => (
 								<SensitiveInput
@@ -144,13 +144,13 @@ export function CreateTediChannelFields({
 						<FormField
 							form={form}
 							name="telegramDmPolicy"
-							label="DM access"
+							label="Direct messages"
 							description={
 								state.telegramDmPolicy === "pairing"
-									? "Users must DM the bot and wait for you to approve their pairing request."
+									? "People message the bot and wait until you approve them."
 									: state.telegramDmPolicy === "open"
 										? "Anyone who finds the bot can start chatting with your tedi."
-										: "Direct messages are disabled until you change this later."
+										: "The tedi does not answer direct messages until you change this."
 							}
 						>
 							{(field, meta) => (
@@ -171,10 +171,10 @@ export function CreateTediChannelFields({
 						<FormField
 							form={form}
 							name="telegramGroupPolicy"
-							label="Group access"
+							label="Groups"
 							description={
 								state.telegramGroupPolicy === "open"
-									? "Anyone in a group can interact with the tedi."
+									? "Anyone in a group can talk to the tedi."
 									: state.telegramGroupPolicy === "allowlist"
 										? "Only listed Telegram user IDs can use the tedi in groups."
 										: "The tedi ignores Telegram groups."
@@ -199,10 +199,10 @@ export function CreateTediChannelFields({
 					<Surface className="flex items-center justify-between gap-4 px-3 py-2">
 						<div>
 							<Label htmlFor="telegram-require-mention" className="font-medium">
-								Require @mention in groups
+								Reply in groups only when mentioned
 							</Label>
 							<Text role="label" tone="secondary">
-								Recommended for busy chats and safer launch defaults.
+								Recommended for busy groups.
 							</Text>
 						</div>
 						<Switch
@@ -219,11 +219,11 @@ export function CreateTediChannelFields({
 					state.telegramGroupPolicy !== "disabled" ? (
 						<Alert variant="warning">
 							<ShieldWarning aria-hidden />
-							<AlertTitle>Telegram privacy mode required</AlertTitle>
+							<AlertTitle>Turn off privacy mode in Telegram</AlertTitle>
 							<AlertDescription>
-								For the bot to see full group traffic, disable privacy mode in
-								@BotFather or make the bot a group admin, then re-add it to the
-								group.
+								For the bot to read every group message, turn off privacy mode
+								in @BotFather or make the bot a group admin, then re-add it to
+								the group.
 							</AlertDescription>
 						</Alert>
 					) : null}
@@ -234,7 +234,7 @@ export function CreateTediChannelFields({
 								form={form}
 								name="telegramGroupAllowFrom"
 								label="Allowed Telegram user IDs"
-								description="Enter one numeric Telegram user ID per line. Required when group access uses allowlist."
+								description="Enter one numeric Telegram user ID per line. Needed when only listed people may use the tedi in groups."
 							>
 								{(field, meta) => (
 									<FormTextarea
@@ -247,10 +247,10 @@ export function CreateTediChannelFields({
 								)}
 							</FormField>
 							<div className="space-y-1 text-kumo-subtle type-tedix-label">
-								<p>Parsed IDs: {parsedTelegramAllowlist.length}</p>
+								<p>IDs recognized: {parsedTelegramAllowlist.length}</p>
 								{invalidTelegramAllowlist.length > 0 ? (
 									<Text role="label" tone="error">
-										Invalid entries: {invalidTelegramAllowlist.join(", ")}
+										Not valid IDs: {invalidTelegramAllowlist.join(", ")}
 									</Text>
 								) : null}
 							</div>
@@ -261,15 +261,13 @@ export function CreateTediChannelFields({
 
 			{state.channel === "webchat" ? (
 				<Text role="body" tone="secondary">
-					No extra secrets needed — the tedi launches with built-in webchat
-					only.
+					Nothing else to set up. You chat with the tedi in Tedix.
 				</Text>
 			) : null}
 
 			{state.channel === "none" ? (
 				<Text role="body" tone="secondary">
-					Launch now with no channel token. You can connect Telegram or pair
-					devices later.
+					Create the tedi now. You can connect Telegram later in its settings.
 				</Text>
 			) : null}
 		</>

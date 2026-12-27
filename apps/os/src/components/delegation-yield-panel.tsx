@@ -74,10 +74,10 @@ export function DelegationYieldPanel({
 			)}
 			<Text as="span" role="label" tone="secondary" className="tabular-nums">
 				{formatCount(delegationYield.valueCertifiedOpportunities)}/
-				{formatCount(delegationYield.issuedOpportunities)} issued tasks
-				value-certified · {formatCount(delegationYield.reviewedOpportunities)}{" "}
-				reviewed · {formatCount(delegationYield.observedOpportunities)}{" "}
-				canonical eval runs · provisional
+				{formatCount(delegationYield.issuedOpportunities)} tasks given had a
+				confirmed value · {formatCount(delegationYield.reviewedOpportunities)}{" "}
+				reviewed · {formatCount(delegationYield.observedOpportunities)} test
+				runs · early numbers
 				{delegationYield.truncated ? " · only part of the record shown" : ""}
 			</Text>
 			{delegationYield.limitations.length > 0 && (

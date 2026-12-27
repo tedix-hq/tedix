@@ -285,7 +285,7 @@ function WorkspaceFile({
 							outputId={file.outputId}
 							revisionId={file.revisionId}
 							title={file.title}
-							version={`Revision ${file.revision}`}
+							version={`Version ${file.revision}`}
 						/>
 						<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
 							Open current version

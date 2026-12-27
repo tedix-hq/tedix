@@ -370,26 +370,28 @@ export const ROLE_METADATA: Record<Role, RoleMetadata> = {
 	},
 	admin: {
 		label: "Admin",
-		description: "Runs organization operations without billing authority.",
+		description:
+			"Manages the organization day to day, without access to billing.",
 		responsibility: "Organization operator",
 		assignable: true,
 	},
 	member: {
 		label: "Member",
 		description:
-			"Does daily work in OS and with apps without administrative access.",
+			"Does daily work in Tedix OS and its apps, without admin access.",
 		responsibility: "Product contributor",
 		assignable: true,
 	},
 	viewer: {
 		label: "Viewer",
-		description: "Read-only access to organization activity and analytics.",
+		description:
+			"Can look at the organization's activity and reports, but not change anything.",
 		responsibility: "Read-only observer",
 		assignable: true,
 	},
 	"platform-admin": {
 		label: "Platform admin",
-		description: "Operates Tedix itself across every tenant.",
+		description: "Operates Tedix itself across every organization.",
 		responsibility: "Tedix operator",
 		assignable: false,
 	},

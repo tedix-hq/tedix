@@ -58,7 +58,7 @@ export function StateRecordDetail({
 }) {
 	return (
 		<>
-			Revision {revision} · changed{" "}
+			Version {revision} · changed{" "}
 			<time dateTime={updatedAt} title={absoluteTime(updatedAt)}>
 				{relativeTime(updatedAt)}
 			</time>

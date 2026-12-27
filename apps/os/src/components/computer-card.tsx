@@ -157,12 +157,13 @@ export function ComputerCard({
 						) : null}
 						{routingRevisions.length > 0 ? (
 							<Text role="caption" tone="secondary">
-								{`Routing revision${routingRevisions.length === 1 ? "" : "s"} ${routingRevisions.join(", ")}`}
+								{`Routing rules version${routingRevisions.length === 1 ? "" : "s"} ${routingRevisions.join(", ")}`}
 							</Text>
 						) : null}
 						{routingBehind ? (
 							<Badge variant="warning">
-								Routing out of date · current revision {currentRoutingRevision}
+								Routing rules out of date · current version{" "}
+								{currentRoutingRevision}
 							</Badge>
 						) : null}
 					</div>

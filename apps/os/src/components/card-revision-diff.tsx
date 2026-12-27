@@ -47,7 +47,7 @@ export function CardRevisionDiff({
 						</Button>
 						<div
 							className="whitespace-pre-wrap break-words"
-							aria-label="Revision diff"
+							aria-label="What changed"
 						>
 							{showClean
 								? current.body

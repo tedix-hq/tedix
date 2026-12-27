@@ -36,7 +36,7 @@ function RecoveryDiagnosticResult({
 	if (error)
 		return (
 			<LoadError
-				title="Recovery state is unavailable"
+				title="Could not read the state of that chat"
 				error={error}
 				onRetry={onRetry}
 			/>
@@ -128,7 +128,7 @@ export function TediRecoveryDiagnostic({ tediId }: { tediId: string }) {
 	return (
 		<Card className="md:col-span-2">
 			<CardHeader>
-				<CardTitle>Runtime recovery</CardTitle>
+				<CardTitle>Check a stuck chat</CardTitle>
 			</CardHeader>
 			<CardContent className="space-y-3">
 				<p>

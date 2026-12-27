@@ -43,8 +43,8 @@ export function ImprovementHistoryRow({ entry }: { entry: SkillEntry }) {
 		<Surface className="grid gap-2 p-3 [overflow-wrap:anywhere]">
 			<Text as="strong" role="body">
 				{adoption
-					? `Adopted as revision ${adoption.activatedIntoRevision}`
-					: `${entry.title} · ${quarantineReason ? "quarantined" : "not adopted"}`}
+					? `Adopted as version ${adoption.activatedIntoRevision}`
+					: `${entry.title} · ${quarantineReason ? "set aside" : "not adopted"}`}
 			</Text>
 			{adoption?.adoptedAt ? (
 				<Text role="label" tone="secondary" className="m-0">
@@ -187,7 +187,7 @@ export function SkillWorkflowDraftRow({
 					{draft.title}
 				</Text>
 				<Badge variant="secondary">
-					Based on revision {draft.sourceRevision ?? "unknown"}
+					Based on version {draft.sourceRevision ?? "unknown"}
 				</Badge>
 				{stale ? <Badge variant="outline">Out of date</Badge> : null}
 			</div>
@@ -207,8 +207,8 @@ export function SkillWorkflowDraftRow({
 				<Alert variant="warning">
 					<AlertTitle>This draft cannot be adopted</AlertTitle>
 					<AlertDescription>
-						It was based on revision {draft.sourceRevision ?? "unknown"}, but
-						the current version is now revision {baseline.revision}. Make a new
+						It was based on version {draft.sourceRevision ?? "unknown"}, but the
+						current version is now revision {baseline.revision}. Make a new
 						draft from the current version.
 					</AlertDescription>
 				</Alert>

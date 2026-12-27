@@ -97,12 +97,12 @@ export function WorkshopDraftActions({
 				<DialogContent size={revise ? "xl" : "base"}>
 					<DialogHeader>
 						<DialogTitle>
-							{revise ? "Revise" : "Quarantine"} {draft.title}
+							{revise ? "Revise" : "Set aside"} {draft.title}
 						</DialogTitle>
 						<DialogDescription>
 							{revise
 								? "Resubmit the edited draft and test it again before adopting it."
-								: "Remove this proposal from the pending list and keep the reason in Earlier drafts."}
+								: "Take this draft off the waiting list and keep your reason under Earlier drafts."}
 						</DialogDescription>
 					</DialogHeader>
 					<div className="grid max-h-[60vh] gap-3 overflow-y-auto">
@@ -133,7 +133,7 @@ export function WorkshopDraftActions({
 							</>
 						) : null}
 						<Label className="grid gap-1">
-							{revise ? "Revision reason" : "Quarantine reason"}
+							{revise ? "Why you changed it" : "Why you set it aside"}
 							<Textarea
 								maxLength={2000}
 								value={reason}
@@ -166,7 +166,7 @@ export function WorkshopDraftActions({
 							}
 							onClick={() => save.mutate()}
 						>
-							{revise ? "Resubmit draft" : "Quarantine proposal"}
+							{revise ? "Resubmit draft" : "Set draft aside"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -201,7 +201,7 @@ export function SkillRollbackButton({
 			});
 			if (!pinned.workflowSource)
 				throw new Error(
-					`Run ${runId} did not keep the automation source of revision ${revision}, so it cannot be restored from here.`,
+					`Run ${runId} did not keep the automation source of version ${revision}, so it cannot be restored from here.`,
 				);
 			return pinned;
 		},
@@ -209,8 +209,8 @@ export function SkillRollbackButton({
 			setSeed({
 				content: pinned.skillDoc ?? baseline.content,
 				workflow: pinned.workflowSource ?? "",
-				reason: `Roll back to revision ${revision} (files pinned by run ${runId})`,
-				origin: `restores revision ${revision}`,
+				reason: `Roll back to version ${revision} (files pinned by run ${runId})`,
+				origin: `restores version ${revision}`,
 			}),
 	});
 	if (!canManage || !baseline.files?.[WORKFLOW_FILE]) return null;
@@ -228,7 +228,7 @@ export function SkillRollbackButton({
 			>
 				{load.isPending
 					? "Reading files…"
-					: (label ?? `Roll back to revision ${revision}`)}
+					: (label ?? `Go back to version ${revision}`)}
 			</Button>
 			{load.isError ? (
 				<Text role="label" tone="error" className="m-0">

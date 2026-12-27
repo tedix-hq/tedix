@@ -187,7 +187,7 @@ export function OperationalContextSection({
 						}
 					>
 						{context.data.authority.crossTenantOverrideActive && (
-							<Badge variant="warning">Organization override</Badge>
+							<Badge variant="warning">Acting in another organization</Badge>
 						)}
 					</SettingsRow>
 

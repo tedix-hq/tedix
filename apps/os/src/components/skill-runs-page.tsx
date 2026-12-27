@@ -172,13 +172,13 @@ export function SkillRunsPage({
 					}
 				/>
 				<FilterSelect
-					label="Filter by revision"
+					label="Filter by version"
 					value={search.revision ? String(search.revision) : "all"}
 					options={[
-						{ value: "all", label: "All revisions" },
+						{ value: "all", label: "All versions" },
 						...revisions.map((revision) => ({
 							value: String(revision),
-							label: `Revision ${revision}`,
+							label: `Version ${revision}`,
 						})),
 					]}
 					onChange={(value) =>

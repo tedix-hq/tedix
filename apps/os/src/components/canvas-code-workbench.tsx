@@ -105,7 +105,7 @@ export function CanvasCodeWorkbench({
 					<div className="canvas-code-file-header">
 						<code className="canvas-code-file-name">{codeFile}</code>
 						<Text as="span" role="label" tone="secondary">
-							Revision{" "}
+							Version{" "}
 							{runtimeCode.data?.code?.revision ??
 								gadgetDetail.data?.currentRevision?.revision}
 						</Text>

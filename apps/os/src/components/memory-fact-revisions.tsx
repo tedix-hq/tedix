@@ -77,7 +77,7 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 						return (
 							<li
 								key={revision.revisionId}
-								aria-label={`Revision ${revision.revision}`}
+								aria-label={`Version ${revision.revision}`}
 								className="grid gap-1"
 							>
 								<span className="flex flex-wrap items-center gap-1.5">

@@ -187,8 +187,10 @@ function MemoryRuleDetails({
 			<Text tone="secondary">
 				{rule.scope === "personal" ? "Personal" : "Team"} rule ·{" "}
 				{rule.held && rule.state === "active" ? "held" : rule.state} ·{" "}
-				{rule.origin === "written" ? "written" : "mined"} · Revision{" "}
-				{rule.revision}
+				{rule.origin === "written"
+					? "written by a person"
+					: "learned from work"}{" "}
+				· Version {rule.revision}
 			</Text>
 			<RuleApproval rule={rule} />
 			{rule.reason && <Text tone="secondary">Why: {rule.reason}</Text>}

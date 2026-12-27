@@ -95,7 +95,7 @@ export function SkillWorkflowDraftDialog({
 				certification: true,
 				confirmDestructive: true,
 				idempotencyKey: crypto.randomUUID(),
-				reason: `Dry run of revision ${baseline.revision} so a draft can be compared to it (Tedix OS)`,
+				reason: `Dry run of version ${baseline.revision} so a draft can be compared to it (Tedix OS)`,
 			}),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.skillRuns() }),
@@ -130,7 +130,7 @@ export function SkillWorkflowDraftDialog({
 				<DialogHeader>
 					<DialogTitle>Draft changes to {baseline.title}</DialogTitle>
 					<DialogDescription>
-						Based on revision {baseline.revision}
+						Based on version {baseline.revision}
 						{seed.origin ? ` · ${seed.origin}` : ""}. Saving creates a draft you
 						can test and adopt; the current version does not change.
 					</DialogDescription>
@@ -189,7 +189,7 @@ export function SkillWorkflowDraftDialog({
 									void runs.refetch();
 								}}
 								retrying={runs.isFetching}
-								help={`A draft needs a finished run of revision ${baseline.revision} to compare against.`}
+								help={`A draft needs a finished run of version ${baseline.revision} to compare against.`}
 							/>
 						) : null}
 						{needsBaseline ? (
@@ -197,8 +197,8 @@ export function SkillWorkflowDraftDialog({
 								<AlertTitle>Run the current version first (dry run)</AlertTitle>
 								<AlertDescription>
 									{currentRunning
-										? `Revision ${baseline.revision} is running now. When it finishes, save the draft again.`
-										: `Revision ${baseline.revision} has no finished run yet, so Tedix has nothing to compare the draft to. A dry run does not change the live skill.`}
+										? `Version ${baseline.revision} is running now. When it finishes, save the draft again.`
+										: `Version ${baseline.revision} has no finished run yet, so Tedix has nothing to compare the draft to. A dry run does not change the live skill.`}
 								</AlertDescription>
 								{!inferredTedi ? (
 									<Select

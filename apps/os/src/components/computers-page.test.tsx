@@ -171,17 +171,17 @@ it("flags a computer after a policy change until its dispatcher reports the new 
 		});
 
 	await vi.waitFor(() =>
-		expect(card()?.textContent).toContain("Routing revision 0"),
+		expect(card()?.textContent).toContain("Routing rules version 0"),
 	);
 	await updateHealth(0, 1);
 	await vi.waitFor(() =>
 		expect(card()?.textContent).toContain(
-			"Routing out of date · current revision 1",
+			"Routing rules out of date · current version 1",
 		),
 	);
 	await updateHealth(1, 1);
 	await vi.waitFor(() => {
-		expect(card()?.textContent).toContain("Routing revision 1");
+		expect(card()?.textContent).toContain("Routing rules version 1");
 		expect(card()?.textContent).not.toContain("Routing out of date");
 	});
 });
