@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { unrestoredCommitComments } from "../routes/admin/workstation/saved-commit";
+import { saveUnrestoredCommit } from "../routes/admin/workstation/saved-commit";
 import { repoTransactionCommand } from "./repo-preflight";
 import {
 	persistWorkstationRecoveryCheckpoint as persist,
@@ -28,6 +28,16 @@ import type {
 vi.mock("@cloudflare/sandbox", () => ({
 	ProcessWaitTimeoutError: class extends Error {},
 }));
+
+const comments = vi.hoisted(() => ({
+	getWorkItemCommentById: vi.fn(async () => null),
+	addWorkItemCommentIfAbsent: vi.fn(
+		async (_db: unknown, _comment: { workItemId: string; body: string }) => {},
+	),
+}));
+vi.mock("@tedix/db/queries/work-items/comments", () => comments);
+vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
+vi.mock("../core-store", () => ({ coreStoreReady: () => true }));
 
 const provenance = {
 	taskId: "task",
@@ -650,13 +660,32 @@ describe("Git checkpoint preservation", () => {
 			});
 			expect(f.store.objects.get(f.capture.manifestKey)?.text).toBe(manifest);
 
-			const [comment] = unrestoredCommitComments(
-				{ sha: saved, startSha: f.preparedStartSha, reason: "" },
-				f.store.objects.get(failed.bundleKey!)!.text,
+			const context = {
+				env: { TEDI_STORAGE: f.store.storage },
+				get: (key: string) =>
+					key === "tediConfig"
+						? { id: "tedi-1", organizationId: "org-1" }
+						: { workItemId: "work-1" },
+			} as unknown as Parameters<typeof saveUnrestoredCommit>[0];
+			const message = await saveUnrestoredCommit(
+				context,
+				failed,
+				prepared.resumeError,
 			);
+			expect(message).toContain(
+				`starts from commit ${f.preparedStartSha}, and that commit could not be fetched`,
+			);
+			expect(message).toContain(
+				`${saved} is not lost: it is on Work Item work-1`,
+			);
+			expect(message).toContain(prepared.resumeError);
+			const [[, comment]] = comments.addWorkItemCommentIfAbsent.mock.calls as [
+				[unknown, { workItemId: string; body: string }],
+			];
+			expect(comment.workItemId).toBe("work-1");
 			run(
 				checkout,
-				`git config user.name Runner; git config user.email runner@example.test; git reset -q --hard ${f.preparedStartSha}\n${/```sh\n([\s\S]*)```/.exec(comment!)![1]}`,
+				`git config user.name Runner; git config user.email runner@example.test; git reset -q --hard ${f.preparedStartSha}\n${/```sh\n([\s\S]*)```/.exec(comment.body)![1]}`,
 			);
 			rmSync(`/tmp/tedix-saved-commit-${saved}.base64`, { force: true });
 			rmSync(`/tmp/tedix-saved-commit-${saved}.bundle`, { force: true });
