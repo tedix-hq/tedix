@@ -121,6 +121,26 @@ export function approvalAction(approval: ChatApproval): ApprovalAction | null {
 	return extra ? { text: `${approvalLine(approval)}${extra}` } : null;
 }
 
+/**
+ * What a change to a person's current priorities (`person.savePriorities`)
+ * does to the saved list, and its lines. Its title says "Saving" even when it
+ * removes them all.
+ */
+export function prioritiesChange(
+	value: unknown,
+): { title: string; lines: string[] } | null {
+	const input = record(value);
+	if (typeof input?.replace !== "boolean" || typeof input.text !== "string")
+		return null;
+	if (!input.text) return { title: "Remove all saved priorities", lines: [] };
+	return {
+		title: input.replace
+			? "Replace all saved priorities with"
+			: "Add to saved priorities",
+		lines: input.text.split("\n"),
+	};
+}
+
 /** The requests waiting on one thing: a file, an app, a site. */
 export type ApprovalGroup = {
 	/** Stable while the group has requests; names what is being changed. */
@@ -142,6 +162,9 @@ function groupOf(approval: WaitingApproval): { key: string; title: string } {
 	if (page) return { key: `site:${page.site}`, title: page.site };
 	if (approval.target)
 		return { key: `file:${approval.target.id}`, title: approval.target.title };
+	// Never folded together: a group would hide what each one saves or removes.
+	if (prioritiesChange(approval.input))
+		return { key: `priorities:${approval.approvalId}`, title: approval.title };
 	const edit = appEditRequestFrom(approval.input);
 	const named = approvalTarget(approval);
 	if (edit) return { key: `app:${edit.appId}`, title: named ?? approval.title };

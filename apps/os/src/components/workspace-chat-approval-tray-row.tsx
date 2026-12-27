@@ -11,6 +11,7 @@ import { appEditRequestFrom } from "@/lib/app-edit-approval";
 import {
 	approvalAction,
 	approvalLine,
+	prioritiesChange,
 } from "@/lib/workspace-chat-approval-groups";
 import type { ApprovalDecision } from "@/lib/workspace-chat-protocol";
 import type { WaitingApproval } from "@/lib/workspace-chat-state";
@@ -42,6 +43,30 @@ function Requester({
 	);
 }
 
+const PRIORITY_LINES = 4;
+const PRIORITY_LINE_CHARS = 160;
+
+/** The lines a priorities change saves, cut to fit; says when some are left out. */
+function PriorityLines({ lines }: { lines: string[] }) {
+	const given = lines.filter((line) => line.trim());
+	const hidden = given.length - PRIORITY_LINES;
+	return (
+		<Text as="span" role="caption" className="workspace-chat-tray-lines">
+			{given
+				.slice(0, PRIORITY_LINES)
+				.map((line) =>
+					line.length > PRIORITY_LINE_CHARS
+						? `${line.slice(0, PRIORITY_LINE_CHARS - 1)}…`
+						: line,
+				)
+				.join("\n")}
+			{hidden > 0
+				? `\n… and ${hidden} more ${hidden === 1 ? "line" : "lines"}`
+				: null}
+		</Text>
+	);
+}
+
 export function ApprovalTrayRow({
 	request,
 	subject,
@@ -64,6 +89,7 @@ export function ApprovalTrayRow({
 	onOpenConversation?: (conversationId: string) => void;
 }) {
 	const action = approvalAction(request);
+	const priorities = prioritiesChange(request.input);
 	const page = webPageRequest(request);
 	// An app draft is accepted or rejected as a whole, as on its card.
 	const draft = appEditRequestFrom(request.input) !== null;
@@ -72,7 +98,9 @@ export function ApprovalTrayRow({
 	const text = (
 		<>
 			<Text as="span" role="body" className="workspace-chat-tray-title">
-				{action ? (
+				{priorities ? (
+					`${priorities.title}${priorities.lines.length ? ":" : ""}`
+				) : action ? (
 					<>
 						{action.text}
 						{action.code ? (
@@ -89,6 +117,9 @@ export function ApprovalTrayRow({
 					approvalTitle(request)
 				)}
 			</Text>
+			{priorities?.lines.length ? (
+				<PriorityLines lines={priorities.lines} />
+			) : null}
 			{page ? (
 				<Text
 					as="span"

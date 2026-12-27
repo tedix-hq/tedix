@@ -76,4 +76,29 @@ describe("ApprovalTray", () => {
 		expect(button("Approve all")?.disabled).toBe(true);
 		expect(button("Deny all")?.disabled).toBe(true);
 	});
+
+	it("shows what each priorities change does, also when several wait", async () => {
+		const change = (approvalId: string, text: string, replace: boolean) => ({
+			...proposal(approvalId, "Saving your current priorities", ""),
+			conversationId: "elsewhere",
+			input: { text, replace },
+		});
+		await render([
+			change("a1", "Finish the catalogue\nReply in a day", false),
+			change("a2", "1\n2\n3\n4\n5", true),
+			change("a3", "", true),
+		]);
+		const rows = Array.from(
+			host.querySelectorAll(".workspace-chat-tray-row"),
+			(row) => row.textContent,
+		);
+		expect(rows).toHaveLength(3);
+		expect(rows[0]).toContain(
+			"Add to saved priorities:Finish the catalogue\nReply in a day",
+		);
+		expect(rows[1]).toContain(
+			"Replace all saved priorities with:1\n2\n3\n4\n… and 1 more line",
+		);
+		expect(rows[2]).toContain("Remove all saved priorities");
+	});
 });

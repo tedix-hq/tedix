@@ -637,6 +637,12 @@
 	overflow-wrap: anywhere;
 }
 
+.workspace-chat-tray-lines {
+	display: block;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
 .workspace-chat-tray-item:hover,
 .workspace-chat-tray-item:focus-visible {
 	text-decoration: underline;
