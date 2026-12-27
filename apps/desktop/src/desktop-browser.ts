@@ -51,18 +51,21 @@ export function startDesktopBrowser(
 			const origin = new URL(request.url).origin;
 			const answer = await dialog.showMessageBox(parent, {
 				type: "question",
-				message: "Allow this Tedi to use a fresh browser tab?",
-				detail: `${tedi} in ${organization} can read visible text, click and type on ${origin} for up to 30 minutes. Take control before signing in. Handing back shares visible page content with the Tedi.`,
-				buttons: ["Cancel", "Allow tab"],
+				message: "Allow this Tedi to use a browser tab?",
+				detail: `${tedi} in ${organization} can read visible text, click and type on ${origin} for up to 30 minutes. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
+				buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
 				cancelId: 0,
 				defaultId: 0,
 				signal,
 			});
-			if (answer.response !== 1 || signal.aborted || parent.isDestroyed())
+			if (answer.response === 0 || signal.aborted || parent.isDestroyed())
 				return "Permission declined";
 			const tab = randomUUID();
-			const browser = await openBrowserWindow(parent, request.url, () =>
-				tabs.delete(tab),
+			const browser = await openBrowserWindow(
+				parent,
+				request.url,
+				() => tabs.delete(tab),
+				answer.response === 2,
 			);
 			if (signal.aborted) {
 				browser.close();

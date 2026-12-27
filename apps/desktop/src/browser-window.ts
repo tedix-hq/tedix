@@ -13,6 +13,8 @@ export async function openBrowserWindow(
 	parent: BrowserWindow,
 	url: string,
 	onClose: () => void,
+	/** Use the profile that keeps the person's sign-ins between tabs. */
+	keepSignIns = false,
 ) {
 	const origin = new URL(url).origin;
 	const bounds = parent.getContentBounds();
@@ -38,7 +40,10 @@ export async function openBrowserWindow(
 		webPreferences: { ...prefs, partition: randomUUID() },
 	});
 	const view = new WebContentsView({
-		webPreferences: { ...prefs, partition: randomUUID() },
+		webPreferences: {
+			...prefs,
+			partition: keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
+		},
 	});
 	const page = view.webContents;
 	const session = page.session;
@@ -69,7 +74,7 @@ export async function openBrowserWindow(
 		clearTimeout(timer);
 		onClose();
 		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
-		void session.clearStorageData().catch(() => {});
+		if (!keepSignIns) void session.clearStorageData().catch(() => {});
 	});
 	page.once("render-process-gone", close);
 	page.once("destroyed", close);

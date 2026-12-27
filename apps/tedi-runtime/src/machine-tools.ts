@@ -493,7 +493,7 @@ export function machineTools(input: {
 		}),
 		use_machine_browser: tool({
 			description:
-				"Use a visible, fresh Tedix Desktop tab with the Mac owner's permission. Open an HTTPS URL, then snapshot for current target IDs, click or type ordinary text on that origin. Never send secrets. Request handoff for sign-in or sensitive input. Wait for the person to hand back, then snapshot again. Close when finished.",
+				"Use a visible Tedix Desktop tab with the Mac owner's permission; the owner chooses whether it starts signed out or keeps their saved sign-ins. Open an HTTPS URL, then snapshot for current target IDs, click or type ordinary text on that origin. Never send secrets. Request handoff for sign-in or sensitive input. Wait for the person to hand back, then snapshot again. Close when finished.",
 			inputSchema: z.strictObject({
 				machine,
 				request: MACHINE_TOOL_INPUT_SCHEMAS.browser_tab,

@@ -296,8 +296,8 @@ interface Web {
  *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
  *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
  *   to the location. apply_patch and close_workspace take only a separate checkout id.
- * - browser_tab opens a fresh, visible browser tab in Tedix Desktop on the person's Mac, which they can
- *   watch. It is listed only while Tedix Desktop is open there. Opening asks the person in chat and then
+ * - browser_tab opens a visible browser tab in Tedix Desktop on the person's Mac, which they can
+ *   watch. The person chooses there whether it starts signed out or keeps their saved sign-ins. It is listed only while Tedix Desktop is open there. Opening asks the person in chat and then
  *   on the Mac, where they have two minutes to answer. Open one https URL, then snapshot to read the page text
  *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
  *   on the opened site. Never type a password or other secret: call handoff so the person signs in, wait
