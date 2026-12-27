@@ -238,6 +238,21 @@ describe("legacy clean-up preflight reports", () => {
 			{ kind: "tedi", members: 3, userIdWithoutActiveIdentity: 0 },
 		]);
 		expect(
+			identity.rows.filter((row) =>
+				String(row.check).startsWith("memberships without"),
+			),
+		).toMatchObject([
+			{ outcome: "return to invited", role: "member", rows: 1 },
+			{ outcome: "unresolved", kind: "human", role: "member", rows: 1 },
+			{ outcome: "unresolved", kind: "tedi" },
+			{ outcome: "unresolved", kind: "tedi" },
+			{ outcome: "unresolved", kind: "tedi" },
+		]);
+		expect(byCheck(identity.rows, "inviters")).toMatchObject({
+			inviter: "none",
+			rows: 7,
+		});
+		expect(
 			byCheck(memory.rows, "memory_facts matching the orchard"),
 		).toMatchObject({ facts: 2, unarchived: 1, unsuffixed: 1, suffixed: 1 });
 		expect(cmsDocs.rows).toMatchObject([

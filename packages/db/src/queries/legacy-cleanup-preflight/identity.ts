@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { memberIdentityPreflightChecks } from "./member-identity";
 import type { PreflightCheck } from "./types";
 
 const BARE_CAPABILITY_SCOPES = sql`('mcp:tedis', 'mcp:apps', 'mcp:memory', 'mcp:skills', 'mcp:content', 'mcp:catalog', 'mcp:observe', 'mcp:messaging', 'mcp:settings')`;
@@ -101,5 +102,6 @@ export function identityPreflightChecks(): PreflightCheck[] {
 				GROUP BY p.credential_binding_type, p.status
 				ORDER BY p.credential_binding_type, p.status`,
 		},
+		...memberIdentityPreflightChecks(),
 	];
 }
