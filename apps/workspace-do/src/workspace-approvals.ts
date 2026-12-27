@@ -533,6 +533,15 @@ export function createWorkspaceApprovals(host: Host) {
 				refusal:
 					"Only the person this Work request is waiting for can decide its answer.",
 			};
+		if (
+			approval.binding === "person" &&
+			host.turn(approval.turn_id)?.actor_id !== input.by
+		)
+			return {
+				applied: false,
+				summary: "",
+				refusal: "Only the person these priorities belong to can confirm them.",
+			};
 		while (host.deciding.has(approvalId)) await host.deciding.get(approvalId);
 		if (approvals.status(approvalId) !== "pending") return null;
 		const now = new Date().toISOString();

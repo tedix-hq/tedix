@@ -339,6 +339,10 @@ export interface WorkspaceSnapshot {
 export interface WorkspaceRunPort {
 	/** The projects the person who sent the turn may start a run in. */
 	listRunProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
+	/** The goals of the active areas this turn's Work reaches. */
+	listGoals(): Promise<
+		Array<{ projectId: string; area: string; goal: string }>
+	>;
 	startRun(input: StartRunInput): Promise<{
 		kind: "agent_run";
 		workItemId: string;

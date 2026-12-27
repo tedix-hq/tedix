@@ -176,6 +176,23 @@ replies and your pins don't change.
 - **Who sees the chat:** The tedi's answers and any approvals appear in the
   same conversation, so you can review them in one place.
 
+## Keep your current priorities
+
+Tell the tedi or the workspace agent what matters most to you now, such as
+"My priority this month is the pilot". It shows you the lines it would save
+and asks first. Nothing is saved until you agree. If you have saved nothing,
+ask "What's the focus and goals?" to get a short draft you can correct.
+
+Your priorities then come first when you ask about focus or goals in a new
+chat, with the date you confirmed them. After them come your areas' goals,
+then current Work. The answer says which it used.
+
+Only you see them, and only in chats nobody else can open. In a shared
+workspace the answer uses area goals instead. You can add a priority from a
+shared chat, but what you write there is visible to the people in it.
+
+To change or remove your priorities, ask in a private chat.
+
 ## Attach files
 
 Select **Attach files** in the message box. You can also paste

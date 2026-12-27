@@ -10,6 +10,7 @@ import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/worksp
 import { workspaceChat } from "./chat";
 import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
+import { savePriorities } from "./person-priorities";
 import { workspaceTedi } from "./tedi";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
@@ -34,6 +35,7 @@ export function workspaceChatBindingDeps(
 	| "workInbox"
 	| "usageLimits"
 	| "person"
+	| "savePriorities"
 	| "tedi"
 	| "chat"
 	| "chatSchedules"
@@ -131,6 +133,16 @@ export function workspaceChatBindingDeps(
 				onlyOpenableBySender: () => host.onlyOpenableBy(scope, accountActor.id),
 				api: host.personService(),
 			}),
+		savePriorities:
+			accountActor && policy.personSent
+				? async (text) =>
+						savePriorities(host.env, scope, {
+							actorId: accountActor.id,
+							text,
+							// Read live: the workspace may have been shared since the turn began.
+							shared: !(await host.onlyOpenableBy(scope, accountActor.id)),
+						})
+				: undefined,
 		tedi:
 			accountActor && started?.tedi_id
 				? workspaceTedi({

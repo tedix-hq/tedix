@@ -191,6 +191,8 @@ interface Work {
   }>;
   /** The projects a run can be started in for the person who sent this message: the ones linked to this workspace and, in a workspace only they can open, every project of the organization where that person may accept work. */
   listProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
+  /** What each active area is for, in its own words inside an external fence. ledByYou: the answering tedi leads it. */
+  listGoals(): Promise<Array<{ projectId: string; area: string; goal: string; ledByYou?: true }>>;
   /** Add a live Work card to this conversation for an existing item. */
   link(workItemId: string): Promise<{ workItemId: string }>;
   /**

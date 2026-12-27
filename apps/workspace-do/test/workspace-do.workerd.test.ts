@@ -3321,6 +3321,145 @@ test("a store upgraded before credit reads were listed withholds those too, and 
 	expect(kept).not.toContain("no longer shown in the chat");
 }, 60_000);
 
+test("a person's priorities are saved only after they agree, and only their private chats show them", async () => {
+	const organizationId = crypto.randomUUID();
+	const own = { organizationId, workspaceId: crypto.randomUUID() };
+	const team = { organizationId, workspaceId: crypto.randomUUID() };
+	await seedWorkspaceRows([own, team]);
+	await fixtureSql(
+		"UPDATE organization_members SET user_id = 'canonical-u1' WHERE organization_id = ?",
+		organizationId,
+	).run();
+	await privateTo(own, "u1");
+	const [mine, shared] = [workspace(own), workspace(team)];
+	await seedWorkspaceApprovalPreference(mine, "auto");
+	const LINES = "Ship the pilot\nHire two engineers";
+	const save = (text: string) =>
+		`export default async ({person}) => person.savePriorities({ text: ${JSON.stringify(text)} }).catch(e => e.message)`;
+	const cards = async (conversationId: string) =>
+		ofType(
+			await conversationEvents(mine, own, conversationId),
+			"approval.requested",
+		);
+	const prompt = async (ws: Stub, scope: WorkspaceScope) => {
+		await runFinishedTurn(ws, scope, "What's the focus?", [{ text: "Hm." }]);
+		return (await ws.readSystemPrompts(scope)).at(-1)!;
+	};
+
+	// Stated but not yet shown back: even in Auto it waits for the person.
+	const stated = await runFinishedTurn(mine, own, "My priority: the pilot.", [
+		{ code: save(LINES) },
+		{ text: "Waiting for you." },
+	]);
+	const [card] = await cards(stated.conversationId);
+	expect(card).toBeDefined();
+	expect(await prompt(mine, own)).toContain("None saved");
+	// Nobody else can confirm it.
+	await mine.decideApproval(own, {
+		approvalId: card!.approvalId,
+		decision: "approve",
+		by: "u2",
+	});
+	expect(await prompt(mine, own)).toContain("None saved");
+
+	// Shown in a reply, then agreed to with an edit: saved without a card.
+	const drafted = await runFinishedTurn(mine, own, "What's the focus?", [
+		{ text: "1. **Ship the pilot**\n2. Hire one engineer\n\nSave these?" },
+	]);
+	await runFinishedTurn(
+		mine,
+		own,
+		"Yes, but hire two engineers.",
+		[{ code: save(LINES) }, { text: "Saved." }],
+		{ conversationId: drafted.conversationId },
+	);
+	expect(await cards(drafted.conversationId)).toEqual([]);
+
+	const privatePrompt = await prompt(mine, own);
+	expect(privatePrompt).toContain("Hire two engineers");
+	expect(privatePrompt).toContain("confirmed these on");
+	const sharedPrompt = await prompt(shared, team);
+	expect(sharedPrompt).toContain("Other people can open this chat");
+	expect(sharedPrompt).not.toContain("Hire two engineers");
+
+	// Added from a shared chat, never replaced, and the answer names no others.
+	const offered = await runFinishedTurn(shared, team, "I must fix billing.", [
+		{ text: "Save “Fix billing” as a priority?" },
+	]);
+	await runFinishedTurn(
+		shared,
+		team,
+		"Yes",
+		[{ code: save("Fix billing") }, { text: "Saved." }],
+		{ conversationId: offered.conversationId },
+	);
+	expect(
+		JSON.stringify(
+			await conversationEvents(shared, team, offered.conversationId),
+		),
+	).not.toContain("Ship the pilot");
+	const both = await prompt(mine, own);
+	expect(both).toContain("Hire two engineers");
+	expect(both).toContain("Fix billing");
+
+	// Area goals: every area in the private chat, only linked ones elsewhere.
+	await fixtureSql(
+		"INSERT INTO projects (id, org_id, key, name, description, created_at, updated_at) VALUES (?, ?, 'BIL', 'Billing', 'Area: standing work. Goal: Every run is metered.', ?, ?)",
+		crypto.randomUUID(),
+		organizationId,
+		"2026-11-07T10:00:00.000Z",
+		"2026-11-07T10:00:00.000Z",
+	).run();
+	const goals = async (ws: Stub, scope: WorkspaceScope) => {
+		const { conversationId } = await runCode(
+			ws,
+			scope,
+			"What are the area goals?",
+			"export default async ({work}) => work.listGoals()",
+		);
+		return JSON.stringify(await conversationEvents(ws, scope, conversationId));
+	};
+	const privateGoals = await goals(mine, own);
+	expect(privateGoals).toContain("Every run is metered.");
+	expect(privateGoals).not.toContain("standing work");
+	expect(await goals(shared, team)).not.toContain("Every run is metered.");
+
+	// An organization tedi does not learn from a reply that repeats them.
+	const learned = async (reply: string) => {
+		await fixtureSql(
+			"INSERT INTO tedis (id, organization_id, name, slug, status, scope, isolate_agent_id) VALUES (?, ?, 'Guest', ?, 'active', 'organization', ?) ON CONFLICT DO NOTHING",
+			`tedi-${organizationId}`,
+			organizationId,
+			`guest-${organizationId}`,
+			`tedi-${organizationId}`,
+		).run();
+		const { conversationId } = await runFinishedTurn(
+			mine,
+			own,
+			"What's the focus?",
+			[{ text: reply }],
+			{ tediId: `tedi-${organizationId}` },
+		);
+		const stub = durableObjectStubByName(
+			testEnv.TEDI_AGENT,
+			testEnv,
+			`tedi-${organizationId}`,
+		) as unknown as {
+			guestCalls(): Promise<
+				Array<{ method: string; input: { conversationId?: string } }>
+			>;
+		};
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		return (await stub.guestCalls()).some(
+			(call) =>
+				call.method === "guestTurnLearn" &&
+				call.input.conversationId === conversationId,
+		);
+	};
+	expect(await learned("Nothing special today.")).toBe(true);
+	expect(await learned("First: ship the pilot.")).toBe(false);
+}, 60_000);
+
 test("personal memory is read only in a workspace nobody but the sender can open", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);

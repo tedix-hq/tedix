@@ -101,6 +101,7 @@ import {
 import { runnerHealth, factoryHealth } from "./data-port-work-health";
 import {
 	listRuns,
+	listGoals,
 	listRunProjects,
 	startRun,
 	readRun,
@@ -399,6 +400,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async listRunProjects() {
 		return listRunProjects(this.host);
+	}
+
+	async listGoals() {
+		return listGoals(this.host);
 	}
 
 	async startRun(input: StartRunInput) {

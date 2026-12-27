@@ -33,6 +33,7 @@ import type {
 } from "../data-port";
 import { MACHINE_UNAVAILABLE, type workspaceMachine } from "../machine";
 import { PERSON_UNAVAILABLE } from "../person";
+import { PRIORITIES_UNAVAILABLE } from "../person-priorities";
 import { isReadOnlyCommand } from "../read-only-commands";
 import { TEDI_UNAVAILABLE } from "../tedi";
 import { USAGE_UNAVAILABLE } from "../usage-limits";
@@ -163,6 +164,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			return data.createWork({ ...input, actorId: deps.actor.id });
 		},
 		listProjects: () => runPort().listRunProjects(),
+		listGoals: () => runPort().listGoals(),
 		startRun: async (input: Parameters<WorkspaceRunPort["startRun"]>[0]) => {
 			if (input?.shipAndVerify && !deps.linkWork)
 				throw new CallNotApplied(
@@ -230,6 +232,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			accept: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			listProjects: { riskTier: "read", blastRadius: "none" },
+			listGoals: { riskTier: "read", blastRadius: "none" },
 			startRun: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			readRun: { riskTier: "read", blastRadius: "none" },
 			sendRunMessage: {
@@ -424,12 +427,23 @@ export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 			if (!deps.person) throw new CallNotApplied(PERSON_UNAVAILABLE);
 			return deps.person.memory(input);
 		},
+		savePriorities: (input: { text: string }) => {
+			if (!deps.savePriorities)
+				throw new CallNotApplied(PRIORITIES_UNAVAILABLE);
+			return deps.savePriorities(input.text);
+		},
 	};
 
 	return wrapBinding(person, {
 		...common,
 		resource: "person",
-		methods: { memory: { riskTier: "read", blastRadius: "none" } },
+		methods: {
+			memory: { riskTier: "read", blastRadius: "none" },
+			savePriorities: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+		},
 	});
 }
 

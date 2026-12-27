@@ -184,7 +184,10 @@ export function stepLabel(
 		views: { show: "Showing a view" },
 		web: { fetch: "Reading a web page" },
 		usage: { limits: "Checking billing access" },
-		person: { memory: "Reading your personal memory" },
+		person: {
+			memory: "Reading your personal memory",
+			savePriorities: "Saving your current priorities",
+		},
 		chat: {
 			remind: "Setting a chat reminder",
 			scheduleTask: "Scheduling a chat task",
@@ -228,6 +231,7 @@ export function stepLabel(
 			accept: "Accepting a Work item",
 			create: "Filing a Work Item",
 			listProjects: "Listing projects",
+			listGoals: "Reading area goals",
 			startRun: "Starting a run",
 			readRun: "Reading a coding run",
 			sendRunMessage: "Sending a follow-up to the run",
@@ -261,6 +265,7 @@ export function stepLabel(
 				"accept",
 				"respondInteraction",
 			].includes(method)) ||
+		(binding === "person" && method === "savePriorities") ||
 		(binding === "machine" &&
 			["write_file", "edit_file"].includes(
 				(input as { tool?: string } | null | undefined)?.tool ?? "",

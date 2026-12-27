@@ -103,6 +103,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	listProjects(...args: unknown[]) {
 		return this.#call("listProjects", args);
 	}
+	listGoals(...args: unknown[]) {
+		return this.#call("listGoals", args);
+	}
 	link(...args: unknown[]) {
 		return this.#call("link", args);
 	}
@@ -303,6 +306,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	/** `person.memory`. */
 	memory(...args: unknown[]) {
 		return this.#call("memory", args);
+	}
+	/** `person.savePriorities`. */
+	savePriorities(...args: unknown[]) {
+		return this.#call("savePriorities", args);
 	}
 	/** `usage.limits`. */
 	limits(...args: unknown[]) {

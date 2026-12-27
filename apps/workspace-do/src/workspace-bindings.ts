@@ -1,5 +1,10 @@
 import type { BindingTurn, TurnPolicy } from "./workspace-binding-call";
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
+import {
+	agreedPriorities,
+	previousReply,
+	prioritiesText,
+} from "./person-priorities";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import type { Actor, Source } from "@tedix/agent-governance/types";
 import { actionClass, MACHINE_WRITE_RESOURCE } from "./approval-modes";
@@ -28,6 +33,35 @@ import { createWorkspaceBindingInvoker } from "./workspace-bindings-invoke";
 
 export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 	const generatingImages = new Set<string>();
+
+	/**
+	 * The person answered a reply that showed this text. Anything else,
+	 * including a turn that started by itself, waits on a card.
+	 */
+	function prioritiesConfirmed(turn: BindingTurn, args: unknown): boolean {
+		const [started] = host.events.ofTurn(turn.turnId, "turn.started");
+		if (
+			started?.type !== "turn.started" ||
+			started.fromAppId ||
+			started.handedFrom ||
+			started.runReport ||
+			started.commandReport ||
+			started.checkoutContinuation ||
+			started.backgroundTask ||
+			// Set on the turn that reports decided cards.
+			host.store.get(`create-origins:${turn.turnId}`)
+		)
+			return false;
+		const text = prioritiesText(Array.isArray(args) ? args[0] : args);
+		return (
+			typeof text === "string" &&
+			agreedPriorities(
+				previousReply(host.store, turn.conversationId, turn.turnId),
+				started.text,
+				text,
+			)
+		);
+	}
 
 	function bindings(
 		scope: WorkspaceScope,
@@ -92,6 +126,13 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 						personSent: policy.personSent,
 						approvalRequestId,
 						allowedWithoutCard: async (call) => {
+							if (
+								call.resource === "person" &&
+								call.operation === "savePriorities"
+							)
+								return prioritiesConfirmed(turn, call.args)
+									? "confirmed_in_chat"
+									: false;
 							if (!machine || !accountActor) return false;
 							const args = Array.isArray(call.args) ? call.args : [call.args];
 							// What always asks, such as a destructive command, still does.

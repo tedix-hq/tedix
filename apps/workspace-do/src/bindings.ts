@@ -47,6 +47,7 @@ import type { workspaceAccounts } from "./accounts";
 import type { workspaceMachine } from "./machine";
 import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { workspacePerson } from "./person";
+import type { savePriorities } from "./person-priorities";
 import type { workspaceTedi } from "./tedi";
 import type { workspaceChat } from "./chat";
 import type { chatSchedules } from "./chat-schedules";
@@ -144,6 +145,8 @@ export interface BindingDeps {
 	readOnly?: boolean;
 	/** Absent unless a signed-in person sent the turn themself. */
 	person?: ReturnType<typeof workspacePerson>;
+	/** Saves the sender's current priorities. Absent unless they sent the turn. */
+	savePriorities?: (text: string) => ReturnType<typeof savePriorities>;
 	/** Absent unless a signed-in person sent the turn themself. */
 	usageLimits?: () => Promise<UsageLimitsLink>;
 	workInbox?: (request: WorkspaceWorkInboxInput) => Promise<unknown>;

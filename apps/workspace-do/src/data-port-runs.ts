@@ -192,6 +192,45 @@ export async function listRunProjects(host: RunHost) {
 		.map(({ id, key, name }) => ({ id, key, name }));
 }
 
+/** The longest goal text one area returns. */
+const GOAL_CHARS = 300;
+
+/**
+ * What each area is for, read where Work is read: every project in a chat
+ * only the sender can open, otherwise the linked ones. Areas the answering
+ * tedi leads come first. A description may open with other notes, so the
+ * part after "Goal:" counts when there is one.
+ */
+export async function listGoals(host: RunHost) {
+	const { projectIds, excludeProjectId } = await workReadScope(host);
+	const projects = (
+		await listActiveProjectsForOrganization(
+			host.deps.core,
+			host.deps.organizationId,
+		)
+	).filter(
+		(project) =>
+			project.id !== excludeProjectId &&
+			(!projectIds || projectIds.includes(project.id)),
+	);
+	const led = new Set(ledProjects(host, projects));
+	return projects
+		.flatMap((project) => {
+			const goal = project.description?.replace(/^.*?\bGoal:\s*/s, "").trim();
+			return goal
+				? [
+						{
+							projectId: project.id,
+							area: project.name,
+							goal: wrapUntrustedInput(goal.slice(0, GOAL_CHARS), "area_goal"),
+							...(led.has(project) ? { ledByYou: true as const } : {}),
+						},
+					]
+				: [];
+		})
+		.sort((a, b) => Number("ledByYou" in b) - Number("ledByYou" in a));
+}
+
 export async function startRun(
 	host: RunHost,
 	input: StartRunInput,

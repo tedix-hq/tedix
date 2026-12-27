@@ -47,6 +47,11 @@ import { ownKeyWorkersAiEntry } from "./model-workers-ai";
 import { createWorkspacePlanApprovals } from "./workspace-plan-approvals";
 import type { TurnPlan } from "./workspace-plan-types";
 import { createWorkspaceTurnHistory } from "./workspace-turn-history";
+import {
+	readPriorities,
+	repeatsPriority,
+	type TurnPriorities,
+} from "./person-priorities";
 import { INTERRUPTION_CHECK_PROMPT } from "./test-chat-interruption";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 
@@ -129,9 +134,28 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			try {
 				const guest = await host.guestTurn(scope, turnId);
-				if (!guest) return;
+				if (!guest?.scope.senderUserId) return;
 				const [started] = host.events.ofTurn(turnId, "turn.started");
 				if (started?.type !== "turn.started") return;
+				// What an organization tedi learns can surface in shared chats, so a
+				// turn that repeats or saves the person's priorities teaches it nothing.
+				const priorities = await readPriorities(
+					host.env,
+					scope,
+					guest.scope.senderUserId,
+				);
+				if (
+					host.events
+						.ofTurn(turnId, "step.started")
+						.some(
+							(event) =>
+								event.type === "step.started" &&
+								event.tool === "person.savePriorities",
+						) ||
+					(priorities.status === "saved" &&
+						repeatsPriority(`${started.text}\n${reply.text}`, priorities.text))
+				)
+					return;
 				const finished = new Map<string, { ok: boolean; text?: string }>();
 				for (const event of host.events.ofTurn(turnId, "step.finished"))
 					if (event.type === "step.finished")
@@ -303,6 +327,16 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		const started = input.defaultTedi
 			? host.events.ofTurn(turnId, "turn.started")[0]
 			: undefined;
+		// Only what a person sent themself, in a chat nobody else can open,
+		// may bring in what is theirs alone.
+		const personTurn =
+			!local &&
+			input.actorKind === "user" &&
+			!input.fromAppId &&
+			!input.scheduledTask;
+		const onlySender = personTurn
+			? host.onlyOpenableBy(scope, input.actorId).catch(() => false)
+			: Promise.resolve(false);
 		const [
 			workspace,
 			guest,
@@ -311,6 +345,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			linkedAccounts,
 			workspaceMemory,
 			curatedMemory,
+			priorities,
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
@@ -333,12 +368,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 					? undefined
 					: null,
 			local ? [] : recallCandidates(host.memory).catch(() => []),
-			!local &&
-			input.actorKind === "user" &&
-			!input.fromAppId &&
-			!input.scheduledTask
-				? host
-						.onlyOpenableBy(scope, input.actorId)
+			personTurn
+				? onlySender
 						.then(async (allowed) =>
 							allowed
 								? host.memory.curatedRecall(
@@ -354,6 +385,22 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						// Without the policy its exclusions are unknown, so recall nothing.
 						.catch(() => [])
 				: [],
+			personTurn
+				? onlySender
+						.then((allowed): TurnPriorities | Promise<TurnPriorities> =>
+							allowed
+								? readPriorities(host.env, scope, input.actorId)
+								: { status: "hidden" },
+						)
+						.catch((error): TurnPriorities => {
+							workspaceLog.warn("Current priorities could not be read", {
+								event: "workspace.priorities_unreadable",
+								error,
+								...host.diagnostics(),
+							});
+							return { status: "unavailable" };
+						})
+				: undefined,
 		]);
 		const { history, otherReplyAuthors } = await attributedHistory(
 			conversationId,
@@ -387,6 +434,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 								? COMPUTER_ACCESS_OFF
 								: null,
 						readOnly: policy.mode === "read_only",
+						priorities,
 						capabilities: {
 							mode: policy.mode,
 							organizationWork: !policy.shared,

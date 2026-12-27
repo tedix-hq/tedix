@@ -1,6 +1,7 @@
 import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { BINDING_NAMES, type BindingName } from "./binding-names";
 import { boundedEventInput } from "./event-ledger";
+import { prioritiesText } from "./person-priorities";
 
 export function isBindingName(binding: string): binding is BindingName {
 	return (BINDING_NAMES as readonly string[]).includes(binding);
@@ -38,6 +39,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"runnerHealth",
 		"factoryHealth",
 		"listProjects",
+		"listGoals",
 		"readRun",
 	],
 	web: ["fetch"],
@@ -65,6 +67,12 @@ export function prepareBindingArguments(
 	method: string,
 	args: unknown[],
 ): { ok: true; args: unknown[] } | { ok: false; error: string } {
+	if (binding === "person" && method === "savePriorities") {
+		const text = prioritiesText(args[0]);
+		return typeof text === "string"
+			? { ok: true, args: [{ text }] }
+			: { ok: false, error: text.error };
+	}
 	if (binding !== "work" || method !== "respondInteraction")
 		return { ok: true, args };
 	const answer = WorkspaceWorkAnswerSchema.safeParse(args[0]);

@@ -130,6 +130,22 @@ export type OsNotificationPreferences = z.infer<
 /** The `user_configs` namespace that holds {@link OsUserPreferencesSchema}, keyed by organization id. */
 export const OS_PREFERENCES_NAMESPACE = "os.preferences";
 
+/** The `user_configs` namespace that holds {@link CurrentPrioritiesSchema}, keyed by organization id. */
+export const CURRENT_PRIORITIES_NAMESPACE = "person.priorities";
+export const CURRENT_PRIORITIES_MAX_CHARS = 1_000;
+
+/**
+ * What one person says matters most now. It is theirs alone: a tedi reads it
+ * only in a chat nobody else can open.
+ */
+export const CurrentPrioritiesSchema = z.object({
+	text: z.string().trim().min(1).max(CURRENT_PRIORITIES_MAX_CHARS),
+	confirmedAt: z.iso.datetime(),
+	/** The person's user id. Only they can confirm their own priorities. */
+	confirmedBy: z.string().min(1),
+});
+export type CurrentPriorities = z.infer<typeof CurrentPrioritiesSchema>;
+
 /** Items a decision card may show in its context strip; at most three render. */
 export const DecisionCardContextItemSchema = z.enum([
 	"last_decision",
