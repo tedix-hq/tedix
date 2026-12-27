@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 	createOrganization: vi.fn(),
 	updateOrganization: vi.fn(),
 	checkSlugAvailable: vi.fn(),
+	generateUniqueSlug: vi.fn(),
 	getOrganizationByDescopeId: vi.fn(),
 	getOrganizationHoldingTenantId: vi.fn(),
 	bindOrganizationExternalIdentity: vi.fn(),
@@ -71,6 +72,7 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	createOrganization: mocks.createOrganization,
 	updateOrganization: mocks.updateOrganization,
 	isSlugAvailable: mocks.checkSlugAvailable,
+	generateUniqueSlug: mocks.generateUniqueSlug,
 	getOrganizationByDescopeId: mocks.getOrganizationByDescopeId,
 	getOrganizationHoldingTenantId: mocks.getOrganizationHoldingTenantId,
 	bindOrganizationExternalIdentity: mocks.bindOrganizationExternalIdentity,
@@ -647,6 +649,41 @@ describe("self-service organization creation", () => {
 			expect(mocks.createOrganization).toHaveBeenCalledTimes(2);
 		},
 	);
+
+	it("replays a slugless create after onboarding only for the active creator", async () => {
+		mocks.generateUniqueSlug
+			.mockResolvedValueOnce("acme")
+			.mockResolvedValueOnce("acme-2");
+		mocks.createOrganization.mockImplementation(async (_db, row) => ({
+			...organization,
+			...row,
+			id: crypto.randomUUID(),
+		}));
+		mocks.createDescopeTenant.mockResolvedValue(ok);
+		const client = creator();
+		const request = { name: "Acme" };
+		const first = await client.create(request);
+
+		const openOrganization = { ...first, features: { os: true } };
+		mocks.getOrganizationHoldingTenantId.mockImplementation(
+			async (_db, tenantId) =>
+				tenantId === first.descopeTenantId ? openOrganization : undefined,
+		);
+		mocks.loadDescopeTenant.mockResolvedValue(ok);
+
+		await expect(client.create(request)).resolves.toMatchObject({
+			id: first.id,
+			slug: first.slug,
+			descopeTenantId: first.descopeTenantId,
+		});
+
+		mocks.getMemberAccessByUserId.mockResolvedValue(undefined);
+		await expect(client.create(request)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.createOrganization).toHaveBeenCalledTimes(1);
+		expect(mocks.createDescopeTenant).toHaveBeenCalledTimes(1);
+	});
 
 	it("refuses the address of the caller's open organization", async () => {
 		mocks.checkSlugAvailable.mockResolvedValue(false);

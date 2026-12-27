@@ -539,9 +539,10 @@ export const SELF_SERVICE_TENANT_PREFIX = "org_self-";
 type ReservationKey = [kind: "name" | "slug", value: string];
 
 /**
- * The caller's unfinished organization for this address, or the tenant ID a
- * new one must use. An organization that is already open, was retired or has
- * moved to another address keeps its tenant ID, so the next ID is tried.
+ * Find a reservation for the caller or the next available tenant ID.
+ * Keep name-based replays after onboarding. For explicit addresses, skip
+ * open organizations and those that moved. Retired organizations keep their
+ * tenant IDs and are skipped for both reservation kinds.
  */
 async function findReservation(
 	{ db, env }: BaseContext,
@@ -562,9 +563,8 @@ async function findReservation(
 		if (
 			!org ||
 			!(
-				org.features?.os ||
 				isOrganizationOffboarding(org.metadata) ||
-				(kind === "slug" && org.slug !== value)
+				(kind === "slug" && (org.features?.os || org.slug !== value))
 			)
 		)
 			return { tenantId, org };
