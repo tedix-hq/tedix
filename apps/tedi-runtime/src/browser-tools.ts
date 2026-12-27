@@ -16,6 +16,7 @@ import {
 
 interface BrowserToolDependencies {
 	resultFiles: BrowserResultFiles;
+	workspaceHandoff: boolean;
 	session: TediBrowserSession;
 	getSession(): TediBrowserSession;
 	getSessionPolicy: Parameters<typeof browserSessionTools>[1];
@@ -51,23 +52,21 @@ export function createBrowserTools(deps: BrowserToolDependencies): ToolSet {
 		execute: async () => deps.budgetStatus(),
 	});
 	governed.request_browser_takeover = tool({
-		description:
-			"Request human control of the current browser session for login, MFA, CAPTCHA, consent, or another operator-only step. Open the page with browser_open first. This creates a Tedix OS approval with a short-lived interactive Live View. After the operator approves, call get_browser_takeover_status and continue in the same tab. Does not consume browser budget.",
+		description: deps.workspaceHandoff
+			? "Hand the open browser tab to the person through this chat's browser handoff panel. Open the page with browser_open first and use reason operator_takeover. The session ends after handoff. Does not consume browser budget."
+			: "Request human control of the current browser session for login, MFA, CAPTCHA, consent, or another operator-only step. Open the page with browser_open first. This creates a Tedix OS approval with a short-lived interactive Live View. After the operator approves, call get_browser_takeover_status and continue in the same tab. Does not consume browser budget.",
 		inputSchema: z.object({
-			reason: z.enum([
-				"login",
-				"mfa",
-				"captcha",
-				"consent",
-				"operator_takeover",
-			]),
+			reason: deps.workspaceHandoff
+				? z.literal("operator_takeover")
+				: z.enum(["login", "mfa", "captcha", "consent", "operator_takeover"]),
 			note: z.string().min(1).max(500),
 		}),
 		execute: async (input) => deps.requestTakeover(input),
 	});
 	governed.get_browser_takeover_status = tool({
-		description:
-			"Read a Browser Live View approval status. Continue browser interaction only after status is approved. Rejection, cancellation, or expiry closes the continuation. Returns the shared session's tab origins while it still exists. Does not consume browser budget.",
+		description: deps.workspaceHandoff
+			? "Check whether the browser handoff is waiting or has ended."
+			: "Read a Browser Live View approval status. Continue browser interaction only after status is approved. Rejection, cancellation, or expiry closes the continuation. Returns the shared session's tab origins while it still exists. Does not consume browser budget.",
 		inputSchema: z.object({ approvalRequestId: z.uuid() }),
 		execute: async ({ approvalRequestId }) =>
 			deps.takeoverStatus(approvalRequestId),

@@ -11,7 +11,11 @@ import {
 	decideBrowserTakeoverGate,
 } from "./browser-takeover-gate";
 import { identityValue } from "./facet-turn-context";
-import { browserLogins } from "./runtime-browser-session";
+import type { TediBrowserSession } from "./browser-session";
+import {
+	browserLogins,
+	workspaceBrowserSession,
+} from "./runtime-browser-session";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 
@@ -28,6 +32,19 @@ function browserPageOrigin(value: string | undefined): string | null {
 	}
 }
 
+interface WorkspaceTakeover {
+	key: string;
+	workspaceId: string;
+	conversationId: string;
+	session: TediBrowserSession;
+}
+
+export function browserTakeoverGateKey(workspaceBrowserKey?: string) {
+	return workspaceBrowserKey
+		? `${BROWSER_TAKEOVER_GATE_KEY}:${workspaceBrowserKey}`
+		: BROWSER_TAKEOVER_GATE_KEY;
+}
+
 export const runtimeBrowserTakeover = {
 	async requestBrowserTakeover(
 		this: RuntimeToolAuthorityHost,
@@ -37,18 +54,26 @@ export const runtimeBrowserTakeover = {
 			limit: number;
 		},
 		binding: ActiveTurnBinding | null,
+		workspace?: WorkspaceTakeover,
 	): Promise<unknown> {
-		if (!binding) throw new Error("browser_takeover_owner_missing");
+		if (!binding && !workspace)
+			throw new Error("browser_takeover_owner_missing");
+		if (workspace && input.reason !== "operator_takeover")
+			throw new Error(
+				"Use Home chat for sign-in and other steps that need the tedi to continue in the same browser.",
+			);
 		await this.ensureIdentity();
 		const tediId = identityValue(this.state.tediId);
 		const orgId = identityValue(this.state.orgId);
 		if (!tediId || !orgId) throw new Error("Tedi identity is unavailable");
 		if (!this.env.API_SERVICE)
 			throw new Error("Approval service is unavailable");
-		const existingGate = await this.ctx.storage.get<BrowserTakeoverGate>(
-			BROWSER_TAKEOVER_GATE_KEY,
-		);
-		const liveView = await this.getBrowserSession().liveView();
+		const gateKey = browserTakeoverGateKey(workspace?.key);
+		const existingGate =
+			await this.ctx.storage.get<BrowserTakeoverGate>(gateKey);
+		const liveView = await (
+			workspace?.session ?? this.getBrowserSession()
+		).liveView();
 		if (!liveView || liveView.targets.length === 0) {
 			throw new Error(
 				"No browser session with an open tab is active. Use browser_open before requesting operator takeover.",
@@ -57,14 +82,19 @@ export const runtimeBrowserTakeover = {
 		const now = Date.now();
 		const payload = {
 			kind: "browser_live_view_takeover",
-			sessionKey: binding.sessionKey,
+			sessionKey: binding?.sessionKey ?? workspace?.key,
+			...(workspace && {
+				workspaceBrowserKey: workspace.key,
+				workspaceId: workspace.workspaceId,
+				conversationId: workspace.conversationId,
+			}),
 			reason: input.reason,
 			note: input.note,
 			sessionId: liveView.sessionId,
 			mode: "tab",
 			targets: liveView.targets.map((target) => ({
 				targetId: target.targetId,
-				url: target.url,
+				...(!workspace && { url: target.url }),
 				pageUrl: browserPageOrigin(target.pageUrl),
 				title: null,
 			})),
@@ -91,7 +121,7 @@ export const runtimeBrowserTakeover = {
 				actionType: "browser.live_view_takeover",
 				description: `Human browser step required (${input.reason}): ${input.note}`,
 				payload,
-				...(existingGate
+				...(existingGate?.sessionId === liveView.sessionId
 					? { replacesApprovalRequestId: existingGate.approvalRequestId }
 					: {}),
 				ttlHours: 1,
@@ -105,7 +135,7 @@ export const runtimeBrowserTakeover = {
 				},
 			},
 		);
-		await this.ctx.storage.put<BrowserTakeoverGate>(BROWSER_TAKEOVER_GATE_KEY, {
+		await this.ctx.storage.put<BrowserTakeoverGate>(gateKey, {
 			approvalRequestId: approval.id,
 			expiresAt: approval.expiresAt,
 			sessionId: liveView.sessionId,
@@ -142,8 +172,9 @@ export const runtimeBrowserTakeover = {
 			urlExpiresAt: payload.urlExpiresAt,
 			targets: payload.targets.map(({ url: _liveViewUrl, ...tab }) => tab),
 			budget: payload.budget,
-			instruction:
-				"Wait for the operator to complete the browser step and approve in Tedix OS, then call get_browser_takeover_status.",
+			instruction: workspace
+				? "Tell the person to use the browser handoff panel in this chat. The browser stays with the operator until the handoff ends."
+				: "Wait for the operator to complete the browser step and approve in Tedix OS, then call get_browser_takeover_status.",
 		};
 	},
 	async browserTakeoverStatus(
@@ -151,7 +182,8 @@ export const runtimeBrowserTakeover = {
 		approvalRequestId: string,
 		limit: number,
 		viewer?: "operator",
-	): Promise<unknown> {
+		workspaceKey?: string,
+	) {
 		await this.ensureIdentity();
 		const tediId = identityValue(this.state.tediId);
 		if (!tediId) throw new Error("Tedi identity is unavailable");
@@ -162,7 +194,11 @@ export const runtimeBrowserTakeover = {
 		if (!row || row.tediId !== tediId) {
 			throw new Error("Browser takeover approval was not found for this tedi");
 		}
-		let payload: { kind?: unknown; sessionId?: unknown };
+		let payload: {
+			kind?: unknown;
+			sessionId?: unknown;
+			workspaceBrowserKey?: unknown;
+		};
 		try {
 			payload = JSON.parse(row.payload) as typeof payload;
 		} catch {
@@ -171,9 +207,14 @@ export const runtimeBrowserTakeover = {
 		if (payload.kind !== "browser_live_view_takeover") {
 			throw new Error("Approval is not a browser takeover continuation");
 		}
-		const gate = await this.ctx.storage.get<BrowserTakeoverGate>(
-			BROWSER_TAKEOVER_GATE_KEY,
-		);
+		const chatKey =
+			typeof payload.workspaceBrowserKey === "string"
+				? payload.workspaceBrowserKey
+				: undefined;
+		if (viewer !== "operator" && workspaceKey !== chatKey)
+			throw new Error("Browser takeover belongs to another conversation.");
+		const gateKey = browserTakeoverGateKey(chatKey);
+		const gate = await this.ctx.storage.get<BrowserTakeoverGate>(gateKey);
 		if (
 			!gate ||
 			gate.approvalRequestId !== approvalRequestId ||
@@ -187,10 +228,18 @@ export const runtimeBrowserTakeover = {
 			tediId,
 			orgId: identityValue(this.state.orgId),
 		});
-		if (gateDecision.action === "close") {
-			await this.getBrowserSession().close("takeover_closed");
-			await this.ctx.storage.delete(BROWSER_TAKEOVER_GATE_KEY);
-			await browserLogins(this).forget("session_lost");
+		const session = chatKey
+			? workspaceBrowserSession(this, chatKey)
+			: this.getBrowserSession();
+		if (
+			gateDecision.action === "close" ||
+			(chatKey && gateDecision.action === "allow")
+		) {
+			await session.close("takeover_closed");
+			await this.ctx.storage.delete(gateKey);
+			if (!chatKey) await browserLogins(this).forget("session_lost");
+			if (viewer === "operator")
+				return { status: gateDecision.reason, sameSession: false, targets: [] };
 			return {
 				approvalRequestId,
 				status: gateDecision.reason,
@@ -201,7 +250,7 @@ export const runtimeBrowserTakeover = {
 				budget: this.getBrowserBudgetStore().status(limit),
 			};
 		}
-		const liveView = await this.getBrowserSession().liveView();
+		const liveView = await session.liveView();
 		const sameSession =
 			liveView !== undefined && liveView.sessionId === payload.sessionId;
 		// The model sees origins only. Only the authenticated operator route

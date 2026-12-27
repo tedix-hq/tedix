@@ -7,15 +7,23 @@ import { type ToolSet } from "ai";
 import type { BrowserBudgetUsage } from "./browser-budget-store-do";
 import { observeChatBrowser } from "./browser-chat-view";
 import { isBrowserInteractionTool } from "./browser-interaction-program";
-import { BROWSER_LOGIN_SESSION_KEY } from "./browser-login-session";
-import { createTediBrowserSession } from "./browser-session";
-import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
+import {
+	BROWSER_TAKEOVER_GATE_KEY,
+	type BrowserTakeoverGate,
+} from "./browser-takeover-gate";
 import { createBrowserTools } from "./browser-tools";
 import {
 	type ComputerWorkspaceScope,
 	OPERATOR_COMPUTER_SCOPE,
 } from "./computer-workspace-scope";
-import { browserLogins } from "./runtime-browser-session";
+import {
+	browserLogins,
+	workspaceBrowserSession,
+} from "./runtime-browser-session";
+import {
+	browserTakeoverGateKey,
+	runtimeBrowserTakeover,
+} from "./runtime-browser-takeover";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
@@ -47,8 +55,7 @@ export const runtimeBrowserAuthority = {
 		this: RuntimeToolAuthorityHost,
 		scope: ComputerWorkspaceScope | null,
 		binding: ActiveTurnBinding | null,
-		guest = false,
-		preview?: { scope: GuestTurnScope; viewer: GuestBrowserViewer },
+		chat?: { scope: GuestTurnScope; viewer?: GuestBrowserViewer },
 	): ToolSet {
 		const resultFiles = this.computerWorkspace(
 			scope ?? OPERATOR_COMPUTER_SCOPE,
@@ -58,28 +65,42 @@ export const runtimeBrowserAuthority = {
 			(this.state.toolPolicy?.browser ?? "always-allow") === "always-approve";
 		const policy = this.state.toolPolicy?.browserSession;
 		const observer =
-			preview && policy?.mode !== "persistent"
-				? observeChatBrowser(this.env.BROWSER, preview.viewer)
+			chat?.viewer && policy?.mode !== "persistent"
+				? observeChatBrowser(this.env.BROWSER, chat.viewer)
 				: undefined;
-		const session =
-			observer && preview
-				? createTediBrowserSession({
-						ctx: this.ctx,
-						browser: observer.binding,
-						loader: this.env.LOADER,
-						policy,
-						dynamicSessionKey: JSON.stringify([
-							"guest-chat",
-							preview.scope.workspaceId,
-							preview.scope.conversationId,
-							preview.scope.senderUserId,
-						]),
-					})
-				: this.getBrowserSession();
+		const chatKey = chat
+			? JSON.stringify([
+					"guest-chat",
+					chat.scope.workspaceId,
+					chat.scope.conversationId,
+					chat.scope.senderUserId,
+				])
+			: undefined;
+		const session = chatKey
+			? workspaceBrowserSession(this, chatKey, observer?.binding)
+			: this.getBrowserSession();
+		const checkChatTakeover = async () => {
+			const gate = await this.ctx.storage.get<BrowserTakeoverGate>(
+				browserTakeoverGateKey(chatKey),
+			);
+			if (!gate) return;
+			const result = await runtimeBrowserTakeover.browserTakeoverStatus.call(
+				this,
+				gate.approvalRequestId,
+				limit,
+				undefined,
+				chatKey,
+			);
+			if (result.status === "pending")
+				throw new Error(
+					`The browser is paused. Use the handoff panel for approval ${gate.approvalRequestId}.`,
+				);
+		};
 		const tools = createBrowserTools({
 			resultFiles,
 			session,
-			getSession: () => this.getBrowserSession(),
+			getSession: () => session,
+			workspaceHandoff: Boolean(chat),
 			getSessionPolicy: () => this.state.toolPolicy?.browserSession,
 			onClosed: async () => {
 				await this.ctx.storage.delete(BROWSER_TAKEOVER_GATE_KEY);
@@ -91,20 +112,9 @@ export const runtimeBrowserAuthority = {
 				hostnamePolicies: this.browserHostnamePolicies(),
 				executeEgress: session.executeEgress,
 				enforceTakeover: async (name) => {
-					if (
-						guest &&
-						(name === "browser_execute" || isBrowserInteractionTool(name))
-					) {
-						const privateState = await this.ctx.storage.get([
-							BROWSER_TAKEOVER_GATE_KEY,
-							BROWSER_LOGIN_SESSION_KEY,
-						]);
-						if (privateState.size)
-							throw new Error(
-								"This chat cannot use a browser session with a human sign-in or takeover.",
-							);
-					}
-					await this.enforceBrowserTakeoverGate(name);
+					if (!chatKey) return this.enforceBrowserTakeoverGate(name);
+					if (name === GUEST_BROWSER_TOOL || isBrowserInteractionTool(name))
+						await checkChatTakeover();
 				},
 				onEgressDenied: (name, egress) =>
 					this.recordBrowserEgressDenial(name, egress, binding),
@@ -122,10 +132,32 @@ export const runtimeBrowserAuthority = {
 				},
 				timezone: "UTC",
 			}),
-			requestTakeover: (input) =>
-				this.requestBrowserTakeover({ ...input, limit }, binding),
+			requestTakeover: async (input) => {
+				if (!chat || !chatKey)
+					return this.requestBrowserTakeover({ ...input, limit }, binding);
+				await checkChatTakeover();
+				return runtimeBrowserTakeover.requestBrowserTakeover.call(
+					this,
+					{ ...input, limit },
+					null,
+					{
+						key: chatKey,
+						workspaceId: chat.scope.workspaceId,
+						conversationId: chat.scope.conversationId,
+						session,
+					},
+				);
+			},
 			takeoverStatus: (approvalRequestId) =>
-				this.browserTakeoverStatus(approvalRequestId, limit),
+				chatKey
+					? runtimeBrowserTakeover.browserTakeoverStatus.call(
+							this,
+							approvalRequestId,
+							limit,
+							undefined,
+							chatKey,
+						)
+					: this.browserTakeoverStatus(approvalRequestId, limit),
 		});
 		const execute = tools[GUEST_BROWSER_TOOL]?.execute;
 		if (observer && execute) {

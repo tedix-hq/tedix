@@ -27,7 +27,11 @@ export function ChatBrowserHandoff({
 	return (
 		<div className="absolute inset-x-2 bottom-2 z-30 grid max-h-full gap-2 overflow-auto rounded-xl border border-kumo-line bg-kumo-base p-3 shadow-tedix-raised">
 			<Text role="body">{request.description}</Text>
-			<BrowserTakeoverLiveView approvalId={request.id} chat />
+			<BrowserTakeoverLiveView
+				approvalId={request.id}
+				chat
+				endsSession={typeof request.payload.workspaceBrowserKey === "string"}
+			/>
 		</div>
 	);
 }

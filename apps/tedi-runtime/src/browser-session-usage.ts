@@ -22,22 +22,31 @@ const SIGN_IN_HANDOFF =
  * mode lists the exact `cdp` connector calls, so the model does not guess
  * CDP method names or spend calls on discovery.
  */
-function browserExecuteUsage(mode: BrowserSessionPolicy["mode"]): string {
+function browserExecuteUsage(
+	mode: BrowserSessionPolicy["mode"],
+	workspace: boolean,
+): string {
+	const browse = workspace
+		? "- Use browser_scrape for signed-out page reads and browser_open to open a tab. For forms or clicking through pages, use browser_execute."
+		: PREFER_QUICK_ACTIONS;
+	const handoff = workspace
+		? '- For a human handoff, call request_browser_takeover({ reason: "operator_takeover", note }) and point the person to the handoff panel. Keep Live View URLs and tokens out of chat.'
+		: SIGN_IN_HANDOFF;
+	const close = workspace
+		? []
+		: ["- Call browser_session_close when the task is done."];
 	if (mode === "persistent") {
-		return [
-			BROWSER_EXECUTE_USAGE_HEADING,
-			PREFER_QUICK_ACTIONS,
-			SIGN_IN_HANDOFF,
-			"- Call browser_session_close when the task is done.",
-		].join("\n");
+		return [BROWSER_EXECUTE_USAGE_HEADING, browse, handoff, ...close].join(
+			"\n",
+		);
 	}
 	return [
 		`${BROWSER_EXECUTE_USAGE_HEADING} (verified calls: use them directly, without codemode.search, codemode.describe or cdp.spec())`,
-		PREFER_QUICK_ACTIONS,
+		browse,
 		"- browser_execute runs one async arrow function, async () => { ... }, that returns a small JSON value. Its only browser global is cdp, with exactly these calls: cdp.send({ method, params, sessionId }) and cdp.attachToTarget({ targetId }), which returns { sessionId }. Method names are standard CDP: Target.createTarget, Page.navigate, Runtime.evaluate. There is no cdp.navigate, cdp.click, page or document object: click, type and read inside the page with Runtime.evaluate and params { expression, returnByValue: true, awaitPromise: true }; the value is at result.value.",
 		"- Do a whole flow (open, click, read) in one browser_execute run: the browser closes when the run ends unless that run calls cdp.startSession().",
-		`${SIGN_IN_HANDOFF} A page opened with browser_execute instead needs cdp.startSession() in that run.`,
-		"- Call browser_session_close when the task is done.",
+		`${handoff} A page opened with browser_execute instead needs cdp.startSession() in that run.`,
+		...close,
 		"",
 		"Example: navigate the interactive session and check which page loaded.",
 		"async () => {",
@@ -63,11 +72,12 @@ function browserExecuteUsage(mode: BrowserSessionPolicy["mode"]): string {
 export function withBrowserExecuteUsage(
 	tools: ToolSet,
 	mode: BrowserSessionPolicy["mode"],
+	workspace = false,
 ): ToolSet {
 	const execute = tools.browser_execute;
 	if (!execute) return tools;
-	const usage = browserExecuteUsage(mode);
-	const sdk = execute.description;
+	const usage = browserExecuteUsage(mode, workspace);
+	const sdk = workspace && mode === "dynamic" ? undefined : execute.description;
 	return {
 		...tools,
 		browser_execute: {

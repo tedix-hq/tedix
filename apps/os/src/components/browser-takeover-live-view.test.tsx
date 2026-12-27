@@ -8,6 +8,15 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
+import { ChatBrowserHandoff } from "./chat-browser-handoff";
+
+const listPending = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/query-options/approvals", () => ({
+	pendingApprovalsQueryOptions: () => ({
+		queryKey: ["pending"],
+		queryFn: listPending,
+	}),
+}));
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -18,6 +27,8 @@ afterEach(async () => {
 	if (root) await act(async () => root.unmount());
 	vi.restoreAllMocks();
 	api.getBrowserTakeoverStatus.mockReset();
+	api.resolve.mockReset();
+	listPending.mockReset();
 });
 
 async function mount(chat = false) {
@@ -93,4 +104,43 @@ it("returns the same approval only after the person explicitly hands control bac
 	expect(api.resolve).toHaveBeenCalledWith(
 		expect.objectContaining({ id: "approval-1", status: "approved" }),
 	);
+});
+
+it("offers the workspace handoff for the matching conversation without a link in its approval", async () => {
+	const request = {
+		id: "chat-approval",
+		actionType: "browser.live_view_takeover",
+		description: "Take the disposable tab",
+		status: "pending",
+		review: { timeout: { expired: false } },
+		payload: { conversationId: "chat", workspaceBrowserKey: "test-browser" },
+	};
+	listPending.mockResolvedValue({
+		data: [
+			{
+				...request,
+				id: "other-approval",
+				payload: { conversationId: "other" },
+			},
+			request,
+		],
+	});
+	api.getBrowserTakeoverStatus.mockResolvedValue(pending);
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={new QueryClient()}>
+				<ChatBrowserHandoff conversationId="chat" />
+			</QueryClientProvider>,
+		),
+	);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	});
+	expect(host.textContent).toContain(request.description);
+	expect(host.querySelector("iframe")).toBeNull();
+	await click();
+	expect(host.querySelector("iframe")?.src).toBe(target.url);
+	expect(api.getBrowserTakeoverStatus).toHaveBeenCalledWith({ id: request.id });
+	expect(host.querySelector("button")?.textContent).toBe("Finish handoff");
 });

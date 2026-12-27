@@ -9,14 +9,31 @@ import { osApi } from "@/lib/api";
 export function BrowserTakeoverLiveView({
 	approvalId,
 	chat = false,
+	endsSession = false,
 }: {
 	approvalId: string;
 	chat?: boolean;
+	endsSession?: boolean;
 }) {
-	return <OperatorView key={approvalId} id={approvalId} chat={chat} />;
+	return (
+		<OperatorView
+			key={approvalId}
+			id={approvalId}
+			chat={chat}
+			endsSession={endsSession}
+		/>
+	);
 }
 
-function OperatorView({ id, chat }: { id: string; chat: boolean }) {
+function OperatorView({
+	id,
+	chat,
+	endsSession,
+}: {
+	id: string;
+	chat: boolean;
+	endsSession: boolean;
+}) {
 	const [active, setActive] = useState(false);
 	const [url, setUrl] = useState<string>();
 	const [notice, setNotice] = useState("");
@@ -82,13 +99,18 @@ function OperatorView({ id, chat }: { id: string; chat: boolean }) {
 			await osApi.tediApprovals.resolve({
 				id,
 				status: "approved",
-				resolution:
-					"Finished the browser step and returned control to the tedi.",
+				resolution: endsSession
+					? "Finished the workspace browser handoff."
+					: "Finished the browser step and returned control to the tedi.",
 			});
-			setNotice("Control returned to the tedi.");
+			setNotice(
+				endsSession
+					? "Browser handoff finished."
+					: "Control returned to the tedi.",
+			);
 		} catch {
 			setNotice(
-				"Could not return control. Check the approval before continuing.",
+				"Could not finish the browser handoff. Check the approval before continuing.",
 			);
 		} finally {
 			setReturning(false);
@@ -107,7 +129,9 @@ function OperatorView({ id, chat }: { id: string; chat: boolean }) {
 						sandbox="allow-scripts allow-same-origin"
 					/>
 					{chat ? (
-						<Button onClick={giveBack}>Approve and hand back</Button>
+						<Button onClick={giveBack}>
+							{endsSession ? "Finish handoff" : "Approve and hand back"}
+						</Button>
 					) : (
 						<Text role="caption">
 							Approve the request when you finish to return control.

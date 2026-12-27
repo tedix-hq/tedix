@@ -39,6 +39,8 @@ export function browserTakeoverWakeRequest(
 		tedi.organizationId !== approval.orgId
 	)
 		throw new Error("Invalid browser takeover owner");
+	// Workspace handoffs end the isolated browser session. They do not wake Home.
+	if (typeof payload.workspaceBrowserKey === "string") return null;
 	const sessionKey =
 		typeof payload.sessionKey === "string"
 			? payload.sessionKey

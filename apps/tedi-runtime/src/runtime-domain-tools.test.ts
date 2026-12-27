@@ -3,6 +3,12 @@ import { runtimeCorePostgres } from "../test/core-postgres";
 import { tediDo } from "../test/tedi-do";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
 
+import {
+	browserTakeoverGateKey,
+	runtimeBrowserTakeover,
+} from "./runtime-browser-takeover";
+import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
+
 const options = { toolCallId: "domain-test", messages: [] };
 
 // Exercise the parent tool entry points so extraction must preserve their wiring.
@@ -213,4 +219,97 @@ const options = { toolCallId: "domain-test", messages: [] };
 	assert.deepEqual(calls.pop(), ["approval", 7]);
 	await tools.browser_session_close.execute({}, options);
 	assert.deepEqual(calls, [BROWSER_TAKEOVER_GATE_KEY]);
+}
+
+{
+	const controlUrl = "https://live.browser.run/ui/view?token=fixture-only";
+	const approvalId = crypto.randomUUID();
+	const calls: unknown[] = [];
+	const host = {
+		state: { orgId: "org-example", tediId: "tedi-example" },
+		ensureIdentity: async () => {},
+		env: {
+			API_SERVICE: {
+				fetch: async (request: Request) => {
+					assert.equal(
+						new URL(request.url).pathname,
+						"/rpc/tediApprovals/create",
+					);
+					calls.push(((await request.json()) as { json: unknown }).json);
+					return Response.json({
+						json: {
+							id: approvalId,
+							expiresAt: new Date(Date.now() + 60_000).toISOString(),
+							status: "pending",
+						},
+					});
+				},
+			},
+		},
+		ctx: {
+			storage: {
+				get: async () => undefined,
+				put: async (key: string, value: unknown) => calls.push({ key, value }),
+			},
+		},
+		getBrowserBudgetStore: () => ({ status: () => ({ limit: 7 }) }),
+	} as unknown as RuntimeToolAuthorityHost;
+	const key = JSON.stringify([
+		"guest-chat",
+		"workspace",
+		"conversation",
+		"sender",
+	]);
+	const session = {
+		mode: "dynamic",
+		signature: "dynamic",
+		tools: {},
+		currentSessionId: async () => "browser",
+		close: async () => true,
+		liveView: async () => ({
+			sessionId: "browser",
+			expiresInMs: 60_000,
+			targets: [
+				{
+					targetId: "tab",
+					pageUrl: "https://example.com/disposable",
+					url: controlUrl,
+					type: "page",
+				},
+			],
+		}),
+	} as const;
+	const result = await runtimeBrowserTakeover.requestBrowserTakeover.call(
+		host,
+		{ reason: "operator_takeover", note: "Take the disposable tab.", limit: 7 },
+		null,
+		{
+			key,
+			workspaceId: "workspace",
+			conversationId: "conversation",
+			session: { ...session, liveView: session.liveView },
+		},
+	);
+	const [request, stored] = calls as [
+		{ actionType: string; payload: Record<string, unknown> },
+		{ key: string; value: { approvalRequestId: string; sessionId: string } },
+	];
+	assert.equal(request.actionType, "browser.live_view_takeover");
+	assert.equal(request.payload.conversationId, "conversation");
+	assert.equal(request.payload.workspaceId, "workspace");
+	assert.equal(request.payload.workspaceBrowserKey, key);
+	assert.deepEqual(request.payload.targets, [
+		{ targetId: "tab", pageUrl: "https://example.com", title: null },
+	]);
+	assert.equal(stored.key, browserTakeoverGateKey(key));
+	assert.equal(stored.value.approvalRequestId, approvalId);
+	assert.equal(stored.value.sessionId, "browser");
+	assert.equal(
+		(result as { approvalRequestId: string }).approvalRequestId,
+		approvalId,
+	);
+	assert.doesNotMatch(
+		JSON.stringify({ request, result }),
+		/live\.browser\.run|fixture-only/,
+	);
 }

@@ -28,6 +28,21 @@ describe("browser takeover continuation", () => {
 			).toBeNull();
 		},
 	);
+	it("does not send a workspace handoff into the tedi's Home session", () => {
+		expect(
+			browserTakeoverWakeRequest(
+				{
+					...approval,
+					payload: {
+						...approval.payload,
+						workspaceBrowserKey: "workspace-browser",
+					},
+				},
+				tedi,
+				"tedix.test",
+			),
+		).toBeNull();
+	});
 	it("cannot wake another organization or guess a missing session", () => {
 		expect(() =>
 			browserTakeoverWakeRequest(

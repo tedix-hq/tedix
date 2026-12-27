@@ -6,6 +6,8 @@ import type {
 } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import {
 	Browser,
+	BrowserConnector,
+	type BrowserConnectorSessionOptions,
 	type BrowserBinding,
 	type BrowserLiveView,
 	browserRun,
@@ -25,6 +27,7 @@ import {
 	type PersistentBrowserEgress,
 	persistentBrowserEgress,
 } from "./browser-egress-policy";
+import { browserChatTransport } from "./browser-chat-transport";
 import { browserInteractionTools } from "./browser-interaction-tools";
 import {
 	BROWSER_RESTARTED_NOTE,
@@ -150,7 +153,7 @@ export interface TediBrowserSessionOptions {
 	namedBrowser?: Browser;
 	/** Defaults to the DO's own storage; ignored when `namedBrowser` is set. */
 	store?: ListableBrowserSessionStore;
-	dynamicSessionKey?: string;
+	chat?: { key: string; control: BrowserBinding };
 	/** Defaults to the DO's own storage. */
 	launchMarkers?: BrowserLaunchMarkerStore;
 	/** Persistent mode: every open, reuse, restart and close. */
@@ -210,27 +213,36 @@ export function createTediBrowserSession(
 	const hostnamePolicies = options.hostnamePolicies ?? [];
 	const signature = browserSessionSignature(policy, hostnamePolicies);
 	if (policy?.mode !== "persistent") {
+		const { chat } = options;
+		const session: BrowserConnectorSessionOptions = {
+			mode: "dynamic",
+			key: chat?.key,
+		};
+		const store = new DurableBrowserSessionStore(options.ctx.storage);
 		const runtime = createBrowserRuntime({
 			ctx: options.ctx,
-			browser: options.browser,
+			browser: chat ? browserChatTransport(options.browser) : options.browser,
 			loader: options.loader,
 			name: "tedi-native-browser",
 			quickActions: { maxChars: 0 },
-			session: {
-				mode: "dynamic",
-				...(options.dynamicSessionKey === undefined
-					? {}
-					: { key: options.dynamicSessionKey }),
-			},
+			session,
+			store,
 		});
+		const control = chat
+			? new BrowserConnector(options.ctx, {
+					browser: chat.control,
+					session,
+					store,
+				})
+			: runtime.connector;
 		return {
 			mode: "dynamic",
 			signature,
 			tools: {
-				...withBrowserExecuteUsage(runtime.tools, "dynamic"),
+				...withBrowserExecuteUsage(runtime.tools, "dynamic", Boolean(chat)),
 				...browserInteractionTools(runtime.tools, "dynamic"),
 			},
-			liveView: () => runtime.connector.liveView({ mode: "tab" }),
+			liveView: () => control.liveView({ mode: "tab" }),
 			currentSessionId: async () =>
 				(await runtime.connector.sessionInfo())?.sessionId,
 			close: async () => {
@@ -244,7 +256,7 @@ export function createTediBrowserSession(
 	const browser =
 		options.namedBrowser ??
 		new Browser({
-			name: `tedi-${policy.name}`,
+			name: options.chat?.key ?? `tedi-${policy.name}`,
 			provider: browserRun(options.browser, {
 				keepAliveMs: policy.keepAliveMs,
 				...(allowedDomains ? { guardrails: { allowedDomains } } : {}),
@@ -378,7 +390,7 @@ export function createTediBrowserSession(
 		mode: "persistent",
 		signature,
 		tools: {
-			...withBrowserExecuteUsage(tools, "persistent"),
+			...withBrowserExecuteUsage(tools, "persistent", Boolean(options.chat)),
 			...browserInteractionTools(tools, "persistent"),
 		},
 		executeEgress: egress.enforceable

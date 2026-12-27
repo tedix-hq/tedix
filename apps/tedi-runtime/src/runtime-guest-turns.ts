@@ -45,13 +45,12 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 		getMcpRuntime: () => parent["getMcpRuntime"](),
 		signWorkspaceViewer: (viewer) =>
 			issueWorkspaceViewerToken(parent["env"].SECRETS_MASTER_KEY, viewer),
-		getGuestBrowserTools: (preview) =>
+		getGuestBrowserTools: (chat) =>
 			runtimeBrowserAuthority.browserAiTools.call(
 				parent["toolAuthorityHost"](),
 				null,
 				null,
-				true,
-				preview,
+				chat,
 			),
 		scheduleGuestReminder: (input, sessionKey, reminder) =>
 			guestReminderCron(parent["cronHost"](), input, sessionKey, reminder),

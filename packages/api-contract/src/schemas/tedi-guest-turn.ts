@@ -65,6 +65,9 @@ export const GUEST_BROWSER_SCRAPE_TOOL = "browser_scrape";
 export const GUEST_BROWSER_TOOLS: readonly string[] = [
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_SCRAPE_TOOL,
+	"browser_open",
+	"request_browser_takeover",
+	"get_browser_takeover_status",
 ];
 export const GUEST_CRON_TOOL = "cron";
 

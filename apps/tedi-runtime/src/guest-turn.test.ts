@@ -314,6 +314,50 @@ assert.deepEqual(await guestToolRun.call(openBrowserHost, scrapeCall), {
 	result: scrapeCall.args,
 });
 
+const handoffCall = {
+	...turn,
+	tool: "request_browser_takeover",
+	args: { reason: "operator_takeover", note: "The test tab is ready." },
+};
+const handoffHost: GuestTurnHost = {
+	...host,
+	getGuestBrowserTools: ({ scope, viewer }) => {
+		assert.equal(scope.conversationId, turn.conversationId);
+		assert.equal(scope.senderUserId, turn.senderUserId);
+		assert.equal(viewer, undefined);
+		return {
+			request_browser_takeover: tool({
+				inputSchema: z.object({
+					reason: z.literal("operator_takeover"),
+					note: z.string(),
+				}),
+				execute: async () => ({ status: "approval_requested" }),
+			}),
+		};
+	},
+};
+assert.ok(
+	(
+		await guestToolCatalog.call(handoffHost, {
+			...turn,
+			describe: handoffCall.tool,
+		})
+	).tools[0]?.inputSchema,
+);
+assert.deepEqual(await guestToolRun.call(handoffHost, handoffCall), {
+	status: "ok",
+	result: { status: "approval_requested" },
+});
+assert.equal(
+	(
+		await guestToolRun.call(handoffHost, {
+			...handoffCall,
+			othersCanOpen: true,
+		})
+	).status,
+	"refused",
+);
+
 const reminderAt = new Date(Date.now() + 60_000).toISOString();
 const reminderText = "Check the agenda";
 let reminderSession: string | undefined;

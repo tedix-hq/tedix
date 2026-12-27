@@ -40,6 +40,55 @@ export function browserLogins(host: RuntimeToolAuthorityHost) {
 	});
 }
 
+function browserRuntimeOptions(
+	host: RuntimeToolAuthorityHost,
+): Pick<
+	Parameters<typeof createTediBrowserSession>[0],
+	"ctx" | "loader" | "onWindow"
+> {
+	const loader = host.env.LOADER;
+	return {
+		ctx: host.ctx,
+		loader: loader
+			? withDynamicWorkerLoaderDiagnostics(loader, {
+					surface: "tedi_browser_code",
+					reason: "tedi_browser_authored_invocation",
+				})
+			: loader,
+		onWindow: (event) => {
+			const store = host.getBrowserBudgetStore();
+			if (event.kind === "closed") {
+				store.endPersistentWindow(event.sessionId, new Date(event.endedAt));
+			} else {
+				store.observePersistentWindow(
+					{
+						sessionId: event.sessionId,
+						startedAt: event.startedAt,
+						keepAliveMs: event.keepAliveMs,
+					},
+					new Date(event.lastSeenAt),
+				);
+			}
+		},
+	};
+}
+
+export function workspaceBrowserSession(
+	host: RuntimeToolAuthorityHost,
+	key: string,
+	browser = host.env.BROWSER as Parameters<
+		typeof createTediBrowserSession
+	>[0]["browser"],
+): TediBrowserSession {
+	return createTediBrowserSession({
+		...browserRuntimeOptions(host),
+		browser,
+		policy: host.state.toolPolicy?.browserSession,
+		hostnamePolicies: host.browserHostnamePolicies(),
+		chat: { key, control: host.env.BROWSER },
+	});
+}
+
 export const runtimeBrowserSession = {
 	browserHostnamePolicies(this: RuntimeToolAuthorityHost) {
 		return [
@@ -56,34 +105,12 @@ export const runtimeBrowserSession = {
 		) {
 			return this.browserSession;
 		}
-		const loader = this.env.LOADER;
 		this.browserSession = createTediBrowserSession({
-			ctx: this.ctx,
 			browser: this.env.BROWSER,
 			namedBrowser: this.tediBrowser,
-			loader: loader
-				? withDynamicWorkerLoaderDiagnostics(loader, {
-						surface: "tedi_browser_code",
-						reason: "tedi_browser_authored_invocation",
-					})
-				: loader,
+			...browserRuntimeOptions(this),
 			policy,
 			hostnamePolicies,
-			onWindow: (event) => {
-				const store = this.getBrowserBudgetStore();
-				if (event.kind === "closed") {
-					store.endPersistentWindow(event.sessionId, new Date(event.endedAt));
-				} else {
-					store.observePersistentWindow(
-						{
-							sessionId: event.sessionId,
-							startedAt: event.startedAt,
-							keepAliveMs: event.keepAliveMs,
-						},
-						new Date(event.lastSeenAt),
-					);
-				}
-			},
 			onLifecycle: async (event) => {
 				const turn = await this.resolveTurnTelemetry({
 					warnLabel: "browser-session",

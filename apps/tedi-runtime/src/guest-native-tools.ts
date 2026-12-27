@@ -17,9 +17,7 @@ export function guestNativeTools(
 	viewer?: GuestBrowserViewer,
 ): ToolSet {
 	if (scope.othersCanOpen) return {};
-	const available = host.getGuestBrowserTools(
-		viewer ? { scope, viewer } : undefined,
-	);
+	const available = host.getGuestBrowserTools({ scope, viewer });
 	const browser: ToolSet = {};
 	for (const name of GUEST_BROWSER_TOOLS) {
 		const definition = available[name];

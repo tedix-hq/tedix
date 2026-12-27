@@ -18,9 +18,9 @@ export interface GuestTurnHost {
 	/** Signs who sent this chat message, for a call the API answers as them. */
 	signWorkspaceViewer(viewer: WorkspaceViewer): Promise<string>;
 	getMcpRuntime(): Promise<Pick<AgentMcpRuntime, "executeTool"> | null>;
-	getGuestBrowserTools(preview?: {
+	getGuestBrowserTools(chat: {
 		scope: GuestTurnScope;
-		viewer: GuestBrowserViewer;
+		viewer?: GuestBrowserViewer;
 	}): ToolSet;
 	scheduleGuestReminder(
 		input: CronToolInput,

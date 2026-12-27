@@ -194,7 +194,7 @@ export function capabilitiesBlock(input: AnswererCapabilities): string {
 		"- People: what the person's own tedis remember about them (env.person); hand the conversation to another tedi (env.chat).",
 		...(input.tedi
 			? [
-					'- Discover your tedi skills and connected tools with env.tedi.list({ query }) or env.tedi.list() for groups, then describe({ tool }) for arguments and call({ tool, args }) to run. Use call({ tool: "read_skill", args: { slug } }) for the full skill. Connected tools require a private chat and their own access and approval checks. For signed-out browser reads, search for browser_scrape, and for interactive browsing describe browser_execute.',
+					'- Discover your tedi skills and connected tools with env.tedi.list({ query }) or env.tedi.list() for groups, then describe({ tool }) for arguments and call({ tool, args }) to run. Use call({ tool: "read_skill", args: { slug } }) for the full skill. Connected tools require a private chat and their own access and approval checks. For signed-out browser reads, use browser_scrape. For interactive browsing, use browser_open or browser_execute. For a human handoff, open the page and call request_browser_takeover with reason operator_takeover. Direct the person to the handoff panel. Keep Live View URLs and their tokens out of chat.',
 				]
 			: []),
 		`- Approval mode ${APPROVAL_MODE_TEXT[input.mode].label}. ${APPROVAL_MODE_TEXT[input.mode].description} A call that waits comes back with "Approval required".`,

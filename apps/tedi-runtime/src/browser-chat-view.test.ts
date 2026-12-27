@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { browserChatTransport } from "./browser-chat-transport";
 import { observeChatBrowser } from "./browser-chat-view";
 
 const page = { id: "page", type: "page", url: "https://example.com/" };
@@ -81,3 +82,30 @@ assert.deepEqual(await observePolls(["page"]), {
 	delays: [250],
 	views: [view, null],
 });
+
+// All three SDK methods (getLiveViewUrl, sessionInfo and startSession) use
+// this provider target list. Preserve the tab metadata without its credentials.
+const providerTransport = {
+	fetch: async () =>
+		Response.json([
+			{
+				...page,
+				devtoolsFrontendUrl: `${view.url}?token=fixture-only`,
+				webSocketDebuggerUrl: "wss://example.test/?token=fixture-only",
+			},
+		]),
+} as unknown as BrowserRun;
+providerTransport.quickAction = (() => {
+	throw new Error("Unexpected Quick Action");
+}) as BrowserRun["quickAction"];
+const targetList = "https://localhost/v1/devtools/browser/test/json/list";
+assert.deepEqual(
+	await (
+		await browserChatTransport(providerTransport).fetch(targetList)
+	).json(),
+	[page],
+);
+assert.match(
+	await (await providerTransport.fetch(targetList)).text(),
+	/fixture-only/,
+);
