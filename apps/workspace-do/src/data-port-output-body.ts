@@ -1,4 +1,4 @@
-import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { canonicalizeDraftContent } from "@tedix/api-contract/utils/os-output-content";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -38,7 +38,7 @@ export async function storeOutputBody(
 		/* Plain text bodies remain valid. */
 	}
 	const { canonical, content: canonicalContent } =
-		canonicalizeStoredOutputContent(parsed);
+		canonicalizeDraftContent(parsed);
 	if (canonical) {
 		parsed = canonicalContent;
 		content = JSON.stringify(canonicalContent);
@@ -90,10 +90,9 @@ export async function readStoredBody(
 export async function readOutputBody(
 	bucket: OutputBodyBucket,
 	row: OsOutputRevisionRow,
-	storedContent?: string,
 ): Promise<string> {
 	const started = performance.now();
-	const content = storedContent ?? (await readStoredBody(bucket, row));
+	const content = await readStoredBody(bucket, row);
 	const manifest = sheetBlockManifest(content);
 	if (!manifest) return content;
 	const storageMs = Math.round(performance.now() - started);

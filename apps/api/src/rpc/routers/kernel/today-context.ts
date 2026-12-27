@@ -7,7 +7,6 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
-import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 
 export async function readSavedToday(
 	db: DbClient,
@@ -55,9 +54,7 @@ export async function readSavedToday(
 		)
 			return null;
 	}
-	const parsed = OsOutputContentSchema.safeParse(
-		canonicalizeStoredOutputContent(JSON.parse(revision.content)).content,
-	);
+	const parsed = OsOutputContentSchema.safeParse(JSON.parse(revision.content));
 	if (!parsed.success || parsed.data.kind !== "document") return null;
 	const blocks = parsed.data.blocks;
 	const paragraphs = blocks.filter((b) => b.type === "paragraph");

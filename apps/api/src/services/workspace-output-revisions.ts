@@ -1,18 +1,13 @@
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { mergeOsCollaborationProposal as mergeProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
-import { canonicalizeStoredOutputBody } from "@tedix/workspace-feed/output-body";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
-import { migrateSheetBlocks } from "@tedix/workspace-feed/sheet-block-migration";
 import { env } from "cloudflare:workers";
-import { fencedOrganizationBucket } from "./organization-storage-write";
 import {
 	hydrateOutputRevision,
 	readOutputRevisionStorage,
-	storeOutputRevisionBody,
 	type OutputBodyBucket,
 } from "./os-output-revision-body-store";
-import { workspaceDocumentRuntime } from "./workspace-document-owner";
 import { excerptFromValue } from "./workspace-feed";
 import {
 	INLINE_BODY_OFFLOADED,
@@ -22,7 +17,7 @@ import {
 import * as outputs from "./workspace-output-storage-reads";
 import * as writes from "./workspace-output-storage-writes";
 
-/** Stored bodies enter the one content shape before any read or edit path. */
+/** The body as stored: a sheet stays a chunk manifest until it is hydrated. */
 export async function readStoredOutputRevision(
 	db: Parameters<typeof outputs.getOsOutputRevision>[0],
 	params: Parameters<typeof outputs.getOsOutputRevision>[1],
@@ -32,76 +27,7 @@ export async function readStoredOutputRevision(
 	const row = await outputs.getOsOutputRevision(db, params);
 	lap?.("baseLookupMs");
 	if (!row) return undefined;
-	return migrateStoredOutputRevision(db, row, params.workspaceId, bucket);
-}
-
-/**
- * Move a stored revision body to the one content shape: legacy sheet chunks
- * are reassembled and re-chunked, and a body missing its rich text, workbook
- * or deck gains it from its projection. The replacement body is stored and
- * the D1 pointer swapped by CAS; reads of an already-canonical body return
- * it unchanged without waking the workspace object.
- */
-export async function migrateStoredOutputRevision(
-	db: Parameters<typeof outputs.getOsOutput>[0],
-	row: OsOutputRevisionRow,
-	workspaceId: string | undefined,
-	bucket: OutputBodyBucket = env.R2_BUCKET,
-) {
-	const stored = await readOutputRevisionStorage(row, bucket);
-	bucket = fencedOrganizationBucket(bucket, row.organizationId);
-	let content;
-	try {
-		content = JSON.parse(stored.content);
-	} catch {
-		return stored;
-	}
-	let body = stored.content;
-	if (content?.sheetBlocks === 1) {
-		const migrated = await migrateSheetBlocks(bucket, row.organizationId, body);
-		if (migrated) body = JSON.stringify(migrated);
-	}
-	const canonical = await canonicalizeStoredOutputBody(
-		bucket,
-		row.organizationId,
-		body,
-	);
-	if (canonical) body = canonical;
-	if (body === stored.content) return stored;
-	const stored2 = await storeOutputRevisionBody(
-		bucket,
-		row.organizationId,
-		body,
-	);
-	const output = workspaceId
-		? undefined
-		: await outputs.getOsOutput(db, {
-				organizationId: row.organizationId,
-				outputId: row.outputId,
-			});
-	const bound = workspaceId ?? output?.workspaceId;
-	// A body with no workspace to rebody through is still served canonical;
-	// its next save stores the canonical body for good.
-	if (!bound || !row.contentSha256) return { ...stored, content: body };
-	const changed = await workspaceDocumentRuntime().outputQuery(
-		{ organizationId: row.organizationId, workspaceId: bound },
-		{
-			op: "rebody",
-			revisionId: row.id,
-			previousSha256: row.contentSha256,
-			...stored2,
-		},
-	);
-	if (!changed) {
-		const current = await outputs.getOsOutputRevision(db, {
-			organizationId: row.organizationId,
-			workspaceId: bound,
-			revisionId: row.id,
-		});
-		if (!current || current.contentSha256 !== stored2.contentSha256)
-			throw new Error("Revision changed during migration; reopen the file");
-	}
-	return readOutputRevisionStorage({ ...row, ...stored2, content: "" }, bucket);
+	return readOutputRevisionStorage(row, bucket);
 }
 
 export async function getOsOutputWithCurrentRevision(
@@ -113,15 +39,7 @@ export async function getOsOutputWithCurrentRevision(
 	if (!result) return undefined;
 	return {
 		output: result.output,
-		revision: await hydrateOutputRevision(
-			await migrateStoredOutputRevision(
-				db,
-				result.revision,
-				params.workspaceId,
-				bucket,
-			),
-			bucket,
-		),
+		revision: await hydrateOutputRevision(result.revision, bucket),
 	};
 }
 
@@ -133,13 +51,7 @@ export async function getOsOutputRevision(
 ) {
 	const row = await outputs.getOsOutputRevision(db, params);
 	lap?.("baseLookupMs");
-	return row
-		? hydrateOutputRevision(
-				await migrateStoredOutputRevision(db, row, params.workspaceId, bucket),
-				bucket,
-				lap,
-			)
-		: undefined;
+	return row ? hydrateOutputRevision(row, bucket, lap) : undefined;
 }
 
 export async function getOsOutputRevisionByNumber(
@@ -148,12 +60,7 @@ export async function getOsOutputRevisionByNumber(
 	bucket?: OutputBodyBucket,
 ) {
 	const row = await outputs.getOsOutputRevisionByNumber(db, params);
-	return row
-		? hydrateOutputRevision(
-				await migrateStoredOutputRevision(db, row, params.workspaceId, bucket),
-				bucket,
-			)
-		: undefined;
+	return row ? hydrateOutputRevision(row, bucket) : undefined;
 }
 
 export async function getActiveSheetByTitle(
@@ -165,15 +72,7 @@ export async function getActiveSheetByTitle(
 	return row
 		? {
 				...row,
-				revision: await hydrateOutputRevision(
-					await migrateStoredOutputRevision(
-						db,
-						row.revision,
-						params.workspaceId,
-						bucket,
-					),
-					bucket,
-				),
+				revision: await hydrateOutputRevision(row.revision, bucket),
 			}
 		: undefined;
 }

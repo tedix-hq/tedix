@@ -20,11 +20,6 @@ import {
 	osOutputs,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { env as workerEnv } from "cloudflare:workers";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
-import {
-	storeOutputRevisionBody,
-	outputRevisionBodyKey,
-} from "../../services/os-output-revision-body-store";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
@@ -1382,27 +1377,6 @@ describe("output patch verbs", () => {
 		c = await clients();
 	});
 
-	async function seedLegacyBody(
-		workspaceId: string,
-		revisionId: string,
-		body: Awaited<ReturnType<typeof storeOutputRevisionBody>>,
-	) {
-		const scope = { organizationId: "org-1", workspaceId };
-		const runtime = c.env.WORKSPACE_RUNTIME;
-		const prior = await runtime.outputQuery(scope, {
-			op: "revision",
-			revisionId,
-		});
-		expect(
-			await runtime.outputQuery(scope, {
-				op: "rebody",
-				revisionId,
-				previousSha256: prior!.contentSha256!,
-				...body,
-			}),
-		).toBe(true);
-	}
-
 	it("preserves rich writing across ordered document edits and rejects invalid saves", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const untouched = {
@@ -1548,7 +1522,7 @@ describe("output patch verbs", () => {
 		});
 	});
 
-	it("migrates a large sheet and keeps cell saves, history, restore and CSV export", async () => {
+	it("keeps a large sheet's cell saves, history, restore and CSV export", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const content = {
 			kind: "sheet" as const,
@@ -1561,23 +1535,8 @@ describe("output patch verbs", () => {
 		const { output, revision } = await c.org1.outputs.create({
 			workspaceId,
 			kind: "sheet",
-			title: "Migrated sheet",
+			title: "Large sheet",
 			content,
-		});
-		// The first read rewrites the legacy body to the one content shape.
-		const bytes = new TextEncoder().encode(JSON.stringify(content));
-		const contentSha256 = await sha256Hex(bytes);
-		const bodyR2Key = outputRevisionBodyKey("org-1", contentSha256);
-		await workerEnv.R2_BUCKET.put(
-			bodyR2Key,
-			await new Response(
-				new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip")),
-			).arrayBuffer(),
-		);
-		await seedLegacyBody(workspaceId, revision.id, {
-			bodyR2Key,
-			contentSha256,
-			contentBytes: bytes.byteLength,
 		});
 		expect((await current(c.org1, output.id)).content).toMatchObject(content);
 		const cell = ["workbook", "sheets", { id: "sheet-1" }, "rows", 74, 0];
@@ -1638,64 +1597,6 @@ describe("output patch verbs", () => {
 		);
 		expect(csv).toContain(`Row 74,${content.rows[74]![1]}`);
 		expect(csv).not.toContain("Edited");
-	});
-
-	it("migrates a v1 revision and keeps its history", async () => {
-		const workspaceId = await homeWorkspaceId(c.env);
-		const content = {
-			kind: "sheet" as const,
-			columns: ["A"],
-			rows: [[1], [2]],
-		};
-		const { output, revision } = await c.org1.outputs.create({
-			workspaceId,
-			kind: "sheet",
-			title: "Old block fixture",
-			content,
-		});
-		const raws = [1, 2].map((value) =>
-			JSON.stringify({ cells: { "column:0": value }, overflow: [] }),
-		);
-		const rows = await Promise.all(
-			raws.map(async (raw, i) => ({
-				id: `row:${i}`,
-				digest: await sha256Hex(raw),
-				bytes: new TextEncoder().encode(raw).byteLength,
-				contentBytes: 3,
-			})),
-		);
-		const legacy = {
-			sheetBlocks: 1,
-			content: { ...content, rows: [] },
-			tables: [{ id: "flat", columns: ["column:0"], rows }],
-		};
-		const assemblyKey = `os-sheet-assemblies/v1/org-1/${await sha256Hex(JSON.stringify(["org-1", legacy]))}.gz`;
-		await workerEnv.R2_BUCKET.put(
-			assemblyKey,
-			await new Response(
-				new Blob([
-					JSON.stringify(
-						Object.fromEntries(rows.map((row, i) => [row.digest, raws[i]])),
-					),
-				])
-					.stream()
-					.pipeThrough(new CompressionStream("gzip")),
-			).arrayBuffer(),
-		);
-		const body = await storeOutputRevisionBody(
-			workerEnv.R2_BUCKET,
-			"org-1",
-			JSON.stringify(legacy),
-		);
-		await seedLegacyBody(workspaceId, revision.id, body);
-		expect((await current(c.org1, output.id)).content).toMatchObject(content);
-		// The original assembly is no longer needed, even for historical reads.
-		await workerEnv.R2_BUCKET.delete(assemblyKey);
-		const history = await c.org1.outputs.history({
-			outputId: output.id,
-			revision: 1,
-		});
-		expect(history.revisions[0]).toMatchObject({ content });
 	});
 
 	it("extends a sheet rectangle without losing formatting and rejects invalid saves", async () => {

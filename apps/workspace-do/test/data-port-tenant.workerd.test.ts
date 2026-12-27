@@ -3,7 +3,6 @@ import { describe, expect, test, vi } from "vite-plus/test";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { type DbQueryClient } from "@tedix/db/query-client";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { storeOutputBody } from "../src/data-port-outputs";
 import { TenantDataPort } from "../src/data-port-tenant";
 import { postgresDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
@@ -166,91 +165,6 @@ describe("workspace agent data storage", () => {
 			await expect(operation()).rejects.toThrow(
 				"Workspace activation is required",
 			);
-	});
-
-	test("reading a legacy sheet does not upload blocks or commit a conversion", async () => {
-		await runInDurableObject(workspace(scope), async (_instance, state) => {
-			const content = { kind: "sheet", columns: ["A"], rows: [[1]] };
-			state.storage.sql.exec(
-				"INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, current_revision_id, created_by_kind, created_by_id) VALUES ('legacy-sheet', ?, ?, 'sheet', 'Legacy', 'legacy-revision', 'user', 'fixture')",
-				scope.organizationId,
-				scope.workspaceId,
-			);
-			state.storage.sql.exec(
-				"INSERT INTO os_output_revisions (id, organization_id, output_id, revision, content, access_envelope, created_by_kind, created_by_id) VALUES ('legacy-revision', ?, 'legacy-sheet', 1, ?, ?, 'user', 'fixture')",
-				scope.organizationId,
-				JSON.stringify(content),
-				JSON.stringify({ version: 1, sources: [] }),
-			);
-			const data = port(createTenantStoreDb(state.storage), true);
-			expect(await data.getOutput("legacy-sheet")).toMatchObject({
-				revision: 1,
-				content,
-			});
-		});
-	});
-
-	test("a migrated sheet still reads after its old row object is deleted", async () => {
-		const { R2_BUCKET } = testEnv;
-		await runInDurableObject(workspace(scope), async (_instance, state) => {
-			const raw = JSON.stringify({ cells: { "column:0": 1 }, overflow: [] });
-			const digest = await sha256Hex(raw);
-			const rowKey = `os-sheet-blocks/v1/${scope.organizationId}/${digest}.gz`;
-			await R2_BUCKET.put(
-				rowKey,
-				await new Response(
-					new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip")),
-				).arrayBuffer(),
-			);
-			const legacy = {
-				sheetBlocks: 1,
-				content: { kind: "sheet", columns: ["A"], rows: [] },
-				tables: [
-					{
-						id: "flat",
-						columns: ["column:0"],
-						rows: [
-							{
-								id: "row:0",
-								digest,
-								bytes: new TextEncoder().encode(raw).byteLength,
-								contentBytes: 3,
-							},
-						],
-					},
-				],
-			};
-			const stored = await storeOutputBody(
-				R2_BUCKET,
-				scope.organizationId,
-				JSON.stringify(legacy),
-			);
-			state.storage.sql.exec(
-				"INSERT INTO os_outputs (id,organization_id,workspace_id,kind,title,current_revision_id,created_by_kind,created_by_id) VALUES ('v1-sheet',?,?,'sheet','V1','v1-revision','user','fixture')",
-				scope.organizationId,
-				scope.workspaceId,
-			);
-			state.storage.sql.exec(
-				"INSERT INTO os_output_revisions (id,organization_id,output_id,revision,content,access_envelope,created_by_kind,created_by_id,content_sha256,content_bytes,body_r2_key) VALUES ('v1-revision',?,'v1-sheet',1,'',?,'user','fixture',?,?,?)",
-				scope.organizationId,
-				JSON.stringify({ version: 1, sources: [] }),
-				stored.contentSha256,
-				stored.contentBytes,
-				stored.bodyR2Key,
-			);
-			const data = port(createTenantStoreDb(state.storage), true, {
-				bucket: R2_BUCKET,
-				commitOutput: async (_id, write) => write(),
-			});
-			const expected = {
-				revision: 1,
-				content: { kind: "sheet", columns: ["A"], rows: [[1]] },
-			};
-			expect(await data.getOutput("v1-sheet")).toMatchObject(expected);
-			// Once migrated, persisted reads no longer depend on the old row object.
-			await R2_BUCKET.delete(rowKey);
-			expect(await data.getOutput("v1-sheet")).toMatchObject(expected);
-		});
 	});
 
 	test("resource summaries use only active rows in the object's organization and workspace", async () => {

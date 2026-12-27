@@ -4,10 +4,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
-import {
-	getOsOutputRevision,
-	migrateStoredOutputRevision,
-} from "../../services/workspace-output-revisions";
+import { getOsOutputRevision } from "../../services/workspace-output-revisions";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
@@ -215,12 +212,7 @@ export async function readVisibleOutputRevision(
 		);
 		if (indexedRevision.bodyR2Key && indexedRevision.contentSha256) {
 			const hydrated = await hydrateOutputRevision(
-				await migrateStoredOutputRevision(
-					queryDb(context),
-					{ ...indexedRevision, content: "" },
-					output.workspaceId,
-					context.env?.R2_BUCKET,
-				),
+				{ ...indexedRevision, content: "" },
 				context.env?.R2_BUCKET,
 			);
 			return mapOsOutputRevisionRow(hydrated);

@@ -176,9 +176,9 @@ export function projectDeck(deck: OsPresentationDeck): PresentationContent {
 
 /**
  * The one stored content shape: a document carries its rich text and its
- * block projection, a sheet its workbook, a presentation its deck. Bodies
- * written before a field existed get it built from their projection. Returns
- * the same object when the body is already canonical.
+ * block projection, a sheet its workbook, a presentation its deck. A field the
+ * writer left out is built from the projection. Returns the same object when
+ * the content is already canonical.
  */
 export function canonicalizeOutputContent(
 	content: OsOutputContentDraft,
@@ -207,11 +207,11 @@ export function canonicalizeOutputContent(
 }
 
 /**
- * Loose stored-body variant: only objects carrying one of the office kinds
- * are touched; anything else (plain text, chunk manifests, other JSON) is
- * returned unchanged so callers can distinguish "rewritten" from "skipped".
+ * Loose variant for the two body writers: only objects carrying one of the
+ * office kinds are touched; anything else (plain text, other JSON) is
+ * returned unchanged so callers can distinguish "completed" from "skipped".
  */
-export function canonicalizeStoredOutputContent(value: unknown): {
+export function canonicalizeDraftContent(value: unknown): {
 	canonical: boolean;
 	content: unknown;
 } {
@@ -222,8 +222,7 @@ export function canonicalizeStoredOutputContent(value: unknown): {
 	if (kind !== "document" && kind !== "sheet" && kind !== "presentation")
 		return { canonical: false, content: value };
 	// Canonicalization needs one projection to build the rest from. A body
-	// carrying neither is malformed, not legacy — leave it for strict
-	// validation to reject.
+	// carrying neither is malformed; leave it for strict validation to reject.
 	const loadable =
 		(kind === "document" &&
 			(body.richText !== undefined || Array.isArray(body.blocks))) ||

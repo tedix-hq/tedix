@@ -7,15 +7,9 @@ import {
 	createOsOutputRevision,
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
-	replaceOsOutputRevisionBody,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
-import { migrateSheetBlocks } from "@tedix/workspace-feed/sheet-block-migration";
 import { CallNotApplied, parseInput } from "./call-failure";
-import { canonicalizeStoredOutputBody } from "@tedix/workspace-feed/output-body";
-import {
-	canonicalizeOutputContent,
-	canonicalizeStoredOutputContent,
-} from "@tedix/api-contract/utils/os-output-content";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	sheetBlockManifest,
 	type SheetBlockManifest,
@@ -254,53 +248,10 @@ export async function getOutput(
 	if (!revision || !canReadOutput(revision)) return null;
 	const summary = outputSummary(row, revision);
 	const lookupMs = Math.round(performance.now() - started);
-	let storedContent = await readStoredBody(host.deps.bucket, revision);
-	const migrated = await migrateSheetBlocks(
-		host.deps.bucket,
-		host.deps.organizationId,
-		storedContent,
-	);
-	if (migrated) storedContent = JSON.stringify(migrated);
-	const canonical = revision.contentSha256
-		? await canonicalizeStoredOutputBody(
-				host.deps.bucket,
-				host.deps.organizationId,
-				storedContent,
-			)
-		: null;
-	if (migrated || canonical) {
-		if (!revision.contentSha256)
-			throw new Error("Sheet migration requires a verified revision body");
-		if (canonical) storedContent = canonical;
-		const stored = await storeOutputBody(
-			host.deps.bucket,
-			host.deps.organizationId,
-			storedContent,
-		);
-		const changed = await host.deps.commitOutput(outputId, () =>
-			replaceOsOutputRevisionBody(host.deps.tenant, {
-				organizationId: host.deps.organizationId,
-				revisionId: revision.id,
-				previousSha256: revision.contentSha256!,
-				...stored,
-			}),
-		);
-		if (!changed) {
-			const current = await getOsOutputRevision(host.deps.tenant, {
-				...host.scope,
-				revisionId: revision.id,
-			});
-			if (current?.contentSha256 !== stored.contentSha256)
-				throw new Error("Revision changed during migration; reopen the file");
-		}
-	}
-	const body = await readOutputBody(host.deps.bucket, revision, storedContent);
-	// Unverified bodies cannot be rebodied without a digest to CAS on;
-	// canonicalization still applies to what the read serves.
-	const { content: served } = canonicalizeStoredOutputContent(JSON.parse(body));
+	const body = await readOutputBody(host.deps.bucket, revision);
 	const result = {
 		...summary,
-		content: OsOutputContentSchema.parse(served),
+		content: OsOutputContentSchema.parse(JSON.parse(body)),
 	};
 	if (row.kind === "sheet")
 		console.info({
@@ -313,7 +264,7 @@ export async function getOutput(
 	return result;
 }
 
-/** Read the pinned base without migrating or rewriting it during preview. */
+/** Read the pinned base of a staged change. */
 export async function readStagedOutputBase(
 	host: OutputHost,
 	outputId: string,
@@ -331,9 +282,7 @@ export async function readStagedOutputBase(
 				});
 	if (!base || !canReadOutput(base)) return null;
 	const body = await readOutputBody(host.deps.bucket, base);
-	const content = OsOutputContentSchema.parse(
-		canonicalizeStoredOutputContent(JSON.parse(body)).content,
-	);
+	const content = OsOutputContentSchema.parse(JSON.parse(body));
 	// A save or move during the body read may have changed access.
 	const current = await locateOutput(host, outputId);
 	return canReadOutput(current?.revision) ? content : null;

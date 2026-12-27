@@ -290,7 +290,6 @@ const postgresTests = [
 	"src/services/os-workspace-output-writers.test.ts",
 	"src/services/os-workspace-outputs.test.ts",
 	"src/services/os-workspace-tedi-role.test.ts",
-	"src/services/output-body-sweep.test.ts",
 	"src/services/personal-agent-operation.test.ts",
 	"src/services/personal-agent-outbound.test.ts",
 	"src/services/personal-request-authority.test.ts",

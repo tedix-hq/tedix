@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
 import { getOsOutput } from "../../../services/workspace-output-storage-reads";
@@ -20,7 +21,7 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 }));
 const db = {} as DbClient;
 const outputId = "11111111-1111-4111-8111-111111111111";
-const content = {
+const content = canonicalizeOutputContent({
 	kind: "document",
 	blocks: [
 		{ type: "paragraph", text: "Help the team." },
@@ -52,7 +53,7 @@ const content = {
 			],
 		},
 	],
-};
+});
 beforeEach(() => {
 	vi.resetAllMocks();
 	vi.mocked(readWorkApps).mockResolvedValue([

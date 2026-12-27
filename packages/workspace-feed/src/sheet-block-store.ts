@@ -7,7 +7,6 @@ import {
 import {
 	sheetTables,
 	type Sheet,
-	type SheetBlockLayout,
 	type SheetBlockManifest,
 	type SheetChunk,
 	type SheetRowMetadata,
@@ -18,7 +17,7 @@ const CHUNK_ROWS = 1_000;
 function columnIds(
 	content: Sheet,
 	table: ReturnType<typeof sheetTables>[number],
-	previous?: SheetBlockLayout["tables"][number],
+	previous?: SheetBlockManifest["tables"][number],
 	previousContent?: Sheet,
 ) {
 	if (content.workbook)
@@ -53,7 +52,7 @@ export async function storeSheetBlocks(
 	bucket: SheetBlockBucket,
 	organizationId: string,
 	content: Sheet,
-	previous?: SheetBlockLayout,
+	previous?: SheetBlockManifest,
 ): Promise<SheetBlockManifest> {
 	const skeleton = structuredClone(content);
 	skeleton.rows = [];
@@ -105,7 +104,7 @@ export async function storeSheetBlocks(
 				};
 			},
 		);
-		const known = new Set(old?.chunks?.map((chunk) => chunk.digest));
+		const known = new Set(old?.chunks.map((chunk) => chunk.digest));
 		const chunks: SheetChunk[] = [];
 		for (let start = 0; start < encoded.length; start += CHUNK_ROWS)
 			chunks.push(

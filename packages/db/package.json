@@ -104,7 +104,6 @@
 		"./queries/memory-graph/browse": "./src/queries/memory-graph/browse.ts",
 		"./queries/today-project": "./src/queries/today-project.ts",
 		"./queries/os-workspaces/provisioning": "./src/queries/os-workspaces/provisioning.ts",
-		"./queries/os-workspaces/output-body-sweep": "./src/queries/os-workspaces/output-body-sweep.ts",
 		"./queries/os-workspaces/output-revision-thinning": "./src/queries/os-workspaces/output-revision-thinning.ts",
 		"./queries/billing/cloudflare-costs": "./src/queries/billing/cloudflare-costs.ts",
 		"./queries/billing/bedrock-usage": "./src/queries/billing/bedrock-usage.ts",

@@ -19,12 +19,10 @@ order and stable row and column identifiers. History, restore and workspace
 transfers share unchanged chunks. A cold 20,000-row sheet needs 20 chunk gets,
 plus its revision manifest; full reads can also use the bounded memory cache.
 
-The API and workspace agent migrate existing row-block revisions on access,
-verify their stored bytes, and replace revision pointers behind a digest fence.
-The one-way decoder in `sheet-block-migration` reads old assemblies or row
-objects only during conversion. Inline sheet bodies are converted before edits.
-Active reads and writes use chunks only. Old objects remain while unmigrated
-historical revisions can reference them; body collection remains paused.
+Reads and writes use chunks only. Every stored sheet body is a manifest with a
+workbook; no reader converts an older shape. Row objects and assemblies from
+before 27 December 2026 stay in storage, but no revision points at them. Body
+collection remains paused.
 
 A cell save reads the affected chunk and writes one replacement chunk before
 publishing its manifest. It never writes a full stored assembly. Row metadata

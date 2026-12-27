@@ -30,11 +30,6 @@ export interface SheetBlockManifest {
 	tables: SheetBlockTable[];
 }
 
-export interface SheetBlockLayout {
-	content: Sheet;
-	tables: (Omit<SheetBlockTable, "chunks"> & { chunks?: SheetChunk[] })[];
-}
-
 export function sheetTables(content: Sheet) {
 	return content.workbook
 		? content.workbook.sheets

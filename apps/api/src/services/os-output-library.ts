@@ -1,4 +1,3 @@
-import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
 	OsOutputKind,
@@ -36,9 +35,7 @@ export function mapOsOutputRevisionRow(
 ): OsOutputRevision {
 	return {
 		...mapOsOutputRevisionMetadata(row),
-		content: OsOutputContentSchema.parse(
-			canonicalizeStoredOutputContent(JSON.parse(row.content)).content,
-		),
+		content: OsOutputContentSchema.parse(JSON.parse(row.content)),
 	};
 }
 
