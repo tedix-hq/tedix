@@ -14,7 +14,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"inspect_nonlive_session_stores",
 	"migrate_nonlive_session_stores",
 	"workspace_store_legacy_shapes",
-	"delete_home_page_copies",
 	"durable_object_inventory",
 	"agent_scorecard_query_plan",
 	"page_read_plans",

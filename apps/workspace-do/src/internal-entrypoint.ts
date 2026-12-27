@@ -39,8 +39,6 @@ import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { PersonChatsOwner } from "./person-chats";
 import type { WorkspaceRpc } from "./workspace-rpc";
-import type { HomePageCopyRow } from "./home-page-copies";
-import { readStores } from "./organization-store-census";
 import { OrganizationServiceRpc } from "./organization-service-rpc";
 import { fetchInternalWorkspace } from "./workspace-http";
 import { outputQuery } from "./workspace-output-rpc";
@@ -56,23 +54,6 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 	async sweepOwnSchemaVersions(objectIds: string[]) {
 		const { sweepWorkspaceSchemaVersions } = await import("./schema-sweep");
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);
-	}
-
-	/** Unread Home page copies in existing stores, by object ID; never creates one. */
-	homePageCopies(objectIds: string[]) {
-		return readStores(this.env, "WORKSPACE", objectIds, (store) =>
-			(store as WorkspaceRpc).homePageCopies(),
-		);
-	}
-
-	async dropHomePageCopies(objectId: string, saved: HomePageCopyRow[]) {
-		const [dropped] = await readStores(
-			this.env,
-			"WORKSPACE",
-			[objectId],
-			async (store) => (store as WorkspaceRpc).dropHomePageCopies(saved),
-		);
-		return dropped ?? { error: "unavailable" as const };
 	}
 
 	rehearseStorageRecovery(

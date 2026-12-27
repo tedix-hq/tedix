@@ -494,7 +494,6 @@ describe("production reports", () => {
 					objectId: "a",
 					version: 5,
 					withheldTitles: { replaced: 2, restored: 1, kept: 3 },
-					homePageCopies: 4,
 				},
 				{ objectId: "b", error: "unavailable" },
 			],
@@ -522,8 +521,6 @@ describe("production reports", () => {
 					chatTitlesReplaced: 2,
 					chatTitlesPutBack: 1,
 					chatTitlesKeptWithShare: 3,
-					storesWithHomePageCopies: 1,
-					homePageCopies: 4,
 				},
 			],
 		});

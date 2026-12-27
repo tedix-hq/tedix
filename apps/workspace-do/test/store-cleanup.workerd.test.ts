@@ -125,11 +125,6 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 		workspaceId: crypto.randomUUID(),
 	});
 	const fresh = testEnv.WORKSPACE.newUniqueId();
-	await runInDurableObject(existing, (_instance, { storage }) => {
-		storage.sql.exec(
-			"CREATE TABLE personal_home_pages (payload TEXT); INSERT INTO personal_home_pages VALUES ('a'), ('b')",
-		);
-	});
 	const result = await sweepWorkspaceSchemaVersions(testEnv, [
 		existing.id.toString(),
 		fresh.toString(),
@@ -142,14 +137,12 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
-			homePageCopies: 2,
 		},
 		{
 			objectId: fresh.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
-			homePageCopies: null,
 		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);
@@ -297,31 +290,4 @@ test("a failed version write rolls back the schema upgrade", async () => {
 				.some((column) => column.name === "progress_seq"),
 		).toBe(false);
 	});
-});
-
-test("drops the Home page copies only when every saved row still matches", async () => {
-	const store = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
-		organizationId: "org_test",
-		workspaceId: crypto.randomUUID(),
-	});
-	const rpc = store as unknown as WorkspaceRpc;
-	expect(await rpc.homePageCopies()).toBeNull();
-	await runInDurableObject(store, (_instance, { storage }) => {
-		storage.sql.exec(
-			`CREATE TABLE personal_home_pages (kind TEXT NOT NULL, page_key TEXT NOT NULL,
-				position INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (kind, page_key, position));
-			INSERT INTO personal_home_pages VALUES ('b', 'k', 0, '{}'), ('a', 'k', 0, '{"x":1}')`,
-		);
-	});
-	const saved = (await rpc.homePageCopies())!;
-	expect(saved.bookmark).toBeTruthy();
-	expect(saved.rows.map(({ kind }) => kind)).toEqual(["a", "b"]);
-	await runInDurableObject(store, (instance) => {
-		expect(() => instance.dropHomePageCopies(saved.rows.slice(1))).toThrow(
-			"changed since the backup",
-		);
-		expect(instance.dropHomePageCopies(saved.rows)).toBe(2);
-		expect(instance.dropHomePageCopies(saved.rows)).toBe(0);
-	});
-	expect(await rpc.homePageCopies()).toBeNull();
 });

@@ -64,7 +64,7 @@ export function readBillingReadCounts(
 	});
 }
 
-export function readStores<T>(
+function readStores<T>(
 	env: WorkspaceEnv,
 	name: CountedStore,
 	objectIds: string[],

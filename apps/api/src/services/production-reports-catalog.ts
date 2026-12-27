@@ -127,21 +127,11 @@ export const PRODUCTION_REPORTS: Readonly<
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema versions",
 		description:
-			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Of the chats that lost a billing figure: names replaced now, each with its original kept in the store, names put back, and names left alone that hold a share. Also counts the unread copies of personal Home pages left in stores (Work 1a1807c8). Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
+			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Of the chats that lost a billing figure: names replaced now, each with its original kept in the store, names put back, and names left alone that hold a share. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,
 		pages: true,
-	},
-	delete_home_page_copies: {
-		title: "Delete the unread Home page copies (writes)",
-		description:
-			"For Work 1a1807c8, in two calls. The first saves the unread Home page copies in personal stores, with a recovery point per store, to private storage and deletes nothing. The second reads every store again and drops the copied tables. Deletes nothing unless the backup holds the approved 206 rows in 3 stores and every row still matches it. Returns counts and the backup's digest.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 12_000,
-		pages: false,
-		writes: true,
 	},
 	durable_object_inventory: {
 		title: "Durable Object inventory",
