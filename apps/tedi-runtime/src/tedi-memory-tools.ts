@@ -10,6 +10,7 @@ import {
 	TediMemoryNoteNameSchema,
 } from "@tedix/api-contract/schemas/tedi-memory";
 import type { PlatformClient } from "./brain/platform-client";
+import { turnTriggerKind } from "./turn-trigger";
 import { safeFailureReason } from "./delegated-work-tools";
 
 /**
@@ -24,6 +25,8 @@ export function tediMemoryTools(input: {
 	getPlatform: () => Promise<PlatformClient | null>;
 	/** A reflection turn's changes are recorded as such in the history. */
 	origin?: "conversation" | "reflection";
+	/** Wakes can keep reusable lessons in notes. */
+	notesOnly?: boolean;
 }): ToolSet {
 	const { tediId } = input;
 	if (!tediId) return {};
@@ -70,7 +73,7 @@ export function tediMemoryTools(input: {
 			};
 		}
 	};
-	return {
+	const tools: ToolSet = {
 		read_core_memory: tool({
 			description:
 				"Read your core memory as it is stored now, with each section's text and how much of the size limit is used. Your prompt already shows it as it was when this turn started; read it again before a large rewrite.",
@@ -135,13 +138,17 @@ export function tediMemoryTools(input: {
 			},
 		}),
 		write_memory_note: tool({
-			description: `Keep detail under a name for later: how something is done here, the state of a longer piece of work, what a person told you at length. Writes the note's whole text, replacing what was there (read it first to keep parts of it); empty content removes the note. At most ${TEDI_MEMORY_NOTE_COUNT_LIMIT} notes of ${TEDI_MEMORY_NOTE_LIMIT} characters each. The description is the one line your prompt shows, so say when the note is worth opening. Your own words only: no secrets, credentials, command output or file contents.`,
+			description: input.notesOnly
+				? "Merge a short reusable lesson into the existing note on the same topic. Read it first, keep unrelated details, and replace the old lesson with the merged text. Skip routine run outcomes and lessons already recorded."
+				: `Keep detail under a name for later: how something is done here, the state of a longer piece of work, what a person told you at length. Writes the note's whole text, replacing what was there (read it first to keep parts of it); empty content removes the note. At most ${TEDI_MEMORY_NOTE_COUNT_LIMIT} notes of ${TEDI_MEMORY_NOTE_LIMIT} characters each. The description is the one line your prompt shows, so say when the note is worth opening. Your own words only: no secrets, credentials, command output or file contents.`,
 			inputSchema: z.strictObject({
 				name: TediMemoryNoteNameSchema.describe(
 					"Short lowercase name with dashes, such as deploy-steps.",
 				),
 				description: z.string().trim().max(TEDI_MEMORY_NOTE_DESCRIPTION_LIMIT),
-				content: z.string().max(TEDI_MEMORY_NOTE_LIMIT),
+				content: input.notesOnly
+					? z.string().trim().min(1).max(TEDI_MEMORY_NOTE_LIMIT)
+					: z.string().max(TEDI_MEMORY_NOTE_LIMIT),
 			}),
 			execute: async (args) => {
 				try {
@@ -167,6 +174,11 @@ export function tediMemoryTools(input: {
 			},
 		}),
 	};
+	if (input.notesOnly) {
+		delete tools.replace_core_memory_section;
+		delete tools.append_core_memory;
+	}
+	return tools;
 }
 
 /** The names of the memory tools, for tests that prove a turn does not get them. */
@@ -183,6 +195,21 @@ export function isMemoryReflectionSession(
 	sessionKey: string | null | undefined,
 ): boolean {
 	return Boolean(sessionKey?.startsWith(TEDI_MEMORY_REFLECTION_SESSION_PREFIX));
+}
+
+/** Autonomous turns keep reusable run lessons in notes. */
+export function memoryNotesOnly(
+	input: Parameters<typeof turnTriggerKind>[0],
+): boolean {
+	if (isMemoryReflectionSession(input.sessionKey))
+		return input.sessionKey.endsWith(":run");
+	const trigger = turnTriggerKind(input);
+	return (
+		trigger === "schedule" ||
+		trigger === "work_wake" ||
+		trigger === "command_wake" ||
+		trigger === "source_wake"
+	);
 }
 
 /**

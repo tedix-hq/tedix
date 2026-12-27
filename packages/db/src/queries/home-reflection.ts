@@ -1,8 +1,8 @@
 import { retryLogRead } from "../utils/retry-log-read";
 import { auditFilterCandidates } from "./audit/filter-plan";
-import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { kernelRuntimeEvents, memoryFacts } from "../schema-pg/core";
+import { memoryFacts } from "../schema-pg/core";
 
 import { readAuditStores } from "./audit-delivery/read";
 import {
@@ -30,26 +30,6 @@ export async function hasActiveMemoryFactSource(
 		)
 		.limit(1);
 	return row !== undefined;
-}
-
-export async function listHomePlanDecisionEvents(
-	db: DbClient,
-	input: { organizationId: string; since: string; limit: number },
-) {
-	const table = kernelRuntimeEvents;
-	return db
-		.select()
-		.from(table)
-		.where(
-			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.kind, "decision.recorded"),
-				gte(table.createdAt, input.since),
-				sql`${table.payload} #>> '{action}' IN ('home.plan.approved', 'home.plan.rejected')`,
-			),
-		)
-		.orderBy(desc(table.createdAt))
-		.limit(input.limit);
 }
 
 export async function listHomeOperatorDecisionAuditEvents(

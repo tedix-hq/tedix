@@ -27,7 +27,7 @@ import { logTediFacetBillingBudgetStop } from "./facet-budget-log";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";
 import { type FacetTurnUsage } from "./step-telemetry";
-import { tediMemoryTools } from "./tedi-memory-tools";
+import { memoryNotesOnly, tediMemoryTools } from "./tedi-memory-tools";
 import {
 	selectTrustedTurnTools,
 	trustedTurnMemoryEffects,
@@ -166,6 +166,7 @@ export async function streamChatTurn(
 							...tediMemoryTools({
 								tediId: this.state.tediId,
 								getPlatform: () => this.getPlatformClient(),
+								notesOnly: memoryNotesOnly(input),
 							}),
 							...createWebSearchAiTools({
 								ai: this.env.AI,

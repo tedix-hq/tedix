@@ -1,9 +1,8 @@
 import type { DbClient } from "@tedix/db/client";
 import { mineAuditDecisions } from "./home-reflection-audit-decisions";
 import type { HomeReflectionBudget } from "./home-reflection-facts";
-import { minePlanDecisions } from "./home-reflection-plan-decisions";
 
-/** Lookback window for both event sources. Matches the reflection cron cadence. */
+/** Lookback window for operator audit events. Matches the reflection cron cadence. */
 const LOOKBACK_HOURS = 9;
 
 export interface HomeReflectionResult extends HomeReflectionBudget {
@@ -11,9 +10,8 @@ export interface HomeReflectionResult extends HomeReflectionBudget {
 }
 
 /**
- * Mine explicit operator decisions from the Home conversation audit log and
- * plan-decision events from kernel_runtime_events into organization memory.
- * Audit decisions go first; both sources share one write budget.
+ * Mine operator decisions and explicitly durable approval reasons from the
+ * Home conversation audit log into organization memory.
  *
  * Called from MemoryReflectionWorkflow step "mine-home-decisions".
  */
@@ -32,16 +30,6 @@ export async function mineHomeOperatorDecisions(
 		factsSkipped: 0,
 		budgetHit: false,
 	};
-	const auditEventsScanned = await mineAuditDecisions(
-		db,
-		{ orgId, since },
-		budget,
-	);
-	const planEventsScanned = await minePlanDecisions(
-		db,
-		{ orgId, since },
-		budget,
-	);
-
-	return { eventsScanned: auditEventsScanned + planEventsScanned, ...budget };
+	const eventsScanned = await mineAuditDecisions(db, { orgId, since }, budget);
+	return { eventsScanned, ...budget };
 }

@@ -20,6 +20,7 @@ import type { ActiveTurnBinding } from "./runtime-state";
 import { selectRepositoryToolSurface } from "./runtime-tool-guidance";
 import {
 	isMemoryReflectionSession,
+	memoryNotesOnly,
 	memoryReflectionToolSet,
 	tediMemoryTools,
 } from "./tedi-memory-tools";
@@ -90,6 +91,7 @@ export function facetMcpToolSurface(
 			: tediMemoryTools({
 					tediId: host.state.tediId,
 					getPlatform: () => host.getPlatformClient(),
+					notesOnly: memoryNotesOnly(input),
 					...(reflectionTurn ? { origin: "reflection" as const } : {}),
 				});
 	const unrestrictedTools: ToolSet = {

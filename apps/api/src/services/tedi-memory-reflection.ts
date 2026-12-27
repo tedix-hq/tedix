@@ -41,11 +41,17 @@ export function memoryReflectionEnabled(
  * wording as a jailbreak and failed reflection turns with `content_filter`.
  * The fence around the record is the only structure left here.
  */
-const INSTRUCTIONS =
-	'Look back on what just happened and update your memory. Decide what should change how you work next time and store it with append_core_memory, replace_core_memory_section or write_memory_note. Look for what was asked, how it ended, what the person corrected or preferred, and what to do differently. Keep it short and in your own words; most of the time one or two lines, or nothing. Rewrite a section shorter when it is getting full, and remove an open thread that is closed. If nothing is worth keeping, answer "Nothing to keep" and stop.';
+const CONVERSATION_INSTRUCTIONS =
+	'Look back on the conversation. Keep short, lasting preferences or corrections from the person, facts about the team and project, and open threads. Put details in notes. If nothing is worth keeping, answer "Nothing to keep" and stop.';
+const RUN_INSTRUCTIONS =
+	'Look back on the run for a reusable lesson. Open the existing note on this topic with read_memory_note and merge the lesson into one short entry with write_memory_note. Keep the useful details already there. If there is no relevant note, create one for the recurring topic. Skip routine outcomes and lessons the note already covers. If nothing is worth keeping, answer "Nothing to keep" and stop.';
 
 export function reflectionText(kind: "run" | "conversation", record: unknown) {
-	return `${INSTRUCTIONS}\n${kind === "run" ? "An agent run you started has ended" : "A conversation has gone quiet"}:\n${wrapUntrustedInput(JSON.stringify(record), "reflection_record")}`;
+	const instructions =
+		kind === "run" ? RUN_INSTRUCTIONS : CONVERSATION_INSTRUCTIONS;
+	return `${instructions}
+${kind === "run" ? "An agent run you started has ended" : "A conversation has gone quiet"}:
+${wrapUntrustedInput(JSON.stringify(record), "reflection_record")}`;
 }
 
 export interface ConversationMessageEvent {
@@ -84,7 +90,8 @@ export function quietConversations(
 		// it was 142 of the CTO's 162 reflections on 21-22 Nov 2026.
 		if (
 			!key.startsWith("agent:") ||
-			key.startsWith("agent:main:repository-observer:")
+			key.startsWith("agent:main:repository-observer:") ||
+			key.startsWith("agent:main:cron:")
 		)
 			continue;
 		const list = byConversation.get(event.conversationId) ?? [];
@@ -135,7 +142,7 @@ export function deliverMemoryReflection(input: {
 		orgId: input.orgId,
 		tediId: input.tediId,
 		request: buildTediContextWakeRequest(input.slug, input.env, {
-			session_key: `${TEDI_MEMORY_REFLECTION_SESSION_PREFIX}${input.tediId}`,
+			session_key: `${TEDI_MEMORY_REFLECTION_SESSION_PREFIX}${input.tediId}${input.subject.startsWith("run:") ? ":run" : ""}`,
 			client_request_id: `core-memory-reflection:${input.orgId}:${input.tediId}:${input.subject}`,
 			metadata: { source: "tedi_memory_reflection" },
 			text: input.text,

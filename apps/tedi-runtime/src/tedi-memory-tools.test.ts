@@ -223,6 +223,19 @@ const platformWith = (over: Partial<PlatformClient>) =>
 		Object.keys(reflection.tools).sort(),
 		[...TEDI_MEMORY_TOOL_NAMES].sort(),
 	);
+	for (const wake of [
+		{ sessionKey: "core-memory-reflection:tedi-1:run" },
+		{
+			sessionKey: "agent:main:cron:night-shift",
+			trustedInstructionOrigin: "cron",
+		},
+	]) {
+		const unattended = await probe(wake);
+		assert.ok("read_memory_note" in unattended.tools);
+		assert.ok("write_memory_note" in unattended.tools);
+		assert.equal("append_core_memory" in unattended.tools, false);
+		assert.equal("replace_core_memory_section" in unattended.tools, false);
+	}
 	const untrustedReflection = await probe({
 		sessionKey: "core-memory-reflection:tedi-1",
 		trust: "untrusted",

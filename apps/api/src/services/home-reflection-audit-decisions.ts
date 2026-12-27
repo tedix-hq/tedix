@@ -1,3 +1,4 @@
+import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import type { DbClient } from "@tedix/db/client";
 import { listHomeOperatorDecisionAuditEvents } from "@tedix/db/queries/home-reflection";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -66,27 +67,25 @@ function buildDecisionContent(
 	metadata: Record<string, unknown>,
 	resourceId: string | null,
 ): string | null {
-	// Smoke / CLI / answerless turns: skip anything without meaningful context
-	const actionType =
-		typeof metadata.actionType === "string" ? metadata.actionType : null;
-	// The approval path records the operator note as `resolution`; cancel uses
-	// `reason`. Prefer whichever is present (kernel-runtime.ts respondApproval /
-	// cancelRun audit metadata).
-	const note = (() => {
-		const resolution =
-			typeof metadata.resolution === "string"
-				? metadata.resolution.trim()
-				: null;
-		const reason =
-			typeof metadata.reason === "string" ? metadata.reason.trim() : null;
-		return resolution || reason || null;
-	})();
+	// Approval notes normally explain only this decision. Keep a reason only
+	// when the operator explicitly asks for it to be remembered.
+	const resolution =
+		typeof metadata.resolution === "string" ? metadata.resolution.trim() : "";
+	if (action === "approval.approved" || action === "approval.rejected") {
+		const reason = /^Remember for future approvals:\s*/i;
+		if (!reason.test(resolution)) return null;
+		const content = resolution.replace(reason, "").trim();
+		if (!content || containsCardSecret(content)) return null;
+		return clampClause(content, 400);
+	}
+	const note =
+		resolution ||
+		(typeof metadata.reason === "string" ? metadata.reason.trim() : "");
 	const delegatedTediId =
 		typeof metadata.delegatedTediId === "string"
 			? metadata.delegatedTediId
 			: null;
-	// cancel/retry audit rows carry the run id as resourceId, not in metadata;
-	// approvals carry homeRunId. Use whichever identifies the run.
+	// Older cancel and retry audit rows identify the run by resourceId.
 	const homeRunId =
 		typeof metadata.homeRunId === "string"
 			? metadata.homeRunId
@@ -95,18 +94,6 @@ function buildDecisionContent(
 				: null;
 
 	switch (action) {
-		case "approval.approved": {
-			if (!actionType) return null;
-			const target = actionType.replace(/_/g, " ");
-			const suffix = note ? ` (note: ${note.slice(0, 120)})` : "";
-			return `Operator approved ${target}${suffix}`.slice(0, 400);
-		}
-		case "approval.rejected": {
-			if (!actionType) return null;
-			const target = actionType.replace(/_/g, " ");
-			const suffix = note ? ` (reason: ${note.slice(0, 120)})` : "";
-			return `Operator rejected ${target}${suffix}`.slice(0, 400);
-		}
 		case "kernel.run.canceled": {
 			const tediLabel = delegatedTediId
 				? ` delegated to tedi ${delegatedTediId}`

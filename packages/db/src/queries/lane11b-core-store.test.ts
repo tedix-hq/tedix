@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import {
-	kernelRuntimeEvents,
 	memoryFacts,
 	organizations,
 	tedis,
@@ -22,10 +21,7 @@ import {
 	countReviewFlaggedSkillsByTedi,
 	summarizeCronExecutionsByTedi,
 } from "./governance-overview";
-import {
-	hasActiveMemoryFactSource,
-	listHomePlanDecisionEvents,
-} from "./home-reflection";
+import { hasActiveMemoryFactSource } from "./home-reflection";
 import { getActivePolicyPackDefinition } from "./kernel-runtime-support";
 import { appCatalog, apps } from "../schema-pg/core";
 import {
@@ -192,7 +188,7 @@ describe("Lane 11b core store", () => {
 		]);
 	});
 
-	it("reads home reflection memory facts and plan decisions", async () => {
+	it("finds active home reflection fact sources", async () => {
 		await db.insert(memoryFacts).values({
 			id: "fact-1",
 			organizationId: "org",
@@ -212,32 +208,6 @@ describe("Lane 11b core store", () => {
 				source: "conversation://missing",
 			}),
 		).toBe(false);
-
-		const events = kernelRuntimeEvents;
-		await db.insert(events).values([
-			{
-				id: "ev-1",
-				organizationId: "org",
-				kind: "decision.recorded",
-				conversationId: "conv-1",
-				payload: { action: "home.plan.approved" },
-				createdAt: "2026-11-25T10:00:00.000Z",
-			},
-			{
-				id: "ev-2",
-				organizationId: "org",
-				kind: "decision.recorded",
-				conversationId: "conv-1",
-				payload: { action: "other.action" },
-				createdAt: "2026-11-25T11:00:00.000Z",
-			},
-		]);
-		const decisions = await listHomePlanDecisionEvents(db, {
-			organizationId: "org",
-			since: "2026-11-25T00:00:00.000Z",
-			limit: 10,
-		});
-		expect(decisions.map((row) => row.id)).toEqual(["ev-1"]);
 	});
 
 	it("prefers the organization policy pack and falls back to the system default", async () => {
