@@ -21,6 +21,7 @@ import {
 
 // Preserve the command budget plus the former 15-second transport grace.
 const OBSERVATION_TIMEOUT_MS = 60_000;
+const SAVED_WORK_NOT_RESTORED = "saved_work_not_restored";
 
 type CheckpointStorage = {
 	get(
@@ -46,6 +47,8 @@ export type WorkstationRecoveryCheckpointResult = {
 	bundleKey?: string;
 	provenance?: RecoveryCheckpointProvenance;
 	preparedStartSha?: string;
+	/** The saved work's start is not in this checkout, so nothing was restored. */
+	missingStartSha?: string;
 	status:
 		| "already_restored"
 		| "clean"
@@ -89,7 +92,13 @@ async function sha256(value: string): Promise<string> {
 }
 // One native invocation observes HEAD, objects and the dirty patch under the caller's
 // writer lock. Bound files before emitting their encoded contents over transport.
-function captureCommand(preparedStartSha: string): string {
+function captureCommand(
+	preparedStartSha: string,
+	previous: RecoveryCheckpointManifest | undefined,
+): string {
+	// A checkout that captured or restored the saved commit has had it as HEAD.
+	const unrestoredCommit =
+		previous?.preparedStartSha && !previous.clean ? previous.baseCommit : null;
 	return [
 		"set -euo pipefail",
 		"head=$(git rev-parse --verify HEAD)",
@@ -102,6 +111,14 @@ function captureCommand(preparedStartSha: string): string {
 		'while IFS= read -r -d "" path; do code=0; git diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --binary --no-index -- /dev/null "$path" >> "$tmp/patch" || code=$?; if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then exit "$code"; fi; done < <(git ls-files --others --exclude-standard -z)',
 		`bytes=$(( $(wc -c < "$tmp/patch") + $(wc -c < "$tmp/bundle") )); [ "$bytes" -le ${MAX_CHECKPOINT_BYTES} ] || { echo 'recovery checkpoint exceeds ${MAX_CHECKPOINT_BYTES} bytes' >&2; exit 1; }`,
 		`if [ ! -s "$tmp/patch" ] && [ -n "$(git status --porcelain=v1)" ]; then echo 'dirty repository produced no recoverable patch' >&2; exit 1; fi`,
+		...(unrestoredCommit
+			? [
+					`if [ "$head" != ${quote(unrestoredCommit)} ] && ! grep -qsE ${quote(`^[0-9a-f]+ ${unrestoredCommit} `)} "$(git rev-parse --absolute-git-dir)/logs/HEAD"; then`,
+					`if [ "$bytes" -eq 0 ]; then echo ${SAVED_WORK_NOT_RESTORED}; exit 0; fi`,
+					`echo 'this checkout never restored the saved commit ${unrestoredCommit}; its new changes must not replace that saved work' >&2; exit 1`,
+					"fi",
+				]
+			: []),
 		'printf "%s\\n" "$head"; base64 < "$tmp/bundle" | tr -d "\\r\\n"; printf "\\n"; base64 < "$tmp/patch" | tr -d "\\r\\n"; printf "\\n"',
 	].join("\n");
 }
@@ -157,10 +174,23 @@ export async function persistWorkstationRecoveryCheckpoint(
 	try {
 		validateCheckpointIdentity(input);
 		const previous = await input.storage.get(input.manifestKey);
-		if (previous) parseCheckpointManifest(await previous.text());
+		const previousManifest = previous
+			? parseCheckpointManifest(await previous.text())
+			: undefined;
 		const captured = await input.withLockedCheckpoint((native) =>
-			execCheckpointCommand(native, captureCommand(input.preparedStartSha)),
+			execCheckpointCommand(
+				native,
+				captureCommand(input.preparedStartSha, previousManifest),
+			),
 		);
+		// Nothing here to save. Publishing this empty checkout would drop the only
+		// pointer to the work that could not be restored into it.
+		if (captured.trim() === SAVED_WORK_NOT_RESTORED)
+			return {
+				preparedStartSha: input.preparedStartSha,
+				provenance: input.provenance,
+				status: "clean",
+			};
 		const [baseCommit, bundleBase64, patchBase64, extra] = captured.split("\n");
 		if (
 			!baseCommit ||
@@ -310,6 +340,7 @@ export async function restoreWorkstationRecoveryCheckpoint(
 				...receipt,
 				status: "clean" as const,
 			}));
+		const savedStart = manifest.preparedStartSha ?? manifest.baseCommit;
 		const markerName = `tedix-recovery-${await sha256(`${manifest.baseCommit}:${manifest.patchKey}`)}`;
 		const state = await input.withLockedCheckpoint(async (native) => {
 			// Payload staging is outside the checkout; the one restore process owns
@@ -348,10 +379,10 @@ export async function restoreWorkstationRecoveryCheckpoint(
 							`trap ${quote(`status=$?; if ! rm -f -- ${[patchPath, `${patchPath}.base64`, bundlePath, `${bundlePath}.base64`, `${directory}.index`, `${directory}.combined.patch`].map(quote).join(" ")}; then echo "recovery cleanup failed" >&2; exit 1; fi; exit "$status"`)} EXIT`,
 							`base64 -d < ${quote(`${patchPath}.base64`)} > ${quote(patchPath)}`,
 							`marker="$(git rev-parse --absolute-git-dir)/${markerName}"`,
+							`git cat-file -e ${quote(`${savedStart}^{commit}`)} 2>/dev/null || { echo missing_start; exit 0; }`,
 							...(manifest.bundle
 								? [
 										`base64 -d < ${quote(`${bundlePath}.base64`)} > ${quote(bundlePath)}`,
-										`git cat-file -e ${quote(`${manifest.bundle.prerequisite}^{commit}`)}`,
 										`git bundle verify ${quote(bundlePath)} >&2`,
 										// Without maintenance.auto=false, fetch detaches a background repack that runs beside the checkout below.
 										`git -c core.hooksPath=/dev/null -c maintenance.auto=false fetch --no-write-fetch-head ${quote(bundlePath)} HEAD >&2`,
@@ -385,6 +416,13 @@ export async function restoreWorkstationRecoveryCheckpoint(
 			if (operationError) throw operationError;
 			return restoredState;
 		});
+		if (state === "missing_start")
+			return {
+				...receipt,
+				status: "failed",
+				missingStartSha: savedStart,
+				error: `the saved work starts from commit ${savedStart}, which is not in this checkout`,
+			};
 		if (state !== "restored" && state !== "already_restored")
 			throw new Error("invalid recovery restore receipt");
 		return { ...receipt, status: state };

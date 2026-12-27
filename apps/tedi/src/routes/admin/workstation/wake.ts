@@ -27,6 +27,7 @@ import {
 import {
 	immutableLeasePreflight,
 	restoreRecoveryCheckpoint,
+	savedWorkStartSha,
 } from "./recovery-checkpoint";
 import {
 	workstationPreparation,
@@ -111,6 +112,7 @@ async function applyRepoTreePreflight(
 			turnKey,
 			workItemId: stringBodyValue(body, "workItemId"),
 			originalPreflight: originalPreflight ?? undefined,
+			resumeSha: await savedWorkStartSha(c, repoSync.workdir),
 			authorize: () => assertCheckoutAuthority(c),
 		});
 	} catch (err) {

@@ -12,7 +12,10 @@ import {
 	WorkstationDispatchUnknownError,
 } from "../../../workstation/computer-body";
 import { type LockedCheckpointNative } from "../../../workstation/recovery-checkpoint-lock";
-import type { RecoveryCheckpointProvenance } from "../../../workstation/recovery-checkpoint-manifest";
+import {
+	parseCheckpointManifest,
+	type RecoveryCheckpointProvenance,
+} from "../../../workstation/recovery-checkpoint-manifest";
 import {
 	type WorkstationRecoveryCheckpointResult,
 	restoreWorkstationRecoveryCheckpoint,
@@ -29,6 +32,7 @@ import {
 	repoReady,
 } from "./shared";
 import { CHECKOUT_CLOSING_MARKER } from "./constants";
+import { saveUnrestoredCommit } from "./saved-commit";
 
 export function workstationRecoveryCheckpointKeys(c: Context<AppEnv>) {
 	const selection = c.get("workstationRuntimeSelection");
@@ -189,10 +193,12 @@ export async function recoveryCheckpointOperation(
 		)
 			throw new Error("Checkpoint lease authority changed");
 	};
+	// Prefer the start this request proved in the checkout. The rows can still
+	// name the start of an earlier attempt.
 	const original =
+		(preflight?.startSha ? preflight : null) ??
 		preparedPreflight(bundle?.workstationLease.metadata) ??
-		preparedPreflight(bundle?.workstation.metadata) ??
-		preflight;
+		preparedPreflight(bundle?.workstation.metadata);
 	if (
 		bundle &&
 		(bundle.workstationLease.workstationId !== selection.workstationId ||
@@ -271,6 +277,27 @@ export async function recoveryCheckpointOperation(
 	}
 }
 
+/** The commit a new checkout must stand on before the saved work fits it. */
+export async function savedWorkStartSha(
+	c: Context<AppEnv>,
+	workdir: string,
+): Promise<string | undefined> {
+	const object = await c.env.TEDI_STORAGE?.get(
+		workstationRecoveryCheckpointKeys(c).manifestKey,
+	);
+	if (!object) return;
+	let manifest;
+	try {
+		manifest = parseCheckpointManifest(await object.text());
+	} catch {
+		// The restore that follows reports the unreadable saved copy.
+		return;
+	}
+	return manifest.clean || manifest.workdir !== workdir
+		? undefined
+		: manifest.preparedStartSha;
+}
+
 export async function restoreRecoveryCheckpoint(
 	c: Context<AppEnv>,
 	repoSync: RepoSyncResult,
@@ -285,10 +312,11 @@ export async function restoreRecoveryCheckpoint(
 	} catch (error) {
 		return { status: "failed", error: errorMessage(error) };
 	}
-	return recoveryCheckpointOperation(
+	const preflight = repoSync.configured ? repoSync.treePreflight : undefined;
+	const restored = await recoveryCheckpointOperation(
 		c,
 		workdir,
-		repoSync.configured ? repoSync.treePreflight : undefined,
+		preflight,
 		(input) =>
 			restoreWorkstationRecoveryCheckpoint({
 				...input,
@@ -297,4 +325,9 @@ export async function restoreRecoveryCheckpoint(
 				workdir,
 			}),
 	);
+	if (!restored.missingStartSha) return restored;
+	return {
+		...restored,
+		error: await saveUnrestoredCommit(c, restored, preflight?.resumeError),
+	};
 }

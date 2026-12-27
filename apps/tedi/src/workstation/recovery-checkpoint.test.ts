@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { unrestoredCommitComments } from "../routes/admin/workstation/saved-commit";
+import { repoTransactionCommand } from "./repo-preflight";
 import {
 	persistWorkstationRecoveryCheckpoint as persist,
 	restoreWorkstationRecoveryCheckpoint as restore,
@@ -549,6 +551,119 @@ describe("Git checkpoint preservation", () => {
 			).toMatchObject({ status: "restored" });
 			expect(run(f.source, "git rev-parse HEAD").trim()).toBe(head);
 			expect(run(f.source, "git status --porcelain")).toBe("");
+		}));
+	/** A one-commit checkout, prepared the way a reopened computer prepares it. */
+	function reopen(f: ReturnType<typeof fixture>, resumeSha: string) {
+		rmSync(f.target, { recursive: true, force: true });
+		run(f.directory, `git clone --quiet --depth=1 file://${f.source} target`);
+		run(
+			f.target,
+			"git config user.name Checkpoint; git config user.email checkpoint@example.test",
+		);
+		return prepare(f, resumeSha);
+	}
+	function prepare(f: ReturnType<typeof fixture>, resumeSha: string) {
+		return JSON.parse(
+			run(
+				f.directory,
+				repoTransactionCommand({
+					mode: "preflight",
+					workdir: f.target,
+					branch: run(f.source, "git branch --show-current").trim(),
+					turnKey: `attempt-${crypto.randomUUID()}`,
+					at: new Date().toISOString(),
+					resumeSha,
+				}),
+			),
+		) as { outcome: string; startSha: string; resumeError?: string };
+	}
+	/** Saves a commit from a computer, then moves the branch on without it. */
+	async function saveThenAdvance(f: ReturnType<typeof fixture>) {
+		reopen(f, f.preparedStartSha);
+		const saved = commit(f.target, "saved commit\n");
+		const captured = await persist({
+			...f.capture,
+			withLockedCheckpoint: f.consumer.withLockedCheckpoint,
+		});
+		expect(captured.status, captured.error).toBe("persisted");
+		return { saved, main: commit(f.source, "main moved on\n") };
+	}
+	it("reopens a saved commit in a one-commit checkout after main moved on", async () =>
+		usingFixture(async (f) => {
+			const { saved } = await saveThenAdvance(f);
+			const prepared = reopen(f, f.preparedStartSha);
+			expect(prepared).toMatchObject({
+				outcome: "clean",
+				startSha: f.preparedStartSha,
+			});
+			const restored = await restore(f.restore);
+			expect(restored.status, restored.error).toBe("restored");
+			expect(run(f.target, "git rev-parse HEAD").trim()).toBe(saved);
+			// The next attempt can get the same disk back.
+			prepare(f, f.preparedStartSha);
+			expect((await restore(f.restore)).status).toBe("restored");
+			expect(run(f.target, "git rev-parse HEAD").trim()).toBe(saved);
+			commit(f.target, "continued work\n");
+			const next = await persist({
+				...f.capture,
+				withLockedCheckpoint: f.consumer.withLockedCheckpoint,
+			});
+			expect(next.status, next.error).toBe("persisted");
+		}));
+	it("keeps the saved commit reachable when its start cannot be fetched", async () =>
+		usingFixture(async (f) => {
+			const { saved } = await saveThenAdvance(f);
+			const manifest = f.store.objects.get(f.capture.manifestKey)?.text;
+			const checkout = join(f.directory, "has-start");
+			run(f.directory, `git clone --quiet ${f.source} has-start`);
+			// The remote was rewritten and no longer has the start commit.
+			rmSync(f.source, { recursive: true, force: true });
+			run(
+				f.directory,
+				"git init -q source && cd source && git -c user.name=Checkpoint -c user.email=checkpoint@example.test commit -q --allow-empty -m rewritten",
+			);
+			const prepared = reopen(f, f.preparedStartSha);
+			expect(prepared.outcome).toBe("clean");
+			expect(prepared.resumeError).toContain(f.preparedStartSha);
+			const failed = await restore({
+				...f.restore,
+				preparedStartSha: prepared.startSha,
+			});
+			expect(failed).toMatchObject({
+				status: "failed",
+				missingStartSha: f.preparedStartSha,
+				baseCommit: saved,
+				bundleKey: expect.any(String),
+			});
+
+			const close = () =>
+				persist({
+					...f.capture,
+					preparedStartSha: prepared.startSha,
+					withLockedCheckpoint: f.consumer.withLockedCheckpoint,
+				});
+			expect((await close()).status).toBe("clean");
+			writeFileSync(join(f.target, "new.txt"), "unrelated work\n");
+			expect(await close()).toMatchObject({
+				status: "failed",
+				error: expect.stringContaining(saved),
+			});
+			expect(f.store.objects.get(f.capture.manifestKey)?.text).toBe(manifest);
+
+			const [comment] = unrestoredCommitComments(
+				{ sha: saved, startSha: f.preparedStartSha, reason: "" },
+				f.store.objects.get(failed.bundleKey!)!.text,
+			);
+			run(
+				checkout,
+				`git config user.name Runner; git config user.email runner@example.test; git reset -q --hard ${f.preparedStartSha}\n${/```sh\n([\s\S]*)```/.exec(comment!)![1]}`,
+			);
+			rmSync(`/tmp/tedix-saved-commit-${saved}.base64`, { force: true });
+			rmSync(`/tmp/tedix-saved-commit-${saved}.bundle`, { force: true });
+			expect(run(checkout, "git rev-parse FETCH_HEAD").trim()).toBe(saved);
+			expect(readFileSync(join(checkout, "file.txt"), "utf8")).toBe(
+				"saved commit\n",
+			);
 		}));
 	it("bounds unresponsive scratch staging before any protected restore", async () =>
 		usingFixture(async (f) => {

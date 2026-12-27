@@ -44,6 +44,11 @@ export type RepoTreePreflight = {
 	 * Present only on a non-refused outcome.
 	 */
 	startSha?: string;
+	/**
+	 * Why the checkout could not be prepared at the start of the task's saved
+	 * work. The checkout then stands at the branch tip without that work.
+	 */
+	resumeError?: string;
 	turnKey?: string;
 	/** Returned by the native transaction, never trusted from persisted marker bytes. */
 	authoritySource?:
@@ -125,6 +130,27 @@ function settledPreflight() {
  git(["cat-file", "-e", marker.startSha + "^{commit}"]);
  return {...marker, authoritySource: "observed_marker"};
 }
+// Checkouts are cloned with one commit, so an older start is fetched by its SHA.
+// Keep a shallow checkout shallow: the full history would not fit the time limit.
+function checkoutStart(sha) {
+	if (git(["cat-file", "-e", sha + "^{commit}"], true).status !== 0) {
+		const shallow =
+			git(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
+		git(
+			["fetch", "--no-tags", ...(shallow ? ["--depth=1"] : []), "origin", sha],
+			false,
+			120000,
+		);
+	}
+	git([
+		"-c",
+		"core.hooksPath=/dev/null",
+		"checkout",
+		"--detach",
+		"--no-overwrite-ignore",
+		sha,
+	]);
+}
 function preflight(perTurn) {
  if (perTurn) { const settled = settledPreflight(); if (settled) return settled; }
 	const marker = w + ".tree-preflight.json",
@@ -146,19 +172,7 @@ function preflight(perTurn) {
 			git(["rev-parse", "refs/remotes/origin/" + original.branch]).stdout
 		)
 			throw new Error("refusing replacement over unrelated HEAD");
-		if (
-			git(["cat-file", "-e", original.startSha + "^{commit}"], true).status !==
-			0
-		)
-			git(["fetch", "--no-tags", "origin", original.startSha]);
-		git([
-			"-c",
-			"core.hooksPath=/dev/null",
-			"checkout",
-			"--detach",
-			"--no-overwrite-ignore",
-			original.startSha,
-		]);
+		checkoutStart(original.startSha);
 		git(["config", "tedix.preparedStartSha", original.startSha]);
 		write(marker, original);
 		return {...original, authoritySource: "restored_authority"};
@@ -255,6 +269,19 @@ function preflight(perTurn) {
 				"checkout is STILL dirty after reset and clean: " +
 					remaining.split("\n").slice(0, 10).join("; "),
 			);
+		// The reset removed any work restored here, so it has to be restored again.
+		const gitDir = git(["rev-parse", "--absolute-git-dir"]).stdout.trim();
+		for (const name of fs.readdirSync(gitDir))
+			if (name.startsWith("tedix-recovery-")) fs.rmSync(path.join(gitDir, name));
+		// Saved work continues from its own start, not from where the branch is now.
+		let resumeError;
+		if (i.resumeSha) {
+			try {
+				checkoutStart(i.resumeSha);
+			} catch (e) {
+				resumeError = e.message.trim().slice(-600);
+			}
+		}
 		const startSha = git(["rev-parse", "HEAD"]).stdout.trim();
 		if (!/^[a-f0-9]{40}$/.test(startSha))
 			throw new Error("Invalid prepared HEAD");
@@ -266,6 +293,7 @@ function preflight(perTurn) {
 			...base,
 			outcome: rescueBranch ? "quarantined" : "clean",
 			reason: undefined,
+			resumeError,
 			startSha,
 			fingerprint,
 			quarantinedPaths,
@@ -443,6 +471,8 @@ export async function ensureCleanRepoTreeForTurn(
 	options: RepoSyncOptions & {
 		turnKey: string;
 		now?: Date;
+		/** The start of the task's saved work, when it has some to restore. */
+		resumeSha?: string;
 		workItemId?: string | null;
 	},
 ): Promise<RepoTreePreflight | null> {
@@ -461,6 +491,7 @@ export async function ensureCleanRepoTreeForTurn(
 		at: (options.now ?? new Date()).toISOString(),
 		workItemId: options.workItemId,
 		original: options.originalPreflight,
+		resumeSha: options.resumeSha,
 	};
 	const authorize = options.authorize ?? (async () => {});
 	const observed = await runRepoTransaction<RepoTreePreflight | null>(

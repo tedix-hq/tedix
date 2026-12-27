@@ -3,12 +3,6 @@ import {
 	CLOUD_PUSH_REASON,
 	runnerHandoffStep,
 } from "@tedix/api-contract/utils/cloud-push";
-import { coreDb } from "@tedix/db/core-store/scope";
-import {
-	addWorkItemCommentIfAbsent,
-	getWorkItemCommentById,
-} from "@tedix/db/queries/work-items/comments";
-import { coreStoreReady } from "../../../core-store";
 import { contentFreeTediException, createTediLogger } from "../../../log";
 import type { AppEnv } from "../../../types";
 import {
@@ -16,12 +10,13 @@ import {
 	refusedPushBundlePath,
 	refusedPushCommits,
 } from "../../../workstation/push-publication";
+import {
+	MAX_SAVED_BUNDLE_LENGTH,
+	savedCommitComments,
+	saveCommitOnWorkItem,
+} from "./saved-commit";
 
 const log = createTediLogger("tedi.workstation.refused-push");
-
-/** One gateway reply shows about 12,000 characters, so a part must fit in it. */
-const PART_LENGTH = 9_000;
-const MAX_PARTS = 6;
 
 export interface RefusedPushReceipt {
 	repository: string;
@@ -42,33 +37,18 @@ export function refusedPushComments(
 	bundle: string,
 	workItemId: string,
 ): string[] {
-	// The text goes into commands a runner executes, so only base64 may pass.
-	if (!/^[A-Za-z0-9+/]+=*$/.test(bundle)) return [];
-	const lines = bundle.match(/.{1,100}/g) ?? [];
-	const perPart = Math.floor(PART_LENGTH / 101);
-	const total = Math.ceil(lines.length / perPart);
-	if (!push.baseSha || total < 1 || total > MAX_PARTS) return [];
+	if (!push.baseSha) return [];
 	const file = `/tmp/tedix-refused-push-${push.sha}`;
-	return Array.from({ length: total }, (_, index) => {
-		const last = index === total - 1;
-		return [
-			index === 0
-				? `The cloud computer's push was refused and nothing was published. ${CLOUD_PUSH_REASON} The commit ${push.sha} is saved here for a runner.\n\n${runnerHandoffStep(workItemId)}\n\nThe runner restores it by running the ${total === 1 ? "commands" : `commands in these ${total} comments in order`} in its checkout, then checks and pushes it as usual.`
-				: `Saved commit ${push.sha}, part ${index + 1} of ${total}.`,
-			"",
-			"```sh",
-			`cat ${index === 0 ? ">" : ">>"} ${file}.base64 <<'COMMIT'`,
-			...lines.slice(index * perPart, (index + 1) * perPart),
-			"COMMIT",
-			...(last
-				? [
-						`base64 -d < ${file}.base64 > ${file}.bundle`,
-						`git fetch ${file}.bundle refs/tedix/refused-push/${push.sha}`,
-						`git cherry-pick ${push.baseSha}..FETCH_HEAD`,
-					]
-				: []),
-			"```",
-		].join("\n");
+	return savedCommitComments({
+		sha: push.sha,
+		bundle,
+		file,
+		intro: (commands) =>
+			`The cloud computer's push was refused and nothing was published. ${CLOUD_PUSH_REASON} The commit ${push.sha} is saved here for a runner.\n\n${runnerHandoffStep(workItemId)}\n\nThe runner restores it by running the ${commands} in its checkout, then checks and pushes it as usual.`,
+		restore: [
+			`git fetch ${file}.bundle refs/tedix/refused-push/${push.sha}`,
+			`git cherry-pick ${push.baseSha}..FETCH_HEAD`,
+		],
 	});
 }
 
@@ -78,51 +58,20 @@ async function saveRefusedPush(
 	workItemId: string,
 	computerOpen: boolean,
 ): Promise<boolean> {
-	const { id: tediId, organizationId } = c.get("tediConfig");
-	if (!organizationId || !coreStoreReady(c.env)) return false;
-	const db = coreDb(c.env);
-	const commentId = (part: number) =>
-		`refused-push:${workItemId}:${push.sha}:${part}`;
-	// The last part is written last, so it proves the others are there.
-	const saved = await getWorkItemCommentById(db, commentId(0), {
-		orgId: organizationId,
+	return saveCommitOnWorkItem(c, {
+		source: "refused-push",
+		sha: push.sha,
 		workItemId,
+		comments: async () => {
+			if (!computerOpen || !push.bundleLength) return [];
+			const file = await c
+				.get("sandbox")
+				.readFileTail(refusedPushBundlePath(push.sha), MAX_SAVED_BUNDLE_LENGTH);
+			return file.truncated || file.text.length !== push.bundleLength
+				? []
+				: refusedPushComments(push, file.text, workItemId);
+		},
 	});
-	const savedParts = Number(saved?.metadata?.parts);
-	if (
-		saved &&
-		(savedParts === 1 ||
-			(await getWorkItemCommentById(db, commentId(savedParts - 1), {
-				orgId: organizationId,
-				workItemId,
-			})))
-	)
-		return true;
-	if (!computerOpen || !push.bundleLength) return false;
-	const file = await c
-		.get("sandbox")
-		.readFileTail(refusedPushBundlePath(push.sha), MAX_PARTS * PART_LENGTH);
-	if (file.truncated || file.text.length !== push.bundleLength) return false;
-	const bodies = refusedPushComments(push, file.text, workItemId);
-	const now = Date.now();
-	for (const [index, body] of bodies.entries())
-		await addWorkItemCommentIfAbsent(db, {
-			id: commentId(index),
-			workItemId,
-			orgId: organizationId,
-			authorType: "tedi",
-			authorId: tediId,
-			body,
-			metadata: {
-				source: "refused-cloud-push",
-				commitSha: push.sha,
-				part: index + 1,
-				parts: bodies.length,
-			},
-			createdAt: new Date(now + index).toISOString(),
-			recordActivity: true,
-		});
-	return bodies.length > 0;
 }
 
 /**
