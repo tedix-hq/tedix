@@ -66,8 +66,7 @@ already open before installation can load the new plugin with
 ## Connect
 
 In Claude Code, open `/mcp`, select the plugin's Tedix server and sign
-in through your browser. A new connection starts on **Minimal**, which
-lets Claude identify your account and find your organizations and workspaces.
+in through your browser. On a new connection, choose the access level yourself.
 To look up a task, choose **Read only** and check for Work access. To
 delegate a task, review **Run tasks**. Check the
 [permissions and organizations](https://docs.tedix.dev/learning-paths/first-plugin#2-sign-in-and-choose-your-organization)

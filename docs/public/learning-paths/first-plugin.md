@@ -107,16 +107,18 @@ The CLI and each app have separate sign-ins.
 ## 2. Sign in and choose your organization
 
 When your app opens the browser, sign in to Tedix. On **Choose permissions**,
-pick the access you need. A new connection starts on **Minimal**.
+pick the access you need. On a new connection, nothing is chosen for you unless
+the page offers **Minimal**.
 
-- **Minimal** lets the app identify your account and find your organizations
-  and workspaces. It cannot read your tasks or documents.
 - **Read only** lets it read the data covered by the listed permissions.
   Choose this to look up existing tasks if Work access is listed.
 - **Run tasks** adds permissions to make changes and use connected apps.
   Review the list before choosing it to delegate work or save a result.
 - **Custom** lets you select individual permissions. **All** can include
   administration when offered.
+- **Minimal**, if the page offers it, lets the app identify your account and
+  find your organizations and workspaces. It cannot read your tasks or
+  documents.
 
 Click **Choose organizations**, select the organizations you want this
 app to use, then click **Review access**. If the list looks right, choose
@@ -132,7 +134,7 @@ material. To disconnect, remove the plugin or connector in that app.
 
 ## 3. Say hello
 
-Start a new chat with Tedix enabled. Try this even with **Minimal**.
+Start a new chat with Tedix enabled. Try this with any access level.
 
 > Which Tedix account am I using, and which organizations can this
 > connection see? Check only the connection. Do not start a task.

@@ -157,8 +157,8 @@ The host skill format follows the
 
 ## Use Tedix without the CLI
 
-Sign in through the app and check the permissions it requests. New
-connections start on **Minimal** for account and directory access.
+Sign in through the app and check the permissions it requests. On a
+new connection, choose the access level yourself.
 Choose **Read only** if you want to look up tasks and the app requests
 Work access. **Run tasks** can also allow changes and connected app
 actions. Review the selected organizations and permissions before you

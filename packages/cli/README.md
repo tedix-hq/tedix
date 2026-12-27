@@ -19,9 +19,8 @@ tedix --version
 tedix login
 ```
 
-A new connection starts on **Minimal**, which covers sign-in and the
-organization and workspace directory. Choose **Read only** to look up
-tasks if Work access is listed. Review the additional permissions under
+On a new connection, choose the access level yourself. Choose **Read
+only** to look up tasks if Work access is listed. Review the additional permissions under
 **Run tasks** before asking an agent to act. Select your organizations
 and confirm the request in your browser.
 

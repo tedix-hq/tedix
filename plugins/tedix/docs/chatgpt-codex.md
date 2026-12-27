@@ -127,8 +127,8 @@ the shared [`skills/`](../skills/) directory and the bundled
 extension explicitly reference [`../config/host-hooks.json`](../config/host-hooks.json).
 Codex runs those hooks only after you trust them in
 `/hooks`. `.mcp.json` declares only the server type and URL. The connection targets
-`https://connect.mcp.tedix.dev/mcp`. A new connection starts on **Minimal**
-for account and directory access. To read tasks, choose **Read only** and
+`https://connect.mcp.tedix.dev/mcp`. On a new connection, choose the access
+level yourself. To read tasks, choose **Read only** and
 check that the request includes Work access. To delegate tasks or save
 results, review **Run tasks**. Check the
 [permissions and organizations](https://docs.tedix.dev/learning-paths/first-plugin#2-sign-in-and-choose-your-organization)
