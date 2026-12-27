@@ -154,6 +154,13 @@ describe("Home delegation and the project a request points at", () => {
 		await f.engine.exec(
 			`UPDATE policy_packs SET definition='{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"high"}}}'`,
 		);
+		// Auto mode never approves Work that names a human-reserved action.
+		await expect(
+			f.delegate(
+				"child-run-reserved",
+				"Send an email to the customer about the sample order",
+			),
+		).rejects.toThrow("needs a person's approval");
 		await f.delegate("child-run-auto", "Draft the fictional invoice");
 		expect(await f.attempts()).toBe(1);
 		expect(

@@ -1134,6 +1134,13 @@ describe("organization critical-only delegation autonomy", () => {
 			});
 		for (const input of [
 			{ ...push, workOrderContent: undefined },
+			// High-risk Work that names a human-reserved action, whoever asks.
+			{
+				...push,
+				route: makeRoute({ risk: "medium" }),
+				workOrderContent:
+					"Send an email to the customer about the sample order",
+			},
 			{ ...push, operatorHeldForApproval: true },
 			{ ...push, speaker: { approvalAuthority: false } },
 			{

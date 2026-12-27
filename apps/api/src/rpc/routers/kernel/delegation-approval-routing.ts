@@ -56,7 +56,11 @@ export function resolveDelegationHandoffApproval({
 				...action,
 				policy: PLATFORM_DEFAULT_AUTONOMY,
 			}).autoApprove);
-	const autoMode = delegationBriefStartsInAutoMode(orgAutonomy, action.classId);
+	const reservedInHighRiskWork =
+		homeDelegationReservedHighRiskActions(workOrderContent);
+	const autoMode =
+		delegationBriefStartsInAutoMode(orgAutonomy, action.classId) &&
+		!reservedInHighRiskWork.length;
 	const humanReserved =
 		actionContent !== "" &&
 		!autoMode &&
@@ -66,7 +70,9 @@ export function resolveDelegationHandoffApproval({
 		startsInAutoMode: autoMode && autonomy.autoApprove,
 		humanHoldReason:
 			humanReserved || (orgAutonomy && !handoffApproved)
-				? autonomy.reason
+				? autonomy.autoApprove
+					? `human-reserved: ${reservedInHighRiskWork.join(", ")}`
+					: autonomy.reason
 				: null,
 	};
 }
@@ -91,4 +97,17 @@ export function homeDelegationWordingIsHighRisk(content: string | undefined) {
 			workKind: "operations",
 		}) === "high",
 	);
+}
+
+/**
+ * The human-reserved actions a request names when its Work would also be rated
+ * high risk. Auto mode records no approval for such Work, so Home asks a person
+ * before it starts the tedi. Reserved words in other requests do not hold them.
+ */
+export function homeDelegationReservedHighRiskActions(
+	content: string | undefined,
+): string[] {
+	return content && homeDelegationWordingIsHighRisk(content)
+		? humanReservedActionClasses(content)
+		: [];
 }

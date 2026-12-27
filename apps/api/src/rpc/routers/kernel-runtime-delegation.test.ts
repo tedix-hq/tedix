@@ -387,15 +387,32 @@ describe("kernel runtime router: delegation", () => {
 		).toMatchObject({ metadata: { metadata: { delegationFailure: failure } } });
 	});
 
-	it("stops a machine caller's reserved brief under the platform default policy", async () => {
-		const client = createKernelRuntimeClient(
-			createContext(await createKernelRuntimeDb()),
-		);
+	it("stops a machine caller's reserved brief under the platform default policy and in auto mode", async () => {
+		const db = await createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
 		await expect(
 			delegate(
 				client,
 				"home-delegate-reserved-1",
 				"Ask CPO to publish the launch post on LinkedIn",
+			),
+		).rejects.toThrow(/requires a human approval/);
+		await db.insert(pgTables.policyPacks).values({
+			id: "auto-mode",
+			organizationId: ORG_ID,
+			name: "Auto mode",
+			slug: "auto-mode",
+			status: "active",
+			publishedAt: "2026-12-27T00:00:00.000Z",
+			definition: {
+				governancePolicy: { autonomy: { version: 1, maxRisk: "high" } },
+			},
+		});
+		await expect(
+			delegate(
+				client,
+				"home-delegate-reserved-2",
+				"Send an email to the customer about the sample order",
 			),
 		).rejects.toThrow(/requires a human approval/);
 	});

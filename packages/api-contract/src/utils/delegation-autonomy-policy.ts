@@ -454,7 +454,8 @@ export function isPlatformCriticalActionType(actionType: string): boolean {
 /**
  * In an organization's auto mode (`maxRisk: "high"`) a delegation starts
  * whatever words its brief uses. Starting a tedi is not itself the critical
- * action: the tedi's own tool calls are rated again when it makes them.
+ * action: the tedi's own tool calls are rated again when it makes them. Home
+ * still asks first when the Work itself is high risk and names a reserved action.
  */
 export function delegationBriefStartsInAutoMode(
 	policy: DelegationAutonomyPolicy | null | undefined,

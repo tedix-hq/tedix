@@ -141,7 +141,8 @@ async function riskApprovalRequestReason(
 /**
  * Record the organization's auto mode as the risk approval of high-risk Work a
  * tedi runs. Returns false, writing nothing, when auto mode is off, the Work is
- * not high risk, or nobody can be named on the receipt.
+ * not high risk or names a human-reserved action, or nobody can be named on the
+ * receipt. Every caller relies on this check, so a person decides reserved Work.
  */
 export async function recordAutoModeRiskApproval(
 	db: DbQueryClient,
@@ -152,6 +153,8 @@ export async function recordAutoModeRiskApproval(
 		item.riskLevel !== "high" ||
 		item.disposition !== "accepted" ||
 		item.executorType !== "tedi" ||
+		humanReservedActionClasses(`${item.title}\n${item.description ?? ""}`)
+			.length ||
 		!(await autoModeApprovesWork(db, item))
 	)
 		return false;
@@ -212,8 +215,6 @@ export async function ensureWorkRiskApproval(
 				row.status === "rejected" ||
 				(row.status === "approved" && row.expiresAt > now),
 		) &&
-		!humanReservedActionClasses(`${item.title}\n${item.description ?? ""}`)
-			.length &&
 		(await recordAutoModeRiskApproval(db, item, now))
 	)
 		return true;

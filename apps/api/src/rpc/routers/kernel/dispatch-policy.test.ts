@@ -220,6 +220,10 @@ describe("autonomous workstation fail-closed inputs", () => {
 		{ routeRisk: null, workItemRisk: "high" as const },
 		{ routeRisk: null, workItemRisk: "critical" as const },
 		{ content: "Email a customer" },
+		{
+			content: "Send an email to the customer about the sample order",
+			autonomy: { version: 1 as const, maxRisk: "high" as const },
+		},
 		{ content: "" },
 		{ autonomy: { ...base.autonomy, askForClasses: ["delegation:embodied"] } },
 	])(
