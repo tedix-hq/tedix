@@ -129,17 +129,19 @@ export async function inviteMember(
 
 /**
  * Accept an invitation
- * Links the Descope user ID and activates membership
+ * Links the canonical user and Descope subject, and activates membership
  *
  * @param db - Database client
  * @param memberId - Member ID
  * @param descopeUserId - Descope user ID of accepting user
+ * @param userId - Canonical user ID of accepting user
  * @param userInfo - Additional user info to denormalize
  */
 export async function acceptInvite(
 	db: DbClient,
 	memberId: string,
 	descopeUserId: string,
+	userId: string,
 	userInfo?: { name?: string; avatarUrl?: string },
 ): Promise<OrganizationMember> {
 	const now = new Date().toISOString();
@@ -147,6 +149,7 @@ export async function acceptInvite(
 	await db
 		.update(organizationMembers)
 		.set({
+			userId,
 			descopeUserId,
 			status: "active",
 			inviteAcceptedAt: now,

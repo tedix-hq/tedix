@@ -105,7 +105,7 @@ describe("Organization queries", () => {
 	it("scopes membership, canonical identity and owner changes to the organization", async () => {
 		const first = await inviteMember(db, "org-a", "first@example.test");
 		await inviteMember(db, "org-a", "second@example.test");
-		await acceptInvite(db, first.id, "subject");
+		await acceptInvite(db, first.id, "subject", "person");
 		await updateMember(db, first.id, {
 			userId: "person",
 			role: "owner",

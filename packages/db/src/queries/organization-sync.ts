@@ -226,7 +226,7 @@ export async function ensureOrgAndMember(
 		}
 		// A re-invited member keeps the identity of the earlier membership.
 		else if (member.status === "invited") {
-			member = await acceptInvite(db, member.id, descopeUserId, {
+			member = await acceptInvite(db, member.id, descopeUserId, user.id, {
 				name: name ?? undefined,
 			});
 		}

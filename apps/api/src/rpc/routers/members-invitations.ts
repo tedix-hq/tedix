@@ -1,3 +1,5 @@
+import { descopeIssuer } from "@tedix/auth/external-identity";
+import { upsertUserForExternalIdentity } from "@tedix/db/queries/users";
 import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import { assertDescopeOk } from "@tedix/auth/descope";
 import {
@@ -252,8 +254,19 @@ export const acceptInvitationContract = authedMembersOs.acceptInvitation
 		}
 
 		try {
-			// Accept invitation and link Descope user ID
-			const member = await acceptInvite(db, memberId, descopeUserId, {
+			const user = await upsertUserForExternalIdentity(db, {
+				identity: {
+					provider: "descope",
+					issuer: descopeIssuer(
+						context.env.DESCOPE_PROJECT_ID,
+						context.env.DESCOPE_BASE_URL,
+					),
+					subject: descopeUserId,
+				},
+				email: invitation.email,
+				name: name ?? null,
+			});
+			const member = await acceptInvite(db, memberId, descopeUserId, user.id, {
 				name,
 				avatarUrl,
 			});

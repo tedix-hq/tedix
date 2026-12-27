@@ -54,10 +54,12 @@ describe("inviteMember", () => {
 			db,
 			invitation.id,
 			"U-verified-subject",
+			"user-accepting",
 		);
 
 		expect(accepted.status).toBe("active");
 		expect(accepted.descopeUserId).toBe("U-verified-subject");
+		expect(accepted.userId).toBe("user-accepting");
 	});
 });
 
