@@ -13,6 +13,7 @@ import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
 import { columnFixPreflightChecks } from "./legacy-cleanup-preflight/column-fix";
 import { graphRepairChecks } from "./legacy-cleanup-preflight/graph-repair";
 import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
+import { leftoverTableChecks } from "./legacy-cleanup-preflight/leftover-tables";
 import { memoryPreflightChecks } from "./legacy-cleanup-preflight/memory";
 import { organizationStoreChecks } from "./legacy-cleanup-preflight/organization-store";
 import { settingsPolicyPreflightChecks } from "./legacy-cleanup-preflight/settings-policy";
@@ -47,7 +48,7 @@ async function runChecks(
 	deadline: number,
 ): Promise<{ rows: LegacyCleanupPreflightRow[]; complete: boolean }> {
 	const rows: LegacyCleanupPreflightRow[] = [];
-	for (const { check, staleFigure, statement } of checks) {
+	for (const { check, staleFigure, table, maxRows, statement } of checks) {
 		const base = {
 			check,
 			...(staleFigure === undefined ? {} : { staleFigure }),
@@ -57,13 +58,22 @@ async function runChecks(
 			continue;
 		}
 		try {
+			if (table) {
+				const [found] = (await db.all(
+					sql`SELECT to_regclass(${table}::text) IS NOT NULL AS table_exists`,
+				)) as Array<{ table_exists: boolean }>;
+				if (!found?.table_exists) {
+					rows.push({ ...base, exists: false });
+					continue;
+				}
+			}
 			const cost = planCost(await explainReportQuery(db, statement));
 			if (cost === null || cost > PREFLIGHT_MAX_PLAN_COST) {
 				rows.push({ ...base, planCost: cost, error: "plan_cost" });
 				continue;
 			}
 			const result = (await db.all(
-				sql`${statement} LIMIT ${ROWS_PER_CHECK}`,
+				sql`${statement} LIMIT ${maxRows ?? ROWS_PER_CHECK}`,
 			)) as Array<Record<string, unknown>>;
 			for (const row of result.length ? result : [{}])
 				rows.push({
@@ -124,6 +134,13 @@ export function readOrganizationStoreCounts(
 	input: { deadline: number },
 ) {
 	return runChecks(db, organizationStoreChecks(), input.deadline);
+}
+
+export function readLeftoverTablePreflight(
+	db: DbQueryClient,
+	input: { deadline: number },
+) {
+	return runChecks(db, leftoverTableChecks(), input.deadline);
 }
 
 /** Only identity columns. A link is scoped by both ends, as in the repair. */

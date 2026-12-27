@@ -8,6 +8,7 @@ import {
 	readGraphRepairState,
 	readUnrepairedMemoryKeys,
 	readIdentityPreflight,
+	readLeftoverTablePreflight,
 	readMemoryPreflight,
 	readOrganizationStoreCounts,
 	readSettingsPolicyPreflight,
@@ -84,6 +85,64 @@ describe("legacy clean-up preflight reports", () => {
 			rows: 3,
 			open: 3,
 		});
+	});
+
+	it("counts the leftover tables while they exist and reports them absent after the drop", async () => {
+		const db = await fixture();
+		const deadline = Date.now() + 60_000;
+		await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, source, metadata)
+			VALUES ('seen', 'org-a', 'x', 'pattern', 'consolidation://observation', '{"consolidation":{"evidence":{"sources":[{"id":"a"},{"id":"a"},{"id":"b"},{"id":1}]}}}'),
+				('sum', 'org-b', 'x', 'pattern', 'consolidation://standing_summary', '{"consolidation":{"evidence":{"sources":[{"id":"c"}]}}}')`);
+		await db.run(
+			sql`DELETE FROM memory_fact_citations WHERE cited_fact_id = 'b'`,
+		);
+		const links = [
+			{ organizationId: "org-a", observationLinks: 2, missing: 1 },
+			{ organizationId: "org-b", summaryLinks: 1, missing: 0 },
+		];
+		// The migrated schema is past the drop.
+		const after = await readLeftoverTablePreflight(db, { deadline });
+		expect(after.complete).toBe(true);
+		expect(byCheck(after.rows, "jobs")).toEqual({
+			check: "jobs",
+			exists: false,
+		});
+		expect(
+			after.rows.filter(
+				(row) => row.check === "citation links by organization",
+			),
+		).toMatchObject(links);
+		expect(byCheck(after.rows, "index on")).toMatchObject({
+			exists: true,
+			valid: true,
+			ready: true,
+		});
+
+		await db.run(
+			sql`CREATE TABLE memory_fact_citation_backfills (organization_id text PRIMARY KEY, done boolean NOT NULL)`,
+		);
+		await db.run(
+			sql`INSERT INTO memory_fact_citation_backfills VALUES ('org-a', false)`,
+		);
+		await db.run(sql`CREATE TABLE jobs (type text, status text)`);
+		await db.run(
+			sql`INSERT INTO jobs VALUES ('import', 'pending'), ('mcp-eval', 'completed')`,
+		);
+		const before = await readLeftoverTablePreflight(db, { deadline });
+		expect(before.complete).toBe(true);
+		expect(byCheck(before.rows, "jobs")).toMatchObject({
+			rows: 2,
+			pending: 1,
+			running: 0,
+		});
+		expect(
+			before.rows.filter(
+				(row) => row.check === "citation marker by organization",
+			),
+		).toMatchObject([
+			{ organizationId: "org-a", marker: "false" },
+			{ organizationId: "org-b", marker: "missing" },
+		]);
 	});
 
 	it("tells an organization without a graph baseline repair from a repaired one", async () => {

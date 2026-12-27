@@ -364,4 +364,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	leftover_table_preflight: {
+		title: "What the leftover table drop would remove",
+		description:
+			"For Work 6f22e035: whether items, jobs, app_templates and the citation checkpoint still exist, and their row counts; jobs by type and status; checkpoint markers and missing memory citation links per organization; whether the citation index is valid; and widget events, in total and with an item id, in the core store and each logs database, sealed ones included. Reads the core store replica when the installation has one. Each Postgres count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });

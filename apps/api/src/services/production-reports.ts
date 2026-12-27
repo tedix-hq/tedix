@@ -25,6 +25,7 @@ import {
 	runIdentityPreflight,
 	runLegacyAppMetadataShapes,
 	runLegacyDisplayStates,
+	runLeftoverTablePreflight,
 	runLegacySkillRunFallbacks,
 	runMemoryPreflight,
 	runMachineHistoryPreflight,
@@ -156,6 +157,7 @@ const RUNNERS: Record<
 	cutover_runtime_schedules: runCutoverRuntimeSchedules,
 	open_run_records: (input) => runRunRecords(input, { dryRun: true }),
 	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
+	leftover_table_preflight: runLeftoverTablePreflight,
 };
 
 export async function runProductionReport(

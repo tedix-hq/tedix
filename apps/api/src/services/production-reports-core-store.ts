@@ -19,10 +19,13 @@ import {
 	readColumnFixPreflight,
 	readGraphRepairState,
 	readIdentityPreflight,
+	readLeftoverTablePreflight,
 	readMemoryPreflight,
 	readOrganizationStoreCounts,
 	readSettingsPolicyPreflight,
 } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
+import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
+import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
 	listUnreservedTokenCallGroups,
@@ -320,3 +323,33 @@ export const runGraphRepairState = preflightRunner(
 	"graph_repair_state",
 	readGraphRepairState,
 );
+
+const readLeftoverTables = preflightRunner(
+	"leftover_table_preflight",
+	readLeftoverTablePreflight,
+);
+
+/** Deletion-only bindings are sealed logs databases readers no longer open. */
+export async function runLeftoverTablePreflight(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const { db, env } = input.context;
+	const partitions = [
+		...(getLogStores(db)?.partitions ?? []),
+		...Object.entries(env)
+			.filter(([name]) => /^DELETION_LOGS_DB_\d+$/.test(name))
+			.map(([binding, value]) => ({
+				binding,
+				db: createLogPartitionClient(value as D1Database),
+			})),
+	];
+	const [core, logs] = await Promise.all([
+		readLeftoverTables(input),
+		readWidgetEventLogCounts(partitions, { deadline: input.deadline }),
+	]);
+	return {
+		...core,
+		rows: [...core.rows, ...logs.rows],
+		complete: core.complete && logs.complete,
+	};
+}
