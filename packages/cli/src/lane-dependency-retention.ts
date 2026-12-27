@@ -112,7 +112,7 @@ export async function pruneDependencyCache({
 	disk: RetentionDisk;
 	report: RetentionReport;
 	takeItem: () => boolean;
-	needsSpace: () => boolean;
+	needsSpace: (seed?: boolean) => boolean;
 	phase: "caches" | "pressure-seeds" | "preflight";
 }) {
 	const entries = dependencyCacheEntries(configDir);
@@ -148,7 +148,7 @@ export async function pruneDependencyCache({
 	};
 	if (phase === "pressure-seeds") {
 		for (const entry of entries) {
-			if (!needsSpace() || Date.now() >= deadline) return;
+			if (!needsSpace(true) || Date.now() >= deadline) return;
 			if (entry.seed && now - entry.mtime < config.expireAfterMs)
 				await remove(entry);
 		}
@@ -178,7 +178,7 @@ export async function pruneDependencyCache({
 	}
 	if (phase === "preflight") {
 		for (const entry of entries) {
-			if (!needsSpace() || Date.now() >= deadline) return;
+			if (!needsSpace(true) || Date.now() >= deadline) return;
 			if (entry.seed && !removed.has(entry.path)) await remove(entry);
 		}
 		return;

@@ -1,4 +1,4 @@
-import { readdirSync, rmSync, watch } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod";
@@ -69,11 +69,9 @@ export function waitForDispatchRequest(
 ): Promise<string | undefined> {
 	return new Promise((resolve) => {
 		if (signal.aborted) return resolve(undefined);
-		let watcher: ReturnType<typeof watch> | undefined;
 		const finish = (id?: string) => {
 			clearTimeout(timer);
 			clearInterval(poll);
-			watcher?.close();
 			signal.removeEventListener("abort", abort);
 			resolve(id);
 		};
@@ -89,16 +87,10 @@ export function waitForDispatchRequest(
 			}
 		};
 		const timer = setTimeout(finish, delay);
-		// The watcher can miss a file written while it is still being set up
-		// or while the machine is busy, so the directory is also read on a timer.
+		// Read on a timer, not with fs.watch: every watcher is one more client of
+		// the macOS file event service, and one was opened per runner per minute.
 		const poll = setInterval(check, 250);
 		signal.addEventListener("abort", abort, { once: true });
-		try {
-			watcher = watch(directory, check);
-			watcher.on("error", () => watcher?.close());
-		} catch {
-			// The timer still runs if the filesystem cannot be watched.
-		}
 		check();
 	});
 }

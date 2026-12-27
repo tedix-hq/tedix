@@ -22,6 +22,7 @@ import {
 import { dlopen, FFIType } from "bun:ffi";
 import * as z from "zod";
 import { withFileLockSync } from "./local-file-lock";
+import { fseventsdHoldReason } from "./fseventsd-hold";
 import { type MachineMemory, readMachineMemory } from "./machine-memory";
 import {
 	checkMachineAdmission,
@@ -380,6 +381,7 @@ export function machineAdmission(
 				held,
 				alreadyReserved: active.has(reservedReceipt ?? ""),
 				preparing: preparing.length,
+				fileEventsHold: fseventsdHoldReason(configRoot),
 			}),
 		};
 	};

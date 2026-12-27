@@ -2,8 +2,16 @@ import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beginFileLock } from "./local-file-lock";
 import { pruneDependencyCache } from "./lane-dependency-retention";
-import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
-import { retentionDisk, statfsFreeBytes } from "./lane-retention-disk";
+import {
+	readRetentionConfig,
+	RETENTION_DEFAULTS,
+	tedixConfigDir,
+} from "./lane-retention-config";
+import {
+	retentionDisk,
+	statfsFreeBytes,
+	MIN_FREE_DISK_BYTES,
+} from "./lane-retention-disk";
 import { readRetentionLiveness } from "./lane-retention-liveness";
 import {
 	LANE_LOG,
@@ -157,8 +165,19 @@ export async function runRetention({
 					report,
 					takeItem,
 					phase,
-					needsSpace: () =>
-						!!report.pressure && pressureFree() < report.pressure.target,
+					// A higher cleanup target must not empty this cache for good:
+					// every run would then install its dependencies again. Spares
+					// go below the default watermark, where new runs are held.
+					// Seeds share their blocks, so only a nearly full disk takes them.
+					needsSpace: (seed) =>
+						!!report.pressure &&
+						pressureFree() <
+							Math.min(
+								report.pressure.target,
+								seed
+									? MIN_FREE_DISK_BYTES
+									: RETENTION_DEFAULTS.freeDiskLowBytes,
+							),
 				});
 			} catch (error) {
 				reportEntryError("dependency cache", error);

@@ -1,28 +1,30 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import { DISPATCHER_HEALTH_REPORT_INTERVAL_MS } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	type FseventsdEpisode,
+	fseventsdMarker,
+	GIB,
+	readFseventsdEpisode,
+} from "./fseventsd-hold";
 import { redact } from "./hooks/decision-capture-redact";
 import { laneCommand } from "./lane-command";
 import { notifyMacOwner } from "./supervise-login";
 import { configDir, supervisorLog } from "./supervise-runtime";
 
-const GIB = 1024 ** 3;
 /** Normal is 5-10 MB. A leak has reached 80 GiB within hours. */
 const ALERT_BYTES = 2 * GIB;
 /** Hovering around the limit is one episode; a real drop ends it. */
 const REARM_BYTES = ALERT_BYTES / 2;
+/** While runs are held, the owner is reminded this often. */
+const REMIND_MS = 60 * 60_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 const SNAPSHOT_LINE_LIMIT = 500;
 
 interface Reading {
 	pid: number;
 	bytes: number;
-}
-
-/** The current episode. Saved so a supervisor restart does not repeat it. */
-interface Episode {
-	pid: number;
-	notified: boolean;
 }
 
 /** The `mem` column of `top`: "5312K", "77G", with an optional change mark. */
@@ -77,8 +79,10 @@ export interface FseventsdDeps {
 }
 
 /**
- * One check of the macOS file event service. It alerts once per episode and
- * never holds runners back: the free-memory floor does that.
+ * One check of the macOS file event service. It alerts past 2 GiB, again each
+ * time the memory doubles, and holds new runs once it takes an eighth of the
+ * Mac's memory. The free-memory floor does not catch this: macOS swaps the
+ * service out and keeps pages available until the swap files fill the disk.
  */
 export function fseventsdCheck(
 	env: NodeJS.ProcessEnv,
@@ -87,15 +91,16 @@ export function fseventsdCheck(
 		processes: listProcesses,
 		notify: notifyMacOwner,
 	},
+	physicalBytes = totalmem(),
+	now: () => number = Date.now,
 ): () => Promise<void> {
 	const directory = join(configDir(env), "supervisor");
-	const marker = join(directory, "fseventsd-alert.json");
-	let episode: Episode | undefined;
-	try {
-		episode = JSON.parse(readFileSync(marker, "utf8")) as Episode;
-	} catch {
-		// No episode is open.
-	}
+	const marker = fseventsdMarker(configDir(env));
+	const holdBytes = Math.max(2 * ALERT_BYTES, physicalBytes / 8);
+	// Saved, so a supervisor restart does not repeat the alert.
+	let episode: FseventsdEpisode | undefined = readFseventsdEpisode(
+		configDir(env),
+	);
 	let unreadable = false;
 
 	const save = (name: string, text: string) => {
@@ -108,15 +113,14 @@ export function fseventsdCheck(
 			return undefined;
 		}
 	};
-	const alert = (reading: Reading) => {
-		const notified = deps.notify(
-			"This Mac’s file event service needs a restart",
-			`fseventsd uses ${(reading.bytes / GIB).toFixed(1)} GiB of memory; about 10 MB is normal. To fix it, run “sudo killall fseventsd” in Terminal. It asks for an admin password.`,
+	const size = (bytes: number) => `${(bytes / GIB).toFixed(1)} GiB`;
+	const alert = (reading: Reading, held: boolean) =>
+		deps.notify(
+			held
+				? "Restart needed: Tedix is holding new runs"
+				: "This Mac’s file event service needs a restart",
+			`fseventsd uses ${size(reading.bytes)} of memory; about 10 MB is normal. Run “sudo killall fseventsd” in Terminal. It asks for an admin password. ${held ? "Tedix starts no new run until you do." : `Past ${size(holdBytes)} Tedix holds new runs.`}`,
 		);
-		episode = { pid: reading.pid, notified };
-		save("fseventsd-alert.json", JSON.stringify(episode));
-		return notified;
-	};
 
 	return async () => {
 		const reading = await deps.read();
@@ -127,28 +131,54 @@ export function fseventsdCheck(
 			return;
 		}
 		unreadable = false;
-		if (episode && reading.bytes < REARM_BYTES) {
+		// A different process is a new growth, even if no check saw the drop.
+		if (
+			episode &&
+			(reading.bytes < REARM_BYTES || episode.pid !== reading.pid)
+		) {
 			episode = undefined;
 			rmSync(marker, { force: true });
 		}
-		if (reading.bytes <= ALERT_BYTES) return;
-		// A different process is a new growth, even if no check saw the drop.
-		if (episode?.pid === reading.pid) {
-			if (!episode.notified) alert(reading);
+		if (!episode && reading.bytes <= ALERT_BYTES) return;
+		const at = now();
+		const held = reading.bytes >= holdBytes;
+		const grown = !episode || reading.bytes >= 2 * (episode.bytes ?? 0);
+		const step = grown || (held && !episode?.held);
+		const due = step || (held && at - episode!.alertedAt >= REMIND_MS);
+		if (!due && episode!.notified) {
+			episode = { ...episode!, held, checkedAt: at };
+			save("fseventsd-alert.json", JSON.stringify(episode));
 			return;
 		}
-		const processes = await deps.processes();
-		const snapshot =
-			processes &&
-			save(
-				`fseventsd-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`,
-				processes,
+		// Each growth step keeps its own list, to compare who was running.
+		let saved = "";
+		if (step) {
+			const processes = await deps.processes();
+			const path =
+				processes &&
+				save(
+					`fseventsd-${new Date(at).toISOString().replace(/[:.]/g, "-")}.txt`,
+					processes,
+				);
+			saved = path
+				? `; processes saved to ${path}`
+				: "; the process list could not be saved";
+		}
+		const notified = alert(reading, held);
+		if (due)
+			supervisorLog(
+				env,
+				`fseventsd: ${size(reading.bytes)} of memory (pid ${reading.pid})${held ? "; new runs are held" : ""}${saved}; ${notified ? "owner alerted" : "the alert was not shown, trying again"}`,
 			);
-		const notified = alert(reading);
-		supervisorLog(
-			env,
-			`fseventsd: ${(reading.bytes / GIB).toFixed(1)} GiB of memory (pid ${reading.pid}); ${snapshot ? `processes saved to ${snapshot}` : "the process list could not be saved"}; ${notified ? "owner alerted" : "the alert was not shown, trying again"}`,
-		);
+		episode = {
+			pid: reading.pid,
+			notified,
+			bytes: due ? reading.bytes : episode!.bytes,
+			alertedAt: due ? at : episode!.alertedAt,
+			checkedAt: at,
+			held,
+		};
+		save("fseventsd-alert.json", JSON.stringify(episode));
 	};
 }
 

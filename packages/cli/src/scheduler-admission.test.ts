@@ -449,3 +449,15 @@ it("drops a declined pause request without freeing the running slot", () => {
 	expect(guard.preemptionFor(path)).toBeNull();
 	expect(guard.reserve(urgent.receipt).token).toBeUndefined();
 });
+
+it("holds new runs while the file event service needs a restart", () => {
+	const { guard, options } = fixture();
+	const supervisor = join(options.configRoot, "supervisor");
+	mkdirSync(supervisor, { recursive: true });
+	writeJson(join(supervisor, "fseventsd-alert.json"), {
+		pid: process.pid,
+		held: true,
+		checkedAt: Date.now(),
+	});
+	expect(guard.status().holdReason).toContain("sudo killall fseventsd");
+});
