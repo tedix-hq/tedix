@@ -1,3 +1,4 @@
+import { resolveCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import {
 	callGatewayTool,
@@ -18,7 +19,7 @@ export function growthUsage(): string {
 		"tedix growth — growth snapshots of a tedi's memory, skills and autonomy",
 		"",
 		"  tedix growth list <tediId> [--limit <n>] [--json]",
-		"        Compact trend table, newest first.",
+		"        Compact trend table, newest first. --json adds expertise levels.",
 		"  tedix growth latest <tediId> [--json]",
 		"        The most recent snapshot.",
 		"  tedix growth record <tediId> <orgId> <YYYY-MM-DD> '<metrics json>'",
@@ -44,6 +45,24 @@ const COLUMNS: [string, string][] = [
 	["domains", "domains"],
 	["autonomyRate", "autonomy"],
 ];
+
+/** Expertise levels alone can exceed the gateway's result cap; no column needs them. */
+const tableFields = (prefix = "") => [
+	`${prefix}snapshotDate`,
+	...COLUMNS.map(([key]) => `${prefix}metrics.${key}`),
+];
+
+/** Read every page of a result the gateway kept because it was too large. */
+function pagedClient(client: GatewayProjectionClient): GatewayProjectionClient {
+	const runCode = (source: string) => client.runCode(source);
+	return {
+		runCode: async (source) => {
+			const result = await resolveCodeResult(runCode, await runCode(source));
+			if (result.truncated) throw new Error(truncationErrorMessage(result));
+			return result.value;
+		},
+	};
+}
 
 function cell(value: unknown): string {
 	if (typeof value !== "number") return "-";
@@ -87,8 +106,9 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 		if (verb === "list") {
 			const input: Record<string, unknown> = { tediId: requireTedi(rest[0]) };
 			if (ctx.limit !== undefined) input.limit = ctx.limit;
+			if (!ctx.json) input._fields = tableFields("data.");
 			const value = (await readGatewayProjection(
-				ctx.client,
+				pagedClient(ctx.client),
 				"memory.list_growth_snapshots",
 				input,
 			)) as { data?: Snapshot[] };
@@ -99,10 +119,12 @@ export async function runGrowthCommand(ctx: GrowthContext): Promise<number> {
 			return 0;
 		}
 		if (verb === "latest") {
+			const input: Record<string, unknown> = { tediId: requireTedi(rest[0]) };
+			if (!ctx.json) input._fields = tableFields();
 			const value = (await readGatewayProjection(
-				ctx.client,
+				pagedClient(ctx.client),
 				"memory.get_latest_growth_snapshot",
-				{ tediId: requireTedi(rest[0]) },
+				input,
 			)) as (Snapshot & { tediId?: string }) | null;
 			if (ctx.json) console.log(JSON.stringify(value, null, 2));
 			else

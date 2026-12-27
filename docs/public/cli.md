@@ -1061,6 +1061,9 @@ tedix growth record <tediId> <orgId> <YYYY-MM-DD> '<metrics json>'
 - `list` prints a compact table of snapshots, newest first, with one column per
   metric.
 - `latest` prints only the most recent snapshot.
+- `--json` on either command prints the complete snapshots, including the
+  expertise level of every domain. For a tedi with a long history this can take
+  about 20 seconds; use `--limit` to read fewer snapshots.
 - `record` saves a snapshot for one tedi and date. A second snapshot for the
   same tedi and date replaces the first. It needs the `platform:admin`
   scope, so a normal organization login is refused.
