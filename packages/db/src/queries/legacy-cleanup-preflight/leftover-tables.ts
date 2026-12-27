@@ -73,6 +73,17 @@ export function leftoverTableChecks(): PreflightCheck[] {
 				GROUP BY e.organization_id ORDER BY 4 DESC, 1`,
 		},
 		{
+			// Tells "no consolidated facts" from a source name this report misses.
+			check: "memory facts and citations, any source",
+			statement: sql`SELECT count(*)::int AS facts,
+				count(DISTINCT organization_id)::int AS organizations,
+				count(*) FILTER (WHERE source LIKE 'consolidation:%')::int AS "consolidationSource",
+				count(*) FILTER (WHERE metadata ? 'consolidation')::int AS "withConsolidationMetadata",
+				count(*) FILTER (WHERE jsonb_typeof(metadata #> '{consolidation,evidence,sources}') = 'array')::int AS "withEvidence",
+				(SELECT count(*)::int FROM memory_fact_citations) AS "storedCitations"
+				FROM memory_facts`,
+		},
+		{
 			check: "index on (organization_id, cited_fact_id)",
 			statement: sql`SELECT i.indexrelid IS NOT NULL AS exists, i.indisvalid AS valid, i.indisready AS ready,
 				i.indislive AS live, pg_get_indexdef(i.indexrelid) AS definition, s.idx_scan::int AS scans
