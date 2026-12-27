@@ -11,6 +11,8 @@ import { settings } from "./setup-runtime";
 
 export const windowState: {
 	mainWindow?: BrowserWindow;
+	/** Tedix on this Mac, which has its own window. */
+	localWindow?: BrowserWindow;
 	os?: WebContentsView;
 	loginBanner?: WebContentsView;
 	settingsView?: WebContentsView;
@@ -37,7 +39,26 @@ export function osOrigin(): string {
 	return `https://${isOsHost(host) ? host : "os.tedix.dev"}`;
 }
 
-/** Tells the person what happened; `detail` says what to do next. */
+/**
+ * The window a message belongs to. The main window also exists while it is
+ * hidden; the others exist only while they are open. One that is minimized or
+ * covered counts as open: it can still hold the message.
+ */
+function messageWindow(): BrowserWindow | undefined {
+	const { mainWindow, localWindow, localSettings, setupWindow } = windowState;
+	if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible())
+		return mainWindow;
+	const open = [localWindow, localSettings, setupWindow].filter(
+		(window) => window && !window.isDestroyed(),
+	);
+	return open.find((window) => window?.isFocused()) ?? open[0];
+}
+
+/**
+ * Tells the person what happened; `detail` says what to do next. Without a
+ * window macOS stops the whole app until the message is answered, a starting
+ * workspace included, so it goes on an open window when there is one.
+ */
 export async function tell(message: string, detail: string, buttons = ["OK"]) {
 	await app.whenReady();
 	const options = {
@@ -48,11 +69,7 @@ export async function tell(message: string, detail: string, buttons = ["OK"]) {
 		defaultId: 0,
 		cancelId: buttons.length - 1,
 	};
-	const window =
-		windowState.mainWindow?.isDestroyed() ||
-		!windowState.mainWindow?.isVisible()
-			? undefined
-			: windowState.mainWindow;
+	const window = messageWindow();
 	const { response } = window
 		? await dialog.showMessageBox(window, options)
 		: await dialog.showMessageBox(options);

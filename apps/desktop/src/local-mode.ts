@@ -7,6 +7,7 @@ import {
 	WebContentsView,
 } from "electron";
 import { desktopUserAgent } from "./channel";
+import { windowState } from "./desktop-window-state";
 import {
 	defaultLocalOrigin,
 	localOrigin,
@@ -602,6 +603,7 @@ export function openLocalTedix(
 				sandbox: true,
 			},
 		});
+		windowState.localWindow = window;
 		const contents = window.webContents;
 		contents.setWindowOpenHandler(() => ({ action: "deny" }));
 		contents.on("will-navigate", (event, url) => {
@@ -618,6 +620,7 @@ export function openLocalTedix(
 		window.on("close", hideWorkspace);
 		window.on("closed", () => {
 			window = undefined;
+			windowState.localWindow = undefined;
 			accounts = [];
 			const back = returnToSetup;
 			returnToSetup = undefined;
