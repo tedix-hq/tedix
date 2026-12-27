@@ -1,5 +1,6 @@
 import {
 	ArrowLeft,
+	ChatCircleDots,
 	DotsThree,
 	DownloadSimple,
 	Trash,
@@ -25,6 +26,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "./kumo/dropdown-menu";
 
@@ -45,6 +47,7 @@ export function WorkspaceChatHeader({
 	brief,
 	changeConversation,
 	onOpenList,
+	onOpenSideChat,
 	onMove,
 	onDelete,
 }: {
@@ -60,6 +63,7 @@ export function WorkspaceChatHeader({
 	brief: ReactNode;
 	changeConversation: ((change: ConversationChange) => void) | null;
 	onOpenList: () => void;
+	onOpenSideChat?: () => void;
 	onMove: () => void;
 	onDelete: () => void;
 }) {
@@ -148,6 +152,15 @@ export function WorkspaceChatHeader({
 							}
 						/>
 						<DropdownMenuContent>
+							{onOpenSideChat ? (
+								<>
+									<DropdownMenuItem onClick={onOpenSideChat}>
+										<ChatCircleDots aria-hidden />
+										Side chat
+									</DropdownMenuItem>
+									<DropdownMenuSeparator />
+								</>
+							) : null}
 							<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
 							{currentConversation ? (
 								<DropdownMenuItem

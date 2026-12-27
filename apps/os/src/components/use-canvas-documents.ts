@@ -12,6 +12,7 @@ import {
 	type CanvasSearch,
 	type CanvasWorkpieceMode,
 	type CanvasWorkpieceSelection,
+	type SidePanelView,
 } from "@/lib/canvas-search";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
 import type { useCanvasChatState } from "./canvas-chat-column";
@@ -47,6 +48,7 @@ export function useCanvasDocuments({
 	data,
 	stageLayout,
 	shortcuts,
+	closePanelView,
 }: {
 	queryClient: QueryClient;
 	navigate: UseNavigateResult<"/workspace/$workspaceId">;
@@ -66,6 +68,7 @@ export function useCanvasDocuments({
 	data: ReturnType<typeof useCanvasWorkspaceData>;
 	stageLayout: ReturnType<typeof useCanvasStageLayout>;
 	shortcuts: ReturnType<typeof useCanvasShortcuts>;
+	closePanelView: (view: SidePanelView) => void;
 }) {
 	const { setChatFocusRequest } = chatState;
 	const {
@@ -288,6 +291,7 @@ export function useCanvasDocuments({
 
 	const {
 		closeStage,
+		closeShownTab,
 		closeCanvasDoc,
 		closeOtherCanvasDocs,
 		closeCanvasDocsToRight,
@@ -331,6 +335,7 @@ export function useCanvasDocuments({
 		openCanvasDoc,
 		showPane,
 		togglePalettePane,
+		closePanelView,
 		canvasView,
 		stageOpen,
 	});
@@ -477,9 +482,7 @@ export function useCanvasDocuments({
 					onOpenChange: setPaletteOpen,
 					workspaceName: selectedWorkspace?.name,
 					workspaceActions: {
-						closeTab: selectedDoc
-							? () => closeCanvasDoc(canvasDocKey(selectedDoc))
-							: undefined,
+						closeTab: closeShownTab,
 						reopenTab:
 							reopenCandidate || pendingCloseRef.current
 								? reopenCanvasTab

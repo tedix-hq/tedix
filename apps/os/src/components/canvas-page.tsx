@@ -16,6 +16,8 @@ import { CanvasAddSourceDialog } from "./canvas-add-source-dialog";
 import { CanvasChatColumn } from "./canvas-chat-column";
 import { CanvasPaneSwitcher, canvasPhoneTab } from "./canvas-pane-switcher";
 import { CanvasStagePane } from "./canvas-stage-pane";
+import { ChatRailContext } from "./chat-reading-context";
+import { ChatSideChat } from "./chat-side-chat";
 import { CanvasHeader } from "./canvas-workspace-header";
 import { useCanvasPageState } from "./use-canvas-page-state";
 
@@ -52,6 +54,8 @@ export function CanvasPage({
 		setFocusShareOpen,
 		selectedShareItem,
 		palette,
+		rail,
+		sideChatSheet,
 	} = useCanvasPageState(requestedWorkspaceId);
 
 	return (
@@ -88,7 +92,9 @@ export function CanvasPage({
 									className="pointer-events-none absolute size-px"
 									ref={pushVisibilityRef}
 								/>
-								<CanvasChatColumn {...chat} />
+								<ChatRailContext.Provider value={rail}>
+									<CanvasChatColumn {...chat} />
+								</ChatRailContext.Provider>
 								{/* Stays in place while the pane is closed, so its width can animate. */}
 								<div
 									{...sidePanel.separator}
@@ -123,6 +129,12 @@ export function CanvasPage({
 								unreadChat={unread?.chat}
 								unreadFiles={unread?.files}
 							/>
+							{sideChatSheet ? (
+								<ChatSideChat
+									key={sideChatSheet.session.id}
+									{...sideChatSheet}
+								/>
+							) : null}
 							{focusShareOpen && selectedWorkspace ? (
 								<WorkspaceShareDialog
 									workspaceId={selectedWorkspace.id}

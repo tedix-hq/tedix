@@ -10,7 +10,16 @@ import {
 } from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
+import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { ChatOutputLinkContext } from "./chat-markdown-links";
+import { ChatRailContext } from "./chat-reading-context";
 import { WorkspaceChat } from "./workspace-chat";
+
+/** Links in a side chat open their own page: its files are in another workspace. */
+const OWN_LINKS = {};
+
+type OnConversations = (conversations: readonly ConversationSummary[]) => void;
 
 export type SideChatSession = {
 	id: string;
@@ -26,6 +35,7 @@ export type SideChatSession = {
 export function ChatSideChat({
 	session,
 	onCreated,
+	onConversations,
 	sessions,
 	show,
 	open,
@@ -34,6 +44,7 @@ export function ChatSideChat({
 }: {
 	session: SideChatSession;
 	onCreated: (id: string, conversationId: string) => void;
+	onConversations?: OnConversations;
 	open: boolean;
 	sessions: SideChatSession[];
 	show: (id: string) => void;
@@ -74,6 +85,7 @@ export function ChatSideChat({
 				<SideChatBody
 					session={session}
 					onCreated={onCreated}
+					onConversations={onConversations}
 					onOpenChange={onOpenChange}
 					onReturn={onReturn}
 					chatClassName="h-[min(50dvh,26rem)] min-h-48"
@@ -87,12 +99,15 @@ export function ChatSideChat({
 export function SideChatBody({
 	session,
 	onCreated,
+	onConversations,
 	onOpenChange,
 	onReturn,
 	chatClassName = "min-h-0 flex-1",
 }: {
 	session: SideChatSession;
 	onCreated: (id: string, conversationId: string) => void;
+	/** The private workspace's list, for a host without a connection of its own. */
+	onConversations?: OnConversations;
 	onOpenChange: (open: boolean) => void;
 	onReturn: (text: string) => boolean;
 	chatClassName?: string;
@@ -105,31 +120,39 @@ export function SideChatBody({
 	return (
 		<>
 			<div className={`flex flex-col overflow-hidden ${chatClassName}`}>
-				<WorkspaceChat
-					workspaceId={session.workspaceId}
-					conversationId={conversationId}
-					listOpen={false}
-					onOpenList={() => onOpenChange(false)}
-					onSelectConversation={setConversationId}
-					sideChatParentId={session.parentId}
-					onConversationCreated={(id) => {
-						setConversationId(id);
-						onCreated(session.id, id);
-					}}
-					newDraftScope={session.id}
-					isolateNewDraftFiles
-					hideHeader
-					useWorkspaceAgent
-					composerLabel="Message side chat"
-					onUseReply={
-						session.appendToParent
-							? (reply) => {
-									setConclusion(reply);
-									setReturnFailed(false);
+				{/* Its browser, links and app selection are not those of the parent chat. */}
+				<ChatRailContext.Provider value={null}>
+					<ChatOutputLinkContext.Provider value={OWN_LINKS}>
+						<WorkspaceChatFocusProvider scope={session.workspaceId}>
+							<WorkspaceChat
+								workspaceId={session.workspaceId}
+								conversationId={conversationId}
+								listOpen={false}
+								onOpenList={() => onOpenChange(false)}
+								onSelectConversation={setConversationId}
+								onConversations={onConversations}
+								sideChatParentId={session.parentId}
+								onConversationCreated={(id) => {
+									setConversationId(id);
+									onCreated(session.id, id);
+								}}
+								newDraftScope={session.id}
+								isolateNewDraftFiles
+								hideHeader
+								useWorkspaceAgent
+								composerLabel="Message side chat"
+								onUseReply={
+									session.appendToParent
+										? (reply) => {
+												setConclusion(reply);
+												setReturnFailed(false);
+											}
+										: undefined
 								}
-							: undefined
-					}
-				/>
+							/>
+						</WorkspaceChatFocusProvider>
+					</ChatOutputLinkContext.Provider>
+				</ChatRailContext.Provider>
 			</div>
 			{session.appendToParent ? (
 				<div className="grid shrink-0 gap-2 border-kumo-line border-t p-4">

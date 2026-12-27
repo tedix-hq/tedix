@@ -5,16 +5,23 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 
 export function CanvasStageControls({
 	actionsRef,
+	actionsHidden,
 	children,
 	onClose,
 }: {
 	actionsRef: Ref<HTMLDivElement>;
+	/** The open item's actions, while something else is in front of it. */
+	actionsHidden: boolean;
 	children: ReactNode;
 	onClose: () => void;
 }) {
 	return (
 		<div className="canvas-workpiece-controls">
-			<div className="canvas-workpiece-actions" ref={actionsRef} />
+			<div
+				className="canvas-workpiece-actions"
+				hidden={actionsHidden}
+				ref={actionsRef}
+			/>
 			{children}
 			<WithTooltip label="Close (Esc)">
 				<Button

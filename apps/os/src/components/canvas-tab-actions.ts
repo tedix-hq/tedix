@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
 	canvasDocKey,
+	isSidePanelView,
 	type CanvasWorkpieceSelection,
 	type CanvasSearch,
 	type CanvasMobilePane,
@@ -87,8 +88,8 @@ export function createCanvasStageActions({
 	};
 	/**
 	 * The Close button and Esc: the chat takes the room and the tabs stay as
-	 * they are. The Overview, Work and Agents step aside for the open item, so
-	 * opening the panel again shows that item. A phone goes back to its list.
+	 * they are. The Overview, Work, Agents, the live browser and a side chat
+	 * step aside for the open item, so opening the panel again shows that item. A phone goes back to its list.
 	 */
 	const closeStage = () => {
 		if (closeStagedPreview) {
@@ -102,7 +103,8 @@ export function createCanvasStageActions({
 		if (
 			canvasView === "library" ||
 			canvasView === "work" ||
-			canvasView === "agents"
+			canvasView === "agents" ||
+			isSidePanelView(canvasView)
 		) {
 			setResourceRailOpen(false);
 			setMobilePane(selectedDoc ? "workpiece" : "chat");
@@ -127,6 +129,7 @@ export function createCanvasTabCloseActions(
 		cancelPendingClose,
 		transitionEnabled,
 		setChatFocusRequest,
+		canvasView,
 	}: CanvasTabActionOptions,
 	closeStagePane: (closedOn: string) => void,
 	{
@@ -140,7 +143,13 @@ export function createCanvasTabCloseActions(
 		const lastTab =
 			openedDocsRef.current.length === 1 &&
 			canvasDocKey(openedDocsRef.current[0]!) === closingKey;
-		if (lastTab && stageOpen && !narrow && !focusMode) {
+		if (
+			lastTab &&
+			stageOpen &&
+			!narrow &&
+			!focusMode &&
+			!isSidePanelView(canvasView)
+		) {
 			// The pane closes around the item, and the tab goes once it is out of
 			// sight, so nothing else swaps in on the way.
 			cancelPendingClose();
@@ -212,7 +221,10 @@ export function createCanvasTabRemovalActions({
 	setResourceRailOpen,
 	setMobilePane,
 	setFocusMode,
+	canvasView,
 }: CanvasTabActionOptions) {
+	// Closing a file behind the browser or a side chat leaves those in front.
+	const panelView = isSidePanelView(canvasView) ? canvasView : null;
 	const removeCanvasDocs = (closing: ReadonlySet<string>, keepKey?: string) => {
 		const current = openedDocsRef.current;
 		const remaining = current.filter((doc) => !closing.has(canvasDocKey(doc)));
@@ -261,17 +273,17 @@ export function createCanvasTabRemovalActions({
 			// Closing every tab is a choice; the first-open default stays away.
 			primaryWorkpieceWorkspaceRef.current = workspaceId;
 			setResourceRailOpen(false);
-			setMobilePane("chat");
+			setMobilePane(panelView ?? "chat");
 			setFocusMode(false);
-			writeCanvasSearch({});
+			writeCanvasSearch(panelView ? { pane: panelView } : {});
 		} else {
-			setMobilePane("workpiece");
+			setMobilePane(panelView ?? "workpiece");
 			setResourceRailOpen(false);
 			setFocusMode(false);
 			writeCanvasSearch({
 				workpiece: canvasDocKey(nextSelected),
 				workpieces: openedDocsSearch(remaining),
-				pane: "workpiece",
+				pane: panelView ?? "workpiece",
 			});
 		}
 	};

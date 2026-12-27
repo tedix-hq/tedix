@@ -15,6 +15,10 @@ import {
 	useCanvasLayoutState,
 	useCanvasStageLayout,
 } from "./use-canvas-layout";
+import {
+	useCanvasPanelTabs,
+	useCanvasPanelViews,
+} from "./use-canvas-panel-views";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
 import { useCanvasStageState } from "./use-canvas-stage-state";
 import { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
@@ -128,6 +132,11 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			...(chatState.chatAt ? { chatAt: chatState.chatAt } : {}),
 		},
 	});
+	const panelTabs = useCanvasPanelTabs({
+		workspaceId,
+		activeConversationId: chatState.activeConversationId,
+		conversations: chatState.chatConversations,
+	});
 	const stageLayout = useCanvasStageLayout({
 		canvasSearch,
 		writeCanvasSearch,
@@ -137,6 +146,23 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		layout,
 		stage,
 		data,
+		panelTabs: panelTabs.panelTabs,
+	});
+	const panelViews = useCanvasPanelViews({
+		workspaceId,
+		narrow: layout.narrow,
+		canvasSearch,
+		writeCanvasSearch,
+		setMobilePane: layout.setMobilePane,
+		selectedDoc: stage.selectedDoc,
+		canvasView: stageLayout.canvasView,
+		stageOpen: stageLayout.stageOpen,
+		itemOpening:
+			requestedDoc !== null &&
+			stage.selectedDoc === null &&
+			stage.stagePaneOpen,
+		showPane: stageLayout.showPane,
+		tabs: panelTabs,
 	});
 	const docs = useCanvasDocuments({
 		queryClient,
@@ -157,6 +183,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		data,
 		stageLayout,
 		shortcuts,
+		closePanelView: panelViews.closePanelView,
 	});
 	const chatPanel = useCanvasPageChat({
 		queryClient,
@@ -169,6 +196,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		data,
 		stageLayout,
 		documents: docs,
+		panelViews,
 	});
 
 	return {
@@ -298,7 +326,22 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			gadgetTabs: docs.gadgetTabs,
 			showSelectedGadget: docs.showSelectedGadget,
 			workpieceViewControls: docs.workpieceViewControls,
+			panel: {
+				...panelViews,
+				tabs: panelTabs.panelTabs,
+				onSelect: stageLayout.showPane,
+			},
 		},
+		rail: panelViews.rail,
+		// Beside the chat a side chat is a tab of the panel; here it is a sheet.
+		sideChatSheet:
+			layout.narrow && panelTabs.side.session && panelTabs.side.request > 0
+				? {
+						...panelTabs.side.body,
+						session: panelTabs.side.session,
+						open: panelTabs.side.open,
+					}
+				: null,
 		files: docs.files,
 		addSource: {
 			workspaceId,

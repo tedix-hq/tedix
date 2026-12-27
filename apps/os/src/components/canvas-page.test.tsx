@@ -26,6 +26,7 @@ const osWorkspacesApi = vi.hoisted(() => ({
 		create: vi.fn(),
 		update: vi.fn(),
 		archive: vi.fn(),
+		personal: vi.fn(),
 		previewBlueprintUpgrade: vi.fn(),
 		decideBlueprintUpgrade: vi.fn(),
 	},
@@ -97,7 +98,7 @@ const routing = vi.hoisted(() => ({
 		workpiece?: string;
 		workpieces?: string;
 		view?: CanvasWorkpieceMode;
-		pane?: "files" | "resources" | "work" | "agents" | "chat" | "workpiece";
+		pane?: CanvasMobilePane;
 		focus?: true;
 	},
 }));
@@ -209,9 +210,15 @@ vi.mock("@/components/widget-frame", () => ({
 	WidgetFrame: () => null,
 }));
 
+const chatBrowser = vi.hoisted(() => ({ live: false }));
+
 vi.mock("@/components/workspace-chat", () => ({
 	WorkspaceChat: () => {
 		const outputLinks = useContext(ChatOutputLinkContext);
+		if (chatBrowser.live)
+			return (
+				<BrowserViewApp view={{ url: "about:blank", host: "example.test" }} />
+			);
 		return (
 			<button
 				type="button"
@@ -253,6 +260,7 @@ vi.mock("@/components/os-command-palette", () => ({
 
 import "@/components/canvas-doc-panel";
 
+import { BrowserViewApp } from "./browser-view-app";
 import { CanvasPage } from "./canvas-page";
 import { CanvasResourceSourcesSection } from "./canvas-resource-sources-section";
 import { ChatOutputLinkContext } from "./chat-markdown-links";
@@ -260,7 +268,10 @@ import {
 	OsTopbarActionsTargetContext,
 	OsTopbarBreadcrumbsTargetContext,
 } from "./os-topbar-actions-context";
-import { type CanvasWorkpieceMode } from "@/lib/canvas-search";
+import type {
+	CanvasMobilePane,
+	CanvasWorkpieceMode,
+} from "@/lib/canvas-search";
 import { type CodeChange, diffFiles } from "@/collab/ot/code-change";
 import type { OtEditSession } from "@/collab/ot/edit-session";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
@@ -760,6 +771,44 @@ it("keeps the newer document selected when the chat output refetch resolves", as
 	refresh.resolve({ items: [newerDoc, outputFixture()], truncated: false });
 	await flush();
 	expect(selectedTab()?.textContent).toContain(newerDoc.title);
+});
+
+it("keeps a docked live browser loaded behind a file and in a closed panel", async () => {
+	window.localStorage.setItem("tedix-chat-browser-docked", "docked");
+	chatBrowser.live = true;
+	cleanups.push(() => {
+		window.localStorage.removeItem("tedix-chat-browser-docked");
+		chatBrowser.live = false;
+	});
+	routing.search = { workpiece: `gadget:${GADGET_ID}` };
+	routing.navigate.mockImplementation(({ search }) => {
+		if (search) routing.search = search;
+	});
+	const container = renderPage();
+	await flush();
+	const page = () =>
+		container.querySelector(
+			'iframe[title="Live browser view of example.test"]',
+		);
+	const loaded = page();
+	const tabPanel = loaded?.closest('[role="tabpanel"]');
+	// The open file stays in front of a browser that starts.
+	expect(tabPanel?.hasAttribute("hidden")).toBe(true);
+
+	click(container.querySelector('[role="tab"][aria-label="Browser"]')!);
+	await flush();
+	expect(tabPanel?.hasAttribute("hidden")).toBe(false);
+	click(container.querySelector('button[aria-label="Close"]')!);
+	await flush();
+	click(findButton(container, "Show browser"));
+	await flush();
+	expect(tabPanel?.hasAttribute("hidden")).toBe(false);
+	click(container.querySelector(".canvas-workpiece-tab [role=tab]")!);
+	await flush();
+	expect(tabPanel?.hasAttribute("hidden")).toBe(true);
+	// Moving or replacing the frame would load its page again.
+	expect(loaded).not.toBeNull();
+	expect(page()).toBe(loaded);
 });
 
 it("opens an older output from a shared link after its first detail read fails", async () => {

@@ -1,0 +1,155 @@
+import { useEffect, useEffectEvent, useState } from "react";
+import type {
+	CanvasMobilePane,
+	CanvasSearch,
+	CanvasWorkpieceSelection,
+	SidePanelView,
+} from "@/lib/canvas-search";
+import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import type { canvasColumnView } from "./canvas-layout-state";
+import { useBrowserDock } from "./chat-rail";
+import type { ChatRailControls } from "./chat-reading-context";
+import { useWorkspaceSideChat } from "./use-workspace-side-chat";
+
+/** Which of the live browser and the side chats have a tab in the side panel. */
+export function useCanvasPanelTabs({
+	workspaceId,
+	activeConversationId,
+	conversations,
+}: {
+	workspaceId: string | null;
+	activeConversationId: string | null;
+	conversations: readonly ConversationSummary[];
+}) {
+	const { browserDocked, saveBrowserDocked } = useBrowserDock();
+	const [browserLive, setBrowserLive] = useState(false);
+	const [browserTarget, setBrowserTarget] = useState<HTMLDivElement | null>(
+		null,
+	);
+	// Docking is remembered everywhere; the tab is there once this workspace
+	// has had a browser, or the person added it.
+	const [browserTabIn, setBrowserTabIn] = useState<string | null>(null);
+	const side = useWorkspaceSideChat({
+		workspaceId,
+		conversationId: activeConversationId,
+		conversations,
+	});
+	const panelTabs: SidePanelView[] = [];
+	if (browserDocked && workspaceId !== null && browserTabIn === workspaceId)
+		panelTabs.push("browser");
+	if (side.session) panelTabs.push("side");
+	return {
+		browserDocked,
+		saveBrowserDocked,
+		browserLive,
+		setBrowserLive,
+		browserTarget,
+		setBrowserTarget,
+		setBrowserTabIn,
+		side,
+		panelTabs,
+	};
+}
+
+/** Opening, closing and showing the Browser and side chat tabs. */
+export function useCanvasPanelViews({
+	workspaceId,
+	narrow,
+	canvasSearch,
+	writeCanvasSearch,
+	setMobilePane,
+	selectedDoc,
+	canvasView,
+	stageOpen,
+	itemOpening,
+	showPane,
+	tabs,
+}: {
+	workspaceId: string | null;
+	narrow: boolean;
+	canvasSearch: CanvasSearch;
+	writeCanvasSearch: (next: CanvasSearch, replace?: boolean) => void;
+	setMobilePane: (pane: CanvasMobilePane) => void;
+	selectedDoc: CanvasWorkpieceSelection | null;
+	canvasView: ReturnType<typeof canvasColumnView>;
+	stageOpen: boolean;
+	/** The link names a file or app that has not loaded yet. */
+	itemOpening: boolean;
+	showPane: (pane: CanvasMobilePane) => void;
+	tabs: ReturnType<typeof useCanvasPanelTabs>;
+}) {
+	const {
+		browserDocked,
+		saveBrowserDocked,
+		browserLive,
+		setBrowserLive,
+		browserTarget,
+		setBrowserTarget,
+		setBrowserTabIn,
+		side,
+		panelTabs,
+	} = tabs;
+
+	/** The tab that closed was in front: the open item or the other tab follows. */
+	const leaveView = (view: SidePanelView) => {
+		if (canvasView !== view) return;
+		const other = panelTabs.find((tab) => tab !== view);
+		if (selectedDoc) showPane("workpiece");
+		else if (other) showPane(other);
+		else {
+			setMobilePane("chat");
+			writeCanvasSearch({ ...canvasSearch, pane: undefined });
+		}
+	};
+	const dockBrowser = (docked: boolean) => {
+		saveBrowserDocked(docked);
+		if (docked) {
+			setBrowserTabIn(workspaceId);
+			showPane("browser");
+		} else {
+			setBrowserTabIn(null);
+			leaveView("browser");
+		}
+	};
+	const closeSideChat = (id: string) => {
+		side.close(id);
+		if (side.tabs.length === 1) leaveView("side");
+	};
+	const closePanelView = (view: SidePanelView) => {
+		if (view === "browser") dockBrowser(false);
+		else if (side.session) closeSideChat(side.session.id);
+	};
+
+	// A docked browser that starts opens a closed panel. Beside something the
+	// person has open it only adds its tab.
+	const onBrowserStart = useEffectEvent(() => {
+		setBrowserTabIn(workspaceId);
+		if (!stageOpen && !itemOpening) showPane("browser");
+	});
+	useEffect(() => {
+		if (browserDocked && browserLive && !narrow) onBrowserStart();
+	}, [browserDocked, browserLive, narrow]);
+	const onSideChatOpen = useEffectEvent(() => showPane("side"));
+	// Saved side chats only add their tabs; one the person asks for comes forward.
+	useEffect(() => {
+		if (side.open && !narrow) onSideChatOpen();
+	}, [side.open, side.request, narrow]);
+
+	const rail: ChatRailControls | null = narrow
+		? null
+		: {
+				browserTarget: browserDocked ? browserTarget : null,
+				browserDocked,
+				browserHidden: browserDocked && !stageOpen,
+				dockBrowser,
+				setBrowserLive,
+			};
+	return {
+		rail,
+		closePanelView,
+		closeSideChat,
+		side,
+		browserLive,
+		setBrowserTarget,
+	};
+}

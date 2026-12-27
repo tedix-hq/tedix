@@ -6,7 +6,11 @@ import {
 	type RailSideChat,
 	useChatRail,
 } from "./chat-rail";
-import { ChatReadingContext, DETAILS_DESKTOP } from "./chat-reading-context";
+import {
+	ChatRailContext,
+	ChatReadingContext,
+	DETAILS_DESKTOP,
+} from "./chat-reading-context";
 
 const WIDTH_KEY = "tedix-chat-reading-width";
 const DETAILS_KEY = "tedix-chat-details-open";
@@ -109,20 +113,22 @@ export function ChatReadingLayout({
 				detailsTarget,
 				detailsTrigger,
 				onResumeSideChat,
-				rail: rail.controls,
+				sidePanel: rail.sidePanel,
 			}}
 		>
-			<div className="flex min-h-0 min-w-0 flex-1">
-				<div
-					ref={frame}
-					data-chat-width={wide ? "wide" : "standard"}
-					className="flex min-h-0 min-w-0 flex-1 flex-col"
-				>
-					{children}
+			<ChatRailContext.Provider value={rail.controls}>
+				<div className="flex min-h-0 min-w-0 flex-1">
+					<div
+						ref={frame}
+						data-chat-width={wide ? "wide" : "standard"}
+						className="flex min-h-0 min-w-0 flex-1 flex-col"
+					>
+						{children}
+					</div>
+					<div ref={setDetailsTarget} className="contents" />
+					{rail.panel}
 				</div>
-				<div ref={setDetailsTarget} className="contents" />
-				{rail.panel}
-			</div>
+			</ChatRailContext.Provider>
 		</ChatReadingContext.Provider>
 	);
 }

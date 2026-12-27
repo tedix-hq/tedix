@@ -8,10 +8,9 @@ import {
 	type RefObject,
 	type SetStateAction,
 } from "react";
-import {
-	canvasDocKey,
-	type CanvasSearch,
-	type CanvasWorkpieceSelection,
+import type {
+	CanvasSearch,
+	CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
 import {
 	focusWorkspaceFocusModeControl,
@@ -141,8 +140,7 @@ export function useCanvasTabShortcuts({
 	reopenCanvasTab,
 	openedDocs,
 	selectAdjacentCanvasTab,
-	selectedDoc,
-	closeCanvasDoc,
+	closeShownTab,
 	selectCanvasTabAt,
 }: {
 	workspaceId: string | null;
@@ -155,8 +153,7 @@ export function useCanvasTabShortcuts({
 	reopenCanvasTab: () => void;
 	openedDocs: CanvasWorkpieceSelection[];
 	selectAdjacentCanvasTab: (direction: -1 | 1) => void;
-	selectedDoc: CanvasWorkpieceSelection | null;
-	closeCanvasDoc: (key: string) => void;
+	closeShownTab: (() => void) | undefined;
 	selectCanvasTabAt: (index: number) => void;
 }) {
 	const onWorkspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
@@ -187,8 +184,7 @@ export function useCanvasTabShortcuts({
 					run = () => selectAdjacentCanvasTab(1);
 			}
 		} else if (!event.altKey && !event.shiftKey) {
-			if (key === "w" && selectedDoc)
-				run = () => closeCanvasDoc(canvasDocKey(selectedDoc));
+			if (key === "w") run = closeShownTab;
 			if (/^[1-9]$/.test(key) && openedDocs[Number(key) - 1])
 				run = () => selectCanvasTabAt(Number(key) - 1);
 		}

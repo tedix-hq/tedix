@@ -569,6 +569,13 @@ Bun.serve<Socket["data"]>({
 				{ status: url.pathname === "/health" ? 200 : 404 },
 			);
 		const workspaceId = decodeURIComponent(match[1]!);
+		const parent = url.searchParams.get("sideChatParentId");
+		if (parent)
+			return Response.json(
+				[...workspace(workspaceId).conversations.values()]
+					.filter((row) => row.sideChatParentId === parent && !row.archivedAt)
+					.map(({ id, title }) => ({ id, title })),
+			);
 		const after = Number(url.searchParams.get("after"));
 		if (
 			server.upgrade(request, {

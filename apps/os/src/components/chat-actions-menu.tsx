@@ -23,12 +23,12 @@ export function ChatActionsMenu({
 	const reading = useContext(ChatReadingContext);
 	return (
 		<>
-			{reading?.rail ? (
+			{reading?.sidePanel ? (
 				<Button
 					aria-label="Side panel"
-					aria-pressed={reading.rail.open}
+					aria-pressed={reading.sidePanel.open}
 					title="Side panel (⌥⌘B)"
-					onClick={() => reading.rail?.setOpen(!reading.rail.open)}
+					onClick={() => reading.sidePanel?.setOpen(!reading.sidePanel.open)}
 					size="icon-sm"
 					variant="ghost"
 				>

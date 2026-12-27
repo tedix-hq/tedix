@@ -6,9 +6,11 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type {
-	CanvasWorkpieceSelection,
-	CanvasMobilePane,
+import {
+	isSidePanelView,
+	type CanvasWorkpieceSelection,
+	type CanvasMobilePane,
+	type SidePanelView,
 } from "@/lib/canvas-search";
 
 import {
@@ -292,19 +294,24 @@ export function useCanvasPanelResize({
 
 /**
  * What the side panel beside the chat shows. The Overview, Work and Agents
- * open on purpose from the Files rail; otherwise the open item leads. With
- * nothing open the panel has nothing to show and the chat takes the room.
+ * open on purpose from the Files rail, the live browser and a side chat from
+ * the chat or their tab; otherwise the open item leads. With nothing open the
+ * panel has nothing to show and the chat takes the room.
  */
 export function canvasColumnView(input: {
 	pane: CanvasMobilePane;
+	/** The Browser and Side chat tabs that are open now. */
+	panelTabs: readonly SidePanelView[];
 	libraryOpen: boolean;
 	hasSelection: boolean;
 	unresolvedWorkpiece: boolean;
 	/** The directory resolved and this workspace is not in it. */
 	workspaceMissing: boolean;
-}): "work" | "agents" | "library" | "doc" | "missing" | null {
+}): SidePanelView | "work" | "agents" | "library" | "doc" | "missing" | null {
 	if (input.workspaceMissing) return "library";
 	if (input.pane === "work" || input.pane === "agents") return input.pane;
+	if (isSidePanelView(input.pane) && input.panelTabs.includes(input.pane))
+		return input.pane;
 	if (input.libraryOpen) return "library";
 	if (input.hasSelection) return "doc";
 	if (input.unresolvedWorkpiece) return "missing";

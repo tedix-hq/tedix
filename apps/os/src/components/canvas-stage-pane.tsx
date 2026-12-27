@@ -31,14 +31,19 @@ import {
 import { Button } from "@/components/kumo/button";
 import {
 	canvasDocKey,
+	isSidePanelView,
 	type CanvasSearch,
 	type CanvasWorkpieceSelection,
 	type CanvasMobilePane,
 	type CanvasWorkpieceMode,
+	type SidePanelView,
 } from "@/lib/canvas-search";
 import { missingWorkpieceCopy } from "./canvas-connections";
 import { CanvasStageControls } from "./canvas-stage-controls";
 import { CanvasStageWorkpiece } from "./canvas-stage-workpiece";
+import { SideChatBody } from "./chat-side-chat";
+import { SidePanelBrowser, SidePanelTabs } from "./side-panel-tabs";
+import type { useCanvasPanelViews } from "./use-canvas-panel-views";
 import type { QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -160,6 +165,7 @@ export function CanvasStagePane({
 	gadgetTabs,
 	showSelectedGadget,
 	workpieceViewControls,
+	panel,
 }: {
 	queryClient: QueryClient;
 	navigate: UseNavigateResult<"/workspace/$workspaceId">;
@@ -246,7 +252,16 @@ export function CanvasStagePane({
 	gadgetTabs: { type: "gadget"; id: string }[];
 	showSelectedGadget: boolean;
 	workpieceViewControls: ReactNode;
+	panel: Pick<
+		ReturnType<typeof useCanvasPanelViews>,
+		"rail" | "closeSideChat" | "side" | "browserLive" | "setBrowserTarget"
+	> & {
+		tabs: readonly SidePanelView[];
+		onSelect: (view: SidePanelView) => void;
+	};
 }) {
+	const { rail, side } = panel;
+	const panelView = isSidePanelView(canvasView) ? canvasView : null;
 	const shareItem =
 		selectedWorkspace && (!phone || focusMode)
 			? () => setFocusShareOpen(true)
@@ -274,8 +289,11 @@ export function CanvasStagePane({
 				{canvasView !== null ? (
 					<div
 						className="canvas-workpiece-bar"
-						data-file-editor={
-							canvasView === "doc" && selectedFileEditorKind ? "" : undefined
+						data-wraps={
+							canvasView === "doc" &&
+							(selectedFileEditorKind || (rail && panel.tabs.length > 0))
+								? ""
+								: undefined
 						}
 						data-focus-ring="inset"
 					>
@@ -303,13 +321,37 @@ export function CanvasStagePane({
 											}
 										: undefined
 								}
-								selectedKey={selectedDoc ? canvasDocKey(selectedDoc) : null}
+								selectedKey={
+									selectedDoc && !panelView ? canvasDocKey(selectedDoc) : null
+								}
 							/>
-						) : (
+						) : panel.tabs.length === 0 ? (
 							// The view below names itself; Close keeps its place.
 							<span aria-hidden className="canvas-panel-spacer" />
-						)}
+						) : null}
+						{rail && (openedDocs.length > 0 || panel.tabs.length > 0) ? (
+							<div className="flex min-w-0 max-w-full items-center gap-1">
+								<SidePanelTabs
+									browser={panel.tabs.includes("browser")}
+									browserLive={panel.browserLive}
+									sideChats={side.tabs}
+									closedSideChats={side.closed}
+									shown={panelView === "side" ? side.session?.id : panelView}
+									compact={openedDocs.length > 0}
+									onDockBrowser={() => rail.dockBrowser(true)}
+									onFloatBrowser={() => rail.dockBrowser(false)}
+									onShowBrowser={() => panel.onSelect("browser")}
+									onNewSideChat={side.newSideChat}
+									onShowSideChat={side.show}
+									onCloseSideChat={panel.closeSideChat}
+								/>
+							</div>
+						) : null}
+						{openedDocs.length === 0 && panel.tabs.length > 0 ? (
+							<span aria-hidden className="flex-1" />
+						) : null}
 						<CanvasStageControls
+							actionsHidden={panelView !== null}
 							actionsRef={setWorkpieceActionsSlot}
 							onClose={closeStage}
 						>
@@ -364,6 +406,31 @@ export function CanvasStagePane({
 						</Suspense>
 					</div>
 				) : null}
+				<SidePanelBrowser
+					hidden={panelView !== "browser"}
+					live={panel.browserLive}
+					targetRef={panel.setBrowserTarget}
+				/>
+				{rail &&
+				side.session &&
+				// A saved side chat connects once it is looked at.
+				(side.request > 0 || panelView === "side") ? (
+					<div
+						role="tabpanel"
+						aria-label="Side chat"
+						hidden={panelView !== "side"}
+						className="flex min-h-0 flex-1 flex-col"
+					>
+						<SideChatBody
+							key={side.session.id}
+							session={side.session}
+							onCreated={side.body.onCreated}
+							onConversations={side.body.onConversations}
+							onOpenChange={side.body.onOpenChange}
+							onReturn={side.body.onReturn}
+						/>
+					</div>
+				) : null}
 				<div
 					aria-labelledby={
 						selectedDoc ? canvasWorkpieceTabId(selectedDoc) : undefined
@@ -386,7 +453,8 @@ export function CanvasStagePane({
 					hidden={
 						canvasView === "library" ||
 						canvasView === "work" ||
-						canvasView === "agents"
+						canvasView === "agents" ||
+						panelView !== null
 					}
 					id={CANVAS_WORKPIECE_PANEL_ID}
 					role="tabpanel"

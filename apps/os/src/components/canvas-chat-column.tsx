@@ -202,6 +202,8 @@ export function CanvasChatColumn({
 	firstUnread,
 	unreadByConversation,
 	chatNotifications,
+	onStartSideChat,
+	onOpenSideChat,
 }: {
 	canvasSearch: CanvasSearch;
 	chatPaneRef: RefObject<HTMLElement | null>;
@@ -229,6 +231,8 @@ export function CanvasChatColumn({
 	firstUnread: ReturnType<typeof useWorkspaceUnread>["firstUnread"];
 	unreadByConversation: Map<string, number>;
 	chatNotifications: ComponentProps<typeof WorkspaceChat>["chatNotifications"];
+	onStartSideChat: ComponentProps<typeof WorkspaceChat>["onStartSideChat"];
+	onOpenSideChat: (() => void) | undefined;
 }) {
 	return (
 		<aside
@@ -285,6 +289,8 @@ export function CanvasChatColumn({
 						}
 						onCaughtUp={setCaughtUpChat}
 						chatNotifications={chatNotifications}
+						onStartSideChat={onStartSideChat}
+						onOpenSideChat={onOpenSideChat}
 						viewOnly={chatViewOnly}
 						workspaceId={workspaceId}
 					/>

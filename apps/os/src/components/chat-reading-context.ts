@@ -7,11 +7,15 @@ export type ChatRailControls = {
 	/** Where a docked browser renders; null while it floats over the chat. */
 	browserTarget: HTMLDivElement | null;
 	browserDocked: boolean;
+	/** Docked, but the panel that holds it is closed. */
+	browserHidden: boolean;
+	/** Docking also brings the browser forward. */
 	dockBrowser: (docked: boolean) => void;
 	setBrowserLive: (live: boolean) => void;
-	open: boolean;
-	setOpen: (open: boolean) => void;
 };
+
+/** Null on a narrow screen, where the browser floats and a side chat is a sheet. */
+export const ChatRailContext = createContext<ChatRailControls | null>(null);
 
 export const ChatReadingContext = createContext<{
 	findOpen: boolean;
@@ -24,8 +28,8 @@ export const ChatReadingContext = createContext<{
 	detailsTarget: HTMLDivElement | null;
 	detailsTrigger: RefObject<HTMLButtonElement | null>;
 	onResumeSideChat?: () => void;
-	/** Absent on a narrow screen, where the browser floats and a side chat is a sheet. */
-	rail: ChatRailControls | null;
+	/** Absent on a narrow screen. */
+	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
 } | null>(null);
 
 export function useChatReadingMode() {

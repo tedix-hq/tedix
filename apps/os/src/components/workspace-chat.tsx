@@ -49,6 +49,8 @@ export type WorkspaceChatProps = {
 	onOpenList: () => void;
 	hideHeader?: boolean;
 	onStartSideChat?: StartSideChat;
+	/** Opens the side chat of the open conversation, or an empty new one. */
+	onOpenSideChat?: () => void;
 	onUseReply?: (text: string) => void;
 	/** Quotes an answer in a new private chat, as an unsent draft. */
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
@@ -134,6 +136,7 @@ export function WorkspaceChat({
 	onOpenList,
 	hideHeader = false,
 	onStartSideChat,
+	onOpenSideChat,
 	onUseReply,
 	onCarryAnswer,
 	onSelectConversation,
@@ -359,6 +362,7 @@ export function WorkspaceChat({
 						brief={brief}
 						changeConversation={changeConversation}
 						onOpenList={onOpenList}
+						onOpenSideChat={onOpenSideChat}
 						onMove={() => setMovingChat(true)}
 						onDelete={() => setConfirmingDelete(true)}
 					/>

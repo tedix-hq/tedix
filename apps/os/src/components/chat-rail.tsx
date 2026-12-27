@@ -1,10 +1,4 @@
-import {
-	ChatCircleDots,
-	Monitor,
-	PictureInPicture,
-	Plus,
-	X,
-} from "@phosphor-icons/react";
+import { ChatCircleDots, Monitor, X } from "@phosphor-icons/react";
 import {
 	type PointerEvent,
 	type ReactNode,
@@ -13,12 +7,6 @@ import {
 	useState,
 } from "react";
 import { Button } from "@/components/kumo/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceAppRenderer } from "./workspace-app-renderer";
 import { WORKSPACE_CLOUD_BROWSER_ENTRY } from "./workspace-cloud-browser-app";
@@ -29,6 +17,11 @@ import {
 	PersonBrowserTab,
 	usePersonBrowserTabs,
 } from "./person-browser-tabs";
+import {
+	type SideChatTab,
+	SidePanelBrowser,
+	SidePanelTabs,
+} from "./side-panel-tabs";
 
 const WIDTH_KEY = "tedix-chat-rail-width";
 const DOCK_KEY = "tedix-chat-browser-docked";
@@ -36,16 +29,14 @@ const OPEN_KEY = "tedix-chat-rail-open";
 const DEFAULT_WIDTH = 480;
 const MIN_WIDTH = 360;
 
-type SideTab = { id: string; title?: string | null };
-
 export type RailCloudBrowser = { workspaceId: string; conversationId: string };
 
 /** A side chat the rail can show as a tab. */
 export type RailSideChat = {
 	body: ReactNode;
 	request: number;
-	tabs: SideTab[];
-	closed: SideTab[];
+	tabs: SideChatTab[];
+	closed: SideChatTab[];
 	active?: string;
 	show: (id: string) => void;
 	close: (id: string) => void;
@@ -66,6 +57,22 @@ function store(key: string, value: string) {
 	}
 }
 
+/** Whether the live browser docks in the panel, remembered for every chat. */
+export function useBrowserDock() {
+	const [browserDocked, setBrowserDocked] = useState(
+		() => stored(DOCK_KEY) === "docked",
+	);
+	return {
+		browserDocked,
+		/** For this page only. */
+		setBrowserDocked,
+		saveBrowserDocked: (docked: boolean) => {
+			setBrowserDocked(docked);
+			store(DOCK_KEY, docked ? "docked" : "floating");
+		},
+	};
+}
+
 /**
  * The tabbed panel beside a chat on a wide screen. It holds the live browser
  * when the person docks it and the side chat when one is open.
@@ -80,15 +87,18 @@ export function useChatRail({
 	cloudBrowser?: RailCloudBrowser | null;
 	sideChat?: RailSideChat | null;
 	onNewSideChat?: () => void;
-}): { controls: ChatRailControls | null; panel: ReactNode } {
+}): {
+	controls: ChatRailControls | null;
+	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
+	panel: ReactNode;
+} {
 	const [browserTarget, setBrowserTarget] = useState<HTMLDivElement | null>(
 		null,
 	);
 	const [cloudLive, setBrowserLive] = useState(false);
 	const [macLive, setMacLive] = useState(false);
-	const [browserDocked, setBrowserDocked] = useState(
-		() => stored(DOCK_KEY) === "docked",
-	);
+	const { browserDocked, setBrowserDocked, saveBrowserDocked } =
+		useBrowserDock();
 	const [open, setOpenState] = useState(() => stored(OPEN_KEY) === "open");
 	const setOpen = (next: boolean) => {
 		setOpenState(next);
@@ -155,14 +165,13 @@ export function useChatRail({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [desktop]);
 	const dockBrowser = (docked: boolean) => {
-		setBrowserDocked(docked);
-		store(DOCK_KEY, docked ? "docked" : "floating");
+		saveBrowserDocked(docked);
 		if (docked) {
 			setOpen(true);
 			setActive("browser");
 		} else if (sideShown) setActive("side");
 	};
-	if (!desktop) return { controls: null, panel: null };
+	if (!desktop) return { controls: null, sidePanel: null, panel: null };
 	const tabs = [
 		...(browserDocked ? (["browser"] as const) : []),
 		...(sideChat?.tabs.map((tab) => tab.id) ?? []),
@@ -177,10 +186,10 @@ export function useChatRail({
 	const controls: ChatRailControls = {
 		browserTarget: open && browserDocked && !macLive ? browserTarget : null,
 		browserDocked,
+		// Closing this panel floats the browser, so it is never out of sight.
+		browserHidden: false,
 		dockBrowser,
 		setBrowserLive,
-		open,
-		setOpen,
 	};
 	const resize = (event: PointerEvent) => {
 		const start = drag.current;
@@ -194,7 +203,6 @@ export function useChatRail({
 			),
 		);
 	};
-	const addBrowser = () => dockBrowser(true);
 	const panel = (
 		<aside
 			aria-label="Side panel"
@@ -223,12 +231,14 @@ export function useChatRail({
 				}}
 			/>
 			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2">
-				<div
-					role="tablist"
-					aria-label="Side panel tabs"
-					className="flex min-w-0 items-center gap-1 overflow-x-auto"
-				>
-					{personBrowser.tabs.map((tab) => (
+				<SidePanelTabs
+					browser={browserDocked}
+					browserLive={browserLive}
+					macBrowser={macLive}
+					sideChats={sideChat?.tabs ?? []}
+					closedSideChats={sideChat?.closed ?? []}
+					shown={shown}
+					leadingTabs={personBrowser.tabs.map((tab) => (
 						<PersonBrowserTab
 							key={tab.key}
 							tab={tab}
@@ -236,93 +246,22 @@ export function useChatRail({
 							onSelect={() => setActive("person")}
 						/>
 					))}
-					{tabs.map((tab) => (
-						<span
-							key={tab}
-							className={`flex shrink-0 items-center rounded-md ${tab === shown ? "bg-kumo-tint" : ""}`}
-						>
-							<Button
-								role="tab"
-								aria-selected={tab === shown}
-								size="sm"
-								variant="ghost"
-								className="min-w-0"
-								onClick={() => {
-									if (tab !== "browser") sideChat?.show(tab);
-									setActive(tab === "browser" ? "browser" : "side");
-								}}
-							>
-								{tab === "browser" ? (
-									<Monitor aria-hidden />
-								) : (
-									<ChatCircleDots aria-hidden />
-								)}
-								<span className="max-w-32 truncate">
-									{tab === "browser"
-										? "Browser"
-										: sideChat?.tabs.find((item) => item.id === tab)?.title ||
-											"Side chat"}
-								</span>
-								{tab === "browser" && browserLive ? (
-									<span className="size-2 shrink-0 rounded-full bg-kumo-success" />
-								) : null}
-							</Button>
-							<Button
-								aria-label={
-									tab === "browser"
-										? macLive
-											? "Float browser over chat"
-											: "Close browser tab"
-										: "Close side chat tab"
-								}
-								size="icon-sm"
-								variant="ghost"
-								onClick={() =>
-									tab === "browser" ? dockBrowser(false) : sideChat?.close(tab)
-								}
-							>
-								{tab === "browser" && macLive ? (
-									<PictureInPicture aria-hidden />
-								) : (
-									<X aria-hidden />
-								)}
-							</Button>
-						</span>
-					))}
-				</div>
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button aria-label="Add a tab" size="icon-sm" variant="ghost" />
-						}
-					>
-						<Plus aria-hidden />
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start">
-						{personBrowser.available || !cloudBrowser ? (
+					leadingItems={
+						personBrowser.available || !cloudBrowser ? (
 							<PersonBrowserMenu available={personBrowser.available} />
-						) : null}
-						{!browserDocked &&
-						(browserLive || (cloudBrowser && !personBrowser.available)) ? (
-							<DropdownMenuItem onClick={addBrowser}>
-								<Monitor aria-hidden />
-								{browserLive ? "Dock Tedi browser" : "Browser"}
-							</DropdownMenuItem>
-						) : null}
-						<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
-							<ChatCircleDots aria-hidden />
-							Side chat
-						</DropdownMenuItem>
-						{sideChat?.closed.map((tab) => (
-							<DropdownMenuItem
-								key={tab.id}
-								onClick={() => sideChat.show(tab.id)}
-							>
-								Reopen {tab.title || "Side chat"}
-							</DropdownMenuItem>
-						))}
-					</DropdownMenuContent>
-				</DropdownMenu>
+						) : null
+					}
+					canOpenBrowser={Boolean(cloudBrowser) && !personBrowser.available}
+					onDockBrowser={() => dockBrowser(true)}
+					onFloatBrowser={() => dockBrowser(false)}
+					onShowBrowser={() => setActive("browser")}
+					onNewSideChat={onNewSideChat}
+					onShowSideChat={(id) => {
+						sideChat?.show(id);
+						setActive("side");
+					}}
+					onCloseSideChat={(id) => sideChat?.close(id)}
+				/>
 				<span className="flex-1" />
 				<Button
 					aria-label="Close side panel"
@@ -333,46 +272,27 @@ export function useChatRail({
 					<X aria-hidden />
 				</Button>
 			</div>
-			<div
-				role="tabpanel"
-				aria-label="Browser"
+			<SidePanelBrowser
 				hidden={shown !== "browser"}
-				className="relative min-h-0 flex-1"
-			>
-				<div
-					ref={setBrowserTarget}
-					className={
-						browserLive
-							? "absolute inset-0"
-							: "pointer-events-none absolute inset-0"
-					}
-					data-tedix-desktop-browser-slot={
-						macLive && open && shown === "browser" ? "" : undefined
-					}
-				/>
-				{browserLive ? null : cloudBrowser ? (
-					open && shown === "browser" ? (
-						<WorkspaceAppRenderer
-							key={`${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`}
-							workspaceId={cloudBrowser.workspaceId}
-							manifest={{
-								entry: WORKSPACE_CLOUD_BROWSER_ENTRY,
-								capabilities: [],
-								config: { conversationId: cloudBrowser.conversationId },
-							}}
-						/>
-					) : null
-				) : (
-					<Text
-						className="absolute inset-0 grid place-items-center p-6 text-center"
-						role="caption"
-						tone="secondary"
-					>
-						No browser is open in this chat. Ask for a page to be opened and it
-						shows here.
-					</Text>
-				)}
-			</div>
+				live={browserLive}
+				macSlot={macLive && open && shown === "browser"}
+				idle={
+					cloudBrowser ? (
+						open && shown === "browser" ? (
+							<WorkspaceAppRenderer
+								key={`${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`}
+								workspaceId={cloudBrowser.workspaceId}
+								manifest={{
+									entry: WORKSPACE_CLOUD_BROWSER_ENTRY,
+									capabilities: [],
+									config: { conversationId: cloudBrowser.conversationId },
+								}}
+							/>
+						) : null
+					) : undefined
+				}
+				targetRef={setBrowserTarget}
+			/>
 			{personShown !== null && open ? (
 				<PersonBrowserSlot selected={personShown} />
 			) : null}
@@ -394,7 +314,11 @@ export function useChatRail({
 					</Text>
 					<div className="flex gap-2">
 						{cloudBrowser && !personBrowser.available ? (
-							<Button size="sm" variant="secondary" onClick={addBrowser}>
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={() => dockBrowser(true)}
+							>
 								<Monitor aria-hidden />
 								Browser
 							</Button>
@@ -413,5 +337,5 @@ export function useChatRail({
 			) : null}
 		</aside>
 	);
-	return { controls, panel };
+	return { controls, sidePanel: { open, setOpen }, panel };
 }

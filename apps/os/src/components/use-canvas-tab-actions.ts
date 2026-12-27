@@ -1,5 +1,10 @@
 import { useEffect, useRef } from "react";
 import {
+	canvasDocKey,
+	isSidePanelView,
+	type SidePanelView,
+} from "@/lib/canvas-search";
+import {
 	createCanvasStageActions,
 	createCanvasTabCloseActions,
 	createCanvasTabNavigationActions,
@@ -15,9 +20,12 @@ export function useCanvasTabActions(
 	options: CanvasTabActionOptions & {
 		paletteOpen: boolean;
 		togglePalettePane: (pane: "chat" | "files") => void;
+		closePanelView: (view: SidePanelView) => void;
 	},
 ) {
 	const {
+		canvasView,
+		closePanelView,
 		focusMode,
 		narrow,
 		openedDocs,
@@ -47,6 +55,12 @@ export function useCanvasTabActions(
 		removeCanvasDocRef,
 	);
 	const navigationActions = createCanvasTabNavigationActions(options);
+	/** The tab in front: the browser, the side chat or the open item. */
+	const closeShownTab = isSidePanelView(canvasView)
+		? () => closePanelView(canvasView)
+		: selectedDoc
+			? () => closeActions.closeCanvasDoc(canvasDocKey(selectedDoc))
+			: undefined;
 	useCanvasTabShortcuts({
 		workspaceId,
 		paletteOpen,
@@ -58,10 +72,9 @@ export function useCanvasTabActions(
 		reopenCanvasTab: navigationActions.reopenCanvasTab,
 		openedDocs,
 		selectAdjacentCanvasTab: navigationActions.selectAdjacentCanvasTab,
-		selectedDoc,
-		closeCanvasDoc: closeActions.closeCanvasDoc,
+		closeShownTab,
 		selectCanvasTabAt: navigationActions.selectCanvasTabAt,
 	});
 
-	return { closeStage, ...closeActions, ...navigationActions };
+	return { closeStage, closeShownTab, ...closeActions, ...navigationActions };
 }

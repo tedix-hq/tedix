@@ -11,11 +11,20 @@ export type CanvasWorkpieceSelection =
 	| CanvasDocSelection
 	| { type: "repository"; id: string; attemptId: string };
 
+/** The live browser and the side chat, as tabs of the panel beside a chat. */
+export type SidePanelView = "browser" | "side";
+
+export function isSidePanelView(value: unknown): value is SidePanelView {
+	return value === "browser" || value === "side";
+}
+
 /**
  * Which pane shows: the chat, the open item, the Overview (`resources`),
- * Work or Agents in the side panel, or `files`, a phone's list of files.
+ * Work, Agents, the live browser or the side chat in the side panel, or
+ * `files`, a phone's list of files.
  */
 export type CanvasMobilePane =
+	| SidePanelView
 	| "files"
 	| "resources"
 	| "work"
@@ -72,6 +81,8 @@ const CANVAS_MOBILE_PANES = new Set<CanvasMobilePane>([
 	"agents",
 	"chat",
 	"workpiece",
+	"browser",
+	"side",
 ]);
 
 const CANVAS_WORKPIECE_MODES = new Set<CanvasWorkpieceMode>([

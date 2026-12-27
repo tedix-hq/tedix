@@ -1,6 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { CanvasSearch, CanvasWorkpieceMode } from "@/lib/canvas-search";
+import type {
+	CanvasMobilePane,
+	CanvasSearch,
+	CanvasWorkpieceMode,
+} from "@/lib/canvas-search";
 import { hostWorkspaceChatDrafts } from "@/lib/workspace-chat-draft-handoff";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
@@ -10,6 +14,7 @@ import type {
 	useCanvasLayoutState,
 	useCanvasStageLayout,
 } from "./use-canvas-layout";
+import type { useCanvasPanelViews } from "./use-canvas-panel-views";
 import type { useCanvasStageState } from "./use-canvas-stage-state";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 
@@ -24,6 +29,7 @@ export function useCanvasPageChat({
 	data,
 	stageLayout,
 	documents,
+	panelViews,
 }: {
 	queryClient: QueryClient;
 	canvasSearch: CanvasSearch;
@@ -35,6 +41,7 @@ export function useCanvasPageChat({
 	data: ReturnType<typeof useCanvasWorkspaceData>;
 	stageLayout: ReturnType<typeof useCanvasStageLayout>;
 	documents: ReturnType<typeof useCanvasDocuments>;
+	panelViews: ReturnType<typeof useCanvasPanelViews>;
 }) {
 	const {
 		chatPaneRef,
@@ -104,9 +111,18 @@ export function useCanvasPageChat({
 	 * `pane` is a mobile/override param. A conversation change writes it only
 	 * when a workpiece is open — there the URL reconciliation would otherwise
 	 * flip the phone back to the workpiece — and never on a document-less
-	 * workspace, where an explicit pane would end the chat-first layout.
+	 * workspace, where an explicit pane would end the chat-first layout. The
+	 * browser stays in front for the next conversation; a side chat closes
+	 * with the conversation it was started from.
 	 */
-	const conversationPane = selectedDoc ? "chat" : canvasSearch.pane;
+	const conversationPane: CanvasMobilePane | undefined =
+		canvasSearch.pane === "browser"
+			? "browser"
+			: selectedDoc
+				? "chat"
+				: canvasSearch.pane === "side"
+					? undefined
+					: canvasSearch.pane;
 	const {
 		unread,
 		firstUnread,
@@ -157,6 +173,8 @@ export function useCanvasPageChat({
 			firstUnread,
 			unreadByConversation,
 			chatNotifications,
+			onStartSideChat: panelViews.side.startSideChat,
+			onOpenSideChat: panelViews.side.openSideChat,
 		},
 	};
 }

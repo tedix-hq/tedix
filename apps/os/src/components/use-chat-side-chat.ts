@@ -30,12 +30,13 @@ export function useChatSideChat({
 	activeConversationId: parentId,
 	openPrivateWorkspace,
 	workspaceId,
-	conversations = [],
+	conversations,
 }: {
 	activeConversationId: string | null;
 	openPrivateWorkspace: (() => Promise<{ id: string }>) | undefined;
 	workspaceId?: string;
-	conversations?: readonly ConversationSummary[];
+	/** The private workspace's newest chats; absent without a connection to it. */
+	conversations: readonly ConversationSummary[] | undefined;
 }) {
 	const key = draftListKey(workspaceId, parentId);
 	const [local, setLocal] = useState<SideChatSession[]>([]);
@@ -43,19 +44,27 @@ export function useChatSideChat({
 	const [selected, select] = useState<string>();
 	const [sideOpen, setSideOpen] = useState(false);
 	const [request, setRequest] = useState(0);
-	const [scope, setScope] = useState(key);
-	if (scope !== key) {
-		setScope(key);
-		setLocal([]);
-		setClosed([]);
-		select(undefined);
-		setSideOpen(false);
+	const [scope, setScope] = useState({ parentId, workspaceId });
+	if (scope.parentId !== parentId || scope.workspaceId !== workspaceId) {
+		setScope({ parentId, workspaceId });
+		// Learning the workspace's id keeps the side chat that asked for it.
+		if (scope.parentId !== parentId || scope.workspaceId) {
+			setLocal([]);
+			setClosed([]);
+			select(undefined);
+			setSideOpen(false);
+		}
 	}
-	// The socket only carries the newest page. Read older siblings directly
-	// without making the person scroll the main list to find them.
+	// The socket only carries the newest page, and a workspace has none to the
+	// private chats. Read the side chats directly, without making the person
+	// scroll the main list to find them.
 	const older = useQuery({
 		queryKey: sideChatsQueryKey(workspaceId, parentId),
-		enabled: Boolean(parentId && workspaceId && conversations.length >= 150),
+		enabled: Boolean(
+			parentId &&
+			workspaceId &&
+			(!conversations || conversations.length >= 150),
+		),
 		queryFn: async ({ signal }) => {
 			const response = await fetch(
 				`/workspace/${workspaceId}/chat?sideChatParentId=${encodeURIComponent(parentId!)}`,
@@ -68,7 +77,7 @@ export function useChatSideChat({
 		},
 	});
 	const saved = new Map(older.data?.map((row) => [row.id, row.title]));
-	for (const row of conversations) {
+	for (const row of conversations ?? []) {
 		if (row.sideChatParentId === parentId && !row.archivedAt)
 			saved.set(row.id, row.title);
 		else if (row.archivedAt) saved.delete(row.id);
@@ -145,7 +154,7 @@ export function useChatSideChat({
 	const active = parseTediChatConversationId(parentId);
 	const nested =
 		active?.workspaceId === workspaceId &&
-		conversations.some(
+		conversations?.some(
 			(row) => row.id === active?.conversationId && row.sideChatParentId,
 		);
 	const startSideChat =

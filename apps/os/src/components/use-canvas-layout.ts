@@ -3,10 +3,12 @@ import {
 	persistWorkspaceOutputsPanelExpanded,
 	restoreWorkspaceOutputsPanelExpanded,
 } from "@/components/workspace-outputs-model";
-import type {
-	CanvasMobilePane,
-	CanvasSearch,
-	CanvasWorkpieceSelection,
+import {
+	isSidePanelView,
+	type CanvasMobilePane,
+	type CanvasSearch,
+	type CanvasWorkpieceSelection,
+	type SidePanelView,
 } from "@/lib/canvas-search";
 import {
 	isCanvasSimpleMode,
@@ -82,7 +84,9 @@ export function useCanvasLayoutState({
 		changeOutputsPanelExpanded,
 		focusMode,
 		setFocusMode,
-		mobilePane,
+		// A narrow screen has no panel for them: the browser floats over the
+		// chat and a side chat is a sheet on it.
+		mobilePane: narrow && isSidePanelView(mobilePane) ? "chat" : mobilePane,
 		setMobilePane,
 		narrow,
 		phone,
@@ -100,6 +104,7 @@ export function useCanvasStageLayout({
 	layout,
 	stage,
 	data,
+	panelTabs,
 }: {
 	canvasSearch: CanvasSearch;
 	writeCanvasSearch: (next: CanvasSearch, replace?: boolean) => void;
@@ -109,6 +114,7 @@ export function useCanvasStageLayout({
 	layout: ReturnType<typeof useCanvasLayoutState>;
 	stage: ReturnType<typeof useCanvasStageState>;
 	data: ReturnType<typeof useCanvasWorkspaceData>;
+	panelTabs: readonly SidePanelView[];
 }) {
 	const {
 		resourceRailOpen,
@@ -194,6 +200,7 @@ export function useCanvasStageLayout({
 		workspaceDetail.data !== undefined && workspaceId === null;
 	const canvasView = canvasColumnView({
 		pane: mobilePane,
+		panelTabs,
 		libraryOpen: resourceRailOpen,
 		hasSelection: selectedDoc !== null,
 		unresolvedWorkpiece: unresolvedWorkpiece !== null,

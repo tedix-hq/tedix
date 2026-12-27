@@ -11,13 +11,17 @@ const PERSONAL_INPUT = { input: { create: false, defaultChats: true } };
  */
 export function useChatPersonalWorkspace({
 	needsFreshChat,
+	enabled = true,
 }: {
 	needsFreshChat: boolean;
+	/** False reads nothing yet; `openPrivateWorkspace` still works. */
+	enabled?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const personal = useQuery({
 		...osQuery.osWorkspaces.workspaces.personal.queryOptions(PERSONAL_INPUT),
 		staleTime: Number.POSITIVE_INFINITY,
+		enabled,
 	});
 	const workspace = personal.data?.workspace ?? null;
 	const personalWorkspace = useMemo(

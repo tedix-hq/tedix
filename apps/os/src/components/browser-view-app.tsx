@@ -19,7 +19,7 @@ import {
 	type PointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChatReadingContext } from "./chat-reading-context";
+import { ChatRailContext } from "./chat-reading-context";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import {
@@ -40,7 +40,7 @@ const corners = {
 
 /** The live browser of a chat: docked in the side panel or floating over the thread. */
 export function BrowserViewApp({ view }: { view: GuestBrowserView }) {
-	const rail = useContext(ChatReadingContext)?.rail ?? null;
+	const rail = useContext(ChatRailContext);
 	const setLive = rail?.setBrowserLive;
 	useEffect(() => {
 		setLive?.(true);
@@ -53,37 +53,58 @@ export function BrowserViewApp({ view }: { view: GuestBrowserView }) {
 				onDock={rail ? () => rail.dockBrowser(true) : undefined}
 			/>
 		);
-	return createPortal(
-		<section aria-label="Live browser" className="flex h-full flex-col">
-			<div className="flex h-9 shrink-0 items-center gap-1 px-2">
-				<span className="size-2 shrink-0 rounded-full bg-kumo-success" />
-				<Text
-					as="span"
-					role="caption"
-					className="min-w-0 flex-1 truncate"
-					title={view.host}
-				>
-					{view.host}
-				</Text>
-				<Button
-					size="xs"
-					variant="ghost"
-					aria-label="Float browser over chat"
-					title="Float browser over chat"
-					onClick={() => rail.dockBrowser(false)}
-				>
-					<PictureInPicture size={16} />
-				</Button>
-			</div>
-			<iframe
-				className="block min-h-0 w-full flex-1 border-0"
-				src={view.url}
-				title={`Live browser view of ${view.host}`}
-				referrerPolicy="no-referrer"
-				sandbox="allow-scripts allow-same-origin"
-			/>
-		</section>,
-		rail.browserTarget,
+	return (
+		<>
+			{rail.browserHidden ? (
+				<ShowBrowserButton onClick={() => rail.dockBrowser(true)} />
+			) : null}
+			{createPortal(
+				<section aria-label="Live browser" className="flex h-full flex-col">
+					<div className="flex h-9 shrink-0 items-center gap-1 px-2">
+						<span className="size-2 shrink-0 rounded-full bg-kumo-success" />
+						<Text
+							as="span"
+							role="caption"
+							className="min-w-0 flex-1 truncate"
+							title={view.host}
+						>
+							{view.host}
+						</Text>
+						<Button
+							size="xs"
+							variant="ghost"
+							aria-label="Float browser over chat"
+							title="Float browser over chat"
+							onClick={() => rail.dockBrowser(false)}
+						>
+							<PictureInPicture size={16} />
+						</Button>
+					</div>
+					<iframe
+						className="block min-h-0 w-full flex-1 border-0"
+						src={view.url}
+						title={`Live browser view of ${view.host}`}
+						referrerPolicy="no-referrer"
+						sandbox="allow-scripts allow-same-origin"
+					/>
+				</section>,
+				rail.browserTarget,
+			)}
+		</>
+	);
+}
+
+function ShowBrowserButton({ onClick }: { onClick: () => void }) {
+	return (
+		<Button
+			className="pointer-events-auto absolute right-3 bottom-3 z-20"
+			size="sm"
+			variant="secondary"
+			onClick={onClick}
+		>
+			<Monitor size={16} />
+			Show browser
+		</Button>
 	);
 }
 
@@ -137,15 +158,7 @@ function FloatingBrowser({
 			className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
 		>
 			{mode === "hidden" ? (
-				<Button
-					className="pointer-events-auto absolute right-3 bottom-3"
-					size="sm"
-					variant="secondary"
-					onClick={() => setMode("floating")}
-				>
-					<Monitor size={16} />
-					Show browser
-				</Button>
+				<ShowBrowserButton onClick={() => setMode("floating")} />
 			) : null}
 			<section
 				aria-label="Live browser"

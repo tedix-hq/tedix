@@ -102,7 +102,7 @@ export function ChatConversations() {
 		activeConversationId,
 		openPrivateWorkspace,
 		workspaceId: personalWorkspace?.id,
-		conversations: tediConversations,
+		conversations: tediConversations ?? [],
 	});
 	const wideChat = useMediaQuery(DETAILS_DESKTOP);
 	const returnSideChat = (text: string) =>

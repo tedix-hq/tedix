@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { CanvasPaneSwitcher } from "@/components/canvas-pane-switcher";
 import { WorkspaceChat } from "@/components/workspace-chat";
+import { ChatSideChat } from "./chat-side-chat";
+import { useWorkspaceSideChat } from "./use-workspace-side-chat";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { persistCanvasPhonePane } from "@/lib/canvas-phone-pane";
+import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 
@@ -47,6 +50,14 @@ export function PhoneWorkspaceChat({
 			),
 		[unread?.conversations],
 	);
+	const [conversations, setConversations] = useState<
+		readonly ConversationSummary[]
+	>([]);
+	const side = useWorkspaceSideChat({
+		workspaceId,
+		conversationId,
+		conversations,
+	});
 	useEffect(() => {
 		persistCanvasPhonePane(window.localStorage, workspaceId, "chat");
 	}, [workspaceId]);
@@ -71,9 +82,20 @@ export function PhoneWorkspaceChat({
 					setListOpen(false);
 					onConversationChange(next);
 				}}
+				onStartSideChat={side.startSideChat}
+				onOpenSideChat={side.openSideChat}
+				onConversations={setConversations}
 				viewOnly={viewOnly}
 				workspaceId={workspaceId}
 			/>
+			{side.session && side.request > 0 ? (
+				<ChatSideChat
+					key={side.session.id}
+					{...side.body}
+					session={side.session}
+					open={side.open}
+				/>
+			) : null}
 			<CanvasPaneSwitcher
 				onChange={(tab) => {
 					if (tab === "files") onOpenFiles();

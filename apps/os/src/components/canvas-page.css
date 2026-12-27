@@ -441,20 +441,21 @@
 }
 
 @media (min-width: 960px) {
-	/* Give an Office tab room for its title field before fitting the controls. */
-	.canvas-workpiece-bar[data-file-editor] {
+	/* Give the open tab room for its title before fitting the controls, for an
+	   Office file and beside a Browser or Side chat tab. */
+	.canvas-workpiece-bar[data-wraps] {
 		height: auto;
 		flex: none;
 		flex-wrap: wrap;
 		row-gap: 0;
 	}
 
-	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-tabs {
+	.canvas-workpiece-bar[data-wraps] .canvas-workpiece-tabs {
 		min-height: 47px;
 		flex-basis: var(--canvas-workpiece-tab-max-width);
 	}
 
-	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-controls {
+	.canvas-workpiece-bar[data-wraps] .canvas-workpiece-controls {
 		display: flex;
 		max-width: 100%;
 		min-height: 40px;
@@ -943,15 +944,15 @@
 	}
 
 	/* Keep file titles and the rename input clear of the editor controls. */
-	.canvas-workpiece-bar[data-file-editor] {
+	.canvas-workpiece-bar[data-wraps] {
 		flex-wrap: wrap;
 	}
 
-	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-tabs {
+	.canvas-workpiece-bar[data-wraps] .canvas-workpiece-tabs {
 		flex-basis: 100%;
 	}
 
-	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-controls {
+	.canvas-workpiece-bar[data-wraps] .canvas-workpiece-controls {
 		display: flex;
 		flex: 1;
 		align-items: center;
