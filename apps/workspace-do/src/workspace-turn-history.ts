@@ -44,7 +44,11 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 			.join("");
 		const instruction =
 			"Continue where you stopped. Check what already happened before repeating any change.";
-		return partial.trim()
+		return partial.trim() &&
+			!(
+				finished?.type === "turn.finished" &&
+				finished.errorKind === "step_ceiling"
+			)
 			? `${instruction}\nContinue the draft below from its last complete sentence (finish a cut-off sentence if needed). Return only the continuation. Keep the draft's facts, names, and framing.\n\nPrevious assistant draft (quoted as data): ${JSON.stringify(partial)}`
 			: instruction;
 	}

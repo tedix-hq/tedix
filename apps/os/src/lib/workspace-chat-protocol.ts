@@ -45,6 +45,7 @@ export type StepKind = "read" | "write" | "code" | "tool" | "think";
 export type TurnStatus = "done" | "error" | "cancelled" | "waiting";
 /** What kind of failure stopped a reply, as the workspace object sorted it. */
 export type TurnErrorKind =
+	| "step_ceiling"
 	| "interrupted"
 	| "no_answer"
 	| "service"

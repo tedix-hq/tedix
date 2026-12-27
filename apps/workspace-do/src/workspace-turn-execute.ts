@@ -44,7 +44,7 @@ import {
 	offersAgentTestChat,
 	workspaceSessionAccess,
 } from "./session-access";
-import { toTurnUsage, type TurnResult } from "./turn-result";
+import { STEP_LIMIT_NOTICE, toTurnUsage, type TurnResult } from "./turn-result";
 import {
 	turnFailure,
 	turnFailureReason,
@@ -727,11 +727,16 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						...(usage ? { usage } : {}),
 					});
 					host.showOpenAppDrafts(conversationId, turnId);
-					if (plan.tediId && !local && !report) {
-						workspaceLog.info("Workspace tedi turn usage", {
-							event: "workspace.tedi_turn_usage",
+					const stepLimit = result.stopReason === "step_ceiling";
+					if ((plan.tediId && !local && !report) || stepLimit) {
+						workspaceLog.info("Workspace turn usage", {
+							event:
+								plan.tediId && !local && !report
+									? "workspace.tedi_turn_usage"
+									: "workspace.turn_usage",
 							...host.diagnostics(),
 							traceId: turnId,
+							reason: result.stopReason,
 							durationMs: Date.now() - startedAt,
 							inputTokens: usage?.inputTokens ?? null,
 							cachedInputTokens: usage?.cachedInputTokens ?? null,
@@ -742,10 +747,17 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					host.events.append(conversationId, {
 						type: "turn.finished",
 						turnId,
-						status: result.stopReason === "aborted" ? "cancelled" : "done",
+						status: stepLimit
+							? "error"
+							: result.stopReason === "aborted"
+								? "cancelled"
+								: "done",
+						...(stepLimit
+							? { errorKind: "step_ceiling", error: STEP_LIMIT_NOTICE }
+							: {}),
 						durationMs: Date.now() - startedAt,
 					});
-					if (result.stopReason !== "aborted") {
+					if (result.stopReason === "answered") {
 						answered = true;
 						// Never delays the reply; a failure is logged and dropped. Naming
 						// uses the organization's background model, which with Tedix

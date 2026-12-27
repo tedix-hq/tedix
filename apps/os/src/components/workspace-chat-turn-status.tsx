@@ -216,7 +216,7 @@ function TurnStopped({
 	onContinue: (() => void) | null;
 	onRetry: (() => void) | null;
 }) {
-	const failed = turn.status === "error";
+	const failed = turn.status === "error" && turn.errorKind !== "step_ceiling";
 	// Only the workspace's own sorting makes the text safe to show as it is.
 	const reason = failed && turn.errorKind ? turn.error : undefined;
 	const denial = reason ? readRuntimeInferenceDenial(reason) : null;
@@ -237,7 +237,9 @@ function TurnStopped({
 				? "Open Billing > Limits > Monthly credit caps to change it."
 				: "Ask an organization owner or admin to raise it.")
 		: !failed
-			? "Stopped."
+			? turn.errorKind === "step_ceiling"
+				? "Step limit reached."
+				: "Stopped."
 			: denial
 				? `${denial.reason} ${denial.detail}`.trim()
 				: reason

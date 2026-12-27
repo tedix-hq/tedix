@@ -10,6 +10,9 @@ import {
 } from "./prompt";
 import type { TurnUsage } from "./wire-events";
 
+export const STEP_LIMIT_NOTICE =
+	"This reply stopped early because it reached the step limit.";
+
 /** A message that joins a turn already running. */
 export interface AddedMessage {
 	id: string;

@@ -375,6 +375,7 @@ export type WireEvent = WireEventBase & WireEventBody;
 
 /** What kind of failure stopped a reply; the chat names it in plain words. */
 export type TurnErrorKind =
+	| "step_ceiling"
 	| "interrupted"
 	| "no_answer"
 	| "service"

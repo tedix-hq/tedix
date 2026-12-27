@@ -8863,6 +8863,60 @@ describe("stopped, failed and interrupted turns", () => {
 		);
 	});
 
+	test("a step-limited turn keeps a partial reply after the workspace restarts", async () => {
+		const own = await newWorkspaceScope();
+		const ws = workspace(own);
+		await runInDurableObject(ws, (_instance, state) =>
+			state.storage.kv.put("test:interruptTranscript", "after"),
+		);
+		const finding = "The last live change was the chat fix.";
+		await ws.scriptModel(own, [
+			...Array.from({ length: 24 }, (_, i) => ({
+				code: `export default async () => ({ round: ${i} })`,
+			})),
+			{ text: finding },
+		]);
+		const turn = await sendUserTurn(
+			ws,
+			own,
+			"Which change was marked live last?",
+			{
+				modelId: "faux",
+			},
+		);
+		await expect
+			.poll(
+				async () => {
+					const stub = workspace(own);
+					const stored = await stub.readTurn(own, turn.turnId);
+					if (stored?.status === "running") await runDurableObjectAlarm(stub);
+					return (await stub.readTurn(own, turn.turnId))?.status;
+				},
+				{ timeout: 20_000 },
+			)
+			.toBe("failed");
+		const restarted = workspace(own);
+		const stored = await restarted.readTurn(own, turn.turnId);
+		expect(stored?.text).toBe(
+			`${finding}\n\nThis reply stopped early because it reached the step limit. Send “Continue” to pick up from here, or ask a narrower question.`,
+		);
+		const events = await conversationEvents(
+			restarted,
+			own,
+			turn.conversationId,
+		);
+		expect(ofType(events, "assistant.done")).toMatchObject([
+			{ turnId: turn.turnId, text: stored?.text },
+		]);
+		expect(ofType(events, "turn.finished")).toMatchObject([
+			{ turnId: turn.turnId, status: "error", errorKind: "step_ceiling" },
+		]);
+		const messages = await restarted.readMessages(own, turn.conversationId);
+		expect(
+			messages.filter((message) => message.role === "toolResult"),
+		).toHaveLength(24);
+	});
+
 	test.each(["before", "after"])(
 		"an interrupted facet transcript send (%s save) keeps the tool result once",
 		async (when) => {

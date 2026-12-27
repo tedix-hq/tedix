@@ -50,13 +50,14 @@ import { INTERRUPTION_CHECK_SCRIPT } from "./test-chat-interruption";
 import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
 import {
 	type AddedMessage,
+	STEP_LIMIT_NOTICE,
 	toTurnUsage,
 	TURN_TOOLS,
 	type TurnProgress,
 	type TurnResult,
 } from "./turn-result";
 import { turnContext } from "./turn-recovery";
-import { summarizeHistory } from "./turn-summary";
+import { summarizeHistory, summarizeStoppedTurn } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
 import { loopbackEnv } from "./workspace-binding-loopback";
 import { readPiCheckpoint, writePiCheckpoint } from "./workspace-pi-checkpoint";
@@ -84,6 +85,7 @@ type PiTurn = {
 	operationId: string;
 	compaction?: TurnResult["compaction"];
 	compactionUsage?: Usage;
+	stoppedSummary?: { text: string; usage?: Usage };
 };
 /** A message sent while the turn worked, and how many of its own preceded it. */
 type Added = { id: string; after: number; message: WorkspaceUserMessage };
@@ -456,9 +458,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 
 	/** What the turn used so far; null before any provider receipt. */
 	#usage(messages: readonly Message[]): TurnResult["usage"] {
-		const { compactionUsage } = this.#turn();
+		const { compactionUsage, stoppedSummary } = this.#turn();
 		const receipts = [
 			...(compactionUsage ? [compactionUsage] : []),
+			...(stoppedSummary?.usage ? [stoppedSummary.usage] : []),
 			...messages.flatMap((message) =>
 				message.role === "assistant" ? [message.usage] : [],
 			),
@@ -959,8 +962,41 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					"Workspace Pi did not answer",
 			};
 		const replies = messages.filter((message) => message.role === "assistant");
+		let text = result.text ?? "";
+		if (result.reason === "turn_limit") {
+			const turn = this.#turn();
+			const { plan } = turn;
+			const port = this.#modelForTurn();
+			if (!turn.stoppedSummary) {
+				await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
+				const summary = await summarizeStoppedTurn(
+					port,
+					messages,
+					plan.userText,
+					plan.systemPrompt,
+				).catch(() => undefined);
+				turn.stoppedSummary = summary
+					? { text: summary.text, usage: reportedUsage(port, summary.usage) }
+					: { text: "" };
+				writePiCheckpoint(this.ctx.storage, activeTurn, turn);
+			}
+			const draft = replies
+				.flatMap((reply) =>
+					reply.content.flatMap((part) =>
+						part.type === "text" ? [part.text] : [],
+					),
+				)
+				.join("\n\n")
+				.trim();
+			const findings =
+				turn.stoppedSummary.text ||
+				text.trim() ||
+				draft ||
+				"I didn’t get far enough to summarize the findings. You can review the steps above.";
+			text = `${findings}\n\n${STEP_LIMIT_NOTICE} Send “Continue” to pick up from here, or ask a narrower question.`;
+		}
 		return {
-			text: result.text ?? "",
+			text,
 			model: replies.at(-1)?.model ?? this.#modelForTurn().id,
 			appended: report ? messages : [],
 			usage: this.#usage(messages),

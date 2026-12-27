@@ -1,7 +1,11 @@
 import { OwnKeyFallbackSchema } from "@tedix/api-contract/schemas/model-fallback";
 import { boundedEventText, type SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
-import type { TurnProgress, TurnResult } from "./turn-result";
+import {
+	STEP_LIMIT_NOTICE,
+	type TurnProgress,
+	type TurnResult,
+} from "./turn-result";
 import { stepFailure } from "./turn-failure";
 import type { TurnUsage, WireEventBody } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
@@ -179,9 +183,14 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 	function persist(conversationId: string, turnId: string, result: TurnResult) {
 		const now = new Date().toISOString();
 		host.store.run(
-			"UPDATE turns SET status = ?, text = ?, finished_at = ? WHERE turn_id = ?",
-			result.stopReason === "aborted" ? "cancelled" : "finished",
+			"UPDATE turns SET status = ?, text = ?, error = ?, finished_at = ? WHERE turn_id = ?",
+			result.stopReason === "aborted"
+				? "cancelled"
+				: result.stopReason === "step_ceiling"
+					? "failed"
+					: "finished",
 			result.text,
+			result.stopReason === "step_ceiling" ? STEP_LIMIT_NOTICE : null,
 			now,
 			turnId,
 		);
