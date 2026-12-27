@@ -105,7 +105,7 @@ export function AppToolInventory({
 						</>
 					}
 					actions={
-						<div className="flex min-w-0 items-center gap-2 sm:shrink-0">
+						<div className="flex min-w-0 items-center gap-2 max-sm:w-full sm:shrink-0">
 							{inventoryTotal > 0 && (
 								<SearchInput
 									aria-label="Search MCP tools"

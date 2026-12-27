@@ -45,10 +45,10 @@ function TopbarSearch({
 					aria-label="Search"
 					aria-keyshortcuts="Meta+K Control+K"
 					onClick={onOpenPalette}
-					size="icon-sm"
-					variant="outline"
+					size="icon"
+					variant="ghost"
 				>
-					<MagnifyingGlass size={15} />
+					<MagnifyingGlass size={20} />
 				</Button>
 			</WithTooltip>
 		);

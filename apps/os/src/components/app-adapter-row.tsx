@@ -27,7 +27,7 @@ export function AdapterRow({
 
 	return (
 		<TableRow>
-			<TableCell className="whitespace-normal">
+			<TableCell className="whitespace-normal max-sm:flex-col!">
 				<div className="flex min-w-0 items-center gap-3">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
 						<Text
@@ -59,7 +59,7 @@ export function AdapterRow({
 					/>
 				</div>
 			</TableCell>
-			<TableCell className="w-48 text-right">
+			<TableCell label="Priority" className="text-right sm:w-48">
 				<AdapterPriorityControl
 					appId={appId}
 					adapterId={adapter.id}
@@ -68,7 +68,7 @@ export function AdapterRow({
 					priority={adapter.priority}
 				/>
 			</TableCell>
-			<TableCell className="w-16 text-right">
+			<TableCell label="Enabled" className="text-right sm:w-16">
 				<Switch
 					className="shrink-0"
 					aria-label={`${isEnabled ? "Disable" : "Enable"} ${adapterLabel}`}
@@ -78,7 +78,7 @@ export function AdapterRow({
 					title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
 				/>
 			</TableCell>
-			<TableCell className="w-28 text-right">
+			<TableCell className="text-right sm:w-28">
 				<AdapterRemoveButton
 					appId={appId}
 					adapterId={adapter.id}

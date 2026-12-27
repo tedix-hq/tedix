@@ -241,10 +241,10 @@ export function ToolRow({
 						</div>
 					</div>
 				</TableCell>
-				<TableCell className="w-32 text-right">
+				<TableCell className="text-right max-sm:justify-end! sm:w-32">
 					<ToolSafetyDialog tool={tool} appId={appId} canManage={canManage} />
 				</TableCell>
-				<TableCell className="w-32 text-right">
+				<TableCell className="text-right max-sm:justify-end! sm:w-32">
 					<div className="flex items-center justify-end gap-2">
 						{reorder && (
 							<>

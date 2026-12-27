@@ -371,22 +371,12 @@ export function DataTable<T extends Record<string, unknown>>({
 				className={cn("relative w-full min-w-0", className)}
 				{...containerProps}
 			>
-				<Table className={tableClassName} scrollLabel={scrollLabel}>
-					{header}
-					<TableBody>
-						<TableRow className="hover:bg-transparent">
-							<TableCell colSpan={columnCount} className="h-48 text-center">
-								<Empty
-									appearance="quiet"
-									icon={emptyIcon}
-									title={emptyTitle}
-									description={emptyMessage}
-									className="border-0 bg-transparent py-6"
-								/>
-							</TableCell>
-						</TableRow>
-					</TableBody>
-				</Table>
+				<Empty
+					appearance="quiet"
+					icon={emptyIcon}
+					title={emptyTitle}
+					description={emptyMessage}
+				/>
 			</div>
 		);
 	}

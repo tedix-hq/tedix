@@ -55,7 +55,11 @@ export function AppTabHeader({
 				)}
 				{description && <SectionDescription>{description}</SectionDescription>}
 			</SectionHeading>
-			{actions && <PageActions>{actions}</PageActions>}
+			{actions && (
+				<PageActions className="max-sm:ms-0 max-sm:w-full max-sm:justify-start">
+					{actions}
+				</PageActions>
+			)}
 		</SectionHeader>
 	);
 }
@@ -134,7 +138,12 @@ export function AppTabTable({
 	children: ReactNode;
 }) {
 	return (
-		<Table scrollLabel={label} aria-label={label} className={className}>
+		<Table
+			scrollLabel={label}
+			aria-label={label}
+			className={className}
+			mobileLayout="stacked"
+		>
 			<TableHeader>
 				<TableRow>{headings}</TableRow>
 			</TableHeader>

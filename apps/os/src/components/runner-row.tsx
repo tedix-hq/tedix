@@ -62,7 +62,7 @@ export function RunnerRow({
 	return (
 		<Fragment>
 			<TableRow data-runner-row={lane.lane} data-runner-state={status.kind}>
-				<TableCell label="Agent" className="whitespace-normal align-top">
+				<TableCell className="whitespace-normal align-top">
 					<div className="flex min-w-0 items-center gap-1.5">
 						<Button
 							type="button"
@@ -123,7 +123,11 @@ export function RunnerRow({
 											variant="record"
 											className="min-w-0 max-w-full"
 										>
-											<Text as="span" truncate>
+											<Text
+												as="span"
+												truncate
+												className="max-sm:whitespace-normal"
+											>
 												{work.title ?? `Work ${work.id.slice(0, 8)}`}
 											</Text>
 										</Link>

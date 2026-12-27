@@ -67,33 +67,28 @@ export function AnalyticsQueryState({
 	state: "loading" | "error" | "empty" | "stale";
 	query?: ReadQuery;
 }) {
+	if (state === "loading")
+		return (
+			<LoadingArea className="h-24" label={`Loading ${label.toLowerCase()}`} />
+		);
+	if (state === "empty")
+		return (
+			<Empty appearance="inline" role="status" className="py-0!">
+				<EmptyDescription>{`No ${label.toLowerCase()} in this period.`}</EmptyDescription>
+			</Empty>
+		);
 	return (
-		<Card>
-			<CardContent>
-				{state === "loading" ? (
-					<LoadingArea
-						className="h-24"
-						label={`Loading ${label.toLowerCase()}`}
-					/>
-				) : state === "error" || state === "stale" ? (
-					<LoadError
-						error={query?.error}
-						title={`${label} could not be ${state === "stale" ? "refreshed" : "loaded"}.`}
-						help={
-							state === "stale"
-								? "Showing earlier data. Try again to refresh it."
-								: undefined
-						}
-						onRetry={query ? () => query.refetch() : undefined}
-						retrying={query?.isFetching}
-					/>
-				) : (
-					<Empty appearance="inline" role="status" className="py-0!">
-						<EmptyDescription>{`No ${label.toLowerCase()} in this period.`}</EmptyDescription>
-					</Empty>
-				)}
-			</CardContent>
-		</Card>
+		<LoadError
+			error={query?.error}
+			title={`${label} could not be ${state === "stale" ? "refreshed" : "loaded"}.`}
+			help={
+				state === "stale"
+					? "Showing earlier data. Try again to refresh it."
+					: undefined
+			}
+			onRetry={query ? () => query.refetch() : undefined}
+			retrying={query?.isFetching}
+		/>
 	);
 }
 
@@ -256,89 +251,82 @@ export function ActivityFreshnessStrip({
 	const hasCurrentWindow = current.totalEvents > 0;
 
 	return (
-		<Card>
-			<CardContent>
-				<div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-					<div className="space-y-1">
-						<div className="flex flex-wrap items-center gap-2">
-							<Badge
-								variant={hasCurrentWindow ? "primary" : "outline"}
-								className="font-normal"
-							>
-								Audit trail
-							</Badge>
-							<Text as="p" role="body" weight="medium" className="m-0">
-								{latest
-									? `Latest ${formatAuditAction(latest.action)} ${formatTimestamp(latest.timestamp)}`
-									: "No audit event found"}
-							</Text>
-						</div>
-						<Text as="p" role="label" tone="secondary" className="m-0">
-							Current UTC hour: {formatCurrentWindow(current)}
+		<div className="grid gap-3">
+			<div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+				<div className="space-y-1">
+					<div className="flex flex-wrap items-center gap-2">
+						<Badge
+							variant={hasCurrentWindow ? "primary" : "outline"}
+							className="font-normal"
+						>
+							Audit trail
+						</Badge>
+						<Text as="p" role="body" weight="medium" className="m-0">
+							{latest
+								? `Latest ${formatAuditAction(latest.action)} ${formatTimestamp(latest.timestamp)}`
+								: "No audit event found"}
 						</Text>
 					</div>
-					<MetricGrid
-						aria-label="Current-hour activity"
-						columns={4}
-						className="w-full lg:min-w-[520px]"
-					>
-						<MetricItem
-							label="Events"
-							value={formatCount(current.totalEvents)}
-						/>
-						<MetricItem
-							label="Code execs"
-							value={formatCount(current.codeExecutions)}
-						/>
-						<MetricItem
-							label="Tool calls"
-							value={formatCount(current.toolExecutions)}
-						/>
-						<MetricItem
-							label="Errors"
-							value={formatCount(current.toolErrors)}
-						/>
-					</MetricGrid>
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						Current UTC hour: {formatCurrentWindow(current)}
+					</Text>
 				</div>
-				{latest?.executionId && (
-					<div className="type-tedix-caption mt-3 flex flex-wrap gap-x-4 gap-y-1 border-kumo-line border-t pt-3 text-kumo-subtle">
+				<MetricGrid
+					aria-label="Current-hour activity"
+					columns={4}
+					appearance="bounded"
+					className="w-full lg:min-w-[520px]"
+				>
+					<MetricItem label="Events" value={formatCount(current.totalEvents)} />
+					<MetricItem
+						label="Code execs"
+						value={formatCount(current.codeExecutions)}
+					/>
+					<MetricItem
+						label="Tool calls"
+						value={formatCount(current.toolExecutions)}
+					/>
+					<MetricItem label="Errors" value={formatCount(current.toolErrors)} />
+				</MetricGrid>
+			</div>
+			{latest?.executionId && (
+				<div className="type-tedix-caption flex flex-wrap gap-x-4 gap-y-1 text-kumo-subtle">
+					<span>
+						exec{" "}
+						<Text
+							as="span"
+							role="label"
+							tone="mono"
+							className="text-kumo-default"
+						>
+							{latest.executionId.slice(0, 8)}…
+						</Text>
+					</span>
+					{latest.traceId && (
 						<span>
-							exec{" "}
+							trace{" "}
 							<Text
 								as="span"
 								role="label"
 								tone="mono"
 								className="text-kumo-default"
 							>
-								{latest.executionId.slice(0, 8)}…
+								{latest.traceId.slice(0, 8)}…
 							</Text>
 						</span>
-						{latest.traceId && (
-							<span>
-								trace{" "}
-								<Text
-									as="span"
-									role="label"
-									tone="mono"
-									className="text-kumo-default"
-								>
-									{latest.traceId.slice(0, 8)}…
-								</Text>
-							</span>
-						)}
-						{latest.durationMs != null && (
-							<span>{formatDurationMs(latest.durationMs)}</span>
-						)}
-						{latest.toolCount != null && (
-							<span>{formatCount(latest.toolCount)} tools</span>
-						)}
-						{latest.namespaceCount != null && (
-							<span>{formatCount(latest.namespaceCount)} namespaces</span>
-						)}
-					</div>
-				)}
-			</CardContent>
-		</Card>
+					)}
+					{latest.durationMs != null && (
+						<span>{formatDurationMs(latest.durationMs)}</span>
+					)}
+					{latest.toolCount != null && (
+						<span>{formatCount(latest.toolCount)} tools</span>
+					)}
+					{latest.namespaceCount != null && (
+						<span>{formatCount(latest.namespaceCount)} namespaces</span>
+					)}
+				</div>
+			)}
+		</div>
 	);
 }
 

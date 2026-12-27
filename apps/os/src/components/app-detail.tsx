@@ -85,7 +85,7 @@ function AppOverviewSummary({
 	successRate: number | null;
 }) {
 	return (
-		<MetricGrid aria-label="App overview" columns={4}>
+		<MetricGrid aria-label="App overview" columns={4} appearance="bounded">
 			<OverviewStat
 				label="Tools"
 				value={`${tools.enabled}/${tools.total}`}

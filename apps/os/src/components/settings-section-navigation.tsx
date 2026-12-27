@@ -302,9 +302,9 @@ function SettingsSectionNavigation({
 			{overflow.canScrollBack ? (
 				<Button
 					aria-label={`Scroll ${ariaLabel} left`}
-					className="absolute top-2 left-2 bg-kumo-base @min-[52rem]/settings:hidden"
+					className="absolute top-2 left-0 !rounded-none bg-gradient-to-r from-kumo-base from-60% to-transparent @min-[52rem]/settings:hidden"
 					size="icon-sm"
-					variant="outline"
+					variant="ghost"
 					onClick={() => scrollRail(-1)}
 				>
 					<CaretLeft aria-hidden size={14} />
@@ -313,9 +313,9 @@ function SettingsSectionNavigation({
 			{overflow.canScrollForward ? (
 				<Button
 					aria-label={`Scroll ${ariaLabel} right`}
-					className="absolute top-2 right-2 bg-kumo-base @min-[52rem]/settings:hidden"
+					className="absolute top-2 right-0 !rounded-none bg-gradient-to-l from-kumo-base from-60% to-transparent @min-[52rem]/settings:hidden"
 					size="icon-sm"
-					variant="outline"
+					variant="ghost"
 					onClick={() => scrollRail(1)}
 				>
 					<CaretRight aria-hidden size={14} />
