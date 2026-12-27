@@ -102,7 +102,7 @@ it("shows only the load error, with no provider badges, when connections fail to
 	await act(async () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
-	expect(container.textContent).toContain("Retry");
+	expect(container.textContent).toContain("Try again");
 	expect(container.textContent).not.toContain("Not connected");
 	expect(container.textContent).not.toContain("Add API key");
 	expect(container.textContent).not.toContain("No providers");

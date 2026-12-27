@@ -57,7 +57,7 @@ it("explains an unavailable index next to Retry and clears the warning on recove
 			return alert;
 		});
 		const retry = alert?.querySelector("button");
-		expect(retry?.textContent).toBe("Retry");
+		expect(retry?.textContent).toBe("Try again");
 		expect(container.textContent).not.toContain("No similar decisions found.");
 
 		await act(async () => retry?.click());

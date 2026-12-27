@@ -248,7 +248,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 						disabled={shares.isFetching}
 						onClick={() => void shares.refetch()}
 					>
-						Retry
+						Try again
 					</Button>
 				</div>
 			)}

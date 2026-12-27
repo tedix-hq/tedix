@@ -215,7 +215,7 @@ function LoadError({
 						{retrying
 							? "Trying again…"
 							: (retryLabel ??
-								(code === "FORBIDDEN" ? "Check access" : "Retry"))}
+								(code === "FORBIDDEN" ? "Check access" : "Try again"))}
 					</Button>
 				)
 			}

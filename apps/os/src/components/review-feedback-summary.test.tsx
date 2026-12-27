@@ -39,7 +39,7 @@ it("shows Retry when answers fail to load and recovers on retry", async () => {
 	try {
 		expect(host.textContent).toContain("Answers so far couldn't be loaded");
 		const retry = Array.from(host.querySelectorAll("button")).find((button) =>
-			button.textContent?.includes("Retry"),
+			button.textContent?.includes("Try again"),
 		);
 		expect(retry).toBeDefined();
 		await act(async () => retry?.click());

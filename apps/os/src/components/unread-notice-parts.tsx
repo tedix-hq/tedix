@@ -54,7 +54,7 @@ export function UnreadRefreshWarning({
 					size="sm"
 					variant="outline"
 				>
-					Retry
+					Try again
 				</Button>
 			}
 		/>

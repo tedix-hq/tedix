@@ -103,7 +103,7 @@ export function ChatImportChoice({
 	return (
 		<div className="flex flex-col items-stretch gap-3">
 			<SearchInput
-				aria-label="Search conversations by title"
+				aria-label="Search chats by title"
 				placeholder="Search by title"
 				value={query}
 				onChange={(event) => setQuery(event.currentTarget.value)}
@@ -121,7 +121,7 @@ export function ChatImportChoice({
 						disabled={disabled}
 						onCheckedChange={(checked) => pick(found, checked)}
 					/>
-					<RowList key={words} label="Conversations in this file" rows={found}>
+					<RowList key={words} label="Chats in this file" rows={found}>
 						{(row) => {
 							const outcome = done.get(row.start);
 							const note = outcome
@@ -148,7 +148,7 @@ export function ChatImportChoice({
 					</RowList>
 				</>
 			) : (
-				<Text role="body">No conversation title matches your search.</Text>
+				<Text role="body">No chat title matches your search.</Text>
 			)}
 		</div>
 	);
@@ -206,7 +206,7 @@ export function ChatImportResults({
 						{stopped === "connection"
 							? "The connection was lost, so the import stopped."
 							: stopped === "failures"
-								? "Three conversations in a row failed, so the import stopped."
+								? "Three chats in a row failed, so the import stopped."
 								: "You stopped the import."}{" "}
 						{conversationCount(notStarted)} not started.
 						{stopped !== "person" && " Try again continues where it stopped."}

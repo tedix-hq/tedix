@@ -123,9 +123,9 @@ it("offers a readable retry for a failed read and keeps the sharing instructions
 	render();
 	await click("Open shared code candidate");
 	expect(host.textContent).not.toContain("Malformed Orpc Error Response");
-	await click("Retry");
+	await click("Try again");
 	expect(host.textContent).toMatch(/share .*files/i);
-	await click("Retry");
+	await click("Try again");
 	expect(host.querySelector('[data-read-only="false"]')).not.toBeNull();
 });
 it("retains unsynced full file-map recovery and blocks editing until the copy is reviewed", async () => {

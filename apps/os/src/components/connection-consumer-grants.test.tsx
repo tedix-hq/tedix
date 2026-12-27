@@ -112,7 +112,7 @@ it("blocks access changes while the policy loads and after a failed read", async
 	firstRead.reject(new Error("unavailable"));
 	await flush();
 	expect(view.host.querySelector('[role="status"]')).toBeNull();
-	expect(view.button("Retry")).toBeDefined();
+	expect(view.button("Try again")).toBeDefined();
 	expect(view.host.querySelector(disabledSwitch)).not.toBeNull();
 	expect(view.button("Save who can use this")).toBeUndefined();
 });
@@ -230,7 +230,7 @@ it("resolves and lets people select named grants beyond the first 100 entries", 
 	secondSkillPage.reject(new Error("Second page unavailable"));
 	await flush();
 	expect(view.host.querySelector('[role="checkbox"]')).toBeNull();
-	await view.click(view.button("Retry"));
+	await view.click(view.button("Try again"));
 
 	expect(checkbox("Tedi 149")?.getAttribute("aria-checked")).toBe("true");
 	expect(checkbox("Skill 150 · revision 6")?.getAttribute("aria-checked")).toBe(

@@ -80,8 +80,8 @@ export function ChatSideChat({
 						</div>
 					) : null}
 					<SheetDescription>
-						This conversation runs in your private Chats workspace. Your parent
-						chat keeps running on its own.
+						This chat runs in your private Chats workspace. Your parent chat
+						keeps running on its own.
 					</SheetDescription>
 				</SheetHeader>
 				<SideChatBody

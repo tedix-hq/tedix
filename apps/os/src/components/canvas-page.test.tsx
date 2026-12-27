@@ -728,7 +728,7 @@ it("lets people retry a failed connected sources read", () => {
 			}}
 		/>,
 	);
-	click(findButton(container, "Retry"));
+	click(findButton(container, "Try again"));
 	expect(refetch).toHaveBeenCalledOnce();
 });
 

@@ -87,7 +87,7 @@ it("retries each failed outbound style read without repeating the other", async 
 			...([...host!.querySelectorAll('[data-slot="load-error"]')]
 				.find((error) => error.textContent?.includes(title))
 				?.querySelectorAll("button") ?? []),
-		].find((button) => button.textContent === "Retry");
+		].find((button) => button.textContent === "Try again");
 	await vi.waitFor(() => {
 		expect(retry(profileError)).toBeTruthy();
 		expect(retry(accountsError)).toBeTruthy();
@@ -230,8 +230,8 @@ describe("outbound decisions through the shared card", () => {
 		await mountOutbound({ withCachedAccount: false });
 		await pressButton("Send");
 		const dialog = document.querySelector('[role="alertdialog"]')!;
-		await vi.waitFor(() => expect(dialog.textContent).toContain("Retry"));
-		await pressButton("Retry");
+		await vi.waitFor(() => expect(dialog.textContent).toContain("Try again"));
+		await pressButton("Try again");
 		await act(async () =>
 			dialog.querySelector<HTMLButtonElement>('[aria-label="Sender"]')!.click(),
 		);

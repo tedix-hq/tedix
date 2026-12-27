@@ -244,7 +244,7 @@ export const DECISIONS_COPY = {
 			incomplete: "Showing the first cards only.",
 			loading: "Loading your curation inbox",
 			error: "Your curation inbox could not be loaded.",
-			retry: "Retry",
+			retry: "Try again",
 		},
 		projects: {
 			Examples: "Examples",
@@ -285,7 +285,7 @@ export const DECISIONS_COPY = {
 			tediPolicyDeny: (tedi: string) =>
 				`${tedi} is set to ask a person before this kind of work starts.`,
 			sessionPolicyDeny:
-				"This conversation is set to ask before this kind of work starts.",
+				"This chat is set to ask before this kind of work starts.",
 			workstationCold: (tedi: string) =>
 				`Approve to start ${tedi}'s workstation and begin the work.`,
 			workstationWarming: (tedi: string) =>

@@ -69,7 +69,7 @@ it("shows a load error with Retry, not an empty state, when assignments fail to 
 		throw new Error("assignments unavailable");
 	};
 	const container = await renderSection();
-	expect(container.textContent).toContain("Retry");
+	expect(container.textContent).toContain("Try again");
 	expect(container.textContent).not.toContain("No apps assigned");
 	expect(container.querySelector('[aria-label="App assignments"]')).toBeNull();
 });
@@ -78,5 +78,5 @@ it("shows an empty state when the tedi has no assignments", async () => {
 	queryFns.assignments = async () => ({ data: [] });
 	const container = await renderSection();
 	expect(container.textContent).toContain("No apps assigned");
-	expect(container.textContent).not.toContain("Retry");
+	expect(container.textContent).not.toContain("Try again");
 });

@@ -17,7 +17,7 @@ const conversationId = tediChatConversationId(
 	"11111111-1111-4111-8111-111111111111",
 	"chat-id",
 );
-const fallback = "This conversation changed or is busy. Try again.";
+const fallback = "This chat changed or is busy. Try again.";
 
 function RenameAction() {
 	const { rename, footer } = useConversationActions({
@@ -57,8 +57,8 @@ it.each([
 	],
 	[
 		"plain-text conflict",
-		new Response(" This conversation is being moved ", { status: 409 }),
-		"This conversation is being moved",
+		new Response(" This chat is being moved ", { status: 409 }),
+		"This chat is being moved",
 	],
 	["fetch failure", new TypeError("Failed to fetch"), fallback],
 ] as const)(

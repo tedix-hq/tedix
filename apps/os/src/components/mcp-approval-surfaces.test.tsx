@@ -218,7 +218,7 @@ it("shows a load error with Retry, not the empty state, when approvals cannot be
 	const panel = await openActivityApprovals();
 	expect(panel.textContent).toContain("Approvals could not be loaded");
 	expect(panel.textContent).not.toContain("No approvals waiting");
-	await act(async () => enabledButton(panel, "Retry").click());
+	await act(async () => enabledButton(panel, "Try again").click());
 	expect(retryReads).toHaveBeenCalledOnce();
 });
 

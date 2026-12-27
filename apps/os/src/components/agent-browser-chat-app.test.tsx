@@ -59,7 +59,7 @@ it("retries opening the workspace and shows the reply after a failed poll", asyn
 			"The test workspace could not be opened.",
 		);
 		const retry = container.querySelector("button")!;
-		expect(retry.textContent).toBe("Retry");
+		expect(retry.textContent).toBe("Try again");
 		await act(async () => retry.click());
 		expect(container.querySelector('[role="alert"]')).toBeNull();
 

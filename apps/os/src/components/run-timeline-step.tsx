@@ -302,8 +302,8 @@ export function RunTimelineStep({
 						)}
 						{request.truncated === true && (
 							<Text as="p" tone="secondary">
-								Only part of the request was saved here. The conversation may
-								contain more.
+								Only part of the request was saved here. The chat may contain
+								more.
 							</Text>
 						)}
 					</CollapsibleDefaultContent>

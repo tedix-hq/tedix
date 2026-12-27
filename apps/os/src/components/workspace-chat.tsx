@@ -407,7 +407,7 @@ export function WorkspaceChat({
 			<ConfirmDialog
 				key={`delete:${conversationId ?? "new"}`}
 				confirmLabel="Delete"
-				description={`“${title ?? "Conversation"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.${sideChats.note}`}
+				description={`“${title ?? "Chat"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.${sideChats.note}`}
 				destructive
 				isPending={sideChats.deleting}
 				confirmDisabled={sideChats.checking || sideChats.error !== null}
@@ -429,7 +429,7 @@ export function WorkspaceChat({
 				onOpenChange={setConfirmingDelete}
 				open={confirmingDelete}
 				pendingLabel="Deleting…"
-				title="Delete conversation"
+				title="Delete chat"
 			/>
 			<Thread
 				workspaceId={workspaceId}
@@ -567,7 +567,7 @@ export function WorkspaceChat({
 					description="Workspace chat is unavailable on this origin. Home chat still works."
 					action={
 						<Button onClick={() => client?.retry()} size="sm" variant="outline">
-							Retry
+							Try again
 						</Button>
 					}
 				/>

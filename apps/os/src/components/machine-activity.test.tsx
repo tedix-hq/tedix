@@ -151,7 +151,7 @@ it("retries failed history reads and links a focusable row to its expanded detai
 		const retry = await vi.waitFor(async () => {
 			await act(async () => {});
 			const button = [...host.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(button).toBeDefined();
 			return button;

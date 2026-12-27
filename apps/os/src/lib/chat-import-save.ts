@@ -142,9 +142,7 @@ export async function saveChosenConversation(
 }> {
 	if (preview.kind === "new") {
 		if (preview.separate)
-			throw new Error(
-				preview.notice ?? "This conversation was already imported.",
-			);
+			throw new Error(preview.notice ?? "This chat was already imported.");
 		return {
 			status: "imported",
 			address: await saveChatImport(preview, new Map(), new Map()),

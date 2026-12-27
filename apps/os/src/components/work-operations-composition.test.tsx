@@ -466,7 +466,7 @@ it("offers Retry, not a denial, when Sessions access cannot be checked", async (
 	try {
 		expect(host.textContent).not.toContain("unavailable for this account");
 		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		api.reads["userSettings.getContext"] = {
@@ -675,7 +675,7 @@ it("retries each failed Office read from its own error", async () => {
 	try {
 		for (const [resource, path, data] of reads) {
 			const button = failure(resource)?.parentElement?.querySelector("button");
-			expect(button?.textContent, resource).toBe("Retry");
+			expect(button?.textContent, resource).toBe("Try again");
 			api.reads[path] = data;
 			const before = api.calls.length;
 			await act(async () => button?.click());

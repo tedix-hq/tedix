@@ -237,7 +237,7 @@ export function FailNote({
 					size="xs"
 					variant="link"
 				>
-					Retry
+					Try again
 				</Button>
 			) : null}
 			{details ? (

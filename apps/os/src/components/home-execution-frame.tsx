@@ -106,7 +106,7 @@ export function HomeExecutionFrame({
 					<DropdownMenuLinkItem
 						render={<Link href={`/chat?conversation=${run.conversationId}`} />}
 					>
-						Open conversation
+						Open chat
 					</DropdownMenuLinkItem>
 					{workItemId ? (
 						<DropdownMenuLinkItem

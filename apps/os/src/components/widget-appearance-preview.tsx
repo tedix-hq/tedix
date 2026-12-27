@@ -118,7 +118,7 @@ export function WidgetAppearancePreview({
 								{modules.includes("recent") && (
 									<div className="font-normal text-kumo-subtle type-tedix-label">
 										{t("recent_chats")}
-										<span className="block">Example conversation history</span>
+										<span className="block">Example chat history</span>
 									</div>
 								)}
 							</>

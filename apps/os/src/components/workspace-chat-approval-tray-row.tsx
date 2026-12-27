@@ -159,7 +159,7 @@ export function ApprovalTrayRow({
 					>
 						{text}
 					</TooltipTrigger>
-					<TooltipContent>Show the proposal in the conversation</TooltipContent>
+					<TooltipContent>Show the proposal in the chat</TooltipContent>
 				</Tooltip>
 			) : onOpenConversation ? (
 				<Button

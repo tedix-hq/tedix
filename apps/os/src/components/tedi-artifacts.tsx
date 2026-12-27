@@ -133,10 +133,7 @@ function ArtifactDetail({
 							<CopyableId value={artifact.runId} label="run ID" />
 						)}
 						{artifact.conversationId && (
-							<CopyableId
-								value={artifact.conversationId}
-								label="conversation ID"
-							/>
+							<CopyableId value={artifact.conversationId} label="chat ID" />
 						)}
 						{artifact.uri && (
 							<div className="break-all">Location: {artifact.uri}</div>

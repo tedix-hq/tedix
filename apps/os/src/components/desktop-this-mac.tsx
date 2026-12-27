@@ -137,7 +137,7 @@ export function ThisMacBody({
 						},
 						state.app.paused || needsRecovery
 							? {
-									label: state.app.paused ? "Resume" : "Retry",
+									label: state.app.paused ? "Resume" : "Try again",
 									kind: "plain" as const,
 									command: { type: "panel" as const, name: "restart" as const },
 									pending: state.app.paused ? "Resuming…" : "Restarting…",

@@ -245,7 +245,7 @@ export function OperationalContextSection({
 								variant="outline"
 								onClick={() => void entitlement.refetch()}
 							>
-								Retry
+								Try again
 							</Button>
 						)}
 						<Button
@@ -275,7 +275,7 @@ export function OperationalContextSection({
 								variant="outline"
 								onClick={() => void failedAccountRead.refetch()}
 							>
-								Retry
+								Try again
 							</Button>
 						)}
 						<Button

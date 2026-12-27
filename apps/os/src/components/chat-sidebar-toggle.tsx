@@ -15,7 +15,7 @@ export function ChatSidebarToggle({ onClick }: { onClick: () => void }) {
 			onClick={onClick}
 			variant="ghost"
 			size="icon-sm"
-			aria-label={desktop ? "Toggle conversation list" : "Chats"}
+			aria-label={desktop ? "Toggle chat list" : "Chats"}
 		>
 			<SidebarSimple aria-hidden />
 		</Button>

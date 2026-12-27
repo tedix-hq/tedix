@@ -308,7 +308,7 @@ export function ChatConversations() {
 					onTediConversations={setTediConversations}
 				/>
 				<section
-					aria-label="Active conversation"
+					aria-label="Active chat"
 					ref={activePanel}
 					tabIndex={-1}
 					data-slot="chat-active-conversation"
@@ -432,11 +432,11 @@ export function ChatConversations() {
 								<LoadingArea className="flex-1" label="Opening the chat" />
 							)
 						) : activeConversationId && conversationLookup.isPending ? (
-							<LoadingArea className="flex-1" label="Loading conversation" />
+							<LoadingArea className="flex-1" label="Loading chat" />
 						) : activeConversationId &&
 						  (conversationLookup.isError || !activeConversation) ? (
 							<LoadError
-								title="This conversation couldn't be loaded"
+								title="This chat couldn't be loaded"
 								error={conversationLookup.error}
 								help={
 									conversationLookup.isError

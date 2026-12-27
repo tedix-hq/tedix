@@ -60,7 +60,7 @@ export function CardContext({
 					target="_blank"
 					rel="noopener noreferrer"
 				>
-					Open original conversation
+					Open original chat
 					<ArrowSquareOut size={14} aria-hidden />
 				</Link>
 			</header>

@@ -130,14 +130,14 @@ describe("AppDataBrowser", () => {
 		await setup();
 		await until(() => !!action("Show more"));
 		await act(async () => action("Show more")!.click());
-		await until(() => !!action("Retry"));
+		await until(() => !!action("Try again"));
 		expect(keys()).toEqual(["sync:first"]);
 		expect(document.querySelector('[role="alert"]')?.textContent).toBeTruthy();
 
-		await act(async () => action("Retry")!.click());
+		await act(async () => action("Try again")!.click());
 		await until(() => savedKeys().length === 2);
 		expect(keys()).toEqual(["sync:first", "sync:second"]);
-		expect(action("Retry")).toBeUndefined();
+		expect(action("Try again")).toBeUndefined();
 		expect(action("Show more")).toBeUndefined();
 		expect(api.list.mock.calls.map(([input]) => input.after)).toEqual([
 			undefined,

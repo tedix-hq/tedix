@@ -53,7 +53,7 @@ it("retries a routing failure and hides the mode if access is later denied", asy
 		const retry = await vi.waitFor(async () => {
 			await act(async () => {});
 			const button = [...container.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(button).toBeDefined();
 			return button;

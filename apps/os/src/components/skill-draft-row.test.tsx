@@ -105,7 +105,7 @@ it.each([
 			});
 			expect(container.textContent).not.toMatch(/Not tested yet|Test passed/);
 			expectActionsDisabled();
-			const retry = button(/^Retry$/);
+			const retry = button(/^Try again$/);
 			expect(retry).toBeDefined();
 			await act(async () => retry?.click());
 			expect(reads[failed]).toHaveBeenCalledTimes(2);

@@ -52,7 +52,7 @@ it("loads the versions in the same dialog after retrying a failed read", async (
 			);
 		});
 		const retry = [...dialog.querySelectorAll("button")].find(
-			(button) => button.textContent?.trim() === "Retry",
+			(button) => button.textContent?.trim() === "Try again",
 		);
 		expect(retry).toBeDefined();
 		await act(async () => retry!.click());

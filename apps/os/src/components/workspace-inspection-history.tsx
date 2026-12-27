@@ -42,7 +42,7 @@ export function WorkspaceInspectionHistory({
 					disabled={history.isFetching}
 					onClick={() => void history.refetch()}
 				>
-					Retry
+					Try again
 				</Button>
 			</section>
 		);

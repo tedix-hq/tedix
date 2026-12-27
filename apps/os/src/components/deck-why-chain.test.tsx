@@ -57,7 +57,7 @@ it("shows skeleton steps, then keeps Retry busy until linked decisions load", as
 	const retryButton = () =>
 		host.querySelector<HTMLButtonElement>('[data-slot="load-error"] button');
 	await vi.waitFor(() => {
-		expect(retryButton()?.textContent).toBe("Retry");
+		expect(retryButton()?.textContent).toBe("Try again");
 		expect(retryButton()?.disabled).toBe(false);
 		expect(host.querySelector('[data-slot="skeleton"]')).toBeNull();
 	});

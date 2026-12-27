@@ -205,7 +205,7 @@ it("shows an actionable load error and recovers the tool inventory on retry", as
 		expect(toolsError()?.textContent).not.toContain(malformed);
 	});
 
-	await act(async () => buttonWith(toolsError()!, "Retry")!.click());
+	await act(async () => buttonWith(toolsError()!, "Try again")!.click());
 	await vi.waitFor(() =>
 		expect(host.textContent).toContain("No direct tools configured"),
 	);
@@ -279,7 +279,7 @@ it("keeps required-secret validation visible until a binding read succeeds", asy
 	expect(validation()).toContain(warning);
 	expect(picker()).toBeNull();
 
-	await act(async () => buttonWith(readError()!, "Retry")!.click());
+	await act(async () => buttonWith(readError()!, "Try again")!.click());
 	await vi.waitFor(() => expect(picker()).not.toBeNull());
 	expect(validation()).toContain(warning);
 });
@@ -313,11 +313,11 @@ it("announces pending validation and lets validation and secret lists recover se
 		alertWith(dialog, "Required secrets could not be checked");
 	const listError = () => alertWith(dialog, "Some secrets could not be listed");
 	await vi.waitFor(() => expect(validationError()).toBeDefined());
-	await act(async () => buttonWith(validationError()!, "Retry")!.click());
+	await act(async () => buttonWith(validationError()!, "Try again")!.click());
 	await vi.waitFor(() =>
 		expect(dialog.textContent).toContain("All required secrets are bound."),
 	);
-	await act(async () => buttonWith(listError()!, "Retry")!.click());
+	await act(async () => buttonWith(listError()!, "Try again")!.click());
 	await vi.waitFor(() => expect(listError()).toBeUndefined());
 	const picker = dialog.querySelector<HTMLElement>(
 		'[aria-label="Secret for Storefront Access Token"]',

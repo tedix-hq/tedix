@@ -9,8 +9,8 @@ import {
 } from "@/components/kumo/empty";
 
 export function ConversationsEmpty({
-	title = "No conversations yet",
-	description = "Send your first message to start a conversation.",
+	title = "No chats yet",
+	description = "Send your first message to start a chat.",
 	children,
 }: {
 	title?: string;

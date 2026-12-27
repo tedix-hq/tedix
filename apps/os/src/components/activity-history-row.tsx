@@ -74,7 +74,7 @@ export function HistoryRow({
 							size="sm"
 							variant="secondary"
 						>
-							{retry.isPending ? "Retrying…" : "Retry"}
+							{retry.isPending ? "Retrying…" : "Try again"}
 						</Button>
 					) : null}
 					{entry.dismiss ? (

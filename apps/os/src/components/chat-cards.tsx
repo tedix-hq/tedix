@@ -235,7 +235,7 @@ export function RunControls({
 				disabled={pending}
 				onClick={() => onRetry?.()}
 			>
-				Retry
+				Try again
 			</Button>
 		</div>
 	);

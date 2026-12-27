@@ -79,7 +79,7 @@ it.each(["file", "recent"])(
 						.find((b) => b.textContent?.startsWith("From Claude Code"))!
 						.click(),
 				);
-				expect(document.body.textContent).toContain("Recent conversations");
+				expect(document.body.textContent).toContain("Recent chats");
 				await act(async () => {
 					window.dispatchEvent(
 						new CustomEvent("tedix-recent-chat", {
@@ -98,7 +98,7 @@ it.each(["file", "recent"])(
 					"Earlier messages were left out",
 				);
 			} else {
-				expect(document.body.textContent).not.toContain("Recent conversations");
+				expect(document.body.textContent).not.toContain("Recent chats");
 				const input =
 					document.querySelector<HTMLInputElement>('input[type="file"]')!;
 				const file = new File(
@@ -469,7 +469,7 @@ it("imports several chosen conversations in one go and retries only the failed o
 			)
 			.mockRejectedValueOnce(new Error("offline"))
 			.mockResolvedValueOnce({ workspaceId: "private", conversationId: "two" });
-		await act(async () => button("Import 4 conversations").click());
+		await act(async () => button("Import 4 chats").click());
 		await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
 
 		// Leaving the chat page does not stop it, but leaving the tab asks first.

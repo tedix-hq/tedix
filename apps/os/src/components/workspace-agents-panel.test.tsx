@@ -77,7 +77,7 @@ it("retries only the failed skill run read and updates the agent counts", async 
 			],
 		});
 		const retry = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		await act(async () => retry?.click());

@@ -185,7 +185,7 @@ it("drops a stale app after its workspace disappears and keeps other apps usable
 		await act(async () => {
 			await client.invalidateQueries();
 		});
-		await wait("Retry");
+		await wait("Try again");
 		expect(host.textContent).toContain("Active dashboard");
 		expect(host.textContent).not.toContain("Old dashboard");
 		expect(host.textContent).not.toContain("Apps are unavailable");

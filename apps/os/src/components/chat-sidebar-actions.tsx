@@ -204,9 +204,7 @@ export function useConversationActions({
 											toast.warning(CONVERSATION_EXPORT_TRUNCATION_NOTE);
 									})
 									.catch(() =>
-										toast.error(
-											"Could not download the conversation. Try again.",
-										),
+										toast.error("Could not download the chat. Try again."),
 									),
 						},
 					]),
@@ -262,7 +260,7 @@ export function useConversationActions({
 			{rename.isError && (
 				<div role="alert">
 					<Text role="label" tone="error">
-						{errorMessage(rename.error, "Could not rename the conversation.")}
+						{errorMessage(rename.error, "Could not rename the chat.")}
 					</Text>
 				</div>
 			)}
@@ -272,8 +270,8 @@ export function useConversationActions({
 						{errorMessage(
 							archive.error,
 							archive.variables?.archived
-								? "Could not archive the conversation."
-								: "Could not restore the conversation.",
+								? "Could not archive the chat."
+								: "Could not restore the chat.",
 						)}
 					</Text>
 				</div>
@@ -292,7 +290,7 @@ export function useConversationActions({
 						remove.reset();
 					}
 				}}
-				title="Delete conversation"
+				title="Delete chat"
 				description={
 					deleteTarget
 						? `“${conversationTitle(deleteTarget)}” and its messages are permanently deleted. ${parseTediChatConversationId(deleteTarget.id) ? "Files saved in the workspace stay there." : "Anything still working is stopped first. Accepted Work stays on the board."} You can’t undo this.${sideChats.note}`
@@ -324,7 +322,7 @@ export function useConversationActions({
 				{remove.isError && (
 					<div role="alert">
 						<Text role="label" tone="error">
-							{errorMessage(remove.error, "Could not delete the conversation.")}
+							{errorMessage(remove.error, "Could not delete the chat.")}
 						</Text>
 					</div>
 				)}

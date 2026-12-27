@@ -107,7 +107,7 @@ it.each(["roster", "reply"] as const)(
 					container.querySelectorAll<HTMLButtonElement>(
 						'[role="alert"] button',
 					),
-				).find((button) => button.textContent === "Retry");
+				).find((button) => button.textContent === "Try again");
 				expect(button).toBeDefined();
 				return button!;
 			});

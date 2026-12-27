@@ -284,7 +284,7 @@ export function OfficeLeaderboard({ now = new Date() }: { now?: Date }) {
 											disabled={lessons.isFetching}
 											aria-busy={lessons.isFetching}
 										>
-											{lessons.isFetching ? "Trying again…" : "Retry"}
+											{lessons.isFetching ? "Trying again…" : "Try again"}
 										</Button>
 									</div>
 								) : taught === undefined ? (

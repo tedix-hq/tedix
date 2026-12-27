@@ -254,7 +254,7 @@ describe("workspace skill draft safety and usability", () => {
 		expect(container.textContent).toContain("Members could not be loaded");
 		expect(container.querySelector(pickerLabel)).toBeNull();
 
-		await click(button("Retry"));
+		await click(button("Try again"));
 
 		expect(harness.members).toHaveBeenCalledTimes(2);
 		expect(container.textContent).not.toContain("Members could not be loaded");
@@ -312,7 +312,7 @@ describe("workspace skill draft safety and usability", () => {
 		expect(document.body.textContent).not.toContain(
 			"Malformed Orpc Error Response",
 		);
-		await click(button("Retry"));
+		await click(button("Try again"));
 		expect(document.body.textContent).toContain("Withdraw my draft");
 		expect(dialog?.querySelector('[data-slot="skeleton"]')).toBeNull();
 		expect(harness.getProposal).toHaveBeenCalledTimes(2);

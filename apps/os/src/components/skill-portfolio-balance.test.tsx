@@ -88,7 +88,7 @@ describe("SkillPortfolioBalance", () => {
 			},
 		});
 		const retry = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		act(() => retry?.click());

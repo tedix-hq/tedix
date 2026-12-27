@@ -18,7 +18,7 @@ async function changeWorkspaceChat(
 	address: { workspaceId: string; conversationId: string },
 	action: WorkspaceChatAction,
 ): Promise<void> {
-	const retryMessage = "This conversation changed or is busy. Try again.";
+	const retryMessage = "This chat changed or is busy. Try again.";
 	const response = await fetch(`/workspace/${address.workspaceId}/chat`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -43,10 +43,8 @@ async function changeWorkspaceChat(
 		throw new Error(retryMessage);
 	}
 	if (response.status === 403)
-		throw new Error("You don't have permission to change this conversation.");
-	throw new Error(
-		"The workspace could not change this conversation. Try again.",
-	);
+		throw new Error("You don't have permission to change this chat.");
+	throw new Error("The workspace could not change this chat. Try again.");
 }
 
 export async function changeConversation(

@@ -44,7 +44,7 @@ it("reloads the app's operations when Retry is clicked after a load error", asyn
 		const retry = await vi.waitFor(() => {
 			const error = container.querySelector('[data-slot="load-error"]');
 			const button = [...(error?.querySelectorAll("button") ?? [])].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			if (!button) throw new Error("Retry button is missing");
 			return button;

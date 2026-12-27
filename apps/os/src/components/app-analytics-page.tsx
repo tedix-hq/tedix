@@ -237,7 +237,7 @@ export function AppAnalyticsPage() {
 							<PeriodChange change={metrics.sessionsChange} />
 						</span>
 					}
-					description="Unique conversations started"
+					description="Unique chats started"
 				/>
 				<MetricItem
 					emphasis="metric"

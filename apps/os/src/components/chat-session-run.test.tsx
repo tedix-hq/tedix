@@ -94,7 +94,7 @@ it("shows skeleton rows while loading and a Retry that refetches the run", async
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	});
 	const retry = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 
 	await act(async () => {

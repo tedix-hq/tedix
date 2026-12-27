@@ -69,7 +69,7 @@ async function renderPage(
 
 async function retry(container: HTMLElement) {
 	const button = Array.from(container.querySelectorAll("button")).find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	if (!button) throw new Error("Missing retry action");
 	await act(async () => button.click());

@@ -257,7 +257,7 @@ export function OsSidebarWorkspaces() {
 								if (preferences.isError) void preferences.refetch();
 							}}
 						>
-							Retry
+							Try again
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>

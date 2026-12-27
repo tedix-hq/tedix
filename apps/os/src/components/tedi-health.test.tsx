@@ -60,7 +60,7 @@ it("shows a read failure without reporting zero counts, then renders the retried
 		expect(host.querySelector("dl")).toBeNull();
 
 		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		const mountTime = Date.parse(getSnapshot.mock.calls[0]?.[0].to);

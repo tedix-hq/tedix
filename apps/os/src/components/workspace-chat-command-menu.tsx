@@ -230,7 +230,7 @@ export function WorkspaceChatCommandMenu({
 								variant="outline"
 								onClick={onRetry}
 							>
-								Retry
+								Try again
 							</Button>
 						</div>
 					) : loading ? (

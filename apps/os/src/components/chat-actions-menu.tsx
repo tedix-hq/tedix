@@ -40,7 +40,7 @@ export function ChatActionsMenu({
 					render={
 						<Button
 							ref={showDetails ? reading?.detailsTrigger : undefined}
-							aria-label="Conversation actions"
+							aria-label="Chat actions"
 							size="icon-sm"
 							variant="ghost"
 						/>

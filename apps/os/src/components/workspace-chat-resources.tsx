@@ -83,7 +83,7 @@ export function WorkspaceChatResources({
 							disabled={outputs.isFetching}
 							onClick={() => void outputs.refetch()}
 						>
-							Retry
+							Try again
 						</Button>
 					</div>
 				) : outputs.isPending ? (

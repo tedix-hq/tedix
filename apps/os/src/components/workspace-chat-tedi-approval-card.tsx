@@ -156,7 +156,7 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 							disabled={failedRead.isFetching}
 							onClick={() => void failedRead.refetch()}
 						>
-							Retry
+							Try again
 						</Button>
 					</>
 				) : null}

@@ -76,10 +76,10 @@ it("shows Retry if the domain lookup fails after the URL prefix is unverified", 
 		.mockResolvedValueOnce({ siteUrl: domain, rows: [] });
 
 	await render();
-	await vi.waitFor(() => expect(button("Retry")).toBeDefined());
+	await vi.waitFor(() => expect(button("Try again")).toBeDefined());
 	expect(button("Show verification token")).toBeUndefined();
 
-	await act(async () => button("Retry")!.click());
+	await act(async () => button("Try again")!.click());
 	await vi.waitFor(() => expect(host.textContent).toContain(domain));
 });
 

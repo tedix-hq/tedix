@@ -111,7 +111,7 @@ it("retries a failed evidence lookup from the open rule details", async () => {
 
 		await act(async () => {
 			const retry = [...dialog.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(retry).toBeDefined();
 			retry?.click();

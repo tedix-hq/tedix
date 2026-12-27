@@ -259,7 +259,7 @@ function TurnStopped({
 				) : null}
 				{onRetry ? (
 					<Button onClick={onRetry} size="xs" variant="ghost">
-						Retry
+						Try again
 					</Button>
 				) : null}
 				{cap

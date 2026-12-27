@@ -98,7 +98,7 @@ function ProposalEvaluation({
 							disabled={summary.isFetching}
 							onClick={() => void summary.refetch()}
 						>
-							Retry
+							Try again
 						</Button>
 					}
 				/>

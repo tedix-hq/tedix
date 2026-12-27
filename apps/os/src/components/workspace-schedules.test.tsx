@@ -215,7 +215,7 @@ it("keeps the section and its Link skill button when the read fails, and retries
 		"Skills and schedules could not be loaded",
 	);
 	expect(button(section, "Link skill")?.disabled).toBe(false);
-	await click(section, "Retry");
+	await click(section, "Try again");
 	expect(section.textContent).toContain("Inbox cards");
 	expect(section.textContent).not.toContain("could not be loaded");
 });

@@ -265,7 +265,7 @@ export function WorkOfferCard({
 						onClick={() => void linked.refetch()}
 						disabled={linked.isFetching}
 					>
-						Retry
+						Try again
 					</Button>
 				</div>
 			) : !linked.data.hasLinkedProjects ? (

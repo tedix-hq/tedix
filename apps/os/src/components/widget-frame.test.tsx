@@ -171,7 +171,7 @@ describe("WidgetFrame", () => {
 		expect(alert?.textContent).toContain("The widget could not be loaded.");
 		expect(alert?.textContent).not.toContain("Failed to fetch");
 		const retry = alert?.querySelector("button");
-		expect(retry?.textContent).toBe("Retry");
+		expect(retry?.textContent).toBe("Try again");
 		expect(retry?.disabled).toBe(false);
 		const [request] = fetchMock.mock.calls[0]!;
 		await act(async () => retry!.click());

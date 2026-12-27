@@ -283,10 +283,10 @@ it("retries a failed personal account lookup and flags a partial result", async 
 				</QueryClientProvider>,
 			);
 		});
-		await vi.waitFor(() => expect(button(host, "Retry")).toBeDefined());
-		await act(async () => button(host, "Retry")!.click());
+		await vi.waitFor(() => expect(button(host, "Try again")).toBeDefined());
+		await act(async () => button(host, "Try again")!.click());
 		await vi.waitFor(() => {
-			expect(button(host, "Retry")).toBeUndefined();
+			expect(button(host, "Try again")).toBeUndefined();
 			expect(host.textContent).toContain("1 of 2 personal accounts");
 		});
 		expect(getUserConnections).not.toHaveBeenCalled();

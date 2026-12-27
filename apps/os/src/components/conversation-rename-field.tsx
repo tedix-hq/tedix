@@ -28,7 +28,7 @@ export function RenameField({
 			}}
 		>
 			<Input
-				aria-label="Conversation name"
+				aria-label="Chat name"
 				autoFocus
 				className="min-w-0 flex-1"
 				maxLength={maxLength}

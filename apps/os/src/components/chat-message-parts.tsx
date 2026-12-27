@@ -258,7 +258,7 @@ export function ConversationCostChip({ runs }: { runs: readonly HomeRun[] }) {
 			subject={
 				isLocalWorkersAi()
 					? "Planning estimate; inference is billed to your inference account"
-					: "Planning cost for this conversation, on platform-included credits"
+					: "Planning cost for this chat, on platform-included credits"
 			}
 		/>
 	);

@@ -75,8 +75,8 @@ export function BackgroundTask({
 					</DialogHeader>
 					<Text role="body" tone="secondary">
 						Use one outcome per task. Choose the lead project for this run;
-						questions and results come back to this conversation. You can start
-						another task here for a different project.
+						questions and results come back to this chat. You can start another
+						task here for a different project.
 					</Text>
 					{mode && (
 						<Text role="body" tone="secondary">

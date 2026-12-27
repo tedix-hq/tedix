@@ -184,7 +184,7 @@ export function RunnerDetailsPanel({
 															<TimeWithTooltip
 																iso={retryAt}
 																now={now}
-																prefix="Retry"
+																prefix="Try again"
 															/>
 														) : null}
 														<TimeWithTooltip
@@ -242,7 +242,7 @@ export function RunnerDetailsPanel({
 												<TimeWithTooltip
 													iso={item.retryAt}
 													now={now}
-													prefix="Retry"
+													prefix="Try again"
 												/>
 											) : null}
 										</Surface>

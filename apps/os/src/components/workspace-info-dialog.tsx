@@ -71,7 +71,7 @@ export function WorkspaceInfoDialog({
 					<DialogTitle>About {workspace.name}</DialogTitle>
 					<DialogDescription>
 						{workspace.description ||
-							"A workspace keeps related conversations, documents and Work together."}
+							"A workspace keeps related chats, documents and Work together."}
 					</DialogDescription>
 				</DialogHeader>
 				<dl aria-label="Workspace information" className="m-0 grid gap-3">
@@ -104,7 +104,7 @@ export function WorkspaceInfoDialog({
 									: count(files.data.items.length, "file", "files")
 								: UNAVAILABLE}
 					</Fact>
-					<Fact label="Conversations">
+					<Fact label="Chats">
 						{conversations === undefined
 							? "Not counted yet"
 							: count(conversations, "conversation", "conversations")}

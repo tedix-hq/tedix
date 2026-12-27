@@ -17,7 +17,7 @@ it("indexes and previews by byte range across a chunk boundary inside an escaped
 		', {"title":"Second chat","update_time":1798761600,"mapping":{}}]';
 	const file = new File([body], "conversations.json");
 	const result = await inspectChatExport({ file });
-	if (!("rows" in result)) throw new Error("Expected conversation titles");
+	if (!("rows" in result)) throw new Error("Expected chat titles");
 	// Newest first, whichever way the export writes its dates.
 	expect(result.rows.map((row) => row.title)).toEqual([
 		"Second chat",

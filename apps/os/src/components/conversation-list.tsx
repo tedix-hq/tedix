@@ -159,7 +159,7 @@ export function ConversationListView({
 	);
 	return (
 		<nav
-			aria-label="Conversations"
+			aria-label="Chats"
 			className={cn("flex min-w-0 flex-col gap-4", className)}
 			data-active-conversation={activeId ?? "new"}
 		>
@@ -168,10 +168,10 @@ export function ConversationListView({
 			{onQueryChange && (rows.length > 0 || query) ? (
 				<SearchInput
 					aria-busy={searching}
-					aria-label="Search conversations"
+					aria-label="Search chats"
 					maxLength={200}
 					onChange={(event) => onQueryChange(event.target.value)}
-					placeholder="Search conversations…"
+					placeholder="Search chats…"
 					value={query ?? ""}
 				/>
 			) : null}
@@ -180,8 +180,8 @@ export function ConversationListView({
 			) : rows.length === 0 ? (
 				searched ? (
 					<ConversationsEmpty
-						description={`No conversations match “${searched}”.`}
-						title="No conversations found"
+						description={`No chats match “${searched}”.`}
+						title="No chats found"
 					>
 						{onQueryChange ? (
 							<Button

@@ -161,7 +161,7 @@ describe("run recovery actions", () => {
 		expect(document.body.textContent).toContain("Costs could not be loaded");
 		expect(document.body.textContent).not.toContain(empty);
 
-		await click("Retry");
+		await click("Try again");
 		expect(document.body.textContent).toContain(empty);
 	});
 
@@ -209,13 +209,13 @@ describe("run recovery actions", () => {
 			"The skill's version could not be checked.",
 		);
 		expect(document.body.textContent).not.toContain("Failed to fetch");
-		await click("Retry");
+		await click("Try again");
 		expect(refetch).toHaveBeenCalledOnce();
 	});
 
 	it("retries a failed run only through the engine-verified token", async () => {
 		await mountRun("failed", { restartId: "restart-7" });
-		await click("Retry");
+		await click("Try again");
 		await click("Retry run");
 		expect(
 			calls.find((call) => call.path === "skills.restartWorkflow")?.input,

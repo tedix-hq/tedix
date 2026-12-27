@@ -39,7 +39,7 @@ it("retries the workspace list after a load error", async () => {
 		const retry = await vi.waitFor(() => {
 			expect(document.body.textContent).toContain("Workspace list failed");
 			const button = [...document.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(button).toBeDefined();
 			return button!;

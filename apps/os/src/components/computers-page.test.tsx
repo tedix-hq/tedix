@@ -207,7 +207,7 @@ it.each(attemptReads)(
 		);
 		expect(container.textContent).not.toContain(emptyMessage);
 
-		await clickButton(alert()!, "Retry");
+		await clickButton(alert()!, "Try again");
 		await vi.waitFor(() =>
 			expect(
 				container.querySelector(

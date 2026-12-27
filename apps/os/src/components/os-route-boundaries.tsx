@@ -213,7 +213,7 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 						<Button onClick={reload}>Reload</Button>
 					) : (
 						<>
-							<Button onClick={retry}>Retry</Button>
+							<Button onClick={retry}>Try again</Button>
 							<Button variant="outline" onClick={reload}>
 								Reload
 							</Button>

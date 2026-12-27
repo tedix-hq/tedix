@@ -63,7 +63,7 @@ it("shows loading and Retry at both read stages, then renders the recovered outp
 		const button = host.querySelector<HTMLButtonElement>(
 			'[data-slot="load-error"] button:last-child',
 		);
-		expect(button?.textContent).toBe("Retry");
+		expect(button?.textContent).toBe("Try again");
 		expect(host.textContent).not.toContain("No matching rows");
 		await act(async () => button?.click());
 	};

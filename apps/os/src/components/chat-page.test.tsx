@@ -126,13 +126,13 @@ it("waits for the private chat list before declaring Recent chats empty", async 
 		},
 	);
 	const { host } = await mountChat(cache, "/chat");
-	expect(host.textContent).not.toContain("No conversations yet");
+	expect(host.textContent).not.toContain("No chats yet");
 	await act(async () =>
 		draft.set({
 			state: { ...draft.client.getSnapshot().state, conversationsLoaded: true },
 		}),
 	);
-	expect(host.textContent).toContain("No conversations yet");
+	expect(host.textContent).toContain("No chats yet");
 });
 
 const sendButton = (host: HTMLElement) =>
@@ -191,7 +191,7 @@ it.each([
 					},
 					{
 						id: "legacy",
-						title: "Legacy conversation",
+						title: "Legacy chat",
 						tediId: null,
 						updatedAt: lastMessageAt,
 						lastTurnAt: lastMessageAt,
@@ -227,7 +227,7 @@ it.each([
 						workspaceId,
 						workspaceName: workspace.name,
 						conversationId: "legacy",
-						title: "Legacy conversation",
+						title: "Legacy chat",
 						lastMessageAt,
 					},
 				],

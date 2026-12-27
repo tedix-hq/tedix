@@ -22,7 +22,7 @@ export function PartialFailure({
 				size="sm"
 				variant="secondary"
 			>
-				{retrying ? "Trying again…" : "Retry"}
+				{retrying ? "Trying again…" : "Try again"}
 			</Button>
 		</div>
 	);

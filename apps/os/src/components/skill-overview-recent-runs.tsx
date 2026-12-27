@@ -63,7 +63,7 @@ function RunInputsOutputs({ run }: { run: SkillRunSummary }) {
 					disabled={status.isFetching}
 					onClick={() => void status.refetch()}
 				>
-					Retry
+					Try again
 				</Button>
 			</div>
 		);

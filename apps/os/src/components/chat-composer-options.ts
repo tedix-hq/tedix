@@ -21,7 +21,7 @@ export const CHAT_SLASH_COMMANDS = [
 		icon: ListBullets,
 		description: "Recap decisions and next steps.",
 		instruction:
-			"Summarize the current conversation with decisions, sources, and next actions.",
+			"Summarize the current chat with decisions, sources, and next actions.",
 	},
 	{
 		command: "/delegate",

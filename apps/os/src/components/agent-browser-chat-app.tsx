@@ -154,7 +154,7 @@ export function AgentBrowserChatApp() {
 								setWorkspaceReadAttempt((attempt) => attempt + 1);
 							}}
 						>
-							Retry
+							Try again
 						</Button>
 					)}
 				</div>

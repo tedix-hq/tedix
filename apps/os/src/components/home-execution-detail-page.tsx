@@ -157,7 +157,7 @@ export function HomeExecutionDetailPage({
 						<Link
 							href={`/chat?conversation=${runQuery.data.run.conversationId}`}
 						>
-							Back to conversation
+							Back to chat
 						</Link>
 					</PageSection>
 				) : null}

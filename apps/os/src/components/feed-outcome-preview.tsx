@@ -142,7 +142,7 @@ export function FeedOutcomePreview({
 							disabled={failed.isFetching}
 							onClick={() => void failed.refetch()}
 						>
-							Retry
+							Try again
 						</Button>
 					)}
 				</div>

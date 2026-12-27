@@ -58,7 +58,7 @@ export function CliLoginOnboardingFailed({
 				variant="destructive"
 				action={
 					<Button type="button" size="sm" variant="outline" onClick={onRetry}>
-						Retry
+						Try again
 					</Button>
 				}
 			>

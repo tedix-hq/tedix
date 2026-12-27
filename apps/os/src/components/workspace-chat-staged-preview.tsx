@@ -123,7 +123,7 @@ export function WorkspaceChatStagedPreview({
 							variant="outline"
 							onClick={() => setAttempt(attempt + 1)}
 						>
-							Retry
+							Try again
 						</Button>
 					</div>
 				) : (

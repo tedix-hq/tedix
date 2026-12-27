@@ -73,7 +73,7 @@ export function useChatImport() {
 }
 
 export function conversationCount(count: number) {
-	return `${formatCount(count)} ${count === 1 ? "conversation" : "conversations"}`;
+	return `${formatCount(count)} ${count === 1 ? "chat" : "chats"}`;
 }
 
 export function chatImportTally({ rows, outcomes }: ChatImportBatch) {

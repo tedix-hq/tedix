@@ -214,7 +214,7 @@ export function CreateOutputAppDialog({
 							variant="secondary"
 							onClick={() => void workspaces.refetch()}
 						>
-							Retry
+							Try again
 						</Button>
 					</p>
 				)}

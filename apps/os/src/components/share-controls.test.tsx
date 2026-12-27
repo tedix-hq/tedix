@@ -185,10 +185,10 @@ describe("ShareControls", () => {
 		expect(container.textContent).toContain(
 			"Can't load the link right now. Try again later.",
 		);
-		click(findButton(container, "Retry"));
+		click(findButton(container, "Try again"));
 		await flush();
 		expect(sharesApi.list).toHaveBeenCalledTimes(2);
-		expect(findButton(container, "Retry").disabled).toBe(true);
+		expect(findButton(container, "Try again").disabled).toBe(true);
 
 		retry.resolve({ items: [shareFixture()] });
 		await flush();
@@ -230,7 +230,7 @@ describe("ShareControls", () => {
 		await flush();
 		expect(section.textContent).toContain("Couldn't load invited people");
 		expect(section.textContent).not.toContain("Nobody yet");
-		const button = findButton(section, "Retry");
+		const button = findButton(section, "Try again");
 		click(button);
 		await flush();
 		expect(sharesApi.invitees.list).toHaveBeenCalledTimes(2);

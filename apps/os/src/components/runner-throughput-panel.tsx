@@ -77,7 +77,7 @@ export function RunnerThroughputPanel({
 														aria-busy={result.isFetching}
 														onClick={() => void result.refetch()}
 													>
-														{result.isFetching ? "Trying again…" : "Retry"}
+														{result.isFetching ? "Trying again…" : "Try again"}
 													</Button>
 												</span>
 											) : (

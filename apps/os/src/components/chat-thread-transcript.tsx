@@ -169,7 +169,7 @@ export function ChatThreadTranscript({
 				data-slot="conversation-transcript"
 				onScroll={handleScroll}
 				role="log"
-				aria-label="Conversation"
+				aria-label="Chat"
 				aria-live="polite"
 				tabIndex={0}
 				className="min-h-48 flex-1 overflow-y-auto bg-transparent py-4"

@@ -187,7 +187,7 @@ it("shows a readable version history failure and retries the read", async () => 
 		"Template versions could not be loaded.",
 	);
 	expect(failure?.textContent).not.toContain("Malformed Orpc Error Response");
-	act(() => findButton(failure!, "Retry").click());
+	act(() => findButton(failure!, "Try again").click());
 	await flush();
 
 	expect(

@@ -40,7 +40,7 @@ const SETTLE_READS_MS = [30_000, 120_000, 300_000, 900_000];
 
 /** The usage words, exported for tests. */
 function conversationUsageText(usage: AllowanceUsage): string {
-	return `${usage.label} of this month's credits used in this conversation`;
+	return `${usage.label} of this month's credits used in this chat`;
 }
 
 /**
@@ -160,14 +160,14 @@ export function ConversationUsageRing({
 			<PopoverContent side="top" align="end" className="w-56 p-3">
 				<div className="flex items-baseline justify-between gap-3">
 					<PopoverTitle className="font-medium type-tedix-body">
-						This conversation
+						This chat
 					</PopoverTitle>
 					<Text as="span" role="label" className="tabular-nums">
 						{usage.label}
 					</Text>
 				</div>
 				<Meter
-					aria-label="Share of this month's credits used in this conversation"
+					aria-label="Share of this month's credits used in this chat"
 					label=""
 					hideLabel
 					value={visibleShare(usage.percent)}

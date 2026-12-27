@@ -53,7 +53,7 @@ it("replaces skeleton rows with the retryable failure when one scope fails befor
 	expect(host.textContent).toContain("Could not load running work");
 	expect(
 		[...host.querySelectorAll("button")].map((button) => button.textContent),
-	).toContain("Retry");
+	).toContain("Try again");
 	expect(host.textContent).not.toContain("Current activity is unknown.");
 	expect(host.textContent).not.toContain("No work is running here.");
 });
@@ -105,7 +105,7 @@ it("keeps the agent scorecard table after a failed refresh and shows only Retry 
 		expect(host.querySelector('[aria-label="Scorecard period"]')).toBeNull();
 		expect(host.textContent).not.toContain("Runs started in this period");
 		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		await act(async () => retry?.click());

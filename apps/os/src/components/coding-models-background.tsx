@@ -30,7 +30,7 @@ export function BackgroundModelField({
 	return (
 		<SettingsRow
 			title="Background model"
-			description="Used for chat titles, default routing, and conversation summaries."
+			description="Used for chat titles, default routing, and chat summaries."
 		>
 			<Select
 				value={policy.backgroundModelRef ?? ""}

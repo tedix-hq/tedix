@@ -179,7 +179,7 @@ export function useCanvasWorkpieceEditor({
 					duration: ATTACH_FAILURE_NOTICE_MS,
 					actions: [
 						{
-							children: "Retry",
+							children: "Try again",
 							onClick: () => {
 								toast.dismiss(toastId);
 								setReadOnlyOutputs((current) => {

@@ -54,7 +54,7 @@ it("shows a readable provider audit failure and retries the read", async () => {
 		);
 		expect(alert?.textContent).not.toContain("Malformed Orpc Error Response");
 	});
-	await act(async () => button("Retry").click());
+	await act(async () => button("Try again").click());
 	await vi.waitFor(() =>
 		expect(container.textContent).toContain("Checked 1 provider."),
 	);

@@ -128,7 +128,7 @@ export function WebPushSettings() {
 									"Push notifications are not available yet. The Tedix desktop app can alert you about tasks on your Mac."
 								)
 							) : (
-								"Approvals, requests for input, and runs you started. Open conversations stay quiet."
+								"Approvals, requests for input, and runs you started. Open chats stay quiet."
 							)}
 						</SectionDescription>
 					</SectionHeading>

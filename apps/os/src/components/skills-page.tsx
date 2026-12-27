@@ -542,7 +542,7 @@ function EnrichmentErrorNote({
 				loading={retrying}
 				onClick={() => void retry()}
 			>
-				Retry
+				Try again
 			</Button>
 		</div>
 	);

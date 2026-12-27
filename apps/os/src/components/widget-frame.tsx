@@ -85,7 +85,7 @@ function WidgetFallback({
 			<div className="flex flex-wrap items-center gap-2">
 				{unavailable}
 				<Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-					Retry
+					Try again
 				</Button>
 			</div>
 		);

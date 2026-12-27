@@ -21,7 +21,7 @@ it("shows the retry state for a 200 response with a null body and aborts on unmo
 		root.render(<SharedFileView sessionToken="token" outputId="output" />),
 	);
 	expect(container.textContent).toContain("This file could not be loaded");
-	expect(container.textContent).toContain("Retry");
+	expect(container.textContent).toContain("Try again");
 	await act(async () => root.unmount());
 	expect(signal?.aborted).toBe(true);
 	container.remove();

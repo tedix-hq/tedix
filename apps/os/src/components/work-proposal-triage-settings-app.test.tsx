@@ -84,7 +84,7 @@ it("offers Retry when settings fail to load", async () => {
 	const { host, root } = await mount();
 	const retry = await vi.waitFor(() => {
 		const found = [...host.querySelectorAll("button")].find((b) =>
-			/retry/i.test(b.textContent ?? ""),
+			/try again/i.test(b.textContent ?? ""),
 		);
 		expect(found).toBeTruthy();
 		return found!;

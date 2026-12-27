@@ -324,7 +324,7 @@ export function AppDataBrowser({
 								disabled={records.isFetchingNextPage}
 								onClick={() => void records.fetchNextPage()}
 							>
-								Retry
+								Try again
 							</Button>
 						</>
 					)}

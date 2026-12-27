@@ -182,7 +182,7 @@ test("unreadable work rules explain the hold without exposing command output", (
 	);
 	expect(host.textContent).toContain("No new tasks can start");
 	expect(host.textContent).not.toContain("private details");
-	expect(buttonNamed("Retry")?.disabled).toBe(false);
+	expect(buttonNamed("Try again")?.disabled).toBe(false);
 });
 
 test("This Mac keeps the staged restart available after an update recheck fails", () => {

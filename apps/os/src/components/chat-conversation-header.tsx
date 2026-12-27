@@ -107,14 +107,14 @@ export function ChatConversationHeader({
 	};
 
 	return (
-		<div className="canvas-chat-conversation-header flex min-w-0 flex-1 items-center gap-1">
+		<div className="canvas-chat-chat-header flex min-w-0 flex-1 items-center gap-1">
 			<ChatSidebarToggle onClick={onBack} />
 			<span className="chat-header-context">Home /</span>
 			{editing ? (
 				<div className="flex min-w-0 flex-1 flex-col">
 					<div className="flex items-center gap-1">
 						<Input
-							aria-label="Conversation title"
+							aria-label="Chat title"
 							autoFocus
 							className="min-w-0 flex-1"
 							size="sm"
@@ -128,7 +128,7 @@ export function ChatConversationHeader({
 							value={titleInput}
 						/>
 						<Button
-							aria-label="Save conversation title"
+							aria-label="Save chat title"
 							disabled={!titleInput.trim() || rename.isPending}
 							onClick={saveTitle}
 							size="icon-sm"
@@ -164,7 +164,7 @@ export function ChatConversationHeader({
 					</Text>
 					{conversationId === null ? null : (
 						<Button
-							aria-label="Rename conversation"
+							aria-label="Rename chat"
 							className="max-md:flex-1 max-md:min-w-0! max-md:justify-start"
 							onClick={startEditing}
 							size="icon-sm"
@@ -188,9 +188,7 @@ export function ChatConversationHeader({
 											toast.warning(CONVERSATION_EXPORT_TRUNCATION_NOTE);
 									})
 									.catch(() =>
-										toast.error(
-											"Could not download the conversation. Try again.",
-										),
+										toast.error("Could not download the chat. Try again."),
 									)
 							}
 						>
@@ -202,7 +200,7 @@ export function ChatConversationHeader({
 							onClick={() => setConfirmingDelete(true)}
 						>
 							<Trash aria-hidden />
-							Delete conversation
+							Delete chat
 						</DropdownMenuItem>
 					</>
 				) : null}
@@ -210,7 +208,7 @@ export function ChatConversationHeader({
 			<ConfirmDialog
 				onOpenChange={setConfirmingDelete}
 				open={confirmingDelete}
-				title="Delete this conversation?"
+				title="Delete this chat?"
 				description={
 					<>
 						"{title}" and its messages are permanently deleted. Anything still

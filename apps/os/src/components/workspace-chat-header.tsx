@@ -82,7 +82,7 @@ export function WorkspaceChatHeader({
 				</>
 			) : (
 				<Button
-					aria-label="All conversations"
+					aria-label="All chats"
 					onClick={onOpenList}
 					size="icon-sm"
 					variant="ghost"
@@ -90,13 +90,10 @@ export function WorkspaceChatHeader({
 					<ArrowLeft aria-hidden />
 				</Button>
 			)}
-			<UnreadBadge
-				count={unreadElsewhere}
-				label="unread in other conversations"
-			/>
+			<UnreadBadge count={unreadElsewhere} label="unread in other chats" />
 			<ConversationTitle
 				key={conversationId ?? "new"}
-				fallback={conversationId ? "Conversation" : "New conversation"}
+				fallback={conversationId ? "Chat" : "New chat"}
 				onRename={
 					conversationId && changeConversation
 						? (next) =>
@@ -120,7 +117,7 @@ export function WorkspaceChatHeader({
 								<DropdownMenuItem
 									onClick={() =>
 										downloadLoadedMessages(
-											title ?? "Conversation",
+											title ?? "Chat",
 											state.turns,
 											state.hasEarlier,
 										)
@@ -133,7 +130,7 @@ export function WorkspaceChatHeader({
 							{conversationId && changeConversation ? (
 								<DropdownMenuItem variant="destructive" onClick={onDelete}>
 									<Trash aria-hidden />
-									Delete conversation
+									Delete chat
 								</DropdownMenuItem>
 							) : null}
 						</ChatActionsMenu>
@@ -143,7 +140,7 @@ export function WorkspaceChatHeader({
 						<DropdownMenuTrigger
 							render={
 								<Button
-									aria-label="Conversation actions"
+									aria-label="Chat actions"
 									size="icon-sm"
 									variant="ghost"
 								>
@@ -173,13 +170,13 @@ export function WorkspaceChatHeader({
 									}
 								>
 									{currentConversation.archivedAt
-										? "Restore conversation"
-										: "Archive conversation"}
+										? "Restore chat"
+										: "Archive chat"}
 								</DropdownMenuItem>
 							) : null}
 							<DropdownMenuItem variant="destructive" onClick={onDelete}>
 								<Trash aria-hidden />
-								Delete conversation
+								Delete chat
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>

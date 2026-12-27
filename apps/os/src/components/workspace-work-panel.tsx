@@ -176,7 +176,7 @@ export function WorkspaceWorkPanel({
 									}
 								}}
 							>
-								Retry
+								Try again
 							</Button>
 						)}
 					</div>

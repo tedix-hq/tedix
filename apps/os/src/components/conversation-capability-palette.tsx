@@ -238,8 +238,7 @@ export function ConversationCapabilityPalette({
 								<EmptyHeader>
 									<EmptyTitle>No extra context added</EmptyTitle>
 									<EmptyDescription>
-										This conversation currently uses ordinary organization
-										context.
+										This chat currently uses ordinary organization context.
 									</EmptyDescription>
 								</EmptyHeader>
 							</Empty>

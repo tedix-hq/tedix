@@ -144,7 +144,7 @@ it("keeps Retry busy until the failed calls load resolves to an empty period", a
 		);
 		const button = await vi.waitFor(() => {
 			const retryButton = Array.from(container.querySelectorAll("button")).find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(retryButton).toBeDefined();
 			return retryButton!;

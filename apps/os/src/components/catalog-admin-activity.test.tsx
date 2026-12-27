@@ -81,7 +81,7 @@ it("loads each activity list independently and renders readable labels after Ret
 		);
 		expect(syncRuns.querySelector('[data-slot="skeleton"]')).not.toBeNull();
 		const changesRetry = recentChanges.querySelector("button");
-		expect(changesRetry?.textContent).toBe("Retry");
+		expect(changesRetry?.textContent).toBe("Try again");
 		await act(async () => changesRetry?.click());
 		await settle();
 		expect(catalog.getRecentChanges).toHaveBeenCalledTimes(2);
@@ -93,7 +93,7 @@ it("loads each activity list independently and renders readable labels after Ret
 		await settle();
 		expect(syncRuns.textContent).toContain("Sync runs could not be loaded");
 		const runsRetry = syncRuns.querySelector("button");
-		expect(runsRetry?.textContent).toBe("Retry");
+		expect(runsRetry?.textContent).toBe("Try again");
 		await act(async () => runsRetry?.click());
 		await settle();
 		expect(catalog.getSyncLogs).toHaveBeenCalledTimes(2);

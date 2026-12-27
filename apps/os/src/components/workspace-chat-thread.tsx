@@ -275,7 +275,7 @@ export function Thread({
 				{loading ? (
 					<LoadingArea
 						className="app-loading-late min-h-40 flex-1"
-						label="Loading the conversation"
+						label="Loading the chat"
 					/>
 				) : null}
 				{turns.length === 0 && !pendingSend && !loading ? (

@@ -164,7 +164,7 @@ export function ReplyActions({
 			{text ? <MessageCopyButton text={text} /> : null}
 			{onRetry ? (
 				<Button
-					aria-label="Retry"
+					aria-label="Try again"
 					icon={<ArrowClockwise size={16} />}
 					onClick={onRetry}
 					size="icon-sm"

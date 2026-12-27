@@ -169,7 +169,7 @@ export function AppCodeDraftEditor({
 					disabled={access.isFetching}
 					onClick={() => void access.refetch()}
 				>
-					{access.isFetching ? "Trying again…" : "Retry"}
+					{access.isFetching ? "Trying again…" : "Try again"}
 				</Button>
 			}
 		/>

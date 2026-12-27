@@ -122,7 +122,7 @@ export function SpendFacts({
 				disabled={spendState.isFetching}
 				onClick={() => spendState.refetch()}
 			>
-				Retry
+				Try again
 			</Button>
 		</Fact>
 	) : (

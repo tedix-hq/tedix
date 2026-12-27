@@ -26,7 +26,7 @@ it("retries a failed duplicate search with the same input", async () => {
 	const root = createRoot(host);
 	const retryButton = () =>
 		[...document.body.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 
 	try {

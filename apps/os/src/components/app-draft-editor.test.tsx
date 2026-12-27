@@ -68,7 +68,7 @@ it.each(["build", "use"] as const)(
 			expect(alert?.textContent).toContain("Access service unavailable");
 			expect(host.querySelector("textarea")).toBeNull();
 			const retry = alert?.querySelector("button");
-			expect(retry?.textContent).toBe("Retry");
+			expect(retry?.textContent).toBe("Try again");
 
 			await act(async () => {
 				retry?.click();

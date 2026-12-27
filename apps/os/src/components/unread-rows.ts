@@ -52,7 +52,7 @@ export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 export function unreadRowPreview({ item, count }: UnreadRow): string {
 	if (item.kind === "file")
 		return `File · changed by ${item.byAgent ? "an agent" : "a teammate"}`;
-	return `Conversation · ${count} new`;
+	return `Chat · ${count} new`;
 }
 
 /** Rows that ask something of the person, then the rest, then files agents changed. */

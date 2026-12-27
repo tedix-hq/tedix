@@ -184,7 +184,7 @@ export const ACTIVITY_COPY = {
 		empty: "Nothing here needs your attention right now.",
 		nothingWaiting: "Nothing is waiting for you.",
 		partial: "Some sources could not be read. Retry to see the full picture.",
-		retry: "Retry",
+		retry: "Try again",
 		loadMore: "Earlier activity",
 		end: "You reached the end of the available activity.",
 		quiet: "Quiet hours · routine updates are grouped below.",

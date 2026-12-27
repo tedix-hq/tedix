@@ -72,7 +72,7 @@ async function prepareRow(
 		new AbortController().signal,
 	);
 	if (!("transcripts" in result))
-		throw new Error("The conversation could not be read.");
+		throw new Error("The chat could not be read.");
 	return previewChatImport(result.transcripts, result.oneChat);
 }
 
@@ -95,7 +95,7 @@ async function importRow(
 		else kept.delete(row.start);
 		return {
 			status: "failed",
-			reason: errorMessage(error, "The conversation could not be imported."),
+			reason: errorMessage(error, "The chat could not be imported."),
 			...(error instanceof UnreadableExport ? { final: true as const } : {}),
 		};
 	}

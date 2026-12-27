@@ -186,7 +186,7 @@ export function ChatErrorLine({
 						disabled={retrying}
 						onClick={() => onRetry()}
 					>
-						Retry
+						Try again
 					</Button>
 				) : null}
 			</p>

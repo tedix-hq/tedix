@@ -188,7 +188,7 @@ export function ProviderRow({
 					disabled={spendState.isFetching}
 					onClick={() => void spendState.refetch()}
 				>
-					Retry
+					Try again
 				</Button>
 			)}
 			<Switch

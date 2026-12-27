@@ -110,12 +110,12 @@ it("retries the failed proposal and base revision reads independently", async ()
 	api.get.mockRejectedValue(new Error("Proposal read failed"));
 	api.getCode.mockRejectedValue(new Error("Base read failed"));
 	await renderDraft();
-	const retryProposal = await vi.waitUntil(() => button("Retry"));
+	const retryProposal = await vi.waitUntil(() => button("Try again"));
 	expect(button("Accept and publish")).toBeUndefined();
 	expect(button("Discard")).toBeUndefined();
 
 	await act(async () => button("See code changes")!.click());
-	await vi.waitUntil(() => button("Retry", retryProposal));
+	await vi.waitUntil(() => button("Try again", retryProposal));
 	api.get.mockResolvedValue({ proposal });
 	await act(async () => retryProposal.click());
 	await vi.waitUntil(() => button("Discard"));
@@ -123,10 +123,10 @@ it("retries the failed proposal and base revision reads independently", async ()
 	expect(api.getCode).toHaveBeenCalledTimes(1);
 
 	const proposalReads = api.get.mock.calls.length;
-	const retryBase = await vi.waitUntil(() => button("Retry"));
+	const retryBase = await vi.waitUntil(() => button("Try again"));
 	api.getCode.mockResolvedValue({ code: { files: {} } });
 	await act(async () => retryBase.click());
-	await vi.waitFor(() => expect(button("Retry")).toBeUndefined());
+	await vi.waitFor(() => expect(button("Try again")).toBeUndefined());
 	expect(api.getCode).toHaveBeenCalledTimes(2);
 	expect(api.get).toHaveBeenCalledTimes(proposalReads);
 });

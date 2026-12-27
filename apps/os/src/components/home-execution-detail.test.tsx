@@ -188,7 +188,7 @@ it.each(["run", "trace"] as const)(
 		await flush();
 
 		const retries = Array.from(host.querySelectorAll("button")).filter(
-			(button) => /^Retry\b/.test(button.textContent?.trim() ?? ""),
+			(button) => /^Try again\b/.test(button.textContent?.trim() ?? ""),
 		);
 		expect(retries).toHaveLength(1);
 		act(() => retries[0]?.click());

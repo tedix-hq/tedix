@@ -184,7 +184,7 @@ describe("Set up task", () => {
 			.mockResolvedValueOnce(ready);
 		const container = await render({ seedStatus: false });
 		const start = () => button(container, "Set up task");
-		const retry = () => button(container, "Retry");
+		const retry = () => button(container, "Try again");
 		const loading = () => container.querySelector('[role="status"]');
 
 		expect(start()?.disabled).toBe(true);

@@ -11,7 +11,7 @@ export function ChatFindButton() {
 	if (!reading) return null;
 	return (
 		<Button
-			aria-label="Find in conversation"
+			aria-label="Find in chat"
 			aria-expanded={reading.findOpen}
 			data-chat-find-trigger
 			onClick={() => reading.setFindOpen(!reading.findOpen)}

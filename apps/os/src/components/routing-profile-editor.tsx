@@ -51,7 +51,7 @@ export function ProfileEditor({ target }: { target: RoutingProfileTarget }) {
 						"Routing settings could not be loaded. Check your connection and try again.",
 					)}{" "}
 					<Button variant="outline" onClick={() => void state.refetch()}>
-						Retry
+						Try again
 					</Button>
 				</AlertDescription>
 			</Alert>

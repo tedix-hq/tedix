@@ -88,7 +88,7 @@ export function SkillConnectionsList({
 						disabled={installed.isFetching}
 						onClick={() => void installed.refetch()}
 					>
-						{installed.isFetching ? "Trying again…" : "Retry"}
+						{installed.isFetching ? "Trying again…" : "Try again"}
 					</Button>
 				</div>
 			) : null}

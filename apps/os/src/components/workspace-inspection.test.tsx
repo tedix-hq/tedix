@@ -86,7 +86,7 @@ it.each(["FORBIDDEN", "NOT_FOUND"])(
 		getFile.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
 		await openFile();
 		await waitForView(() => expect(host.textContent).toContain(privacyMessage));
-		expect(findButton("Retry")).toBeUndefined();
+		expect(findButton("Try again")).toBeUndefined();
 	},
 );
 
@@ -112,8 +112,8 @@ it("can retry the selected file after a server failure", async () => {
 		},
 	});
 	await openFile();
-	await waitForView(() => expect(findButton("Retry")).toBeDefined());
+	await waitForView(() => expect(findButton("Try again")).toBeDefined());
 	expect(host.textContent).not.toContain(privacyMessage);
-	await act(async () => findButton("Retry")!.click());
+	await act(async () => findButton("Try again")!.click());
 	await waitForView(() => expect(host.textContent).toContain("Notes loaded"));
 });

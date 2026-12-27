@@ -294,7 +294,7 @@ export function ApprovalCard({
 										: approval.decision === "approve"
 											? "Your approval was recorded. The action's result has not been recorded."
 											: page
-												? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
+												? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this chat.`
 												: action
 													? "This happens only if you approve it."
 													: "Review the proposed change, then approve or deny it."}

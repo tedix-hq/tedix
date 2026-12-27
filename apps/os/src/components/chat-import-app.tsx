@@ -144,9 +144,7 @@ export function ChatImportApp({
 			openChat(address);
 		},
 		onError: (error) =>
-			setFailure(
-				errorMessage(error, "The conversation could not be imported."),
-			),
+			setFailure(errorMessage(error, "The chat could not be imported.")),
 	});
 	// Only a single previewed import holds the window open.
 	const saving = confirm.isPending;
@@ -254,8 +252,8 @@ export function ChatImportApp({
 					<Button
 						size="sm"
 						variant="ghost"
-						aria-label="Import conversation"
-						title="Import a conversation from ChatGPT, Claude or another app"
+						aria-label="Import chat"
+						title="Import a chat from ChatGPT, Claude or another app"
 						icon={<ArrowSquareIn size={14} aria-hidden />}
 					>
 						Import
@@ -264,16 +262,16 @@ export function ChatImportApp({
 			/>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Import conversations</DialogTitle>
+					<DialogTitle>Import chats</DialogTitle>
 				</DialogHeader>
 				{/* Outside the pinned header, so it scrolls away on a phone. */}
 				<DialogDescription className="-mt-3.5">
 					{preview ? (
 						"Only the title, the messages shown here and the files you choose are saved to your private Chats when you confirm."
 					) : batch ? (
-						"Imported conversations appear in your private Chats."
+						"Imported chats appear in your private Chats."
 					) : chatExport ? (
-						"Select what to save to your private Chats. A conversation you imported before only gets its new messages."
+						"Select what to save to your private Chats. A chat you imported before only gets its new messages."
 					) : (
 						<>
 							Choose the .zip file from your{" "}
@@ -302,7 +300,7 @@ export function ChatImportApp({
 				</DialogDescription>
 				{preview && provider ? (
 					<section
-						aria-label="Conversation preview"
+						aria-label="Chat preview"
 						className="my-4 flex flex-col gap-3"
 					>
 						<Text role="section">
@@ -314,12 +312,12 @@ export function ChatImportApp({
 						</Text>
 						<Text role="caption" tone="secondary">
 							From {chatImportProviderName(provider)}
-							{thread?.side ? " · Side conversation" : ""}
+							{thread?.side ? " · Side chat" : ""}
 						</Text>
 						{thread?.side && (
 							<Text role="body">
-								This is a side conversation of another thread. It has its own
-								chat and never changes the chat of the other thread.
+								This is a side chat of another thread. It has its own chat and
+								never changes the chat of the other thread.
 							</Text>
 						)}
 						{preview.kind === "new" && preview.notice && (
@@ -377,8 +375,8 @@ export function ChatImportApp({
 											? `The new messages are shown here in ${pages.length} parts.`
 											: `The new messages don't fit in one chat, so they are saved in ${pages.length} linked chats.`
 										: oneChat
-											? `This conversation is long. All ${newCount} messages are saved in one chat, shown here in ${pages.length} parts with the newest last.`
-											: `This conversation is long, so it is saved as ${pages.length} linked chats.`}
+											? `This chat is long. All ${newCount} messages are saved in one chat, shown here in ${pages.length} parts with the newest last.`
+											: `This chat is long, so it is saved as ${pages.length} linked chats.`}
 								</Text>
 								<div className="flex flex-wrap items-center gap-2">
 									<Button
@@ -448,7 +446,7 @@ export function ChatImportApp({
 							ref={fileInput}
 							type="file"
 							hidden
-							aria-label="Conversation file"
+							aria-label="Chat file"
 							accept=".zip,.json,.jsonl,application/zip,application/json"
 							onChange={(event) => {
 								const file = event.currentTarget.files?.[0];
@@ -478,7 +476,7 @@ export function ChatImportApp({
 												window.location.assign("/desktop/recent-chats")
 											}
 										>
-											Recent conversations on this Mac
+											Recent chats on this Mac
 										</Button>
 									)}
 									<Text role="caption" tone="secondary">
@@ -493,11 +491,7 @@ export function ChatImportApp({
 					</div>
 				)}
 				{readingFile && (chatExport || preview) ? (
-					<LoadingArea
-						className="h-16"
-						label="Reading conversation"
-						size="base"
-					/>
+					<LoadingArea className="h-16" label="Reading chat" size="base" />
 				) : null}
 				{failure ? (
 					<p role="alert" className="mb-3 text-kumo-danger type-tedix-body">

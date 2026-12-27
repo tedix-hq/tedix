@@ -27,7 +27,7 @@ export function DesktopChat() {
 						value={sessionsOpen ? "sessions" : "conversations"}
 						onValueChange={(value) => setShowSessions(value === "sessions")}
 						tabs={[
-							{ value: "conversations", label: "Conversations" },
+							{ value: "conversations", label: "Chats" },
 							{ value: "sessions", label: "Sessions" },
 						]}
 					/>

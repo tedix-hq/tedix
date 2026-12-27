@@ -109,7 +109,7 @@ it("shows the permission save error inside the access dialog", async () => {
 async function retryLoad(container: Element) {
 	const retry = await vi.waitFor(() => {
 		const button = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		assert(button);
 		return button;

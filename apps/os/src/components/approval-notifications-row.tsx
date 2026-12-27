@@ -193,7 +193,7 @@ export function ApprovalRow({
 						size="sm"
 						variant="secondary"
 					>
-						Retry
+						Try again
 					</Button>
 				) : item.resolution?.kind === "finish" ? (
 					<Button

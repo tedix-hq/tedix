@@ -24,7 +24,7 @@ import { ActivityHistory } from "./activity-history";
 
 function clickRetry(host: HTMLElement) {
 	const retry = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	if (!retry) throw new Error("Retry button not found");
 	return act(async () => retry.click());

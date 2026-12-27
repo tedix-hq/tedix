@@ -369,7 +369,7 @@ it("shows a history read failure and reloads history on Retry", async () => {
 	expect(notice()?.textContent).toContain(
 		"Support reference: 0123456789abcdef",
 	);
-	await click("Retry", notice()!);
+	await click("Try again", notice()!);
 	expect(readHistory).toHaveBeenCalledTimes(2);
 	await vi.waitFor(async () => {
 		await act(async () => {});

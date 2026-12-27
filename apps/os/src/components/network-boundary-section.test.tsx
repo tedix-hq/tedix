@@ -86,8 +86,8 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 		expect(host.querySelector("input")).toBeNull();
 
 		await act(async () => firstRead.reject(new Error("Unavailable")));
-		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
-		await act(async () => button("Retry")?.click());
+		await vi.waitFor(() => expect(button("Try again")).toBeDefined());
+		await act(async () => button("Try again")?.click());
 		await vi.waitFor(() => expect(detections()?.disabled).toBe(true));
 		expect(button("Check traffic")?.disabled).toBe(true);
 		expect(mocks.configure).not.toHaveBeenCalled();

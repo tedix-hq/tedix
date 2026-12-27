@@ -533,7 +533,7 @@ describe("WorkItemRunSection exact session states", () => {
 			host.querySelector(`a[href="/work/items/${WORK_ITEM_ID}"]`)?.textContent,
 		).toBe("Open the task");
 		const button = [...host.querySelectorAll("button")].find(
-			(node) => node.textContent === "Retry",
+			(node) => node.textContent === "Try again",
 		);
 		await act(async () => button?.click());
 		expect(retry).toHaveBeenCalledTimes(1);

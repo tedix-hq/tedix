@@ -237,7 +237,7 @@ it("replaces the machine read error with setup links after a successful retry", 
 	expect(alert()?.textContent).toContain("Some data could not be refreshed");
 	expect(setup()).toBeUndefined();
 	const retry = Array.from(alert()?.querySelectorAll("button") ?? []).find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	await act(async () => retry?.click());
 	await vi.waitFor(() => expect(setup()).toBeDefined());

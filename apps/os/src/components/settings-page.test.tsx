@@ -271,7 +271,7 @@ describe("SettingsPage", () => {
 				);
 			});
 			expect(container.textContent).not.toContain("sample organization");
-			act(() => button(container, "Retry")?.click());
+			act(() => button(container, "Try again")?.click());
 			await vi.waitFor(async () => {
 				await flush();
 				expect(container.textContent).not.toContain(

@@ -202,7 +202,7 @@ it("keeps Save disabled until the failed worker list is retried", async () => {
 		),
 	);
 	expect(button(host, "Save setup")?.disabled).toBe(true);
-	await clickButton(host, "Retry");
+	await clickButton(host, "Try again");
 	await vi.waitFor(() =>
 		expect(button(host, "Save setup")?.disabled).toBe(false),
 	);
@@ -266,7 +266,7 @@ it("retries a failed status read and shows the last result in plain words", asyn
 			"Monitoring status could not be checked",
 		),
 	);
-	await clickButton(host, "Retry");
+	await clickButton(host, "Try again");
 	await vi.waitFor(() =>
 		expect(host.textContent).toContain("Last result: Some changes conflicted."),
 	);

@@ -102,7 +102,7 @@ it("retries the first app's failed audit and shows the reported gaps", async () 
 	expect(harness.audit).toHaveBeenNthCalledWith(1, "app-1");
 
 	const retry = [...container.querySelectorAll("button")].find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	act(() => retry?.click());
 	await act(async () => {

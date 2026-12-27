@@ -64,7 +64,7 @@ describe("SendFailureBanner", () => {
 			);
 			const buttons = Array.from(banner.querySelectorAll("button"));
 			expect(
-				buttons.some((button) => button.textContent?.trim() === "Retry"),
+				buttons.some((button) => button.textContent?.trim() === "Try again"),
 			).toBe(showsRetry);
 		},
 	);

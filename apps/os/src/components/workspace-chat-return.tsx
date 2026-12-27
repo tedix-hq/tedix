@@ -244,7 +244,7 @@ async function loadVisit(
 	const replies: Change[] = [];
 	for (const row of state.conversations) {
 		if (!previous || row.archivedAt) continue;
-		const title = row.title || "Conversation";
+		const title = row.title || "Chat";
 		if (
 			state.waiting.some(
 				(request) =>

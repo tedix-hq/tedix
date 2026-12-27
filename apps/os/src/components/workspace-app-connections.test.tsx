@@ -102,7 +102,7 @@ describe("Used by this app loading and error states", () => {
 
 		detailFn.mockResolvedValue({ currentRevision: { manifest: {} } });
 		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		await act(async () => retry?.click());
 		await settle();

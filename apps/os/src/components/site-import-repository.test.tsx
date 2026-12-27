@@ -18,7 +18,7 @@ it("retries a valid URL and clears a failed import when either field changes", a
 		host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 	const retry = () =>
 		Array.from(host.querySelectorAll("button")).find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 	const edit = (label: string, value: string) =>
 		act(async () => {

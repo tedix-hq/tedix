@@ -90,7 +90,7 @@ it("retries a failed grants read and restores the allow button", async () => {
 		);
 		expect(view.node.textContent).not.toContain("Failed to fetch");
 		expect(allow.disabled).toBe(true);
-		expect(retry?.textContent).toBe("Retry");
+		expect(retry?.textContent).toBe("Try again");
 
 		await act(async () => retry!.click());
 		await settle();

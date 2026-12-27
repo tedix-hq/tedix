@@ -42,7 +42,7 @@ it("shows a retryable error when sources fail to load, and 'No sources yet.' onl
 		});
 		expect(host.textContent).not.toContain("No sources yet.");
 		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		await act(async () => retry?.click());

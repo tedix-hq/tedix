@@ -135,7 +135,7 @@ const retryButton = (scope: Element | null) =>
 		...(scope?.querySelectorAll<HTMLButtonElement>(
 			'[data-slot="load-error"] button',
 		) ?? []),
-	].find((button) => button.textContent === "Retry");
+	].find((button) => button.textContent === "Try again");
 
 it.each(["gadget", "output"] as const)(
 	"shows a retryable load error when the %s read fails",

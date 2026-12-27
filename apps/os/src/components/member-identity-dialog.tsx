@@ -194,7 +194,7 @@ export function MemberIdentityDialog({
 									disabled={people.isFetching}
 									onClick={() => void people.refetch()}
 								>
-									Retry
+									Try again
 								</Button>
 							</div>
 						) : null}

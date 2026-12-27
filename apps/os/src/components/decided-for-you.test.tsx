@@ -88,7 +88,7 @@ it("shows skeleton rows while loading and retries after a failed read", async ()
 	await mount();
 	await flush();
 	expect(host.querySelector('[data-list-state="error"]')).not.toBeNull();
-	await act(async () => buttons("Retry")[0]!.click());
+	await act(async () => buttons("Try again")[0]!.click());
 	await flush();
 	expect(host.textContent).toContain("Subject 1");
 });

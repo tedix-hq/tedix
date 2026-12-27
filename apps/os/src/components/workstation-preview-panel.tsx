@@ -119,7 +119,7 @@ export function WorkstationPreviewPanel({
 				description="The preview is closed for good and cannot be reopened."
 				confirmLabel="Revoke"
 				pendingLabel="Revoking…"
-				retryLabel="Retry"
+				retryLabel="Try again"
 				destructive
 				isPending={revoke.isPending}
 				error={revoke.error}

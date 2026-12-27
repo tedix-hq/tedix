@@ -68,7 +68,7 @@ it.each(["grants", "projects"] as const)(
 				);
 			expect(permissions()?.getAttribute("aria-disabled")).toBe("true");
 			const retry = [...host.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			)!;
 			await act(async () => retry.click());
 			await vi.waitFor(() => {

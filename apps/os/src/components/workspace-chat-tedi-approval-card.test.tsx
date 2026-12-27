@@ -93,7 +93,7 @@ it.each([
 			);
 			await vi.waitFor(() => expect(status?.textContent).toContain(error));
 			const retry = status?.querySelector("button");
-			expect(retry?.textContent).toBe("Retry");
+			expect(retry?.textContent).toBe("Try again");
 			expect(host.querySelector("a")?.textContent).toBe("Open approval");
 			await act(async () => retry?.click());
 			await vi.waitFor(() => expect(status?.textContent).toBe(""));

@@ -233,7 +233,7 @@ it("announces loading and retry, then shows the empty people state when requests
 	expect(host.querySelector('[role="alert"]')?.textContent).toContain(
 		"Delegated approval access could not be loaded",
 	);
-	await act(async () => button("Retry").click());
+	await act(async () => button("Try again").click());
 	expect(state.refetch).toHaveBeenCalledOnce();
 
 	state.error = null;

@@ -262,7 +262,7 @@ export function WorkspaceActivity({ workspaceId }: { workspaceId: string }) {
 			{activity.isSuccess ? (
 				<Text as="p" className="m-0" role="caption" tone="secondary">
 					Some activity can be missing: only recorded changes to files you can
-					open are listed. Chat messages stay in their conversation.
+					open are listed. Chat messages stay in their chat.
 				</Text>
 			) : null}
 		</div>

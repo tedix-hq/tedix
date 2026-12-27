@@ -86,7 +86,7 @@ async function createApp() {
 
 async function retryLoad() {
 	const retry = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	await act(async () => retry!.click());
 	await advance(1);

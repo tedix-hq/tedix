@@ -611,7 +611,7 @@ it("offers Retry on the Overview tab when the spend read fails", async () => {
 			onAddModels={vi.fn()}
 		/>,
 	);
-	await click("button", "Retry");
+	await click("button", "Try again");
 	expect(refetch).toHaveBeenCalledTimes(1);
 });
 
@@ -630,7 +630,7 @@ it("shows the spend error in the Usage tab and allows retrying", async () => {
 	const error = '[role="dialog"] [data-slot="load-error"]';
 	await click(`${error} button`, "Details");
 	expect(find(error)?.textContent).toContain("spend unavailable");
-	await click(`${error} button`, "Retry");
+	await click(`${error} button`, "Try again");
 	await vi.waitFor(() => {
 		expect(spend).toHaveBeenCalledTimes(2);
 		expect(find(error)).toBeUndefined();
@@ -1053,7 +1053,7 @@ it("shows a skeleton while models.dev loads and a Retry that refetches it after 
 		/>,
 	);
 	expect(find('[data-slot="skeleton"]')).toBeDefined();
-	expect(find("button", "Retry")).toBeUndefined();
+	expect(find("button", "Try again")).toBeUndefined();
 
 	await render(
 		<ModelsTab
@@ -1064,6 +1064,6 @@ it("shows a skeleton while models.dev loads and a Retry that refetches it after 
 		/>,
 	);
 	expect(find('[data-slot="skeleton"]')).toBeUndefined();
-	await click("button", "Retry");
+	await click("button", "Try again");
 	expect(refetch).toHaveBeenCalledOnce();
 });

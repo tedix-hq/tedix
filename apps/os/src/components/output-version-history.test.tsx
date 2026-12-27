@@ -198,10 +198,10 @@ it("refetches a failed version read when Retry is clicked", async () => {
 	api.history.mockRejectedValueOnce(new Error("Version request failed"));
 
 	await view.click("View version 3");
-	await until(() => !!view.findButton("Retry"));
+	await until(() => !!view.findButton("Try again"));
 	expect(document.querySelector("[data-saved-content]")).toBeNull();
 
-	await view.click("Retry");
+	await view.click("Try again");
 	await until(() => document.querySelector("[data-saved-content]") !== null);
 	expect(document.querySelector("[data-saved-content]")?.textContent).toBe(
 		"Body of version 3",
@@ -223,13 +223,13 @@ it("keeps the earlier version readable while the comparison loads and retries", 
 	await act(async () =>
 		request.reject(new Error("Current version request failed")),
 	);
-	await until(() => !!view.findButton("Retry"));
+	await until(() => !!view.findButton("Try again"));
 	expect(view.findButton("Restore this version")).toBeUndefined();
 	expect(document.querySelector("[data-saved-content]")?.textContent).toBe(
 		content(1).text,
 	);
 
-	await view.click("Retry");
+	await view.click("Try again");
 	await until(() => document.querySelector("[data-version-changes]") !== null);
 	expect(
 		document.querySelector("[data-version-changes]")?.textContent,

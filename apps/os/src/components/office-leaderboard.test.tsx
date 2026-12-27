@@ -59,7 +59,7 @@ it("shows zero lessons only after a successful read, including after Retry", asy
 		});
 		expect(container.textContent).not.toContain("0 lessons taught");
 		const retry = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		await act(async () => retry?.click());

@@ -96,7 +96,7 @@ export function ModelsFilterBar({
 						disabled={catalogState.isFetching}
 						onClick={() => void catalogState.refetch()}
 					>
-						Retry
+						Try again
 					</Button>
 				</div>
 			)}

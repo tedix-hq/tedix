@@ -145,7 +145,7 @@ it("waits for access and lets an owner retry a failed check", async () => {
 	await flush();
 	expect(mocks.work).not.toHaveBeenCalled();
 	const retry = Array.from(host.querySelectorAll("button")).find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	act(() => retry!.click());
 	await waitForReview();

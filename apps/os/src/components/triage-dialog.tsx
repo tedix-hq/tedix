@@ -245,7 +245,7 @@ export function TriageDialog({
 									disabled={matches.isFetching}
 									onClick={() => void matches.refetch()}
 								>
-									Retry
+									Try again
 								</Button>
 							) : null}
 							{originals.length ? (

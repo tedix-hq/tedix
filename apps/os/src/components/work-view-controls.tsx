@@ -180,7 +180,7 @@ export function WorkViewControls({
 								loading={query.isFetching}
 								onClick={() => void query.refetch()}
 							>
-								Retry
+								Try again
 							</Button>
 						</div>
 					) : null}

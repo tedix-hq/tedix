@@ -36,7 +36,7 @@ import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { cn } from "@/lib/utils";
 
-const UNTITLED = "Untitled conversation";
+const UNTITLED = "Untitled chat";
 /** The object keeps at most this many characters of a name. */
 const TITLE_LIMIT = 80;
 
@@ -94,7 +94,7 @@ export function ConversationTitle({
 					{title ?? fallback}
 				</Text>
 			</TooltipTrigger>
-			<TooltipContent>Rename conversation</TooltipContent>
+			<TooltipContent>Rename chat</TooltipContent>
 		</Tooltip>
 	);
 }
@@ -235,7 +235,7 @@ export function ConversationList({
 									<Bell aria-hidden size={14} />
 								),
 								title: notifying
-									? "Stop notifications for this conversation. Approval requests still notify you."
+									? "Stop notifications for this chat. Approval requests still notify you."
 									: "Get notified about new messages and agent results here.",
 								onSelect: () => notifications.set(conversation.id, !notifying),
 							},
@@ -300,12 +300,12 @@ export function ConversationList({
 					// Not an empty workspace: every conversation in it is an agent's run.
 					<ConversationsEmpty
 						description="The ones agents started are under Agents."
-						title="No conversations of your own here"
+						title="No chats of your own here"
 					/>
 				) : (
 					<ConversationsEmpty
 						description="Send a message to start one."
-						title="No conversations in this workspace yet"
+						title="No chats in this workspace yet"
 					/>
 				)
 			}
@@ -313,7 +313,7 @@ export function ConversationList({
 				<>
 					{older.query.error ? (
 						<LoadError
-							title="Older conversations could not be loaded"
+							title="Older chats could not be loaded"
 							error={older.query.error}
 							onRetry={() => void older.query.refetch()}
 							retrying={older.query.isFetching}
@@ -321,7 +321,7 @@ export function ConversationList({
 					) : older.query.isFetching ? (
 						<div
 							aria-busy="true"
-							aria-label="Loading older conversations"
+							aria-label="Loading older chats"
 							role="status"
 						>
 							<ListSkeleton rows={2} rowClassName="h-10" />
@@ -368,7 +368,7 @@ export function ConversationList({
 						}}
 						open={deleting !== null}
 						pendingLabel="Deleting…"
-						title="Delete conversation"
+						title="Delete chat"
 					/>
 				</>
 			}
@@ -388,11 +388,7 @@ export function ConversationList({
 			onSelect={onSelect}
 			placeholder={
 				loading ? (
-					<div
-						aria-busy="true"
-						aria-label="Loading conversations"
-						role="status"
-					>
+					<div aria-busy="true" aria-label="Loading chats" role="status">
 						<ListSkeleton rows={5} rowClassName="h-10" />
 					</div>
 				) : undefined

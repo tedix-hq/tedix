@@ -207,7 +207,7 @@ it("links an artifact to its run, keeps IDs behind copy buttons and starts with 
 	expect(host.textContent).toContain("Kind: Document");
 	expect(host.textContent).toContain("Size: 1.2 MB");
 	expect(
-		host.querySelector('button[aria-label="Copy conversation ID"]'),
+		host.querySelector('button[aria-label="Copy chat ID"]'),
 	).not.toBeNull();
 	expect(button(host, "Metadata")?.getAttribute("aria-expanded")).toBe("false");
 	expect(host.textContent).not.toContain("secretKey");
@@ -354,13 +354,13 @@ it("shows recovery error guidance and details, then retries the same inspection"
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 	await act(async () => button(host, "Inspect recovery")!.click());
-	await vi.waitFor(() => expect(button(host, "Retry")).toBeDefined());
+	await vi.waitFor(() => expect(button(host, "Try again")).toBeDefined());
 	expect(host.textContent).toContain("This is taking longer than usual.");
 	await act(async () => button(host, "Details")!.click());
 	expect(host.textContent).toContain("Recovery read timed out");
 	expect(host.textContent).toContain("Trace ID: recovery-trace");
 
-	await act(async () => button(host, "Retry")!.click());
+	await act(async () => button(host, "Try again")!.click());
 	await vi.waitFor(() =>
 		expect(host.textContent).toContain("Scheduling: running"),
 	);

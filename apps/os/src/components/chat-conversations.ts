@@ -16,7 +16,7 @@ import { homeConversationsQueryKey } from "@/lib/query-options/home";
 /** The org's durable operator thread — implicit, undeletable (contract §6). */
 export const MAIN_HOME_CONVERSATION_ID = "home:main";
 
-export const CONVERSATION_TITLE_FALLBACK = "New conversation";
+export const CONVERSATION_TITLE_FALLBACK = "New chat";
 
 /**
  * Untitled conversations surface their own id as `title` (contract:

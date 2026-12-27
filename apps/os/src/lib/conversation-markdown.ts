@@ -43,10 +43,7 @@ export function conversationToMarkdown(
 				a.index - b.index,
 		)
 		.map(({ message }) => message);
-	const lines = [
-		`# ${title.replace(/\s+/g, " ").trim() || "Conversation"}`,
-		"",
-	];
+	const lines = [`# ${title.replace(/\s+/g, " ").trim() || "Chat"}`, ""];
 	if (truncationNote) lines.push(truncationNote, "");
 	const first = ordered[0];
 	if (first) {

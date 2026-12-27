@@ -30,7 +30,7 @@ export function ChatImportProgressLine() {
 
 	return (
 		<section
-			aria-label="Conversation import"
+			aria-label="Chat import"
 			className="shrink-0 border-b border-kumo-hairline bg-kumo-base px-4 py-1.5"
 		>
 			<div className="flex items-center gap-2">

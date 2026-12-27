@@ -178,13 +178,13 @@ describe("retained repository result", () => {
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Repository result unavailable"),
 		);
-		await clickButton("Retry");
+		await clickButton("Try again");
 		await clickButton("README.md · modified");
 
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("File comparison unavailable"),
 		);
-		await clickButton("Retry");
+		await clickButton("Try again");
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Updated README"),
 		);
@@ -212,7 +212,7 @@ describe("retained repository result", () => {
 		);
 		await clickButton("Details");
 		expect(host.textContent).toContain("Base snapshot temporarily unavailable");
-		await clickButton("Retry");
+		await clickButton("Try again");
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Original README"),
 		);

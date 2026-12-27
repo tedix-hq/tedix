@@ -144,14 +144,14 @@ it("retries only the failed next page and hides Show more while that error is sh
 			expect(button("Show more")?.disabled).toBe(false);
 		});
 		await click("Show more");
-		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
+		await vi.waitFor(() => expect(button("Try again")).toBeDefined());
 		expect(button("Show more")).toBeUndefined();
 		expect(container.textContent).toContain("Second Work Item");
 
-		await click("Retry");
+		await click("Try again");
 		await vi.waitFor(() => {
 			expect(container.textContent).toContain("Third Work Item");
-			expect(button("Retry")).toBeUndefined();
+			expect(button("Try again")).toBeUndefined();
 		});
 		expect(readPage.mock.calls).toEqual([[0], [1], [2], [2]]);
 	} finally {

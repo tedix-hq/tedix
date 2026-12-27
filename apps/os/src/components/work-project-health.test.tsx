@@ -145,7 +145,7 @@ it("shows a failed factory-health read with Retry instead of hiding it", async (
 	await flush();
 	const retry = [
 		...host.querySelectorAll<HTMLButtonElement>('[role="alert"] button'),
-	].find((button) => button.textContent === "Retry")!;
+	].find((button) => button.textContent === "Try again")!;
 	await act(async () => retry.click());
 	await flush();
 	expect(host.textContent).toContain("Weekly report");

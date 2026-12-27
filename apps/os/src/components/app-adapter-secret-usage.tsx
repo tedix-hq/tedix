@@ -158,7 +158,7 @@ function UsageError({
 				disabled={retrying}
 				aria-busy={retrying}
 			>
-				{retrying ? "Trying again…" : "Retry"}
+				{retrying ? "Trying again…" : "Try again"}
 			</Button>
 		</div>
 	);

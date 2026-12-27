@@ -231,7 +231,7 @@ it("lets a failed note read be retried without refetching its history", async ()
 	await click(buttons("deploy-steps · How we ship")[0]);
 
 	const revisionReads = api.listRevisions.mock.calls.length;
-	await click(buttons("Retry")[0]);
+	await click(buttons("Try again")[0]);
 
 	expect(api.readNote.mock.lastCall?.[0]).toEqual({
 		tediId: TEDI_ID,
@@ -239,5 +239,5 @@ it("lets a failed note read be retried without refetching its history", async ()
 	});
 	expect(api.listRevisions).toHaveBeenCalledTimes(revisionReads);
 	expect(host.textContent).toContain("Check the release health endpoint.");
-	expect(buttons("Retry")).toHaveLength(0);
+	expect(buttons("Try again")).toHaveLength(0);
 });

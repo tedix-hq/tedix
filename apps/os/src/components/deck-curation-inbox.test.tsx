@@ -69,7 +69,7 @@ it("shows an inline error with Retry when the read fails, and retries", async ()
 	expect(host.querySelector("[data-deck-curation-inbox-error]")).not.toBeNull();
 	read.mockResolvedValueOnce({ items: [], complete: true });
 	const retry = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Retry",
+		(button) => button.textContent === "Try again",
 	);
 	expect(retry).toBeDefined();
 	await act(async () => {

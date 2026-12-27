@@ -218,7 +218,7 @@ describe("focused review app", () => {
 		await act(async () => firstLoad.reject(new Error("Forbidden")));
 		expect(container.querySelector('[role="alert"]')).not.toBeNull();
 		expect(container.textContent).not.toContain("Generic gadget");
-		await click(button("Retry"));
+		await click(button("Try again"));
 		expect(api.get).toHaveBeenLastCalledWith({
 			shareId: "share",
 			sessionToken: "session",

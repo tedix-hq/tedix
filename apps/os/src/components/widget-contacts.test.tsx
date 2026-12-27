@@ -163,7 +163,7 @@ it("keeps customers visible and recovers access settings when Retry is clicked",
 			company.name,
 		),
 	);
-	await click("Retry");
+	await click("Try again");
 	await vi.waitFor(() => {
 		expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
 		expect(container.querySelector("tbody td:nth-child(2)")?.textContent).toBe(

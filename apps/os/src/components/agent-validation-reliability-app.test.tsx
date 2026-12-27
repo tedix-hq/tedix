@@ -45,7 +45,7 @@ it("offers Retry for a failed request and keeps plain text for query_unavailable
 		expect(host.textContent).toContain("couldn't be loaded");
 		expect(host.textContent).not.toContain("temporarily unavailable");
 		const retry = Array.from(host.querySelectorAll("button")).find((button) =>
-			button.textContent?.includes("Retry"),
+			button.textContent?.includes("Try again"),
 		);
 		expect(retry).toBeDefined();
 

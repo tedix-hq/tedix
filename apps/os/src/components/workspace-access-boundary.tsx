@@ -183,7 +183,7 @@ export function WorkspaceAccessBoundary({
 						loading={access.isFetching}
 						onClick={() => void access.refetch()}
 					>
-						Retry
+						Try again
 					</Button>
 				</Surface>
 			)}

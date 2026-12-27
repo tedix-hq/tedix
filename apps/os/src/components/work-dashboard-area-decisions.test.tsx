@@ -58,7 +58,7 @@ it("never says there are no decisions while loading or after a failure", () => {
 	state.inbox = { ...state.inbox, pending: false, failed: true };
 	const failed = render();
 	expect(failed).not.toContain("No open decisions");
-	expect(failed).toContain("Retry");
+	expect(failed).toContain("Try again");
 });
 
 it("keeps decisions without a project in an unnamed area", () => {
@@ -93,7 +93,7 @@ it("retries a failed lookup and names project 101 without relying on the first p
 		});
 		expect(host.textContent).not.toContain("Unnamed area");
 		const retry = host.querySelector("button");
-		expect(retry?.textContent).toBe("Retry");
+		expect(retry?.textContent).toBe("Try again");
 		await act(async () => retry?.click());
 		await vi.waitFor(async () => {
 			await act(async () => {});

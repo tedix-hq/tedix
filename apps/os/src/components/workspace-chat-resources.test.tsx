@@ -62,7 +62,7 @@ it("retries a failed file refresh and shows the empty state for archived files",
 		const retry = await vi.waitFor(() => {
 			expect(document.body.textContent).toContain("Files could not be loaded.");
 			const button = [...document.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(button?.disabled).toBe(false);
 			return button!;

@@ -37,7 +37,7 @@ const STEP_COUNT: Record<ChatStep["kind"], ((count: number) => string) | null> =
 		write: (count) => `made ${count} ${count === 1 ? "change" : "changes"}`,
 		code: (count) => `ran ${count} ${count === 1 ? "script" : "scripts"}`,
 		tool: (count) => `used ${count} ${count === 1 ? "tool" : "tools"}`,
-		think: () => "summarised the conversation",
+		think: () => "summarised the chat",
 	};
 
 /**

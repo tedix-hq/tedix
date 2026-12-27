@@ -261,7 +261,7 @@ function ApprovalCardActions({
 	if (resolution?.kind === "recording")
 		return (
 			<Button disabled={busy} onClick={onRefresh} variant="secondary">
-				Retry
+				Try again
 			</Button>
 		);
 	if (resolution?.kind === "finish") {

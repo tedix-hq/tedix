@@ -143,7 +143,7 @@ export function approvalHistoryEntries(
 					? "No one answered in time, so it did not run"
 					: approval.status === "approved"
 						? conversationId
-							? "Approved. Open the conversation to check what happened next."
+							? "Approved. Open the chat to check what happened next."
 							: "Approved. Completion has not been recorded here."
 						: approval.status === "rejected"
 							? "Rejected. Ask the requester to change the request before sending it again."
@@ -172,7 +172,7 @@ export function approvalHistoryEntries(
 				at: approval.resolvedAt ?? approval.createdAt,
 				href: conversationId
 					? {
-							label: "Open conversation",
+							label: "Open chat",
 							to: `/chat?conversation=${encodeURIComponent(conversationId)}`,
 						}
 					: workItemId

@@ -162,19 +162,19 @@ export function RunStepConversation({
 	return (
 		<Collapsible className="grid gap-3" open={open} onOpenChange={setOpen}>
 			<CollapsibleTrigger render={<Button variant="outline" />}>
-				{open ? "Hide conversation" : "Read saved conversation"}
+				{open ? "Hide chat" : "Read saved chat"}
 			</CollapsibleTrigger>
 			<CollapsibleContent>
 				<div className="grid gap-3">
 					<Text as="p" tone="secondary">
-						Conversation history · may include other turns
+						Chat history · may include other turns
 					</Text>
 					{conversation.isPending && (
-						<LoadingArea className="h-20" label="Loading conversation" />
+						<LoadingArea className="h-20" label="Loading chat" />
 					)}
 					{conversation.isError && (
 						<LoadError
-							title="Conversation unavailable"
+							title="Chat unavailable"
 							error={conversation.error}
 							onRetry={() => conversation.refetch()}
 							retrying={conversation.isFetching}
@@ -185,7 +185,7 @@ export function RunStepConversation({
 							<AlertDescription>
 								{cursor
 									? "No earlier messages were found."
-									: "No conversation messages were saved for this step. The step result above may still contain its reply."}
+									: "No chat messages were saved for this step. The step result above may still contain its reply."}
 							</AlertDescription>
 						</Alert>
 					)}

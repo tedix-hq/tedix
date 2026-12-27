@@ -55,7 +55,7 @@ export function ChatThreadTranscriptStates({
 			) : null}
 			{conversationId !== null && transcript.isError && !hasMessages ? (
 				<ChatErrorLine
-					message="Couldn't load this conversation."
+					message="Couldn't load this chat."
 					category={chatErrorCategory(transcript.error)}
 					referenceId={chatErrorReference(transcript.error)}
 					onRetry={() => {

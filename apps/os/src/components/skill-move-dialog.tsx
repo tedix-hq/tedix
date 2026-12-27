@@ -153,7 +153,7 @@ export function SkillMoveDialog({
 								variant="outline"
 								onClick={() => void roster.refetch()}
 							>
-								Retry
+								Try again
 							</Button>
 						</div>
 					) : roster.isSuccess && targets.length === 0 ? (

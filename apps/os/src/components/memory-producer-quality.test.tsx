@@ -75,7 +75,7 @@ it("distinguishes a pending and failed roster, then names the tedi scored after 
 		expect(score).not.toHaveBeenCalled();
 
 		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		expect(retry).toBeDefined();
 		await act(async () => {

@@ -48,7 +48,7 @@ it("shows three stat placeholders while loading and recovers from a failed read 
 		await act(async () => read.reject(new Error("Membership read failed")));
 		const retry = await vi.waitFor(() => {
 			const button = [...container.querySelectorAll("button")].find(
-				(button) => button.textContent === "Retry",
+				(button) => button.textContent === "Try again",
 			);
 			expect(button).toBeDefined();
 			return button;

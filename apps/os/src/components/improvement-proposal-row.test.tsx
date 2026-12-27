@@ -66,7 +66,7 @@ it("shows a failed measurement read and loads recurrence rates on Retry", async 
 			const alert = host.querySelector('li [role="alert"]');
 			expect(alert?.textContent).toContain("Measurement service unavailable");
 			const button = alert?.querySelector("button");
-			expect(button?.textContent).toBe("Retry");
+			expect(button?.textContent).toBe("Try again");
 			return button!;
 		});
 

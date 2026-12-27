@@ -54,7 +54,7 @@ it("shows a resources load error and retries the read", async () => {
 			),
 		);
 
-		await act(async () => button(section()!, "Retry")!.click());
+		await act(async () => button(section()!, "Try again")!.click());
 		expect(listResources).toHaveBeenCalledTimes(2);
 		await vi.waitFor(() => expect(section()).toBeNull());
 	} finally {

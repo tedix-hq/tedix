@@ -166,7 +166,7 @@ it("shows a skeleton and lets platform admins retry a failed schedule health req
 			expect(section?.querySelector('[role="alert"]')).toBeTruthy(),
 		);
 		const retry = Array.from(section?.querySelectorAll("button") ?? []).find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 		await act(async () => retry?.click());
 		await vi.waitFor(() =>

@@ -82,9 +82,7 @@ it.each(["header", "sidebar"] as const)(
 			if (surface === "header") {
 				await act(async () => {
 					host
-						.querySelector<HTMLButtonElement>(
-							'[aria-label="Conversation actions"]',
-						)
+						.querySelector<HTMLButtonElement>('[aria-label="Chat actions"]')
 						?.click();
 				});
 			}
@@ -111,7 +109,7 @@ it.each(["header", "sidebar"] as const)(
 			expect(
 				document.querySelector("[data-os-toast-outlet] [data-toast-title]")
 					?.textContent,
-			).toBe("Could not download the conversation. Try again.");
+			).toBe("Could not download the chat. Try again.");
 		} finally {
 			act(() => {
 				toast.dismiss();

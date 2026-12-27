@@ -33,7 +33,7 @@ export function InspectedChat({ workspaceId }: { workspaceId: string }) {
 					setListOpen(id === null);
 				}}
 				viewOnly
-				emptyText="Pick a conversation to read it."
+				emptyText="Pick a chat to read it."
 				createClient={createInspectionChatClient}
 			/>
 		</div>

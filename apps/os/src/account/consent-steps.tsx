@@ -117,7 +117,7 @@ export function ConsentOrganizationsStep({
 			) : null}
 			{organizationsError || directoryError ? (
 				<Button variant="outline" onClick={onRetry}>
-					Retry
+					Try again
 				</Button>
 			) : null}
 			{matchingOrganizations.length > 0 && single ? (

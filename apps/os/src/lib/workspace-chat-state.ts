@@ -117,7 +117,7 @@ export function removeConversation(
 		pendingSend: null,
 		lastError: {
 			code: "conversation_deleted",
-			message: "This conversation was deleted.",
+			message: "This chat was deleted.",
 		},
 	};
 }

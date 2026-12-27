@@ -142,7 +142,7 @@ it("retries only failed attempt reads and keeps Retry disabled until they finish
 	const root = createRoot(host);
 	const retryButton = () =>
 		[...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 
 	try {

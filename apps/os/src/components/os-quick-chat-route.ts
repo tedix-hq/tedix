@@ -99,7 +99,7 @@ const routeDescriptions: Record<
 		title: "Templates",
 		description: "Reusable workspace templates.",
 	},
-	chat: { title: "Chat", description: "The native OS conversation workbench." },
+	chat: { title: "Chat", description: "The native OS chat workbench." },
 	outputs: {
 		title: "Files",
 		description:

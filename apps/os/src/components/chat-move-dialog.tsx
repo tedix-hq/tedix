@@ -116,8 +116,7 @@ export function ChatMoveDialog({
 				<DialogHeader>
 					<DialogTitle>Move chat to workspace</DialogTitle>
 					<DialogDescription>
-						The conversation, its history and the outputs it created will move
-						together.
+						The chat, its history and the outputs it created will move together.
 					</DialogDescription>
 				</DialogHeader>
 				{targets.isPending ? (

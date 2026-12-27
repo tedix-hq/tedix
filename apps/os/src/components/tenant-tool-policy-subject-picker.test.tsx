@@ -72,7 +72,7 @@ it("retries failed subject queries without submitting the rule form", async () =
 
 	const retryButtons = () =>
 		[...container.querySelectorAll("button")].filter(
-			(button) => button.textContent === "Retry",
+			(button) => button.textContent === "Try again",
 		);
 	try {
 		await act(async () => {

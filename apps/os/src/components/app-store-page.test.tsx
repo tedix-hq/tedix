@@ -67,9 +67,9 @@ it.each([
 			);
 		});
 		await act(async () => findButton("Catalog diagnostics")?.click());
-		await vi.waitFor(() => expect(findButton("Retry")).toBeDefined());
+		await vi.waitFor(() => expect(findButton("Try again")).toBeDefined());
 
-		await act(async () => findButton("Retry")?.click());
+		await act(async () => findButton("Try again")?.click());
 		await vi.waitFor(() => {
 			expect(host.querySelector('[data-slot="load-error"]')).toBeNull();
 			expect(host.textContent).toContain("Catalog overview");

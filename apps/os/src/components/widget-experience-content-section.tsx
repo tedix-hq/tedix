@@ -249,7 +249,7 @@ export function ExperienceContentSections({
 					disabled={pending}
 					options={[
 						["home", "Show welcome screen"],
-						["conversation", "Go straight to conversation"],
+						["conversation", "Go straight to chat"],
 					]}
 					onChange={(value) =>
 						edit("startMode", value as TediWidgetConfig["startMode"])
@@ -271,7 +271,7 @@ export function ExperienceContentSections({
 				{(
 					[
 						["welcome", "Show welcome message"],
-						["recent", "Show recent conversations"],
+						["recent", "Show recent chats"],
 					] as const
 				).map(([module, label]) => (
 					<div key={module} className="flex items-center justify-between gap-2">

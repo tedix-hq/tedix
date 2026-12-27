@@ -116,7 +116,7 @@ export function ChatSidebar({
 		const label =
 			topics.known.get(key)?.name ??
 			list.extras.get(row.id)?.workspaceName ??
-			(row.workspaceId ? "Workspace" : "Other conversations");
+			(row.workspaceId ? "Workspace" : "Other chats");
 		const group = groups.get(key) ?? { key, label, rows: [] };
 		group.rows.push(row);
 		groups.set(key, group);
@@ -140,7 +140,7 @@ export function ChatSidebar({
 			onSelect={onSelect}
 			placeholder={
 				listPending || conversations.isPending || messageSearch.isFetching ? (
-					<SidebarLoading label="Loading conversations" />
+					<SidebarLoading label="Loading chats" />
 				) : undefined
 			}
 			query={search}
@@ -172,13 +172,13 @@ export function ChatSidebar({
 					    message is enqueued, so New is a synthetic unselected state. */}
 						<div className="flex shrink-0 items-center gap-1">
 							<DropdownMenu>
-								<WithTooltip label="Conversation list options">
+								<WithTooltip label="Chat list options">
 									<DropdownMenuTrigger
 										render={
 											<Button
 												size="icon-sm"
 												variant="ghost"
-												aria-label="Conversation list options"
+												aria-label="Chat list options"
 												icon={<DotsThree size={16} />}
 											/>
 										}
@@ -228,7 +228,7 @@ export function ChatSidebar({
 					)}
 					{conversations.isError && (
 						<LoadError
-							title="Conversations are unavailable"
+							title="Chats are unavailable"
 							error={conversations.error}
 							onRetry={() => {
 								void conversations.refetch();
@@ -244,9 +244,7 @@ export function ChatSidebar({
 							loading={conversations.isFetchingNextPage}
 							onClick={() => conversations.fetchNextPage()}
 						>
-							{normalizedSearch
-								? "Search older conversations"
-								: "Show older conversations"}
+							{normalizedSearch ? "Search older chats" : "Show older chats"}
 						</Button>
 					)}
 					{older?.error ? (
