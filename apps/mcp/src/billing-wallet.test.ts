@@ -187,6 +187,56 @@ describe("billing wallet", () => {
 		});
 	});
 
+	// Production, 26 Dec 2026: a few credits left admitted a wake's small calls
+	// and refused its main one, so every wake of every tedi opened a facet.
+	it("refuses background turns of every tedi while the credits left cannot pay for the call it last refused", async () => {
+		const hold = (key: string, credits: number, userId: string | null = null) =>
+			wallet.hold({
+				organizationId: "org-1",
+				holdId: `hold-${key}`,
+				idempotencyKey: key,
+				tediId: "tedi-1",
+				userId,
+				credits,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+		const turn = (tediId: string) =>
+			wallet.turnCredits({ organizationId: "org-1", tediId });
+		const refused = {
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			periodEnd: snapshot.periodEnd,
+		};
+		// A member's costly call says nothing about background turns.
+		expect(await hold("person", 90, "member-1")).toMatchObject({
+			allowed: false,
+		});
+		expect(await turn("tedi-1")).toEqual({ allowed: true });
+		// Overlapping calls of one wake: the small one fits, the main one does not.
+		expect(
+			await Promise.all([hold("small", 1), hold("main", 40)]),
+		).toMatchObject([{ allowed: true }, { allowed: false }]);
+		expect(await Promise.all([turn("tedi-1"), turn("tedi-2")])).toEqual([
+			refused,
+			refused,
+		]);
+		// No time limit lifts it; enough credits or a new period does.
+		vi.setSystemTime("2026-11-20T00:00:00.000Z");
+		expect(await turn("tedi-1")).toEqual(refused);
+		getCreditPoolSnapshot.mockResolvedValueOnce({
+			...snapshot,
+			availableCredits: 41,
+		});
+		wallet.refresh();
+		expect(await turn("tedi-2")).toEqual({ allowed: true });
+		getCreditPoolSnapshot.mockResolvedValueOnce({
+			...snapshot,
+			periodStart: "2026-11-20T00:00:00.000Z",
+		});
+		wallet.refresh();
+		expect(await turn("tedi-2")).toEqual({ allowed: true });
+	});
+
 	it("flushes one group per subject and retries a failed flush under the same flush id", async () => {
 		await wallet.charge(member("run-1"));
 		await wallet.charge({ ...member("run-2"), userId: "member-2" });

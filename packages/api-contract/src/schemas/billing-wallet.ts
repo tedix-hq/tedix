@@ -48,6 +48,16 @@ export type WalletHoldResult =
 	  }
 	| { allowed: false; code: WalletRefusalCode; budget?: WalletBudgetScope };
 
+/** Ask whether a turn no person started can still pay for its model calls. */
+export interface WalletTurnCreditsInput {
+	organizationId: string;
+	tediId: string;
+}
+
+export type WalletTurnCreditsResult =
+	| { allowed: true }
+	| { allowed: false; code: WalletRefusalCode; periodEnd: string };
+
 /** Turn a hold into a charge for the call's actual provider cost. */
 export interface WalletSettleHoldInput {
 	holdId: string;
@@ -91,9 +101,11 @@ export interface WalletRpc {
 			| "settle-hold"
 			| "budget-spend"
 			| "refresh"
+			| "turn-credits"
 			| "admit-member-key",
 		body:
 			| WalletHoldInput
+			| WalletTurnCreditsInput
 			| WalletMemberKeyAdmissionInput
 			| { holdId: string }
 			| WalletSettleHoldInput

@@ -61,6 +61,8 @@ import type {
 	WalletMemberKeyAdmissionResult,
 	WalletSettleHoldInput,
 	WalletSettleHoldResult,
+	WalletTurnCreditsInput,
+	WalletTurnCreditsResult,
 } from "@tedix/api-contract/schemas/billing-wallet";
 import { walletObjectName } from "@tedix/api-contract/utils/wallet-object";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
@@ -76,6 +78,8 @@ import { WalletReads } from "./billing-wallet-reads";
 import { walletAdmissionTiming } from "./billing-wallet-timing";
 
 const ORG_KEY = "wallet:organization";
+/** The last model call no member started that the credit limit refused. */
+const REFUSED_BACKGROUND_KEY = "wallet:refused-background-call";
 const FLUSH_DELAY_MS = 5 * 60_000;
 /**
  * A settled model call reaches the pool this soon, so the billing overview
@@ -102,6 +106,11 @@ export interface WalletChargeInput {
 	workItemId?: string | null;
 	/** Without a Work Item: the agent session whose one active Attempt names it. */
 	agentSessionId?: string | null;
+}
+
+interface RefusedBackgroundCall {
+	credits: number;
+	periodStart: string;
 }
 
 /** An 80% or 100% crossing is told within seconds, not at the next flush. */
@@ -159,6 +168,8 @@ export class BillingWallet {
 			return Response.json(await this.settleHold(body as never));
 		if (path === "/wallet/budget-spend")
 			return Response.json(this.budgetSpend(body as never));
+		if (path === "/wallet/turn-credits")
+			return Response.json(await this.turnCredits(body as never));
 		if (path === "/wallet/refresh") return Response.json(this.refresh());
 		return Response.json({ error: "Unknown wallet route" }, { status: 404 });
 	}
@@ -239,8 +250,18 @@ export class BillingWallet {
 			nowMs,
 			budgets,
 		);
-		if (refusal)
+		if (refusal) {
+			if (
+				refusal.code === "monthly_credit_limit_reached" &&
+				input.tediId &&
+				!input.userId
+			)
+				this.#storage.kv.put(REFUSED_BACKGROUND_KEY, {
+					credits: input.credits,
+					periodStart: snapshot.periodStart,
+				} satisfies RefusedBackgroundCall);
 			return timing.done(await this.#refuse(input, refusal, workItemId, nowMs));
+		}
 		this.#storage.kv.put(ORG_KEY, input.organizationId);
 		this.#countAgainst(input.holdId, budgets);
 		insertWalletEvent(this.#db, {
@@ -272,6 +293,37 @@ export class BillingWallet {
 			expiresAt: input.expiresAt,
 			replayed: false,
 		});
+	}
+
+	/**
+	 * Whether a turn no person started can still pay for its model calls. A few
+	 * credits left admit small calls but not the turn's main one, so the pool
+	 * must cover the last such call this period's credits refused, whichever
+	 * tedi made it. Holds nothing: each call is still admitted on its own.
+	 */
+	async turnCredits(
+		input: WalletTurnCreditsInput,
+	): Promise<WalletTurnCreditsResult> {
+		const nowMs = Date.now();
+		const subject = { ...input, userId: null };
+		const snapshot = await this.#reads.snapshot(subject, nowMs);
+		if (!snapshot) return { allowed: true };
+		const refused = this.#storage.kv.get<RefusedBackgroundCall>(
+			REFUSED_BACKGROUND_KEY,
+		);
+		const refusal = (credits: number) =>
+			walletRefusal(this.#db, snapshot, subject, credits, nowMs, []);
+		// The refused call belongs to the shared pool, not to this tedi's own cap.
+		const pool =
+			refused?.periodStart === snapshot.periodStart
+				? refusal(refused.credits)
+				: null;
+		const denied =
+			refusal(1) ??
+			(pool?.code === "monthly_credit_limit_reached" ? pool : null);
+		return denied
+			? { allowed: false, code: denied.code, periodEnd: snapshot.periodEnd }
+			: { allowed: true };
 	}
 
 	/**

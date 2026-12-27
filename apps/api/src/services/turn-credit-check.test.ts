@@ -2,33 +2,28 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	policy: vi.fn(),
-	snapshot: vi.fn(),
+	wallet: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationRunnerPolicy: mocks.policy,
 }));
-vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/billing/credit-pool")
-	>()),
-	getCreditPoolSnapshot: mocks.snapshot,
-}));
 
 import { checkTurnCredits } from "./turn-credit-check";
 
-const nowMs = Date.parse("2026-12-15T17:48:00.000Z");
 const check = () =>
 	checkTurnCredits({
 		db: {} as never,
-		env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
+		env: {
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			MCP_SERVICE: { wallet: mocks.wallet },
+		},
 		request: { organizationId: "org-1", tediId: "tedi-2" },
-		nowMs,
 	});
 
 beforeEach(() => {
 	mocks.policy.mockReset();
-	mocks.snapshot.mockReset();
+	mocks.wallet.mockReset();
 	// An own Bedrock key that pays only some calls of a turn.
 	mocks.policy.mockResolvedValue({
 		providers: {
@@ -41,15 +36,10 @@ beforeEach(() => {
 			},
 		},
 	});
-	mocks.snapshot.mockResolvedValue({
-		status: "active",
-		periodStart: "2026-12-01T00:00:00.000Z",
+	mocks.wallet.mockResolvedValue({
+		allowed: false,
+		code: "monthly_credit_limit_reached",
 		periodEnd: "2027-01-01T00:00:00.000Z",
-		availableCredits: 0,
-		tediCap: null,
-		tediUsedCredits: 0,
-		memberCap: null,
-		memberUsedCredits: 0,
 	});
 });
 
@@ -59,6 +49,10 @@ it("refuses a background turn when monthly credits are used up, own key or not",
 	expect(await check()).toMatchObject({
 		allowed: false,
 		code: "monthly_credit_limit_reached",
+	});
+	expect(mocks.wallet).toHaveBeenCalledWith("org-1", "turn-credits", {
+		organizationId: "org-1",
+		tediId: "tedi-2",
 	});
 });
 
