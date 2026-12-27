@@ -278,7 +278,15 @@ describe("agent browser pages", () => {
 
 	it("routes Billing reads through the agent gateway and blocks cross-organization and write requests", async () => {
 		const rows = [
-			{ day: "2026-09-10", aiPercent: 1, toolRunPercent: 2, toolPercent: 3 },
+			{
+				day: "2026-09-10",
+				aiPercent: 1,
+				toolRunPercent: 2,
+				toolPercent: 3,
+				aiCredits: 10,
+				toolRunCredits: 20,
+				toolCredits: 30,
+			},
 		];
 		const { call, gateway, api } = await agentPage(
 			"billing-check",

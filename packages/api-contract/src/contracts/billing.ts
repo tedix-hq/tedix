@@ -323,9 +323,9 @@ export const billingContract = oc
 			.route({
 				method: "GET",
 				path: "/daily-usage",
-				summary: "Get daily shares of the monthly credit allowance",
+				summary: "Get daily credit use",
 				description:
-					"Return each day's share of the monthly Tedix credit allowance used by AI, tool runs and tools, for this month or the last 7 or 30 days: a daily credit consumption trend.",
+					"Return the Tedix credits used each day by AI, tool runs and tools, and each day's share of the monthly credit allowance, for this month or the last 7 or 30 days: a daily credit consumption trend. When the organization has no credit allowance the shares are 0; read the credits instead.",
 				mcp: { endpointScope: true, scope: "mcp:billing.read" },
 			})
 			.input(z.object({ window: BillingUsageWindowSchema }))

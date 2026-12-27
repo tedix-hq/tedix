@@ -1,5 +1,6 @@
 /** Daily credit usage and agent usage reads. */
 
+import type { BillingDailyUsage } from "@tedix/api-contract/schemas/billing";
 import { listDailyCreditUsage } from "@tedix/db/queries/billing/dashboard";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { isPlatformPrincipal } from "@tedix/auth/types";
@@ -46,33 +47,31 @@ export const getDailyUsageContract = os.getDailyUsage
 			periodStart: snapshot.periodStart,
 		});
 		const allowance = monthlyAllowanceCredits(snapshot);
-		const days = new Map<
-			string,
-			{
-				day: string;
-				aiPercent: number;
-				toolRunPercent: number;
-				toolPercent: number;
-			}
-		>();
+		const days = new Map<string, BillingDailyUsage[number]>();
 		for (
 			let at = Date.parse(from.slice(0, 10));
 			at < Date.parse(to);
 			at += DAY_MS
 		) {
 			const day = new Date(at).toISOString().slice(0, 10);
-			days.set(day, { day, aiPercent: 0, toolRunPercent: 0, toolPercent: 0 });
+			days.set(day, {
+				day,
+				aiPercent: 0,
+				toolRunPercent: 0,
+				toolPercent: 0,
+				aiCredits: 0,
+				toolRunCredits: 0,
+				toolCredits: 0,
+			});
 		}
 		for (const row of rows) {
 			const day = days.get(row.day);
-			if (!day || allowance === 0) continue;
-			const key =
-				row.kind === "ai"
-					? "aiPercent"
-					: row.kind === "code_run"
-						? "toolRunPercent"
-						: "toolPercent";
-			day[key] = (row.credits * 100) / allowance;
+			if (!day) continue;
+			const kind =
+				row.kind === "ai" ? "ai" : row.kind === "code_run" ? "toolRun" : "tool";
+			day[`${kind}Credits`] = row.credits;
+			if (allowance > 0)
+				day[`${kind}Percent`] = (row.credits * 100) / allowance;
 		}
 		return [...days.values()];
 	});

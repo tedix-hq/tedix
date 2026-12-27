@@ -10,7 +10,7 @@ import { ChartPalette } from "@/components/kumo/event-chart";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { useTheme } from "@/hooks/use-theme";
-import { formatPercentPoints } from "@/lib/format";
+import { formatCredits, formatPercentPoints } from "@/lib/format";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { billingDailyUsageQueryOptions } from "@/lib/query-options/billing";
 import { formatDateTime } from "@/lib/time";
@@ -26,13 +26,31 @@ const WINDOWS = [
 // Kumo categorical slots 0, 5 and 3 (blue, orange, purple): the dataviz
 // validator passes this order in light and dark; slot 1 (yellow) is too light.
 const SERIES = [
-	{ key: "aiPercent", name: "AI", slot: 0 },
-	{ key: "toolRunPercent", name: "Tool runs", slot: 5 },
-	{ key: "toolPercent", name: "Tools", slot: 3 },
+	{ key: "ai", name: "AI", slot: 0 },
+	{ key: "toolRun", name: "Tool runs", slot: 5 },
+	{ key: "tool", name: "Tools", slot: 3 },
 ] as const;
 
-const dayTotal = (day: Day) =>
-	SERIES.reduce((sum, series) => sum + day[series.key], 0);
+/** Each kind's use, as shares of the monthly allowance or as credits. */
+type Use = Record<(typeof SERIES)[number]["key"], number>;
+type Unit = "Percent" | "Credits";
+
+const amounts = (day: Day, unit: Unit): Use => ({
+	ai: day[`ai${unit}`],
+	toolRun: day[`toolRun${unit}`],
+	tool: day[`tool${unit}`],
+});
+
+const total = (use: Use) => use.ai + use.toolRun + use.tool;
+
+/**
+ * Credits when the plan includes none, or when no day has a share: a share of
+ * nothing would hide real use.
+ */
+const usageUnit = (noneIncluded: boolean, days?: DailyUsage): Unit =>
+	noneIncluded || days?.every((day) => total(amounts(day, "Percent")) === 0)
+		? "Credits"
+		: "Percent";
 
 const dayLabel = (day: string) =>
 	formatDateTime(`${day}T00:00:00Z`, {
@@ -41,25 +59,31 @@ const dayLabel = (day: string) =>
 		timeZone: "UTC",
 	});
 
-const describe = (values: Day) =>
-	SERIES.map(
-		(series) => `${series.name} ${formatPercentPoints(values[series.key], 2)}`,
-	).join(", ");
-
 /**
- * Each UTC day's share of the monthly credit allowance, stacked by AI, tool
- * runs and tools, for this month or the last 7 or 30 days of this period.
+ * Each UTC day's credit use, stacked by AI, tool runs and tools, for this month
+ * or the last 7 or 30 days of this period. Shown as a share of the monthly
+ * allowance, or as credits on a plan that includes none.
  */
-export function BillingDailyUsage() {
+export function BillingDailyUsage({
+	noneIncluded = false,
+}: {
+	/** The plan includes no credits, so there is no allowance to share out. */
+	noneIncluded?: boolean;
+}) {
 	const [usageWindow, setUsageWindow] = useState<BillingUsageWindow>("month");
 	const usage = useQuery({
 		...billingDailyUsageQueryOptions(usageWindow),
 		staleTime: 60_000,
 	});
+	const unit = usageUnit(noneIncluded, usage.data);
 	return (
 		<BillingCard
 			title="Daily credit use"
-			description="Share of the monthly allowance used each day (UTC)."
+			description={
+				unit === "Credits"
+					? "Credits used each day (UTC)."
+					: "Share of the monthly allowance used each day (UTC)."
+			}
 			actions={
 				<SegmentedControl
 					ariaLabel="Usage window"
@@ -89,17 +113,17 @@ export function BillingDailyUsage() {
 					/>
 				)
 			) : (
-				<DailyUsageChart days={usage.data} />
+				<DailyUsageChart days={usage.data} unit={unit} />
 			)}
 		</BillingCard>
 	);
 }
 
-function DailyUsageChart({ days }: { days: DailyUsage }) {
+function DailyUsageChart({ days, unit }: { days: DailyUsage; unit: Unit }) {
 	const { theme } = useTheme();
 	const [active, setActive] = useState<string | null>(null);
-	const totals = days.map(dayTotal);
-	const max = Math.max(0, ...totals);
+	const uses = days.map((day) => amounts(day, unit));
+	const max = Math.max(0, ...uses.map(total));
 	if (days.length === 0 || max === 0) {
 		return (
 			<Text tone="secondary">
@@ -112,31 +136,36 @@ function DailyUsageChart({ days }: { days: DailyUsage }) {
 	const colors = SERIES.map((series) =>
 		ChartPalette.categorical(series.slot, theme === "dark"),
 	);
-	const windowSum = (key: (typeof SERIES)[number]["key"]) =>
-		days.reduce((sum, day) => sum + day[key], 0);
-	const windowTotals: Day = {
-		day: "",
-		aiPercent: windowSum("aiPercent"),
-		toolRunPercent: windowSum("toolRunPercent"),
-		toolPercent: windowSum("toolPercent"),
+	const format = (value: number) =>
+		unit === "Credits" ? formatCredits(value) : formatPercentPoints(value, 2);
+	const describe = (use: Use) =>
+		SERIES.map((series) => `${series.name} ${format(use[series.key])}`).join(
+			", ",
+		);
+	const windowSum = (key: keyof Use) =>
+		uses.reduce((sum, use) => sum + use[key], 0);
+	const windowUse: Use = {
+		ai: windowSum("ai"),
+		toolRun: windowSum("toolRun"),
+		tool: windowSum("tool"),
 	};
-	const shown = days.find((day) => day.day === active);
+	const activeIndex = days.findIndex((day) => day.day === active);
+	const shown = uses[activeIndex] ?? windowUse;
 	return (
 		<div className="grid gap-3">
 			<p className="type-tedix-body tabular-nums" aria-live="polite">
 				<span className="font-medium">
-					{shown ? dayLabel(shown.day) : "This window"}:{" "}
-					{formatPercentPoints(dayTotal(shown ?? windowTotals), 2)} of the
-					monthly allowance
+					{activeIndex < 0 ? "This window" : dayLabel(days[activeIndex]!.day)}:{" "}
+					{format(total(shown))}
+					{unit === "Percent" && " of the monthly allowance"}
 				</span>
-				<span className="text-kumo-subtle">
-					{" "}
-					· {describe(shown ?? windowTotals)}
-				</span>
+				<span className="text-kumo-subtle"> · {describe(shown)}</span>
 			</p>
-			<figure aria-label="Daily share of the monthly credit allowance by AI, tool runs and tools (UTC)">
+			<figure
+				aria-label={`${unit === "Credits" ? "Credits used each day" : "Daily share of the monthly credit allowance"} by AI, tool runs and tools (UTC)`}
+			>
 				<p className="pb-1 type-tedix-caption text-kumo-subtle tabular-nums">
-					Peak day {formatPercentPoints(max, 2)}
+					Peak day {format(max)}
 				</p>
 				<div
 					className="flex h-40 items-stretch gap-[2px] border-b border-kumo-hairline sm:gap-1"
@@ -144,8 +173,8 @@ function DailyUsageChart({ days }: { days: DailyUsage }) {
 					onPointerLeave={() => setActive(null)}
 				>
 					{days.map((day, index) => {
-						const total = totals[index]!;
-						const label = `${dayLabel(day.day)}: ${formatPercentPoints(total, 2)} of allowance (${describe(day)})`;
+						const use = uses[index]!;
+						const label = `${dayLabel(day.day)}: ${format(total(use))}${unit === "Percent" ? " of allowance" : ""} (${describe(use)})`;
 						return (
 							<div
 								key={day.day}
@@ -158,18 +187,18 @@ function DailyUsageChart({ days }: { days: DailyUsage }) {
 							>
 								<div
 									className="absolute bottom-0 flex w-full flex-col-reverse gap-[2px] overflow-hidden rounded-t-[4px]"
-									style={{ height: `${(100 * total) / max}%` }}
+									style={{ height: `${(100 * total(use)) / max}%` }}
 								>
 									{SERIES.map(
 										(series, slot) =>
-											day[series.key] > 0 && (
+											use[series.key] > 0 && (
 												<div
 													key={series.key}
 													data-series={series.key}
 													className="min-h-px"
 													style={{
 														backgroundColor: colors[slot],
-														flexGrow: day[series.key],
+														flexGrow: use[series.key],
 														flexBasis: 0,
 													}}
 												/>
@@ -195,7 +224,7 @@ function DailyUsageChart({ days }: { days: DailyUsage }) {
 						/>
 						{series.name}
 						<span className="text-kumo-subtle tabular-nums">
-							{formatPercentPoints(windowTotals[series.key], 2)}
+							{format(windowUse[series.key])}
 						</span>
 					</li>
 				))}

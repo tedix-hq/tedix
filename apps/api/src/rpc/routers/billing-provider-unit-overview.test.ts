@@ -234,6 +234,39 @@ describe("credits and workstation coverage in the billing overview", () => {
 		);
 	});
 
+	it("reports the credits used each day on a plan with no included credits", async () => {
+		storage.snapshot.mockResolvedValue({
+			...(await storage.snapshot()),
+			planIncludedCredits: 0,
+			includedCredits: 0,
+			includedUsedCredits: 0,
+			remainingIncludedCredits: 0,
+			topUpCredits: 0,
+			usedCredits: 88,
+			payAsYouGo: {
+				allowed: true,
+				enabled: true,
+				monthlyCapMicros: 50_000_000,
+				spentMicros: 880_000,
+				usedCredits: 88,
+			},
+		});
+		storage.daily.mockResolvedValue([
+			{ day: "2026-09-18", kind: "ai", credits: 84 },
+			{ day: "2026-09-18", kind: "service", credits: 4 },
+		]);
+		const days = await client().getDailyUsage({ window: "month" });
+		expect(days[17]).toEqual({
+			day: "2026-09-18",
+			aiPercent: 0,
+			toolRunPercent: 0,
+			toolPercent: 0,
+			aiCredits: 84,
+			toolRunCredits: 0,
+			toolCredits: 4,
+		});
+	});
+
 	it("uses canonical org and snapshot window and publishes required coverage separately", async () => {
 		const ctx = context();
 		const result = await client(ctx).getOverview();

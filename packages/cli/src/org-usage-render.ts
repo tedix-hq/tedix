@@ -19,7 +19,7 @@ export function orgUsageHelp(): string {
 		"  tedix usage ledger [--period <24h|7d|30d>] [--tedi <id>] [--source <source>] [--model <model>] [--limit <n>] [--json]",
 		"        Show the newest billing rows. The period defaults to 7d and the row limit to 200 (max 1000).",
 		"  tedix usage daily [--period <month|7d|30d>] [--json]",
-		"        Show each day's share of the monthly credit allowance used by AI, tool runs and tools. The period defaults to month. Needs platform:admin.",
+		"        Show the credits used each day, and the share of the monthly credit allowance used by AI, tool runs and tools. The period defaults to month. Needs platform:admin.",
 		"  tedix usage agents [--period <24h|7d|30d|90d>] [--json]",
 		"        Show coding agent runs, tokens, estimated cost, unpriced runs and cost per success by agent and by model, then the Work that cost more than its estimate, as on the Compute page. The period defaults to 7d.",
 		"  tedix usage codemode [--period <24h|7d|30d>] [--json]",
@@ -64,12 +64,13 @@ export function renderCost(value: CostDrilldownOutput): string {
 export function renderDaily(value: BillingDailyUsage): string {
 	if (!value.length) return "No credit usage in this period.";
 	return table(
-		["Day", "AI %", "Tool runs %", "Tools %"],
+		["Day", "AI %", "Tool runs %", "Tools %", "Credits"],
 		value.map((row) => [
 			row.day,
 			String(row.aiPercent),
 			String(row.toolRunPercent),
 			String(row.toolPercent),
+			String(row.aiCredits + row.toolRunCredits + row.toolCredits),
 		]),
 	);
 }

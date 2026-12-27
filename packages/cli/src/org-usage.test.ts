@@ -40,7 +40,15 @@ test.each([
 
 test("usage daily renders the gateway's data rows as JSON and as a table", async () => {
 	const days = [
-		{ day: "2026-12-09", aiPercent: 1.5, toolRunPercent: 0.5, toolPercent: 0 },
+		{
+			day: "2026-12-09",
+			aiPercent: 1.5,
+			toolRunPercent: 0.5,
+			toolPercent: 0,
+			aiCredits: 30,
+			toolRunCredits: 10,
+			toolCredits: 0,
+		},
 	];
 	const getDailyUsage = mock((_input: { window: string }) => ({ data: days }));
 	const client = {
@@ -59,7 +67,7 @@ test("usage daily renders the gateway's data rows as JSON and as a table", async
 	};
 
 	expect(JSON.parse(await run(["--period", "7d", "--json"]))).toEqual(days);
-	expect(await run([])).toMatch(/^2026-12-09\s+1\.5\s+0\.5\s+0$/m);
+	expect(await run([])).toMatch(/^2026-12-09\s+1\.5\s+0\.5\s+0\s+40$/m);
 	expect(getDailyUsage.mock.calls).toEqual([
 		[{ window: "7d" }],
 		[{ window: "month" }],

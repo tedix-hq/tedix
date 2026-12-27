@@ -1,4 +1,7 @@
-import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
+import type {
+	BillingDailyUsage,
+	BillingOverview,
+} from "@tedix/api-contract/schemas/billing";
 import type {
 	AgentUsage,
 	CloudflareUsage,
@@ -143,13 +146,29 @@ function renderUsage(
 	return new DOMParser().parseFromString(html, "text/html").body;
 }
 
-function renderBilling(permissions: string[], identity: OsIdentity | null) {
+function renderBilling(
+	permissions: string[],
+	identity: OsIdentity | null,
+	noneIncludedDays?: BillingDailyUsage,
+) {
 	const client = new QueryClient();
 	authority.permissions = permissions;
 	const billing = handleLocalRpc("/api/rpc/billing/getOverview", "POST", {
 		json: {},
 	})!.body as { json: BillingOverview };
-	client.setQueryData(billingOverviewQueryOptions().queryKey, billing.json);
+	if (noneIncludedDays) {
+		client.setQueryData(
+			billingQueries.billingDailyUsageQueryOptions("month").queryKey,
+			noneIncludedDays,
+		);
+	}
+	client.setQueryData(billingOverviewQueryOptions().queryKey, {
+		...billing.json,
+		credits: {
+			...billing.json.credits,
+			...(noneIncludedDays && { includedCredits: 0 }),
+		},
+	});
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
 			<OsIdentityContext.Provider value={identity}>
@@ -171,6 +190,28 @@ describe("Billing access", () => {
 		expect(body.querySelector('[role="tablist"]')).not.toBeNull();
 		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
 		expect(overview?.querySelector('[role="meter"]')).toBeTruthy();
+	});
+
+	it("shows credits used each day when the plan includes none", () => {
+		const day = {
+			aiPercent: 0,
+			toolRunPercent: 0,
+			toolPercent: 0,
+			toolRunCredits: 0,
+		};
+		const body = renderBilling(["billing:manage"], null, [
+			{ ...day, day: "2026-12-26", aiCredits: 0, toolCredits: 0 },
+			{ ...day, day: "2026-12-27", aiCredits: 84, toolCredits: 4 },
+		]);
+		const chart = body.querySelector(
+			'figure[aria-label^="Credits used each day"]',
+		);
+		expect(
+			chart
+				?.querySelector('[role="listitem"]:last-child')
+				?.getAttribute("aria-label"),
+		).toContain("88 credits (AI 84 credits");
+		expect(body.textContent).not.toContain("No credits were used");
 	});
 
 	it("shows the agent view without tabs", () => {

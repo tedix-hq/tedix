@@ -304,7 +304,9 @@ function AdminBillingBody({
 	);
 	const creditOverview = (
 		<>
-			<BillingDailyUsage />
+			<BillingDailyUsage
+				noneIncluded={overview.data.credits.includedCredits === 0}
+			/>
 			<BillingMetersCard meters={overview.data.credits.meters} />
 		</>
 	);

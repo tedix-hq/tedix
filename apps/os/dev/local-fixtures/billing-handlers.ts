@@ -260,14 +260,23 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		}
 		const allowance = creditUsage.includedCredits + creditUsage.topUpCredits;
 		const { ai, toolRuns, services } = creditUsage.breakdown;
-		const rows = days.map((day, index) => ({
-			day,
-			aiPercent:
-				(ai * 100 * (index % 2 ? 2 : 1)) /
-				(allowance * (days.length + Math.floor(days.length / 2))),
-			toolRunPercent: (toolRuns * 100) / (allowance * days.length),
-			toolPercent: (services * 100) / (allowance * days.length),
-		}));
+		const rows = days.map((day, index) => {
+			const aiCredits = Math.round(
+				(ai * (index % 2 ? 2 : 1)) /
+					(days.length + Math.floor(days.length / 2)),
+			);
+			const toolRunCredits = Math.round(toolRuns / days.length);
+			const toolCredits = Math.round(services / days.length);
+			return {
+				day,
+				aiPercent: (aiCredits * 100) / allowance,
+				toolRunPercent: (toolRunCredits * 100) / allowance,
+				toolPercent: (toolCredits * 100) / allowance,
+				aiCredits,
+				toolRunCredits,
+				toolCredits,
+			};
+		});
 		return input.window === "month"
 			? rows
 			: rows.slice(input.window === "7d" ? -7 : -30);

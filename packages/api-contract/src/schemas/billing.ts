@@ -253,6 +253,9 @@ export const BillingDailyUsageSchema = z.array(
 		aiPercent: z.number().nonnegative(),
 		toolRunPercent: z.number().nonnegative(),
 		toolPercent: z.number().nonnegative(),
+		aiCredits: z.number().int().nonnegative(),
+		toolRunCredits: z.number().int().nonnegative(),
+		toolCredits: z.number().int().nonnegative(),
 	}),
 );
 export type BillingDailyUsage = z.infer<typeof BillingDailyUsageSchema>;

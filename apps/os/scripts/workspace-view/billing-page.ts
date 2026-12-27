@@ -77,7 +77,7 @@ export async function checkBilling(
 	// Recent calls loads its default period with the page.
 	const firstLedger = ledgerRead("7d");
 	const chart = page.getByRole("figure", {
-		name: "Daily share of the monthly credit allowance by AI, tool runs and tools (UTC)",
+		name: /^(?:Daily share of the monthly credit allowance|Credits used each day) by AI, tool runs and tools \(UTC\)$/,
 	});
 	const controls = page.getByRole("group", { name: "Usage window" });
 	const windows = [];

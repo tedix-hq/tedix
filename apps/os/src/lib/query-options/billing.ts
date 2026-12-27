@@ -85,7 +85,7 @@ export const myCreditsQueryOptions = () =>
 export const tediCreditsQueryOptions = (tediId: string) =>
 	osQuery.billing.getTediCredits.queryOptions({ input: { tediId } });
 
-/** Each UTC day's share of the monthly credit allowance, by credit kind. */
+/** Each UTC day's credits and share of the monthly allowance, by credit kind. */
 export const billingDailyUsageQueryOptions = (window: BillingUsageWindow) =>
 	osQuery.billing.getDailyUsage.queryOptions({ input: { window } });
 
