@@ -15,10 +15,8 @@ import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlit
 import { organizationLog } from "./organization-log-stub";
 import {
 	type CountedStore,
-	dropOrganizationStoreCopies,
 	readBillingReadCounts,
 	readOrganizationStoreCensus,
-	readOrganizationStoreCopies,
 } from "./organization-store-census";
 import type { OrganizationInteractionStore } from "./organization-interaction-store";
 
@@ -41,7 +39,6 @@ export abstract class OrganizationServiceRpc
 			`org:${orgId}`,
 		) as unknown as {
 			machineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
-			machineCallCoverage: OrganizationMachineRuntime["organizationMachineCallCoverage"];
 			machineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
 			machineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
 			machineTediCalls: OrganizationMachineRuntime["organizationMachineTediCalls"];
@@ -61,17 +58,6 @@ export abstract class OrganizationServiceRpc
 		return readOrganizationStoreCensus(this.env, objectIds);
 	}
 
-	organizationStoreCopies(objectIds: string[]) {
-		return readOrganizationStoreCopies(this.env, objectIds);
-	}
-
-	dropOrganizationStoreCopies(
-		objectId: string,
-		expected: Record<string, number>,
-	) {
-		return dropOrganizationStoreCopies(this.env, objectId, expected);
-	}
-
 	/** Rows that name a billing read, per existing store and table. */
 	storedBillingReadCounts(
 		store: CountedStore,
@@ -87,10 +73,6 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).machineCallCreate(input);
-	}
-
-	organizationMachineCallCoverage(input: { orgId: string; ids: string[] }) {
-		return this.#interactionStore(input.orgId).machineCallCoverage(input);
 	}
 
 	organizationMachineCallRead(

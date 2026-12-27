@@ -31,7 +31,6 @@ import {
 	runLeftoverTablePreflight,
 	runLegacySkillRunFallbacks,
 	runMemoryPreflight,
-	runMachineHistoryPreflight,
 	runOrganizationStoreCounts,
 	runRetentionBacklog,
 	runScorecardQueryPlan,
@@ -56,7 +55,6 @@ import type {
 	ProductionReportRunInput,
 } from "./production-reports-types";
 import { productionWriteGrant } from "./production-reports-write-grants";
-import { deleteWorkCopies } from "./production-reports-work-copies";
 import { runOutputEnvelopes } from "./production-reports-output-envelopes";
 import { runRunRecords } from "./production-reports-run-records";
 import { runResultAndExportBillingMatches } from "./production-reports-run-billing-matches";
@@ -159,12 +157,10 @@ const RUNNERS: Record<
 	legacy_identity_preflight: runIdentityPreflight,
 	legacy_memory_preflight: runMemoryPreflight,
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
-	machine_history_preflight: runMachineHistoryPreflight,
 	organization_store_counts: runOrganizationStoreCounts,
 	graph_repair_state: runGraphRepairState,
 	graph_only_memory: runGraphOnlyMemory,
 	organization_store_census: runOrganizationStoreCensus,
-	delete_work_copies: deleteWorkCopies,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,
 	run_result_and_export_billing_matches: runResultAndExportBillingMatches,

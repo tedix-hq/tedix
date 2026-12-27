@@ -34,10 +34,7 @@ import {
 	readUnreservedTokenCallTotals,
 	WALLET_CUTOVER_DAY,
 } from "@tedix/db/queries/billing/unreserved-token-calls";
-import { MACHINE_FINISHED_CALL_RETENTION_MS } from "@tedix/api-contract/schemas/machine-constants";
-import { readMachineHistoryPreflight } from "@tedix/db/queries/machines/tool-calls";
 import { readAgentUsage } from "./agent-usage";
-import { organizationMachineRuntime } from "./organization-machine";
 import type { BaseContext } from "../rpc/context";
 import type {
 	ProductionReportRun,
@@ -255,48 +252,6 @@ export const runCmsDocsPreflight = preflightRunner(
 	"legacy_cms_docs_preflight",
 	readCmsDocsPreflight,
 );
-export async function runMachineHistoryPreflight(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const runtime = organizationMachineRuntime(input.context.env);
-	const { calls, leases } = await readMachineHistoryPreflight(input.context.db);
-	// The organization's store deletes a call 30 days after it finished.
-	const cutoff = new Date(
-		input.now.getTime() - MACHINE_FINISHED_CALL_RETENTION_MS,
-	).toISOString();
-	const kept = calls.filter(
-		(call) => call.finishedAt === null || call.finishedAt >= cutoff,
-	);
-	let sharedOnly = 0;
-	for (const [orgId, rows] of Map.groupBy(kept, (row) => row.orgId)) {
-		for (let offset = 0; offset < rows.length; offset += 500) {
-			if (Date.now() >= input.deadline)
-				throw new Error("Machine history report timed out");
-			const ids = rows.slice(offset, offset + 500).map((row) => row.id);
-			const copied = await runtime.organizationMachineCallCoverage({
-				orgId,
-				ids,
-			});
-			if (!Number.isInteger(copied) || copied < 0 || copied > ids.length)
-				throw new Error("Invalid machine history count");
-			sharedOnly += ids.length - copied;
-		}
-	}
-	return {
-		rows: [
-			{
-				sharedCalls: calls.length,
-				pastRetention: calls.length - kept.length,
-				sharedOnly,
-				...leases,
-			},
-		],
-		complete: true,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
 /** The findings can pass one call's row limit; the cursor is a row offset. */
 export async function runCutoverLossAccounting(
 	input: ProductionReportRunInput,

@@ -405,50 +405,6 @@ describe("production reports", () => {
 		expect(targetsRead).toHaveBeenCalledOnce();
 	});
 
-	it("counts shared-only calls by owner across batches and separates leases with no owner", async () => {
-		const pg = await createPGliteFacade();
-		try {
-			await pg.engine.exec(`
-				CREATE TABLE machine_tool_calls (id text PRIMARY KEY, org_id text NOT NULL, finished_at text);
-				INSERT INTO machine_tool_calls SELECT i::text, 'first', NULL FROM generate_series(1,501) AS i;
-				INSERT INTO machine_tool_calls VALUES ('502','second',NULL), ('503','second','2020-01-01T00:00:00.000Z');
-				CREATE TABLE workstation_leases (org_id text, payload_revision text);
-				INSERT INTO workstation_leases VALUES ('first',NULL), ('second','v1'), (NULL,NULL);
-			`);
-			const runtime = {
-				async organizationMachineCallCoverage({
-					orgId,
-					ids,
-				}: {
-					orgId: string;
-					ids: string[];
-				}) {
-					expect(ids.length).toBeLessThanOrEqual(500);
-					return orgId === "first" ? ids.length : 0;
-				},
-			};
-			const result = await runProductionReport("machine_history_preflight", {
-				context: {
-					db: pg.db,
-					env: { WORKSPACE_RUNTIME: runtime },
-				} as unknown as BaseContext,
-				organizationId: ORG_ID,
-				now: new Date(),
-			});
-			expect(result.rows).toEqual([
-				{
-					sharedCalls: 503,
-					pastRetention: 1,
-					sharedOnly: 1,
-					inlineLeases: 2,
-					withoutOrganization: 1,
-				},
-			]);
-		} finally {
-			await pg.close();
-		}
-	});
-
 	function mockRuntimeReads(healthy: object, incomplete: object) {
 		vi.spyOn(targets, "listTediRuntimeTargetsPage").mockResolvedValue([
 			{ id: "one", slug: "one", isolateAgentId: null },

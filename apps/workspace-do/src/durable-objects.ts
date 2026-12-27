@@ -135,9 +135,6 @@ export class OrganizationInteractionStore extends deferredObject<InteractionStor
 	{
 		billingReadCounts: true,
 		census: true,
-		copyInventory: true,
-		dropCopies: true,
-		machineCallCoverage: true,
 		machineCallCreate: true,
 		machineCallRead: true,
 		machineCallsList: true,

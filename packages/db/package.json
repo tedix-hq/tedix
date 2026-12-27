@@ -24,7 +24,6 @@
 		"./queries/cutover-loss-report": "./src/queries/cutover-loss-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",
 		"./queries/legacy-cleanup-preflight/leftover-tables": "./src/queries/legacy-cleanup-preflight/leftover-tables.ts",
-		"./queries/organization-store-census": "./src/queries/organization-store-census.ts",
 		"./queries/routing-calibration": "./src/queries/routing-calibration.ts",
 		"./core-store/client": "./src/core-store/client.ts",
 		"./core-store/cached": "./src/core-store/cached.ts",

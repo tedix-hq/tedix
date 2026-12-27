@@ -1,0 +1,103 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "0a7c67d4-3bfc-43ea-ac62-c6a00ac20ac9",
+	"prevIds": ["efa7d2d2-c382-42b4-92b5-6fbc0dbbb1aa"],
+	"footprints": [
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "machine_tool_calls"],
+			"writes": [
+				"s|tbl|public.machine_tool_calls",
+				"n|tbl|public.machine_tool_calls",
+				"e|tbl|public.machine_tool_calls",
+				"n|rel|public.machine_tool_calls",
+				"n|type|public.machine_tool_calls"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"machine_tool_calls\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"org_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"machine_name\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"tool\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"input\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"requested_by_type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"requested_by_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"result\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"error\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"claimed_by_reporter_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"claimed_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"finished_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"machine_tool_calls\",\"expires_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_machine_tool_calls_machine_status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"machine_tool_calls\",\"machine_tool_calls_org_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"machine_tool_calls\",\"machine_tool_calls_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "checks\u0000[\"public\",\"machine_tool_calls\",\"chk_machine_tool_calls_bounds\"]"
+		}
+	]
+}

@@ -361,8 +361,6 @@ import {
 	LEARNING_SUBJECT_KINDS,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import { sql } from "drizzle-orm";
-import type { MachineToolCallStatus } from "@tedix/api-contract/schemas/machine-tool-calls";
-import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { MACHINE_STORED_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolCallRequesterType } from "../schema/machines";
 import type { CmsSiteConfig } from "../schema/cms-sites";
@@ -6926,50 +6924,6 @@ export const machineProviderProbeResults = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
-	],
-);
-export const machineToolCalls = pgTable(
-	"machine_tool_calls",
-	{
-		id: text("id").primaryKey(),
-		orgId: text("org_id").notNull(),
-		machineName: text("machine_name").notNull(),
-		tool: text("tool").$type<StoredMachineToolName>().notNull(),
-		input: text("input").notNull(),
-		requestedByType: text("requested_by_type")
-			.$type<MachineToolCallRequesterType>()
-			.notNull(),
-		requestedById: text("requested_by_id").notNull(),
-		status: text("status")
-			.$type<MachineToolCallStatus>()
-			.notNull()
-			.default("pending"),
-		result: text("result"),
-		error: text("error"),
-		claimedByReporterId: text("claimed_by_reporter_id"),
-		createdAt: text("created_at").notNull(),
-		claimedAt: text("claimed_at"),
-		finishedAt: text("finished_at"),
-		expiresAt: text("expires_at").notNull(),
-	},
-	(t) => [
-		index("idx_machine_tool_calls_machine_status").on(
-			t.orgId,
-			t.machineName,
-			t.status,
-			t.createdAt,
-		),
-		foreignKey({
-			name: "machine_tool_calls_org_id_organizations_id_fk",
-			columns: [t.orgId],
-			foreignColumns: [organizations.id],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-		check(
-			"chk_machine_tool_calls_bounds",
-			sql`((length(input) <= 220000) AND ((result IS NULL) OR (length(result) <= 20000)) AND ((error IS NULL) OR (length(error) <= 1000)))`,
-		),
 	],
 );
 export const machineToolGrants = pgTable(

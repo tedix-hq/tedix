@@ -178,4 +178,11 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 			"Tightens Work revisions; released code sets every revision explicitly, so apply it with database owner approval once the Workers are live",
 		afterRelease: true,
 	}),
+	"20261227164508_drop-shared-computer-calls": Object.freeze({
+		name: "20261227164508_drop-shared-computer-calls",
+		sha256: "d90500779577c202aebea20aff8ae88030f9fa914ca7c33c9f4ac89b3f1ab0a1",
+		reason:
+			"Drops the shared machine_tool_calls table; apply after the API that stops reading it is live and the approved backup of its 5016 rows is taken",
+		afterRelease: true,
+	}),
 });

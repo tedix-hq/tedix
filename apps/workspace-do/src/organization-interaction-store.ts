@@ -11,11 +11,6 @@ import {
 	countBillingReads,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import { storeCensus } from "./organization-store-census";
-import {
-	type CopyCounts,
-	countCopies,
-	dropCopies,
-} from "./organization-store-copies";
 
 export interface InteractionStoreHost {
 	store(orgId: string): SqlStorage;
@@ -63,18 +58,6 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 	/** Counts only, without applying the schema or naming the organization. */
 	census() {
 		return storeCensus(this.ctx.storage.sql);
-	}
-
-	/** The recovery point of this moment and the copied rows it still covers. */
-	async copyInventory() {
-		return {
-			bookmark: await this.ctx.storage.getCurrentBookmark(),
-			tables: countCopies(this.ctx.storage.sql),
-		};
-	}
-
-	dropCopies(expected: CopyCounts) {
-		return dropCopies(this.ctx.storage, expected);
 	}
 
 	/** Counts only, for the inventory of saved billing answers. */
@@ -138,26 +121,6 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 		input: Parameters<typeof machines.machineStateRestore>[1],
 	) {
 		return machines.machineStateRestore(this.#host, input);
-	}
-
-	machineCallCoverage({ orgId, ids }: { orgId: string; ids: string[] }) {
-		this.#assertOwner(orgId);
-		if (ids.length > 500) throw new Error("Too many machine call ids");
-		const { sql } = this.ctx.storage;
-		if (
-			!sql
-				.exec(
-					"SELECT 1 FROM sqlite_master WHERE type='table' AND name='machine_tool_calls'",
-				)
-				.toArray().length
-		)
-			return 0;
-		return sql
-			.exec<{ n: number }>(
-				"SELECT count(*) AS n FROM machine_tool_calls WHERE id IN (SELECT value FROM json_each(?))",
-				JSON.stringify(ids),
-			)
-			.one().n;
 	}
 
 	#assertOwner(orgId: string) {

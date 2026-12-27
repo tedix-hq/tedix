@@ -54,12 +54,6 @@ export function organizationStoreChecks(): PreflightCheck[] {
 				FROM external_agent_sessions GROUP BY organization_id ORDER BY 2 DESC`,
 		},
 		{
-			check: "machine_tool_calls",
-			statement: sql`SELECT org_id AS "organizationId", count(*)::int AS rows,
-				count(*) FILTER (WHERE status IN ('pending', 'claimed'))::int AS open
-				FROM machine_tool_calls GROUP BY org_id ORDER BY 2 DESC`,
-		},
-		{
 			// A lease with a payload revision keeps its details only in the
 			// organization's own store.
 			check: "workstation_leases",

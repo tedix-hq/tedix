@@ -57,8 +57,6 @@ export function createOrganizationMachineFixture() {
 	const runtime: OrganizationMachineRuntime = {
 		organizationMachineCallCreate: async (p) =>
 			createCall(store(p.orgId), { ...p, at: p.at ?? now() }),
-		organizationMachineCallCoverage: async (p) =>
-			p.ids.filter((id) => readCall(store(p.orgId), id, now())).length,
 		organizationMachineCallRead: async (p) =>
 			readCall(store(p.orgId), p.id, p.at ?? now()),
 		organizationMachineCallsList: async (p) => listCalls(store(p.orgId), p),

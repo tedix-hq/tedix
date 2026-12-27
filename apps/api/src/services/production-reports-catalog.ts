@@ -285,20 +285,10 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
-	machine_history_preflight: {
-		title: "Shared-only computer calls and inline leases",
-		description:
-			"Reads all shared call IDs, including older dates people can still list. Counts calls that finished over 30 days ago, which the organization's store does not keep, other IDs missing from that store, and leases without a payload revision. Returns counts only. Refuses more than 10,000 calls. Does not run store cleanup.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
-	},
 	organization_store_counts: {
 		title: "Work rows per organization in the core store",
 		description:
-			"For Work 46aea6d5: per organization, the rows in work_items, work_attempts (and active), work_interactions (coordination and open), responses, deliveries, approval decisions, agent sessions (and active), machine_tool_calls (and open) and workstation_leases, including leases whose details live only in the organization's own store. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
+			"For Work 46aea6d5: per organization, the rows in work_items, work_attempts (and active), work_interactions (coordination and open), responses, deliveries, approval decisions, agent sessions (and active) and workstation_leases, including leases whose details live only in the organization's own store. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -328,22 +318,11 @@ export const PRODUCTION_REPORTS: Readonly<
 	organization_store_census: {
 		title: "Rows inside the organizations' own Work stores",
 		description:
-			"For Work 1a1807c8: opens every organization store that already holds data and returns, per table, how many stores have it and its total rows. Also counts what only a store knows: sessions it holds as ended or revoked that Postgres still has open, and coordination replies waiting in it that Postgres does not have. Never creates a store. Counts only.",
+			"For Work 1a1807c8: opens every organization store that already holds data and returns, per table, how many stores have it and its total rows. Never creates a store. Counts only.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 12_000,
 		pages: false,
-	},
-	delete_work_copies: {
-		title: "Delete the unused second copies of Work data (writes)",
-		description:
-			"For Work 1a1807c8, in two calls. The first saves every shared computer call and each organization store's recovery point to private storage and deletes nothing. The second counts both sides again and drops the copied tables inside the organization stores. Deletes nothing when a count differs from the approved one or the backup, a store cannot be read, or a recent call is missing from its store. The shared table itself is left to its migration. Returns counts and the backup's digest.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 9_000,
-		pages: false,
-		postgresOnly: true,
-		writes: true,
 	},
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
