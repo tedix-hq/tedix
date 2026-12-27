@@ -294,6 +294,12 @@ interface Web {
  *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
  *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
  *   to the location. apply_patch and close_workspace take only a separate checkout id.
+ * - browser_tab opens a fresh, visible browser tab in Tedix Desktop on the person's Mac, which they can
+ *   watch. It is listed only while Tedix Desktop is open there. Opening asks the person in chat and then
+ *   on the Mac, where they have two minutes to answer. Open one https URL, then snapshot to read the page text
+ *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
+ *   on the opened site. Never type a password or other secret: call handoff so the person signs in, wait
+ *   until they hand back, then snapshot again. Close the tab when done.
  * - push_branch asks the person to approve pushing one commit to a separate branch. Name the location,
  *   full HEAD commit SHA, destination branch, and the checkout's exact origin push URL (shown by
  *   git remote -v). After the card is approved, the runner checks the commit and destination again.
@@ -317,6 +323,7 @@ interface Machine {
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
+   * browser_tab {action: "open", url} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.

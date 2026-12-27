@@ -78,7 +78,8 @@ export function startDesktopBrowser(
 		const abort = new AbortController();
 		socket.once("close", () => abort.abort());
 		socket.on("error", () => socket.destroy());
-		socket.setTimeout(40000, () => socket.destroy());
+		// A person needs time to read the dialog and answer it.
+		socket.setTimeout(120000, () => socket.destroy());
 		let buffer = "";
 		socket.setEncoding("utf8").on("data", (chunk) => {
 			buffer += chunk;

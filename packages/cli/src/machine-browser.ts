@@ -30,7 +30,7 @@ export function desktopBrowser(organization?: string): MachineToolHandler {
 		});
 		return new Promise<string>((resolve, reject) => {
 			const socket = createConnection({ path, signal: context.signal });
-			socket.setTimeout(45000, () =>
+			socket.setTimeout(125000, () =>
 				socket.destroy(Error("Desktop browser timed out")),
 			);
 			socket.once("connect", () => socket.write(JSON.stringify(call) + "\n"));
