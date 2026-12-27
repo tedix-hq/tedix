@@ -38,7 +38,7 @@ import type {
 import type { TenantDataPortDeps } from "./data-port-tenant";
 import { runActor } from "./data-port-actor";
 import {
-	workProjectIds,
+	workReadScope,
 	operatesIn,
 	workProject,
 	ledProjects,
@@ -55,6 +55,7 @@ interface RunHost {
 		| "approvalMode"
 		| "conversationId"
 		| "core"
+		| "excludedWorkProject"
 		| "organizationId"
 		| "personScope"
 		| "workspaceId"
@@ -69,11 +70,12 @@ export async function listRuns(host: RunHost): Promise<{
 	limit: number;
 }> {
 	const { actor, sourceSessionKey } = await runActor(host);
-	const projectIds = await workProjectIds(host);
+	const { projectIds, excludeProjectId } = await workReadScope(host);
 	const [page, projects, operates] = await Promise.all([
 		listLiveWorkRuns(host.deps.core, {
 			orgId: host.deps.organizationId,
 			projectIds,
+			excludeProjectId,
 		}),
 		listActiveProjectsForOrganization(host.deps.core, host.deps.organizationId),
 		operatesIn(host, actor.id, "completion"),
@@ -315,16 +317,16 @@ export async function startRun(
  */
 async function visibleRun(host: RunHost, workItemId: string) {
 	const { actor, sourceSessionKey } = await runActor(host);
-	const item = await getWorkItemById(
-		host.deps.core,
-		workItemId,
-		host.deps.organizationId,
-	);
+	const [item, { projectIds, excludeProjectId }] = await Promise.all([
+		getWorkItemById(host.deps.core, workItemId, host.deps.organizationId),
+		workReadScope(host),
+	]);
 	const startedHere = item?.sourceSessionKey === sourceSessionKey;
 	if (
 		!item ||
+		item.projectId === excludeProjectId ||
 		item.executorType !== "external_agent" ||
-		(!startedHere && (await workProjectIds(host)) !== null)
+		(!startedHere && projectIds !== null)
 	)
 		throw new CallNotApplied("This run was not started in this conversation");
 	return { item, actor, startedHere };

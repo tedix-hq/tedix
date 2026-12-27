@@ -139,6 +139,11 @@ export interface WorkspaceDoHost {
 	personChatModelRef(): string | undefined;
 	webFetch(): FetchFn | undefined;
 	accountService(): AccountService;
+	excludedWorkspaceWorkProject(input: {
+		organizationId: string;
+		viewerRole: string;
+		tediId?: string | null;
+	}): Promise<string | undefined>;
 	machineService(): MachineService;
 	personService(): PersonService;
 	usageService(): UsageService;

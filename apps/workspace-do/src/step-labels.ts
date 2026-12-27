@@ -217,6 +217,7 @@ export function stepLabel(
 			listInteractions: "Reading your Work requests",
 			respondInteraction: "Answering a Work request",
 			listOpen: "Reading open Work items",
+			insights: "Reading Work Insights",
 			link: "Linking a Work Item",
 			offer: "Offering to track this as Work",
 			get: "Reading a Work item",

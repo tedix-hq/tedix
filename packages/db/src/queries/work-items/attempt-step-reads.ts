@@ -239,6 +239,7 @@ export async function listLiveWorkRuns(
 	params: {
 		orgId: string;
 		projectIds?: string[] | null;
+		excludeProjectId?: string;
 		at?: string;
 		limit?: number;
 	},
@@ -284,7 +285,11 @@ export async function listLiveWorkRuns(
 				isNull(workAttempts.outcome),
 				gt(workAttempts.expiresAt, at),
 				// Apply chat visibility before the limit; hidden projects cannot crowd out visible runs.
-				sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.id} = ${workAttempts.workItemId} AND ${workItems.orgId} = ${params.orgId} ${params.projectIds == null ? sql`` : sql`AND ${anyIds(workItems.projectId, params.projectIds)}`})`,
+				sql`EXISTS (SELECT 1 FROM ${workItems}
+					WHERE ${workItems.id} = ${workAttempts.workItemId}
+					AND ${workItems.orgId} = ${params.orgId}
+					${params.projectIds == null ? sql`` : sql`AND ${anyIds(workItems.projectId, params.projectIds)}`}
+					${params.excludeProjectId ? sql`AND ${workItems.projectId} IS DISTINCT FROM ${params.excludeProjectId}` : sql``})`,
 			),
 		)
 		// See listLiveWorkAttemptHolders: `+started_at` keeps the planner on

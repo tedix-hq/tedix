@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
 import {
 	D1ReadTimeoutError,
@@ -92,8 +93,12 @@ export const withAuth = base.middleware(async (options, input) => {
 				ErrorCodes.FORBIDDEN,
 				"Bootstrap credentials are no longer accepted",
 			);
+		const workspaceWork =
+			options.path[0] === "workItems" &&
+			options.path[1] !== "listActivity" &&
+			context.headers.has(WORKSPACE_VIEWER_HEADER);
 		if (
-			!context.env.AGENT_REVIEW_PROJECT_ID ||
+			(!context.env.AGENT_REVIEW_PROJECT_ID && !workspaceWork) ||
 			isUnattributedMcpBootstrapRead(context, options.path)
 		)
 			return options.next(...args);

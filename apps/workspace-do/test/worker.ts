@@ -86,6 +86,19 @@ export function workSubscriptionKey(
 }
 
 export class WorkspaceDO extends ProductionWorkspaceDO {
+	protected override async excludedWorkspaceWorkProject(
+		input: Parameters<ProductionWorkspaceDO["excludedWorkspaceWorkProject"]>[0],
+	) {
+		return input.viewerRole === "owner" || input.viewerRole === "admin"
+			? undefined
+			: this.ctx.storage.kv.get<string>("test:excludedWorkProject");
+	}
+
+	excludeWorkProject(scope: WorkspaceScope, projectId: string) {
+		this.bindScope(scope);
+		this.ctx.storage.kv.put("test:excludedWorkProject", projectId);
+	}
+
 	protected override async subscribeConversationToWork(
 		link: ConversationWorkLink,
 	) {

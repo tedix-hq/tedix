@@ -88,6 +88,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 				query: options?.query,
 			}),
 		get: (workItemId: string) => runPort().getWork(workItemId),
+		insights: (input: unknown) => runPort().workInsights(input),
 		link: (workItemId: string) => {
 			if (!deps.linkWork)
 				throw new CallNotApplied("Work links are available in workspace chat");
@@ -209,6 +210,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			list: { riskTier: "read", blastRadius: "none" },
 			listOpen: { riskTier: "read", blastRadius: "none" },
 			get: { riskTier: "read", blastRadius: "none" },
+			insights: { riskTier: "read", blastRadius: "none" },
 			link: { riskTier: "read", blastRadius: "none" },
 			// Like a link, a follow only posts in this chat about Work it can open.
 			follow: { riskTier: "read", blastRadius: "none" },

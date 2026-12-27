@@ -89,6 +89,8 @@ export interface BaseContext {
 	userId?: string;
 	/** Active membership kind read during this request's JWT authentication. */
 	userMembershipKind?: "human" | "external_agent" | "browser_agent";
+	/** Active sender verified from a workspace tedi's signed Work request. */
+	workspaceWorkViewerRole?: string;
 	/** Live policy row fetched in the same batch as this request's identity. */
 	agentReviewProject?: {
 		id: string;

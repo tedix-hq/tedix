@@ -35,6 +35,11 @@ interface Host {
 	db(): TenantStoreDb;
 	turn(turnId: string): TurnRow | undefined;
 	accountService(): AccountService;
+	excludedWorkspaceWorkProject(input: {
+		organizationId: string;
+		viewerRole: string;
+		tediId?: string | null;
+	}): Promise<string | undefined>;
 	publishAppDraft(input: WorkspacePublishAppDraft): Promise<CreatedApp>;
 	discardAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
 	listAppOperations(input: WorkspaceListAppOperations): Promise<AppOperations>;
@@ -150,6 +155,12 @@ export function createWorkspaceDataPorts(host: Host) {
 			workspaceFiles: host.env.SKILL_ARTIFACTS,
 			actorKind,
 			actingUserId: started?.actor_kind === "user" ? started.actor_id : null,
+			excludedWorkProject: (viewerRole) =>
+				host.excludedWorkspaceWorkProject({
+					organizationId: scope.organizationId,
+					viewerRole,
+					tediId: started?.tedi_id,
+				}),
 			availableConnections:
 				turn && started?.actor_kind === "user"
 					? () => turnConnections(scope, turn.turnId, started.actor_id)

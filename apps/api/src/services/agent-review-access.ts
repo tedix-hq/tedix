@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/client";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
@@ -8,13 +9,29 @@ import { hasProjectWorkItemReference } from "@tedix/db/queries/work-items/projec
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/context";
 import { agentReviewProjectId } from "./agent-review-config";
+import { workspaceWorkViewer } from "./workspace-work-viewer";
 
 function canReadReviewProject(role: string | undefined) {
 	return role === "owner" || role === "admin";
 }
 
+type ReviewContext = Pick<
+	BaseContext,
+	| "env"
+	| "db"
+	| "agentReviewProject"
+	| "organizationId"
+	| "authType"
+	| "tediId"
+	| "user"
+	| "userId"
+	| "userMembershipKind"
+	| "userRole"
+	| "workspaceWorkViewerRole"
+>;
+
 async function agentReviewProjectScope(
-	context: BaseContext,
+	context: ReviewContext,
 	verifiedViewerRole?: string,
 ) {
 	const projectId = agentReviewProjectId(context.env);
@@ -36,7 +53,12 @@ async function agentReviewProjectScope(
 			(context.authType === "tedi" || context.authType === "service-binding") &&
 			context.tediId === project.leadTediId
 		)
-			return { project, allowed: true };
+			return {
+				project,
+				allowed:
+					context.workspaceWorkViewerRole === undefined ||
+					canReadReviewProject(context.workspaceWorkViewerRole),
+			};
 		if (context.authType === "user" && context.user?.sub) {
 			// This marker is set only for an active membership read during this
 			// request's authentication. Token roles alone never satisfy it.
@@ -69,7 +91,7 @@ async function agentReviewProjectScope(
 
 /** Restrict a collection query before counting or paging; direct-access guards remain strict. */
 export async function excludedAgentReviewProjectId(
-	context: BaseContext,
+	context: ReviewContext,
 	organizationId: string,
 	/** Role from the viewer's current, active membership in this organization. */
 	verifiedViewerRole?: string,
@@ -87,6 +109,21 @@ export async function guardAgentReviewAccess<T extends { output: unknown }>(
 	next: () => Promise<T>,
 	path?: readonly string[],
 ): Promise<T> {
+	const viewerToken = context.headers.get(WORKSPACE_VIEWER_HEADER);
+	if (
+		viewerToken !== null &&
+		path?.[0] === "workItems" &&
+		path[1] !== "listActivity"
+	) {
+		const member =
+			context.organizationId &&
+			(await workspaceWorkViewer(context, context.organizationId, viewerToken));
+		if (!member)
+			throw new ORPCError("FORBIDDEN", {
+				message: "Work access for the chat sender could not be verified",
+			});
+		context.workspaceWorkViewerRole = member.role;
+	}
 	const scope = await agentReviewProjectScope(context);
 	const policy = scope?.project.metadata?.agentReviewTriage;
 	if (
@@ -105,6 +142,7 @@ export async function guardAgentReviewAccess<T extends { output: unknown }>(
 			});
 		const endpoint = path?.join("/");
 		if (
+			(context.workspaceWorkViewerRole !== undefined && !scope.allowed) ||
 			context.organizationId !== scope.project.orgId ||
 			![
 				"workItems/list",

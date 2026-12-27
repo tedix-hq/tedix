@@ -1,6 +1,7 @@
 import {
 	type ListWorkActivityInput,
-	WORK_INSIGHT_METRICS,
+	WORK_INSIGHT_COUNTS_SCOPE,
+	buildInsightCards,
 } from "@tedix/api-contract/schemas/work-activity";
 import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health/report";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
@@ -176,24 +177,6 @@ function insightReportUrl(
 	return report.href;
 }
 
-function buildInsightCards(
-	totals: { eventType: string; count: number }[],
-	eventTypes?: string[],
-) {
-	const counts = new Map(
-		totals.map(({ eventType, count }) => [eventType, count]),
-	);
-	return Object.entries(WORK_INSIGHT_METRICS)
-		.filter(
-			([eventType]) => !eventTypes?.length || eventTypes.includes(eventType),
-		)
-		.map(([eventType, label]) => ({
-			eventType,
-			label,
-			count: counts.get(eventType) ?? 0,
-		}));
-}
-
 export const listActivityProcedure = authOs.listActivity.handler(
 	async ({ input: request, context }) => {
 		const orgId = requireOrgId(context);
@@ -277,12 +260,8 @@ export const listActivityProcedure = authOs.listActivity.handler(
 							result.insightTotals,
 							input.eventTypes,
 						),
-						// Describe the filter even if every task happens to be visible.
-						...(input.projectId && visibility.viewerUserId
-							? {
-									insightCountsScope:
-										"These counts cover the tasks you can see." as const,
-								}
+						...(visibility.viewerUserId
+							? { insightCountsScope: WORK_INSIGHT_COUNTS_SCOPE }
 							: {}),
 						insightReportUrl: origin
 							? insightReportUrl(origin, input)

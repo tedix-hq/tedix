@@ -130,6 +130,27 @@ export const WORK_INSIGHT_METRICS = {
 	"work.reopened": "Tasks reopened",
 } as const;
 
+export const WORK_INSIGHT_COUNTS_SCOPE =
+	"These counts cover recorded activity on Work you can open, within the selected filters.";
+
+export function buildInsightCards(
+	totals: { eventType: string; count: number }[],
+	eventTypes?: string[],
+) {
+	const counts = new Map(
+		totals.map(({ eventType, count }) => [eventType, count]),
+	);
+	return Object.entries(WORK_INSIGHT_METRICS)
+		.filter(
+			([eventType]) => !eventTypes?.length || eventTypes.includes(eventType),
+		)
+		.map(([eventType, label]) => ({
+			eventType,
+			label,
+			count: counts.get(eventType) ?? 0,
+		}));
+}
+
 const InsightRangeSchema = z
 	.strictObject({
 		from: z.iso.datetime(),
@@ -223,7 +244,7 @@ export const ListWorkActivityResultSchema = z.object({
 			"Desktop Work Insights overview for the same whole UTC days, project, goal and actor. Omitted when Desktop cannot represent the range or Work Item scope. The overview shows all six cards.",
 		),
 	insightCountsScope: z
-		.literal("These counts cover the tasks you can see.")
+		.literal(WORK_INSIGHT_COUNTS_SCOPE)
 		.optional()
 		.describe("Include this wording in the reply when reporting the counts."),
 	insightReportNotice: z

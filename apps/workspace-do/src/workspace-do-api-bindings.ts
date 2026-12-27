@@ -40,6 +40,19 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 		return this.env.API_SERVICE as unknown as AccountService;
 	}
 
+	protected excludedWorkspaceWorkProject(input: {
+		organizationId: string;
+		viewerRole: string;
+		tediId?: string | null;
+	}): Promise<string | undefined> {
+		const api = this.env.API_SERVICE as unknown as {
+			excludedWorkspaceWorkProject(
+				request: typeof input,
+			): Promise<string | undefined>;
+		};
+		return api.excludedWorkspaceWorkProject(input);
+	}
+
 	protected machineService(): MachineService {
 		return this.env.API_SERVICE as unknown as MachineService;
 	}

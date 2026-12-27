@@ -21,13 +21,14 @@ import type {
 	WorkspaceSnapshot,
 } from "./data-port";
 import type { TenantDataPortDeps } from "./data-port-tenant";
-import { workProjectIds } from "./data-port-work-projects";
+import { workReadScope } from "./data-port-work-projects";
 
 interface WorkHealthHost {
 	deps: Pick<
 		TenantDataPortDeps,
 		| "actingUserId"
 		| "core"
+		| "excludedWorkProject"
 		| "organizationId"
 		| "personScope"
 		| "workspaceFiles"
@@ -41,8 +42,11 @@ export async function runnerHealth(
 	host: WorkHealthHost,
 	projectId?: string,
 ): Promise<RunnerHealthReport> {
-	const projectIds = await workProjectIds(host);
-	if (projectIds && (!projectId || !projectIds.includes(projectId)))
+	const { projectIds, excludeProjectId } = await workReadScope(host);
+	if (
+		(projectId && projectId === excludeProjectId) ||
+		(projectIds && (!projectId || !projectIds.includes(projectId)))
+	)
 		throw new Error("Specify a project linked to this workspace");
 
 	const orgId = host.deps.organizationId;
@@ -52,6 +56,7 @@ export async function runnerHealth(
 		listWorkItemReadinessProjection(host.deps.core, {
 			orgId,
 			projectId,
+			excludeProjectId,
 			observedAt,
 			limit: 50,
 		}),
@@ -126,7 +131,7 @@ export async function factoryHealth(
 		runs?: number;
 	},
 ): Promise<FactoryHealthReport> {
-	const projectIds = await workProjectIds(host);
+	const { projectIds, excludeProjectId } = await workReadScope(host);
 	const now = new Date();
 	const runLimit = Math.min(30, Math.max(1, Math.trunc(input.runs ?? 7)));
 	const wanted = input.factory?.trim();
@@ -161,6 +166,7 @@ export async function factoryHealth(
 	]);
 	const reached = health.filter(
 		(entry) =>
+			entry.projectId !== excludeProjectId &&
 			(!projectIds ||
 				entry.workspaceId === host.deps.workspaceId ||
 				workspaceSkills.has(entry.skillId) ||

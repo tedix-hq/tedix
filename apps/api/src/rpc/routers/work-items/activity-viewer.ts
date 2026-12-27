@@ -1,11 +1,9 @@
-import {
-	verifyWorkspaceViewerToken,
-	WORKSPACE_VIEWER_HEADER,
-} from "@tedix/auth/workspace-viewer-token";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import type { ListWorkActivityInput } from "@tedix/api-contract/schemas/work-activity";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import { workspaceWorkViewer } from "../../../services/workspace-work-viewer";
 import type { BaseContext } from "../../context";
 import { getRequestOrganizationMembership } from "../../org-membership";
 import { createError, ErrorCodes } from "../../orpc";
@@ -55,18 +53,13 @@ export async function workActivityVisibility(
 		(homeRunId && chatViewerToken)
 	)
 		throw deny();
-	const subject = chatViewerToken
-		? await workspaceChatViewer(context, orgId, tediId, chatViewerToken)
-		: homeRunId
-			? await homeRunViewer(context, orgId, tediId, homeRunId)
+	const subject =
+		homeRunId && (await homeRunViewer(context, orgId, tediId, homeRunId));
+	const member = chatViewerToken
+		? await workspaceWorkViewer(context, orgId, chatViewerToken)
+		: subject
+			? await getRequestOrganizationMembership(context, orgId, subject)
 			: undefined;
-	if (!subject) throw deny();
-
-	const member = await getRequestOrganizationMembership(
-		context,
-		orgId,
-		subject,
-	);
 	if (member?.status !== "active" || !member.userId) throw deny();
 	const viewerExcludedProjectId = await excludedAgentReviewProjectId(
 		context,
@@ -87,26 +80,6 @@ export async function workActivityVisibility(
 		viewerUserId: member.userId,
 		excludeProjectId: viewerExcludedProjectId ?? excludeProjectId,
 	};
-}
-
-/** The person the tedi runtime signed as the sender of a workspace chat message. */
-async function workspaceChatViewer(
-	context: BaseContext,
-	orgId: string,
-	tediId: string,
-	token: string,
-): Promise<string | undefined> {
-	try {
-		const viewer = await verifyWorkspaceViewerToken(
-			context.env.SECRETS_MASTER_KEY,
-			token,
-		);
-		return viewer.organizationId === orgId && viewer.tediId === tediId
-			? viewer.viewerSubject
-			: undefined;
-	} catch {
-		return undefined;
-	}
 }
 
 /** The person whose admitted Home request dispatched this tedi's run. */

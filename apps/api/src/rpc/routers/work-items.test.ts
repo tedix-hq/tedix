@@ -1139,7 +1139,7 @@ describe("Work Item router collaboration ledgers", () => {
 			VALUES ('agent','${ORG_ID}','agent-key','Fixture agent','api_key','fixture','user','owner-1');
 			UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='${ITEM}';
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id,objective_id) VALUES
-			('private-event','${ORG_ID}','${ITEM}','work.completed','external_agent','agent','{}','${AT}','${PROJECT_ID}','${OBJECTIVE_ID}'),
+			('person-owned-event','${ORG_ID}','${ITEM}','work.completed','external_agent','agent','{}','${AT}','${PROJECT_ID}','${OBJECTIVE_ID}'),
 			('other-actor','${ORG_ID}','${PARENT}','work.completed','external_agent','other','{}','${AT}','${PROJECT_ID}','${OBJECTIVE_ID}')`);
 		const input = {
 			projectId: PROJECT_ID,
@@ -1158,12 +1158,14 @@ describe("Work Item router collaboration ledgers", () => {
 			userId: "member-id",
 			userRole: "member",
 		};
-		for (const [viewer, count] of [
-			[member, 0],
-			[owner, 1],
-		] as const) {
-			const homeRunId = `home-${count}`;
-			const childRunId = `child-${count}`;
+		for (const viewer of [member, owner]) {
+			await expect(
+				clientFor(viewer).getById({ id: ITEM }),
+			).resolves.toMatchObject({
+				workItem: { id: ITEM },
+			});
+			const homeRunId = `home-${viewer.userId}`;
+			const childRunId = `child-${viewer.userId}`;
 			await sql(
 				`INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,status,delegated_tedi_id,child_run_id,metadata)
 				 VALUES ($1,$2,'chat','running','tedi-nova',$3,$4::jsonb)`,
@@ -1193,21 +1195,14 @@ describe("Work Item router collaboration ledgers", () => {
 			});
 			expect(reply).toEqual(chart);
 			expect(reply.insightCountsScope).toBe(
-				"These counts cover the tasks you can see.",
+				"These counts cover recorded activity on Work you can open, within the selected filters.",
 			);
 			expect(reply.insightCards).toEqual(report.insightCards);
 			expect(reply.insights).toEqual(report.insights);
 			expect(reply.insightCards?.map((card) => card.count).sort()).toEqual([
-				0,
-				0,
-				0,
-				0,
-				0,
-				count,
+				0, 0, 0, 0, 0, 1,
 			]);
-			expect(reply.events.map(({ id }) => id)).toEqual(
-				count ? ["private-event"] : [],
-			);
+			expect(reply.events.map(({ id }) => id)).toEqual(["person-owned-event"]);
 			expect(reply.insightReportUrl).toContain(
 				`project=${PROJECT_ID}&goal=${OBJECTIVE_ID}&actor=%22agent%22`,
 			);
@@ -1408,6 +1403,34 @@ describe("Work Item router collaboration ledgers", () => {
 				tedi.headers.set("X-Tedix-Home-Run-Id", "home");
 			}),
 		).rejects.toMatchObject(refused);
+
+		// Even a tedi with direct review access answers these reads as the sender.
+		await sql("UPDATE projects SET lead_tedi_id = $1 WHERE id = $2", [
+			"tedi-nova",
+			REVIEW,
+		]);
+		const workAs = (viewerToken: string) => {
+			const tedi = context("tedi");
+			tedi.env = env;
+			tedi.serviceBindingPrincipal = "mcp-edge";
+			tedi.headers.set(WORKSPACE_VIEWER_HEADER, viewerToken);
+			return createRouterClient(workItemsContractRouter, {
+				context: tedi,
+				path: ["workItems"],
+			});
+		};
+		await expect(
+			workAs(ownerToken).getById({ id: PARENT }),
+		).resolves.toMatchObject({
+			workItem: { id: PARENT },
+		});
+		await expect(workAs(token).getById({ id: PARENT })).rejects.toMatchObject(
+			refused,
+		);
+		await expect(workAs(token).list({})).resolves.toMatchObject({
+			data: [{ id: ITEM }],
+			pagination: { total: 1 },
+		});
 	});
 	it("polls activity forward only within the requested project and organization", async () => {
 		const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

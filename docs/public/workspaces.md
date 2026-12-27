@@ -83,6 +83,21 @@ When you send a message, the workspace's agent answers in steps:
 4. You watch the steps as they happen, then read the answer. The exchange
    is saved as a turn you can read back later.
 
+## Work access in chat
+
+The workspace agent and a guest tedi can report on Work that you can open
+on the Work page and through the Work API. The Work board is shared within
+the organization, including tasks assigned to another person. A private
+review project's Work is available to organization owners and admins.
+Shared workspaces limit Work reads to linked projects and keep private
+review Work out of the conversation. A guest tedi also needs its own
+access to the Work it reads.
+
+For dated questions such as how many changes went live yesterday, both
+agents use Work Insights. Its counts are recorded events on Work you can
+open, within the selected filters. Recent examples are taken from the
+same set of events.
+
 ## Reminders and repeating tasks
 
 Ask the workspace agent or a tedi for a reminder, for example “remind me in

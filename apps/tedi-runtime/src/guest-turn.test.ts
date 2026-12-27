@@ -121,6 +121,7 @@ assert.equal(toolCalls, 0);
 const usage = { groups: [{ id: "w1" }], more: [{ count: 56 }] };
 const usageHost: GuestTurnHost = {
 	...host,
+	signWorkspaceViewer: async () => "signed",
 	getMcpRuntime: async () => ({
 		executeTool: async (_name, _args, options) =>
 			options?.resultAudience === "machine"
@@ -200,6 +201,7 @@ for (const [thrown, shown] of [
 const personalRefusal = await guestToolRun.call(
 	{
 		...host,
+		signWorkspaceViewer: async () => "signed",
 		getMcpRuntime: async () => ({
 			executeTool: async () => {
 				throw new Error(

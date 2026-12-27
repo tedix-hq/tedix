@@ -35,9 +35,11 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
+import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DelegationFyiSchema,
+	WORK_INSIGHT_METRICS,
 	WorkActivitySourceRevisionSchema,
 	type WorkActivitySourceRevision,
 } from "@tedix/api-contract/schemas/work-activity";
@@ -134,6 +136,8 @@ export interface ListWorkActivityParams {
 	afterSequence?: number;
 	workItemId?: string;
 	projectId?: string;
+	/** Current project links on a shared workspace, even if an item moved. */
+	visibleProjectIds?: string[];
 	/** Withholds this project's events, e.g. a private project the caller cannot see. */
 	excludeProjectId?: string;
 	objectiveId?: string;
@@ -258,8 +262,19 @@ export function findInsightActorMatches(
 
 function activityScope(db: DbQueryClient, params: ListWorkActivityParams) {
 	const conditions = [eq(workEvents.orgId, params.orgId)];
-	if (params.viewerUserId)
-		conditions.push(personalWorkFeedPredicate(db, params.viewerUserId)!);
+	if (params.viewerUserId) {
+		const personal = personalWorkFeedPredicate(db, params.viewerUserId);
+		// Reports count board metrics on any Work the reader may open. The
+		// personal feed still controls private signals and other event types.
+		conditions.push(
+			(params.insights
+				? or(
+						anyIds(workEvents.eventType, Object.keys(WORK_INSIGHT_METRICS)),
+						personal,
+					)
+				: personal)!,
+		);
+	}
 	if (params.workItemId) {
 		conditions.push(eq(workEvents.workItemId, params.workItemId));
 	}
@@ -267,6 +282,8 @@ function activityScope(db: DbQueryClient, params: ListWorkActivityParams) {
 	if (params.projectId) {
 		conditions.push(eq(workEvents.projectId, params.projectId));
 	}
+	if (params.visibleProjectIds)
+		conditions.push(anyIds(workItems.projectId, params.visibleProjectIds));
 	if (params.excludeProjectId) {
 		conditions.push(
 			or(

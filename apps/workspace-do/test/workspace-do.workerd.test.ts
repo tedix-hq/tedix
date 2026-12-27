@@ -5907,6 +5907,76 @@ test.each([false, true, "ship"] as const)(
 	},
 );
 
+test("Work Insights counts another owner's readable Work and excludes restricted review Work", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const projectId = crypto.randomUUID();
+	const reviewId = crypto.randomUUID();
+	const itemId = crypto.randomUUID();
+	const reviewItemId = crypto.randomUUID();
+	const date = "2026-12-26";
+	const event = (id: string, hour: string) =>
+		fixtureSql(
+			"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at, project_id) VALUES (?, ?, ?, 'work.went_live', 'system', 'observer', '{}', ?, ?)",
+			crypto.randomUUID(),
+			own.organizationId,
+			id,
+			`${date}T${hour}:00:00.000Z`,
+			projectId,
+		);
+	await coreSql.batch([
+		projectRow(own.organizationId, {
+			id: projectId,
+			key: "OPEN",
+			name: "Open project",
+		}),
+		projectRow(own.organizationId, {
+			id: reviewId,
+			key: "REVIEW",
+			name: "Review project",
+		}),
+		proposedItem(itemId, projectId, "Readable change"),
+		proposedItem(reviewItemId, reviewId, "Restricted change"),
+		fixtureSql(
+			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'another-person' WHERE id = ?",
+			itemId,
+		),
+		event(itemId, "09"),
+		// This item went live while it was in the open project, then moved.
+		event(reviewItemId, "22"),
+	]);
+	const ws = workspace(own);
+	await ws.excludeWorkProject(own, reviewId);
+	const sent = await runCode(
+		ws,
+		own,
+		"What went live and how many?",
+		`
+		export default async ({ work }) => ({
+			report: await work.insights({ project: "Open project", from: "${date}T00:00:00Z", until: "2026-12-27T00:00:00Z", eventTypes: ["work.went_live"] }),
+			listed: (await work.list()).map(({ id }) => id).filter((id) => ["${itemId}", "${reviewItemId}"].includes(id)),
+			readable: await work.get("${itemId}").then(({ id }) => id),
+			restricted: await work.get("${reviewItemId}").then(() => false, () => true),
+		});
+	`,
+	);
+	const result = await codeReturn(ws, own, sent.conversationId);
+	expect(result).toMatchObject({
+		report: {
+			insightCards: [{ eventType: "work.went_live", count: 1 }],
+			events: [
+				{
+					workItemUrl: `/work/items/${itemId}`,
+					createdAt: `${date}T09:00:00.000Z`,
+				},
+			],
+		},
+		listed: [itemId],
+		readable: itemId,
+		restricted: true,
+	});
+});
+
 test("Work reaches the person's other projects only in a workspace nobody else can open, and accepting still needs their right", async () => {
 	const own = await newWorkspaceScope();
 	await privateTo(own, "u1");

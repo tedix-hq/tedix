@@ -16,7 +16,8 @@ try {
 	let reply = `[Read report](${report.slice(server.origin.length)})`;
 	let available = true;
 	let named = false;
-	const countsScope = "These counts cover the tasks you can see.";
+	const countsScope =
+		"These counts cover recorded activity on Work you can open, within the selected filters.";
 	let viewerScoped = true;
 	let reads = 0;
 	const tasks = [

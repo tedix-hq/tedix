@@ -384,6 +384,9 @@ export interface WorkspaceRunPort {
 		runs?: number;
 	}): Promise<FactoryHealthReport>;
 	runnerHealth(projectId?: string): Promise<RunnerHealthReport>;
+	workInsights(
+		input: unknown,
+	): ReturnType<typeof import("./data-port-work").workInsights>;
 	getWork(workItemId: string): Promise<WorkItemDetail>;
 	commentOnWork(input: { workItemId: string; body: string }): Promise<{
 		id: string;

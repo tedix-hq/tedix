@@ -50,7 +50,7 @@ import { createSkillReadTool } from "./skill-read";
 
 const PERSONAL_ACCOUNT_IN_WORKSPACE =
 	"Personal accounts such as Gmail are not used in workspace chats, even private ones; they are only read for their owner in Home chat. Tell the person to ask the same question in Home chat. Nothing from this chat is passed on.";
-/** Work activity counts what the sender may see, so the API needs to know them. */
+/** Work activity failures use a report-specific refusal. */
 const WORK_ACTIVITY_CALLABLE = /\.list_activity$/;
 /** One answer for a project that is missing and one the sender may not see. */
 const REPORT_UNAVAILABLE =
@@ -217,7 +217,7 @@ export async function guestToolRun(
 			{
 				binding: null,
 				resultAudience: "machine",
-				...(input.senderUserId && WORK_ACTIVITY_CALLABLE.test(input.tool)
+				...(input.senderUserId
 					? {
 							privateMeta: {
 								[WORKSPACE_VIEWER_META_KEY]: await this.signWorkspaceViewer({

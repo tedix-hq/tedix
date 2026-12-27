@@ -33,6 +33,37 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		);
 	}
 
+	/** Apply the Work API's project restriction inside the trusted workspace binding. */
+	async excludedWorkspaceWorkProject(input: {
+		organizationId: string;
+		viewerRole: string;
+		tediId?: string | null;
+	}) {
+		return this.withStore(async () => {
+			const [{ coreDb }, { excludedAgentReviewProjectId }] = await Promise.all([
+				import("@tedix/db/core-store/scope"),
+				import("./services/agent-review-access"),
+			]);
+			const context = {
+				db: coreDb(this.env),
+				env: this.env,
+				organizationId: input.organizationId,
+				authType: "service-binding" as const,
+				tediId: input.tediId ?? undefined,
+			};
+			return (
+				(await excludedAgentReviewProjectId(
+					context,
+					input.organizationId,
+					input.viewerRole,
+				)) ??
+				(input.tediId
+					? await excludedAgentReviewProjectId(context, input.organizationId)
+					: undefined)
+			);
+		});
+	}
+
 	async pushWorkspaceActivity(scope: {
 		organizationId: string;
 		workspaceId: string;

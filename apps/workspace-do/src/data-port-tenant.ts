@@ -89,6 +89,7 @@ import {
 import {
 	listWork,
 	listOpenWork,
+	workInsights,
 	workForChat,
 	getWork,
 	commentOnWork,
@@ -126,6 +127,7 @@ export interface TenantDataPortDeps {
 	 * personal accounts count as connected; never written anywhere.
 	 */
 	actingUserId?: string | null;
+	excludedWorkProject?: (viewerRole: string) => Promise<string | undefined>;
 	availableConnections?: () => Promise<
 		import("@tedix/api-contract/schemas/workspace-available-connections").AvailableWorkspaceConnection[]
 	>;
@@ -342,6 +344,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async workForChat(workItemId: string) {
 		return workForChat(this.host, workItemId);
+	}
+
+	async workInsights(input: unknown) {
+		return workInsights(this.host, input);
 	}
 
 	async getWork(workItemId: string): Promise<WorkItemDetail> {

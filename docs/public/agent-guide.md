@@ -339,6 +339,8 @@ origin, not the truth of user-authored content or permission to execute work.
 ## Read Work with fewer tokens
 
 For a recap, open **Work → Insights** or discover `work.list_activity`.
+The six report totals count recorded events on Work the reader can open,
+including tasks assigned to another person. See [Work access in chat](./workspaces.md#work-access-in-chat).
 Pass `insights` with UTC timestamps `from` (inclusive) and `until` (exclusive),
 up to 32 days apart. Leave `eventTypes` out to get all six Desktop cards in
 `insightCards`, including zeros. For whole UTC days, use `insightReportUrl` to

@@ -2,6 +2,13 @@ import { CallNotApplied, parseInput } from "./call-failure";
 import { z } from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
+	buildInsightCards,
+	ListWorkActivityInputSchema,
+	WORK_INSIGHT_COUNTS_SCOPE,
+	WORK_INSIGHT_METRICS,
+} from "@tedix/api-contract/schemas/work-activity";
+import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
+import {
 	publicWorkText,
 	withoutWorkFigures,
 } from "@tedix/api-contract/utils/work-billing-notes";
@@ -53,7 +60,7 @@ import {
 	OPERATOR_REFUSAL,
 	WHICH_PROJECT,
 	workProject,
-	workProjectIds,
+	workReadScope,
 } from "./data-port-work-projects";
 
 interface WorkHost {
@@ -65,6 +72,7 @@ interface WorkHost {
 		| "answeringTediId"
 		| "conversationId"
 		| "core"
+		| "excludedWorkProject"
 		| "organizationId"
 		| "personScope"
 		| "workspaceId"
@@ -86,11 +94,11 @@ function workSummary(item: WorkItem): WorkItemSummary {
 }
 
 export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
-	const projectIds = await workProjectIds(host);
+	const { projectIds, excludeProjectId } = await workReadScope(host);
 	if (
 		options.projectId &&
-		projectIds &&
-		!projectIds.includes(options.projectId)
+		(options.projectId === excludeProjectId ||
+			(projectIds && !projectIds.includes(options.projectId)))
 	)
 		throw new CallNotApplied("That project is not linked to this workspace");
 	const disposition = options.disposition;
@@ -110,6 +118,7 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 		projects.map((projectId) =>
 			listWorkItemsPage(host.deps.core, {
 				orgId: host.deps.organizationId,
+				excludeProjectId,
 				...(projectId ? { projectId } : {}),
 				...(disposition
 					? { disposition: disposition as WorkItemDisposition }
@@ -126,19 +135,98 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 		.slice(0, limit);
 }
 
+const workspaceInsightsInput = z.strictObject({
+	project: z.string().trim().min(1).max(300),
+	from: z.iso.datetime(),
+	until: z.iso.datetime(),
+	eventTypes: z
+		.array(
+			z
+				.string()
+				.refine(
+					(type) => Object.hasOwn(WORK_INSIGHT_METRICS, type),
+					"Use a Work Insights event type",
+				),
+		)
+		.max(6)
+		.optional(),
+});
+
+export async function workInsights(host: WorkHost, input: unknown) {
+	const { project, from, until, eventTypes } = parseInput(
+		workspaceInsightsInput,
+		input,
+	);
+	const { insights } = parseInput(ListWorkActivityInputSchema, {
+		insights: { from, until },
+	});
+	const { core, organizationId: orgId } = host.deps;
+	const [{ projectIds, excludeProjectId }, projects] = await Promise.all([
+		workReadScope(host),
+		listActiveProjectsForOrganization(core, orgId),
+	]);
+	const name = project.toLowerCase();
+	const matches = projects.filter(
+		({ id, key, name: label }) =>
+			id !== excludeProjectId &&
+			(!projectIds || projectIds.includes(id)) &&
+			(id === project ||
+				key.toLowerCase() === name ||
+				label.toLowerCase() === name),
+	);
+	if (matches.length !== 1)
+		throw new CallNotApplied(
+			matches.length
+				? "More than one readable project matches. Use its project ID."
+				: "No readable project matches that name or ID.",
+		);
+	const projectId = matches[0]!.id;
+	const types = eventTypes?.length
+		? eventTypes
+		: Object.keys(WORK_INSIGHT_METRICS);
+	const result = await listWorkActivity(core, {
+		orgId,
+		projectId,
+		excludeProjectId,
+		visibleProjectIds: projectIds ?? undefined,
+		insights,
+		eventTypes: types,
+		limit: 5,
+	});
+	return {
+		projectId,
+		insightCards: buildInsightCards(result.insightTotals ?? [], types),
+		insightCountsScope: WORK_INSIGHT_COUNTS_SCOPE,
+		events: result.events.map((event) => ({
+			eventType: event.eventType,
+			createdAt: event.createdAt,
+			workItemTitle: wrapUntrustedInput(event.workItemTitle, "work_item"),
+			workItemUrl: "/work/items/" + event.workItemId,
+			sourceRevision: event.sourceRevision,
+		})),
+	};
+}
+
 export async function listOpenWork(
 	host: WorkHost,
 	options: { projectId?: string; query?: string } = {},
 ): Promise<OpenWorkList> {
-	const [projectIds, { projectIds: linked }, active] = await Promise.all([
-		workProjectIds(host),
-		host.workspace(),
-		listActiveProjectsForOrganization(host.deps.core, host.deps.organizationId),
-	]);
+	const [{ projectIds, excludeProjectId }, { projectIds: linked }, active] =
+		await Promise.all([
+			workReadScope(host),
+			host.workspace(),
+			listActiveProjectsForOrganization(
+				host.deps.core,
+				host.deps.organizationId,
+			),
+		]);
 	let covers: OpenWorkList["covers"];
 	let scope: string[];
 	if (options.projectId) {
-		if (projectIds && !projectIds.includes(options.projectId))
+		if (
+			options.projectId === excludeProjectId ||
+			(projectIds && !projectIds.includes(options.projectId))
+		)
 			throw new CallNotApplied("That project is not linked to this workspace");
 		covers = "project";
 		scope = [options.projectId];
@@ -153,7 +241,7 @@ export async function listOpenWork(
 				? ["linked_projects", linked]
 				: ["active_projects", active.map((project) => project.id)];
 	}
-	scope = scope.slice(0, 80);
+	scope = scope.filter((id) => id !== excludeProjectId).slice(0, 80);
 	const { items, counts } = await listOpenWorkItemsAcrossProjects(
 		host.deps.core,
 		{
@@ -193,12 +281,13 @@ export async function listOpenWork(
 
 /** A Work Item reachable with this conversation's current project scope. */
 export async function workForChat(host: WorkHost, workItemId: string) {
-	const [item, projectIds] = await Promise.all([
+	const [item, { projectIds, excludeProjectId }] = await Promise.all([
 		getWorkItemById(host.deps.core, workItemId, host.deps.organizationId),
-		workProjectIds(host),
+		workReadScope(host),
 	]);
 	if (
 		!item ||
+		item.projectId === excludeProjectId ||
 		(projectIds && (!item.projectId || !projectIds.includes(item.projectId)))
 	)
 		return null;

@@ -224,6 +224,8 @@ export function wireWorkspaceDo(
 		db: () => host.db,
 		turn: host.turn,
 		accountService: () => host.accountService(),
+		excludedWorkspaceWorkProject: (input) =>
+			host.excludedWorkspaceWorkProject(input),
 		publishAppDraft: (input) => host.publishAppDraft(input),
 		discardAppDraft: (input) => host.discardAppDraft(input),
 		listAppOperations: (input) => host.listAppOperations(input),

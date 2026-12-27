@@ -102,6 +102,17 @@ interface Work {
     items: Array<{ id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; projectKey: string | null; projectName: string | null; updatedAt: string }>;
     projects: Array<{ id: string; key: string; name: string; open: number }>;
   }>;
+  /**
+   * Exact Work Insights counts and the newest five matching events. Use the project name, key, or ID.
+   * from is inclusive and until exclusive, as UTC timestamps up to 32 days apart.
+   * eventTypes can be work.went_live, work.landed, work.completed, attempt.started, work.review_failed, or work.reopened.
+   */
+  insights(input: { project: string; from: string; until: string; eventTypes?: string[] }): Promise<{
+    projectId: string;
+    insightCards: Array<{ eventType: string; label: string; count: number }>;
+    insightCountsScope: string;
+    events: Array<{ eventType: string; createdAt: string; workItemTitle: string; workItemUrl: string; sourceRevision?: { commitSha: string; url: string | null } }>;
+  }>;
   /** One item with its description, project, owner, latest run and newest 10 comments. */
   get(workItemId: string): Promise<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;

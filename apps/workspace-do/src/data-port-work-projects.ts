@@ -32,22 +32,42 @@ export function whichProject(candidates: Project[]) {
  * they can open, and an active membership: the API's rule for reading
  * the board. Otherwise only the workspace's linked projects.
  */
-export async function workProjectIds(host: {
+export async function workReadScope(host: {
 	workspace: () => Promise<WorkspaceSnapshot>;
 	deps: Pick<
 		TenantDataPortDeps,
-		"actingUserId" | "core" | "organizationId" | "personScope"
+		| "actingUserId"
+		| "core"
+		| "excludedWorkProject"
+		| "organizationId"
+		| "personScope"
 	>;
-}): Promise<string[] | null> {
+}) {
 	const { projectIds } = await host.workspace();
-	const userId = host.deps.personScope ? host.deps.actingUserId : null;
-	if (!userId) return projectIds;
-	const member = await getMemberAccessByUserId(
-		host.deps.core,
-		host.deps.organizationId,
-		userId,
+	const {
+		actingUserId,
+		core,
+		excludedWorkProject,
+		organizationId,
+		personScope,
+	} = host.deps;
+	const member = actingUserId
+		? await getMemberAccessByUserId(core, organizationId, actingUserId)
+		: undefined;
+	if (actingUserId && member?.status !== "active")
+		throw new CallNotApplied(
+			"Work reads require an active organization membership",
+		);
+	const privateViewerRole = personScope ? member?.role : undefined;
+	const excludeProjectId = await excludedWorkProject?.(
+		privateViewerRole ?? "member",
 	);
-	return member?.status === "active" ? null : projectIds;
+	return {
+		projectIds: privateViewerRole
+			? null
+			: projectIds.filter((id) => id !== excludeProjectId),
+		excludeProjectId,
+	};
 }
 
 /** Active projects the answering tedi leads; none when no tedi answers. */

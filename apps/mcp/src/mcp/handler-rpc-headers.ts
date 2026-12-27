@@ -259,7 +259,7 @@ export async function buildRpcToolHeaders(
 		WORKSPACE_VIEWER_META_KEY,
 	);
 	if (
-		endpoint === "workItems/listActivity" &&
+		endpoint.startsWith("workItems/") &&
 		ctx.callerIdentity?.tediId &&
 		workspaceViewer
 	)
