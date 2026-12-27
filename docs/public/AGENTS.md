@@ -179,6 +179,10 @@ Every commit must end with `Work-Item: <uuid>`.
 Push with `bun run push`. It queues behind other sessions on this machine,
 rebases onto `origin/main`, runs the pre-push checks, and retries if main moves.
 
+A tedi's cloud computer cannot publish to this repository. It commits and runs
+`git push origin HEAD:main` once; the refused push saves the commit on the Work
+Item. A Mac runner then publishes it.
+
 A user-visible CLI change needs a changeset (`bun changeset`) in the same
 commit. Do not bump the CLI version, edit its `CHANGELOG.md`, or tag a release.
 CI cuts CLI releases from certified `main`; see `CONTRIBUTING.md`.
