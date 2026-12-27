@@ -1021,7 +1021,7 @@
 						"const": false
 					},
 					"rerank": {
-						"description": "Skip the model that reorders the results; faster, and the matching facts keep their combined ranking",
+						"description": "No longer has an effect: results are not reordered by a model",
 						"type": "boolean",
 						"const": false
 					},
@@ -17349,7 +17349,7 @@
 						"const": false
 					},
 					"rerank": {
-						"description": "Skip the model that reorders the results; faster, and the matching facts keep their combined ranking",
+						"description": "No longer has an effect: results are not reordered by a model",
 						"type": "boolean",
 						"const": false
 					},

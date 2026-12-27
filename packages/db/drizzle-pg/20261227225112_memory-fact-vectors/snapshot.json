@@ -1,0 +1,143 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "25285769-2b22-4c88-954d-420bbfc50165",
+	"prevIds": ["1f64aefc-d351-4b18-92c7-158f2b0fd132"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "memory_fact_vectors"],
+			"writes": [
+				"s|tbl|public.memory_fact_vectors",
+				"n|tbl|public.memory_fact_vectors",
+				"e|tbl|public.memory_fact_vectors",
+				"n|rel|public.memory_fact_vectors",
+				"n|type|public.memory_fact_vectors",
+				"n|rel|public.memory_fact_vectors_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "memory_fact_vectors"],
+			"writes": [
+				"s|fk|public.memory_fact_vectors.memory_fact_vectors_fact_id_memory_facts_id_fk",
+				"n|fk|public.memory_fact_vectors.memory_fact_vectors_fact_id_memory_facts_id_fk",
+				"e|fk|public.memory_fact_vectors.memory_fact_vectors_fact_id_memory_facts_id_fk",
+				"n|con|public.memory_fact_vectors.memory_fact_vectors_fact_id_memory_facts_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.memory_fact_vectors",
+				"n|sch|public",
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_fact_vectors.fact_id",
+				"n|col|public.memory_facts.id",
+				"e|uniqueness|public.memory_facts.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "memory_fact_vectors",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_fact_vectors",
+				"name": "fact_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_fact_vectors",
+				"name": "model",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_fact_vectors",
+				"name": "content_hash",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_fact_vectors",
+				"name": "vector",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_fact_vectors",
+				"name": "memory_fact_vectors_fact_id_memory_facts_id_fk",
+				"nameExplicit": true,
+				"columns": ["fact_id"],
+				"schemaTo": "public",
+				"tableTo": "memory_facts",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_fact_vectors",
+				"name": "memory_fact_vectors_pkey",
+				"columns": ["fact_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

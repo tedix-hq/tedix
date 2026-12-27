@@ -54,7 +54,6 @@ const searchProcedure = authed.search
 			topK,
 			includeRelated,
 			includeGraphAnchors,
-			rerank,
 		} = input;
 		// An authenticated tedi principal is its own visibility scope. Everyone
 		// else gets the least-privileged org + shared read unless they name a
@@ -139,7 +138,6 @@ const searchProcedure = authed.search
 						topK: requestedTopK,
 						env: context.env,
 						budgetMs: remaining(),
-						rerank,
 					}),
 				);
 				results = hybridResults;

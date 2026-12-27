@@ -72,7 +72,6 @@ export async function personChatMemoryAddendum(
 								...(input.learningDisabled
 									? { recordAccess: false as const }
 									: {}),
-								rerank: false,
 								timeoutMs,
 							})
 						: null;

@@ -63,7 +63,6 @@ export const memoryMethods = {
 				...(options?.recordAccess === false
 					? { recordAccess: false as const }
 					: {}),
-				...(options?.rerank === false ? { rerank: false as const } : {}),
 				query,
 				tediId: this.tediId,
 				topK: limit,

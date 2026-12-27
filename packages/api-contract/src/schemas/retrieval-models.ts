@@ -1,7 +1,7 @@
 /** Embeddings Cloudflare AI Search builds for tenant content and queries. */
 export const AI_SEARCH_EMBEDDING_MODEL = "@cf/qwen/qwen3-vl-embedding-2b";
-/** Reranks the shortlist of a memory recall. */
-export const MEMORY_RERANK_MODEL = "@cf/baai/bge-reranker-base";
+/** Compares a question with team memories by meaning, across languages. */
+export const MEMORY_EMBEDDING_MODEL = "@cf/baai/bge-m3";
 /**
  * Identifies Cloudflare Agent Memory's managed model for attribution. The
  * service names neither its model nor its usage, so this id stands for the
@@ -14,6 +14,6 @@ export const AGENT_MEMORY_MANAGED_MODEL = "cloudflare/agent-memory";
  */
 export const PLATFORM_RETRIEVAL_MODELS: readonly string[] = [
 	AI_SEARCH_EMBEDDING_MODEL,
-	MEMORY_RERANK_MODEL,
+	MEMORY_EMBEDDING_MODEL,
 	AGENT_MEMORY_MANAGED_MODEL,
 ];

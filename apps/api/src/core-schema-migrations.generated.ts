@@ -212,4 +212,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261227181704_backfill-member-canonical-users",
 	"20261227191324_kernel-conversation-origin-required",
 	"20261227221709_browser_sign_ins",
+	"20261227225112_memory-fact-vectors",
 ];

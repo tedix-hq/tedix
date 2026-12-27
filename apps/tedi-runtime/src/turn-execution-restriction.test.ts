@@ -298,7 +298,6 @@ async function recall(
 	const calls: {
 		query: string;
 		recordAccess: boolean | undefined;
-		rerank: boolean | undefined;
 	}[] = [];
 	const agent = tediDo({
 		brainDigest: null,
@@ -309,12 +308,11 @@ async function recall(
 				memorySearch: async (
 					query: string,
 					_limit: number,
-					options?: { recordAccess?: boolean; rerank?: boolean },
+					options?: { recordAccess?: boolean },
 				) => {
 					calls.push({
 						query,
 						recordAccess: options?.recordAccess,
-						rerank: options?.rerank,
 					});
 					return {
 						results: [
@@ -351,7 +349,6 @@ assert.deepEqual(recallLimited.calls, [
 	{
 		query: "Find scoped remembered workflow evidence",
 		recordAccess: false,
-		rerank: false,
 	},
 ]);
 assert.notEqual(recallNormal.calls[0]?.recordAccess, false);
@@ -369,7 +366,6 @@ assert.deepEqual(delegatedRecall.calls, [
 	{
 		query: "Which clients have unpaid invoices?",
 		recordAccess: false,
-		rerank: undefined,
 	},
 ]);
 

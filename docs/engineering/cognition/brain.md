@@ -106,6 +106,12 @@ projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
   lexical, graph, temporal, and static facts remain available without model
   egress. If a caller later needs a synthesized answer, it needs a separately
   admitted model route.
+- Memory search also compares the question with confirmed, team-visible
+  memories by meaning, so a question in other words or another language finds
+  them. `memory_fact_vectors` keeps one vector per memory; the search that
+  first meets a new or edited memory embeds it afterwards. Each embedding call
+  is admitted like any model call, and a refusal or timeout leaves the word
+  search as it is.
 - Recall is untrusted input and cannot authorize actions. Context policy is
   independent of the selected model.
 - **Home** (`assembleHomeContext`) uses canonical D1 facts; it does not call

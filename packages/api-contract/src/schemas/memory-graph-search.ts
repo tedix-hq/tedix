@@ -21,7 +21,7 @@ export const MemoryGraphSearchInputSchema = z
 			.literal(false)
 			.optional()
 			.describe(
-				"Skip the model that reorders the results; faster, and the matching facts keep their combined ranking",
+				"No longer has an effect: results are not reordered by a model",
 			),
 		query: z
 			.string()

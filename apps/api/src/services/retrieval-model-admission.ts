@@ -28,7 +28,7 @@ export type RetrievalSurface =
 	| "content_search"
 	| "cms_ai_search_index"
 	| "cms_ai_search_query"
-	| "memory_rerank"
+	| "memory_embedding"
 	| "agent_memory_index";
 
 export type RetrievalAdmissionEnv = Parameters<typeof reserveKernelBilling>[0] &
@@ -66,7 +66,7 @@ export function retrievalTokenEstimate(characters: number): number {
 }
 
 /**
- * Admit one tenant embedding, search or rerank call before it is sent, on the
+ * Admit one tenant embedding or search call before it is sent, on the
  * same inference admission as chat: the organization's Providers pick the
  * route (an own Workers AI key or Tedix's account), its data residency is
  * checked on that final route, its caps and credits are reserved, and the
