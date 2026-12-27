@@ -4,7 +4,6 @@ import {
 	BrowserLoginSessionSchema,
 	BrowserTakeoverStatusSchema,
 } from "@tedix/api-contract/schemas/tedi-browser-policy";
-import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
@@ -12,6 +11,10 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import {
+	isWorkspaceTakeover,
+	readWorkspaceTakeover,
+} from "../../services/browser-takeover";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireOrgId } from "../org-scope";
 import {
@@ -30,7 +33,7 @@ const authedOs = approvalsOs.use(withAuth);
  * approval it recorded for that chat, so another approval's payload cannot
  * borrow a workspace.
  */
-async function readWorkspaceTakeover(
+async function readPersonWorkspaceTakeover(
 	context: BaseContext,
 	approval: { id: string; orgId: string; payload: Record<string, unknown> },
 	tedi: { id: string; isolateAgentId: string | null } | undefined,
@@ -53,26 +56,13 @@ async function readWorkspaceTakeover(
 			: null;
 	if (access?.workspace.organizationId !== approval.orgId)
 		throw createError(ErrorCodes.NOT_FOUND, "Browser takeover not found");
-	const { WORKSPACE_RUNTIME } = context.env as unknown as {
-		WORKSPACE_RUNTIME?: {
-			readBrowserTakeover(
-				isolateAgentId: string,
-				input: GuestBrowserTakeoverInput,
-			): Promise<unknown>;
-		};
-	};
-	if (!WORKSPACE_RUNTIME || !tedi?.isolateAgentId)
+	const status = await readWorkspaceTakeover(context.env, approval, tedi);
+	if (!status)
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Workspace runtime is unavailable",
 		);
-	return BrowserTakeoverStatusSchema.parse(
-		await WORKSPACE_RUNTIME.readBrowserTakeover(tedi.isolateAgentId, {
-			tediId: tedi.id,
-			organizationId: approval.orgId,
-			approvalRequestId: approval.id,
-		}),
-	);
+	return status;
 }
 
 export const getBrowserTakeoverStatusProcedure =
@@ -93,8 +83,8 @@ export const getBrowserTakeoverStatusProcedure =
 				approval.tediId,
 				orgId,
 			);
-			if (typeof approval.payload?.workspaceBrowserKey === "string")
-				return readWorkspaceTakeover(context, approval, tedi);
+			if (isWorkspaceTakeover(approval))
+				return readPersonWorkspaceTakeover(context, approval, tedi);
 			const config = tedi && getProvisioningConfig(tedi, context.env);
 			if (!config)
 				throw createError(

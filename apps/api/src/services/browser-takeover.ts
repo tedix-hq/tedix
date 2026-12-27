@@ -1,4 +1,6 @@
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
+import { BrowserTakeoverStatusSchema } from "@tedix/api-contract/schemas/tedi-browser-policy";
+import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { sessionKeyFromTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 
@@ -23,6 +25,58 @@ export function isSameBrowserTakeover(
 	);
 }
 
+/** Whether the handoff started in a workspace chat, which has its own browser. */
+export function isWorkspaceTakeover(
+	approval: Pick<TediApprovalRequest, "payload">,
+): boolean {
+	return typeof approval.payload?.workspaceBrowserKey === "string";
+}
+
+/**
+ * Read a workspace handoff in the tedi object its chat used. The read closes
+ * the browser once the request has ended. Callers acting for a person check
+ * their workspace access first.
+ */
+export async function readWorkspaceTakeover(
+	env: CloudflareEnv,
+	approval: { id: string; orgId: string },
+	tedi: { id: string; isolateAgentId: string | null } | undefined,
+) {
+	const { WORKSPACE_RUNTIME } = env as unknown as {
+		WORKSPACE_RUNTIME?: {
+			readBrowserTakeover(
+				isolateAgentId: string,
+				input: GuestBrowserTakeoverInput,
+			): Promise<unknown>;
+		};
+	};
+	if (!WORKSPACE_RUNTIME || !tedi?.isolateAgentId) return null;
+	return BrowserTakeoverStatusSchema.parse(
+		await WORKSPACE_RUNTIME.readBrowserTakeover(tedi.isolateAgentId, {
+			tediId: tedi.id,
+			organizationId: approval.orgId,
+			approvalRequestId: approval.id,
+		}),
+	);
+}
+
+/** Close the browser of a workspace handoff that has ended, or throw to retry. */
+export async function closeWorkspaceTakeover(
+	env: CloudflareEnv,
+	approval: TediApprovalRequest,
+	tedi: {
+		id: string;
+		isolateAgentId: string | null;
+		organizationId: string | null;
+	},
+): Promise<void> {
+	if (tedi.organizationId !== approval.orgId)
+		throw new Error("Invalid browser takeover owner");
+	const status = await readWorkspaceTakeover(env, approval, tedi);
+	if (!status || status.status === "pending" || status.sameSession)
+		throw new Error("The workspace handoff's browser is still open");
+}
+
 export function browserTakeoverWakeRequest(
 	approval: TediApprovalRequest,
 	tedi: { slug: string; organizationId: string | null },
@@ -39,7 +93,7 @@ export function browserTakeoverWakeRequest(
 		tedi.organizationId !== approval.orgId
 	)
 		throw new Error("Invalid browser takeover owner");
-	// Workspace handoffs end the isolated browser session. They do not wake Home.
+	// Workspace handoffs end with their browser. They do not wake Home.
 	if (typeof payload.workspaceBrowserKey === "string") return null;
 	const sessionKey =
 		typeof payload.sessionKey === "string"

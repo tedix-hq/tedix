@@ -24,7 +24,11 @@ import { expireStaleApprovals } from "@tedix/db/queries/approvals/expire";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
-import { browserTakeoverWakeRequest } from "../services/browser-takeover";
+import {
+	browserTakeoverWakeRequest,
+	closeWorkspaceTakeover,
+	isWorkspaceTakeover,
+} from "../services/browser-takeover";
 import { assertWorkApprovalWakeAccepted } from "../jobs/work-approval-redrive";
 import { buildTediContextWakeRequest } from "../jobs/tedi-context-wake";
 import {
@@ -181,6 +185,10 @@ export class ApprovalWorkflow extends WorkflowEntrypoint<
 				if (!tedi || !tedi.slug)
 					return { notified: false, reason: "tedi_not_found" };
 				if (request.actionType === "browser.live_view_takeover") {
+					if (isWorkspaceTakeover(request)) {
+						await closeWorkspaceTakeover(this.env, request, tedi);
+						return { notified: false, reason: "workspace_browser_closed" };
+					}
 					const wake = browserTakeoverWakeRequest(
 						request,
 						{ slug: tedi.slug, organizationId: tedi.organizationId },

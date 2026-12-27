@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
 import { runtimeCorePostgres } from "../test/core-postgres";
-import { tediDo } from "../test/tedi-do";
+import { memoryStorage, tediDo } from "../test/tedi-do";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
 
 import {
@@ -312,4 +313,80 @@ const options = { toolCallId: "domain-test", messages: [] };
 		JSON.stringify({ request, result }),
 		/live\.browser\.run|fixture-only/,
 	);
+}
+
+// The approval workflow's one read closes the browser on every ending. A late
+// repeat must leave alone the browser the chat has opened since.
+{
+	await using postgres = await runtimeCorePostgres();
+	await postgres.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-example', 'org-example', 'Example', 'example');
+	`);
+	for (const ending of ["approved", "rejected", "expired"] as const) {
+		const id = crypto.randomUUID();
+		const key = JSON.stringify(["guest-chat", "workspace", "chat", ending]);
+		const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+		const expiresAt = at(ending === "expired" ? -1_000 : 60_000);
+		const payload = {
+			kind: "browser_live_view_takeover",
+			sessionId: "handed-off",
+			workspaceBrowserKey: key,
+		};
+		await postgres.db.insert(tediApprovalRequests).values({
+			id,
+			tediId: "tedi-example",
+			orgId: "org-example",
+			actionType: "browser.live_view_takeover",
+			description: "Handoff",
+			payload,
+			status: ending,
+			createdAt: at(-2_000),
+			expiresAt,
+		});
+		const browserEntry = `browser-session:cdp:reuse:${key}`;
+		const storage = memoryStorage({
+			[browserTakeoverGateKey(key)]: {
+				approvalRequestId: id,
+				expiresAt,
+				sessionId: "handed-off",
+			},
+			[browserEntry]: { sessionId: "handed-off" },
+		});
+		const closed: string[] = [];
+		const agent = tediDo({
+			state: { orgId: "org-example", tediId: "tedi-example" },
+			ensureIdentity: async () => {},
+			ctx: {
+				storage,
+				waitUntil: () => {},
+				exports: { CodemodeRuntime: class {} },
+				facets: { get: () => ({}) },
+			},
+			env: {
+				...postgres.env,
+				LOADER: {},
+				BROWSER: {
+					fetch: async (url: string, init?: RequestInit) => {
+						assert.equal(init?.method, "DELETE");
+						closed.push(url.split("/").at(-1)!);
+						return new Response();
+					},
+					quickAction: async () => new Response(),
+				},
+			},
+		});
+		const read = () =>
+			agent.guestBrowserTakeover({
+				tediId: "tedi-example",
+				organizationId: "org-example",
+				approvalRequestId: id,
+			});
+		const over = { status: ending, sameSession: false, targets: [] };
+		assert.deepEqual(await read(), over);
+		assert.deepEqual(closed, ["handed-off"]);
+		storage.data.set(browserEntry, { sessionId: "opened-later" });
+		assert.deepEqual(await read(), over);
+		assert.deepEqual(closed, ["handed-off"]);
+	}
 }

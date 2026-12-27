@@ -205,4 +205,72 @@ describe("ApprovalWorkflow", () => {
 			expect.objectContaining({ message: "runtime unavailable" }),
 		);
 	});
+
+	it.each([
+		["finished", "approved"],
+		["rejected", "rejected"],
+		["left to expire", "expired"],
+	])(
+		"closes the browser of a workspace handoff that was %s",
+		async (_ending, ending) => {
+			let status = "pending";
+			mocks.getApproval.mockImplementation(async () => ({
+				...approval(status),
+				actionType: "browser.live_view_takeover",
+				payload: {
+					kind: "browser_live_view_takeover",
+					sessionId: "browser-1",
+					workspaceBrowserKey: "chat-key",
+					workspaceId: "workspace-1",
+				},
+			}));
+			mocks.getTedi.mockResolvedValue({
+				id: "tedi-1",
+				slug: "test-tedi",
+				organizationId: "org-1",
+				isolateAgentId: "example-object",
+			});
+			// Nobody answers an expired request: only the last sweep ends it.
+			if (ending === "expired")
+				mocks.expire.mockImplementation(async () => {
+					if (step.waitForEvent.mock.calls.length > 0) status = ending;
+					return 1;
+				});
+			const readBrowserTakeover = vi
+				.fn()
+				// The tedi may still read the request as pending for a moment.
+				.mockResolvedValueOnce({
+					status: "pending",
+					sameSession: true,
+					targets: [],
+				})
+				.mockResolvedValue({ status: ending, sameSession: false, targets: [] });
+			const fetch = vi.fn();
+			const { run, step } = harness(
+				() => {
+					if (ending !== "expired") status = ending;
+				},
+				{
+					TEDI_SERVICE: { fetch },
+					WORKSPACE_RUNTIME: { readBrowserTakeover },
+				} as unknown as Partial<CloudflareEnv>,
+			);
+			step.do.mockImplementation(async (_name, _options, callback) => {
+				try {
+					return await callback();
+				} catch {
+					return callback();
+				}
+			});
+
+			await expect(run()).resolves.toMatchObject({ finalStatus: ending });
+			expect(readBrowserTakeover).toHaveBeenCalledTimes(2);
+			expect(readBrowserTakeover).toHaveBeenLastCalledWith("example-object", {
+				tediId: "tedi-1",
+				organizationId: "org-1",
+				approvalRequestId: "approval-1",
+			});
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
 });

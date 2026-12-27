@@ -220,6 +220,10 @@ export const runtimeBrowserTakeover = {
 			gate.approvalRequestId !== approvalRequestId ||
 			gate.sessionId !== payload.sessionId
 		) {
+			// This handoff's browser is already closed. The chat may have opened
+			// another since, which this handoff must not touch.
+			if (viewer === "operator" && chatKey)
+				return { status: row.status, sameSession: false, targets: [] };
 			throw new Error("Browser takeover continuation gate is unavailable");
 		}
 		const gateDecision = decideBrowserTakeoverGate({
