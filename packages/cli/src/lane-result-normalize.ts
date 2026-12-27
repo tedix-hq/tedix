@@ -132,12 +132,19 @@ export function normalizeResultField(
 	ignored: string[],
 ): unknown {
 	if (!schema || typeof schema === "boolean") return value;
-	if (
-		schema.type === "integer" &&
-		typeof value === "string" &&
-		/^\d+$/.test(value.trim())
-	)
-		return Number(value);
+	if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+		// Structured Outputs wraps optional integers in an integer-or-null schema.
+		const options = schema.anyOf;
+		const nullableInteger =
+			options?.length === 2 &&
+			options.some(
+				(option) => typeof option === "object" && option.type === "integer",
+			) &&
+			options.some(
+				(option) => typeof option === "object" && option.type === "null",
+			);
+		if (schema.type === "integer" || nullableInteger) return Number(value);
+	}
 	if (!value || typeof value !== "object" || Array.isArray(value)) return value;
 	const kind = (value as { kind?: unknown }).kind;
 	const shape =

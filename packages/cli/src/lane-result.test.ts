@@ -509,6 +509,7 @@ describe("target repository results", () => {
 	it.each([
 		{ workflowName: "Deploy tests" },
 		{ runId: 123 },
+		{ runId: "123" },
 		{ runId: null, workflowName: null },
 	])(
 		"verifies the landed commit with optional CI fields %j",
