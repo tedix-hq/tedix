@@ -2033,8 +2033,7 @@ bun run logs -- --service tedix-api --gateway --since 20m
 bun run logs -- --trace <cloudflare-trace-id> --since <ISO-start> --until <ISO-end>
 ```
 
-Do not use the Tedix OS Cloudflare connection for logs while reconnect Work
-`b48fc3a2` is open. The command wraps `cf o11y telemetry query`, uses the
+The command wraps `cf o11y telemetry query`, uses the
 `cloudflare-workers` dataset, and prints one compact JSON row per event. It
 does not log in, store credentials, or change the account. A missing login or
 provider permission still needs the normal owner access path.
