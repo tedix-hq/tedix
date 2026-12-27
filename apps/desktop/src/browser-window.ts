@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { BrowserWindow } from "electron";
+import {
+	chromeStyles,
+	icons,
+	ROW_HEIGHT,
+	TOOLBAR_HEIGHT,
+} from "./browser-chrome";
 import { controlPage } from "./browser-control";
 import { tabRecorder } from "./browser-recording";
 import {
@@ -16,10 +22,20 @@ export const TEDIX_PAGE_REFUSED =
 	"Tedix pages cannot be opened in a browser tab for a tedi, because a tedi could approve its own requests there.";
 
 const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<style>body{margin:0;background:#19191c;color:white;font:13px system-ui;display:flex;align-items:center;gap:8px;padding:0 10px;height:48px;-webkit-app-region:drag}
-span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a{color:white;text-decoration:none;padding:6px;border-radius:6px;-webkit-app-region:no-drag}a:hover{background:#444}#control{background:#315fc2}#recording{white-space:nowrap;background:#c62828}[hidden]{display:none}body.docked{-webkit-app-region:no-drag}body.docked .floating{display:none}</style>
-<a href="https://controls.invalid/back" title="Go back while in control">←</a><span></span><a id="recording" href="https://controls.invalid/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a><a id="control" href="https://controls.invalid/control">Take control</a>
-<a class="floating" href="https://controls.invalid/size" title="Resize">⤢</a><a class="floating" href="https://controls.invalid/min" title="Minimize">−</a><a href="https://controls.invalid/close" title="Close">✕</a>`;
+<style>${chromeStyles}</style>
+<header>
+<a class="icon" href="https://controls.invalid/back" aria-label="Back" title="Go back while in control">${icons.back}</a>
+<div class="address shown"><div class="host">${icons.lock}<span id="host"></span></div></div>
+<a class="action recording" id="recording" href="https://controls.invalid/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
+<a class="icon floating wide" href="https://controls.invalid/size" aria-label="Resize" title="Resize">${icons.resize}</a>
+<a class="icon floating" href="https://controls.invalid/min" aria-label="Minimize" title="Minimize">${icons.minimize}</a>
+<a class="icon" href="https://controls.invalid/close" aria-label="Close" title="Close">${icons.close}</a>
+</header>
+<div class="row on" id="share">
+<span class="banner-icon">${icons.bot}</span>
+<span class="banner-text" role="status"></span>
+<a class="action" id="control" href="https://controls.invalid/control">Take control</a>
+</div>`;
 
 export async function openBrowserWindow(
 	parent: BrowserWindow,
@@ -29,11 +45,13 @@ export async function openBrowserWindow(
 	keepSignIns = false,
 ) {
 	const origin = new URL(url).origin;
-	const { win, page, close, place } = createBrowserSurface(
+	const surface = createBrowserSurface(
 		parent,
 		keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
 		onClose,
 	);
+	const { win, page, close, place } = surface;
+	surface.setToolbarHeight(TOOLBAR_HEIGHT + ROW_HEIGHT);
 	const timer = setTimeout(close, 30 * 60_000);
 	win.once("closed", () => clearTimeout(timer));
 	let refusedTedix = false;
@@ -70,12 +88,17 @@ export async function openBrowserWindow(
 	});
 	function render() {
 		const { human } = control;
-		const label =
-			(human ? "You · " : "Tedi · ") +
-			(URL.parse(page.getURL())?.origin || origin);
+		const host = URL.parse(page.getURL())?.host || new URL(origin).host;
+		const text = human
+			? "You have control · the Tedi is paused"
+			: "The Tedi is using this tab";
 		void win.webContents
 			.executeJavaScript(
-				`document.querySelector("span").textContent=${JSON.stringify(label)};document.querySelector("#control").textContent="${human ? (control.onSite() ? "Hand back" : "Return to site first") : "Take control"}";document.querySelector("#recording").hidden=${!recorder.current}`,
+				`document.querySelector("#host").textContent=${JSON.stringify(host)};
+				document.querySelector(".banner-text").textContent=${JSON.stringify(text)};
+				document.querySelector("#share").classList.toggle("human",${human});
+				document.querySelector("#control").textContent="${human ? (control.onSite() ? "Hand back" : "Return to site first") : "Take control"}";
+				document.querySelector("#recording").hidden=${!recorder.current}`,
 			)
 			.catch(close);
 	}

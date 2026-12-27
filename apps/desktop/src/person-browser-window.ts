@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { type BrowserWindow, dialog, Menu } from "electron";
+import { type BrowserWindow, dialog, Menu, shell } from "electron";
 import type { BrowserChat } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	chromeStyles,
+	icons,
+	loadFailure,
+	NARROW_WIDTH,
+	ROW_HEIGHT,
+	STATUS_HEIGHT,
+	TOOLBAR_HEIGHT,
+} from "./browser-chrome";
 import { controlPage } from "./browser-control";
 import { tabRecorder } from "./browser-recording";
 import {
@@ -18,54 +27,66 @@ const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
 const toolbar = (privateTab: boolean) => `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${controls}">
-<style>
-*{box-sizing:border-box}body{--bar:#f5f5f7;margin:0;color:#171719;background:var(--bar);font:13px system-ui}
-header,#find,#share,#device{display:flex;align-items:center;gap:4px;padding:0 6px}
-header,#find,#share,#device,#status{background:var(--bar)}body.device{background:#cfcfd4}
-header{height:48px;-webkit-app-region:drag}body.docked header{-webkit-app-region:no-drag}
-form,address{margin:0}form,button,a{-webkit-app-region:no-drag}
-button,a{font:inherit;color:inherit;background:transparent;border:0;border-radius:5px;text-decoration:none;padding:5px 6px;cursor:pointer}
-button:hover,a:hover{background:#8883}button:disabled{opacity:.4;cursor:default}
-input{width:100%;min-width:0;font:inherit;color:inherit;background:#8882;border:1px solid #8886;border-radius:6px;padding:5px}
-#navigation,#search{min-width:0;flex:1}#find,#share,#device{height:36px}#share,#device{border-top:1px solid #8883}#device a{white-space:nowrap}#device-size{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#share.on{color:#fff;background:#315fc2}
-#share-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#share a{white-space:nowrap}
-#offer{min-width:0;overflow:hidden;text-overflow:ellipsis}#share a{border:1px solid #8886}#share.on a{border-color:#fff8}
-#status{height:28px;padding:4px 8px} [hidden]{display:none!important}
-small,#recording{white-space:nowrap}#recording{color:#fff;background:#c62828}body.docked .floating{display:none}
-@media(prefers-color-scheme:dark){body{--bar:#222224;color:#f3f3f4}body.device{background:#0e0e10}}
-</style>
+<style>${chromeStyles}</style>
 <header>
-<form action="${controls}/back"><button id="back" aria-label="Back" title="Back" disabled>←</button></form>
-<form action="${controls}/forward"><button id="forward" aria-label="Forward" title="Forward" disabled>→</button></form>
-<form action="${controls}/reload"><button id="reload" aria-label="Reload" title="Reload" disabled>↻</button></form>
-<form id="navigation" action="${controls}/navigate">
-<input id="address" name="url" aria-label="Address" placeholder="Enter an address" autocomplete="off" spellcheck="false">
+<form action="${controls}/back"><button class="icon" id="back" aria-label="Back" title="Back" disabled>${icons.back}</button></form>
+<form class="wide" action="${controls}/forward"><button class="icon" id="forward" aria-label="Forward" title="Forward" disabled>${icons.forward}</button></form>
+<form action="${controls}/reload"><button class="icon" id="reload" aria-label="Reload" title="Reload" disabled><span class="again">${icons.reload}</span><span class="halt">${icons.stop}</span></button></form>
+<form class="address" id="navigation" action="${controls}/navigate">
+<input id="address" name="url" aria-label="Address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+<div class="host" aria-hidden="true"><span id="lock" hidden>${icons.lock}</span><span id="globe" hidden>${icons.globe}</span><span id="host"></span></div>
+<span class="pill" id="zoom" role="status" hidden></span>
+<a class="icon" id="external" href="${controls}/external" aria-label="Open in system browser" title="Open in system browser" hidden>${icons.external}</a>
 </form>
-${privateTab ? "<small>Private</small>" : ""}
-<a id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
-<a href="${controls}/menu" aria-label="Browser menu" title="Browser menu">⋯</a>
-<a class="floating" href="${controls}/close" aria-label="Close browser" title="Close browser">✕</a>
+${privateTab ? '<span class="pill wide">Private</span>' : ""}
+<a class="action recording" id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
+<a class="icon wide docked-only" href="${controls}/float" aria-label="Float over chat" title="Float over chat">${icons.float}</a>
+<a class="icon" href="${controls}/menu" aria-label="Browser menu" title="Browser menu">${icons.more}</a>
+<a class="icon floating" href="${controls}/dock" aria-label="Dock in side panel" title="Dock in side panel">${icons.dock}</a>
+<a class="icon floating" href="${controls}/close" aria-label="Close browser" title="Close browser">${icons.close}</a>
+<div id="progress" aria-hidden="true"></div>
 </header>
-<div id="share" hidden>
-<a id="offer" href="${controls}/share"></a>
-<span id="share-text" role="status" hidden></span>
-<a id="control" href="${controls}/control" hidden></a>
-<a id="stop" href="${controls}/stop" hidden>Stop</a>
+<div class="row" id="share" hidden>
+<span class="banner-icon">${icons.bot}</span>
+<a class="action" id="offer" href="${controls}/share"><span></span></a>
+<span class="banner-text" id="share-text" role="status" hidden></span>
+<a class="action" id="control" href="${controls}/control" hidden></a>
+<a class="action" id="stop" href="${controls}/stop" hidden>Stop</a>
 </div>
-<div id="device" hidden>
-<a id="device-name" href="${controls}/device" title="Choose a device size"></a>
+<div class="row" id="device" hidden>
+<a class="pick" id="device-name" href="${controls}/device" title="Choose a device size"><span></span>${icons.chevron}</a>
 <span id="device-size"></span>
-<a href="${controls}/rotate">Rotate</a>
-<a href="${controls}/end-device" aria-label="Hide device toolbar" title="Hide device toolbar">✕</a>
+<a class="icon" href="${controls}/rotate" aria-label="Rotate" title="Rotate">${icons.rotate}</a>
+<a class="icon" href="${controls}/end-device" aria-label="Hide device toolbar" title="Hide device toolbar">${icons.close}</a>
 </div>
-<div id="find" hidden>
-<form id="search" action="${controls}/find">
+<div class="row" id="find" hidden>
+<form class="address" id="search" action="${controls}/find">
 <input id="query" name="query" aria-label="Find on page" placeholder="Find on page" autocomplete="off">
 </form>
 <span id="count" aria-live="polite"></span>
-<a href="${controls}/end-find" aria-label="Close find">✕</a>
+<a class="icon" href="${controls}/find-previous" aria-label="Previous match" title="Previous match">${icons.up}</a>
+<a class="icon" href="${controls}/find-next" aria-label="Next match" title="Next match">${icons.down}</a>
+<a class="icon" href="${controls}/end-find" aria-label="Close find" title="Close find">${icons.close}</a>
 </div>
-<div id="status" role="status" hidden></div>`;
+<div id="status" role="status" hidden></div>
+<main id="page">
+<div class="screen" id="start">
+<span class="media">${icons.globeLarge}</span>
+<h1>No page yet</h1>
+<p>Type an address above and press Enter. Sites running on this Mac work too, such as localhost:3000.</p>
+${privateTab ? "<p>This private tab forgets everything when you close it.</p>" : ""}
+</div>
+<div class="error" id="error" role="alert" hidden>
+${icons.unreachable}
+<h1>This site can\u2019t be reached</h1>
+<p><b id="error-host"></b>: <span id="error-reason"></span>.</p>
+<code id="error-code"></code>
+<div class="foot">
+<details><summary class="action">Details</summary><ul><li>Check your connection</li><li>Check that the development server is running</li><li>Check the proxy and the firewall</li></ul></details>
+<a class="action primary" href="${controls}/retry">Try again</a>
+</div>
+</div>
+</main>`;
 
 function addressUrl(input: string) {
 	const text = input.trim();
@@ -113,6 +134,9 @@ export function openPersonBrowser(
 	let status = "";
 	let findRequest: number | undefined;
 	let lastQuery = "";
+	/** The page that did not load, until another one starts. */
+	let failure: { url: string; description: string } | null = null;
+	let zoomTimer: ReturnType<typeof setTimeout> | undefined;
 	const updateChrome = (code: string) => {
 		void chrome.executeJavaScript(code).catch(() => {});
 	};
@@ -157,11 +181,11 @@ export function openPersonBrowser(
 
 	function layoutToolbar() {
 		surface.setToolbarHeight(
-			48 +
-				(shareRow ? 36 : 0) +
-				(device ? 36 : 0) +
-				(finding ? 36 : 0) +
-				(status ? 28 : 0),
+			TOOLBAR_HEIGHT +
+				(shareRow ? ROW_HEIGHT : 0) +
+				(device ? ROW_HEIGHT : 0) +
+				(finding ? ROW_HEIGHT : 0) +
+				(status ? STATUS_HEIGHT : 0),
 		);
 	}
 	/** DevTools and device sizes are the person's, so a shared tab has neither. */
@@ -170,7 +194,7 @@ export function openPersonBrowser(
 		device = next;
 		updateChrome(`document.querySelector("#device").hidden = ${!device};
 			document.body.classList.toggle("device", ${Boolean(device)});
-			document.querySelector("#device-name").textContent = ${JSON.stringify(`${device?.name ?? ""} ▾`)};`);
+			document.querySelector("#device-name span").textContent = ${JSON.stringify(device?.name ?? "")};`);
 		layoutToolbar();
 	}
 	surface.setPageFit((area) => {
@@ -248,8 +272,12 @@ export function openPersonBrowser(
 				if (text !== undefined) element.textContent = element.title = text;
 			};
 			show("#share", ${shareRow});
-			document.querySelector("#share").classList.toggle("on", ${Boolean(share)});
-			show("#offer", ${!share}, ${JSON.stringify(chat && !share ? `Let ${chat.tedi.name} use this tab` : "")});
+			const row = document.querySelector("#share").classList;
+			row.toggle("on", ${Boolean(share)});
+			row.toggle("human", ${human});
+			const offer = ${JSON.stringify(chat && !share ? `Let ${chat.tedi.name} use this tab` : "")};
+			show("#offer", ${!share});
+			document.querySelector("#offer span").textContent = document.querySelector("#offer").title = offer;
 			show("#share-text", ${Boolean(share)}, ${JSON.stringify(text)});
 			show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			show("#stop", ${Boolean(share)});
@@ -262,6 +290,7 @@ export function openPersonBrowser(
 		share = null;
 		if (win.isDestroyed()) return;
 		renderShare();
+		renderPage();
 		showStatus(message);
 	}
 	win.once("closed", () => endShare());
@@ -372,20 +401,65 @@ export function openPersonBrowser(
 			if (${open}) document.querySelector("#query").select();`);
 		showStatus("");
 	}
+	/** The start page or the error page stands where the web page would. */
+	function renderPage() {
+		if (win.isDestroyed()) return;
+		const empty = !failure && !page.getURL() && !page.isLoadingMainFrame();
+		// A shared page stays drawn, so its tedi can still look at it.
+		const broken = Boolean(failure) && !share;
+		surface.setPageShown(!empty && !broken);
+		const url = failure ? URL.parse(failure.url) : null;
+		updateChrome(`{
+			document.querySelector("#page").hidden = ${!empty && !broken};
+			document.querySelector("#start").hidden = ${!empty};
+			document.querySelector("#error").hidden = ${!broken};
+			document.querySelector("#error-host").textContent = ${JSON.stringify(url?.host ?? "")};
+			document.querySelector("#error-reason").textContent = ${JSON.stringify(failure ? loadFailure(failure.description) : "")};
+			document.querySelector("#error-code").textContent = ${JSON.stringify(failure?.description ?? "")};
+		}`);
+	}
 	function updateAddress() {
-		const url = personBrowserUrl(page.getURL());
+		const url = personBrowserUrl(failure?.url ?? page.getURL());
 		const history = page.navigationHistory;
 		updateChrome(`{
 			const address = document.querySelector("#address");
 			const url = ${JSON.stringify(url?.href ?? "")};
 			if (document.activeElement !== address || address.value === address.defaultValue) address.value = url;
-			address.defaultValue = url;
+			address.defaultValue = address.title = url;
+			address.parentElement.classList.toggle("shown", Boolean(url));
+			document.querySelector("#host").textContent = ${JSON.stringify(url?.host ?? "")};
+			document.querySelector("#lock").hidden = ${url?.protocol !== "https:"};
+			document.querySelector("#globe").hidden = ${url?.protocol !== "http:"};
 			document.querySelector("#back").disabled = ${!history.canGoBack()};
 			document.querySelector("#forward").disabled = ${!history.canGoForward()};
 			document.querySelector("#reload").disabled = ${!url};
+			document.querySelector("#external").hidden = ${!url};
 		}`);
 		renderShare();
+		renderPage();
 	}
+	function renderLoading() {
+		const loading = page.isLoadingMainFrame();
+		updateChrome(`{
+			document.body.classList.toggle("loading", ${loading});
+			const reload = document.querySelector("#reload");
+			reload.title = reload.ariaLabel = ${JSON.stringify(loading ? "Stop loading" : "Reload")};
+			if (${loading}) reload.disabled = false;
+		}`);
+	}
+	/** Says the new zoom for a moment, inside the address field. */
+	function showZoom(level: number) {
+		clearTimeout(zoomTimer);
+		const show = (on: boolean) =>
+			updateChrome(`{
+				const zoom = document.querySelector("#zoom");
+				zoom.hidden = ${!on};
+				zoom.textContent = "${Math.round(level * 100)}%";
+			}`);
+		show(true);
+		zoomTimer = setTimeout(() => show(false), 1500);
+	}
+	win.once("closed", () => clearTimeout(zoomTimer));
 	guardBrowserNavigation(page, (value) => {
 		const url = personBrowserUrl(value);
 		return Boolean(url && (!share || share.control.allows(url)));
@@ -396,11 +470,28 @@ export function openPersonBrowser(
 		updateAddress();
 	});
 	page.on("did-navigate-in-page", updateAddress);
-	page.on("did-stop-loading", updateAddress);
-	page.on("did-fail-load", (_event, code, _description, _url, main) => {
-		if (main && code !== -3) showStatus("This page could not be loaded.");
+	page.on("did-stop-loading", () => {
+		renderLoading();
+		updateAddress();
 	});
-	page.on("did-start-loading", () => showStatus(""));
+	page.on("did-fail-load", (_event, code, description, url, main) => {
+		if (!main || code === -3) return;
+		failure = { url, description };
+		if (share) showStatus("This page could not be loaded.");
+		updateAddress();
+	});
+	page.on("did-start-navigation", (event) => {
+		if (!event.isMainFrame || event.isSameDocument || !failure) return;
+		// Chromium draws its own blank page for a failure.
+		if (event.url.startsWith("chrome-error:")) return;
+		failure = null;
+		updateAddress();
+	});
+	page.on("did-start-loading", () => {
+		showStatus("");
+		renderLoading();
+		renderPage();
+	});
 	page.on("found-in-page", (_event, result) => {
 		if (result.requestId !== findRequest || !result.finalUpdate) return;
 		updateChrome(
@@ -457,6 +548,18 @@ export function openPersonBrowser(
 			},
 		];
 	}
+	function goForward() {
+		if (page.navigationHistory.canGoForward() && takeControl())
+			page.navigationHistory.goForward();
+	}
+	function find(forward: boolean) {
+		if (lastQuery)
+			findRequest = page.findInPage(lastQuery, { forward, findNext: false });
+	}
+	function openExternally() {
+		const url = personBrowserUrl(failure?.url ?? page.getURL());
+		if (url) void shell.openExternal(url.href).catch(() => {});
+	}
 	function showMenu() {
 		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 		const current = page.getZoomFactor();
@@ -470,7 +573,19 @@ export function openPersonBrowser(
 				if (!win.isDestroyed())
 					showStatus("Could not clear this browser profile.");
 			});
+		const narrow = win.getContentSize()[0]! < NARROW_WIDTH;
 		Menu.buildFromTemplate([
+			// The toolbar has no room for it here.
+			...(narrow
+				? [
+						{
+							label: "Forward",
+							enabled: page.navigationHistory.canGoForward(),
+							click: goForward,
+						},
+						{ type: "separator" as const },
+					]
+				: []),
 			{
 				label: "Find on page",
 				enabled: loaded,
@@ -488,7 +603,16 @@ export function openPersonBrowser(
 				enabled: loaded,
 				click: () => void (recorder.stop() ?? recorder.start()),
 			},
+			{
+				label: "Open in system browser",
+				enabled: loaded,
+				click: openExternally,
+			},
 			{ label: "Toggle DevTools", ...personTool, click: toggleDevTools },
+			{
+				label: floating ? "Dock in side panel" : "Open in separate window",
+				click: changeDock,
+			},
 			{
 				label: device ? "Hide device toolbar" : "Show device toolbar",
 				...personTool,
@@ -513,15 +637,18 @@ export function openPersonBrowser(
 					label: `${Math.round(level * 100)}%`,
 					type: "radio",
 					checked: Math.abs(level - current) < 0.01,
-					click: () => page.setZoomFactor(level),
+					click: () => {
+						page.setZoomFactor(level);
+						showZoom(level);
+					},
 				})),
-			},
-			{
-				label: floating ? "Dock in side panel" : "Open in separate window",
-				click: changeDock,
 			},
 			...shareItems(),
 			{ type: "separator" },
+			{
+				label: `Profile: ${privateTab ? "Private" : "Default (saved sign-ins)"}`,
+				enabled: false,
+			},
 			{ label: "Clear cookies", click: () => clearProfile("cookies") },
 			{ label: "Clear cache", click: () => clearProfile("cache") },
 		]).popup({ window: win });
@@ -550,10 +677,26 @@ export function openPersonBrowser(
 				if (history.canGoBack() && takeControl()) history.goBack();
 				break;
 			case "/forward":
-				if (history.canGoForward() && takeControl()) history.goForward();
+				goForward();
 				break;
 			case "/reload":
-				if (takeControl()) page.reload();
+				if (!takeControl()) break;
+				if (page.isLoadingMainFrame()) page.stop();
+				else page.reload();
+				break;
+			case "/retry": {
+				const url = personBrowserUrl(failure?.url ?? "");
+				if (url && takeControl()) void page.loadURL(url.href).catch(() => {});
+				break;
+			}
+			case "/external":
+				openExternally();
+				break;
+			case "/float":
+				if (!floating) changeDock();
+				break;
+			case "/dock":
+				if (floating) changeDock();
 				break;
 			case "/share":
 				void offerTab().catch(() => {});
@@ -598,6 +741,12 @@ export function openPersonBrowser(
 				}
 				break;
 			}
+			case "/find-previous":
+				find(false);
+				break;
+			case "/find-next":
+				find(true);
+				break;
 			case "/end-find":
 				setFind(false);
 				break;
@@ -609,6 +758,7 @@ export function openPersonBrowser(
 		)
 		.then(() => {
 			ready = true;
+			renderPage();
 		}, close);
 
 	return {

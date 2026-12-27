@@ -614,6 +614,26 @@ async function test() {
 			await waitFor(() => page.getURL() === `https://${local}/`);
 			await waitFor(async () => (await label("offer")) === "");
 		}
+		// A failed load stands in for the page, and Try again brings the page back.
+		const flaky = createServer((_request, response) => {
+			response.setHeader("Content-Type", "text/html");
+			response.end("<title>back</title>");
+		});
+		await new Promise<void>((done) => flaky.listen(0, done));
+		const failing = (flaky.address() as AddressInfo).port;
+		await new Promise<void>((done) => flaky.close(() => done()));
+		const view = privateWindow.contentView.children[0] as WebContentsView;
+		await enterAddress(privateWindow, `localhost:${failing}`);
+		await waitFor(async () => (await label("error")).includes("refused"));
+		assert(!view.getVisible(), "The error screen replaces the page");
+		await new Promise<void>((done) => flaky.listen(failing, done));
+		await privateWindow.webContents.executeJavaScript(
+			`document.querySelector('a[href$="/retry"]').click()`,
+		);
+		await waitFor(() => page.getTitle() === "back");
+		await waitFor(() => view.getVisible());
+		assert.equal(await label("error"), "");
+		flaky.close();
 		Menu.buildFromTemplate = build;
 		server.close();
 	}

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, dialog, screen, WebContentsView } from "electron";
+import { TOOLBAR_HEIGHT } from "./browser-chrome";
 
 const guests = new WeakSet<Electron.WebContents>();
 const restrictedSessions = new WeakSet<Electron.Session>();
@@ -61,7 +62,7 @@ export function createBrowserSurface(
 	page.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.contentView.addChildView(view);
-	let toolbarHeight = 48;
+	let toolbarHeight = TOOLBAR_HEIGHT;
 	let fitPage = (area: Electron.Rectangle) => area;
 	function layout() {
 		const [w, h] = win.getContentSize();
@@ -118,9 +119,47 @@ export function createBrowserSurface(
 	const close = () => {
 		if (!win.isDestroyed()) win.destroy();
 	};
+	/**
+	 * A floating tab stays on screen, and inside the Tedix window while it lies
+	 * over it. One the person moved beside the window stays beside it.
+	 */
+	function keepOnScreen() {
+		if (docked || win.isDestroyed() || !win.isVisible()) return;
+		const current = win.getBounds();
+		const over = parent.getContentBounds();
+		const { workArea } = screen.getDisplayMatching(over);
+		const inside =
+			current.x < over.x + over.width &&
+			current.x + current.width > over.x &&
+			current.y < over.y + over.height &&
+			current.y + current.height > over.y &&
+			current.width <= Math.min(over.width, workArea.width) &&
+			current.height <= Math.min(over.height, workArea.height);
+		const area = inside ? over : workArea;
+		const width = Math.min(current.width, workArea.width);
+		const height = Math.min(current.height, workArea.height);
+		const clamp = (at: number, start: number, room: number) =>
+			Math.max(start, Math.min(at, start + room));
+		const x = clamp(
+			clamp(current.x, area.x, area.width - width),
+			workArea.x,
+			workArea.width - width,
+		);
+		const y = clamp(
+			clamp(current.y, area.y, area.height - height),
+			workArea.y,
+			workArea.height - height,
+		);
+		if (x !== current.x || y !== current.y || width !== current.width)
+			win.setBounds({ x, y, width, height });
+	}
+	parent.on("resize", keepOnScreen);
+	parent.on("move", keepOnScreen);
 	parent.once("closed", close);
 	win.once("closed", () => {
 		parent.off("closed", close);
+		parent.off("resize", keepOnScreen);
+		parent.off("move", keepOnScreen);
 		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
 		if (!session.isPersistent()) {
 			void session.clearStorageData().catch(() => {});
@@ -135,6 +174,11 @@ export function createBrowserSurface(
 		page,
 		close,
 		place,
+		/** Hides the page while the toolbar window draws something in its place. */
+		setPageShown(shown: boolean) {
+			if (!page.isDestroyed() && view.getVisible() !== shown)
+				view.setVisible(shown);
+		},
 		setToolbarHeight(height: number) {
 			toolbarHeight = height;
 			layout();

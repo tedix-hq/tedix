@@ -30,6 +30,8 @@ const DEFAULT_WIDTH = 480;
 const MIN_WIDTH = 320;
 /** Below this a chat beside the panel is too narrow to read. */
 const CHAT_MIN_WIDTH = 280;
+/** The most of the window the panel may take beside the chat. */
+const MAX_WIDTH_SHARE = 0.6;
 
 export type RailCloudBrowser = { workspaceId: string; conversationId: string };
 
@@ -143,7 +145,13 @@ export function useChatRail({
 	const [width, setWidth] = useState(
 		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
 	);
-	const maxWidth = Math.max(MIN_WIDTH, (room ?? Infinity) - CHAT_MIN_WIDTH);
+	const maxWidth = Math.max(
+		MIN_WIDTH,
+		Math.min(
+			(room ?? Infinity) - CHAT_MIN_WIDTH,
+			Math.floor(window.innerWidth * MAX_WIDTH_SHARE),
+		),
+	);
 	const shownWidth = Math.min(width, maxWidth);
 	const drag = useRef<{ id: number; x: number; width: number } | null>(null);
 	const sideShown = sideChat?.active;
@@ -236,7 +244,7 @@ export function useChatRail({
 				role="separator"
 				aria-orientation="vertical"
 				aria-label="Resize side panel"
-				className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none"
+				className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none select-none after:absolute after:inset-y-0 after:left-1 after:w-px after:-translate-x-1/2 hover:after:bg-kumo-line active:after:bg-kumo-brand"
 				hidden={covers}
 				onPointerDown={(event) => {
 					if (event.button !== 0) return;
