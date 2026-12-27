@@ -105,6 +105,7 @@ export interface WorkspaceRpc
 		version: number;
 		appliedAt: string | null;
 		withheldTitles: { replaced: number; restored: number; kept: number };
+		homePageCopies: number | null;
 	};
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,

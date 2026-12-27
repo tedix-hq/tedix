@@ -6,6 +6,23 @@ import type { WorkspaceRpc } from "./workspace-rpc";
 import type { WorkspaceEnv } from "./env";
 import { WORKSPACE_SCHEMA_VERSION } from "./workspace-schema";
 
+/** Rows of the unread copy of Postgres Home pages; null without its table. */
+export function countHomePageCopies(sql: SqlStorage): number | null {
+	if (
+		!sql
+			.exec(
+				"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'personal_home_pages'",
+			)
+			.toArray().length
+	)
+		return null;
+	return sql
+		.exec<{ total: number }>(
+			"SELECT count(*) AS total FROM personal_home_pages",
+		)
+		.one().total;
+}
+
 /** One page from the provider's complete WORKSPACE namespace object inventory. */
 export async function sweepWorkspaceSchemaVersions(
 	env: WorkspaceEnv,

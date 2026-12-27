@@ -127,7 +127,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema versions",
 		description:
-			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Of the chats that lost a billing figure: names replaced now, each with its original kept in the store, names put back, and names left alone that hold a share. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
+			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Of the chats that lost a billing figure: names replaced now, each with its original kept in the store, names put back, and names left alone that hold a share. Also counts the unread copies of personal Home pages left in stores (Work 1a1807c8). Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,

@@ -405,6 +405,7 @@ interface WorkspaceSchemaSweep {
 					objectId: string;
 					version: number;
 					withheldTitles: { replaced: number; restored: number; kept: number };
+					homePageCopies: number | null;
 			  }
 			| { objectId: string; error: "unavailable" }
 		>;
@@ -440,6 +441,8 @@ export async function runWorkspaceStoreLegacyShapes(
 		chatTitlesReplaced: 0,
 		chatTitlesPutBack: 0,
 		chatTitlesKeptWithShare: 0,
+		storesWithHomePageCopies: 0,
+		homePageCopies: 0,
 	};
 	for (;;) {
 		if (Date.now() + CF_TIMEOUT_MS * 2 >= input.deadline)
@@ -489,6 +492,12 @@ export async function runWorkspaceStoreLegacyShapes(
 				counts.chatTitlesReplaced += store.withheldTitles.replaced;
 				counts.chatTitlesPutBack += store.withheldTitles.restored;
 				counts.chatTitlesKeptWithShare += store.withheldTitles.kept;
+				if (store.homePageCopies === undefined)
+					throw new Error("The workspace Worker does not count Home yet");
+				if (store.homePageCopies !== null) {
+					counts.storesWithHomePageCopies++;
+					counts.homePageCopies += store.homePageCopies;
+				}
 			}
 		}
 		const info = isRecord(json.result_info) ? json.result_info : null;

@@ -125,6 +125,11 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 		workspaceId: crypto.randomUUID(),
 	});
 	const fresh = testEnv.WORKSPACE.newUniqueId();
+	await runInDurableObject(existing, (_instance, { storage }) => {
+		storage.sql.exec(
+			"CREATE TABLE personal_home_pages (payload TEXT); INSERT INTO personal_home_pages VALUES ('a'), ('b')",
+		);
+	});
 	const result = await sweepWorkspaceSchemaVersions(testEnv, [
 		existing.id.toString(),
 		fresh.toString(),
@@ -137,12 +142,14 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
+			homePageCopies: 2,
 		},
 		{
 			objectId: fresh.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
+			homePageCopies: null,
 		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);
