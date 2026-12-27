@@ -139,6 +139,40 @@ Each overlay has one primary action.
 - Errors stay inline where the content would be, as `LoadError` with a retry.
   A failed section never blanks the rest of the page.
 
+### Words on screens
+
+Write for someone who has never seen the code. A screen says what the person
+can do and what happens next, in the words they would use themselves. The
+public glossary in `docs/public/concepts.md` is the source for product terms;
+this list covers the internal words that leak into screens most often.
+
+| Do not show                               | Say instead                                    |
+| ----------------------------------------- | ---------------------------------------------- |
+| Work Item, Attempt, executor, disposition | task, run, "who does it", status               |
+| evidence, provenance                      | supporting records, where this came from       |
+| revision, version N of a record           | "Updated" plus the date; "earlier versions"    |
+| policy (as a noun on its own)             | rules, or name the rule ("Who may send email") |
+| recall, lesson, memory key                | "tedis remember", note, in use / not used      |
+| pending, awaiting review                  | waiting for your review                        |
+| landed, deployed, verified                | change saved, released, checked                |
+| grant, scope, principal                   | access, permission, person or tedi             |
+| workpiece, output, artifact               | file, document, sheet                          |
+| gadget, blueprint, manifest               | app, template, setup                           |
+| conversation, thread                      | chat                                           |
+| lease, heartbeat, fence, idempotency      | leave out; say what the person sees happen     |
+| raw ids, JSON, key names                  | a name and a link; details behind "Advanced"   |
+
+- Buttons start with a verb and name the result: "Start a new chat", not
+  "Fresh chat"; "Try again", not "Retry".
+- An empty state says what is true in a full sentence: "Nothing is waiting
+  for you."
+- An error says what failed and what to do: "Could not save your review. Try
+  again."
+- A dialog does one job. When it holds two (updates and settings), split it
+  into tabs and give each a one-line explanation.
+- Technical names such as MCP, OAuth or a tool slug stay where a developer
+  needs to copy them exactly, and nowhere else.
+
 ### Navigation
 
 - Each destination appears once: a sidebar item is never also a tab elsewhere.
