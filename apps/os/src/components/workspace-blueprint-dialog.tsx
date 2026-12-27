@@ -45,7 +45,7 @@ export function WorkspaceBlueprintDialog({
 					<DialogDescription>
 						{save.isSuccess
 							? "Your draft is in Blueprints. Publish it there when it is ready to install."
-							: "Copy the committed apps, code and resource slots into a reusable draft. App data, documents and chats stay here. Each installation gets its own app storage and chooses its resources."}
+							: "Save this workspace's apps and setup as a draft others can install. Your app data, documents and chats stay here and are not copied."}
 					</DialogDescription>
 				</DialogHeader>
 				{save.isSuccess ? (

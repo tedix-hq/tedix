@@ -52,12 +52,12 @@ export function SharedGadgetCard({
 			<CardHeader>
 				<CardTitle>{gadget.name}</CardTitle>
 				<Text as="p" role="body" tone="secondary" className="m-0">
-					{gadget.description ?? "Shared App"}
+					{gadget.description ?? "Shared app"}
 				</Text>
 			</CardHeader>
 			<CardContent className="grid gap-3">
 				{gadget.revision && (
-					<Badge variant="secondary">Revision {gadget.revision.revision}</Badge>
+					<Badge variant="secondary">Version {gadget.revision.revision}</Badge>
 				)}
 				{widgetTarget ? (
 					<WidgetFrame
@@ -67,16 +67,16 @@ export function SharedGadgetCard({
 					/>
 				) : (
 					<Alert variant="warning">
-						<AlertTitle>No runnable MCP Apps view</AlertTitle>
+						<AlertTitle>This app has nothing to show here</AlertTitle>
 						<AlertDescription>
-							This revision has no standard widget resource.
+							This version does not include a screen that can open in Tedix.
 						</AlertDescription>
 					</Alert>
 				)}
 				{role === "build" && manifest && (
 					<Collapsible>
 						<CollapsibleDefaultTrigger className="group/disclosure">
-							Shared source manifest
+							Setup details for builders
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>
 							<CodeBlock

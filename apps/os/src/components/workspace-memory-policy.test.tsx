@@ -113,8 +113,8 @@ it("shows where each value comes from, resets a field to inherit and restores a 
 		expect(host.textContent).toContain("30 · Organization");
 		expect(host.textContent).toContain("3 · This workspace");
 
-		await act(async () => button("Reset to inherited").click());
-		await act(async () => button("Save as revision 3").click());
+		await act(async () => button("Use the default").click());
+		await act(async () => button("Save").click());
 		await vi.waitFor(() =>
 			expect(sent).toEqual([
 				{
@@ -131,7 +131,7 @@ it("shows where each value comes from, resets a field to inherit and restores a 
 			]),
 		);
 
-		await act(async () => button("Restore revision 1").click());
+		await act(async () => button("Restore this version").click());
 		await vi.waitFor(() =>
 			expect(sent[1]).toMatchObject({
 				url: expect.stringContaining("rollbackMemoryPolicy"),

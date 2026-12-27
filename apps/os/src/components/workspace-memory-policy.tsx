@@ -29,7 +29,7 @@ import {
 } from "./workspace-memory-policy-fields";
 
 const SOURCE: Record<MemoryPolicySource, string> = {
-	platform: "Platform default",
+	platform: "Tedix default",
 	organization: "Organization",
 	workspace: "This workspace",
 	tedi: "Tedi",
@@ -88,15 +88,15 @@ export function WorkspaceMemoryPolicy({
 	if (policy.isError)
 		return (
 			<div role="alert">
-				Could not load the memory policy.{" "}
+				Could not load the memory rules.{" "}
 				<Button size="sm" onClick={() => void policy.refetch()}>
-					Retry
+					Try again
 				</Button>
 			</div>
 		);
 	if (policy.isPending) return <ListSkeleton rows={3} />;
 	if (!policy.data || !current)
-		return <p role="status">This layer is unavailable.</p>;
+		return <p role="status">These rules are not available.</p>;
 	const { effective, sources, defaults } = policy.data;
 	const editable = current.canEdit;
 	const changed =
@@ -105,12 +105,12 @@ export function WorkspaceMemoryPolicy({
 	return (
 		<div className="grid gap-3 pt-2">
 			<p className="text-kumo-subtle">
-				Platform defaults apply unless the organization, this workspace or a
-				tedi changes them; a tedi's setting applies to its own work. Turning on
-				Automatic still needs the workspace owner.
+				These rules decide what tedis may remember. Tedix sets the starting
+				values; your organization, this workspace or one tedi can change them.
+				Only the workspace owner can turn on automatic learning.
 			</p>
 			<div className="flex flex-wrap items-center gap-2">
-				<span>Change settings for</span>
+				<span>Rules for</span>
 				<Select
 					value={layer === "tedi" ? `tedi:${tediId}` : layer}
 					onValueChange={(next) => {
@@ -124,7 +124,7 @@ export function WorkspaceMemoryPolicy({
 						}
 					}}
 				>
-					<SelectTrigger aria-label="Policy layer" size="sm">
+					<SelectTrigger aria-label="Rules for" size="sm">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -138,8 +138,7 @@ export function WorkspaceMemoryPolicy({
 					</SelectContent>
 				</Select>
 				<span className="text-kumo-subtle">
-					Revision {current.revision}
-					{editable ? "" : " · view only"}
+					{editable ? "" : "You can view these rules but not change them."}
 				</span>
 			</div>
 			<ul className="grid gap-2">
@@ -176,7 +175,7 @@ export function WorkspaceMemoryPolicy({
 												setDraft(({ [field]: _removed, ...rest }) => rest)
 											}
 										>
-											Reset to inherited
+											Use the default
 										</Button>
 									</div>
 								) : (
@@ -194,7 +193,7 @@ export function WorkspaceMemoryPolicy({
 												}))
 											}
 										>
-											Set here
+											Change
 										</Button>
 									</div>
 								))}
@@ -218,7 +217,7 @@ export function WorkspaceMemoryPolicy({
 							disabled={!changed || save.isPending}
 							onClick={() => save.mutate()}
 						>
-							Save as revision {current.revision + 1}
+							Save
 						</Button>
 						<Button
 							size="sm"
@@ -226,18 +225,18 @@ export function WorkspaceMemoryPolicy({
 							disabled={!changed || save.isPending}
 							onClick={() => setDraft({ ...current.overrides })}
 						>
-							Discard
+							Discard changes
 						</Button>
 					</div>
 				</div>
 			)}
 			{error && (
 				<p role="alert">
-					{errorMessage(error, "Could not save the memory policy.")}
+					{errorMessage(error, "Could not save the memory rules.")}
 				</p>
 			)}
 			<details>
-				<summary>History of this layer</summary>
+				<summary>Earlier versions</summary>
 				{current.history.length === 0 ? (
 					<p className="text-kumo-subtle">No changes yet.</p>
 				) : (
@@ -248,8 +247,11 @@ export function WorkspaceMemoryPolicy({
 								className="grid gap-1 rounded-lg bg-kumo-tint p-3"
 							>
 								<p>
-									<strong>Revision {revision.revision}</strong> ·{" "}
-									{formatDateTime(revision.createdAt)} by {revision.createdBy}
+									<strong>{formatDateTime(revision.createdAt)}</strong> by{" "}
+									{revision.createdBy}
+									{revision.revision === current.revision
+										? " · in use now"
+										: ""}
 								</p>
 								{revision.changeSummary && <p>{revision.changeSummary}</p>}
 								<p className="break-words text-kumo-subtle">
@@ -260,7 +262,7 @@ export function WorkspaceMemoryPolicy({
 														`${FIELDS[field as MemoryPolicyField].label}: ${show(field as MemoryPolicyField, value)}`,
 												)
 												.join(" · ")
-										: "Inherits every setting."}
+										: "Uses the default for everything."}
 								</p>
 								{editable && revision.revision !== current.revision && (
 									<div>
@@ -270,7 +272,7 @@ export function WorkspaceMemoryPolicy({
 											disabled={rollback.isPending}
 											onClick={() => rollback.mutate(revision.revisionId)}
 										>
-											Restore revision {revision.revision}
+											Restore this version
 										</Button>
 									</div>
 								)}

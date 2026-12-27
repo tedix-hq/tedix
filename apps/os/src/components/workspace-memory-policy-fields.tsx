@@ -21,57 +21,57 @@ export const FIELDS: Record<
 	{ label: string; kind: Kind; hint?: string }
 > = {
 	retentionDays: {
-		label: "Days a saved lesson stays in recall",
+		label: "Days a saved note stays in use",
 		kind: "number",
-		hint: "Applies to lessons saved from now on.",
+		hint: "Applies to notes saved from now on.",
 	},
 	activeNoteLimit: {
-		label: "Lessons in recall at once",
+		label: "Notes in use at the same time",
 		kind: "number",
-		hint: "Lowering it removes nothing; new lessons wait until there is room.",
+		hint: "Lowering it removes nothing; new notes wait until there is room.",
 	},
-	digestDays: { label: "Days shown in the change digest", kind: "number" },
-	digestLimit: { label: "Changes shown in the digest", kind: "number" },
+	digestDays: { label: "Days covered by “What changed”", kind: "number" },
+	digestLimit: { label: "Changes listed in “What changed”", kind: "number" },
 	learnFromRunReports: {
-		label: "Learn from finished runs",
+		label: "Learn from finished tasks",
 		kind: "boolean",
-		hint: "Any layer can turn this off for the layers below it.",
+		hint: "Off here also means off for the workspaces and tedis this covers.",
 	},
 	learnFromOwnerChat: {
 		label: "Learn from “Remember for this workspace”",
 		kind: "boolean",
-		hint: "Any layer can turn this off for the layers below it.",
+		hint: "Off here also means off for the workspaces and tedis this covers.",
 	},
 	reviewRunReports: {
-		label: "Review run lessons, even in Automatic",
+		label: "Review notes from tasks, even when learning automatically",
 		kind: "boolean",
-		hint: "Any layer can require review.",
+		hint: "On here also means on for the workspaces and tedis this covers.",
 	},
 	reviewOwnerChat: {
-		label: "Review chat decisions, even in Automatic",
+		label: "Review decisions from chat, even when learning automatically",
 		kind: "boolean",
-		hint: "Any layer can require review.",
+		hint: "On here also means on for the workspaces and tedis this covers.",
 	},
 	consolidationDays: {
-		label: "Renew a repeated lesson after (days, 0 = never)",
+		label: "Renew a repeated note after (days, 0 = never)",
 		kind: "number",
 	},
-	minLessonChars: { label: "Shortest lesson (characters)", kind: "number" },
-	maxLessonChars: { label: "Longest lesson (characters)", kind: "number" },
+	minLessonChars: { label: "Shortest note (characters)", kind: "number" },
+	maxLessonChars: { label: "Longest note (characters)", kind: "number" },
 	resultExcerptChars: {
-		label: "Run result a lesson must quote from (characters)",
+		label: "Task result a note must quote from (characters)",
 		kind: "number",
 	},
 	extraExclusions: {
-		label: "Extra words that keep a lesson out",
+		label: "Extra words that keep a note out",
 		kind: "list",
-		hint: "One per line. Added to the platform's list and to other layers; stored lessons that match leave recall but are not deleted.",
+		hint: "One per line. Added to the Tedix list and to lists set elsewhere. Saved notes that match stop being used but are not deleted.",
 	},
 	dedupStrategy: { label: "Treat as a duplicate", kind: "dedup" },
 	extractionGuidance: {
-		label: "Guidance for suggested lessons",
+		label: "Guidance for suggested notes",
 		kind: "text",
-		hint: "Shown to the agent as data when it suggests a lesson from a run.",
+		hint: "Given to the tedi when it suggests a note from a task.",
 	},
 };
 
