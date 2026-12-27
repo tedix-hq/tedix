@@ -40,7 +40,7 @@ export function AgentStatusRow({ row }: { row: AgentStatusRowModel }) {
 			}
 			title={row.title}
 		>
-			<span className="flex flex-wrap items-center justify-end gap-1.5">
+			<span className="flex flex-wrap items-center gap-1.5 sm:justify-end">
 				{row.controls}
 			</span>
 		</SettingsRow>

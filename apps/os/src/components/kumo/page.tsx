@@ -218,7 +218,7 @@ function PageSection({ className, ...props }: ComponentProps<"section">) {
 	return (
 		<section
 			data-slot="page-section"
-			className={cn("grid min-w-0 grid-cols-1 gap-3", className)}
+			className={cn("grid min-w-0 grid-cols-1 gap-4", className)}
 			{...props}
 		/>
 	);
@@ -293,7 +293,7 @@ function Collection({
 			className={cn(
 				"m-0 grid list-none divide-y divide-kumo-hairline p-0 [&>li]:min-h-11 [&>li]:min-w-0",
 				appearance === "bounded" &&
-					"overflow-hidden rounded-lg border border-kumo-line",
+					"overflow-hidden rounded-xl border border-kumo-line bg-kumo-base",
 				className,
 			)}
 			{...props}
@@ -358,7 +358,7 @@ function SettingsSection({
 		<PageSection
 			data-slot="settings-section"
 			aria-labelledby={headingId}
-			className={cn("gap-4", className)}
+			className={className}
 			{...props}
 		>
 			{heading && (

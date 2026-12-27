@@ -46,7 +46,7 @@ export function AddProviderMenu({
 }) {
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button size="sm" disabled={busy} />}>
+			<DropdownMenuTrigger render={<Button disabled={busy} />}>
 				<Plus aria-hidden size={14} />
 				Add provider
 				<CaretDown aria-hidden size={12} />

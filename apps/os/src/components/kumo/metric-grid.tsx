@@ -32,7 +32,7 @@ function MetricGrid({
 				"m-0 grid min-w-0 gap-px bg-kumo-line",
 				COLUMN_CLASS[columns],
 				appearance === "bounded"
-					? "overflow-hidden rounded-lg border border-kumo-line"
+					? "overflow-hidden rounded-xl border border-kumo-line"
 					: "border-kumo-line border-y",
 				className,
 			)}

@@ -57,6 +57,8 @@ type TableProps = React.ComponentProps<typeof KumoTable> & {
 	containerClassName?: string;
 	scrollLabel?: string;
 	mobileLayout?: "scroll" | "stacked";
+	/** `bounded` frames a table on the page canvas; never use it inside a card. */
+	appearance?: "inline" | "bounded";
 };
 
 /**
@@ -116,6 +118,7 @@ function Table({
 	containerClassName,
 	scrollLabel,
 	mobileLayout = "scroll",
+	appearance = "inline",
 	...props
 }: TableProps) {
 	const scrollerRef = useRef<HTMLDivElement>(null);
@@ -128,6 +131,8 @@ function Table({
 			className={cn(
 				"relative w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain",
 				SCROLL_EDGE_FADE,
+				appearance === "bounded" &&
+					"rounded-xl border border-kumo-line bg-kumo-base",
 				scrollLabel &&
 					"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
 				containerClassName,

@@ -42,7 +42,7 @@ export function CodingModelsApp() {
 
 	const { current, canImport, canEdit, save } = data;
 	return (
-		<Tabs defaultValue="providers" className="min-w-0">
+		<Tabs defaultValue="providers" className="gap-tedix-section">
 			<TabsList aria-label="Provider settings" variant="line">
 				<TabsTrigger value="providers">Providers</TabsTrigger>
 				<TabsTrigger value="history">History</TabsTrigger>
@@ -53,7 +53,7 @@ export function CodingModelsApp() {
 				onReplace={addDialog.replace}
 				toolbar={
 					<>
-						<Text role="caption" tone="secondary">
+						<Text tone="secondary">
 							For a model you choose, your own key for its vendor comes first.
 							When Tedix chooses, it tries providers in this order and skips
 							disabled providers and hidden models. New providers are added
@@ -75,7 +75,7 @@ export function CodingModelsApp() {
 					</>
 				}
 			/>
-			<TabsContent value="history" className="pt-3">
+			<TabsContent value="history">
 				<ProviderHistory currentRevision={current?.revision ?? 0} />
 			</TabsContent>
 			<CodingModelAddDialog models={data} dialogs={addDialog} />

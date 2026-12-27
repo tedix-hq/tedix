@@ -329,7 +329,7 @@ function DetailFacts({ className, ...props }: ComponentProps<"dl">) {
 		<dl
 			data-slot="detail-facts"
 			className={cn(
-				"m-0 grid min-w-0 divide-y divide-kumo-hairline rounded-lg border border-kumo-line px-3",
+				"m-0 grid min-w-0 divide-y divide-kumo-hairline rounded-xl border border-kumo-line bg-kumo-base px-3",
 				"max-lg:grid-cols-2 max-lg:divide-y-0 max-lg:gap-x-4 max-lg:py-2",
 				className,
 			)}

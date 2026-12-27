@@ -28,17 +28,17 @@ export function EditCap({
 	row,
 	group,
 	maxCap,
+	...dialog
 }: {
 	row: BillingSubjectRow;
 	group: BillingSubjectGroup;
 	maxCap: number;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 }) {
 	return (
 		<CreditCapDialog
-			trigger={
-				<Button variant="ghost" aria-label={`Edit cap for ${row.name}`} />
-			}
-			triggerLabel="Edit"
+			{...dialog}
 			title={`Edit cap for ${row.name}`}
 			description="Leave the cap empty to remove it."
 			placeholder="No cap"
@@ -65,9 +65,12 @@ export function EditDefaultMemberCap({
 	defaultCap: number | null;
 	maxCap: number;
 }) {
+	const [open, setOpen] = useState(false);
 	return (
 		<CreditCapDialog
-			trigger={<Button variant="outline" size="sm" />}
+			open={open}
+			onOpenChange={setOpen}
+			trigger={<Button variant="outline" />}
 			triggerLabel={
 				defaultCap === null
 					? "Set default member cap"
@@ -88,6 +91,8 @@ export function EditDefaultMemberCap({
 }
 
 function CreditCapDialog({
+	open,
+	onOpenChange,
 	trigger,
 	triggerLabel,
 	title,
@@ -99,8 +104,10 @@ function CreditCapDialog({
 	maxCap,
 	save,
 }: {
-	trigger: ReactElement;
-	triggerLabel: ReactNode;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	trigger?: ReactElement;
+	triggerLabel?: ReactNode;
 	title: string;
 	description: string;
 	placeholder: string;
@@ -110,8 +117,8 @@ function CreditCapDialog({
 	maxCap: number;
 	save: (monthlyCapCredits: number | null) => Promise<unknown>;
 }) {
-	const [open, setOpen] = useState(false);
-	const [value, setValue] = useState("");
+	const savedValue = currentCap === null ? "" : String(currentCap);
+	const [value, setValue] = useState(savedValue);
 	const inputId = useId();
 	const errorId = useId();
 	const queryClient = useQueryClient();
@@ -123,7 +130,7 @@ function CreditCapDialog({
 			await queryClient.invalidateQueries({
 				queryKey: billingOverviewQueryOptions().queryKey,
 			});
-			setOpen(false);
+			onOpenChange(false);
 		},
 	});
 	return (
@@ -132,13 +139,15 @@ function CreditCapDialog({
 			onOpenChange={(next) => {
 				if (mutation.isPending) return;
 				if (next) {
-					setValue(currentCap === null ? "" : String(currentCap));
+					setValue(savedValue);
 					mutation.reset();
 				}
-				setOpen(next);
+				onOpenChange(next);
 			}}
 		>
-			<DialogTrigger render={trigger}>{triggerLabel}</DialogTrigger>
+			{trigger && (
+				<DialogTrigger render={trigger}>{triggerLabel}</DialogTrigger>
+			)}
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
@@ -152,20 +161,22 @@ function CreditCapDialog({
 							mutation.mutate(parsed.monthlyCapCredits);
 					}}
 				>
-					<Label htmlFor={inputId}>Monthly cap (credits)</Label>
-					<Input
-						id={inputId}
-						type="number"
-						inputMode="numeric"
-						min={0}
-						step={1}
-						placeholder={placeholder}
-						value={value}
-						aria-invalid={!parsed.ok}
-						aria-describedby={parsed.ok ? undefined : errorId}
-						disabled={mutation.isPending}
-						onChange={(event) => setValue(event.target.value)}
-					/>
+					<div className="grid gap-2">
+						<Label htmlFor={inputId}>Monthly cap (credits)</Label>
+						<Input
+							id={inputId}
+							type="number"
+							inputMode="numeric"
+							min={0}
+							step={1}
+							placeholder={placeholder}
+							value={value}
+							aria-invalid={!parsed.ok}
+							aria-describedby={parsed.ok ? undefined : errorId}
+							disabled={mutation.isPending}
+							onChange={(event) => setValue(event.target.value)}
+						/>
+					</div>
 					{!parsed.ok && (
 						<Text id={errorId} tone="error">
 							{parsed.message}
@@ -181,7 +192,7 @@ function CreditCapDialog({
 							type="button"
 							variant="outline"
 							disabled={mutation.isPending}
-							onClick={() => setOpen(false)}
+							onClick={() => onOpenChange(false)}
 						>
 							Cancel
 						</Button>

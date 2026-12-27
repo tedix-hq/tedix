@@ -47,8 +47,8 @@ export function ClefAndFallbackSection({
 					</SectionTitle>
 					<SectionDescription>
 						Tedix picks the available model with the best measured success rate.
-						Cost breaks ties. Until there are enough results, it uses the routing
-						profile&apos;s default.
+						Cost breaks ties. Until there are enough results, it uses the
+						routing profile&apos;s default.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -75,7 +75,7 @@ export function ClefAndFallbackSection({
 							No routes configured for this tier.
 						</Text>
 					) : (
-						<Table containerClassName="rounded-lg border border-kumo-line">
+						<Table appearance="bounded">
 							<TableHeader>
 								<TableRow>
 									<TableHead className="w-12">#</TableHead>

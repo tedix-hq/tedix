@@ -116,14 +116,14 @@ export function CostLedgerTable({
 				<Empty appearance="inline" title="No calls in this period." />
 			) : (
 				<>
-					<Table scrollLabel="Recent calls">
+					<Table scrollLabel="Recent calls" className="tabular-nums">
 						<TableHeader>
 							<TableRow>
 								<TableHead>When</TableHead>
 								<TableHead>Tedi</TableHead>
 								<TableHead>Source</TableHead>
 								<TableHead>Model</TableHead>
-								<TableHead>Cost (USD)</TableHead>
+								<TableHead className="text-right">Cost (USD)</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -151,7 +151,7 @@ export function CostLedgerTable({
 										</TableCell>
 										<CostSourceCell source={row.source} />
 										<TableCell>{row.model}</TableCell>
-										<TableCell>
+										<TableCell className="text-right">
 											{row.estimatedCostUsd === null
 												? "No price yet"
 												: usd(row.estimatedCostUsd)}

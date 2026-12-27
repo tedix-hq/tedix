@@ -50,7 +50,7 @@ export function ProvidersStatusSummary({
 			variant="warning"
 			aria-label="Provider status"
 			action={
-				<Button variant="default" size="sm" onClick={() => onReview(first.id)}>
+				<Button variant="outline" size="sm" onClick={() => onReview(first.id)}>
 					Review {first.name}
 				</Button>
 			}

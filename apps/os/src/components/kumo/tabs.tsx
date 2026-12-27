@@ -221,11 +221,11 @@ function TabsList({
 				/>
 			</TabsPrimitive.List>
 			{overflow.canScrollStart ? (
-				<div className="pointer-events-none absolute top-0 bottom-px left-0 z-10 flex items-center bg-gradient-to-r from-kumo-base via-kumo-base via-70% to-transparent pr-7">
+				<div className="pointer-events-none absolute top-0 bottom-px left-0 z-10 flex items-center bg-gradient-to-r from-kumo-canvas via-kumo-canvas via-70% to-transparent pr-7">
 					<Button
 						type="button"
 						aria-label={`Scroll ${accessibleName} left`}
-						className="pointer-events-auto bg-kumo-base"
+						className="pointer-events-auto bg-kumo-canvas"
 						size="icon-sm"
 						variant="ghost"
 						onClick={() => scroll(-1)}
@@ -235,11 +235,11 @@ function TabsList({
 				</div>
 			) : null}
 			{overflow.canScrollEnd ? (
-				<div className="pointer-events-none absolute top-0 right-0 bottom-px z-10 flex items-center bg-gradient-to-l from-kumo-base via-kumo-base via-70% to-transparent pl-7">
+				<div className="pointer-events-none absolute top-0 right-0 bottom-px z-10 flex items-center bg-gradient-to-l from-kumo-canvas via-kumo-canvas via-70% to-transparent pl-7">
 					<Button
 						type="button"
 						aria-label={`Scroll ${accessibleName} right`}
-						className="pointer-events-auto bg-kumo-base"
+						className="pointer-events-auto bg-kumo-canvas"
 						size="icon-sm"
 						variant="ghost"
 						onClick={() => scroll(1)}

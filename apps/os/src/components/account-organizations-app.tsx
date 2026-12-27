@@ -9,6 +9,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 	SectionDescription,
+	SettingsSection,
 } from "@/components/kumo/page";
 import { SettingsRows } from "@/components/kumo/settings-row";
 import { ListState } from "@/components/list-state";
@@ -34,7 +35,7 @@ export function AccountOrganizationsApp() {
 			void cache.invalidateQueries({ queryKey });
 	};
 	return (
-		<div className="grid gap-3">
+		<SettingsSection>
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Your organizations</SectionTitle>
@@ -111,6 +112,6 @@ export function AccountOrganizationsApp() {
 					</div>
 				)}
 			</ListState>
-		</div>
+		</SettingsSection>
 	);
 }

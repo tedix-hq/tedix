@@ -167,11 +167,9 @@ function ProfileFields({
 		>
 			<fieldset className="grid gap-2">
 				<legend className="mb-2">
-					<Text role="label" weight="medium">
-						Default route
-					</Text>
+					<Text weight="medium">Default route</Text>
 				</legend>
-				<Text role="caption" tone="secondary">
+				<Text role="label" tone="secondary">
 					Leave the tool empty to use {routeName(inherited.defaultRoute)}. Leave
 					the model or effort empty to match any.
 				</Text>
@@ -193,11 +191,9 @@ function ProfileFields({
 			</fieldset>
 			<fieldset className="grid gap-2">
 				<legend className="mb-2">
-					<Text role="label" weight="medium">
-						Routes switched on or off
-					</Text>
+					<Text weight="medium">Routes switched on or off</Text>
 				</legend>
-				<Text role="caption" tone="secondary">
+				<Text role="label" tone="secondary">
 					Routes are on unless switched off here.
 					{inherited.routes.some((route) => !route.enabled) &&
 						` Already off: ${inherited.routes
@@ -259,7 +255,7 @@ function ProfileFields({
 				</div>
 			</fieldset>
 			{error && (
-				<Text as="p" role="caption">
+				<Text as="p" tone="error">
 					{error}
 				</Text>
 			)}

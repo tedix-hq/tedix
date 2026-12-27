@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import type {
 	BillingSubjectGroup,
 	BillingSubjectRow,
@@ -12,7 +11,6 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	DialogTrigger,
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -25,11 +23,14 @@ import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 export function ResetUsage({
 	row,
 	group,
+	open,
+	onOpenChange,
 }: {
 	row: BillingSubjectRow;
 	group: BillingSubjectGroup;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 }) {
-	const [open, setOpen] = useState(false);
 	const queryClient = useQueryClient();
 	const mutation = useMutation({
 		mutationFn: () =>
@@ -41,7 +42,7 @@ export function ResetUsage({
 			await queryClient.invalidateQueries({
 				queryKey: billingOverviewQueryOptions().queryKey,
 			});
-			setOpen(false);
+			onOpenChange(false);
 			toast.success(`Usage reset for ${row.name}`);
 		},
 	});
@@ -49,18 +50,9 @@ export function ResetUsage({
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (mutation.isPending) return;
-				if (next) mutation.reset();
-				setOpen(next);
+				if (!mutation.isPending) onOpenChange(next);
 			}}
 		>
-			<DialogTrigger
-				render={
-					<Button variant="ghost" aria-label={`Reset usage for ${row.name}`} />
-				}
-			>
-				Reset usage
-			</DialogTrigger>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Reset usage for {row.name}</DialogTitle>
@@ -81,7 +73,7 @@ export function ResetUsage({
 						type="button"
 						variant="outline"
 						disabled={mutation.isPending}
-						onClick={() => setOpen(false)}
+						onClick={() => onOpenChange(false)}
 					>
 						Cancel
 					</Button>

@@ -11,8 +11,8 @@ const PRODUCT_SIZE_CLASS: Partial<Record<InputSize, string>> = {
 };
 
 const TYPOGRAPHY_CLASS: Record<InputSize, string> = {
-	xs: "type-tedix-caption",
-	sm: "type-tedix-caption",
+	xs: "type-tedix-control",
+	sm: "type-tedix-control",
 	base: "type-tedix-body",
 	lg: "type-tedix-body",
 };

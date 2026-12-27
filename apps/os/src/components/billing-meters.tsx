@@ -22,7 +22,7 @@ const COLUMNS: TableColumn<Row>[] = [
 		accessor: (meter) => {
 			const label = `${formatMeterUnits(meter, meter.used)} of ${formatMeterUnits(meter, meter.included)}`;
 			return (
-				<div className="grid min-w-32 gap-1">
+				<div className="grid min-w-24 gap-1 max-sm:whitespace-normal">
 					<span>{label}</span>
 					<Meter
 						label={`${meter.name}: ${label} used`}

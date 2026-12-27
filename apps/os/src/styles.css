@@ -127,6 +127,13 @@
 @custom-variant coarse (@media (pointer: coarse));
 
 /*
+ * A SettingsRow whose only control is a switch, button or badge. A switch
+ * renders a hidden checkbox after itself; an open menu adds focus guards beside
+ * its trigger, so menus and selects are left out.
+ */
+@custom-variant setting-row-lone (&:has(> [data-slot="setting-row-control"] > :is([role="switch"]:first-child:nth-last-child(2), a:only-child, button:not([aria-haspopup="menu"], [role="combobox"]):only-child, [data-slot="badge"]:only-child)));
+
+/*
  * Tedix OS palette — neutral surfaces, hairline borders, and semantic
  * interactive intent. Product identity stays in Tedix
  * typography, language, and governed tenant theming rather than a colored cast

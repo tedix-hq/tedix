@@ -36,7 +36,8 @@ import {
 	useSidebar,
 } from "@/components/kumo/sidebar";
 import { desktopShell } from "@/lib/desktop-shell";
-import { getOsSurface, OS_SETTINGS_NAVIGATION } from "@/lib/os-surfaces";
+import { matchOsPage } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
 import {
 	ACCOUNT_SETTINGS_PATH,
@@ -155,7 +156,7 @@ export function isOsSettingsPath(pathname: string): boolean {
 		(path.startsWith("/admin/") && path !== "/admin/connections") ||
 		path === ACCOUNT_SETTINGS_PATH ||
 		path.startsWith(`${ACCOUNT_SETTINGS_PATH}/`) ||
-		OS_SETTINGS_NAVIGATION.some((item) => item.path === path)
+		matchOsPage(path)?.page.settings === true
 	);
 }
 

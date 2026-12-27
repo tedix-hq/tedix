@@ -13,7 +13,6 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	DialogTrigger,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -23,11 +22,22 @@ import { formatCount, formatCredits } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 
-/** Grant extra credits to one member for the rest of this month. */
-export function TopUpMember({ row }: { row: BillingSubjectRow }) {
-	const [open, setOpen] = useState(false);
+/**
+ * Grant extra credits to one member for the rest of this month. Mount it anew
+ * each time it opens: a retry in one dialog repeats the same grant, and only
+ * opening the dialog again can give another.
+ */
+export function TopUpMember({
+	row,
+	open,
+	onOpenChange,
+}: {
+	row: BillingSubjectRow;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
 	const [value, setValue] = useState("");
-	const [dialogId, setDialogId] = useState("");
+	const [dialogId] = useState(() => crypto.randomUUID());
 	const inputId = useId();
 	const errorId = useId();
 	const queryClient = useQueryClient();
@@ -46,27 +56,16 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 			await queryClient.invalidateQueries({
 				queryKey: billingOverviewQueryOptions().queryKey,
 			});
-			setOpen(false);
+			onOpenChange(false);
 		},
 	});
 	return (
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (mutation.isPending) return;
-				if (next) {
-					setDialogId(crypto.randomUUID());
-					setValue("");
-					mutation.reset();
-				}
-				setOpen(next);
+				if (!mutation.isPending) onOpenChange(next);
 			}}
 		>
-			<DialogTrigger
-				render={<Button variant="ghost" aria-label={`Top up ${row.name}`} />}
-			>
-				Top up
-			</DialogTrigger>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Top up {row.name}</DialogTitle>
@@ -88,20 +87,22 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 						}
 					}}
 				>
-					<Label htmlFor={inputId}>Extra credits</Label>
-					<Input
-						id={inputId}
-						type="number"
-						inputMode="numeric"
-						min={1}
-						step={1}
-						placeholder="Credits to add"
-						value={value}
-						aria-invalid={showError}
-						aria-describedby={showError ? errorId : undefined}
-						disabled={mutation.isPending}
-						onChange={(event) => setValue(event.target.value)}
-					/>
+					<div className="grid gap-2">
+						<Label htmlFor={inputId}>Extra credits</Label>
+						<Input
+							id={inputId}
+							type="number"
+							inputMode="numeric"
+							min={1}
+							step={1}
+							placeholder="Credits to add"
+							value={value}
+							aria-invalid={showError}
+							aria-describedby={showError ? errorId : undefined}
+							disabled={mutation.isPending}
+							onChange={(event) => setValue(event.target.value)}
+						/>
+					</div>
 					{(row.topUpCredits ?? 0) > 0 && (
 						<Text>
 							Already topped up this month:{" "}
@@ -124,7 +125,7 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 							type="button"
 							variant="outline"
 							disabled={mutation.isPending}
-							onClick={() => setOpen(false)}
+							onClick={() => onOpenChange(false)}
 						>
 							Cancel
 						</Button>

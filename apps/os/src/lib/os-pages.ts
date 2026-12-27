@@ -55,6 +55,15 @@ export const OS_PAGES: readonly OsPage[] = [
 		palette: true,
 		description: "Shared limits and which of them are full.",
 	},
+	{
+		id: "usage-budgets",
+		path: "/usage/budgets",
+		label: "Budgets",
+		parentId: "compute",
+		palette: true,
+		settings: true,
+		description: "What each budget has spent and how much is left.",
+	},
 	...ACCOUNT_PAGES,
 	{
 		id: "tedi",

@@ -45,9 +45,9 @@ export function RoutingTaskLabelReport() {
 					query={query}
 					label="task labels"
 					isEmpty={groups.length === 0}
-					empty={<Text>No task label comparisons yet.</Text>}
+					empty={<Text tone="secondary">No task label comparisons yet.</Text>}
 				>
-					<Table containerClassName="rounded-lg border border-kumo-line">
+					<Table appearance="bounded">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Work class and kind</TableHead>

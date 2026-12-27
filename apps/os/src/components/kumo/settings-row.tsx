@@ -25,8 +25,8 @@ export function SettingsRows({
 }
 
 /**
- * A lone switch stays beside its title on phones; other controls stack. The
- * switch renders a hidden checkbox after itself, hence `nth-last-child(2)`.
+ * A lone switch, button or badge stays beside its title on phones; wider and
+ * grouped controls stack. `setting-row-lone` in styles.css names those cases.
  */
 export function SettingsRow({
 	icon,
@@ -56,8 +56,8 @@ export function SettingsRow({
 			className={cn(
 				"items-start px-4 py-4 sm:items-center sm:py-3",
 				icon
-					? "grid-cols-[2.25rem_minmax(0,1fr)] has-[>[data-slot=setting-row-control]>[role=switch]:first-child:nth-last-child(2)]:grid-cols-[2.25rem_minmax(0,1fr)_auto] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto]"
-					: "grid-cols-1 has-[>[data-slot=setting-row-control]>[role=switch]:first-child:nth-last-child(2)]:grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto]",
+					? "grid-cols-[2.25rem_minmax(0,1fr)] setting-row-lone:grid-cols-[2.25rem_minmax(0,1fr)_auto] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto]"
+					: "grid-cols-1 setting-row-lone:grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto]",
 				className,
 			)}
 			data-slot="setting-row"
@@ -81,11 +81,7 @@ export function SettingsRow({
 			</GridItem>
 			{children ? (
 				<GridItem
-					className={cn(
-						"max-w-full justify-self-stretch [&>[role=switch]]:align-middle sm:col-span-1 sm:shrink-0 sm:justify-self-end",
-						icon &&
-							"col-start-2 has-[>[role=switch]:first-child:nth-last-child(2)]:col-start-3 sm:col-start-3",
-					)}
+					className="-col-end-1 max-w-full justify-self-stretch [&>[role=switch]]:align-middle sm:shrink-0 sm:justify-self-end"
 					data-slot="setting-row-control"
 				>
 					{children}

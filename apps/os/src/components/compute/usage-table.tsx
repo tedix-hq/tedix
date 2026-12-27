@@ -59,25 +59,25 @@ export function UsageTable<Row extends Record<string, unknown>>({
 				collectionItem={(row) => {
 					const items = actions?.(row);
 					return (
-						<li className="grid gap-2 p-3">
-							<div className="flex items-start justify-between gap-2">
-								<div className="min-w-0 break-all type-tedix-body">
+						<li className="flex items-start gap-2 p-3">
+							<div className="grid min-w-0 flex-1 gap-2">
+								<div className="break-all type-tedix-body">
 									{renderName(row)}
 								</div>
-								{items ? (
-									<RowActionsMenu label={actionLabel(row)}>
-										{items}
-									</RowActionsMenu>
-								) : null}
+								<dl className="grid grid-cols-2 gap-2 type-tedix-label tabular-nums">
+									{metrics.map(({ label, value }) => (
+										<div key={label}>
+											<dt className="text-kumo-subtle">{label}</dt>
+											<dd>{value(row)}</dd>
+										</div>
+									))}
+								</dl>
 							</div>
-							<dl className="grid grid-cols-2 gap-2 type-tedix-caption tabular-nums">
-								{metrics.map(({ label, value }) => (
-									<div key={label}>
-										<dt className="text-kumo-subtle">{label}</dt>
-										<dd>{value(row)}</dd>
-									</div>
-								))}
-							</dl>
+							{items ? (
+								<RowActionsMenu label={actionLabel(row)}>
+									{items}
+								</RowActionsMenu>
+							) : null}
 						</li>
 					);
 				}}

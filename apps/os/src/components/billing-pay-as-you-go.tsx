@@ -112,7 +112,7 @@ function PayAsYouGoForm({
 				/>
 			</SettingsRow>
 			{enabled && (
-				<div className="space-y-1">
+				<div className="grid gap-2">
 					<Label htmlFor="pay-as-you-go-cap">
 						<span id="pay-as-you-go-cap-label">Monthly cap (EUR)</span>
 					</Label>

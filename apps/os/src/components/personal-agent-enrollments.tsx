@@ -138,6 +138,7 @@ export function PersonalAgentEnrollments() {
 				) : projectsLoaded && !activeProjects.length ? (
 					<Empty
 						appearance="inline"
+						className="p-0"
 						title="No eligible projects"
 						description="Link an active project to a goal before adding an agent."
 					/>
@@ -210,7 +211,11 @@ export function PersonalAgentEnrollments() {
 							description={row.active ? "Active" : "Revoked"}
 						>
 							{row.active ? (
-								<Button variant="secondary" onClick={() => setToRevoke(row)}>
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => setToRevoke(row)}
+								>
 									Revoke
 								</Button>
 							) : null}

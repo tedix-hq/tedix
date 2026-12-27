@@ -17,7 +17,12 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { formatNumber, formatPercent, formatUsd } from "@/lib/format";
+import {
+	formatNumber,
+	formatPercent,
+	formatUsd,
+	sentenceCase,
+} from "@/lib/format";
 import { formatDurationMs } from "@/lib/time";
 
 const AGENTS: Record<string, string> = {
@@ -83,13 +88,13 @@ export function OutcomesSection({
 					/>
 				</MetricGrid>
 				{outcomes.agents.length > 0 && (
-					<Table containerClassName="rounded-lg border border-kumo-line">
+					<Table appearance="bounded" className="tabular-nums">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Agent and model, 30 days</TableHead>
-								<TableHead>Runs</TableHead>
-								<TableHead>Success</TableHead>
-								<TableHead>Cost per success</TableHead>
+								<TableHead className="text-right">Runs</TableHead>
+								<TableHead className="text-right">Success</TableHead>
+								<TableHead className="text-right">Cost per success</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -99,9 +104,13 @@ export function OutcomesSection({
 										{AGENTS[agent.executor] ?? agent.executor}
 										{agent.model ? ` · ${agent.model}` : ""}
 									</TableCell>
-									<TableCell>{agent.attempts}</TableCell>
-									<TableCell>{formatPercent(agent.successRate)}</TableCell>
-									<TableCell>{formatUsd(agent.costPerSuccessUsd)}</TableCell>
+									<TableCell className="text-right">{agent.attempts}</TableCell>
+									<TableCell className="text-right">
+										{formatPercent(agent.successRate)}
+									</TableCell>
+									<TableCell className="text-right">
+										{formatUsd(agent.costPerSuccessUsd)}
+									</TableCell>
 								</TableRow>
 							))}
 						</TableBody>
@@ -144,17 +153,17 @@ export function KindOutcomesSection({
 						No Work runs finished in the last two weeks.
 					</Text>
 				) : (
-					<Table containerClassName="rounded-lg border border-kumo-line">
+					<Table appearance="bounded" className="tabular-nums">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Kind</TableHead>
 								<TableHead>Agent, model and effort</TableHead>
-								<TableHead>Runs</TableHead>
-								<TableHead>Verified success</TableHead>
-								<TableHead>Cost per success</TableHead>
-								<TableHead>Rounds</TableHead>
-								<TableHead>Time per success</TableHead>
-								<TableHead>Asked a person</TableHead>
+								<TableHead className="text-right">Runs</TableHead>
+								<TableHead className="text-right">Verified success</TableHead>
+								<TableHead className="text-right">Cost per success</TableHead>
+								<TableHead className="text-right">Rounds</TableHead>
+								<TableHead className="text-right">Time per success</TableHead>
+								<TableHead className="text-right">Asked a person</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -165,7 +174,7 @@ export function KindOutcomesSection({
 									<TableRow
 										key={`${row.workKind}:${row.tool}:${row.model}:${row.effort}`}
 									>
-										<TableCell>{row.workKind}</TableCell>
+										<TableCell>{sentenceCase(row.workKind)}</TableCell>
 										<TableCell>
 											{row.tool
 												? (AGENTS[row.tool] ?? row.tool)
@@ -173,28 +182,28 @@ export function KindOutcomesSection({
 											{row.model ? ` · ${row.model}` : ""}
 											{row.effort ? ` · ${row.effort}` : ""}
 										</TableCell>
-										<TableCell>
+										<TableCell className="text-right">
 											{weekCompare(
 												String(now.attempts),
 												String(before.attempts),
 												before.attempts,
 											)}
 										</TableCell>
-										<TableCell>
+										<TableCell className="text-right">
 											{weekCompare(
 												formatPercent(now.verifiedRate),
 												formatPercent(before.verifiedRate),
 												before.attempts,
 											)}
 										</TableCell>
-										<TableCell>
+										<TableCell className="text-right">
 											{weekCompare(
 												formatUsd(now.costPerSuccessUsd),
 												formatUsd(before.costPerSuccessUsd),
 												before.attempts,
 											)}
 										</TableCell>
-										<TableCell>
+										<TableCell className="text-right">
 											{now.roundsPerSuccess === null
 												? "No successful runs"
 												: formatNumber(now.roundsPerSuccess, {
@@ -202,10 +211,12 @@ export function KindOutcomesSection({
 														maximumFractionDigits: 1,
 													})}
 										</TableCell>
-										<TableCell>
+										<TableCell className="text-right">
 											{formatDurationMs(now.timePerSuccessMs)}
 										</TableCell>
-										<TableCell>{formatPercent(now.personAskRate)}</TableCell>
+										<TableCell className="text-right">
+											{formatPercent(now.personAskRate)}
+										</TableCell>
 									</TableRow>
 								);
 							})}

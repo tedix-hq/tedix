@@ -15,7 +15,7 @@ export function BillingDataTable<T extends Record<string, unknown>>(
 			emptyMessage=""
 			{...props}
 			tableClassName={cn(
-				"[&_[data-slot=table-head]]:h-12 [&_[data-slot=table-header]]:border-b [&_[data-slot=table-header]]:border-kumo-hairline",
+				"[&_[data-slot=table-header]]:border-b [&_[data-slot=table-header]]:border-kumo-hairline",
 				props.tableClassName,
 			)}
 			columns={props.columns.map((column) => ({

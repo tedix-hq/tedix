@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { TopUpMember } from "./billing-member-top-up";
+import { BillingCreditCaps } from "./billing-credit-caps";
 
 const { topUpMember } = vi.hoisted(() => ({ topUpMember: vi.fn() }));
 vi.mock("@/lib/api", () => ({ osApi: { billing: { topUpMember } } }));
@@ -13,24 +13,44 @@ it("reuses the grant key after a lost response, scoped to the amount and dialog"
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
-	const row = {
-		id: "member",
-		name: "Alex",
-		usedCredits: 0,
-		monthlyCapCredits: null,
-	};
+	window.location.hash = "#monthly-credit-caps-members";
+	const credits = {
+		includedCredits: 100,
+		topUpCredits: 0,
+		defaultMemberCapCredits: null,
+		tedis: [],
+		members: [
+			{
+				userId: "member",
+				name: "Alex",
+				usedCredits: 0,
+				monthlyCapCredits: null,
+			},
+		],
+	} as unknown as ComponentProps<typeof BillingCreditCaps>["credits"];
 	try {
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={new QueryClient()}>
-					<TopUpMember row={row} />
+					<BillingCreditCaps credits={credits} />
 				</QueryClientProvider>,
 			),
 		);
-		const open = () =>
-			act(async () => container.querySelector("button")!.click());
+		const open = async () => {
+			await act(async () =>
+				container
+					.querySelector<HTMLButtonElement>('[aria-label="Actions for Alex"]')!
+					.click(),
+			);
+			const item = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find((entry) => entry.textContent === "Top up")!;
+			await act(async () => item.click());
+		};
 		const enter = async (value: string) => {
-			const input = document.querySelector("input")!;
+			const input = document.querySelector<HTMLInputElement>(
+				'input[placeholder="Credits to add"]',
+			)!;
 			await act(async () => {
 				Object.getOwnPropertyDescriptor(
 					HTMLInputElement.prototype,
@@ -74,5 +94,6 @@ it("reuses the grant key after a lost response, scoped to the amount and dialog"
 	} finally {
 		act(() => root.unmount());
 		container.remove();
+		window.location.hash = "";
 	}
 });

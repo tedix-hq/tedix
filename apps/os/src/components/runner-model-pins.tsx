@@ -84,7 +84,7 @@ export function WorkModelPinsSection({
 						No task has a model pin.
 					</Text>
 				) : (
-					<Table containerClassName="rounded-lg border border-kumo-line">
+					<Table appearance="bounded">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Task</TableHead>
@@ -112,6 +112,7 @@ export function WorkModelPinsSection({
 									{canEdit && (
 										<TableCell className="text-end">
 											<Button
+												className="ms-auto"
 												size="sm"
 												variant="outline"
 												aria-label={`Unpin ${workTitles.get(pin.workItemId) ?? pin.workItemId} (${formatProviderName(pin.executor)})`}

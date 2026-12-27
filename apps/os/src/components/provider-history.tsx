@@ -184,10 +184,10 @@ export function ProviderHistory({
 						const isCurrent = revision.revision === currentRevision;
 						return (
 							<li key={revision.revision}>
-								<Surface className="grid gap-2 rounded-lg border border-kumo-line p-3">
+								<Surface tier="panel" className="grid gap-2 p-4">
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<div className="flex flex-wrap items-center gap-2">
-											<Badge variant={isCurrent ? "primary" : "secondary"}>
+											<Badge variant={isCurrent ? "info" : "secondary"}>
 												Revision #{revision.revision}
 												{isCurrent ? " (current)" : ""}
 											</Badge>
@@ -229,7 +229,10 @@ export function ProviderHistory({
 					})}
 					{revisions.at(-1)?.revision === 1 && canRestore && (
 						<li>
-							<Surface className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-line p-3">
+							<Surface
+								tier="panel"
+								className="flex flex-wrap items-center justify-between gap-2 p-4"
+							>
 								<Text as="span" role="body">
 									Default providers
 								</Text>

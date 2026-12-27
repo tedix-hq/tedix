@@ -39,7 +39,7 @@ export function RoutingModeApp() {
 	});
 	const data = state.data;
 	return (
-		<Tabs defaultValue="rules" className="gap-4">
+		<Tabs defaultValue="rules" className="gap-tedix-section">
 			<RunnersNowBlock />
 			<TabsList aria-label="Routing sections" variant="line">
 				<TabsTrigger value="rules">Rules</TabsTrigger>

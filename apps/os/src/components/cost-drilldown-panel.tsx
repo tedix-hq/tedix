@@ -2,7 +2,10 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CostDrilldownOutput } from "@tedix/api-contract/contracts/org-usage";
 import { BillingCard } from "@/components/billing-card";
-import { CostLedgerTable } from "@/components/cost-ledger-table";
+import {
+	CostLedgerTable,
+	costSourceLabel,
+} from "@/components/cost-ledger-table";
 import { LoadError } from "@/components/kumo/alert";
 import {
 	Select,
@@ -75,12 +78,12 @@ export function RankedTable({
 	rows: CostRow[];
 }) {
 	return (
-		<Table scrollLabel={title}>
+		<Table scrollLabel={title} className="tabular-nums">
 			<TableHeader>
 				<TableRow>
 					<TableHead>{nameHeader}</TableHead>
-					<TableHead>Cost (USD)</TableHead>
-					<TableHead>Tokens</TableHead>
+					<TableHead className="text-right sm:w-44">Cost (USD)</TableHead>
+					<TableHead className="text-right sm:w-36">Tokens</TableHead>
 				</TableRow>
 			</TableHeader>
 			<TableBody>
@@ -94,13 +97,15 @@ export function RankedTable({
 					sortByCost(rows).map((row) => (
 						<TableRow key={row.key}>
 							<TableCell>{row.label}</TableCell>
-							<TableCell>
+							<TableCell className="text-right">
 								{row.costCompleteness === "unknown"
 									? "Unavailable"
 									: usd(rowCost(row))}
 								{row.costCompleteness === "partial" ? " (partial)" : ""}
 							</TableCell>
-							<TableCell>{formatCount(row.totalTokens)}</TableCell>
+							<TableCell className="text-right">
+								{formatCount(row.totalTokens)}
+							</TableCell>
 						</TableRow>
 					))
 				)}
@@ -171,7 +176,7 @@ export function CostDrilldownPanel({
 					<Skeleton className="h-32" />
 				</div>
 			) : data.dataQuality.rowCount === 0 ? (
-				<p>
+				<p className="text-kumo-subtle">
 					No model calls were recorded in this period. There is no cost data to
 					assess.
 				</p>
@@ -190,7 +195,7 @@ export function CostDrilldownPanel({
 									)}
 						</strong>
 					</p>
-					<p>
+					<p className="text-kumo-subtle">
 						Data quality: {DATA_QUALITY_LABELS[data.dataQuality.level]}.{" "}
 						{data.dataQuality.level === "ok"
 							? "No cost problems found in the recorded calls."
@@ -215,7 +220,7 @@ export function CostDrilldownPanel({
 						rows={data.bySource.map((r) => ({
 							...r,
 							key: `${r.source}:${r.sessionType}`,
-							label: r.source,
+							label: costSourceLabel(r.source),
 						}))}
 					/>
 					<RankedTable

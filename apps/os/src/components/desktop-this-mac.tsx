@@ -165,7 +165,7 @@ export function ThisMacBody({
 					<SettingsRow
 						description={
 							servingOrganization && organizations
-								? `The name shown for this Mac in ${organizationName(servingOrganization)}.`
+								? `The name shown for this Mac in ${organizationName(servingOrganization).replace(/\.$/, "")}.`
 								: "The name shown in Computers and Work."
 						}
 						title="Mac name"

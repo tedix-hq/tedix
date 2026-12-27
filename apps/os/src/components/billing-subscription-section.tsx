@@ -92,11 +92,11 @@ export function SubscriptionSection({
 		<div
 			className={
 				account.hasStripeCustomer
-					? "grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
-					: "grid gap-4"
+					? "grid gap-tedix-section lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+					: "grid gap-tedix-section"
 			}
 		>
-			<div className="grid min-w-0 content-start gap-4">
+			<div className="grid min-w-0 content-start gap-tedix-section">
 				<CreditsPausedAlert overview={overview} onAddCredits={onAddCredits} />
 				<BillingCard
 					title="Current plan"
@@ -152,7 +152,11 @@ export function SubscriptionSection({
 											option.key,
 										);
 										return (
-											<Surface key={option.key} className="grid gap-1 p-4">
+											<Surface
+												key={option.key}
+												tier="panel"
+												className="flex flex-col gap-1 p-4"
+											>
 												<div className="flex items-center gap-2">
 													<Text weight="semibold">{option.name}</Text>
 													{option.key === plan.key && (
@@ -162,13 +166,13 @@ export function SubscriptionSection({
 												{catalogPlanPrices(option).map((line) => (
 													<Text key={line}>{line}</Text>
 												))}
-												<Text weight="medium">
+												<Text weight="medium" className="pb-3">
 													{includedCreditsLabel(option.includedCredits)}
 												</Text>
 												{!account.hasPaidPlan && tier.success && (
 													<Button
 														variant="outline"
-														className="mt-2 justify-self-start"
+														className="mt-auto self-start"
 														loading={
 															checkout.isPending &&
 															checkout.variables === tier.data

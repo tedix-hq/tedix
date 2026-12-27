@@ -74,7 +74,7 @@ export function ActiveAgentsCard({
 			description="Each tedi or registered external agent with a run or tool call in this period is billed at the plan's agent price."
 			bodyClassName="grid gap-3 p-0"
 		>
-			<div className="grid gap-1 px-4 pt-3">
+			<div className="grid gap-1">
 				<Text weight="medium">
 					{agents.activeCount} {agentWord}
 					{agents.unitPriceMicros > 0 &&
@@ -120,7 +120,7 @@ export function PaymentDetails({
 }) {
 	const details = useQuery(osQuery.billing.getPaymentDetails.queryOptions({}));
 	return (
-		<div className="grid min-w-0 content-start gap-4">
+		<div className="grid min-w-0 content-start gap-tedix-section">
 			<BillingCard title="Payment method" bodyClassName="grid gap-3">
 				{details.isPending ? (
 					<BillingCardSkeleton label="Loading payment method" />

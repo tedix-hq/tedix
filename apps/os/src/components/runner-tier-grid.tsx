@@ -65,7 +65,7 @@ export function TierProviderGridSection({
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent>
-				<Table containerClassName="rounded-lg border border-kumo-line">
+				<Table appearance="bounded">
 					<TableHeader>
 						<TableRow>
 							<TableHead className="w-40">Provider</TableHead>
@@ -116,7 +116,7 @@ export function TierProviderGridSection({
 											)
 										: null;
 									return (
-										<TableCell key={tier} className="align-top p-1.5">
+										<TableCell key={tier} className="align-top p-1.5!">
 											<Button
 												type="button"
 												variant="ghost"
@@ -124,7 +124,7 @@ export function TierProviderGridSection({
 												disabled={!canEdit || busy}
 												onClick={() => onEditCell(provider, tier)}
 												aria-label={`Edit ${provider.name} ${TIER_LABELS[tier]} model`}
-												className="group flex w-full !flex-col !items-start !justify-start gap-1 rounded-md border border-transparent px-2.5 py-2 text-left enabled:hover:border-kumo-line enabled:hover:bg-kumo-tint"
+												className="group flex w-full !flex-col !items-start !justify-start gap-1 rounded-md px-1.5 py-1.5 text-left enabled:hover:bg-kumo-tint"
 											>
 												{cell.enabled && cell.modelSlug ? (
 													<>
@@ -164,7 +164,7 @@ export function TierProviderGridSection({
 													</>
 												) : (
 													<div className="flex w-full items-center justify-between gap-1.5 text-kumo-subtle">
-														<Text as="span" role="caption" tone="secondary">
+														<Text as="span" role="control" tone="secondary">
 															Off
 														</Text>
 														{canEdit && (

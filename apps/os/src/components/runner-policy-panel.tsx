@@ -206,7 +206,7 @@ export function RunnerPolicyPanel({
 			toolbar={
 				<>
 					<div className="flex flex-wrap items-center gap-2">
-						<Badge variant={currentRevision ? "primary" : "secondary"}>
+						<Badge variant="secondary">
 							{currentRevision
 								? `Revision #${currentRevision.revision}`
 								: "Platform default"}

@@ -139,7 +139,7 @@ export function CodingModelsList({
 
 	return (
 		<>
-			<TabsContent value="providers" className="pt-3">
+			<TabsContent value="providers">
 				<ListLayout toolbar={toolbar}>
 					{unknownLinkedId && (
 						<Alert

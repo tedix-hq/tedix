@@ -89,7 +89,9 @@ export function ModeSection({
 						owner can change it.
 					</Text>
 				)}
-				<Text as="p">{ROUTING_MODE_DESCRIPTIONS[mode]}</Text>
+				<Text as="p" tone="secondary">
+					{ROUTING_MODE_DESCRIPTIONS[mode]}
+				</Text>
 				{mode === "economy" &&
 					(data.canEdit ? (
 						<SettingsForm
@@ -165,7 +167,7 @@ export function PinsSection({
 						No project or task is pinned.
 					</Text>
 				) : (
-					<Table containerClassName="rounded-lg border border-kumo-line">
+					<Table appearance="bounded">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Pinned on</TableHead>
@@ -190,6 +192,7 @@ export function PinsSection({
 									{data.canEdit && (
 										<TableCell className="text-end">
 											<Button
+												className="ms-auto"
 												size="sm"
 												variant="outline"
 												disabled={busy}

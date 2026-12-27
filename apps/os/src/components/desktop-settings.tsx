@@ -5,7 +5,6 @@
  * The view logic lives in the `@/lib/desktop-panel*` modules.
  */
 import { LoadError } from "@/components/kumo/alert";
-import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { AgentsBody } from "./desktop-agents-body";
 import { usePanelState } from "./desktop-settings-panel-parts";
@@ -31,13 +30,13 @@ export function DesktopSettingsSections({
 	if (!state) return <Text tone="secondary">Reading this Mac…</Text>;
 	if (section === "this-mac")
 		return (
-			<SettingsSection>
+			<div className="grid gap-tedix-section">
 				<ThisMacBody api={api} state={state} />
-			</SettingsSection>
+			</div>
 		);
 	return (
-		<SettingsSection>
+		<div className="grid gap-tedix-section">
 			<AgentsBody api={api} state={state} />
-		</SettingsSection>
+		</div>
 	);
 }

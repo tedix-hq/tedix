@@ -30,7 +30,11 @@ import {
 import { membersListQueryOptions } from "@/lib/query-options/admin";
 import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import { errorMessage } from "@/lib/orpc-error";
-import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import {
+	formatCount,
+	sentenceCase,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { useStoredAccounts } from "@/lib/stored-accounts";
 import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -177,7 +181,9 @@ export function OperationalContextSection({
 						}`}
 					>
 						<Badge variant={context.data.authority.role ? "info" : "outline"}>
-							{context.data.authority.role ?? "No membership role"}
+							{context.data.authority.role
+								? sentenceCase(context.data.authority.role)
+								: "No membership role"}
 						</Badge>
 					</SettingsRow>
 

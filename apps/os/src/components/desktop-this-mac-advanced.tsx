@@ -9,6 +9,7 @@ import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import {
 	PanelButton,
+	PanelControls,
 	PanelGroup,
 	PanelItem,
 	PanelToggle,
@@ -105,7 +106,7 @@ export function ThisMacAdvanced({
 							description="Every task this Mac ran, and the computers running tasks now."
 							title="Task history"
 						>
-							<span className="flex flex-wrap justify-end gap-1.5">
+							<span className="flex flex-wrap gap-1.5 sm:justify-end">
 								<Button
 									onClick={() => void api.openOs("/computers")}
 									size="sm"
@@ -141,15 +142,7 @@ export function ThisMacAdvanced({
 					icon={<PlugsConnected size={18} />}
 					title={help.title}
 				>
-					<span className="flex flex-wrap justify-end gap-1.5">
-						{help.controls.map((desc, index) => (
-							<PanelButton
-								api={api}
-								desc={desc}
-								key={desc.key ?? `${desc.label}:${index}`}
-							/>
-						))}
-					</span>
+					<PanelControls api={api} controls={help.controls} />
 				</SettingsRow>
 			</PanelGroup>
 			<PanelGroup title="Task assignments">

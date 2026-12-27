@@ -7,9 +7,9 @@ import {
 	CollapsibleContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import { SettingsSection } from "@/components/kumo/page";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
-import { Text } from "@/components/kumo/text";
 import type { PanelActionDesc, PanelCommand } from "@/lib/desktop-panel";
 import type { DesktopShellApi } from "@/lib/desktop-shell";
 import {
@@ -101,6 +101,30 @@ export function toneClass(tone: "good" | "warn" | "bad" | undefined) {
 				: "text-kumo-subtle";
 }
 
+/** A row's buttons. A lone button goes in bare, so `SettingsRow` can place it. */
+export function PanelControls({
+	controls,
+	api,
+}: {
+	controls: PanelActionDesc[];
+	api: DesktopShellApi;
+}) {
+	const buttons = controls.map((desc, index) => (
+		<PanelButton
+			api={api}
+			desc={desc}
+			key={desc.key ?? `${desc.label}:${index}`}
+		/>
+	));
+	return buttons.length === 1 ? (
+		buttons
+	) : (
+		<span className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+			{buttons}
+		</span>
+	);
+}
+
 /** One settings line: title and one muted line on the left, control right. */
 export function PanelItem({
 	icon: Icon,
@@ -149,15 +173,9 @@ export function PanelItem({
 			}
 			title={<span className={plain ? "font-normal" : undefined}>{title}</span>}
 		>
-			<span className="flex flex-wrap items-center justify-end gap-1.5">
-				{controls?.map((desc, index) => (
-					<PanelButton
-						api={api}
-						desc={desc}
-						key={desc.key ?? `${desc.label}:${index}`}
-					/>
-				))}
-			</span>
+			{controls?.length ? (
+				<PanelControls api={api} controls={controls} />
+			) : null}
 		</SettingsRow>
 	);
 }
@@ -172,17 +190,9 @@ export function PanelGroup({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="grid gap-3">
-			{title ? (
-				<div className="grid gap-0.5">
-					<Text as="h3" role="section" weight="medium">
-						{title}
-					</Text>
-					{description ? <Text tone="secondary">{description}</Text> : null}
-				</div>
-			) : null}
+		<SettingsSection heading={title} description={description}>
 			<SettingsRows>{children}</SettingsRows>
-		</div>
+		</SettingsSection>
 	);
 }
 
@@ -199,7 +209,7 @@ export function SettingsDisclosure({
 				{label}
 			</CollapsibleDefaultTrigger>
 			<CollapsibleContent>
-				<div className="grid gap-5 pt-3">{children}</div>
+				<div className="grid gap-tedix-section pt-4">{children}</div>
 			</CollapsibleContent>
 		</Collapsible>
 	);

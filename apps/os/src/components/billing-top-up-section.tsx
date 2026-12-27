@@ -1,4 +1,4 @@
-import { formatCredits } from "@/lib/format";
+import { formatCount, formatCredits } from "@/lib/format";
 /**
  * Credit packs: one-time purchases that add credits on top of the plan.
  * Unused pack credits last 12 months and are used after the plan's included
@@ -36,7 +36,7 @@ export function BillingTopUpSection({ isTest }: { isTest: boolean }) {
 	});
 
 	return (
-		<div className="grid gap-4">
+		<div className="grid gap-tedix-section">
 			<BillingCard
 				title="Buy credit packs"
 				description="Add credits whenever you need more. Pack credits are used after your plan's monthly credits and last 12 months."
@@ -62,7 +62,11 @@ export function BillingTopUpSection({ isTest }: { isTest: boolean }) {
 				) : (
 					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 						{packsQuery.data.map((pack: CreditTopUpPack) => (
-							<Surface className="flex flex-col p-4" key={pack.packKey}>
+							<Surface
+								tier="panel"
+								className="flex flex-col p-4"
+								key={pack.packKey}
+							>
 								<Text weight="medium">{formatCredits(pack.credits)}</Text>
 								<Text role="label" tone="secondary" className="mt-1">
 									Valid for {pack.validMonths} months
@@ -119,7 +123,7 @@ export function BillingTopUpSection({ isTest }: { isTest: boolean }) {
 						{
 							header: "Credits",
 							align: "right",
-							accessor: (row) => formatCredits(row.credits),
+							accessor: (row) => formatCount(row.credits),
 						},
 						{
 							header: "Expires",

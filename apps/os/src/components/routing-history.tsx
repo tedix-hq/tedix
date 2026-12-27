@@ -11,6 +11,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import {
+	Collection,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
@@ -124,23 +125,23 @@ function RoutingHistoryList({ workItemId }: { workItemId?: string }) {
 					<KumoSelect<NonNullable<Decision["decider"]> | "all">
 						label="Decider"
 						value={decider}
+						items={[
+							{ value: "all", label: "All deciders" },
+							{ value: "Clef", label: "Tedix" },
+							{ value: "Jev", label: "Second opinion" },
+						]}
 						onValueChange={(value) => setDecider(value ?? "all")}
-					>
-						<KumoSelect.Option value="all">All deciders</KumoSelect.Option>
-						<KumoSelect.Option value="Clef">Tedix</KumoSelect.Option>
-						<KumoSelect.Option value="Jev">Second opinion</KumoSelect.Option>
-					</KumoSelect>
+					/>
 					<KumoSelect<Decision["status"] | "all">
 						label="Status"
 						value={status}
+						items={[
+							{ value: "all", label: "All statuses" },
+							{ value: "ok", label: "Selected" },
+							{ value: "unavailable", label: "Unavailable" },
+						]}
 						onValueChange={(value) => setStatus(value ?? "all")}
-					>
-						<KumoSelect.Option value="all">All statuses</KumoSelect.Option>
-						<KumoSelect.Option value="ok">Selected</KumoSelect.Option>
-						<KumoSelect.Option value="unavailable">
-							Unavailable
-						</KumoSelect.Option>
-					</KumoSelect>
+					/>
 					<Input label="From" name="from" type="date" />
 					<Input label="Through" name="through" type="date" />
 					<Button type="submit" variant="outline">
@@ -167,13 +168,13 @@ function RoutingHistoryList({ workItemId }: { workItemId?: string }) {
 					</Text>
 				}
 			>
-				{rows.map((decision) => (
-					<RoutingDecision
-						key={decision.id}
-						decision={decision}
-						showWork={!workItemId}
-					/>
-				))}
+				<Collection aria-label="Routing decisions">
+					{rows.map((decision) => (
+						<li key={decision.id}>
+							<RoutingDecision decision={decision} showWork={!workItemId} />
+						</li>
+					))}
+				</Collection>
 			</ListState>
 			{history.hasNextPage && (
 				<div>
@@ -207,7 +208,7 @@ function RoutingDecision({
 		.filter(Boolean)
 		.join(" / ");
 	return (
-		<details className="rounded-lg border border-kumo-line p-3">
+		<details className="p-3">
 			<summary className="type-tedix-control cursor-pointer">
 				{showWork && decision.workTitle && `${decision.workTitle} · `}
 				{decision.decider
@@ -282,16 +283,16 @@ function RoutingDecision({
 					</Text>
 				)}
 				{scoring && scoring.choices.length > 0 && (
-					<Table containerClassName="rounded-lg border border-kumo-line">
+					<Table className="tabular-nums">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Route</TableHead>
-								<TableHead>Measured success</TableHead>
-								<TableHead>Results</TableHead>
+								<TableHead className="text-right">Measured success</TableHead>
+								<TableHead className="text-right">Results</TableHead>
 								{decision.decider === "Jev" && (
-									<TableHead>Confidence</TableHead>
+									<TableHead className="text-right">Confidence</TableHead>
 								)}
-								<TableHead>Expected cost</TableHead>
+								<TableHead className="text-right">Expected cost</TableHead>
 								{showsAllowance && <TableHead>Plan allowance</TableHead>}
 							</TableRow>
 						</TableHeader>
@@ -314,20 +315,24 @@ function RoutingDecision({
 										{choice.key === detail?.chosenKey && " · Selected"}
 										{choice.eligible === false && " · Ineligible"}
 									</TableCell>
-									<TableCell>
+									<TableCell className="text-right">
 										{formatPercent(
 											choice.successRate ?? choice.expectedSuccess ?? null,
 										)}
 									</TableCell>
-									<TableCell>{formatNumber(choice.attempts)}</TableCell>
+									<TableCell className="text-right">
+										{formatNumber(choice.attempts)}
+									</TableCell>
 									{decision.decider === "Jev" && (
-										<TableCell>
+										<TableCell className="text-right">
 											{formatPercent(
 												detail.probabilities?.[choice.key] ?? null,
 											)}
 										</TableCell>
 									)}
-									<TableCell>{formatUsd(choice.expectedCostUsd)}</TableCell>
+									<TableCell className="text-right">
+										{formatUsd(choice.expectedCostUsd)}
+									</TableCell>
 									{showsAllowance && (
 										<TableCell>{choice.allowance?.summary ?? "—"}</TableCell>
 									)}

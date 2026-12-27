@@ -78,11 +78,12 @@ export function PolicyHistorySection({
 							return (
 								<Surface
 									key={rev.revision}
-									className="grid gap-2 rounded-lg border border-kumo-line p-3"
+									tier="panel"
+									className="grid gap-2 p-4"
 								>
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<div className="flex flex-wrap items-center gap-2">
-											<Badge variant={isCurrent ? "primary" : "secondary"}>
+											<Badge variant={isCurrent ? "info" : "secondary"}>
 												Revision #{rev.revision}
 												{isCurrent ? " (current)" : ""}
 											</Badge>

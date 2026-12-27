@@ -304,11 +304,11 @@ export function UsageMetrics({
 								formatUsd(row.cost === null ? null : row.cost / row.priced),
 						},
 						{
-							label: "Cost per 1M tokens",
+							label: "Per 1M tokens",
 							value: (row) => formatUsd(row.costPerMillion),
 						},
 						{
-							label: "Unpriced runs",
+							label: "Unpriced",
 							value: (row) => formatPercent((row.runs - row.priced) / row.runs),
 						},
 					]}

@@ -123,11 +123,7 @@ export function ComputePage({
 				}
 				actions={
 					permissions?.includes("billing:manage") && (
-						<Button
-							render={<a href="/admin/billing" />}
-							size="sm"
-							variant="secondary"
-						>
+						<Button render={<a href="/admin/billing" />} variant="secondary">
 							Billing and invoices
 						</Button>
 					)
