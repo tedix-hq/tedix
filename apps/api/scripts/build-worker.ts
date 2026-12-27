@@ -4,15 +4,17 @@
  * A new isolate parses every module it loads. As one 19 MB script, that took
  * most of a cold start, so the gateway's grant checks ran past their four
  * seconds after an API deploy. With `new_module_registry` the runtime parses a
- * module only when something imports it, so four groups keep the cold path small:
+ * module only when something imports it, so these groups keep the cold path small:
  *
  * - `start`: what the entrypoint evaluates when an isolate starts.
  * - `grant`: what the gateway's grant check loads, and nothing else.
  * - `request`: what other first requests load before their own router.
- * - `app`: everything else, merged so the upload stays at a few hundred files.
+ * - `shared`: code that at least `SHARED_BY_ENTRIES` entry points need.
+ * - `app`: everything else, split by exactly which entry points need it, so a
+ *   request loads its own router's code and no other's.
  *
- * The first three are closed over their static imports, so none can pull in
- * `app`. Only `deploy:production` uses this build; local development, tests
+ * Each group is closed over its static imports, so none can pull in a later
+ * one. Only `deploy:production` uses this build; local development, tests
  * and generated types keep `src/index.ts`.
  *
  * It deploys with the config written here, a copy of `wrangler.jsonc` that
@@ -32,10 +34,8 @@ export const WORKER_BUILD_DIR = join(appRoot, "dist/worker");
 const DEPLOY_CONFIG = join(appRoot, "dist/wrangler.json");
 
 /**
- * Dynamic imports a cold request makes before its own router. One missing entry
- * costs far more than its own size: `app` files import each other, so the first
- * of them loads about 100 files and 10 MB. The build fails if a file listed
- * here statically imports one.
+ * Dynamic imports a cold request makes before its own router. The build fails
+ * if a file listed here statically imports anything outside these groups.
  */
 const COLD_ENTRIES = {
 	/** All that a grant check, the gateway's tightest deadline, loads. */
@@ -69,8 +69,15 @@ const COLD_CHUNKS = new Set([
 	"rolldown-runtime",
 	...Object.keys(COLD_ENTRIES),
 ]);
-/** Smaller shared pieces of `app` join a neighbour. */
-const MERGE_BELOW_BYTES = 100_000;
+/**
+ * Whatever this many entry points need, their static imports need as well, so
+ * this file never imports an `app` file. Do not merge small `app` files by size
+ * instead: merged neighbours import each other, and then the first one a
+ * request needs loads about 100 files and 11 MB. The upload is about 1,600
+ * files. Others measured that Cloudflare refuses more than 4,999; its docs name
+ * no limit.
+ */
+const SHARED_BY_ENTRIES = 60;
 
 const builtins = new Set(builtinModules);
 const REQUIRED_BUILTIN = "\0required-builtin:";
@@ -185,12 +192,17 @@ export async function buildWorker(
 				},
 				generateBundle(_options, output) {
 					for (const file of Object.values(output)) {
-						if (file.type !== "chunk" || !(file.name in COLD_ENTRIES)) continue;
-						const extra = file.imports.filter(
-							(path) =>
-								output[path]?.type === "chunk" &&
-								!COLD_CHUNKS.has(output[path].name),
-						);
+						if (file.type !== "chunk") continue;
+						const shared = file.name === "shared";
+						if (!shared && !(file.name in COLD_ENTRIES)) continue;
+						const extra = file.imports.filter((path) => {
+							const imported = output[path];
+							return (
+								imported?.type === "chunk" &&
+								!COLD_CHUNKS.has(imported.name) &&
+								!(shared && imported.name === "shared")
+							);
+						});
 						if (extra.length > 0)
 							this.error(`${file.name} imports ${extra.join(", ")}`);
 					}
@@ -220,13 +232,8 @@ export async function buildWorker(
 						),
 					priority: 2,
 				},
-				{
-					name: "app",
-					minShareCount: 2,
-					entriesAware: true,
-					entriesAwareMergeThreshold: MERGE_BELOW_BYTES,
-					priority: 1,
-				},
+				{ name: "shared", minShareCount: SHARED_BY_ENTRIES, priority: 1 },
+				{ name: "app", minShareCount: 2, entriesAware: true, priority: 0 },
 			],
 		},
 	});

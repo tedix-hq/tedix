@@ -75,7 +75,10 @@ separate modules (`scripts/build-worker.ts`), and the `new_module_registry` flag
 lets the runtime parse a module only when something imports it. What a grant
 check loads is its own group, `COLD_ENTRIES.grant`, and what other first requests
 load is `COLD_ENTRIES.request`. A module that either imports dynamically belongs
-in its list: the first file outside them loads about 100 others, 10 MB in all.
+in its list. All other code is split by which entry points need it, so a first
+request loads its own router's code and no other's. Do not merge small files by
+size: merged files import each other, and until 27 Dec 2026 that made every
+router load about 100 files and 11 MB, although half need under 0.4 MB.
 The Agent-based object classes load through `createRequire`, so `start` does not
 carry their SDKs. Local development and tests bundle `src/index.ts` as one
 script. To check a change to the build, run `bun scripts/build-worker.ts`, then
