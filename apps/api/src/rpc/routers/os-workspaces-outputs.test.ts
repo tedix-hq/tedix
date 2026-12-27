@@ -1,5 +1,5 @@
 import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	auditDeliveryOutbox,
 	kernelConversationGrants,
@@ -25,6 +25,7 @@ import {
 	storeOutputRevisionBody,
 	outputRevisionBodyKey,
 } from "../../services/os-output-revision-body-store";
+import { runOutputEnvelopes } from "../../services/production-reports-output-envelopes";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
@@ -449,6 +450,27 @@ describe("outputs", () => {
 		await expect(
 			c.org1.outputs.get({ outputId: closed.output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+		// The approved backfill stores the known run's envelope and leaves the
+		// unknown one null; it never opens a revision whose run is gone.
+		const report = await withCoreStore(c.env, () =>
+			runOutputEnvelopes(
+				{
+					context: {
+						...userContext({ env: c.env, organizationId: "org-1" }),
+						db: coreDb(c.env),
+					},
+					organizationId: "org-1",
+					now: new Date(),
+					deadline: Date.now() + 10_000,
+				},
+				{ noSources: 1, withSources: 0 },
+			),
+		);
+		expect(report.rows.at(-1)).toEqual({
+			resolution: "left_after_write",
+			rows: 1,
+		});
 
 		const library = await c.org1.outputs.library({ limit: 20 });
 		const previews = Object.fromEntries(

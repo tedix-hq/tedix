@@ -417,4 +417,23 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	output_access_envelope_preflight: {
+		title: "Output revisions with a run and no access envelope",
+		description:
+			"For Work 446c914a: every indexed Output revision that names a producing run and stores no access envelope, counted per organization and workspace by what a backfill would write: no_sources (readable like any file in the workspace), with_sources (readers need those sources), unknown_run (stays null and closed) or missing_revision. Reads only; returns ids and counts.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 10_000,
+		pages: false,
+	},
+	backfill_output_access_envelopes: {
+		title: "Fill Output access envelopes from their runs (writes)",
+		description:
+			"Writes. For Work 446c914a: stores each run-derived access envelope in the workspace store and the output index, only where the stored value is null. Unknown runs stay null. Refuses before writing when more revisions would be filled than the write grant approves. Returns the same counts as output_access_envelope_preflight, before writing, and the count left after.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 10_000,
+		pages: false,
+		writes: true,
+	},
 });

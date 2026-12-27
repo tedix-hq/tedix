@@ -98,6 +98,7 @@ export interface OutputQueryInputs {
 		contentSha256: string;
 		contentBytes: number;
 	};
+	fillEnvelope: { revisionId: string; accessEnvelope: string };
 	update: { outputId: string; patch: outputs.UpdateOsOutputPatch };
 	delete: { outputId: string };
 	folders: unknown;
@@ -136,6 +137,7 @@ export interface OutputQueryResults {
 	thin: string[];
 	bodyReferences: string[];
 	rebody: boolean;
+	fillEnvelope: boolean;
 	update: Awaited<ReturnType<typeof outputs.updateOsOutput>>;
 	delete: Awaited<ReturnType<typeof outputs.deleteOsOutput>>;
 	folders: string[];
@@ -313,6 +315,18 @@ async function execute(
 				bodyR2Key: query.bodyR2Key,
 				contentSha256: query.contentSha256,
 				contentBytes: query.contentBytes,
+			});
+		}
+		case "fillEnvelope": {
+			const revision = await revisions.getOsOutputRevision(db, {
+				organizationId: scope.organizationId,
+				revisionId: query.revisionId,
+			});
+			if (!revision || !(await owned(revision.outputId))) return false;
+			return revisions.fillOsOutputRevisionEnvelope(db, {
+				organizationId: scope.organizationId,
+				revisionId: query.revisionId,
+				accessEnvelope: query.accessEnvelope,
 			});
 		}
 		case "update":

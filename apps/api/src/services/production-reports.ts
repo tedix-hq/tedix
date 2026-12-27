@@ -56,6 +56,7 @@ import type {
 	ProductionReportRunInput,
 } from "./production-reports-types";
 import { productionWriteGrant } from "./production-reports-write-grants";
+import { runOutputEnvelopes } from "./production-reports-output-envelopes";
 import { runRunRecords } from "./production-reports-run-records";
 import { runResultAndExportBillingMatches } from "./production-reports-run-billing-matches";
 
@@ -166,6 +167,15 @@ const RUNNERS: Record<
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
 	conversation_origin_preflight: runConversationOriginPreflight,
+	output_access_envelope_preflight: (input) => runOutputEnvelopes(input),
+	backfill_output_access_envelopes: (input) => {
+		const approved = productionWriteGrant(
+			"backfill_output_access_envelopes",
+			input.context.env,
+		)?.envelopes;
+		if (!approved) throw new Error("Missing approved envelope counts");
+		return runOutputEnvelopes(input, approved);
+	},
 };
 
 export async function runProductionReport(
