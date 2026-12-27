@@ -1108,6 +1108,50 @@ describe("organization critical-only delegation autonomy", () => {
 			decideDelegationDispatch({ ...base(), operatorHeldForApproval: true }),
 		).toMatchObject({ mode: "needs_approval", approvalRoute: "human" });
 	});
+	it("prevents auto mode from holding high-risk work or from starting work that must still ask", () => {
+		const auto = { version: 1 as const, maxRisk: "high" as const };
+		const push = {
+			...base(),
+			gating: { org: { autonomy: auto } },
+			route: makeRoute({ risk: "high" }),
+			workOrderContent: "Push the fix to main",
+		};
+		const agent = { policyDelegationAuthority: true };
+		for (const input of [
+			push,
+			{ ...push, speaker: agent },
+			// Wording that rates the Work itself high risk.
+			{
+				...push,
+				speaker: agent,
+				workOrderContent: "Draft the fictional invoice for the sample order",
+			},
+		])
+			expect(decideDelegationDispatch(input)).toMatchObject({
+				mode: "auto",
+				canAutoDispatch: true,
+			});
+		for (const input of [
+			{ ...push, workOrderContent: undefined },
+			{ ...push, operatorHeldForApproval: true },
+			{ ...push, speaker: { approvalAuthority: false } },
+			{
+				...push,
+				gating: { org: { autonomy: { ...auto, askForClasses: ["*"] } } },
+			},
+			{
+				...push,
+				gating: {
+					org: { autonomy: auto },
+					session: { effect: "deny" as const },
+				},
+			},
+		])
+			expect(decideDelegationDispatch(input)).toMatchObject({
+				mode: "needs_approval",
+				approvalRoute: "human",
+			});
+	});
 	it("prevents standing autonomy from bypassing scope, capability, depth, and policy restrictions", () => {
 		expect(
 			decideDelegationDispatch({

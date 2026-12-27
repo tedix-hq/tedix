@@ -107,7 +107,7 @@ export const sweepDelegationAutonomyRoute = authed.sweepDelegationAutonomy
 								? `${review.policyPack.id}@${review.policyPack.version}`
 								: "delegation-autonomy.v1",
 						},
-						note: "Released by active low/medium autonomy policy; no human approval was supplied.",
+						note: "Released by the organization's active autonomy policy; no human approval was supplied.",
 					});
 				dispatched.push(run.id);
 			} catch (error) {

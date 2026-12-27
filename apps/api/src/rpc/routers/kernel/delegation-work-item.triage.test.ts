@@ -140,4 +140,30 @@ describe("Home delegation and the project a request points at", () => {
 			approver: "fictional-requester",
 		});
 	});
+
+	it("starts high-risk Work without an approval only while the organization's auto mode is on", async () => {
+		await f.engine.exec(`
+			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status,kind)
+			VALUES('owner','${ORG_ID}','fictional-owner','fictional-sub','owner@example.test','owner','active','human');
+			INSERT INTO policy_packs(id,organization_id,name,slug,status,published_at,published_by,definition)
+			VALUES('pack','${ORG_ID}','Pack','pack','active','${NOW}','fictional-sub','{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"medium"}}}');
+		`);
+		await expect(
+			f.delegate("child-run-medium", "Draft the fictional invoice"),
+		).rejects.toThrow("Approval risk:high is missing");
+		await f.engine.exec(
+			`UPDATE policy_packs SET definition='{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"high"}}}'`,
+		);
+		await f.delegate("child-run-auto", "Draft the fictional invoice");
+		expect(await f.attempts()).toBe(1);
+		expect(
+			(
+				await f.engine.query(
+					"SELECT p.proposal->>'source' AS source, d.decider_id FROM work_approval_proposals p JOIN work_approval_decisions d ON d.proposal_id=p.id",
+				)
+			).rows,
+		).toEqual([
+			{ source: "organization_auto_mode", decider_id: "fictional-owner" },
+		]);
+	});
 });

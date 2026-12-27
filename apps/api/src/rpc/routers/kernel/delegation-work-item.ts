@@ -6,7 +6,10 @@ import { HOME_DELEGATION_PURPOSE_CONTEXT } from "@tedix/api-contract/schemas/wor
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
-import { recordGivenWorkRiskApproval } from "@tedix/db/queries/work-items/risk-approvals";
+import {
+	recordAutoModeRiskApproval,
+	recordGivenWorkRiskApproval,
+} from "@tedix/db/queries/work-items/risk-approvals";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
@@ -149,7 +152,12 @@ export async function createDelegationWorkItem(
 ): Promise<string> {
 	const agentSession = `kernel:${input.childRunId}`;
 	const recordRiskApproval = async (item: WorkItem) => {
-		if (!input.riskApprovedBy) return;
+		// Without a person or approval tedi, only the organization's auto mode
+		// may start high-risk Work; it records nothing when it is off.
+		if (!input.riskApprovedBy) {
+			await recordAutoModeRiskApproval(context.db, item, input.createdAt);
+			return;
+		}
 		await recordGivenWorkRiskApproval(context.db, {
 			item,
 			approverType: input.riskApprovedBy.type,

@@ -16,7 +16,7 @@ export function computeDispatchVerdict(
 	input: DelegationDispatchContext,
 ): DispatchDecision {
 	const { route, card, speaker } = input;
-	const { handoffApproved, humanHoldReason } =
+	const { handoffApproved, startsInAutoMode, humanHoldReason } =
 		resolveDelegationHandoffApproval(input);
 	if (humanHoldReason !== null) {
 		return {
@@ -157,7 +157,7 @@ export function computeDispatchVerdict(
 			reason: "speaker lacks approval authority",
 		};
 	}
-	if (route.risk === "high") {
+	if (route.risk === "high" && !startsInAutoMode) {
 		return {
 			canAutoDispatch: false,
 			mode: "needs_approval",
@@ -167,8 +167,10 @@ export function computeDispatchVerdict(
 	}
 
 	// An authorized person approves high-risk Work by asking. An agent relying
-	// on standing policy still needs someone to approve the Work.
+	// on standing policy still needs someone to approve the Work, unless the
+	// organization's auto mode already lets high-risk Work start.
 	if (
+		!startsInAutoMode &&
 		!speaker?.approvalAuthority &&
 		homeDelegationWordingIsHighRisk(input.workOrderContent)
 	) {

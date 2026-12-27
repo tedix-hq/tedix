@@ -19,6 +19,8 @@ export function resolveDelegationHandoffApproval({
 	gating,
 }: Pick<DelegationDispatchContext, "workOrderContent" | "route" | "gating">): {
 	handoffApproved: boolean;
+	/** The organization's auto mode starts this delegation whatever its risk rating. */
+	startsInAutoMode: boolean;
 	humanHoldReason: string | null;
 } {
 	const actionContent = workOrderContent
@@ -54,12 +56,14 @@ export function resolveDelegationHandoffApproval({
 				...action,
 				policy: PLATFORM_DEFAULT_AUTONOMY,
 			}).autoApprove);
+	const autoMode = delegationBriefStartsInAutoMode(orgAutonomy, action.classId);
 	const humanReserved =
 		actionContent !== "" &&
-		!delegationBriefStartsInAutoMode(orgAutonomy, action.classId) &&
+		!autoMode &&
 		humanReservedActionClasses(actionContent).length > 0;
 	return {
 		handoffApproved,
+		startsInAutoMode: autoMode && autonomy.autoApprove,
 		humanHoldReason:
 			humanReserved || (orgAutonomy && !handoffApproved)
 				? autonomy.reason

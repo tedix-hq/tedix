@@ -107,7 +107,10 @@ To let tedis also start high-risk work without an approval card, set
 you want your tedis to work on their own by default. In this mode a tedi
 starts a task whatever words the request uses. Each action the tedi then
 takes is rated on its own: work with critical or unknown risk, permanent
-deletion and the critical actions listed below still ask a person.
+deletion and the critical actions listed below still ask a person. High-risk
+Work that a tedi runs is approved the same way. Its approval record names the
+policy, not a review of that Work. Work whose own text names one of the critical
+actions still waits for a person unless Home delegated it.
 
 For tool writes, enable `governancePolicy.writeTier.autoApproveLowRisk` and
 set `governancePolicy.writeTier.trustedTools` to the permitted tool patterns.

@@ -28,7 +28,10 @@ async function setup(
 			| "title"
 			| "stewardType"
 			| "stewardId"
+			| "executorType"
+			| "executorId"
 		>;
+		autonomy?: { version: 1; maxRisk: "medium" | "high" };
 	} = {},
 ) {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -79,6 +82,9 @@ async function setup(
 			status: "active",
 			publishedAt: "2026-01-01T00:00:00.000Z",
 			definition: {
+				...(input.autonomy
+					? { governancePolicy: { autonomy: input.autonomy } }
+					: {}),
 				gatingPolicy: {
 					delegationApprover: { type: "tedi", id: approverTedi },
 				},
@@ -294,5 +300,62 @@ describe("risk approvals for a designated approval tedi", () => {
 				rationale: expect.stringMatching(/version 1.*version 2/),
 			},
 		]);
+	});
+});
+
+describe("risk approvals in the organization's auto mode", () => {
+	const auto = { version: 1, maxRisk: "high" } as const;
+	const tediWork = { executorType: "tedi", executorId: "worker-tedi" } as const;
+	const admit = (
+		db: TestDb,
+		item: Awaited<ReturnType<typeof setup>>["item"],
+		id: string,
+	) =>
+		evaluateAndRecordWorkAdmission(db, {
+			id,
+			orgId: "org",
+			workItemId: item.id,
+			expectedWorkItemVersion: item.version,
+			expectedAdmissionSpecRevision: item.admissionSpecRevision,
+			executorType: "tedi",
+			executorId: "worker-tedi",
+			leaseTtlMs: 60_000,
+			now,
+		});
+
+	it("lets a tedi start high-risk Work, and stops once auto mode is off", async () => {
+		const { db, item } = await setup({ autonomy: auto, work: tediWork });
+		await ensureWorkRiskApproval(db, item, now);
+		expect(await pendingProposals(db)).toEqual([]);
+		await db.update(policyPacks).set({
+			definition: {
+				governancePolicy: { autonomy: { version: 1, maxRisk: "medium" } },
+			},
+		});
+		expect(await admit(db, item, "after-off")).toMatchObject({
+			rejectionCode: "approval_blocked",
+		});
+		await ensureWorkRiskApproval(db, item, now);
+		expect(await pendingProposals(db)).toHaveLength(1);
+		await db
+			.update(policyPacks)
+			.set({ definition: { governancePolicy: { autonomy: auto } } });
+		expect((await admit(db, item, "on-again")).decision).toBe("admitted");
+	});
+
+	it.each([
+		["critical risk", { ...tediWork, riskLevel: "critical" as const }],
+		[
+			"a human-reserved action",
+			{ ...tediWork, title: "Rotate the production API credentials" },
+		],
+		[
+			"another agent",
+			{ executorType: "external_agent" as const, executorId: "runner" },
+		],
+	])("still asks for %s", async (_, work) => {
+		const { db, item } = await setup({ autonomy: auto, work });
+		await ensureWorkRiskApproval(db, item, now);
+		expect(await pendingProposals(db)).toHaveLength(1);
 	});
 });

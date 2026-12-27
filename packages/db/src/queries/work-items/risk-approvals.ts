@@ -16,6 +16,8 @@ import {
 } from "./admission-approval-policy";
 import { decideWorkApproval, proposeWorkApproval } from "./approvals";
 import {
+	autoModeApprovesWork,
+	autoModeWorkApprovalStatements,
 	hasOwnerWorkDelegation,
 	ownerWorkApprovalStatements,
 } from "./planning-approval";
@@ -137,7 +139,34 @@ async function riskApprovalRequestReason(
 }
 
 /**
+ * Record the organization's auto mode as the risk approval of high-risk Work a
+ * tedi runs. Returns false, writing nothing, when auto mode is off, the Work is
+ * not high risk, or nobody can be named on the receipt.
+ */
+export async function recordAutoModeRiskApproval(
+	db: DbQueryClient,
+	item: WorkItem,
+	now: string,
+): Promise<boolean> {
+	if (
+		item.riskLevel !== "high" ||
+		item.disposition !== "accepted" ||
+		item.executorType !== "tedi" ||
+		!(await autoModeApprovesWork(db, item))
+	)
+		return false;
+	const statements = autoModeWorkApprovalStatements(db, item, now);
+	if (statements.length) await db.batch(statements);
+	const current = await buildWorkRiskApprovalsStatement(db, item, now);
+	return current.some(
+		(row) => row.status === "approved" && row.expiresAt > now,
+	);
+}
+
+/**
  * Materialize the risk decision that otherwise leaves accepted Work invisible.
+ * In the organization's auto mode a tedi's high-risk Work is approved here,
+ * unless a person rejected it or it names a human-reserved action.
  * The designated approval tedi decides when one is valid; a human owner
  * decides otherwise, and also when the tedi rejected the Work or let its
  * request expire. Each new request says why an earlier decision no longer
@@ -177,6 +206,17 @@ export async function ensureWorkRiskApproval(
 	const existing =
 		snapshot?.riskApprovals ??
 		(await buildWorkRiskApprovalsStatement(db, item, now));
+	if (
+		!existing.some(
+			(row) =>
+				row.status === "rejected" ||
+				(row.status === "approved" && row.expiresAt > now),
+		) &&
+		!humanReservedActionClasses(`${item.title}\n${item.description ?? ""}`)
+			.length &&
+		(await recordAutoModeRiskApproval(db, item, now))
+	)
+		return true;
 	const lapsed = (row: (typeof existing)[number]) =>
 		row.status === "expired" ||
 		(row.status === "pending" && row.expiresAt <= now);
