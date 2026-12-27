@@ -4322,6 +4322,17 @@ test("resuming linked Work keeps its recipient and deduplicates delivery within 
 	});
 });
 
+/** "more" asks the caller to call again, as when a report turn ends meanwhile. */
+async function deliverWorkChanges(
+	ws: ReturnType<typeof workspace>,
+	link: ConversationWorkLink,
+) {
+	let outcome = await ws.deliverConversationWorkChanges(link);
+	for (let i = 0; outcome === "more" && i < 5; i++)
+		outcome = await ws.deliverConversationWorkChanges(link);
+	return outcome;
+}
+
 test("a requested Work comment produces just one notice in its originating chat", async () => {
 	const ws = workspace();
 	await seedWorkspaceApprovalPreference(ws, "auto");
@@ -4573,14 +4584,8 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 	};
 	const follow = (workItemId: string, conversationId?: string) =>
 		call(`env.work.follow({ workItemId: "${workItemId}" })`, conversationId);
-	// "more" asks the signal to call again, as when the timer reads at once.
-	const deliver = async (conversationId: string, workItemId: string) => {
-		const link = { ...scope, conversationId, workItemId };
-		let outcome = await ws.deliverConversationWorkChanges(link);
-		for (let i = 0; outcome === "more" && i < 5; i++)
-			outcome = await ws.deliverConversationWorkChanges(link);
-		return outcome;
-	};
+	const deliver = (conversationId: string, workItemId: string) =>
+		deliverWorkChanges(ws, { ...scope, conversationId, workItemId });
 	const notices = async (conversationId: string) =>
 		ofType(
 			await ws.readEvents(scope, { conversationId }),
@@ -4823,7 +4828,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 		),
 	]);
 	await ws.scriptModel(scope, [{ text: summary }]);
-	expect(await ws.deliverConversationWorkChanges(link!)).toBe("linked");
+	expect(await deliverWorkChanges(ws, link!)).toBe("linked");
 	await runDurableObjectAlarm(ws);
 	const firstReport = (await ws.readEvents(scope, { conversationId })).find(
 		(event) => event.type === "turn.started" && event.runReport,
@@ -4850,8 +4855,8 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 		await ws.deliverConversationWorkChanges({ ...link!, workItemId: "w2" }),
 	).toBe("gone");
 	await ws.scriptModel(scope, [{ text: "Open one is done." }]);
-	expect(await ws.deliverConversationWorkChanges(link!)).toBe("linked");
-	expect(await ws.deliverConversationWorkChanges(link!)).toBe("linked");
+	expect(await deliverWorkChanges(ws, link!)).toBe("linked");
+	expect(await deliverWorkChanges(ws, link!)).toBe("linked");
 	await runDurableObjectAlarm(ws);
 	const events = await ws.readEvents(scope, { conversationId });
 	const cards = ofType(events, "work.card");
@@ -5431,7 +5436,7 @@ test("a structured background task starts once and recovers a missed settlement 
 		leaseEnd,
 	).run();
 	const link = { ...own, conversationId: turnId, workItemId };
-	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	expect(await deliverWorkChanges(ws, link)).toBe("linked");
 	expect(
 		ofType(
 			await ws.readEvents(own, { conversationId: turnId }),
@@ -5539,8 +5544,8 @@ test("a structured background task starts once and recovers a missed settlement 
 		attemptId,
 		now,
 	).run();
-	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
-	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	expect(await deliverWorkChanges(ws, link)).toBe("linked");
+	expect(await deliverWorkChanges(ws, link)).toBe("linked");
 	await runDurableObjectAlarm(ws);
 	expect(await reportTurns()).toHaveLength(1);
 	const statuses = ofType(
@@ -5592,7 +5597,7 @@ test.each(["cancel", "pass"])(
 		expect(card).toBeDefined();
 		const workItemId = card!.workItemId;
 		const link = { ...scope, conversationId, workItemId };
-		const deliver = () => ws.deliverConversationWorkChanges(link);
+		const deliver = () => deliverWorkChanges(ws, link);
 		await deliver();
 		expect(ofType(await events(), "reminder.posted")).toHaveLength(0);
 		const sha = "b".repeat(40);

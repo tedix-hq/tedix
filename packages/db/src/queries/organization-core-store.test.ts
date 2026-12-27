@@ -182,7 +182,12 @@ describe("Organization queries", () => {
 		expect(
 			await getOrganizationAggregatorGateways(db, ["org-a", "org-b"]),
 		).toEqual(
-			new Map([["org-a", { slug: "alpha-unified", customMcpDomain: null }]]),
+			new Map([
+				[
+					"org-a",
+					{ slug: "alpha-unified", customMcpDomain: null, mcpServerId: null },
+				],
+			]),
 		);
 		await db.insert(tedis).values([
 			{
