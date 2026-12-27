@@ -16,6 +16,11 @@ import {
 import { admitCodeRun } from "@tedix/db/queries/billing/code-run-admission";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
+import {
+	assignInternalPlan,
+	endDueInternalPlans,
+	endInternalPlan,
+} from "@tedix/db/queries/billing/internal-plan";
 import { reserveBillingUsage } from "@tedix/db/queries/billing/reservations";
 import { settleBillingUsage } from "@tedix/db/queries/billing/settlement";
 import { createOrganization } from "@tedix/db/queries/organizations/records";
@@ -512,6 +517,129 @@ describe("scheduled cancellation", () => {
 		expect(after.ledger).toEqual(renewed.ledger);
 		expect(after.pool).toEqual(renewed.pool);
 		expect(await rollBillingPeriods(f.db, now())).toMatchObject({ renewed: 0 });
+	});
+});
+
+describe("a plan assigned until a date", () => {
+	const operator = { id: "operator", type: "user" };
+
+	it("gives way to a Stripe subscription started before its end", async () => {
+		const f = await organization();
+		const assignment = {
+			organizationId: f.orgId,
+			planKey: "solo" as const,
+			idempotencyKey: "try-solo-1",
+			reason: "Try Solo",
+			endsAt: "2027-01-25T09:00:00.000Z",
+		};
+		await assignInternalPlan(f.db, assignment, operator, now());
+		expect(await hold(f, 1)).toMatchObject({ allowed: true });
+
+		at("2027-01-20T09:00:00.000Z");
+		expect(
+			await deliver(
+				f,
+				"evt_created",
+				"customer.subscription.created",
+				subscription(f),
+			),
+		).toEqual(OK);
+		const paid = await state(f);
+		const features = async () =>
+			(await f.engine.query("SELECT features FROM organizations")).rows[0];
+		const paidFeatures = await features();
+		expect(paid.account).toMatchObject({
+			status: "active",
+			plan_version_id: "startup-v1",
+			stripe_subscription_id: "sub_1",
+		});
+
+		at("2027-01-26T09:00:00.000Z");
+		expect(await endDueInternalPlans(f.db, now())).toEqual({
+			ended: 0,
+			failures: [],
+		});
+		await expect(
+			endInternalPlan(
+				f.db,
+				{
+					organizationId: f.orgId,
+					assignmentKey: assignment.idempotencyKey,
+					reason: "Too late",
+				},
+				operator,
+				now(),
+			),
+		).rejects.toThrow(/subscribed through Stripe/);
+		// The old end date no longer stops spending either.
+		expect(await state(f)).toMatchObject({
+			account: paid.account,
+			active: true,
+		});
+		expect(await features()).toEqual(paidFeatures);
+	});
+
+	it("runs from the platform's calls: stops at its end, or ends early", async () => {
+		const f = await organization();
+		const platform = (env: Partial<CloudflareEnv> = {}) =>
+			createRouterClient(billingContractRouter, {
+				context: {
+					authType: "apikey",
+					apiKey: { id: "operator-key", scopes: ["platform:admin"] },
+					db: f.db,
+					env: { ...f.env, ...env },
+					headers: new Headers(),
+					url: new URL("https://api.example.test/rpc/billing"),
+				} as unknown as BaseContext,
+			});
+		const assignment = {
+			organizationId: f.orgId,
+			planKey: "solo" as const,
+			idempotencyKey: "try-solo-1",
+			reason: "Try Solo",
+			endsAt: "2027-01-25T09:00:00Z",
+		};
+		await expect(
+			platform().assignInternalPlan({ ...assignment, endsAt: START }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		// Nothing would put the previous plan back without the managed tick.
+		await expect(
+			platform({
+				TEDIX_BILLING_SETTLEMENT_MODE: "external",
+			} as Partial<CloudflareEnv>).assignInternalPlan(assignment),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const trial = await state(f);
+		expect(await platform().assignInternalPlan(assignment)).toMatchObject({
+			alreadyAssigned: false,
+			endsAt: "2027-01-25T09:00:00.000Z",
+			active: true,
+			features: { maxApps: 3 },
+		});
+
+		at("2027-01-25T09:00:00.000Z");
+		await expectNoNewWork(f, "billing_period_inactive");
+
+		at("2027-01-20T09:00:00.000Z");
+		const end = {
+			organizationId: f.orgId,
+			assignmentKey: assignment.idempotencyKey,
+			reason: "Finished trying",
+		};
+		expect(await platform().endInternalPlan(end)).toMatchObject({
+			alreadyEnded: false,
+			planKey: "starter",
+			billingMode: "trial",
+			active: true,
+			features: { maxApps: 1 },
+		});
+		expect(await platform().endInternalPlan(end)).toMatchObject({
+			alreadyEnded: true,
+			planKey: "starter",
+		});
+		expect((await state(f)).account).toEqual({
+			...trial.account,
+			entitlement_version: Number(trial.account.entitlement_version) + 2,
+		});
 	});
 });
 

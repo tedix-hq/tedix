@@ -36,8 +36,10 @@ vi.mock("@tedix/db/queries/billing/cloudflare-costs", () => ({
 }));
 
 const internalPlanStorage = vi.hoisted(() => vi.fn());
+const internalPlanEnd = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/db/queries/billing/internal-plan", () => ({
 	assignInternalPlan: internalPlanStorage,
+	endInternalPlan: internalPlanEnd,
 }));
 const creditStorage = vi.hoisted(() => ({
 	setAccountCredits: vi.fn(),
@@ -322,6 +324,15 @@ const platformOnly: Array<[string, (c: ReturnType<typeof client>) => unknown]> =
 		],
 		["assignInternalPlan", (c) => c.assignInternalPlan(internalPlan)],
 		[
+			"endInternalPlan",
+			(c) =>
+				c.endInternalPlan({
+					organizationId,
+					assignmentKey: internalPlan.idempotencyKey,
+					reason: "must not end a plan",
+				}),
+		],
+		[
 			"grantUsageReset",
 			(c) => c.grantUsageReset({ expiresAt: resetExpiresAt }),
 		],
@@ -336,6 +347,7 @@ const platformOnly: Array<[string, (c: ReturnType<typeof client>) => unknown]> =
 function expectPlatformStorageUntouched() {
 	expect(creditStorage.setAccountCredits).not.toHaveBeenCalled();
 	expect(internalPlanStorage).not.toHaveBeenCalled();
+	expect(internalPlanEnd).not.toHaveBeenCalled();
 	expect(usageResetStorage.insertUsageResetGrant).not.toHaveBeenCalled();
 	expect(rateStorage.list).not.toHaveBeenCalled();
 	expect(rateStorage.publish).not.toHaveBeenCalled();

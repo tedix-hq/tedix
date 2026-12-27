@@ -254,6 +254,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"billing/getCloudflareCosts": { audience: "platform" },
 	"billing/getPlatformCostMargin": { audience: "platform" },
 	"billing/assignInternalPlan": { audience: "platform", metered: false },
+	"billing/endInternalPlan": { audience: "platform", metered: false },
 	"billing/listHistoricalExposures": {
 		endpointScope: true,
 		scope: "mcp:settings.admin",

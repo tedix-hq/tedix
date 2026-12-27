@@ -38,6 +38,7 @@ import {
 import {
 	assignInternalPlanContract,
 	correctBillingPeriodContract,
+	endInternalPlanContract,
 	grantTopUpCreditsContract,
 	setAccountCreditsContract,
 } from "./billing/credits";
@@ -96,6 +97,7 @@ export const billingContractRouter = os.router({
 	recordVoiceProviderUsage: recordVoiceProviderUsageContract,
 	grantTopUpCredits: grantTopUpCreditsContract,
 	assignInternalPlan: assignInternalPlanContract,
+	endInternalPlan: endInternalPlanContract,
 	correctBillingPeriod: correctBillingPeriodContract,
 	setServiceCreditControls: setServiceCreditControlsContract,
 	recordProviderCostEvidence: recordProviderCostEvidenceContract,

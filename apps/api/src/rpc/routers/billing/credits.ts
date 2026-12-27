@@ -2,7 +2,11 @@
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
-import { assignInternalPlan } from "@tedix/db/queries/billing/internal-plan";
+import { internalPlanEndsAt } from "@tedix/db/queries/billing/access-cutoff";
+import {
+	assignInternalPlan,
+	endInternalPlan,
+} from "@tedix/db/queries/billing/internal-plan";
 import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import {
 	getRuntimeEntitlement,
@@ -23,7 +27,10 @@ import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mo
 import { AUTHZ } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
-import { requirePlatformBillingAuthority } from "./authority";
+import {
+	requireManagedSettlement,
+	requirePlatformBillingAuthority,
+} from "./authority";
 import { os, requireCreditPool } from "./shared";
 
 export const setAccountCreditsContract = os.setAccountCredits
@@ -108,6 +115,14 @@ export const assignInternalPlanContract = os.assignInternalPlan
 	.handler(async ({ context, input }) => {
 		const actor = requirePlatformBillingAuthority(context);
 		const now = new Date().toISOString();
+		if (input.endsAt) {
+			// Only the managed billing tick puts the previous plan back.
+			requireManagedSettlement(context);
+			if (Date.parse(input.endsAt) <= Date.parse(now))
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "The end date must be in the future",
+				});
+		}
 		let assignment: { alreadyAssigned: boolean };
 		try {
 			assignment = await assignInternalPlan(
@@ -149,11 +164,54 @@ export const assignInternalPlanContract = os.assignInternalPlan
 			planVersionId: entitlement.plan.id,
 			billingMode: "internal" as const,
 			...assignment,
+			endsAt: internalPlanEndsAt(entitlement.account),
 			features,
 			runtime,
 			active: runtimeEntitlementIsActive(runtime, Date.parse(now)),
 			settlementMode: resolveBillingSettlementMode(context.env),
 			allowOverage: entitlement.plan.allowOverage,
+		};
+	});
+
+export const endInternalPlanContract = os.endInternalPlan
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ context, input }) => {
+		const actor = requirePlatformBillingAuthority(context);
+		const now = new Date().toISOString();
+		let end: Awaited<ReturnType<typeof endInternalPlan>>;
+		try {
+			end = await endInternalPlan(
+				context.db,
+				input,
+				{ id: actor, type: context.authType ?? "user" },
+				now,
+			);
+		} catch (error) {
+			if (error instanceof BillingConflictError)
+				throw baseErrorConstructors.CONFLICT({ message: error.message });
+			throw error;
+		}
+		const [entitlement, runtime, features] = await Promise.all([
+			getBillingEntitlement(context.db, input.organizationId),
+			getRuntimeEntitlement(context.db, input.organizationId),
+			getOrganizationFeatures(context.db, input.organizationId),
+		]);
+		if (!entitlement || !runtime || !features) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Billing account is not configured",
+			});
+		}
+		return {
+			organizationId: input.organizationId,
+			...end,
+			planKey: entitlement.plan.planKey,
+			planVersionId: entitlement.plan.id,
+			billingMode: entitlement.account.billingMode,
+			features,
+			runtime,
+			active: runtimeEntitlementIsActive(runtime, Date.parse(now)),
 		};
 	});
 

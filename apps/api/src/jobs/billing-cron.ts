@@ -35,6 +35,7 @@ export async function runBillingAndGatewayCostTick(
 		const db = coreDb(env);
 		const billingNow = new Date().toISOString();
 		const affected = {
+			internalPlansEnded: 0,
 			periodsRenewed: 0,
 			trialsSuspended: 0,
 			reservationsExpired: 0,
@@ -42,11 +43,26 @@ export async function runBillingAndGatewayCostTick(
 		if (settlementMode === "managed") {
 			// Top-up credits need no expiry job: the pool reads only unexpired
 			// top-ups, and included credits end with their period.
-			const [{ expireBillingReservations }, { rollBillingPeriods }] =
-				await Promise.all([
-					import("@tedix/db/queries/billing/reservations"),
-					import("@tedix/db/queries/billing/billing-periods"),
-				]);
+			const [
+				{ expireBillingReservations },
+				{ rollBillingPeriods },
+				{ endDueInternalPlans },
+			] = await Promise.all([
+				import("@tedix/db/queries/billing/reservations"),
+				import("@tedix/db/queries/billing/billing-periods"),
+				import("@tedix/db/queries/billing/internal-plan"),
+			]);
+			// Before the rollover, which suspends a trial that comes back ended.
+			const internalPlans = await measurePhase("internal_plan_end", () =>
+				endDueInternalPlans(db, billingNow),
+			);
+			for (const { organizationId, error } of internalPlans.failures)
+				console.warn({
+					component: "api.billing-cron",
+					event: "internal_plan_end_failed",
+					organizationId,
+					exception: safeExceptionTopology(error),
+				});
 			const periods = await measurePhase("period_rollover", () =>
 				rollBillingPeriods(db, billingNow),
 			);
@@ -63,6 +79,7 @@ export async function runBillingAndGatewayCostTick(
 				);
 			}
 			Object.assign(affected, {
+				internalPlansEnded: internalPlans.ended,
 				periodsRenewed: periods.renewed,
 				trialsSuspended: periods.suspendedTrials,
 				reservationsExpired: expiredReservations,

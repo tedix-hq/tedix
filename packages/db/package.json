@@ -109,6 +109,7 @@
 		"./queries/billing/cloudflare-costs": "./src/queries/billing/cloudflare-costs.ts",
 		"./queries/billing/bedrock-usage": "./src/queries/billing/bedrock-usage.ts",
 		"./queries/billing/platform-cost-margin": "./src/queries/billing/platform-cost-margin.ts",
+		"./queries/billing/access-cutoff": "./src/queries/billing/access-cutoff.ts",
 		"./queries/billing/internal-plan": "./src/queries/billing/internal-plan.ts",
 		"./schema/data-residency": "./src/schema/data-residency.ts",
 		"./queries/data-residency": "./src/queries/data-residency.ts",

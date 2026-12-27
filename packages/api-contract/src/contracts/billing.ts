@@ -13,6 +13,8 @@ import { oc } from "@orpc/contract";
 import {
 	AssignInternalPlanInputSchema,
 	AssignInternalPlanResponseSchema,
+	EndInternalPlanInputSchema,
+	EndInternalPlanResponseSchema,
 } from "../schemas/internal-plan";
 import * as z from "zod";
 import {
@@ -118,11 +120,23 @@ export const billingContract = oc
 
 				summary: "Assign a complimentary internal plan",
 				description:
-					"Platform billing authority: atomically assign an active internal plan and its organization features, with an immutable idempotent audit receipt. Refuses Stripe-linked accounts and in-flight reservations; never calls Stripe.",
+					"Platform billing authority: atomically assign an active internal plan and its organization features, with an immutable idempotent audit receipt. With endsAt, spending stops at that time and the next billing run, every 15 minutes, puts back the exact previous plan, status, period, credits and features; a Stripe subscription started meanwhile stays. Refuses Stripe-linked accounts, in-flight reservations and a second plan while one with an end date is running; never calls Stripe.",
 				mcp: { audience: "platform", metered: false },
 			})
 			.input(AssignInternalPlanInputSchema)
 			.output(AssignInternalPlanResponseSchema),
+		endInternalPlan: oc
+			.route({
+				method: "POST",
+				path: "/internal-plan/end",
+
+				summary: "End an assigned internal plan early",
+				description:
+					"Platform billing authority: end a plan assigned with endsAt before that time and put back the exact previous plan, status, period, credits and features, with an audit receipt. A trial that ended meanwhile comes back ended. Repeating the call changes nothing. Refuses an organization that subscribed through Stripe and in-flight reservations; never calls Stripe.",
+				mcp: { audience: "platform", metered: false },
+			})
+			.input(EndInternalPlanInputSchema)
+			.output(EndInternalPlanResponseSchema),
 		listHistoricalExposures: oc
 			.route({
 				method: "GET",
