@@ -15,15 +15,41 @@ const organization = {
 
 const mocks = vi.hoisted(() => ({
 	getOrganizationById: vi.fn(),
+	createOrganization: vi.fn(),
 	updateOrganization: vi.fn(),
 	checkSlugAvailable: vi.fn(),
 	getOrganizationByDescopeId: vi.fn(),
 	bindOrganizationExternalIdentity: vi.fn(),
 	addMember: vi.fn(),
 	getMemberByUserId: vi.fn(),
+	getMemberAccessByUserId: vi.fn(),
 	upsertUserForExternalIdentity: vi.fn(),
 	autoProvisionFirstTedi: vi.fn(),
 	installDefaultWorkApps: vi.fn(),
+	loadDescopeUser: vi.fn(),
+	loadDescopeTenant: vi.fn(),
+	createDescopeTenant: vi.fn(),
+	updateDefaultRoles: vi.fn(),
+	addTenant: vi.fn(),
+	addTenantRoles: vi.fn(),
+}));
+
+vi.mock("@tedix/auth/client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/auth/client")>()),
+	getManagementClient: () => ({
+		management: {
+			tenant: {
+				load: mocks.loadDescopeTenant,
+				createWithId: mocks.createDescopeTenant,
+				updateDefaultRoles: mocks.updateDefaultRoles,
+			},
+			user: {
+				loadByUserId: mocks.loadDescopeUser,
+				addTenant: mocks.addTenant,
+				addTenantRoles: mocks.addTenantRoles,
+			},
+		},
+	}),
 }));
 
 vi.mock("../../services/default-work-apps", () => ({
@@ -39,6 +65,7 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/organizations/records")
 	>()),
 	getOrganizationById: mocks.getOrganizationById,
+	createOrganization: mocks.createOrganization,
 	updateOrganization: mocks.updateOrganization,
 	isSlugAvailable: mocks.checkSlugAvailable,
 	getOrganizationByDescopeId: mocks.getOrganizationByDescopeId,
@@ -54,6 +81,7 @@ vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: mocks.getMemberByUserId,
+	getMemberAccessByUserId: mocks.getMemberAccessByUserId,
 }));
 vi.mock("@tedix/db/queries/users", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/users")>()),
@@ -319,6 +347,7 @@ describe("provider organization recovery", () => {
 			ORGANIZATION_ID,
 			null,
 			"configured-owner",
+			undefined,
 		);
 		expect(mocks.addMember).toHaveBeenLastCalledWith(
 			expect.anything(),
@@ -337,6 +366,181 @@ describe("provider organization recovery", () => {
 				slug: "taken-handle",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+});
+
+describe("self-service organization creation", () => {
+	const input = { name: "Acme", slug: "acme" };
+	const ok = { ok: true };
+	const failed = { ok: false, error: { errorCode: "E_TEST" } };
+	function profile(userId: string) {
+		return { userId, status: "enabled", loginIds: [`login-${userId}`] };
+	}
+	function creator(subject = "creator", canonicalId?: string) {
+		const context = adminContext();
+		context.organizationId = undefined;
+		context.userId = canonicalId;
+		context.user = {
+			...context.user!,
+			sub: subject,
+			email: "shared@example.com",
+		};
+		context.env.DESCOPE_MANAGEMENT_KEY = "test-management-key";
+		Object.assign(context.env, { TEDIX_BILLING_SETTLEMENT_MODE: "disabled" });
+		return createRouterClient(organizationsContractRouter, { context });
+	}
+
+	beforeEach(() => {
+		mocks.loadDescopeUser.mockImplementation(async (id: string) => ({
+			ok: true,
+			data: profile(id),
+		}));
+		mocks.upsertUserForExternalIdentity.mockResolvedValue({
+			id: "human-owner",
+		});
+		mocks.getMemberAccessByUserId.mockResolvedValue({
+			userId: "human-owner",
+			role: "owner",
+			status: "active",
+			kind: "human",
+		});
+		mocks.checkSlugAvailable.mockResolvedValue(true);
+		mocks.loadDescopeTenant.mockResolvedValue(failed);
+		mocks.updateDefaultRoles.mockResolvedValue(ok);
+		mocks.addTenant.mockResolvedValue(ok);
+		mocks.addTenantRoles.mockResolvedValue(ok);
+	});
+
+	it("resumes the original reservation after an identity failure and a concurrent create", async () => {
+		let reserved:
+			| (typeof organization & { descopeTenantId: string })
+			| undefined;
+		let providerTenantId: string | undefined;
+		let releaseFirstInsert!: () => void;
+		const bothInserting = new Promise<void>((resolve) => {
+			releaseFirstInsert = resolve;
+		});
+		let inserts = 0;
+		mocks.createOrganization.mockImplementation(async (_db, row) => {
+			if (++inserts === 1) await bothInserting;
+			else releaseFirstInsert();
+			if (reserved)
+				throw Object.assign(new Error("duplicate slug"), { code: "23505" });
+			return (reserved = { ...organization, ...row });
+		});
+		mocks.getOrganizationByDescopeId.mockImplementation(async (_db, tenantId) =>
+			reserved?.descopeTenantId === tenantId ? reserved : undefined,
+		);
+		mocks.checkSlugAvailable.mockImplementation(async () => !reserved);
+		mocks.createDescopeTenant.mockImplementation(async (tenantId: string) => {
+			if (providerTenantId) return failed;
+			providerTenantId = tenantId;
+			return ok;
+		});
+		mocks.loadDescopeTenant.mockImplementation(async (tenantId: string) =>
+			providerTenantId === tenantId ? ok : failed,
+		);
+		mocks.addTenantRoles.mockResolvedValue(failed);
+		const client = creator();
+		const attempts = await Promise.allSettled([
+			client.create(input),
+			client.create(input),
+		]);
+		expect(attempts).toMatchObject([
+			{ status: "rejected", reason: { code: "SERVICE_UNAVAILABLE" } },
+			{ status: "rejected", reason: { code: "SERVICE_UNAVAILABLE" } },
+		]);
+		expect(inserts).toBe(2);
+		expect(mocks.upsertUserForExternalIdentity).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				identity: {
+					provider: "descope",
+					issuer: "https://auth.tedix.test",
+					subject: "creator",
+				},
+			}),
+		);
+		expect(mocks.createOrganization).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({
+				creator: expect.objectContaining({
+					userId: "human-owner",
+					descopeUserId: "creator",
+				}),
+			}),
+		);
+		expect(mocks.installDefaultWorkApps).not.toHaveBeenCalled();
+		await expect(
+			creator("creator", "human-owner").isSlugAvailable({ slug: input.slug }),
+		).resolves.toEqual({ available: true });
+		await expect(
+			creator("other", "other-owner").isSlugAvailable({ slug: input.slug }),
+		).resolves.toEqual({ available: false });
+		await expect(
+			creator("other", "other-owner").create(input),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+
+		mocks.addTenantRoles.mockResolvedValue(ok);
+		const retries = await Promise.all([
+			client.create(input),
+			client.create(input),
+		]);
+		const expected = {
+			id: ORGANIZATION_ID,
+			descopeTenantId: providerTenantId,
+		};
+		expect(retries).toMatchObject([expected, expected]);
+		expect(await client.create(input)).toMatchObject(expected);
+		expect(inserts).toBe(2);
+		expect(mocks.addMember).not.toHaveBeenCalled();
+		expect(mocks.addTenantRoles).toHaveBeenLastCalledWith(
+			"login-creator",
+			providerTenantId,
+			["owner", "admin"],
+		);
+		const workerIds = mocks.autoProvisionFirstTedi.mock.calls.map(
+			(call) => call[5],
+		);
+		expect(workerIds).toEqual([expect.any(String), workerIds[0], workerIds[0]]);
+	});
+
+	it("rejects a matching email on a legacy slug and a revoked owner on a known reservation", async () => {
+		mocks.checkSlugAvailable.mockResolvedValue(false);
+		await expect(
+			creator("another-subject").create(input),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		mocks.getOrganizationByDescopeId.mockResolvedValue(organization);
+		mocks.getMemberAccessByUserId.mockResolvedValue({
+			userId: "human-owner",
+			kind: "human",
+			role: "owner",
+			status: "deactivated",
+		});
+		await expect(
+			creator("creator", "human-owner").create(input),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.upsertUserForExternalIdentity).not.toHaveBeenCalled();
+		expect(mocks.createOrganization).not.toHaveBeenCalled();
+		expect(mocks.addTenantRoles).not.toHaveBeenCalled();
+	});
+
+	it("rejects a Tedi account even if its session omits the entity type and names a human owner", async () => {
+		mocks.loadDescopeUser.mockResolvedValue({
+			ok: true,
+			data: { ...profile("creator"), customAttributes: { entityType: "tedi" } },
+		});
+		await expect(
+			creator().create({
+				...input,
+				ownerUserId: "human-owner",
+				ownerEmail: "human@example.com",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.upsertUserForExternalIdentity).not.toHaveBeenCalled();
+		expect(mocks.createOrganization).not.toHaveBeenCalled();
+		expect(mocks.createDescopeTenant).not.toHaveBeenCalled();
 	});
 });
 

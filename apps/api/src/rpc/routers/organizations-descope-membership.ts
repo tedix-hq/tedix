@@ -157,6 +157,55 @@ function descopeFailure(operation: string, error?: DescopeSdkError | null) {
 	);
 }
 
+export function hasDescopeOwnerRoles(roles?: readonly string[]): boolean {
+	return roles?.includes("owner") === true && roles.includes("admin");
+}
+
+/** Reconcile the creator's association and roles using Descope's login ID. */
+export async function ensureDescopeOwnerRoles(
+	mgmt: NonNullable<ReturnType<typeof getDescopeManagement>>,
+	input: {
+		tenantId: string;
+		loginId: string;
+		userId: string;
+		isAlreadyAssociated: boolean;
+	},
+): Promise<void> {
+	const roles = descopeTenantRolesForMemberRole("owner");
+	if (!input.isAlreadyAssociated) {
+		const association = await mgmt.management.user.addTenant(
+			input.loginId,
+			input.tenantId,
+		);
+		if (!association.ok && !isAlreadyPresentDescopeError(association.error))
+			throw descopeFailure(
+				"Failed to associate organization creator",
+				association.error,
+			);
+	}
+	const assigned = await mgmt.management.user.addTenantRoles(
+		input.loginId,
+		input.tenantId,
+		roles,
+	);
+	if (!assigned.ok) {
+		const user = await mgmt.management.user.loadByUserId(input.userId);
+		const membership = user.data?.userTenants?.find(
+			(entry) => entry.tenantId === input.tenantId,
+		);
+		if (
+			user.ok &&
+			user.data?.userId === input.userId &&
+			hasDescopeOwnerRoles(membership?.roleNames)
+		)
+			return;
+		throw descopeFailure(
+			"Failed to assign organization creator roles",
+			assigned.error,
+		);
+	}
+}
+
 /** Reconcile the identity-plane half of a personal workspace. */
 export async function ensurePersonalDescopeTenantMembership(
 	mgmt: NonNullable<ReturnType<typeof getDescopeManagement>>,

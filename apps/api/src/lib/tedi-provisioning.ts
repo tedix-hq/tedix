@@ -54,6 +54,7 @@ export async function autoProvisionFirstTedi(
 	orgId: string,
 	userName?: string | null,
 	ownerUserId?: string | null,
+	firstTediId?: string,
 ): Promise<{ tediId: string; slug: string; name: string } | null> {
 	// Guard: only create if org has zero tedis
 	const existingTedis = await getTedisByOrganization(db, orgId);
@@ -75,7 +76,7 @@ export async function autoProvisionFirstTedi(
 		throw new Error("No default runtime profile is published");
 
 	const tedi = await createTedi(db, {
-		id: crypto.randomUUID(),
+		id: firstTediId ?? crypto.randomUUID(),
 		organizationId: orgId,
 		name: tediName,
 		slug,

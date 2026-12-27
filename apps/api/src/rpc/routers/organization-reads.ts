@@ -12,6 +12,7 @@ import {
 import { listOrganizationWidgetQuotaStatus as listOrganizationWidgetQuotaStatusDb } from "@tedix/db/queries/organizations/widget-quota";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
+import { canResumeOrganizationSlug } from "./organization-create";
 import {
 	authedOrganizationsOs,
 	requireOrganizationAccess,
@@ -162,6 +163,8 @@ export const isSlugAvailableContract = authedOrganizationsOs.isSlugAvailable
 		const { db } = context;
 		const { slug } = input;
 
-		const available = await checkSlugAvailable(db, slug);
+		const available =
+			(await checkSlugAvailable(db, slug)) ||
+			(await canResumeOrganizationSlug(context, slug));
 		return { available };
 	});

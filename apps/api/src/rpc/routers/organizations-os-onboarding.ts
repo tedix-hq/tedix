@@ -18,6 +18,8 @@ import { OrganizationGatewaySlugConflictError } from "../../lib/organization-mcp
 import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
+import { SELF_SERVICE_TENANT_PREFIX } from "./organization-create";
+import { hasDescopeOwnerRoles } from "./organizations-descope-membership";
 import { authedOrganizationsOs, mapOrgToContract } from "./organizations-base";
 
 /**
@@ -69,6 +71,22 @@ export const completeOsOnboardingContract =
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Organization identity provisioning is incomplete. Retry onboarding after the Descope tenant is available.",
 				);
+			}
+			const mgmt = getDescopeManagement(context.env);
+			if (existing.descopeTenantId.startsWith(SELF_SERVICE_TENANT_PREFIX)) {
+				const providerUser = await mgmt?.management.user.loadByUserId(user.sub);
+				const roles =
+					providerUser?.ok && providerUser.data?.userId === user.sub
+						? providerUser.data.userTenants?.find(
+								(tenant) => tenant.tenantId === existing.descopeTenantId,
+							)?.roleNames
+						: undefined;
+				if (!hasDescopeOwnerRoles(roles)) {
+					throw createError(
+						ErrorCodes.SERVICE_UNAVAILABLE,
+						"Organization identity setup is incomplete. Retry creating it with the original URL.",
+					);
+				}
 			}
 
 			// The gateway assignment created below is tedi-backed. Provision the
@@ -144,8 +162,9 @@ export const completeOsOnboardingContract =
 				);
 			}
 
-			const mgmt = getDescopeManagement(context.env);
-			if (mgmt) {
+			// Enabling OS without a rename needs no provider display-name write.
+			// Personal tenants can already have a different, unique provider name.
+			if (mgmt && input.name !== existing.name) {
 				assertDescopeOk(
 					await mgmt.management.tenant.patchTenant(existing.descopeTenantId, {
 						name: input.name,

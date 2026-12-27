@@ -2,8 +2,10 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	billingAccounts,
 	billingPlanVersions,
+	organizationMembers,
 	organizations,
 	principalIdentities,
+	users,
 } from "../schema-pg/core";
 import {
 	beforeEach,
@@ -90,6 +92,50 @@ describe("createOrganization", () => {
 
 		const rows = await context.db.select().from(organizations);
 		expect(rows).toHaveLength(0);
+	});
+
+	it("commits the founder with billing and the org, or rolls all three back", async () => {
+		const { db } = context;
+		const userId = crypto.randomUUID();
+		const creator = {
+			userId,
+			descopeUserId: "creator",
+			email: "owner@example.com",
+			name: null,
+		};
+		const org = { name: "Acme", slug: "acme", descopeTenantId: "T-acme" };
+		const options = { settlementMode: "managed", creator } as const;
+		await context.engine.exec(`
+			CREATE FUNCTION reject_founder() RETURNS trigger LANGUAGE plpgsql AS $body$
+			BEGIN RAISE EXCEPTION 'membership unavailable'; END; $body$;
+			CREATE TRIGGER reject_founder BEFORE INSERT ON organization_members
+			FOR EACH ROW EXECUTE FUNCTION reject_founder();
+		`);
+		await expect(createOrganization(db, org, options)).rejects.toThrow(
+			"membership unavailable",
+		);
+		expect(await db.select().from(organizations)).toEqual([]);
+		expect(await db.select().from(billingAccounts)).toEqual([]);
+
+		await context.engine.exec(
+			"DROP TRIGGER reject_founder ON organization_members",
+		);
+		await db.insert(users).values({
+			id: userId,
+			email: creator.email,
+			createdAt: NOW,
+			updatedAt: NOW,
+		});
+		const created = await createOrganization(db, org, options);
+		expect(await db.select().from(organizationMembers)).toMatchObject([
+			{
+				...creator,
+				organizationId: created.id,
+				role: "owner",
+				status: "active",
+				kind: "human",
+			},
+		]);
 	});
 
 	it("rolls the organization back when the billing write fails", async () => {

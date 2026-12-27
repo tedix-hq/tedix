@@ -359,6 +359,12 @@ export async function createOrganization(
 	options: {
 		settlementMode: BillingSettlementMode;
 		runtimeEntitlementGrants?: RuntimeEntitlementGrant[];
+		creator?: {
+			userId: string;
+			descopeUserId: string;
+			email: string;
+			name: string | null;
+		};
 	},
 ): Promise<Organization> {
 	const id = crypto.randomUUID();
@@ -419,6 +425,20 @@ export async function createOrganization(
 				runtimeEntitlementGrants: options.runtimeEntitlementGrants ?? [],
 			},
 		}),
+		...(options.creator
+			? [
+					db.insert(organizationMembers).values({
+						...options.creator,
+						id: crypto.randomUUID(),
+						organizationId: id,
+						email: options.creator.email.toLowerCase(),
+						role: "owner",
+						status: "active",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				]
+			: []),
 	]);
 
 	const created = await getOrganizationById(db, id);

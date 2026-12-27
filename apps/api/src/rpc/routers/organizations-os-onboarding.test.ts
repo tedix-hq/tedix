@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 	autoProvisionFirstTedi: vi.fn(),
 	updateOrganization: vi.fn(),
 	patchTenant: vi.fn(),
+	loadDescopeUser: vi.fn(),
 	deleteTenant: vi.fn(),
 	retireOrganization: vi.fn(),
 	getAppsByOrganization: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@tedix/auth/client", async (load) => ({
 	getManagementClient: () => ({
 		management: {
 			tenant: { patchTenant: mocks.patchTenant, delete: mocks.deleteTenant },
+			user: { loadByUserId: mocks.loadDescopeUser },
 		},
 	}),
 }));
@@ -404,6 +406,56 @@ describe("organizations.completeOsOnboarding", () => {
 				organizationId: ORGANIZATION_ID,
 			}),
 		);
+	});
+
+	it("enables the existing personal workspace without a provider rename", async () => {
+		const context = userContext();
+		context.env.DESCOPE_PROJECT_ID = "P3fictional";
+		context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
+		mocks.patchTenant.mockResolvedValue(providerFailure("E073307"));
+		const client = await clientFor(context);
+		await expect(
+			client.completeOsOnboarding({
+				organizationId: ORGANIZATION_ID,
+				name: "Personal Workspace",
+				slug: "personal-a1b2c3d4",
+			}),
+		).resolves.toMatchObject({ features: { os: true } });
+		expect(mocks.patchTenant).not.toHaveBeenCalled();
+	});
+
+	it("holds a reserved organization until the creator has both roles in its own tenant", async () => {
+		const context = userContext();
+		context.env.DESCOPE_PROJECT_ID = "P3fictional";
+		context.env.DESCOPE_MANAGEMENT_KEY = "fictional-key";
+		const tenantId = "org_self-reserved";
+		mocks.getOrganizationById.mockResolvedValue({
+			...(await mocks.getOrganizationById()),
+			name: ONBOARDING.name,
+			slug: ONBOARDING.slug,
+			type: "organization",
+			descopeTenantId: tenantId,
+		});
+		const profile = (localRoles: string[]) => ({
+			ok: true,
+			data: {
+				userId: "user-1",
+				userTenants: [
+					{ tenantId: "org_other", roleNames: ["owner", "admin"] },
+					{ tenantId, roleNames: localRoles },
+				],
+			},
+		});
+		mocks.loadDescopeUser.mockResolvedValueOnce(profile(["owner"]));
+		mocks.loadDescopeUser.mockResolvedValueOnce(profile(["owner", "admin"]));
+		const client = await clientFor(context);
+		await expect(client.completeOsOnboarding(ONBOARDING)).rejects.toMatchObject(
+			{ code: "SERVICE_UNAVAILABLE" },
+		);
+		expect(mocks.ensureOrganizationUnifiedGateway).not.toHaveBeenCalled();
+		await expect(
+			client.completeOsOnboarding(ONBOARDING),
+		).resolves.toMatchObject({ features: { os: true } });
 	});
 
 	it.each(["T-legacy-random", "org_old-company"])(
