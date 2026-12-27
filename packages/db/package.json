@@ -645,6 +645,7 @@
 		"./queries/provider-portable-webmcp-profiles": "./src/queries/provider-portable-webmcp-profiles.ts",
 		"./queries/organization-secrets": "./src/queries/organization-secrets.ts",
 		"./queries/os-workspaces/workspaces": "./src/queries/os-workspaces/workspaces.ts",
+		"./queries/os-workspaces/display-name": "./src/queries/os-workspaces/display-name.ts",
 		"./queries/os-workspaces/resources": "./src/queries/os-workspaces/resources.ts",
 		"./queries/os-workspaces/files": "./src/queries/os-workspaces/files.ts",
 		"./queries/os-workspaces/projects": "./src/queries/os-workspaces/projects.ts",

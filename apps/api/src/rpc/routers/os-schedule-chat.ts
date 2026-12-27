@@ -4,6 +4,7 @@ import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-col
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { signedInActor } from "./os-schedule-actor";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 type WorkspaceScope = { organizationId: string; workspaceId: string };
 type ChatRuntime = {
@@ -70,7 +71,7 @@ export async function readChatSchedules(
 		id: row.id,
 		workspaceId: workspace.id,
 		name: row.text,
-		source: workspace.name,
+		source: osWorkspaceDisplayName(workspace.name),
 		enabled: true,
 		cron: null,
 		nextRunAt: row.nextRunAt,

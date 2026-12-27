@@ -20,6 +20,7 @@ import {
 } from "../utils/row-dependent-helpers";
 import { readFactoryBinding } from "./factories/binding";
 import type { RowDependent } from "./row-dependents";
+import { osWorkspaceDisplayName } from "./os-workspaces/display-name";
 
 export async function listProjectDependents(
 	db: DbQueryClient,
@@ -134,7 +135,7 @@ export async function listProjectDependents(
 		dependents.push({
 			key: `workspace:${row.workspaceId}`,
 			kind: "workspace",
-			label: `Linked to the Workspace "${row.workspaceName}"`,
+			label: `Linked to the Workspace "${osWorkspaceDisplayName(row.workspaceName)}"`,
 			lastSeenAt: null,
 			blocksArchive: false,
 		});

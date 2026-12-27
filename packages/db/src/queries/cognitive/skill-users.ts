@@ -17,6 +17,7 @@ import {
 import { and, eq, gte, sql, type SQL } from "drizzle-orm";
 
 import type { DbQueryClient } from "../../query-client";
+import { osWorkspaceDisplayName } from "../os-workspaces/display-name";
 
 /** A runner that has not reported for this long no longer counts as a user. */
 const RUNNER_LIVE_MS = 7 * 86_400_000;
@@ -214,7 +215,7 @@ export async function listSkillUsers(
 		users.push({
 			key: `workspace:${row.workspaceId}`,
 			kind: "workspace",
-			label: `Linked in the Workspace "${row.workspaceName}"`,
+			label: `Linked in the Workspace "${osWorkspaceDisplayName(row.workspaceName)}"`,
 			lastSeenAt: null,
 			blocksArchive: false,
 		});

@@ -17,18 +17,23 @@ import { requireGadget, requireWorkspace } from "./workspace-guards";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { readOs } from "./os-workspace-gadgets";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 export const gadgetsSearch = readOs.gadgets.search.handler(
 	async ({ input, context }) => {
 		const { resolveOsWorkspaceViewer } =
 			await import("../../services/os-workspace-visibility");
+		const items = await searchOsWorkspaceApps(
+			queryDb(context),
+			requireOrgId(context),
+			await resolveOsWorkspaceViewer(context),
+			input,
+		);
 		return {
-			items: await searchOsWorkspaceApps(
-				queryDb(context),
-				requireOrgId(context),
-				await resolveOsWorkspaceViewer(context),
-				input,
-			),
+			items: items.map((item) => ({
+				...item,
+				workspaceName: osWorkspaceDisplayName(item.workspaceName),
+			})),
 		};
 	},
 );

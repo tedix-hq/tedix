@@ -41,6 +41,7 @@ import type {
 import { parseBlueprintLineage } from "../../services/os-blueprint-portability";
 import { callerReceivesBillingFigures } from "../orpc-authorization";
 import type { BaseContext } from "../orpc";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 /**
  * Re-read the instantiation preflight from its JSON column. A row written by an
@@ -107,7 +108,7 @@ export function mapWorkspace(
 	return {
 		id: row.id,
 		organizationId: row.organizationId,
-		name: row.name,
+		name: osWorkspaceDisplayName(row.name),
 		description: row.description,
 		status: row.status,
 		sourceBlueprintId: row.sourceBlueprintId,

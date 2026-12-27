@@ -13,6 +13,7 @@ import { getMemberAccessByUserId } from "../member-reads";
 import { listOsWorkspaceOrganizationMemberRoles } from "../os-collaborators/people";
 import { ORG_ROLE, toWorkspacePermissionGraph } from "./graph";
 import { readWorkspaceTedi } from "./tedi";
+import { osWorkspaceDisplayName } from "../os-workspaces/display-name";
 
 type WorkspaceAccessResult = Pick<
 	OsWorkspaceRow,
@@ -177,7 +178,7 @@ async function readWorkspaceAccessMany(
 			}
 		}
 		result.set(workspace.id, {
-			name: workspace.name,
+			name: osWorkspaceDisplayName(workspace.name),
 			description: workspace.description,
 			updatedAt: workspace.updatedAt,
 			visibility: workspace.visibility,

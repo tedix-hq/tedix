@@ -46,6 +46,7 @@ import {
 	setFavorite,
 	touch,
 } from "./workspace-library-preferences";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 const list = readOs.workspaces.list.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
@@ -151,7 +152,11 @@ const update = authorOs.workspaces.update.handler(
 					workspaceId: input.workspaceId,
 				},
 				{
-					...(input.name !== undefined ? { name: input.name } : {}),
+					// An edit form sends back the name it showed: not a rename.
+					...(input.name !== undefined &&
+					input.name !== osWorkspaceDisplayName(workspace.name)
+						? { name: input.name }
+						: {}),
 					...(input.description !== undefined
 						? { description: input.description }
 						: {}),

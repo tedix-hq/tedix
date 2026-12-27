@@ -46,6 +46,7 @@ import {
 	notifyWorkspaceTediChats,
 	workspacePushVisibilityKey,
 } from "./workspace-chat-push";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 /** A request older than this no longer notifies; the in-app notice remains. */
 export const APPROVAL_PUSH_REQUEST_AGE_MS = 10 * 60_000;
@@ -240,7 +241,7 @@ async function notifyWaitingApprovals(
 		// Claim the request before sending so an alarm retry does not repeat it.
 		await savePushConfig(db, scope, claimKey, { seq: waiting.seq });
 		await sendPushToDevices(context, scope, keys, {
-			title: workspace.name,
+			title: osWorkspaceDisplayName(workspace.name),
 			body: messageBody(waiting),
 			url: `/workspace/${workspace.id}${
 				waiting.conversationId

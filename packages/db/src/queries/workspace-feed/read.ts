@@ -22,6 +22,7 @@ import {
 	osWorkspaceChildVisibleToPredicate,
 } from "../os-workspaces/workspaces";
 import * as outputIndexRead from "./output-index-read";
+import { osWorkspaceDisplayName } from "../os-workspaces/display-name";
 
 // Keep the existing read.ts exports while the sibling owns the queries.
 export const getWorkspaceOutputIndexCurrent: typeof outputIndexRead.getWorkspaceOutputIndexCurrent =
@@ -224,7 +225,7 @@ export async function listWorkspaceOutputLibrary(
 			row.workspaceId && row.workspaceName && row.workspaceStatus
 				? {
 						id: row.workspaceId,
-						name: row.workspaceName,
+						name: osWorkspaceDisplayName(row.workspaceName),
 						status: row.workspaceStatus,
 					}
 				: null,

@@ -21,6 +21,7 @@ import {
 	workAttempts,
 	workItems,
 } from "../schema-pg/core";
+import { osWorkspaceDisplayName } from "./os-workspaces/display-name";
 
 const LIVE_ATTEMPT_STATES = [
 	"queued",
@@ -123,7 +124,8 @@ export async function listTediDependents(
 		dependents,
 		"workspace",
 		defaultWorkspaces,
-		(row) => `Answers chat by default in the Workspace "${row.name}"`,
+		(row) =>
+			`Answers chat by default in the Workspace "${osWorkspaceDisplayName(row.name)}"`,
 	);
 	appendTediReferencePreview(
 		dependents,

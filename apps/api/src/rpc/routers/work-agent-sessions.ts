@@ -54,6 +54,7 @@ import {
 	listRequestsProcedure,
 	updateRequestProcedure,
 } from "./work-agent-session-events";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 /**
  * Local agent session status board.
@@ -256,7 +257,7 @@ export const workAgentSessionsContractRouter = sessionsOs.router({
 					: undefined;
 				if (link) {
 					card.workspaceId = link.workspaceId;
-					card.factoryName = link.factoryName;
+					card.factoryName = osWorkspaceDisplayName(link.factoryName);
 					if (
 						card.activitySource === "cloud_tedi" ||
 						card.activitySource === "unknown"

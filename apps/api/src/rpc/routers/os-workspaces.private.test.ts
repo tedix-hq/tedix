@@ -37,7 +37,10 @@ import {
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
-import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
+import {
+	getOsWorkspace,
+	isOsWorkspaceVisibleTo,
+} from "@tedix/db/queries/os-workspaces/workspaces";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import type { BaseContext } from "../orpc";
@@ -1154,6 +1157,31 @@ describe("workspace change record export", () => {
 });
 
 describe("a member's personal workspace", () => {
+	it("shows Chats when another workspace holds the name, and saves its edit form", async () => {
+		const env = await createEnv();
+		await member(env, ADMIN, ADMIN_ROLE).workspaces.create({ name: "Chats" });
+		const owner = member(env, OWNER);
+		const { workspace } = await owner.workspaces.personal({
+			create: true,
+			defaultChats: true,
+		});
+		const workspaceId = workspace!.id;
+		expect(workspace!.name).toBe("Chats");
+
+		// The edit form sends the shown name back with the new description.
+		const { workspace: saved } = await owner.workspaces.update({
+			workspaceId,
+			name: "Chats",
+			description: "Mine",
+		});
+		expect(saved).toMatchObject({ name: "Chats", description: "Mine" });
+		const stored = await getOsWorkspace(env.testDb, {
+			organizationId: "org-1",
+			workspaceId,
+		});
+		expect(stored!.name).toMatch(/^Chats · [0-9a-f]{8}$/);
+	});
+
 	it("confirms an import only for an active member and routes it to that member's private Chats", async () => {
 		const env = await createEnv();
 		const importExternalConversation = vi.fn(async () => true);

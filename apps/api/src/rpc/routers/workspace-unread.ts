@@ -34,6 +34,7 @@ import {
 	unreadByWorkspace,
 	workspaceState,
 } from "./workspace-unread-aggregation";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 const os = implement(workspaceUnreadContract)
 	.$context<BaseContext>()
@@ -73,7 +74,7 @@ export const workspaceUnreadRouter = os.router({
 			if (!newest) continue;
 			groups.push({
 				workspaceId: entry.workspace.id,
-				workspaceName: entry.workspace.name,
+				workspaceName: osWorkspaceDisplayName(entry.workspace.name),
 				latestAt: newest.occurredAt,
 				items,
 			});

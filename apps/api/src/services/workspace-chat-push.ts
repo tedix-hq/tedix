@@ -41,6 +41,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import type { BaseContext } from "../rpc/context";
 import { sendPushToDevices, webPushKeys } from "./web-push";
+import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 
 /** How far back in the feed a conversation's participants are looked for. */
 const PARTICIPANT_WINDOW = 300;
@@ -199,7 +200,7 @@ export async function notifyWorkspaceChat(
 		)
 			continue;
 		const delivered = await sendPushToDevices(context, scope, keys, {
-			title: workspace.name,
+			title: osWorkspaceDisplayName(workspace.name),
 			body: wasMentioned
 				? `${sender} mentioned you in the chat.`
 				: follow === "on"
