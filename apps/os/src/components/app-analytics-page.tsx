@@ -172,9 +172,16 @@ export function AppAnalyticsPage() {
 			<AnalyticsSection
 				label="Recent activity"
 				query={recentActivityQuery}
-				isEmpty={(activity) => activity.items.length === 0}
+				isEmpty={(activity) =>
+					activity.items.length === 0 && !activity.searchedSince
+				}
 			>
-				{(activity) => <RecentActivitySection items={activity.items} />}
+				{(activity) => (
+					<RecentActivitySection
+						items={activity.items}
+						searchedSince={activity.searchedSince}
+					/>
+				)}
 			</AnalyticsSection>
 			<AnalyticsSection
 				label="Recent code executions"

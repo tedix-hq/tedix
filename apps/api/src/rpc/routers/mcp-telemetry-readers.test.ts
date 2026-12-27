@@ -1,3 +1,4 @@
+import { logPartition } from "@tedix/db/schema/logs-db";
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
 import { createRouterClient } from "@orpc/server";
@@ -25,7 +26,13 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 	const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
 	const logs = new DatabaseSync(":memory:");
 	try {
-		logs.exec(schemaDdl(auditEvents, auditMetadataRefs));
+		logs.exec(schemaDdl(auditEvents, auditMetadataRefs, logPartition));
+		const searchedSince = "2026-11-01T00:00:00.000Z";
+		logs
+			.prepare(
+				"INSERT INTO log_partition VALUES ('current', 'active', ?, NULL, ?)",
+			)
+			.run(searchedSince, searchedSince);
 		const logsBinding = createD1Facade(logs);
 		const org = "org-example";
 		const other = "org-other";
@@ -128,6 +135,18 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 				(event) => event.toolName,
 			),
 		).toEqual(["older", "recent"]);
+		// Neither lookup reads the archive, so an empty answer names its start.
+		expect(
+			await Promise.all([
+				analytics.getTraceActivity({ traceId: "trace-gone" }),
+				analytics.getExecutionDrilldown({
+					executionId: "00000000-0000-4000-8000-000000000000",
+				}),
+			]),
+		).toEqual([
+			expect.objectContaining({ events: [], searchedSince }),
+			expect.objectContaining({ execution: null, searchedSince }),
+		]);
 		expect(
 			(await analytics.getExecutionDrilldown({ executionId })).toolCalls.map(
 				(event) => event.toolName,

@@ -1,6 +1,9 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getOrganizationIdForApp } from "@tedix/db/queries/analytics";
-import { getAnalyticsAppFreshness } from "@tedix/db/queries/analytics-audit/freshness";
+import {
+	AuditPeriodTooLargeError,
+	getAnalyticsAppFreshness,
+} from "@tedix/db/queries/analytics-audit/freshness";
 import {
 	getAppMetricsFromAE,
 	getAppToolBreakdownFromAE,
@@ -263,7 +266,13 @@ export const getAppFreshnessProcedure = authedAnalyticsOs.getAppFreshness
 				windowStartSeconds,
 				windowEndSeconds,
 			},
-		);
+		).catch((error: unknown) => {
+			if (!(error instanceof AuditPeriodTooLargeError)) throw error;
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"This period holds too many old events to count. Choose a shorter period.",
+			);
+		});
 
 		return {
 			windowStart: windowStart.toISOString(),

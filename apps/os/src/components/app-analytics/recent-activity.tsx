@@ -23,10 +23,17 @@ import { Text } from "@/components/kumo/text";
 import { traceActivityQueryOptions } from "@/lib/query-options/apps";
 import { PrincipalName } from "./activity-review";
 import { coverageTitle, formatActivityTime } from "./format";
+import { OlderEventsNote } from "./shared";
 
 export const RECENT_ACTIVITY_PREVIEW_ROWS = 12;
 
-export function RecentActivitySection({ items }: { items: ActivityItem[] }) {
+export function RecentActivitySection({
+	items,
+	searchedSince,
+}: {
+	items: ActivityItem[];
+	searchedSince?: string | null;
+}) {
 	const [expanded, setExpanded] = useState(false);
 	const activityId = useId();
 	const visibleItems = expanded
@@ -74,6 +81,7 @@ export function RecentActivitySection({ items }: { items: ActivityItem[] }) {
 						</Button>
 					</div>
 				) : null}
+				{searchedSince ? <OlderEventsNote since={searchedSince} /> : null}
 			</CardContent>
 		</Card>
 	);
@@ -201,6 +209,9 @@ function TraceActivityPanel({ traceId }: { traceId: string }) {
 					? `${data.payloads.length} saved ${data.payloads.length === 1 ? "call" : "calls"}`
 					: "call details off"}
 			</div>
+			{data.events.length === 0 && data.searchedSince ? (
+				<OlderEventsNote since={data.searchedSince} />
+			) : null}
 			{data.events.map((event, index) => (
 				<div
 					key={`${event.timestamp}-${event.toolName ?? event.action}-${index}`}

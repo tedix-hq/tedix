@@ -32,6 +32,10 @@ export function formatAuditAction(action: string): string {
 	return action.replaceAll(".", " ");
 }
 
+export function formatActivityDay(ts: string): string {
+	return formatDateTime(ts, { dateStyle: "medium" });
+}
+
 export function formatEventVolumeDate(date: Date | number): string {
 	return formatDateTime(date, {
 		month: "short",

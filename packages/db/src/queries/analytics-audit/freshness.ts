@@ -7,11 +7,60 @@ import {
 	auditWindowTime,
 	withAuditMetadataRefs,
 } from "./expressions";
+import {
+	auditMetadataNumber,
+	auditMetadataText,
+	readArchivedAuditRows,
+} from "./archive";
 import type {
 	AnalyticsFreshnessCountsRow,
 	AnalyticsLatestAuditRow,
 } from "./rows";
 import type { DbQueryClient } from "../../query-client";
+
+/** Counting part of a period would report too few events. */
+export class AuditPeriodTooLargeError extends Error {
+	constructor() {
+		super("This period holds too many archived audit events to count");
+		this.name = "AuditPeriodTooLargeError";
+	}
+}
+
+/** The same figures over rows that have left the logs databases. */
+async function readArchivedAppFreshness(
+	db: DbClient,
+	input: Parameters<typeof getAnalyticsAppFreshness>[1],
+) {
+	const { rows, searchedSince } = await readArchivedAuditRows(db, {
+		organizationId: input.organizationId,
+		from: new Date(input.windowStartSeconds * 1000),
+		to: new Date(input.windowEndSeconds * 1000),
+		matches: (row) => auditMetadataText(row, "appId") === input.appId,
+		limit: Infinity,
+	});
+	if (searchedSince) throw new AuditPeriodTooLargeError();
+	const count = (action: string) =>
+		rows.filter((row) => row.action === action).length;
+	const latest = rows[0];
+	return {
+		countsRow: {
+			totalEvents: rows.length,
+			toolExecutions: count("mcp.tool.execute"),
+			codeExecutions: count("mcp.code.execute"),
+			toolErrors: count("mcp.tool.error"),
+		},
+		latestRow: latest && {
+			action: latest.action,
+			resourceId: latest.resourceId,
+			timestamp: Math.floor(latest.timestamp.getTime() / 1000),
+			durationMs: auditMetadataNumber(latest, "durationMs"),
+			executionId: auditMetadataText(latest, "executionId"),
+			traceId: auditMetadataText(latest, "traceId"),
+			toolCount: auditMetadataNumber(latest, "toolCount"),
+			namespaceCount: auditMetadataNumber(latest, "namespaceCount"),
+		},
+	};
+}
 
 export async function getAnalyticsAppFreshness(
 	db: DbClient,
@@ -43,6 +92,7 @@ export async function getAnalyticsAppFreshness(
 		},
 	);
 	if (pages) {
+		pages.push(await readArchivedAppFreshness(db, input));
 		const countsRow: AnalyticsFreshnessCountsRow = {
 			totalEvents: 0,
 			toolExecutions: 0,

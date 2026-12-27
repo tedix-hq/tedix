@@ -124,7 +124,7 @@ export async function assembleHomeRunTrace(
 		workstationReferencesPromise,
 	]);
 	const auditIdsByTrace = new Map<string, string[]>();
-	const auditRows = boundedAuditRows ?? [];
+	const auditRows = boundedAuditRows?.rows ?? [];
 	for (const audit of auditRows) {
 		if (!audit.traceId) continue;
 		const ids = auditIdsByTrace.get(audit.traceId) ?? [];
@@ -142,6 +142,7 @@ export async function assembleHomeRunTrace(
 		row.status === "canceled";
 	if (!terminalParent) gaps.push("parent_not_terminal");
 	if (boundedAuditRows === null) gaps.push("audit_bounds_invalid");
+	if (boundedAuditRows?.truncated) gaps.push("audit_events_truncated");
 	if (parentEvents.length === 0) gaps.push("parent_events_missing");
 	if (parentEvents.length >= PARENT_EVENT_LIMIT)
 		gaps.push("parent_events_truncated");

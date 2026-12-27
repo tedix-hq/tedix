@@ -61,6 +61,8 @@ function traceGapSentence(gap: string, tediName: TediName): string {
 			return "No activity was recorded for this response.";
 		case "parent_events_truncated":
 			return "Only the first part of the activity is shown.";
+		case "audit_events_truncated":
+			return "Some older audit events are not linked here.";
 		case "branch_limit_exceeded":
 			return "Some work handed to other agents is missing here.";
 		case "child_not_terminal":

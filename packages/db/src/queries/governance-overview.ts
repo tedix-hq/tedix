@@ -13,6 +13,7 @@ import { auditFilterCandidates } from "./audit/filter-plan";
 
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { readArchivedAuditRows } from "./analytics-audit/archive";
 import { readAuditStores } from "./audit-delivery/read";
 import {
 	auditReadIndexedColumns,
@@ -188,8 +189,26 @@ export async function listGovernanceAuditEvents(
 				.limit(limit);
 		});
 	const pages = await readAuditStores(db, read);
-	const rows = pages
+	const stored = pages
 		? mergeLogStoreRows(pages, { compare: compareTimestampId("desc"), limit })
 		: await read(db);
-	return rows.map(({ id: _id, ...row }) => row);
+	const archived = await readArchivedAuditRows(db, {
+		organizationId,
+		// A full page only needs archived rows newer than its oldest one.
+		from: stored.length >= limit ? stored.at(-1)?.timestamp : undefined,
+		filters: { action: { in: GOVERNANCE_AUDIT_ACTIONS } },
+		limit,
+	});
+	return mergeLogStoreRows<(typeof stored)[number]>([stored, archived.rows], {
+		compare: compareTimestampId("desc"),
+		limit,
+	}).map((row) => ({
+		action: row.action,
+		actorId: row.actorId,
+		actorType: row.actorType,
+		resourceType: row.resourceType,
+		resourceId: row.resourceId,
+		timestamp: row.timestamp,
+		metadata: row.metadata,
+	}));
 }

@@ -83,6 +83,14 @@ export const ExecutionActorSchema = z.object({
 	actorType: z.string(),
 });
 
+/** Tells an empty or short answer apart from "nothing ever happened". */
+export const SearchedSinceSchema = z
+	.string()
+	.nullish()
+	.describe(
+		"Set when events before this time were not searched. Find those with the audit search or an audit export.",
+	);
+
 export const ExecutionDrilldownSchema = z.object({
 	execution: ExecutionEventSchema.nullable(),
 	toolCalls: z.array(ExecutionEventSchema),
@@ -98,6 +106,7 @@ export const ExecutionDrilldownSchema = z.object({
 	clientId: z.string().nullish(),
 	/** Which lane answered: "audit" (authoritative) or "analytics_engine" (sampled fallback). */
 	source: z.enum(["audit", "analytics_engine"]).nullish(),
+	searchedSince: SearchedSinceSchema,
 });
 
 export type ExecutionActor = z.infer<typeof ExecutionActorSchema>;
@@ -165,5 +174,6 @@ export type ActivityItem = z.infer<typeof ActivityItemSchema>;
 
 export const RecentActivitySchema = z.object({
 	items: z.array(ActivityItemSchema),
+	searchedSince: SearchedSinceSchema,
 });
 export type RecentActivity = z.infer<typeof RecentActivitySchema>;

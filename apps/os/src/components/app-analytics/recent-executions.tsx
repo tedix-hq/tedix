@@ -26,6 +26,7 @@ import {
 import { executionDrilldownQueryOptions } from "@/lib/query-options/apps";
 import { coverageLabel, coverageTitle, formatTimestamp } from "./format";
 import { ToolCallPayloadRow } from "./payloads";
+import { OlderEventsNote } from "./shared";
 
 type RecentExecutions = z.infer<typeof RecentExecutionsSchema>;
 
@@ -182,9 +183,14 @@ function ExecutionDrilldownPanel({ executionId }: { executionId: string }) {
 
 	if (!data.execution && data.toolCalls.length === 0) {
 		return (
-			<Text as="p" role="body" tone="secondary" className="m-0 px-4 py-3">
-				No data found for this execution.
-			</Text>
+			<>
+				<Text as="p" role="body" tone="secondary" className="m-0 px-4 pt-3">
+					No data found for this execution.
+				</Text>
+				{data.searchedSince ? (
+					<OlderEventsNote since={data.searchedSince} />
+				) : null}
+			</>
 		);
 	}
 

@@ -1,8 +1,12 @@
 import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-run-trace";
-import { listHomeRunAuditReferences } from "@tedix/db/queries/kernel-home-run-trace";
+import {
+	listArchivedHomeRunAuditReferences,
+	listHomeRunAuditReferences,
+} from "@tedix/db/queries/kernel-home-run-trace";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
+import { mergeLogStoreRows } from "@tedix/db/utils/log-store";
 import type { BaseContext } from "../../orpc";
 import { homeRunAuditTimeBounds } from "./home-run-trace-latency";
 import { nonNullRecord, stringFromPayload } from "./runtime-shared";
@@ -56,12 +60,20 @@ export async function readHomeRunTraceAuditReferences(
 	// The parent also covers missing child records and earlier delegation writes.
 	const bounds = homeRunAuditTimeBounds([row, ...childRuns], input.assembledAt);
 	if (!bounds) return null;
-	return listHomeRunAuditReferences(context.db, {
+	const request = {
 		organizationId: row.organizationId,
 		childRunIds: input.childRunIds,
 		...bounds,
 		limit: input.branchLimit * 20,
-	});
+	};
+	const [stored, archived] = await Promise.all([
+		listHomeRunAuditReferences(context.db, request),
+		listArchivedHomeRunAuditReferences(context.db, request),
+	]);
+	return {
+		rows: mergeLogStoreRows([stored, archived.rows], { limit: request.limit }),
+		truncated: archived.truncated,
+	};
 }
 
 export function synthesisChildRunIds(input: { payload: unknown }): string[] {

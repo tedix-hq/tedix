@@ -19,6 +19,10 @@ import {
 	readAuditDailyExportPage,
 	searchAuditEvents,
 } from "@tedix/db/queries/audit/search";
+import { readAnalyticsAuditActivityHistory } from "@tedix/db/queries/analytics-audit/activity";
+import { getAnalyticsAppFreshness } from "@tedix/db/queries/analytics-audit/freshness";
+import { listGovernanceAuditEvents } from "@tedix/db/queries/governance-overview";
+import { listArchivedHomeRunAuditReferences } from "@tedix/db/queries/kernel-home-run-trace";
 import {
 	listPgRetentionPartitions,
 	parquetColumnsForRetentionTable,
@@ -671,6 +675,166 @@ it("reads run events, run files, costs and request history of disconnected sourc
 			}),
 		),
 	).toEqual(["r1", "r2"]);
+});
+
+it("continues activity, freshness, governance and Home references in the archive, and says where it stopped", async () => {
+	const organizationId = "org-alpha";
+	const at = (time: string) => Date.parse(time) / 1000;
+	const addRow = (
+		sqlite: DatabaseSync,
+		id: string,
+		action: string,
+		time: number,
+		actorId: string,
+		metadata: Record<string, string | number>,
+	) =>
+		sqlite
+			.prepare(
+				"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, timestamp, metadata) VALUES (?, ?, ?, 'user', ?, 'tool', ?, ?, ?)",
+			)
+			.run(
+				id,
+				organizationId,
+				actorId,
+				action,
+				id,
+				time,
+				JSON.stringify(metadata),
+			);
+	const app = { appId: "app-old", traceId: "child-1", durationMs: 5 };
+	const { db, bucket } = await archiveSealedSources((sqlite, source) => {
+		if (source === "source-one") {
+			const day = at("2026-08-01T10:00:00Z");
+			addRow(sqlite, "old", "mcp.tool.execute", day, "user-old", app);
+			addRow(sqlite, "other", "os.read", day + 1, "user-old", app);
+			addRow(
+				sqlite,
+				"config",
+				"tedi.config_change",
+				at("2026-07-01T00:00:00Z"),
+				"user-old",
+				{ field: "model" },
+			);
+			return;
+		}
+		const day = at("2026-08-02T23:59:59Z");
+		addRow(sqlite, "failed", "mcp.tool.error", day, "user-old", app);
+		// More rows of another app than one answer looks at.
+		sqlite.exec("BEGIN");
+		for (let i = 0; i <= 5000; i++)
+			addRow(
+				sqlite,
+				`busy-${i}`,
+				"mcp.tool.execute",
+				at("2026-08-03T00:00:00Z") + i,
+				"user-busy",
+				{ appId: "app-busy" },
+			);
+		sqlite.exec("COMMIT");
+	});
+	const history = async (
+		input: Omit<
+			Parameters<typeof readAnalyticsAuditActivityHistory>[1],
+			"organizationId"
+		>,
+	) => {
+		const { rows, searchedSince } = await readAnalyticsAuditActivityHistory(
+			db,
+			{ organizationId, ...input },
+		);
+		return { tools: rows.map((row) => row.resourceId), searchedSince };
+	};
+	const window = {
+		startSeconds: at("2026-08-01T00:00:00Z"),
+		endSeconds: at("2026-08-02T23:59:59Z"),
+	};
+	expect(await history({ actorId: "user-old", limit: 10 })).toEqual({
+		tools: ["failed", "old"],
+		searchedSince: null,
+	});
+	expect(await history({ appId: "app-old", window, limit: 10 })).toEqual({
+		tools: ["failed", "old"],
+		searchedSince: null,
+	});
+	expect(await history({ appId: "app-old", limit: 10 })).toEqual({
+		tools: [],
+		searchedSince: "2026-08-03T00:00:01.000Z",
+	});
+
+	const freshness = (startSeconds: number, endSeconds: number) =>
+		getAnalyticsAppFreshness(db, {
+			organizationId,
+			appId: "app-old",
+			windowStartSeconds: startSeconds,
+			windowEndSeconds: endSeconds,
+		});
+	expect(await freshness(window.startSeconds, window.endSeconds)).toMatchObject(
+		{
+			countsRow: {
+				totalEvents: 3,
+				toolExecutions: 1,
+				codeExecutions: 0,
+				toolErrors: 1,
+			},
+			latestRow: {
+				resourceId: "failed",
+				timestamp: window.endSeconds,
+				durationMs: 5,
+			},
+		},
+	);
+	await expect(
+		freshness(window.startSeconds, window.endSeconds + 86_400),
+	).rejects.toThrow("too many archived audit events");
+
+	expect(await listGovernanceAuditEvents(db, organizationId)).toEqual([
+		expect.objectContaining({
+			action: "tedi.config_change",
+			metadata: { field: "model" },
+		}),
+	]);
+	expect(await listGovernanceAuditEvents(db, "org-beta")).toEqual([]);
+	expect(
+		await listArchivedHomeRunAuditReferences(db, {
+			organizationId,
+			childRunIds: ["child-1"],
+			from: new Date("2026-08-01T00:00:00Z"),
+			to: new Date("2026-08-01T10:00:00Z"),
+			limit: 5,
+		}),
+	).toEqual({ rows: [{ id: "old", traceId: "child-1" }], truncated: false });
+
+	// A page the bound database fills opens no archive file.
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(renderLogsDbSchema());
+	sqlite.exec(
+		"INSERT INTO log_partition VALUES ('current', 'active', '2026-11-26T00:00:00.000Z', NULL, '2026-11-26T00:00:00.000Z')",
+	);
+	addRow(
+		sqlite,
+		"new",
+		"mcp.tool.execute",
+		at("2026-12-01T00:00:00Z"),
+		"user-old",
+		app,
+	);
+	configureLogStore(
+		db,
+		{ LOGS_DB: createD1Facade(sqlite) },
+		[createR2ParquetLogArchiveSource(bucket)],
+		postgresClientView(db),
+	);
+	using get = vi.spyOn(bucket, "get");
+	expect(await history({ actorId: "user-old", limit: 1 })).toEqual({
+		tools: ["new"],
+		searchedSince: null,
+	});
+	expect(get).not.toHaveBeenCalled();
+	expect((await history({ actorId: "user-old", limit: 2 })).tools).toEqual([
+		"new",
+		"failed",
+	]);
 });
 
 it("opens only the chunks a page, filter, range or exact ID needs", async () => {

@@ -5,6 +5,7 @@ import {
 	DelegationChainSchema,
 	IdentityCoverageSchema,
 	PrincipalDescriptorSchema,
+	SearchedSinceSchema,
 	ToolDescriptorSchema,
 } from "./execution-drilldown-schemas";
 
@@ -180,6 +181,7 @@ export const HumanActivityReviewSchema = z.object({
 	windowStart: z.string(),
 	windowEnd: z.string(),
 	totalEvents: z.number(),
+	searchedSince: SearchedSinceSchema,
 	groups: z.array(ActivityReviewGroupSchema),
 	coverage: z.object({
 		totalGroups: z.number(),
@@ -385,6 +387,7 @@ export const TraceActivitySchema = z.object({
 	payloads: z.array(ToolCallPayloadSchema),
 	/** R2 payload forensics configured in this environment. */
 	payloadsConfigured: z.boolean(),
+	searchedSince: SearchedSinceSchema,
 });
 
 export type TraceActivity = z.infer<typeof TraceActivitySchema>;

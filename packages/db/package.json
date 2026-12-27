@@ -510,6 +510,7 @@
 		"./queries/adapters": "./src/queries/adapters.ts",
 		"./queries/analytics": "./src/queries/analytics.ts",
 		"./queries/analytics-audit/activity": "./src/queries/analytics-audit/activity.ts",
+		"./queries/analytics-audit/archive": "./src/queries/analytics-audit/archive.ts",
 		"./queries/analytics-audit/drilldown": "./src/queries/analytics-audit/drilldown.ts",
 		"./queries/analytics-audit/evidence": "./src/queries/analytics-audit/evidence.ts",
 		"./queries/analytics-audit/freshness": "./src/queries/analytics-audit/freshness.ts",

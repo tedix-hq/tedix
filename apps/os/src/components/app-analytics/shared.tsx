@@ -23,6 +23,7 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 
+import { Link } from "@/components/kumo/link";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
@@ -36,6 +37,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import {
+	formatActivityDay,
 	formatAuditAction,
 	formatBucketLabel,
 	formatCurrentWindow,
@@ -92,6 +94,16 @@ export function AnalyticsQueryState({
 				)}
 			</CardContent>
 		</Card>
+	);
+}
+
+/** Says how far back a read looked, and where older events are. */
+export function OlderEventsNote({ since }: { since: string }) {
+	return (
+		<Text as="p" role="caption" tone="secondary" className="m-0 px-4 py-3">
+			Only events since {formatActivityDay(since)} were searched here. Find
+			older ones in the <Link to="/audit">audit trail</Link>.
+		</Text>
 	);
 }
 

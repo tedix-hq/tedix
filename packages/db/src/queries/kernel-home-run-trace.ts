@@ -1,6 +1,10 @@
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
+import {
+	auditMetadataText,
+	readArchivedAuditRows,
+} from "./analytics-audit/archive";
 import { auditSqlFor } from "./analytics-audit/store-sql";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";
@@ -53,6 +57,32 @@ export async function listHomeRunAuditReferences(
 			),
 		)
 		.limit(input.limit);
+}
+
+/** The same references for a run whose audit rows have left the databases. */
+export async function listArchivedHomeRunAuditReferences(
+	db: DbQueryClient,
+	input: Parameters<typeof listHomeRunAuditReferences>[1],
+): Promise<{
+	rows: Array<{ id: string; traceId: string | null }>;
+	truncated: boolean;
+}> {
+	if (input.childRunIds.length === 0) return { rows: [], truncated: false };
+	const childRunIds = new Set<string | null>(input.childRunIds);
+	const { rows, searchedSince } = await readArchivedAuditRows(db, {
+		organizationId: input.organizationId,
+		from: input.from,
+		to: input.to,
+		matches: (row) => childRunIds.has(auditMetadataText(row, "traceId")),
+		limit: input.limit,
+	});
+	return {
+		rows: rows.map((row) => ({
+			id: row.id,
+			traceId: auditMetadataText(row, "traceId"),
+		})),
+		truncated: searchedSince !== null,
+	};
 }
 
 export async function listHomeRunWakeReceipts(

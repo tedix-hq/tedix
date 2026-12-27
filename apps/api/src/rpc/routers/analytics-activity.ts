@@ -1,8 +1,6 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import {
-	listAnalyticsAuditActivityWindow,
-	listRecentAnalyticsAuditActivity,
-} from "@tedix/db/queries/analytics-audit/activity";
+import { readAnalyticsAuditActivityHistory } from "@tedix/db/queries/analytics-audit/activity";
+import { auditIdSearchStart } from "@tedix/db/queries/analytics-audit/archive";
 import {
 	listAnalyticsExecutionAuditRows,
 	listAnalyticsTraceActivity,
@@ -112,6 +110,7 @@ export const getExecutionDrilldownProcedure =
 			// FALLBACK lane: AE — for executions older than the audit trail, or if
 			// the audit query failed. No actor/errorCode available here.
 			const fallback = {
+				searchedSince: await auditIdSearchStart(context.db),
 				execution: null,
 				toolCalls: [],
 				actor: null,
@@ -215,13 +214,19 @@ export const getRecentActivityProcedure = authedAnalyticsOs.getRecentActivity
 	.handler(async ({ input, context }) => {
 		const organizationId = analyticsOrgScope(context);
 		const limit = input.limit ?? 50;
-		const rows = await listRecentAnalyticsAuditActivity(context.db, {
-			organizationId,
-			appId: input.appId,
-			actorId: input.actorId,
-			limit,
-		});
-		return { items: await hydrateActivityRows(context, rows, organizationId) };
+		const { rows, searchedSince } = await readAnalyticsAuditActivityHistory(
+			context.db,
+			{
+				organizationId,
+				appId: input.appId,
+				actorId: input.actorId,
+				limit,
+			},
+		);
+		return {
+			items: await hydrateActivityRows(context, rows, organizationId),
+			searchedSince,
+		};
 	});
 
 /**
@@ -234,7 +239,8 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 		const { env } = context;
 		const organizationId = analyticsOrgScope(context);
 		const { traceId } = input;
-		const [historical, archived] = await Promise.all([
+		const [searchedSince, historical, archived] = await Promise.all([
+			auditIdSearchStart(context.db),
 			listAnalyticsTraceActivity(context.db, { traceId, organizationId }),
 			organizationId
 				? readRecentMcpTelemetry(env, { traceId, organizationId })
@@ -267,7 +273,7 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 				}
 			}
 		}
-		return { events, payloads, payloadsConfigured };
+		return { events, payloads, payloadsConfigured, searchedSince };
 	});
 
 /**
@@ -287,14 +293,16 @@ export const getHumanActivityReviewProcedure =
 			const startSeconds = Math.floor(windowStart.getTime() / 1000);
 			const endSeconds = Math.floor(windowEnd.getTime() / 1000);
 			const limit = input.limit ?? 250;
-			const rows = await listAnalyticsAuditActivityWindow(context.db, {
-				organizationId,
-				appId: input.appId,
-				actorId: input.actorId,
-				startSeconds,
-				endSeconds,
-				limit,
-			});
+			const { rows, searchedSince } = await readAnalyticsAuditActivityHistory(
+				context.db,
+				{
+					organizationId,
+					appId: input.appId,
+					actorId: input.actorId,
+					window: { startSeconds, endSeconds },
+					limit,
+				},
+			);
 			const items = await hydrateActivityRows(context, rows, organizationId);
 			const traceEvidenceByTraceId = await loadTraceEvidenceSummaries(
 				context,
@@ -303,13 +311,16 @@ export const getHumanActivityReviewProcedure =
 				windowStart.getTime(),
 				windowEnd.getTime(),
 			);
-			return buildHumanActivityReview({
-				items,
-				windowStart: windowStart.toISOString(),
-				windowEnd: windowEnd.toISOString(),
-				payloadsConfigured: hasR2SqlConfig(context.env),
-				traceEvidenceByTraceId,
-			});
+			return {
+				...buildHumanActivityReview({
+					items,
+					windowStart: windowStart.toISOString(),
+					windowEnd: windowEnd.toISOString(),
+					payloadsConfigured: hasR2SqlConfig(context.env),
+					traceEvidenceByTraceId,
+				}),
+				searchedSince,
+			};
 		});
 
 /**
