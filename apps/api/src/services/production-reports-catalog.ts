@@ -136,7 +136,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	output_body_shapes: {
 		title: "Stored file bodies per shape",
 		description:
-			"Reads only. For Work 828f24dc: reads the stored body of every revision of every file in the output index, across organizations, and counts them per kind and shape: current, or one of the old shapes the read-time migration still converts (sheets in row blocks or inline, bodies without a workbook, rich text, blocks or deck). `flat_copy_differs` counts inline sheets whose flat copy shows other cells than their workbook, and those cells: formulas, the same text in another type, and values only one copy holds. Also counts revisions the index lacks or points elsewhere for, and lists revisions that could not be read by id. Returns counts; pages by revision; follow each cursor and sum the pages.",
+			"Reads only. For Work 828f24dc: reads the stored body of every revision of every file in the output index, across organizations, and counts them per kind and shape: current, or one of the old shapes the read-time migration still converts (sheets in row blocks or inline, bodies without a workbook, rich text, blocks or deck). `flat_copy_differs` counts inline sheets whose flat copy shows other cells than their workbook, and those cells: formulas, the same text in another type, and values only one copy holds. Each such sheet is listed by file id and revision with the digest of its stored body. Also counts revisions the index lacks or points elsewhere for, and lists revisions that could not be read by id. Returns counts; pages by revision; follow each cursor and sum the pages.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 10_000,

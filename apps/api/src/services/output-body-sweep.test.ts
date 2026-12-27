@@ -150,7 +150,10 @@ it("stores every old body in the current shape and leaves one it cannot keep int
 	]);
 	const stale = structuredClone(inline);
 	stale.workbook.sheets[0]!.rows[0]![0] = { input: "=1+1", value: 2 };
-	await f.storeAsBefore(await f.save("stale", "sheet"), JSON.stringify(stale));
+	const staleSha256 = await f.storeAsBefore(
+		await f.save("stale", "sheet"),
+		JSON.stringify(stale),
+	);
 
 	const sheetId = await f.save("sheet", "sheet");
 	const previousSha256 = await f.storeAsBefore(sheetId, JSON.stringify(inline));
@@ -229,11 +232,22 @@ it("stores every old body in the current shape and leaves one it cannot keep int
 			otherLabels: 0,
 		}),
 	]);
+	const original = {
+		check: "flat_copy",
+		outputId: "stale",
+		revision: 1,
+		current: true,
+		cells: 1,
+		sha256: staleSha256,
+	};
+	expect(counted.rows).toContainEqual(expect.objectContaining(original));
 	// Counting changes nothing.
 	expect((await f.run(false)).results).toEqual(before);
 
 	const rewrite = await f.run(true);
 	expect(rewrite.complete).toBe(false);
+	// The rewrite names the body it replaced, so it can be put back.
+	expect(rewrite.rows).toContainEqual(expect.objectContaining(original));
 	expect(rewrite.rows).toContainEqual({
 		check: "failed",
 		outputId: "broken",

@@ -54,6 +54,7 @@ export async function listSweepIndexRows(
 			outputId: i.outputId,
 			revision: i.revision,
 			revisionId: i.revisionId,
+			isCurrent: i.isCurrent,
 			contentSha256: i.contentSha256,
 		})
 		.from(i)

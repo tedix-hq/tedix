@@ -58,6 +58,8 @@ const BATCH_BYTES = 8 * 1024 * 1024;
 /** Time one batch may take before the page has to end. */
 const BATCH_RESERVE_MS = 1_500;
 const LISTED_FAILURES = 40;
+/** With the failures and totals this stays inside the row limit. */
+const LISTED_FLAT_COPIES = 120;
 
 function parseBody(body: string): Record<string, unknown> | null {
 	try {
@@ -478,6 +480,7 @@ export async function runOutputBodySweep(
 	>();
 	const bodies = new Map<string, Set<string>>();
 	const failures: ProductionReportRow[] = [];
+	const flatCopies: ProductionReportRow[] = [];
 	const page = {
 		revisions: 0,
 		oldShapes: 0,
@@ -488,6 +491,7 @@ export async function runOutputBodySweep(
 	/** Inline sheets whose flat copy shows other cells than their workbook. */
 	const flat = {
 		sheets: 0,
+		currentRevisions: 0,
 		cells: 0,
 		formulas: 0,
 		sameText: 0,
@@ -544,6 +548,20 @@ export async function runOutputBodySweep(
 				if (copy === null) flat.unreadableWorkbooks++;
 				else if (copy && (copy.differ || copy.labels)) {
 					flat.sheets++;
+					if (item.indexed?.isCurrent) flat.currentRevisions++;
+					// The digest finds the original body again after a rewrite.
+					if (flatCopies.length < LISTED_FLAT_COPIES)
+						flatCopies.push({
+							check: "flat_copy",
+							outputId: item.file.outputId,
+							revision: item.revision,
+							current: Boolean(item.indexed?.isCurrent),
+							cells: copy.differ,
+							sameText: copy.sameText,
+							emptyInFlat: copy.emptyInFlat,
+							emptyInWorkbook: copy.emptyInWorkbook,
+							sha256: result.sha256 ?? null,
+						});
 					flat.cells += copy.differ;
 					flat.formulas += copy.formulas;
 					flat.sameText += copy.sameText;
@@ -592,6 +610,7 @@ export async function runOutputBodySweep(
 					distinctOnPage: bodies.get(key)?.size ?? 0,
 				})),
 			...failures,
+			...flatCopies,
 		],
 		complete: done && page.failed === 0,
 		nextCursor: done ? null : cursor,
