@@ -35,6 +35,9 @@ const KumoRouterLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 		const destination = href ?? to ?? "";
 		if (
 			destination.startsWith("#") ||
+			// The Worker answers /auth/ addresses (sign-in, sign-out). The client
+			// router has no such route, so they need a full page load.
+			destination.startsWith("/auth/") ||
 			/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(destination)
 		) {
 			return <a ref={ref} href={destination} {...props} />;

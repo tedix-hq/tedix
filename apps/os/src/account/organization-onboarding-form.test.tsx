@@ -1,7 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { KumoLinkProvider } from "@/components/kumo/link-provider";
 import { OrganizationOnboardingForm } from "./organization-onboarding-form";
 
 const completeOsOnboarding = vi.hoisted(() => vi.fn());
@@ -86,6 +93,62 @@ it.each([
 		container.remove();
 		client.clear();
 		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("leaves Sign out to the browser instead of the client router", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	const client = new QueryClient();
+	const page = () => (
+		<OrganizationOnboardingForm
+			email="person@example.com"
+			localEvaluation={false}
+			onComplete={vi.fn()}
+		/>
+	);
+	const router = createRouter({
+		history: createMemoryHistory({
+			initialEntries: ["/account/onboarding?new=1"],
+		}),
+		routeTree: createRootRoute({ component: page, notFoundComponent: page }),
+	});
+	// Runs after React and the router have seen the click.
+	const browserKeepsClick = vi.fn();
+	const onClick = (event: MouseEvent) => {
+		browserKeepsClick(!event.defaultPrevented);
+		event.preventDefault();
+	};
+	document.addEventListener("click", onClick);
+
+	try {
+		await router.load();
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<KumoLinkProvider>
+						<RouterProvider router={router} />
+					</KumoLinkProvider>
+				</QueryClientProvider>,
+			);
+		});
+		const signOut = [...container.querySelectorAll("a")].find(
+			(link) => link.textContent === "Sign out",
+		);
+		if (!signOut) throw new Error("Missing Sign out link");
+		expect(signOut.getAttribute("href")).toBe(
+			"/auth/session-broker/start?operation=logout",
+		);
+		await act(async () => signOut.click());
+		expect(browserKeepsClick.mock.calls).toEqual([[true]]);
+		expect(router.state.location.pathname).toBe("/account/onboarding");
+	} finally {
+		document.removeEventListener("click", onClick);
+		await act(async () => root.unmount());
+		container.remove();
+		client.clear();
 		vi.unstubAllGlobals();
 	}
 });
