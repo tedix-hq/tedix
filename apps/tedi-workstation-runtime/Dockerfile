@@ -43,6 +43,14 @@ ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 ENV BUN_INSTALL_CACHE_DIR=/home/tedi/workstation/cache/package-managers/bun
 
+# Native exec inherits PATH only. Save the public workstation defaults for
+# command launches without copying the container's runtime environment.
+RUN node -p 'JSON.stringify(Object.fromEntries(process.argv.slice(1).map(key => [key, process.env[key]])))' \
+    HOME TEDIX_WORKSTATION_HOME TEDIX_WORKSTATION_DIR TEDIX_WORKSTATION_REPOS_DIR \
+    GH_PROMPT_DISABLED GCM_INTERACTIVE GIT_ASKPASS GIT_TERMINAL_PROMPT \
+    NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE BUN_INSTALL_CACHE_DIR \
+    > /usr/local/share/tedix-command-env.json
+
 RUN mkdir -p /home/tedi/.config/gh \
     && mkdir -p /workspace/repos \
     && rm -rf /home/tedi/workstation \

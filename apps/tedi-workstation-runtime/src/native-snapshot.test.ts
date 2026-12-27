@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+const imageCommandEnvironment = {
+	HOME: "/home/tedi",
+	NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
+	REQUESTS_CA_BUNDLE: "/etc/ssl/certs/ca-certificates.crt",
+	GIT_TERMINAL_PROMPT: "0",
+};
+
 const { fixture, execResult } = vi.hoisted(() => {
 	const execResult = (exitCode = 0, stdout = "", stderr = "") => ({
 		stdin: new WritableStream(),
@@ -60,10 +67,13 @@ vi.mock("cloudflare:workers", () => ({
 	},
 }));
 vi.mock("@cloudflare/sandbox", () => ({
+	SandboxFileError: { is: () => false },
 	Files: class {
 		async mkdir() {}
 		async writeFile() {}
-		async readFile() {
+		async readFile(path: string) {
+			if (path === "/usr/local/share/tedix-command-env.json")
+				return Response.json(imageCommandEnvironment);
 			return new Response("");
 		}
 	},
@@ -112,6 +122,7 @@ const host = (analytics?: Pick<AnalyticsEngineDataset, "writeDataPoint">) =>
 		} as never,
 		{
 			ENVIRONMENT: "test",
+			CLOUDFLARE_API_TOKEN: "worker-only-test-token",
 			RUNTIME_ANALYTICS: analytics,
 			TediWorkstationRuntimeSandbox: {
 				newUniqueId: () => "disposable-id",
@@ -134,6 +145,26 @@ beforeEach(() => {
 });
 
 describe("workstation HTTPS interception trust", () => {
+	it("starts commands with image defaults and explicit overrides only", async () => {
+		const sandbox = await workstation();
+		await sandbox.exec(["node", "--version"]);
+		await sandbox.startProcess("override", ["node", "--version"], {
+			env: { HOME: "/workspace/custom-home", EXPLICIT: "yes" },
+		});
+
+		const commandEnvironments = fixture.container.exec.mock.calls
+			.filter(([argv]) => argv[3] === "tedix-run")
+			.map(([, options]) => options?.env);
+		expect(commandEnvironments).toEqual([
+			imageCommandEnvironment,
+			{
+				...imageCommandEnvironment,
+				HOME: "/workspace/custom-home",
+				EXPLICIT: "yes",
+			},
+		]);
+	});
+
 	it("installs the interception CA into the system bundle on configure", async () => {
 		await (await workstation()).readFile("/workspace");
 		const scripts = fixture.container.exec.mock.calls.map(([argv]) => argv[2]);

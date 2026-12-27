@@ -100,6 +100,12 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 		return this.#processes.hasActiveProcesses();
 	}
 
+	protected async commandEnvironment(): Promise<
+		Record<string, string> | undefined
+	> {
+		return undefined;
+	}
+
 	async exec(command: SandboxCommand, options: SandboxExecOptions = {}) {
 		return this.startProcess(crypto.randomUUID(), command, options);
 	}
@@ -109,9 +115,16 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 		command: SandboxCommand,
 		options: SandboxExecOptions = {},
 	) {
-		return this.#accessContainer(() =>
-			this.#processes.start(id, command, options),
-		);
+		return this.#accessContainer(async () => {
+			const defaults = await this.commandEnvironment();
+			return this.#processes.start(
+				id,
+				command,
+				defaults
+					? { ...options, env: { ...defaults, ...options.env } }
+					: options,
+			);
+		});
 	}
 
 	async getProcess(id: string) {

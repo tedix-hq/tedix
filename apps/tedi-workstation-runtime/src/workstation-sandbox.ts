@@ -1,3 +1,4 @@
+import { SandboxFileError } from "@cloudflare/sandbox";
 import { NativeContainerSandbox } from "@tedix/container-runtime/sandbox";
 import {
 	durableObjectNamespace,
@@ -68,6 +69,23 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 
 	protected get containerTelemetrySurface(): string {
 		return "workstation";
+	}
+
+	protected override async commandEnvironment() {
+		try {
+			const response = await this.files.readFile(
+				"/usr/local/share/tedix-command-env.json",
+			);
+			return await response.json<Record<string, string>>();
+		} catch (error) {
+			// A running container can still use the previous image during rollout.
+			if (SandboxFileError.is(error) && error.code === "ENOENT") {
+				const running = await this.container.inspect();
+				if (running && running.image !== this.container.images.workstation)
+					return undefined;
+			}
+			throw error;
+		}
 	}
 
 	protected startOptions(): ContainerStartupOptions {
