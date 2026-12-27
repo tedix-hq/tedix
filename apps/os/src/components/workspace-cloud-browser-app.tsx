@@ -1,5 +1,19 @@
-import { useEffect, useState } from "react";
+import {
+	ArrowClockwise,
+	CircleNotch,
+	DotsThree,
+	Globe,
+	Robot,
+	Warning,
+} from "@phosphor-icons/react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
@@ -21,6 +35,29 @@ type BrowserState = Exclude<
 type Command = WorkspaceCloudBrowserAction["command"];
 const REFRESH_MS = 3_000;
 
+/** The address to open: a web address as typed, or a search for other words. */
+function addressToOpen(typed: string): string | null {
+	const value = typed.trim();
+	if (!value) return null;
+	const explicit = /^[a-z][a-z\d+.-]*:\/\//i.test(value);
+	if (!explicit && (/\s/.test(value) || !value.includes(".")))
+		return `https://duckduckgo.com/?q=${encodeURIComponent(value)}`;
+	const url = explicit ? value : `https://${value}`;
+	const parsed = URL.canParse(url) ? new URL(url) : null;
+	if (
+		!parsed ||
+		!/^https?:$/.test(parsed.protocol) ||
+		parsed.username ||
+		parsed.password
+	)
+		return null;
+	return parsed.href;
+}
+
+function hostOf(url: string) {
+	return URL.canParse(url) ? new URL(url).hostname : url;
+}
+
 export function WorkspaceCloudBrowserApp({
 	workspaceId,
 	conversationId,
@@ -32,6 +69,8 @@ export function WorkspaceCloudBrowserApp({
 	const [status, setStatus] = useState<BrowserState>();
 	const [message, setMessage] = useState("");
 	const [pending, setPending] = useState(false);
+	/** The address being opened, or the one that failed to open. */
+	const [opening, setOpening] = useState("");
 	const [reload, setReload] = useState(0);
 
 	async function request(
@@ -141,122 +180,188 @@ export function WorkspaceCloudBrowserApp({
 	}
 
 	const active = status && status.state !== "closed" ? status : undefined;
+	const closed = status?.state === "closed";
+	const openAddress = (event?: FormEvent) => {
+		event?.preventDefault();
+		const url = addressToOpen(address);
+		if (!url) {
+			setMessage("Enter a web address, for example example.com.");
+			return;
+		}
+		setOpening(url);
+		void change({ type: "open", url });
+	};
+	const reconnect = () => {
+		setMessage("");
+		setReload((value) => value + 1);
+	};
+	const failed = Boolean(message) && !pending && !active?.view;
 	return (
-		<section aria-label="Cloud browser" className="flex h-full flex-col">
-			{status?.state === "closed" && (
-				<form
-					className="flex flex-col gap-2 p-3"
-					onSubmit={(event) => {
-						event.preventDefault();
-						const value = address.trim();
-						const url = /^[a-z][a-z\d+.-]*:\/\//i.test(value)
-							? value
-							: `https://${value}`;
-						const parsed = URL.canParse(url) ? new URL(url) : null;
-						if (
-							!parsed ||
-							!/^https?:$/.test(parsed.protocol) ||
-							parsed.username ||
-							parsed.password
-						) {
-							setMessage("Enter an HTTP or HTTPS address.");
-							return;
-						}
-						void change({ type: "open", url: parsed.href });
-					}}
+		<section
+			aria-label="Cloud browser"
+			className="flex h-full min-h-0 flex-col"
+		>
+			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2">
+				<Button
+					aria-label="Reload browser view"
+					title="Reload browser view"
+					size="icon-sm"
+					variant="ghost"
+					disabled={pending || closed}
+					onClick={reconnect}
 				>
-					<label htmlFor="cloud-browser-address">Website address</label>
-					<div className="flex gap-2">
+					<ArrowClockwise aria-hidden />
+				</Button>
+				{active ? (
+					<div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-kumo-tint px-3">
+						{active.state === "person" ? (
+							<Globe aria-hidden className="shrink-0" />
+						) : (
+							<Robot aria-hidden className="shrink-0" />
+						)}
+						<Text role="caption" className="truncate">
+							{active.state === "person"
+								? "Cloud browser · you have control"
+								: "Cloud browser · the Tedi is working"}
+						</Text>
+					</div>
+				) : (
+					<form className="min-w-0 flex-1" onSubmit={openAddress}>
 						<Input
-							id="cloud-browser-address"
-							className="min-w-0 flex-1"
+							aria-label="Search or enter address"
+							className="!h-8 rounded-full bg-kumo-tint px-4"
 							value={address}
 							onChange={(event) => setAddress(event.target.value)}
-							placeholder="example.com"
+							placeholder="Search or enter address"
 							maxLength={2000}
-							required
-							disabled={pending}
+							autoCapitalize="off"
+							autoComplete="off"
+							autoCorrect="off"
+							spellCheck={false}
+							inputMode="url"
+							enterKeyHint="go"
+							disabled={pending || !closed}
+							// The person opened this tab to type an address.
+							autoFocus
 						/>
-						<Button type="submit" disabled={pending}>
-							Open
+					</form>
+				)}
+				{active ? (
+					<>
+						<Button
+							size="sm"
+							variant={active.state === "person" ? "secondary" : "default"}
+							disabled={pending}
+							onClick={() =>
+								void change(
+									{
+										type: active.state === "person" ? "give" : "take",
+										revision: active.revision,
+									},
+									active.approvalId,
+								)
+							}
+						>
+							{active.state === "person" ? "Let Tedi continue" : "Take control"}
 						</Button>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										aria-label="Browser menu"
+										size="icon-sm"
+										variant="ghost"
+									/>
+								}
+							>
+								<DotsThree aria-hidden />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end">
+								<DropdownMenuItem disabled={pending} onClick={reconnect}>
+									Reload browser view
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									disabled={pending}
+									onClick={() =>
+										void change({ type: "close", revision: active.revision })
+									}
+								>
+									Close this browser
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</>
+				) : null}
+			</div>
+			<div className="relative min-h-0 flex-1">
+				{active?.view && !pending ? (
+					<iframe
+						src={active.view.url}
+						title="Cloud browser Live View"
+						className="absolute inset-0 size-full border-0"
+						referrerPolicy="no-referrer"
+						sandbox="allow-scripts allow-same-origin"
+					/>
+				) : (
+					<div className="absolute inset-0 grid place-content-center justify-items-center gap-3 overflow-auto p-6 text-center">
+						{failed ? (
+							<>
+								<Warning aria-hidden className="size-8 text-kumo-subtle" />
+								<Text role="body">
+									{opening
+										? `${hostOf(opening)} did not open`
+										: "The browser is not available"}
+								</Text>
+								<p role="status" className="type-tedix-caption max-w-xs">
+									{message}
+								</p>
+								<Button
+									size="sm"
+									variant="secondary"
+									onClick={opening && closed ? () => openAddress() : reconnect}
+								>
+									Try again
+								</Button>
+							</>
+						) : pending || !status || active ? (
+							<>
+								<CircleNotch
+									aria-hidden
+									className="size-6 animate-spin text-kumo-subtle"
+								/>
+								<Text role="caption" tone="secondary">
+									{pending && opening && !active
+										? `Opening ${hostOf(opening)}…`
+										: "Connecting to the browser…"}
+								</Text>
+							</>
+						) : (
+							<>
+								<Globe aria-hidden className="size-8 text-kumo-subtle" />
+								<Text role="body">Open any website</Text>
+								<Text role="caption" tone="secondary" className="max-w-xs">
+									Type an address above and press Enter. You can sign in and
+									then let the Tedi continue in the same page.
+								</Text>
+							</>
+						)}
+						{active ? null : (
+							<Text role="caption" tone="secondary" className="max-w-xs">
+								This browser runs in the cloud, so sign-ins last only while it
+								stays open and some sites block it. For those sites use{" "}
+								<Link
+									href={TEDIX_DESKTOP_DOWNLOAD_URL}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									Tedix Desktop
+								</Link>
+								.
+							</Text>
+						)}
 					</div>
-				</form>
-			)}
-			{active && (
-				<div className="flex flex-wrap items-center gap-2 px-3 py-2">
-					<Text role="caption" className="mr-auto">
-						{active.state === "person"
-							? "You have control"
-							: "Tedi has control"}
-					</Text>
-					<Button
-						size="sm"
-						disabled={pending}
-						onClick={() =>
-							void change(
-								{
-									type: active.state === "person" ? "give" : "take",
-									revision: active.revision,
-								},
-								active.approvalId,
-							)
-						}
-					>
-						{active.state === "person" ? "Give to Tedi" : "Take control"}
-					</Button>
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={pending}
-						onClick={() =>
-							void change({ type: "close", revision: active.revision })
-						}
-					>
-						End session
-					</Button>
-				</div>
-			)}
-			<Text role="caption" tone="secondary" className="px-3 py-2">
-				Sign-ins last while this browser stays open. Some sites block cloud
-				browsers. Use{" "}
-				<Link
-					href={TEDIX_DESKTOP_DOWNLOAD_URL}
-					target="_blank"
-					rel="noopener noreferrer"
-				>
-					Tedix Desktop
-				</Link>{" "}
-				for those sites.
-			</Text>
-			{message && (
-				<p role="status" className="px-3 py-2 text-sm">
-					{message}
-				</p>
-			)}
-			{active?.view && !pending && (
-				<iframe
-					src={active.view.url}
-					title="Cloud browser Live View"
-					className="min-h-0 flex-1 border-0"
-					referrerPolicy="no-referrer"
-					sandbox="allow-scripts allow-same-origin"
-				/>
-			)}
-			{(active || (!status && message)) && (
-				<Button
-					className="m-2 self-start"
-					size="xs"
-					variant="ghost"
-					disabled={pending}
-					onClick={() => {
-						setMessage("");
-						setReload((value) => value + 1);
-					}}
-				>
-					Reconnect browser view
-				</Button>
-			)}
+				)}
+			</div>
 		</section>
 	);
 }

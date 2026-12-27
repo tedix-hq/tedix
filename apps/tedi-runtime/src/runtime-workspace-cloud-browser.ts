@@ -1,3 +1,4 @@
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getTediRuntimeApproval } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import {
@@ -97,7 +98,10 @@ async function startCloudBrowser(
 		};
 		await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 		return stored;
-	} catch {
+	} catch (error) {
+		console.warn("[cloud-browser] person-started browser did not open", {
+			exception: exceptionTopology(error),
+		});
 		await launch.close("operator_end");
 		throw new Error("The cloud browser could not open this address.");
 	}
