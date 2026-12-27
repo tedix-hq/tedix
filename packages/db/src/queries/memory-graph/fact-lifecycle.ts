@@ -148,6 +148,15 @@ export async function archiveLowConfidence(
 		eq(memoryFacts.organizationId, orgId),
 		isNull(memoryFacts.archivedAt),
 		sql`${memoryFacts.confidence} < ${threshold}`,
+		// Human-confirmed rules stay active even if their confidence decays.
+		sql`(
+			${memoryFacts.topicKey} LIKE 'learning-feed:%'
+			AND ${memoryFacts.reviewStatus} = 'confirmed'
+			AND ${memoryFacts.status} = 'active'
+			AND ${memoryFacts.usePolicy} IN ('can_use_as_instruction', 'requires_user_confirmation')
+			AND ${memoryFacts.validTo} IS NULL
+			AND (${memoryFacts.metadata} #> '{learningFeed,autoConfirmed}') IS DISTINCT FROM 'true'::jsonb
+		) IS NOT TRUE`,
 	];
 	if (options?.factIds)
 		conditions.push(

@@ -116,6 +116,76 @@ describe("reflection selection bounds lifecycle writes", () => {
 			).rows[0]?.archived_at,
 		).toBeNull();
 	});
+	it("keeps a confirmed rule during nightly low-confidence archival", async () => {
+		const { db, engine, pg } = await fixture();
+		await pg.insert(memoryFacts).values([
+			{
+				id: "approved-rule",
+				organizationId: "org",
+				content: "Keep release notes with the release",
+				factType: "preference",
+				topicKey: "learning-feed:written:approved-rule",
+				confidence: 0.1,
+				status: "active",
+				reviewStatus: "confirmed",
+				usePolicy: "can_use_as_instruction",
+			},
+			{
+				id: "mined-rule",
+				organizationId: "org",
+				content: "Draft release notes first",
+				factType: "preference",
+				topicKey: "learning-feed:mined:mined-rule",
+				confidence: 0.1,
+				status: "active",
+				reviewStatus: "confirmed",
+				usePolicy: "can_use_as_instruction",
+				metadata: { learningFeed: { autoConfirmed: true } },
+			},
+			{
+				id: "pending-rule",
+				organizationId: "org",
+				content: "Draft release notes",
+				factType: "preference",
+				topicKey: "learning-feed:written:pending-rule",
+				confidence: 0.1,
+				status: "active",
+				reviewStatus: "pending",
+				usePolicy: "can_use_as_instruction",
+			},
+			{
+				id: "confirmed-memory",
+				organizationId: "org",
+				content: "The release notes are drafted",
+				factType: "technical",
+				confidence: 0.1,
+				reviewStatus: "confirmed",
+			},
+		]);
+		const recordChange = Object.assign(async () => {}, {
+			reserve: async (_organizationId: string, count: number) => count,
+		});
+
+		const result = await archiveLowConfidence(
+			db,
+			{ organizationId: "org" },
+			0.15,
+			undefined,
+			recordChange,
+		);
+
+		const { rows } = await engine.query(
+			"SELECT archived_at FROM memory_facts WHERE id = 'approved-rule'",
+		);
+		expect(rows[0]?.archived_at).toBeNull();
+		expect(result.archivedIds.sort()).toEqual([
+			"confirmed-memory",
+			"mined-rule",
+			"outside",
+			"pending-rule",
+			"selected",
+		]);
+	});
 	it("treats an empty selection as no work", async () => {
 		const { db } = await fixture();
 		expect(
