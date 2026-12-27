@@ -247,7 +247,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	const personFrame = host.querySelector("iframe");
 	await act(async () => {
 		Array.from(host.querySelectorAll("button"))
-			.find((button) => button.textContent === "Give to Tedi")!
+			.find((button) => button.textContent === "Let Tedi continue")!
 			.click();
 	});
 	expect(host.querySelector("iframe")).not.toBe(personFrame);

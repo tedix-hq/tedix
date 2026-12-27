@@ -22,6 +22,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
+	operationalContextQueryOptions,
 	userProfileQueryOptions,
 	userPreferencesQueryOptions,
 } from "@/lib/query-options/admin";
@@ -294,6 +295,9 @@ async function mount(
 	client.setQueryData(projectListQueryOptions(100).queryKey, {
 		data: [],
 		pagination: { limit: 100, offset: 0, total: 0, hasMore: false },
+	});
+	client.setQueryData<unknown>(operationalContextQueryOptions().queryKey, {
+		authority: { permissions: [] },
 	});
 	client.setQueryData(userProfileQueryOptions().queryKey, {
 		welcomeCompleted: true,
