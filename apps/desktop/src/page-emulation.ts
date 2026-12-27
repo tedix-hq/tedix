@@ -1,0 +1,102 @@
+type Size = { width: number; height: number };
+export type Device = Size & { name: string; kind: "Phone" | "Tablet" };
+export type Appearance = "system" | "light" | "dark";
+
+/** Portrait page sizes, as Chrome's own developer tools list them. */
+export const devices: Device[] = [
+	{ kind: "Phone", name: "iPhone SE", width: 375, height: 667 },
+	{ kind: "Phone", name: "iPhone XR", width: 414, height: 896 },
+	{ kind: "Phone", name: "iPhone 12 Pro", width: 390, height: 844 },
+	{ kind: "Phone", name: "iPhone 14 Pro Max", width: 430, height: 932 },
+	{ kind: "Phone", name: "Pixel 7", width: 412, height: 915 },
+	{ kind: "Phone", name: "Galaxy S8+", width: 360, height: 740 },
+	{ kind: "Phone", name: "Galaxy S20 Ultra", width: 412, height: 915 },
+	{ kind: "Tablet", name: "iPad Mini", width: 768, height: 1024 },
+	{ kind: "Tablet", name: "iPad Air", width: 820, height: 1180 },
+	{ kind: "Tablet", name: "iPad Pro", width: 1024, height: 1366 },
+	{ kind: "Tablet", name: "Surface Pro 7", width: 912, height: 1368 },
+];
+
+/**
+ * Shows one page at a device's size or in a chosen appearance. Chromium keeps
+ * both while the debugger session lasts, also after the page navigates and
+ * beside open DevTools.
+ */
+export function emulatePage(page: Electron.WebContents) {
+	let size: Size | null = null;
+	let scale = 1;
+	let appearance: Appearance = "system";
+	function send(method: string, params: object = {}) {
+		if (page.isDestroyed()) return;
+		if (!page.debugger.isAttached()) page.debugger.attach("1.3");
+		void page.debugger.sendCommand(method, params).catch(() => {});
+	}
+	function release() {
+		if (size || appearance !== "system" || page.isDestroyed()) return;
+		if (page.debugger.isAttached()) page.debugger.detach();
+	}
+	function sendAppearance() {
+		send("Emulation.setEmulatedMedia", {
+			features: [
+				{
+					name: "prefers-color-scheme",
+					value: appearance === "system" ? "" : appearance,
+				},
+			],
+		});
+	}
+	/**
+	 * DevTools clears the appearance a moment after it opens, closes or follows
+	 * a page load, and no event says when. Sending it again changes nothing else.
+	 */
+	function keepAppearance() {
+		for (const delay of [0, 50, 150, 400, 1000, 2000])
+			setTimeout(() => {
+				if (appearance !== "system") sendAppearance();
+			}, delay);
+	}
+	page.on("devtools-opened", keepAppearance);
+	page.on("devtools-closed", keepAppearance);
+	page.on("did-navigate", () => {
+		if (page.isDevToolsOpened()) keepAppearance();
+	});
+	return {
+		get appearance() {
+			return appearance;
+		},
+		setAppearance(next: Appearance) {
+			appearance = next;
+			sendAppearance();
+			release();
+		},
+		/**
+		 * Clearing the profile's cache leaves the copies in the page's own
+		 * process, so a reload would still show an old script.
+		 */
+		dropMemoryCache() {
+			send("Network.setCacheDisabled", { cacheDisabled: true });
+			send("Network.setCacheDisabled", { cacheDisabled: false });
+			release();
+		},
+		/** Shows the page at this size, drawn smaller by `nextScale` to fit. */
+		setSize(next: Size | null, nextScale = 1) {
+			if (
+				next?.width === size?.width &&
+				next?.height === size?.height &&
+				nextScale === scale
+			)
+				return;
+			size = next && { width: next.width, height: next.height };
+			scale = nextScale;
+			if (size)
+				send("Emulation.setDeviceMetricsOverride", {
+					...size,
+					deviceScaleFactor: 0,
+					mobile: true,
+					scale,
+				});
+			else send("Emulation.clearDeviceMetricsOverride");
+			release();
+		},
+	};
+}

@@ -1,9 +1,19 @@
 // Run with bun run test:browser on a Mac. All pages and approvals are local fixtures.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { app, BrowserWindow, dialog, screen, WebContentsView } from "electron";
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	Menu,
+	nativeTheme,
+	screen,
+	WebContentsView,
+} from "electron";
 import {
 	desktopBrowser,
 	desktopBrowserAvailable,
@@ -27,7 +37,7 @@ async function test() {
 			if (to && request.url.includes("/redirect"))
 				return new Response(null, { status: 302, headers: { Location: to } });
 			return new Response(
-				`<title>${new URL(request.url).hostname}</title><body><button onclick="document.body.append(123)">Test</button><input type="text"><input type="password">${to ? `<script>location.href=${JSON.stringify(to)}</script>` : ""}</body>`,
+				`<title>${new URL(request.url).hostname}</title><meta name="viewport" content="width=device-width"><body><button onclick="document.body.append(123)">Test</button><input type="text"><input type="password">${to ? `<script>location.href=${JSON.stringify(to)}</script>` : ""}</body>`,
 				{ headers: { "Content-Type": "text/html" } },
 			);
 		});
@@ -137,6 +147,13 @@ async function test() {
 	await guest.webContents.executeJavaScript(
 		"document.cookie='fixture=1';localStorage.fixture='one'",
 	);
+	guest.webContents.openDevTools({ mode: "detach" });
+	await delay(400);
+	assert(
+		!guest.webContents.isDevToolsOpened(),
+		"A tab a tedi opened has no DevTools",
+	);
+	await assert.rejects(call({ ...open, url: "http://localhost:3000/" }));
 	const second = JSON.parse(await call(open));
 	const other = parent.getChildWindows().find((w) => w !== first)!.contentView
 		.children[0] as Electron.WebContentsView;
@@ -254,37 +271,37 @@ async function test() {
 	}
 	const pageIn = (window: BrowserWindow) =>
 		(window.contentView.children[0] as Electron.WebContentsView).webContents;
+	const press = (id: string) =>
+		privateWindow.webContents.executeJavaScript(
+			`document.querySelector("#${id}").click()`,
+		);
+	const label = (id: string) =>
+		privateWindow.webContents.executeJavaScript(`(() => {
+			const element = document.querySelector("#${id}");
+			return element.checkVisibility() ? element.textContent : "";
+		})()`);
+	const list = async (...who: string[]) =>
+		JSON.parse(await call({ action: "list" }, ...who)).tabs;
+	const openChat = (chat: string) =>
+		evaluate(`{
+			document.querySelector("#chat")?.remove();
+			const marker = document.createElement("span");
+			marker.id = "chat";
+			marker.dataset.tedixPersonBrowserChat = JSON.stringify({
+				organization: "studio", chat: ${JSON.stringify(chat.repeat(64))}, tedi: { id: "tester", name: "Iris" },
+			});
+			document.body.append(marker);
+		}`);
 	/** The person hands the private tab to one chat, and takes it back. */
 	async function testSharing() {
 		const site = "https://second.fixture.invalid";
 		const page = pageIn(privateWindow);
-		const press = (id: string) =>
-			privateWindow.webContents.executeJavaScript(
-				`document.querySelector("#${id}").click()`,
-			);
-		const label = (id: string) =>
-			privateWindow.webContents.executeJavaScript(`(() => {
-				const element = document.querySelector("#${id}");
-				return element.checkVisibility() ? element.textContent : "";
-			})()`);
-		const list = async (...who: string[]) =>
-			JSON.parse(await call({ action: "list" }, ...who)).tabs;
 		const strangers = [
 			["someone"],
 			["tester", "other"],
 			["tester", "studio", "b".repeat(64)],
 		];
 		assert.equal(await label("offer"), "");
-		const openChat = (chat: string) =>
-			evaluate(`{
-				document.querySelector("#chat")?.remove();
-				const marker = document.createElement("span");
-				marker.id = "chat";
-				marker.dataset.tedixPersonBrowserChat = JSON.stringify({
-					organization: "studio", chat: ${JSON.stringify(chat.repeat(64))}, tedi: { id: "tester", name: "Iris" },
-				});
-				document.body.append(marker);
-			}`);
 		await openChat("a");
 		await waitFor(
 			async () => (await label("offer")) === "Let Iris use this tab",
@@ -404,6 +421,149 @@ async function test() {
 		await enterAddress(privateWindow, "https://studio.os.tedix.dev/work");
 		await waitFor(async () => (await label("offer")) === "");
 	}
+	/** Developer tools are the person's: no tedi reaches a tab that has them. */
+	async function testDeveloperTools() {
+		const page = pageIn(privateWindow);
+		const site = "https://tools.fixture.invalid/";
+		let assets = 0;
+		const server = createServer((request, response) => {
+			if (request.url === "/asset") {
+				assets++;
+				response.setHeader("Cache-Control", "max-age=3600");
+				return response.end("");
+			}
+			response.setHeader("Content-Type", "text/html");
+			response.end(
+				`<title>Local</title><meta name="viewport" content="width=device-width"><script src="/asset"></script><p>Local page</p>`,
+			);
+		}).listen(0, "localhost");
+		await delay(50);
+		const { port } = server.address() as AddressInfo;
+		let menu: Electron.MenuItemConstructorOptions[] = [];
+		const build = Menu.buildFromTemplate;
+		Menu.buildFromTemplate = (template) => {
+			menu = template as typeof menu;
+			const built = build(template);
+			built.popup = () => {};
+			return built;
+		};
+		async function openMenu(button = 'a[href$="/menu"]') {
+			menu = [];
+			await privateWindow.webContents.executeJavaScript(
+				`document.querySelector(${JSON.stringify(button)}).click()`,
+			);
+			await waitFor(() => menu.length > 0);
+			return (label: string) => {
+				const items = menu.flatMap((item) => [
+					item,
+					...((item.submenu as typeof menu) ?? []),
+				]);
+				const found = items.find((item) => item.label?.startsWith(label));
+				assert(found, `The menu has ${label}`);
+				return found;
+			};
+		}
+		const choose = async (label: string, button?: string) => {
+			const item = (await openMenu(button))(label);
+			assert.notEqual(item.enabled, false, `${label} is offered`);
+			(item.click as () => void)();
+		};
+		const read = (code: string) => page.executeJavaScript(code);
+		const width = () => read("innerWidth");
+		await enterAddress(privateWindow, "http://tools.fixture.invalid/");
+		await waitFor(async () =>
+			(await label("status")).startsWith("Enter an HTTPS address"),
+		);
+		await enterAddress(privateWindow, `localhost:${port}`);
+		await waitFor(() => page.getURL() === `http://localhost:${port}/`);
+		await waitFor(() => !page.isLoading());
+		await openChat("a");
+		await delay(400);
+		assert.equal(await label("offer"), "", "A local address is not offered");
+		assert.equal((await openMenu())("Pages on this Mac").enabled, false);
+
+		const before = assets;
+		page.reload();
+		await delay(300);
+		assert.equal(assets, before, "A plain reload uses the cache");
+		await choose("Hard reload");
+		await waitFor(() => assets === before + 1);
+		await choose("Clear cache");
+		await waitFor(async () => (await label("status")) === "Cache cleared.");
+		page.reload();
+		await waitFor(() => assets === before + 2);
+
+		// Opposite to the choice below, so that losing it shows.
+		nativeTheme.themeSource = "light";
+		const dark = "matchMedia('(prefers-color-scheme: dark)').matches";
+		await choose("Light");
+		await waitFor(async () => !(await read(dark)));
+		await choose("Dark");
+		await waitFor(() => read(dark));
+
+		const full = await width();
+		await choose("Show device toolbar");
+		await waitFor(async () => (await width()) === 375);
+		await choose("iPad Mini", "#device-name");
+		await waitFor(async () => (await width()) === 768);
+		await enterAddress(privateWindow, site);
+		await waitFor(() => page.getURL() === site && !page.isLoading());
+		assert.equal(await width(), 768, "The size outlasts a navigation");
+		await privateWindow.webContents.executeJavaScript(
+			`document.querySelector('a[href$="/rotate"]').click()`,
+		);
+		await waitFor(async () => (await width()) === 1024);
+
+		await choose("Toggle DevTools");
+		await waitFor(() => page.isDevToolsOpened());
+		await delay(1200);
+		assert(await read(dark), "The appearance outlasts opening DevTools");
+		page.reload();
+		await delay(1200);
+		assert(await read(dark), "and a reload with DevTools open");
+		await choose("Toggle DevTools");
+		await waitFor(() => !page.isDevToolsOpened());
+		await delay(1200);
+		assert(await read(dark), "and closing DevTools");
+		await choose("Toggle DevTools");
+		await waitFor(() => page.isDevToolsOpened());
+		assert.deepEqual(await list(), []);
+		allow = false;
+		await press("offer");
+		await delay(200);
+		assert.match(asked.at(-1)!, /closes DevTools/);
+		assert(page.isDevToolsOpened(), "Declining keeps DevTools");
+		assert.deepEqual(await list(), []);
+		allow = true;
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
+		assert(!page.isDevToolsOpened(), "Sharing closes DevTools");
+		await waitFor(async () => (await width()) === full);
+		const item = await openMenu();
+		for (const label of ["Toggle DevTools", "Show device toolbar"]) {
+			assert.equal(item(label).enabled, false);
+			(item(label).click as () => void)();
+		}
+		page.openDevTools({ mode: "detach" });
+		await delay(500);
+		assert(!page.isDevToolsOpened(), "A shared tab keeps no DevTools");
+		await press("stop");
+		await waitFor(async () => (await label("offer")) !== "");
+		// The site is approved now: DevTools still opening must not slip through.
+		await choose("Toggle DevTools");
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
+		await delay(500);
+		assert(!page.isDevToolsOpened(), "Sharing stops DevTools that is opening");
+		await press("stop");
+		for (const local of ["127.0.0.1", "app.localhost"]) {
+			await enterAddress(privateWindow, `https://${local}/`);
+			await waitFor(() => page.getURL() === `https://${local}/`);
+			await waitFor(async () => (await label("offer")) === "");
+		}
+		Menu.buildFromTemplate = build;
+		server.close();
+	}
 	await clickProfile("default");
 	await waitFor(() =>
 		parent.getChildWindows().some((window) => window.isVisible()),
@@ -422,7 +582,7 @@ async function test() {
 	await enterAddress(saved, "file:///etc/hosts");
 	await waitFor(() =>
 		saved.webContents.executeJavaScript(
-			'document.querySelector("#status").textContent === "Enter a valid HTTPS address."',
+			'document.querySelector("#status").textContent === "Enter an HTTPS address, or a local one such as localhost:3000."',
 		),
 	);
 	assert.equal(
@@ -462,6 +622,7 @@ async function test() {
 	}
 	assert(!privateWindow.isDestroyed());
 	await testSharing();
+	await testDeveloperTools();
 	// A panel that runs past the window says so and still offers the page.
 	await evaluate(`
 		document.querySelector("#person-slot").style.width = "400px";

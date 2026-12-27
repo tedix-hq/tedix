@@ -5,35 +5,39 @@ import { controlPage } from "./browser-control";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
+	isLocalHost,
+	personBrowserUrl,
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
+import { type Device, devices, emulatePage } from "./page-emulation";
 
 const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
 const toolbar = (privateTab: boolean) => `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${controls}">
 <style>
-*{box-sizing:border-box}body{margin:0;color:#171719;background:#f5f5f7;font:13px system-ui}
-header,#find,#share{display:flex;align-items:center;gap:4px;padding:0 6px}
+*{box-sizing:border-box}body{--bar:#f5f5f7;margin:0;color:#171719;background:var(--bar);font:13px system-ui}
+header,#find,#share,#device{display:flex;align-items:center;gap:4px;padding:0 6px}
+header,#find,#share,#device,#status{background:var(--bar)}body.device{background:#cfcfd4}
 header{height:48px;-webkit-app-region:drag}body.docked header{-webkit-app-region:no-drag}
 form,address{margin:0}form,button,a{-webkit-app-region:no-drag}
 button,a{font:inherit;color:inherit;background:transparent;border:0;border-radius:5px;text-decoration:none;padding:5px 6px;cursor:pointer}
 button:hover,a:hover{background:#8883}button:disabled{opacity:.4;cursor:default}
 input{width:100%;min-width:0;font:inherit;color:inherit;background:#8882;border:1px solid #8886;border-radius:6px;padding:5px}
-#navigation,#search{min-width:0;flex:1}#find,#share{height:36px}#share{border-top:1px solid #8883}#share.on{color:#fff;background:#315fc2}
+#navigation,#search{min-width:0;flex:1}#find,#share,#device{height:36px}#share,#device{border-top:1px solid #8883}#device a{white-space:nowrap}#device-size{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#share.on{color:#fff;background:#315fc2}
 #share-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#share a{white-space:nowrap}
 #offer{min-width:0;overflow:hidden;text-overflow:ellipsis}#share a{border:1px solid #8886}#share.on a{border-color:#fff8}
 #status{height:28px;padding:4px 8px} [hidden]{display:none!important}
 small{white-space:nowrap}body.docked .floating{display:none}
-@media(prefers-color-scheme:dark){body{color:#f3f3f4;background:#222224}}
+@media(prefers-color-scheme:dark){body{--bar:#222224;color:#f3f3f4}body.device{background:#0e0e10}}
 </style>
 <header>
 <form action="${controls}/back"><button id="back" aria-label="Back" title="Back" disabled>←</button></form>
 <form action="${controls}/forward"><button id="forward" aria-label="Forward" title="Forward" disabled>→</button></form>
 <form action="${controls}/reload"><button id="reload" aria-label="Reload" title="Reload" disabled>↻</button></form>
 <form id="navigation" action="${controls}/navigate">
-<input id="address" name="url" aria-label="Address" placeholder="Enter an HTTPS address" autocomplete="off" spellcheck="false">
+<input id="address" name="url" aria-label="Address" placeholder="Enter an address" autocomplete="off" spellcheck="false">
 </form>
 ${privateTab ? "<small>Private</small>" : ""}
 <a href="${controls}/menu" aria-label="Browser menu" title="Browser menu">⋯</a>
@@ -44,6 +48,12 @@ ${privateTab ? "<small>Private</small>" : ""}
 <span id="share-text" role="status" hidden></span>
 <a id="control" href="${controls}/control" hidden></a>
 <a id="stop" href="${controls}/stop" hidden>Stop</a>
+</div>
+<div id="device" hidden>
+<a id="device-name" href="${controls}/device" title="Choose a device size"></a>
+<span id="device-size"></span>
+<a href="${controls}/rotate">Rotate</a>
+<a href="${controls}/end-device" aria-label="Hide device toolbar" title="Hide device toolbar">✕</a>
 </div>
 <div id="find" hidden>
 <form id="search" action="${controls}/find">
@@ -61,9 +71,12 @@ function addressUrl(input: string) {
 		text,
 	);
 	const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(text);
-	return text
-		? secureBrowserUrl(hasScheme && !hostWithPort ? text : `https://${text}`)
-		: null;
+	if (!text) return null;
+	if (hasScheme && !hostWithPort) return personBrowserUrl(text);
+	// A dev server on this Mac seldom has a certificate.
+	return (
+		personBrowserUrl(`http://${text}`) ?? secureBrowserUrl(`https://${text}`)
+	);
 }
 
 export function openPersonBrowser(
@@ -80,6 +93,7 @@ export function openPersonBrowser(
 		parent,
 		privateTab ? randomUUID() : "persist:tedix-person-browser",
 		onClose,
+		true,
 	);
 	const { win, page, close, place } = surface;
 	const chrome = win.webContents;
@@ -115,17 +129,90 @@ export function openPersonBrowser(
 	// The person is asked once for each site and chat while the tab is open.
 	const approved = new Set<string>();
 	let shareRow = false;
-	/** The site a tedi may be given. In Tedix it could approve its own requests. */
+	const emulation = emulatePage(page);
+	let device: Device | null = null;
+	/**
+	 * The site a tedi may be given. In Tedix it could approve its own requests,
+	 * and what runs on this Mac is the person's alone.
+	 */
 	function siteOrigin() {
 		const url = secureBrowserUrl(page.getURL());
-		return url && !isTedixSignInHost(url.hostname) ? url.origin : undefined;
+		return url && !isTedixSignInHost(url.hostname) && !isLocalHost(url.hostname)
+			? url.origin
+			: undefined;
 	}
 
 	function layoutToolbar() {
 		surface.setToolbarHeight(
-			48 + (shareRow ? 36 : 0) + (finding ? 36 : 0) + (status ? 28 : 0),
+			48 +
+				(shareRow ? 36 : 0) +
+				(device ? 36 : 0) +
+				(finding ? 36 : 0) +
+				(status ? 28 : 0),
 		);
 	}
+	/** DevTools and device sizes are the person's, so a shared tab has neither. */
+	const personOnly = () => !share && !asking;
+	function setDevice(next: Device | null) {
+		device = next;
+		updateChrome(`document.querySelector("#device").hidden = ${!device};
+			document.body.classList.toggle("device", ${Boolean(device)});
+			document.querySelector("#device-name").textContent = ${JSON.stringify(`${device?.name ?? ""} ▾`)};`);
+		layoutToolbar();
+	}
+	surface.setPageFit((area) => {
+		if (!device) {
+			emulation.setSize(null);
+			return area;
+		}
+		const margin = 8;
+		const scale = Math.max(
+			0.05,
+			Math.min(
+				1,
+				(area.width - 2 * margin) / device.width,
+				(area.height - 2 * margin) / device.height,
+			),
+		);
+		emulation.setSize(device, scale);
+		updateChrome(
+			`document.querySelector("#device-size").textContent = "${device.width} × ${device.height} · ${Math.round(scale * 100)}%";`,
+		);
+		const width = Math.round(device.width * scale);
+		return {
+			x: Math.round((area.width - width) / 2),
+			y: area.y + margin,
+			width,
+			height: Math.round(device.height * scale),
+		};
+	});
+	function showDevices() {
+		const items = (kind: Device["kind"]) =>
+			devices
+				.filter((item) => item.kind === kind)
+				.map((item) => ({
+					label: `${item.name} (${item.width} × ${item.height})`,
+					type: "radio" as const,
+					checked: item.name === device?.name,
+					click: () => {
+						if (personOnly()) setDevice(item);
+					},
+				}));
+		Menu.buildFromTemplate([
+			...items("Phone"),
+			{ type: "separator" },
+			...items("Tablet"),
+		]).popup({ window: win });
+	}
+	function toggleDevTools() {
+		if (!personOnly()) return;
+		if (page.isDevToolsOpened()) page.closeDevTools();
+		else page.openDevTools({ mode: "detach" });
+	}
+	// However DevTools came to open, a shared tab does not keep it.
+	page.on("devtools-opened", () => {
+		if (share) page.closeDevTools();
+	});
 	function renderShare() {
 		if (win.isDestroyed()) return;
 		shareRow = Boolean(share || (chat && siteOrigin()));
@@ -191,7 +278,7 @@ export function openPersonBrowser(
 		const answer = await dialog.showMessageBox(win, {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop, or opening another chat, ends its access.`,
+			detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: ["Cancel", "Let it use this tab"],
 			defaultId: 0,
 			cancelId: 0,
@@ -213,6 +300,13 @@ export function openPersonBrowser(
 			showStatus("The page moved to another site. Share it again.");
 			return;
 		}
+		// This also stops DevTools that is still opening.
+		page.closeDevTools();
+		if (page.isDevToolsOpened()) {
+			showStatus("Close DevTools, then share this tab again.");
+			return;
+		}
+		setDevice(null);
 		const { name } = offered.tedi;
 		const control = controlPage(page, origin, {
 			onTransfer: renderShare,
@@ -253,7 +347,7 @@ export function openPersonBrowser(
 		showStatus("");
 	}
 	function updateAddress() {
-		const url = secureBrowserUrl(page.getURL());
+		const url = personBrowserUrl(page.getURL());
 		const history = page.navigationHistory;
 		updateChrome(`{
 			const address = document.querySelector("#address");
@@ -267,7 +361,7 @@ export function openPersonBrowser(
 		renderShare();
 	}
 	guardBrowserNavigation(page, (value) => {
-		const url = secureBrowserUrl(value);
+		const url = personBrowserUrl(value);
 		return Boolean(url && (!share || share.control.allows(url)));
 	});
 	page.on("did-navigate", () => {
@@ -314,16 +408,17 @@ export function openPersonBrowser(
 			await page.session.clearStorageData({ storages: ["cookies"] });
 		} else {
 			await page.session.clearCache();
+			emulation.dropMemoryCache();
 		}
 		if (!win.isDestroyed())
 			showStatus(kind === "cookies" ? "Cookies cleared." : "Cache cleared.");
 	}
 	/** Says why the toolbar offers no sharing. */
 	function shareItems(): Electron.MenuItemConstructorOptions[] {
-		const url = secureBrowserUrl(page.getURL());
+		const url = personBrowserUrl(page.getURL());
 		if (!shareable || !url || share) return [];
 		const label = !siteOrigin()
-			? "Tedix pages cannot be shared with a tedi"
+			? `${isLocalHost(url.hostname) ? "Pages on this Mac" : "Tedix pages"} cannot be shared with a tedi`
 			: chat
 				? `Let ${chat.tedi.name} use this tab`
 				: "To share this tab, open a chat with a tedi that can use this Mac";
@@ -339,6 +434,11 @@ export function openPersonBrowser(
 	function showMenu() {
 		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 		const current = page.getZoomFactor();
+		const loaded = Boolean(page.getURL());
+		const personTool = {
+			enabled: loaded && personOnly(),
+			toolTip: share ? "Stop sharing this tab first" : undefined,
+		};
 		const clearProfile = (kind: "cookies" | "cache") =>
 			void clear(kind).catch(() => {
 				if (!win.isDestroyed())
@@ -347,11 +447,37 @@ export function openPersonBrowser(
 		Menu.buildFromTemplate([
 			{
 				label: "Find on page",
-				enabled: Boolean(page.getURL()),
+				enabled: loaded,
 				click: () => setFind(true),
 			},
 			{
+				label: "Hard reload",
+				enabled: loaded,
+				click: () => {
+					if (takeControl()) page.reloadIgnoringCache();
+				},
+			},
+			{ label: "Toggle DevTools", ...personTool, click: toggleDevTools },
+			{
+				label: device ? "Hide device toolbar" : "Show device toolbar",
+				...personTool,
+				click: () => {
+					if (personOnly()) setDevice(device ? null : devices[0]!);
+				},
+			},
+			{
+				label: "Appearance",
+				submenu: (["system", "light", "dark"] as const).map((appearance) => ({
+					label: { system: "System", light: "Light", dark: "Dark" }[appearance],
+					type: "radio",
+					checked: emulation.appearance === appearance,
+					click: () => emulation.setAppearance(appearance),
+				})),
+			},
+			{
 				label: `Zoom (${Math.round(current * 100)}%)`,
+				// A device size sets the scale itself.
+				enabled: !device,
 				submenu: levels.map((level) => ({
 					label: `${Math.round(level * 100)}%`,
 					type: "radio",
@@ -379,7 +505,9 @@ export function openPersonBrowser(
 			case "/navigate": {
 				const url = addressUrl(target.searchParams.get("url") ?? "");
 				if (!url) {
-					showStatus("Enter a valid HTTPS address.");
+					showStatus(
+						"Enter an HTTPS address, or a local one such as localhost:3000.",
+					);
 					break;
 				}
 				if (!takeControl()) break;
@@ -405,6 +533,20 @@ export function openPersonBrowser(
 				break;
 			case "/stop":
 				endShare(`${share?.chat.tedi.name} can no longer use this tab.`);
+				break;
+			case "/device":
+				showDevices();
+				break;
+			case "/rotate":
+				if (device && personOnly())
+					setDevice({
+						...device,
+						width: device.height,
+						height: device.width,
+					});
+				break;
+			case "/end-device":
+				setDevice(null);
 				break;
 			case "/menu":
 				showMenu();
@@ -481,7 +623,7 @@ export function openPersonBrowser(
 		metadata() {
 			return {
 				title: page.getTitle().trim().slice(0, 160),
-				origin: secureBrowserUrl(page.getURL())?.origin ?? "",
+				origin: personBrowserUrl(page.getURL())?.origin ?? "",
 				loading: page.isLoadingMainFrame(),
 			};
 		},

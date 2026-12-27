@@ -13,6 +13,8 @@ export function createBrowserSurface(
 	parent: BrowserWindow,
 	partition: string,
 	onClose: () => void,
+	/** Only a tab the person opened gets DevTools, never one a tedi opened. */
+	devTools = false,
 ) {
 	const bounds = parent.getContentBounds();
 	const width = Math.min(560, bounds.width),
@@ -41,6 +43,7 @@ export function createBrowserSurface(
 	const view = new WebContentsView({
 		webPreferences: {
 			...prefs,
+			devTools,
 			partition,
 		},
 	});
@@ -59,14 +62,17 @@ export function createBrowserSurface(
 	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.contentView.addChildView(view);
 	let toolbarHeight = 48;
+	let fitPage = (area: Electron.Rectangle) => area;
 	function layout() {
 		const [w, h] = win.getContentSize();
-		view.setBounds({
-			x: 0,
-			y: toolbarHeight,
-			width: w!,
-			height: Math.max(0, h! - toolbarHeight),
-		});
+		view.setBounds(
+			fitPage({
+				x: 0,
+				y: toolbarHeight,
+				width: w!,
+				height: Math.max(0, h! - toolbarHeight),
+			}),
+		);
 	}
 	layout();
 	win.on("resize", layout);
@@ -133,6 +139,11 @@ export function createBrowserSurface(
 			toolbarHeight = height;
 			layout();
 		},
+		/** Chooses where the page goes in the room below the toolbar. */
+		setPageFit(fit: typeof fitPage) {
+			fitPage = fit;
+			layout();
+		},
 	};
 }
 
@@ -141,6 +152,23 @@ export function secureBrowserUrl(value: string) {
 	return url?.protocol === "https:" && !url.username && !url.password
 		? url
 		: null;
+}
+
+/** Every name of this Mac itself, also those only HTTPS may open. */
+export const isLocalHost = (hostname: string) =>
+	/^((.+\.)?localhost\.?|127\.[\d.]+|0\.0\.0\.0|\[::1?\]|\[::ffff:7f.*\])$/.test(
+		hostname,
+	);
+
+/** What a person may open: HTTPS, or a dev server on this Mac over HTTP. */
+export function personBrowserUrl(value: string) {
+	const url = URL.parse(value);
+	return url?.protocol === "http:" &&
+		["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+		!url.username &&
+		!url.password
+		? url
+		: secureBrowserUrl(value);
 }
 
 export function guardBrowserNavigation(

@@ -165,6 +165,29 @@ Mac, and shows the site and the name the request gives. It cannot verify that
 name, so allow the tab only if you expect the request. Tedix's own pages are
 refused here too, also when another site redirects to them.
 
+## Check a site you are building
+
+A browser tab you open in the Tedix Desktop app also has tools for developing a
+site. Type `localhost:3000` or another port in the address bar to open a server
+on your Mac. `localhost`, `127.0.0.1` and `[::1]` work without HTTPS; every
+other address needs it.
+
+The **⋯** menu in the tab has the rest:
+
+- **Hard reload** loads the page again without the cache.
+- **Toggle DevTools** opens or closes Chromium's developer tools in their own
+  window.
+- **Show device toolbar** shows the page at a phone or tablet size. Choose the
+  device by its name and turn it with **Rotate**. It changes the page's size, not
+  the browser name the site sees, and a click stays a mouse click.
+- **Appearance** shows the page in light or dark mode, or as your Mac is set.
+- **Clear cookies** and **Clear cache** apply to every tab with the same sign-ins.
+
+DevTools, device sizes and addresses on your Mac are for you only. A tedi cannot
+use them, and a tab a tedi opened does not have them. Sharing a tab closes
+DevTools and the device toolbar, and both stay off until you choose **Stop**. A
+page on your Mac cannot be shared.
+
 ## Allow or pause remote requests
 
 You can turn off file changes and commands in two places. Either one is enough
