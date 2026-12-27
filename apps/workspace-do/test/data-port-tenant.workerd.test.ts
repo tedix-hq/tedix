@@ -88,6 +88,11 @@ async function liveRunFixture() {
 			organizationId,
 			userId,
 		),
+		fixtureSql(
+			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES ('fixture-run-owner', ?, ?, 'run-owner-id', 'run-owner@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
+			organizationId,
+			userId,
+		),
 	]);
 	const data = port(unavailableTenant, true, {
 		workspaceId,

@@ -264,7 +264,7 @@ describe("workspace agent data storage on Postgres", () => {
 		});
 	});
 
-	test("queues stops for Devin and follow-ups only for Codex", async () => {
+	test("queues stops for Devin and follow-ups only for Codex, for a member who may read the Work", async () => {
 		const { db, engine } = await corePostgres();
 		const conversationId = "run-chat";
 		const userId = "run-owner";
@@ -274,17 +274,19 @@ describe("workspace agent data storage on Postgres", () => {
 			"INSERT INTO os_workspaces (id, organization_id, name, status, visibility, owner_user_id, created_by_kind, created_by_id) VALUES ($1, $2, 'Runs', 'active', 'private', $3, 'user', $3)",
 			[workspaceId, organizationId, userId],
 		);
-		const data = port({
+		const sender = {
 			core: db,
 			actingUserId: userId,
 			conversationId,
 			agentTurnId: "run-chat-turn",
-		});
+		};
+		const data = port(sender);
+		const projectId = crypto.randomUUID();
 		async function seedRun(harness: "devin" | "codex") {
 			const workItemId = crypto.randomUUID();
 			const attemptId = crypto.randomUUID();
 			await engine.query(
-				"INSERT INTO work_items (id, org_id, title, disposition, executor_type, executor_id, accountable_owner_type, accountable_owner_id, source_session_key, admission_spec_revision, created_at, updated_at) VALUES ($1, $2, 'Run', 'accepted', 'external_agent', $3, 'user', $4, $5, 'test', $6, $6)",
+				"INSERT INTO work_items (id, org_id, title, disposition, executor_type, executor_id, accountable_owner_type, accountable_owner_id, source_session_key, admission_spec_revision, created_at, updated_at, project_id) VALUES ($1, $2, 'Run', 'accepted', 'external_agent', $3, 'user', $4, $5, 'test', $6, $6, $7)",
 				[
 					workItemId,
 					organizationId,
@@ -292,6 +294,7 @@ describe("workspace agent data storage on Postgres", () => {
 					userId,
 					`workspace:${workspaceId}:${conversationId}`,
 					now,
+					projectId,
 				],
 			);
 			await engine.query(
@@ -311,6 +314,28 @@ describe("workspace agent data storage on Postgres", () => {
 		const devin = await seedRun("devin");
 		const codex = await seedRun("codex");
 		const message = "Please also update docs";
+		const expectRefused = async (
+			from: TenantDataPort,
+			{ workItemId }: { workItemId: string },
+			reason: RegExp,
+		) => {
+			await expect(from.stopRun({ workItemId })).rejects.toThrow(reason);
+			await expect(
+				from.sendRunMessage({ workItemId, message }),
+			).rejects.toThrow(reason);
+		};
+		// Build access to the workspace alone does not let a sender read its Work.
+		await expectRefused(data, codex, /active organization membership/);
+		await engine.query(
+			"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status, kind) VALUES ('run-member', $1, $2, 'run-owner-id', 'owner@example.test', 'member', 'active', 'human')",
+			[organizationId, userId],
+		);
+		// Nor may a member steer a run in a project they cannot read.
+		await expectRefused(
+			port({ ...sender, excludedWorkProject: async () => projectId }),
+			codex,
+			/not started in this conversation/,
+		);
 		await expect(
 			data.sendRunMessage({ workItemId: devin.workItemId, message }),
 		).rejects.toThrow(/do not accept follow-ups/);
