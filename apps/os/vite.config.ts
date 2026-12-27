@@ -194,7 +194,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 								groups: [
 									{
 										name: "react-runtime",
-										test: /node_modules[\/].*react(?:-dom)?[\/]/,
+										test: /node_modules[\\/]react(?:-dom)?[\\/]/,
 										includeDependenciesRecursively: false,
 									},
 									{
@@ -210,11 +210,6 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 									{
 										name: "style-runtime",
 										test: /node_modules[\/].*tailwind-merge[\/]/,
-										includeDependenciesRecursively: false,
-									},
-									{
-										name: "contract-validation",
-										test: /packages[\/]api-contract[\/]src[\/]schemas[\/]/,
 										includeDependenciesRecursively: false,
 									},
 									{

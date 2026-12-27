@@ -10,6 +10,8 @@ import {
 	createContext,
 	type ReactNode,
 	useContext,
+	useEffect,
+	useState,
 } from "react";
 import { cn } from "../../lib/utils";
 
@@ -114,7 +116,7 @@ function CodeInline({
  * so `CodeBlock` (and nested providers without extra languages) reuse the
  * shared Shiki highlighter instead of starting one per block.
  */
-const CodeSyntaxContext = createContext(false);
+const CodeSyntaxContext = createContext<((needed: true) => void) | null>(null);
 
 type CodeSyntaxProviderProps = {
 	/**
@@ -135,15 +137,18 @@ type CodeSyntaxProviderProps = {
  */
 function CodeSyntaxProvider({ languages, children }: CodeSyntaxProviderProps) {
 	const hasProvider = useContext(CodeSyntaxContext);
+	// Kumo fetches every configured grammar on mount. Keep one shared
+	// provider and request the grammars only when a block first appears.
+	const [needed, setNeeded] = useState(false);
 	if (hasProvider && !languages?.length) {
 		return <>{children}</>;
 	}
 	return (
 		<ShikiProvider
 			engine="javascript"
-			languages={[...OS_CODE_LANGUAGES, ...(languages ?? [])]}
+			languages={needed ? [...OS_CODE_LANGUAGES, ...(languages ?? [])] : []}
 		>
-			<CodeSyntaxContext.Provider value={true}>
+			<CodeSyntaxContext.Provider value={setNeeded}>
 				{children}
 			</CodeSyntaxContext.Provider>
 		</ShikiProvider>
@@ -170,6 +175,10 @@ function CodeBlockContent({
 	lang = "json",
 	...props
 }: CodeBlockProps) {
+	const requestLanguages = useContext(CodeSyntaxContext);
+	useEffect(() => {
+		requestLanguages?.(true);
+	}, [requestLanguages]);
 	return (
 		<CodeHighlighted
 			lang={lang}
