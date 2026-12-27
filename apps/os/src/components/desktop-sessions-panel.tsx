@@ -128,7 +128,6 @@ export function SessionsPanel({
 				<div className="flex flex-wrap items-center gap-2">
 					<SegmentedControl
 						ariaLabel="Agent"
-						compact
 						onValueChange={(value) => setTab(value)}
 						options={tools.map((tool) => ({
 							value: tool,

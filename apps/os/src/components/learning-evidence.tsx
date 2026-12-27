@@ -58,10 +58,7 @@ function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 		Math.min(100, Math.round(row.competenceScore * 100)),
 	);
 	return (
-		<li
-			data-domain={row.domainId}
-			className="grid min-w-0 gap-1 rounded-lg px-3 py-2"
-		>
+		<li data-domain={row.domainId} className="grid min-w-0 gap-1 py-1.5">
 			<span className="flex min-w-0 flex-wrap items-center gap-1.5">
 				<Badge
 					variant={EXPERTISE_LEVEL_VARIANTS[row.expertiseLevel]}

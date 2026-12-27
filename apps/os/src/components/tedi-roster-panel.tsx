@@ -132,7 +132,7 @@ export function TediRosterPanel({
 									aria-label="Search tedis"
 									placeholder="Search by name or role"
 									maxLength={200}
-									containerClassName="w-full lg:max-w-md"
+									containerClassName="w-full max-sm:col-span-2 lg:max-w-md"
 									value={search}
 									onChange={(event) => {
 										setSearch(event.target.value);
@@ -169,7 +169,7 @@ export function TediRosterPanel({
 						) : null}
 						{canCreate ? (
 							<Button
-								className="col-span-2 justify-self-start lg:ms-auto"
+								className="justify-self-start max-sm:justify-self-stretch sm:col-span-2 lg:ms-auto"
 								render={
 									<OsRouterLink
 										to="/team/new"

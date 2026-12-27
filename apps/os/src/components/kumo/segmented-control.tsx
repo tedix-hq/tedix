@@ -97,7 +97,9 @@ function SegmentedControl<Value extends string>({
 			data-compact={compact || undefined}
 			data-tab-bar={tabBar || undefined}
 			className={cn(
-				"flex max-w-full min-w-0 items-stretch gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg bg-kumo-recessed p-1 ring ring-kumo-hairline/70 [scrollbar-gutter:stable] [scrollbar-width:thin] max-sm:p-0.5 coarse:p-0.5",
+				"flex max-w-full min-w-0 items-stretch gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg bg-kumo-recessed ring ring-kumo-hairline/70 [scrollbar-gutter:stable] [scrollbar-width:thin]",
+				// 36px beside standard controls, 28px in a compact row.
+				compact ? "p-0.5" : "p-1",
 				fill ? "w-full" : "w-fit",
 				className,
 			)}
@@ -123,7 +125,7 @@ function SegmentedControl<Value extends string>({
 								<Button
 									aria-label={option.label as string}
 									className={cn("shrink-0 !rounded-md shadow-none", tone)}
-									size="icon-sm"
+									size={compact ? "icon-xs" : "icon-sm"}
 									title={option.label as string}
 									type="button"
 									variant="ghost"
@@ -139,7 +141,7 @@ function SegmentedControl<Value extends string>({
 										tone,
 									)}
 									icon={option.icon}
-									size="sm"
+									size={compact ? "xs" : "sm"}
 									type="button"
 									variant="ghost"
 								/>

@@ -304,6 +304,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 					<div className="flex flex-wrap items-center gap-2">
 						<SegmentedControl
 							ariaLabel="Session age"
+							compact
 							value={age}
 							options={AGE_OPTIONS}
 							onValueChange={(value) => {

@@ -205,16 +205,16 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 						columns={5}
 					>
 						<TelemetryStat
-							label="tool calls"
+							label="Tool calls"
 							value={formatCount(summary.calls)}
 						/>
 						<TelemetryStat
-							label="failures"
+							label="Failures"
 							value={formatCount(summary.failures)}
 							tone={summary.failures > 0 ? "danger" : "neutral"}
 						/>
 						<TelemetryStat
-							label="success rate"
+							label="Success rate"
 							value={
 								summary.successRate === null
 									? "—"
@@ -227,11 +227,11 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 							}
 						/>
 						<TelemetryStat
-							label="median latency"
+							label="Median latency"
 							value={formatDurationMs(summary.medianLatencyMs) ?? "—"}
 						/>
 						<TelemetryStat
-							label="distinct tools"
+							label="Distinct tools"
 							value={formatCount(summary.distinctTools)}
 						/>
 					</MetricGrid>
@@ -268,7 +268,7 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 							<Text as="span" role="label" tone="secondary">
 								Busiest tools · select one to filter the calls below
 							</Text>
-							<ul className="m-0 grid list-none gap-0.5 p-0">
+							<ul className="-mx-3 my-0 grid list-none gap-0.5 p-0">
 								{breakdown.map((row) => (
 									<ToolBreakdownRowView
 										key={row.toolName}
@@ -296,7 +296,7 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 						<ToolTelemetryEmpty filtered={outcome !== "all" || tool !== null} />
 					) : (
 						<>
-							<ul className="m-0 grid list-none gap-0.5 p-0">
+							<ul className="-mx-3 my-0 grid list-none gap-0.5 p-0">
 								{visible.slice(0, EVENT_ROWS_LIMIT).map((event) => (
 									<ToolEventRow key={event.id} event={event} />
 								))}

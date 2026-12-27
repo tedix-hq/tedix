@@ -143,7 +143,6 @@ export function SkillRunsPage({
 			<SegmentedControl
 				ariaLabel="Filter skill runs"
 				className="w-full sm:w-fit"
-				compact
 				value={search.status ?? "all"}
 				onValueChange={(value) =>
 					setFilter({

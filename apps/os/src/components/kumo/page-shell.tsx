@@ -364,7 +364,7 @@ function CopyableId({ value, label }: { value: string; label: string }) {
 		<InlineCopyText
 			value={value}
 			labels={{ copyAction: `Copy ${label}`, copied: `${label} copied` }}
-			className="max-w-full min-w-0 justify-start rounded-md font-mono text-kumo-subtle type-tedix-label hover:bg-kumo-tint"
+			className="max-w-full min-w-0 justify-start rounded-md font-mono text-kumo-subtle type-tedix-label hover:bg-kumo-tint max-sm:-my-3 coarse:-my-3"
 		>
 			<span className="min-w-0 truncate">{value}</span>
 		</InlineCopyText>

@@ -86,7 +86,6 @@ export function WorkspaceLibraryPage({
 					<SegmentedControl
 						ariaLabel="Workspace status"
 						className="shrink-0"
-						compact
 						onValueChange={(next) => {
 							changeSearch("");
 							onViewChange(next);

@@ -20,10 +20,7 @@ export function AskMemoryApp() {
 	const refused = ask.isError && orpcErrorReason(ask.error) !== null;
 	const trimmedQuestion = question.trim();
 	return (
-		<section
-			aria-labelledby={labelId}
-			className="rounded-xl border border-kumo-line p-4"
-		>
+		<section aria-labelledby={labelId}>
 			<form
 				className="grid gap-2"
 				onSubmit={(event) => {

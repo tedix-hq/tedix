@@ -30,7 +30,7 @@ export function SkillWorkshop({ tediId }: { tediId: string }) {
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Skill Workshop</SectionTitle>
+					<SectionTitle>Skill workshop</SectionTitle>
 				</SectionHeading>
 				<Button
 					variant="secondary"

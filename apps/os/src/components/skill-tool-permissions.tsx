@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	PageSection,
@@ -150,19 +151,13 @@ function PermissionRows({
 		);
 	if (query.isError || !tools)
 		return (
-			<div
-				role="alert"
-				className="flex flex-wrap items-center gap-x-3 gap-y-2 type-tedix-body"
-			>
-				Could not read these permissions.
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={() => void query.refetch()}
-				>
-					Try again
-				</Button>
-			</div>
+			<LoadError
+				title="Could not read these permissions"
+				error={query.error}
+				onRetry={() => query.refetch()}
+				retrying={query.isFetching}
+				retryLabel="Try again"
+			/>
 		);
 	if (!tools.length)
 		return (

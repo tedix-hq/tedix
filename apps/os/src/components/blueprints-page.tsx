@@ -92,7 +92,6 @@ export function BlueprintsPage({
 			value={tab}
 			onValueChange={setTab}
 			options={BLUEPRINT_TABS}
-			compact
 		/>
 	);
 
