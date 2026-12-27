@@ -17,12 +17,6 @@ export const MemoryGraphSearchInputSchema = z
 			.describe(
 				"Skip optional recall access metrics; results and access checks are unchanged",
 			),
-		rerank: z
-			.literal(false)
-			.optional()
-			.describe(
-				"No longer has an effect: results are not reordered by a model",
-			),
 		query: z
 			.string()
 			.min(1)
