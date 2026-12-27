@@ -264,3 +264,31 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 		"take",
 	]);
 });
+
+it("opens the cloud browser over a narrow screen, which has no side panel", async () => {
+	vi.spyOn(globalThis, "fetch").mockImplementation((async () =>
+		Response.json({ state: "closed" })) as typeof fetch);
+	let openBrowser: (() => void) | null = null;
+	function Rail() {
+		const rail = useChatRail({
+			desktop: false,
+			room: null,
+			cloudBrowser: { workspaceId: "workspace-1", conversationId: "chat-1" },
+		});
+		openBrowser = rail.openBrowser;
+		return rail.panel;
+	}
+	root = createRoot(host);
+	await act(async () => root.render(<Rail />));
+	expect(document.querySelector('[aria-label="Cloud browser"]')).toBeNull();
+	await act(async () => openBrowser!());
+	expect(
+		document.querySelector('[role="dialog"] [aria-label="Cloud browser"]'),
+	).not.toBeNull();
+	await act(async () =>
+		document
+			.querySelector<HTMLButtonElement>('[aria-label="Close browser"]')!
+			.click(),
+	);
+	expect(document.querySelector('[role="dialog"][data-open]')).toBeNull();
+});

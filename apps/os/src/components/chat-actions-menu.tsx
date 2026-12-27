@@ -1,4 +1,4 @@
-import { DotsThree, Info, SidebarSimple } from "@phosphor-icons/react";
+import { DotsThree, Info, Monitor, SidebarSimple } from "@phosphor-icons/react";
 import { type ReactNode, useContext } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -51,6 +51,12 @@ export function ChatActionsMenu({
 				<DropdownMenuContent align="end">
 					{reading ? (
 						<>
+							{reading.openBrowser ? (
+								<DropdownMenuItem onClick={reading.openBrowser}>
+									<Monitor aria-hidden />
+									Browser
+								</DropdownMenuItem>
+							) : null}
 							{showDetails ? (
 								<DropdownMenuItem
 									onClick={() => reading.setDetailsOpen(!reading.detailsOpen)}

@@ -1,0 +1,247 @@
+/**
+ * What Cloudflare's Live View cannot do for the person in control.
+ *
+ * It is a picture of the page that understands a mouse and a hardware keyboard
+ * only: tapping a field in it opens no phone keyboard, and a swipe does not
+ * scroll. It also never shrinks a page that is larger than its room, but cuts
+ * it off. This types, scrolls and sizes the page over the same connection the
+ * Live View uses, straight from the person's browser, so what they type never
+ * passes through Tedix. No tool or tedi can reach it, and the page script below
+ * is fixed.
+ */
+
+/** What the page's focused element takes. A frame of another site is unknown. */
+export type PageField = "text" | "password" | "unknown" | "none";
+
+type Page = {
+	visible: boolean;
+	field: PageField;
+	width: number;
+	height: number;
+};
+
+type Send = (
+	method: string,
+	params?: Record<string, unknown>,
+	sessionId?: string,
+) => Promise<Record<string, unknown>>;
+
+const TIMEOUT_MS = 6_000;
+/** The Live View's own margins, tab strip and address bar around the page. */
+const LIVE_VIEW_FRAME = { width: 32, height: 110 };
+/** Less room than this, e.g. above a keyboard in landscape, keeps the last size. */
+const SMALLEST_PAGE = { width: 200, height: 100 };
+
+const READ_PAGE = `(() => {
+	let e = document.activeElement;
+	for (;;) {
+		const inner = e?.shadowRoot?.activeElement ?? e?.contentDocument?.activeElement;
+		if (!inner) break;
+		e = inner;
+	}
+	const buttons = ["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"];
+	const field = /^I?FRAME$/.test(e?.tagName) ? "unknown"
+		: e?.tagName === "INPUT" ? (e.type === "password" ? "password" : buttons.includes(e.type) ? "none" : "text")
+		: e?.tagName === "TEXTAREA" || e?.isContentEditable ? "text" : "none";
+	return { visible: document.visibilityState === "visible", field, width: innerWidth, height: innerHeight };
+})()`;
+
+/** The whole browser's connection behind a Live View address. */
+export function browserSocketUrl(viewUrl: string): string | null {
+	const target = new URL(viewUrl).searchParams.get("wss");
+	const url = URL.parse(`wss://${target?.replace(/^wss?:\/\//, "")}`);
+	if (!target || url?.hostname !== "live.browser.run" || url.port) return null;
+	url.pathname = url.pathname.replace(/\/page\/[^/]+$/, "");
+	return url.href;
+}
+
+async function connect(viewUrl: string) {
+	const url = browserSocketUrl(viewUrl);
+	if (!url) throw new Error("No browser connection");
+	const socket = new WebSocket(url);
+	const waiting = new Map<number, (reply: Record<string, any>) => void>();
+	let lastId = 0;
+	socket.addEventListener("message", (event) => {
+		const reply = JSON.parse(String(event.data));
+		waiting.get(reply.id)?.(reply);
+	});
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			socket.close();
+			reject(new Error("The browser did not answer"));
+		}, TIMEOUT_MS);
+		socket.addEventListener("open", () => {
+			clearTimeout(timer);
+			resolve();
+		});
+		socket.addEventListener("close", () => {
+			clearTimeout(timer);
+			reject(new Error("The browser connection closed"));
+			for (const answer of waiting.values()) answer({ error: true });
+		});
+	});
+	const send: Send = (method, params = {}, sessionId) =>
+		new Promise((resolve, reject) => {
+			const id = ++lastId;
+			const settle = (reply: Record<string, any>) => {
+				clearTimeout(timer);
+				waiting.delete(id);
+				if (reply.error) reject(new Error(`${method} failed`));
+				else resolve(reply.result);
+			};
+			const timer = setTimeout(() => settle({ error: true }), TIMEOUT_MS);
+			waiting.set(id, settle);
+			socket.send(JSON.stringify({ id, method, params, sessionId }));
+		});
+	return { socket, send };
+}
+
+export function createCloudBrowserPageInput(
+	/** A fresh Live View address; its key opens connections for a minute only. */
+	getViewUrl: () => Promise<string>,
+) {
+	let connection: ReturnType<typeof connect> | undefined;
+	let generation = 0;
+
+	function connected() {
+		const previous = connection;
+		const mine = generation;
+		const next = (async () => {
+			const current = await previous?.catch(() => undefined);
+			if (current?.socket.readyState === WebSocket.OPEN) return current;
+			const opened = await connect(await getViewUrl());
+			if (mine === generation) return opened;
+			opened.socket.close();
+			throw new Error("The person is no longer in control");
+		})();
+		connection = next;
+		return next;
+	}
+
+	/** Runs `act` on the tab the Live View shows. */
+	async function onShownPage<T>(
+		act: (page: Page, send: Send) => Promise<T>,
+	): Promise<T> {
+		const { send } = await connected();
+		const { targetInfos } = (await send("Target.getTargets")) as {
+			targetInfos: { targetId: string; type: string }[];
+		};
+		const pages = await Promise.all(
+			targetInfos
+				.filter((target) => target.type === "page")
+				.map(async ({ targetId }) => {
+					const { sessionId } = (await send("Target.attachToTarget", {
+						targetId,
+						flatten: true,
+					})) as { sessionId: string };
+					const { result } = (await send(
+						"Runtime.evaluate",
+						{ expression: READ_PAGE, returnByValue: true },
+						sessionId,
+					).catch(() => ({ result: undefined }))) as {
+						result?: { value?: Page };
+					};
+					return { sessionId, page: result?.value };
+				}),
+		);
+		try {
+			const shown = pages.find(({ page }) => page?.visible);
+			if (!shown?.page) throw new Error("The page did not answer");
+			return await act(shown.page, (method, params) =>
+				send(method, params, shown.sessionId),
+			);
+		} finally {
+			for (const { sessionId } of pages)
+				void send("Target.detachFromTarget", { sessionId }).catch(() => {});
+		}
+	}
+
+	async function press(
+		send: Send,
+		key: { key: string; windowsVirtualKeyCode: number; text?: string },
+	) {
+		await send("Input.dispatchKeyEvent", {
+			type: key.text ? "keyDown" : "rawKeyDown",
+			code: key.key,
+			...key,
+		});
+		await send("Input.dispatchKeyEvent", {
+			type: "keyUp",
+			code: key.key,
+			...key,
+			text: undefined,
+		});
+	}
+
+	return {
+		/** What the field the person tapped takes. */
+		field: () => onShownPage(async ({ field }) => field),
+		/** Types into the tapped field; does nothing while there is none. */
+		type: (text: string) =>
+			onShownPage(async ({ field }, send) => {
+				if (field !== "none") await send("Input.insertText", { text });
+				return field;
+			}),
+		enter: () =>
+			onShownPage((_, send) =>
+				press(send, { key: "Enter", windowsVirtualKeyCode: 13, text: "\r" }),
+			),
+		/** Empties the tapped field. */
+		clear: () =>
+			onShownPage(async ({ field }, send) => {
+				if (field === "none") return field;
+				await send("Input.dispatchKeyEvent", {
+					type: "rawKeyDown",
+					commands: ["selectAll"],
+				});
+				await press(send, { key: "Backspace", windowsVirtualKeyCode: 8 });
+				return field;
+			}),
+		scroll: (direction: "up" | "down") =>
+			onShownPage(async ({ width, height }, send) => {
+				await send("Input.dispatchMouseEvent", {
+					type: "mouseWheel",
+					x: Math.round(width / 2),
+					y: Math.round(height / 2),
+					deltaX: 0,
+					deltaY: Math.round(height * 0.75) * (direction === "up" ? -1 : 1),
+				});
+			}),
+		/** Sizes the page to a Live View of this size, so all of it shows. */
+		fit: (viewWidth: number, viewHeight: number) =>
+			onShownPage(async (page, send) => {
+				const width = Math.round(viewWidth - LIVE_VIEW_FRAME.width);
+				const height = Math.round(viewHeight - LIVE_VIEW_FRAME.height);
+				if (
+					width < SMALLEST_PAGE.width ||
+					height < SMALLEST_PAGE.height ||
+					(width === page.width && height === page.height)
+				)
+					return;
+				const { windowId, bounds } = (await send(
+					"Browser.getWindowForTarget",
+				)) as {
+					windowId: number;
+					bounds: { width: number; height: number };
+				};
+				// The window is larger than its page by the browser's own frame.
+				await send("Browser.setWindowBounds", {
+					windowId,
+					bounds: {
+						width: bounds.width + width - page.width,
+						height: bounds.height + height - page.height,
+					},
+				});
+			}),
+		/** Ends the connection; the next action opens a new one. */
+		close() {
+			generation++;
+			void connection?.then(({ socket }) => socket.close()).catch(() => {});
+			connection = undefined;
+		},
+	};
+}
+
+export type CloudBrowserPageInput = ReturnType<
+	typeof createCloudBrowserPageInput
+>;

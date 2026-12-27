@@ -2,14 +2,19 @@ import { ChatCircleDots, Monitor, X } from "@phosphor-icons/react";
 import {
 	type PointerEvent,
 	type ReactNode,
+	type RefObject,
 	useEffect,
 	useRef,
 	useState,
 } from "react";
 import { Button } from "@/components/kumo/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceAppRenderer } from "./workspace-app-renderer";
-import { WORKSPACE_CLOUD_BROWSER_ENTRY } from "./workspace-cloud-browser-app";
+import {
+	WORKSPACE_CLOUD_BROWSER_ENTRY,
+	WorkspaceCloudBrowserApp,
+} from "./workspace-cloud-browser-app";
 import type { ChatRailControls } from "./chat-reading-context";
 import {
 	PersonBrowserMenu,
@@ -81,7 +86,8 @@ export function useBrowserDock() {
  * The tabbed panel beside a chat on a wide screen. It holds the live browser
  * when the person docks it and the side chat when one is open. Where the chat
  * and the panel cannot both fit, the panel covers the chat until it closes. A
- * narrow screen has the panel only for the person's own browser tabs.
+ * narrow screen has the panel only for the person's own browser tabs, and opens
+ * the cloud browser over the whole screen instead.
  */
 export function useChatRail({
 	desktop,
@@ -89,6 +95,7 @@ export function useChatRail({
 	cloudBrowser,
 	sideChat,
 	onNewSideChat,
+	returnFocus,
 }: {
 	desktop: boolean;
 	/** Width the chat and this panel share; null until it is measured. */
@@ -96,9 +103,13 @@ export function useChatRail({
 	cloudBrowser?: RailCloudBrowser | null;
 	sideChat?: RailSideChat | null;
 	onNewSideChat?: () => void;
+	/** Takes the focus back when the full-screen browser closes. */
+	returnFocus?: RefObject<HTMLElement | null>;
 }): {
 	controls: ChatRailControls | null;
 	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
+	/** Opens the cloud browser over a narrow screen; null where a panel has it. */
+	openBrowser: (() => void) | null;
 	panel: ReactNode;
 	/** The panel lies over the chat. */
 	covers: boolean;
@@ -166,6 +177,7 @@ export function useChatRail({
 		setOpen(true);
 		setActive("browser");
 	}, [browserDocked, browserLive]);
+	const [fullScreenFor, setFullScreenFor] = useState<string | null>(null);
 	const hasPanel = desktop || personBrowser.selected !== null;
 	// Option-Command-B (Ctrl-Alt-B elsewhere) shows or hides the panel.
 	useEffect(() => {
@@ -195,8 +207,39 @@ export function useChatRail({
 			setActive("browser");
 		} else if (sideShown) setActive("side");
 	};
-	if (!hasPanel)
-		return { controls: null, sidePanel: null, panel: null, covers: false };
+	if (!hasPanel) {
+		const browser = personBrowser.available ? null : cloudBrowser;
+		const chat = browser
+			? `${browser.workspaceId}:${browser.conversationId}`
+			: null;
+		return {
+			controls: null,
+			sidePanel: null,
+			openBrowser: chat ? () => setFullScreenFor(chat) : null,
+			panel: browser ? (
+				<Sheet
+					side="right"
+					open={fullScreenFor === chat}
+					onOpenChange={(next) => setFullScreenFor(next ? chat : null)}
+				>
+					<SheetContent
+						aria-label="Browser"
+						className="overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] pl-[env(safe-area-inset-left)] sm:max-w-none"
+						finalFocus={returnFocus}
+						showCloseButton={false}
+					>
+						<SheetTitle className="sr-only">Browser</SheetTitle>
+						<WorkspaceCloudBrowserApp
+							key={chat}
+							{...browser}
+							onClose={() => setFullScreenFor(null)}
+						/>
+					</SheetContent>
+				</Sheet>
+			) : null,
+			covers: false,
+		};
+	}
 	const covers =
 		open && (!desktop || (room !== null && room < MIN_WIDTH + CHAT_MIN_WIDTH));
 	// A narrow screen floats the live browser and shows a side chat as a sheet.
@@ -377,6 +420,7 @@ export function useChatRail({
 	return {
 		controls: desktop ? controls : null,
 		sidePanel: { open, setOpen },
+		openBrowser: null,
 		panel,
 		covers,
 	};

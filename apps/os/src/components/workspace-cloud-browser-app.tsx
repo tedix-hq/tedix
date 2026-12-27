@@ -5,8 +5,9 @@ import {
 	Globe,
 	Robot,
 	Warning,
+	X,
 } from "@phosphor-icons/react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -18,12 +19,15 @@ import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { createCloudBrowserPageInput } from "@/lib/cloud-browser-page-input";
 import { TEDIX_DESKTOP_DOWNLOAD_URL } from "@/lib/public-links-config";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { GuestBrowserViewSchema } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type {
 	WorkspaceCloudBrowserAction,
 	WorkspaceCloudBrowserStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import { CloudBrowserTouchBar } from "./cloud-browser-touch-bar";
 
 export const WORKSPACE_CLOUD_BROWSER_ENTRY =
 	"tedix:app/workspace-cloud-browser";
@@ -61,9 +65,12 @@ function hostOf(url: string) {
 export function WorkspaceCloudBrowserApp({
 	workspaceId,
 	conversationId,
+	onClose,
 }: {
 	workspaceId: string;
 	conversationId: string;
+	/** Set where this fills the screen, so its toolbar closes it. */
+	onClose?: () => void;
 }) {
 	const [address, setAddress] = useState("");
 	const [status, setStatus] = useState<BrowserState>();
@@ -95,6 +102,26 @@ export function WorkspaceCloudBrowserApp({
 			throw new Error("The cloud browser is temporarily unavailable.");
 		return response.json();
 	}
+
+	const touch = useMediaQuery("(pointer: coarse)");
+	const [touchNote, setTouchNote] = useState("");
+	const pageInput = useMemo(
+		() =>
+			createCloudBrowserPageInput(async () => {
+				for (let attempt = 0; attempt < 5; attempt++) {
+					const next = await request({ type: "status", connect: true });
+					const view =
+						next.state === "person"
+							? GuestBrowserViewSchema.safeParse(next.view)
+							: undefined;
+					if (view?.success) return view.data.url;
+					if (next.state !== "busy") break;
+					await new Promise((resolve) => setTimeout(resolve, 400));
+				}
+				throw new Error("The person is not in control");
+			}),
+		[workspaceId, conversationId],
+	);
 
 	useEffect(() => {
 		if (pending) return;
@@ -196,15 +223,61 @@ export function WorkspaceCloudBrowserApp({
 		setReload((value) => value + 1);
 	};
 	const failed = Boolean(message) && !pending && !active?.view;
+	const controlledView =
+		!pending && active?.state === "person" ? active.view?.url : undefined;
+	const usesTouch = touch && Boolean(controlledView);
+	const viewArea = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const area = viewArea.current;
+		if (!controlledView || !area) return;
+		let timer: ReturnType<typeof setTimeout>;
+		// Also reports the first size.
+		const sizes = new ResizeObserver(() => {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				// A page that cannot be sized still shows, cut off as before.
+				void pageInput.fit(area.clientWidth, area.clientHeight).catch(() => {});
+			}, 400);
+		});
+		sizes.observe(area);
+		return () => {
+			clearTimeout(timer);
+			sizes.disconnect();
+			pageInput.close();
+			setTouchNote("");
+		};
+	}, [controlledView, pageInput]);
+	async function runTouch(action: () => Promise<unknown>) {
+		setTouchNote("");
+		try {
+			if ((await action()) !== "none") return true;
+			setTouchNote("Tap a field in the page first, then type here.");
+		} catch {
+			setTouchNote("The page did not answer. Reload the browser view.");
+		}
+		return false;
+	}
 	return (
 		<section
 			aria-label="Cloud browser"
 			className="flex h-full min-h-0 flex-col"
 		>
-			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2">
+			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2 coarse:h-12 max-sm:h-12">
+				{onClose ? (
+					<Button
+						aria-label="Close browser"
+						size="icon-sm"
+						variant="ghost"
+						onClick={onClose}
+					>
+						<X aria-hidden />
+					</Button>
+				) : null}
 				<Button
 					aria-label="Reload browser view"
 					title="Reload browser view"
+					// The browser menu has it too, where a phone needs the room.
+					className={active ? "max-sm:hidden" : undefined}
 					size="icon-sm"
 					variant="ghost"
 					disabled={pending || closed}
@@ -213,16 +286,16 @@ export function WorkspaceCloudBrowserApp({
 					<ArrowClockwise aria-hidden />
 				</Button>
 				{active ? (
-					<div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-kumo-tint px-3">
+					<div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-kumo-tint px-3 max-sm:px-2">
 						{active.state === "person" ? (
-							<Globe aria-hidden className="shrink-0" />
+							<Globe aria-hidden className="shrink-0 max-sm:hidden" />
 						) : (
-							<Robot aria-hidden className="shrink-0" />
+							<Robot aria-hidden className="shrink-0 max-sm:hidden" />
 						)}
 						<Text role="caption" className="truncate">
 							{active.state === "person"
-								? "Cloud browser · you have control"
-								: "Cloud browser · the Tedi is working"}
+								? "You have control"
+								: "The Tedi is working"}
 						</Text>
 					</div>
 				) : (
@@ -280,6 +353,13 @@ export function WorkspaceCloudBrowserApp({
 								<DropdownMenuItem disabled={pending} onClick={reconnect}>
 									Reload browser view
 								</DropdownMenuItem>
+								{usesTouch ? (
+									<DropdownMenuItem
+										onClick={() => void runTouch(pageInput.clear)}
+									>
+										Clear the tapped field
+									</DropdownMenuItem>
+								) : null}
 								<DropdownMenuItem
 									disabled={pending}
 									onClick={() =>
@@ -293,7 +373,7 @@ export function WorkspaceCloudBrowserApp({
 					</>
 				) : null}
 			</div>
-			<div className="relative min-h-0 flex-1">
+			<div ref={viewArea} className="relative min-h-0 flex-1">
 				{active?.view && !pending ? (
 					<iframe
 						src={active.view.url}
@@ -303,7 +383,7 @@ export function WorkspaceCloudBrowserApp({
 						sandbox="allow-scripts allow-same-origin"
 					/>
 				) : (
-					<div className="absolute inset-0 grid place-content-center justify-items-center gap-3 overflow-auto p-6 text-center">
+					<div className="absolute inset-0 grid justify-items-center [place-content:safe_center] gap-3 overflow-auto p-6 text-center">
 						{failed ? (
 							<>
 								<Warning aria-hidden className="size-8 text-kumo-subtle" />
@@ -362,6 +442,13 @@ export function WorkspaceCloudBrowserApp({
 					</div>
 				)}
 			</div>
+			{usesTouch ? (
+				<CloudBrowserTouchBar
+					input={pageInput}
+					note={touchNote}
+					run={runTouch}
+				/>
+			) : null}
 		</section>
 	);
 }

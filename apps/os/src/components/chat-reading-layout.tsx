@@ -83,6 +83,7 @@ export function ChatReadingLayout({
 		cloudBrowser,
 		sideChat,
 		onNewSideChat,
+		returnFocus: detailsTrigger,
 	});
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -140,6 +141,7 @@ export function ChatReadingLayout({
 				detailsTrigger,
 				onResumeSideChat,
 				sidePanel: rail.sidePanel,
+				openBrowser: rail.openBrowser,
 			}}
 		>
 			<ChatRailContext.Provider value={rail.controls}>

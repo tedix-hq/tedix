@@ -30,6 +30,8 @@ export const ChatReadingContext = createContext<{
 	onResumeSideChat?: () => void;
 	/** On a narrow screen only while the person has a browser tab open. */
 	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
+	/** Opens the cloud browser full screen; null where the side panel has it. */
+	openBrowser: (() => void) | null;
 } | null>(null);
 
 export function useChatReadingMode() {
