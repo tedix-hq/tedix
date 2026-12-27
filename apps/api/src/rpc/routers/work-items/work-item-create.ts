@@ -258,7 +258,7 @@ export const createProcedure = authOs.create.handler(
 				// Keep owner/reminder attribution unchanged; record verified agents in the ledger.
 				createdBy:
 					createdBy ??
-					(context.authType === "tedi" ||
+					(context.tediId ||
 					(context.authType === "service-binding" &&
 						context.externalAgentPrincipalId)
 						? await verifiedActiveWorkActor(context, orgId)

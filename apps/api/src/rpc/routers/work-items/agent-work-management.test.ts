@@ -1159,17 +1159,15 @@ describe("creator proposal withdrawal", () => {
 	}
 
 	async function ownerContext(f: Awaited<ReturnType<typeof proposal>>) {
-		await f.db
-			.insert(organizationMembers)
-			.values({
-				id: "membership",
-				organizationId: "org",
-				userId: "owner",
-				descopeUserId: "owner-subject",
-				email: "owner@example.test",
-				role: "owner",
-				status: "active",
-			});
+		await f.db.insert(organizationMembers).values({
+			id: "membership",
+			organizationId: "org",
+			userId: "owner",
+			descopeUserId: "owner-subject",
+			email: "owner@example.test",
+			role: "owner",
+			status: "active",
+		});
 		return {
 			db: f.db,
 			organizationId: "org",
@@ -1179,7 +1177,26 @@ describe("creator proposal withdrawal", () => {
 		} as BaseContext;
 	}
 
-	it.each(["external_agent", "tedi"] as const)(
+	function serviceBindingTedi(context: BaseContext): BaseContext {
+		return {
+			...context,
+			authType: "service-binding",
+			serviceBindingPrincipal: "mcp-edge",
+			tediId: "tedi-filer",
+			tediScopes: ["mcp:work.read", "mcp:work.write"],
+			externalAgentPrincipalId: undefined,
+			externalAgentSessionId: undefined,
+			externalAgentClientRecordId: undefined,
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Tedi-Id": "tedi-filer",
+				"X-Tedix-Org-Id": "org",
+				"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
+			}),
+		};
+	}
+
+	it.each(["external_agent", "tedi", "service-binding tedi"] as const)(
 		"records ordinary %s creation and allows its creator to withdraw",
 		async (type) => {
 			const f = await proposal();
@@ -1188,22 +1205,25 @@ describe("creator proposal withdrawal", () => {
 			const context =
 				type === "external_agent"
 					? f.context
-					: ({
-							...f.context,
-							authType: "tedi",
-							tediId: "tedi-filer",
-							externalAgentPrincipalId: undefined,
-							externalAgentSessionId: undefined,
-							externalAgentClientRecordId: undefined,
-						} as BaseContext);
-			const item = await call(createProcedure, context, {
+					: type === "service-binding tedi"
+						? serviceBindingTedi(f.context)
+						: ({
+								...f.context,
+								authType: "tedi",
+								tediId: "tedi-filer",
+								externalAgentPrincipalId: undefined,
+								externalAgentSessionId: undefined,
+								externalAgentClientRecordId: undefined,
+							} as BaseContext);
+			const input = {
 				title: "Mistaken new proposal",
 				workKind: "stewardship",
 				workClass: "maintenance",
 				purposeExceptionExpiresAt: later(),
 				accountableOwnerType: "user",
 				accountableOwnerId: "owner",
-			});
+			} as const;
+			const item = await call(createProcedure, context, input);
 			expect(
 				(
 					await f.sql.query(
@@ -1212,7 +1232,10 @@ describe("creator proposal withdrawal", () => {
 					)
 				).rows,
 			).toEqual([
-				{ actor_type: type, actor_id: type === "tedi" ? "tedi-filer" : "bot" },
+				{
+					actor_type: type === "external_agent" ? "external_agent" : "tedi",
+					actor_id: type === "external_agent" ? "bot" : "tedi-filer",
+				},
 			]);
 			expect(
 				await call(cancelFactoryWorkItemProcedure, context, {
@@ -1244,7 +1267,12 @@ describe("creator proposal withdrawal", () => {
 		).toMatchObject({ disposition: "proposed", version: 4 });
 	});
 
-	it.each(["tedi owner", "tedi steward", "external grant"])(
+	it.each([
+		"tedi owner",
+		"service-binding tedi owner",
+		"tedi steward",
+		"external grant",
+	])(
 		"marks eligible creator withdrawal through existing %s rights and allows restoration",
 		async (right) => {
 			const f = await proposal();
@@ -1262,8 +1290,12 @@ describe("creator proposal withdrawal", () => {
 					externalAgentSessionId: undefined,
 					externalAgentClientRecordId: undefined,
 				} as BaseContext;
-				item = await call(createProcedure, context, {
+				if (right === "service-binding tedi owner")
+					context = serviceBindingTedi(f.context);
+				const input = {
 					title: "Tedi proposal",
+					accountableOwnerType: "tedi",
+					accountableOwnerId: "tedi-filer",
 					workKind: "stewardship",
 					workClass: "maintenance",
 					purposeExceptionExpiresAt: later(),
@@ -1275,8 +1307,9 @@ describe("creator proposal withdrawal", () => {
 								stewardId: "tedi-filer",
 							}
 						: {}),
-				});
-				if (right === "tedi owner")
+				} as const;
+				item = await call(createProcedure, context, input);
+				if (right === "tedi owner" || right === "service-binding tedi owner")
 					expect(item).toMatchObject({
 						accountableOwnerType: "tedi",
 						accountableOwnerId: "tedi-filer",
@@ -1304,6 +1337,67 @@ describe("creator proposal withdrawal", () => {
 					expectedWorkItemVersion: 2,
 				}),
 			).toMatchObject({ disposition: "proposed" });
+		},
+	);
+
+	it.each(["tedi", "external_agent"] as const)(
+		"ordinary %s filings follow the existing routine filer acceptance and editing boundary",
+		async (type) => {
+			const f = await proposal();
+			const owner = await ownerContext(f);
+			await seedCoreTedi(f.db, "org", "tedi-filer");
+			await f.sql.exec(
+				`INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('${projectId}','org','P','Project','{}','2026-12-27')`,
+			);
+			const context =
+				type === "tedi" ? serviceBindingTedi(f.context) : f.context;
+			context.tediScopes = ["mcp:work.write"];
+			context.headers.set("X-Tedix-Tedi-Scopes", "mcp:work.write");
+			for (const kind of ["routine", "high risk", "coding"] as const) {
+				const input = {
+					title: `Ordinary ${kind} filing`,
+					projectId,
+					workKind: kind === "coding" ? "coding" : "stewardship",
+					workClass: "maintenance",
+					purposeExceptionExpiresAt: later(),
+					accountableOwnerType: "user",
+					accountableOwnerId: "owner",
+				} as const;
+				const item = await call(createProcedure, context, input);
+				// Risk is owner-held: reproduce a human raising this agent's filing.
+				if (kind === "high risk")
+					await call(updateSpecificationProcedure, owner, {
+						id: item.id,
+						riskLevel: "high",
+					});
+				const edit = () =>
+					call(updateSpecificationProcedure, context, {
+						id: item.id,
+						description: "Clarified by its filer",
+					});
+				const accept = () =>
+					call(acceptProcedure, context, {
+						id: item.id,
+						acceptanceContract: contract,
+					});
+				if (kind === "routine") {
+					expect(await edit()).toMatchObject({
+						description: "Clarified by its filer",
+					});
+					expect(await accept()).toMatchObject({
+						disposition: "accepted",
+						executorType: "external_agent",
+						executorId: "any-local",
+						dispatchState: "ready",
+					});
+				} else {
+					await refuse(edit());
+					await expect(accept()).rejects.toMatchObject({
+						code: "FORBIDDEN",
+						message: expect.stringContaining("work:accept scope"),
+					});
+				}
+			}
 		},
 	);
 
