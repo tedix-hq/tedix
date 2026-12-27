@@ -167,7 +167,8 @@ rebases onto `origin/main`, runs the pre-push checks, and retries if main moves.
 
 A tedi's cloud computer cannot publish to this repository. It commits and runs
 `git push origin HEAD:main` once; the refused push saves the commit on the Work
-Item. A Mac runner then publishes it.
+Item. A Mac runner then publishes it. When the organization lets tedis work on
+their own, that starts without a person.
 
 A user-visible CLI change needs a changeset (`bun changeset`) in the same
 commit. Do not bump the CLI version, edit its `CHANGELOG.md`, or tag a release.
