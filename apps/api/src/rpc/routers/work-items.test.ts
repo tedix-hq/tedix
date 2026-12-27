@@ -1953,9 +1953,11 @@ describe("bounded CLI projections", () => {
 				at,
 			],
 		);
+		// Clock times are masked: 08:39:41.735Z would match a figure below.
+		const time = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 		const read = async (ctx: BaseContext) => {
 			const c = clientFor(ctx);
-			return JSON.stringify([
+			const answers = [
 				await c.listAttempts({ id, limit: 5 }),
 				await c.listAttemptCliProjection({ id, limit: 5 }),
 				await c.listAttemptCliProjection({ workItemIds: [id], limit: 2 }),
@@ -1967,7 +1969,10 @@ describe("bounded CLI projections", () => {
 					since: "2026-10-01T00:00:00.000Z",
 					until: "2026-10-08T00:00:00.000Z",
 				}),
-			]);
+			];
+			return JSON.stringify(answers, (_key, value) =>
+				typeof value === "string" && time.test(value) ? "<time>" : value,
+			);
 		};
 		const figures = /41\.7|58\.3|7\.19|7190000/;
 		const gateway = (scopes: string, agent: Record<string, string>) => ({
