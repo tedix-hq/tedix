@@ -71,7 +71,7 @@ export async function selectAuto(
 	const duties = runnersForWork(
 		runner.deps.runners(runner.ownerEnv),
 		scope[scope.indexOf("--organization") + 1]!,
-		item.projectId!,
+		item.projectId ?? "",
 		scope[scope.indexOf("--workspace") + 1]!,
 		requiredRepository(item) ? runner.options.repo : undefined,
 	);

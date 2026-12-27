@@ -97,10 +97,15 @@ export async function repairTerminalHomeRunCompletion(
 			});
 		}
 		// Settlement closes open run streams, so record the reply first.
-		await settleTerminalHomeRunSubmission(context, row, run.status);
+		await settleTerminalHomeRunSubmission(
+			context,
+			row,
+			disposition?.handedToRunner ? "completed" : run.status,
+		);
 		const metadata = toJsonRecord({
 			...runMetadata,
 			delegationDisposedChildRunId: row.childRunId,
+			...(disposition?.handedToRunner ? { handedToRunner: true } : {}),
 		});
 		const stamped = await transitionKernelRuntimeRunStatus(context.db, {
 			organizationId: row.organizationId,

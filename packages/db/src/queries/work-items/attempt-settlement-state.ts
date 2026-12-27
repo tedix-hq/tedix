@@ -1,3 +1,4 @@
+import type { CloudPushHandoff } from "@tedix/api-contract/utils/cloud-push";
 import {
 	lacksLiveProof,
 	LIVE_EVIDENCE_FORMAT,
@@ -44,6 +45,8 @@ export type SettleWorkItemAttemptParams = {
 	completion?: { actor: WorkActor; expectedWorkItemVersion: number };
 	/** Spend committed by this Attempt, in micros; replaces any running total. */
 	costMicros?: number;
+	/** Internal Home transition from a cloud Attempt to the runner queue. */
+	cloudPushHandoff?: CloudPushHandoff;
 	/** What a runner that publishes for a tedi did with its commits. */
 	tediCommit?: TediCommit;
 	settledAt?: string;

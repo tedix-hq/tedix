@@ -236,10 +236,15 @@ export async function reconcileHomeRunRowsFromChildStatus(
 						});
 						// Settle after the reply: submission.settled closes open run
 						// streams, and the reply is dated before it.
-						await settleTerminalHomeRunSubmission(context, row, run.status);
+						await settleTerminalHomeRunSubmission(
+							context,
+							row,
+							disposition?.handedToRunner ? "completed" : run.status,
+						);
 						const metadata = {
 							...nextMetadata,
 							delegationDisposedChildRunId: row.childRunId,
+							...(disposition?.handedToRunner ? { handedToRunner: true } : {}),
 						};
 						const stamped = await transitionKernelRuntimeRunStatus(context.db, {
 							organizationId: row.organizationId,

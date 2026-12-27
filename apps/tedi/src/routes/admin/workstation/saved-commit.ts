@@ -67,6 +67,7 @@ export async function saveCommitOnWorkItem(
 		source: "refused-push" | "unrestored-commit";
 		sha: string;
 		workItemId: string;
+		cloudHandoff?: { attemptId: string; baseSha: string };
 		/** Read only when the commit is not saved yet. */
 		comments: () => Promise<string[]>;
 	},
@@ -76,7 +77,14 @@ export async function saveCommitOnWorkItem(
 	if (!organizationId || !coreStoreReady(c.env)) return false;
 	const db = coreDb(c.env);
 	const scope = { orgId: organizationId, workItemId };
-	const commentId = (part: number) => `${source}:${workItemId}:${sha}:${part}`;
+	const commentId = (part: number) =>
+		[
+			source,
+			workItemId,
+			...(input.cloudHandoff ? [input.cloudHandoff.attemptId] : []),
+			sha,
+			part,
+		].join(":");
 	// The last part is written last, so it proves the others are there.
 	const saved = await getWorkItemCommentById(db, commentId(0), scope);
 	const savedParts = Number(saved?.metadata?.parts);
@@ -102,6 +110,7 @@ export async function saveCommitOnWorkItem(
 						? "refused-cloud-push"
 						: "unrestored-commit",
 				commitSha: sha,
+				...(input.cloudHandoff && { cloudHandoff: input.cloudHandoff }),
 				part: index + 1,
 				parts: bodies.length,
 			},

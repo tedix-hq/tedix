@@ -136,6 +136,7 @@ export async function readJobStatus(
 								).text
 							: stdout.text,
 					workItemId: context?.workItemId,
+					workAttemptId: context?.workAttemptId,
 					computerOpen: true,
 				}),
 			)

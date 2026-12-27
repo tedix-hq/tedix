@@ -79,6 +79,21 @@ export async function recordHomeDelegationCompletionMessage(
 			reconcileRequest = () =>
 				reconcileHomeKernelRequest(context, request, policy);
 	}
+	if (input.disposition?.handedToRunner) {
+		const completionRecorded = await persistHomeDelegationCompletionEvents(
+			context,
+			{
+				...input,
+				childRunId,
+				delegatedTediId,
+				content:
+					"The tedi saved its commit and handed the Work Item over to a Mac runner for publishing.",
+				messageMetadata: { handedToRunner: true },
+			},
+		);
+		if (completionRecorded) await reconcileRequest?.();
+		return;
+	}
 	// The child's final assistant message is the delegation's return value.
 	const finalResult = await readChildRunFinalAssistantResult(context, {
 		tediId: delegatedTediId,

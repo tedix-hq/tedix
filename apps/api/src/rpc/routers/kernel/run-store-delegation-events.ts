@@ -113,7 +113,10 @@ export async function persistHomeDelegationCompletionEvents(
 	const { row, run, childRunId, delegatedTediId } = input;
 	const source = "kernelRuntime.delegationCompletion";
 	try {
-		const outcomeKind = subagentOutcomeEventKind(run.status);
+		const outcomeKind =
+			input.messageMetadata.handedToRunner === true
+				? undefined
+				: subagentOutcomeEventKind(run.status);
 		if (outcomeKind) {
 			await insertKernelRuntimeEvent(context, {
 				id: homeRuntimeEventId({

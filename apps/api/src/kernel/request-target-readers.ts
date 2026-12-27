@@ -4,7 +4,11 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events/single-run-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { CloudPushHandoffSchema } from "@tedix/api-contract/utils/cloud-push";
+import {
+	getRecordedWorkItemAttempt,
+	listWorkItemAttempts,
+} from "@tedix/db/queries/work-items/attempt-reads";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
 import {
 	getOsWorkspace,
@@ -63,7 +67,8 @@ export function kernelAcceptanceReader(
 				id: source.sourceId,
 			});
 			if (
-				run?.status !== "completed" ||
+				!run ||
+				(run.status !== "completed" && run.metadata?.handedToRunner !== true) ||
 				run.conversationId !== source.conversationId ||
 				!run.outputMessageId
 			)
@@ -84,10 +89,32 @@ export function kernelAcceptanceReader(
 					limit: 1,
 				})
 			).data[0];
+			const handoff = CloudPushHandoffSchema.safeParse(
+				work?.metadata?.cloudPushHandoff,
+			).data;
+			const sourceAttempt =
+				handoff && run.metadata?.handedToRunner === true
+					? await getRecordedWorkItemAttempt(context.db, {
+							orgId: source.organizationId,
+							workItemId,
+							attemptId: handoff.attemptId,
+						})
+					: null;
+			const continuation =
+				sourceAttempt?.runId === run.childRunId &&
+				sourceAttempt?.outcome === "cancelled" &&
+				CloudPushHandoffSchema.safeParse(
+					sourceAttempt.metadata.cloudPushHandoff,
+				).data?.attemptId === handoff?.attemptId &&
+				attempt?.executorType === "external_agent" &&
+				attempt.attemptNumber > sourceAttempt.attemptNumber &&
+				Boolean(work?.handedInAt);
 			if (
 				!work ||
 				work.disposition === "cancelled" ||
-				attempt?.outcome !== "succeeded"
+				!attempt ||
+				(attempt.outcome !== "succeeded" &&
+					!(continuation && attempt.outcome === "landed_unverified"))
 			)
 				throw new Error("Canonical Work is not settled");
 			const response = await findKernelRunAssistantReply(context.db, {
@@ -95,7 +122,10 @@ export function kernelAcceptanceReader(
 				conversationId: source.conversationId,
 				runId: source.sourceId,
 				messageId: run.outputMessageId,
-				notBefore: attempt.startedAt,
+				notBefore:
+					continuation && sourceAttempt
+						? sourceAttempt.startedAt
+						: attempt.startedAt,
 				selection: "prefer-main",
 			});
 			if (!response) throw new Error("Durable Home reply unavailable");

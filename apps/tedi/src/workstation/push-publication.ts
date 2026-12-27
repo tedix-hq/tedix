@@ -131,7 +131,7 @@ pattern=${quote(RUNNER_ONLY_REMOTE_PATTERN)}
 runner_only() { shopt -s nocasematch; [[ "$1" =~ $pattern ]]; }
 refuse() {
   repository="$1"; shift
-  case "$repository" in *://*) repository="\${repository%%://*}://\${repository##*@}" ;; esac
+  case "$repository" in *://*@*) repository="\${repository%%://*}://\${repository##*@}" ;; esac
   encoded="$(printf '%s' "$repository" | base64 | tr -d '\\n')"
   for sha in "$@"; do
     base=""; commits=0; bytes=0

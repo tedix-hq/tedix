@@ -40,6 +40,15 @@ function classifyHomeRunState(
 	preview: string | null;
 	completedAt: string | null;
 } {
+	if (row.status !== "canceled" && row.metadata?.handedToRunner === true) {
+		const content = "The saved commit was handed over to a Mac runner.";
+		return {
+			status: "completed",
+			content,
+			preview: content,
+			completedAt: row.completedAt,
+		};
+	}
 	// A cached child progress snapshot cannot revive a settled parent. Explicit
 	// cancellation also wins over a later terminal child outcome.
 	if (parentOwnsTerminalOutcome(row, childRunStatus)) {
@@ -168,37 +177,43 @@ export function normalizeHomeRunRecord(
 		typeof childRunStatus?.childRunLatestActivityLabel === "string"
 			? childRunStatus.childRunLatestActivityLabel
 			: null;
+	const handedToRunner =
+		status === "completed" && rowMetadata?.handedToRunner === true;
 	const useChildOutcome =
-		hasChildStatus && !parentOwnsTerminalOutcome(row, childRunStatus ?? null);
+		!handedToRunner &&
+		hasChildStatus &&
+		!parentOwnsTerminalOutcome(row, childRunStatus ?? null);
 	const interrupted =
 		!useChildOutcome &&
 		status === "failed" &&
 		/^runtime crash\b.*\bkernel DO eviction\b/i.test(row.progressDetail ?? "");
-	const progress = interrupted
-		? {
-				current: 100,
-				total: 100,
-				label: "Interrupted",
-				detail: "This reply was interrupted. Try again to continue.",
-			}
-		: !useChildOutcome && row.progressValue !== null && row.progressLabel
+	const progress = handedToRunner
+		? { current: 100, total: 100, label: "Handed over to a Mac runner" }
+		: interrupted
 			? {
-					current: row.progressValue,
+					current: 100,
 					total: 100,
-					label: row.progressLabel,
-					detail: row.progressDetail ?? undefined,
+					label: "Interrupted",
+					detail: "This reply was interrupted. Try again to continue.",
 				}
-			: homeRunProgress({
-					eventCount:
-						typeof childRunStatus?.childRunEventCount === "number"
-							? childRunStatus.childRunEventCount
-							: (row.progressValue ?? 0) > 0
-								? 1
-								: 0,
-					latestActivityLabel,
-					status: useChildOutcome ? childStatus : status,
-					stopDetail: childStop?.detail ?? null,
-				});
+			: !useChildOutcome && row.progressValue !== null && row.progressLabel
+				? {
+						current: row.progressValue,
+						total: 100,
+						label: row.progressLabel,
+						detail: row.progressDetail ?? undefined,
+					}
+				: homeRunProgress({
+						eventCount:
+							typeof childRunStatus?.childRunEventCount === "number"
+								? childRunStatus.childRunEventCount
+								: (row.progressValue ?? 0) > 0
+									? 1
+									: 0,
+						latestActivityLabel,
+						status: useChildOutcome ? childStatus : status,
+						stopDetail: childStop?.detail ?? null,
+					});
 	const runtimeMetadata = nonNullRecord(row.runtimeMetadata);
 	const kernelWorkflowInspect = nonNullRecord(
 		childRunStatus?.kernelWorkflowInspect,
@@ -265,7 +280,9 @@ export function normalizeHomeRunRecord(
 					? stripDelegationOutcome(classified.preview)
 					: classified.preview,
 			childRunStatus: hasChildStatus ? childStatus : status,
-			childTaskOutcome: childRunStatus?.childTaskOutcome ?? null,
+			childTaskOutcome: handedToRunner
+				? null
+				: (childRunStatus?.childTaskOutcome ?? null),
 			...(childRunStatus?.childRunTerminalEventKind
 				? {
 						childRunTerminalEventKind: childRunStatus.childRunTerminalEventKind,
@@ -274,8 +291,12 @@ export function normalizeHomeRunRecord(
 			...(childRunStatus?.childRunStopReason
 				? { childRunStopReason: childRunStatus.childRunStopReason }
 				: {}),
-			...(childStop ? { childRunStopDetail: childStop.detail } : {}),
-			...(childStop?.blocker ? { childRunBlocker: childStop.blocker } : {}),
+			...(!handedToRunner && childStop
+				? { childRunStopDetail: childStop.detail }
+				: {}),
+			...(!handedToRunner && childStop?.blocker
+				? { childRunBlocker: childStop.blocker }
+				: {}),
 			...(childSteerRunResult
 				? { delegatedChildSteerResult: childSteerRunResult }
 				: {}),

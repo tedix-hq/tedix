@@ -5,6 +5,8 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { addWorkItemComment } from "./comments";
+import { readSavedCloudPush } from "./cloud-push-handoff";
+import { getWorkItemById } from "./work-item-reads";
 import {
 	hasWorkAttemptReadGrant,
 	replaceWorkAdmissionSpecification,
@@ -273,6 +275,105 @@ function attemptRow(
 		...overrides,
 	};
 }
+it("queues a complete cloud bundle only as the cloud Attempt releases the Work", async () => {
+	const { db, engine } = await fixture();
+	await addTedi(engine, "checker");
+	const workItemId = "cloud-work";
+	const attemptId = "eaf3c4b0-1c96-4adc-9674-d95095dcf9d1";
+	const admissionId = "cloud-admission";
+	const commitSha = "a".repeat(40);
+	const baseSha = "b".repeat(40);
+	await db.insert(workItems).values(
+		workRow(workItemId, {
+			workKind: "coding",
+			executorType: "tedi",
+			executorId: "checker",
+		}),
+	);
+	await db.insert(workAdmissions).values({
+		...lease,
+		workItemId,
+		id: admissionId,
+		workItemVersion: 1,
+		admissionSpecRevision: `${workItemId}-revision`,
+		executorType: "tedi",
+		executorId: "checker",
+		decision: "admitted",
+		decidedAt: start,
+		createdAt: start,
+	});
+	const [attempt] = await db
+		.insert(workAttempts)
+		.values(attemptRow(attemptId, workItemId, { admissionId }))
+		.returning();
+	const item = (await getWorkItemById(db, workItemId, "org"))!;
+	const scope = {
+		orgId: "org",
+		workItemId,
+		authorType: "tedi" as const,
+		authorId: "checker",
+		body: "Saved bundle",
+		createdAt: at,
+	};
+	const writePart = (part: number) =>
+		db.insert(workItemComments).values({
+			...scope,
+			id: `refused-push:${workItemId}:${attemptId}:${commitSha}:${part - 1}`,
+			metadata: {
+				source: "refused-cloud-push",
+				commitSha,
+				part,
+				parts: 2,
+				cloudHandoff: { attemptId, baseSha },
+			},
+		});
+	await writePart(1);
+	expect(await readSavedCloudPush(db, item, attempt!)).toBeUndefined();
+	await writePart(2);
+	const handoff = await readSavedCloudPush(db, item, attempt!);
+	expect(handoff).toEqual({
+		attemptId,
+		workVersion: 1,
+		commitSha,
+		baseSha,
+		parts: 2,
+	});
+	const settle = {
+		orgId: "org",
+		workItemId,
+		attemptId,
+		executor: { type: "tedi" as const, id: "checker" },
+		outcome: "cancelled" as const,
+		settledAt: at,
+		cloudPushHandoff: handoff,
+	};
+	await expect(
+		settleWorkItemAttempt(db, {
+			...settle,
+			cloudPushHandoff: { ...handoff!, workVersion: 2 },
+		}),
+	).rejects.toThrow("no longer authoritative");
+	expect(await getWorkItemById(db, workItemId, "org")).toMatchObject({
+		executorType: "tedi",
+	});
+	const settled = await settleWorkItemAttempt(db, settle);
+	expect(settled.attempt).toMatchObject({
+		outcome: "cancelled",
+		metadata: { cloudPushHandoff: handoff },
+	});
+	expect(settled.workItem).toMatchObject({
+		version: 1,
+		disposition: "accepted",
+		executorType: "external_agent",
+		executorId: "any-local",
+		dispatchState: "ready",
+		metadata: {
+			cloudPushHandoff: handoff,
+			laneDispatch: { repository: "tedix-hq/tedix" },
+		},
+	});
+});
+
 function landedAttemptRow(id: string, workItemId: string) {
 	return attemptRow(id, workItemId, {
 		...agentIdentity,

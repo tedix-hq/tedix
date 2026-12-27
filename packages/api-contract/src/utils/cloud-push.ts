@@ -1,3 +1,4 @@
+import * as z from "zod";
 import type { ExecutionRequirement } from "../schemas/execution-requirement";
 
 /**
@@ -5,7 +6,7 @@ import type { ExecutionRequirement } from "../schemas/execution-requirement";
  * (`scripts/dev/push-authorization.ts`). A tedi's cloud computer has neither,
  * so it cannot publish there. Other repositories keep their own Git access.
  */
-const RUNNER_ONLY_REPOSITORY = "tedix-hq/tedix";
+export const RUNNER_ONLY_REPOSITORY = "tedix-hq/tedix";
 
 /** Extended regular expression over a Git remote URL, for Bash and JavaScript. */
 export const RUNNER_ONLY_REMOTE_PATTERN = `(^|[/:])${RUNNER_ONLY_REPOSITORY}(\\.git)?/?$`;
@@ -34,3 +35,13 @@ export function declaredCloudPushRefusal(
 		? CLOUD_PUSH_REFUSAL
 		: undefined;
 }
+
+/** A saved bundle bound to the exact cloud Attempt and Work revision. */
+export const CloudPushHandoffSchema = z.object({
+	attemptId: z.uuid(),
+	workVersion: z.number().int().positive(),
+	commitSha: z.string().regex(/^[a-f0-9]{40}$/),
+	baseSha: z.string().regex(/^[a-f0-9]{40}$/),
+	parts: z.number().int().min(1).max(6),
+});
+export type CloudPushHandoff = z.infer<typeof CloudPushHandoffSchema>;

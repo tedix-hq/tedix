@@ -1,3 +1,6 @@
+import { CloudPushHandoffSchema } from "@tedix/api-contract/utils/cloud-push";
+import { readSavedCloudPush } from "@tedix/db/queries/work-items/cloud-push-handoff";
+import { readOrgDispatchPolicyLayer } from "./tedi-delegation-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
@@ -81,6 +84,7 @@ export async function disposeDelegationWorkItem(
 	let taskTitle = "Delegated work";
 	let tediName = "The tedi";
 	let requiredProofKind: DelegationRequiredProofKind = null;
+	let item: Awaited<ReturnType<typeof getWorkItemById>> = null;
 	try {
 		const tedi = await getTediByIdForOrganization(
 			context.db,
@@ -95,7 +99,12 @@ export async function disposeDelegationWorkItem(
 		});
 	}
 	try {
-		const existingItem = await getWorkItemById(context.db, input.workItemId);
+		const existingItem = await getWorkItemById(
+			context.db,
+			input.workItemId,
+			input.organizationId,
+		);
+		item = existingItem;
 		const existingMetadata = nonNullRecord(existingItem?.metadata);
 		taskTitle = existingItem?.title ?? taskTitle;
 		homeCreatedDelegationWrapper = Boolean(
@@ -192,6 +201,28 @@ export async function disposeDelegationWorkItem(
 				limit: 100,
 			})
 		).data;
+		const matchCloudAttempt = (candidate: (typeof attempts)[number]) =>
+			candidate.runId === input.childRunId &&
+			candidate.executorType === "tedi" &&
+			candidate.executorId === input.delegatedTediId;
+		const routed = attempts.find(
+			(candidate) =>
+				matchCloudAttempt(candidate) &&
+				candidate.outcome === "cancelled" &&
+				CloudPushHandoffSchema.safeParse(candidate.metadata.cloudPushHandoff)
+					.success,
+		);
+		if (routed)
+			return {
+				...result,
+				outcome: "cancelled",
+				workItemDisposition: "accepted",
+				failureReason: null,
+				retryable: false,
+				recoveryHints: [],
+				blocker: null,
+				handedToRunner: true,
+			};
 		const attempt = attempts.find(
 			(candidate) =>
 				candidate.runId === input.childRunId &&
@@ -256,6 +287,55 @@ export async function disposeDelegationWorkItem(
 				message:
 					"Delegation settlement requires the exact active, previously succeeded, or lease-expired attempt fence",
 			});
+		}
+
+		if (attempt && item && input.childRunStatus !== "canceled") {
+			const handoff = await readSavedCloudPush(context.db, item, attempt);
+			const policy = handoff
+				? await readOrgDispatchPolicyLayer(context.db, input.organizationId)
+				: null;
+			if (
+				handoff &&
+				policy?.effect !== "deny" &&
+				policy?.platformAutonomy !== false &&
+				policy?.autonomy?.maxRisk === "high" &&
+				!policy.autonomy.askForClasses?.some(
+					(name) =>
+						name === "*" ||
+						name === autonomyClass ||
+						name === "delegation:cloud-push-handoff",
+				)
+			) {
+				try {
+					await settleWorkItemAttempt(context.db, {
+						orgId: input.organizationId,
+						workItemId: item.id,
+						attemptId: attempt.id,
+						executor: { type: "tedi", id: input.delegatedTediId },
+						outcome: "cancelled",
+						summary: "Saved commit handed over to the Mac runner queue.",
+						cloudPushHandoff: handoff,
+						settledAt: input.createdAt,
+					});
+				} catch (error) {
+					const latest = await getWorkItemById(context.db, item.id, item.orgId);
+					if (
+						CloudPushHandoffSchema.safeParse(latest?.metadata?.cloudPushHandoff)
+							.data?.attemptId !== attempt.id
+					)
+						throw error;
+				}
+				return {
+					...result,
+					outcome: "cancelled",
+					workItemDisposition: "accepted",
+					failureReason: null,
+					retryable: false,
+					recoveryHints: [],
+					blocker: null,
+					handedToRunner: true,
+				};
+			}
 		}
 
 		if (attempt) {

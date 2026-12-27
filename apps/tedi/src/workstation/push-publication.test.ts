@@ -421,6 +421,30 @@ describe("a repository only a runner may publish to", () => {
 			expect(f.git("for-each-ref", "refs/tedix")).toBe("");
 		},
 	);
+	it.each(["", "user:secret@"])(
+		"records the canonical HTTPS remote with userinfo %j",
+		async (userinfo) => {
+			const f = runnerOnlyFixture();
+			const repo = "https://github.com/tedix-hq/tedix.git";
+			f.git(
+				"remote",
+				"set-url",
+				"--push",
+				"origin",
+				`https://${userinfo}github.com/tedix-hq/tedix.git`,
+			);
+			const sha = f.commit("saved");
+			try {
+				const result = await f.run("git push origin HEAD:main");
+				expect(result.status).toBe(64);
+				expect(refusedPushCommits(result.stdout)).toMatchObject([
+					{ repository: repo, sha, commits: 1 },
+				]);
+			} finally {
+				rmSync(refusedPushBundlePath(sha), { force: true });
+			}
+		},
+	);
 	it("stops in the pre-push hook when only Git resolves the push URL", async () => {
 		const f = runnerOnlyFixture();
 		const before = f.git("ls-remote", "origin");

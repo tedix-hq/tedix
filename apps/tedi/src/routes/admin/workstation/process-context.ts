@@ -57,7 +57,10 @@ export function processContextFromBody(
 		sessionKind: session.sessionKind,
 		traceBundleId: stringBodyValue(body, "traceBundleId"),
 		traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
-		workItemId: stringBodyValue(body, "workItemId"),
+		workItemId:
+			session.leaseBundle?.workstationLease.workItemId ??
+			stringBodyValue(body, "workItemId"),
+		workAttemptId: session.leaseBundle?.workstationLease.attemptId,
 		workstationId: session.workstationId,
 	};
 }
@@ -98,6 +101,9 @@ export function parseWorkstationProcessContext(
 			traceBundleId: stringBodyValue(parsed, "traceBundleId"),
 			traceId: stringBodyValue(parsed, "traceId"),
 			workItemId: stringBodyValue(parsed, "workItemId"),
+			...(stringBodyValue(parsed, "workAttemptId") && {
+				workAttemptId: stringBodyValue(parsed, "workAttemptId"),
+			}),
 			workstationId: stringBodyValue(parsed, "workstationId"),
 		};
 	} catch {

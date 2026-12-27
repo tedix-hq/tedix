@@ -33,6 +33,7 @@ import {
 	validateSettlementOutcome,
 	validateSettlementTaskResult,
 } from "./attempt-settlement-state";
+import { buildCloudPushHandoffStatement } from "./cloud-push-handoff";
 import { childReportStatements } from "./child-delegation-report";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
@@ -426,6 +427,23 @@ export async function settleWorkItemAttempt(
 							winner,
 						})
 					: [];
+		const cloudHandoff = params.cloudPushHandoff;
+		const queuedHandoff =
+			cloudHandoff &&
+			params.outcome === "cancelled" &&
+			prior.executorType === "tedi" &&
+			cloudHandoff.attemptId === prior.id
+				? buildCloudPushHandoffStatement(
+						db,
+						currentWork,
+						prior,
+						cloudHandoff,
+						winner,
+						settledAt,
+					)
+				: undefined;
+		if (queuedHandoff && cloudHandoff)
+			settlementMetadata.cloudPushHandoff = cloudHandoff;
 		const { settleMutation, settleEvent } = buildAttemptSettlementCasStatements(
 			db,
 			{ ...params, completion },
@@ -435,9 +453,12 @@ export async function settleWorkItemAttempt(
 				metadata: settlementMetadata,
 				resultMatches,
 				pendingOwnerUpdate,
-				fenceWorkRevision: handIn.length > 0 || runBlock.length > 0,
+				fenceWorkRevision:
+					handIn.length > 0 || runBlock.length > 0 || Boolean(queuedHandoff),
 				passParent,
-				reviewFence,
+				reviewFence: queuedHandoff
+					? and(reviewFence, queuedHandoff.fence)
+					: reviewFence,
 				closedWorkVersion: closesWork
 					? completion.expectedWorkItemVersion
 					: undefined,
@@ -469,6 +490,7 @@ export async function settleWorkItemAttempt(
 			// The receipt and all conditional effects follow the winning CAS.
 			settleMutation,
 			settleEvent,
+			...(queuedHandoff?.statements ?? []),
 			...runBlock,
 			...handIn,
 			// Last write to the Work: the hand-in above replaces its metadata.

@@ -21,6 +21,7 @@ export function workAttemptCallerMetadata(
 		supersededByWorkVersion: _reservedSupersededByWorkVersion,
 		repositoryCandidate: _reservedCandidate,
 		repositoryCandidatePublication: _reservedPublication,
+		cloudPushHandoff: _reservedCloudHandoff,
 		...callerMetadata
 	} = metadata ?? {};
 	return callerMetadata;

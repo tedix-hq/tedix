@@ -148,6 +148,8 @@ export async function reconcileHomeKernelRequest(
 			policy,
 			now(),
 		);
+	// The cloud Attempt released its lease so the runner can be admitted.
+	// Keep the request running until that successor has a result.
 	const reader = kernelAcceptanceReader(context, row, policy);
 	const replyGraceEndsAt =
 		(Date.parse(attempt.finishedAt ?? "") || 0) + HOME_REPLY_GRACE_MS;
@@ -166,7 +168,9 @@ export async function reconcileHomeKernelRequest(
 		}
 	};
 	if (
-		attempt.outcome === "succeeded" &&
+		(attempt.outcome === "succeeded" ||
+			(attempt.outcome === "landed_unverified" &&
+				run.metadata?.handedToRunner === true)) &&
 		row.snapshot.checks.every((c) => c.kind === "home_response") &&
 		(row.snapshot.state === "running" || row.snapshot.state === "verifying") &&
 		!row.snapshot.delivery
@@ -175,7 +179,7 @@ export async function reconcileHomeKernelRequest(
 		// let the scheduler count failed reads against maxReaderAttempts.
 		try {
 			if (
-				run.status !== "completed" ||
+				(run.status !== "completed" && run.metadata?.handedToRunner !== true) ||
 				run.conversationId !== row.conversationId ||
 				!run.outputMessageId
 			)
@@ -205,9 +209,13 @@ export async function reconcileHomeKernelRequest(
 					return {
 						attemptId: latest?.id ?? "unavailable",
 						outcome:
-							latest?.outcome === "expired" || latest?.outcome === "rejected"
-								? "failed"
-								: (latest?.outcome ?? null),
+							latest?.outcome === "cancelled" &&
+							latest.metadata.cloudPushHandoff
+								? null
+								: latest?.outcome === "expired" ||
+									  latest?.outcome === "rejected"
+									? "failed"
+									: (latest?.outcome ?? null),
 					};
 				},
 				deliverReport: async (current, intentId) => {

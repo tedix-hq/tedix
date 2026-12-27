@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import {
 	CLOUD_PUSH_REASON,
 	runnerHandoffStep,
+	RUNNER_ONLY_REPOSITORY,
 } from "@tedix/api-contract/utils/cloud-push";
 import { contentFreeTediException, createTediLogger } from "../../../log";
 import type { AppEnv } from "../../../types";
@@ -57,11 +58,24 @@ async function saveRefusedPush(
 	push: RefusedPushCommit,
 	workItemId: string,
 	computerOpen: boolean,
+	workAttemptId: string | null | undefined,
 ): Promise<boolean> {
 	return saveCommitOnWorkItem(c, {
 		source: "refused-push",
 		sha: push.sha,
 		workItemId,
+		...(workAttemptId &&
+			push.baseSha &&
+			["https://github.com/", "ssh://github.com/", "git@github.com:"].some(
+				(prefix) =>
+					push.repository
+						.toLowerCase()
+						.replace(/\/?$/, "")
+						.replace(/\.git$/, "") ===
+					prefix + RUNNER_ONLY_REPOSITORY,
+			) && {
+				cloudHandoff: { attemptId: workAttemptId, baseSha: push.baseSha },
+			}),
 		comments: async () => {
 			if (!computerOpen || !push.bundleLength) return [];
 			const file = await c
@@ -84,6 +98,7 @@ export async function refusedPushReceipts(
 		stdout: string | undefined;
 		workItemId: string | null | undefined;
 		computerOpen: boolean;
+		workAttemptId?: string | null;
 	},
 ): Promise<RefusedPushReceipt[]> {
 	const receipts: RefusedPushReceipt[] = [];
@@ -96,6 +111,7 @@ export async function refusedPushReceipts(
 					push,
 					input.workItemId,
 					input.computerOpen,
+					input.workAttemptId,
 				);
 			} catch (error) {
 				log.error("Refused push could not be saved on its Work Item", {

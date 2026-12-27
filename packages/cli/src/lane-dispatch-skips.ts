@@ -1,3 +1,7 @@
+import {
+	CloudPushHandoffSchema,
+	RUNNER_ONLY_REPOSITORY,
+} from "@tedix/api-contract/utils/cloud-push";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import {
@@ -41,8 +45,16 @@ export function revisionDispatchSkip(
 		!(coordinated && isLocalAssignment(item, "any-local"))
 	)
 		return `Work is not assigned to ${executor}`;
-	if (!item.projectId) return "Work has no project";
 	const required = requiredRepository(item);
+	if (
+		!item.projectId &&
+		!(
+			required === RUNNER_ONLY_REPOSITORY &&
+			CloudPushHandoffSchema.safeParse(item.metadata?.cloudPushHandoff).data
+				?.workVersion === item.version
+		)
+	)
+		return "Work has no project";
 	if (required && required !== repository)
 		return `Work requires the ${required} repository`;
 	if (project && item.projectId !== project && !required)

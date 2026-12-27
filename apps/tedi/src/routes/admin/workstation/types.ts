@@ -86,6 +86,7 @@ export type WorkstationProcessEvidence = {
 };
 
 export type WorkstationProcessContext = {
+	workAttemptId?: string | null;
 	admittedAt: string | null;
 	admittedCheckoutSha: string | null;
 	admittedContainerPlacementId: string | null;

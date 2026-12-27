@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
 	addWorkItemCommentIfAbsent: vi.fn(async () => ({ inserted: true })),
 	cancelWorkItem: vi.fn(),
 	readChildRunResultAndLiveness: vi.fn(),
+	readSavedCloudPush: vi.fn(),
+	readOrgDispatchPolicyLayer: vi.fn(),
 	findWorkItemsBlockedBy: vi.fn(),
 	completeWorkItem: vi.fn(),
 	getWorkItemById: vi.fn(),
@@ -16,6 +18,13 @@ const mocks = vi.hoisted(() => ({
 	submitWorkItemEvidence: vi.fn(),
 }));
 
+vi.mock("@tedix/db/queries/work-items/cloud-push-handoff", () => ({
+	readSavedCloudPush: mocks.readSavedCloudPush,
+}));
+vi.mock("./tedi-delegation-policy", async (real) => ({
+	...(await real<object>()),
+	readOrgDispatchPolicyLayer: mocks.readOrgDispatchPolicyLayer,
+}));
 vi.mock("./child-run-reads", async (real) => ({
 	...(await real<object>()),
 	readChildRunResultAndLiveness: mocks.readChildRunResultAndLiveness,
@@ -218,6 +227,34 @@ beforeEach(() => {
 });
 
 describe("Home delegation evidence lifecycle", () => {
+	it("hands a saved commit to the runner in auto mode without closing the Work", async () => {
+		const handoff = {
+			attemptId: ATTEMPT_ID,
+			workVersion: 1,
+			commitSha: "a".repeat(40),
+			baseSha: "b".repeat(40),
+			parts: 1,
+		};
+		mocks.readSavedCloudPush.mockResolvedValue(handoff);
+		mocks.readOrgDispatchPolicyLayer.mockResolvedValue({
+			autonomy: { version: 1, maxRisk: "high" },
+		});
+		expect(await dispose({ childRunStatus: "failed" })).toMatchObject({
+			handedToRunner: true,
+			workItemDisposition: "accepted",
+			failureReason: null,
+		});
+		expect(mocks.settleWorkItemAttempt).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
+				attemptId: ATTEMPT_ID,
+				outcome: "cancelled",
+				cloudPushHandoff: handoff,
+			}),
+		);
+		expect(mocks.completeWorkItem).not.toHaveBeenCalled();
+	});
+
 	it.each(["failed", "canceled"] as const)(
 		"settles canonical runtime %s even without an available final answer",
 		async (status) => {

@@ -351,6 +351,7 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 	const refusedPushes = await refusedPushReceipts(c, {
 		stdout: result.stdout,
 		workItemId: session.leaseBundle?.workstationLease.workItemId,
+		workAttemptId: session.leaseBundle?.workstationLease.attemptId,
 		computerOpen: true,
 	});
 	if (executionSucceeded || refusedPushes.length) {

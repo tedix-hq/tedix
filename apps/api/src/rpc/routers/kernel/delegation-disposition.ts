@@ -20,6 +20,7 @@ export type DelegationRecoveryHint =
 	| "verify_runtime_liveness";
 
 export type DelegationAttemptResult = {
+	handedToRunner?: true;
 	outcome: "succeeded" | "failed" | "cancelled";
 	workItemDisposition: "accepted" | "completed" | "cancelled";
 	failureReason:
