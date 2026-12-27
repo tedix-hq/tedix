@@ -48,7 +48,6 @@ export function RecentlyFinishedWork({
 			<LayerCardPrimary className="p-0">
 				{completed.isError ? (
 					<LoadError
-						className="m-3 w-auto"
 						title="Finished work could not be loaded"
 						error={completed.error}
 						retrying={completed.isFetching}
@@ -60,9 +59,6 @@ export function RecentlyFinishedWork({
 						aria-label="Loading finished work"
 						className="px-4 py-3"
 					>
-						<Text as="p" tone="secondary" role="caption">
-							Loading finished work…
-						</Text>
 						<ListSkeleton rows={2} rowClassName="h-8" />
 					</div>
 				) : completed.data.data.length === 0 ? (
@@ -78,7 +74,13 @@ export function RecentlyFinishedWork({
 									variant="collection"
 									className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-none px-4 py-2.5"
 								>
-									<span className="min-w-0 wrap-anywhere">{item.title}</span>
+									<Text
+										as="span"
+										role="control"
+										className="min-w-0 wrap-anywhere"
+									>
+										{item.title}
+									</Text>
 									{item.completedAt && (
 										<time
 											dateTime={item.completedAt}

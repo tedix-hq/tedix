@@ -9,8 +9,14 @@ import {
 } from "@/components/kumo/data-table";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
-import { ListLayout } from "@/components/kumo/page-shell";
+import { Empty } from "@/components/kumo/empty";
+import {
+	LayerCard,
+	LayerCardPrimary,
+	LayerCardSecondary,
+} from "@/components/kumo/layer-card";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { toast } from "@/components/kumo/toast";
 import { unreadItemHref } from "@/components/unread-item-href";
 import {
@@ -79,19 +85,19 @@ function NoticeContext({ row }: { row: UnreadRow }) {
 	);
 }
 
-function noticeColumns(workspaceId?: string): TableColumn<UnreadRow>[] {
+function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 	return [
 		{
 			header: "Notice",
-			accessor: ({ item }) =>
-				workspaceId ? (
-					<Link
-						className="line-clamp-2 wrap-anywhere"
-						href={unreadItemHref(workspaceId, item)}
-					>
-						{unreadItemLabel(item)}
-					</Link>
-				) : null,
+			accessor: ({ item }) => (
+				<Link
+					variant="record"
+					className="line-clamp-2 wrap-anywhere"
+					href={unreadItemHref(workspaceId, item)}
+				>
+					{unreadItemLabel(item)}
+				</Link>
+			),
 		},
 		{
 			header: "Source",
@@ -127,7 +133,7 @@ function NoticeTable({
 				<li>
 					<Link
 						variant="collection"
-						className="grid min-w-0 justify-items-start gap-1 px-4 py-3"
+						className="flex w-full min-w-0 flex-col items-start gap-1 rounded-none px-4 py-3"
 						href={unreadItemHref(workspaceId, row.item)}
 					>
 						<Text
@@ -170,108 +176,111 @@ export function UnreadNotices() {
 		/>
 	) : null;
 	return (
-		<ListLayout
-			aria-label="Unread notices"
-			toolbar={
-				<div className="flex w-full min-w-0 items-center justify-between gap-2">
-					<Text as="h2" role="section">
-						Unread notices
-					</Text>
-					{groups.length > 0 ? (
-						<div className="flex shrink-0 items-center gap-2">
-							<Text as="span" role="label" tone="secondary">
-								{total} unread
-							</Text>
-							<RowActionsMenu label="Unread notice actions">
-								<DropdownMenuItem
-									disabled={markAll.isPending}
-									onClick={() =>
-										markAll.mutate(
-											{},
-											{
-												onError: () =>
-													toast.error("Could not mark all items as read."),
-											},
-										)
-									}
-								>
-									Mark all as read
-								</DropdownMenuItem>
-							</RowActionsMenu>
-						</div>
-					) : null}
-				</div>
-			}
-		>
-			{groups.length > 0 ? refreshWarning : null}
-			{list.isLoadingError ? (
-				<LoadError
-					title="Unread notices could not be loaded"
-					onRetry={() => list.refetch()}
-					retrying={list.isFetching}
-				/>
-			) : groups.length === 0 ? (
-				(refreshWarning ?? (
-					<DataTable
-						data={[]}
-						columns={noticeColumns()}
-						tableClassName="w-full table-fixed"
-						scrollLabel="Unread notices"
-						isLoading={list.isPending}
-						loadingRows={3}
-						emptyTitle="No unread notices"
-						emptyMessage="Open a workspace to catch up on its conversations and files."
+		<LayerCard render={<section aria-label="Unread notices" />}>
+			<LayerCardSecondary className="flex items-center justify-between gap-2">
+				<Text as="h2" role="label" weight="semibold" tone="strong">
+					Unread notices
+				</Text>
+				{groups.length > 0 ? (
+					<div className="flex shrink-0 items-center gap-2">
+						<Text as="span" role="label" tone="secondary">
+							{total} unread
+						</Text>
+						<RowActionsMenu label="Unread notice actions">
+							<DropdownMenuItem
+								disabled={markAll.isPending}
+								onClick={() =>
+									markAll.mutate(
+										{},
+										{
+											onError: () =>
+												toast.error("Could not mark all items as read."),
+										},
+									)
+								}
+							>
+								Mark all as read
+							</DropdownMenuItem>
+						</RowActionsMenu>
+					</div>
+				) : null}
+			</LayerCardSecondary>
+			<LayerCardPrimary className="gap-0 p-0">
+				{refreshWarning}
+				{list.isLoadingError ? (
+					<LoadError
+						title="Unread notices could not be loaded"
+						onRetry={() => list.refetch()}
+						retrying={list.isFetching}
 					/>
-				))
-			) : (
-				groups.map((group) => {
-					const { rows, agentFiles } = orderUnreadItems(group.items);
-					const name = sanitizeUntrustedText(group.workspaceName);
-					return (
-						<section
-							key={group.workspaceId}
-							aria-label={name}
-							className="grid min-w-0 gap-2"
-						>
-							<div className="flex min-w-0 items-center justify-between gap-2">
-								<Text
-									as="h3"
-									role="label"
-									weight="semibold"
-									className="min-w-0 wrap-anywhere"
-								>
-									{name}
-								</Text>
-								<div className="flex shrink-0 items-center gap-2">
-									<Text as="span" role="label" tone="secondary">
-										{group.items.length} unread
+				) : list.isPending ? (
+					<div
+						aria-busy="true"
+						aria-label="Loading unread notices"
+						className="px-4 py-3"
+						role="status"
+					>
+						<ListSkeleton rows={2} rowClassName="h-10" />
+					</div>
+				) : groups.length === 0 ? (
+					!refreshWarning && (
+						<Empty
+							appearance="inline"
+							className="px-4! py-4!"
+							title="No unread notices"
+							description="Open a workspace to catch up on its conversations and files."
+						/>
+					)
+				) : (
+					groups.map((group) => {
+						const { rows, agentFiles } = orderUnreadItems(group.items);
+						const name = sanitizeUntrustedText(group.workspaceName);
+						return (
+							<section
+								key={group.workspaceId}
+								aria-label={name}
+								className="min-w-0 border-kumo-hairline border-b last:border-b-0"
+							>
+								<div className="flex min-w-0 items-center justify-between gap-2 px-4 pt-3 pb-1">
+									<Text
+										as="h3"
+										role="label"
+										weight="semibold"
+										className="min-w-0 wrap-anywhere"
+									>
+										{name}
 									</Text>
-									<WorkspaceReadMenu
-										workspaceId={group.workspaceId}
-										workspaceName={name}
-									/>
+									<div className="flex shrink-0 items-center gap-2">
+										<Text as="span" role="label" tone="secondary">
+											{group.items.length} unread
+										</Text>
+										<WorkspaceReadMenu
+											workspaceId={group.workspaceId}
+											workspaceName={name}
+										/>
+									</div>
 								</div>
-							</div>
-							{rows.length > 0 ? (
-								<NoticeTable
-									workspaceId={group.workspaceId}
-									label={name}
-									rows={rows}
-								/>
-							) : null}
-							{agentFiles.length > 0 ? (
-								<AgentFileChanges count={agentFiles.length}>
+								{rows.length > 0 ? (
 									<NoticeTable
 										workspaceId={group.workspaceId}
-										label={`File changes in ${name}`}
-										rows={unreadRows(agentFiles)}
+										label={name}
+										rows={rows}
 									/>
-								</AgentFileChanges>
-							) : null}
-						</section>
-					);
-				})
-			)}
-		</ListLayout>
+								) : null}
+								{agentFiles.length > 0 ? (
+									<AgentFileChanges count={agentFiles.length}>
+										<NoticeTable
+											workspaceId={group.workspaceId}
+											label={`File changes in ${name}`}
+											rows={unreadRows(agentFiles)}
+										/>
+									</AgentFileChanges>
+								) : null}
+							</section>
+						);
+					})
+				)}
+			</LayerCardPrimary>
+		</LayerCard>
 	);
 }

@@ -148,7 +148,6 @@ function RecentCard() {
 			<LayerCardPrimary className="p-0">
 				{failed ? (
 					<LoadError
-						className="m-3 w-auto"
 						title="Couldn't load all recent activity"
 						error={error}
 						onRetry={retry}
@@ -252,12 +251,13 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 	return (
 		<Button
 			aria-keyshortcuts="Meta+K Control+K"
+			className="max-md:hidden"
 			onClick={openPalette}
 			variant="outline"
 		>
 			<MagnifyingGlass aria-hidden size={18} />
 			Search
-			<Kbd className="max-sm:hidden">{apple ? "⌘K" : "Ctrl+K"}</Kbd>
+			<Kbd>{apple ? "⌘K" : "Ctrl+K"}</Kbd>
 		</Button>
 	);
 }
