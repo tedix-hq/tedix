@@ -2,13 +2,18 @@ import { basename } from "node:path";
 import {
 	folderWorkspacePath,
 	openFolderWorkspace,
+	updateFolderTaskChoices,
 } from "./local-folder-workspace";
 import {
 	type DemoCloudflare,
 	type DemoProgress,
 	startBundledLocal,
 } from "./local-service";
-import { findModelServer, taskSources } from "./local-task-sources";
+import {
+	findModelServer,
+	installedTaskSources,
+	taskSources,
+} from "./local-task-sources";
 import { runFolderTasks } from "./local-tasks";
 import { saveSettings, settings } from "./setup-runtime";
 
@@ -30,7 +35,7 @@ export async function startLocalWorkspace(
 		cloudflare ?? (server && { port: server.port, ids: server.ids }),
 	);
 	progress(`Opening the workspace for ${basename(folder) || folder}`);
-	const sources = await taskSources(server);
+	let sources = await taskSources(server);
 	const saved = settings().localFolders?.[folder];
 	const target = await openFolderWorkspace(folder, sources, saved);
 	saveSettings({
@@ -38,6 +43,19 @@ export async function startLocalWorkspace(
 	});
 	stopFolderTasks();
 	folderTasks = new AbortController();
-	runFolderTasks(folder, target, sources, folderTasks.signal);
+	runFolderTasks(
+		folder,
+		target,
+		async () => {
+			if (sources.length) return sources;
+			const installed = installedTaskSources();
+			if (installed.length) {
+				await updateFolderTaskChoices(target, installed);
+				sources = installed;
+			}
+			return sources;
+		},
+		folderTasks.signal,
+	);
 	return folderWorkspacePath(target);
 }

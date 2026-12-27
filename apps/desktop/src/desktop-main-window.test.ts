@@ -380,7 +380,7 @@ test("the same folder job and Attempt heartbeat and finish once after OS view re
 		runFolderTasks(
 			import.meta.dir,
 			{ workspaceId: "w", projectId: "p", appId: "a" },
-			[{ executor: "claude-code", label: "Test", command: "test-agent" }],
+			() => [{ executor: "claude-code", label: "Test", command: "test-agent" }],
 			controller.signal,
 		);
 		const executionSignal = await execution.promise;

@@ -357,7 +357,7 @@ function sessionIdentity(source: TaskSource) {
 export function runFolderTasks(
 	folder: string,
 	target: FolderWorkspace,
-	sources: readonly TaskSource[],
+	getSources: () => readonly TaskSource[] | Promise<readonly TaskSource[]>,
 	signal: AbortSignal,
 ): void {
 	const sessions = new Map<string, string>();
@@ -468,6 +468,8 @@ export function runFolderTasks(
 	};
 
 	const poll = async () => {
+		const sources = await getSources();
+		if (!sources.length || signal.aborted) return;
 		const items = await listReadyFolderTasks(target.projectId, sources);
 		if (signal.aborted) return;
 		const now = Date.now();

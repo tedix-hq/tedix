@@ -52,7 +52,9 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 	runFolderTasks(
 		"/tmp/folder",
 		{ workspaceId: "w", projectId: "p", appId: "a" },
-		[{ executor: "claude-code", label: "Claude Code", command: "claude" }],
+		() => [
+			{ executor: "claude-code", label: "Claude Code", command: "claude" },
+		],
 		AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
 	);
 	expect(await started.promise).toBe("ready-task");
@@ -72,6 +74,78 @@ const task = {
 	executorType: "external_agent",
 	dispatchState: "ready",
 };
+
+test("waits quietly for an agent, then starts a task without reopening the folder", async () => {
+	const controller = new AbortController();
+	const firstScan = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<unknown>();
+	let installed = false;
+	log.mockReset();
+	const respond = async (
+		url: Parameters<typeof fetch>[0],
+		init?: RequestInit,
+	) => {
+		const path = String(url).replace("http://localhost:8790/rpc/", "");
+		const { json } = JSON.parse(String(init?.body));
+		switch (path) {
+			case "workItems/list":
+				return json.executor?.length
+					? Response.json({
+							json: { data: [{ ...task, executorId: "claude-code" }] },
+						})
+					: Response.json(
+							{ json: { message: "Input validation failed: executor" } },
+							{ status: 400 },
+						);
+			case "externalAgentIdentity/openOwnerHostSession":
+				return Response.json({ json: { session: { id: "session-1" } } });
+			case "workItems/startAttempt":
+				started.resolve(json.id);
+				controller.abort();
+				return Response.json({ json: { message: "stop" } }, { status: 500 });
+			default:
+				throw new Error(`Unexpected request: ${path}`);
+		}
+	};
+	const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(respond, { preconnect: fetch.preconnect }),
+	);
+
+	try {
+		runFolderTasks(
+			import.meta.dir,
+			{ projectId: "project-1", workspaceId: "workspace-1", appId: "app-1" },
+			() => {
+				if (installed)
+					return [
+						{
+							executor: "claude-code",
+							label: "Claude Code",
+							command: "claude",
+						},
+					];
+				firstScan.resolve();
+				return [];
+			},
+			controller.signal,
+		);
+		await firstScan.promise;
+		installed = true;
+		expect(await started.promise).toBe(task.id);
+		const lists = fetchMock.mock.calls.filter(([url]) =>
+			String(url).endsWith("/workItems/list"),
+		);
+		expect(
+			lists.map(([, init]) => JSON.parse(String(init?.body)).json.executor),
+		).toEqual([["claude-code"]]);
+		expect(log.mock.calls.flat().join("\n")).not.toContain(
+			"could not read tasks",
+		);
+	} finally {
+		controller.abort();
+		fetchMock.mockRestore();
+	}
+}, 10_000);
 
 test.each([
 	["externalAgentIdentity/openOwnerHostSession", "did not start"],
@@ -116,7 +190,7 @@ test.each([
 			runFolderTasks(
 				import.meta.dir,
 				{ projectId: "project-1", workspaceId: "workspace-1", appId: "app-1" },
-				[
+				() => [
 					{
 						executor: "local-api-openai",
 						label: "Test agent",

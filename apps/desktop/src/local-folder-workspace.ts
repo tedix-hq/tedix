@@ -113,8 +113,19 @@ export async function openFolderWorkspace(
 		projectId: project.id,
 		appId: gadget.id,
 	};
-	await reviseTasksApp(opened, { ...config, projectId: project.id });
+	await updateFolderTaskChoices(opened, sources);
 	return opened;
+}
+
+export function updateFolderTaskChoices(
+	target: FolderWorkspace,
+	sources: readonly TaskChoices[number][],
+): Promise<void> {
+	return reviseTasksApp(target, {
+		version: 1,
+		projectId: target.projectId,
+		choices: taskChoices(sources),
+	});
 }
 
 async function reviseTasksApp(

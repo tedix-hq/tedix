@@ -65,6 +65,13 @@ export async function taskSources(
 			port: server.port,
 			model,
 		});
+	sources.push(...installedTaskSources(), ...(await findApiKeySources()));
+	return sources;
+}
+
+/** Recheck installed executables without probing model servers or Keychain. */
+export function installedTaskSources(): TaskSource[] {
+	const sources: TaskSource[] = [];
 	for (const [host, executor, label] of [
 		["claude", "claude-code", "Claude Code"],
 		["codex", "codex", "Codex"],
@@ -74,6 +81,5 @@ export async function taskSources(
 		if (command)
 			sources.push({ executor, label: `${label} on this Mac`, command });
 	}
-	sources.push(...(await findApiKeySources()));
 	return sources;
 }
