@@ -1,6 +1,10 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { ModelPort } from "./model";
-import { DESCRIBE_BINDING_TOOL, priorConversation } from "./prompt";
+import {
+	RUN_CODE_TOOL,
+	DESCRIBE_BINDING_TOOL,
+	priorConversation,
+} from "./prompt";
 
 /** The raw reason a model reply had nothing to show; the chat words it plainly. */
 const NO_ANSWER_PREFIX = "model returned no answer";
@@ -82,4 +86,34 @@ export function turnContext(input: {
 		messages: messages.slice(cut),
 		tools: !plain,
 	};
+}
+
+// Only extend a full Pi run when its recent steps produced new results.
+// The transcript survives a restart and includes prior runs of this same turn.
+export function hasFreshProgress(messages: readonly Message[]): boolean {
+	const results = messages.filter(
+		(m) => m.role === "toolResult" && m.toolName === RUN_CODE_TOOL,
+	);
+	const last = messages.at(-1);
+	if (
+		!last ||
+		last !== results.at(-1) ||
+		last.role !== "toolResult" ||
+		last.isError
+	)
+		return false;
+	const seen = new Set<string>();
+	let fresh = 0;
+	for (const [index, result] of results.entries()) {
+		if (result.role !== "toolResult") continue;
+		const text = result.content
+			.map((part) => (part.type === "text" ? part.text : ""))
+			.join("")
+			.trim();
+		if (text.startsWith("Action result unknown.")) return false;
+		if (result.isError || !text || seen.has(text)) continue;
+		seen.add(text);
+		if (index >= results.length - 4) fresh++;
+	}
+	return fresh >= 2;
 }

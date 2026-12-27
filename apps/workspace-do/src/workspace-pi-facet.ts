@@ -56,7 +56,7 @@ import {
 	type TurnProgress,
 	type TurnResult,
 } from "./turn-result";
-import { turnContext } from "./turn-recovery";
+import { hasFreshProgress, turnContext } from "./turn-recovery";
 import { summarizeHistory, summarizeStoppedTurn } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
 import { loopbackEnv } from "./workspace-binding-loopback";
@@ -83,6 +83,7 @@ type PiTurn = {
 	report: boolean;
 	/** Pi's name for this run. A retried report keeps its turn, not its run. */
 	operationId: string;
+	continuations?: number;
 	compaction?: TurnResult["compaction"];
 	compactionUsage?: Usage;
 	stoppedSummary?: { text: string; usage?: Usage };
@@ -938,7 +939,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			});
 			this.#active = turn;
 		}
-		const { operationId } = this.#active;
+		return this.#advance();
+	}
+	async #advance(): Promise<WorkspacePiResult> {
+		const active = this.#turn();
+		const { operationId, report, plan, continuations = 0 } = active;
 		const waiter = (this.#waiting = new AbortController());
 		await this.#prepareModel();
 		const session = await this.#pi.root({
@@ -954,7 +959,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		const retained = await (
 			await this.#pi.storage()
 		).submissionByRequest(conversation.id, operationId, background);
-		if (!retained) {
+		if (!retained && continuations) {
+			await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
+			await this.#pi.continue({ operationId });
+		} else if (!retained) {
 			this.#compacting = new AbortController();
 			await this.#compact(this.#compacting.signal);
 			if (this.#compacting.signal.aborted)
@@ -962,7 +970,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			// The workspace's attributed history is read at the provider boundary,
 			// so Pi's own context starts empty for every turn.
 			await conversation.reset(undefined, background);
-			await this.#pi.submit(this.#active.plan.userText, {
+			await this.#pi.submit(active.plan.userText, {
 				operationId,
 				whenBusy: "reject",
 			});
@@ -974,7 +982,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 				return undefined;
 			});
 		if (!result) return { stopReason: "parked" };
-		const messages = await this.#project(this.#active.plan);
+		const messages = await this.#project(active.plan);
 		if (
 			result.status !== "done" &&
 			result.reason !== "aborted" &&
@@ -988,6 +996,28 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					result.reason ??
 					"Workspace Pi did not answer",
 			};
+		// Continue on the existing transcript without adding a user message or
+		// resetting Pi. Persist the next operation before submission so a restart
+		// attaches to the same run. Bound spend even on constantly changing output.
+		if (
+			result.reason === "turn_limit" &&
+			!report &&
+			!plan.interruptionCheck &&
+			(plan.actorKind === "user" || plan.actorKind === "tedi") &&
+			continuations < 2 &&
+			!waiter.signal.aborted &&
+			hasFreshProgress(messages)
+		) {
+			await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
+			const next = {
+				...active,
+				operationId: crypto.randomUUID(),
+				continuations: continuations + 1,
+			};
+			writePiCheckpoint(this.ctx.storage, activeTurn, next);
+			this.#active = next;
+			return this.#advance();
+		}
 		const replies = messages.filter((message) => message.role === "assistant");
 		let text = result.text ?? "";
 		if (result.reason === "turn_limit") {
