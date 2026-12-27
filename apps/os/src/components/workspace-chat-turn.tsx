@@ -59,7 +59,7 @@ import {
 	isTurnStopped,
 	machineLabel,
 	TurnFooter,
-	TurnThought,
+	TurnReplyTime,
 } from "./workspace-chat-turn-status";
 
 /** Approves every listed proposal of one reply together. */
@@ -315,7 +315,7 @@ export function TurnView({
 						{turn.answererNote}
 					</Text>
 				) : null}
-				<TurnThought turn={turn} />
+				<TurnReplyTime turn={turn} />
 				{turn.steps.length > 0 ? (
 					<Activity
 						steps={turn.steps}

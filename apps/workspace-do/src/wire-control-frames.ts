@@ -156,6 +156,8 @@ export interface ConversationSummary {
 	/** Set while the conversation is archived. */
 	archivedAt?: string;
 	pinnedAt?: string;
+	/** An imported side conversation or a continuation of an import. */
+	importedSideChat?: true;
 	/** Absent until a reply in this conversation reports usage. */
 	usage?: UsageTotals;
 	/**

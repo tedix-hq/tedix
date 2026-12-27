@@ -123,11 +123,11 @@ it("keeps each person's workspace position through failed loads and reloads", as
 	await visit("alex", "other");
 	expect(host.textContent).toBe("Brief");
 	await visit();
-	expect(host.querySelector("button")?.textContent).toContain("Budget");
+	expect(host.querySelector("button")?.textContent).toBe("Catch up · 1");
 	expect(host.querySelector('[aria-label="Since your last visit"]')).toBeNull();
-	expect((await openChanges()).querySelector("a")?.getAttribute("href")).toBe(
-		"/outputs/a%2Fb",
-	);
+	const updated = (await openChanges()).querySelector("a");
+	expect(updated?.getAttribute("href")).toBe("/outputs/a%2Fb");
+	expect(updated?.textContent).toBe("Updated · Budget");
 	await visit();
 	expect(host.textContent).toBe("Brief");
 });
@@ -164,7 +164,7 @@ it("skips own uploads and messages while counting a teammate's earlier edit and 
 	const changes = await openChanges();
 	expect(
 		[...changes.querySelectorAll("li")].map((row) => row.textContent),
-	).toEqual(["Updated · Budget", "New messages · Planning"]);
+	).toEqual(["Updated · Budget", "1 new message · Planning"]);
 	api.activity.mockResolvedValue({
 		items: own.map((row) => ({ ...row, seq: row.seq + 4 })),
 		next: null,

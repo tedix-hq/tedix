@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { osApi } from "@/lib/api";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
@@ -19,7 +19,14 @@ export function useChatPersonalWorkspace({
 		...osQuery.osWorkspaces.workspaces.personal.queryOptions(PERSONAL_INPUT),
 		staleTime: Number.POSITIVE_INFINITY,
 	});
-	const personalWorkspace = personal.data?.workspace ?? null;
+	const workspace = personal.data?.workspace ?? null;
+	const personalWorkspace = useMemo(
+		() =>
+			workspace && /^Chats · [0-9a-f]{8}$/.test(workspace.name)
+				? { ...workspace, name: "Chats" }
+				: workspace,
+		[workspace],
+	);
 	const ensurePersonal = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.workspaces.personal({

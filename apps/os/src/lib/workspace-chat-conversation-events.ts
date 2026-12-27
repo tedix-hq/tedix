@@ -31,6 +31,9 @@ export function applyConversationUpdate(
 			: {}),
 		...(archivedAt ? { archivedAt } : {}),
 		...(pinnedAt ? { pinnedAt } : {}),
+		...(event.importedSideChat || previous?.importedSideChat
+			? { importedSideChat: true }
+			: {}),
 		...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
 		...(previous?.usage ? { usage: previous.usage } : {}),
 		tediId:
@@ -83,6 +86,9 @@ export function applyTurnToConversationSummary(
 				: {}),
 			...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
 			...(previous?.pinnedAt ? { pinnedAt: previous.pinnedAt } : {}),
+			...(event.importedSideChat || previous?.importedSideChat
+				? { importedSideChat: true }
+				: {}),
 			...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
 			...(previous?.usage ? { usage: previous.usage } : {}),
 			// A handoff, an automatic reply or a background task has its own

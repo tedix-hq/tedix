@@ -6,7 +6,6 @@ import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-rev
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { Button } from "./kumo/button";
 import {
 	Dialog,
@@ -19,7 +18,11 @@ import { Text } from "./kumo/text";
 import { WorkspaceChatBriefActivity } from "./workspace-chat-brief-activity";
 import { WorkspaceChatBriefLearning } from "./workspace-chat-brief-learning";
 import { WorkspaceChatBriefRevisions } from "./workspace-chat-brief-revisions";
-import { BriefChanges, useWorkspaceChatReturn } from "./workspace-chat-return";
+import {
+	BriefChanges,
+	newMessagesLabel,
+	useWorkspaceChatReturn,
+} from "./workspace-chat-return";
 import { WorkspaceMemoryPolicy } from "./workspace-memory-policy";
 
 function proposeBrief(change: string) {
@@ -60,10 +63,7 @@ export function WorkspaceChatBrief({
 		connected && !catchingUp && state.conversationId === conversationId,
 	);
 	const [seen, setSeen] = useState<typeof changes>([]);
-	const preview =
-		changes[0] &&
-		!seen.includes(changes[0]) &&
-		sanitizeUntrustedText(changes[0].label);
+	const unseen = changes.filter((change) => !seen.includes(change));
 	const [policyOpen, setPolicyOpen] = useState(false);
 	const memoryHeading = useRef<HTMLHeadingElement>(null);
 	const queryClient = useQueryClient();
@@ -115,35 +115,38 @@ export function WorkspaceChatBrief({
 	const reviewCount =
 		state.conversations.filter((row) => row.pendingApprovals).length +
 		(brief.data?.pendingCount ?? 0);
-	const label = preview ? "Catch up" : "Brief";
-	const count = preview ? changes.length : reviewCount;
+	const messages = unseen.reduce(
+		(total, change) =>
+			total + ("messages" in change ? (change.messages ?? 0) : 0),
+		0,
+	);
+	const label = unseen.length
+		? unseen.every((change) => "messages" in change && change.messages)
+			? newMessagesLabel(messages)
+			: `Catch up · ${unseen.length}`
+		: reviewCount
+			? `Brief · ${reviewCount}`
+			: "Brief";
 	return (
 		<>
 			<Button
 				variant="ghost"
 				size="sm"
 				className="shrink-0"
-				aria-label={count ? `${label} · ${count}` : label}
-				title={
-					preview
-						? `Catch up on this workspace · Since your last visit: ${preview}`
-						: "Workspace brief"
-				}
+				aria-label={label}
+				title="Workspace brief"
 				onClick={() => {
 					setSeen(changes);
 					setOpen(true);
 				}}
 			>
-				<Notebook aria-hidden className="sm:hidden" />
-				<span className={count ? undefined : "hidden sm:inline"}>
-					<span className="hidden sm:inline">
-						{count ? `${label} · ` : label}
-					</span>
-					{count || null}
+				<Notebook
+					aria-hidden
+					className={label === "Brief" ? "sm:hidden" : "hidden"}
+				/>
+				<span className={label === "Brief" ? "hidden sm:inline" : undefined}>
+					{label}
 				</span>
-				{preview && (
-					<span className="hidden max-w-36 truncate lg:inline">{preview}</span>
-				)}
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent size="lg">

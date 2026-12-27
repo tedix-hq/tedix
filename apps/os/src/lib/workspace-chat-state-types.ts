@@ -187,8 +187,8 @@ export type ChatTurn = {
 	replyDeltas?: Array<{ seq: number; text: string }>;
 	replyThroughSeq?: number;
 	replyDoneSeq?: number;
-	/** When the first word of the reply arrived. */
-	replyStartedAt?: string;
+	/** When the completed reply arrived. */
+	replyCompletedAt?: string;
 	replyMessageId: string | null;
 	plainNotice?: true;
 	/** The Work Item a plain notice links to. */

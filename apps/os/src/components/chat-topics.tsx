@@ -41,7 +41,7 @@ export function useChatTopics(topicId: string | null, personal?: Topic) {
 		...workspaceDetailQueryOptions(topicId ?? ""),
 		enabled: topicId !== null && !known.has(topicId),
 	});
-	if (selected.data?.workspace) {
+	if (selected.data?.workspace && !known.has(selected.data.workspace.id)) {
 		known.set(selected.data.workspace.id, selected.data.workspace);
 	}
 	const { favorites } = groupWorkspaceLibrary(

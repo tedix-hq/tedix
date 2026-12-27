@@ -43,26 +43,20 @@ export function machineLabel(steps: ChatStep[]): string | null {
 		: "a connected computer";
 }
 
-/**
- * How long the agent took before its first step or word. The wire carries
- * no reasoning text, so this is the whole of what the thread can say about
- * the agent's thinking. Under a second says nothing.
- */
-function thoughtMs(turn: ChatTurn): number | null {
-	const firsts = [turn.steps[0]?.startedAt, turn.replyStartedAt]
-		.filter((at) => at !== undefined)
-		.map((at) => Date.parse(at))
-		.filter(Number.isFinite);
-	if (firsts.length === 0) return null;
-	const thought = Math.min(...firsts) - Date.parse(turn.startedAt);
-	return thought >= 1_000 ? thought : null;
-}
-
-export function TurnThought({ turn }: { turn: ChatTurn }) {
-	const thought = turn.status === "running" ? null : thoughtMs(turn);
-	return thought !== null ? (
-		<Text role="control" tone="secondary" data-testid="workspace-chat-thought">
-			Thought for {elapsedLabel(thought)}
+/** Time from the saved prompt to the completed answer, including tool calls. */
+export function TurnReplyTime({ turn }: { turn: ChatTurn }) {
+	const completedAt = turn.replyCompletedAt ?? turn.finishedAt;
+	if (
+		!turn.replyDone ||
+		!turn.reply.trim() ||
+		!completedAt ||
+		isTurnStopped(turn)
+	)
+		return null;
+	const elapsed = Date.parse(completedAt) - Date.parse(turn.startedAt);
+	return elapsed >= 1_000 ? (
+		<Text role="control" tone="secondary">
+			Replied in {elapsedLabel(elapsed)}
 		</Text>
 	) : null;
 }

@@ -36,6 +36,7 @@ export type ConversationListRow = {
 	/** When someone last wrote in it; it files the row under a day. */
 	at: string;
 	pinned?: boolean;
+	importedSideChat?: true;
 	archived?: boolean;
 	/** Shown before the title: a workspace or tedi picture. */
 	leading?: ReactNode;

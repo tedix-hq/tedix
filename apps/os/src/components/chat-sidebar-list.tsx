@@ -210,6 +210,7 @@ export function useConversationList({
 				title: conversationTitle(conversation),
 				at: conversationActivityAt(conversation),
 				pinned: isPinned(conversation),
+				importedSideChat: extra?.importedSideChat,
 				archived: conversation.status === "archived",
 				leading:
 					workspace && !tediId ? (

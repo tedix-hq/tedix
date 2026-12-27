@@ -59,10 +59,6 @@ export function reduceTurnProgressEvent(
 					replyDeltas,
 					reply: replyDeltas.map((delta) => delta.text).join(""),
 					replyMessageId: event.messageId,
-					replyStartedAt:
-						turn.replyStartedAt && turn.replyStartedAt <= event.at
-							? turn.replyStartedAt
-							: event.at,
 				};
 			});
 		case "assistant.done":
@@ -72,6 +68,7 @@ export function reduceTurnProgressEvent(
 				replyMessageId: event.messageId,
 				replyDone: true,
 				replyDoneSeq: event.seq,
+				replyCompletedAt: event.at,
 				replyDeltas: undefined,
 				...(event.usage ? { usage: event.usage, usageSeq: event.seq } : {}),
 				...(event.model ? { model: event.model, modelSeq: event.seq } : {}),
@@ -169,6 +166,7 @@ export function reduceTurnProgressEvent(
 				replyDeltas: undefined,
 				replyDone: false,
 				replyDoneSeq: undefined,
+				replyCompletedAt: undefined,
 			}));
 		case "turn.finished":
 			return place(event.turnId)((turn) => {

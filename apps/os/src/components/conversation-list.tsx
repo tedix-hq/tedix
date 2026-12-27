@@ -5,6 +5,11 @@ import {
 } from "@/components/conversation-list-row";
 import { ConversationsEmpty } from "@/components/conversations-empty";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
 import { cn } from "@/lib/utils";
@@ -115,13 +120,43 @@ export function ConversationListView({
 }) {
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const headingPrefix = useId();
-	const groups =
-		suppliedGroups ??
-		groupConversationRows(rows, now).map((group) => ({
-			...group,
-			key: group.label,
-		}));
 	const searched = query?.trim();
+	const folded = (row: ConversationListRow) =>
+		!searched && row.importedSideChat && !row.pinned && row.id !== activeId;
+	const groups = suppliedGroups ?? [
+		...groupConversationRows(
+			rows.filter((row) => !folded(row)),
+			now,
+		).map((group) => ({ ...group, key: group.label })),
+		...(rows.some(folded)
+			? [{ key: "imported-side-chats", label: "", rows: rows.filter(folded) }]
+			: []),
+	];
+	const renderRows = (items: readonly ConversationListRow[]) => (
+		<ul className="m-0 grid min-w-0 grid-cols-1 list-none gap-0.5 p-0">
+			{items.map((row) => (
+				<ConversationRowView
+					active={row.id === activeId}
+					disabled={menusDisabled}
+					key={row.id}
+					maxLength={maxTitleLength}
+					onCancelRename={() => setRenaming(null)}
+					onRename={(title) => {
+						onRename?.(row.id, title);
+						setRenaming(null);
+					}}
+					onSelect={() => onSelect(row.id)}
+					onStartRename={
+						onRename && row.renamable !== false
+							? () => setRenaming(row.id)
+							: null
+					}
+					renaming={renaming === row.id && !!onRename}
+					row={row}
+				/>
+			))}
+		</ul>
+	);
 	return (
 		<nav
 			aria-label="Conversations"
@@ -167,43 +202,33 @@ export function ConversationListView({
 						const headingId = `${headingPrefix}-${group.key}`;
 						return (
 							<section
-								aria-labelledby={headingId}
+								aria-labelledby={group.label ? headingId : undefined}
 								className="min-w-0"
 								key={group.key}
 							>
-								<Text
-									as="h3"
-									className="m-0 mb-1 px-3"
-									id={headingId}
-									role="label"
-									tone="secondary"
-									weight="medium"
-								>
-									{group.label}
-								</Text>
-								<ul className="m-0 grid min-w-0 grid-cols-1 list-none gap-0.5 p-0">
-									{group.rows.map((row) => (
-										<ConversationRowView
-											active={row.id === activeId}
-											disabled={menusDisabled}
-											key={row.id}
-											maxLength={maxTitleLength}
-											onCancelRename={() => setRenaming(null)}
-											onRename={(title) => {
-												onRename?.(row.id, title);
-												setRenaming(null);
-											}}
-											onSelect={() => onSelect(row.id)}
-											onStartRename={
-												onRename && row.renamable !== false
-													? () => setRenaming(row.id)
-													: null
-											}
-											renaming={renaming === row.id && !!onRename}
-											row={row}
-										/>
-									))}
-								</ul>
+								{group.label && (
+									<Text
+										as="h3"
+										className="m-0 mb-1 px-3"
+										id={headingId}
+										role="label"
+										tone="secondary"
+										weight="medium"
+									>
+										{group.label}
+									</Text>
+								)}
+								{renderRows(group.rows.filter((row) => !folded(row)))}
+								{group.rows.some(folded) && (
+									<Collapsible>
+										<CollapsibleDefaultTrigger className="w-full">
+											Imported side chats
+										</CollapsibleDefaultTrigger>
+										<CollapsibleContent>
+											{renderRows(group.rows.filter(folded))}
+										</CollapsibleContent>
+									</Collapsible>
+								)}
 							</section>
 						);
 					})}

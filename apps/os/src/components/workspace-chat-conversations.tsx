@@ -196,6 +196,8 @@ export function ConversationList({
 			id: conversation.id,
 			title: conversation.title ?? UNTITLED,
 			at: lastActiveAt(conversation),
+			pinned: Boolean(conversation.pinnedAt),
+			importedSideChat: conversation.importedSideChat,
 			working,
 			needsYou: active
 				? activePendingApprovals > 0

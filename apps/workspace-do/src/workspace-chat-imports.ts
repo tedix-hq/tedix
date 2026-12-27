@@ -331,16 +331,20 @@ export function createWorkspaceChatImports(host: Host) {
 			if (!ready) return "file_unavailable";
 			const { prepared, saved } = ready;
 			const group = part?.firstImportId ?? importId;
-			if (part)
+			const importedSideChat = thread?.side || (part?.number ?? 1) > 1;
+			if (importedSideChat || part)
 				prepared[0]!.started = {
-					importPart: {
-						number: part.number,
-						count: part.count,
-						workspaceId: scope.workspaceId,
-						...(part.previousImportId
-							? { previousConversationId: part.previousImportId }
-							: {}),
-					},
+					...(importedSideChat ? { importedSideChat: true } : {}),
+					...(part && {
+						importPart: {
+							number: part.number,
+							count: part.count,
+							workspaceId: scope.workspaceId,
+							...(part.previousImportId
+								? { previousConversationId: part.previousImportId }
+								: {}),
+						},
+					}),
 				};
 			const source = chatImportProviderName(provider);
 			// Reading files yields, so what another request saved is checked here.
@@ -393,6 +397,7 @@ export function createWorkspaceChatImports(host: Host) {
 							type: "conversation.updated",
 							conversationId: importId,
 							title,
+							...(importedSideChat ? { importedSideChat: true } : {}),
 							tediId: null,
 						},
 						// Reaches lists over an empty chat; the announcement below reaches

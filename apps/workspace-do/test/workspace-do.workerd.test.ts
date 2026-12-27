@@ -7807,6 +7807,11 @@ test("an imported part keeps its source, senders and links on reload and continu
 	expect(await ws.importExternalConversation(selectedScope, "u1", input)).toBe(
 		true,
 	);
+	const imported = (await ws.listConversations(selectedScope)).find(
+		(row) => row.id === importId,
+	);
+	expect(imported).toMatchObject({ importedSideChat: true });
+	expect(imported).not.toHaveProperty("pinnedAt");
 	await ws.scriptModel(selectedScope, [
 		{
 			expectedPreviousReply: `[Reply from ${threadSourceName}]\nIt is dry.`,

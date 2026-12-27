@@ -17,8 +17,12 @@ type Visit = {
 
 type Change = { label: string } & (
 	| { href: string }
-	| { chat: string; decision?: boolean }
+	| { chat: string; decision?: boolean; messages?: number }
 );
+
+export function newMessagesLabel(count: number) {
+	return `${count} new ${count === 1 ? "message" : "messages"}`;
+}
 
 function readVisit(key: string): Visit | null {
 	try {
@@ -39,7 +43,7 @@ async function changedActivity(
 	viewerIds: ReadonlySet<string>,
 ) {
 	const files = new Map<string, Change>();
-	const chats = new Set<string>();
+	const chats = new Map<string, number>();
 	let seq = previous?.seq ?? 0;
 	let before: string | undefined;
 	do {
@@ -64,7 +68,10 @@ async function changedActivity(
 					href: `/outputs/${encodeURIComponent(item.entityId)}`,
 				});
 			} else if (item.conversationId && previous.at) {
-				chats.add(item.conversationId);
+				chats.set(
+					item.conversationId,
+					(chats.get(item.conversationId) ?? 0) + 1,
+				);
 			}
 		}
 		before =
@@ -195,8 +202,14 @@ async function loadVisit(
 				chat: row.id,
 				decision: true,
 			});
-		} else if (chats.has(row.id)) {
-			replies.push({ label: `New messages · ${title}`, chat: row.id });
+		} else {
+			const messages = chats.get(row.id);
+			if (messages)
+				replies.push({
+					label: `${newMessagesLabel(messages)} · ${title}`,
+					chat: row.id,
+					messages,
+				});
 		}
 	}
 	return {

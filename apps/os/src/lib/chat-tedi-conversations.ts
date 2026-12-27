@@ -30,6 +30,7 @@ export type TediChatListRow = HomeConversation & {
 	workspaceId: string;
 	tediId?: string | null;
 	workspaceName?: string;
+	importedSideChat?: true;
 	/** A turn in it is still working. */
 	running?: boolean;
 	/** Requests in it that wait for the person. */
@@ -55,6 +56,7 @@ export function tediChatListRows(
 						title: conversation.title,
 						status: conversation.archivedAt ? "archived" : "active",
 						pinnedAt: conversation.pinnedAt,
+						importedSideChat: conversation.importedSideChat,
 						createdAt: conversation.updatedAt,
 						updatedAt: conversation.lastTurnAt ?? conversation.updatedAt,
 						lastMessageAt: conversation.lastTurnAt,
