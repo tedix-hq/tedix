@@ -21,6 +21,7 @@ import {
 	previewWorkAdmission,
 } from "./admission-record";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { pauseWorkItemAttempt, resumeWorkItemAttempt } from "./attempt-pause";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
@@ -142,6 +143,7 @@ async function fixture() {
 		suffix = "",
 		leaseTtlMs = 60_000,
 		client: DbQueryClient = db,
+		at = now,
 	) {
 		const item =
 			typeof work === "string"
@@ -156,7 +158,7 @@ async function fixture() {
 			executorType: "tedi",
 			executorId: "tedi",
 			leaseTtlMs,
-			now,
+			now: at,
 		});
 	}
 	async function start(id: string, suffix = "") {
@@ -513,6 +515,60 @@ describe("shared lane admission on migrated Postgres", () => {
 				)
 			).rows[0],
 		).toEqual({ count: 20 });
+	});
+
+	it("keeps a run's slot and budget through a pause made before its first heartbeat", async () => {
+		const f = await fixture();
+		await f.engine.exec(
+			`UPDATE work_resource_pools SET capacity=1,version=2,updated_at='${now}' WHERE id='makers'`,
+		);
+		await f.seed("one");
+		await f.seed("urgent");
+		const { attempt } = await f.start("one");
+		const target = {
+			orgId: "org",
+			workItemId: "one",
+			attemptId: attempt.id,
+		};
+		const holds = async () =>
+			(
+				await f.engine.query(
+					`SELECT DISTINCT expires_at FROM (
+						SELECT expires_at FROM work_resource_reservations WHERE admission_id=$1 AND state='active'
+						UNION ALL SELECT expires_at FROM work_budget_reservations WHERE admission_id=$1 AND state='active'
+						UNION ALL SELECT expires_at FROM work_attempts WHERE admission_id=$1
+					) AS lease`,
+					[attempt.admissionId],
+				)
+			).rows;
+		await pauseWorkItemAttempt(f.db, {
+			...target,
+			requester: executor,
+			holder: executor,
+			reason: "Urgent Work needs the machine",
+			holdMs: 60 * 60_000,
+			pausedAt: "2026-08-20T01:00:01.000Z",
+		});
+		expect(await holds()).toEqual([{ expires_at: "2026-08-20T02:00:01.000Z" }]);
+		// The start's one-minute lease is over; the pause still holds the slot.
+		const contend = (suffix: string, at: string) =>
+			f.admit("urgent", suffix, 60_000, f.db, at);
+		expect(
+			(await contend("-paused", "2026-08-20T01:30:00.000Z")).decision,
+		).toBe("rejected");
+		await resumeWorkItemAttempt(f.db, {
+			...target,
+			executor,
+			leaseTtlMs: 5 * 60_000,
+			resumedAt: "2026-08-20T01:40:00.000Z",
+		});
+		expect(await holds()).toEqual([{ expires_at: "2026-08-20T01:45:00.000Z" }]);
+		await f.settle(attempt, "succeeded", {
+			settledAt: "2026-08-20T01:41:00.000Z",
+		});
+		expect(
+			(await contend("-settled", "2026-08-20T01:42:00.000Z")).decision,
+		).toBe("admitted");
 	});
 
 	it.each(["failed", "cancelled", "succeeded"] as const)(
