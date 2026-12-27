@@ -598,6 +598,22 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 		null,
 		"an unavailable observation is not proof of a running process",
 	);
+	// A command that already answered needs no status read: that read repeated
+	// the evidence save and held up the turn after every command.
+	const answered = computer("answered-effect", {
+		start: async () => ({
+			ok: true,
+			completed: { ok: true, terminal: true, exitCode: 3 },
+		}),
+	});
+	await answered.open();
+	await answered.exec({ command: "exit 3" }, "answered-call");
+	assert.partialDeepStrictEqual(
+		await reconcileComputerEffect(store, "answered-call", async () =>
+			assert.fail("the outcome is already stored"),
+		),
+		{ terminal: true, exitCode: 3, canceled: false, timedOut: false },
+	);
 }
 
 // Recovery retains the failed body and leaves old execution receipts pinned.

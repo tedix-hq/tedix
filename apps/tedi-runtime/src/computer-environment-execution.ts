@@ -7,6 +7,7 @@ import {
 } from "./computer-environment-execution-support";
 import {
 	computerEffectKey,
+	executionOutcome,
 	record,
 	roundTrip,
 	runningExecutionReceipt,
@@ -86,12 +87,13 @@ export class ComputerEnvironmentExecution {
 		const id = crypto.randomUUID();
 		// Persist ownership before dispatch. A transport failure must never cause command replay.
 		await this.store.put(`${this.key}:execution:${id}`, environment);
-		await this.store.put<ComputerEffect>(effectKey, {
+		const dispatched: ComputerEffect = {
 			scopeKey: this.key,
 			executionId: id,
 			environment,
 			inputHash,
-		});
+		};
+		await this.store.put(effectKey, dispatched);
 		const dispatchedAt = Date.now();
 		try {
 			// Cleanup must see this identity even if dispatch or its inline wait is
@@ -162,7 +164,12 @@ export class ComputerEnvironmentExecution {
 						workstation,
 					}),
 				});
-			// The model holds the terminal receipt, so no wake is owed for it.
+			// The model holds the terminal receipt, so no wake is owed for it, and
+			// the turn's effect check needs no second status read.
+			await this.store.put<ComputerEffect>(effectKey, {
+				...dispatched,
+				outcome: executionOutcome(result),
+			});
 			await this.watch?.collected(id);
 			return formatExecutionResult(id, result, {
 				segments: {

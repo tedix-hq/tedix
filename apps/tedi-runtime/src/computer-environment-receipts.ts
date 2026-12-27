@@ -249,7 +249,23 @@ export interface ComputerEffect {
 	executionId: string;
 	environment: ComputerEnvironment;
 	inputHash: string;
+	/** Set once the terminal result is known, so reconciliation needs no read. */
+	outcome?: ExecutionOutcome;
 }
+
+interface ExecutionOutcome {
+	exitCode: number | null;
+	canceled: boolean;
+	timedOut: boolean;
+}
+
+export const executionOutcome = (
+	result: Record<string, unknown>,
+): ExecutionOutcome => ({
+	exitCode: typeof result.exitCode === "number" ? result.exitCode : null,
+	canceled: result.canceled === true,
+	timedOut: result.timedOut === true,
+});
 
 export const computerEffectKey = (toolCallId: string) =>
 	`computer-effect:${toolCallId}`;

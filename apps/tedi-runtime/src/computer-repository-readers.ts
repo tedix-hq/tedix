@@ -9,6 +9,7 @@ import type {
 import {
 	record,
 	computerEffectKey,
+	executionOutcome,
 	type ComputerEffect,
 } from "./computer-environment-receipts";
 import { computerEnvironmentWorkspace } from "./computer-environment-tools";
@@ -103,6 +104,12 @@ export async function reconcileComputerEffect(
 ) {
 	const effect = await store.get<ComputerEffect>(computerEffectKey(toolCallId));
 	if (!effect) return null;
+	if (effect.outcome)
+		return {
+			executionId: effect.executionId,
+			terminal: true,
+			...effect.outcome,
+		};
 	const result = record(await read(effect.environment, effect.executionId));
 	const running =
 		result.ok === true &&
@@ -114,8 +121,6 @@ export async function reconcileComputerEffect(
 		executionId: effect.executionId,
 		terminal: result.terminal === true,
 		...(running ? { running: true as const } : {}),
-		exitCode: typeof result.exitCode === "number" ? result.exitCode : null,
-		canceled: result.canceled === true,
-		timedOut: result.timedOut === true,
+		...executionOutcome(result),
 	};
 }
