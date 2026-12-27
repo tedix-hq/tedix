@@ -16,6 +16,7 @@ const sessionStoreUpgrade = new Hono<AppEnv>();
 const PATHS = [
 	"/__internal/session-store/upgrade",
 	"/__internal/session-store/census",
+	"/__internal/session-store/workspace-census",
 	"/__internal/withhold-billing-figures",
 	"/__internal/billing-read-counts",
 ];

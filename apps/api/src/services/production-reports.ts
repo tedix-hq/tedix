@@ -15,6 +15,7 @@ import {
 	runDurableObjectInventory,
 	runOrganizationStoreCensus,
 	runTediSessionStoreCensus,
+	runTediWorkspaceStoreCensus,
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
@@ -115,6 +116,7 @@ const RUNNERS: Record<
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	session_entries_upgrade: runSessionEntriesUpgrade,
 	tedi_session_store_census: runTediSessionStoreCensus,
+	tedi_workspace_store_census: runTediWorkspaceStoreCensus,
 	migrate_nonlive_session_stores: (input) => {
 		const migration = productionWriteGrant(
 			"migrate_nonlive_session_stores",

@@ -5,6 +5,7 @@ import { ensureSessionEntriesTables } from "@tedix/db/session-entries-store/stor
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import { readSessionStore } from "../src/session-store-census";
 import { upgradeSessionStore } from "../src/session-store-upgrade";
+import { readStoreInventory } from "../src/workspace-store-census";
 
 const namespace = (env as unknown as { PI_TEST: DurableObjectNamespace })
 	.PI_TEST;
@@ -224,5 +225,33 @@ it("records the session baseline and rolls back changes to existing rows", async
 			entries: 2,
 			owner: { tediId: "tedi-1", orgId: "org-1" },
 		});
+	});
+});
+
+it("counts a real object store's tables, keys and learned notes", async () => {
+	const stub = namespace.get(namespace.idFromName("store-inventory"));
+	await runInDurableObject(stub, async (_instance, state) => {
+		state.storage.sql.exec(
+			"CREATE TABLE IF NOT EXISTS crystallization_patterns (id TEXT)",
+		);
+		state.storage.sql.exec(
+			"INSERT INTO crystallization_patterns VALUES ('a'), ('b')",
+		);
+		// A stored key also creates Cloudflare's own table, which must be skipped.
+		state.storage.kv.put("browser:takeover:gate", {});
+		await state.storage.put("action-receipts:run-1:event-1", []);
+		const inventory = await readStoreInventory({
+			ctx: state as unknown as DurableObjectState<{}>,
+			listSchedules: async () => [],
+		});
+		expect(inventory).toMatchObject({
+			learnedNotes: 2,
+			openHandoffs: 1,
+			toolReplayRecords: 1,
+		});
+		expect(inventory.tables).toContain("crystallization_patterns=2");
+		expect(inventory.keys).toEqual(
+			expect.arrayContaining(["action-receipts=1", "browser=1"]),
+		);
 	});
 });

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { handleSessionStoreCensus } from "./session-store-census";
+import { handleWorkspaceStoreCensus } from "./workspace-store-census";
 
 function census(
 	headers: Record<string, string>,
@@ -205,4 +206,52 @@ it("migrates past a live tedi without a store only when it is proven unused and 
 	expect(await (await good.response).json()).toMatchObject({
 		counts: { upgraded: 1, predatingChain: 0, sessionEntries: 5 },
 	});
+});
+
+it("opens only workspace stores that exist and reports an unreadable one", async () => {
+	const opened: string[] = [];
+	const namespace = (prefix: string) => ({
+		idFromName: (name: string) => `${prefix}:${name}`,
+		getByName: (name: string) => {
+			opened.push(`${prefix}:${name}`);
+			return {
+				readStoreInventory: async () => {
+					if (prefix === "eu") throw new Error("unavailable");
+					return { pendingReminders: 0 };
+				},
+			};
+		},
+	});
+	const response = await handleWorkspaceStoreCensus(
+		new Request("https://x", {
+			method: "POST",
+			headers: { "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" },
+			body: JSON.stringify({
+				storedIds: ["eu:a", "plain:a", "plain:b", "eu:old"],
+				live: ["a", "b"],
+				other: ["old", "gone"],
+				owners: { a: { tediId: "tedi-a" } },
+			}),
+		}),
+		{
+			SECRETS_MASTER_KEY: "key",
+			TEDI_AGENT: {
+				...namespace("plain"),
+				jurisdiction: () => namespace("eu"),
+			},
+		} as unknown as Cloudflare.Env,
+	);
+	expect(await response.json()).toMatchObject({
+		summary: {
+			liveTedis: 2,
+			liveTedisWithWorkspaceStore: 1,
+			otherWorkspaceStores: 1,
+			unavailable: 1,
+		},
+		rows: [
+			{ tediId: "tedi-a", store: "workspace", readable: false },
+			{ tediId: "tedi-a", store: "other", readable: true },
+		],
+	});
+	expect(opened.sort()).toStrictEqual(["eu:a", "plain:a"]);
 });

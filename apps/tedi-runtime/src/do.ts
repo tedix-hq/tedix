@@ -130,6 +130,10 @@ import {
 	type SessionStoreState,
 } from "./session-store-census";
 import {
+	readStoreInventory,
+	type StoreInventory,
+} from "./workspace-store-census";
+import {
 	type WithheldBillingCounts,
 	type WithholdBillingInput,
 	withholdBillingFigures,
@@ -220,6 +224,13 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		withhold?: boolean,
 	) {
 		return countChatBillingReads(this, conversationId, from, withhold);
+	}
+	/** Read-only operator RPC; see `workspace-store-census.ts`. */
+	readStoreInventory(): Promise<StoreInventory> {
+		return readStoreInventory({
+			ctx: this.ctx,
+			listSchedules: () => this.listSchedules(),
+		});
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
 	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {

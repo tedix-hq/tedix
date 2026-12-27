@@ -393,6 +393,56 @@ export async function runTediSessionStoreCensus(
 	};
 }
 
+/**
+ * What each live tedi's workspace-chat store holds, beside its other store.
+ * The runtime counts; this adds the namespace inventory and the tedi names.
+ */
+export async function runTediWorkspaceStoreCensus(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const storedIds = await listStoredObjectIds(
+		credentials,
+		await findNamespaceId(credentials, TEDI_CLASS),
+	);
+	const names = await readTediObjectNames(input.context.db);
+	if (!names.edgeSlug) throw new Error("No live tedi to route the census by");
+	const response = await agentAdminFetch(
+		input.context,
+		{ slug: names.edgeSlug },
+		"/__internal/session-store/workspace-census",
+		{
+			method: "POST",
+			body: {
+				storedIds,
+				live: names.live,
+				other: [...names.retired, ...names.former],
+				owners: names.owners,
+			},
+			timeoutMs: Math.max(1, input.deadline - Date.now()),
+		},
+	);
+	const body =
+		"ok" in response && response.ok && isRecord(response.json)
+			? response.json
+			: null;
+	if (!body || !isRecord(body.summary) || !Array.isArray(body.rows))
+		throw new Error("Tedi runtime census unavailable");
+	const rows = [
+		{ store: "summary", ...body.summary },
+		...body.rows,
+	] as ProductionReportRow[];
+	return {
+		rows: rows.slice(0, PRODUCTION_REPORT_ROW_LIMIT),
+		complete:
+			body.summary.unavailable === 0 &&
+			rows.length <= PRODUCTION_REPORT_ROW_LIMIT,
+		nextCursor: null,
+		store: null,
+	};
+}
+
 const WORKSPACE_CLASS = "WorkspaceDO";
 const WORKSPACE_OBJECT_PAGE = 50;
 const WORKSPACE_SWEEP_TIMEOUT_MS = 5_000;

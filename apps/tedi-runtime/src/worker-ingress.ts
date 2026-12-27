@@ -49,6 +49,10 @@ import {
 	SESSION_STORE_CENSUS_PATH,
 } from "./session-store-census";
 import {
+	handleWorkspaceStoreCensus,
+	WORKSPACE_STORE_CENSUS_PATH,
+} from "./workspace-store-census";
+import {
 	handleSessionStoreUpgrade,
 	SESSION_STORE_UPGRADE_PATH,
 } from "./session-store-upgrade";
@@ -170,6 +174,11 @@ const worker = {
 			isServiceBinding(request.headers)
 		)
 			return handleSessionStoreCensus(request, env);
+		if (
+			url.pathname === WORKSPACE_STORE_CENSUS_PATH &&
+			isServiceBinding(request.headers)
+		)
+			return handleWorkspaceStoreCensus(request, env);
 
 		// `/__internal/*` is the DO's privileged control surface. Only a trusted
 		// service-binding hop (apps/api via packages/provisioning, apps/mcp) may
