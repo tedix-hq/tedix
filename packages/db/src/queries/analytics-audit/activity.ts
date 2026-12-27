@@ -7,7 +7,6 @@ import {
 	withAuditMetadataRefs,
 } from "./expressions";
 import {
-	auditIdSearchStart,
 	auditMetadataText,
 	readArchivedAuditRows,
 	toAuditActivityRow,
@@ -124,12 +123,7 @@ export async function readAnalyticsAuditActivityHistory(
 		? await listAnalyticsAuditActivityWindow(db, { ...scope, ...window })
 		: await listRecentAnalyticsAuditActivity(db, scope);
 	// The archive is kept per organization; a cross-organization read ends here.
-	if (!organizationId)
-		return {
-			rows: stored,
-			searchedSince:
-				stored.length < limit ? await auditIdSearchStart(db) : null,
-		};
+	if (!organizationId) return { rows: stored, searchedSince: null };
 	// A full page only needs archived rows newer than its oldest one.
 	const startSeconds =
 		stored.length >= limit

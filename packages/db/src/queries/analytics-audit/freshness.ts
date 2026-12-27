@@ -74,25 +74,28 @@ export async function getAnalyticsAppFreshness(
 	countsRow: AnalyticsFreshnessCountsRow | undefined;
 	latestRow: AnalyticsLatestAuditRow | undefined;
 }> {
-	const pages = await readAuditStores(
-		db,
-		(store) =>
-			withAuditMetadataRefs((refs) =>
-				readAnalyticsAppFreshness(
-					store,
-					input,
-					refs,
-					store !== getLogStores(db)?.main,
+	const [pages, archived] = await Promise.all([
+		readAuditStores(
+			db,
+			(store) =>
+				withAuditMetadataRefs((refs) =>
+					readAnalyticsAppFreshness(
+						store,
+						input,
+						refs,
+						store !== getLogStores(db)?.main,
+					),
 				),
-			),
-		{
-			from: new Date(input.windowStartSeconds * 1000).toISOString(),
-			to: new Date(input.windowEndSeconds * 1000).toISOString(),
-			order: "logs-first",
-		},
-	);
+			{
+				from: new Date(input.windowStartSeconds * 1000).toISOString(),
+				to: new Date(input.windowEndSeconds * 1000).toISOString(),
+				order: "logs-first",
+			},
+		),
+		readArchivedAppFreshness(db, input),
+	]);
 	if (pages) {
-		pages.push(await readArchivedAppFreshness(db, input));
+		pages.push(archived);
 		const countsRow: AnalyticsFreshnessCountsRow = {
 			totalEvents: 0,
 			toolExecutions: 0,

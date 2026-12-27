@@ -88,7 +88,7 @@ export const SearchedSinceSchema = z
 	.string()
 	.nullish()
 	.describe(
-		"Set when events before this time were not searched. Find those with the audit search or an audit export.",
+		"Set when events from before this time were not searched. Find those with the audit search or an audit export.",
 	);
 
 export const ExecutionDrilldownSchema = z.object({

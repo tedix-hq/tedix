@@ -20,6 +20,7 @@ import {
 	searchAuditEvents,
 } from "@tedix/db/queries/audit/search";
 import { readAnalyticsAuditActivityHistory } from "@tedix/db/queries/analytics-audit/activity";
+import { newestArchivedAuditTime } from "@tedix/db/queries/analytics-audit/archive";
 import { getAnalyticsAppFreshness } from "@tedix/db/queries/analytics-audit/freshness";
 import { listGovernanceAuditEvents } from "@tedix/db/queries/governance-overview";
 import { listArchivedHomeRunAuditReferences } from "@tedix/db/queries/kernel-home-run-trace";
@@ -803,6 +804,11 @@ it("continues activity, freshness, governance and Home references in the archive
 			limit: 5,
 		}),
 	).toEqual({ rows: [{ id: "old", traceId: "child-1" }], truncated: false });
+
+	expect(await newestArchivedAuditTime(db, organizationId)).toBe(
+		"2026-08-03T01:23:20.000Z",
+	);
+	expect(await newestArchivedAuditTime(db, "org-beta")).toBeNull();
 
 	// A page the bound database fills opens no archive file.
 	const sqlite = new DatabaseSync(":memory:");

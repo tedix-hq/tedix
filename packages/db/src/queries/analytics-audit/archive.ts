@@ -5,10 +5,8 @@
  * and says how far back it got, instead of passing off a shorter list as all.
  */
 import { getLogStores } from "../../log-stores";
-import type { DbQueryClient } from "../../query-client";
 import type { auditEvents } from "../../schema/audit-events";
 import type { LogArchiveFilters } from "../../utils/log-archive";
-import { readLogPartition } from "../log-partitions";
 import type { AnalyticsAuditActivityRow } from "./rows";
 
 type ArchivedAuditRow = typeof auditEvents.$inferSelect;
@@ -70,22 +68,21 @@ export async function readArchivedAuditRows(
 }
 
 /**
- * Start of the oldest bound logs database. Reads by execution or trace ID look
- * no further back, because the archive has no index for either.
+ * Time of an organization's newest archived audit event, or null without any.
+ * Reads by execution or trace ID find nothing up to then: the archive has no
+ * index for either.
  */
-export async function auditIdSearchStart(
-	db: DbQueryClient,
+export async function newestArchivedAuditTime(
+	db: object,
+	organizationId: string | undefined,
 ): Promise<string | null> {
-	const partitions = await Promise.all(
-		(getLogStores(db)?.partitions ?? []).map(({ db: store }) =>
-			readLogPartition(store),
-		),
-	).catch(() => []); // Only a hint: the answer itself does not depend on it.
-	return (
-		partitions
-			.flatMap((partition) => partition?.fromTs ?? [])
-			.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null
-	);
+	if (!organizationId) return null;
+	const { rows } = await readArchivedAuditRows(db, {
+		organizationId,
+		limit: 1,
+	});
+	const times = rows.map((row) => row.timestamp.getTime());
+	return times.length ? new Date(Math.max(...times)).toISOString() : null;
 }
 
 export function auditMetadataText(

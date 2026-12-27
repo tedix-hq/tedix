@@ -1,6 +1,6 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { readAnalyticsAuditActivityHistory } from "@tedix/db/queries/analytics-audit/activity";
-import { auditIdSearchStart } from "@tedix/db/queries/analytics-audit/archive";
+import { newestArchivedAuditTime } from "@tedix/db/queries/analytics-audit/archive";
 import {
 	listAnalyticsExecutionAuditRows,
 	listAnalyticsTraceActivity,
@@ -110,7 +110,7 @@ export const getExecutionDrilldownProcedure =
 			// FALLBACK lane: AE — for executions older than the audit trail, or if
 			// the audit query failed. No actor/errorCode available here.
 			const fallback = {
-				searchedSince: await auditIdSearchStart(context.db),
+				searchedSince: await readSearchedSince(context.db, organizationId),
 				execution: null,
 				toolCalls: [],
 				actor: null,
@@ -133,6 +133,21 @@ export const getExecutionDrilldownProcedure =
 				return fallback;
 			}
 		});
+
+/** Where an empty lookup stopped. The answer stands without this hint. */
+async function readSearchedSince(
+	db: BaseContext["db"],
+	organizationId: string | undefined,
+): Promise<string | null> {
+	try {
+		return await newestArchivedAuditTime(db, organizationId);
+	} catch (error) {
+		console.error("[Analytics] newest archived audit event unavailable", {
+			exception: safeExceptionTopology(error),
+		});
+		return null;
+	}
+}
 
 const MISSING_PAYLOAD_STORE_MESSAGE =
 	"[Analytics] R2 SQL payload store not found; reporting payloads as not configured";
@@ -239,8 +254,7 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 		const { env } = context;
 		const organizationId = analyticsOrgScope(context);
 		const { traceId } = input;
-		const [searchedSince, historical, archived] = await Promise.all([
-			auditIdSearchStart(context.db),
+		const [historical, archived] = await Promise.all([
 			listAnalyticsTraceActivity(context.db, { traceId, organizationId }),
 			organizationId
 				? readRecentMcpTelemetry(env, { traceId, organizationId })
@@ -273,6 +287,10 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 				}
 			}
 		}
+		const searchedSince =
+			events.length === 0
+				? await readSearchedSince(context.db, organizationId)
+				: null;
 		return { events, payloads, payloadsConfigured, searchedSince };
 	});
 
