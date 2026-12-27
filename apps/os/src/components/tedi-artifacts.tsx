@@ -118,41 +118,50 @@ function ArtifactDetail({
 				<>
 					<dl className="grid gap-1 type-tedix-caption">
 						<div>Kind: {KIND_LABELS[artifact.kind]}</div>
-						{artifact.mimeType && <div>Type: {artifact.mimeType}</div>}
 						{artifact.sizeBytes != null && (
 							<div>Size: {formatBytes(artifact.sizeBytes)}</div>
 						)}
 						<div className="flex flex-wrap items-center gap-2">
-							Source:{" "}
+							Made in:{" "}
 							<ArtifactSource
 								runId={artifact.runId}
 								conversationId={artifact.conversationId}
 							/>
 						</div>
-						{artifact.runId && (
-							<CopyableId value={artifact.runId} label="run ID" />
-						)}
-						{artifact.conversationId && (
-							<CopyableId value={artifact.conversationId} label="chat ID" />
-						)}
-						{artifact.uri && (
-							<div className="break-all">Location: {artifact.uri}</div>
-						)}
 						<div>Created: {absoluteTime(artifact.createdAt)}</div>
 					</dl>
-					{artifact.metadata ? (
+					{(artifact.runId ||
+						artifact.conversationId ||
+						artifact.mimeType ||
+						artifact.uri ||
+						artifact.metadata) && (
 						<Collapsible>
-							<CollapsibleDefaultTrigger>Metadata</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
-								<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words type-tedix-caption">
-									{JSON.stringify(artifact.metadata, null, 2)}
-								</pre>
+								<div className="grid justify-items-start gap-1 type-tedix-caption">
+									{artifact.runId && (
+										<CopyableId value={artifact.runId} label="run ID" />
+									)}
+									{artifact.conversationId && (
+										<CopyableId
+											value={artifact.conversationId}
+											label="chat ID"
+										/>
+									)}
+									{artifact.mimeType && (
+										<div>File format: {artifact.mimeType}</div>
+									)}
+									{artifact.uri && (
+										<div className="break-all">Location: {artifact.uri}</div>
+									)}
+									{artifact.metadata && (
+										<pre className="max-h-96 max-w-full overflow-auto whitespace-pre-wrap break-words">
+											{JSON.stringify(artifact.metadata, null, 2)}
+										</pre>
+									)}
+								</div>
 							</CollapsibleDefaultContent>
 						</Collapsible>
-					) : (
-						<Text role="label" tone="secondary">
-							No stored details beyond the fields above.
-						</Text>
 					)}
 				</>
 			)}

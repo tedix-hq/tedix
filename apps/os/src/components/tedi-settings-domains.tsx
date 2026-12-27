@@ -23,6 +23,12 @@ import { CustomDomainForm } from "./tedi-custom-domain-form";
 import { useTediSettingsRemoval } from "./tedi-settings-removal";
 import { didSave } from "./tedi-settings-update";
 
+const DOMAIN_STATUS_LABELS: Record<string, string> = {
+	pending: "Waiting for setup",
+	active: "Working",
+	error: "Needs attention",
+};
+
 export function TediDomainSettings({
 	tediId,
 	canManage,
@@ -41,7 +47,7 @@ export function TediDomainSettings({
 			await queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() });
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to add domain")),
+			toast.error(errorMessage(error, "Could not add the domain")),
 	});
 	const removeDomain = useMutation({
 		mutationFn: (domainId: string) =>
@@ -49,7 +55,7 @@ export function TediDomainSettings({
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to remove domain")),
+			toast.error(errorMessage(error, "Could not remove the domain")),
 	});
 	const { target, askRemoval, dialogProps } =
 		useTediSettingsRemoval(removeDomain);
@@ -57,11 +63,11 @@ export function TediDomainSettings({
 	return (
 		<SettingsSection
 			heading="Custom domains"
-			description="Adding a hostname creates a pending Tedix record only. DNS and certificate provisioning are separate steps."
+			description="Adding a domain here only saves its name. Pointing the domain at Tedix and setting up its certificate are separate steps."
 		>
 			<ResponsiveFormSurface
 				title="Add custom domain"
-				description="Create a pending Tedix hostname record."
+				description="Save the name of a domain for this tedi."
 				mobileOpen={domainFormOpen}
 				onMobileOpenChange={setDomainFormOpen}
 			>
@@ -79,7 +85,10 @@ export function TediDomainSettings({
 								<Text role="body" weight="medium">
 									{domain.hostname}
 								</Text>
-								<Badge variant="outline">{domain.status ?? "pending"}</Badge>
+								<Badge variant="outline">
+									{DOMAIN_STATUS_LABELS[domain.status ?? "pending"] ??
+										"Not known"}
+								</Badge>
 							</>
 						}
 						trailing={
@@ -101,7 +110,7 @@ export function TediDomainSettings({
 			<ConfirmDialog
 				{...dialogProps}
 				title={`Remove domain ${target?.name ?? ""}?`}
-				description="The hostname stops pointing to this tedi."
+				description="The domain is no longer linked to this tedi."
 				confirmLabel="Remove domain"
 				pendingLabel="Removing…"
 			/>

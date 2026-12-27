@@ -227,11 +227,11 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 							}
 						/>
 						<TelemetryStat
-							label="Median latency"
+							label="Usual response time"
 							value={formatDurationMs(summary.medianLatencyMs) ?? "—"}
 						/>
 						<TelemetryStat
-							label="Distinct tools"
+							label="Different tools"
 							value={formatCount(summary.distinctTools)}
 						/>
 					</MetricGrid>
@@ -239,7 +239,7 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 					<Text className="m-0" role="label" tone="secondary">
 						{summary.calls === 0
 							? "This tedi has not used any tools yet."
-							: `Window: the ${formatCount(summary.calls)} most recent settled tool ${
+							: `Counts cover the last ${formatCount(summary.calls)} finished tool ${
 									summary.calls === 1 ? "call" : "calls"
 								}${
 									summary.oldestAt
@@ -247,7 +247,7 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 										: ""
 								}.`}
 						{truncated
-							? " Older calls have not been loaded, so these counts are a floor."
+							? " Older calls have not been loaded, so the real numbers are higher."
 							: ""}
 					</Text>
 					{truncated && (

@@ -58,7 +58,7 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 		...osQuery.tediConsole.setGrant.mutationOptions(),
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({ queryKey: options.queryKey });
-			toast.success("Console access saved; previous sessions revoked");
+			toast.success("Console access saved. The tedi has to sign in again.");
 		},
 		onError: () => toast.error("Console access could not be saved"),
 	});
@@ -88,7 +88,7 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 								Allow console access (read-only)
 							</Label>
 						}
-						description="The tedi signs in as itself. Choose the Workspaces it may read. Console sessions cannot write or approve changes."
+						description="The tedi signs in to Tedix as itself. Choose the workspaces it may read. It cannot change or approve anything there."
 					>
 						<Switch
 							id="console-access-enabled"
@@ -114,8 +114,7 @@ function ConsoleAccessForm({ tediId }: { tediId: string }) {
 				) : null}
 				{workspaces.isSuccess && !workspaces.data.items.length ? (
 					<p className="m-0 text-kumo-subtle type-tedix-body">
-						No active Workspaces are available. Console access needs at least
-						one Workspace when enabled.
+						There are no active workspaces. Console access needs at least one.
 					</p>
 				) : null}
 				<div className="grid justify-items-start gap-1 [&_label]:min-h-11! [&_label]:min-w-0 [&_label]:break-words">

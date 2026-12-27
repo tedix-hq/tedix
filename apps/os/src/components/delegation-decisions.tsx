@@ -120,9 +120,9 @@ export function DelegationDecisions({ tediId }: { tediId: string }) {
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Delegation decisions</SectionTitle>
+					<SectionTitle>Decisions waiting for an answer</SectionTitle>
 					<SectionDescription>
-						Proposals to give this tedi more authority, waiting for an approver.
+						Suggestions to let this tedi do more without asking first.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -130,7 +130,7 @@ export function DelegationDecisions({ tediId }: { tediId: string }) {
 				<ListSkeleton rows={2} />
 			) : decisions.isError ? (
 				<LoadError
-					title="Delegation decisions are unavailable"
+					title="The decisions could not be loaded"
 					error={decisions.error}
 					onRetry={() => void decisions.refetch()}
 					retrying={decisions.isFetching}
@@ -160,13 +160,13 @@ export function DelegationDecisions({ tediId }: { tediId: string }) {
 				</Text>
 			) : null}
 			<Text as="span" role="label" tone="secondary">
-				Activities that can be entrusted
+				Activities this tedi could earn permission for
 			</Text>
 			{activities.isPending ? (
 				<ListSkeleton rows={1} />
 			) : activities.isError ? (
 				<LoadError
-					title="Activities are unavailable"
+					title="The activities could not be loaded"
 					error={activities.error}
 					onRetry={() => void activities.refetch()}
 					retrying={activities.isFetching}

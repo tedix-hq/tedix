@@ -39,7 +39,7 @@ export function DelegationYieldPanel({
 		<Surface className="grid gap-2 px-3 py-2.5">
 			<span className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="span" role="body" tone="strong" weight="medium">
-					Verified value per owner review hour
+					Value of checked work per hour of owner review
 				</Text>
 				<Badge variant="outline">
 					{sentenceCase(delegationYield.measurementStatus)}
@@ -47,8 +47,8 @@ export function DelegationYieldPanel({
 			</span>
 			{delegationYield.valueByCurrency.length === 0 ? (
 				<Text as="span" role="label" tone="secondary">
-					Not measured yet — certification must record organizational value and
-					owner review time before a yield exists.
+					Not measured yet. This appears once checked work has a recorded value
+					and a recorded review time.
 				</Text>
 			) : (
 				<ul className="m-0 grid list-none gap-1 p-0">
@@ -56,7 +56,7 @@ export function DelegationYieldPanel({
 						<Text as="li" role="label" tone="secondary" key={value.currency}>
 							<span className="font-medium text-kumo-strong tabular-nums">
 								{value.valuePerOwnerReviewHourMinorUnits === null
-									? "Rate withheld until the cohort completes"
+									? "Shown once this group of tasks is finished"
 									: `${formatMinorUnits(
 											value.valuePerOwnerReviewHourMinorUnits,
 											value.currency,
@@ -83,7 +83,7 @@ export function DelegationYieldPanel({
 			{delegationYield.limitations.length > 0 && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						Metric limitations
+						What this number leaves out
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<ul className="m-0 mt-1.5 list-disc pl-4">

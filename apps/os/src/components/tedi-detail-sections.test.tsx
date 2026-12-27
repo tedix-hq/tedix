@@ -132,7 +132,7 @@ it("shows setup row details and capabilities without printing the requirement ID
 		],
 	});
 	const host = await render(<TediSetupChecklist tediId={TEDI_ID} />);
-	const diagnostics = () => button(host, "View setup diagnostics");
+	const diagnostics = () => button(host, "Show everything that was checked");
 	await vi.waitFor(() => expect(diagnostics()).toBeDefined());
 	expect(host.textContent).not.toContain(requirementId);
 	await act(async () => diagnostics()?.click());
@@ -180,7 +180,7 @@ it("shows loading rows, then an empty state with a next action for each section"
 	});
 });
 
-it("links an artifact to its run, keeps IDs behind copy buttons and starts with metadata collapsed", async () => {
+it("links an artifact to its run, keeps IDs and metadata under Advanced", async () => {
 	const artifact = {
 		id: "00000000-0000-4000-8000-0000000000cc",
 		tediId: TEDI_ID,
@@ -199,21 +199,18 @@ it("links an artifact to its run, keeps IDs behind copy buttons and starts with 
 	expect(host.querySelector(`a[href="/work/runs/${RUN_ID}"]`)).not.toBeNull();
 	expect(host.textContent).not.toContain(RUN_ID);
 	await act(async () => button(host, "Report")!.click());
-	await vi.waitFor(() =>
-		expect(
-			host.querySelector('button[aria-label="Copy run ID"]'),
-		).not.toBeNull(),
-	);
-	expect(host.textContent).toContain("Kind: Document");
+	await vi.waitFor(() => expect(host.textContent).toContain("Kind: Document"));
 	expect(host.textContent).toContain("Size: 1.2 MB");
-	expect(
-		host.querySelector('button[aria-label="Copy chat ID"]'),
-	).not.toBeNull();
-	expect(button(host, "Metadata")?.getAttribute("aria-expanded")).toBe("false");
+	expect(button(host, "Advanced")?.getAttribute("aria-expanded")).toBe("false");
 	expect(host.textContent).not.toContain("secretKey");
+	await act(async () => button(host, "Advanced")!.click());
+	for (const id of ["run", "chat"])
+		expect(
+			host.querySelector(`button[aria-label="Copy ${id} ID"]`),
+		).not.toBeNull();
 });
 
-it("shows accessible pin status and copy buttons in read-only sessions", async () => {
+it("shows accessible pin status and copyable keys in read-only sessions", async () => {
 	authority.permissions = ["tedis:read"];
 	api.listSessionStates.mockResolvedValue({
 		states: [
@@ -225,6 +222,10 @@ it("shows accessible pin status and copy buttons in read-only sessions", async (
 	await vi.waitFor(() =>
 		expect(host.textContent).toContain("Untitled session"),
 	);
+	expect(
+		host.querySelector('button[aria-label="Copy session key"]'),
+	).toBeNull();
+	await act(async () => button(host, "Advanced: session keys")!.click());
 	expect(
 		host.querySelector('button[aria-label="Copy session key"]'),
 	).not.toBeNull();
@@ -314,7 +315,7 @@ it("shows a failed older-sessions preview as an error with fallback text", async
 	await act(async () => button(group, "Delete older sessions")!.click());
 	await vi.waitFor(() =>
 		expect(group.querySelector('[role="alert"]')?.textContent).toBe(
-			"Could not preview older sessions.",
+			"Could not count the older sessions.",
 		),
 	);
 });
@@ -353,7 +354,7 @@ it("shows recovery error guidance and details, then retries the same inspection"
 		)!.set!.call(input, sessionKey);
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	});
-	await act(async () => button(host, "Inspect recovery")!.click());
+	await act(async () => button(host, "Check session")!.click());
 	await vi.waitFor(() => expect(button(host, "Try again")).toBeDefined());
 	expect(host.textContent).toContain("This is taking longer than usual.");
 	await act(async () => button(host, "Details")!.click());

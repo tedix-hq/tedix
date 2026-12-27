@@ -5,7 +5,7 @@ import { Text } from "@/components/kumo/text";
 
 const stateLabels = {
 	connected: "Connected",
-	not_configured: "Not configured",
+	not_configured: "Not set up",
 	needs_reauth: "Sign-in needed",
 	not_supported: "Not supported",
 } satisfies Record<ConnectionCapability["state"], string>;
@@ -17,7 +17,7 @@ export function ConnectionCapabilities({
 }) {
 	if (capabilities.length === 0) return null;
 	return (
-		<ul aria-label="Connection capabilities" className="grid gap-2 py-2">
+		<ul aria-label="What this connection can do" className="grid gap-2 py-2">
 			{capabilities.map((capability) => (
 				<li
 					key={capability.id}
@@ -40,7 +40,7 @@ export function ConnectionCapabilities({
 					>
 						{capability.verified
 							? stateLabels[capability.state]
-							: "Could not verify"}
+							: "Could not check"}
 					</Badge>
 					{(capability.state === "not_configured" ||
 						capability.state === "needs_reauth") && (

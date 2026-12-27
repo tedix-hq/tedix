@@ -30,41 +30,38 @@ function RecoveryDiagnosticResult({
 		return (
 			<div className="flex items-center" aria-live="polite">
 				<Loader size="sm" aria-hidden="true" />
-				<span className="sr-only">Reading recovery state…</span>
+				<span className="sr-only">Checking the session…</span>
 			</div>
 		);
 	if (error)
 		return (
 			<LoadError
-				title="Could not read the state of that chat"
+				title="The session could not be checked"
 				error={error}
 				onRetry={onRetry}
 			/>
 		);
-	if (!data)
-		return (
-			<p>Recovery state is unknown until you inspect an existing session.</p>
-		);
+	if (!data) return <p>Enter a session key to check that session.</p>;
 	return (
 		<div className="space-y-2">
 			<p>
-				Scheduling: {data.scheduling}. Live tasks: {data.taskCount}. Pending
-				submissions: {data.submissionCount}.
+				Scheduling: {data.scheduling}. Jobs in progress: {data.taskCount}.
+				Requests waiting: {data.submissionCount}.
 			</p>
 			<p>
-				Observed {absoluteTime(data.sampledAt)}.{" "}
+				Checked {absoluteTime(data.sampledAt)}.{" "}
 				{data.operation
 					? `Operation ${data.operation.operationId}: ${data.operation.status}.`
-					: "No individual operation requested."}
+					: "You did not ask about one operation."}
 			</p>
 			{data.tasks.map((task) => (
 				<p key={task.id}>
-					Task {task.id}: {task.kind}, {task.view}
+					Job {task.id}: {task.kind}, {task.view}
 					{task.blockedReason ? ` (${task.blockedReason})` : ""}
 					{task.view === "sleeping"
 						? task.sleepUntil !== undefined
 							? `; sleeping until ${absoluteTime(new Date(task.sleepUntil).toISOString())}`
-							: "; sleep deadline unknown"
+							: "; wake-up time unknown"
 						: ""}
 					{task.restarts !== undefined
 						? `; interrupted restarts: ${task.restarts}`
@@ -77,20 +74,20 @@ function RecoveryDiagnosticResult({
 			))}
 			{data.submissions.map((row) => (
 				<p key={row.id}>
-					Submission {row.id}
+					Request {row.id}
 					{row.operationId ? `, operation ${row.operationId}` : ""}:{" "}
 					{row.status}.
 				</p>
 			))}
 			{data.truncated && (
 				<p>
-					Showing the first 50 tasks and submissions. Counts include all
-					matching rows.
+					Showing the first 50 jobs and requests. The counts include all of
+					them.
 				</p>
 			)}
 			<p>
-				This view only reads the current state. Normal agent recovery can
-				continue when an existing session wakes.
+				Checking changes nothing. A stuck session can still continue by itself
+				the next time it wakes.
 			</p>
 		</div>
 	);
@@ -128,12 +125,12 @@ export function TediRecoveryDiagnostic({ tediId }: { tediId: string }) {
 	return (
 		<Card className="md:col-span-2">
 			<CardHeader>
-				<CardTitle>Check a stuck chat</CardTitle>
+				<CardTitle>Check a stuck session</CardTitle>
 			</CardHeader>
 			<CardContent className="space-y-3">
 				<p>
-					Inspect native task metadata for an existing session. No model or tool
-					payloads are returned.
+					See what a session is doing or waiting for. Messages and tool details
+					are not shown. Copy the key from Sessions, under Advanced.
 				</p>
 				<Input
 					aria-label="Exact session key"
@@ -143,8 +140,8 @@ export function TediRecoveryDiagnostic({ tediId }: { tediId: string }) {
 					onChange={(event) => setSessionKey(event.target.value)}
 				/>
 				<Input
-					aria-label="Exact operation id (optional)"
-					placeholder="Exact operation id (optional)"
+					aria-label="Exact operation ID (optional)"
+					placeholder="Exact operation ID (optional)"
 					value={operationId}
 					maxLength={512}
 					onChange={(event) => setOperationId(event.target.value)}
@@ -171,7 +168,7 @@ export function TediRecoveryDiagnostic({ tediId }: { tediId: string }) {
 						else setRequest(next);
 					}}
 				>
-					Inspect recovery
+					Check session
 				</Button>
 				<RecoveryDiagnosticResult
 					data={requestedTargetMatches ? diagnostic.data : undefined}

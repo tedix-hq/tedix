@@ -5,6 +5,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { AccessKeyNames } from "@/components/team-role-permissions";
 import { capabilityScopesQueryOptions } from "@/lib/query-options/admin";
 
 /** The MCP capability scopes a member's role and selected overrides grant. */
@@ -28,8 +29,7 @@ export function MemberCapabilityScopes({
 		<section aria-label="Access for connected apps and agents">
 			<Text className="mb-2" role="label" tone="secondary">
 				What this person can let a connected app or agent do. Each app or agent
-				gets only the access this person approves for it. The name in grey is
-				the one developers use.
+				gets only the access this person approves for it.
 			</Text>
 			{scopesQuery.isPending ? (
 				<Skeleton
@@ -54,20 +54,18 @@ export function MemberCapabilityScopes({
 					<ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						{scopes.map((entry) => (
 							<li key={entry.scope}>
-								<div className="flex flex-wrap items-baseline gap-2">
-									<Text as="span" weight="medium">
-										{entry.label}
-									</Text>
-									<Text as="code" role="label" tone="secondary">
-										{entry.scope}
-									</Text>
-								</div>
+								<Text as="span" weight="medium">
+									{entry.label}
+								</Text>
 								<Text role="label" tone="secondary">
 									{entry.description}
 								</Text>
 							</li>
 						))}
 					</ul>
+					<AccessKeyNames
+						entries={scopes.map(({ scope, label }) => ({ name: scope, label }))}
+					/>
 				</Surface>
 			)}
 		</section>

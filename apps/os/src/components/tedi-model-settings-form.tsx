@@ -65,7 +65,7 @@ export function ModelSettingsForm({
 				form={form}
 				name="model"
 				label="Primary model"
-				description="Unavailable active models remain visible but cannot be selected. A superseded current model remains visible until you replace it."
+				description="You can see models that are not available right now, but you cannot choose them. An older model stays in use until you replace it."
 			>
 				{(field, meta) => (
 					<FormSelect

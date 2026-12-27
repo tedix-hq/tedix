@@ -108,7 +108,7 @@ export const API_KEY_SCOPE_METADATA: Record<ApiKeyScope, ApiKeyScopeMetadata> =
 	{
 		"apps:read": {
 			label: "Read apps",
-			description: "Read apps and their configuration.",
+			description: "Read apps and how they are set up.",
 			group: "apps",
 			write: false,
 		},
@@ -137,14 +137,14 @@ export const API_KEY_SCOPE_METADATA: Record<ApiKeyScope, ApiKeyScopeMetadata> =
 			write: true,
 		},
 		"adapters:read": {
-			label: "Read adapters",
-			description: "Read adapter bindings and integration configuration.",
+			label: "Read service connections",
+			description: "Read how outside services are connected.",
 			group: "apps",
 			write: false,
 		},
 		"adapters:write": {
-			label: "Write adapters",
-			description: "Configure adapters and integrations.",
+			label: "Change service connections",
+			description: "Set up connections to outside services.",
 			group: "apps",
 			write: true,
 		},
@@ -185,73 +185,74 @@ export const API_KEY_SCOPE_METADATA: Record<ApiKeyScope, ApiKeyScopeMetadata> =
 			write: true,
 		},
 		"embedded:session": {
-			label: "Issue embedded Tedi sessions",
+			label: "Start tedi chats on your website",
 			description:
-				"Exchange a provider installation for a short-lived, origin-bound customer Tedi session.",
+				"Let a customer chat with a tedi on one website for a short time.",
 			group: "tedis",
 			write: true,
 		},
 		"earned-delegation:govern": {
-			label: "Govern earned delegation",
-			description: "Review and rule on earned-delegation evidence.",
+			label: "Review earned permissions",
+			description:
+				"Decide which permissions a tedi has earned from its checked work.",
 			group: "automation",
 			write: true,
 		},
 		"work:accept": {
-			label: "Accept Work Items",
+			label: "Accept tasks",
 			description:
-				"Fix a Work Item's acceptance contract, making it executable. Granted deliberately: it lets a non-human principal make its own work executable.",
+				"Agree what counts as done for a task, so that work on it can start. Choose this with care: an app or agent with this key can approve its own tasks to start.",
 			group: "automation",
 			write: true,
 		},
 		"work:read": {
-			label: "Read Work Items",
-			description: "Read Work Items, attempts, evidence, and factory state.",
+			label: "Read tasks",
+			description: "Read tasks, their runs and their supporting records.",
 			group: "automation",
 			write: false,
 		},
 		"work:write": {
-			label: "Execute Work Items",
+			label: "Work on tasks",
 			description:
-				"Create, start, heartbeat, settle, and submit evidence for Work Items.",
+				"Create tasks, work on them, finish them and add supporting records.",
 			group: "automation",
 			write: true,
 		},
 		"work:cancel": {
-			label: "Cancel Work Items",
-			description: "Cancel obsolete Work Items within the organization.",
+			label: "Cancel tasks",
+			description: "Cancel tasks the organization no longer needs.",
 			group: "automation",
 			write: true,
 		},
 		"work:review": {
-			label: "Review Work evidence",
-			description: "Accept or reject independently assigned Work evidence.",
+			label: "Review finished tasks",
+			description:
+				"Accept or reject the supporting records of tasks assigned for review.",
 			group: "automation",
 			write: true,
 		},
 		"work:complete": {
-			label: "Complete Work Items",
-			description:
-				"Complete Work Items whose acceptance contract is satisfied.",
+			label: "Complete tasks",
+			description: "Mark a task as done once it meets what was agreed.",
 			group: "automation",
 			write: true,
 		},
 		"os:fleet-run": {
-			label: "Run the OS fleet deployer",
-			description:
-				"Drive and settle a Tedix OS deployment. Provisioned by Tedix, never self-served.",
+			label: "Release Tedix OS",
+			description: "Run a release of Tedix OS. Only Tedix can give this.",
 			group: "automation",
 			write: true,
 		},
 		"platform:admin": {
 			label: "Administer the platform",
-			description: "Operate Tedix itself across every tenant.",
+			description: "Run Tedix itself for every organization.",
 			group: "automation",
 			write: true,
 		},
 		"*": {
 			label: "Full access",
-			description: "Every scope, including future ones. Platform use only.",
+			description:
+				"All access, including access added later. Only for Tedix itself.",
 			group: "automation",
 			write: true,
 		},

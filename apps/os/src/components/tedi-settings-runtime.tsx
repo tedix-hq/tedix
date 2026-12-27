@@ -22,6 +22,20 @@ import {
 } from "@/lib/tedi-permissions";
 import type { TediSettingsDetails } from "./tedi-settings-update";
 
+const RUNNING_LABELS: Record<string, string> = {
+	running: "This tedi is running.",
+	sleeping: "This tedi is asleep. It wakes up when there is something to do.",
+	starting: "This tedi is starting.",
+	error: "This tedi has a problem. Try “Repair credentials”.",
+};
+
+function runningLabel(status: string | null | undefined): string {
+	return (
+		RUNNING_LABELS[status ?? ""] ??
+		"We do not know whether this tedi is running."
+	);
+}
+
 type RuntimeActionsProps = {
 	tediId: string;
 	canManage: boolean;
@@ -45,13 +59,14 @@ export function TediRuntimeActions({
 			await invalidateTedi();
 			toast.success(
 				action === "wake"
-					? "Wake requested"
+					? "The tedi is waking up"
 					: action === "repair"
-						? "Repair completed"
-						: "Settings synced",
+						? "Credentials repaired"
+						: "Settings sent to the tedi",
 			);
 		},
-		onError: (error) => toast.error(errorMessage(error, "That did not work")),
+		onError: (error) =>
+			toast.error(errorMessage(error, "That did not work. Try again.")),
 	});
 
 	return (
@@ -63,7 +78,7 @@ export function TediRuntimeActions({
 					disabled={!canManage || run.isPending}
 					onClick={() => run.mutate("wake")}
 				>
-					Wake
+					Wake up
 				</Button>
 				<Button
 					size="sm"
@@ -72,7 +87,7 @@ export function TediRuntimeActions({
 					onClick={() => run.mutate("sync")}
 					icon={<ArrowsClockwise className="size-4" />}
 				>
-					Sync settings
+					Send settings again
 				</Button>
 				<Button
 					size="sm"
@@ -85,14 +100,14 @@ export function TediRuntimeActions({
 			</div>
 			{runtime.isError ? (
 				<LoadError
-					title="Could not load how this tedi is running"
+					title="Could not check whether the tedi is running"
 					error={runtime.error}
 					onRetry={() => runtime.refetch()}
 					retrying={runtime.isFetching}
 				/>
 			) : (
 				<Text role="label" tone="secondary">
-					Status: {runtime.data?.runtimeStatus ?? runtimeStatus ?? "unknown"}.
+					{runningLabel(runtime.data?.runtimeStatus ?? runtimeStatus)}
 				</Text>
 			)}
 		</>
@@ -146,7 +161,7 @@ export function TediLifecycleSettings({
 	});
 
 	return (
-		<SettingsSection heading="Access key and retiring">
+		<SettingsSection heading="Replace key, duplicate or retire">
 			<Button
 				variant="outline"
 				disabled={!canManage || rotateAccessKey.isPending}

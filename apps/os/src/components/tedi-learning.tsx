@@ -21,6 +21,7 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { plainToolTitle } from "@/lib/approval-titles";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDurationMs } from "@/lib/time";
 
@@ -28,15 +29,20 @@ const METRIC_LABELS = {
 	success_rate: "Success rate",
 	steps: "Steps",
 	duration: "Duration",
-	token_cost: "Token cost",
+	token_cost: "AI use",
 } as const;
 
 const DIRECTION_LABELS = {
-	improved: "Improving",
-	regressed: "Regressing",
-	flat: "Flat",
+	improved: "Getting better",
+	regressed: "Getting worse",
+	flat: "About the same",
 	insufficient_data: "Not enough data",
 } as const;
+
+/** `skill:weekly-report` and `reply_drafting` read as words. */
+function taskLabel(taskType: string): string {
+	return /\s/.test(taskType) ? taskType : plainToolTitle(taskType);
+}
 
 function seconds(ms: number | null): string {
 	return formatDurationMs(ms) ?? "—";
@@ -68,7 +74,7 @@ export function TediLearning({ tediId }: { tediId: string }) {
 			{query.isPending && <ListSkeleton rows={3} />}
 			{query.isError && (
 				<LoadError
-					title="Learning curves could not be loaded"
+					title="Learning history could not be loaded"
 					error={query.error}
 					onRetry={() => void query.refetch()}
 					retrying={query.isFetching}
@@ -76,10 +82,10 @@ export function TediLearning({ tediId }: { tediId: string }) {
 			)}
 			{report && (
 				<>
-					<h3 className="type-tedix-body font-semibold">Regressions</h3>
+					<h3 className="type-tedix-body font-semibold">Getting worse</h3>
 					{report.alerts.length === 0 ? (
 						<Text role="body" tone="secondary">
-							No regressions found.
+							Nothing is getting worse.
 						</Text>
 					) : (
 						<ul className="divide-y divide-kumo-line">
@@ -89,8 +95,8 @@ export function TediLearning({ tediId }: { tediId: string }) {
 									className="grid gap-1 py-2 [overflow-wrap:anywhere]"
 								>
 									<Text role="label" weight="semibold">
-										{alert.taskType} · {METRIC_LABELS[alert.metric]} ·{" "}
-										{alert.severity === "critical" ? "Critical" : "Warning"}
+										{taskLabel(alert.taskType)} · {METRIC_LABELS[alert.metric]}{" "}
+										· {alert.severity === "critical" ? "Critical" : "Warning"}
 									</Text>
 									<Text role="caption" tone="secondary">
 										{alert.message}
@@ -99,7 +105,7 @@ export function TediLearning({ tediId }: { tediId: string }) {
 							))}
 						</ul>
 					)}
-					<h3 className="type-tedix-body font-semibold">Task types</h3>
+					<h3 className="type-tedix-body font-semibold">Kinds of task</h3>
 					{report.curves.length === 0 ? (
 						<Text role="body" tone="secondary">
 							No completed runs with enough history yet.
@@ -112,17 +118,20 @@ export function TediLearning({ tediId }: { tediId: string }) {
 									className="grid min-w-0 gap-2 py-2 [overflow-wrap:anywhere]"
 								>
 									<Text role="label" weight="semibold">
-										{curve.taskType} · {DIRECTION_LABELS[curve.direction]} ·{" "}
+										{taskLabel(curve.taskType)} ·{" "}
+										{DIRECTION_LABELS[curve.direction]} ·{" "}
 										{formatCount(curve.totalEpisodes)} runs
 									</Text>
-									<Table scrollLabel={`${curve.taskType} learning history`}>
+									<Table
+										scrollLabel={`${taskLabel(curve.taskType)} learning history`}
+									>
 										<TableHeader>
 											<TableRow>
 												<TableHead>Period</TableHead>
 												<TableHead>Success</TableHead>
 												<TableHead>Steps</TableHead>
 												<TableHead>Duration</TableHead>
-												<TableHead>Tokens</TableHead>
+												<TableHead>AI use (tokens)</TableHead>
 											</TableRow>
 										</TableHeader>
 										<TableBody>

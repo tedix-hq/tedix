@@ -17,6 +17,7 @@ import { Text } from "@/components/kumo/text";
 import { WorkListSkeleton } from "@/components/work-surface-primitives";
 import type { MachineCallsSearch } from "@/lib/machine-calls-search";
 import type { MachineAction } from "@/lib/machine-activity";
+import { plainToolTitle } from "@/lib/approval-titles";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -96,7 +97,7 @@ function MachineToolCallHistory({
 							className="w-full min-w-0 justify-start gap-2 px-1.5 text-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
 						>
 							<Text as="span" weight="medium" className="shrink-0">
-								{call.tool}
+								{plainToolTitle(call.tool)}
 							</Text>
 							<Text
 								as="span"
@@ -162,7 +163,7 @@ export function MachineToolCallHistoryPanel({
 	if (query.isError)
 		return (
 			<LoadError
-				title="Couldn’t load computer requests"
+				title="Could not load the computer requests"
 				error={query.error}
 				onRetry={() => void query.refetch()}
 			/>
@@ -197,16 +198,14 @@ export function MachineToolCallHistoryPanel({
 				>
 					<SelectTrigger aria-label="Tedi" size="sm">
 						<SelectValue>
-							{search.caller
-								? (names[search.caller] ?? search.caller)
-								: "All tedis"}
+							{search.caller ? (names[search.caller] ?? "A tedi") : "All tedis"}
 						</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
 						<SelectItem value={ALL_CALLERS}>All tedis</SelectItem>
 						{callerIds.map((id) => (
 							<SelectItem key={id} value={id}>
-								{names[id] ?? id}
+								{names[id] ?? "A tedi"}
 							</SelectItem>
 						))}
 					</SelectContent>

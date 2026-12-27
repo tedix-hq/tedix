@@ -56,14 +56,9 @@ export function MemberRolePermissions({
 									<ul className="space-y-1.5">
 										{inGroup.map((entry) => (
 											<li key={entry.permission}>
-												<div className="flex flex-wrap items-baseline gap-2">
-													<Text as="span" weight="medium">
-														{entry.label}
-													</Text>
-													<Text as="code" role="label" tone="secondary">
-														{entry.permission}
-													</Text>
-												</div>
+												<Text as="span" weight="medium">
+													{entry.label}
+												</Text>
 												<Text role="label" tone="secondary">
 													{entry.description}
 												</Text>

@@ -54,7 +54,7 @@ import { useOsFormattingPreferences } from "@/lib/format";
 
 import {
 	AppTediAssignmentRow,
-	ROLE_LABELS,
+	APP_ACCESS_LABELS,
 } from "@/components/app-tedi-assignment-row";
 import { useAppTediAssignmentRowMutations } from "@/components/app-tedi-assignment-row-mutations";
 
@@ -195,9 +195,13 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 					</FormField>
 					<FormField form={assignmentForm} name="role" label="Role">
 						{(field, meta) => (
-							<FormSelect field={field} {...meta} items={ROLE_LABELS}>
-								<SelectItem value="operator">Operator</SelectItem>
-								<SelectItem value="observer">Observer</SelectItem>
+							<FormSelect field={field} {...meta} items={APP_ACCESS_LABELS}>
+								<SelectItem value="operator">
+									{APP_ACCESS_LABELS.operator}
+								</SelectItem>
+								<SelectItem value="observer">
+									{APP_ACCESS_LABELS.observer}
+								</SelectItem>
 							</FormSelect>
 						)}
 					</FormField>

@@ -428,9 +428,7 @@ it.each([false, true])(
 			expect(
 				api.calls.some((call) => call.path === "tedis.listTediCodeExecutions"),
 			).toBe(false);
-			expect(host.textContent).toContain(
-				"Code execution history requires a Tedix MCP connection",
-			);
+			expect(host.textContent).toContain("This list cannot be shown here.");
 			if (access) {
 				expect(host.textContent).toContain("120 credits used, no monthly cap");
 			} else {

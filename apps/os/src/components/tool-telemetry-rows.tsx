@@ -2,6 +2,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Meter } from "@/components/kumo/meter";
 import { Text } from "@/components/kumo/text";
+import { plainToolTitle } from "@/lib/approval-titles";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, formatDurationMs, relativeTime } from "@/lib/time";
 import {
@@ -49,7 +50,7 @@ export function ToolBreakdownRowView({
 			>
 				<span className="flex min-w-0 items-baseline justify-between gap-3">
 					<Text as="span" className="truncate" tone="strong" weight="medium">
-						{row.toolName}
+						{plainToolTitle(row.toolName)}
 					</Text>
 					<Text
 						as="span"
@@ -59,12 +60,12 @@ export function ToolBreakdownRowView({
 					>
 						{formatCount(row.calls)} {row.calls === 1 ? "call" : "calls"}
 						{row.failures > 0 ? ` · ${formatCount(row.failures)} failed` : ""}
-						{latency ? ` · ${latency} median` : ""}
+						{latency ? ` · usually ${latency}` : ""}
 					</Text>
 				</span>
 				<Meter
 					aria-hidden
-					label={`${row.toolName} call volume`}
+					label={`${plainToolTitle(row.toolName)} call volume`}
 					hideLabel
 					value={barPercent(row.calls, maxCalls)}
 					trackClassName="h-1.5"
@@ -101,7 +102,7 @@ export function ToolEventRow({ event }: { event: TediToolEvent }) {
 				data-slot="evidence-row-content"
 				className="min-w-0 truncate font-medium text-kumo-strong type-tedix-body"
 			>
-				{toolLabel(event.toolName)}
+				{plainToolTitle(toolLabel(event.toolName))}
 			</div>
 			<div data-slot="evidence-row-status" className="min-w-0">
 				<Badge
@@ -136,7 +137,6 @@ export function ToolEventRow({ event }: { event: TediToolEvent }) {
 					{relativeTime(event.createdAt)}
 				</time>
 				{latency ? ` · ${latency}` : ""}
-				{event.runId ? ` · run ${event.runId.slice(0, 8)}` : ""}
 			</div>
 		</li>
 	);

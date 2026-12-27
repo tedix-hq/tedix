@@ -37,6 +37,8 @@ import {
 import {
 	Collapsible,
 	CollapsibleContent,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
@@ -237,12 +239,7 @@ export function CapabilityScopeReference() {
 										sticky="left"
 										className="whitespace-nowrap align-top"
 									>
-										<div className="grid min-w-0 gap-1">
-											<Text weight="medium">{meta.label}</Text>
-											<Text as="code" role="label" tone="secondary">
-												{scope}
-											</Text>
-										</div>
+										<Text weight="medium">{meta.label}</Text>
 									</TableCell>
 									<TableCell className="whitespace-nowrap align-top text-kumo-default">
 										{meta.description}
@@ -272,14 +269,6 @@ export function CapabilityScopeReference() {
 							className="grid min-w-0 gap-2 p-4"
 						>
 							<Text weight="medium">{meta.label}</Text>
-							<Text
-								as="code"
-								role="label"
-								tone="secondary"
-								className="break-all"
-							>
-								{scope}
-							</Text>
 							<Text className="break-words">{meta.description}</Text>
 							<Badge variant={meta.humanOnly ? "secondary" : "outline"}>
 								{meta.humanOnly ? "People only" : "People and tedis"}
@@ -288,6 +277,41 @@ export function CapabilityScopeReference() {
 					);
 				})}
 			</div>
+			<AccessKeyNames
+				entries={CAPABILITY_SCOPES.map((scope) => ({
+					name: scope,
+					label: CAPABILITY_SCOPE_METADATA[scope].label,
+				}))}
+			/>
 		</>
+	);
+}
+
+/** The exact names developers use for each kind of access, closed by default. */
+export function AccessKeyNames({
+	entries,
+}: {
+	entries: ReadonlyArray<{ name: string; label: string }>;
+}) {
+	return (
+		<Collapsible className="mt-3">
+			<CollapsibleDefaultTrigger>
+				Advanced: names for developers
+			</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultContent>
+				<dl className="m-0 grid gap-x-6 gap-y-2 pt-2 sm:grid-cols-2">
+					{entries.map(({ name, label }) => (
+						<div key={name} className="min-w-0">
+							<dt className="type-tedix-label text-kumo-subtle">{label}</dt>
+							<dd className="m-0">
+								<Text as="code" role="label" className="break-all">
+									{name}
+								</Text>
+							</dd>
+						</div>
+					))}
+				</dl>
+			</CollapsibleDefaultContent>
+		</Collapsible>
 	);
 }

@@ -99,7 +99,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Settings</SectionTitle>
 					<SectionDescription>
-						Identity, models, connections, and access.
+						Its name, model, connections and access.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

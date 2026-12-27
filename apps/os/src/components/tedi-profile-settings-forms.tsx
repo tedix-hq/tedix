@@ -46,7 +46,7 @@ export function IdentitySettingsForm({
 				form={form}
 				name="displayName"
 				label="Display name"
-				description="Shown throughout Tedix without changing the tedi's stable identity."
+				description="The name people see everywhere in Tedix."
 			>
 				{(field, meta) => <FormInput field={field} {...meta} />}
 			</FormField>
@@ -54,7 +54,7 @@ export function IdentitySettingsForm({
 				form={form}
 				name="personality"
 				label="Personality"
-				description="Defines working style and tone; what it may do is set separately."
+				description="How it works and how it sounds. What it may do is set separately."
 			>
 				{(field, meta) => <FormTextarea field={field} {...meta} rows={5} />}
 			</FormField>
@@ -71,7 +71,7 @@ export function IdentitySettingsForm({
 					form={form}
 					name="timezone"
 					label="Timezone"
-					description="Local-time context for schedules and coordination."
+					description="The local time it uses for schedules."
 				>
 					{(field, meta) => <FormInput field={field} {...meta} />}
 				</FormField>

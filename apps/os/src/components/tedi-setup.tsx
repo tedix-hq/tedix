@@ -22,6 +22,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ConnectionCapabilities } from "@/components/connection-capabilities";
 import { tediSetupQueryOptions } from "@/lib/query-options/tedis";
+import { itemLabel as tediSetupItemLabel } from "@/lib/tedi-wiring";
 
 function needsSetupAction(item: TediSetup["items"][number]) {
 	return item.state !== "ready" && item.actionable !== false;
@@ -37,7 +38,7 @@ function SetupItems({ items }: { items: TediSetup["items"] }) {
 							className="inline-flex min-h-11 items-center break-all"
 							href={item.href}
 						>
-							{item.label}
+							{tediSetupItemLabel(item)}
 						</Link>
 						<Badge
 							variant={
@@ -77,14 +78,12 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 					? (items
 							.map(
 								(item) =>
-									item.detail.match(
-										/^(?:Required by |Prerequisite declared by )(.+);/s,
-									)?.[1],
+									item.detail.match(/^(?:Needed by |Asked for by )(.+);/s)?.[1],
 							)
-							.find(Boolean) ?? "Skill requirements")
+							.find(Boolean) ?? "What a skill needs")
 					: app && items.length > 1
 						? "App tools"
-						: first.label;
+						: tediSetupItemLabel(first);
 				const missing = items.filter((item) => item.state === "missing").length;
 				const needsYou = items.filter(
 					(item) => item.state === "needs_you",
@@ -103,7 +102,7 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 						</div>
 						<Text role="label" tone="secondary">
 							{items.some((item) => item.kind === "build")
-								? "Review this skill’s unregistered tools with its maintainer."
+								? "This skill uses tools that do not exist yet. Ask the person who looks after it."
 								: first.detail}
 						</Text>
 						<Link
@@ -125,9 +124,8 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 						))}
 						<Collapsible>
 							<CollapsibleDefaultTrigger>
-								View {items.length}{" "}
-								{items.length === 1 ? "requirement" : "requirements"} in
-								diagnostics
+								Show {items.length} {items.length === 1 ? "thing" : "things"} it
+								needs
 							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
 								<SetupItems items={items} />
@@ -154,19 +152,18 @@ function SetupChecklist({ setup }: { setup: TediSetup }) {
 	return (
 		<div className="grid gap-3">
 			{setup.items.length === 0 ? (
-				<Text>No setup requirements are configured.</Text>
+				<Text>This tedi needs no setup.</Text>
 			) : outstanding.length > 0 ? (
 				<>
 					<Text>
-						{groups.length} setup {groups.length === 1 ? "action" : "actions"}{" "}
-						to review.
+						{groups.length} {groups.length === 1 ? "thing" : "things"} to set
+						up.
 					</Text>
 					<SetupGroups groups={groups.slice(0, 3)} />
 					{groups.length > 3 && (
 						<Collapsible>
 							<CollapsibleDefaultTrigger>
-								{groups.length - 3} more setup{" "}
-								{groups.length === 4 ? "group" : "groups"}
+								Show {groups.length - 3} more
 							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
 								<SetupGroups groups={groups.slice(3)} />
@@ -175,12 +172,12 @@ function SetupChecklist({ setup }: { setup: TediSetup }) {
 					)}
 				</>
 			) : (
-				<Text>No setup actions to review.</Text>
+				<Text>Nothing needs your attention.</Text>
 			)}
 			{diagnostics.length > 0 && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						View setup diagnostics
+						Show everything that was checked
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
 						<SetupItems items={diagnostics} />
@@ -192,8 +189,8 @@ function SetupChecklist({ setup }: { setup: TediSetup }) {
 				<time dateTime={setup.observedAt}>
 					{formatDateTime(new Date(setup.observedAt))}
 				</time>
-				. Setup readiness does not grant execution permission or confirm service
-				health.
+				. “Ready” means the setup is in place. It does not give the tedi new
+				permissions, and it does not check that a service is working right now.
 			</Text>
 		</div>
 	);
@@ -207,7 +204,7 @@ export function TediSetupChecklist({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Setup</SectionTitle>
 					<SectionDescription>
-						Configured apps, tools, and skills.
+						What this tedi’s apps, tools and skills still need from you.
 					</SectionDescription>
 				</SectionHeading>
 				<Button
@@ -229,7 +226,7 @@ export function TediSetupChecklist({ tediId }: { tediId: string }) {
 						void query.refetch();
 					}}
 					retrying={query.isFetching}
-					help="The configured requirements could not be checked. Try again to refresh the checklist."
+					help="We could not check what this tedi still needs. Try again."
 				/>
 			) : (
 				<SetupChecklist setup={query.data} />

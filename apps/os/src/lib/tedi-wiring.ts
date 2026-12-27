@@ -1,5 +1,6 @@
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
+import { appLabel, plainToolTitle } from "@/lib/approval-titles";
 
 /**
  * Pure rendering of "what is this tedi wired to" from its stored configuration.
@@ -31,7 +32,7 @@ type TediWiringInput = Pick<
 	| "runtimeOverrides"
 >;
 
-const NONE = "None configured.";
+const NONE = "None yet.";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
 	return value && typeof value === "object" && !Array.isArray(value)
@@ -55,6 +56,13 @@ export const APPROVAL_LABEL: Record<string, string> = {
 	"approve-first-then-allow": "asks once, then runs",
 	"always-approve": "always asks a person first",
 };
+
+/** Connections arrive under the service's key, such as `google_gmail`. */
+export function itemLabel(item: TediSetup["items"][number]): string {
+	return item.kind === "connection"
+		? (appLabel(item.label) ?? item.label)
+		: item.label;
+}
 
 function setupStateLabel(state: "ready" | "missing" | "needs_you") {
 	return state === "ready"
@@ -84,13 +92,13 @@ export function renderTediWiring(
 		tedi.primaryModel === undefined ? storedPrimary : tedi.primaryModel?.label;
 	sections.push({
 		id: "model",
-		title: "Model and fallback",
+		title: "Model",
 		lines: primary
 			? [
 					`Main model: ${primary}`,
 					fallbacks.length
-						? `Falls back to: ${fallbacks.join(", ")}`
-						: "No fallback model is set.",
+						? `If that is not available: ${fallbacks.join(", ")}`
+						: "No second model is set.",
 				]
 			: ["No model is set on this tedi; the organization default applies."],
 	});
@@ -100,14 +108,16 @@ export function renderTediWiring(
 		(item) => item.kind === "tool" || item.kind === "connection",
 	);
 	for (const item of connectionItems) {
-		toolLines.push(`${item.label} (${setupStateLabel(item.state)})`);
+		toolLines.push(`${itemLabel(item)} (${setupStateLabel(item.state)})`);
 		for (const capability of item.capabilities ?? []) {
 			toolLines.push(`  - ${capability.label}`);
 		}
 	}
 	const policy = tedi.toolPolicy;
 	if (policy?.runtimeTools?.length) {
-		toolLines.push(`Built-in tools allowed: ${policy.runtimeTools.join(", ")}`);
+		toolLines.push(
+			`Built-in tools allowed: ${policy.runtimeTools.map((tool) => plainToolTitle(tool)).join(", ")}`,
+		);
 	}
 	if (policy) {
 		toolLines.push(
@@ -117,7 +127,7 @@ export function renderTediWiring(
 	}
 	sections.push({
 		id: "tools",
-		title: "Tools by connection",
+		title: "Tools",
 		lines: toolLines.length ? toolLines : [NONE],
 	});
 
@@ -138,13 +148,13 @@ export function renderTediWiring(
 		id: "setup",
 		title: "What needs setup",
 		lines: !setup
-			? ["Setup status is not available yet."]
+			? ["Setup has not been checked yet."]
 			: outstanding.length
 				? outstanding.map(
 						(item) =>
-							`${item.label} (${setupStateLabel(item.state)}): ${item.detail}`,
+							`${itemLabel(item)} (${setupStateLabel(item.state)}): ${item.detail}`,
 					)
-				: ["No setup actions to review."],
+				: ["Nothing needs your attention."],
 	});
 
 	const markdown = [

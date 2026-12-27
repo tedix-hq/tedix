@@ -74,6 +74,32 @@ export interface CapabilityScopeMetadata {
 	humanOnly: boolean;
 }
 
+const DOMAIN_LABELS: Record<string, string> = {
+	tedis: "Tedis",
+	apps: "Apps",
+	memory: "Memory",
+	skills: "Skills",
+	content: "Website content",
+	catalog: "App catalog",
+	observe: "Activity and health",
+	messaging: "Messages and approvals",
+	billing: "Billing",
+	settings: "Organization settings",
+	work: "Tasks",
+};
+
+const LEVEL_LABELS: Record<string, string> = {
+	read: "view",
+	write: "change",
+	admin: "manage",
+};
+
+/** `mcp:work.read` → `Tasks: view`; an unlisted name keeps its own words. */
+function scopeLabel(scope: string): string {
+	const [domain = "", level = ""] = scope.replace("mcp:", "").split(".");
+	return `${DOMAIN_LABELS[domain] ?? domain}: ${LEVEL_LABELS[level] ?? level}`;
+}
+
 export const CAPABILITY_SCOPE_METADATA: Record<
 	CapabilityScope,
 	CapabilityScopeMetadata
@@ -81,7 +107,7 @@ export const CAPABILITY_SCOPE_METADATA: Record<
 	Object.entries(MCP_GRANULAR_CAPABILITY_SCOPES).map(([scope, description]) => [
 		scope,
 		{
-			label: scope.replace("mcp:", "").replace(".", " "),
+			label: scopeLabel(scope),
 			description,
 			humanOnly: scope.startsWith("mcp:settings."),
 		},

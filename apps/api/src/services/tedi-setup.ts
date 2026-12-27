@@ -58,8 +58,8 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 				kind: "build",
 				state: "missing",
 				actionable: false,
-				label: `Build still owed: ${id}`,
-				detail: `Required by ${skill.title}; no tool is registered in this organization.`,
+				label: `Tool not built yet: ${id}`,
+				detail: `Needed by ${skill.title}; your organization does not have this tool yet.`,
 				href: `/skills/${encodeURIComponent(skill.id)}`,
 			});
 		}
@@ -71,8 +71,8 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 				state: present ? "ready" : "needs_you",
 				label: requirement,
 				detail: present
-					? `Required skill is available for ${skill.title}.`
-					: `Prerequisite declared by ${skill.title}; review and confirm it.`,
+					? `${skill.title} needs this skill, and it is there.`
+					: `Asked for by ${skill.title}; check that it is in place.`,
 				href: `/skills/${encodeURIComponent(skill.id)}`,
 			});
 		}
@@ -85,8 +85,8 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 			state: tool.enabled ? "ready" : "missing",
 			label: tool.title,
 			detail: tool.enabled
-				? "Tool is registered and enabled; execution permissions still apply."
-				: "A skill requires this disabled tool. Review whether to enable it or update the skill.",
+				? "This tool is turned on. The tedi’s own permissions still apply."
+				: "A skill needs this tool, but it is turned off. Turn it on or change the skill.",
 			href: `/apps/${encodeURIComponent(tool.appId)}/tools`,
 		});
 	}
@@ -176,12 +176,12 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 				label: providerId,
 				detail:
 					scope !== "tenant"
-						? "Review the tedi owner's personal account and credential selection. Organization credentials do not verify this requirement."
+						? "This uses the tedi owner's personal account. Check that the owner has connected it; the organization's account does not count."
 						: ready
-							? "Required credential and scopes are present; provider health is not tested."
+							? "The account is connected with the access it needs. We did not test the service itself."
 							: missing
 								? "Connect the required account or API key."
-								: "Verify the account, renew consent, or grant the required scopes.",
+								: "Check the account. Sign in again or allow the access it needs.",
 				href: buildConnectionSetupUrl({
 					providerId,
 					scope: scope === "tenant" ? "tenant" : "user",

@@ -1,12 +1,23 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	PageSection,
 	SectionDescription,
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import type { osApi } from "@/lib/api";
+import {
+	formatCount,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDateTime } from "@/lib/time";
 
@@ -14,72 +25,46 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function plainValue(value: unknown): string {
-	if (value === null || value === undefined) return "none";
-	if (typeof value === "number") return String(Math.round(value * 100) / 100);
-	if (typeof value === "string" || typeof value === "boolean")
-		return String(value);
-	if (Array.isArray(value))
-		return `${value.length} ${value.length === 1 ? "item" : "items"}`;
-	const fieldCount = Object.keys(value as object).length;
-	return `${fieldCount} ${fieldCount === 1 ? "field" : "fields"}`;
+type Stability = Awaited<
+	ReturnType<typeof osApi.cognitiveRuntime.getStability>
+>["stability"];
+
+function countOf(value: unknown, key: string): number | null {
+	const count = isRecord(value) ? value[key] : undefined;
+	return typeof count === "number" ? count : null;
 }
 
-function words(key: string): string {
-	const spaced = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
-	return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
-}
-
-function facts(value: unknown): Array<[string, string]> {
-	if (value === undefined || value === null) return [];
-	if (!isRecord(value)) return [["Value", plainValue(value)]];
-	return Object.entries(value).map(([k, v]) => [words(k), plainValue(v)]);
-}
-
-function Group({ title, value }: { title: string; value: unknown }) {
-	const rows = facts(value);
-	return (
-		<div className="grid gap-1">
-			<Text as="h3" role="label">
-				{title}
-			</Text>
-			{rows.length === 0 ? (
-				<Text role="body" tone="secondary">
-					Nothing was reported for {title.toLowerCase()}.
-				</Text>
-			) : (
-				<dl className="flex flex-wrap gap-x-8 gap-y-2">
-					{rows.map(([label, text]) => (
-						<div key={label}>
-							<dt className="type-tedix-label text-kumo-subtle">{label}</dt>
-							<dd className="type-tedix-body [overflow-wrap:anywhere]">
-								{text}
-							</dd>
-						</div>
-					))}
-				</dl>
-			)}
-		</div>
-	);
+/** The parts of a check a person can read; the rest stays under Advanced. */
+function readableFacts(stability: Stability): Array<[string, string]> {
+	const { eventLoop } = stability;
+	const tasks = isRecord(stability.tasks) ? stability.tasks : {};
+	const milliseconds = (value: number | undefined) =>
+		value === undefined ? null : `${formatCount(Math.round(value))} ms`;
+	const count = (value: number | null) =>
+		value === null ? null : formatCount(value);
+	const facts: Array<[string, string | null]> = [
+		["Longest pause", milliseconds(eventLoop?.delayMaxMs)],
+		["99 in 100 pauses are under", milliseconds(eventLoop?.delayP99Ms)],
+		[
+			"Share of time busy",
+			eventLoop?.elu === undefined ? null : formatPercent(eventLoop.elu, 0),
+		],
+		["Jobs waiting", count(countOf(tasks.queue, "depth"))],
+		["Scheduled jobs", count(countOf(tasks.schedules, "count"))],
+		["Chat turns kept", count(countOf(tasks.state, "recentTurns"))],
+	];
+	return facts.filter((fact): fact is [string, string] => fact[1] !== null);
 }
 
 export function TediRuntimeStability({ tediId }: { tediId: string }) {
+	useOsFormattingPreferences();
 	const query = useQuery(
 		osQuery.cognitiveRuntime.getStability.queryOptions({
 			input: { tediId },
 		}),
 	);
 	const stability = query.data?.stability;
-	const eventLoop = stability?.eventLoop
-		? {
-				"Longest pause (ms)": stability.eventLoop.delayMaxMs,
-				"Pause that 99 in 100 stay under (ms)": stability.eventLoop.delayP99Ms,
-				"Share of time busy":
-					stability.eventLoop.elu === undefined
-						? undefined
-						: `${Math.round(stability.eventLoop.elu * 100)}%`,
-			}
-		: undefined;
+	const facts = stability ? readableFacts(stability) : [];
 
 	return (
 		<PageSection aria-labelledby="tedi-runtime-title">
@@ -116,10 +101,39 @@ export function TediRuntimeStability({ tediId }: { tediId: string }) {
 							{formatDateTime(stability.checkedAt)}
 						</time>
 					</Text>
-					<Group title="Speed of response" value={eventLoop} />
-					<Group title="Add-ons" value={stability.pluginHooks} />
-					<Group title="Startup" value={stability.startup} />
-					<Group title="Background jobs" value={stability.tasks} />
+					{facts.length === 0 ? (
+						<Text role="body" tone="secondary">
+							This tedi answered the check but reported no numbers.
+						</Text>
+					) : (
+						<dl className="flex flex-wrap gap-x-8 gap-y-2">
+							{facts.map(([label, value]) => (
+								<div key={label}>
+									<dt className="type-tedix-label text-kumo-subtle">{label}</dt>
+									<dd className="type-tedix-body">{value}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+					<Collapsible>
+						<CollapsibleDefaultTrigger>
+							Advanced: full report
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words type-tedix-caption">
+								{JSON.stringify(
+									{
+										eventLoop: stability.eventLoop,
+										pluginHooks: stability.pluginHooks,
+										startup: stability.startup,
+										tasks: stability.tasks,
+									},
+									null,
+									2,
+								)}
+							</pre>
+						</CollapsibleDefaultContent>
+					</Collapsible>
 				</>
 			)}
 		</PageSection>

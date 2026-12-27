@@ -31,7 +31,11 @@ function parseAssignmentRole(value: string | null): TediAppAssignmentRole {
 	return value === "observer" ? "observer" : "operator";
 }
 
-export const ROLE_LABELS = { operator: "Operator", observer: "Observer" };
+/** What a tedi may do with an app it is assigned to. */
+export const APP_ACCESS_LABELS = {
+	operator: "View and change",
+	observer: "View only",
+};
 
 export function AppTediAssignmentRow({
 	assignment,
@@ -66,7 +70,7 @@ export function AppTediAssignmentRow({
 			<TableCell>
 				<Select
 					value={assignment.role}
-					items={ROLE_LABELS}
+					items={APP_ACCESS_LABELS}
 					onValueChange={(role) =>
 						onUpdateRole({
 							assignmentId: assignment.id,
@@ -76,18 +80,18 @@ export function AppTediAssignmentRow({
 					disabled={assignmentsUnavailable || updatingRole}
 				>
 					<SelectTrigger
-						aria-label={`Role for ${tediName}`}
-						className="w-28"
+						aria-label={`What ${tediName} may do with this app`}
+						className="w-44"
 						size="sm"
 					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
 						<SelectItem value="operator">
-							<Badge variant="primary">Operator</Badge>
+							<Badge variant="primary">{APP_ACCESS_LABELS.operator}</Badge>
 						</SelectItem>
 						<SelectItem value="observer">
-							<Badge variant="secondary">Observer</Badge>
+							<Badge variant="secondary">{APP_ACCESS_LABELS.observer}</Badge>
 						</SelectItem>
 					</SelectContent>
 				</Select>

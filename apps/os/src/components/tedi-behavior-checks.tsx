@@ -2,6 +2,8 @@ import { ListChecks } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { z } from "zod";
 import type {
+	TenantBehavioralEvalAssertionResultSchema,
+	TenantBehavioralEvalCaseRunSchema,
 	TenantBehavioralEvalDefinitionSchema,
 	TenantBehavioralEvalRunSchema,
 	TenantBehavioralEvalRunStatusSchema,
@@ -10,6 +12,11 @@ import { type ReactNode, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import {
 	Empty,
 	EmptyDescription,
@@ -38,13 +45,38 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Definition = z.infer<typeof TenantBehavioralEvalDefinitionSchema>;
 type Run = z.infer<typeof TenantBehavioralEvalRunSchema>;
+type CaseRun = z.infer<typeof TenantBehavioralEvalCaseRunSchema>;
+type AssertionResult = z.infer<
+	typeof TenantBehavioralEvalAssertionResultSchema
+>;
 type RunStatus = z.infer<typeof TenantBehavioralEvalRunStatusSchema>;
 
 const STATUS: Record<RunStatus, { label: string; variant: BadgeVariant }> = {
-	pending: { label: "Pending", variant: "outline" },
+	pending: { label: "Waiting to start", variant: "outline" },
 	running: { label: "Running", variant: "info" },
 	completed: { label: "Completed", variant: "secondary" },
 	failed: { label: "Failed", variant: "error" },
+};
+
+const CASE_RESULT: Record<NonNullable<CaseRun["disposition"]>, string> = {
+	passed: "Passed",
+	failed: "Did not pass",
+	unresolved: "No clear result",
+	void: "Not counted",
+};
+
+const CASE_STATUS: Record<CaseRun["status"], string> = {
+	pending: "Waiting to start",
+	enqueued: "Waiting to start",
+	streaming: "Running",
+	completed: "Finished",
+	failed: "Failed",
+};
+
+const ASSERTION_LABEL: Record<AssertionResult["type"], string> = {
+	route_is: "It handled the request the expected way",
+	terminal_status_is: "It ended the expected way",
+	no_effects: "It changed nothing",
 };
 
 function resultLabel(passed: boolean | null) {
@@ -121,8 +153,7 @@ export function TediBehaviorChecks({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Behavior checks</SectionTitle>
 					<SectionDescription>
-						Test cases that check how this tedi responds, with the result of
-						their recent runs.
+						Tests of how this tedi responds, and how they went recently.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -183,7 +214,13 @@ function BehaviorCheck({
 					{check.name}
 				</Text>
 				<Text as="span" role="label" tone="secondary">
-					Revision {check.latestRevision}
+					Added{" "}
+					<time
+						dateTime={check.createdAt}
+						title={absoluteTime(check.createdAt)}
+					>
+						{relativeTime(check.createdAt)}
+					</time>
 				</Text>
 			</div>
 			{list}
@@ -216,11 +253,7 @@ function RunRow({ run, organizationId }: { run: Run; organizationId: string }) {
 			</div>
 			{run.lastAdvanceError ? (
 				<Text as="p" role="label" tone="secondary" className="m-0 break-words">
-					Last error
-					{run.lastAdvanceErrorPhase
-						? ` (${run.lastAdvanceErrorPhase})`
-						: ""}:{" "}
-					{run.lastAdvanceError}
+					Last error: {run.lastAdvanceError}
 				</Text>
 			) : null}
 			{open ? (
@@ -257,20 +290,22 @@ function RunDetail({
 	if (caseRuns.length === 0)
 		return (
 			<Text as="p" role="label" tone="secondary" className="m-0">
-				No cases have started yet.
+				No tests have started yet.
 			</Text>
 		);
 	return (
 		<ul className="m-0 grid list-none gap-1 border-s border-kumo-line ps-3">
-			{caseRuns.map((caseRun) => {
+			{caseRuns.map((caseRun, index) => {
 				const assertions = assertionResults.filter(
 					(result) => result.caseRunId === caseRun.id,
 				);
 				return (
 					<li key={caseRun.id} className="grid min-w-0 gap-0.5">
 						<Text as="span" role="label" tone="strong">
-							Case {caseRun.caseId}: {caseRun.disposition ?? caseRun.status}
-							{caseRun.selectedRoute ? ` · route ${caseRun.selectedRoute}` : ""}
+							Test {index + 1}:{" "}
+							{caseRun.disposition
+								? CASE_RESULT[caseRun.disposition]
+								: CASE_STATUS[caseRun.status]}
 						</Text>
 						{caseRun.error ? (
 							<Text as="span" role="label" tone="secondary">
@@ -279,10 +314,24 @@ function RunDetail({
 						) : null}
 						{assertions.map((result) => (
 							<Text key={result.id} as="span" role="label" tone="secondary">
-								{result.passed ? "Passed" : "Failed"} {result.type}:{" "}
-								{result.detail}
+								{result.passed ? "Passed" : "Did not pass"}:{" "}
+								{ASSERTION_LABEL[result.type]}
 							</Text>
 						))}
+						{assertions.length > 0 && (
+							<Collapsible>
+								<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<ul className="m-0 grid list-none gap-0.5 p-0 type-tedix-caption">
+										{assertions.map((result) => (
+											<li key={result.id} className="break-words">
+												{ASSERTION_LABEL[result.type]}: {result.detail}
+											</li>
+										))}
+									</ul>
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						)}
 					</li>
 				);
 			})}

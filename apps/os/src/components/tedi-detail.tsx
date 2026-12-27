@@ -47,7 +47,6 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import {
-	CopyableId,
 	DetailFact,
 	DetailFacts,
 	DetailLayout,
@@ -58,6 +57,7 @@ import { TediLastActive } from "@/components/tedi-last-active";
 import { TediStatusBadge } from "@/components/tedi-status-badge";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isLocalSession } from "@/lib/local-inference";
 import { activeHarnessVersionQueryOptions } from "@/lib/query-options/harness";
 import {
@@ -80,7 +80,7 @@ function TediSummary({ tedi }: { tedi: TediType }) {
 		<DetailFacts>
 			<DetailFact label="Status">
 				{local ? (
-					<Badge variant="secondary">Configured</Badge>
+					<Badge variant="secondary">Set up</Badge>
 				) : (
 					<TediStatusBadge status={tedi.status} />
 				)}
@@ -99,9 +99,6 @@ function TediSummary({ tedi }: { tedi: TediType }) {
 					</time>
 				</DetailFact>
 			) : null}
-			<DetailFact label="Tedi ID">
-				<CopyableId value={tedi.id} label="Tedi ID" />
-			</DetailFact>
 		</DetailFacts>
 	);
 }
@@ -171,7 +168,7 @@ export function TediDetailPage() {
 			status={
 				tedi ? (
 					isLocalSession() ? (
-						<Badge variant="secondary">Configured</Badge>
+						<Badge variant="secondary">Set up</Badge>
 					) : (
 						<TediStatusBadge status={tedi.status} />
 					)
@@ -188,9 +185,8 @@ export function TediDetailPage() {
 								hash="harness-history"
 								className="no-underline hover:underline"
 							>
-								Harness version {activeVersion.version}
-							</Link>
-							{" · Active since "}
+								Setup last changed
+							</Link>{" "}
 							<time dateTime={activeVersion.createdAt}>
 								{absoluteTime(activeVersion.createdAt)}
 							</time>
@@ -263,9 +259,9 @@ function TediWiringView({
 		<PageSection id="wiring" className="scroll-mt-6">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Configuration</SectionTitle>
+					<SectionTitle>About this tedi</SectionTitle>
 					<SectionDescription>
-						What this tedi is for, and the models, tools, and skills it uses.
+						What it is for, and the models, tools and skills it uses.
 					</SectionDescription>
 				</SectionHeading>
 				<Button variant="outline" size="sm" onClick={() => void copy()}>
@@ -306,6 +302,10 @@ export function TediOverview({
 	machineCalls: MachineCallsSearch;
 	onMachineCallsChange: (search: MachineCallsSearch) => void;
 }) {
+	const canInspectRecovery =
+		useOsOperationalContext().data?.authority.permissions.includes(
+			"platform:admin",
+		) ?? false;
 	const tediQuery = useQuery(tediDetailQueryOptions(tediId));
 	const setupQuery = useQuery(tediSetupQueryOptions(tediId));
 	return (
@@ -332,21 +332,23 @@ export function TediOverview({
 			<TediArtifacts tediId={tediId} />
 			<TediCodeExecutions />
 			<PageSection>
-				<SectionTitle>Computer tool calls</SectionTitle>
+				<SectionTitle>Requests to use a computer</SectionTitle>
 				<MachineToolCallHistoryPanel
 					search={machineCalls}
 					onSearchChange={onMachineCallsChange}
 				/>
 			</PageSection>
 			<MachineGrantsPanel tediId={tediId} />
-			<Collapsible>
-				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent>
-					<div className="grid gap-4 p-1 -m-1">
-						<TediRecoveryDiagnostic tediId={tediId} />
-					</div>
-				</CollapsibleDefaultContent>
-			</Collapsible>
+			{canInspectRecovery && (
+				<Collapsible>
+					<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<div className="grid gap-4 p-1 -m-1">
+							<TediRecoveryDiagnostic tediId={tediId} />
+						</div>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			)}
 		</div>
 	);
 }

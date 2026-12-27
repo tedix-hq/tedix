@@ -50,8 +50,7 @@ export function TeamRolesPanel() {
 					</CardTitle>
 					<CardDescription>
 						What an API key, a connected app or a tedi can do with each kind of
-						access. Tedix checks it on every request. The name in grey is the
-						one developers use.
+						access. Tedix checks it on every request.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>

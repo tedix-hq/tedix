@@ -89,9 +89,13 @@ it("shows a read failure without reporting zero counts, then renders the retried
 		);
 		expect(entry?.firstElementChild?.textContent).not.toContain("trace-recent");
 		expect(entry?.textContent).toContain("2 failures");
+		const advanced = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Advanced: activity IDs",
+		);
+		expect(advanced?.getAttribute("aria-expanded")).toBe("false");
 		expect(
-			entry?.querySelector("button")?.getAttribute("aria-label"),
-		).toContain("Copy activity ID");
+			host.querySelector('button[aria-label="Copy activity ID"]'),
+		).toBeNull();
 		expect(host.querySelector("h3")?.textContent).toBe("Recent activity");
 		expect(host.querySelector("li time")?.getAttribute("datetime")).toBe(
 			traceTime,

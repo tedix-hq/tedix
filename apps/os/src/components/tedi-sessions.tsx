@@ -3,6 +3,11 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { OsRouterLink } from "@/components/kumo/link-provider";
@@ -246,7 +251,6 @@ export function TediSessions({ tediId }: { tediId: string }) {
 											)}
 											<span className="min-w-0">{label}</span>
 										</Text>
-										<CopyableId value={state.sessionKey} label="session key" />
 										{canManage && (
 											<Button
 												variant="outline"
@@ -291,6 +295,25 @@ export function TediSessions({ tediId }: { tediId: string }) {
 						);
 					})}
 				</ul>
+				<Collapsible>
+					<CollapsibleDefaultTrigger>
+						Advanced: session keys
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<dl className="m-0 grid gap-2 pt-2">
+							{sessions.map((state) => (
+								<div key={state.sessionKey} className="min-w-0">
+									<dt className="type-tedix-label text-kumo-subtle">
+										{state.title ?? "Untitled session"}
+									</dt>
+									<dd className="m-0">
+										<CopyableId value={state.sessionKey} label="session key" />
+									</dd>
+								</div>
+							))}
+						</dl>
+					</CollapsibleDefaultContent>
+				</Collapsible>
 			</ListState>
 			{canManage && (
 				<div
@@ -335,7 +358,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 							<Text role="label" tone="error">
 								{errorMessage(
 									preview.error,
-									"Could not preview older sessions.",
+									"Could not count the older sessions.",
 								)}
 							</Text>
 						</div>

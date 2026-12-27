@@ -6,6 +6,7 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SelectItem } from "@/components/kumo/select";
+import { APP_ACCESS_LABELS } from "./app-tedi-assignment-row";
 import { appAssignmentSchema } from "./tedi-settings-validation";
 
 export function AppAssignmentForm({
@@ -48,11 +49,20 @@ export function AppAssignmentForm({
 					</FormSelect>
 				)}
 			</FormField>
-			<FormField form={form} name="role" label="Assignment role">
+			<FormField form={form} name="role" label="What it may do">
 				{(field, meta) => (
-					<FormSelect field={field} {...meta} disabled={disabled}>
-						<SelectItem value="operator">Operator</SelectItem>
-						<SelectItem value="observer">Observer</SelectItem>
+					<FormSelect
+						field={field}
+						{...meta}
+						disabled={disabled}
+						items={APP_ACCESS_LABELS}
+					>
+						<SelectItem value="operator">
+							{APP_ACCESS_LABELS.operator}
+						</SelectItem>
+						<SelectItem value="observer">
+							{APP_ACCESS_LABELS.observer}
+						</SelectItem>
 					</FormSelect>
 				)}
 			</FormField>

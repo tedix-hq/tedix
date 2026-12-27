@@ -152,7 +152,7 @@ it("shows granted scopes after retrying a failed load", async () => {
 		await act(async () => initialLoad.resolve());
 		await retryLoad(scopes, "Try again");
 		await vi.waitFor(() => {
-			expect(scopes.textContent).toContain(grant.scope);
+			expect(scopes.textContent).toContain(grant.description);
 		});
 		expect(scopes.querySelector('[data-slot="load-error"]')).toBeNull();
 	});

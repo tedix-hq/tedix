@@ -214,27 +214,27 @@ export interface PermissionMetadata {
 export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 	"apps:create": {
 		label: "Create apps",
-		description: "Create new MCP apps in the organization.",
+		description: "Create new apps in the organization.",
 		group: "apps",
 	},
 	"apps:read": {
 		label: "View apps",
-		description: "View apps, their tools, and their configuration.",
+		description: "View apps, their tools and how they are set up.",
 		group: "apps",
 	},
 	"apps:update": {
 		label: "Edit apps",
-		description: "Change app configuration, tools, and widgets.",
+		description: "Change how apps are set up, their tools and their widgets.",
 		group: "apps",
 	},
 	"apps:delete": {
 		label: "Delete apps",
-		description: "Permanently delete an app and its configuration.",
+		description: "Permanently delete an app and its settings.",
 		group: "apps",
 	},
 	"tedis:create": {
 		label: "Create tedis",
-		description: "Provision new tedis.",
+		description: "Add new tedis.",
 		group: "tedis",
 	},
 	"tedis:read": {
@@ -244,27 +244,28 @@ export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 	},
 	"tedis:update": {
 		label: "Edit tedis",
-		description: "Change a tedi's configuration, skills, and budgets.",
+		description: "Change a tedi's settings, skills and budgets.",
 		group: "tedis",
 	},
 	"tedis:delete": {
 		label: "Delete tedis",
-		description: "Decommission a tedi.",
+		description: "Retire a tedi.",
 		group: "tedis",
 	},
 	"secrets:manage": {
 		label: "Manage secrets",
-		description: "Store and rotate credentials the organization's apps use.",
+		description:
+			"Save and replace the credentials the organization's apps use.",
 		group: "apps",
 	},
 	"integrations:manage": {
 		label: "Manage integrations",
-		description: "Connect, configure, and disconnect third-party providers.",
+		description: "Connect, set up and disconnect outside services.",
 		group: "apps",
 	},
 	"api_keys:manage": {
 		label: "Manage API keys",
-		description: "Mint, rotate, and revoke organization API keys.",
+		description: "Create, replace and turn off the organization's API keys.",
 		group: "team",
 	},
 	"team:read": {
@@ -289,8 +290,7 @@ export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 	},
 	"settings:manage": {
 		label: "Manage settings",
-		description:
-			"Change organization profile, authentication, and policy settings.",
+		description: "Change the organization's profile, sign-in and rules.",
 		group: "team",
 	},
 	"analytics:read": {
@@ -306,7 +306,7 @@ export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 	"platform:admin": {
 		label: "Administer the platform",
 		description:
-			"Operate Tedix itself across every tenant. Never granted by a tenant role.",
+			"Run Tedix itself for every organization. No role in an organization includes this.",
 		group: "platform",
 	},
 	"os:read": {
@@ -315,13 +315,13 @@ export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 		group: "os",
 	},
 	"os:author": {
-		label: "Author in OS",
+		label: "Create in OS",
 		description: "Create and edit OS apps and workspaces.",
 		group: "os",
 	},
 	"os:run": {
 		label: "Run in OS",
-		description: "Execute OS apps and workflows.",
+		description: "Run OS apps and skills.",
 		group: "os",
 	},
 	"os:publish": {
@@ -331,13 +331,12 @@ export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 	},
 	"os:approve": {
 		label: "Approve in OS",
-		description: "Resolve approvals a tedi has escalated.",
+		description: "Answer when a tedi asks for approval.",
 		group: "os",
 	},
 	"os:admin": {
-		label: "Administer OS",
-		description:
-			"Administer OS configuration, sharing, and destructive actions.",
+		label: "Manage OS",
+		description: "Change OS settings and sharing, and delete things.",
 		group: "os",
 	},
 };
@@ -365,33 +364,32 @@ export const ROLE_METADATA: Record<Role, RoleMetadata> = {
 		label: "Owner",
 		description:
 			"Full control of the organization, including billing and membership.",
-		responsibility: "Accountable owner",
+		responsibility: "Answers for the organization",
 		assignable: true,
 	},
 	admin: {
 		label: "Admin",
-		description:
-			"Manages the organization day to day, without access to billing.",
-		responsibility: "Organization operator",
+		description: "Runs the organization, but cannot change billing.",
+		responsibility: "Runs the organization",
 		assignable: true,
 	},
 	member: {
 		label: "Member",
 		description:
-			"Does daily work in Tedix OS and its apps, without admin access.",
-		responsibility: "Product contributor",
+			"Does daily work in OS and with apps, but cannot change organization settings.",
+		responsibility: "Does the daily work",
 		assignable: true,
 	},
 	viewer: {
 		label: "Viewer",
 		description:
-			"Can look at the organization's activity and reports, but not change anything.",
-		responsibility: "Read-only observer",
+			"Can see the organization's activity and usage, but cannot change anything.",
+		responsibility: "Looks, but does not change",
 		assignable: true,
 	},
 	"platform-admin": {
 		label: "Platform admin",
-		description: "Operates Tedix itself across every organization.",
+		description: "Runs Tedix itself for every organization.",
 		responsibility: "Tedix operator",
 		assignable: false,
 	},
@@ -404,7 +402,7 @@ export const ROLE_METADATA: Record<Role, RoleMetadata> = {
 	tedi: {
 		label: "Tedi",
 		description:
-			"An agent. Authorized by capability scopes and FGA, never by tenant permissions.",
+			"An agent. Its access is set on its own page, not by these roles.",
 		responsibility: "Agent",
 		assignable: false,
 	},

@@ -46,9 +46,9 @@ const LIMITS = [
 	{
 		mode: "mcpEndpointsMode",
 		list: "mcpEndpoints",
-		label: "Connected-app endpoints",
-		any: "All endpoints",
-		listLabel: "Allowed endpoints",
+		label: "Connected app addresses",
+		any: "All addresses",
+		listLabel: "Allowed addresses",
 	},
 ] as const;
 
@@ -170,7 +170,7 @@ export function ToolPolicyControlsForm({
 						label={label}
 						description={
 							canManageEgress
-								? "One per line: a hostname, * or *.example.com."
+								? "One per line: a site such as example.com, *.example.com, or * for all."
 								: "Only organization admins can change browser sites."
 						}
 					>
@@ -232,7 +232,7 @@ export function ToolPolicyControlsForm({
 				</form.Subscribe>
 			</div>
 			<Button type="submit" disabled={disabled}>
-				Save tool policy
+				Save tool rules
 			</Button>
 		</SettingsForm>
 	);

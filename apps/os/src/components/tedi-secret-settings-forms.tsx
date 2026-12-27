@@ -107,7 +107,7 @@ export function CopySecretForm({
 		>
 			<div className="grid gap-1.5">
 				<Text as="label" role="label" id="copy-secret-source-label">
-					Source tedi
+					Copy from
 				</Text>
 				<Select
 					value={sourceTediId}

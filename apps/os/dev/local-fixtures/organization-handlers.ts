@@ -442,13 +442,13 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	// Node, which cannot import the shared scope catalog.
 	"members/listCapabilityScopes": () => ({
 		data: [
-			["mcp:tedis.read", "List and read tedis."],
+			["mcp:tedis.read", "See your tedis."],
 			["mcp:tedis.write", "Create and update tedis."],
-			["mcp:apps.read", "List and read apps and their tools."],
-			["mcp:apps.write", "Install and configure apps."],
-			["mcp:work.read", "Read Work items and their history."],
-			["mcp:work.write", "Create and update Work items."],
-			["mcp:work.admin", "Accept, cancel and complete Work items."],
+			["mcp:apps.read", "See apps and their tools."],
+			["mcp:apps.write", "Add and set up apps."],
+			["mcp:work.read", "See tasks and their history."],
+			["mcp:work.write", "Create and change tasks."],
+			["mcp:work.admin", "Accept, cancel and finish tasks."],
 			["mcp:settings.admin", "Manage organization settings and members."],
 		].map(([scope = "", description = ""]) => ({
 			scope,

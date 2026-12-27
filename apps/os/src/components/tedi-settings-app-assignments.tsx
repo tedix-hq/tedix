@@ -12,6 +12,11 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	Empty,
 	EmptyDescription,
 	EmptyHeader,
@@ -39,6 +44,7 @@ import {
 	tediAppAssignmentsQueryOptions,
 } from "@/lib/query-options/apps";
 import { SettingsRecordRow } from "./settings-record-row";
+import { APP_ACCESS_LABELS } from "./app-tedi-assignment-row";
 import { AppAssignmentForm } from "./tedi-app-assignment-form";
 import { useTediSettingsRemoval } from "./tedi-settings-removal";
 import { didSave } from "./tedi-settings-update";
@@ -73,7 +79,7 @@ function useTediAppAssignments(tediId: string) {
 			assignmentOutcomeMessage("App assigned", result);
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to assign app")),
+			toast.error(errorMessage(error, "Could not assign the app. Try again.")),
 	});
 
 	const updateAssignmentRole = useMutation({
@@ -85,10 +91,12 @@ function useTediAppAssignments(tediId: string) {
 			await queryClient.invalidateQueries({
 				queryKey: osQueryKeys.tediAppAssignments(),
 			});
-			assignmentOutcomeMessage("Assignment role updated", result);
+			assignmentOutcomeMessage("App access changed", result);
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to update assignment role")),
+			toast.error(
+				errorMessage(error, "Could not change the app access. Try again."),
+			),
 	});
 
 	const deleteAssignment = useMutation({
@@ -101,7 +109,9 @@ function useTediAppAssignments(tediId: string) {
 			toast.success("App unassigned");
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Failed to unassign app")),
+			toast.error(
+				errorMessage(error, "Could not unassign the app. Try again."),
+			),
 	});
 
 	return { createAssignment, updateAssignmentRole, deleteAssignment };
@@ -129,10 +139,10 @@ export function TediAppAssignmentSettings({
 	const appNames = new Map(installedApps.map((app) => [app.id, app.name]));
 
 	return (
-		<SettingsSection heading="App assignments">
+		<SettingsSection heading="Apps it can use">
 			<ResponsiveFormSurface
 				title="Assign app"
-				description="Grant this tedi operator or observer access to an app."
+				description="Choose an app and what this tedi may do with it."
 				mobileOpen={assignmentFormOpen}
 				onMobileOpenChange={setAssignmentFormOpen}
 			>
@@ -173,17 +183,21 @@ export function TediAppAssignmentSettings({
 								}
 								description={
 									!appName ? (
-										<CopyableId value={assignment.appId} label="app ID" />
+										<Collapsible>
+											<CollapsibleDefaultTrigger>
+												Advanced
+											</CollapsibleDefaultTrigger>
+											<CollapsibleDefaultContent>
+												<CopyableId value={assignment.appId} label="app ID" />
+											</CollapsibleDefaultContent>
+										</Collapsible>
 									) : undefined
 								}
 								trailing={
 									<div className="flex items-center gap-2">
 										<Select
 											value={assignment.role}
-											items={{
-												operator: "Operator",
-												observer: "Observer",
-											}}
+											items={APP_ACCESS_LABELS}
 											disabled={!canManage || updateAssignmentRole.isPending}
 											onValueChange={(value) =>
 												value &&
@@ -194,14 +208,18 @@ export function TediAppAssignmentSettings({
 											}
 										>
 											<SelectTrigger
-												className="w-32"
-												aria-label="Assigned role"
+												className="w-44"
+												aria-label="What this tedi may do with the app"
 											>
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
-												<SelectItem value="operator">Operator</SelectItem>
-												<SelectItem value="observer">Observer</SelectItem>
+												<SelectItem value="operator">
+													{APP_ACCESS_LABELS.operator}
+												</SelectItem>
+												<SelectItem value="observer">
+													{APP_ACCESS_LABELS.observer}
+												</SelectItem>
 											</SelectContent>
 										</Select>
 										<Button
@@ -212,7 +230,7 @@ export function TediAppAssignmentSettings({
 											onClick={() =>
 												askRemoval({
 													id: assignment.id,
-													name: appName || assignment.appId,
+													name: appName || "this app",
 												})
 											}
 											icon={<Trash className="size-4" />}

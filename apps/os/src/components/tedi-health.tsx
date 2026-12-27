@@ -2,6 +2,11 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	PageSection,
 	SectionDescription,
 	SectionTitle,
@@ -93,10 +98,30 @@ export function TediHealth({ tediId }: { tediId: string }) {
 										{" · "}
 										{formatCount(trace.failureCount)} failures
 									</Text>
-									<CopyableId value={trace.traceId} label="activity ID" />
 								</li>
 							))}
 						</ul>
+					)}
+					{snapshot.traces.length > 0 && (
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								Advanced: activity IDs
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<dl className="m-0 grid gap-2 pt-2">
+									{snapshot.traces.slice(0, 5).map((trace) => (
+										<div key={trace.traceId} className="min-w-0">
+											<dt className="type-tedix-label text-kumo-subtle">
+												{formatDateTime(trace.lastAt)}
+											</dt>
+											<dd className="m-0">
+												<CopyableId value={trace.traceId} label="activity ID" />
+											</dd>
+										</div>
+									))}
+								</dl>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					)}
 				</>
 			)}

@@ -4,7 +4,8 @@ import { LoadError } from "@/components/kumo/alert";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import { humanize, sentenceCase } from "@/lib/format";
+import { plainToolTitle, stripRawUuids } from "@/lib/approval-titles";
+import { humanize } from "@/lib/format";
 import { tediOperationsSummaryQueryOptions } from "@/lib/query-options/tedis";
 import { relativeTime } from "@/lib/time";
 
@@ -17,7 +18,14 @@ function toolCallLabel(
 ) {
 	const outcome =
 		call.success === null ? "" : call.success ? " succeeded" : " failed";
-	return `${call.toolName ?? "Unnamed tool"}${outcome}, ${when(call.createdAt)}`;
+	return `${call.toolName ? plainToolTitle(call.toolName) : "Unnamed tool"}${outcome}, ${when(call.createdAt)}`;
+}
+
+/** Saved text without ids; a bare key such as `reply_drafting` reads as words. */
+function readable(value: string): string {
+	const text = stripRawUuids(value);
+	if (!text) return "Not described";
+	return /\s/.test(text) ? text : plainToolTitle(text);
 }
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -52,7 +60,7 @@ function Summary({ summary }: { summary: TediOperationsSummary }) {
 					label="Last decision"
 					value={
 						pulse.lastRationale
-							? `${pulse.lastRationale.action}, ${when(pulse.lastRationale.createdAt)}`
+							? `${readable(pulse.lastRationale.action)}, ${when(pulse.lastRationale.createdAt)}`
 							: "None yet"
 					}
 				/>
@@ -60,18 +68,18 @@ function Summary({ summary }: { summary: TediOperationsSummary }) {
 					label="Last fact learned"
 					value={
 						pulse.lastFactLearned
-							? `${pulse.lastFactLearned.summary ?? sentenceCase(pulse.lastFactLearned.factType)}, ${when(pulse.lastFactLearned.createdAt)}`
+							? `${readable(pulse.lastFactLearned.summary ?? pulse.lastFactLearned.factType)}, ${when(pulse.lastFactLearned.createdAt)}`
 							: "None yet"
 					}
 				/>
 				<Row
-					label="Last tool call"
+					label="Last tool used"
 					value={
 						pulse.lastToolCall ? toolCallLabel(pulse.lastToolCall) : "None yet"
 					}
 				/>
 				<Row
-					label="Delegation level"
+					label="Role"
 					value={
 						role
 							? `${role.roleName}, ${humanize(role.careerStage)}`
@@ -79,8 +87,8 @@ function Summary({ summary }: { summary: TediOperationsSummary }) {
 					}
 				/>
 				<Row
-					label="Objectives"
-					value={`${openObjectives} open, ${summary.completedObjectives} completed`}
+					label="Goals"
+					value={`${openObjectives} open, ${summary.completedObjectives} reached`}
 				/>
 			</div>
 			{summary.crons.length > 0 && (
@@ -91,8 +99,8 @@ function Summary({ summary }: { summary: TediOperationsSummary }) {
 					<ul className="grid gap-0.5">
 						{summary.crons.map((cron) => (
 							<li key={cron.name}>
-								<Text role="label" className="break-all">
-									{humanize(cron.name)}:{" "}
+								<Text role="label" className="break-words">
+									{readable(cron.name)}:{" "}
 									{cron.lastExecutedAt
 										? `${cron.lastSuccess === null ? "running" : cron.lastSuccess ? "succeeded" : "failed"}, ${when(cron.lastExecutedAt)}`
 										: "has not run"}
@@ -104,10 +112,10 @@ function Summary({ summary }: { summary: TediOperationsSummary }) {
 			)}
 			{summary.approvalFatigueSignal && (
 				<Text role="label" tone="secondary">
-					Approval fatigue warning:{" "}
-					{humanize(summary.approvalFatigueSignal.type)}
+					People may be approving too quickly:{" "}
+					{readable(summary.approvalFatigueSignal.type)}
 					{summary.approvalFatigueSignal.evidence.length > 0 &&
-						`. ${summary.approvalFatigueSignal.evidence.join(" ")}`}
+						`. ${summary.approvalFatigueSignal.evidence.map(stripRawUuids).join(" ")}`}
 				</Text>
 			)}
 		</div>

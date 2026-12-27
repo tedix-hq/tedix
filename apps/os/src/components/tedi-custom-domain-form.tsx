@@ -29,7 +29,7 @@ export function CustomDomainForm({
 				void form.handleSubmit();
 			}}
 		>
-			<FormField form={form} name="hostname" label="Custom hostname">
+			<FormField form={form} name="hostname" label="Domain">
 				{(field, meta) => (
 					<FormInput
 						field={field}

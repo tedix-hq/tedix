@@ -66,7 +66,7 @@ export function TediConnectionsSection({
 			await queryClient.invalidateQueries({
 				queryKey: osQueryKeys.connections(),
 			});
-			toast.success("Provider disconnected");
+			toast.success("Service disconnected");
 		},
 	});
 
@@ -107,7 +107,7 @@ export function TediConnectionsSection({
 	return (
 		<SettingsSection
 			heading="Connections"
-			description="Give this tedi its own API key for a provider. The key is stored encrypted and is never shown again."
+			description="Give this tedi its own API key for a service. The key is encrypted and is never shown again."
 		>
 			{providers.isError ? (
 				<LoadError
@@ -124,12 +124,12 @@ export function TediConnectionsSection({
 				/>
 			) : null}
 			{!canManage ? (
-				<Alert>Adding an API key requires the Update tedis permission.</Alert>
+				<Alert>To add an API key, you need the “Edit tedis” permission.</Alert>
 			) : null}
 			{failed ? null : !loaded ? (
 				<LoadingArea label="Loading connections" />
 			) : (
-				<Collection aria-label="API key providers">
+				<Collection aria-label="Services that use an API key">
 					{apiKeyProviders.map((provider) => {
 						const status = statusByApp.get(provider.appId);
 						const keyAction = status ? "Replace API key" : "Add API key";
@@ -247,8 +247,8 @@ export function TediConnectionsSection({
 				onOpenChange={(next) => {
 					if (!next) setDisconnectTarget(null);
 				}}
-				title={`Disconnect ${disconnectTarget?.name ?? "provider"}?`}
-				description="The stored tokens or API keys for this tedi are deleted. Reconnect to use the provider again."
+				title={`Disconnect ${disconnectTarget?.name ?? "this service"}?`}
+				description="This deletes the sign-in or API key saved for this tedi. Connect again to use the service."
 				confirmLabel="Disconnect"
 				pendingLabel="Disconnecting…"
 				destructive
@@ -260,7 +260,7 @@ export function TediConnectionsSection({
 			/>
 			{loaded && apiKeyProviders.length === 0 ? (
 				<Text as="p" role="body" tone="secondary">
-					No providers that accept an API key are set up for this organization.
+					Your organization has no services that use an API key.
 				</Text>
 			) : null}
 		</SettingsSection>
