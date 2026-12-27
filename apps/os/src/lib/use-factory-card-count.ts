@@ -1,4 +1,5 @@
 import { useFactoryDelivery } from "./use-factory-delivery";
+import { useOmitRefused } from "./use-omit-refused";
 import type { DecisionLearningModel } from "@tedix/api-contract/schemas/decision-learning";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type {
@@ -38,12 +39,13 @@ export function useFactoryCardCount(
 		sources,
 		(source) => source.workspaceId,
 	);
+	const omitRefused = useOmitRefused();
 	const outputs = useQueries({
 		queries: visible.sources.map((source) => ({
 			...canvasOutputsQueryOptions(source.workspaceId),
 			...workRefreshOptions,
 		})),
-	});
+	}).map(omitRefused);
 	const sheets = visible.sources.flatMap((source, index) =>
 		cardSheetsForSource(source, outputs[index]?.data?.items ?? []).map(
 			(sheet) => ({ source, sheet }),
@@ -54,7 +56,7 @@ export function useFactoryCardCount(
 			...outputDetailQueryOptions(sheet.id),
 			...workRefreshOptions,
 		})),
-	});
+	}).map(omitRefused);
 	const loaded: ReviewCard[] = [];
 	let invalid = false;
 	for (const [index, { source, sheet }] of sheets.entries()) {

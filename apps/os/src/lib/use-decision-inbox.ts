@@ -17,6 +17,7 @@ import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import { projectDeckCards } from "@tedix/api-contract/utils/deck-projection";
 import type { DeckRoutingReceipt } from "@tedix/api-contract/utils/deck-routing";
 import { useFactoryCardCount } from "@/lib/use-factory-card-count";
+import { useOmitRefused } from "@/lib/use-omit-refused";
 import { useDeckRoutingAudit } from "@/lib/use-deck-routing-audit";
 import { subscribeDecisionSourceRefresh } from "@/lib/decision-source-refresh";
 import { openCommitmentReminders } from "@/lib/commitment-reminders";
@@ -31,19 +32,22 @@ export function useDecisionInbox(
 ) {
 	const { now, timeZone } = useCardSchedule();
 	const client = useQueryClient();
-	const inbox = useQuery({
+	const omitRefused = useOmitRefused();
+	const inboxRead = useQuery({
 		...firstDecisionPageOptions(config?.projectId, config?.limit),
 		enabled: Boolean(config),
 		...workRefreshOptions,
 	});
+	const inbox = omitRefused(inboxRead);
 	// Let the first inbox read start before refreshing its producers.
 	const refreshSources =
 		Boolean(config) && (inbox.isFetched || inbox.failureCount > 0);
-	const learning = useQuery({
+	const learningRead = useQuery({
 		...osQuery.learningFeedback.model.queryOptions({ input: {} }),
 		enabled: Boolean(config),
 		...workRefreshOptions,
 	});
+	const learning = omitRefused(learningRead);
 	useEffect(() => {
 		if (refreshSources) return subscribeDecisionSourceRefresh(client);
 	}, [refreshSources, client]);
@@ -57,7 +61,7 @@ export function useDecisionInbox(
 
 	// A scheduled reminder can be older than the newest inbox page.
 	const earlierEnabled = Boolean(config && inbox.data?.nextCursor);
-	const earlier = useInfiniteQuery({
+	const earlierRead = useInfiniteQuery({
 		...osQuery.workInteractions.listInbox.infiniteOptions({
 			input: (cursor: { at: string; id: string } | undefined) => ({
 				projectId: config?.projectId,
@@ -71,6 +75,7 @@ export function useDecisionInbox(
 		enabled: earlierEnabled,
 		...workRefreshOptions,
 	});
+	const earlier = omitRefused(earlierRead);
 	// A refetch re-reads only the pages already loaded, so the cap also bounds
 	// every later refresh. The page count reruns the walk when a page lands
 	// between renders.
@@ -112,17 +117,21 @@ export function useDecisionInbox(
 		enabled: approvalRequestsEnabled,
 		...workRefreshOptions,
 	});
-	const approvalRequests = approvalRequestsEnabled ? approvalQuery : undefined;
-	const approvals = useQuery({
+	const approvalRequests = approvalRequestsEnabled
+		? omitRefused(approvalQuery)
+		: undefined;
+	const approvalsRead = useQuery({
 		...pendingApprovalsQueryOptions(),
 		enabled: Boolean(config) && !config?.projectId,
 		...workRefreshOptions,
 	});
-	const workApprovals = useQuery({
+	const approvals = omitRefused(approvalsRead);
+	const workApprovalsRead = useQuery({
 		...decisionWorkApprovalsOptions(config?.projectId, config?.limit),
 		enabled: Boolean(config),
 		...workRefreshOptions,
 	});
+	const workApprovals = omitRefused(workApprovalsRead);
 	// The queue is projected again only when one of its reads changes, not on
 	// every render of the screens that share it.
 	const runtimeApprovals = config?.projectId ? undefined : approvals.data?.data;

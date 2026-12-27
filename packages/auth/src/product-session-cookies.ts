@@ -1,3 +1,6 @@
+import { platformDomainForEnvironment } from "@tedix/tenant-directory";
+import { decodeUnverifiedJwtClaims, serializeCookie } from "./web";
+
 export function readCookieValues(
 	cookieHeader: string | null,
 	name: string,
@@ -64,4 +67,55 @@ export function secureCookie(
 
 export function expireCookie(name: string): string {
 	return `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax`;
+}
+
+/** When this browser last signed out of Tedix OS, in Unix seconds. */
+export const SIGNED_OUT_COOKIE = "__Secure-tedix-signed-out";
+
+/**
+ * Each OS host keeps its own host-only session, and no other host can delete
+ * it. The auth host therefore leaves the sign-out time where every platform
+ * host can read it; {@link dropSignedOutSessions} does the rest. The value
+ * grants nothing: it can only end sessions.
+ */
+export function signedOutCookie(now: number, maxAge: number): string {
+	return serializeCookie(SIGNED_OUT_COOKIE, String(now), {
+		domain: platformDomainForEnvironment("production"),
+		httpOnly: true,
+		maxAge,
+		path: "/",
+		sameSite: "Lax",
+		secure: true,
+	});
+}
+
+/**
+ * Remove the named product sessions that were issued before this browser
+ * signed out. A session without a readable issue time counts as older. Times
+ * in the future are ignored so a wrong value cannot block signing in again.
+ */
+export function dropSignedOutSessions(
+	cookieHeader: string | null,
+	productCookies: readonly string[],
+	now = Math.floor(Date.now() / 1000),
+): string | null {
+	const signedOutAt = Math.max(
+		0,
+		...readCookieValues(cookieHeader, SIGNED_OUT_COOKIE)
+			.map(Number)
+			.filter((value) => Number.isInteger(value) && value <= now),
+	);
+	if (!cookieHeader || !signedOutAt) return cookieHeader;
+	return cookieHeader
+		.split(";")
+		.map((part) => part.trim())
+		.filter((part) => {
+			const name = part.split("=", 1)[0]!;
+			if (!productCookies.includes(name)) return true;
+			return readCookieValues(part, name).every((session) => {
+				const issuedAt = decodeUnverifiedJwtClaims(session)?.iat;
+				return typeof issuedAt === "number" && issuedAt >= signedOutAt;
+			});
+		})
+		.join("; ");
 }

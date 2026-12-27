@@ -88,6 +88,7 @@ import {
 } from "./os-worker-responses";
 import {
 	withBrokerApiSession,
+	withoutSignedOutSessions,
 	reportedUserIdFromSession,
 	withCollabSession,
 	isLocalDemoOrigin,
@@ -162,11 +163,12 @@ const webMcpTelemetryIngest = createWebMcpTelemetryIngest();
  * tenant, so it skips tenant provisioning and falls through to asset serving.
  */
 export async function handleOsRequest(
-	request: Request,
+	incoming: Request,
 	env: OsRouterEnv,
 	resolver: TenantResolver = resolveTenantViaApi,
 ): Promise<Response> {
 	const startedAt = performance.now();
+	const request = withoutSignedOutSessions(incoming);
 	const url = new URL(request.url);
 	// authz: public — identity is bound to this Worker version, never tenant or caller data.
 	if (url.pathname === "/release-manifest.json") {

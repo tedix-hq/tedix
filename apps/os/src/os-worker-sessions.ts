@@ -7,9 +7,13 @@ import {
 } from "@tedix/auth/local-demo";
 import {
 	canonicalizeProductSessionCookieHeader,
+	dropSignedOutSessions,
 	resolveProductSession,
 } from "@tedix/auth/product-session-cookies";
-import { OS_BROKER_SESSION_COOKIE } from "./auth/session-broker";
+import {
+	CLI_BROKER_SESSION_COOKIE,
+	OS_BROKER_SESSION_COOKIE,
+} from "./auth/session-broker";
 import type { OsRouterEnv } from "./worker";
 
 /**
@@ -17,6 +21,24 @@ import type { OsRouterEnv } from "./worker";
  * and the collaboration presence projection. It must never leave for the DO.
  */
 export const COLLAB_VERIFIED_SESSION_HEADER = "X-Tedix-Collab-Verified-Session";
+
+/**
+ * Signing out on one OS host ends the sessions this browser still holds for
+ * the launcher and for other organizations. Applied once, before any route
+ * reads a session.
+ */
+export function withoutSignedOutSessions(request: Request): Request {
+	const cookie = request.headers.get("Cookie");
+	const kept = dropSignedOutSessions(cookie, [
+		OS_BROKER_SESSION_COOKIE,
+		CLI_BROKER_SESSION_COOKIE,
+	]);
+	if (kept === cookie) return request;
+	const headers = new Headers(request.headers);
+	if (kept) headers.set("Cookie", kept);
+	else headers.delete("Cookie");
+	return new Request(request, { headers });
+}
 
 export function withBrokerApiSession(
 	request: Request,

@@ -810,6 +810,31 @@ describe("public Worker isolation", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
+	it.each([
+		["an organization", "https://meadow.os.tedix.dev", true],
+		["the chooser", "https://os.tedix.dev", true],
+		["the CLI sign-in page", "https://os.tedix.dev", false],
+	])("marks a sign-out from %s for every OS host", async (_, origin, marks) => {
+		const { intentId } = await pendingIntent({
+			operation: "logout",
+			targetOrigin: origin,
+			tenantId: null,
+			...(!marks && {
+				surface: "cli",
+				callbackPath: SESSION_BROKER_CALLBACK_PATHS.cli,
+			}),
+		});
+		const response = await authorizeIntent(intentId);
+		expect(response.status).toBe(302);
+		const marker = response.headers
+			.getSetCookie()
+			.find((cookie) => cookie.startsWith("__Secure-tedix-signed-out="));
+		if (!marks) return expect(marker).toBeUndefined();
+		expect(marker).toMatch(
+			/=\d+; Max-Age=2419200; Domain=tedix\.dev; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+		);
+	});
+
 	it("refuses to grant logout when API cache invalidation fails", async () => {
 		// The success path runs through the fixture API in the logout test above.
 		const { intentId } = await pendingIntent({

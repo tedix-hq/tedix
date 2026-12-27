@@ -68,6 +68,13 @@ routing context, never authority.
   and again when exchanging the code. It rejects the handoff if the lookup is
   unavailable or the active claim no longer matches the bound organization and
   Descope tenant. See [platform auth](../platform/auth.md).
+- **Signing out.** One host cannot delete another host's session cookie. On an
+  OS sign-out the broker sets `__Secure-tedix-signed-out` (a time, no
+  credential) for `tedix.dev`, and the OS Worker drops any OS or CLI session
+  issued before it. Signing out of the launcher or any organization host
+  therefore ends them all in that browser. A verified custom domain does not
+  receive the cookie: signing out there ends the platform hosts' sessions, but
+  signing out elsewhere leaves its own session until that expires.
 
 ## State ownership
 

@@ -12,6 +12,7 @@ import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { needsYouLabel } from "@/lib/use-needs-you";
+import { useOmitRefused } from "@/lib/use-omit-refused";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workHref, type NeedsYouType } from "@/lib/work-home-search";
 import { useNeedsYouList } from "./use-needs-you-list";
@@ -29,7 +30,9 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 /** Home and Inbox show pending chat approvals alongside the Work queue. */
 export function NeedsYouCard({ limit }: { limit: number }) {
 	const list = useNeedsYouList();
-	const chatApprovals = useQuery(workspaceChatApprovalsQueryOptions());
+	const chatApprovals = useOmitRefused()(
+		useQuery(workspaceChatApprovalsQueryOptions()),
+	);
 	const chats = chatApprovals.data?.chats ?? [];
 	const shown = list.rows.slice(0, limit);
 	const total = list.total + chats.length;

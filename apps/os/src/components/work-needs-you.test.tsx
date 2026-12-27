@@ -7,10 +7,13 @@ import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { runningWorkQueryOptions } from "@/lib/running-work";
 import { workHomeSearch } from "@/lib/work-home-search";
+import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
+import { NeedsYouCard } from "./needs-you-card";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkPage } from "./work-page";
 
-const { getProject, useDeckCount, useWorkApps } = vi.hoisted(() => ({
+const { access, getProject, useDeckCount, useWorkApps } = vi.hoisted(() => ({
+	access: { role: "member" },
 	getProject: vi.fn(),
 	useDeckCount: vi.fn(),
 	useWorkApps: vi.fn<() => unknown>(() => ({ apps: [], pending: false })),
@@ -33,7 +36,8 @@ vi.mock("@/lib/use-deck-count", () => ({ useDeckCount }));
 
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
-		data: { authority: { role: "member", permissions: ["os:approve"] } },
+		data: { authority: { role: access.role, permissions: ["os:approve"] } },
+		isPending: false,
 	}),
 }));
 
@@ -83,6 +87,7 @@ afterEach(async () => {
 	getProject.mockReset();
 	useDeckCount.mockReset();
 	useWorkApps.mockReset();
+	access.role = "member";
 	vi.unstubAllGlobals();
 });
 
@@ -117,6 +122,52 @@ function rowTitles() {
 		(row) => row.querySelector("a")?.textContent,
 	);
 }
+
+it.each([
+	{ role: "viewer", code: "FORBIDDEN", warns: false },
+	{ role: "viewer", code: "SERVICE_UNAVAILABLE", warns: true },
+	{ role: "admin", code: "FORBIDDEN", warns: true },
+])(
+	"keeps an allowed request on Home when chat approvals answer $code to a $role",
+	async ({ role, code, warns }) => {
+		access.role = role;
+		useWorkApps.mockReturnValue({ apps: [], pending: false });
+		useDeckCount.mockReturnValue({
+			...emptyQueue,
+			requests: [
+				{
+					request: {
+						id: "allowed",
+						kind: "question",
+						subject: "Which date suits you?",
+						metadata: {},
+						requestedAt: "2026-12-27T12:00:00.000Z",
+					},
+				},
+			],
+		});
+		const { queryKey } = workspaceChatApprovalsQueryOptions();
+		await client
+			.fetchQuery({
+				queryKey,
+				queryFn: async () => {
+					throw Object.assign(new Error("Refused"), { code });
+				},
+			})
+			.catch(() => undefined);
+		client.setDefaultOptions({
+			queries: { enabled: false, retryOnMount: false },
+		});
+		await render(<NeedsYouCard limit={5} />);
+		expect(host.textContent).toContain("Which date suits you?");
+		expect(
+			host.textContent?.includes("Some requests could not be loaded"),
+		).toBe(warns);
+		expect(host.textContent?.includes("organization admin")).toBe(
+			warns && code === "FORBIDDEN",
+		);
+	},
+);
 
 it.each([
 	["Overview", "overview"],

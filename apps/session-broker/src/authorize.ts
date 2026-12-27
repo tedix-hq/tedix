@@ -8,6 +8,7 @@ import {
 	SESSION_BROKER_LOGIN_ORIGIN,
 	type SessionBrokerIntent,
 } from "@tedix/auth/session-broker";
+import { signedOutCookie } from "@tedix/auth/product-session-cookies";
 import {
 	DESCOPE_REFRESH_COOKIE,
 	DESCOPE_SESSION_COOKIE,
@@ -339,6 +340,16 @@ export async function authorize(
 		});
 		expireRefreshAndSessionCookies(headers, brokerHostname);
 		expireAuthSessionCookie(headers);
+		// An independent installation has one OS host, which clears its own session.
+		if (intent.surface === "os" && !osOrigin) {
+			headers.append(
+				"Set-Cookie",
+				signedOutCookie(
+					Math.floor(Date.now() / 1000),
+					AUTH_SESSION_MAX_AGE_SECONDS,
+				),
+			);
+		}
 		return new Response(null, { status: 302, headers });
 	}
 	// First login carries no TEDIX_AUTH_SESSION_ID yet. A random per-request

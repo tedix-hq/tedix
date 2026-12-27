@@ -4,6 +4,7 @@ import {
 	repositoryCandidateRoomName,
 } from "@tedix/api-contract/utils/repository-candidate";
 import { OIDC_SESSION_COOKIE } from "@tedix/auth/oidc-cookies";
+import { signedOutCookie } from "@tedix/auth/product-session-cookies";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import * as jwt from "@tedix/auth/jwt";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
@@ -88,10 +89,10 @@ const CLAIMS = {
 	aud: ["project"],
 };
 
-function mockSession(sub: string, dct: string) {
+function mockSession(sub: string, dct: string, exp = CLAIMS.exp) {
 	const spy = vi
 		.spyOn(jwt, "validateToken")
-		.mockResolvedValue({ ...CLAIMS, sub, dct });
+		.mockResolvedValue({ ...CLAIMS, sub, dct, exp });
 	onTestFinished(() => spy.mockRestore());
 }
 
@@ -322,6 +323,132 @@ describe("/capn server-side gate", () => {
 			provisioned,
 		);
 		expect(response.status).toBe(401);
+	});
+});
+
+describe("signing out of Tedix OS", () => {
+	const session = (iat: number, dct?: string) =>
+		`header.${btoa(JSON.stringify({ sub: "user-1", iat, dct })).replace(/=+$/, "")}.signature`;
+	const nameAndValue = (cookie: string) =>
+		cookie.split(";")[0]!.split("=", 2) as [string, string];
+
+	it.each([
+		["an organization", TENANT_ORIGIN, "/"],
+		[
+			"the create-organization page",
+			TENANT_ORIGIN,
+			"/account/onboarding?new=1",
+		],
+		["the chooser", LAUNCHER_ORIGIN, "/account/organizations"],
+	])(
+		"from %s ends the sessions of the chooser and the organization",
+		async (_, origin, page) => {
+			const now = Math.floor(Date.now() / 1000);
+			mockSession("user-1", "T-host-org", now + 600);
+			const env = {
+				...recordingApi(),
+				OS_SESSION_BROKER: SESSION_BROKER,
+				DESCOPE_PROJECT_ID: "project",
+			};
+			// Host-only cookies per OS host, as a browser keeps them.
+			const jar = new Map(
+				[TENANT_ORIGIN, LAUNCHER_ORIGIN].map((host) => [
+					host,
+					new Map<string, string>(),
+				]),
+			);
+			const signIn = (issuedAt: number) => {
+				jar
+					.get(TENANT_ORIGIN)!
+					.set(OS_BROKER_SESSION_COOKIE, session(issuedAt, "T-host-org"));
+				jar
+					.get(LAUNCHER_ORIGIN)!
+					.set(OS_BROKER_SESSION_COOKIE, session(issuedAt));
+				jar
+					.get(LAUNCHER_ORIGIN)!
+					.set(CLI_BROKER_SESSION_COOKIE, session(issuedAt));
+			};
+			const open = (host: string, path: string, headers = {}) =>
+				handleOsRequest(
+					new Request(`${host}${path}`, {
+						headers: {
+							Cookie: [...jar.get(host)!]
+								.map(([name, value]) => `${name}=${value}`)
+								.join("; "),
+							...headers,
+						},
+					}),
+					env,
+					provisioned,
+				);
+			const signedIn = async () => {
+				const answers = await Promise.all([
+					open(LAUNCHER_ORIGIN, "/auth/session-broker/status"),
+					open(LAUNCHER_ORIGIN, "/cli/session-broker/status"),
+					open(TENANT_ORIGIN, "/auth/session-broker/status"),
+				]);
+				return Promise.all(
+					answers.map(
+						async (answer) =>
+							((await answer.json()) as { authenticated: boolean })
+								.authenticated,
+					),
+				);
+			};
+			const openOrganization = () =>
+				open(TENANT_ORIGIN, "/", {
+					Accept: "text/html",
+					"Sec-Fetch-Dest": "document",
+					"Sec-Fetch-Mode": "navigate",
+				});
+
+			signIn(now - 60);
+			expect(await signedIn()).toEqual([true, true, true]);
+			expect((await openOrganization()).status).toBe(200);
+
+			const start = await open(
+				origin,
+				"/auth/session-broker/start?operation=logout",
+				{ Referer: `${origin}${page}`, "Sec-Fetch-Site": "same-origin" },
+			);
+			expect(start.status).toBe(302);
+			for (const cookie of start.headers.getSetCookie()) {
+				const [name, value] = nameAndValue(cookie);
+				if (value) jar.get(origin)!.set(name, value);
+				else jar.get(origin)!.delete(name);
+			}
+			// The auth host answers the same navigation with the shared marker.
+			const [marker, signedOutAt] = nameAndValue(signedOutCookie(now, 60));
+			for (const cookies of jar.values()) cookies.set(marker, signedOutAt);
+
+			// Twice: a reload must not bring the session back.
+			for (let visit = 0; visit < 2; visit++) {
+				expect(await signedIn()).toEqual([false, false, false]);
+				const bounce = await openOrganization();
+				expect(bounce.status).toBe(302);
+				expect(bounce.headers.get("Location")).toContain(
+					"/auth/session-broker/continue",
+				);
+			}
+
+			signIn(now);
+			expect(await signedIn()).toEqual([true, true, true]);
+		},
+	);
+
+	it("ignores a sign-out time in the future", async () => {
+		mockSession("user-1", "T-host-org");
+		const [marker] = nameAndValue(signedOutCookie(0, 60));
+		const response = await tenantRequest(
+			"/auth/session-broker/status",
+			{ ...recordingApi(), DESCOPE_PROJECT_ID: "project" },
+			{
+				headers: {
+					Cookie: `${OS_BROKER_SESSION_COOKIE}=${session(1, "T-host-org")}; ${marker}=99999999999`,
+				},
+			},
+		);
+		expect(await response.json()).toMatchObject({ authenticated: true });
 	});
 });
 
