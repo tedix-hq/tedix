@@ -20,6 +20,7 @@ const stored = (extra: Partial<MachineToolCall> = {}): MachineToolCall => ({
 /** A platform whose machine answers after a set number of reads or at a set time. */
 function build(
 	options: {
+		replyConversationId?: string;
 		answerAfter?: number;
 		answerAtMs?: number;
 		submitMs?: number;
@@ -67,6 +68,7 @@ function build(
 	};
 	const tools: ToolSet = machineTools({
 		write: options.write,
+		replyConversationId: options.replyConversationId,
 		getPlatform: async () =>
 			(options.platform === undefined
 				? platform
@@ -400,9 +402,9 @@ for (const [name, args, requestCount] of [
 		"Run on a cloud computer",
 	);
 
-	// One that already finished still returns only its call id: the wake when
-	// it ends is the single report of its result.
+	// A fast terminal result must never look like a running command.
 	const quick = (await build({
+		replyConversationId: "home:test",
 		write: "commands",
 		answer: { tool: "run_command", status: "done", result: "Exit code 0\nok" },
 	}).run("run_machine_command", {
@@ -410,9 +412,26 @@ for (const [name, args, requestCount] of [
 		command: "true",
 		background: true,
 	})) as Record<string, unknown>;
-	assert.equal(quick.kind, "machine_tool_pending");
+	assert.equal(quick.kind, "machine_tool_result");
 	assert.equal(quick.callId, callId);
+	assert.equal(quick.status, "done");
 	assert.equal("result" in quick, false);
+	const blocked = build({
+		write: "commands",
+		answer: {
+			tool: "run_command",
+			status: "failed",
+			error: "Refused: this stays with the person (delete_data)",
+		},
+	});
+	const refusal = (await blocked.run("run_machine_command", {
+		machine: "Studio",
+		command: "review",
+		background: true,
+	})) as Record<string, unknown>;
+	assert.equal(refusal.status, "failed");
+	assert.match(String(refusal.error), /delete_data/);
+	assert.equal(blocked.requests.length, 1);
 }
 
 // The turn itself: a tedi's own trusted turn and a tedi the person picked in

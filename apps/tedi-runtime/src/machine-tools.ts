@@ -151,6 +151,12 @@ export function machineTools(input: {
 		}
 		return {
 			kind: "machine_tool_result" as const,
+			...(call.tool === "run_command" ? { callId: call.callId } : {}),
+			...(call.tool === "run_command" && call.status === "failed"
+				? {
+						next: "Report the failure and what remains undone. Check for partial effects before retrying. Respect refusals and approvals. Continue independent authorized steps now. For a review, analyze the available evidence directly and identify any missing independent opinion.",
+					}
+				: {}),
 			machine: call.machine,
 			tool: call.tool,
 			status: call.status,
@@ -336,9 +342,7 @@ export function machineTools(input: {
 			if (signal?.aborted) stop();
 			else signal?.addEventListener("abort", stop, { once: true });
 			signal?.throwIfAborted();
-			// A background command returns as soon as the machine has taken it,
-			// never with its final result: the wake when it ends is the one
-			// report. An offline machine is reported now, as no wake would come.
+			// A claim confirms pickup only. A refusal can arrive before our first read.
 			const background =
 				name === "run_command" && toolInput.background === true;
 			const running = () => ({
@@ -348,12 +352,10 @@ export function machineTools(input: {
 				tool: name,
 				status: "claimed" as const,
 				next: input.replyConversationId
-					? "You are woken in this chat when it ends, so end your turn instead of polling. Use read_machine_command_output to check on it or stop_machine_command to stop it."
+					? "The computer picked up the request. Execution is unconfirmed. Continue independent work. You will be notified when it ends, so do not poll. Use read_machine_command_output to check on it or stop_machine_command to stop it."
 					: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
 			});
-			const taken = (status: MachineToolCall["status"]) =>
-				status !== "pending" && status !== "expired";
-			if (background && taken(queued.status)) return running();
+			if (background && queued.status === "claimed") return running();
 			const started = now();
 			for (;;) {
 				await wait(POLL_MS);
@@ -361,9 +363,24 @@ export function machineTools(input: {
 				const current = await platform.readMachineToolCall({
 					callId: queued.callId,
 				});
-				if (background && taken(current.status)) return running();
+				if (background && current.status === "claimed") return running();
 				if (current.status !== "pending" && current.status !== "claimed") {
 					signal?.removeEventListener("abort", stop);
+					// When the chat also receives a completion event, deliver the
+					// command output only there. Never imply that it is still running.
+					if (
+						background &&
+						input.replyConversationId &&
+						current.status === "done"
+					)
+						return {
+							kind: "machine_tool_result" as const,
+							callId: current.callId,
+							machine: current.machine,
+							tool: current.tool,
+							status: current.status,
+							next: "The command ended. Its completion notification will prompt you to check the output. Do not assume success or run it again.",
+						};
 					return shown(
 						current,
 						await offlineNote(platform, current),
@@ -465,7 +482,7 @@ export function machineTools(input: {
 				"For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it.",
 				"For a delayed task using an installed coding CLI, launch the CLI immediately in the background and put the requested delay in the task you pass to it. Do not put a shell sleep before the launch. Check the CLI's --help for its noninteractive option that waits for the final result.",
 				"For a delayed background task, set timeoutSeconds to cover the delay plus time for startup and execution (for example, 300 for a two-minute delay and a short task). Preserve any explicit timeout the person specified.",
-				"When a background command ends you are woken in this chat to report it, so end your turn instead of polling; then read its result with read_machine_tool_result.",
+				"A claim only confirms pickup. Continue independent work while waiting. On notification read the result with read_machine_tool_result. If already handled, do not repeat actions or reports.",
 				"A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).",
 				`A command the machine's owner granted you runs without an approval card; to combine granted checks, join them only with && or ;, such as cd <folder> && pwd && git status --short, and leave out quotes and environment settings such as TEDIX_AGENT_SESSION=…, which a grant never covers.${about}`,
 			].join(" "),
