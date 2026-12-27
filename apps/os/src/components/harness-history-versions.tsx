@@ -9,6 +9,7 @@ import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { plainToolTitle } from "@/lib/approval-titles";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
@@ -43,10 +44,10 @@ function filterVersions(
 
 const VERSION_FILTERS: { value: VersionFilter; label: string }[] = [
 	{ value: "all", label: "All" },
-	{ value: "active", label: "Active" },
-	{ value: "promoted", label: "Promoted" },
-	{ value: "canary", label: "Canary" },
-	{ value: "proposed", label: "Proposed" },
+	{ value: "active", label: "In use" },
+	{ value: "promoted", label: "Approved" },
+	{ value: "canary", label: "Being tried out" },
+	{ value: "proposed", label: "Suggested" },
 	{ value: "rejected", label: "Rejected" },
 ];
 
@@ -61,11 +62,11 @@ const BUNDLE_OUTCOME: Record<
 	{ label: string; variant: BadgeVariant }
 > = {
 	success: { label: "Succeeded", variant: "success" },
-	partial: { label: "Partial", variant: "warning" },
+	partial: { label: "Partly done", variant: "warning" },
 	failure: { label: "Failed", variant: "warning" },
-	escalated: { label: "Escalated", variant: "info" },
-	aborted: { label: "Aborted", variant: "secondary" },
-	unknown: { label: "Outcome not recorded", variant: "outline" },
+	escalated: { label: "Passed to a person", variant: "info" },
+	aborted: { label: "Stopped", variant: "secondary" },
+	unknown: { label: "Result not recorded", variant: "outline" },
 };
 
 /** Recent runs (trace bundles) recorded under one harness version. */
@@ -90,7 +91,7 @@ function HarnessTraceBundles({
 				<LoadError
 					title={
 						isAuthorizationError(bundles.error)
-							? "Runs are not readable with your access"
+							? "You do not have access to these runs"
 							: "Runs could not be loaded"
 					}
 					error={bundles.error}
@@ -120,7 +121,7 @@ function HarnessTraceBundles({
 										className="min-w-0 break-all type-tedix-body"
 										title={bundle.runId}
 									>
-										Run {shortValue(bundle.runId)}
+										Run
 									</span>
 									<Text as="span" role="label" tone="secondary">
 										<Created at={bundle.createdAt} />
@@ -151,14 +152,14 @@ function HarnessVersionDetails({
 			<HarnessTraceBundles tediId={tediId} versionId={versionId} />
 			<div data-slot="harness-compare" className="grid min-w-0 gap-1">
 				<Text as="span" role="label" tone="secondary">
-					Compared with the active version
+					Compared with the setup in use
 				</Text>
 				{compare.isPending && <ListSkeleton rows={1} />}
 				{compare.isError && (
 					<LoadError
 						title={
 							isAuthorizationError(compare.error)
-								? "The comparison is not readable with your access"
+								? "You do not have access to this comparison"
 								: "The comparison could not be loaded"
 						}
 						error={compare.error}
@@ -171,11 +172,11 @@ function HarnessVersionDetails({
 				{compare.isSuccess &&
 					(compare.data.base === null ? (
 						<Text as="span" role="label" tone="secondary">
-							This tedi has no active version to compare with.
+							This tedi has no setup in use to compare with.
 						</Text>
 					) : compare.data.componentDiffs.length === 0 ? (
 						<Text as="span" role="label" tone="secondary">
-							No component differs from version {compare.data.base.version}.
+							Nothing differs from version {compare.data.base.version}.
 						</Text>
 					) : (
 						<ul className="m-0 grid list-none gap-0.5 p-0">
@@ -188,7 +189,7 @@ function HarnessVersionDetails({
 								>
 									<Badge variant="outline">{DIFF_STATUS[diff.status]}</Badge>
 									<Text as="span" role="label" tone="strong">
-										{diff.component}
+										{plainToolTitle(diff.component)}
 									</Text>
 									<span
 										className="min-w-0 break-all type-tedix-body"
@@ -230,7 +231,8 @@ function HarnessVersionRow({
 				</Text>
 			</span>
 			<Text as="span" role="label" tone="secondary">
-				{formatCount(Object.keys(version.components).length)} components ·{" "}
+				{formatCount(Object.keys(version.components).length)}{" "}
+				{Object.keys(version.components).length === 1 ? "part" : "parts"} ·{" "}
 				<Created at={version.createdAt} />
 				{version.reason ? ` · ${version.reason}` : ""}
 			</Text>
@@ -285,8 +287,8 @@ export function HarnessVersions({ tediId }: { tediId: string }) {
 				<LoadError
 					title={
 						isAuthorizationError(versions.error)
-							? "Harness versions are not readable with your access"
-							: "Harness versions could not be loaded"
+							? "You do not have access to the setup history"
+							: "The setup history could not be loaded"
 					}
 					error={versions.error}
 					onRetry={() => {
@@ -300,7 +302,7 @@ export function HarnessVersions({ tediId }: { tediId: string }) {
 					<HistoryEmpty
 						title={
 							versionFilter === "all"
-								? "No harness versions yet"
+								? "No setup history yet"
 								: "No versions with this status"
 						}
 						description={

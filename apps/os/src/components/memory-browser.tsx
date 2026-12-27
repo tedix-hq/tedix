@@ -133,14 +133,14 @@ export function MemoryBrowser({
 		);
 		const evidenceStatus = lessons.isError ? (
 			<LoadError
-				title="Rule evidence is unavailable"
+				title="The supporting records could not be loaded"
 				error={lessons.error}
 				onRetry={() => void lessons.refetch()}
 				retrying={lessons.isFetching}
 			/>
 		) : lessons.isPending ? (
 			<Text role="caption" tone="secondary">
-				Loading rule evidence…
+				Loading supporting records…
 			</Text>
 		) : null;
 		// A rule that changes between two reads can appear on both pages.

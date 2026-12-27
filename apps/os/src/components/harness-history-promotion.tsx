@@ -49,8 +49,8 @@ function describeAdvance(
 	return {
 		ok: false,
 		message: reasons
-			? `Not advanced: ${reasons}`
-			: "Not advanced: the promotion gate did not allow it.",
+			? `Not moved: ${reasons}`
+			: "Not moved: it has not passed enough tests yet.",
 	};
 }
 
@@ -74,18 +74,18 @@ export function AdvanceVersion({ version }: { version: HarnessVersion }) {
 				<div
 					className="flex flex-wrap items-center gap-2"
 					role="group"
-					aria-label="Confirm advance"
+					aria-label="Confirm the move"
 				>
 					<Text as="span" role="label" tone="secondary">
-						Advance version {version.version} one step? It will not become the
-						active version.
+						Move version {version.version} one step forward? The tedi keeps
+						using its current setup.
 					</Text>
 					<Button
 						size="sm"
 						loading={advance.isPending}
 						onClick={() => advance.mutate()}
 					>
-						Advance
+						Move forward
 					</Button>
 					<Button
 						size="sm"
@@ -106,7 +106,7 @@ export function AdvanceVersion({ version }: { version: HarnessVersion }) {
 						setConfirming(true);
 					}}
 				>
-					Advance one step
+					Move one step forward
 				</Button>
 			)}
 			{result && (
@@ -122,8 +122,8 @@ export function AdvanceVersion({ version }: { version: HarnessVersion }) {
 			{advance.isError && (
 				<Text as="span" role="label" tone="error">
 					{isAuthorizationError(advance.error)
-						? "Your access does not allow advancing versions."
-						: "The version could not be advanced. Try again."}
+						? "You do not have permission to move versions."
+						: "The version could not be moved. Try again."}
 				</Text>
 			)}
 		</div>
@@ -134,13 +134,13 @@ export const PROMOTION_STATUS: Record<
 	HarnessPromotionStatus,
 	{ label: string; variant: BadgeVariant }
 > = {
-	proposed: { label: "Proposed", variant: "outline" },
-	evaluated: { label: "Evaluated", variant: "info" },
-	canary: { label: "Canary", variant: "warning" },
-	active: { label: "Active", variant: "success" },
-	promoted: { label: "Promoted", variant: "success" },
+	proposed: { label: "Suggested", variant: "outline" },
+	evaluated: { label: "Tested", variant: "info" },
+	canary: { label: "Being tried out", variant: "warning" },
+	active: { label: "In use", variant: "success" },
+	promoted: { label: "Approved", variant: "success" },
 	rejected: { label: "Rejected", variant: "secondary" },
-	rolled_back: { label: "Rolled back", variant: "secondary" },
+	rolled_back: { label: "Undone", variant: "secondary" },
 };
 
 /** Evaluation evidence and blockers for advancing a version. */
@@ -158,15 +158,15 @@ export function HarnessPromotionGate({
 	return (
 		<div data-slot="harness-gate" className="grid min-w-0 gap-1">
 			<Text as="span" role="label" tone="secondary">
-				Promotion gate
+				Can it move forward?
 			</Text>
 			{evalSummary.isPending && <ListSkeleton rows={1} />}
 			{evalSummary.isError && (
 				<LoadError
 					title={
 						isAuthorizationError(evalSummary.error)
-							? "The promotion gate is not readable with your access"
-							: "The promotion gate could not be loaded"
+							? "You do not have access to these test results"
+							: "The test results could not be loaded"
 					}
 					error={evalSummary.error}
 					onRetry={() => {
@@ -181,7 +181,7 @@ export function HarnessPromotionGate({
 						<Badge
 							variant={evalSummary.data.gate.eligible ? "success" : "warning"}
 						>
-							{evalSummary.data.gate.eligible ? "Eligible" : "Not eligible"}
+							{evalSummary.data.gate.eligible ? "Yes" : "Not yet"}
 						</Badge>
 						<Text
 							as="span"

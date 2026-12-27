@@ -85,29 +85,33 @@ export function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
 		row("facts", "Facts", formatCount(metrics.facts)),
 		row(
 			"avg-confidence",
-			"Avg confidence",
+			"Average sureness",
 			formatPercent(metrics.avgConfidence),
 		),
-		row("domains", "Domains", formatCount(metrics.domains)),
+		row("domains", "Topics", formatCount(metrics.domains)),
 		row("skills", "Skills", formatCount(metrics.skills)),
 		row(
 			"avg-revision",
-			"Avg skill revision",
+			"Average changes per skill",
 			formatNumber(metrics.avgRevision, {
 				minimumFractionDigits: 1,
 				maximumFractionDigits: 1,
 			}),
 		),
-		row("muscles", "Muscle memories", formatCount(metrics.muscles)),
+		row("muscles", "Routines", formatCount(metrics.muscles)),
 		row(
 			"avg-usage",
-			"Avg muscle usage",
+			"Average uses per routine",
 			formatNumber(metrics.avgUsage, {
 				minimumFractionDigits: 1,
 				maximumFractionDigits: 1,
 			}),
 		),
-		row("autonomy-rate", "Autonomy rate", formatPercent(metrics.autonomyRate)),
+		row(
+			"autonomy-rate",
+			"Done without asking",
+			formatPercent(metrics.autonomyRate),
+		),
 	];
 }
 

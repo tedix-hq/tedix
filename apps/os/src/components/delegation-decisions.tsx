@@ -5,6 +5,11 @@ import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	PageSection,
 	SectionDescription,
 	SectionHeader,
@@ -13,6 +18,7 @@ import {
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import {
@@ -50,21 +56,29 @@ function DecisionRow({
 		<Surface className="grid min-w-0 gap-1 px-3 py-2.5" render={<li />}>
 			<span className="flex flex-wrap items-center gap-1.5">
 				<Badge variant="warning">{sentenceCase(decision.status)}</Badge>
-				<Badge variant="outline">{humanize(decision.kind)}</Badge>
+				<Badge variant="outline">{sentenceCase(decision.kind)}</Badge>
 			</span>
 			<Text as="span" role="label" tone="secondary">
-				Proposed by {decision.proposedById}
 				{decision.toEntrustmentLevel
-					? ` · ${ENTRUSTMENT_LEVEL_LABELS[decision.toEntrustmentLevel]}`
+					? `${ENTRUSTMENT_LEVEL_LABELS[decision.toEntrustmentLevel]} · `
 					: ""}
-				{" · expires "}
+				{"Answer by "}
 				<time dateTime={decision.proposalExpiresAt}>
 					{absoluteTime(decision.proposalExpiresAt)}
 				</time>
 				{" · "}
-				{formatCount(decision.evidenceRefs.length)} evidence{" "}
-				{decision.evidenceRefs.length === 1 ? "reference" : "references"}
+				{formatCount(decision.evidenceRefs.length)} supporting{" "}
+				{decision.evidenceRefs.length === 1 ? "record" : "records"}
 			</Text>
+			<Collapsible>
+				<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						Suggested by account
+					</Text>
+					<CopyableId value={decision.proposedById} label="account ID" />
+				</CollapsibleDefaultContent>
+			</Collapsible>
 			{canDecide && (
 				<span className="flex gap-2">
 					<Button

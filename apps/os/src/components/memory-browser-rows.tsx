@@ -79,7 +79,7 @@ function FactDetails({
 				{fact.createdAt ? absoluteTime(fact.createdAt) : "Not recorded"}
 			</Text>
 			<Text tone="secondary">
-				Last verified:{" "}
+				Last checked:{" "}
 				{fact.lastVerifiedAt
 					? absoluteTime(fact.lastVerifiedAt)
 					: "Not recorded"}
@@ -189,8 +189,7 @@ function MemoryRuleDetails({
 				{rule.held && rule.state === "active" ? "held" : rule.state} ·{" "}
 				{rule.origin === "written"
 					? "written by a person"
-					: "learned from work"}{" "}
-				· Version {rule.revision}
+					: "learned from work"}
 			</Text>
 			<RuleApproval rule={rule} />
 			{rule.reason && <Text tone="secondary">Why: {rule.reason}</Text>}
@@ -198,13 +197,13 @@ function MemoryRuleDetails({
 			{evidenceStatus ?? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="min-h-11">
-						Evidence
+						Supporting records
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<div className="grid gap-3 pt-2">
 							{!lessonListed ? (
 								<Text tone="secondary">
-									Evidence for this rule is not available on this page.
+									The supporting records for this rule are not on this page.
 								</Text>
 							) : lesson.evidence?.sources.length ? (
 								lesson.evidence.sources.map((source) => (
@@ -285,7 +284,7 @@ export function decisionRow(record: RationaleRecord): MemoryBrowserRow {
 				<MemorySimilarDecisions decisionId={record.id} />
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="min-h-11">
-						Evidence
+						Advanced: supporting records
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
 						<pre className="whitespace-pre-wrap wrap-anywhere type-tedix-caption">
@@ -322,16 +321,28 @@ export function knowledgeRow(entry: KnowledgeEntry): MemoryBrowserRow {
 				</Text>
 				<Text weight="medium">Supporting records and history</Text>
 				<Text>
-					{entry.sourceCount} source facts · Revision {entry.revision}
-				</Text>
-				<Text className="wrap-anywhere">
-					{entry.sourceFactIds?.join(", ") ?? "Source fact IDs not recorded."}
+					Based on {entry.sourceCount}{" "}
+					{entry.sourceCount === 1 ? "fact" : "facts"}
 				</Text>
 				{entry.revisionReasoning && <Text>{entry.revisionReasoning}</Text>}
-				{entry.supersedesId && (
-					<Text className="wrap-anywhere">
-						Previous version: {entry.supersedesId}
-					</Text>
+				{(entry.sourceFactIds?.length || entry.supersedesId) && (
+					<Collapsible>
+						<CollapsibleDefaultTrigger className="min-h-11">
+							Advanced
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							{entry.sourceFactIds?.length ? (
+								<Text className="wrap-anywhere">
+									Fact IDs: {entry.sourceFactIds.join(", ")}
+								</Text>
+							) : null}
+							{entry.supersedesId && (
+								<Text className="wrap-anywhere">
+									Earlier version: {entry.supersedesId}
+								</Text>
+							)}
+						</CollapsibleDefaultContent>
+					</Collapsible>
 				)}
 			</div>
 		),

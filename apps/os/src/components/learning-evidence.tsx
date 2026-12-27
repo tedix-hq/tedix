@@ -73,7 +73,7 @@ function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 					weight="medium"
 					className="min-w-0 truncate"
 				>
-					{row.domainName || "Domain name unavailable"}
+					{row.domainName || "Unnamed topic"}
 				</Text>
 				{!row.domainName && (
 					<CopyableId value={row.domainId} label="domain ID" />
@@ -81,7 +81,7 @@ function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 			</span>
 			<Meter
 				aria-hidden
-				label={`${row.domainName || "Domain"} competence`}
+				label={`${row.domainName || "Topic"} skill level`}
 				hideLabel
 				value={filled}
 				data-filled={filled}
@@ -93,9 +93,9 @@ function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 				}
 			/>
 			<Text as="span" role="label" tone="secondary" className="tabular-nums">
-				competence {formatPercent(row.competenceScore)} ·{" "}
+				skill {formatPercent(row.competenceScore)} ·{" "}
 				{formatCount(row.factCount)} {row.factCount === 1 ? "fact" : "facts"} ·{" "}
-				{formatPercent(row.avgConfidence)} avg confidence
+				{formatPercent(row.avgConfidence)} sure on average
 				{row.lastActivityAt ? (
 					<>
 						{" · active "}
@@ -119,11 +119,10 @@ function ExpertiseEmpty() {
 				<EmptyMedia variant="icon">
 					<GraduationCap size={20} />
 				</EmptyMedia>
-				<EmptyTitle>No domain expertise yet</EmptyTitle>
+				<EmptyTitle>No topics yet</EmptyTitle>
 				<EmptyDescription>
-					Expertise is derived from the facts a tedi has learned and actually
-					used. Domains appear here as memory accumulates — not from a title or
-					a role assignment.
+					Topics appear here as this tedi learns facts and uses them in its
+					work.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
@@ -217,8 +216,8 @@ export function LearningEvidence({ tediId }: { tediId: string }) {
 				<LoadError
 					title={
 						expertiseRefused
-							? "Expertise is not readable with your access"
-							: "Expertise is unavailable"
+							? "You do not have access to what this tedi has learned"
+							: "What this tedi has learned could not be loaded"
 					}
 					error={expertise.error}
 					onRetry={() => {
@@ -275,12 +274,12 @@ export function LearningEvidence({ tediId }: { tediId: string }) {
 							tone="secondary"
 							className="m-0"
 						>
-							Snapshot taken {absoluteDate(snapshot.data.snapshotDate)}. It is a
-							dated photo, not a live read.
+							Counted on {absoluteDate(snapshot.data.snapshotDate)}. Newer work
+							is not included.
 							{drift?.drifted
-								? ` Live expertise now covers ${formatCount(rows.length)} ${
-										rows.length === 1 ? "domain" : "domains"
-									} against ${formatCount(drift.snapshotDomains)} in the snapshot.`
+								? ` The tedi now knows ${formatCount(rows.length)} ${
+										rows.length === 1 ? "topic" : "topics"
+									}; it was ${formatCount(drift.snapshotDomains)} that day.`
 								: ""}
 						</Text>
 					</>

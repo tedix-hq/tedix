@@ -25,11 +25,11 @@ export function HarnessHistory({ tediId }: { tediId: string }) {
 		<PageSection id="harness-history" className="scroll-mt-6">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Harness</SectionTitle>
+					<SectionTitle>Setup history</SectionTitle>
 					<SectionDescription>
-						Each time this tedi's setup changes it gets a new version, and
-						evaluations score it. Newest first. Owners and admins can advance a
-						version one step.
+						Each change to this tedi's setup is kept here as a new version and
+						tested. Newest first. Owners and admins can move a version one step
+						closer to being used.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

@@ -181,12 +181,12 @@ it("advances an owner's version only after confirmation and refreshes its status
 	});
 
 	await renderHistory();
-	await clickButton("Advance one step");
+	await clickButton("Move one step forward");
 	expect(api.promote).not.toHaveBeenCalled();
 	api.versions.mockResolvedValue({
 		versions: [{ ...version, promotionStatus: "evaluated" }],
 	});
-	await clickButton("Advance");
+	await clickButton("Move forward");
 
 	await vi.waitFor(() => {
 		expect(

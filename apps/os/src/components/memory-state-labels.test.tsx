@@ -102,7 +102,9 @@ it("retries a failed evidence lookup from the open rule details", async () => {
 		});
 		const dialog = await vi.waitFor(() => {
 			const dialog = document.querySelector('[role="dialog"]');
-			expect(dialog?.textContent).toContain("Rule evidence is unavailable");
+			expect(dialog?.textContent).toContain(
+				"The supporting records could not be loaded",
+			);
 			return dialog!;
 		});
 		expect(dialog.textContent).toContain(rule.text);
@@ -117,7 +119,9 @@ it("retries a failed evidence lookup from the open rule details", async () => {
 			retry?.click();
 		});
 		await vi.waitFor(() => {
-			expect(dialog.textContent).not.toContain("Rule evidence is unavailable");
+			expect(dialog.textContent).not.toContain(
+				"The supporting records could not be loaded",
+			);
 			expect(dialog.textContent).toContain("No source quotes recorded.");
 		});
 		expect(listLessons).toHaveBeenCalledTimes(2);

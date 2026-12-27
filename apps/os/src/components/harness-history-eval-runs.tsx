@@ -15,17 +15,13 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { plainToolTitle } from "@/lib/approval-titles";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
 	harnessEvalResultsQueryOptions,
 	harnessEvalRunsQueryOptions,
 } from "@/lib/query-options/harness";
-import {
-	Created,
-	HistoryEmpty,
-	newestFirst,
-	shortValue,
-} from "./harness-history-display";
+import { Created, HistoryEmpty, newestFirst } from "./harness-history-display";
 
 type RunFilter = "all" | "passed" | "failed";
 
@@ -75,7 +71,7 @@ function EvalRunResults({
 				<LoadError
 					title={
 						isAuthorizationError(results.error)
-							? "Results are not readable with your access"
+							? "You do not have access to these results"
 							: "Results could not be loaded"
 					}
 					error={results.error}
@@ -90,11 +86,11 @@ function EvalRunResults({
 					const rows = resultsForRun(results.data.results, run);
 					return rows.length === 0 ? (
 						<Text as="span" role="label" tone="secondary">
-							No case results were recorded for this run.
+							No results were kept for this test.
 						</Text>
 					) : (
 						<ul className="m-0 grid list-none gap-0.5 p-0">
-							{rows.map((result) => (
+							{rows.map((result, index) => (
 								<li
 									key={result.id}
 									data-eval-result={result.id}
@@ -102,13 +98,13 @@ function EvalRunResults({
 									className="flex min-w-0 flex-wrap items-center gap-1.5"
 								>
 									<Badge variant={result.passed ? "success" : "warning"}>
-										{result.passed ? "Pass" : "Fail"}
+										{result.passed ? "Passed" : "Did not pass"}
 									</Badge>
 									<span
 										className="min-w-0 break-all type-tedix-body"
 										title={result.id}
 									>
-										{shortValue(result.id)}
+										Task {index + 1}
 									</span>
 									<Text
 										as="span"
@@ -142,12 +138,12 @@ function EvalRunRow({ run, tediId }: { run: HarnessEvalRun; tediId?: string }) {
 					{run.eligible ? "Passed" : "Failed"}
 				</Badge>
 				<Text as="strong" role="body" tone="strong" weight="medium">
-					{run.lane}
+					{plainToolTitle(run.lane)}
 				</Text>
 			</span>
 			<Text as="span" role="label" tone="secondary" className="tabular-nums">
 				{formatCount(run.passed)} of {formatCount(run.total)} tasks passed ·
-				mean score {formatPercent(run.meanScore)} ·{" "}
+				average score {formatPercent(run.meanScore)} ·{" "}
 				<Created at={run.createdAt} />
 			</Text>
 			{tediId && (
@@ -180,10 +176,10 @@ export function HarnessEvalRuns({ tediId }: { tediId: string }) {
 	return (
 		<div data-slot="harness-eval-runs" className="grid min-w-0 gap-1.5">
 			<Text as="span" role="label" tone="secondary">
-				Eval runs
+				Tests
 			</Text>
 			<SegmentedControl
-				ariaLabel="Filter eval runs by result"
+				ariaLabel="Filter tests by result"
 				value={runFilter}
 				onValueChange={setRunFilter}
 				options={RUN_FILTERS}
@@ -194,8 +190,8 @@ export function HarnessEvalRuns({ tediId }: { tediId: string }) {
 				<LoadError
 					title={
 						isAuthorizationError(runs.error)
-							? "Eval runs are not readable with your access"
-							: "Eval runs could not be loaded"
+							? "You do not have access to the tests"
+							: "The tests could not be loaded"
 					}
 					error={runs.error}
 					onRetry={() => {
@@ -208,13 +204,11 @@ export function HarnessEvalRuns({ tediId }: { tediId: string }) {
 				(runRows.length === 0 ? (
 					<HistoryEmpty
 						title={
-							runFilter === "all"
-								? "No eval runs yet"
-								: "No eval runs with this result"
+							runFilter === "all" ? "No tests yet" : "No tests with this result"
 						}
 						description={
 							runFilter === "all"
-								? "Evaluations that score a harness version show up here."
+								? "Tests of this tedi's setup show up here."
 								: "Choose another result to see more."
 						}
 					/>
