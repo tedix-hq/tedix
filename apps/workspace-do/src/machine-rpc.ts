@@ -69,7 +69,10 @@ export function machineRpc(
 				...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
 				...(underGrant ? { underGrant: true as const } : {}),
 				...(input.investigate === true ? { discovery: true as const } : {}),
-				...((tool === "run_command" || tool === "open_workspace") &&
+				...((tool === "run_command" ||
+					tool === "open_workspace" ||
+					// A visible tab belongs to the chat that asked for it.
+					tool === "browser_tab") &&
 				deps.conversationId
 					? { conversationId: deps.conversationId }
 					: {}),
