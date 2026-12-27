@@ -62,13 +62,28 @@ export function factLookup(): SQL {
 	return sql`${facts}`;
 }
 
-function inUseColumns(): SQL {
+/** Archived facts and settled review verdicts, as the date indexes state them. */
+export function liveColumns(): SQL {
 	const f = memoryFacts;
 	return and(
 		sql`${f.archivedAt} IS NULL`,
 		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
-		notWaitingRule(),
 	)!;
+}
+
+function inUseColumns(): SQL {
+	return and(liveColumns(), notWaitingRule())!;
+}
+
+/**
+ * Who may see a fact, as one indexed value: '' for the whole organization, the
+ * owning tedi for a private fact, null for nobody. Seeking one value lets a
+ * bounded read count only facts the asker may see. It must stay identical to
+ * the expression in idx_memory_facts_org_audience_time and _until.
+ */
+export function recallAudience(): SQL {
+	const f = memoryFacts;
+	return sql`(CASE WHEN ${f.visibility} IN ('org','shared') THEN '' WHEN ${f.visibility} = 'private' THEN ${f.tediId} END)`;
 }
 
 /**

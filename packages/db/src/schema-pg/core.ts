@@ -7734,6 +7734,26 @@ export const memoryFacts = pgTable(
 		index("idx_memory_facts_org_recall_until")
 			.on(t.organizationId, sql`(${t.validTo} COLLATE "C")`)
 			.where(sql`${t.archivedAt} IS NULL AND ${t.validTo} IS NOT NULL`),
+		// Date search seeks one audience at a time (recallAudience() and
+		// liveColumns() in queries/memory-graph/recall-query.ts).
+		index("idx_memory_facts_org_audience_time")
+			.on(
+				t.organizationId,
+				sql`(CASE WHEN ${t.visibility} IN ('org','shared') THEN '' WHEN ${t.visibility} = 'private' THEN ${t.tediId} END)`,
+				sql`(coalesce(${t.validFrom}, ${t.createdAt}) COLLATE "C")`,
+			)
+			.where(
+				sql`${t.archivedAt} IS NULL AND coalesce(${t.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
+			),
+		index("idx_memory_facts_org_audience_until")
+			.on(
+				t.organizationId,
+				sql`(CASE WHEN ${t.visibility} IN ('org','shared') THEN '' WHEN ${t.visibility} = 'private' THEN ${t.tediId} END)`,
+				sql`(${t.validTo} COLLATE "C")`,
+			)
+			.where(
+				sql`${t.archivedAt} IS NULL AND ${t.validTo} IS NOT NULL AND coalesce(${t.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
+			),
 		index("idx_memory_facts_status").on(t.status),
 		index("idx_memory_facts_org_domain_live").on(
 			t.organizationId,

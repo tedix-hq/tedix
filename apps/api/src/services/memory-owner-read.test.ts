@@ -358,8 +358,15 @@ describe("gateway policy parity on the core source and tenant SQLite", () => {
 				expect(visible(before)).toEqual(expected);
 				expect(visible(after)).toEqual(expected);
 				// Lexical rank and tie order are each engine's own (ts_rank, bm25).
-				if (request.operation !== "lexicalRecall")
+				// Hydration loads by ID in no order: callers key the rows by ID.
+				const byId = (rows: typeof after) =>
+					rows.toSorted((a, b) =>
+						JSON.stringify(a).localeCompare(JSON.stringify(b)),
+					);
+				if (request.operation === "temporalRecall")
 					expect(after).toEqual(before);
+				if (request.operation === "hydrateRecall")
+					expect(byId(after)).toEqual(byId(before));
 			}
 		},
 	);

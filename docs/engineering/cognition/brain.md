@@ -112,6 +112,9 @@ projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
   first meets a new or edited memory embeds it afterwards. Each embedding call
   is admitted like any model call, and a refusal or timeout leaves the word
   search as it is.
+- A dated question ("this week") reads a bounded number of facts per audience,
+  organization-wide and the asking tedi's own, so private facts of others never
+  use up the read (`recallAudience()` and its two indexes).
 - Recall is untrusted input and cannot authorize actions. Context policy is
   independent of the selected model.
 - **Home** (`assembleHomeContext`) uses canonical D1 facts; it does not call

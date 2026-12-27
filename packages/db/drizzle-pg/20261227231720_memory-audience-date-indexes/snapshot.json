@@ -1,0 +1,125 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "bbd7114d-401f-460f-814f-6846cb1ea1a0",
+	"prevIds": ["25285769-2b22-4c88-954d-420bbfc50165"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_audience_time"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_audience_time",
+				"n|idx|public.idx_memory_facts_org_audience_time",
+				"e|idx|public.idx_memory_facts_org_audience_time",
+				"n|rel|public.idx_memory_facts_org_audience_time"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_audience_until"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_audience_until",
+				"n|idx|public.idx_memory_facts_org_audience_until",
+				"e|idx|public.idx_memory_facts_org_audience_until",
+				"n|rel|public.idx_memory_facts_org_audience_until"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_audience_time",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(CASE WHEN \"visibility\" IN ('org','shared') THEN '' WHEN \"visibility\" = 'private' THEN \"tedi_id\" END)",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(coalesce(\"valid_from\", \"created_at\") COLLATE \"C\")",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"archived_at\" IS NULL AND coalesce(\"review_status\", '') NOT IN ('restricted','rejected','superseded','stale','disputed')",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_audience_until",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(CASE WHEN \"visibility\" IN ('org','shared') THEN '' WHEN \"visibility\" = 'private' THEN \"tedi_id\" END)",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "(\"valid_to\" COLLATE \"C\")",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"archived_at\" IS NULL AND \"valid_to\" IS NOT NULL AND coalesce(\"review_status\", '') NOT IN ('restricted','rejected','superseded','stale','disputed')",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

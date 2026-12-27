@@ -213,4 +213,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261227191324_kernel-conversation-origin-required",
 	"20261227221709_browser_sign_ins",
 	"20261227225112_memory-fact-vectors",
+	"20261227231720_memory-audience-date-indexes",
 ];

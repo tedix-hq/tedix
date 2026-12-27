@@ -12,9 +12,11 @@ import {
 	eligible,
 	eligibleColumns,
 	factLookup,
+	liveColumns,
 	notWaitingRule,
 	POSTGRES_RECALL_CANDIDATES,
 	POSTGRES_RECALL_POOL,
+	recallAudience,
 	recallInstant,
 	recallTime,
 	withinBudget,
@@ -154,6 +156,9 @@ export async function temporalRecall(
 	// rows kept. Seek the requested UTC dates first, then sample each
 	// adjacent day separately for offsets crossing midnight. A busy
 	// adjacent day must not hide candidates inside the requested dates.
+	// Each seek names one audience, so facts the asker may not see never
+	// take those places: in a busy organization they were all of them.
+	const audiences = [sql`''`, ...(scope.tediId ? [sql`${scope.tediId}`] : [])];
 	const dayText = (value: string, days: number) =>
 		new Date(Date.parse(value) + days * DAY_MS).toISOString().slice(0, 10);
 	const fromDay = dayText(window.from, 0);
@@ -161,43 +166,52 @@ export async function temporalRecall(
 	const dates = (boundary: SQL) => {
 		const indexedTime = sql`(${boundary}) COLLATE "C"`;
 		const seek = (from: string, to: string, pool: number, ascending = false) =>
+			audiences.map(
+				(audience) =>
+					sql`(${db
+						.select({
+							factId: sql<string>`${memoryFacts.id}`.as("fact_id"),
+							startTime: time.as("start_time"),
+							boundary: boundary.as("boundary"),
+							eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
+								"eligible",
+							),
+						})
+						.from(memoryFacts)
+						.where(
+							and(
+								eq(memoryFacts.organizationId, scope.organizationId),
+								sql`${recallAudience()} = ${audience}`,
+								liveColumns(),
+								notWaitingRule(),
+								sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
+							),
+						)
+						.orderBy(ascending ? indexedTime : desc(indexedTime))
+						.limit(pool)})`,
+			);
+		const seeks = [
+			...seek(fromDay, toDay, POSTGRES_RECALL_POOL),
+			...seek(dayText(window.from, -1), fromDay, POSTGRES_RECALL_EDGE_POOL),
+			...seek(toDay, dayText(window.to, 1), POSTGRES_RECALL_EDGE_POOL, true),
+		];
+		return (
 			db
 				.select({
-					factId: sql<string>`${memoryFacts.id}`.as("fact_id"),
-					startTime: time.as("start_time"),
-					boundary: boundary.as("boundary"),
-					eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
-						"eligible",
-					),
+					factId: sql<string>`date_pool.fact_id`.as("fact_id"),
+					startTime: sql<string>`date_pool.start_time`.as("start_time"),
 				})
-				.from(memoryFacts)
+				.from(sql`(${sql.join(seeks, sql` UNION ALL `)}) AS date_pool`)
 				.where(
 					and(
-						eq(memoryFacts.organizationId, scope.organizationId),
-						isNull(memoryFacts.archivedAt),
-						notWaitingRule(),
-						sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
+						sql`date_pool.eligible`,
+						exactWindow(recallTime(db, sql`date_pool.boundary`)),
 					),
 				)
-				.orderBy(ascending ? indexedTime : desc(indexedTime))
-				.limit(pool);
-		return db
-			.select({
-				factId: sql<string>`date_pool.fact_id`.as("fact_id"),
-				startTime: sql<string>`date_pool.start_time`.as("start_time"),
-			})
-			.from(sql`(
-					(${seek(fromDay, toDay, POSTGRES_RECALL_POOL)})
-					UNION ALL (${seek(dayText(window.from, -1), fromDay, POSTGRES_RECALL_EDGE_POOL)})
-					UNION ALL (${seek(toDay, dayText(window.to, 1), POSTGRES_RECALL_EDGE_POOL, true)})
-				) AS date_pool`)
-			.where(
-				and(
-					sql`date_pool.eligible`,
-					exactWindow(recallTime(db, sql`date_pool.boundary`)),
-				),
-			)
-			.limit(POSTGRES_RECALL_CANDIDATES);
+				// Keep the newest of every audience, not the first one's rows.
+				.orderBy(desc(sql`date_pool.start_time COLLATE "C"`))
+				.limit(POSTGRES_RECALL_CANDIDATES)
+		);
 	};
 	const starts = dates(time);
 	const candidates =

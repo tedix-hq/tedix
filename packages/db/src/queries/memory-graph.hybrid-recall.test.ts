@@ -240,6 +240,46 @@ describe("canonical hybrid recall queries", () => {
 		]);
 	});
 
+	it("finds team memories under newer facts the asker may not see", async () => {
+		const { db, add, engine } = await fixture();
+		// More newer private facts than one date read takes, in both arms.
+		await engine.exec(`
+			INSERT INTO memory_facts (id, organization_id, tedi_id, content, fact_type, visibility, valid_from, valid_to)
+			SELECT 'private-' || i, 'fictional-a', 'other', 'Peer note', 'technical', 'private', '2026-10-18 11:00:00', '2026-10-18T23:00:00Z'
+			FROM generate_series(1, 700) i
+		`);
+		const earlier = { valid_from: "2026-10-18 01:00:00" };
+		await add("team", "Team decision", undefined, earlier);
+		await add("shared", "Shared decision", undefined, {
+			...earlier,
+			visibility: "shared",
+			tedi_id: "other",
+		});
+		await add("team-ending", "Team handover", undefined, {
+			valid_from: "2026-09-01",
+			valid_to: "2026-10-18T20:00:00Z",
+		});
+		await add("own", "Own note", undefined, {
+			valid_from: "2026-10-18 02:00:00",
+			visibility: "private",
+			tedi_id: "tedi-a",
+		});
+		await add("foreign", "Other organization", "fictional-b", earlier);
+		for (const question of ["what did we do this week", "today"]) {
+			const asked = async (tediId: string | undefined) =>
+				recallIds(
+					await temporalRecall(db, { ...scope, tediId }, question),
+				).toSorted();
+			expect(await asked(undefined)).toEqual(["shared", "team", "team-ending"]);
+			expect(await asked("tedi-a")).toEqual([
+				"own",
+				"shared",
+				"team",
+				"team-ending",
+			]);
+		}
+	});
+
 	it("seeks tenant time ranges before canonical eligibility checks", async () => {
 		const { db, add, explain, reads } = await fixture();
 		await add("recent", "cobalt launch");
@@ -248,7 +288,7 @@ describe("canonical hybrid recall queries", () => {
 			"recent",
 		]);
 		const yesterday = await explain("temporal_fact_id");
-		expect(yesterday).toContain("idx_memory_facts_org_recall_time");
+		expect(yesterday).toContain("idx_memory_facts_org_audience_time");
 		expect(yesterday).not.toContain("idx_memory_facts_archived");
 
 		await add("ending", "shipment handover", undefined, {
@@ -259,7 +299,7 @@ describe("canonical hybrid recall queries", () => {
 			"ending",
 		]);
 		const today = await explain("temporal_fact_id");
-		expect(today).toContain("idx_memory_facts_org_recall_until");
+		expect(today).toContain("idx_memory_facts_org_audience_until");
 		expect(today).not.toContain("idx_memory_facts_archived");
 	});
 	it("seeks incident edges and replacement facts for lexical eligibility", async () => {
