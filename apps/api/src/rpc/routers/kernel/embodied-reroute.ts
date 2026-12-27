@@ -1,5 +1,6 @@
 import type { KernelContext } from "./context-types";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";
+import { cloudPushRefusal } from "./delegation-request-classifiers";
 import type { KernelRouteDecision } from "./route-schema";
 
 /** A standby body wakes on the dispatched message, so it counts as ready. */
@@ -54,6 +55,9 @@ export function answerEmbodiedMismatch<T extends KernelRouteDecision>(input: {
 	if (!target || !card || card.embodied !== false) return decision;
 	const requirement = deriveExecutionRequirement(content, decision);
 	if (requirement.surface !== "workstation") return decision;
+	// Let the dispatch gate explain the runner handoff for repository publication.
+	if (cloudPushRefusal(content, card.repositoryUrl, requirement))
+		return decision;
 
 	const candidates = context.tedis
 		.filter((tedi) => {

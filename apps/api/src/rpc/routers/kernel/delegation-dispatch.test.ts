@@ -248,6 +248,20 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 		mode: "blocked",
 		reason: expect.stringContaining("work handoff"),
 	});
+	const plannedOrder = buildDelegationWorkOrder({
+		route: { ...route, repositoryPublication: "git_push" },
+		card,
+		userContent: "Make the revised implementation available to everyone.",
+	});
+	expect(plannedOrder.executionRequirement.requiredCapabilities).toContain(
+		"git_push",
+	);
+	expect(
+		decide(plannedOrder.sourceContent, card, plannedOrder.executionRequirement),
+	).toMatchObject({
+		mode: "blocked",
+		reason: expect.stringContaining("work handoff"),
+	});
 	for (const request of [
 		"Push these changes to main.",
 		"Push a fix to main.",
@@ -270,6 +284,19 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 		"Land it.",
 		"Publish the fix.",
 		"Merge this.",
+		"Fix the bug and push the fix to GitHub.",
+		"Fix the bug and push it to the main branch.",
+		"Fix the bug and push it up.",
+		"Fix the bug and push directly to main.",
+		"Fix the bug and finally push it.",
+		"Fix the bug and push all the changes.",
+		"Please push the fix for the login bug.",
+		"Push the changes to GitHub.",
+		"Rename the function and land it.",
+		"Remove the flag and merge it.",
+		"Rename the function and land it without delay.",
+		"Please upload the patch to staging, then push the commit for the reports page to our mirror.",
+		"Publish the branch with the migration to the release/next branch.",
 	]) {
 		expect(decide(request), request).toMatchObject({
 			mode: "blocked",
@@ -290,6 +317,9 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 		"Fix the bug, but don't commit or push to main.",
 		"Explain how to commit and push to main.",
 		"Run git push --dry-run.",
+		"Merge the fix into the local branch.",
+		"Write the release notes. Publish them on the website.",
+		"Push to talk.",
 	]) {
 		expect(decide(request), request).toMatchObject({ mode: "needs_approval" });
 	}

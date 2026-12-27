@@ -23,35 +23,23 @@ const TEDIX_SOURCE_REPOSITORY =
 const REQUEST_BOUNDARY = /[;\n]|[.!?](?=\s|$)|\s+&&\s+|,?\s+(?:then|but)\s+/i;
 const ACTION_BOUNDARY = /,|\s+(?:and|or|und)\s+/i;
 const REQUEST_PREFIX =
-	/^\s*(?:[-*]\s+)?(?:(?:please|then|now|also|next|bitte|make sure to)\s+)*(?:(?:can|could|would|will) you\s+)?(?:please\s+)?`?/i;
+	/^\s*(?:[-*]\s+)?(?:(?:can|could|would|will) you\s+)?(?:(?:please|then|now|also|next|finally|bitte|make sure to)\s+)*`?/i;
 const NON_ACTION =
-	/^(?:do not|don['’]t|never|without|avoid|skip|explain|describe|what|why|how|whether)\b/i;
-const CODING_ACTION =
-	/^(?:fix|refactor|implement|patch|commit|rebase|behebe)\b|^(?:add|update|change|edit|make)\b.*\b(?:tests?|readme|code|files?|changes?|label)\b/i;
+	/^(?:do not|don['’]t|must not|should not|no|never|without|avoid|skip|explain|describe|define|what|why|how|whether)\b/i;
 const PUSH_COMMAND =
 	/^(?:(?:run|execute)\s+`?)?(?:git|bun\s+run)\s+push\b(?!\s+(?:is|does|means|would|should|can|will)\b)/i;
-const CODE_OBJECT = String.raw`(?:(?:the|these|those|this|your|my|a)\s+)?(?:fix|changes?|commits?|branch|patch|pull request)`;
-const CODE_OR_PRONOUN = `(?:${CODE_OBJECT}|it|this|them)`;
+const PUBLICATION_ACTION =
+	/^(push|pushe|publish|merge|land|ship|commit|get)\b/i;
+const CONDITION = /(?:^|\s+)(?:when|after|once|if)\b.*$/i;
+const DESTINATION =
+	/(?:^|\s+)(?:(?:\w+ly)\s+)?(?:to|into|onto|on|in|auf|nach)\s+/i;
 const GIT_DESTINATION =
-	/(?:upstream|(?:to|into|onto|on|auf|nach)\s+(?:the\s+)?`?(?:(?:origin\/)?main|origin(?:\s+main)?|refs\/heads\/[^\s`]+|(?:remote\s+)?branch))/
-		.source;
-const ACTION_END = String.raw`(?:\s+(?:when|after|once|if)\b.*)?$`;
-const PUSH_ACTION = new RegExp(
-	String.raw`^(?:push|pushe)(?:\s+${CODE_OR_PRONOUN})?(?:\s+${GIT_DESTINATION})?${ACTION_END}`,
-	"i",
-);
-const PUBLISH_TO_GIT = new RegExp(
-	String.raw`^(?:(?:ship|commit|publish|merge|land)(?:\s+${CODE_OR_PRONOUN})?|get\s+${CODE_OR_PRONOUN})\s+${GIT_DESTINATION}${ACTION_END}`,
-	"i",
-);
-const PUBLISH_OBJECT = new RegExp(
-	String.raw`^(?:publish|merge|land)\s+${CODE_OBJECT}${ACTION_END}`,
-	"i",
-);
-const PUBLISH_PRONOUN = new RegExp(
-	String.raw`^(?:publish|merge|land)\s+(?:it|this|them)${ACTION_END}`,
-	"i",
-);
+	/^(?:the\s+)?`?(?:main|master|trunk|origin|upstream|head|github|gitlab|bitbucket|(?:remote\s+)?repo(?:sitory)?|(?:[\w./-]+\s+)?branch|[\w.-]+\/[\w./-]+)\b|^https?:\/\/(?:github\.com|gitlab\.com|bitbucket\.org)\//i;
+const CODE_OBJECT =
+	/^(?:fix|changes?|commits?|branch(?:es)?|patch|pull request|pr|code|head|tags?)\b/i;
+const PRONOUN = /^(?:it|them)\b|^(?:this|that)(?:\s+\w+ly)?$/i;
+const NON_CODE_ARTIFACT =
+	/\b(?:release notes?|reports?|documents?|notion|posts?|articles?|drafts?|spreadsheets?|slides?|newsletters?|push notifications?|phone|push to talk)\b/i;
 
 /** Free-text ingress and older orders have no declared Git push capability. */
 export function requestsRepositoryPush(content: string): boolean {
@@ -66,22 +54,50 @@ export function requestsRepositoryPush(content: string): boolean {
 				.replace(/`$/, "");
 			if (!action) continue;
 			// A conjunction can join verbs within an explanation or prohibition.
-			if (NON_ACTION.test(action)) {
-				previousAction = action;
-				break;
-			}
-			if (
-				(PUSH_COMMAND.test(action) && !/\s(?:--dry-run|-n)\b/.test(action)) ||
-				PUSH_ACTION.test(action) ||
-				PUBLISH_TO_GIT.test(action) ||
-				PUBLISH_OBJECT.test(action) ||
-				(PUBLISH_PRONOUN.test(action) &&
-					(!previousAction || CODING_ACTION.test(previousAction)))
-			)
-				return true;
+			if (NON_ACTION.test(action)) break;
+			if (isPublicationAction(action, previousAction)) return true;
 			previousAction = action;
 		}
 	}
+	return false;
+}
+
+function isPublicationAction(action: string, previousAction?: string): boolean {
+	if (PUSH_COMMAND.test(action)) return !/\s(?:--dry-run|-n)\b/.test(action);
+	const verb = action.match(PUBLICATION_ACTION)?.[0].toLowerCase();
+	if (!verb) return false;
+	const argument = action.slice(verb.length).trim().replace(CONDITION, "");
+	const destination = DESTINATION.exec(argument);
+	const target = destination
+		? argument.slice(destination.index + destination[0].length)
+		: "";
+	if (/\blocal(?:ly)?\b/i.test(target) || /\blocal(?:ly)?$/i.test(argument))
+		return false;
+	const gitDestination =
+		GIT_DESTINATION.test(target) || /\bupstream$/i.test(argument);
+	const object = argument
+		.slice(0, destination?.index ?? argument.length)
+		.trim()
+		.replace(/(?:^|\s+)(?:up|upstream)$/i, "")
+		.replace(
+			/^(?:all(?: of)?\s+)?(?:(?:the|these|those|this|that|your|my|our|a)\s+)?`?/i,
+			"",
+		)
+		.replace(/`$/, "");
+
+	// Match the object by its head. Qualifiers such as "for the login bug"
+	// and destinations such as "to GitHub" do not change what is published.
+	const codeObject = CODE_OBJECT.test(object);
+	const impliedCode =
+		(!object || PRONOUN.test(object)) &&
+		!NON_CODE_ARTIFACT.test(previousAction ?? "");
+	if (gitDestination)
+		return object ? codeObject || impliedCode : verb !== "get";
+	if (NON_CODE_ARTIFACT.test(target)) return false;
+	if (verb === "push" || verb === "pushe")
+		return codeObject || (!target && impliedCode);
+	if (verb === "publish" || verb === "merge" || verb === "land")
+		return codeObject || (!target && !!object && impliedCode);
 	return false;
 }
 

@@ -109,7 +109,11 @@ function classifyCapabilities(
 			content,
 		);
 	const appEdit = isWorkspaceAppRequest(content, route);
-	if (requestsRepositoryPush(content)) capabilities.add("git_push");
+	if (
+		route.repositoryPublication === "git_push" ||
+		requestsRepositoryPush(content)
+	)
+		capabilities.add("git_push");
 	for (const signal of CAPABILITY_SIGNALS) {
 		// Supplied source excerpts do not require a checkout when lookup is excluded.
 		if (signal.capability === "repository_read" && noRepositoryResearch)

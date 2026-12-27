@@ -57,10 +57,12 @@ const RouteGenerationSchema = KernelRouteDecisionSchema.pick({
 	confidence: true,
 }).extend({ details: DetailsSchema.nullable() });
 
-// Require the field in provider output while accepting older and JSON-mode decisions.
+// Require these fields in provider output while accepting older and JSON-mode decisions.
 export const KernelRouteGenerationObjectSchema = RouteGenerationSchema.extend({
 	details: DetailsSchema.extend({
 		plan: KernelRouteDecisionSchema.shape.plan.unwrap(),
+		repositoryPublication:
+			KernelRouteDecisionSchema.shape.repositoryPublication.unwrap(),
 	}).nullable(),
 });
 
