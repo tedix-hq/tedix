@@ -2,6 +2,20 @@ import type { BrowserBinding, QuickActionBinding } from "agents/browser";
 
 type BrowserTransport = BrowserBinding & QuickActionBinding;
 
+/** Forward calls to the Browser Run binding. It is an RPC stub, so
+ * `browser.acquire.bind(browser)` would not bind: it calls a remote method
+ * named `acquire.bind`, and every later call throws a TypeError. */
+export function forwardBrowser(browser: BrowserTransport): BrowserTransport {
+	return {
+		fetch: (...args) => browser.fetch(...args),
+		quickAction: ((...args: Parameters<BrowserTransport["quickAction"]>) =>
+			browser.quickAction(...args)) as BrowserTransport["quickAction"],
+		acquire: browser.acquire && ((...args) => browser.acquire!(...args)),
+		closeSession:
+			browser.closeSession && ((...args) => browser.closeSession!(...args)),
+	};
+}
+
 /** Browser Run answers every `Cloudflare.*` command for whoever controls the
  * session: getLiveView returns an interactive link with its token. The two
  * Target commands can carry another command inside them. */
@@ -14,9 +28,7 @@ export function refuseBrowserControl(
 	browser: BrowserTransport,
 ): BrowserTransport {
 	return {
-		acquire: browser.acquire?.bind(browser),
-		closeSession: browser.closeSession?.bind(browser),
-		quickAction: browser.quickAction.bind(browser),
+		...forwardBrowser(browser),
 		async fetch(input, init) {
 			const response = await browser.fetch(input, init);
 			const socket = response.webSocket;

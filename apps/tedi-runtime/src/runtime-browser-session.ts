@@ -11,6 +11,7 @@ import {
 	type TediBrowserSession,
 } from "./browser-session";
 import { BROWSER_SESSION_KEEP_ALIVE_MAX_MS } from "@tedix/api-contract/schemas/tedi-browser-policy";
+import { forwardBrowser } from "./browser-chat-transport";
 import { isWorkspaceCloudBrowserKey } from "./workspace-cloud-browser-state";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
 import { identityValue } from "./facet-turn-context";
@@ -99,9 +100,7 @@ export function workspaceBrowserSession(
 	const binding =
 		personStarted && !allowPersonLaunch
 			? {
-					fetch: browser.fetch.bind(browser),
-					quickAction: browser.quickAction.bind(browser),
-					closeSession: browser.closeSession?.bind(browser),
+					...forwardBrowser(browser),
 					acquire: async () => {
 						throw new Error(
 							"The shared browser closed. Ask the person to open it again in the Browser tab.",

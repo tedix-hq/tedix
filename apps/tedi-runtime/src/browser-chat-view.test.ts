@@ -109,3 +109,23 @@ assert.match(
 	await (await providerTransport.fetch(targetList)).text(),
 	/fixture-only/,
 );
+
+// The Browser Run binding is an RPC stub: `.bind` on one of its methods is a
+// remote call, not a bound function, so a wrapper must forward each call.
+const remote = (name: string) =>
+	Object.assign(async () => name, { bind: () => Promise.resolve(undefined) });
+const rpcBinding = {
+	fetch: async () => Response.json([]),
+	acquire: remote("acquire"),
+	closeSession: remote("closeSession"),
+	quickAction: remote("quickAction"),
+} as unknown as BrowserRun;
+for (const wrapped of [
+	browserChatTransport(rpcBinding),
+	observeChatBrowser(rpcBinding, { async show() {} }).binding,
+]) {
+	for (const name of ["acquire", "quickAction"] as const) {
+		const call = wrapped[name] as unknown as () => Promise<string>;
+		assert.equal(await call(), name);
+	}
+}

@@ -40,8 +40,9 @@ export function observeChatBrowser(
 				}
 				return response;
 			},
-			acquire: browser.acquire.bind(browser),
-			quickAction: browser.quickAction.bind(browser),
+			acquire: ((...args) => browser.acquire(...args)) as BrowserRun["acquire"],
+			quickAction: ((...args: Parameters<BrowserRun["quickAction"]>) =>
+				browser.quickAction(...args)) as BrowserRun["quickAction"],
 		},
 		async stop() {
 			controller.abort();
