@@ -5,9 +5,9 @@ import { operatePage } from "./browser-page";
 
 const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>body{margin:0;background:#19191c;color:white;font:13px system-ui;display:flex;align-items:center;gap:8px;padding:0 10px;height:48px;-webkit-app-region:drag}
-span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a{color:white;text-decoration:none;padding:6px;border-radius:6px;-webkit-app-region:no-drag}a:hover{background:#444}#control{background:#315fc2}</style>
+span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a{color:white;text-decoration:none;padding:6px;border-radius:6px;-webkit-app-region:no-drag}a:hover{background:#444}#control{background:#315fc2}body.docked{-webkit-app-region:no-drag}body.docked .floating{display:none}</style>
 <a href="https://controls.invalid/back" title="Go back while in control">←</a><span></span><a id="control" href="https://controls.invalid/control">Take control</a>
-<a href="https://controls.invalid/size" title="Resize">⤢</a><a href="https://controls.invalid/min" title="Minimize">−</a><a href="https://controls.invalid/close" title="Close">✕</a>`;
+<a class="floating" href="https://controls.invalid/size" title="Resize">⤢</a><a class="floating" href="https://controls.invalid/min" title="Minimize">−</a><a href="https://controls.invalid/close" title="Close">✕</a>`;
 
 export async function openBrowserWindow(
 	parent: BrowserWindow,
@@ -61,6 +61,43 @@ export async function openBrowserWindow(
 	}
 	layout();
 	win.on("resize", layout);
+	let docked = false;
+	function place(slot: Electron.Rectangle | null) {
+		if (win.isDestroyed() || parent.isDestroyed()) return;
+		if (docked !== Boolean(slot)) {
+			docked = Boolean(slot);
+			if (win.isMaximized()) win.unmaximize();
+			if (win.isMinimized()) win.restore();
+			win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
+			win.setResizable(!docked);
+			win.setMinimizable(!docked);
+			win.setMaximizable(!docked);
+			win.setHasShadow(!docked);
+			void win.webContents
+				.executeJavaScript(
+					`document.body.classList.toggle("docked", ${docked})`,
+				)
+				.catch(close);
+			if (!slot) {
+				const area = parent.getContentBounds();
+				win.setBounds({
+					x: area.x + area.width - width - 10,
+					y: area.y + area.height - height - 10,
+					width,
+					height,
+				});
+			}
+		}
+		if (!slot) return;
+		const current = win.getBounds();
+		if (
+			current.x !== slot.x ||
+			current.y !== slot.y ||
+			current.width !== slot.width ||
+			current.height !== slot.height
+		)
+			win.setBounds(slot);
+	}
 	let human = false,
 		busy = false,
 		epoch = 0;
@@ -131,11 +168,12 @@ export async function openBrowserWindow(
 				transfer();
 				break;
 			case "https://controls.invalid/size":
+				if (docked) break;
 				if (win.isMaximized()) win.unmaximize();
 				else win.maximize();
 				break;
 			case "https://controls.invalid/min":
-				win.minimize();
+				if (!docked) win.minimize();
 				break;
 			case "https://controls.invalid/close":
 				close();
@@ -156,6 +194,7 @@ export async function openBrowserWindow(
 	}
 	return {
 		close,
+		place,
 		async run(action: BrowserAction) {
 			if (human) return "Paused for human control. Wait for handback.";
 			if (busy) return "Browser busy";

@@ -9,9 +9,14 @@ import {
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { openBrowserWindow } from "./browser-window";
+import { isOsPage } from "./navigation";
 
 export function startDesktopBrowser(
-	owner: () => BrowserWindow | undefined,
+	state: {
+		mainWindow?: BrowserWindow;
+		os?: Electron.WebContentsView;
+		settingsView?: Electron.WebContentsView;
+	},
 	log: (message: string) => void,
 ) {
 	const path = join(homedir(), browserSocketName);
@@ -24,6 +29,68 @@ export function startDesktopBrowser(
 			browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		}
 	>();
+	// Only the newest tab occupies the slot. The OS learns only whether any exist.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	async function layout() {
+		const parent = state.mainWindow;
+		const view = state.os;
+		const contents = view?.webContents;
+		const live = tabs.size > 0;
+		let slot: Electron.Rectangle | null = null;
+		if (
+			parent &&
+			!parent.isDestroyed() &&
+			view &&
+			contents &&
+			!contents.isDestroyed() &&
+			isOsPage(contents.getURL())
+		) {
+			const zoom = contents.getZoomFactor();
+			const rect = (await contents
+				.executeJavaScript(`(() => {
+				document.documentElement.toggleAttribute("data-tedix-desktop-browser", ${live});
+				const el = document.querySelector("[data-tedix-desktop-browser-slot]");
+				if (!el?.checkVisibility() || document.visibilityState !== "visible") return null;
+				const {x,y,width,height} = el.getBoundingClientRect();
+				if (!el.contains(document.elementFromPoint(x+width/2,y+height/2))) return null;
+				return {x,y,width,height};
+				})()`)
+				.catch(() => null)) as Electron.Rectangle | null;
+			if (
+				rect &&
+				!parent.isDestroyed() &&
+				!contents.isDestroyed() &&
+				view === state.os &&
+				!state.settingsView?.getVisible() &&
+				zoom === contents.getZoomFactor()
+			) {
+				const area = view.getBounds();
+				const screen = parent.getContentBounds();
+				const x = Math.round(rect.x * zoom),
+					y = Math.round(rect.y * zoom);
+				const width = Math.round(rect.width * zoom),
+					height = Math.round(rect.height * zoom);
+				if (
+					x >= 0 &&
+					y >= 0 &&
+					width >= 240 &&
+					height >= 120 &&
+					x + width <= area.width + 1 &&
+					y + height <= area.height + 1
+				)
+					slot = {
+						x: screen.x + area.x + x,
+						y: screen.y + area.y + y,
+						width,
+						height,
+					};
+			}
+		}
+		const latest = Array.from(tabs.values()).at(-1);
+		for (const tab of tabs.values())
+			tab.browser.place(tab === latest ? slot : null);
+		timer = tabs.size || live ? setTimeout(layout, 120) : undefined;
+	}
 	let opening = false;
 	async function handle(input: unknown, signal: AbortSignal) {
 		const {
@@ -43,7 +110,7 @@ export function startDesktopBrowser(
 				throw Error();
 			return tab.browser.run(request);
 		}
-		const parent = owner();
+		const parent = state.mainWindow;
 		if (!parent?.isVisible() || opening || tabs.size >= 4)
 			return "Open Tedix Desktop and close any unused browser tabs first.";
 		opening = true;
@@ -72,6 +139,7 @@ export function startDesktopBrowser(
 				throw Error();
 			}
 			tabs.set(tab, { organization, chat, tedi, browser });
+			if (!timer) timer = setTimeout(layout, 0);
 			return JSON.stringify({ tab, origin });
 		} finally {
 			opening = false;

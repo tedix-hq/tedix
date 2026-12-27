@@ -257,7 +257,7 @@ else {
 	});
 	void app.whenReady().then(async () => {
 		if (app.isPackaged && !isolatedDesktop && process.platform === "darwin")
-			startDesktopBrowser(() => windowState.mainWindow, log);
+			startDesktopBrowser(windowState, log);
 		log(`start: version ${app.getVersion()}`);
 		applyAppearance(settings().appearance ?? "system");
 		const localLaunch = process.argv.some(

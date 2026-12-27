@@ -1,4 +1,10 @@
-import { ChatCircleDots, Monitor, Plus, X } from "@phosphor-icons/react";
+import {
+	ChatCircleDots,
+	Monitor,
+	PictureInPicture,
+	Plus,
+	X,
+} from "@phosphor-icons/react";
 import {
 	type PointerEvent,
 	type ReactNode,
@@ -62,7 +68,8 @@ export function useChatRail({
 	const [browserTarget, setBrowserTarget] = useState<HTMLDivElement | null>(
 		null,
 	);
-	const [browserLive, setBrowserLive] = useState(false);
+	const [cloudLive, setBrowserLive] = useState(false);
+	const [macLive, setMacLive] = useState(false);
 	const [browserDocked, setBrowserDocked] = useState(
 		() => stored(DOCK_KEY) === "docked",
 	);
@@ -71,6 +78,20 @@ export function useChatRail({
 		setOpenState(next);
 		store(OPEN_KEY, next ? "open" : "closed");
 	};
+	const browserLive = cloudLive || macLive;
+	useEffect(() => {
+		if (!desktop || !navigator.userAgent.includes("TedixDesktop/")) return;
+		const root = document.documentElement;
+		const update = () =>
+			setMacLive(root.hasAttribute("data-tedix-desktop-browser"));
+		update();
+		const observer = new MutationObserver(update);
+		observer.observe(root, { attributeFilter: ["data-tedix-desktop-browser"] });
+		return () => observer.disconnect();
+	}, [desktop]);
+	useEffect(() => {
+		if (macLive && stored(DOCK_KEY) !== "floating") setBrowserDocked(true);
+	}, [macLive]);
 	const [active, setActive] = useState<Tab>("browser");
 	const [width, setWidth] = useState(
 		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
@@ -124,7 +145,7 @@ export function useChatRail({
 	];
 	const shown = tabs.includes(active) ? active : tabs[0];
 	const controls: ChatRailControls = {
-		browserTarget: open && browserDocked ? browserTarget : null,
+		browserTarget: open && browserDocked && !macLive ? browserTarget : null,
 		browserDocked,
 		dockBrowser,
 		setBrowserLive,
@@ -205,7 +226,9 @@ export function useChatRail({
 							<Button
 								aria-label={
 									tab === "browser"
-										? "Close browser tab"
+										? macLive
+											? "Float browser over chat"
+											: "Close browser tab"
 										: "Close side chat tab"
 								}
 								size="icon-sm"
@@ -216,7 +239,11 @@ export function useChatRail({
 										: sideChat?.onOpenChange(false)
 								}
 							>
-								<X aria-hidden />
+								{tab === "browser" && macLive ? (
+									<PictureInPicture aria-hidden />
+								) : (
+									<X aria-hidden />
+								)}
 							</Button>
 						</span>
 					))}
@@ -256,7 +283,13 @@ export function useChatRail({
 				hidden={shown !== "browser"}
 				className="relative min-h-0 flex-1"
 			>
-				<div ref={setBrowserTarget} className="absolute inset-0" />
+				<div
+					ref={setBrowserTarget}
+					className="absolute inset-0"
+					data-tedix-desktop-browser-slot={
+						macLive && open && shown === "browser" ? "" : undefined
+					}
+				/>
 				{browserLive ? null : (
 					<Text
 						className="absolute inset-0 grid place-items-center p-6 text-center"
