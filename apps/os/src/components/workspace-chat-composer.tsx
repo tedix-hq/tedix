@@ -32,6 +32,7 @@ import {
 	useComposerInputControls,
 } from "./composer-input-controls";
 import {
+	hasMention,
 	resolveComposerAnswerer,
 	useComposerRecipients,
 } from "./composer-recipients";
@@ -125,11 +126,14 @@ export function Composer({
 		text: string;
 		files: WorkspaceChatComposerFile[];
 		answerer?: string;
+		/** Sent before the tedis were known: who it names is read when it goes out. */
+		mentionUnread?: boolean;
 		focus?: WorkspaceChatFocus;
 		backgroundTask?: StartWorkspaceRun;
 	};
 	const waitingToSend = useRef<Submission[]>([]);
 	const [waitingCount, setWaitingCount] = useState(0);
+	const [waitingForRoster, setWaitingForRoster] = useState(false);
 	const [submitted, setSubmitted] = useState<
 		| (Submission & {
 				id: string;
@@ -176,6 +180,29 @@ export function Composer({
 		textScope,
 		attachmentKey,
 	});
+	/** Puts messages that have not gone out back into the draft they came from. */
+	const keepWaiting = (from: typeof previousDraft.current) => {
+		if (!waitingToSend.current.length) return;
+		const waiting = waitingToSend.current.splice(0);
+		writeWorkspaceChatDraft(
+			from.textScope,
+			from.draftConversationId,
+			[
+				...waiting.map(({ text }) => text),
+				readWorkspaceChatDraft(from.textScope, from.draftConversationId),
+			]
+				.filter(Boolean)
+				.join("\n\n"),
+		);
+		writeDraftAttachments(
+			from.attachmentKey,
+			mergeComposerFiles([
+				...waiting.flatMap(({ files }) => files),
+				...readDraftAttachments(from.attachmentKey),
+			]),
+		);
+	};
+	useLayoutEffect(() => () => keepWaiting(previousDraft.current), []);
 	useLayoutEffect(() => {
 		const previous = previousDraft.current;
 		previousDraft.current = {
@@ -208,30 +235,7 @@ export function Composer({
 			});
 			return;
 		}
-		if (waitingToSend.current.length) {
-			const {
-				draftConversationId: previousConversation,
-				attachmentKey: previousKey,
-			} = previous;
-			const waiting = waitingToSend.current.splice(0);
-			writeWorkspaceChatDraft(
-				previous.textScope,
-				previousConversation,
-				[
-					...waiting.map(({ text }) => text),
-					readWorkspaceChatDraft(previous.textScope, previousConversation),
-				]
-					.filter(Boolean)
-					.join("\n\n"),
-			);
-			writeDraftAttachments(
-				previousKey,
-				mergeComposerFiles([
-					...waiting.flatMap(({ files }) => files),
-					...readDraftAttachments(previousKey),
-				]),
-			);
-		}
+		keepWaiting(previous);
 		setSelectedFiles(readDraftAttachments(attachmentKey));
 		setPickedTediId(null);
 		uploads.clear();
@@ -290,20 +294,40 @@ export function Composer({
 		);
 	};
 	useEffect(() => {
-		if (!submitted) return;
-		if (messageAccepted(state, submitted.id)) {
+		if (submitted) {
+			const accepted = messageAccepted(state, submitted.id);
+			if (!accepted && state.lastError?.clientTurnId !== submitted.id) return;
 			setSubmitted(null);
-			const next = waitingToSend.current.shift();
-			if (next && !sendSubmission(next))
-				restoreSubmissions([next, ...waitingToSend.current.splice(0)]);
-		} else if (state.lastError?.clientTurnId === submitted.id) {
-			setSubmitted(null);
-			restoreSubmissions([submitted, ...waitingToSend.current.splice(0)]);
+			if (!accepted) {
+				restoreSubmissions([submitted, ...waitingToSend.current.splice(0)]);
+				return;
+			}
 		}
+		const next = waitingToSend.current[0];
+		if (!next) return;
+		if (next.mentionUnread) {
+			if (recipientPicker.roster === "loading") return;
+			if (recipientPicker.roster === "failed") {
+				restoreSubmissions(waitingToSend.current.splice(0));
+				toast.error(
+					"The list of agents didn't load, so your message was not sent. Send it again to retry.",
+				);
+				return;
+			}
+			next.answerer = resolveComposerAnswerer(next.text, recipientPicker);
+		}
+		waitingToSend.current.shift();
+		if (!sendSubmission(next))
+			restoreSubmissions([next, ...waitingToSend.current.splice(0)]);
 	});
 
 	// Every change to the held messages also draws the composer again.
-	useEffect(() => setWaitingCount(waitingToSend.current.length));
+	useEffect(() => {
+		setWaitingCount(waitingToSend.current.length);
+		setWaitingForRoster(
+			!submitted && waitingToSend.current[0]?.mentionUnread === true,
+		);
+	});
 
 	const read = useMutation({
 		mutationFn: (input: DirectReadRequest) =>
@@ -341,16 +365,22 @@ export function Composer({
 		}
 		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
 			return;
-		const answerer = resolveComposerAnswerer(draft, recipientPicker);
+		const mentionUnread =
+			recipientPicker.roster !== "ready" && hasMention(draft);
+		if (mentionUnread && recipientPicker.roster === "failed")
+			recipientPicker.reloadRoster();
 		const focus = appSelection.read();
 		const submission: Submission = {
 			text: draft,
 			files: selected,
 			...(focus ? { focus } : {}),
-			answerer,
+			...(mentionUnread
+				? { mentionUnread }
+				: { answerer: resolveComposerAnswerer(draft, recipientPicker) }),
 		};
 		// In a new chat the first send also assigns the conversation id.
-		if (submitted) waitingToSend.current.push(submission);
+		if (submitted || mentionUnread || waitingToSend.current.length)
+			waitingToSend.current.push(submission);
 		else if (!sendSubmission(submission)) return;
 		appSelection.clear?.(focus);
 		setDraft("");
@@ -364,7 +394,7 @@ export function Composer({
 	};
 	return (
 		<>
-			{renderFollowUps?.(waitingCount)}
+			{renderFollowUps?.(waitingForRoster ? 0 : waitingCount)}
 			<ChatMessageBox
 				draft={draft}
 				setDraft={setDraft}
@@ -455,6 +485,11 @@ export function Composer({
 					</>
 				}
 			>
+				{waitingForRoster ? (
+					<p className="type-tedix-caption px-1 text-kumo-subtle" role="status">
+						Your message goes out as soon as the list of agents has loaded.
+					</p>
+				) : null}
 				<WorkspaceChatFocusChip
 					focus={disabledReason ? null : appSelection.focus}
 					onRemove={() => {

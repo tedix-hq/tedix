@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 import { useState } from "react";
+import { isAuthorizationError } from "@/lib/orpc-error";
 import {
 	tediDetailQueryOptions,
 	tediRosterQueryOptions,
@@ -14,6 +15,10 @@ import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 
 /** The picker's value when the person chose the workspace agent itself. */
 export const WORKSPACE_AGENT = "agent";
+
+/** The first answer to this read is still on its way. */
+const isLoading = (read: UseQueryResult) =>
+	read.data === undefined && read.fetchStatus !== "idle";
 
 export function useComposerRecipients({
 	workspaceId,
@@ -29,14 +34,15 @@ export function useComposerRecipients({
 	disabledReason: string | null;
 }) {
 	const [pickedTediId, setPickedTediId] = useState<string | null>(null);
+	const canPick = disabledReason === null && !pinnedTediId;
 	const tedis = useQuery({
 		...tediRosterQueryOptions(100, { status: "active" }),
-		enabled: disabledReason === null && !pinnedTediId,
+		enabled: canPick,
 		staleTime: 60_000,
 	});
 	const workspaceDetail = useQuery({
 		...workspaceDetailQueryOptions(workspaceId),
-		enabled: disabledReason === null && !pinnedTediId,
+		enabled: canPick,
 		staleTime: 60_000,
 	});
 	const defaultTediId = workspaceDetail.data?.workspace.defaultTediId ?? null;
@@ -80,8 +86,34 @@ export function useComposerRecipients({
 		tedi.id === defaultTedi?.id
 			? `${tedi.name} (workspace default)`
 			: tedi.name;
-	return { recipients, pickedTediId, pickedTedi, setPickedTediId, tediLabel };
+	const loading = [tedis, workspaceDetail, defaultTediRead, presence].some(
+		isLoading,
+	);
+	// Someone who may not read the tedis can name none, so nothing is missing.
+	const failed =
+		canPick &&
+		!loading &&
+		tedis.data === undefined &&
+		!isAuthorizationError(tedis.error);
+	return {
+		recipients,
+		pickedTediId,
+		pickedTedi,
+		setPickedTediId,
+		tediLabel,
+		/** Whether `recipients` can already tell who an @ mention names. */
+		roster: loading
+			? ("loading" as const)
+			: failed
+				? ("failed" as const)
+				: ("ready" as const),
+		reloadRoster: () => void tedis.refetch(),
+	};
 }
+
+/** The text names someone with an @; an email address does not count. */
+export const hasMention = (text: string) =>
+	/(?<![\p{L}\p{N}])@[\p{L}\p{N}]/u.test(text);
 
 export function resolveComposerAnswerer(
 	draft: string,
@@ -89,7 +121,10 @@ export function resolveComposerAnswerer(
 		recipients,
 		pickedTediId,
 		pickedTedi,
-	}: ReturnType<typeof useComposerRecipients>,
+	}: Pick<
+		ReturnType<typeof useComposerRecipients>,
+		"recipients" | "pickedTediId" | "pickedTedi"
+	>,
 ) {
 	const mentioned = mentionedPeople(
 		draft,

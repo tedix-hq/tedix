@@ -25,6 +25,19 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 		save: () => {},
 	}),
 }));
+const readRoster = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/query-options/tedis", async (original) => {
+	const options = await original<typeof import("@/lib/query-options/tedis")>();
+	return {
+		...options,
+		tediRosterQueryOptions: (
+			...input: Parameters<typeof options.tediRosterQueryOptions>
+		) => ({
+			...options.tediRosterQueryOptions(...input),
+			queryFn: readRoster,
+		}),
+	};
+});
 import { WorkspaceChat } from "./workspace-chat";
 import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
 
@@ -99,6 +112,7 @@ let root: Root;
 
 beforeEach(() => {
 	window.sessionStorage.clear();
+	readRoster.mockReset().mockReturnValue(new Promise(() => {}));
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -143,6 +157,78 @@ const button = (name: string) =>
 	host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 const queuedRow = () =>
 	host.querySelector('[data-testid="workspace-chat-queued-message"]');
+
+describe("a mention sent before the list of agents has loaded", () => {
+	const enter = () =>
+		act(() =>
+			textarea().dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					bubbles: true,
+					cancelable: true,
+				}),
+			),
+		);
+	const mountAndRecord = () => {
+		const fake = fakeWorkspaceChatClient("c1");
+		mount(fake);
+		return fake.calls;
+	};
+
+	it("waits for the list, then goes to the agent it names, before later messages", async () => {
+		let loaded!: (roster: unknown) => void;
+		readRoster.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+		const calls = mountAndRecord();
+		type("@CTO what changed?");
+		enter();
+		type("Thanks");
+		enter();
+		expect(textarea().value).toBe("");
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(calls).toEqual([]);
+		expect(host.textContent).toContain("Your message goes out as soon as");
+
+		await act(async () =>
+			loaded({
+				data: [
+					{ id: "cto", name: "CTO", status: "active", scope: "organization" },
+				],
+			}),
+		);
+		await vi.waitFor(() =>
+			expect(calls).toEqual([
+				[
+					"sendTurn",
+					expect.objectContaining({
+						text: "@CTO what changed?",
+						tediId: "cto",
+					}),
+				],
+			]),
+		);
+	});
+
+	it("comes back to the box when the list fails, and a second send reads it again", async () => {
+		readRoster.mockRejectedValue(new Error("offline"));
+		const calls = mountAndRecord();
+		type("@CTO what changed?");
+		enter();
+		await vi.waitFor(() => expect(textarea().value).toBe("@CTO what changed?"));
+		expect(calls).toEqual([]);
+
+		readRoster.mockResolvedValue({
+			data: [
+				{ id: "cto", name: "CTO", status: "active", scope: "organization" },
+			],
+		});
+		enter();
+		await vi.waitFor(() =>
+			expect(calls).toEqual([
+				["sendTurn", expect.objectContaining({ tediId: "cto" })],
+			]),
+		);
+	});
+});
 
 describe("messages sent while the agent works", () => {
 	it("submits a second Enter independently before the first send is echoed", () => {
