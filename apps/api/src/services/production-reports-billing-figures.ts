@@ -23,13 +23,15 @@ import {
 } from "./billing-figure-withholding";
 import {
 	CENSUS_CHECKPOINT,
+	censusComplete,
 	censusRows,
 	FILES_TRACK,
+	MODEL_LOG_TRACK,
 	parseCensusState,
 	SAVED_RESULTS_TRACK,
 } from "./billing-answer-census-state";
 import { countFiles, countGraph, FILE_RANGES } from "./billing-answer-files";
-import { countModelCalls, MODEL_LOG_TRACK } from "./billing-answer-model-log";
+import { countModelCalls } from "./billing-answer-model-log";
 import { countSites } from "./billing-answer-sites";
 import {
 	BILLING_READ_STORES,
@@ -370,11 +372,12 @@ export async function runBillingFigureStores({
 }: ProductionReportRunInput): Promise<ProductionReportRun> {
 	const saved = await getPlatformCronCheckpoint(context.db, CENSUS_CHECKPOINT);
 	const state = saved ? parseCensusState(saved) : null;
+	const { first, last } = countTracks(context);
 	return {
 		rows: state
 			? censusRows(state)
 			: [{ store: "count", phase: "not started" }],
-		complete: state !== null && state.finishedAt !== null,
+		complete: state !== null && censusComplete(state, [...first, ...last]),
 		nextCursor: null,
 		store: "postgres",
 	};
@@ -442,7 +445,16 @@ export async function runBillingFiguresWithheld({
 			})),
 			...originals.values(),
 		],
-		complete: state?.phase === "finished" && answers?.phase === "finished",
+		complete:
+			state?.phase === "finished" &&
+			answers?.phase === "finished" &&
+			!state.found?.length &&
+			!Object.values(left).some((count) => count > 0) &&
+			!Object.values(answers.left).some((count) => count > 0) &&
+			![...originals.values()].some(
+				({ missing, unchanged, broken }) =>
+					Number(missing) > 0 || Number(unchanged) > 0 || Number(broken) > 0,
+			),
 		nextCursor: null,
 		store: "postgres",
 	};

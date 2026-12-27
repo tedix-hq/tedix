@@ -3,8 +3,10 @@ import type { BaseContext } from "../rpc/context";
 import { runCensus } from "./billing-answer-census";
 import {
 	addRows,
+	censusComplete,
 	censusRows,
 	firstCensusState,
+	MODEL_LOG_TRACK,
 	nextCensusState,
 	SAVED_RESULTS_TRACK,
 } from "./billing-answer-census-state";
@@ -80,4 +82,35 @@ it("keeps the count of long tool results, unless one could not be read", () => {
 		expect.objectContaining({ store: SAVED_RESULTS_TRACK, quoting: 2 }),
 	);
 	expect(next(1).tracks).toEqual({});
+});
+
+it("reports a finished listing as partial when a store has skipped records or candidate-only counts", () => {
+	const now = new Date();
+	const state = firstCensusState(now, true);
+	state.finishedAt = now.toISOString();
+	const done = { cursor: null, failures: 0, done: true };
+	state.tracks.files = done;
+	state.totals = addRows({}, [{ store: "files", table: "documents", rows: 7 }]);
+	expect(censusComplete(state, ["files"])).toBe(true);
+	expect(censusComplete(state, ["files", "archive"])).toBe(false);
+
+	state.totals = addRows(state.totals, [
+		{ store: "files", table: "packed files", packed: 1 },
+	]);
+	expect(censusComplete(state, ["files"])).toBe(false);
+	expect(censusRows(state)).toContainEqual({
+		store: "files",
+		table: "packed files",
+		packed: 1,
+	});
+
+	state.tracks[MODEL_LOG_TRACK] = done;
+	state.totals = addRows({}, [{ store: MODEL_LOG_TRACK, rows: 10 }]);
+	expect(censusComplete(state, [MODEL_LOG_TRACK])).toBe(false);
+	expect(censusRows(state)).toContainEqual({
+		store: MODEL_LOG_TRACK,
+		tables: 0,
+		candidateRows: 10,
+		quoteCount: "not measured",
+	});
 });

@@ -42,6 +42,37 @@ export const firstCensusState = (now: Date, closing: boolean): CensusState => ({
 export const FILES_TRACK = "files ";
 /** Long Code Mode results; each opens for its own caller during 30 minutes. */
 export const SAVED_RESULTS_TRACK = "long tool results";
+export const MODEL_LOG_TRACK = "model calls";
+
+const COVERAGE_GAPS = [
+	"failed",
+	"skipped",
+	"packed",
+	"storesUnavailable",
+	"unreadableObjects",
+	"failedBlocks",
+	"notCleaned",
+] as const;
+
+const hasCoverageGap = (counts: ProductionReportRow): boolean =>
+	COVERAGE_GAPS.some((column) => Number(counts[column] ?? 0) > 0);
+
+/** Reaching the final cursor only establishes that the listings were attempted. */
+export function censusComplete(
+	state: CensusState,
+	expectedTracks: readonly string[],
+): boolean {
+	return (
+		state.finishedAt !== null &&
+		state.closing &&
+		expectedTracks.every(
+			(track) => state.tracks[track]?.done && !state.tracks[track].failures,
+		) &&
+		(!expectedTracks.includes(MODEL_LOG_TRACK) ||
+			state.totals[`${MODEL_LOG_TRACK}|`]?.quoting !== undefined) &&
+		!Object.values(state.totals).some(hasCoverageGap)
+	);
+}
 
 /**
  * The count after a finished one. Every file was read then, which takes over
@@ -137,7 +168,7 @@ export function censusRows(state: CensusState): ProductionReportRow[] {
 		for (const [column, count] of Object.entries(counts))
 			total[column] = Number(total[column] ?? 0) + count;
 		stores.set(store, total);
-		if (table && (counts.rows || counts.failed || counts.skipped))
+		if (table && (counts.rows || hasCoverageGap(counts)))
 			tables.push({ store, table, ...counts });
 	}
 	return [
@@ -154,9 +185,22 @@ export function censusRows(state: CensusState): ProductionReportRow[] {
 			done,
 			failures,
 		})),
-		...stores.values(),
+		...[...stores.values()].map((row) => {
+			if (row.store !== MODEL_LOG_TRACK || row.quoting !== undefined)
+				return row;
+			const { rows: candidateRows, ...store } = row;
+			return {
+				...store,
+				...(candidateRows !== undefined && { candidateRows }),
+				quoteCount: "not measured",
+			};
+		}),
 		...tables
-			.sort((a, b) => Number(b.quoting ?? 0) - Number(a.quoting ?? 0))
+			.sort(
+				(a, b) =>
+					Number(hasCoverageGap(b)) - Number(hasCoverageGap(a)) ||
+					Number(b.quoting ?? 0) - Number(a.quoting ?? 0),
+			)
 			.slice(0, 120),
 	];
 }

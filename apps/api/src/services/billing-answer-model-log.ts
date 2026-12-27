@@ -11,10 +11,10 @@ import {
 	type AiGatewayLogsResponse,
 	GATEWAY_LOG_PAGE_TIMEOUT_MS,
 } from "../jobs/gateway-log-client";
+import { MODEL_LOG_TRACK } from "./billing-answer-census-state";
 import type { BillingReadsPage } from "./production-reports-billing-figures";
 import type { ProductionReportRunInput } from "./production-reports-types";
 
-export const MODEL_LOG_TRACK = "model calls";
 /** Over more days at once the gateway leaves out calls it finds by label. */
 const WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 const CONCURRENCY = 4;
@@ -81,7 +81,8 @@ export async function countModelCalls(
 		complete: nextCursor === null,
 		nextCursor,
 	});
-	if (!env.CF_AI_GATEWAY_TOKEN || !env.AI_GATEWAY_LLM_ID) return page(null);
+	if (!env.CF_AI_GATEWAY_TOKEN || !env.AI_GATEWAY_LLM_ID)
+		return { rows: [{ store, failed: 1 }], complete: false, nextCursor: null };
 	do {
 		const chat = await nextBillingConversation(db, cursor);
 		if (!chat) return page(null);

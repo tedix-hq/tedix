@@ -306,7 +306,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:
-			"For Works 053c8403 and bb615848: the totals of a count that runs in the background over every store. First its progress, then one entry per store: the core store, each logs database, the archived events, the organizations', workspaces', agents' and app hosts' own stores, agents' computers, live document rooms, Home, saved chats, saved files and the knowledge graph. Then one entry per table with a match: `rows` name a billing read, and `quoting` of them give its answer. A store or row that could not be read is counted as failed or unavailable, never as empty. Counts only.",
+			"For Works 053c8403 and bb615848: background counts for the core store, log databases and archives, organization and workspace stores, agent and app stores, cloud computers, live document rooms, Home, saved chats, files and the knowledge graph. In each store, `rows` name a billing read and `quoting` contain its answer. Model logs report `candidateRows` when their exact quote count was not measured. `finishedAt` means the scan reached the end of its listings. Skipped, unreadable or unresolved records still make the report incomplete. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,
