@@ -96,6 +96,9 @@ export function emulatePage(page: Electron.WebContents) {
 					deviceScaleFactor: 0,
 					mobile: true,
 					scale,
+					// The frame keeps its own size. Otherwise each page load paints the
+					// page at the full device size, past the frame.
+					dontSetVisibleSize: true,
 				});
 			else send("Emulation.clearDeviceMetricsOverride");
 			release();

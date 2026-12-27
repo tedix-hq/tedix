@@ -497,6 +497,20 @@ async function test() {
 		};
 		const read = (code: string) => page.executeJavaScript(code);
 		const width = () => read("innerWidth");
+		/** What is painted can outgrow the frame while the page's own size is right. */
+		async function staysInFrame(load: string) {
+			await waitFor(() => !page.isLoading());
+			await delay(300);
+			const { width, height } =
+				privateWindow.contentView.children[0]!.getBounds();
+			const painted = (await page.capturePage()).getSize();
+			const ratio = await read("devicePixelRatio");
+			assert.deepEqual(
+				painted,
+				{ width: width * ratio, height: height * ratio },
+				`${load} keeps the page in its device frame`,
+			);
+		}
 		await enterAddress(privateWindow, "http://tools.fixture.invalid/");
 		await waitFor(async () =>
 			(await label("status")).startsWith("Enter an HTTPS address"),
@@ -536,6 +550,10 @@ async function test() {
 		await enterAddress(privateWindow, site);
 		await waitFor(() => page.getURL() === site && !page.isLoading());
 		assert.equal(await width(), 768, "The size outlasts a navigation");
+		await staysInFrame("Another address");
+		page.reload();
+		await delay(50);
+		await staysInFrame("A reload");
 		await privateWindow.webContents.executeJavaScript(
 			`document.querySelector('a[href$="/rotate"]').click()`,
 		);
