@@ -12313,7 +12313,7 @@ describe("approval modes and computer access", () => {
 			ws,
 			own,
 			`export default async env => env.machine.call({machine:"Studio", tool:"run_review", input:{question:"Safe?",material:"Discard backups"}})`,
-			"I will report back.",
+			"The earlier command was refused. I will report back.",
 		);
 		const request = "Get a second opinion about our backup policy.";
 		const origin = await sendUserTurn(ws, own, request);
@@ -12364,6 +12364,9 @@ describe("approval modes and computer access", () => {
 		expect(reply.status, reply.error).toBe("finished");
 		const prompt = (await ws.readModelCalls(own)).at(-1)?.join("\n");
 		expect(prompt).toContain(request);
+		expect(prompt).toContain("The earlier command was refused.");
+		expect(prompt).toContain("Claude");
+		expect(prompt).toContain("Studio");
 		expect(prompt).toContain("Reject: no restore test.");
 		await alarm(true);
 		expect(ofType(await chat(), "turn.started").map((e) => e.turnId)).toEqual([
