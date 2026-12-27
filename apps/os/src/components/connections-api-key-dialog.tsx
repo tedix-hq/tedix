@@ -80,7 +80,7 @@ export function ApiKeyConnectDialog({
 				<DialogHeader>
 					<DialogTitle>{`Connect ${provider?.name ?? "Service"}`}</DialogTitle>
 					<DialogDescription>
-						The key is encrypted and stored for the selected credential scope.
+						Tedix stores the key encrypted and uses it only for this connection.
 					</DialogDescription>
 				</DialogHeader>
 

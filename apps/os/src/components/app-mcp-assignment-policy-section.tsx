@@ -18,13 +18,13 @@ type AssignmentMode = Required<McpAppAssignmentConfig>["mode"];
 type AssignmentRole = Required<McpAppAssignmentConfig>["role"];
 
 const ASSIGNMENT_MODE_ITEMS: Array<{ label: string; value: AssignmentMode }> = [
-	{ label: "Manual only", value: "manual" },
-	{ label: "Profile default", value: "profile-default" },
+	{ label: "I choose each tedi", value: "manual" },
+	{ label: "Automatically, by the rules below", value: "profile-default" },
 ];
 
 const ASSIGNMENT_ROLE_ITEMS: Array<{ label: string; value: AssignmentRole }> = [
-	{ label: "Operator", value: "operator" },
-	{ label: "Observer", value: "observer" },
+	{ label: "Use the app", value: "operator" },
+	{ label: "Review access only", value: "observer" },
 ];
 
 const CAPABILITY_PROFILE_OPTIONS = Object.keys(
@@ -86,14 +86,14 @@ export function McpAssignmentPolicySection({
 	return (
 		<PageSection>
 			<AppTabHeader
-				title="Tedi assignment policy"
-				description="Choose which tedis get this app. Assign it yourself or let Tedix match agents by profile and tags."
+				title="Which tedis get this app"
+				description="Give this app to tedis yourself, or let Tedix give it to every tedi that matches the rules below."
 			/>
 			<div className="space-y-4">
 				<div className="grid gap-4 md:grid-cols-2">
 					<KumoSelect<AssignmentMode>
-						label="Assignment mode"
-						description="Manual mode relies on explicit app-to-tedi assignments. Profile default mode materializes assignments from tedi profiles and tags."
+						label="How tedis get it"
+						description="Choose each tedi yourself, or let Tedix add the app to tedis by their profile and tags."
 						className="w-full"
 						disabled={!canManage}
 						items={ASSIGNMENT_MODE_ITEMS}
@@ -102,8 +102,8 @@ export function McpAssignmentPolicySection({
 					/>
 
 					<KumoSelect<AssignmentRole>
-						label="Granted role"
-						description="Operators can use the app. Observers can review access only."
+						label="What those tedis may do"
+						description="A tedi can use the app, or only review who has access to it."
 						className="w-full"
 						disabled={!canManage}
 						items={ASSIGNMENT_ROLE_ITEMS}
@@ -116,15 +116,15 @@ export function McpAssignmentPolicySection({
 					<div className="flex items-start justify-between gap-3">
 						<div className="grid min-w-0 gap-1">
 							<Text as="p" role="body" weight="medium" className="m-0">
-								Eligible capability profiles
+								Tedi profiles that get it
 							</Text>
 							<Text as="p" role="label" tone="secondary" className="m-0">
-								Leave every profile unchecked to match all tedi capability
-								profiles in managed mode.
+								Leave every profile off to include tedis of any profile. This
+								applies only when tedis get the app automatically.
 							</Text>
 						</div>
 						<Badge variant={isManagedAssignment ? "primary" : "secondary"}>
-							{isManagedAssignment ? "Managed" : "Manual"}
+							{isManagedAssignment ? "Automatic" : "Chosen by you"}
 						</Badge>
 					</div>
 
@@ -148,7 +148,7 @@ export function McpAssignmentPolicySection({
 									</div>
 									<Switch
 										className="shrink-0"
-										aria-label={`${enabled ? "Exclude" : "Include"} ${profile} capability profile`}
+										aria-label={`Include tedis with the ${profile} profile`}
 										checked={enabled}
 										onCheckedChange={(checked) =>
 											handleCapabilityProfileToggle(profile, checked)
@@ -163,8 +163,8 @@ export function McpAssignmentPolicySection({
 
 				<div className="grid gap-4 md:grid-cols-2">
 					<TagInput
-						label="Required tedi tags"
-						description="Matching tedis must include every tag. Press Enter or use a comma to add a tag."
+						label="Only tedis with these tags"
+						description="A tedi must have every tag listed. Press Enter or type a comma to add a tag."
 						value={assignmentConfig.requiredTediTags}
 						onValueChange={(value) =>
 							handleAssignmentTagsChange("requiredTediTags", value)
@@ -174,8 +174,8 @@ export function McpAssignmentPolicySection({
 					/>
 
 					<TagInput
-						label="Excluded tedi tags"
-						description="Any match prevents managed assignment. Press Enter or use a comma to add a tag."
+						label="Never tedis with these tags"
+						description="A tedi with any of these tags does not get the app. Press Enter or type a comma to add a tag."
 						value={assignmentConfig.excludedTediTags}
 						onValueChange={(value) =>
 							handleAssignmentTagsChange("excludedTediTags", value)

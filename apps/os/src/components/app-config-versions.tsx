@@ -71,10 +71,10 @@ export function AppConfigVersions({
 			if (action.type === "create") setDraftOpen(false);
 			toast.success(
 				action.type === "create"
-					? "Draft created"
+					? "Draft saved"
 					: action.type === "publish"
 						? "Version published"
-						: "Version activated",
+						: "This version is now in use",
 			);
 			await Promise.all([
 				client.invalidateQueries({ queryKey: options.queryKey, exact: true }),
@@ -90,7 +90,9 @@ export function AppConfigVersions({
 			]);
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Couldn’t change this version.")),
+			toast.error(
+				errorMessage(error, "Could not change this version. Try again."),
+			),
 	});
 	const actionsDisabled =
 		!canManage || changeVersion.isPending || !versions.isSuccess;
@@ -100,6 +102,7 @@ export function AppConfigVersions({
 			id="app-settings-config-versions"
 			heading="Saved versions"
 			headingId="app-config-versions-heading"
+			description="Each version holds changes to this app's settings. Publish a draft when it is ready, then choose which published version the app uses."
 		>
 			{canManage && (
 				<div>
@@ -115,7 +118,7 @@ export function AppConfigVersions({
 							setDraftOpen(true);
 						}}
 					>
-						Create draft
+						Draft new settings
 					</Button>
 				</div>
 			)}
@@ -133,7 +136,7 @@ export function AppConfigVersions({
 			)}
 			{versions.isSuccess && rows.length === 0 && (
 				<Text as="p" tone="secondary">
-					No saved versions yet.
+					No saved versions yet. The app uses its standard settings.
 				</Text>
 			)}
 			{rows.length > 0 && (
@@ -156,7 +159,7 @@ export function AppConfigVersions({
 								<TableCell>Version {row.version}</TableCell>
 								<TableCell>
 									<Badge>{sentenceCase(row.status)}</Badge>
-									{active && <Badge className="ml-2">Active</Badge>}
+									{active && <Badge className="ml-2">In use</Badge>}
 								</TableCell>
 								{canManage && (
 									<TableCell>
@@ -181,7 +184,7 @@ export function AppConfigVersions({
 												<Button
 													variant="secondary"
 													size="sm"
-													aria-label={`Activate version ${row.version}`}
+													aria-label={`Use version ${row.version}`}
 													disabled={actionsDisabled}
 													onClick={() =>
 														changeVersion.mutate({
@@ -190,7 +193,7 @@ export function AppConfigVersions({
 														})
 													}
 												>
-													Activate
+													Use this version
 												</Button>
 											)}
 										</div>
@@ -211,7 +214,8 @@ export function AppConfigVersions({
 					<DialogHeader>
 						<DialogTitle>Draft new settings</DialogTitle>
 						<DialogDescription>
-							Enter the settings this version should override as a JSON object.
+							Enter the settings this version changes, written as JSON. For
+							example: {'{"theme": "dark"}'}
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -250,7 +254,7 @@ export function AppConfigVersions({
 									role="alert"
 									className="type-tedix-caption text-kumo-danger"
 								>
-									Enter a valid JSON object.
+									This is not valid JSON. Check the brackets and quotes.
 								</p>
 							)}
 						</div>
@@ -263,7 +267,7 @@ export function AppConfigVersions({
 								Cancel
 							</Button>
 							<Button type="submit" disabled={actionsDisabled}>
-								Create draft
+								Save draft
 							</Button>
 						</DialogFooter>
 					</form>

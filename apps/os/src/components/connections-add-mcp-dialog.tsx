@@ -20,11 +20,11 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
-const ADD_FAILED = "Could not add this MCP server";
+const ADD_FAILED = "Could not add this server. Try again.";
 type McpConnectionType = "oauth" | "api_key";
 const connectionTypes: Array<{ label: string; value: McpConnectionType }> = [
-	{ label: "Sign in", value: "oauth" },
-	{ label: "API key", value: "api_key" },
+	{ label: "Sign in with an account", value: "oauth" },
+	{ label: "Paste an API key", value: "api_key" },
 ];
 const needsRegistrationReason = (error: unknown) =>
 	/would use dynamic client registration/i.test(
@@ -38,7 +38,7 @@ function addMcpErrorMessage(error: unknown): string {
 		return "This server registers every new app automatically (Dynamic Client Registration), an older sign-in method. Tedix allows it only with a reason and a review date. Both are saved with your name.";
 	}
 	if (message.startsWith("OAuth discovery failed")) {
-		return "Tedix could not read this server's sign-in details. Check that the URL points to the MCP endpoint and that the server supports sign-in.";
+		return "Tedix could not find out how to sign in to this server. Check that the address is the server's MCP address and that the server supports sign-in.";
 	}
 	return message;
 }
@@ -130,7 +130,7 @@ export function AddMcpServerDialog({
 					<DialogDescription>
 						{setup
 							? "Check the address below. Tedix reads its sign-in details, then asks you to approve the connection."
-							: "Enter the server's URL and choose how to connect to it."}
+							: "An MCP server lets tedis use the tools of another service. Enter the server's address and choose how Tedix signs in to it."}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -142,7 +142,7 @@ export function AddMcpServerDialog({
 				>
 					<Input
 						ref={urlInput}
-						label="Server URL"
+						label="Server address (URL)"
 						type="url"
 						name="mcpEndpointUrl"
 						placeholder="https://example.com/mcp"
@@ -159,7 +159,7 @@ export function AddMcpServerDialog({
 					/>
 					{!setup && (
 						<KumoSelect<McpConnectionType>
-							label="Authentication"
+							label="How to sign in"
 							items={connectionTypes}
 							value={connectionType}
 							disabled={mutation.isPending}
@@ -191,6 +191,7 @@ export function AddMcpServerDialog({
 							/>
 							<Input
 								label="Review by"
+								description="The date someone should check that this server is still needed."
 								type="date"
 								name="registrationReviewBy"
 								min={reviewDate(1)}

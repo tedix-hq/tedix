@@ -359,7 +359,7 @@ it("distinguishes an unmapped tool from one that requires no scopes", async () =
 	await vi.waitFor(() =>
 		expect(row("Blocked")).toContain("can’t call this tool"),
 	);
-	expect(row("Blocked")).not.toContain("No scope required");
-	expect(row("Open")).toContain("No scope required");
+	expect(row("Blocked")).not.toContain("No permission required");
+	expect(row("Open")).toContain("No permission required");
 	expect(row("Open")).not.toContain("can’t call this tool");
 });

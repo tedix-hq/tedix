@@ -42,12 +42,12 @@ import {
 
 type Configuration = z.infer<typeof EmbeddedWidgetAccessConfigurationSchema>;
 const reasons: Record<string, string> = {
-	allowed: "This user can use the assistant.",
-	installation_paused: "This installation is paused.",
-	access_disabled: "Assistant access is off for this business.",
-	user_required: "A signed-in user is required.",
-	user_excluded: "This user is explicitly excluded.",
-	user_not_selected: "This user is not in the selected audience.",
+	allowed: "This person can use the assistant.",
+	installation_paused: "The assistant is paused for this business.",
+	access_disabled: "The assistant is turned off for this business.",
+	user_required: "The person must be signed in.",
+	user_excluded: "This person is on the list of people who cannot use it.",
+	user_not_selected: "This person is not among the people you chose.",
 };
 
 export function InstallationAccess({
@@ -140,18 +140,18 @@ export function InstallationAccess({
 					}
 				>
 					{row.policy.enabled && row.status === "active"
-						? "Access on"
-						: "Access off"}
+						? "Assistant on"
+						: "Assistant off"}
 				</Badge>
 				{row.status === "paused" && (
 					<p>
-						This installation is paused by the platform. Enabling its audience
-						will not resume the installation.
+						Tedix has paused the assistant for this business. Changing who can
+						use it here will not turn it back on.
 					</p>
 				)}
 				<Switch
-					label="Allow embedded assistant"
-					aria-label={`Assistant access for business ${row.externalTenantId}`}
+					label="Let people use the assistant"
+					aria-label={`Let people use the assistant at business ${row.externalTenantId}`}
 					checked={draft.enabled}
 					onCheckedChange={(enabled) => setDraft({ ...draft, enabled })}
 				/>
@@ -165,69 +165,75 @@ export function InstallationAccess({
 					>
 						<SelectTrigger
 							id={`${id}-users`}
-							aria-label={`User audience for business ${row.externalTenantId}`}
+							aria-label={`Who can use the assistant at business ${row.externalTenantId}`}
 						>
 							<SelectValue>
 								{draft.users === "all"
-									? "All authenticated users"
-									: "Selected users"}
+									? "Everyone who is signed in"
+									: "Only the people I choose"}
 							</SelectValue>
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All authenticated users</SelectItem>
-							<SelectItem value="selected">Selected users</SelectItem>
+							<SelectItem value="all">Everyone who is signed in</SelectItem>
+							<SelectItem value="selected">Only the people I choose</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 				{draft.users === "selected" && (
 					<WidgetAudiencePicker
-						label="Included people"
+						label="People who can use it"
 						installationId={row.installationId}
 						selected={parseIds(allowedText)}
 						onChange={(ids) => setAllowedText(ids.join("\n"))}
 					/>
 				)}
 				<WidgetAudiencePicker
-					label="Excluded people"
+					label="People who cannot use it"
 					installationId={row.installationId}
 					selected={parseIds(deniedText)}
 					onChange={(ids) => setDeniedText(ids.join("\n"))}
 				/>
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						Advanced: manage stable user IDs
+						Advanced: add people by their ID
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
 						<div className="grid gap-2 pt-2">
 							<p>
-								For people not yet identified by your application. Excluded
-								people cannot use the assistant, even if included above.
+								For people your application has not told Tedix about yet. Enter
+								the ID your application uses for each person, one per line. A
+								person on the second list cannot use the assistant, even if they
+								are also on the first.
 							</p>
-							<Label htmlFor={`${id}-included`}>Included IDs</Label>
+							<Label htmlFor={`${id}-included`}>
+								IDs of people who can use it
+							</Label>
 							<Textarea
 								id={`${id}-included`}
-								aria-label="Advanced included user IDs"
+								aria-label="IDs of people who can use it"
 								value={allowedText}
 								onChange={(event) => setAllowedText(event.target.value)}
 							/>
-							<Label htmlFor={`${id}-excluded`}>Excluded IDs</Label>
+							<Label htmlFor={`${id}-excluded`}>
+								IDs of people who cannot use it
+							</Label>
 							<Textarea
 								id={`${id}-excluded`}
-								aria-label="Advanced excluded user IDs"
+								aria-label="IDs of people who cannot use it"
 								value={deniedText}
 								onChange={(event) => setDeniedText(event.target.value)}
 							/>
 						</div>
 					</CollapsibleDefaultContent>
 				</Collapsible>
-				<section aria-label="Draft audience preview" className="grid gap-2">
+				<section aria-label="Preview before saving" className="grid gap-2">
 					<Text as="h3" role="section" weight="semibold" tone="strong">
 						Preview before saving
 					</Text>
 					{contacts.isError && (
 						<LoadError
-							title="Contact preview is unavailable"
-							help="Saved selections are preserved. Try again in a moment."
+							title="Could not load people for the preview"
+							help="Your choices are kept. Try again in a moment."
 							error={contacts.error}
 							onRetry={() => {
 								void contacts.refetch();
@@ -252,21 +258,21 @@ export function InstallationAccess({
 									).allowed,
 							).length
 						}{" "}
-						of {users.length} people in this sample would have access.
+						of the {users.length} people checked could use the assistant.
 					</p>
 					<p className="type-tedix-caption text-kumo-subtle">
-						Previewing up to 50 saved contacts. Search included or excluded
-						people above to find other customers.
+						The preview checks up to 50 people Tedix already knows. Search in
+						the lists above to find anyone else.
 					</p>
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
-							View matching people
+							Show the people checked
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<div className="grid gap-1 pt-2">
 								{users.map((user) => (
 									<p key={user.hostUserId}>
-										{user.name || user.email || `User ${user.hostUserId}`} ·{" "}
+										{user.name || user.email || `Person ${user.hostUserId}`} ·{" "}
 										{evaluateEmbeddedWidgetAccess(
 											{
 												...row,
@@ -278,8 +284,8 @@ export function InstallationAccess({
 											},
 											user.hostUserId,
 										).allowed
-											? "Allowed"
-											: "Not allowed"}
+											? "Can use it"
+											: "Cannot use it"}
 									</p>
 								))}
 							</div>
@@ -292,12 +298,15 @@ export function InstallationAccess({
 					disabled={save.isPending}
 					onClick={() => save.mutate()}
 				>
-					{save.isPending ? "Saving…" : "Save access settings"}
+					{save.isPending ? "Saving…" : "Save who can use it"}
 				</Button>
 				{save.isError && (
 					<Alert variant="destructive">
 						<AlertDescription>
-							{errorMessage(save.error, "Access settings could not be saved.")}
+							{errorMessage(
+								save.error,
+								"Could not save who can use the assistant. Try again.",
+							)}
 						</AlertDescription>
 					</Alert>
 				)}
@@ -306,21 +315,21 @@ export function InstallationAccess({
 						? row.updatedAt
 							? `Saved · ${formatDateTime(new Date(row.updatedAt))}`
 							: "Saved"
-						: "No audience restrictions saved"}
+						: "Nothing saved yet for this business"}
 				</p>
 				<div className="grid gap-2">
 					<Label htmlFor={`${id}-test-user`}>
-						Test a user against saved settings
+						Check one person against what is saved
 					</Label>
 					<Input
 						id={`${id}-test-user`}
-						aria-label={`Test user ID for business ${row.externalTenantId}`}
+						aria-label={`ID of the person to check at business ${row.externalTenantId}`}
 						value={user}
 						onChange={(event) => {
 							setUser(event.target.value);
 							preview.reset();
 						}}
-						placeholder="User ID"
+						placeholder="The person's ID in your application"
 					/>
 				</div>
 				<Button
@@ -329,18 +338,22 @@ export function InstallationAccess({
 					disabled={!user.trim() || preview.isPending}
 					onClick={() => preview.mutate()}
 				>
-					Test access
+					Check this person
 				</Button>
 				{preview.data && (
 					<Text as="p" role="label" tone="secondary" aria-live="polite">
-						{preview.data.allowed ? "Allowed" : "Denied"}:{" "}
-						{reasons[preview.data.reason]} Checked against saved settings.
+						{preview.data.allowed ? "Can use it" : "Cannot use it"}:{" "}
+						{reasons[preview.data.reason]} Checked against what is saved, not
+						unsaved changes.
 					</Text>
 				)}
 				{preview.isError && (
 					<Alert variant="destructive">
 						<AlertDescription>
-							{errorMessage(preview.error, "The preview could not be loaded.")}
+							{errorMessage(
+								preview.error,
+								"Could not check this person. Try again.",
+							)}
 						</AlertDescription>
 					</Alert>
 				)}

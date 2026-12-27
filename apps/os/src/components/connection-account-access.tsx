@@ -57,7 +57,6 @@ function policyLabel(
 			{index > 0 ? ", " : null}
 			{name ||
 				(kind === "agent" ? "Agent name not listed" : "Skill name not listed")}
-			{revision !== undefined ? ` (revision ${revision})` : null}
 			{!name ? (
 				<>
 					{" "}
@@ -102,11 +101,11 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 		<div className="grid gap-4" data-connection-account-access>
 			<div className="flex min-h-8 items-center gap-3">
 				<Switch
-					aria-label="Show only stale accounts"
+					aria-label="Show only unused accounts"
 					checked={staleOnly}
 					onCheckedChange={setStaleOnly}
 				/>
-				<span className="type-tedix-body">Stale accounts only</span>
+				<span className="type-tedix-body">Unused accounts only</span>
 				<span className="text-kumo-subtle type-tedix-label">
 					Not used in the last {STALE_ACCOUNT_DAYS} days
 				</span>
@@ -119,7 +118,7 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 				empty={
 					<ListEmpty
 						title={
-							staleOnly ? "No stale accounts" : "No connected accounts yet"
+							staleOnly ? "No unused accounts" : "No connected accounts yet"
 						}
 						description={
 							staleOnly

@@ -50,17 +50,18 @@ export function CustomProvidersDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Custom MCP servers</DialogTitle>
+					<DialogTitle>Servers you added</DialogTitle>
 					<DialogDescription>
-						Servers your organization added. Built-in services are managed by
-						Tedix and cannot be changed or deleted here.
+						MCP servers your organization added to connect a service Tedix does
+						not include. Rename or delete them here. Built-in services are
+						managed by Tedix and are not listed.
 					</DialogDescription>
 				</DialogHeader>
 				{custom.length === 0 ? (
 					<Empty
 						appearance="quiet"
-						title="No custom servers"
-						description="Choose Add MCP server in Accounts to connect one."
+						title="Your organization has not added a server yet"
+						description="To add one, choose Add MCP server on the Connections page."
 					/>
 				) : (
 					<ul className="space-y-2">
@@ -118,6 +119,7 @@ function CustomProviderRow({ provider }: { provider: CustomProvider }) {
 			<span className="flex gap-2">
 				<Button
 					variant="outline"
+					size="sm"
 					aria-label={`Edit ${provider.name}`}
 					onClick={() => {
 						setName(provider.name);
@@ -131,6 +133,7 @@ function CustomProviderRow({ provider }: { provider: CustomProvider }) {
 				</Button>
 				<Button
 					variant="outline"
+					size="sm"
 					aria-label={`Delete ${provider.name}`}
 					onClick={() => {
 						remove.reset();
@@ -148,9 +151,9 @@ function CustomProviderRow({ provider }: { provider: CustomProvider }) {
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Edit MCP server</DialogTitle>
+						<DialogTitle>Edit server</DialogTitle>
 						<DialogDescription>
-							Update how {provider.name} appears in Accounts.
+							Change how {provider.name} appears in Connections.
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -175,7 +178,7 @@ function CustomProviderRow({ provider }: { provider: CustomProvider }) {
 							onChange={(event) => setDescription(event.target.value)}
 						/>
 						<Input
-							label="Logo URL"
+							label="Link to a logo image (optional)"
 							type="url"
 							name="logo"
 							value={logo}
@@ -184,7 +187,10 @@ function CustomProviderRow({ provider }: { provider: CustomProvider }) {
 						{save.isError && (
 							<Alert variant="destructive">
 								<AlertDescription data-custom-provider-error>
-									{errorMessage(save.error, "Could not save changes")}
+									{errorMessage(
+										save.error,
+										"Could not save your changes. Try again.",
+									)}
 								</AlertDescription>
 							</Alert>
 						)}

@@ -262,7 +262,7 @@ export function AdminConnectionsPage({
 			setActionError(
 				errorMessage(
 					disconnectMutation.error,
-					"Failed to disconnect credential",
+					"Could not disconnect this account. Try again.",
 				),
 			);
 		}
@@ -636,14 +636,14 @@ export function AdminConnectionsPage({
 			{scope === "organization" &&
 			!showAccess &&
 			operationalContext.data?.organization.id ? (
-				<PageSection aria-label="Connection checks">
+				<PageSection aria-label="Advanced checks">
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
 							{canAuditProviderSettings
-								? "Find sign-in problems or check MCP traffic"
+								? "Advanced: find sign-in problems and check server traffic"
 								: canManageConnections
-									? "Check MCP traffic"
-									: "See MCP traffic settings"}
+									? "Advanced: check server traffic"
+									: "Advanced: see server traffic settings"}
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<div className="mt-2 flex flex-col gap-6">
@@ -692,7 +692,7 @@ export function AdminConnectionsPage({
 						storeApiKeyMutation.error
 							? errorMessage(
 									storeApiKeyMutation.error,
-									"Failed to save API key",
+									"Could not save the API key. Try again.",
 								)
 							: undefined
 					}

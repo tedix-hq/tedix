@@ -151,7 +151,7 @@ it("names each server, filters stale accounts and says when none are stale", asy
 		accountAccess.mockResolvedValue({ accounts: [recent] });
 		await act(() => client.refetchQueries({ queryKey: ["account-access"] }));
 		await vi.waitFor(() =>
-			expect(container.textContent).toContain("No stale accounts"),
+			expect(container.textContent).toContain("No unused accounts"),
 		);
 		expect(rows()).toEqual([]);
 	} finally {

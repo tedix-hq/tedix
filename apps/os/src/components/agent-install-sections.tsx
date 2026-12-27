@@ -95,8 +95,9 @@ export function TerminalSteps() {
 						requested access in the browser.
 					</Step>
 					<Step number={3} title="Verify" command="tedix auth status">
-						Confirm the workspace, credential source, and gateway, then use
-						<code> -w &lt;workspace&gt;</code> for a task-specific target.
+						Check which organization and workspace this terminal uses. Add
+						<code> -w &lt;workspace&gt;</code> to a command to use another
+						workspace for one task.
 					</Step>
 					<Step
 						number={4}
@@ -104,18 +105,20 @@ export function TerminalSteps() {
 						command="tedix setup agents"
 					>
 						The CLI detects Codex and Claude Code, asks before installing the
-						Tedix plugin, and verifies the result. Skills and opt-in hooks come
-						with the plugin; complete each host's login and hook review below.
+						Tedix plugin, and checks the result. Skills and optional hooks come
+						with the plugin. Finish sign-in and review the hooks for each tool
+						below.
 					</Step>
 					<Step
 						number={5}
 						title="Check or update"
 						command="tedix setup agents --status"
 					>
-						See plugin, marketplace, and connection steps separately. Run
+						Shows which setup steps are done for each tool. Run
 						<code> tedix setup agents --update --dry-run</code> to preview a
 						plugin refresh, then <code>tedix setup agents --update</code> to
-						apply it. Local marketplaces keep their current source.
+						apply it. A marketplace you added from a local folder is left as it
+						is.
 					</Step>
 					<p className="pt-4 text-kumo-subtle type-tedix-label">
 						<GuideLink href={tedixDocsUrl("/cli")}>
@@ -143,7 +146,7 @@ export function TerminalSteps() {
 								Codex and ChatGPT Work
 							</h3>
 							<SectionDescription>
-								Add the Tedix repository marketplace, then enable its plugin.
+								Add the Tedix plugin source, then turn on the plugin.
 							</SectionDescription>
 						</header>
 						<div className="min-w-0">
@@ -162,14 +165,15 @@ export function TerminalSteps() {
 								If <code>codex features list</code> shows{" "}
 								<code>mcp_2026_07_28</code> disabled, first run{" "}
 								<code>codex features enable mcp_2026_07_28</code> and restart
-								Codex. Review the organization, Tedix read access, and
-								permission to use connected accounts. In ChatGPT Work, follow
-								the connection prompt.
+								Codex. In the browser, check the organization and what Codex may
+								read and use, then approve. In ChatGPT Work, follow the prompt
+								to connect.
 							</Step>
 							<Step number={4} title="Verify" command="codex mcp list">
-								Start a new chat and ask tedix-connect to read an existing Work
-								Item. A green plugin switch proves enablement; the host still
-								needs OAuth, hook review, and a successful read.
+								Start a new chat and ask tedix-connect to read an existing task.
+								A green plugin switch only shows the plugin is on. You are set
+								up once you have signed in, reviewed the hooks and seen one task
+								read successfully.
 							</Step>
 							<p className="pt-4 text-kumo-subtle type-tedix-label">
 								<GuideLink href="https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/chatgpt-codex.md">
@@ -204,12 +208,12 @@ export function TerminalSteps() {
 								Run <code>claude plugin list</code> to confirm it loaded.
 							</Step>
 							<Step number={3} title="Connect to Tedix">
-								Open <code>/mcp</code>, select Tedix, and complete the browser
-								consent for the intended organization and read scopes.
+								Open <code>/mcp</code>, select Tedix, and approve access in the
+								browser. Check that it names the organization you want.
 							</Step>
 							<Step number={4} title="Verify">
-								Start a new session and ask <code>/tedix:tedix-connect</code>{" "}
-								for one read-only task call.
+								Start a new session and ask <code>/tedix:tedix-connect</code> to
+								read one task.
 							</Step>
 							<p className="pt-4 text-kumo-subtle type-tedix-label">
 								<GuideLink href="https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/claude-code.md">
@@ -240,19 +244,20 @@ export function TerminalSteps() {
 								title="Set up Tedix"
 								command="tedix setup agents --devin --yes"
 							>
-								Merges hooks and the MCP connection. Disables Claude config
-								imports in Devin to avoid duplicate hooks.
+								Adds the Tedix hooks and connection to Devin. It also stops
+								Devin from importing Claude settings, so hooks do not run twice.
 							</Step>
 							<Step
 								number={3}
 								title="Connect to Tedix"
 								command="devin mcp login tedix"
 							>
-								Review your organization and scopes in the browser.
+								In the browser, check the organization and what Devin may do,
+								then approve.
 							</Step>
 							<Step number={4} title="Verify">
-								Start Devin and ask for one read-only Tedix profile and
-								organization check.
+								Start Devin and ask it to show your Tedix profile and
+								organization.
 							</Step>
 							<GuideLink href={tedixDocsUrl("/cli/#devin-cli")}>
 								Devin setup guide
@@ -265,27 +270,28 @@ export function TerminalSteps() {
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Optional session hook</SectionTitle>
+						<SectionTitle>Optional: show your task at the start</SectionTitle>
 						<SectionDescription>
-							The same bundled hook can show CLI identity and one task at
-							session start. It stays silent until you opt in locally.
+							A hook that comes with the plugin can show who you are signed in
+							as and one task when a session starts. It does nothing until you
+							turn it on.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
 				<div className="min-w-0">
-					<Step number={1} title="Review and trust">
-						Open <code>/hooks</code> in Codex or Claude Code and inspect the
-						bundled SessionStart command before enabling it. A web plugin
-						install cannot place or approve a local hook.
+					<Step number={1} title="Review the hook">
+						Open <code>/hooks</code> in Codex or Claude Code and read the
+						SessionStart command before you allow it. A plugin installed from
+						the web cannot add or approve a hook on your computer.
 					</Step>
 					<Step
 						number={2}
-						title="Opt in"
+						title="Turn it on"
 						command="export TEDIX_PLUGIN_PREFLIGHT=1"
 					>
 						Set this in the terminal before starting the agent. Optionally set
-						<code> TEDIX_WORKSPACE</code> and <code>TEDIX_WORK_ITEM_ID</code>{" "}
-						for one read-only context summary.
+						<code> TEDIX_WORKSPACE</code> and <code>TEDIX_WORK_ITEM_ID</code> to
+						show a summary of one task.
 					</Step>
 				</div>
 			</PageSection>

@@ -82,21 +82,21 @@ export function McpToolAuthSection({
 	return (
 		<PageSection>
 			<AppTabHeader
-				title="Per-tool authentication"
-				description="Configure which tools require authentication and their scope requirements. Tools not listed here will follow the server-level auth mode."
+				title="Sign-in for each tool"
+				description="Choose which tools require sign-in, and the permissions (OAuth scopes) a person must approve before using each one."
 			/>
 			{tools.length === 0 ? (
 				<Empty
 					appearance="quiet"
 					title="No tools yet"
-					description="Per-tool authentication appears here once this app has tools."
+					description="Once this app has tools, you can choose here which ones require sign-in."
 				/>
 			) : (
-				<Table scrollLabel="Per-tool auth requirements">
+				<Table scrollLabel="Sign-in for each tool">
 					<TableHeader>
 						<TableRow>
 							<TableHead className="w-[200px]">Tool</TableHead>
-							<TableHead className="w-[120px]">Auth Required</TableHead>
+							<TableHead className="w-[120px]">Sign-in required</TableHead>
 							<TableHead>Required permissions</TableHead>
 						</TableRow>
 					</TableHeader>
@@ -122,7 +122,7 @@ export function McpToolAuthSection({
 									</TableCell>
 									<TableCell>
 										<Switch
-											aria-label={`${authRequired ? "Disable" : "Require"} authentication for ${tool.title}`}
+											aria-label={`Require sign-in for ${tool.title}`}
 											checked={authRequired}
 											onCheckedChange={(checked) =>
 												handleToolAuthToggle(tool.toolId, checked)
@@ -143,7 +143,7 @@ export function McpToolAuthSection({
 														<Button
 															variant="ghost"
 															size="icon-xs"
-															aria-label={`Remove ${scope} scope`}
+															aria-label={`Remove permission ${scope}`}
 															type="button"
 															disabled={!canManage}
 															onClick={() =>
@@ -157,7 +157,7 @@ export function McpToolAuthSection({
 											</div>
 											<div className="flex items-center gap-1.5">
 												<Input
-													aria-label={`New scope for ${tool.title}`}
+													aria-label={`New permission for ${tool.title}`}
 													value={inputValue}
 													disabled={!canManage}
 													onChange={(event) =>
@@ -180,7 +180,7 @@ export function McpToolAuthSection({
 												/>
 												<Button
 													type="button"
-													aria-label={`Add scope to ${tool.title}`}
+													aria-label={`Add permission to ${tool.title}`}
 													variant="ghost"
 													size="icon-sm"
 													disabled={!canManage}

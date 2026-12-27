@@ -42,7 +42,7 @@ export function WidgetAccessSettings({
 	if (query.isError || companies.isError)
 		return (
 			<LoadError
-				title="Access settings unavailable"
+				title="Could not load who can use the assistant"
 				error={query.error ?? companies.error}
 				onRetry={() => {
 					void query.refetch();
@@ -55,21 +55,20 @@ export function WidgetAccessSettings({
 		return (
 			<Card>
 				<CardHeader>
-					<CardTitle>No installed businesses</CardTitle>
+					<CardTitle>No business uses the assistant yet</CardTitle>
 					<CardDescription>
-						Connect a business installation before granting assistant access.
-						Access settings cannot create or reuse another business’s
-						installation.
+						Once a business has the assistant on its site, you can choose here
+						who may use it. This page cannot add a business.
 					</CardDescription>
 				</CardHeader>
 			</Card>
 		);
 	return (
-		<section className="grid gap-4" aria-label="Widget access settings">
+		<section className="grid gap-4" aria-label="Who can use the assistant">
 			<p className="type-tedix-body text-kumo-subtle">
-				Choose who can use the assistant in each installed business. Saving a
-				restriction blocks new turns and widget operations, including existing
-				sessions. A response already in progress may finish.
+				Choose who can use the assistant at each business. A change applies as
+				soon as you save it, also to chats that are already open. A reply that
+				is being written may still finish.
 			</p>
 			{businessId && (
 				<Button
@@ -84,7 +83,7 @@ export function WidgetAccessSettings({
 				</Button>
 			)}
 			<Input
-				aria-label="Search audience businesses"
+				aria-label="Search businesses"
 				placeholder="Search businesses…"
 				value={search}
 				onChange={(event) => {
@@ -120,7 +119,7 @@ export function WidgetAccessSettings({
 				perPage={50}
 				totalCount={companies.data.total}
 				setPage={(page) => setOffset((page - 1) * 50)}
-				labels={{ navigation: "Audience company pages" }}
+				labels={{ navigation: "Pages of businesses" }}
 			>
 				<Pagination.Controls controls="simple" />
 			</Pagination>

@@ -149,8 +149,8 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 						<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<WidgetSection
-								title="Site tool profiles"
-								description="Choose which read-only tools website chat can use on each customer's site. Each customer keeps its own published versions. To undo a change, pick the customer and select Restore revision to publish an earlier version again."
+								title="Tools on each site"
+								description="Choose which read-only tools website chat can use on each customer's site. Each customer keeps its own published versions. To undo a change, pick the customer and restore an earlier version."
 							>
 								<PortableWebMcpBuilder fallbackProfile={config.webMcpProfile} />
 							</WidgetSection>
@@ -165,7 +165,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 								variant="secondary"
 								onClick={() => setAudienceBusiness(null)}
 							>
-								Manage audience
+								Choose who can use the assistant
 							</Button>
 							<WidgetContacts onAudience={setAudienceBusiness} />
 						</>

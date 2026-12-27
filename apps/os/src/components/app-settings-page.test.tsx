@@ -213,10 +213,10 @@ it("saves edits from both MCP scope sections in one app update", async () => {
 	});
 
 	await renderSettings();
-	await changeInput("New scope for List records", "read:records");
-	await clickButton("Add scope to List records");
+	await changeInput("New permission for List records", "read:records");
+	await clickButton("Add permission to List records");
 	await changeInput("read:records", "Read your records");
-	await clickButton("Save MCP Settings");
+	await clickButton("Save access settings");
 
 	await settles(() =>
 		expect(api.update).toHaveBeenCalledExactlyOnceWith({
@@ -317,7 +317,7 @@ it("refreshes the displayed effective configuration after activating a version",
 	const effectiveConfig = () =>
 		host.querySelector("#app-settings-effective-config")?.textContent;
 	await settles(() => expect(effectiveConfig()).toContain('"light"'));
-	await clickButton("Activate version 2");
+	await clickButton("Use version 2");
 	await settles(() => {
 		expect(effectiveConfig()).toContain("overrides from version 2");
 		expect(effectiveConfig()).toContain('"dark"');

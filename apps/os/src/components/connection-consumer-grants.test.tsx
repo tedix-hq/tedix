@@ -233,11 +233,11 @@ it("resolves and lets people select named grants beyond the first 100 entries", 
 	await view.click(view.button("Try again"));
 
 	expect(checkbox("Tedi 149")?.getAttribute("aria-checked")).toBe("true");
-	expect(checkbox("Skill 150 · revision 6")?.getAttribute("aria-checked")).toBe(
-		"true",
-	);
+	expect(
+		checkbox("Skill 150 · earlier version")?.getAttribute("aria-checked"),
+	).toBe("true");
 	const lastTedi = checkbox("Tedi 150")!;
-	const lastSkill = checkbox("Skill 150 · revision 7")!;
+	const lastSkill = checkbox("Skill 150")!;
 	expect(lastTedi.getAttribute("aria-checked")).toBe("false");
 	expect(lastSkill.getAttribute("aria-checked")).toBe("false");
 	await view.click(lastTedi.parentElement!.querySelector("input")!);

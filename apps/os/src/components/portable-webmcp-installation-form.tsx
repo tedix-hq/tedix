@@ -69,9 +69,9 @@ export function PortableWebMcpRoutes({
 				<Surface key={`${route.id}:${routeIndex}`} className="grid gap-3 p-3">
 					<div className="grid gap-2 md:grid-cols-2">
 						<Label className="grid gap-1">
-							Route id
+							Page rule name
 							<Input
-								aria-label={`Route ${routeIndex + 1} id`}
+								aria-label={`Page rule ${routeIndex + 1} name`}
 								value={route.id}
 								onChange={(event) =>
 									updateRoute(routeIndex, (item) => ({
@@ -82,9 +82,9 @@ export function PortableWebMcpRoutes({
 							/>
 						</Label>
 						<Label className="grid gap-1">
-							Stable route key
+							Page key (the key the site sends for this page)
 							<Input
-								aria-label={`Route ${routeIndex + 1} key`}
+								aria-label={`Page rule ${routeIndex + 1} page key`}
 								value={route.match.routeKey ?? ""}
 								onChange={(event) =>
 									updateRoute(routeIndex, (item) => ({
@@ -126,7 +126,7 @@ export function PortableWebMcpRoutes({
 												<strong>
 													{tool.title ?? tool.toolId}
 													{tool.writeCapability === "write"
-														? " · confirmed write"
+														? " · asks before it changes anything"
 														: ""}
 												</strong>
 												<span className="block text-kumo-subtle type-tedix-label">
@@ -169,9 +169,9 @@ export function PortableWebMcpRoutes({
 												}
 											>
 												<SelectTrigger
-													aria-label={`${tool.toolId} preparation tool`}
+													aria-label={`Tool that prepares the change for ${tool.title ?? tool.toolId}`}
 												>
-													<SelectValue placeholder="Choose preparation tool" />
+													<SelectValue placeholder="Choose the tool that prepares the change" />
 												</SelectTrigger>
 												<SelectContent>
 													{readTools.map((candidate) => (
@@ -197,9 +197,9 @@ export function PortableWebMcpRoutes({
 												}
 											>
 												<SelectTrigger
-													aria-label={`${tool.toolId} convergence tool`}
+													aria-label={`Tool that checks the result for ${tool.title ?? tool.toolId}`}
 												>
-													<SelectValue placeholder="Choose convergence tool" />
+													<SelectValue placeholder="Choose the tool that checks the result" />
 												</SelectTrigger>
 												<SelectContent>
 													{readTools.map((candidate) => (
@@ -230,7 +230,7 @@ export function PortableWebMcpRoutes({
 							})
 						}
 					>
-						Remove route
+						Remove page rule
 					</Button>
 				</Surface>
 			))}
@@ -255,23 +255,23 @@ export function PortableWebMcpRolloutSites({
 		<>
 			{targetCount > 0 && (
 				<p className="text-kumo-subtle type-tedix-label">
-					This revision will also be published to {targetCount} selected{" "}
-					{targetCount === 1 ? "site" : "sites"}. Each site is checked against
-					its current revision before publishing.
+					These changes will also be published to {targetCount} selected{" "}
+					{targetCount === 1 ? "site" : "sites"}. Each site is checked first for
+					changes made since you opened this page.
 				</p>
 			)}
 			<Surface className="grid gap-2 p-3">
 				<p className="font-medium">Publish to other sites</p>
 				<p className="text-kumo-subtle type-tedix-label">
-					Choose sites to update. If a site’s revision changed since you loaded
-					it, publishing stops without overwriting that site.
+					Choose sites to update. If someone changed a site after you opened
+					this page, publishing stops and that site is not overwritten.
 				</p>
 				{configurations
 					.filter((item) => item.installationId !== installationId)
 					.map((item) => (
 						<Checkbox
 							key={item.installationId}
-							label={`Site ${item.externalTenantId} · revision ${item.revision}`}
+							label={`Site ${item.externalTenantId}`}
 							checked={rolloutIds.includes(item.installationId)}
 							onCheckedChange={(checked) =>
 								setRolloutIds((current) =>

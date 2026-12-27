@@ -216,7 +216,7 @@ export function ToolRow({
 								))}
 								{!tool.scopeMappingMissing &&
 									tool.requiredScopes?.length === 0 && (
-										<Badge variant="outline">No scope required</Badge>
+										<Badge variant="outline">No permission required</Badge>
 									)}
 							</div>
 							{tool.scopeMappingMissing && (

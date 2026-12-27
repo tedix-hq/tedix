@@ -6,10 +6,10 @@ import { AppTabHeader } from "./app-detail-tab-shared";
 import type { AuthMode, McpOAuthSectionForm } from "./app-mcp-oauth-form";
 
 const AUTH_MODE_ITEMS: Array<{ label: string; value: AuthMode }> = [
-	{ label: "Public", value: "public" },
-	{ label: "Authenticated", value: "authenticated" },
-	{ label: "Hybrid per-tool auth", value: "hybrid" },
-	{ label: "Proxy target auth", value: "proxy-target" },
+	{ label: "Open to anyone", value: "public" },
+	{ label: "Sign-in required", value: "authenticated" },
+	{ label: "Set for each tool", value: "hybrid" },
+	{ label: "Checked by the connected service", value: "proxy-target" },
 ];
 
 const AUTH_MODE_DETAILS: Record<
@@ -17,20 +17,22 @@ const AUTH_MODE_DETAILS: Record<
 	{ badge: string; description: string }
 > = {
 	public: {
-		badge: "Public",
-		description: "Tools are publicly accessible without authentication.",
+		badge: "Open to anyone",
+		description:
+			"Anyone with the address can use the tools without signing in.",
 	},
 	authenticated: {
-		badge: "Authenticated",
-		description: "Every tool requires an OAuth token.",
+		badge: "Sign-in required",
+		description: "People must sign in before they can use any tool.",
 	},
 	hybrid: {
-		badge: "Hybrid",
-		description: "Authentication requirements are configured per tool.",
+		badge: "Set for each tool",
+		description: "You choose below which tools require sign-in.",
 	},
 	"proxy-target": {
-		badge: "Proxy target",
-		description: "Authentication is delegated to the upstream proxy target.",
+		badge: "Checked by the connected service",
+		description:
+			"The service this app connects to checks who is signed in. Tedix does not.",
 	},
 };
 
@@ -50,12 +52,12 @@ export function McpAuthModeSection({
 	return (
 		<PageSection>
 			<AppTabHeader
-				title="MCP authentication mode"
-				description="Control whether your MCP server requires OAuth authentication for tool access."
+				title="Who can use the tools"
+				description="Choose whether people must sign in before another AI tool can use this app's tools."
 			/>
 			<div className="space-y-4">
 				<KumoSelect<AuthMode>
-					label="Authentication mode"
+					label="Sign-in"
 					description={description}
 					className="w-full"
 					disabled={!canManage}

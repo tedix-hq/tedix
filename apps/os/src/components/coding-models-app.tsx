@@ -5,6 +5,7 @@ import {
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
+import { absoluteTime } from "@/lib/time";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { ProviderHistory } from "@/components/provider-history";
 import { AddProviderMenu } from "./coding-models-setup";
@@ -59,7 +60,7 @@ export function CodingModelsApp() {
 							disabled providers and hidden models. New providers are added
 							last.{" "}
 							{current
-								? `Revision #${current.revision}.`
+								? `Last changed ${absoluteTime(current.updatedAt)}.`
 								: "Not customized yet."}
 						</Text>
 						{canImport && (

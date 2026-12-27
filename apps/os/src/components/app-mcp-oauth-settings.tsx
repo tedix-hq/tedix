@@ -91,14 +91,14 @@ export function McpOAuthSettings({
 						variant="ghost"
 						onClick={() => form.reset(oauthFormValues(mcpConfig))}
 					>
-						Discard Changes
+						Discard changes
 					</Button>
 					<Button
 						onClick={() => void form.handleSubmit()}
 						disabled={!canManage || updateMutation.isPending}
 						loading={updateMutation.isPending}
 					>
-						Save MCP Settings
+						Save access settings
 					</Button>
 				</div>
 			)}
@@ -108,7 +108,7 @@ export function McpOAuthSettings({
 					<AlertDescription>
 						{errorMessage(
 							updateMutation.error,
-							"MCP settings could not be saved.",
+							"Your changes could not be saved. Try again.",
 						)}
 					</AlertDescription>
 				</Alert>
@@ -117,7 +117,7 @@ export function McpOAuthSettings({
 			{updateMutation.isSuccess && !isDirty && (
 				<Alert>
 					<AlertDescription role="status" className="text-kumo-success">
-						MCP settings saved successfully.
+						Your changes were saved.
 					</AlertDescription>
 				</Alert>
 			)}

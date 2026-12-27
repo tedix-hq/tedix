@@ -144,6 +144,9 @@ export function ProviderHistory({
 				Restore
 			</Button>
 		);
+	const restoreDate = revisions.find(
+		(revision) => revision.revision === target?.revision,
+	)?.updatedAt;
 	return (
 		<div className="grid gap-3">
 			{restore.isError && (
@@ -151,7 +154,7 @@ export function ProviderHistory({
 					<AlertTitle>Providers could not be restored</AlertTitle>
 					<AlertDescription>
 						{isRevisionConflict(restore.error)
-							? "Someone saved a newer revision. Review the current providers before restoring again."
+							? "Someone else changed the providers just now. Review the current providers before restoring again."
 							: errorMessage(
 									restore.error,
 									"Try restoring the providers again.",
@@ -161,7 +164,7 @@ export function ProviderHistory({
 			)}
 			{restore.data && !restore.isError && (
 				<Text role="body" as="p" aria-live="polite">
-					Restored providers as revision #{restore.data.revision}.
+					Providers restored.
 				</Text>
 			)}
 			<ListState
@@ -170,12 +173,12 @@ export function ProviderHistory({
 				isEmpty={revisions.length === 0}
 				empty={
 					<ListEmpty
-						title="No revisions yet"
+						title="No changes yet"
 						description="Saved provider changes will appear here."
 					/>
 				}
 			>
-				<ol className="grid gap-2" aria-label="Provider revisions">
+				<ol className="grid gap-2" aria-label="Provider changes">
 					{revisions.map((revision, index) => {
 						const previous =
 							revisions[index + 1]?.policy ??
@@ -187,10 +190,7 @@ export function ProviderHistory({
 								<Surface tier="panel" className="grid gap-2 p-4">
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<div className="flex flex-wrap items-center gap-2">
-											<Badge variant={isCurrent ? "info" : "secondary"}>
-												Revision #{revision.revision}
-												{isCurrent ? " (current)" : ""}
-											</Badge>
+											{isCurrent && <Badge variant="info">Current</Badge>}
 											<Text as="span" role="caption" tone="secondary">
 												{directory.get(`user:${revision.updatedBy}`)?.name ??
 													scheduledJobNames.get(revision.updatedBy) ??
@@ -203,7 +203,7 @@ export function ProviderHistory({
 										</div>
 										{restoreButton(
 											revision.revision,
-											`Restore revision #${revision.revision}`,
+											`Restore providers from ${absoluteTime(revision.updatedAt)}`,
 										)}
 									</div>
 									{changes?.length ? (
@@ -220,7 +220,7 @@ export function ProviderHistory({
 										<Text as="p" role="caption" tone="secondary">
 											{changes
 												? "No provider list changes."
-												: "Load older revisions to see what changed."}
+												: "Show earlier changes to see what changed here."}
 										</Text>
 									)}
 								</Surface>
@@ -249,7 +249,7 @@ export function ProviderHistory({
 						disabled={history.isFetching}
 						onClick={() => void history.fetchNextPage()}
 					>
-						Load older revisions
+						Show earlier changes
 					</Button>
 				)}
 			</ListState>
@@ -258,11 +258,11 @@ export function ProviderHistory({
 					<AlertDialogHeader>
 						<AlertDialogTitle>
 							{target?.revision
-								? `Restore providers from revision #${target.revision}?`
+								? `Restore providers from ${restoreDate ? absoluteTime(restoreDate) : "this earlier change"}?`
 								: "Restore default providers?"}
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							This saves the provider list and order as a new revision. Stored
+							The provider list and order go back to how they were then. Stored
 							keys stay as they are. Providers with missing keys or changed
 							connection settings are restored turned off.
 						</AlertDialogDescription>

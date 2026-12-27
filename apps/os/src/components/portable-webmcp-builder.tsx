@@ -43,47 +43,45 @@ export function PortableWebMcpBuilder({
 					tone="strong"
 					id="portable-webmcp-heading"
 				>
-					Portable page tools
+					Page tools
 				</Text>
 				<p className="text-kumo-subtle">
 					Page tools let an assistant use selected tools on matching pages.
 					Publish to the selected site, choose other sites below to include
-					them, or restore an earlier revision to undo a release.
+					them, or restore an earlier version to undo a change.
 				</p>
 			</div>
 			{query.isPending && <LoadingArea className="h-36" />}
 			{query.isError && (
 				<LoadError
-					title="Page tool configuration unavailable"
+					title="Could not load page tools"
 					error={query.error}
 					onRetry={() => {
 						void query.refetch();
 					}}
 					retrying={query.isFetching}
-					help="The provider installation catalog could not be loaded."
+					help="The list of sites could not be loaded. Try again in a moment."
 				/>
 			)}
 			{query.data?.length === 0 && (
 				<Alert>
-					<AlertTitle>Add a site installation first</AlertTitle>
+					<AlertTitle>Connect a site first</AlertTitle>
 					<AlertDescription>
-						Tools are available only on pages opened from a signed site
-						installation.
+						Page tools work only on the pages of a site that is connected to
+						Tedix.
 					</AlertDescription>
 				</Alert>
 			)}
 			{selected && (
 				<>
 					<Label className="grid gap-1">
-						Site installation
+						Site
 						<Select
 							value={selected.installationId}
 							onValueChange={(value) => value && setSelectedId(value)}
 						>
-							<SelectTrigger aria-label="Site installation">
-								<SelectValue>
-									{`Site ${selected.externalTenantId} · revision ${selected.revision}`}
-								</SelectValue>
+							<SelectTrigger aria-label="Site">
+								<SelectValue>{`Site ${selected.externalTenantId}`}</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								{query.data?.map((item) => (
@@ -91,7 +89,7 @@ export function PortableWebMcpBuilder({
 										key={item.installationId}
 										value={item.installationId}
 									>
-										Site {item.externalTenantId} · revision {item.revision}
+										Site {item.externalTenantId}
 									</SelectItem>
 								))}
 							</SelectContent>

@@ -149,23 +149,23 @@ export function ConnectionConsumerGrantsEditor({
 			{personal ? (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
-						? "You always have access. Turn this off to choose which tedis and skill revisions can use the account."
-						: "You can always use this account yourself, including from your signed-in chat and coding plugins; other members, tedis and enrolled agents cannot. A skill keeps access only to the exact revision selected here. If nothing is selected, no tedi, skill or enrolled agent can use it."}
+						? "You can always use this account yourself. Turn this off to choose which tedis and skills may use it."
+						: "You can always use this account yourself, including from your signed-in chat and coding plugins. Other members and connected agents cannot. Only the tedis and skills ticked below may use it; if none are ticked, none can. When a skill is changed, tick it again here to keep its access."}
 				</p>
 			) : (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
-						? "Turn this off to give access only to selected tedis and skill revisions."
-						: "Only the selected tedis and exact skill revisions can use this connection; connected agents cannot. If no one is selected, this connection cannot be used."}
+						? "Turn this off to choose which tedis and skills may use this account."
+						: "Only the tedis and skills ticked below can use this account; connected agents cannot. If none are ticked, nobody can use it. When a skill is changed, tick it again here to keep its access."}
 				</p>
 			)}
 			{!listsLoaded && !failedRead ? (
 				<div
 					role="status"
-					aria-label="Loading who can use this connection"
+					aria-label="Loading who can use this account"
 					className="grid gap-4 sm:grid-cols-2"
 				>
-					{["Tedis", "Skill revisions"].map((label) => (
+					{["Tedis", "Skills"].map((label) => (
 						<div key={label} aria-hidden="true" className="grid gap-2">
 							<span className="mb-1 font-medium">{label}</span>
 							{["w-24", "w-32", "w-20"].map((width) => (
@@ -180,7 +180,7 @@ export function ConnectionConsumerGrantsEditor({
 			) : null}
 			{failedRead ? (
 				<LoadError
-					title="Access settings are unavailable"
+					title="Could not load who can use this account"
 					retrying={grants.isFetching || tedis.isFetching || skills.isFetching}
 					onRetry={() => {
 						if (grants.isError) void grants.refetch();
@@ -214,7 +214,7 @@ export function ConnectionConsumerGrantsEditor({
 						{missingTediIds.map((id) => (
 							<Checkbox
 								key={id}
-								label={`Unavailable tedi (${id})`}
+								label="A tedi that is no longer available"
 								checked
 								disabled={disabled}
 								onCheckedChange={(checked) => {
@@ -225,13 +225,13 @@ export function ConnectionConsumerGrantsEditor({
 						))}
 					</fieldset>
 					<fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
-						<legend className="mb-1 font-medium">Skill revisions</legend>
+						<legend className="mb-1 font-medium">Skills</legend>
 						{catalog.map((skill) => {
 							const selected = { id: skill.id, revision: skill.revision };
 							return (
 								<Checkbox
 									key={`${skill.id}:${skill.revision}`}
-									label={`${skill.title} · revision ${skill.revision}`}
+									label={skill.title}
 									checked={includesSkill(selectedSkills, selected)}
 									disabled={disabled}
 									onCheckedChange={(checked) =>
@@ -255,7 +255,11 @@ export function ConnectionConsumerGrantsEditor({
 							return (
 								<Checkbox
 									key={`${selected.id}:${selected.revision}`}
-									label={`${title ?? "Unavailable skill"} · revision ${selected.revision}`}
+									label={
+										title
+											? `${title} · earlier version`
+											: "A skill that is no longer available"
+									}
 									checked
 									disabled={disabled}
 									onCheckedChange={(checked) => {
@@ -277,14 +281,17 @@ export function ConnectionConsumerGrantsEditor({
 			{!canManage ? (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{personal
-						? "Managing your own account requires workspace access."
-						: "Only an organization admin can change who may use this connection."}
+						? "You need workspace access to change who can use your account."
+						: "Only an organization admin can change who can use this account."}
 				</p>
 			) : null}
 			{save.isError ? (
 				<Alert variant="destructive">
 					<AlertDescription>
-						{errorMessage(save.error, "Access settings could not be saved.")}
+						{errorMessage(
+							save.error,
+							"Could not save who can use this. Try again.",
+						)}
 					</AlertDescription>
 				</Alert>
 			) : null}

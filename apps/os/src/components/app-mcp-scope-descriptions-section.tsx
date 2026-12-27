@@ -62,7 +62,7 @@ export function McpScopeDescriptionsSection({
 	return (
 		<PageSection>
 			<AppTabHeader
-				title="Scope descriptions"
+				title="What each permission means"
 				description="Explain what each permission allows. People see this when they connect their account."
 			/>
 			<div className="space-y-4">
@@ -106,12 +106,12 @@ export function McpScopeDescriptionsSection({
 					}}
 				>
 					<Text as="p" role="body" weight="medium" className="m-0">
-						Add Scope Description
+						Add a description
 					</Text>
 					<div className="flex flex-col gap-2 sm:flex-row sm:items-end">
 						<div>
 							<Input
-								label="Scope"
+								label="Permission (scope name)"
 								value={newScopeKey}
 								disabled={!canManage}
 								onChange={(event) =>
@@ -156,8 +156,8 @@ export function McpScopeDescriptionsSection({
 				{hasToolScopes && descriptions.length === 0 && (
 					<Alert variant="warning">
 						<AlertDescription>
-							You have scopes configured on tools but no descriptions. Add
-							descriptions so users understand what they are authorizing.
+							Some tools need permissions that have no description yet. Add one
+							for each so people understand what they are allowing.
 						</AlertDescription>
 					</Alert>
 				)}

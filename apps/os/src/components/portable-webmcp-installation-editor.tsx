@@ -7,6 +7,7 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
+import { absoluteTime } from "@/lib/time";
 import { portableWebMcpConfigurationsQueryOptions } from "@/lib/query-options/connections";
 import {
 	type Configuration,
@@ -66,8 +67,8 @@ export function PortableWebMcpInstallationEditor({
 				<div>
 					<p className="font-medium">Site {configuration.externalTenantId}</p>
 					<p className="text-kumo-subtle type-tedix-label">
-						{configuration.hostTenantNamespace} tool prefix · revision{" "}
-						{configuration.revision}
+						Tool names on this site start with{" "}
+						{configuration.hostTenantNamespace}
 					</p>
 				</div>
 				<Badge
@@ -83,7 +84,7 @@ export function PortableWebMcpInstallationEditor({
 						? `${configuration.activation.routeCount} page rules · ${configuration.activation.admittedToolCount} tools ready`
 						: configuration.activation.status === "blocked"
 							? `Blocked · ${configuration.activation.reasonCodes.join(", ")}`
-							: "Profile not published"}
+							: "Nothing published yet"}
 				</Badge>
 				<Button
 					variant="secondary"
@@ -101,7 +102,7 @@ export function PortableWebMcpInstallationEditor({
 						})
 					}
 				>
-					Add route
+					Add page rule
 				</Button>
 			</div>
 			<PortableWebMcpRoutes
@@ -110,9 +111,9 @@ export function PortableWebMcpInstallationEditor({
 				setProfile={setProfile}
 			/>
 			<Label className="grid gap-1">
-				Change summary
+				What you changed
 				<Input
-					aria-label="Page tool change summary"
+					aria-label="What you changed"
 					value={changeSummary}
 					onChange={(event) => setChangeSummary(event.target.value)}
 				/>
@@ -161,18 +162,18 @@ export function PortableWebMcpInstallationEditor({
 								mutation.mutate(revision.profile);
 							}}
 						>
-							Restore revision {revision.revision}
+							Restore version from {absoluteTime(revision.publishedAt)}
 						</Button>
 					))}
 				{mutation.isSuccess && <Badge variant="success">Published</Badge>}
 				{mutation.isError && (
 					<span role="alert" className="text-kumo-danger">
-						The page tool changes could not be published. Refresh if another
-						editor published first.
+						Could not publish the changes. If someone else published first,
+						refresh the page and try again.
 					</span>
 				)}
 				{rollout.isSuccess && (
-					<Badge variant="success">Rollout published</Badge>
+					<Badge variant="success">Published to selected sites</Badge>
 				)}
 				{rollout.isError && (
 					<span role="alert" className="text-kumo-danger">

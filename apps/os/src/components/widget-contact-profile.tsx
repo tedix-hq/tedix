@@ -165,7 +165,7 @@ export function WidgetContactProfile({
 										onClose();
 									}}
 								>
-									Manage audience
+									Choose who can use the assistant
 								</Button>
 								{!person && (
 									<Button

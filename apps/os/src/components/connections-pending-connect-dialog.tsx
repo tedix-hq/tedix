@@ -95,10 +95,10 @@ export function PendingConnectDialog({
 				) : null}
 				{!canConfirmConnect && (
 					<Alert>
-						<AlertTitle>Setup requires permission</AlertTitle>
+						<AlertTitle>You need permission to set this up</AlertTitle>
 						<AlertDescription>
-							Ask an organization admin to manage this connection or grant you
-							access. Your connection has not changed.
+							Ask an organization admin to set it up or to give you access.
+							Nothing has changed.
 						</AlertDescription>
 					</Alert>
 				)}
