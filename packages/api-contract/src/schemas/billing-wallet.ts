@@ -56,7 +56,13 @@ export interface WalletTurnCreditsInput {
 
 export type WalletTurnCreditsResult =
 	| { allowed: true }
-	| { allowed: false; code: WalletRefusalCode; periodEnd: string };
+	| {
+			allowed: false;
+			code: WalletRefusalCode;
+			periodEnd: string;
+			status: string;
+			includedCredits: number;
+	  };
 
 /** Turn a hold into a charge for the call's actual provider cost. */
 export interface WalletSettleHoldInput {

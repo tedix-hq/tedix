@@ -16,18 +16,59 @@ export interface CreditNoticeCopy {
 	story: string;
 }
 
+/** The organization's copy also says how to continue and what waiting costs. */
+export interface OrganizationCreditNoticeCopy extends CreditNoticeCopy {
+	/** What an owner can do, as the end of a sentence: "buy a credit pack". */
+	nextStep: string;
+	costOfWaiting: string;
+}
+
+/**
+ * Only a paid plan with included credits gets them back when the month resets.
+ * Trial credits are given once, and a trial cannot turn on pay-as-you-go.
+ */
 export function creditNoticeCopy(input: {
 	threshold: CreditNoticeThreshold;
 	organizationName?: string | null;
-}): CreditNoticeCopy {
+	status: string;
+	includedCredits: number;
+}): OrganizationCreditNoticeCopy {
 	const who = input.organizationName?.trim() || "Your organization";
-	const subject = `${who} has used ${input.threshold}% of this month's credits`;
-	const next = "Buy a credit pack or turn on pay-as-you-go to keep working.";
+	const trial = input.status === "trial";
+	const nextStep = trial
+		? "buy a credit pack"
+		: "buy a credit pack or turn on pay-as-you-go";
+	const next = `${nextStep.charAt(0).toUpperCase()}${nextStep.slice(1)} to keep working.`;
+	if (input.includedCredits === 0) {
+		const subject = `${who} is on a plan without monthly credits`;
+		const costOfWaiting =
+			"Tedis and tool runs pause when no pack credits or pay-as-you-go room is left.";
+		return {
+			subject,
+			story: `${subject}. ${costOfWaiting} ${next}`,
+			nextStep,
+			costOfWaiting,
+		};
+	}
+	const subject = `${who} has used ${input.threshold}% of ${trial ? "its trial" : "this month's"} credits`;
+	const until = trial
+		? ". Trial credits do not renew"
+		: " until the month resets";
 	const story =
 		input.threshold === 100
-			? `${subject}. Tedis and tool runs now pause until the month resets, unless a credit pack or pay-as-you-go covers them. ${next}`
-			: `${subject}. At 100%, tedis and tool runs pause until the month resets. ${next}`;
-	return { subject, story };
+			? trial
+				? `${subject}. Tedis and tool runs now pause, unless a credit pack covers them${until}. ${next}`
+				: `${subject}. Tedis and tool runs now pause${until}, unless a credit pack or pay-as-you-go covers them. ${next}`
+			: `${subject}. At 100%, tedis and tool runs pause${until}. ${next}`;
+	return {
+		subject,
+		story,
+		nextStep,
+		costOfWaiting:
+			input.threshold === 100
+				? `Tedis and tool runs stay paused${until}.`
+				: `At 100%, tedis and tool runs pause${until}.`,
+	};
 }
 
 /**

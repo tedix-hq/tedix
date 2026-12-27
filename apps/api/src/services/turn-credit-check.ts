@@ -44,5 +44,9 @@ export async function checkTurnCredits(input: {
 		code !== "tedi_monthly_credit_cap_reached"
 	)
 		return { allowed: true };
-	return { allowed: false, code, message: creditRenewalSentence(periodEnd) };
+	return {
+		allowed: false,
+		code,
+		message: creditRenewalSentence(periodEnd, wallet),
+	};
 }

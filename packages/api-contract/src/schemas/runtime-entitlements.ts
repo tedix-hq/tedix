@@ -168,24 +168,38 @@ export function readRuntimeInferenceDenial(message: string): {
 	return { code: code.data, reason: marker[1], detail: marker[3] ?? "" };
 }
 
+/** What decides whether an organization's used-up credits come back. */
+export interface CreditRenewalPlan {
+	status?: string;
+	/** The plan's monthly credits, or the operator override. */
+	includedCredits?: number;
+}
+
 /**
  * When used-up monthly credits and caps come back: the billing period end,
  * e.g. "Credits and caps renew on January 1, 2027 (UTC)." Without a readable
- * period end it still says when, in words.
+ * period end it still says when, in words. Trial credits are given once, and
+ * a plan without included credits has none to renew, so neither is promised.
  */
 export function creditRenewalSentence(
 	periodEnd: string | null | undefined,
+	plan?: CreditRenewalPlan | null,
 ): string {
 	const ms = periodEnd ? Date.parse(periodEnd) : Number.NaN;
-	if (!Number.isFinite(ms))
-		return "Credits and caps renew when the next billing period starts.";
-	const date = new Date(ms).toLocaleDateString("en-US", {
-		timeZone: "UTC",
-		year: "numeric",
-		month: "long",
-		day: "numeric",
-	});
-	return `Credits and caps renew on ${date} (UTC).`;
+	const when = Number.isFinite(ms)
+		? `on ${new Date(ms).toLocaleDateString("en-US", {
+				timeZone: "UTC",
+				year: "numeric",
+				month: "long",
+				day: "numeric",
+			})} (UTC)`
+		: null;
+	if (plan?.status === "trial")
+		return `Trial credits do not renew.${when ? ` The trial ends ${when}.` : ""}`;
+	const renew = `renew ${when ?? "when the next billing period starts"}.`;
+	return plan?.includedCredits === 0
+		? `The plan includes no monthly credits. Only caps ${renew}`
+		: `Credits and caps ${renew}`;
 }
 
 /** Denials that lift when the billing period renews. */

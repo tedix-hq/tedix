@@ -71,30 +71,35 @@ export async function deliverCreditNoticeDeckCard(
 	if (existing) return id;
 	const projectId = await noticeProjectId(db, delivery.organizationId);
 	if (!projectId) throw new Error("no_work_context: no active project");
-	const isMemberNotice = delivery.subjectKey !== "";
-	const copy = isMemberNotice
-		? memberCreditNoticeCopy({
-				threshold: delivery.threshold,
-				memberName: delivery.memberLabel,
-				recipientIsSubject: delivery.recipientIsSubject,
-				organizationName: delivery.organizationName,
-			})
-		: creditNoticeCopy({
-				threshold: delivery.threshold,
-				organizationName: delivery.organizationName,
-			});
+	const organizationCopy =
+		delivery.subjectKey === ""
+			? creditNoticeCopy({
+					threshold: delivery.threshold,
+					organizationName: delivery.organizationName,
+					status: delivery.accountStatus,
+					includedCredits: delivery.includedCredits,
+				})
+			: null;
+	const copy =
+		organizationCopy ??
+		memberCreditNoticeCopy({
+			threshold: delivery.threshold,
+			memberName: delivery.memberLabel,
+			recipientIsSubject: delivery.recipientIsSubject,
+			organizationName: delivery.organizationName,
+		});
 	const link = `[${CREDIT_NOTICE_LINK_LABEL}](${CREDIT_NOTICE_PATH})`;
-	const recommendation = isMemberNotice
-		? delivery.recipientIsSubject
+	const recommendation = organizationCopy
+		? `Open ${link} to ${organizationCopy.nextStep}.`
+		: delivery.recipientIsSubject
 			? "An admin can top you up or raise your cap for the rest of the month."
-			: `Open ${link} to top ${delivery.memberLabel ?? "the member"} up or raise their cap.`
-		: `Open ${link} to buy a credit pack or turn on pay-as-you-go.`;
+			: `Open ${link} to top ${delivery.memberLabel ?? "the member"} up or raise their cap.`;
 	const decision = DecisionEnvelopeSchema.parse({
 		version: 1,
 		kind: "decision",
-		classId: isMemberNotice
-			? "billing.member_credit_notice"
-			: "billing.credit_notice",
+		classId: organizationCopy
+			? "billing.credit_notice"
+			: "billing.member_credit_notice",
 		proposal: copy.subject,
 		whyNow: copy.story,
 		recommendation,
@@ -105,18 +110,15 @@ export async function deliverCreditNoticeDeckCard(
 		// An owner's spending choice: it belongs on the Deck, not the Feed.
 		tasteOrStrategy: true,
 		protectedEffects: [],
-		blastRadius: isMemberNotice
-			? `Work by ${delivery.memberLabel ?? "the capped member"}`
-			: "Tedis and tool runs in your organization",
+		blastRadius: organizationCopy
+			? "Tedis and tool runs in your organization"
+			: `Work by ${delivery.memberLabel ?? "the capped member"}`,
 		confidence: null,
-		costOfWaiting:
-			delivery.threshold === 100
-				? isMemberNotice
-					? "Work the member starts stays paused until the month resets or an admin tops them up."
-					: "Tedis and tool runs stay paused until the month resets."
-				: isMemberNotice
-					? "At 100%, work the member starts pauses until the month resets or an admin tops them up."
-					: "At 100%, tedis and tool runs pause until the month resets.",
+		costOfWaiting: organizationCopy
+			? organizationCopy.costOfWaiting
+			: delivery.threshold === 100
+				? "Work the member starts stays paused until the month resets or an admin tops them up."
+				: "At 100%, work the member starts pauses until the month resets or an admin tops them up.",
 		reasoning: copy.story,
 		informational: true,
 		options: [

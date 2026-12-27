@@ -55,6 +55,7 @@ const entitlement = {
 	},
 	profile: { key: "starter", name: "Developer" },
 	limits: {
+		includedMonthlyCredits: 500,
 		maxTedis: 1,
 		maxCronJobsPerTedi: 5,
 		maxIterationsPerTask: 12,

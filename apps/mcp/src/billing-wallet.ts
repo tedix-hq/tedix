@@ -323,7 +323,13 @@ export class BillingWallet {
 			refusal(1) ??
 			(pool?.code === "monthly_credit_limit_reached" ? pool : null);
 		return denied
-			? { allowed: false, code: denied.code, periodEnd: snapshot.periodEnd }
+			? {
+					allowed: false,
+					code: denied.code,
+					periodEnd: snapshot.periodEnd,
+					status: snapshot.status,
+					includedCredits: snapshot.includedCredits,
+				}
 			: { allowed: true };
 	}
 

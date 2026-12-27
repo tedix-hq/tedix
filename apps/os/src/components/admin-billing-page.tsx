@@ -209,7 +209,7 @@ const CHECKOUT_NOTICES: Record<
 	success: {
 		title: "Checkout complete",
 		description:
-			"Checkout confirmed. Your subscription refreshes once processing finishes, usually within a few seconds.",
+			"Checkout confirmed. Your subscription refreshes once processing finishes, usually within a few seconds. If your new plan includes no AI credits, buy a credit pack or turn on pay-as-you-go to use AI.",
 	},
 	cancelled: {
 		title: "Checkout cancelled",
@@ -296,7 +296,12 @@ function AdminBillingBody({
 		);
 	}
 
-	const creditUsage = <BillingCreditUsage overview={overview.data} />;
+	const creditUsage = (
+		<BillingCreditUsage
+			overview={overview.data}
+			onAddCredits={readOnly ? undefined : onSectionChange}
+		/>
+	);
 	const creditOverview = (
 		<>
 			<BillingDailyUsage />
@@ -341,7 +346,10 @@ function AdminBillingBody({
 				</TabsContent>
 				<TabsContent value="plan">
 					<Suspense fallback={<BillingPagePending title="Current plan" />}>
-						<SubscriptionSection overview={overview.data} />
+						<SubscriptionSection
+							overview={overview.data}
+							onAddCredits={onSectionChange}
+						/>
 					</Suspense>
 				</TabsContent>
 				<TabsContent value="credit-packs">

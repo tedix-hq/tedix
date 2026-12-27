@@ -44,8 +44,8 @@ import {
 } from "./runtime-budget-admission-helpers";
 
 /**
- * {@link decideRuntimeBudget}, with a credit or cap refusal naming the date
- * the billing period renews them.
+ * {@link decideRuntimeBudget}, with a credit or cap refusal saying what the
+ * next billing period renews, and when.
  */
 export async function authorizeRuntimeBudget(
 	input: Parameters<typeof decideRuntimeBudget>[0],
@@ -57,6 +57,10 @@ export async function authorizeRuntimeBudget(
 		...decision,
 		message: creditRenewalSentence(
 			decision.entitlement?.effectivePeriod.endsAt,
+			decision.entitlement && {
+				status: decision.entitlement.status,
+				includedCredits: decision.entitlement.limits.includedMonthlyCredits,
+			},
 		),
 	};
 }

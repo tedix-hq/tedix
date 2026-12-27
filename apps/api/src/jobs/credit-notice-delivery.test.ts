@@ -128,6 +128,26 @@ describe("credit notice delivery", () => {
 		}
 	});
 
+	it("never says credits come back on a plan that includes none", async () => {
+		const { engine, db, env, sent } = await seed();
+		await engine.exec(
+			"UPDATE billing_plan_versions SET included_monthly_credits=0 WHERE id='test-plan'",
+		);
+		await deliverCreditNotices(env, db, NOW);
+		const { rows } = await engine.query<{ card: string }>(
+			"SELECT prompt || metadata::text AS card FROM work_interactions WHERE metadata->>'schema'='tedix.credit-notice.v1'",
+		);
+		const messages = [
+			...sent.map((mail) => mail.subject + mail.text),
+			...rows.map((row) => row.card),
+		];
+		expect(messages).toHaveLength(4);
+		for (const message of messages) {
+			expect(message).toContain("plan without monthly credits");
+			expect(message).not.toMatch(/month resets|renew/);
+		}
+	});
+
 	it("does not schedule a resend when only the sent mark fails", async () => {
 		const { engine, db, env, sent } = await seed();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

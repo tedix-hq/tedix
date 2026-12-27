@@ -11,7 +11,10 @@ import {
 	reserveBillingServiceCredits,
 } from "@tedix/db/queries/billing-service-credits/reservations";
 import { settleBillingServiceCreditUsage } from "@tedix/db/queries/billing-service-credits/settlement";
-import type { BillingServiceCreditDenialCode } from "@tedix/db/queries/billing-service-credits/snapshot";
+import type {
+	BillingServiceCreditDenialCode,
+	BillingServiceCreditSnapshot,
+} from "@tedix/db/queries/billing-service-credits/snapshot";
 import {
 	creditRenewalSentence,
 	runtimeInferenceDenialReason,
@@ -47,13 +50,13 @@ const searchOs = webSearchOs.use(withAuth).use(
 
 /**
  * Why a search was not admitted, in words the tedi can pass on: monthly
- * limits name the day they renew (`periodEnd`) and who can lift them.
+ * limits say what renews at the period end and who can lift them.
  */
 export function webSearchCreditMessage(
 	code: BillingServiceCreditDenialCode,
-	periodEnd: string | null | undefined,
+	snapshot: BillingServiceCreditSnapshot | null,
 ): string {
-	const renews = creditRenewalSentence(periodEnd);
+	const renews = creditRenewalSentence(snapshot?.periodEnd, snapshot);
 	switch (code) {
 		case "monthly_credit_limit_reached":
 			return `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`;
@@ -127,10 +130,7 @@ const search = searchOs.search
 				return {
 					output: {
 						status: "unavailable",
-						message: webSearchCreditMessage(
-							decision.code,
-							decision.snapshot?.periodEnd,
-						),
+						message: webSearchCreditMessage(decision.code, decision.snapshot),
 					},
 				};
 			let attempt: Awaited<ReturnType<typeof run>> | undefined;

@@ -52,6 +52,8 @@ function creditNoticeEmail(
 		ClaimedCreditNoticeDelivery,
 		| "threshold"
 		| "organizationName"
+		| "accountStatus"
+		| "includedCredits"
 		| "subjectKey"
 		| "memberLabel"
 		| "recipientIsSubject"
@@ -63,6 +65,8 @@ function creditNoticeEmail(
 			? creditNoticeCopy({
 					threshold: delivery.threshold,
 					organizationName: delivery.organizationName,
+					status: delivery.accountStatus,
+					includedCredits: delivery.includedCredits,
 				})
 			: memberCreditNoticeCopy({
 					threshold: delivery.threshold,

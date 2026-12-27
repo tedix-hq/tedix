@@ -15,6 +15,7 @@ const snapshot = {
 	periodStart: "2026-11-01T00:00:00.000Z",
 	periodEnd: "2026-12-01T00:00:00.000Z",
 	accessEndsAt: null as string | null,
+	includedCredits: 0,
 	availableCredits: 2,
 	creditFx: { microUsdPerEur: 1_080_000 },
 	tediCap: null,
@@ -279,6 +280,8 @@ describe("billing wallet", () => {
 			allowed: false,
 			code: "monthly_credit_limit_reached",
 			periodEnd: snapshot.periodEnd,
+			status: snapshot.status,
+			includedCredits: snapshot.includedCredits,
 		};
 		// A member's costly call says nothing about background turns.
 		expect(await hold("person", 90, "member-1")).toMatchObject({

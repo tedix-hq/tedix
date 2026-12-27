@@ -6,7 +6,12 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
-import { formatResetDate } from "@/components/billing-credit-usage";
+import {
+	type AddCredits,
+	CreditsPausedAlert,
+	formatResetDate,
+	includedCreditsLabel,
+} from "@/components/billing-credit-usage";
 import {
 	ActiveAgentsCard,
 	catalogPlanPrices,
@@ -42,8 +47,10 @@ const STATUSES = {
 
 export function SubscriptionSection({
 	overview,
+	onAddCredits,
 }: {
 	overview: BillingOverview;
+	onAddCredits?: AddCredits;
 }) {
 	const { account, plan, credits } = overview;
 	const internal =
@@ -90,6 +97,7 @@ export function SubscriptionSection({
 			}
 		>
 			<div className="grid min-w-0 content-start gap-4">
+				<CreditsPausedAlert overview={overview} onAddCredits={onAddCredits} />
 				<BillingCard
 					title="Current plan"
 					actions={
@@ -101,7 +109,11 @@ export function SubscriptionSection({
 						{plan.name}
 					</Text>
 					{planLabel && <Text weight="medium">{planLabel}</Text>}
-					<Text>{formatCredits(credits.includedCredits)} a month</Text>
+					<Text>
+						{account.status === "trial" && credits.includedCredits > 0
+							? `${formatCredits(credits.includedCredits)} for the trial`
+							: includedCreditsLabel(credits.includedCredits)}
+					</Text>
 					<Text tone="secondary">
 						{account.status === "trial"
 							? "Trial ends"
@@ -150,6 +162,9 @@ export function SubscriptionSection({
 												{catalogPlanPrices(option).map((line) => (
 													<Text key={line}>{line}</Text>
 												))}
+												<Text weight="medium">
+													{includedCreditsLabel(option.includedCredits)}
+												</Text>
 												{!account.hasPaidPlan && tier.success && (
 													<Button
 														variant="outline"
@@ -182,6 +197,8 @@ export function SubscriptionSection({
 									{[
 										freeRolesNote(plans.data),
 										"An active agent is a tedi or registered external agent that ran at least once in the month. AI use is charged in credits on top.",
+										account.status === "trial" &&
+											"Unused trial credits end when your plan starts.",
 										account.hasPaidPlan
 											? "Use the billing portal to manage your subscription."
 											: "Contact your account team for Enterprise or Group.",

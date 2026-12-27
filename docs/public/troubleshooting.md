@@ -312,8 +312,8 @@ not resolve it.
 
 ### `This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached)`
 
-**Cause:** Your organization has used this month's included credits and its
-pack credits, and pay-as-you-go is off or has reached its monthly cap. See
+**Cause:** Your organization has no credits left from its plan or from credit
+packs, and pay-as-you-go is off or has reached its monthly cap. See
 [What happens when credits run out](./credits-and-billing.md#what-happens-when-credits-run-out).
 
 **What stops:** New work that Tedix meters in credits. A Code Mode program from
@@ -323,7 +323,7 @@ message. A program that is only one literal tool call, such as
 return results unless the tool itself uses credits. Tedi turns stop at
 their next model call. In chat, the tedi shows a longer notice that starts with
 "I couldn't complete that turn. This month's Tedix credits are used up." and
-says when credits renew. Retrying does not help until credits are available
+says whether credits renew, and when. Retrying does not help until credits are available
 again.
 
 **What still works:** Everyone in the organization can still sign in and open
@@ -342,7 +342,9 @@ someone with that permission can:
 - [turn on pay-as-you-go](./credits-and-billing.md#pay-as-you-go-with-a-monthly-cap)
   with a monthly cap, or raise the cap if it was reached.
 
-Otherwise the included credits renew at the start of the next billing month.
+If your plan includes monthly credits, they renew at the start of the next
+billing month. Solo, Startup, Agency, Enterprise and Group include none, and
+trial credits do not renew, so waiting does not help there.
 A message that names `tedi_monthly_credit_cap_reached` or
 `member_monthly_credit_cap_reached` is a different limit: an admin set a cap
 for that tedi or member. Ask an organization owner or admin to change it in

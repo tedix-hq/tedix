@@ -1,7 +1,7 @@
 ---
 title: "Credits, plans and usage"
 description: "How Tedix credits work, what each plan includes, and how to see and limit your organization's usage."
-summary: "1 credit = €0.01, what uses credits, monthly plan credits, credit packs, pay-as-you-go, and caps per tedi and member"
+summary: "1 credit = €0.01, what uses credits, what each plan costs and includes, credit packs, pay-as-you-go, and caps per tedi and member"
 read_when:
   - Choosing a Tedix Cloud plan
   - Checking how many credits your organization has used this month
@@ -65,17 +65,36 @@ carry over.
 
 ## What each plan includes
 
-Every plan includes a number of credits each month.
+The plans on sale include no AI credits. You pay for the plan, and AI use is
+charged in credits on top. Each plan's card in **Billing → Plan** shows the
+credits it includes before you choose it.
 
-| Plan       | Price                                  | Credits included each month          |
-| ---------- | -------------------------------------- | ------------------------------------ |
-| Starter    | Free                                   | 500                                  |
-| Growth     | €200 a month                           | 15,000                               |
-| Business   | €500 a month                           | 40,000                               |
-| Enterprise | From €1,000 a month, set in a contract | 100,000 by default, set per contract |
+| Plan       | Organization fee | Each builder       | Each active agent           | Credits included each month |
+| ---------- | ---------------- | ------------------ | --------------------------- | --------------------------- |
+| Solo       | None             | 1 builder included | €15 a month, up to 3 agents | 0                           |
+| Startup    | €49 a month      | €10 a month        | €15 a month                 | 0                           |
+| Agency     | €199 a month     | €10 a month        | €15 a month                 | 0                           |
+| Enterprise | €1,000 a month   | €10 a month        | €15 a month, €12 above 100  | 0                           |
+| Group      | €5,000 a month   | €8 a month         | €12 a month                 | 0                           |
 
-Included credits renew at the start of each billing month. Credits you did not
-use do not carry over to the next month.
+Group also costs €500 a month for each organization in the group. Approvers
+and viewers are free. An active agent is a tedi or registered external agent
+that ran at least once in the month. You can choose Solo, Startup or Agency
+yourself; contact your account team for Enterprise or Group.
+
+A new organization starts with a 14-day trial that includes 100 credits. Trial
+credits are given once and do not renew. When a plan you choose starts, any
+unused trial credits end.
+
+To use AI on a plan without included credits, an owner
+[buys a credit pack](#buy-credit-packs) or
+[turns on pay-as-you-go](#pay-as-you-go-with-a-monthly-cap). Until then, AI
+chat and other work that uses credits is stopped, and **Billing** shows both
+choices. Tedix never turns pay-as-you-go on for you.
+
+An organization on an earlier plan or a contract may still have included
+credits. **Billing → Plan** shows how many. They renew at the start of each
+billing month, and credits you did not use do not carry over.
 
 ## Buy credit packs
 
@@ -90,24 +109,28 @@ you want and choose **Buy** beside its price. Packs are one-time purchases:
 | 25,000 credits | €250  |
 | 50,000 credits | €500  |
 
-Pack credits last 12 months from the day you buy them. Tedix uses your plan's
-included credits first, then your pack credits, starting with the ones that
+Pack credits last 12 months from the day you buy them. Tedix uses any credits
+your plan includes first, then your pack credits, starting with the ones that
 expire soonest.
 
 ## Notices at 80% and 100%
 
 Tedix tells you once each month when your organization has used 80% of its
-included credits, and again at 100%. The notice appears under **Monthly credit
-usage** at the top of **Billing**.
+included credits, and again at 100%. The notice appears under **This month**
+at the top of **Billing**. If your plan includes no credits, the message says so
+and tells you how to add some.
 
 ## What happens when credits run out
 
-When the included credits and pack credits are used up, new work that uses
+When any included credits and pack credits are used up, new work that uses
 credits stops. Work starts again when:
 
-- the included credits renew at the start of the next billing month,
-- an owner buys a credit pack, or
-- an owner turns on pay-as-you-go.
+- an owner buys a credit pack,
+- an owner turns on pay-as-you-go, or
+- the next billing month starts, only if your plan includes monthly credits.
+
+During a trial, buy a credit pack to continue. Pay-as-you-go needs a plan, and
+trial credits do not renew.
 
 You can also keep going without credits. In a chat, the stopped reply links to
 **Settings → Providers**, where an owner can add your organization's

@@ -36,6 +36,75 @@ function overview(): BillingOverview {
 	return { ...value, account: { ...value.account, hasStripeCustomer: true } };
 }
 
+/** Billing with no credits left, as an owner sees it on Overview and Plan. */
+function outOfCredits(
+	status: BillingOverview["account"]["status"],
+	includedCredits: number,
+	credits: Partial<BillingOverview["credits"]> = {},
+) {
+	const value = overview();
+	value.account = { ...value.account, status, hasPaidPlan: status !== "trial" };
+	value.plan = { ...value.plan, name: "Startup", includedCredits };
+	value.credits = {
+		...value.credits,
+		includedCredits,
+		usedCredits: includedCredits,
+		remainingIncludedCredits: 0,
+		topUpCredits: 0,
+		notices: [
+			{ threshold: 80, reachedAt: value.credits.periodStart },
+			{ threshold: 100, reachedAt: value.credits.periodStart },
+		],
+		payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
+		...credits,
+	};
+	const client = new QueryClient();
+	const page = document.createElement("div");
+	page.innerHTML = renderToStaticMarkup(
+		<QueryClientProvider client={client}>
+			<section>
+				<BillingCreditUsage overview={value} onAddCredits={() => {}} />
+			</section>
+			<section>
+				<SubscriptionSection overview={value} onAddCredits={() => {}} />
+			</section>
+		</QueryClientProvider>,
+	);
+	client.clear();
+	return [...page.children].map((section) => ({
+		text: section.textContent,
+		alert: section.querySelector("[data-credit-notice]")?.textContent ?? null,
+	}));
+}
+
+describe("a plan out of credits", () => {
+	it("shows how to continue on a paid plan without included credits, and promises no renewal", () => {
+		for (const { alert } of outOfCredits("active", 0)) {
+			expect(alert).toContain("Startup plan includes no AI credits");
+			expect(alert).toContain("buy a credit pack or turn on pay-as-you-go");
+			expect(alert).toContain("Buy credits");
+			expect(alert).not.toContain("renew");
+		}
+		const [usage] = outOfCredits("active", 0);
+		expect(usage!.text).toContain("None included in your plan");
+		expect(usage!.text).not.toContain("Renews");
+	});
+
+	it("stays quiet on such a plan while pack credits are left", () => {
+		for (const { alert } of outOfCredits("active", 0, { topUpCredits: 400 }))
+			expect(alert).toBeNull();
+	});
+
+	it("keeps the renewal date for a plan that includes credits, but not for a trial", () => {
+		for (const { alert } of outOfCredits("active", 500))
+			expect(alert).toMatch(/until your included credits renew on \w+ \d+/);
+		for (const { alert } of outOfCredits("trial", 100)) {
+			expect(alert).toContain("Trial credits do not renew");
+			expect(alert).not.toContain("pay-as-you-go");
+		}
+	});
+});
+
 describe("the current billing plan", () => {
 	it.each([
 		{
@@ -169,6 +238,11 @@ describe("the current billing plan", () => {
 			expect(text).toContain("€500 a month for each organization");
 			expect(text).toContain("€8 a month for each builder");
 			expect(text).toContain("Approvers and viewers are free.");
+
+			// Every plan on sale says, before the choice, that it has no credits.
+			expect(text?.match(/No AI credits included/g)).toHaveLength(
+				CREDIT_PLANS.length,
+			);
 
 			const planButtons = [...container.querySelectorAll("button")].filter(
 				(button) => button.textContent?.startsWith("Choose "),

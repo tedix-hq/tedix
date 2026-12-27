@@ -27,6 +27,8 @@ export interface BillingServiceCreditSnapshot {
 	planVersionId: string;
 	periodStart: string;
 	periodEnd: string;
+	/** Credits the plan (or the operator override) includes each month. */
+	includedCredits: number;
 	/** Credits this service used this period. */
 	usedCredits: number;
 	reservedCredits: number;
@@ -171,6 +173,7 @@ export async function getBillingServiceCreditSnapshot(
 			planVersionId: capacity.planVersionId,
 			periodStart: capacity.periodStart,
 			periodEnd: capacity.periodEnd,
+			includedCredits: capacity.includedCredits,
 			availableCredits: capacity.availableCredits,
 			enabled: service.enabled,
 			monthlyCreditLimit: service.monthlyCreditLimit,
@@ -193,6 +196,7 @@ export async function getBillingServiceCreditSnapshot(
 		planVersionId: String(row.planVersionId),
 		periodStart: String(row.periodStart),
 		periodEnd: String(row.periodEnd),
+		includedCredits: Number(row.includedCredits),
 		usedCredits: Number(row.serviceUsed ?? 0),
 		reservedCredits: Number(row.serviceReserved ?? 0),
 		availableCredits: Math.max(Number(row.availableCredits ?? 0), 0),

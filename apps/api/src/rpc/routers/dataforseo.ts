@@ -11,6 +11,7 @@ import {
 import { settleBillingServiceCreditUsage } from "@tedix/db/queries/billing-service-credits/settlement";
 import {
 	type BillingServiceCreditDenialCode,
+	type BillingServiceCreditSnapshot,
 	getBillingServiceCreditSnapshot,
 } from "@tedix/db/queries/billing-service-credits/snapshot";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
@@ -150,9 +151,9 @@ function seoReservationIdempotencyKey(
 
 function mapCreditDenial(
 	code: BillingServiceCreditDenialCode,
-	periodEnd?: string | null,
+	snapshot: BillingServiceCreditSnapshot | null = null,
 ): never {
-	const renews = creditRenewalSentence(periodEnd);
+	const renews = creditRenewalSentence(snapshot?.periodEnd, snapshot);
 	const limitOwner =
 		"An organization owner or admin can raise or remove the limit in the organization's service-credit controls.";
 	const messages: Record<BillingServiceCreditDenialCode, string> = {
@@ -238,7 +239,7 @@ export async function runSeoResearch<T>(
 		now: new Date(nowMs).toISOString(),
 	});
 	if (!decision.allowed)
-		return mapCreditDenial(decision.code, decision.snapshot?.periodEnd);
+		return mapCreditDenial(decision.code, decision.snapshot);
 	if (decision.replayed) return mapCreditDenial("request_already_reserved");
 
 	const { reservation } = decision;

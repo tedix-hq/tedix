@@ -19,10 +19,12 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	billingAccounts,
 	billingCreditNoticeDeliveries,
+	billingPlanVersions,
 	organizationMembers,
 	organizations,
 } from "../../schema-pg/core";
 import { pgTextArray } from "../../core-store/pg-sql";
+import type { BillingAccountStatus } from "../../schema/billing";
 import { type BillingCreditNoticeDelivery } from "../../schema/billing-credits";
 
 /** Ten tries with backoff capped at six hours span about two days. */
@@ -32,6 +34,9 @@ export interface ClaimedCreditNoticeDelivery extends BillingCreditNoticeDelivery
 	threshold: CreditNoticeThreshold;
 	organizationName: string | null;
 	periodEnd: string;
+	accountStatus: BillingAccountStatus;
+	/** Credits the plan (or the operator override) includes each month. */
+	includedCredits: number;
 	/** Member-cap notice: the capped member's display name. */
 	memberLabel: string | null;
 	/** Member-cap notice: the delivery goes to the capped member themself. */
@@ -127,11 +132,20 @@ export async function claimCreditNoticeDeliveries(
 				organizationName: organizations.name,
 				periodStart: billingAccounts.periodStart,
 				periodEnd: billingAccounts.periodEnd,
+				accountStatus: billingAccounts.status,
+				includedCredits:
+					sql<number>`COALESCE(${billingAccounts.includedCreditsOverride}, ${billingPlanVersions.includedMonthlyCredits})`.as(
+						"included_credits",
+					),
 			})
 			.from(billingAccounts)
 			.innerJoin(
 				organizations,
 				eq(organizations.id, billingAccounts.organizationId),
+			)
+			.innerJoin(
+				billingPlanVersions,
+				eq(billingPlanVersions.id, billingAccounts.planVersionId),
 			)
 			.where(
 				sql`${billingAccounts.organizationId} = ANY(${pgTextArray([
@@ -184,6 +198,8 @@ export async function claimCreditNoticeDeliveries(
 			threshold: row.threshold as CreditNoticeThreshold,
 			organizationName: org.organizationName,
 			periodEnd: org.periodEnd,
+			accountStatus: org.accountStatus,
+			includedCredits: Number(org.includedCredits),
 			memberLabel: member?.label ?? null,
 			recipientIsSubject:
 				row.subjectKey !== "" &&
