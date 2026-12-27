@@ -1,3 +1,4 @@
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/context";
 
@@ -43,8 +44,12 @@ const project = {
 };
 function context(overrides: Partial<BaseContext> = {}) {
 	return {
-		env: { AGENT_REVIEW_PROJECT_ID: project.id },
+		env: {
+			AGENT_REVIEW_PROJECT_ID: project.id,
+			SECRETS_MASTER_KEY: "workspace-viewer-test-key",
+		},
 		db: {},
+		headers: new Headers(),
 		organizationId: project.orgId,
 		authType: "user",
 		user: { sub: "fictional-user" },
@@ -156,6 +161,27 @@ describe("private review project access", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+});
+
+it("refuses an unverifiable workspace viewer before running a Work operation", async () => {
+	const caller = context({
+		authType: "service-binding",
+		serviceBindingPrincipal: "mcp-edge",
+		tediId: project.leadTediId,
+	});
+	caller.headers.set(WORKSPACE_VIEWER_HEADER, "invalid-workspace-viewer");
+	const next = vi.fn(async () => ({ output: [] }));
+
+	await expect(
+		guardAgentReviewAccess(caller, { projectId: project.id }, next, [
+			"workItems",
+			"list",
+		]),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: "Work access for the chat sender could not be verified",
+	});
+	expect(next).not.toHaveBeenCalled();
 });
 
 it("fails closed when the configured private project cannot be loaded", async () => {
