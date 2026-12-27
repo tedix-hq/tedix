@@ -1646,6 +1646,10 @@ still and `pageReads` the memory pages it read from disk. A long delay with
 little CPU time means the computer was too busy to run it. `openRuns` counts
 the tasks it was running.
 
+When a T3 run starts, a `session-prepared` entry says how long its session took
+to register and how much longer the dependency install ran. The runner asks
+for an Attempt only after both are done.
+
 If admission fails three times in a row for the same reason on the same Work
 revision, the runner stops retrying, posts one comment explaining why and
 holds that Work until its revision changes. The hold survives a restart. Edit
