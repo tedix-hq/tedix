@@ -261,6 +261,10 @@ export async function hostStores(
 				}
 			}
 		}
+		// OpenCode 1 keeps its sign-in in this file; OpenCode 2 uses the database
+		// and leaves the file behind. Removal ends both; a check reads one.
+		if (!activeOnly || !stores.length)
+			addFile(join(directory, "mcp-auth.json"));
 	}
 	return stores;
 }

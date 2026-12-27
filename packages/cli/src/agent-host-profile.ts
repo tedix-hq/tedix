@@ -28,6 +28,10 @@ export async function readAgentHostProfile(
 		return [...new Set(found.map((item) => item.accessToken))];
 	};
 	const before = tokens();
+	if (host === "opencode" && !before.length)
+		throw new Error(
+			"Found no Tedix sign-in for OpenCode. Update OpenCode to 1.18.29 or newer, connect it to Tedix again, then check again.",
+		);
 	if (before.length !== 1)
 		throw new Error(
 			`Could not identify one Tedix sign-in for ${host}. Check its connection inside the agent.`,

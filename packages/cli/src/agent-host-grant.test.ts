@@ -1,5 +1,16 @@
 import { describe, expect, it, mock, spyOn } from "bun:test";
+import { Database } from "bun:sqlite";
 import * as childProcess from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { keychainStore } from "./agent-host-credential-stores";
 import { revokeAgentHostGrants } from "./agent-host-grant";
 import { readAgentHostProfile } from "./agent-host-profile";
@@ -72,6 +83,81 @@ describe("removing one agent's stored Tedix sign-in", () => {
 				}),
 			).rejects.toThrow();
 			expect(writes).toBe(0);
+		}
+	});
+});
+
+describe("finding OpenCode's Tedix sign-in", () => {
+	it("checks the version 1 file unless version 2 is signed in, and removes both", async () => {
+		const root = mkdtempSync(join(tmpdir(), "tedix-opencode-"));
+		const env = { XDG_DATA_HOME: root };
+		const directory = join(root, "opencode");
+		const file = join(directory, "mcp-auth.json");
+		const other = { tokens: { accessToken: "other" } };
+		const tokens = (name: string) => ({
+			accessToken: token(name),
+			refreshToken: `refresh-${name}`,
+		});
+		const checkedWith = async () => {
+			const bearers = new Set<string | null>();
+			await readAgentHostProfile("opencode", {
+				env,
+				fetcher: async (_url, init) => {
+					bearers.add(new Headers(init?.headers).get("authorization"));
+					const request = JSON.parse(String(init?.body));
+					return Response.json({
+						jsonrpc: "2.0",
+						id: request.id,
+						result:
+							request.method === "server/discover"
+								? { supportedVersions: ["2026-07-28"] }
+								: { structuredContent: { id: "user" } },
+					});
+				},
+			});
+			return [...bearers];
+		};
+		mkdirSync(directory);
+		const db = new Database(join(directory, "opencode.db"));
+		try {
+			db.run(
+				"CREATE TABLE credential (id TEXT, integration_id TEXT, value TEXT, active INTEGER)",
+			);
+			await expect(checkedWith()).rejects.toThrow(/Update OpenCode/);
+
+			writeFileSync(
+				file,
+				JSON.stringify({
+					other,
+					tedix: { tokens: tokens("one"), serverUrl: TEDIX_CONNECT_MCP_URL },
+				}),
+			);
+			expect(await checkedWith()).toEqual([`Bearer ${token("one")}`]);
+
+			db.run("INSERT INTO credential VALUES ('row', ?, ?, 1)", [
+				`mcp_${createHash("sha1").update(`tedix\0${TEDIX_CONNECT_MCP_URL}`).digest("hex").slice(0, 16)}`,
+				JSON.stringify({
+					type: "oauth",
+					access: token("two"),
+					refresh: "refresh-two",
+				}),
+			]);
+			expect(await checkedWith()).toEqual([`Bearer ${token("two")}`]);
+
+			const ended: string[] = [];
+			await revokeAgentHostGrants("opencode", {
+				env,
+				fetcher: async (_url, init) => {
+					ended.push(JSON.parse(String(init?.body)).refreshToken);
+					return Response.json({ revoked: true });
+				},
+			});
+			expect(ended.sort()).toEqual(["refresh-one", "refresh-two"]);
+			expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ other });
+			expect(db.query("SELECT id FROM credential").all()).toEqual([]);
+		} finally {
+			db.close();
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 });

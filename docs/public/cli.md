@@ -1288,7 +1288,9 @@ lifecycle hooks as Claude Code; see the
 To check that OpenCode can really read from Tedix, run
 `tedix setup agents --opencode --verify`. It reads your Tedix profile with
 OpenCode's own Tedix sign-in and prints the account it read as; if the read
-fails, sign in again with `opencode mcp auth tedix`.
+fails, sign in again with `opencode mcp auth tedix`. This works with OpenCode
+1.18.29 or newer and OpenCode 2. If you use both, the check reads the
+OpenCode 2 sign-in; `tedix setup agents --remove --opencode` ends both.
 
 To chat with your organization's models in OpenCode, use a separate sign-in:
 run `opencode auth login --provider tedix` in OpenCode 1 or
