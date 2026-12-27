@@ -220,6 +220,18 @@ function tedi(): BaseContext {
 		tediId,
 	} as BaseContext;
 }
+/** The same tedi as the MCP gateway forwards it: a service call with its id. */
+function gatewayTedi(): BaseContext {
+	return {
+		...tedi(),
+		authType: "service-binding",
+		user: undefined,
+		serviceBindingAuthorization: {
+			source: "mcp-tool",
+			toolId: "billing__get_usage_limits",
+		},
+	} as BaseContext;
+}
 function client(ctx: BaseContext) {
 	return createRouterClient(billingContractRouter, { context: ctx });
 }
@@ -423,10 +435,11 @@ describe("tedi principals never hold billing authority", () => {
 	it.each([...platformOnly, ...ownerWrites])(
 		"refuses %s despite wildcard and platform scopes",
 		async (_, call) => {
-			await expect(call(client(tedi()))).rejects.toMatchObject({
-				code: "FORBIDDEN",
-				message: expect.stringMatching(/\btedi\b/),
-			});
+			for (const caller of [tedi(), gatewayTedi()])
+				await expect(call(client(caller))).rejects.toMatchObject({
+					code: "FORBIDDEN",
+					message: expect.stringMatching(/\btedi\b/),
+				});
 			expectPlatformStorageUntouched();
 			expect(creditStorage.setCreditCaps).not.toHaveBeenCalled();
 			expect(creditStorage.grantMemberCreditTopUp).not.toHaveBeenCalled();
@@ -528,18 +541,7 @@ describe("billing figures never go to an answer other people can read", () => {
 			}),
 		],
 		["a tedi's own credential", tedi],
-		[
-			"a tedi through the gateway",
-			() => ({
-				...tedi(),
-				authType: "service-binding",
-				user: undefined,
-				serviceBindingAuthorization: {
-					source: "mcp-tool",
-					toolId: "billing__get_usage_limits",
-				},
-			}),
-		],
+		["a tedi through the gateway", gatewayTedi],
 		[
 			"a workspace chat turn an owner sent",
 			() => ({ ...context(scopes, true), workspaceAgentTurnId: "turn-1" }),

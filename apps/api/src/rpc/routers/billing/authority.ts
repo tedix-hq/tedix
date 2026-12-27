@@ -12,6 +12,14 @@ export function requireManagedSettlement(context: BaseContext): void {
 }
 
 /**
+ * A tedi's own token arrives as `tedi`. Through the MCP gateway the same tedi
+ * arrives as `service-binding`, and only its id says who is calling.
+ */
+function isTedi(context: BaseContext): boolean {
+	return context.authType === "tedi" || Boolean(context.tediId);
+}
+
+/**
  * Platform billing authority mints spending power: it grants top-up credits,
  * sets an organization's included credits, corrects a billing period and
  * records provider reconciliation. `isPlatformPrincipal` answers true for a
@@ -19,11 +27,11 @@ export function requireManagedSettlement(context: BaseContext): void {
  * door into the one thing VISION.md says stays owner-held.
  *
  * A tedi is therefore never platform billing authority, whatever its scopes
- * say. Human, operator API key, M2M and service-binding principals are
- * unchanged; these authority procedures have no tedi-runtime caller.
+ * say and however it calls. Human, operator API key, M2M and service-binding
+ * principals without a tedi id are unchanged.
  */
 export function requirePlatformBillingAuthority(context: BaseContext): string {
-	if (context.authType === "tedi") {
+	if (isTedi(context)) {
 		throw baseErrorConstructors.FORBIDDEN({
 			message:
 				"Platform billing authority is never held by a tedi principal; credits stay owner-held",
@@ -38,7 +46,6 @@ export function requirePlatformBillingAuthority(context: BaseContext): string {
 		context.user?.sub ??
 		context.apiKey?.id ??
 		context.serviceAccount?.clientId ??
-		context.tediId ??
 		"platform-admin"
 	);
 }
@@ -50,7 +57,7 @@ export function requirePlatformBillingAuthority(context: BaseContext): string {
 export function requireOrganizationBillingAuthority(
 	context: BaseContext,
 ): string {
-	if (context.authType === "tedi") {
+	if (isTedi(context)) {
 		throw baseErrorConstructors.FORBIDDEN({
 			message:
 				"Organization billing authority is never held by a tedi principal",
