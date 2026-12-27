@@ -9,6 +9,7 @@ import {
 	MACHINE_HOME_TOOL_NAMES,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_READ_TOOL_NAMES,
+	MACHINE_REVIEW_TOOL,
 	MACHINE_WRITE_TOOL_NAMES,
 	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machine-tool-names";
@@ -91,6 +92,7 @@ export function machineToolsIdentity(
 					...(claudeInstalled(env) ? [MACHINE_CHAT_TURN_TOOL] : []),
 					...(duty.machineWriteMode === "allow"
 						? [
+								...(claudeInstalled(env) ? [MACHINE_REVIEW_TOOL] : []),
 								...MACHINE_HOME_TOOL_NAMES.filter(
 									(name) => name !== "read_image" || supportsMachineImageRead,
 								),

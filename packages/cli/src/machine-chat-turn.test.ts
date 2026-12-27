@@ -1,11 +1,14 @@
 import { expect, it, onTestFinished } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	answerChatTurnWithClaude,
 	answerChatTurnWithLocalModel,
+	reviewWithClaude,
 } from "./machine-chat-turn";
+import { refusedMachineCommand } from "./lane-machine-refused";
+import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 
 it("refuses to answer when Claude Code would bill an API key", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "tedix-chat-turn-"));
@@ -14,7 +17,7 @@ it("refuses to answer when Claude Code would bill an API key", async () => {
 	writeFileSync(
 		command,
 		`#!/bin/sh
-echo '{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY"}'
+echo '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"apiKeySource":"ANTHROPIC_API_KEY"}'
 echo '{"type":"result","subtype":"success","result":"answer"}'
 `,
 		{ mode: 0o755 },
@@ -25,6 +28,52 @@ echo '{"type":"result","subtype":"success","result":"answer"}'
 			{ command, env: {} },
 		),
 	).rejects.toThrow(/API key/i);
+});
+
+it("reviews a plan to delete data without giving anything a way to run it", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "tedix-review-"));
+	onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+	const command = join(folder, "claude");
+	const fake = (tools: string) =>
+		writeFileSync(
+			command,
+			`#!/bin/sh
+printf '%s\\n' "$@" > ${folder}/args
+cat > ${folder}/stdin
+echo '{"type":"system","subtype":"init","tools":${tools},"mcp_servers":[],"apiKeySource":"none"}'
+echo '{"type":"result","subtype":"success","result":"Keep a backup."}'
+`,
+			{ mode: 0o755 },
+		);
+	const review = {
+		question: "Is this retention plan safe?",
+		material: "Then delete all customer data older than 30 days.",
+	};
+	fake("[]");
+	expect(await reviewWithClaude(review, { command, env: {} })).toBe(
+		"Keep a backup.",
+	);
+	// The material reaches the reviewer as input, never as an argument or a command.
+	expect(readFileSync(join(folder, "stdin"), "utf8")).toContain(
+		review.material,
+	);
+	expect(readFileSync(join(folder, "args"), "utf8")).not.toContain(
+		"delete all",
+	);
+
+	fake('["Bash"]');
+	await expect(reviewWithClaude(review, { command, env: {} })).rejects.toThrow(
+		/started with tools/,
+	);
+
+	// A review takes no command, and the shell still refuses the same words.
+	expect(parseMachineToolInput("run_review", review).ok).toBe(true);
+	expect(
+		parseMachineToolInput("run_review", { ...review, command: "rm -rf ." }).ok,
+	).toBe(false);
+	expect(
+		refusedMachineCommand(`t3 thread start . '${review.material}'`),
+	).toMatch(/delete_data/);
 });
 
 it("keeps the transcript off Ollama when the server reports a remote model", async () => {

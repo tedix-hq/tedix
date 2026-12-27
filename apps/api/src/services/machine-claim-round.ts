@@ -5,6 +5,7 @@
  * same way whichever path brought it.
  */
 
+import { MACHINE_REVIEW_TOOL } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { OrganizationMachineClaimInput } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
@@ -53,7 +54,12 @@ export async function runMachineClaimRoundChecked(
 		reporterId: params.reporterId,
 		calls: storedCalls,
 	});
-	if (storedCalls.some((call) => call.tool === "run_command")) {
+	if (
+		storedCalls.some(
+			(call) =>
+				call.tool === "run_command" || call.tool === MACHINE_REVIEW_TOOL,
+		)
+	) {
 		const { wakeMachineCommandRequesters } =
 			await import("./machine-command-wake");
 		await wakeMachineCommandRequesters(

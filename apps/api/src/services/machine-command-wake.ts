@@ -1,15 +1,20 @@
 /**
- * Wakes a tedi once when a background command it started on a machine ends,
- * in the conversation it named when it started the command, so it can tell
+ * Wakes a tedi once when a background command or a review it started on a
+ * machine ends, in the conversation it named when it started it, so it can tell
  * the person the result. The wake names the call and the exit status only:
  * the command's output is the machine's text, and the tedi reads it itself.
  */
 
+import { MACHINE_REVIEW_TOOL } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OrganizationMachineStoredCall } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { readQueuedMachineCall } from "./organization-machine";
+
+/** The tools whose end is reported to the tedi that asked. */
+const isWakingTool = (tool: string) =>
+	tool === "run_command" || tool === MACHINE_REVIEW_TOOL;
 
 /** The runner's first result line, read only in the shapes it writes. */
 function endedAs(call: OrganizationMachineStoredCall): string {
@@ -30,7 +35,15 @@ export function machineCommandWakeContent(
 	call: OrganizationMachineStoredCall,
 ): string {
 	const machine = JSON.stringify(call.machineName);
-	return `[System: your background command on machine ${machine} ${endedAs(call)}. Read its output with read_machine_tool_result (callId ${call.id}) and tell the person the result.]`;
+	const what =
+		call.tool === MACHINE_REVIEW_TOOL ? "review" : "background command";
+	const ended =
+		call.tool !== MACHINE_REVIEW_TOOL
+			? endedAs(call)
+			: call.status === "failed"
+				? "failed or was refused"
+				: "is ready";
+	return `[System: your ${what} on machine ${machine} ${ended}. Read its output with read_machine_tool_result (callId ${call.id}) and tell the person the result.]`;
 }
 
 /** Wake the tedi of each background command this round stored; never throws. */
@@ -41,7 +54,7 @@ export async function wakeMachineCommandRequesters(
 	calls: OrganizationMachineStoredCall[],
 ): Promise<void> {
 	const commands = calls.filter(
-		(call) => call.tool === "run_command" && call.requestedByType === "tedi",
+		(call) => isWakingTool(call.tool) && call.requestedByType === "tedi",
 	);
 	await Promise.all(
 		commands.map(async (call) => {
@@ -54,7 +67,11 @@ export async function wakeMachineCommandRequesters(
 				const { input, replyConversationId } = readStoredMachineToolInput(
 					row.input,
 				);
-				if (input.background !== true || !replyConversationId) return;
+				if (
+					(call.tool === "run_command" && input.background !== true) ||
+					!replyConversationId
+				)
+					return;
 				const content = machineCommandWakeContent(call);
 				const [{ createContext }, { buildInternalServiceBindingContext }] =
 					await Promise.all([

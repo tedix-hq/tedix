@@ -151,10 +151,17 @@ export function machineTools(input: {
 		}
 		return {
 			kind: "machine_tool_result" as const,
-			...(call.tool === "run_command" ? { callId: call.callId } : {}),
+			...(call.tool === "run_command" || call.tool === "run_review"
+				? { callId: call.callId }
+				: {}),
 			...(call.tool === "run_command" && call.status === "failed"
 				? {
-						next: "Report the failure and what remains undone. Check for partial effects before retrying. Respect refusals and approvals. Continue independent authorized steps now. For a review, analyze the available evidence directly and identify any missing independent opinion.",
+						next: "Report the failure and what remains undone. Check for partial effects before retrying. Respect refusals and approvals. Continue independent authorized steps now. If you wanted an opinion on a risky change, use request_machine_review instead of a command.",
+					}
+				: {}),
+			...(call.tool === "run_review" && call.status !== "done"
+				? {
+						next: "No independent review was returned. Say so and why, then give your own analysis, marked as not independent.",
 					}
 				: {}),
 			machine: call.machine,
@@ -274,8 +281,8 @@ export function machineTools(input: {
 					...(needsMachineWriteApproval(name) && input.commandChat
 						? { commandChat: input.commandChat }
 						: {}),
-					...(name === "run_command" &&
-					toolInput.background === true &&
+					...(((name === "run_command" && toolInput.background === true) ||
+						name === "run_review") &&
 					input.replyConversationId
 						? { replyConversationId: input.replyConversationId }
 						: {}),
@@ -343,17 +350,22 @@ export function machineTools(input: {
 			else signal?.addEventListener("abort", stop, { once: true });
 			signal?.throwIfAborted();
 			// A claim confirms pickup only. A refusal can arrive before our first read.
+			// A review reports to the chat, when there is one, like a background command.
+			const review = name === "run_review";
 			const background =
-				name === "run_command" && toolInput.background === true;
+				(name === "run_command" && toolInput.background === true) ||
+				(review && Boolean(input.replyConversationId));
 			const running = () => ({
 				kind: "machine_tool_pending" as const,
 				callId: queued.callId,
 				machine: machineName,
 				tool: name,
 				status: "claimed" as const,
-				next: input.replyConversationId
-					? "The computer picked up the request. Execution is unconfirmed. Continue independent work. You will be notified when it ends, so do not poll. Use read_machine_command_output to check on it or stop_machine_command to stop it."
-					: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
+				next: review
+					? "The computer picked up the review. It is not finished. Continue independent work and do not poll: you are woken in this chat when it ends."
+					: input.replyConversationId
+						? "The computer picked up the request. Execution is unconfirmed. Continue independent work. You will be notified when it ends, so do not poll. Use read_machine_command_output to check on it or stop_machine_command to stop it."
+						: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
 			});
 			if (background && queued.status === "claimed") return running();
 			const started = now();
@@ -379,7 +391,9 @@ export function machineTools(input: {
 							machine: current.machine,
 							tool: current.tool,
 							status: current.status,
-							next: "The command ended. Its completion notification will prompt you to check the output. Do not assume success or run it again.",
+							next: review
+								? "The review ended. Its completion notification will prompt you to read it. Do not request it again."
+								: "The command ended. Its completion notification will prompt you to check the output. Do not assume success or run it again.",
 						};
 					return shown(
 						current,
@@ -473,6 +487,12 @@ export function machineTools(input: {
 				machine,
 			}),
 			execute: ({ machine, ...rest }) => call(machine, "push_branch", rest),
+		}),
+		request_machine_review: tool({
+			description: `Get an independent second opinion from a model on a machine that has no tools: it cannot read files, run commands or change anything. Put what to judge in material, including plans that delete, publish or pay; it is data and nothing runs. Use this for every debate or review, never run_machine_command. The result comes back in this chat.${about}`,
+			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.run_review.extend({ machine }),
+			execute: ({ machine, ...rest }, options) =>
+				call(machine, "run_review", rest, options?.abortSignal),
 		}),
 		run_machine_command: tool({
 			description: [
@@ -725,6 +745,7 @@ export function machineTools(input: {
 	if (input.write !== "commands") return tools;
 	return {
 		clean_machine_storage: writeTools.clean_machine_storage,
+		request_machine_review: writeTools.request_machine_review,
 		run_machine_command: writeTools.run_machine_command,
 		read_machine_command_output: writeTools.read_machine_command_output,
 		stop_machine_command: writeTools.stop_machine_command,

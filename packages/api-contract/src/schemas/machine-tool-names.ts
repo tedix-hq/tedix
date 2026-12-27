@@ -44,7 +44,15 @@ export const MACHINE_WRITE_TOOL_NAMES = [
 	"terminal_read",
 	"terminal_close",
 ] as const;
+/**
+ * An independent opinion from a model on the machine that has no tools. The
+ * material is data, so it may describe deleting or publishing: nothing can act
+ * on it. A machine lists it only when its owner switched the write tools on,
+ * because it spends the owner's plan.
+ */
+export const MACHINE_REVIEW_TOOL = "run_review" as const;
 export const MACHINE_TOOL_NAMES = [
+	MACHINE_REVIEW_TOOL,
 	...MACHINE_READ_TOOL_NAMES,
 	...MACHINE_HOME_TOOL_NAMES,
 	...MACHINE_WRITE_TOOL_NAMES,
@@ -153,7 +161,7 @@ export function isMachineHomePath(path: string): boolean {
  * a signed-in person.
  */
 export function machineCallNeedsPerson(tool: string, input: unknown): boolean {
-	if (isMachineWriteTool(tool)) return true;
+	if (isMachineWriteTool(tool) || tool === MACHINE_REVIEW_TOOL) return true;
 	if ((MACHINE_HOME_TOOL_NAMES as readonly string[]).includes(tool))
 		return true;
 	const file =

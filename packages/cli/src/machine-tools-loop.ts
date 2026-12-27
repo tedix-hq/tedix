@@ -1,6 +1,7 @@
 import {
 	isMachineWriteTool,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
+	MACHINE_REVIEW_TOOL,
 	MACHINE_STORED_TOOL_NAMES,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import {
@@ -381,7 +382,11 @@ export function createMachineToolsLoop(options: {
 				commands.delete(callId);
 			});
 		running.add(work);
-		if (call.tool === "run_command" || localChat) {
+		if (
+			call.tool === "run_command" ||
+			call.tool === MACHINE_REVIEW_TOOL ||
+			localChat
+		) {
 			commands.set(callId, work);
 			options.onCommandStarted?.();
 		}

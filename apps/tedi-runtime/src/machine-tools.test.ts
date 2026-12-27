@@ -125,6 +125,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"read_machine_storage",
 	"read_machine_terminal",
 	"read_machine_tool_result",
+	"request_machine_review",
 	"run_machine_command",
 	"stop_machine_command",
 	"use_machine_browser",
@@ -432,6 +433,30 @@ for (const [name, args, requestCount] of [
 	assert.equal(refusal.status, "failed");
 	assert.match(String(refusal.error), /delete_data/);
 	assert.equal(blocked.requests.length, 1);
+
+	// A review reports to the asking chat by itself and carries no command.
+	const review = build({
+		replyConversationId: "home:test",
+		write: "commands",
+		answer: { tool: "run_review", status: "claimed" },
+		answerAfter: 1,
+	});
+	const material = "Delete all customer data older than 30 days.";
+	const asked = (await review.run("request_machine_review", {
+		machine: "Studio",
+		question: "Is this safe?",
+		material,
+	})) as Record<string, unknown>;
+	assert.equal(asked.status, "claimed");
+	assert.match(String(asked.next), /woken in this chat/);
+	assert.deepEqual(review.requests, [
+		{
+			machine: "Studio",
+			tool: "run_review",
+			replyConversationId: "home:test",
+			input: { question: "Is this safe?", material },
+		},
+	]);
 }
 
 // The turn itself: a tedi's own trusted turn and a tedi the person picked in

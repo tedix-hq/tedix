@@ -73,6 +73,8 @@ and your organization must allow them too. They let a tedi:
 - run the Tedix storage cleanup pass (`clean_storage`) with approval;
 - run a command, read its output and stop it (`run_command`,
   `read_command_output`, `stop_command`);
+- ask for a second opinion (`run_review`), on a Mac with Claude Code signed in
+  to a subscription. See [Ask for a second opinion](#ask-for-a-second-opinion);
 - keep a terminal open between messages (`terminal_open`, `terminal_write`,
   `terminal_read`, `terminal_close`). See
   [Let a tedi keep a terminal open](#let-a-tedi-keep-a-terminal-open).
@@ -382,6 +384,20 @@ reach, not whether the tedi's work is right, so review its commits as usual.
 
 Every command and changed file appears in the log of the task's run. If the log
 cannot be written, nothing runs.
+
+## Ask for a second opinion
+
+Ask a tedi to have a plan reviewed, for example how long to keep data before
+deleting it. It uses `run_review`: Claude Code on your Mac answers one question
+about the material the tedi sends. It has no tools, so it cannot read your
+files, run commands or change anything, and the material may describe deleting
+or publishing. The answer, or why there is none, comes back in the same chat
+without another message from you.
+
+A review uses your Claude plan. It is offered only while file changes and
+commands are on, and a tedi can ask for one in a chat with a signed-in person
+or with a permission from you. It needs no approval card. Commands are
+unchanged: a command that asks to delete data is still refused.
 
 ## Let a tedi keep a terminal open
 

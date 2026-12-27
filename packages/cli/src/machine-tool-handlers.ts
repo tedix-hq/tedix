@@ -13,6 +13,7 @@ import { machineWorkspaces } from "./lane-machine-workspaces";
 import {
 	answerChatTurnWithClaude,
 	answerChatTurnWithLocalModel,
+	reviewWithClaude,
 } from "./machine-chat-turn";
 import { readRunnerState } from "./machine-runner-state";
 import { machineToolCommands } from "./machine-tool-commands";
@@ -80,6 +81,17 @@ export function machineToolHandlers(options: {
 					browser_tab: desktopBrowser(options.organization),
 					...options.terminals?.handlers(workspaces.location),
 					clean_storage,
+					run_review: (
+						input: MachineToolInput,
+						context?: MachineCommandContext,
+					) =>
+						reviewWithClaude(
+							{
+								question: String(input.question),
+								material: String(input.material),
+							},
+							{ env, signal: context?.signal },
+						),
 					list_folder: (input: MachineToolInput) =>
 						home.listFolder(String(input.path)),
 					...(supportsMachineImageRead

@@ -1884,6 +1884,36 @@ describe("machine change records", () => {
 		expect(JSON.stringify(sent)).not.toContain(SECRET);
 	});
 
+	it("wakes the tedi when its review ends or is refused, without a background flag", async () => {
+		const { runner, ...f } = await reportingFixture(["run_review"]);
+		const sent: Array<{ idempotencyKey: string; content: string }> = [];
+		Object.assign(f.base.env, {
+			AUTOMATION_EVENTS: { send: async (event: never) => sent.push(event) },
+		});
+		const { callId } = await f.runtime("tedi-1").machines.requestToolCall({
+			machine: "Studio",
+			tool: "run_review",
+			replyConversationId: "agent:main:chat-7",
+			input: {
+				question: "Is this safe?",
+				material: "Delete all customer data older than 30 days.",
+			},
+		});
+		await runner.machines.claimToolCalls(claim);
+		await withCoreStore(f.base.env, () =>
+			runner.machines.claimToolCalls({
+				...claim,
+				results: [{ callId, ok: false, error: "Claude Code is not signed in" }],
+			}),
+		);
+		expect(sent).toEqual([
+			expect.objectContaining({
+				idempotencyKey: `machine-command-ended:${callId}`,
+				content: expect.stringContaining("failed or was refused"),
+			}),
+		]);
+	});
+
 	it("records a refusal once the requester is known, for read tools too", async () => {
 		const { runner, ...f } = await reportingFixture(writeTools);
 		await refuses(

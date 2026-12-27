@@ -12,6 +12,7 @@ import {
 	isMachineTerminalUse,
 	isMachineWriteTool,
 	machineCallNeedsPerson,
+	MACHINE_REVIEW_TOOL,
 	machineToolNotAccepted,
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
@@ -271,6 +272,8 @@ export async function queueMachineToolCall(
 		machineCallNeedsPerson(input.tool, checked.input) &&
 		!isMachineCommandControl(input.tool) &&
 		!isMachineTerminalControl(input.tool) &&
+		// A reviewer has no tools, so it cannot leave the task's checkout.
+		input.tool !== MACHINE_REVIEW_TOOL &&
 		(!params.workspaceChat || machineWorkspaceAttempt(checked.input.workspace))
 			? await attemptCheckoutDecision(deps.db, {
 					orgId,
@@ -457,10 +460,10 @@ export async function queueMachineToolCall(
 						chat,
 					})
 				: undefined;
-	// A tedi's background command wakes it once, where it asked, when it ends.
+	// A tedi's background command or review wakes it once, where it asked.
 	const replyConversationId =
-		input.tool === "run_command" &&
-		checked.input.background === true &&
+		((input.tool === "run_command" && checked.input.background === true) ||
+			input.tool === MACHINE_REVIEW_TOOL) &&
 		requester.type === "tedi"
 			? input.replyConversationId
 			: undefined;
