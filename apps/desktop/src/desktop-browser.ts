@@ -15,6 +15,9 @@ import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow } from "./browser-window";
 import { isOsPage } from "./navigation";
 
+const NOBODY_ANSWERED =
+	"Nobody answered on the Mac within two minutes, so no browser tab was opened. You can ask again.";
+
 export function startDesktopBrowser(
 	state: {
 		mainWindow?: BrowserWindow;
@@ -194,7 +197,8 @@ export function startDesktopBrowser(
 	if (!enableAgentSocket) return stopDock;
 
 	let opening = false;
-	async function handle(input: unknown, signal: AbortSignal) {
+	async function handle(input: unknown, abort: AbortController) {
+		const { signal } = abort;
 		const {
 			organization,
 			chat,
@@ -239,15 +243,20 @@ export function startDesktopBrowser(
 		opening = true;
 		try {
 			const origin = new URL(request.url).origin;
-			const answer = await dialog.showMessageBox(parent, {
-				type: "question",
-				message: "Allow this Tedi to use a browser tab?",
-				detail: `${tedi} in ${organization} can read visible text, click and type on ${origin} for up to 30 minutes. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
-				buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
-				cancelId: 0,
-				defaultId: 0,
-				signal,
-			});
+			// A person needs time to read the dialog and answer it.
+			const unanswered = setTimeout(() => abort.abort(NOBODY_ANSWERED), 120000);
+			const answer = await dialog
+				.showMessageBox(parent, {
+					type: "question",
+					message: "Allow this Tedi to use a browser tab?",
+					detail: `${tedi} in ${organization} can read visible text, click and type on ${origin} for up to 30 minutes. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
+					buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
+					cancelId: 0,
+					defaultId: 0,
+					signal,
+				})
+				.finally(() => clearTimeout(unanswered));
+			if (signal.reason === NOBODY_ANSWERED) return NOBODY_ANSWERED;
 			if (answer.response === 0 || signal.aborted || parent.isDestroyed())
 				return "Permission declined";
 			const tab = randomUUID();
@@ -271,8 +280,8 @@ export function startDesktopBrowser(
 		const abort = new AbortController();
 		socket.once("close", () => abort.abort());
 		socket.on("error", () => socket.destroy());
-		// A person needs time to read the dialog and answer it.
-		socket.setTimeout(120000, () => socket.destroy());
+		// Longer than the dialog, so the caller hears that nobody answered.
+		socket.setTimeout(123000, () => socket.destroy());
 		let buffer = "";
 		socket.setEncoding("utf8").on("data", (chunk) => {
 			buffer += chunk;
@@ -283,7 +292,7 @@ export function startDesktopBrowser(
 			if (!buffer.includes("\n")) return;
 			socket.pause();
 			void Promise.resolve()
-				.then(() => handle(JSON.parse(buffer), abort.signal))
+				.then(() => handle(JSON.parse(buffer), abort))
 				.then(
 					(result) => socket.end(JSON.stringify({ result })),
 					() =>
