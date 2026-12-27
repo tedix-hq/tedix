@@ -76,6 +76,12 @@ export async function syncSubscriptionState(
 	)
 		return null;
 	const period = stripeSubscriptionPeriod(planItem);
+	// Read before the yearly case below shortens the period to one month.
+	const cancelAt = subscription.cancel_at
+		? new Date(subscription.cancel_at * 1_000).toISOString()
+		: subscription.cancel_at_period_end
+			? period.end
+			: null;
 	// An annual provider subscription still has monthly included-credit windows.
 	if (
 		entitlement.plan.metadata.monetaryInference &&
@@ -96,6 +102,7 @@ export async function syncSubscriptionState(
 
 	return applyStripeBillingWebhook(db, receipt, {
 		account: entitlement.account,
+		currentPlan: entitlement.plan,
 		applyPlanFeatures: true,
 		planKey: plan.planKey,
 		planVersion: plan,
@@ -109,6 +116,7 @@ export async function syncSubscriptionState(
 		now: new Date().toISOString(),
 		metadata: {
 			stripeStatus: subscription.status,
+			stripeCancelAt: cancelAt,
 			stripeEnvironment,
 		},
 	});

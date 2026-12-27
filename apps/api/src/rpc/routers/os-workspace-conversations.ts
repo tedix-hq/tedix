@@ -3,7 +3,10 @@ import { chatMoveVisibility } from "../../services/workspace-chat-destinations";
 import { recordChatPlacementLesson } from "../../services/chat-placement-memory";
 import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { env } from "cloudflare:workers";
-import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
+import {
+	creditPeriodIsOpen,
+	getCreditPoolSnapshot,
+} from "@tedix/db/queries/billing/credit-pool";
 import { sumRunCredits } from "@tedix/db/queries/billing/spending";
 import {
 	requireCollaboratorIdentity,
@@ -260,7 +263,7 @@ export const workspaceConversationCharges =
 				organizationId,
 				now,
 			});
-			if (!pool || now < pool.periodStart || now >= pool.periodEnd)
+			if (!pool || !creditPeriodIsOpen(pool, now))
 				return { periodStart: null, credits: 0, chargeCount: 0 };
 
 			const runtime = (

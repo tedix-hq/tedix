@@ -324,6 +324,7 @@ const postgresTests = [
 	"src/services/workspace-usage-limits.test.ts",
 	"src/webhooks/descope-audit.test.ts",
 	"src/webhooks/stripe-core-store.test.ts",
+	"src/webhooks/stripe-subscription-cutoff.test.ts",
 	"src/workflows/memory-reflection-workflow.test.ts",
 ];
 const excludes = [

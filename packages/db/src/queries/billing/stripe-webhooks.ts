@@ -5,9 +5,11 @@ import { and, eq, exists, gt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type BillingAccount,
+	type BillingAccountStatus,
 	type BillingPlanVersion,
 	type StripeWebhookEvent,
 } from "../../schema/billing";
+import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations/features";
 import { buildUpdateStripeBillingAccountStatement } from "./billing-accounts";
 import { requireActiveBillingPlan } from "./plans";
@@ -93,6 +95,40 @@ export async function hasNewerProcessedStripeWebhookEvent(
 
 export type StripeBillingWebhookOutcome = "applied" | "skipped_stale";
 
+type PayAsYouGoPlan = Pick<
+	BillingPlanVersion,
+	"planKey" | "allowOverage" | "monthlyPriceMicros"
+>;
+
+/**
+ * Whether the pay-as-you-go opt-in outlives this change. An admin gives it for
+ * the plan and subscription they are on, so it carries over only to the same
+ * plan or a more expensive one of the same live subscription. Checking the
+ * plan being left, too, keeps an opt-in stored by an earlier downgrade from
+ * coming back with the next paid plan.
+ */
+function payAsYouGoCarriesOver(
+	current: PayAsYouGoPlan & {
+		status: BillingAccountStatus;
+		subscriptionId: string | null;
+	},
+	next: PayAsYouGoPlan & {
+		status: BillingAccountStatus;
+		subscriptionId: string | null;
+	},
+): boolean {
+	return (
+		current.status !== "cancelled" &&
+		next.status !== "cancelled" &&
+		current.allowOverage &&
+		next.allowOverage &&
+		(current.subscriptionId === null ||
+			current.subscriptionId === next.subscriptionId) &&
+		(current.planKey === next.planKey ||
+			next.monthlyPriceMicros > current.monthlyPriceMicros)
+	);
+}
+
 type StripeBillingWebhookProjection = Omit<
 	Parameters<typeof buildUpdateStripeBillingAccountStatement>[1],
 	| "organizationId"
@@ -100,6 +136,7 @@ type StripeBillingWebhookProjection = Omit<
 	| "billingMode"
 	| "stripeWebhookCustomerKey"
 	| "stripeWebhookEventCreatedAt"
+	| "endPayAsYouGo"
 > & {
 	account: Pick<
 		BillingAccount,
@@ -107,7 +144,11 @@ type StripeBillingWebhookProjection = Omit<
 		| "entitlementVersion"
 		| "stripeCustomerId"
 		| "stripeEnvironment"
+		| "status"
+		| "stripeSubscriptionId"
 	>;
+	/** The plan `account` is on before this event. */
+	currentPlan: PayAsYouGoPlan;
 	planKey: Parameters<typeof requireActiveBillingPlan>[1];
 	/** The plan version the subscription's price sells; defaults to the newest active one. */
 	planVersion?: BillingPlanVersion;
@@ -175,6 +216,63 @@ export async function applyStripeBillingWebhook(
 		},
 		or(stale, snapshotMatches),
 	).returning({ outcome: stripeWebhookEvents.outcome });
+	// Decided from the account this event read; `snapshotMatches` refuses the
+	// write when the plan, status or subscription changed since.
+	const endPayAsYouGo = !payAsYouGoCarriesOver(
+		{
+			...input.currentPlan,
+			status: input.account.status,
+			subscriptionId: input.account.stripeSubscriptionId,
+		},
+		{
+			...plan,
+			status: input.status,
+			subscriptionId:
+				input.stripeSubscriptionId ?? input.account.stripeSubscriptionId,
+		},
+	);
+	const auditEvents = coreAuditWriteTable(db);
+	// Runs before the account update, so it sees the opt-in being ended.
+	const auditEndedPayAsYouGo = db.insert(auditEvents).select(
+		db
+			.select({
+				id: sql<string>`${crypto.randomUUID()}`.as("id"),
+				organizationId: billingAccounts.organizationId,
+				actorId: sql<string>`'stripe-webhook'`.as("actor_id"),
+				actorType: sql<"system">`'system'`.as("actor_type"),
+				action: sql<string>`'billing.pay_as_you_go_set'`.as("action"),
+				resourceType: sql<string>`'billing_account'`.as("resource_type"),
+				resourceId: sql<string>`${billingAccounts.organizationId}`.as(
+					"resource_id",
+				),
+				metadata: sql`${sql.param(
+					{
+						enabled: false,
+						monthlyCapMicros: null,
+						reason: "plan_downgraded",
+						stripeEventId: receipt.eventId,
+						actor: { id: "stripe-webhook", type: "system" },
+					},
+					auditEvents.metadata,
+				)}::jsonb || jsonb_build_object('previousMonthlyCapMicros', ${billingAccounts.hardSpendLimitMicros})`.as(
+					"metadata",
+				),
+				ipAddress: sql<null>`NULL`.as("ip_address"),
+				userAgent: sql<null>`NULL`.as("user_agent"),
+				timestamp:
+					sql<Date>`date_trunc('second', ${input.now}::timestamptz)`.as(
+						"timestamp",
+					),
+			})
+			.from(billingAccounts)
+			.where(
+				and(
+					eq(billingAccounts.organizationId, organizationId),
+					eq(billingAccounts.overageEnabled, true),
+					admitted,
+				),
+			),
+	);
 	const updateAccount = buildUpdateStripeBillingAccountStatement(
 		db,
 		{
@@ -184,6 +282,7 @@ export async function applyStripeBillingWebhook(
 			billingMode: "stripe",
 			stripeWebhookCustomerKey: customerKey,
 			stripeWebhookEventCreatedAt: receipt.eventCreatedAt,
+			endPayAsYouGo,
 		},
 		admitted,
 	);
@@ -191,20 +290,23 @@ export async function applyStripeBillingWebhook(
 		.update(stripeWebhookEvents)
 		.set({ outcome: "applied" })
 		.where(applying);
-	const [processed] = await (input.applyPlanFeatures
-		? db.batch([
-				begin,
-				buildApplyOrganizationPlanFeaturesStatement(
-					db,
-					organizationId,
-					input.planKey,
-					input.now,
-					admitted,
-				),
-				updateAccount,
-				finish,
-			])
-		: db.batch([begin, updateAccount, finish]));
+	const [processed] = await db.batch([
+		begin,
+		...(input.applyPlanFeatures
+			? [
+					buildApplyOrganizationPlanFeaturesStatement(
+						db,
+						organizationId,
+						input.planKey,
+						input.now,
+						admitted,
+					),
+				]
+			: []),
+		...(endPayAsYouGo ? [auditEndedPayAsYouGo] : []),
+		updateAccount,
+		finish,
+	]);
 	if (!processed[0])
 		throw new Error("Stripe webhook lease or billing account changed");
 	return processed[0].outcome === "skipped_stale" ? "skipped_stale" : "applied";

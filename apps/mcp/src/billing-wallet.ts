@@ -20,6 +20,7 @@ import {
 } from "@tedix/api-contract/utils/credit-pricing";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
+import { creditPeriodIsOpen } from "@tedix/db/queries/billing/credit-pool";
 import { postWalletFlush } from "@tedix/db/queries/billing/wallet-flush";
 import { deliverCreditBudgetAlert } from "@tedix/db/queries/work-items/credit-budget-alerts";
 import {
@@ -340,8 +341,8 @@ export class BillingWallet {
 			nowMs,
 		);
 		if (!snapshot) return { allowed: false, code: "billing_not_configured" };
-		const { periodStart, periodEnd, memberCap, creditFx } = snapshot;
-		if (now < periodStart || now >= periodEnd)
+		const { periodStart, memberCap, creditFx } = snapshot;
+		if (!creditPeriodIsOpen(snapshot, now))
 			return { allowed: false, code: "billing_period_inactive" };
 
 		// No await between the replay check, remaining-cap check and debit.

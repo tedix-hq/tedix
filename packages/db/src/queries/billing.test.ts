@@ -959,7 +959,7 @@ describe("billing admission and settlement", () => {
 
 	it("deduplicates Stripe receipts and fences stale, expired, and rolled-back billing writes", async () => {
 		const { db, now, engine } = await setup();
-		const account = (await getBillingEntitlement(db, "org-1"))!.account;
+		const { account, plan } = (await getBillingEntitlement(db, "org-1"))!;
 		const leaseExpiresAt = "2099-01-01T00:00:00.000Z";
 		const oldEvent = {
 			eventId: "evt-old",
@@ -999,6 +999,7 @@ describe("billing admission and settlement", () => {
 		});
 		const projection = {
 			account,
+			currentPlan: plan,
 			applyPlanFeatures: true,
 			planKey: "growth",
 			status: "cancelled",

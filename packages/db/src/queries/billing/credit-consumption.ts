@@ -81,6 +81,7 @@ export function buildCreditConsumptionStatements(
 				status: capacity.status,
 				periodStart: capacity.periodStart,
 				periodEnd: capacity.periodEnd,
+				accessEndsAt: capacity.accessEndsAt,
 				availableCredits: capacity.availableCredits,
 				tediCap: capacity.tediCap,
 				tediUsed: capacity.tediUsed,

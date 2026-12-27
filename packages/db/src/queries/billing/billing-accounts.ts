@@ -123,6 +123,7 @@ export function buildUpdateStripeBillingAccountStatement(
 	input: ProvisionBillingAccountValues & {
 		stripeWebhookCustomerKey: string;
 		stripeWebhookEventCreatedAt: number;
+		endPayAsYouGo: boolean;
 	},
 	guard: SQL,
 ) {
@@ -132,6 +133,10 @@ export function buildUpdateStripeBillingAccountStatement(
 			...billingAccountUpdateValues(input),
 			stripeWebhookCustomerKey: input.stripeWebhookCustomerKey,
 			stripeWebhookEventCreatedAt: input.stripeWebhookEventCreatedAt,
+			...(input.endPayAsYouGo && {
+				overageEnabled: false,
+				hardSpendLimitMicros: null,
+			}),
 		})
 		.where(
 			and(eq(billingAccounts.organizationId, input.organizationId), guard),

@@ -14,6 +14,7 @@ const snapshot = {
 	status: "active",
 	periodStart: "2026-11-01T00:00:00.000Z",
 	periodEnd: "2026-12-01T00:00:00.000Z",
+	accessEndsAt: null as string | null,
 	availableCredits: 2,
 	creditFx: { microUsdPerEur: 1_080_000 },
 	tediCap: null,
@@ -24,12 +25,11 @@ const snapshot = {
 const getCreditPoolSnapshot = vi.fn(async () => snapshot);
 const postWalletFlush = vi.fn(async (_db: unknown, _input: unknown) => {});
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
-vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
-	creditRefusalReason: (
-		(await importOriginal()) as typeof import("@tedix/db/queries/billing/credit-pool")
-	).creditRefusalReason,
-	getCreditPoolSnapshot,
-}));
+vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => {
+	const { creditPeriodIsOpen, creditRefusalReason } =
+		(await importOriginal()) as typeof import("@tedix/db/queries/billing/credit-pool");
+	return { creditPeriodIsOpen, creditRefusalReason, getCreditPoolSnapshot };
+});
 const getCreditBudgetsForWorkItem = vi.fn(
 	async (_db: unknown, _input: unknown) =>
 		[] as Array<{
@@ -166,6 +166,27 @@ describe("billing wallet", () => {
 				providerCostMicros: null,
 			}),
 		).toEqual({ allowed: false, code: "pricing_unavailable" });
+	});
+
+	it("admits nothing from the cutoff of a cancelled subscription, even on a cached pool", async () => {
+		const accessEndsAt = "2026-11-15T00:00:30.000Z";
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, accessEndsAt });
+		expect(await wallet.charge(member("before"))).toMatchObject({
+			allowed: true,
+		});
+		vi.setSystemTime(accessEndsAt);
+		const refused = { allowed: false, code: "billing_period_inactive" };
+		expect(await wallet.charge(member("after"))).toEqual(refused);
+		expect(await holdForWork("after")).toEqual(refused);
+		expect(
+			await wallet.admitMemberKey({
+				organizationId: "org-1",
+				userId: "member-1",
+				idempotencyKey: "after",
+				providerCostMicros: 1_000,
+			}),
+		).toEqual(refused);
+		expect(getCreditPoolSnapshot).toHaveBeenCalledOnce();
 	});
 
 	it("admits the next charge right after a usage reset refreshes the pool", async () => {

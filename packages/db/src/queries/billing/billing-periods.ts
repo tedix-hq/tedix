@@ -1,6 +1,6 @@
 /** Billing period rollover and operator period corrections. */
 
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbClient } from "../../client";
 import {
@@ -9,6 +9,7 @@ import {
 } from "../../schema-pg/core";
 import { batchNonEmpty } from "../../utils/batch";
 import { type BillingAccount } from "../../schema/billing";
+import { billingAccessEndsAtSql } from "./access-cutoff";
 import { BillingConflictError } from "./credit-top-ups";
 
 /** A billing period correction refused for its input; safe to show the caller. */
@@ -155,10 +156,16 @@ function nextBillingPeriodEnd(periodStart: string, periodEnd: string): string {
 	return next.toISOString();
 }
 
+/**
+ * Suspend ended trials and open the next period of every other ended one.
+ * A subscription set to cancel gets no period that would start at or after
+ * its cutoff: it stays on its last one until Stripe's deletion event arrives.
+ */
 export async function rollBillingPeriods(
 	db: DbClient,
 	now: string,
 ): Promise<{ renewed: number; suspendedTrials: number }> {
+	const accessEndsAt = billingAccessEndsAtSql(billingAccounts);
 	const expired = await db
 		.select()
 		.from(billingAccounts)
@@ -166,6 +173,11 @@ export async function rollBillingPeriods(
 			and(
 				inArray(billingAccounts.status, ["trial", "active"]),
 				lte(billingAccounts.periodEnd, now),
+				or(
+					eq(billingAccounts.status, "trial"),
+					isNull(accessEndsAt),
+					gt(accessEndsAt, billingAccounts.periodEnd),
+				),
 			),
 		)
 		.limit(500);

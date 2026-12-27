@@ -259,6 +259,9 @@ You are never charged more than the cap in a month. When the cap is reached,
 new work stops until the next month, or until you raise the cap or buy a
 credit pack.
 
+Pay-as-you-go turns off when you move to a smaller plan or your subscription
+ends. If you move back up or subscribe again, turn it on again to use it.
+
 ## Caps for each tedi and member
 
 If a reply stops at a cap, choose **Open monthly credit caps**. If you cannot

@@ -6,9 +6,13 @@
 
 import { readAuditEventById } from "../audit-delivery/read";
 import { coreAuditWriteTable } from "../audit-delivery/tables";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, exists, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingAccounts, billingCreditTopUps } from "../../schema-pg/core";
+import {
+	billingAccounts,
+	billingCreditTopUps,
+	billingPlanVersions,
+} from "../../schema-pg/core";
 
 /** A billing change refused because current state conflicts; safe to show the caller. */
 export class BillingConflictError extends Error {
@@ -28,7 +32,9 @@ export class BillingAccountNotFoundError extends Error {
 
 /**
  * Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap.
- * Writes an audit row naming the actor in the same batch.
+ * Writes an audit row naming the actor in the same batch. Returns false and
+ * writes nothing when the plan no longer offers it, so an opt-in that races a
+ * downgrade cannot outlive it.
  */
 export async function setPayAsYouGo(
 	db: DbClient,
@@ -50,6 +56,25 @@ export async function setPayAsYouGo(
 		monthlyCapMicros: hardSpendLimitMicros,
 		actor: input.actor,
 	};
+	const target = and(
+		eq(billingAccounts.organizationId, input.organizationId),
+		input.enabled
+			? and(
+					ne(billingAccounts.status, "cancelled"),
+					exists(
+						db
+							.select({ id: billingPlanVersions.id })
+							.from(billingPlanVersions)
+							.where(
+								and(
+									eq(billingPlanVersions.id, billingAccounts.planVersionId),
+									eq(billingPlanVersions.allowOverage, true),
+								),
+							),
+					),
+				)
+			: undefined,
+	);
 	const [rows] = await db.batch([
 		db
 			.update(billingAccounts)
@@ -58,7 +83,7 @@ export async function setPayAsYouGo(
 				hardSpendLimitMicros,
 				updatedAt: input.now,
 			})
-			.where(eq(billingAccounts.organizationId, input.organizationId))
+			.where(target)
 			.returning({ organizationId: billingAccounts.organizationId }),
 		db.insert(auditEvents).select(
 			db
@@ -83,7 +108,7 @@ export async function setPayAsYouGo(
 						),
 				})
 				.from(billingAccounts)
-				.where(eq(billingAccounts.organizationId, input.organizationId)),
+				.where(target),
 		),
 	]);
 	return rows.length > 0;

@@ -20,7 +20,18 @@ import {
 } from "@tedix/api-contract/utils/billing-meters";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricing";
-import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	gt,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	lte,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	billingAccounts,
@@ -33,6 +44,7 @@ import {
 	tedis,
 	workspaceOutputIndex as outputs,
 } from "../../schema-pg/core";
+import { billingAccessEndsAtSql } from "./access-cutoff";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { getBillingEntitlement } from "./entitlements";
 import { getChargedCreditsByMeter, METER_CREDIT_KIND } from "./meter-charges";
@@ -192,11 +204,12 @@ export async function getOrgMeterRollup(
 	return { meters, activeAgents: usage.activeAgents };
 }
 
-/** Billing accounts whose period is live at `now`. */
+/** Billing accounts whose period is live at `now` and not cut off by a cancellation. */
 export async function listBillingAccountsForMeterSettlement(
 	db: DbClient,
 	now: string,
 ): Promise<{ organizationId: string }[]> {
+	const accessEndsAt = billingAccessEndsAtSql(billingAccounts);
 	return db
 		.select({ organizationId: billingAccounts.organizationId })
 		.from(billingAccounts)
@@ -205,6 +218,7 @@ export async function listBillingAccountsForMeterSettlement(
 				inArray(billingAccounts.status, ["trial", "active"]),
 				lte(billingAccounts.periodStart, now),
 				gt(billingAccounts.periodEnd, now),
+				or(isNull(accessEndsAt), gt(accessEndsAt, now)),
 			),
 		);
 }

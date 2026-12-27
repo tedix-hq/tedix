@@ -7,6 +7,7 @@ import {
 	type OrganizationFeaturePlanKey,
 	type OrganizationFeatures,
 } from "../../schema/organizations";
+import { billingAccessEndsAt } from "../billing/access-cutoff";
 import { getBillingEntitlement } from "../billing/entitlements";
 import { getOrganizationById } from "./records";
 
@@ -86,6 +87,11 @@ export async function canCreateApp(
 		new Date(entitlement.account.periodEnd) < new Date()
 	) {
 		return { allowed: false, reason: "Trial has expired" };
+	}
+
+	const accessEndsAt = billingAccessEndsAt(entitlement.account);
+	if (accessEndsAt && new Date(accessEndsAt) <= new Date()) {
+		return { allowed: false, reason: "Subscription has ended" };
 	}
 
 	// Check app limit

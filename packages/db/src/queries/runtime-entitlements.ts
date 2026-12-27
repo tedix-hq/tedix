@@ -2,6 +2,7 @@ import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtim
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { billingAccounts, billingPlanVersions } from "../schema-pg/core";
+import { billingAccessEndsAtSql } from "./billing/access-cutoff";
 
 export interface RuntimeEntitlementResult {
 	organizationId: string;
@@ -59,7 +60,11 @@ export function runtimeEntitlementQuery(db: DbClient, organizationId: string) {
 		organizationId: billingAccounts.organizationId,
 		entitlementStatus: billingAccounts.status,
 		effectiveStartsAt: billingAccounts.periodStart,
-		effectiveEndsAt: billingAccounts.periodEnd,
+		// A scheduled cancellation can end access before the period does.
+		effectiveEndsAt:
+			sql<string>`LEAST(${billingAccounts.periodEnd}, ${billingAccessEndsAtSql(billingAccounts)})`.as(
+				"effective_ends_at",
+			),
 		entitlementVersion: billingAccounts.entitlementVersion,
 		entitlementMetadata: billingAccounts.metadata,
 		profileKey: billingPlanVersions.planKey,

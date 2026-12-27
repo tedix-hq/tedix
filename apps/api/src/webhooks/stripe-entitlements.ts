@@ -141,6 +141,7 @@ export async function handleSubscriptionDeleted(
 
 	return applyStripeBillingWebhook(db, receipt, {
 		account: entitlement.account,
+		currentPlan: entitlement.plan,
 		applyPlanFeatures: true,
 		planKey: "starter",
 		status: "cancelled",
@@ -188,6 +189,7 @@ export async function handlePaymentFailed(
 		}
 		return applyStripeBillingWebhook(db, receipt, {
 			account: entitlement.account,
+			currentPlan: entitlement.plan,
 			applyPlanFeatures: false,
 			planKey: entitlement.plan.planKey,
 			status: "past_due",
@@ -198,6 +200,7 @@ export async function handlePaymentFailed(
 			periodEnd: entitlement.account.periodEnd,
 			now: new Date().toISOString(),
 			metadata: {
+				stripeCancelAt: entitlement.account.metadata.stripeCancelAt ?? null,
 				stripeInvoiceId: invoice.id,
 				paymentFailed: true,
 				stripeEnvironment,

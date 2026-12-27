@@ -39,6 +39,7 @@ import {
 	billingServiceCreditReservations,
 	billingUsageReservations,
 } from "../../schema-pg/core";
+import { billingAccessEndsAtSql } from "./access-cutoff";
 import { liveAtSql } from "./usage-window";
 
 export type CreditRefusalCode =
@@ -215,6 +216,9 @@ export function buildCreditPoolSelect(
 			>`${account.stripeSubscriptionId}`.as("stripe_subscription_id"),
 			periodStart: sql<string>`${account.periodStart}`.as("period_start"),
 			periodEnd: sql<string>`${account.periodEnd}`.as("period_end"),
+			accessEndsAt: sql<string | null>`${billingAccessEndsAtSql(account)}`.as(
+				"access_ends_at",
+			),
 			planIncludedCredits: sql<number>`${plan.includedMonthlyCredits}`.as(
 				"plan_included_credits",
 			),
@@ -336,6 +340,7 @@ export function buildCreditCapacitySelect(
 			stripeSubscriptionId: pool.stripeSubscriptionId,
 			periodStart: pool.periodStart,
 			periodEnd: pool.periodEnd,
+			accessEndsAt: pool.accessEndsAt,
 			planIncludedCredits: pool.planIncludedCredits,
 			includedCreditsOverride: pool.includedCreditsOverride,
 			defaultMemberCapCredits: pool.defaultMemberCapCredits,
@@ -390,6 +395,7 @@ export function creditAdmissionPredicate(
 		| "status"
 		| "periodStart"
 		| "periodEnd"
+		| "accessEndsAt"
 		| "availableCredits"
 		| "tediCap"
 		| "tediUsed"
@@ -401,6 +407,7 @@ export function creditAdmissionPredicate(
 	return sql`${capacity.status} IN ('trial', 'active')
 		AND ${input.now} >= ${capacity.periodStart}
 		AND ${input.now} < ${capacity.periodEnd}
+		AND (${capacity.accessEndsAt} IS NULL OR ${input.now} < ${capacity.accessEndsAt})
 		AND ${capacity.availableCredits} >= ${input.credits}
 		AND (${capacity.tediCap} IS NULL OR ${capacity.tediUsed} + ${input.credits} <= ${capacity.tediCap})
 		AND (${capacity.memberCap} IS NULL OR ${capacity.memberUsed} + ${input.credits} <= ${capacity.memberCap})`;
@@ -419,6 +426,8 @@ export interface CreditPoolSnapshot {
 	stripeSubscriptionId: string | null;
 	periodStart: string;
 	periodEnd: string;
+	/** When a scheduled cancellation ends paid access; null without one. */
+	accessEndsAt: string | null;
 	planIncludedCredits: number;
 	includedCreditsOverride: number | null;
 	/** Default monthly member cap; null leaves uncapped members uncapped. */
@@ -473,6 +482,7 @@ function snapshotFromRow(row: CapacityRow): CreditPoolSnapshot {
 		stripeSubscriptionId: row.stripeSubscriptionId ?? null,
 		periodStart: String(row.periodStart),
 		periodEnd: String(row.periodEnd),
+		accessEndsAt: row.accessEndsAt ?? null,
 		planIncludedCredits: n(row.planIncludedCredits),
 		includedCreditsOverride: nullable(row.includedCreditsOverride),
 		defaultMemberCapCredits: nullable(row.defaultMemberCapCredits),
@@ -511,6 +521,21 @@ export async function getCreditPoolSnapshot(
 	return row ? snapshotFromRow(row as CapacityRow) : null;
 }
 
+/** Whether the current period, cut short by a scheduled cancellation, covers `now`. */
+export function creditPeriodIsOpen(
+	snapshot: Pick<
+		CreditPoolSnapshot,
+		"periodStart" | "periodEnd" | "accessEndsAt"
+	>,
+	now: string,
+): boolean {
+	return (
+		now >= snapshot.periodStart &&
+		now < snapshot.periodEnd &&
+		(!snapshot.accessEndsAt || now < snapshot.accessEndsAt)
+	);
+}
+
 /** Why `credits` more credits cannot be admitted now, or null when they can. */
 export function creditRefusalReason(
 	snapshot: CreditPoolSnapshot | null,
@@ -519,7 +544,7 @@ export function creditRefusalReason(
 	if (!snapshot) return "billing_not_configured";
 	if (snapshot.status !== "trial" && snapshot.status !== "active")
 		return "subscription_inactive";
-	if (input.now < snapshot.periodStart || input.now >= snapshot.periodEnd)
+	if (!creditPeriodIsOpen(snapshot, input.now))
 		return "billing_period_inactive";
 	if (snapshot.availableCredits < input.credits)
 		return "monthly_credit_limit_reached";

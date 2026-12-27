@@ -25,13 +25,19 @@ export const setPayAsYouGoContract = os.setPayAsYouGo
 				message: `The ${before.planName} plan does not offer pay-as-you-go`,
 			});
 		}
-		await setPayAsYouGo(context.db, {
+		const applied = await setPayAsYouGo(context.db, {
 			organizationId,
 			enabled: input.enabled,
 			monthlyCapMicros: input.monthlyCapMicros,
 			actor: { id: actor, type: context.authType ?? "user" },
 			now,
 		});
+		if (!applied) {
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					"The plan changed while saving. Check the current plan, then try again",
+			});
+		}
 		return readBillingCredits(
 			context,
 			organizationId,

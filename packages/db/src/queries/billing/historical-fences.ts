@@ -4,6 +4,7 @@ import type {
 	FiniteExecutionAuthorization,
 	FiniteExecutionRevocation,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
+import { billingAccessEndsAtSql } from "./access-cutoff";
 import {
 	historicalJson,
 	instant,
@@ -69,11 +70,19 @@ export function finiteFundingFence(
 	live: boolean,
 ) {
 	const f = p.input.funding;
+	const accessEndsAt = instant(
+		billingAccessEndsAtSql({
+			metadata: sql`a.metadata`,
+			stripeCancelAtPeriodEnd: sql`a.stripe_cancel_at_period_end`,
+			periodEnd: sql`a.period_end`,
+		}),
+	);
 	return sql`EXISTS (SELECT 1 FROM billing_accounts a JOIN billing_plan_versions v ON v.id=a.plan_version_id
  WHERE a.organization_id=${p.organizationId} AND a.status=${f.status} AND a.billing_mode=${f.billingMode}
  AND a.entitlement_version=${f.entitlementVersion} AND a.plan_version_id=${f.planVersionId} AND v.version=${f.planVersion}
  AND ${instant(sql`a.period_start`)}=${instant(f.periodStart)} AND ${instant(sql`a.period_end`)}=${instant(f.periodEnd)}
  AND ${isSame(sql`a.stripe_environment`, sql`${f.stripeEnvironment}`)} AND ${nowInstant}>=${instant(sql`a.period_start`)} AND ${nowInstant}<${instant(sql`a.period_end`)}
+ AND ${nowInstant}<COALESCE(${accessEndsAt}, 'infinity')
  AND ${instant(p.recordedAt)}>=${instant(sql`a.period_start`)} AND ${instant(p.recordedAt)}<${instant(sql`a.period_end`)}
  AND ${instant(p.input.expiresAt)}<=${instant(sql`a.period_end`)}
  AND (${live ? 1 : 0}=0 OR ${nowInstant}<${instant(p.input.expiresAt)}))`;
