@@ -3,8 +3,6 @@
  * deletion event is late, a downgrade ends the pay-as-you-go opt-in, and the
  * AI limit chosen at checkout starts with the subscription. All run through the real billing router and webhook handler on Postgres; Stripe
  * reads are answered from fixtures and every other request throws.
- *
- * Out of scope and still open: cancelling does not restore an earlier trial.
  */
 
 import { createRouterClient } from "@orpc/server";
@@ -381,6 +379,10 @@ describe("scheduled cancellation", () => {
 		at("2027-02-15T08:59:59.999Z");
 		expect(await rollBillingPeriods(f.db, now())).toMatchObject({ renewed: 0 });
 		expect((await state(f)).active).toBe(true);
+		expect((await owner(f).getOverview({})).account).toMatchObject({
+			status: "active",
+			accessEndsAt: CUTOFF,
+		});
 		await spend(f, 5);
 		const open = await state(f);
 		expect(open.pool).toMatchObject({
@@ -433,6 +435,43 @@ describe("scheduled cancellation", () => {
 		await deleted(f, "evt_deleted", ended);
 		expect(await state(f)).toMatchObject({ account, ledger });
 		await expectNoNewWork(f, "subscription_inactive");
+	});
+
+	it("gives no new free credits to a used trial that subscribes and cancels", async () => {
+		const f = await organization();
+		await spend(f, 8);
+		expect((await state(f)).pool).toMatchObject({
+			status: "trial",
+			remainingIncludedCredits: 2,
+		});
+		at("2027-01-16T09:00:00.000Z");
+		await deliver(
+			f,
+			"evt_created",
+			"customer.subscription.created",
+			subscription(f, { plan: "solo", start: now() }),
+		);
+		at("2027-01-16T09:02:00.000Z");
+		const ended = subscription(f, { plan: "solo", status: "canceled" });
+		expect(await deleted(f, "evt_deleted", ended)).toEqual(OK);
+		await expectNoNewWork(f, "subscription_inactive");
+		expect(await owner(f).getOverview({})).toMatchObject({
+			account: { status: "cancelled" },
+			credits: { includedCredits: 0, remainingIncludedCredits: 0 },
+			admission: { unblockAction: "upgrade" },
+		});
+		expect((await getRuntimeEntitlement(f.db, f.orgId))!.limits).toMatchObject({
+			includedMonthlyCredits: 0,
+		});
+
+		// Choosing a plan again gives that plan's credits.
+		await deliver(
+			f,
+			"evt_again",
+			"customer.subscription.created",
+			subscription(f, { id: "sub_2", start: now() }),
+		);
+		expect((await state(f)).pool.remainingIncludedCredits).toBe(100);
 	});
 
 	it("refuses new work after the cutoff even inside an open period", async () => {

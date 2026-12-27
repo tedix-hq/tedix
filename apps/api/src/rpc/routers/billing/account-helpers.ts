@@ -25,7 +25,9 @@ export function unblockAction(
 ): "none" | "top_up" | "upgrade" | "manage_payment" {
 	if (reason === "monthly_credit_limit_reached")
 		return snapshot.planKey === "starter" ? "upgrade" : "top_up";
-	if (reason === "subscription_inactive") return "manage_payment";
+	// An ended subscription cannot be paid again; the owner chooses a plan.
+	if (reason === "subscription_inactive")
+		return snapshot.status === "cancelled" ? "upgrade" : "manage_payment";
 	return "none";
 }
 

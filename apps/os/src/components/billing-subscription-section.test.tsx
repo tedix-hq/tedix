@@ -125,6 +125,87 @@ describe("a plan out of credits", () => {
 	});
 });
 
+describe("a subscription that ends", () => {
+	const sections = (value: BillingOverview) => {
+		const client = new QueryClient();
+		const page = document.createElement("div");
+		page.innerHTML = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<section>
+					<BillingCreditUsage overview={value} onAddCredits={() => {}} />
+				</section>
+				<section>
+					<SubscriptionSection overview={value} onAddCredits={() => {}} />
+				</section>
+			</QueryClientProvider>,
+		);
+		client.clear();
+		return [...page.children].map((section) => section.textContent ?? "");
+	};
+
+	it("says after the end what stopped, what stays, and offers no free credits", () => {
+		const value = overview();
+		value.account = {
+			...value.account,
+			status: "cancelled",
+			billingMode: "stripe",
+			hasPaidPlan: false,
+		};
+		value.plan = {
+			...value.plan,
+			key: "starter",
+			name: "Starter",
+			priceMicros: 0,
+			includedCredits: 0,
+		};
+		value.credits = {
+			...value.credits,
+			includedCredits: 0,
+			remainingIncludedCredits: 0,
+			setAsideCredits: 0,
+			topUpCredits: 400,
+		};
+		const [usage, plan] = sections(value);
+		for (const text of [usage, plan]) {
+			expect(text).toContain("Your plan has ended");
+			expect(text).toContain(
+				"Stopped until you choose a plan: AI chat, tool runs",
+			);
+			expect(text).toContain("Still works, with no end date: signing in");
+			expect(text).toContain("Trial credits are given once");
+			expect(text).toContain("You keep 400 credits from credit packs");
+			expect(text).not.toContain("included each month");
+			expect(text).not.toContain("Period ends");
+			expect(text).not.toContain("Buy credits");
+		}
+		expect(plan).toContain("No plan");
+		expect(plan).not.toContain("Free");
+	});
+
+	it("says before the end until when the plan works, instead of a renewal", () => {
+		const value = overview();
+		value.account = {
+			...value.account,
+			status: "active",
+			billingMode: "stripe",
+			hasPaidPlan: true,
+			periodEnd: "2099-01-27T00:00:00.000Z",
+			accessEndsAt: "2099-01-27T00:00:00.000Z",
+		};
+		value.credits = {
+			...value.credits,
+			periodEnd: "2099-01-27T00:00:00.000Z",
+		};
+		const [usage, plan] = sections(value);
+		expect(usage).toContain("Ends January 27, 2099");
+		expect(plan).toContain("Ends January 27");
+		expect(plan).toContain("The plan works until that date");
+		expect(plan).toContain("these stop until you choose a plan: AI chat");
+		expect(plan).toContain("These keep working, with no end date");
+		for (const text of [usage, plan]) expect(text).not.toContain("Renews");
+	});
+});
+
 describe("the current billing plan", () => {
 	it.each([
 		{
@@ -138,12 +219,6 @@ describe("the current billing plan", () => {
 			creditEnd: "2027-01-10T00:00:00Z",
 			usageLabel: "Renews January 10, 2027",
 			planLabel: "Renews January 10",
-		},
-		{
-			status: "cancelled",
-			creditEnd: "2027-01-19T00:00:00Z",
-			usageLabel: "Period ends January 10, 2027",
-			planLabel: "Period ends January 10",
 		},
 		{
 			status: "active",

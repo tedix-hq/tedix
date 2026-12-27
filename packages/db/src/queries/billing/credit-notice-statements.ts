@@ -20,6 +20,7 @@ import {
 	billingMemberCreditTopUps,
 	billingCreditUsageTotals,
 } from "../../schema-pg/core";
+import { includedCreditsSql } from "./access-cutoff";
 
 export interface CreditNoticeInput {
 	/** The consumption row; no notice is raised unless it was recorded. */
@@ -34,11 +35,14 @@ type Columns<K extends string> = Record<K, AnyColumn>;
 /** Whether the organization has monthly credits or a pay-as-you-go limit to measure. */
 export function organizationNoticeMeasurable(
 	account: Columns<
-		"includedCreditsOverride" | "overageEnabled" | "hardSpendLimitMicros"
+		| "status"
+		| "includedCreditsOverride"
+		| "overageEnabled"
+		| "hardSpendLimitMicros"
 	>,
 	plan: Columns<"includedMonthlyCredits" | "allowOverage">,
 ): SQL<boolean> {
-	return sql<boolean>`(COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits}) > 0
+	return sql<boolean>`(${includedCreditsSql(account, plan)} > 0
 		OR COALESCE(${plan.allowOverage} AND ${account.overageEnabled} AND ${account.hardSpendLimitMicros} > 0, FALSE))`;
 }
 
@@ -54,11 +58,14 @@ export function organizationNoticeReached(
 		"aiCredits" | "codeRunCredits" | "serviceCredits" | "paygChargeMicros"
 	>,
 	account: Columns<
-		"includedCreditsOverride" | "overageEnabled" | "hardSpendLimitMicros"
+		| "status"
+		| "includedCreditsOverride"
+		| "overageEnabled"
+		| "hardSpendLimitMicros"
 	>,
 	plan: Columns<"includedMonthlyCredits" | "allowOverage">,
 ): SQL<boolean> {
-	const included = sql`COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits})`;
+	const included = includedCreditsSql(account, plan);
 	return sql<boolean>`CASE WHEN ${included} > 0
 		THEN (${total.aiCredits} + ${total.codeRunCredits} + ${total.serviceCredits}) * 100
 			>= ${threshold} * ${included}

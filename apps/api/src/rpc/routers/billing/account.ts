@@ -185,6 +185,7 @@ export const getOverviewContract = os.getOverview
 				billingMode: snapshot.billingMode,
 				periodStart: snapshot.periodStart,
 				periodEnd: snapshot.periodEnd,
+				accessEndsAt: snapshot.accessEndsAt,
 				hasStripeCustomer: usesStripe && snapshot.stripeCustomerId !== null,
 				hasIncludedCreditsOverride: snapshot.includedCreditsOverride !== null,
 				hasPaidPlan:

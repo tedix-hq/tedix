@@ -40,6 +40,19 @@ export function billingAccessEndsAtSql(
 	>`COALESCE(${account.metadata} ->> 'stripeCancelAt', ${internalPlanEndsAtSql(account.metadata)}, CASE WHEN ${account.stripeCancelAtPeriodEnd} THEN ${account.periodEnd} END)`;
 }
 
+/**
+ * The monthly credits an account's plan gives now. A cancelled subscription
+ * gives none: its account falls back to the Starter plan version, whose
+ * credits are the one-time trial, and a trial is never given twice.
+ */
+export function includedCreditsSql(
+	account: Record<"status" | "includedCreditsOverride", SQLWrapper>,
+	plan: Record<"includedMonthlyCredits", SQLWrapper>,
+): SQL<number> {
+	return sql<number>`CASE WHEN ${account.status} = 'cancelled' THEN 0
+		ELSE COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits}) END`;
+}
+
 /** The end date of an account's internal plan, for an account already read. */
 export function internalPlanEndsAt(
 	account: Pick<BillingAccount, "metadata">,

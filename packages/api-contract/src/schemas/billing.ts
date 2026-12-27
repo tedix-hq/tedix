@@ -269,6 +269,13 @@ const BillingOverviewFieldsSchema = z.object({
 		hasPaidPlan: z.boolean().optional(),
 		periodStart: z.string(),
 		periodEnd: z.string(),
+		accessEndsAt: z
+			.string()
+			.nullable()
+			.optional()
+			.describe(
+				"When a plan that is set to end stops covering work; null when it renews",
+			),
 		hasStripeCustomer: z
 			.boolean()
 			.describe(

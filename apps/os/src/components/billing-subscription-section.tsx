@@ -12,6 +12,9 @@ import {
 	CreditsPausedAlert,
 	formatResetDate,
 	includedCreditsLabel,
+	PLAN_END_KEEPS,
+	PLAN_END_STOPS,
+	PlanEndedAlert,
 } from "@/components/billing-credit-usage";
 import {
 	ActiveAgentsCard,
@@ -57,9 +60,11 @@ export function SubscriptionSection({
 	onAddCredits?: AddCredits;
 }) {
 	const { account, plan, credits } = overview;
+	const ended = account.status === "cancelled";
 	const internal =
 		account.billingMode === "internal" ||
-		(account.hasIncludedCreditsOverride && !account.hasPaidPlan);
+		(account.hasIncludedCreditsOverride && !account.hasPaidPlan && !ended);
+	const endsAt = ended ? null : account.accessEndsAt;
 	const hasContract =
 		plan.key === "enterprise" ||
 		plan.key === "group" ||
@@ -110,6 +115,7 @@ export function SubscriptionSection({
 			}
 		>
 			<div className="grid min-w-0 content-start gap-tedix-section">
+				<PlanEndedAlert overview={overview} />
 				<CreditsPausedAlert overview={overview} onAddCredits={onAddCredits} />
 				<BillingCard
 					title="Current plan"
@@ -119,22 +125,38 @@ export function SubscriptionSection({
 					bodyClassName="grid gap-2"
 				>
 					<Text role="dialog" weight="semibold">
-						{plan.name}
+						{ended ? "No plan" : plan.name}
 					</Text>
-					{planLabel && <Text weight="medium">{planLabel}</Text>}
+					{planLabel && !ended && <Text weight="medium">{planLabel}</Text>}
 					<Text>
 						{account.status === "trial" && credits.includedCredits > 0
 							? `${formatCredits(credits.includedCredits)} for the trial`
 							: includedCreditsLabel(credits.includedCredits)}
 					</Text>
-					<Text tone="secondary">
-						{account.status === "trial"
-							? "Trial ends"
-							: account.status === "cancelled"
-								? "Period ends"
-								: "Renews"}{" "}
-						{formatResetDate(account.periodEnd)}
-					</Text>
+					{!ended && (
+						<Text tone="secondary">
+							{account.status === "trial"
+								? "Trial ends"
+								: endsAt
+									? "Ends"
+									: "Renews"}{" "}
+							{formatResetDate(endsAt ?? account.periodEnd)}
+						</Text>
+					)}
+					{endsAt && account.billingMode === "stripe" && (
+						<>
+							<Text tone="secondary">
+								Your subscription is cancelled and will not renew. The plan
+								works until that date.
+							</Text>
+							<Text tone="secondary">
+								{`After that, these stop until you choose a plan: ${PLAN_END_STOPS}`}
+							</Text>
+							<Text tone="secondary">
+								{`These keep working, with no end date: ${PLAN_END_KEEPS}`}
+							</Text>
+						</>
+					)}
 					{internal ? (
 						<Text tone="secondary">Credits are set by Tedix</Text>
 					) : (

@@ -2,7 +2,10 @@ import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtim
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { billingAccounts, billingPlanVersions } from "../schema-pg/core";
-import { billingAccessEndsAtSql } from "./billing/access-cutoff";
+import {
+	billingAccessEndsAtSql,
+	includedCreditsSql,
+} from "./billing/access-cutoff";
 
 export interface RuntimeEntitlementResult {
 	organizationId: string;
@@ -69,10 +72,10 @@ export function runtimeEntitlementQuery(db: DbClient, organizationId: string) {
 		entitlementMetadata: billingAccounts.metadata,
 		profileKey: billingPlanVersions.planKey,
 		profileName: billingPlanVersions.name,
-		includedMonthlyCredits:
-			sql<number>`COALESCE(${billingAccounts.includedCreditsOverride}, ${billingPlanVersions.includedMonthlyCredits})`.as(
-				"included_monthly_credits",
-			),
+		includedMonthlyCredits: includedCreditsSql(
+			billingAccounts,
+			billingPlanVersions,
+		).as("included_monthly_credits"),
 		maxTedis: billingPlanVersions.maxTedis,
 		maxCronJobsPerTedi: billingPlanVersions.maxCronJobsPerTedi,
 		maxIterationsPerTask: billingPlanVersions.maxIterationsPerTask,

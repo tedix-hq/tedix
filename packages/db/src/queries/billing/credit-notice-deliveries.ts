@@ -24,6 +24,7 @@ import {
 	organizations,
 } from "../../schema-pg/core";
 import { pgTextArray } from "../../core-store/pg-sql";
+import { includedCreditsSql } from "./access-cutoff";
 import { organizationNoticeMeasurable } from "./credit-notice-statements";
 import type { BillingAccountStatus } from "../../schema/billing";
 import { type BillingCreditNoticeDelivery } from "../../schema/billing-credits";
@@ -139,10 +140,10 @@ export async function claimCreditNoticeDeliveries(
 				periodStart: billingAccounts.periodStart,
 				periodEnd: billingAccounts.periodEnd,
 				accountStatus: billingAccounts.status,
-				includedCredits:
-					sql<number>`COALESCE(${billingAccounts.includedCreditsOverride}, ${billingPlanVersions.includedMonthlyCredits})`.as(
-						"included_credits",
-					),
+				includedCredits: includedCreditsSql(
+					billingAccounts,
+					billingPlanVersions,
+				).as("included_credits"),
 				payAsYouGoLimitMicros: sql<
 					number | null
 				>`CASE WHEN ${billingPlanVersions.allowOverage} AND ${billingAccounts.overageEnabled} THEN ${billingAccounts.hardSpendLimitMicros} END`.as(

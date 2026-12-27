@@ -111,6 +111,25 @@ An organization on an earlier plan or a contract may still have included
 credits. **Billing → Plan** shows how many. They renew at the start of each
 billing month, and credits you did not use do not carry over.
 
+## When a subscription ends
+
+If you cancel a subscription so that it ends with the paid period, the plan
+works until that date. **Billing → Plan** shows it as **Ends**. If the
+subscription is cancelled at once, the plan ends at once.
+
+After the plan ends:
+
+- AI chat and tool runs stop, and you cannot add tedis, until you choose a
+  plan. Your own API key does not change this.
+- You can still sign in, open and edit files and tasks, read past chats and
+  download invoices. This has no end date.
+- No credits are included. Trial credits are given once, so subscribing and
+  cancelling does not bring them back.
+- Credits left in credit packs stay. You can use them again when you choose a
+  plan, until each pack expires. You cannot buy packs without a plan.
+
+To continue, choose a plan in **Billing → Plan**.
+
 ## Buy credit packs
 
 Open **Billing → Credit packs**. Under **Buy credit packs**, find the pack

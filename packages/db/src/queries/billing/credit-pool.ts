@@ -40,7 +40,7 @@ import {
 	billingServiceCreditReservations,
 	billingUsageReservations,
 } from "../../schema-pg/core";
-import { billingAccessEndsAtSql } from "./access-cutoff";
+import { billingAccessEndsAtSql, includedCreditsSql } from "./access-cutoff";
 import { liveAtSql } from "./usage-window";
 
 export type CreditRefusalCode =
@@ -229,10 +229,7 @@ export function buildCreditPoolSelect(
 			defaultMemberCapCredits: sql<
 				number | null
 			>`${account.defaultMemberCapCredits}`.as("default_member_cap_credits"),
-			includedCredits:
-				sql<number>`COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits})`.as(
-					"included_credits",
-				),
+			includedCredits: includedCreditsSql(account, plan).as("included_credits"),
 			includedUsed: sql<number>`COALESCE(${orgTotal.includedCredits}, 0)`.as(
 				"included_used",
 			),

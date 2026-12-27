@@ -20,7 +20,7 @@ import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import { formatCount, formatCredits } from "@/lib/format";
 
 /** Where an owner can add credits; absent for someone who cannot manage billing. */
-export type AddCredits = (section: "credit-packs" | "limits") => void;
+export type AddCredits = (section: "credit-packs" | "limits" | "plan") => void;
 
 /** "15,000 credits included each month", or that the plan has none. */
 export function includedCreditsLabel(credits: number): string {
@@ -109,6 +109,61 @@ export function CreditsPausedAlert({
 	);
 }
 
+/** What a plan's end stops, and what it leaves; the same before and after. */
+export const PLAN_END_STOPS =
+	"AI chat, tool runs and adding tedis, also with your own API key.";
+export const PLAN_END_KEEPS =
+	"signing in, opening and editing files and tasks, reading past chats, and downloading invoices.";
+
+/**
+ * After a subscription ended: what stopped, what still works, and that no free
+ * credits come back.
+ */
+export function PlanEndedAlert({
+	overview: { account, credits },
+	onAddCredits,
+}: {
+	overview: Pick<BillingOverview, "account" | "credits">;
+	onAddCredits?: AddCredits;
+}) {
+	if (account.status !== "cancelled") return null;
+	const { packs } = creditsLeft(credits);
+	return (
+		<Alert
+			variant="warning"
+			data-plan-ended
+			action={
+				onAddCredits && (
+					<Button size="sm" onClick={() => onAddCredits("plan")}>
+						Choose a plan
+					</Button>
+				)
+			}
+		>
+			<Warning aria-hidden />
+			<AlertTitle>Your plan has ended</AlertTitle>
+			<AlertDescription>
+				<span className="block">
+					Stopped until you choose a plan: {PLAN_END_STOPS}
+				</span>
+				<span className="mt-1 block">
+					Still works, with no end date: {PLAN_END_KEEPS}
+				</span>
+				<span className="mt-1 block">
+					No credits are included now. Trial credits are given once and do not
+					come back.
+				</span>
+				{packs > 0 && (
+					<span className="mt-1 block">
+						You keep {formatCredits(packs)} from credit packs. They work again
+						when you choose a plan, until each pack expires.
+					</span>
+				)}
+			</AlertDescription>
+		</Alert>
+	);
+}
+
 /** The plain-English notice for the highest threshold reached this month. */
 function CreditNoticeAlert({
 	overview,
@@ -174,10 +229,13 @@ export function formatResetDate(periodEnd: string, year = false): string {
 export function creditPeriodLabel(
 	end: string,
 	status?: BillingOverview["account"]["status"],
+	accessEndsAt?: string | null,
 ): string {
 	if (Date.parse(end) <= Date.now())
 		return `Period ended ${formatResetDate(end, true)}`;
 	if (status === "trial") return `Trial ends ${formatResetDate(end)}`;
+	if (accessEndsAt && Date.parse(accessEndsAt) <= Date.parse(end))
+		return `Ends ${formatResetDate(accessEndsAt, true)}`;
 	const label = status === "cancelled" ? "Period ends" : "Renews";
 	return `${label} ${formatResetDate(end, true)}`;
 }
@@ -199,9 +257,7 @@ export function BillingCreditUsage({
 }) {
 	const { account, credits } = overview;
 	const periodEnd =
-		account.status === "trial" || account.status === "cancelled"
-			? account.periodEnd
-			: credits.periodEnd;
+		account.status === "trial" ? account.periodEnd : credits.periodEnd;
 	const usage = allowanceUsage(credits);
 	const noneIncluded = credits.includedCredits === 0;
 	const left = creditsLeft(credits);
@@ -248,9 +304,15 @@ export function BillingCreditUsage({
 					label="Left from plan"
 					value={formatCredits(left.plan)}
 					description={
-						noneIncluded
-							? "None included in your plan"
-							: creditPeriodLabel(periodEnd, account.status)
+						account.status === "cancelled"
+							? "Your plan has ended"
+							: noneIncluded
+								? "None included in your plan"
+								: creditPeriodLabel(
+										periodEnd,
+										account.status,
+										account.accessEndsAt,
+									)
 					}
 				/>
 				<MetricItem
@@ -274,6 +336,7 @@ export function BillingCreditUsage({
 					getAriaValueText={() => usage.label}
 				/>
 			)}
+			<PlanEndedAlert overview={overview} onAddCredits={onAddCredits} />
 			<CreditNoticeAlert overview={overview} onAddCredits={onAddCredits} />
 		</BillingCard>
 	);
