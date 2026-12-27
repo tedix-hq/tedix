@@ -20,10 +20,12 @@ import { readGateway } from "./gateway";
 import { checkMachineAnswers } from "./machine-answers";
 import { checkSignedInLink } from "./open-link";
 import { checkPaymentBudget } from "./payment-budget";
+import { type accessLevels, approvePermissionPage } from "./permission-page";
 import { checkSignedInProviders } from "./providers-page";
 import {
 	limitPage,
 	namedTestWorkspaces,
+	parsePermissionLink,
 	parseTestLink,
 	readAdmittedBrief,
 	testOsUrl,
@@ -183,6 +185,17 @@ export async function testSignIn(
 				"/work",
 				(page) => checkSignedInLink(page, link, screenshotDir),
 				link.origin,
+			);
+		},
+		/** Tedix's permission page for one application; test organization only. */
+		permissionPage: (
+			value: string | undefined,
+			accessLevel: keyof typeof accessLevels,
+			screenshotDir: string,
+		) => {
+			const link = parsePermissionLink(value);
+			return check("/work", (page) =>
+				approvePermissionPage(page, link, accessLevel, screenshotDir),
 			);
 		},
 		/** One question in a new chat of a test workspace. */

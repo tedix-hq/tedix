@@ -71,7 +71,6 @@ const options = {
 		(flags.email ?? process.env.TEDIX_TEST_SIGNIN_EMAIL)?.trim() ||
 		fail("set TEDIX_TEST_SIGNIN_EMAIL to the designated test account address"),
 	connectUrl: flags["connect-url"] as string,
-	organizationName: "",
 	debug: flags.debug as boolean,
 	screenshotDir,
 } satisfies SignInOptions;

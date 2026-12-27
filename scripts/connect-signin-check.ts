@@ -5,12 +5,11 @@
  * Signs the test user in to Connect without a person: a headless browser opens
  * the real Descope authorization flow and Tedix OS consent page, the email code
  * is read from the test user's tedi mailbox, and the organization-choice screen
- * is answered with the organization named by --organization-name. Then it ends
- * that sign-in, signs in again, and checks that the organization choice is
- * shown again and that the new token works on Connect.
+ * is answered with the test organization. Then it ends that sign-in, signs in
+ * again, and checks that the organization choice is shown again and that the
+ * new token works on Connect.
  *
- * Only for a dedicated test account whose owner allows agents to use it. Never
- * point it at a real person's account: the sign-in and consent belong to them.
+ * It signs in only as this computer's designated test admin.
  * The script writes no Tedix CLI credentials and keeps tokens in memory.
  *
  * See docs/engineering/platform/connect-signin-check.md.
@@ -27,6 +26,7 @@ import {
 	connectCodeRetry,
 	signIn as signInWith,
 	tedixClaims,
+	testAdminEmail,
 } from "./lib/test-account-sign-in";
 import type { Browser } from "playwright";
 
@@ -36,12 +36,10 @@ const TEST_CLIENT_ID = OPENCODE_CLIENT.id;
 
 const { values: flags } = parseArgs({
 	options: {
-		email: { type: "string" },
 		"connect-url": {
 			type: "string",
 			default: "https://connect.mcp.tedix.dev/mcp",
 		},
-		"organization-name": { type: "string", default: "Tedix" },
 		scope: {
 			type: "string",
 			default: "mcp:apps.read mcp:apps.write mcp:apps.admin",
@@ -53,11 +51,8 @@ const { values: flags } = parseArgs({
 
 const connectUrl = flags["connect-url"] as string;
 const options: SignInOptions = {
-	email:
-		(flags.email ?? process.env.TEDIX_TEST_SIGNIN_EMAIL)?.trim() ||
-		fail("set TEDIX_TEST_SIGNIN_EMAIL to the designated test account address"),
+	email: testAdminEmail(),
 	connectUrl,
-	organizationName: flags["organization-name"] as string,
 	debug: flags.debug as boolean,
 	screenshotDir: flags["screenshot-dir"],
 };
@@ -90,7 +85,7 @@ async function main() {
 	const d = await discover(connectUrl);
 	const browser = await chromium.launch({ headless: true });
 	try {
-		log(`first sign-in as ${options.email}`);
+		log("first sign-in as the test admin");
 		const first = await signIn(browser, d, "first", "All");
 		log(
 			`first sign-in issued a token; organization choice shown: ${first.choiceShown}; Tedix claims: ${tedixClaims(first.accessToken).join(", ") || "none"}`,

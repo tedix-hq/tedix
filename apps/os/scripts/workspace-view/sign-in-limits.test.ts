@@ -1,6 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import {
+	approvalRefusal,
 	namedTestWorkspaces,
+	parsePermissionLink,
 	parseTestLink,
 	testOsUrl,
 	withoutAddress,
@@ -9,6 +11,8 @@ import {
 const id = "00000000-0000-4000-8000-000000000001";
 const other = "00000000-0000-4000-8000-000000000002";
 const acme = "https://acme.os.tedix.dev";
+const cliClient =
+	"https://os.tedix.dev/.well-known/oauth-client/tedix-cli.json";
 
 // The test admin is an admin of real organizations too, so a run must not
 // reach them through a link its Work merely mentions.
@@ -38,6 +42,49 @@ it("names no workspace on a host that is not a Tedix OS organization", () => {
 		`${acme}/outputs/${id}`,
 	])
 		expect(namedTestWorkspaces(`Test workspace: ${link}`).size, link).toBe(0);
+});
+
+// The test admin can approve access to real organizations too.
+it("approves access only as the test account and only to the test organization", () => {
+	const test = { subject: "tester", organizations: ["org_test"] };
+	const request = { subject: "tester", organizations: ["org_test"] };
+	expect(approvalRefusal(request, test)).toBeUndefined();
+	for (const refused of [
+		{ ...request, subject: "someone-else" },
+		{ ...request, subject: undefined },
+		{ ...request, organizations: ["org_acme"] },
+		{ ...request, organizations: ["org_test", "org_acme"] },
+		{ ...request, organizations: [] },
+		{ ...request, clientId: cliClient },
+	])
+		expect(approvalRefusal(refused, test), JSON.stringify(refused)).toBeTypeOf(
+			"string",
+		);
+	// Unknown on both sides must not count as a match.
+	expect(
+		approvalRefusal(
+			{ organizations: [undefined] },
+			{ organizations: [undefined] },
+		),
+	).toBeTypeOf("string");
+});
+
+it("opens only an application's request for access to Tedix", () => {
+	const request = (
+		origin: string,
+		client = "https://app.example/client.json",
+	) =>
+		`${origin}/oauth2/v1/apps/authorize?client_id=${encodeURIComponent(client)}&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2Fcallback`;
+	const own = request("https://auth.tedix.dev");
+	expect(parsePermissionLink(own).href).toBe(own);
+	for (const link of [
+		request("https://accounts.google.com"),
+		request("https://github.com"),
+		request("https://auth.tedix.dev", cliClient),
+		"https://auth.tedix.dev/oauth2/v1/apps/authorize",
+		undefined,
+	])
+		expect(() => parsePermissionLink(link), link).toThrow(/approv/i);
 });
 
 it("takes the account's address out of a result", () => {

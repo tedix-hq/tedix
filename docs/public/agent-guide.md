@@ -596,15 +596,22 @@ These limits are the same for every run, including independent Checks:
   a workspace named by the Work it checks. Comments do not count.
 - **Only disposable content.** Delete what you create, unless the Work says to
   keep it.
-- **No consent step.** Consent and extra sign-in confirmation stay with a
-  person.
+- **Tedix permission pages for the test organization only.** Signed in as one of
+  the two test accounts, you may answer Tedix's own permission page and choose
+  Work store check (test), and no other organization. This also holds on a Mac
+  that is kept for tests. Grant only the access your Work needs. A
+  `Test workspace:` link does not allow it in another organization.
+- **No other consent step.** The permission page of any other provider, such as
+  Google, GitHub or ChatGPT, extra sign-in confirmation (MFA) and `tedix login`
+  stay with a person.
 - **No change to roles, billing or settings** outside that organization.
 - **No code, sign-in link, token or account address** in comments, files,
   commits or messages.
 
-The command refuses a run, account or organization outside these limits, never
-opens a consent screen, and keeps the address out of its output and
-screenshots. What you create, and what you write about it, is up to you.
+The command refuses a run, account or organization outside these limits. Its
+browser stops any approval that is not for the test organization, and it keeps
+the address out of its output and screenshots. It cannot judge what you create,
+which access your Work needs, or what you write about it; that is up to you.
 
 Your own look does not replace an independent Check. Where the Work needs one,
 the Check still decides.
@@ -690,6 +697,33 @@ If the link was already used or has expired, the command says so. Try the
 normal sign-in first; if that fails too, invite the test member again as the
 test admin. Never change the test member's role or give it extra permissions,
 in the test organization either: other checks rely on it having neither.
+
+### Answer a Tedix permission page as the test account
+
+When your Work needs an application connected to Tedix, let the application
+create its request for access, then answer the permission page:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in \
+  --permission-page "<link>" minimal|read-only|run-tasks [screenshot-dir]
+```
+
+Use the sign-in link that the application opens or prints, and keep the
+application running so that it receives the answer. Pick the lowest access level
+that your Work needs. The command chooses only Work store check (test), checks
+that on the review step, presses **Authorize**, and follows the browser back to
+the application. It refuses a link that does not ask for access to Tedix, and
+one from `tedix login`.
+
+It prints the application, the access level and `accessGranted`, never the
+one-time code, and saves a screenshot of each step.
+`permissionPageAnswered` is `false` when an earlier approval already covered the
+request, so Tedix showed no page. Afterwards, end the access under
+**Connected applications**, unless the Work says to keep it.
+
+A check of your own, built on `testSignIn`, can press the buttons on the
+permission page itself. The same limits hold there: the browser stops the
+approval and prints why.
 
 ### Check how Tedix handles a computer's answers
 
@@ -966,19 +1000,16 @@ the gateway execution IDs and the fixture's principal ID to the Work Item.
 
 ### Check sign-in confirmation dialogs with the test account
 
-This check answers a consent screen, which the
-[limits for test sign-ins](#limits-for-test-sign-ins) leave out. Run it only
-when your Work asks for this check by name.
+This check answers Tedix's permission page for the test organization, within the
+[limits for test sign-ins](#limits-for-test-sign-ins).
 
 It covers the confirmations for ending agent sign-ins and turning off an
 application on `/account/authorizations` and in **Member sign-ins** on
-`/admin/organization`, signed in as the designated test account, an admin of
-the organization. The check creates its own disposable fixtures, an OpenCode
+`/admin/organization`, signed in as the test admin of the test organization. The check creates its own disposable fixtures, an OpenCode
 sign-in and a Devin application authorization, and ends only those:
 
 ```bash
-TEDIX_TEST_SIGNIN_EMAIL=<test account address> \
-  bun scripts/mcp-sign-in-confirm-check.ts --screenshot-dir <dir>
+bun scripts/mcp-sign-in-confirm-check.ts --screenshot-dir <dir>
 ```
 
 It reads each button's accessible name, each dialog's title and consequence,
@@ -1905,6 +1936,8 @@ must report a refusal and request the required access rather than switch account
 - Treat write-capable calls as production changes to the selected organization.
 - Human-required consent, MFA and user presence belong to the human. Other
   approvals go to the designated independent principal, which may be a tedi.
+  The one exception is Tedix's own permission page for a test account, within the
+  [limits for test sign-ins](#limits-for-test-sign-ins).
 - A queued automation run, green test, commit, or health check proves only itself.
 - For completion, read the settled run or task, relevant artifacts, mutation
   receipt, and live target state.

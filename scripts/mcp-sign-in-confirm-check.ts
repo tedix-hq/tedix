@@ -17,7 +17,7 @@
  * ended. A request guard refuses any write that does not name a fixture, so
  * the account's other sign-ins and other members' sign-ins are only read.
  *
- * Only for the dedicated test account whose owner allows agents to use it.
+ * It signs in only as this computer's designated test admin.
  * See docs/engineering/platform/connect-signin-check.md.
  */
 import { parseArgs } from "node:util";
@@ -35,38 +35,30 @@ import {
 	shot,
 	signIn,
 	tedixClaims,
-	tedixCode,
+	testAdminEmail,
 } from "./lib/test-account-sign-in";
+import { testOsUrl } from "../apps/os/scripts/workspace-view/sign-in-limits";
 
 const { values: flags } = parseArgs({
 	options: {
-		email: { type: "string" },
 		"connect-url": {
 			type: "string",
 			default: "https://connect.mcp.tedix.dev/mcp",
 		},
 		"account-url": { type: "string", default: "https://os.tedix.dev" },
-		"organization-url": {
-			type: "string",
-			default: "https://tedix.os.tedix.dev",
-		},
-		"organization-name": { type: "string", default: "Tedix" },
 		debug: { type: "boolean", default: false },
 		"screenshot-dir": { type: "string" },
 	},
 });
 
 const options: SignInOptions = {
-	email:
-		(flags.email ?? process.env.TEDIX_TEST_SIGNIN_EMAIL)?.trim() ||
-		fail("set TEDIX_TEST_SIGNIN_EMAIL to the designated test account address"),
+	email: testAdminEmail(),
 	connectUrl: flags["connect-url"] as string,
-	organizationName: flags["organization-name"] as string,
 	debug: flags.debug as boolean,
 	screenshotDir: flags["screenshot-dir"],
 };
 const accountUrl = flags["account-url"] as string;
-const organizationUrl = flags["organization-url"] as string;
+const organizationUrl = new URL(testOsUrl).origin;
 
 const results: string[] = [];
 function pass(message: string) {
@@ -94,25 +86,6 @@ function watchWrites(page: Page, pathPart: string) {
 	};
 	page.on("request", listener);
 	return { seen, stop: () => page.off("request", listener) };
-}
-
-/**
- * The test account's membership, read with the agent's own login: it must be
- * an admin. `name` is what the admin list shows (member name, else email).
- */
-function testAccountMember(email: string): {
-	name: string;
-	descopeUserId: string;
-} {
-	const found = tedixCode(
-		`async () => { const o = await organizations.get_context({}); const r = await organizations.list_members({ organizationId: o.organization.id, limit: 100 }); const m = r.data.find(x => x.email === ${JSON.stringify(email)}); return m ? { name: m.name ?? null, role: m.role, descopeUserId: m.descopeUserId } : null }`,
-	) as { name: string | null; role: string; descopeUserId: string } | null;
-	if (!found) return fail(`${email} is not a member of this organization`);
-	expect(
-		found.role === "admin" || found.role === "owner",
-		`${email} is ${found.role}, not an admin`,
-	);
-	return { name: found.name || email, descopeUserId: found.descopeUserId };
 }
 
 async function readDialog(page: Page, expectedTitle: string, expected: string) {
@@ -148,7 +121,11 @@ type Authorization = {
 	status: string;
 	clientName: string | null;
 };
-type MemberSignIn = SignInRow & { descopeUserId: string };
+type MemberSignIn = SignInRow & {
+	descopeUserId: string;
+	memberEmail: string | null;
+	memberName: string | null;
+};
 
 const signInKey = (row: SignInRow) =>
 	`${row.mcpServerId} ${row.clientId} ${row.revision}`;
@@ -190,9 +167,6 @@ const accountReads: (keyof AccountState)[] = [
 async function main() {
 	const { chromium } = await import("playwright");
 	const d = await discover(options.connectUrl);
-	const member = testAccountMember(options.email);
-	const person = member.name;
-	pass(`${options.email} is an admin of ${options.organizationName}`);
 	const browser = await chromium.launch({ headless: true });
 	// This context keeps the Descope session, so Tedix OS opens as the test account.
 	const context = await browser.newContext({
@@ -254,7 +228,7 @@ async function main() {
 		},
 	);
 	try {
-		log(`creating disposable fixtures as ${options.email}`);
+		log(`creating disposable fixtures as the test admin`);
 		const openCode = await fixture(OPENCODE_CLIENT, "All", "fixture-opencode");
 		const devin = await fixture(DEVIN_CLIENT, "Read only", "fixture-devin");
 
@@ -274,7 +248,7 @@ async function main() {
 					.waitFor({ timeout: 30_000 });
 			});
 		const start = await loadAccount();
-		pass(`${accountUrl}/account/authorizations opened as ${options.email}`);
+		pass(`${accountUrl}/account/authorizations opened as the test admin`);
 		await shot(accountPage, options, "account-before");
 		const fixtureOf = (rows: AccountSignIn[], client: TestClient) =>
 			rows.filter((row) => row.clientId === client.id);
@@ -410,17 +384,19 @@ async function main() {
 				},
 			);
 		const adminStart = (await loadAdmin()).listOrganizationMcpSignIns.items;
-		pass(`${organizationUrl}/admin/organization opened as ${options.email}`);
+		pass(`${organizationUrl}/admin/organization opened as the test admin`);
 		const adminFixtures = adminStart.filter(
 			(row) =>
 				row.clientId === OPENCODE_CLIENT.id &&
-				row.descopeUserId === member.descopeUserId,
+				row.memberEmail?.toLowerCase() === options.email.toLowerCase(),
 		);
 		expect(
 			adminFixtures.length === 1,
 			`the admin list shows ${adminFixtures.length} OpenCode sign-ins of the test account`,
 		);
 		const adminFixture = adminFixtures[0] as MemberSignIn;
+		// What the admin list shows: the member's name, else their address.
+		const person = adminFixture.memberName || options.email;
 		fixtureRevisions.add(adminFixture.revision);
 		const otherMembers = adminStart
 			.filter((row) => row.revision !== adminFixture.revision)

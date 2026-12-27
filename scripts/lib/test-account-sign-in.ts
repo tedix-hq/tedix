@@ -5,14 +5,20 @@
  * consent page; the email code is read from the test account's tedi mailbox
  * with the agent's own Connect login. Tokens stay in memory.
  *
- * Only for a dedicated test account whose owner allows agents to use it. Never
- * point it at a real person's account: the sign-in and consent belong to them.
+ * The consent page is answered for the test organization only, under the
+ * "Limits for test sign-ins" in docs/public/agent-guide.md. Never point this
+ * at a real person's account: the sign-in and consent belong to them.
  *
  * See docs/engineering/platform/connect-signin-check.md.
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import type { BrowserContext, Page } from "playwright";
+import { answerPermissionPage } from "../../apps/os/scripts/workspace-view/permission-page";
+import {
+	laneTestSignInEnv,
+	TEST_SIGNIN_ENV,
+} from "../../packages/cli/src/lane-test-signin";
 
 /** A public CIMD client whose loopback redirect the check reads without a server. */
 export type TestClient = { id: string; name: string; redirectUri: string };
@@ -37,10 +43,14 @@ export const fail = (message: string): never => {
 	process.exit(1);
 };
 
+/** The test admin's address, the only account that may answer consent here. */
+export const testAdminEmail = () =>
+	laneTestSignInEnv()?.[TEST_SIGNIN_ENV.admin] ??
+	fail(`this computer has no ${TEST_SIGNIN_ENV.admin}`);
+
 export type SignInOptions = {
 	email: string;
 	connectUrl: string;
-	organizationName: string;
 	debug: boolean;
 	screenshotDir?: string;
 };
@@ -125,64 +135,6 @@ export async function shot(
 			path: `${options.screenshotDir}/${name}.png`,
 			fullPage: true,
 		});
-}
-
-/**
- * The consent page is a three-step wizard (permissions, organizations, review).
- * Answer it as a person would: pick an access level, pick the organization,
- * and approve. Each step is read from the page, so a changed screen fails here
- * with its text instead of clicking blindly.
- */
-async function answerConsent(
-	page: Page,
-	options: SignInOptions,
-	label: string,
-	accessLevel: string,
-) {
-	for (let step = 1; step <= 20; step++) {
-		await page.waitForTimeout(1500);
-		const text = await page.locator("body").innerText();
-		if (options.debug)
-			console.log(`CONSENT STEP ${step}:\n${text.slice(0, 900)}`);
-		await shot(page, options, `${label}-consent-${step}`);
-		// The permissions step loads its choices after the heading appears.
-		if (/Choose permissions/i.test(text) && !/Access level/i.test(text))
-			continue;
-		if (/Access level/i.test(text)) {
-			await page
-				.getByRole("button", { name: new RegExp(`^${accessLevel}`, "i") })
-				.first()
-				.click();
-			await page.getByRole("button", { name: /choose organizations/i }).click();
-		} else if (
-			!(await page
-				.getByRole("button", {
-					name: /^(allow|authorize|approve|grant|confirm)/i,
-				})
-				.count())
-		) {
-			const row = page
-				.getByText(options.organizationName, { exact: true })
-				.first();
-			if (!(await row.count()))
-				fail(
-					`${label}: organization "${options.organizationName}" is not offered. Screen: ${text.slice(0, 600)}`,
-				);
-			await row.click();
-			await page
-				.getByRole("button", { name: /^(review|continue|next)/i })
-				.first()
-				.click();
-		} else {
-			await page
-				.getByRole("button", {
-					name: /^(allow|authorize|approve|grant|confirm|sign in)/i,
-				})
-				.first()
-				.click();
-			return;
-		}
-	}
 }
 
 /**
@@ -273,7 +225,9 @@ export async function signIn(
 			if (/Signed in as/i.test(text)) choiceShown = true;
 		}
 		if (choiceShown)
-			await answerConsent(page, options, label, options.accessLevel);
+			await answerPermissionPage(page, options.accessLevel, (step) =>
+				shot(page, options, `${label}-consent-${step}`),
+			);
 		for (let i = 0; i < 60 && !callback; i++) await Bun.sleep(500);
 		if (!callback) {
 			await shot(page, options, `${label}-no-callback`);
@@ -483,7 +437,7 @@ export async function listSignIns(
 	const listed = await connectCodeRetry(
 		connectUrl,
 		accessToken,
-		"async () => await tedix.list_mcp_sign_ins({ args: {} })",
+		"async () => await tedix.list_mcp_sign_ins({})",
 	);
 	if (listed.status !== 200)
 		fail(`Connect refused the token (${listed.status})`);
@@ -510,11 +464,11 @@ export async function endSignIns(
 		const revoked = await connectCodeRetry(
 			connectUrl,
 			accessToken,
-			`async () => await tedix.revoke_mcp_sign_in({ args: ${JSON.stringify({
+			`async () => await tedix.revoke_mcp_sign_in(${JSON.stringify({
 				mcpServerId: row.mcpServerId,
 				clientId: row.clientId,
 				revision: row.revision,
-			})} })`,
+			})})`,
 		);
 		const text = toolText(revoked.body);
 		if (

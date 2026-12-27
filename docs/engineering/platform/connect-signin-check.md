@@ -17,8 +17,8 @@ sign-in is involved.
 
 - The designated Descope test account belongs to Tedix. Its email codes arrive
   in the CTO tedi mailbox.
-- The owner of the organization allows agents to use this account for
-  verification only. Use it for nothing else, and never run this against a
+- The owner allows agents to use this account, and to answer Tedix's own consent
+  page with it for the test organization, for verification only. Use it for nothing else, and never run this against a
   real person's account: their sign-in and consent stay theirs.
 - The script reads the six-digit code with the agent's own Connect login
   (`tedis.list_tedi_email_inbox`), so the agent needs read access to that
@@ -37,7 +37,8 @@ Both paths work for the test account:
 The email link follows the
 [limits for test sign-ins](../../public/agent-guide.md#limits-for-test-sign-ins),
 which every run shares. The scripts on this page that answer the consent page
-are outside them: run those only when your Work asks for that check by name.
+follow them too: they sign in only as this computer's test admin and choose only
+the organization Work store check (test).
 
 For steps that no `--sign-in` command covers, write your own check around
 `testSignIn` in `apps/os/scripts/workspace-view/sign-in-fixture.ts`. Its
@@ -50,17 +51,16 @@ helper opens Chromium under its ordinary Chrome name.
 
 ## Run it
 
-Set `TEDIX_TEST_SIGNIN_EMAIL` in your environment to the designated test
-account's address. Then run from the repository root with your Tedix selectors:
+The test admin's address comes from the computer, as described in
+[How the sign-in works](../../public/agent-guide.md#how-the-sign-in-works). Run
+from the repository root with your Tedix selectors:
 
 ```sh
 TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
   bun scripts/connect-signin-check.ts --debug --screenshot-dir <dir>
 ```
 
-Flags: `--email` (overrides `TEDIX_TEST_SIGNIN_EMAIL`), `--connect-url`,
-`--organization-name` (default `Tedix`), `--scope`, `--debug`,
-`--screenshot-dir`. It needs the Playwright package of `apps/os` and its
+Flags: `--connect-url`, `--scope`, `--debug`, `--screenshot-dir`. It needs the Playwright package of `apps/os` and its
 Chromium (`bun run --cwd apps/os test:browser:install`), runs headless, and
 takes about two minutes.
 
@@ -89,17 +89,15 @@ screen it stopped on, and `--screenshot-dir` keeps a screenshot per step.
 
 `scripts/mcp-sign-in-confirm-check.ts` uses the same sign-in to check the
 confirmation dialogs on `/account/authorizations` and in **Member sign-ins**
-on the organization's `/admin/organization`. The test account must be an admin
-of the organization; the script checks that first.
+on the test organization's `/admin/organization`.
 
 ```sh
 TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
   bun scripts/mcp-sign-in-confirm-check.ts --screenshot-dir <dir>
 ```
 
-Flags: `--email`, `--connect-url`, `--account-url` (default
-`https://os.tedix.dev`), `--organization-url` (the organization's OS host),
-`--organization-name`, `--debug`, `--screenshot-dir`.
+Flags: `--connect-url`, `--account-url` (default `https://os.tedix.dev`),
+`--debug`, `--screenshot-dir`.
 
 It signs in once with an email code and keeps that browser session, so Tedix
 OS opens as the test account. In the same session it creates two disposable
@@ -174,4 +172,5 @@ organization choice and ends with a token Connect accepts.
 - The test account also holds an old read-only sign-in of the Tedix CLI client
   from a first attempt at this check. The script does not touch it.
 - The consent screens are read from their text. If the wizard changes, update
-  `answerConsent` in the script.
+  `answerPermissionPage` in
+  `apps/os/scripts/workspace-view/permission-page.ts`.

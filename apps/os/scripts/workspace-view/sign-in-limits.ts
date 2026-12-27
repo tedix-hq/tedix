@@ -1,7 +1,11 @@
+import { decodeTokenUnsafe } from "@tedix/auth/jwt";
+import { TEDIX_CLI_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { buildSurfaceUrl, resolveSurfaceTenant } from "@tedix/tenant-directory";
-import type { Page } from "playwright";
+import type { Page, Request } from "playwright";
 import * as z from "zod";
 import { addressIn } from "../../../../scripts/chat-table-inspection";
+import { readBrowserSession } from "../../dev/test-email-sign-in";
+import { trustedInboundConsentAuthorizationUrl } from "../../src/account/inbound-consent-urls";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { readGateway } from "./gateway";
 import { parseOsLink } from "./open-link";
@@ -12,6 +16,9 @@ import { parseOsLink } from "./open-link";
  * they are written down.
  */
 export const testOsUrl = buildSurfaceUrl("os", "work-store-check-test")!;
+
+/** That organization's name, as Tedix's permission page shows it. */
+export const testOrganizationName = "Work store check (test)";
 
 const workspacePath =
 	/^\/workspace\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i;
@@ -117,9 +124,100 @@ export async function readAdmittedBrief(
 	return brief;
 }
 
+const loginStaysWithAPerson = "Approving `tedix login` stays with a person.";
+
 /**
- * Keeps a signed-in page on one organization's Tedix OS, and the account's
- * address out of its screenshots.
+ * An application's request for access to Tedix, which leads to Tedix's own
+ * permission page. Another provider's page and `tedix login` are refused.
+ */
+export function parsePermissionLink(value: string | undefined) {
+	const link = URL.parse(
+		trustedInboundConsentAuthorizationUrl(value ?? "") ?? "",
+	);
+	if (!link?.searchParams.get("redirect_uri"))
+		throw new Error(
+			"Only an application's request for access to Tedix can be approved.",
+		);
+	if (link.searchParams.get("client_id") === TEDIX_CLI_OAUTH_CLIENT_ID)
+		throw new Error(loginStaysWithAPerson);
+	return link;
+}
+
+/** The requests that approve access on Tedix's two permission pages. */
+const approvesAccess = /\/(?:stageMultiOrgMcpConsent|decideConsent)\/?$/;
+
+/** Why a test sign-in may not approve this access, or undefined if it may. */
+export function approvalRefusal(
+	request: { subject?: string; clientId?: unknown; organizations: unknown[] },
+	test: { subject?: string; organizations: (string | undefined)[] },
+) {
+	if (!request.subject || request.subject !== test.subject)
+		return "The permission page is not signed in as the test account.";
+	if (request.clientId === TEDIX_CLI_OAUTH_CLIENT_ID)
+		return loginStaysWithAPerson;
+	const [organization, ...others] = request.organizations;
+	if (
+		others.length ||
+		typeof organization !== "string" ||
+		!test.organizations.includes(organization)
+	)
+		return `A test sign-in may approve access to ${testOrganizationName} only.`;
+	return;
+}
+
+/** Reads one approval from the browser and judges it against the limits. */
+async function judgeApproval(page: Page, request: Request, email: string) {
+	const { origin } = new URL(testOsUrl);
+	const session = await readBrowserSession(page, origin);
+	if (session.user?.email?.toLowerCase() !== email)
+		return "The browser is not signed in as the test account.";
+	const input = request.postDataJSON()?.json ?? {};
+	// An application's request carries its own sign-in and names tenants; a
+	// personal agent's uses the shared host's session and names the organization.
+	const bearer = (await request.allHeaders()).authorization?.split(" ")[1];
+	if (bearer)
+		return approvalRefusal(
+			{
+				subject: decodeTokenUnsafe(bearer)?.sub,
+				clientId: input.clientId,
+				organizations: input.selectedTenantIds ?? [],
+			},
+			{ subject: session.subject, organizations: [session.tenantId] },
+		);
+	const listed = await page.request.post(
+		`${origin}/api/rpc/directory/listMyWorkspaces`,
+		{ data: { json: { limit: 100 } }, headers: { Origin: origin } },
+	);
+	const organizations = z
+		.object({
+			json: z.object({
+				data: z.array(
+					z.object({
+						org: z.object({
+							organizationId: z.string(),
+							descopeTenantId: z.string().nullish(),
+						}),
+					}),
+				),
+			}),
+		})
+		.parse(await listed.json())
+		.json.data.filter(({ org }) => org.descopeTenantId === session.tenantId)
+		.map(({ org }) => org.organizationId);
+	return approvalRefusal(
+		{
+			subject: (await readBrowserSession(page, new URL(request.url()).origin))
+				.subject,
+			organizations: [input.organizationId],
+		},
+		{ subject: session.subject, organizations },
+	);
+}
+
+/**
+ * Keeps a signed-in page on one organization's Tedix OS, lets it approve
+ * access to the test organization only, and keeps the account's address out of
+ * its screenshots.
  */
 export async function limitPage(page: Page, osUrl: string, email: string) {
 	const { origin } = new URL(osUrl);
@@ -129,6 +227,20 @@ export async function limitPage(page: Page, osUrl: string, email: string) {
 			resolveSurfaceTenant(url.hostname, { expectedSurface: "os" }).kind ===
 				"tenant",
 		(route) => route.abort(),
+	);
+	await page.context().route(
+		(url) => approvesAccess.test(url.pathname),
+		async (route) => {
+			const refusal =
+				osUrl === testOsUrl
+					? await judgeApproval(page, route.request(), email).catch(
+							() => "Could not confirm who approves which organization.",
+						)
+					: `Permission pages may be answered only in ${testOrganizationName}.`;
+			if (!refusal) return route.fallback();
+			console.error(`Access was not approved. ${refusal}`);
+			return route.abort();
+		},
 	);
 	const screenshot = page.screenshot.bind(page);
 	page.screenshot = (options) =>
