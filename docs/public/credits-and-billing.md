@@ -275,6 +275,12 @@ tedi or member has used this month. To set a cap:
 2. Enter the cap in credits, for example 2,000.
 3. Choose **Save cap**.
 
+Before each reply, Tedix sets credits aside for the longest reply it allows.
+That amount must fit under the cap. Once the actual use is worked out, only that
+counts and the rest is returned. So a very small cap, such as 1 credit, can stop
+a short reply while **Credits used** still shows 0. If that happens, raise the
+cap or leave the field empty.
+
 When a tedi reaches its cap, that tedi pauses until next month; your other
 tedis keep working. When a member reaches their cap, work they start pauses
 until next month. Leave the field empty to remove the cap.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
 	coreQueryDb,
 	UNTRACKED_CLOSE_DELAY_MS,
+	withCoreStore,
 } from "@tedix/db/core-store/scope";
 import type { MaintenancePayload } from "./pi-parent-maintenance";
 import { tediDo } from "../test/tedi-do";
@@ -100,6 +101,25 @@ try {
 			);
 			assert.throws(() => coreQueryDb(env), /requires a withCoreStore scope/);
 		}
+		reads.length = 0;
+
+		// A new tedi's first RPC starts the lifecycle from inside its own scope.
+		// Reusing that scope's client behind the start-up gate hangs for 30 s.
+		let callerClient: object | undefined;
+		await withCoreStore(
+			env,
+			async () => {
+				callerClient = coreQueryDb(env);
+				await agent.onStart();
+			},
+			(promise) => scheduled.push(promise),
+		);
+		assert.notEqual(
+			reads[0],
+			callerClient,
+			"start-up opens its own client inside a caller's scope",
+		);
+		while (scheduled.length) await Promise.all(scheduled.splice(0));
 		reads.length = 0;
 
 		const response = await agent.onRequest(

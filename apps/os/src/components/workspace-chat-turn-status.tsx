@@ -225,8 +225,9 @@ function TurnStopped({
 	// Saved errors may contain old instructions or amounts from a different viewer.
 	const said = cap
 		? (denial.code === "tedi_monthly_credit_cap_reached"
-				? "This tedi reached its monthly credit cap. "
-				: "You reached your monthly credit cap. ") +
+				? "This tedi doesn’t have enough credits left under its monthly credit cap. "
+				: "You don’t have enough credits left under your monthly credit cap. ") +
+			"Tedix sets credits aside before each reply and returns what the reply doesn’t use. " +
 			(canManage
 				? "Open Billing > Limits > Monthly credit caps to change it."
 				: "Ask an organization owner or admin to raise it.")

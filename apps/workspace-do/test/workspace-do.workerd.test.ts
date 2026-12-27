@@ -6910,6 +6910,8 @@ test("fresh chats keep an eligible default tedi on slow profiles and retry", asy
 			"Chat couldn’t load this tedi’s profile. Wait a moment and try again.",
 	});
 	expect(ofType(failedEvents, "assistant.done")).toHaveLength(0);
+	// No model call was made, so nothing was charged; the retry makes one.
+	expect(await ws.readSystemPrompts(ownChat)).toHaveLength(2);
 
 	const socket = await openWorkspaceSocket(ws, ownChat);
 	onTestFinished(() => socket.close(1000, "test complete"));
@@ -6939,6 +6941,7 @@ test("fresh chats keep an eligible default tedi on slow profiles and retry", asy
 		respondingTediId: "org-helper",
 		retryOfTurnId: failed.turnId,
 	});
+	expect(await ws.readSystemPrompts(ownChat)).toHaveLength(3);
 
 	const otherWorkspace = workspace(other);
 	const denied = await runFinishedTurn(

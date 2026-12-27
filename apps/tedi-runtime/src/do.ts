@@ -268,10 +268,16 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		new FacetWakeGate(() => this.facetTurnAdmission.activeCount).install(this);
 	}
 	override async onStart(): Promise<void> {
+		// A cold RPC can start the lifecycle from inside its own scope. The start-up
+		// gate holds back every event of that scope's database client, so a read on
+		// it waits until Cloudflare resets the object after 30 s. Open a new client.
 		await withCoreStore(
 			this.env,
 			() => this.ensureIdentity(),
 			(promise) => this.ctx.waitUntil(promise),
+			undefined,
+			"tedi_start",
+			true,
 		);
 		scheduleStartupRecovery(this.env, {
 			waitUntil: (promise) => this.ctx.waitUntil(promise),

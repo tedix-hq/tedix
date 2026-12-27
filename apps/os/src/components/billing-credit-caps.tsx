@@ -52,7 +52,7 @@ export function BillingCreditCaps({ credits }: { credits: CreditUsage }) {
 		>
 			<BillingCard
 				title="Monthly credit caps"
-				description="Set how many credits a tedi or member can use each month."
+				description="Set how many credits a tedi or member can use each month. Tedix sets credits aside before each reply, so a very small cap can stop replies before any credits are used."
 				bodyClassName="p-0"
 			>
 				<div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center">

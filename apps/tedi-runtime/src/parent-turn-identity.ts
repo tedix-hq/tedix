@@ -208,17 +208,24 @@ export const parentTurnIdentity = {
 			artifactsNamespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 		});
 
-		const files = [
-			...identity.files,
-			...(orgId
-				? await provisionMissingIdentityFiles(this.env, {
-						tediId,
-						organizationId: orgId,
-						slug: resolvedSlug,
-						diagnostics: identity.diagnostics,
-					})
-				: []),
-		];
+		const provisioned = orgId
+			? await provisionMissingIdentityFiles(this.env, {
+					tediId,
+					organizationId: orgId,
+					slug: resolvedSlug,
+					diagnostics: identity.diagnostics,
+				})
+			: [];
+		const files = [...identity.files, ...provisioned];
+		// The files are committed now. Leaving them marked missing makes the next
+		// load, often the start-up gate moments later, read the repo again.
+		const written = new Set(provisioned.map((file) => file.key));
+		const identityDiagnostics = {
+			...identity.diagnostics,
+			missingFiles: identity.diagnostics.missingFiles.filter(
+				(path) => !written.has(path),
+			),
+		};
 		if (tediId !== cachedTediId || orgId !== cachedOrgId) {
 			this.platformClient = null;
 		}
@@ -240,7 +247,7 @@ export const parentTurnIdentity = {
 				composeSystemPrompt(resolvedSlug, files) + AGENT_RUNTIME_PROMPT,
 			guestSystemPrompt: composeGuestSystemPrompt(resolvedSlug, files),
 			systemPromptVersion: AGENT_PROMPT_VERSION,
-			identityDiagnostics: identity.diagnostics,
+			identityDiagnostics,
 			authSubject: hints?.authSubject ?? this.state.authSubject,
 			telegramChannel,
 			organizationBrowserEgress: governance.organizationBrowserEgress,

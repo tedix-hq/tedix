@@ -156,6 +156,58 @@ describe("billing wallet", () => {
 		).toMatchObject({ allowed: true });
 	});
 
+	it("admits a tedi's call only when its whole hold fits under the cap", async () => {
+		const capped = (tediCap: number | null) => {
+			getCreditPoolSnapshot.mockResolvedValueOnce({
+				...snapshot,
+				availableCredits: 1_000,
+				tediCap: tediCap as null,
+			});
+			wallet.refresh();
+		};
+		const hold = (key: string, credits: number, tediId: string | null) =>
+			wallet.hold({
+				organizationId: "org-1",
+				holdId: `hold-${key}`,
+				idempotencyKey: key,
+				tediId,
+				userId: null,
+				credits,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+		const refused = { allowed: false, code: "tedi_monthly_credit_cap_reached" };
+		// Nothing is used, yet one credit too little refuses the call.
+		capped(44);
+		expect(await hold("above", 45, "tedi-1")).toEqual(refused);
+		capped(45);
+		expect(await hold("equal", 45, "tedi-1")).toMatchObject({ allowed: true });
+		// A repeated request replays its hold; a second call has no room.
+		expect(await hold("equal", 45, "tedi-1")).toMatchObject({
+			allowed: true,
+			replayed: true,
+		});
+		expect(await hold("second", 1, "tedi-1")).toEqual(refused);
+		// A call that was never sent returns its credits.
+		expect(wallet.release({ holdId: "hold-equal" })).toEqual({
+			released: true,
+		});
+		expect(await hold("retry", 45, "tedi-1")).toMatchObject({ allowed: true });
+		// Settling at the actual cost returns the rest: USD 0.0054 is 1 credit.
+		await wallet.settleHold({
+			holdId: "hold-retry",
+			providerCostMicros: 5_400,
+		});
+		expect(await hold("below", 44, "tedi-1")).toMatchObject({ allowed: true });
+		expect(await hold("over", 1, "tedi-1")).toEqual(refused);
+		// Without a cap, or without a tedi, the same call is admitted.
+		capped(null);
+		expect(await hold("uncapped", 45, "tedi-1")).toMatchObject({
+			allowed: true,
+		});
+		capped(null);
+		expect(await hold("workspace", 45, null)).toMatchObject({ allowed: true });
+	});
+
 	it("refuses an unpriced organization-key call for a member with cap room", async () => {
 		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, memberCap: 1 });
 		expect(

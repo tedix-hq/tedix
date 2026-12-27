@@ -113,9 +113,9 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	monthly_credit_limit_reached:
 		"This month's Tedix credits are used up. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a top-up or turn on pay-as-you-go.",
 	tedi_monthly_credit_cap_reached:
-		"This tedi reached its monthly credit cap. Ask an organization owner or admin to raise it in Billing > Limits > Monthly credit caps.",
+		"This tedi doesn't have enough credits left under its monthly credit cap. Ask an organization owner or admin to raise it in Billing > Limits > Monthly credit caps.",
 	member_monthly_credit_cap_reached:
-		"You reached your monthly credit cap. Ask an organization owner or admin to raise it or grant extra credits in Billing > Limits > Monthly credit caps.",
+		"You don't have enough credits left under your monthly credit cap. Ask an organization owner or admin to raise it or grant extra credits in Billing > Limits > Monthly credit caps.",
 	pricing_unavailable: "Model pricing is not available yet.",
 	model_tier_not_allowed: "This model tier is not allowed by the current plan.",
 	work_budget_exhausted:

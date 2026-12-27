@@ -46,6 +46,8 @@ const creditStorage = vi.hoisted(() => ({
 	grantMemberCreditTopUp: vi.fn(),
 	setBillingServiceCreditControls: vi.fn(),
 	resetOrganizationCreditUsage: vi.fn(),
+	resetCreditSubjectUsage: vi.fn(),
+	listCreditSubjectUsage: vi.fn(),
 	getCreditPoolSnapshot: vi.fn(),
 }));
 vi.mock(
@@ -69,6 +71,7 @@ vi.mock("@tedix/db/queries/billing/credit-limits", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/billing/credit-limits")
 	>()),
 	setCreditCaps: creditStorage.setCreditCaps,
+	listCreditSubjectUsage: creditStorage.listCreditSubjectUsage,
 }));
 vi.mock(
 	"@tedix/db/queries/billing/member-credit-top-ups",
@@ -79,6 +82,9 @@ vi.mock(
 		grantMemberCreditTopUp: creditStorage.grantMemberCreditTopUp,
 	}),
 );
+vi.mock("@tedix/db/queries/billing/credit-usage-resets", () => ({
+	resetCreditSubjectUsage: creditStorage.resetCreditSubjectUsage,
+}));
 vi.mock(
 	"@tedix/db/queries/billing/organization-credit-usage-resets",
 	async (importOriginal) => ({
@@ -1010,6 +1016,24 @@ describe("pay-as-you-go and credit cap authority", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(creditStorage.setPayAsYouGo).not.toHaveBeenCalled();
 	});
+});
+
+it("drops the wallet's cached usage after a tedi's usage is reset", async () => {
+	const ctx = context(["billing:manage"], true);
+	const wallet = vi.fn(async () => ({ refreshed: true }));
+	ctx.env.MCP_SERVICE = { wallet } as never;
+	rosterStorage.members.mockResolvedValue([{ descopeUserId: "user-1" }]);
+	rosterStorage.tedis.mockResolvedValue([{ id: tediId }] as never);
+	creditStorage.listCreditSubjectUsage.mockResolvedValue([]);
+	creditStorage.resetCreditSubjectUsage.mockResolvedValue({ id: "reset-1" });
+	creditStorage.getCreditPoolSnapshot
+		.mockResolvedValueOnce({ periodStart: "2026-12-01T00:00:00.000Z" })
+		.mockRejectedValueOnce(new Error("stop after the reset"));
+	await expect(
+		client(ctx).resetCreditUsage({ subjectKind: "tedi", subjectKey: tediId }),
+	).rejects.toThrow();
+	expect(creditStorage.resetCreditSubjectUsage).toHaveBeenCalledOnce();
+	expect(wallet).toHaveBeenCalledExactlyOnceWith(organizationId, "refresh", {});
 });
 
 describe("provider model rate publication", () => {

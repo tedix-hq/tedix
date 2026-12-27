@@ -24,6 +24,7 @@ mock.module("cloudflare:workflows", () => ({
 }));
 const workspaceFiles = new Map<string, string>();
 let rejectFileWrite = false;
+let repoReads = 0;
 const artifactsGit = await import("./artifacts-git");
 mock.module("./artifacts-git", () => ({
 	...artifactsGit,
@@ -43,6 +44,7 @@ mock.module("./artifacts-git-read", () => ({
 		_tediId: string,
 		paths: string[],
 	) {
+		repoReads += 1;
 		return {
 			repoFound: true,
 			cloneOk: true,
@@ -207,6 +209,43 @@ for (const start of ["cold", "warm"] as const) {
 		orgId: identity.orgId,
 	});
 	assert.equal(agent.state.slug, identity.slug);
+}
+
+// The files a new tedi's first load writes are not missing for its next load.
+// The next load often runs in the start-up gate, which fails after 30 s.
+{
+	let configReads = 0;
+	const agent = tediDo({
+		env: {
+			CF_ACCOUNT_ID: "account",
+			ARTIFACTS: {},
+			API_SERVICE: {
+				async fetch() {
+					configReads += 1;
+					const { workspaceFiles } = resolveWorkspaceFiles({
+						name: "Shopper",
+						slug: identity.slug,
+					});
+					return Response.json({ json: { workspaceFiles } });
+				},
+			},
+		},
+		runtimeConfigCache: new RuntimeConfigCache(async () => null),
+		state: {},
+		setState(next: unknown) {
+			this.state = next;
+		},
+		maybeReconcileCrons() {},
+		loadTelegramChannel: async () => null,
+		loadTediGovernance: async () => ({ toolPolicy: {}, budgets: {} }),
+	});
+	await agent.ensureIdentity(identity);
+	assert.equal(configReads, 1);
+	assert.ok(workspaceFiles.has("SOUL.md"), "the first load writes the files");
+	const repoReadsBefore = repoReads;
+	await agent.ensureIdentity();
+	assert.equal(repoReads, repoReadsBefore, "the next load stays local");
+	workspaceFiles.clear();
 }
 
 // A saved owner is never replaced by the identity in a request.
