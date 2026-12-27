@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
 	MEMORY_PAGE_SIZE,
@@ -7,8 +7,11 @@ import {
 	memoryPage,
 	type MemorySearch,
 } from "@/lib/memory-browser";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osQuery } from "@/lib/os-query-options";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import { LoadError } from "./kumo/alert";
+import { Button } from "./kumo/button";
 import { KumoTabs } from "./kumo/tabs";
 import { Text } from "./kumo/text";
 import { LessonEffectiveness } from "./lesson-effectiveness";
@@ -71,11 +74,23 @@ export function MemoryBrowser({
 		}),
 		enabled: factView,
 	});
-	const rules = useQuery({
-		...osQuery.rules.list.queryOptions({
-			input: { limit: MEMORY_RECENT_LIMIT, offset: 0 },
+	const rules = useInfiniteQuery({
+		...osQuery.rules.list.infiniteOptions({
+			input: (offset: number) => ({
+				limit: MEMORY_RECENT_LIMIT,
+				offset,
+				scope: search.ruleScope === "all" ? undefined : search.ruleScope,
+				state: search.ruleState === "all" ? undefined : search.ruleState,
+			}),
+			initialPageParam: 0,
+			getNextPageParam: (page) => page.nextOffset ?? undefined,
 		}),
 		enabled: search.tab === "rules",
+	});
+	// A text search must look through every rule, not only the pages shown.
+	useLoadRemainingPages({
+		...rules,
+		hasNextPage: search.tab === "rules" && !!searched && rules.hasNextPage,
 	});
 	const lessons = useQuery({
 		...osQuery.agentTurnTriage.listLessons.queryOptions({
@@ -128,7 +143,13 @@ export function MemoryBrowser({
 				Loading rule evidence…
 			</Text>
 		) : null;
-		rows = (rules.data?.rules ?? []).map((rule) =>
+		// A rule that changes between two reads can appear on both pages.
+		const listedRules = new Map(
+			(rules.data?.pages ?? []).flatMap((page) =>
+				page.rules.map((rule) => [rule.id, rule] as const),
+			),
+		);
+		rows = [...listedRules.values()].map((rule) =>
 			ruleRow(rule, evidence.get(rule.id), evidenceStatus),
 		);
 	}
@@ -181,7 +202,12 @@ export function MemoryBrowser({
 		: openLinkedDecision
 			? linkedDecision
 			: null;
-	const filtered = factView ? rows : filterRecentMemoryRows(rows, search);
+	// Rules keep the server's order: what waits for approval comes first.
+	const filtered = factView
+		? rows
+		: search.tab === "rules"
+			? rows.filter((row) => hasWords(row.body, search.q))
+			: filterRecentMemoryRows(rows, search);
 	const pageRows = factView ? rows : memoryPage(filtered, search.page);
 	const hasNext = factView
 		? facts.data?.nextOffset != null
@@ -237,9 +263,16 @@ export function MemoryBrowser({
 			source: "",
 			confidence: "all",
 			sort: "updated",
+			ruleScope: "all",
+			ruleState: "all",
 		});
 	const hasFilters = Boolean(
-		search.q || search.domain || search.source || search.confidence !== "all",
+		search.q ||
+		search.domain ||
+		search.source ||
+		search.confidence !== "all" ||
+		search.ruleScope !== "all" ||
+		search.ruleState !== "all",
 	);
 	const description =
 		search.tab === "stale"
@@ -251,7 +284,7 @@ export function MemoryBrowser({
 					: factView
 						? "Facts you can access. The counts below include every fact in the organization."
 						: search.tab === "rules"
-							? `Team and personal rules, including pending and retired ones. Search the latest ${MEMORY_RECENT_LIMIT} and open a rule to edit, approve or retire it.`
+							? "Team and personal rules. Those waiting for approval come first. Open a rule to see who approved it, or to edit, approve or retire it."
 							: search.tab === "decisions"
 								? `Search every decision; the newest ${MEMORY_RECENT_LIMIT} matches are listed. Open one for the reason and supporting records.`
 								: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
@@ -298,11 +331,25 @@ export function MemoryBrowser({
 						onOpenTab={openTab}
 						pageRows={pageRows}
 						totalCount={factView ? undefined : filtered.length}
+						countedAs={search.tab === "rules" ? "loaded" : undefined}
 						hasNext={hasNext}
 						activeQuery={activeQuery}
 						selected={selected}
 						linkedDetail={linkedDetail}
 					/>
+					{search.tab === "rules" && rules.hasNextPage && (
+						<div>
+							<Button
+								variant="secondary"
+								disabled={rules.isFetchingNextPage}
+								onClick={() => void rules.fetchNextPage()}
+							>
+								{rules.isFetchingNextPage
+									? "Loading rules…"
+									: "Load more rules"}
+							</Button>
+						</div>
+					)}
 				</>
 			)}
 		</section>

@@ -61,6 +61,7 @@ export async function listRules(
 	},
 ) {
 	const state = sql`CASE WHEN ${memoryFacts.archivedAt} IS NOT NULL THEN 'retired' WHEN ${memoryFacts.reviewStatus} = 'confirmed' AND ${memoryFacts.status} = 'active' AND ${memoryFacts.usePolicy} IN ('can_use_as_instruction', 'requires_user_confirmation') THEN 'active' WHEN ${memoryFacts.reviewStatus} = 'pending' THEN 'pending' ELSE 'rejected' END`;
+	const waiting = sql`(${state} = 'pending' OR (${memoryFacts.archivedAt} IS NULL AND ${memoryFacts.metadata} #> '{managedRule,proposal}' IS NOT NULL))`;
 	return db
 		.select()
 		.from(memoryFacts)
@@ -73,13 +74,18 @@ export async function listRules(
 						? organizationVisible()
 						: undefined,
 				options.state === "pending"
-					? sql`(${state} = 'pending' OR (${memoryFacts.archivedAt} IS NULL AND ${memoryFacts.metadata} #> '{managedRule,proposal}' IS NOT NULL))`
+					? waiting
 					: options.state
 						? sql`${state} = ${options.state}`
 						: undefined,
 			),
 		)
-		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))
+		.orderBy(
+			// What waits for a person comes first, on every page.
+			sql`${waiting} DESC`,
+			desc(memoryFacts.updatedAt),
+			desc(memoryFacts.id),
+		)
 		.limit(options.limit + 1)
 		.offset(options.offset);
 }

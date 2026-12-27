@@ -33,7 +33,7 @@ export const rulesContract = oc
 				operationId: "list_rules",
 				summary: "List team rules and your personal rules",
 				description:
-					"List mined and written rules, including pending and retired rules, with their state, origin and revisions. Personal rules are visible only to their owner. The pending state also returns active team rules whose proposal waits for approval. Follow nextOffset to read another page.",
+					"List mined and written rules, including pending and retired rules, with their state, origin and revisions. Personal rules are visible only to their owner. The pending state also returns active team rules whose proposal waits for approval. Rules waiting for approval come first. approval names who last approved a team rule, or is null when that was not recorded. Follow nextOffset to read another page.",
 			})
 			.input(ListRulesInputSchema)
 			.output(ListRulesResultSchema),

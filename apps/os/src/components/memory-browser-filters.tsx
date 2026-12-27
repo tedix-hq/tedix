@@ -105,17 +105,78 @@ export function MemoryBrowserFilters({
 	const confidenceAvailable = supportsConfidence(search.tab);
 	const sourceLabel = memorySourceLabel(search.tab);
 	const sources = [...new Set(rows.map((row) => row.source))].sort();
+	const searchInput = (
+		<div className="col-span-2">
+			<SearchInput
+				aria-label={`Search ${label.toLowerCase()}`}
+				placeholder="Search memories…"
+				value={search.q}
+				onChange={(event) => onChange({ q: event.target.value })}
+			/>
+		</div>
+	);
+	const clear = hasFilters && (
+		<div>
+			<Button
+				variant="ghost"
+				onClick={() =>
+					onChange({
+						q: "",
+						domain: "",
+						source: "",
+						confidence: "all",
+						ruleScope: "all",
+						ruleState: "all",
+					})
+				}
+			>
+				Clear filters
+			</Button>
+		</div>
+	);
+	// Rules are filtered by the server, so every rule can be reached.
+	if (search.tab === "rules")
+		return (
+			<>
+				<div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-4">
+					{searchInput}
+					<Choice
+						label="Team or personal"
+						value={search.ruleScope}
+						choices={[
+							{ value: "all", label: "Team and personal" },
+							{ value: "organization", label: "Team" },
+							{ value: "personal", label: "Personal" },
+						]}
+						onChange={(ruleScope) =>
+							onChange({
+								ruleScope: ruleScope as MemorySearch["ruleScope"],
+							})
+						}
+					/>
+					<Choice
+						label="Status"
+						value={search.ruleState}
+						choices={[
+							{ value: "all", label: "All statuses" },
+							{ value: "pending", label: "Waiting for approval" },
+							{ value: "active", label: "Active" },
+							{ value: "retired", label: "Retired" },
+						]}
+						onChange={(ruleState) =>
+							onChange({
+								ruleState: ruleState as MemorySearch["ruleState"],
+							})
+						}
+					/>
+				</div>
+				{clear}
+			</>
+		);
 	return (
 		<>
 			<div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-5">
-				<div className="col-span-2">
-					<SearchInput
-						aria-label={`Search ${label.toLowerCase()}`}
-						placeholder="Search memories…"
-						value={search.q}
-						onChange={(event) => onChange({ q: event.target.value })}
-					/>
-				</div>
+				{searchInput}
 				{domains ? (
 					<Choice
 						label="Domain"
@@ -175,18 +236,7 @@ export function MemoryBrowserFilters({
 					/>
 				</div>
 			</div>
-			{hasFilters && (
-				<div>
-					<Button
-						variant="ghost"
-						onClick={() =>
-							onChange({ q: "", domain: "", source: "", confidence: "all" })
-						}
-					>
-						Clear filters
-					</Button>
-				</div>
-			)}
+			{clear}
 		</>
 	);
 }

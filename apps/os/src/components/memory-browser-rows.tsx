@@ -25,6 +25,7 @@ import { MemoryFactRevisions } from "./memory-fact-revisions";
 import { collapseWhitespace } from "./memory-health-findings";
 import { ObservationEvidence } from "./memory-observations";
 import { MemoryRelatedFacts, type RelatedFact } from "./memory-related-facts";
+import { usePersonNames } from "./memory-revision-details";
 import { MemoryRuleActions } from "./memory-rule-editor";
 import { MemorySimilarDecisions } from "./memory-similar-decisions";
 
@@ -139,15 +140,47 @@ export function relatedFactRow(
 	};
 }
 
+function ApprovedBy({ approval }: { approval: NonNullable<Rule["approval"]> }) {
+	useOsFormattingPreferences();
+	const people = usePersonNames(true);
+	const name = people.get(approval.actorId) ?? "a person whose name is unknown";
+	return (
+		<Text tone="secondary" className="wrap-anywhere">
+			Approved by {name}
+			{approval.surface === "tedix_os" ? " in Tedix OS" : ""},{" "}
+			{absoluteTime(approval.at)}
+			{approval.surface ? "" : ". Where it was approved is not recorded."}
+		</Text>
+	);
+}
+
+/** Who approved a team rule, or that nobody can tell. */
+function RuleApproval({ rule }: { rule: Rule }) {
+	if (rule.scope !== "organization") return null;
+	if (rule.approval) return <ApprovedBy approval={rule.approval} />;
+	return rule.state === "active" || rule.state === "retired" ? (
+		<Text tone="secondary">Approval not recorded</Text>
+	) : null;
+}
+
 function MemoryRuleDetails({
-	lesson,
+	lesson: listedLesson,
 	rule,
 	evidenceStatus,
 }: {
-	lesson: AgentLessonEntry;
+	lesson: AgentLessonEntry | undefined;
 	rule: Rule;
 	evidenceStatus: ReactNode;
 }) {
+	// The evidence read covers only the newest approved rules.
+	const lessonListed = listedLesson !== undefined;
+	const lesson = listedLesson ?? {
+		id: rule.id,
+		text: rule.text,
+		addedAt: rule.createdAt,
+		learnedFrom: null,
+		evidence: null,
+	};
 	return (
 		<div className="grid gap-4">
 			<Text className="whitespace-pre-wrap wrap-anywhere">{lesson.text}</Text>
@@ -157,6 +190,7 @@ function MemoryRuleDetails({
 				{rule.origin === "written" ? "written" : "mined"} · Revision{" "}
 				{rule.revision}
 			</Text>
+			<RuleApproval rule={rule} />
 			{rule.reason && <Text tone="secondary">Why: {rule.reason}</Text>}
 			<MemoryRuleActions key={rule.revision} rule={rule} />
 			{evidenceStatus ?? (
@@ -166,7 +200,11 @@ function MemoryRuleDetails({
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<div className="grid gap-3 pt-2">
-							{lesson.evidence?.sources.length ? (
+							{!lessonListed ? (
+								<Text tone="secondary">
+									Evidence for this rule is not available on this page.
+								</Text>
+							) : lesson.evidence?.sources.length ? (
 								lesson.evidence.sources.map((source) => (
 									<blockquote
 										key={`${source.kind}:${source.id}`}
@@ -190,11 +228,13 @@ function MemoryRuleDetails({
 							) : (
 								<Text tone="secondary">No source quotes recorded.</Text>
 							)}
-							<Text tone="secondary">
-								{lesson.learnedFrom
-									? `${lesson.learnedFrom.replies} decisions cited`
-									: "No decision history recorded."}
-							</Text>
+							{lessonListed && (
+								<Text tone="secondary">
+									{lesson.learnedFrom
+										? `${lesson.learnedFrom.replies} decisions cited`
+										: "No decision history recorded."}
+								</Text>
+							)}
 						</div>
 					</CollapsibleDefaultContent>
 				</Collapsible>
@@ -216,15 +256,7 @@ export function ruleRow(
 		confidence: null,
 		details: (
 			<MemoryRuleDetails
-				lesson={
-					lesson ?? {
-						id: rule.id,
-						text: rule.text,
-						addedAt: rule.createdAt,
-						learnedFrom: null,
-						evidence: null,
-					}
-				}
+				lesson={lesson}
 				rule={rule}
 				evidenceStatus={evidenceStatus}
 			/>

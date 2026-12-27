@@ -279,6 +279,61 @@ it("holds back a person's own lesson for an approved or retired team rule, not f
 	expect(await learned(first)).toBe(false);
 });
 
+it("names who approved a team rule, and never guesses for an older one", async () => {
+	const f = await fixture();
+	const owner = f.client();
+	const agent = f.client("owner-sub", { ownerHostSessionId: "session-1" });
+	const waiting = await agent.create({
+		scope: "organization",
+		text: "Keep reports short.",
+	});
+	expect(waiting.approval).toBeNull();
+	const written = await owner.create({
+		scope: "organization",
+		text: "Name each source.",
+	});
+	const person = { actorId: "owner-sub", surface: "tedix_os" };
+	expect(written.approval).toMatchObject(person);
+	// What waits comes first, though it was written earlier.
+	expect((await owner.list({})).rules.map((row) => row.id)).toEqual([
+		waiting.id,
+		written.id,
+	]);
+	const retired = await owner.retire({
+		ruleId: written.id,
+		expectedRevision: written.revision,
+	});
+	expect(retired.approval).toEqual(written.approval);
+	const restored = await agent.restore({
+		ruleId: written.id,
+		expectedRevision: retired.revision,
+	});
+	expect(restored.approval).toBeNull();
+
+	const setLifecycle = (value: unknown) =>
+		f.sqlite.engine.exec(
+			`UPDATE memory_facts SET metadata = jsonb_set(metadata::jsonb, '{memoryLifecycle}', '${JSON.stringify(value)}'::jsonb) WHERE id = '${written.id}'`,
+		);
+	const approved = await owner.approve({
+		ruleId: written.id,
+		expectedRevision: restored.revision,
+	});
+	await setLifecycle({
+		lastReview: {
+			actorId: "owner-sub",
+			operation: "approve",
+			at: "2026-12-01T10:00:00.000Z",
+		},
+	});
+	expect((await owner.get({ ruleId: approved.id })).approval).toEqual({
+		actorId: "owner-sub",
+		at: "2026-12-01T10:00:00.000Z",
+		surface: null,
+	});
+	await setLifecycle({ lastReview: { reviewStatus: "confirmed" } });
+	expect((await owner.get({ ruleId: approved.id })).approval).toBeNull();
+});
+
 it("binds approval to the proposed text the owner read, and can drop it", async () => {
 	const f = await fixture();
 	const owner = f.client();

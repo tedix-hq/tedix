@@ -146,13 +146,60 @@ export async function resolveRuleCaller(context: BaseContext) {
 	};
 }
 
+/**
+ * Older rules kept only their last review. It counts as an approval when it
+ * left the rule in use; where it happened was not recorded.
+ */
+export function ruleApproval(fact: MemoryFact): Rule["approval"] {
+	if (fact.visibility === "private") return null;
+	const state = ruleState(fact);
+	if (state !== "active" && state !== "retired") return null;
+	const lifecycle = ruleMetadataRecord(fact.metadata?.memoryLifecycle);
+	const recorded = ruleMetadataRecord(lifecycle.approval);
+	if (typeof recorded.actorId === "string" && typeof recorded.at === "string")
+		return {
+			actorId: recorded.actorId,
+			at: recorded.at,
+			surface: recorded.surface === "tedix_os" ? "tedix_os" : null,
+		};
+	const review = ruleMetadataRecord(lifecycle.lastReview);
+	if (state !== "active" || typeof review.actorId !== "string") return null;
+	// A rule in use whose only review is its writing was approved as written.
+	const at =
+		review.operation === undefined && review.authored === true
+			? revisionsOf(fact)[0]?.writtenAt
+			: ["approve", "update", "restore"].includes(String(review.operation))
+				? review.at
+				: undefined;
+	return typeof at === "string"
+		? { actorId: review.actorId, at, surface: null }
+		: null;
+}
+
+function revisionsOf(fact: MemoryFact) {
+	return (fact.metadata?.memoryAdapterRevisions ??
+		[]) as unknown as MemoryRevision[];
+}
+
+function ruleState(fact: MemoryFact): Rule["state"] {
+	return fact.archivedAt
+		? "retired"
+		: fact.reviewStatus === "confirmed" &&
+			  fact.status === "active" &&
+			  ["can_use_as_instruction", "requires_user_confirmation"].includes(
+					fact.usePolicy ?? "",
+			  )
+			? "active"
+			: fact.reviewStatus === "pending"
+				? "pending"
+				: "rejected";
+}
+
 export function toRule(fact: MemoryFact): Rule {
 	const feed = ruleMetadataRecord(fact.metadata?.learningFeed);
 	const managed = ruleMetadataRecord(fact.metadata?.managedRule);
 	const personal = fact.visibility === "private";
-	const revisions = (fact.metadata?.memoryAdapterRevisions ??
-		[]) as unknown as MemoryRevision[];
-	const history: Rule["history"] = revisions.map((r) => ({
+	const history: Rule["history"] = revisionsOf(fact).map((r) => ({
 		revision: r.revision,
 		text: String(r.value),
 		writtenAt: r.writtenAt ?? null,
@@ -173,17 +220,7 @@ export function toRule(fact: MemoryFact): Rule {
 				? feed.ownerUserId
 				: null,
 		origin: managed.origin === "written" ? "written" : "mined",
-		state: fact.archivedAt
-			? "retired"
-			: fact.reviewStatus === "confirmed" &&
-				  fact.status === "active" &&
-				  ["can_use_as_instruction", "requires_user_confirmation"].includes(
-						fact.usePolicy ?? "",
-				  )
-				? "active"
-				: fact.reviewStatus === "pending"
-					? "pending"
-					: "rejected",
+		state: ruleState(fact),
 		reviewStatus: fact.reviewStatus,
 		revision: history.at(-1)!.revision,
 		reason: typeof managed.reason === "string" ? managed.reason : null,
@@ -192,6 +229,7 @@ export function toRule(fact: MemoryFact): Rule {
 		proposal: ruleProposal(fact),
 		replacedProposals: replacedProposals(fact),
 		held: ruleMetadataRecord(feed.evidence).state === "held",
+		approval: ruleApproval(fact),
 		createdAt: fact.createdAt,
 		updatedAt: fact.updatedAt,
 		history,

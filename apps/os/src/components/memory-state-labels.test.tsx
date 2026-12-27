@@ -76,10 +76,12 @@ it("retries a failed evidence lookup from the open rule details", async () => {
 		revision: 1,
 		createdAt: "2026-01-01T00:00:00Z",
 	};
-	listRules.mockResolvedValue({ rules: [rule] });
+	listRules.mockResolvedValue({ rules: [rule], nextOffset: null });
 	listLessons
 		.mockRejectedValueOnce(new Error("Evidence lookup failed"))
-		.mockResolvedValueOnce({ lessons: [] });
+		.mockResolvedValueOnce({
+			lessons: [{ id: rule.id, text: rule.text, learnedFrom: null }],
+		});
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -144,6 +146,7 @@ it("opens the rule editor with the latest text after a prop update", async () =>
 		proposal: null,
 		replacedProposals: [],
 		held: false,
+		approval: null,
 		createdAt: null,
 		updatedAt: null,
 		history: [],

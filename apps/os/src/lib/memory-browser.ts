@@ -46,6 +46,8 @@ export const memorySearchSchema = z.object({
 	confidence: z.enum(["all", "80", "50"]).catch("all"),
 	source: z.string().catch(""),
 	sort: z.enum(["updated", "confidence"]).catch("updated"),
+	ruleScope: z.enum(["all", "organization", "personal"]).catch("all"),
+	ruleState: z.enum(["all", "pending", "active", "retired"]).catch("all"),
 	page: z.coerce.number().int().min(0).max(5000).catch(0),
 });
 export type MemorySearch = z.infer<typeof memorySearchSchema>;

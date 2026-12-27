@@ -16,6 +16,7 @@ import {
 	keepReplacedProposal,
 	loadRule,
 	resolveRuleCaller,
+	ruleApproval,
 	ruleMetadataRecord,
 	ruleProvenance,
 	toRule,
@@ -75,6 +76,9 @@ const create = os.create
 					},
 					memoryLifecycle: {
 						lastReview: { actorId: who.actor.actorId, authored: true },
+						...(input.scope === "organization" && who.admin
+							? { approval: personApproval(who, new Date().toISOString()) }
+							: {}),
 					},
 				},
 			},
@@ -130,6 +134,11 @@ const get = os.get
 	});
 
 type RuleCaller = Awaited<ReturnType<typeof resolveRuleCaller>>;
+
+/** `who.admin` is true only for a person in Tedix OS. */
+function personApproval(who: RuleCaller, at: string) {
+	return { actorId: who.actor.actorId, at, surface: "tedix_os" };
+}
 
 async function saveRule(
 	context: BaseContext,
@@ -262,8 +271,20 @@ async function change(
 			},
 		});
 	const accepted = operation === "approve" ? rule.proposal : null;
+	const { approval: _approval, ...previousLifecycle } = ruleMetadataRecord(
+		fact.metadata?.memoryLifecycle,
+	);
+	// Retiring keeps who approved the rule; new text needs a new approval.
+	const approval = !team
+		? null
+		: operation === "retire"
+			? ruleApproval(fact)
+			: who.admin
+				? personApproval(who, now)
+				: null;
 	const lifecycle = {
-		...ruleMetadataRecord(fact.metadata?.memoryLifecycle),
+		...previousLifecycle,
+		...(approval ? { approval } : {}),
 		lastReview: {
 			actorId: who.actor.actorId,
 			operation,

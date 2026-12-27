@@ -48,6 +48,19 @@ export const RuleSchema = z.object({
 		.default([]),
 	/** Its evidence no longer stands, so agents do not get it until it is approved again. */
 	held: z.boolean().default(false),
+	/**
+	 * Who last approved a team rule. Null while it waits, for personal rules,
+	 * and for older rules that kept no record of it.
+	 */
+	approval: z
+		.object({
+			actorId: z.string(),
+			at: z.string(),
+			/** "tedix_os": a person approved it there. Null: not recorded. */
+			surface: z.enum(["tedix_os"]).nullable(),
+		})
+		.nullable()
+		.default(null),
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 	history: z.array(

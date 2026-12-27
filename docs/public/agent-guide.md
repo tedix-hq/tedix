@@ -1974,6 +1974,10 @@ are preserved. An edit to your own personal rule applies at once. An edit to a
 team rule waits: the reply says `waitingForApproval`, and the current triggers
 stay in use until an owner or admin approves the new ones in Tedix OS. These are memory records, not repository rules or CI gates.
 
+In Tedix OS, **Memory > Rules** lists every rule, with those waiting for
+approval first, and filters them by team or personal and by status. A team rule
+in use shows who approved it and when, or says that this was not recorded.
+
 A session shows a lesson at two moments, and each lesson once per session until
 its context is cleared or compacted:
 

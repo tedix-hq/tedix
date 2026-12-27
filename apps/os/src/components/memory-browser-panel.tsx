@@ -39,6 +39,7 @@ export function MemoryBrowserPanel({
 	onOpenTab,
 	pageRows,
 	totalCount,
+	countedAs,
 	hasNext,
 	activeQuery,
 	selected,
@@ -53,6 +54,8 @@ export function MemoryBrowserPanel({
 	onOpenTab: (tab: MemorySearch["tab"]) => void;
 	pageRows: MemoryBrowserRow[];
 	totalCount?: number;
+	/** The total covers only the rows loaded so far. */
+	countedAs?: "loaded";
 	hasNext: boolean;
 	activeQuery: Pick<
 		UseQueryResult,
@@ -191,7 +194,9 @@ export function MemoryBrowserPanel({
 			>
 				<Pagination.Info>
 					{() =>
-						`Page ${search.page + 1} · ${pageRows.length} memories${totalCount === undefined ? "" : ` of ${totalCount} in this recent window`}`
+						countedAs
+							? `Page ${search.page + 1} · ${pageRows.length} rules of ${totalCount} loaded`
+							: `Page ${search.page + 1} · ${pageRows.length} memories${totalCount === undefined ? "" : ` of ${totalCount} in this recent window`}`
 					}
 				</Pagination.Info>
 				<Pagination.Controls controls="simple" />
