@@ -37,9 +37,10 @@ export function useCreateTediModels(form: CreateTediForm, modelRef: string) {
 	);
 	const selectedModel = models.find((model) => model.ref === modelRef);
 	// Seed the picker from the projection's own effective routing answer, falling
-	// back to the first ALLOWED model. Never a hardcoded ref.
+	// back to the first ALLOWED model. Never a hardcoded ref. Read the form, not
+	// the rendered `modelRef`: a duplicate fills its model in this same commit.
 	useEffect(() => {
-		if (modelRef || models.length === 0) return;
+		if (form.state.values.model || models.length === 0) return;
 		const fallback = initialModelRef(
 			models,
 			modelCatalog.data?.routing.modelRef,
