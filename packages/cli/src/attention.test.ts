@@ -70,12 +70,6 @@ function fixture(
 						describe: descriptor("configured_describe", "catalog/describe"),
 					},
 				};
-			if (name === "configured_search")
-				return {
-					results: rows.filter(
-						(row) => row.callable === `${input.namespace}.${input.query}`,
-					),
-				};
 			if (name === "configured_describe") {
 				const row = rows.find((row) => row.callable === input.callable)!;
 				return {

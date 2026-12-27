@@ -68,24 +68,10 @@ export function nativeClientFixture(
 		nativeCalls.push({ name, args });
 		if (name === "get_info")
 			return bootstrap ? bootstrap() : nativeBootstrapFixture();
-		if (name === "catalog_search") {
-			const callable = `${args.namespace}.${args.query}`;
-			const descriptor = nativeDescriptorFixture(callable);
-			descriptors.set(descriptor.name, descriptor);
-			return {
-				results: [
-					{
-						callable,
-						authorized: true,
-						native: descriptor,
-						...(args.includeOutputSchema === true ? { outputSchema: {} } : {}),
-					},
-				],
-			};
-		}
 		if (name === "catalog_describe") {
 			const callable = String(args.callable);
 			const native = nativeDescriptorFixture(callable);
+			descriptors.set(native.name, native);
 			return {
 				callable,
 				authorized: true,

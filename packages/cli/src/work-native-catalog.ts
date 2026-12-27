@@ -178,66 +178,36 @@ export async function resolveNativeTool(
 	expectedEndpoint: string,
 ) {
 	const state = nativeCommands.get(ctx)!;
-	const dot = callable.indexOf(".");
 	const resolve = async () => {
 		const bootstrap = await nativeBootstrap(ctx);
 		const key = bootstrapCacheKey(ctx);
 		const entry = key ? ctx.bootstrapCache!.read(key) : undefined;
 		const cached = entry?.resolutions?.[callable];
-		const catalogHash = cached
-			? JSON.stringify(bootstrap.nativeCatalog)
-			: undefined;
+		const describe = usableDescriptor(bootstrap.nativeCatalog.describe);
+		const describedBy = JSON.stringify(describe);
 		const cachedResolution =
 			!!cached &&
-			cached.catalogHash === catalogHash &&
+			cached.describedBy === describedBy &&
 			cached.at <= Date.now() &&
 			Date.now() - cached.at <
 				(state.resolutionTtlMs ?? NATIVE_DESCRIPTOR_CACHE_TTL_MS);
-		const search = usableDescriptor(bootstrap.nativeCatalog.search);
-		const describe = usableDescriptor(bootstrap.nativeCatalog.describe);
-		// Check the deadline before starting either read. If a second
-		// nativeOptions() throws while building the array, Promise.all never
-		// observes the first call's rejection and the worker can exit.
-		const catalogOptions = nativeOptions(ctx);
-		const [result, detail] = cachedResolution
-			? [{ results: [cached!.row] }, cached!.detail]
-			: await Promise.all([
-					ctx.client.callTool(
-						search.name,
-						{
-							query: callable.slice(dot + 1),
-							namespace: callable.slice(0, dot),
-							limit: 100,
-							includeOutputSchema: true,
-						},
-						catalogOptions,
-					),
-					ctx.client.callTool(describe.name, { callable }, catalogOptions),
-				]);
-		if (!isRecord(result) || !Array.isArray(result.results))
-			throw new Error("Malformed native Work catalog search");
-		const matches = result.results.filter(
-			(row: unknown) => isRecord(row) && row.callable === callable,
-		);
-		if (matches.length !== 1)
-			throw new Error(
-				`Native Work callable ${callable} is absent or ambiguous`,
-			);
-		const row = matches[0];
-		if (!isRecord(row) || row.authorized !== true)
-			throw new Error(catalogRowRefusal(ctx.workspace, callable, row));
-		const selected = usableDescriptor(row.native);
-		if (selected.endpoint !== expectedEndpoint)
-			throw new Error("Native Work endpoint mismatch");
-		if (
-			!isRecord(detail) ||
-			detail.callable !== callable ||
-			detail.authorized !== true
-		)
+		// The description carries the native identity, the caller's access and
+		// both schemas. A catalog search beside it returned the same row and made
+		// the gateway read every full tool definition for one name.
+		const detail = cachedResolution
+			? cached!.detail
+			: await ctx.client.callTool(
+					describe.name,
+					{ callable },
+					nativeOptions(ctx),
+				);
+		if (!isRecord(detail) || detail.callable !== callable)
 			throw new Error("Native Work catalog description mismatch");
+		if (detail.authorized !== true)
+			throw new Error(catalogRowRefusal(ctx.workspace, callable, detail));
 		const descriptor = usableDescriptor(detail.native);
-		if (JSON.stringify(selected) !== JSON.stringify(descriptor))
-			throw new Error("Native Work descriptor changed during resolution");
+		if (descriptor.endpoint !== expectedEndpoint)
+			throw new Error("Native Work endpoint mismatch");
 		if (
 			!isRecord(detail.schemaFreshness) ||
 			detail.schemaFreshness.source !== descriptor.schemaFreshness.source ||
@@ -267,9 +237,9 @@ export async function resolveNativeTool(
 		if (!isRecord(detail.parameters))
 			throw new Error("Native Work schema is absent");
 		// Prove the output schema is supported before invoking a mutation.
-		if (!isRecord(row.outputSchema))
+		if (!isRecord(detail.outputSchema))
 			throw new Error("Native Work output schema is absent");
-		z.fromJSONSchema(row.outputSchema);
+		z.fromJSONSchema(detail.outputSchema);
 		if (!cachedResolution && key && entry) {
 			// Other commands may have resolved another callable during our reads.
 			const latest = ctx.bootstrapCache!.read(key);
@@ -284,8 +254,7 @@ export async function resolveNativeTool(
 					...current.resolutions,
 					[callable]: {
 						at: Date.now(),
-						catalogHash: catalogHash ?? JSON.stringify(bootstrap.nativeCatalog),
-						row,
+						describedBy,
 						detail,
 					},
 				},
@@ -296,7 +265,7 @@ export async function resolveNativeTool(
 			detail: {
 				...detail,
 				parameters: detail.parameters,
-				outputSchema: row.outputSchema,
+				outputSchema: detail.outputSchema,
 			},
 		};
 	};

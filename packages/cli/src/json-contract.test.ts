@@ -87,8 +87,6 @@ async function installTransportFixtures(src: string) {
 						describe: descriptor("catalog.describe", "catalog/describe"),
 					},
 				};
-			if (name === "catalog__search")
-				return { results: tools.map(({ catalogRow }) => catalogRow) };
 			if (name === "catalog__describe") {
 				const match = tools.find(
 					({ catalogRow }) => catalogRow.callable === input.callable,

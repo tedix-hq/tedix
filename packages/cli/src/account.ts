@@ -1,4 +1,3 @@
-import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult } from "./code-result";
 import type { TedixHomeClient } from "./home-client";
@@ -27,85 +26,33 @@ export interface AvailableWorkspace {
 	descopeTenantId: string | null;
 }
 
-function usesPlatformArgsEnvelope(
-	tool: Record<string, unknown>,
-	parameters: unknown,
-): boolean {
-	if (isRecord(parameters)) {
-		const properties = isRecord(parameters.properties)
-			? parameters.properties
-			: undefined;
-		return (
-			parameters.additionalProperties === false &&
-			isRecord(properties?.args) &&
-			!("limit" in (properties ?? {}))
-		);
-	}
-	return (
-		tool.callable === "tedix.list_all_mine" &&
-		typeof tool.organization === "string" &&
-		tool.organization.length > 0
-	);
-}
+const LIST_ORGANIZATIONS_PROGRAM = `async () => { const r = await tedix.list_all_mine({ limit: 100 }); if (r && typeof r === "object" && (r.ok === false || (typeof r.status === "number" && r.status >= 400))) return r; const rows = Array.isArray(r) ? r : Array.isArray(r && r.data) ? r.data : []; return rows.map(x => ({ organizationId: x.organizationId, organizationSlug: x.organizationSlug, organizationName: x.organizationName, mcpGatewayUrl: x.mcpGatewayUrl, descopeTenantId: x.descopeTenantId })); }`;
 
 /**
  * Read organizations/listAllMine through the selected MCP gateway's Code Mode
  * surface. The gateway forwards the human OAuth identity to apps/api; the CLI
  * never opens a second product transport.
+ *
+ * `tedix.<tool>` takes the same inputs on Connect and on an organization
+ * gateway, so the program names the tool. Looking it up first made Connect load
+ * the tools of every selected organization, twice for each list.
  */
 export async function listAvailableWorkspaces(opts: {
 	client: Pick<TedixHomeClient, "runCode">;
 }): Promise<AvailableWorkspace[]> {
-	const discovery = normalizeCodeResult(
-		await opts.client.runCode(
-			'async () => await discover.search({ query: "list_all_mine", limit: 3, includeMetadata: true })',
-		),
-	).value;
-	const found =
-		isRecord(discovery) && Array.isArray(discovery.results)
-			? discovery.results
-			: undefined;
-	const tool = found
-		? found.find(
-				(entry): entry is Record<string, unknown> & { callable: string } =>
-					isRecord(entry) &&
-					entry.authorized === true &&
-					entry.tool === "list_all_mine" &&
-					isRecord(entry.schemaFreshness) &&
-					entry.schemaFreshness.sourceRef === "organizations/listAllMine" &&
-					typeof entry.callable === "string" &&
-					/^[A-Za-z_$][\w$]*\.list_all_mine$/.test(entry.callable),
+	const raw = await opts.client
+		.runCode(LIST_ORGANIZATIONS_PROGRAM)
+		.catch((error: unknown) => {
+			if (
+				error instanceof Error &&
+				/\btedix is not defined\b|list_all_mine" not found/.test(error.message)
 			)
-		: undefined;
-	const unavailable =
-		"Your gateway does not expose an authorized organization list. Check your connection permissions and selected organizations with tedix auth status.";
-	if (!tool) throw new Error(unavailable);
-	const organization =
-		typeof tool.organization === "string" && tool.organization
-			? tool.organization
-			: undefined;
-	const describeInput = organization
-		? { callable: tool.callable, organization }
-		: tool.callable;
-	const definition = normalizeCodeResult(
-		await opts.client.runCode(
-			`async () => await discover.describe(${codeModeLiteral(describeInput)})`,
-		),
-	).value;
-	if (isRecord(definition) && definition.authorized === false)
-		throw new Error(unavailable);
-	const callInput = usesPlatformArgsEnvelope(
-		tool,
-		isRecord(definition) ? definition.parameters : undefined,
-	)
-		? {
-				...(organization ? { organization } : {}),
-				args: { limit: 100 },
-			}
-		: { limit: 100 };
-	const raw = await opts.client.runCode(
-		`async () => { const r = await ${tool.callable}(${codeModeLiteral(callInput)}); if (r && typeof r === "object" && (r.ok === false || (typeof r.status === "number" && r.status >= 400))) return r; const rows = Array.isArray(r) ? r : Array.isArray(r && r.data) ? r.data : []; return rows.map(x => ({ organizationId: x.organizationId, organizationSlug: x.organizationSlug, organizationName: x.organizationName, mcpGatewayUrl: x.mcpGatewayUrl, descopeTenantId: x.descopeTenantId })); }`,
-	);
+				throw new Error(
+					"Your gateway does not expose an authorized organization list. Check your connection permissions and selected organizations with tedix auth status.",
+					{ cause: error },
+				);
+			throw error;
+		});
 	const result = normalizeCodeResult(raw).value;
 	if (
 		isRecord(result) &&

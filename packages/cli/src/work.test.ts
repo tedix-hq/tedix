@@ -2094,10 +2094,10 @@ describe("native Work transport", () => {
 			now += 10 * 60_000;
 			await heartbeat(laneReceipt);
 			const names = fixture.nativeCalls.map((call) => call.name);
-			expect(names.filter((name) => name === "catalog_search")).toHaveLength(1);
-			expect(names.filter((name) => name === "catalog_describe")).toHaveLength(
-				1,
-			);
+			// One lookup, and never a catalog search beside it.
+			expect(names.filter((name) => name.startsWith("catalog_"))).toEqual([
+				"catalog_describe",
+			]);
 			expect(
 				names.filter((name) => name.includes("heartbeat_work_attempt")),
 			).toHaveLength(2);

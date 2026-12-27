@@ -118,8 +118,6 @@ function nativeMemoryContext(
 							describe: descriptor("describe", "catalog/describe"),
 						},
 					};
-				case "search":
-					return { results: [row] };
 				case "describe":
 					return row;
 				case native.name:

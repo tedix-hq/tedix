@@ -23,8 +23,8 @@ export const NATIVE_DESCRIPTOR_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface NativeResolution {
 	at: number;
-	catalogHash: string;
-	row: unknown;
+	/** The describe route that answered; another route makes this a miss. */
+	describedBy: string;
 	detail: unknown;
 }
 
