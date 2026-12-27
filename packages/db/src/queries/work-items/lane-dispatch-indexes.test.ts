@@ -65,9 +65,12 @@ describe("dispatch order and readiness", () => {
 
 	it("keeps Work off the ready list until its start date and says so in readiness", async () => {
 		const { db, engine } = await fixture();
+		await engine.exec(
+			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES('area','o','AREA','Area','2026-01-01T00:00:00.000Z')",
+		);
 		const row = (...params: unknown[]) =>
 			engine.query(
-				`INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,start_at,created_at,admission_spec_revision,work_class,purpose_exception_expires_at) VALUES($1,'o','t','accepted','external_agent','codex','ready',$2,'2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z')`,
+				`INSERT INTO work_items(id,org_id,project_id,title,disposition,executor_type,executor_id,dispatch_state,start_at,created_at,admission_spec_revision,work_class,purpose_exception_expires_at) VALUES($1,'o','area','t','accepted','external_agent','codex','ready',$2,'2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z')`,
 				params,
 			);
 		await row("undated", null);
@@ -105,9 +108,10 @@ describe("dispatch order and readiness", () => {
 	it("a held plan reports held in readiness and its release returns the Work to its executor's list", async () => {
 		const { db, engine } = await fixture();
 		await engine.exec(
-			`INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision,work_class,purpose_exception_expires_at)
-			VALUES('held','o','Parked task','accepted','external_agent','codex','held','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z'),
-			('free','o','Ready task','accepted','external_agent','codex','ready','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z')`,
+			`INSERT INTO projects(id,org_id,key,name,created_at) VALUES('area','o','AREA','Area','2026-01-01T00:00:00.000Z');
+			INSERT INTO work_items(id,org_id,project_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision,work_class,purpose_exception_expires_at)
+			VALUES('held','o','area','Parked task','accepted','external_agent','codex','held','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z'),
+			('free','o','area','Ready task','accepted','external_agent','codex','ready','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z')`,
 		);
 		const now = "2026-11-22T00:00:00.000Z";
 		const readiness = () =>
@@ -143,6 +147,30 @@ describe("dispatch order and readiness", () => {
 		});
 		expect((await readiness()).ready).toBe(true);
 		expect(await listed()).toEqual(["free", "held"]);
+	});
+
+	it("does not call runner Work without a project ready", async () => {
+		const { db, engine } = await fixture();
+		await engine.exec(
+			`INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision,work_class,purpose_exception_expires_at)
+			VALUES('unfiled','o','Unfiled task','accepted','external_agent','codex','ready','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z')`,
+		);
+		expect(
+			await deriveWorkItemReadiness(db, {
+				orgId: "o",
+				workItemId: "unfiled",
+				derivedAt: "2026-11-22T00:00:00.000Z",
+			}),
+		).toMatchObject({
+			state: "evaluation_required",
+			ready: false,
+			reasons: [
+				{
+					code: "evaluation_required",
+					detail: expect.stringContaining("without a project"),
+				},
+			],
+		});
 	});
 });
 

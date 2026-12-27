@@ -46,8 +46,12 @@ async function fixture({ approve = true, expiresAt = LATER } = {}) {
 		);
 	}
 	await engine.query(
-		`INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,accepted_at,executor_type,executor_id)
-			VALUES($1,$2,'Fictional high-risk change','accepted','high','maintenance',$3,'rev-approved','2026-10-20T00:00:00.000Z','2026-10-20T00:00:00.000Z','external_agent','codex')`,
+		"INSERT INTO projects(id,org_id,key,name,created_at) VALUES('area',$1,'AREA','Area','2026-10-20T00:00:00.000Z')",
+		[ORG],
+	);
+	await engine.query(
+		`INSERT INTO work_items(id,org_id,project_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,accepted_at,executor_type,executor_id)
+			VALUES($1,$2,'area','Fictional high-risk change','accepted','high','maintenance',$3,'rev-approved','2026-10-20T00:00:00.000Z','2026-10-20T00:00:00.000Z','external_agent','codex')`,
 		[ITEM, ORG, LATER],
 	);
 	const propose = (id: string, version: number, expiry: string, at: string) =>

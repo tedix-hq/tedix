@@ -31,9 +31,10 @@ it.each([
 				INSERT INTO users(id,email) VALUES('fictional-owner','owner@example.test');
 				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
 				VALUES('owner-membership','${ORG}','fictional-owner','fictional-owner','owner@example.test','owner','active');
+				INSERT INTO projects(id,org_id,key,name,created_at) VALUES('area','${ORG}','AREA','Area','2026-10-20T00:00:00.000Z');
 			`);
 		await sqlite.engine.query(
-			"INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,metadata,executor_type,executor_id,dispatch_state) VALUES($1,$2,$3,'accepted','high','maintenance','2099-01-01T00:00:00.000Z','reviewed','2026-10-20T00:00:00.000Z',$4,'external_agent','codex','held')",
+			"INSERT INTO work_items(id,org_id,project_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,metadata,executor_type,executor_id,dispatch_state) VALUES($1,$2,'area',$3,'accepted','high','maintenance','2099-01-01T00:00:00.000Z','reviewed','2026-10-20T00:00:00.000Z',$4,'external_agent','codex','held')",
 			[ITEM, ORG, "Fictional change", JSON.stringify({})],
 		);
 		await sqlite.engine.query(
