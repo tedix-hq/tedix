@@ -312,6 +312,7 @@ export const conversationSubmissions = {
 			recoverInterrupted: Boolean(owned),
 		});
 		const text = assistantMessageText(owned?.parts ?? []);
+		const approvalNotice = this.state.approvalNotice;
 		const ceiling = resolveFacetStepCeiling(this.state.maxSteps);
 		const checkpoint = await this["accounting"].inspect(
 			pending.configuration.runId,
@@ -335,7 +336,8 @@ export const conversationSubmissions = {
 			this.state.lastToolsOffAnswer.textSha256 === (await sha256Hex(text));
 		// The answer was complete before the time ran out: nothing was cut off.
 		const stop =
-			ownsFinalAnswer && isTurnTimeLimitStop(this.state.budgetStop?.reason)
+			approvalNotice ||
+			(ownsFinalAnswer && isTurnTimeLimitStop(this.state.budgetStop?.reason))
 				? null
 				: this.state.budgetStop;
 		const modelError = emptyTurnModelError({
@@ -346,10 +348,12 @@ export const conversationSubmissions = {
 			throw new Error(modelError);
 		let report = "";
 		const alreadyFinal = stop?.kind === "step_ceiling" && ownsFinalAnswer;
-		const reportReason = finalReportReason({
-			stopReason: alreadyFinal ? null : (stop?.reason ?? null),
-			assistantText: text,
-		});
+		const reportReason = approvalNotice
+			? null
+			: finalReportReason({
+					stopReason: alreadyFinal ? null : (stop?.reason ?? null),
+					assistantText: text,
+				});
 		if (alreadyFinal)
 			console.info({
 				event: "tedix.pi.final_report_reused",
@@ -412,7 +416,10 @@ export const conversationSubmissions = {
 			assistantText: text,
 			finalReport: report,
 			notice:
-				stop && budgetName ? stoppedTurnNotice(stop.reason, budgetName) : null,
+				approvalNotice ??
+				(stop && budgetName
+					? stoppedTurnNotice(stop.reason, budgetName)
+					: null),
 		});
 		const reportError = emptyTurnModelError({
 			assistantText,
@@ -422,8 +429,8 @@ export const conversationSubmissions = {
 		const usage = await this["accounting"].usage();
 		const modelIdentity = attributableConversationModel({
 			selectedModels: this.state.selectedTurnModels ?? [],
-			hasFreshText: !!assistantText,
-			stopped: !!stop,
+			hasFreshText: !!(approvalNotice ? text : assistantText),
+			stopped: !!(stop || approvalNotice),
 		});
 		const result: ConversationFacetTurnResult = {
 			assistantText,

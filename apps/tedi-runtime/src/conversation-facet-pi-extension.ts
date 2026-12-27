@@ -2,18 +2,21 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { nativeToolPolicyApproval } from "./native-tool-approval";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { selectRetainIndex } from "@tedix/context-core/compaction-boundary";
+import { scrubText } from "@tedix/context-core/trace-safety";
 import { type Message } from "@earendil-works/pi-ai";
 import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { KEEP_RECENT_TOKENS } from "./pi-compaction";
 import {
 	defineTask,
 	hook,
+	hookTask,
 	GenerationTask,
 	ToolTask,
 	CompactionTask,
 	type Extension,
 	type TaskId,
 	type EntryRecord,
+	type AfterToolsDecision,
 } from "@earendil-works/pi-durable";
 import { invalidateReadEvidence } from "./read-evidence";
 import { finalReportIsToolFree } from "./facet-turn-stop";
@@ -24,6 +27,36 @@ import {
 	type ToolApproval,
 } from "./conversation-facet-approvals";
 import { createConversationPiTools } from "./conversation-facet-pi-tools";
+
+const ApprovalStopTask = defineTask<
+	null,
+	{ phase: "stop" },
+	AfterToolsDecision
+>({
+	name: "tedix.approval-stop",
+	version: 1,
+	initial: () => ({ phase: "stop" }),
+	phases: {
+		stop: async (_task, runtime, context) => {
+			await runtime.commit(
+				() => ({
+					status: "terminal",
+					outcome: { status: "completed", result: { terminate: true } },
+				}),
+				context,
+			);
+		},
+	},
+	abort: async (_task, runtime, context) => {
+		await runtime.commit(
+			() => ({
+				status: "terminal",
+				outcome: { status: "aborted", reason: "turn cancelled" },
+			}),
+			context,
+		);
+	},
+});
 
 export const conversationPiExtension = {
 	async piExtension(this: ConversationFacet): Promise<Extension> {
@@ -121,7 +154,7 @@ export const conversationPiExtension = {
 		return {
 			name: "tedix-conversation",
 			tools,
-			tasks: [ApprovalWaitTask, RepositoryFeedbackWaitTask],
+			tasks: [ApprovalWaitTask, ApprovalStopTask, RepositoryFeedbackWaitTask],
 			hooks: [
 				hook(GenerationTask, {
 					beforeRequest: async (_request, api, context) => {
@@ -133,6 +166,8 @@ export const conversationPiExtension = {
 					},
 					afterTools: async () => {
 						await this["accounting"].reconcileEffects(this["requireRunId"]());
+						if (this.state.approvalNotice)
+							return { tasks: [hookTask(ApprovalStopTask, null)] };
 					},
 				}),
 				hook(ToolTask, {
@@ -156,10 +191,22 @@ export const conversationPiExtension = {
 							tool: call.name,
 							args: call.arguments,
 						});
+						if (this.state.approvalNotice)
+							return { block: "Turn stopped for human approval" };
 						if (
 							(descriptor.needsApproval && !decision.autoApprove) ||
 							decision.critical
 						) {
+							if (this.state.stopForApproval) {
+								const command = call.arguments.command;
+								const subject =
+									call.name === "exec" && typeof command === "string"
+										? `Command ${JSON.stringify(scrubText(command))}`
+										: `Tool ${call.name}`;
+								const notice = `${subject} needs human approval and was not run.`;
+								this["setState"]({ ...this.state, approvalNotice: notice });
+								return { block: notice };
+							}
 							const approvalId = `${this["requireRunId"]()}:${call.id}`;
 							let approval = await this["ctx"].storage.get<ToolApproval>(
 								`pi-tool-approval:${approvalId}`,

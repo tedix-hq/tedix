@@ -151,6 +151,7 @@ export function prepareConversationTurnConfiguration(
 		sovereignty: "unconstrained",
 	} as const;
 	return {
+		stopForApproval: true,
 		executionRestriction: executionRestriction ?? null,
 		delegationBudget: input.delegationBudget,
 		delegated: input.delegated === true,

@@ -91,6 +91,8 @@ export async function configureConversationTurn(
 		generation: configureFacetGeneration(this.state, input),
 		toolRegistryUnavailableRunId: null,
 		budgetStop: null,
+		stopForApproval: input.stopForApproval === true,
+		approvalNotice: null,
 		finalReportStop: null,
 		lastModelError: null,
 		lastToolsOffAnswer: null,

@@ -15,6 +15,8 @@ import type { SelectedConversationModelIdentity } from "./turn-model-attribution
 import type { WorkflowImageRef } from "./workflow-image-handoff";
 
 export interface ConversationFacetState {
+	stopForApproval?: boolean;
+	approvalNotice?: string | null;
 	modelCatalog?: ModelCatalogConfig;
 	delegationBudget?: DelegatedTurnBudget;
 	/** Authenticated parent-stamped transport identity; never a model/tool authority grant. */

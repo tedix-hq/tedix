@@ -17,6 +17,9 @@ import {
 	type DelegatedTurnBudget,
 	runWithDelegationDeadline,
 } from "../../src/delegation-budget";
+
+export const APPROVAL_TEST_COMMAND = "rm -rf /tmp/tedix-approval-fixture";
+
 export interface ConversationStats {
 	requests: number;
 	effects: number;
@@ -260,9 +263,9 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			recordModelFallback: async () => {
 				throw new Error("Fixture model fallback requires an explicit ledger");
 			},
-			facetToolApprovalDecision: async () => ({
+			facetToolApprovalDecision: async ({ tool }) => ({
 				autoApprove: false,
-				critical: false,
+				critical: tool === "exec",
 			}),
 			assertChatTurnActive: async () => {
 				if ((await this.stats()).cancelled)
@@ -403,14 +406,19 @@ export class PiConversationFixture extends ProductionConversationFacet {
 								);
 								return;
 							}
-							if (tool)
+							if (tool) {
+								const command = this.state.toolDescriptors.some(
+									(descriptor) => descriptor.name === "exec",
+								);
 								controller.enqueue({
 									type: "tool-call",
 									toolCallId: `fixture-call:${this.state.runId}`,
-									toolName: "fixture_effect",
-									input: "{}",
+									toolName: command ? "exec" : "fixture_effect",
+									input: JSON.stringify(
+										command ? { command: APPROVAL_TEST_COMMAND } : {},
+									),
 								});
-							else if (stats.mode !== "empty" || request !== 1) {
+							} else if (stats.mode !== "empty" || request !== 1) {
 								controller.enqueue({ type: "text-start", id: "text" });
 								controller.enqueue({
 									type: "text-delta",
@@ -662,6 +670,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 		id: string,
 		input: {
 			approval?: boolean;
+			approvalCommand?: boolean;
 			modelRef?: string;
 			maxSteps?: number;
 			freshHistory?: boolean;
@@ -676,6 +685,23 @@ export class PiConversationFixture extends ProductionConversationFacet {
 				freshHistory: input.freshHistory,
 				configuration: {
 					...this.configuration(id, input.approval, input.maxSteps ?? null),
+					...(input.approvalCommand
+						? {
+								stopForApproval: true,
+								toolDescriptors: [
+									{
+										name: "exec",
+										description: "Execute a test command",
+										inputSchema: {
+											type: "object",
+											properties: { command: { type: "string" } },
+											required: ["command"],
+										},
+										needsApproval: false,
+									},
+								],
+							}
+						: {}),
 					modelRef: input.modelRef ?? null,
 					delegationBudget: input.delegationBudget,
 				},

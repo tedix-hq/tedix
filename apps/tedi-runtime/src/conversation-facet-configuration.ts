@@ -11,6 +11,8 @@ import { resolveTurnExecutionRestriction } from "./turn-execution-restriction";
 import type { WorkflowImageRef } from "./workflow-image-handoff";
 
 export interface ConversationTurnConfiguration {
+	/** This turn returns a reply through a caller with no chat approval stream. */
+	stopForApproval?: boolean;
 	executionRestriction?: TurnExecutionRestriction | null;
 	delegationBudget?: DelegatedTurnBudget;
 	turnMetadata?: Record<string, unknown> | null;

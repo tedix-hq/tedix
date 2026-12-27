@@ -9,9 +9,10 @@ import { getAgentByName } from "agents";
 import { describe, expect, it } from "vite-plus/test";
 import type { SessionMessage } from "agents/sessions";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import type {
-	ConversationStats,
-	PiConversationFixture,
+import {
+	APPROVAL_TEST_COMMAND,
+	type ConversationStats,
+	type PiConversationFixture,
 } from "./conversation-fixture";
 import {
 	assertAiRequestSize,
@@ -354,6 +355,23 @@ describe("Production ConversationFacet on native Pi", () => {
 			"delegated wall-clock deadline reached",
 		);
 		expect((await inspect(agent)).stats.requests).toBe(0);
+	});
+	it("returns the blocked command to a chatless caller without another model round", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("tool");
+		const turn = await agent.turn("chatless-command", {
+			approvalCommand: true,
+		});
+		expect(turn.result.assistantText).toBe(
+			`Command "${APPROVAL_TEST_COMMAND}" needs human approval and was not run.`,
+		);
+		expect(await agent.pendingToolApprovals()).toEqual([]);
+		expect((await inspect(agent)).stats).toMatchObject({
+			requests: 1,
+			effects: 0,
+			reservations: 1,
+			receipts: 1,
+		});
 	});
 	it("pauses before effects and resumes the approval stream with exactly one native tool effect", async () => {
 		const agent = await fixture(crypto.randomUUID());
