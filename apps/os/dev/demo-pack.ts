@@ -456,7 +456,8 @@ export function applyDemoPack(
 			conversationId: uid(96, i + 1),
 			role: j ? "assistant" : "user",
 			content,
-			createdAt: at(0, 120 + i * 5 + j),
+			// The question is one minute older than the conversation's last message.
+			createdAt: at(0, 120 + i * 5 + (j === 0 ? 1 : 0)),
 		})),
 	);
 	state.homeRuns = [];

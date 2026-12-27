@@ -396,7 +396,6 @@ export function DelegationSummaryRow({
 				runId={work.runId}
 				branch={work.childRunId ?? undefined}
 				label="Details"
-				appearance="inline"
 				LinkComponent={LinkComponent}
 			/>
 		</li>

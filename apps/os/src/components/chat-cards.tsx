@@ -67,13 +67,11 @@ export function ExecutionLinkChip({
 	runId,
 	branch,
 	label = "View execution",
-	appearance = "chip",
 	LinkComponent = DefaultCardRunLink,
 }: {
 	runId: string;
 	branch?: string;
 	label?: string;
-	appearance?: "chip" | "inline";
 	LinkComponent?: ComponentType<CardRunLinkProps>;
 }) {
 	return (
@@ -83,23 +81,12 @@ export function ExecutionLinkChip({
 			search={branch ? { branch } : undefined}
 			title={`Open Home execution ${runId}`}
 			aria-label={`Open ${label.toLowerCase()} for Home run ${runId}`}
-			className={
-				appearance === "chip"
-					? "no-underline"
-					: "inline-flex items-center gap-0.5 text-kumo-subtle type-tedix-caption no-underline hover:text-kumo-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus min-h-8 rounded-md px-1 max-sm:min-h-11 coarse:min-h-11"
-			}
+			className="inline-flex shrink-0 items-center rounded-md no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus coarse:min-h-11"
 		>
-			{appearance === "chip" ? (
-				<Badge variant="outline">
-					{label}
-					<CaretRight size={11} aria-hidden />
-				</Badge>
-			) : (
-				<>
-					{label}
-					<CaretRight size={11} aria-hidden />
-				</>
-			)}
+			<Badge variant="outline">
+				{label}
+				<CaretRight size={11} aria-hidden />
+			</Badge>
 		</LinkComponent>
 	);
 }
